@@ -45,7 +45,10 @@ it('uses the Console shortcuts and routes its commands through Studio’s data c
   expect(document.querySelector('.ov-viking-bot')).toBeNull()
   const input = screen.getByRole('textbox')
   fireEvent.click(screen.getByRole('button', { name: /^compile/i }))
-  expect(input).toHaveProperty('value', 'ov compile ')
+  expect(input).toHaveProperty(
+    'value',
+    'ov compile create --compile-name <name> --from <source-uri> --to <target-uri> --skill <skill-uri>',
+  )
   expect(mocks.request).not.toHaveBeenCalled()
 
   fireEvent.change(input, { target: { value: 'ov ls' } })

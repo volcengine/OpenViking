@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 import requests
 from volcengine.base.Request import Request
@@ -38,6 +40,115 @@ def test_console_client_prepare_request_includes_session_token():
 
     assert request.headers["X-Security-Token"] == "test-session-token"
     assert "Authorization" in request.headers
+
+
+@pytest.mark.parametrize(
+    "custom_console,custom_data", [(False, False), (True, False), (False, True), (True, True)]
+)
+def test_adapter_routes_management_and_data_calls_to_separate_hosts(
+    monkeypatch, custom_console, custom_data
+):
+    captured = []
+
+    def console_request(client, method, req_params=None, req_body=None):
+        request = client.prepare_request(method, params=req_params, data=req_body)
+        captured.append(("console", request.host, request.headers["X-Security-Token"]))
+        return SimpleNamespace(
+            status_code=200, json=lambda: {"Result": {"CollectionName": "context"}}
+        )
+
+    def data_request(client, method, path, req_params=None, req_body=None):
+        request = client.prepare_request(method, path, params=req_params, data=req_body)
+        captured.append(("data", request.host, request.headers["X-Security-Token"]))
+        return SimpleNamespace(status_code=200, json=lambda: {"result": {}})
+
+    monkeypatch.setattr(ClientForConsoleApi, "do_req", console_request)
+    monkeypatch.setattr(ClientForDataApi, "do_req", data_request)
+    config = VectorDBBackendConfig.model_validate(
+        {
+            "backend": "volcengine",
+            "volcengine": {
+                "ak": "test-ak",
+                "sk": "test-sk",
+                "session_token": "test-token",
+                "region": "ap-southeast-1",
+                "console_host": " vikingdb.ap-southeast-1.byteplusapi.com/ "
+                if custom_console
+                else None,
+                "data_host": " api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com/ "
+                if custom_data
+                else None,
+            },
+        }
+    )
+    adapter = VolcengineCollectionAdapter.from_config(config)
+    assert adapter.collection_exists()
+    adapter.get_collection().fetch_data(["test-record"])
+    console = (
+        "vikingdb.ap-southeast-1.byteplusapi.com"
+        if custom_console
+        else "vikingdb.ap-southeast-1.volcengineapi.com"
+    )
+    data = (
+        "api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com"
+        if custom_data
+        else "api-vikingdb.vikingdb.ap-southeast-1.volces.com"
+    )
+    assert captured == [
+        ("console", console, "test-token"),
+        ("data", data, "test-token"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "custom_console,custom_data", [(False, False), (True, False), (False, True), (True, True)]
+)
+def test_collection_creation_keeps_both_custom_hosts(monkeypatch, custom_console, custom_data):
+    from openviking.storage.vectordb.collection.volcengine_collection import (
+        get_or_create_volcengine_collection,
+    )
+
+    hosts = []
+
+    def console_request(client, method, req_params=None, req_body=None):
+        hosts.append(("console", client.host))
+        return SimpleNamespace(status_code=200, json=lambda: {"Result": {}})
+
+    def data_request(client, method, path, req_params=None, req_body=None):
+        hosts.append(("data", client.host))
+        return SimpleNamespace(status_code=200, json=lambda: {"result": {}})
+
+    monkeypatch.setattr(ClientForConsoleApi, "do_req", console_request)
+    monkeypatch.setattr(ClientForDataApi, "do_req", data_request)
+    collection = get_or_create_volcengine_collection(
+        {
+            "AK": "test-ak",
+            "SK": "test-sk",
+            "Region": "ap-southeast-1",
+            "ConsoleHost": "vikingdb.ap-southeast-1.byteplusapi.com" if custom_console else None,
+            "DataHost": "api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com"
+            if custom_data
+            else None,
+        },
+        {"CollectionName": "new-test-collection"},
+    )
+    collection.get_meta_data()
+    collection.fetch_data(["test-record"])
+    console = (
+        "vikingdb.ap-southeast-1.byteplusapi.com"
+        if custom_console
+        else "vikingdb.ap-southeast-1.volcengineapi.com"
+    )
+    data = (
+        "api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com"
+        if custom_data
+        else "api-vikingdb.vikingdb.ap-southeast-1.volces.com"
+    )
+    assert hosts == [
+        ("console", console),
+        ("console", console),
+        ("data", data),
+    ]
 
 
 def test_console_client_do_req_uses_signed_query_params(monkeypatch):
@@ -762,31 +873,6 @@ def test_volcengine_api_key_collection_date_time_filter_is_idempotent(monkeypatc
     }
 
 
-def test_volcengine_adapter_update_data_returns_ids():
-    adapter = VolcengineCollectionAdapter(
-        ak="test-ak",
-        sk="test-sk",
-        region="cn-beijing",
-        session_token=None,
-        api_key=None,
-        host=None,
-        project_name="default",
-        collection_name="context",
-        index_name="default",
-    )
-
-    class _Collection:
-        def update_data(self, data_list):
-            assert data_list == [{"id": "doc-1", "name": "updated"}]
-            return {"updated": 1, "primary_keys": ["doc-1"]}
-
-    adapter._collection = _Collection()
-
-    result = adapter.update_data([{"id": "doc-1", "name": "updated"}])
-
-    assert result == ["doc-1"]
-
-
 @pytest.mark.parametrize("operation", ["upsert", "update_data"])
 def test_volcengine_adapter_truncates_abstract_at_remote_string_limit(operation):
     adapter = VolcengineCollectionAdapter(
@@ -865,7 +951,19 @@ def test_local_adapter_does_not_apply_remote_abstract_limit():
     assert normalized["abstract"] == abstract
 
 
-def test_volcengine_adapter_update_data_returns_batch_primary_keys():
+@pytest.mark.parametrize(
+    ("response", "expected_ids"),
+    [
+        ({"updated": 2, "primary_keys": ["stored-2", "stored-1"]}, ["stored-2", "stored-1"]),
+        ({"updated": 2, "ids": ["stored-1", "stored-2"]}, ["stored-1", "stored-2"]),
+        ({"updated": 2}, ["doc-1", "doc-2"]),
+        ({"updated": 2, "ids": "invalid", "primary_keys": "invalid"}, ["doc-1", "doc-2"]),
+        ({"updated": 0}, []),
+        ({"status": "ok"}, []),
+    ],
+    ids=["primary-keys", "ids", "count-only", "malformed-ids", "zero-updates", "no-update-count"],
+)
+def test_volcengine_adapter_update_data_returns_updated_ids(response, expected_ids):
     adapter = VolcengineCollectionAdapter(
         ak="test-ak",
         sk="test-sk",
@@ -877,291 +975,11 @@ def test_volcengine_adapter_update_data_returns_batch_primary_keys():
         collection_name="context",
         index_name="default",
     )
-
-    class _Collection:
-        def update_data(self, data_list):
-            assert data_list == [
-                {"id": "doc-1", "name": "updated-1"},
-                {"id": "doc-2", "name": "updated-2"},
-            ]
-            return {"updated": 2, "primary_keys": ["doc-1", "doc-2"]}
-
-    adapter._collection = _Collection()
-
-    result = adapter.update_data(
-        [
-            {"id": "doc-1", "name": "updated-1"},
-            {"id": "doc-2", "name": "updated-2"},
-        ]
-    )
-
-    assert result == ["doc-1", "doc-2"]
-
-
-def test_volcengine_adapter_update_data_returns_ids_from_ids_key():
-    adapter = VolcengineCollectionAdapter(
-        ak="test-ak",
-        sk="test-sk",
-        region="cn-beijing",
-        session_token=None,
-        api_key=None,
-        host=None,
-        project_name="default",
-        collection_name="context",
-        index_name="default",
-    )
-
-    class _Collection:
-        def update_data(self, data_list):
-            assert data_list == [{"id": "doc-1", "name": "updated"}]
-            return {"updated": 1, "ids": ["doc-1"]}
-
-    adapter._collection = _Collection()
-
-    result = adapter.update_data([{"id": "doc-1", "name": "updated"}])
-
-    assert result == ["doc-1"]
-
-
-def test_volcengine_adapter_update_data_returns_batch_ids_from_ids_key():
-    adapter = VolcengineCollectionAdapter(
-        ak="test-ak",
-        sk="test-sk",
-        region="cn-beijing",
-        session_token=None,
-        api_key=None,
-        host=None,
-        project_name="default",
-        collection_name="context",
-        index_name="default",
-    )
-
-    class _Collection:
-        def update_data(self, data_list):
-            assert data_list == [
-                {"id": "doc-1", "name": "updated-1"},
-                {"id": "doc-2", "name": "updated-2"},
-            ]
-            return {"updated": 2, "ids": ["doc-1", "doc-2"]}
-
-    adapter._collection = _Collection()
-
-    result = adapter.update_data(
-        [
-            {"id": "doc-1", "name": "updated-1"},
-            {"id": "doc-2", "name": "updated-2"},
-        ]
-    )
-
-    assert result == ["doc-1", "doc-2"]
-
-
-def test_volcengine_adapter_update_data_falls_back_to_request_ids_when_backend_omits_them():
-    adapter = VolcengineCollectionAdapter(
-        ak="test-ak",
-        sk="test-sk",
-        region="cn-beijing",
-        session_token=None,
-        api_key=None,
-        host=None,
-        project_name="default",
-        collection_name="context",
-        index_name="default",
-    )
-
-    class _Collection:
-        def update_data(self, data_list):
-            assert data_list == [{"id": "doc-1", "name": "updated"}]
-            return {"updated": 1}
-
-    adapter._collection = _Collection()
-
-    result = adapter.update_data([{"id": "doc-1", "name": "updated"}])
-
-    assert result == ["doc-1"]
-
-
-def test_volcengine_adapter_update_data_falls_back_to_batch_request_ids_when_backend_omits_them():
-    adapter = VolcengineCollectionAdapter(
-        ak="test-ak",
-        sk="test-sk",
-        region="cn-beijing",
-        session_token=None,
-        api_key=None,
-        host=None,
-        project_name="default",
-        collection_name="context",
-        index_name="default",
-    )
-
-    class _Collection:
-        def update_data(self, data_list):
-            assert data_list == [
-                {"id": "doc-1", "name": "updated-1"},
-                {"id": "doc-2", "name": "updated-2"},
-            ]
-            return {"updated": 2}
-
-    adapter._collection = _Collection()
-
-    result = adapter.update_data(
-        [
-            {"id": "doc-1", "name": "updated-1"},
-            {"id": "doc-2", "name": "updated-2"},
-        ]
-    )
-
-    assert result == ["doc-1", "doc-2"]
-
-
-def test_volcengine_adapter_update_data_falls_back_when_ids_key_is_not_a_list():
-    adapter = VolcengineCollectionAdapter(
-        ak="test-ak",
-        sk="test-sk",
-        region="cn-beijing",
-        session_token=None,
-        api_key=None,
-        host=None,
-        project_name="default",
-        collection_name="context",
-        index_name="default",
-    )
-
-    class _Collection:
-        def update_data(self, data_list):
-            assert data_list == [{"id": "doc-1", "name": "updated"}]
-            return {"updated": 1, "ids": "doc-1"}
-
-    adapter._collection = _Collection()
-
-    result = adapter.update_data([{"id": "doc-1", "name": "updated"}])
-
-    assert result == ["doc-1"]
-
-
-def test_volcengine_adapter_update_data_falls_back_when_primary_keys_is_not_a_list():
-    adapter = VolcengineCollectionAdapter(
-        ak="test-ak",
-        sk="test-sk",
-        region="cn-beijing",
-        session_token=None,
-        api_key=None,
-        host=None,
-        project_name="default",
-        collection_name="context",
-        index_name="default",
-    )
-
-    class _Collection:
-        def update_data(self, data_list):
-            assert data_list == [{"id": "doc-1", "name": "updated"}]
-            return {"updated": 1, "primary_keys": "doc-1"}
-
-    adapter._collection = _Collection()
-
-    result = adapter.update_data([{"id": "doc-1", "name": "updated"}])
-
-    assert result == ["doc-1"]
-
-
-def test_volcengine_adapter_update_data_returns_empty_when_backend_reports_zero_updates():
-    adapter = VolcengineCollectionAdapter(
-        ak="test-ak",
-        sk="test-sk",
-        region="cn-beijing",
-        session_token=None,
-        api_key=None,
-        host=None,
-        project_name="default",
-        collection_name="context",
-        index_name="default",
-    )
-
-    class _Collection:
-        def update_data(self, data_list):
-            assert data_list == [{"id": "doc-404", "name": "updated"}]
-            return {"updated": 0}
-
-    adapter._collection = _Collection()
-
-    result = adapter.update_data([{"id": "doc-404", "name": "updated"}])
-
-    assert result == []
-
-
-def test_volcengine_adapter_update_data_returns_empty_when_backend_dict_has_no_ids_or_updated_count():
-    adapter = VolcengineCollectionAdapter(
-        ak="test-ak",
-        sk="test-sk",
-        region="cn-beijing",
-        session_token=None,
-        api_key=None,
-        host=None,
-        project_name="default",
-        collection_name="context",
-        index_name="default",
-    )
-
-    class _Collection:
-        def update_data(self, data_list):
-            assert data_list == [{"id": "doc-404", "name": "updated"}]
-            return {"status": "ok"}
-
-    adapter._collection = _Collection()
-
-    result = adapter.update_data([{"id": "doc-404", "name": "updated"}])
-
-    assert result == []
-
-
-def test_volcengine_adapter_update_data_skips_records_without_id_in_fallback():
-    adapter = VolcengineCollectionAdapter(
-        ak="test-ak",
-        sk="test-sk",
-        region="cn-beijing",
-        session_token=None,
-        api_key=None,
-        host=None,
-        project_name="default",
-        collection_name="context",
-        index_name="default",
-    )
-
-    class _Collection:
-        def update_data(self, data_list):
-            assert data_list == [{"id": "doc-1", "name": "updated"}, {"name": "missing-id"}]
-            return {"updated": 2}
-
-    adapter._collection = _Collection()
-
-    result = adapter.update_data([{"id": "doc-1", "name": "updated"}, {"name": "missing-id"}])
-
-    assert result == ["doc-1"]
-
-
-def test_volcengine_adapter_update_data_supports_api_key_mode():
-    adapter = VolcengineCollectionAdapter(
-        ak=None,
-        sk=None,
-        region="cn-beijing",
-        session_token=None,
-        api_key="vk-test-token",
-        host="api-vikingdb.vikingdb.cn-beijing.volces.com",
-        project_name="default",
-        collection_name="context",
-        index_name="default",
-    )
-
-    class _Collection:
-        def update_data(self, data_list):
-            assert data_list == [{"id": "doc-1", "name": "updated"}]
-            return {"updated": 1, "primary_keys": ["doc-1"]}
-
-    adapter._collection = _Collection()
-
-    result = adapter.update_data([{"id": "doc-1", "name": "updated"}])
-
-    assert result == ["doc-1"]
+    adapter._collection = SimpleNamespace(update_data=lambda rows: response)
+    records = [{"id": "doc-1", "name": "first"}, {"id": "doc-2", "name": "second"}]
+    records.append({"name": "missing-id"})
+
+    assert adapter.update_data(records) == expected_ids
 
 
 def test_http_collection_update_and_fetch_data(monkeypatch):

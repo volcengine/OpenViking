@@ -9,8 +9,10 @@ import { act } from './helpers/command-console-dom.mjs';
 const { useConversation } = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'console-conversation.js'))
 );
-const wiki = '将选中的目录中的文件整理成 Wiki，保留来源和文档之间的关联';
+const wiki = '将选中目录中的文件整理成 Wiki。';
 const report = '基于选中的目录生成日报，并设置定时更新';
+const reportEn =
+  'Generate a daily report from the selected directory and schedule updates';
 const reference = {
   name: 'Team',
   uri: 'viking://resources/team',
@@ -38,11 +40,11 @@ test('Console compile shortcuts fill the draft and leave explicit sending to cha
       yield { type: 'complete', text: 'Ready' };
     },
   };
-  function Host({ conversation }) {
+  function Host({ conversation, locale }) {
     [draft, setDraft] = useState('');
     view = useConversation(
       {
-        locale: 'zh-CN',
+        locale,
         chatOptions: { service },
         conversation: {
           references: { rows: [], selected: [reference], onChange() {} },
@@ -55,20 +57,27 @@ test('Console compile shortcuts fill the draft and leave explicit sending to cha
     return null;
   }
   const root = createRoot(document.createElement('div'));
-  const render = (conversation) =>
-    act(() => root.render(createElement(Host, { conversation })));
+  const render = (conversation, locale = 'zh-CN') =>
+    act(() => root.render(createElement(Host, { conversation, locale })));
   const choose = (index) =>
     act(() => view.onQuickInputSelect(view.quickInputs[index]));
   try {
     await render();
     assert.deepEqual(
       view.quickInputs.map(({ label }) => label),
-      ['创建 Wiki', '定时日报'],
+      ['Wiki', '定时日报'],
     );
     await choose(0);
     assert.equal(draft, wiki);
     await choose(0);
     assert.equal(draft, wiki);
+    await render(undefined, 'en-US');
+    assert.equal(draft, wiki);
+    assert.equal(view.quickInputs[1].label, 'Schedule daily report');
+    await choose(1);
+    assert.equal(draft, reportEn);
+    await render();
+    assert.equal(draft, reportEn);
     await choose(1);
     assert.equal(draft, report);
     assert.deepEqual(view.references.selected, [reference]);

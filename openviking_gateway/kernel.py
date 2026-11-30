@@ -33,9 +33,11 @@ from .notices import recall_notice
 from .observe import degrade
 from .profile import build_profile
 from .protocols import (
+    appended_request,
     classify,
     clean_text,
     client_openviking_tools,
+    codex_turn,
     is_user,
     plugin_present,
     prefix_chain,
@@ -46,6 +48,7 @@ from .protocols import (
     unwrap_client,
 )
 from .records import RecordKind as K
+from .sealing import SESSION_NOTE, secret_note
 from .state_store import get_state
 from .storage import KernelStore, digest
 from .tool_catalog import reply_block_reason, select_tools, tool_block_reason
@@ -80,7 +83,6 @@ class Prepared:
     anonymous: bool = False
     capture: Document = field(default_factory=Document)
     observation: Document = field(default_factory=Document)
-    capture_target: str = ""
     tools_active: bool = False
     # Definitions and hidden history replay, but the tool loop refuses every gateway call.
     tools_closed: bool = False
@@ -101,6 +103,10 @@ class Prepared:
     reply_lead: str = ""
     # The OpenViking peer this conversation is with; None leaves OpenViking unscoped.
     peer: str | None = None
+    # The current profile seals secrets, and the temporary references in this turn's user
+    # text, which the turn's injection notes.
+    sealed: bool = False
+    temporary: list[str] = field(default_factory=list)
 
 
 class Budget:
@@ -137,8 +143,9 @@ class Budget:
 
 
 class MemoryKernel:
-    def __init__(self, store: KernelStore, viking):
+    def __init__(self, store: KernelStore, viking, auto_commit=False, management=None):
         self.store, self.viking = store, viking
+        self.capture = CapturePipeline(store.capture, viking, auto_commit, management)
 
     @staticmethod
     def degraded_body(body, protocol):
@@ -156,12 +163,14 @@ class MemoryKernel:
         except Exception as error:
             metrics = {}
             if isinstance(error, asyncio.TimeoutError) and budget.expired:
-                logger.warning(
-                    "OpenViking Gateway preparation timed out; forwarding without memory"
-                )
+                logger.info("gateway preparation timed out; forwarding without memory")
                 degrade(metrics, "prepare_timeout")
             else:
-                logger.exception("OpenViking Gateway preparation failed")
+                logger.info(
+                    "gateway preparation failed; forwarding without memory error_type=%s",
+                    type(error).__name__,
+                    extra={"degraded": True, "error_type": type(error).__name__},
+                )
                 degrade(metrics, "memory_store_failure")
             return self.degraded_body(body, protocol), None, metrics
 
@@ -237,6 +246,8 @@ class MemoryKernel:
         summarize=None,
         peer=None,
         budget=None,
+        sealed=False,
+        temporary=(),
     ):
         """Build the upstream body; ``summarize(prepared, body)`` sends a summary request.
 
@@ -299,6 +310,7 @@ class MemoryKernel:
             owner,
             body_chain,
             counting,
+            sealed,
         )
         kind = "count" if counting else kind
         result = {**body, adapter.field: [dict(m) for m in sent]}
@@ -320,12 +332,13 @@ class MemoryKernel:
             capture_chain=body_chain,
             capture=capture,
             observation=observations.get(sid, Document()),
-            capture_target=capture.value.get("ov_session", ""),
             upstream=upstream,
             ancestors=ancestors,
             thinking=thinking,
             thinking_as_text=as_text,
             peer=peer,
+            sealed=sealed,
+            temporary=list(temporary),
             metrics={
                 "kind": kind,
                 "replay_hits": 0,
@@ -342,7 +355,19 @@ class MemoryKernel:
         self.replay(prepared)
         self.configure_tools(prepared, policy, owner)
         if not disabled and policy.capture and kind == "user" and anchor >= 0:
-            await CapturePipeline(self.store.capture).confirm(prepared, credential, policy)
+            await self.capture.open(prepared)
+        if kind == "auxiliary" and messages and appended_request(messages[-1]):
+            # Claude Code compacts by appending its request to a tool result: the history
+            # before it is saved as at a cut, and neither the request nor its reply is.
+            *before, last = messages
+            last = {**last, "content": last["content"][:-1]}
+            kept = [*body_chain[:-1], *hidden_chain([last], protocol, body_chain[:-1])]
+            await self.capture.save_cut(prepared, credential, kept[-1], [*before, last], kept)
+        elif (codex_turn(headers).get("compaction") or {}).get("phase") == "mid_turn":
+            # Codex sends its request as a user message of its own, after the turn so far.
+            turn = next((i for i in range(anchor - 1, -1, -1) if is_user(messages[i])), -1)
+            cut = next((a for a in reversed(body_chain[: max(anchor, 0)]) if a), "")
+            await self.capture.save_cut(replace(prepared, anchor=turn), credential, cut)
         if kind in {"user", "continuation"}:
             prepared.context_window = window_size(prepared, policy)
             prepared.context_tokens = await self.measure(prepared)
@@ -412,6 +437,7 @@ class MemoryKernel:
         owner,
         body_chain,
         counting=False,
+        sealed=False,
     ):
         """The root with the session's gateway tools and why there are none."""
         policy = root["policy"]
@@ -440,6 +466,10 @@ class MemoryKernel:
             decision = await self.store.replay.put(scope, sid, K.TOOLS, "", value)
             records[K.TOOLS, ""] = decision
         tools, reason = decision["tools"], decision.get("tool_skip_reason", "")
+        if sealed:
+            # Sealed sessions never offer the value behind a reference, even ones whose
+            # tools were chosen before sealing was on.
+            tools = [t for t in tools if t["function"]["name"] != PREFIX + "privacy_resolve"]
         closed = records.get((K.TOOLS_CLOSED, ""))
         # Client OpenViking tools may appear late, as when MCP servers connect after the
         # first turn. Until the model has called a gateway tool, they turn gateway tools
@@ -578,8 +608,10 @@ class MemoryKernel:
         overhead = token_estimate(block("gateway-recall", lead + "\n"))
         # The search entries a recall returned, for the notice.
         entries = []
-        # Whether this turn's opening tells the model about the gateway tools.
+        # Whether this turn's opening tells the model about the gateway tools, and about
+        # secret references.
         noted = False
+        seal_noted = False
 
         async def retrieve():
             if not reserved:
@@ -613,25 +645,32 @@ class MemoryKernel:
                 return {**decision, "reason": getattr(error, "reason", "recall_timeout")}
 
         async def opening():
-            nonlocal noted
+            nonlocal noted, seal_noted
             if existing:
                 late = request.records.get((K.TOOLS, ""), {}).get("late")
-                if not (late and tools) or any(v.get("tools_noted") for _, v in existing):
+                noted = bool(late and tools) and not any(v.get("tools_noted") for _, v in existing)
+                # Sealing turned on for a session that started without it.
+                seal_noted = request.sealed and not any(v.get("seal_noted") for _, v in existing)
+                if not (noted or seal_noted):
                     return "", []
-                noted = True
-                return block("gateway-session-start", gateway_note(policy, tools)), []
+                note = gateway_note(
+                    policy, tools if noted else [], sealed=SESSION_NOTE if seal_noted else ""
+                )
+                return block("gateway-session-start", note), []
             noted = bool(tools)
+            seal_noted = request.sealed
             profile = await build_profile(self.viking, credential["openviking_key"], policy, tools)
             request.metrics["profile_reason"] = profile["reason"]
             # After client-side compaction, the capture document still names the earlier sessions.
             hint = history_hint(
                 credential["user_id"], lineage(request.capture.value), tools, policy.capture
             )
+            note = gateway_note(
+                policy, tools, "soul" in profile["parts"], SESSION_NOTE if request.sealed else ""
+            )
             text = block(
                 "gateway-session-start",
-                "\n\n".join(
-                    part for part in (gateway_note(policy, tools), hint, profile["text"]) if part
-                ),
+                "\n\n".join(part for part in (note, hint, profile["text"]) if part),
             )
             return text, [*profile["parts"], *(["history"] if hint else [])]
 
@@ -641,11 +680,15 @@ class MemoryKernel:
             degrade(request.metrics, "recall_failed", primary=False)
         status, reminder = status_line(request, policy)
         recalled = block("gateway-recall", "\n\n".join(p for p in (decision["text"], status) if p))
+        # Recorded with the turn, so later turns replay the note byte for byte.
+        temporary = block("gateway-secrets", secret_note(request.temporary))
         # The opening block is immutable with recall but has its own budget, and
         # the window status line costs nothing.
-        decision["text"] = "\n\n".join(part for part in (start, recalled) if part)
+        decision["text"] = "\n\n".join(part for part in (start, recalled, temporary) if part)
         if noted:
             decision["tools_noted"] = True
+        if seal_noted:
+            decision["seal_noted"] = True
         if reminder:
             decision["reminder"] = reminder
         if policy.show_recall:
@@ -788,17 +831,25 @@ class MemoryKernel:
         await self.update_observation(request, observe)
         if request.ancestors or request.thinking:
             await self.store.keep(request.scope, request.ancestors, request.thinking)
+
+    async def save(self, request, credential, response):
+        """Write the turn this reply ends to OpenViking; returns how many messages went.
+
+        A reply that hands the turn to client tools ends nothing: the continuation
+        that answers saves the whole turn.
+        """
         if (
             request.disabled
             or request.kind not in {"user", "continuation"}
             or not response.complete
             or not response.message
             or request.anchor < 0
+            or not Policy.model_validate(request.root["policy"]).capture
         ):
-            return
-        policy = Policy.model_validate(request.root["policy"])
-        if policy.capture:
-            await CapturePipeline(self.store.capture).stage(request, response, policy)
+            return 0
+        messages = [*request.messages, *response.output]
+        chain = reply_chain(request, response.output)
+        return await self.capture.save(request, credential, messages, chain)
 
     @staticmethod
     def assemble(request):
@@ -899,7 +950,10 @@ class MemoryKernel:
             # Messages after the cut are new client input that hidden history never expands.
             if messages[len(span) :] != kept:
                 raise SummaryError("cut_not_found")
-            instruction = summary_instruction(policy.summary_max_tokens, in_progress)
+            lookup = policy.capture and any(
+                t["function"]["name"] == "openviking_session_history" for t in request.root["tools"]
+            )
+            instruction = summary_instruction(policy.summary_max_tokens, in_progress, lookup)
             limit = policy.summary_max_tokens
             try:
                 response = await summarize(
@@ -920,14 +974,16 @@ class MemoryKernel:
             await self.compaction_failed(request, error.reason)
             return
         except Exception:
-            logger.exception("OpenViking Gateway summary failed")
+            logger.info(
+                "gateway summary failed; using compaction fallback", extra={"degraded": True}
+            )
             request.metrics["compaction_ms"] = round((time.monotonic() - started) * 1000, 2)
             await self.compaction_failed(request, "summary_failed")
             return
         anchor = request.capture_chain[cut]
-        if policy.capture and in_progress:
+        if in_progress:
             # First, so the hint names the session that receives the part being cut.
-            await CapturePipeline(self.store.capture).confirm_cut(request, anchor)
+            await self.capture.save_cut(request, credential, anchor)
         hint = cut_hint(request, credential["user_id"], policy)
         opening = opening_block(request.records, request.chain)
         text = replacement_text(summary, hint, opening, in_progress)

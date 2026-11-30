@@ -14,10 +14,11 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from openviking.concurrency import bounded_map
-from openviking.core.identifiers import validate_user_id
+from openviking.core.identifiers import MAX_IDENTIFIER_LENGTH, validate_user_id
 from openviking.core.namespace import classify_uri, uri_parts
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
+from openviking.observability.log_safety import short_hash
 from openviking.pyagfs.exceptions import AGFSInternalError
 from openviking.server.identity import RequestContext, Role
 from openviking.service.compile_targets import (
@@ -61,6 +62,7 @@ logger = get_logger(__name__)
 
 _ACTIVE_STATUSES = frozenset({"accepted", "pending", "running", "committing"})
 _TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
+_MAX_SOURCE_DIRECTORIES = 100
 
 # Sentinel --skill value that routes a Compile request to in-process memory
 # consolidation instead of the VikingBot agent path. It is not a real Skill URI.
@@ -107,14 +109,13 @@ class CompileInputs(BaseModel):
 
     @model_validator(mode="after")
     def _normalize(self) -> "CompileInputs":
-        sources: list[str] = []
+        sources: dict[str, None] = {}
         for source in self.from_:
             normalized = source.strip().rstrip("/")
             if not normalized:
                 raise ValueError("from must not contain empty values")
-            if normalized not in sources:
-                sources.append(normalized)
-        self.from_ = sources
+            sources[normalized] = None
+        self.from_ = list(sources)
         if self.to is not None:
             self.to = self.to.strip().rstrip("/")
         self.skill = self.skill.strip().rstrip("/")
@@ -224,7 +225,9 @@ class CompileConfigUpdate(CompileCreateRequest):
     auto_update: bool
     update_schedule: UpdateSchedule | None = None
     updated_by: str | None = Field(
-        default=None, description="User credited with this update. Defaults to the requesting user."
+        default=None,
+        max_length=MAX_IDENTIFIER_LENGTH,
+        description="User credited with this update. Defaults to the requesting user.",
     )
 
 
@@ -395,16 +398,28 @@ class CompileAPIClient:
         detail = body.get("detail") if isinstance(body, dict) else None
         error = body.get("error") if isinstance(body, dict) else None
         source = detail if isinstance(detail, dict) else error if isinstance(error, dict) else {}
-        if response.status_code == 424:
+        status = response.status_code
+        runtime_not_found = status == 404 and path in {
+            "/runtime/v1/tasks",
+            "/runtime/v1/tasks/status",
+            "/runtime/v1/tasks/cancel",
+        }
+        if status == 424 or runtime_not_found:
             request_id = (
                 body.get("request_id") if isinstance(body, dict) else None
             ) or headers.get("X-Tt-Logid")
             detail_message = source.get("message") or (detail if isinstance(detail, str) else None)
-            reason = f"HTTP 424 {path}: {detail_message or 'Compile dependency failed'}"
+            default_message = (
+                "Compile Runtime resource not found"
+                if runtime_not_found
+                else "Compile dependency failed"
+            )
+            reason = f"HTTP {status} {path}: {detail_message or default_message}"
             if request_id and str(request_id) not in reason:
                 reason += f" (request_id={request_id})"
+            default_code = "NOT_FOUND" if runtime_not_found else "CompileDependencyFailed"
             raise CompileDependencyFailure(
-                str(source.get("code") or "CompileDependencyFailed"), reason, transient=False
+                str(source.get("code") or default_code), reason, http_status=status
             )
         default_code = "UNAVAILABLE" if response.status_code >= 500 else "INVALID_ARGUMENT"
         code = str(source.get("code") or default_code)
@@ -485,7 +500,7 @@ class CompileService:
             base_url=base_url.rstrip("/"),
             gateway_token=gateway_token,
             http_timeout_seconds=10.0,
-            poll_interval_ms=30000,
+            poll_interval_ms=self._config.poll_interval_ms,
             local=True,
         )
 
@@ -570,8 +585,26 @@ class CompileService:
         record["auto_update"] = auto_update
         record["update_schedule"] = schedule
 
+    @staticmethod
+    def _reject_nul(value: Any) -> None:
+        if isinstance(value, str):
+            if "\x00" in value:
+                raise InvalidArgumentError("PostgreSQL Compile settings cannot contain U+0000")
+        elif isinstance(value, Mapping):
+            for key, item in value.items():
+                CompileService._reject_nul(key)
+                CompileService._reject_nul(item)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                CompileService._reject_nul(item)
+
     async def _settings(
-        self, request: CompileInputs, ctx: RequestContext, owner_user_id: str, compile_name: str
+        self,
+        request: CompileInputs,
+        ctx: RequestContext,
+        owner_user_id: str,
+        compile_name: str,
+        updated_by: str | None = None,
     ) -> dict[str, Any]:
         """Save the caller's executor identity independently of scheduling."""
         if request.is_memory_mode:
@@ -597,6 +630,8 @@ class CompileService:
                 }
             },
         )
+        if getattr(self._require_lifecycle().store, "dialect", None) == "postgresql":
+            self._reject_nul((record, updated_by))
         if private:
             record["execution_context"]["private_args"] = await self._encrypt_private_args(
                 ctx.account_id, private
@@ -607,7 +642,7 @@ class CompileService:
         return record
 
     async def create_compile_task(
-        self, request: CompileCreateRequest, *, ctx: RequestContext
+        self, request: CompileCreateRequest, ctx: RequestContext
     ) -> dict[str, str]:
         """Save configuration and enqueue target tagging without executing Compile or snapshots."""
         lifecycle = self._require_lifecycle()
@@ -622,11 +657,11 @@ class CompileService:
                     ctx.account_id, owner_user_id, compile_name, record, raise_on_error=True
                 )
 
-        await lifecycle.store.create(
+        await lifecycle.create_config(
             ctx.account_id,
             owner_user_id,
+            compile_name,
             record,
-            compile_name=compile_name,
             before_publish=prepare_target_and_schedule,
         )
         return {"compile_name": compile_name}
@@ -634,7 +669,6 @@ class CompileService:
     async def create(
         self,
         request: CompileRequest,
-        *,
         connection: Mapping[str, Any],
         ctx: RequestContext,
         idempotency_key: str | None = None,
@@ -662,10 +696,14 @@ class CompileService:
         owner_user_id = (request.args or {}).get("owner_user_id", ctx.user.user_id)
         if compile_name and locked_record is None:
             lifecycle = self._require_lifecycle()
-            await lifecycle.store.require_config_exists(ctx.account_id, owner_user_id, compile_name)
+            if (
+                await lifecycle.get_config(ctx.account_id, owner_user_id, compile_name, fresh=True)
+                is None
+            ):
+                raise NotFoundError(compile_name, "compile name")
             task = None
             try:
-                async with lifecycle.store.edit(
+                async with lifecycle.edit_config(
                     ctx.account_id, owner_user_id, compile_name
                 ) as record:
                     await lifecycle._fs._ensure_access(record["to"], ctx, action=AclAction.WRITE)
@@ -681,11 +719,12 @@ class CompileService:
             except (AGFSInternalError, ValueError) as exc:
                 if task is None or task.error == ENQUEUE_FAILURE or not _lost_state_lease(exc):
                     raise
-                logger.warning(
-                    "Queued Compile task %s lost the state.json lease for %s",
+                logger.info(
+                    "queued compile task state lease lost; retaining accepted task task_id=%s name_hash=%s error_type=%s",
                     task.task_id,
-                    compile_name,
-                    exc_info=True,
+                    short_hash(str(compile_name)),
+                    type(exc).__name__,
+                    extra={"error_type": type(exc).__name__},
                 )
             return task
         if compile_name:
@@ -747,7 +786,9 @@ class CompileService:
             ctx=ctx,
             idempotency_key=idempotency_key,
             submission_payload=submitted if idempotency_key else None,
-            submission_private_payload={} if compile_name else None,
+            submission_private_payload=submitted_private
+            if idempotency_key or compile_name
+            else None,
             on_task_created=record_created if compile_name else None,
             retry_enqueue=trigger == "scheduled",
         )
@@ -762,9 +803,13 @@ class CompileService:
         task: TaskRecord,
         snapshot: ExternalTaskSnapshot,
     ) -> ExternalTaskSnapshot:
-        """Return the finalized snapshot; Runtime archival errors only produce a warning."""
+        """Finalize local output and skip archival after a Runtime session 404."""
         session_id = task.auth.get("external_task_id")
-        if session_id and snapshot.status in _TERMINAL_STATUSES:
+        if (
+            session_id
+            and snapshot.status in _TERMINAL_STATUSES
+            and task.meta.get("compile_runtime_http_status") != 404
+        ):
             try:
                 await self._client().archive(
                     session_id,
@@ -777,7 +822,12 @@ class CompileService:
                     ),
                 )
             except ExternalTaskError as exc:
-                logger.warning("Failed to archive Compile session %s: %s", session_id, exc.code)
+                logger.info(
+                    "compile session archive failed session_hash=%s error_code=%s",
+                    short_hash(str(session_id)),
+                    exc.code,
+                    extra={"degraded": True},
+                )
         if self._lifecycle is None:
             return snapshot
         return await self._lifecycle.on_finish(task, snapshot)
@@ -914,14 +964,13 @@ class CompileService:
         self,
         compile_name: str,
         ctx: RequestContext,
-        *,
         action: AclAction | None = AclAction.READ,
         owner_user_id: str | None = None,
     ) -> dict[str, Any]:
         """Load the selected owner's config. An action of None checks ownership scope only."""
         validate_compile_name(compile_name)
         lifecycle = self._require_lifecycle()
-        record = await lifecycle.store.get(
+        record = await lifecycle.get_config(
             ctx.account_id,
             ctx.user.user_id if owner_user_id is None else owner_user_id,
             compile_name,
@@ -989,10 +1038,14 @@ class CompileService:
                 "args": args,
             }
         )
-        replacement = await self._settings(inputs, ctx, owner_user_id, body.compile_name)
+        replacement = await self._settings(
+            inputs, ctx, owner_user_id, body.compile_name, updated_by=body.updated_by
+        )
         await self._fs.ensure_compile_target(replacement["to"], ctx)
         lifecycle = self._require_lifecycle()
-        async with lifecycle.store.edit(ctx.account_id, owner_user_id, body.compile_name) as record:
+        async with lifecycle.edit_config(
+            ctx.account_id, owner_user_id, body.compile_name
+        ) as record:
             await lifecycle._fs._ensure_access(record["to"], ctx, action=AclAction.WRITE)
             replacement = deepcopy(replacement)
             replacement["updated_by"] = (
@@ -1051,7 +1104,6 @@ class CompileService:
     async def list_configs(
         self,
         ctx: RequestContext,
-        *,
         limit: int,
         cursor: str | None,
         scope: str = "user",
@@ -1071,11 +1123,12 @@ class CompileService:
                 raise InvalidArgumentError("Account Compile cursor must include an owner")
         lifecycle = self._require_lifecycle()
         items = []
-        async for name, record in lifecycle.store.iter_records(
+        async for _, name, record in lifecycle.store.list_configs(
             ctx.account_id,
             user_id=ctx.user.user_id if scope == "user" else None,
             cursor=cursor,
             compile_name=compile_name,
+            limit=limit + 1,
         ):
             context = record["execution_context"]
             items.append(
@@ -1105,7 +1158,7 @@ class CompileService:
         }
 
     async def list_runs(
-        self, compile_name: str, ctx: RequestContext, *, limit: int, cursor: str | None
+        self, compile_name: str, ctx: RequestContext, limit: int, cursor: str | None
     ) -> dict[str, Any]:
         """Page the caller's run history."""
         runs = await self._require_lifecycle().store.list_runs(
@@ -1116,7 +1169,7 @@ class CompileService:
 
     async def get_run(self, compile_name: str, task_id: str, ctx: RequestContext) -> dict[str, Any]:
         """Return the caller's frozen run, raising NotFoundError when the run is absent."""
-        run = await self._require_lifecycle().store.get_run(
+        run = await self._require_lifecycle().get_run(
             ctx.account_id, ctx.user.user_id, compile_name, task_id
         )
         if run is None:
@@ -1213,11 +1266,21 @@ class CompileService:
     ) -> CompileInputs | CompileRequest:
         """Validate inputs for new admissions without revalidating recovered submissions."""
         request = self._normalize_request_uris(request, ctx)
+        if len(request.from_) > _MAX_SOURCE_DIRECTORIES:
+            raise InvalidArgumentError(
+                f"Compile --from supports at most {_MAX_SOURCE_DIRECTORIES} distinct source directories. "
+                "Move the source directories into the same folder and use that folder's URI for --from."
+            )
         assert request.to is not None
         parts = uri_parts(request.to)
         if parts[:1] == ["user"] and parts[2:4] == ["memories", "experiences"]:
             raise InvalidArgumentError(
                 "Compile target must not be inside the user memories/experiences subtree"
+            )
+        if {"viking://resources", "viking://user"}.intersection(request.from_):
+            raise InvalidArgumentError(
+                "Compile --from rejects viking://resources and viking://user. Use a "
+                "subdirectory such as viking://resources/test or viking://user/default/resources."
             )
         for uri in request.from_:
             try:

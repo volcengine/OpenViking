@@ -112,7 +112,12 @@ export function CompileScheduleTarget({
     ? `${String(schedule.hour).padStart(2, '0')}:${String(schedule.minute).padStart(2, '0')}`
     : ''
   const nextRun = target.next_run_at ? new Date(target.next_run_at) : null
-  const validNextRun = nextRun && !Number.isNaN(nextRun.getTime())
+  const validNextRun =
+    target.auto_update && nextRun && !Number.isNaN(nextRun.getTime())
+  const lastRun =
+    target.last_run_time == null ? null : new Date(target.last_run_time * 1000)
+  const formatTime = (value: Date) =>
+    value.toLocaleString(i18n.language, { timeZone: SCHEDULE_TIME_ZONE })
 
   return (
     <li
@@ -212,15 +217,29 @@ export function CompileScheduleTarget({
           <dd>
             {validNextRun ? (
               <time dateTime={nextRun.toISOString()}>
-                {nextRun.toLocaleString(i18n.language, {
-                  timeZone: SCHEDULE_TIME_ZONE,
-                })}
+                {formatTime(nextRun)}
               </time>
             ) : (
               t('schedule.notScheduled')
             )}
           </dd>
         </div>
+        {target.last_run_time !== undefined && (
+          <div className="space-y-1">
+            <dt className="text-xs text-muted-foreground">
+              {t('schedule.lastRun')}
+            </dt>
+            <dd>
+              {lastRun && !Number.isNaN(lastRun.getTime()) ? (
+                <time dateTime={lastRun.toISOString()}>
+                  {formatTime(lastRun)}
+                </time>
+              ) : (
+                t('schedule.neverRun')
+              )}
+            </dd>
+          </div>
+        )}
         {target.running !== undefined && (
           <div className="space-y-1">
             <dt className="text-xs text-muted-foreground">

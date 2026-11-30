@@ -100,11 +100,11 @@ it('keeps gateway management in its Root group and highlights every gateway subp
   )
 })
 
-it('keeps membership and Root credential entries out of unauthenticated development', () => {
+it('only shows Gateway management in local development', () => {
   render(
     <SidebarProvider>
       <StudioManagementNavigation
-        pathname="/admin/configuration/server"
+        pathname="/admin/gateway"
         isRoot
         showRootConfiguration={false}
         showGateway
@@ -113,7 +113,7 @@ it('keeps membership and Root credential entries out of unauthenticated developm
     </SidebarProvider>,
   )
   expect(screen.queryByRole('link', { name: 'Model configuration' })).toBeNull()
-  expect(screen.queryByRole('link', { name: /Gateway.*Beta/ })).toBeNull()
+  expect(screen.getByRole('link', { name: /Gateway.*Beta/ })).toBeTruthy()
   expect(screen.queryByRole('link', { name: 'User & API Keys' })).toBeNull()
 })
 

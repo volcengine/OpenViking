@@ -1,5 +1,11 @@
 import { NewCompile } from '#/features/workbench/compile/new'
+import { isCompileName } from '#/features/workbench/compile/lib/api'
 import { createFileRoute } from '@tanstack/react-router'
+
+function resolveCompileName(search: Record<string, unknown>) {
+  const value = search.name ?? search.compileName
+  return typeof value === 'string' && isCompileName(value) ? value : undefined
+}
 
 export const Route = createFileRoute('/compile/new')({
   validateSearch: (
@@ -10,11 +16,7 @@ export const Route = createFileRoute('/compile/new')({
     target?: string
     compileName?: string
   } => ({
-    compileName:
-      typeof s.compileName === 'string' &&
-      /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/.test(s.compileName)
-        ? s.compileName
-        : undefined,
+    compileName: resolveCompileName(s),
     target:
       typeof s.target === 'string' && s.target.startsWith('viking://')
         ? s.target

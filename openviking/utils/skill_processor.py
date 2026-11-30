@@ -13,7 +13,7 @@ import shutil
 import tempfile
 import time
 import zipfile
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+from collections.abc import AsyncIterator, Iterable
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,10 +23,14 @@ from urllib.parse import unquote
 
 import yaml
 
-from openviking.config.vlm import VLMHandle, VLMResolver
+from openviking.config.vlm import VLMResolver
 from openviking.core.mcp_converter import is_mcp_format, mcp_to_skill
 from openviking.core.namespace import canonical_user_root
 from openviking.core.skill_loader import SkillLoader
+from openviking.observability.reporting.token_sources import (
+    bind_dashboard_token_source_type,
+    get_dashboard_token_source_type,
+)
 from openviking.privacy.models import UserPrivacyConfigVersion
 from openviking.privacy.reference import parse_privacy_field_reference
 from openviking.privacy.rules import PrivacyMatch, find_privacy_matches
@@ -259,16 +263,12 @@ class SkillProcessor:
                         change_reason=privacy_change_reason,
                     )
                 )
-            skill_abstract = self._build_skill_abstract(skill_dict)
-
             write_start = time.perf_counter()
             await run_to_completion(
                 lambda: self._write_skill_content(
                     viking_fs=viking_fs,
                     skill_dict=skill_dict,
                     skill_dir_uri=skill_dir_uri,
-                    abstract=skill_abstract,
-                    overview=skill_dict.get("content", ""),
                     ctx=ctx,
                     lease_ref=lease,
                 )
@@ -312,6 +312,7 @@ class SkillProcessor:
                 request_id=request_id,
                 before_hash=before_hash,
                 after_hash=after_hash,
+                lease_ref=lease_ref,
             )
             result.update(
                 {
@@ -571,13 +572,14 @@ class SkillProcessor:
                         content, ctx=ctx, uri=skill_uri, settings=settings
                     )
                 ).content
-            extraction = await extract_skill_privacy_values(
-                skill_name=skill_dict["name"],
-                skill_description=skill_dict.get("description", ""),
-                content=protected_content,
-                vlm=await self._vlm_resolver.get_vlm(ctx.account_id),
-                settings=settings,
-            )
+            with bind_dashboard_token_source_type(get_dashboard_token_source_type() or "add_skill"):
+                extraction = await extract_skill_privacy_values(
+                    skill_name=skill_dict["name"],
+                    skill_description=skill_dict.get("description", ""),
+                    content=protected_content,
+                    vlm=await self._vlm_resolver.get_vlm(ctx.account_id),
+                    settings=settings,
+                )
             matches = await asyncio.to_thread(
                 find_skill_privacy_matches, content, extraction.values.values()
             )
@@ -763,49 +765,19 @@ class SkillProcessor:
             change_reason="auto-extracted from add_skill",
         )
 
-    async def _generate_overview(self, skill_dict: Dict[str, Any], vlm: VLMHandle) -> str:
-        """Generate L1 overview using VLM."""
-        from openviking.prompts import render_prompt
-
-        prompt = render_prompt(
-            "skill.overview_generation",
-            {
-                "skill_name": skill_dict["name"],
-                "skill_description": skill_dict.get("description", ""),
-                "skill_content": skill_dict.get("content", ""),
-            },
-        )
-        return await vlm.get_completion_async(prompt)
-
     async def _write_skill_content(
         self,
         viking_fs: VikingFS,
         skill_dict: Dict[str, Any],
         skill_dir_uri: str,
-        abstract: str,
-        overview: str,
         ctx: RequestContext,
         lease_ref: Dict[str, Any],
-    ):
-        """Write main skill content to VikingFS."""
-        from openviking.storage.abstract_overview import write_abstract_overview
-
-        skill_md_uri = f"{skill_dir_uri}/SKILL.md"
-        serialized = SkillLoader.to_skill_md(skill_dict)
+    ) -> None:
         await viking_fs.write_file(
-            skill_md_uri,
-            serialized,
+            f"{skill_dir_uri}/SKILL.md",
+            SkillLoader.to_skill_md(skill_dict),
             ctx=ctx,
             lease_ref=lease_ref,
-        )
-        await write_abstract_overview(
-            viking_fs=viking_fs,
-            dir_uri=skill_dir_uri,
-            abstract=abstract,
-            overview=overview,
-            ctx=ctx,
-            lock=lease_ref,
-            metadata={"generated_by": {"component": "SkillProcessor", "trigger": "skill_ingest"}},
         )
 
     async def _write_auxiliary_files(

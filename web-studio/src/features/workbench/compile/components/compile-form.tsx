@@ -25,6 +25,7 @@ import {
   createCompile,
   fetchCompileConfig,
   fetchCompileTask,
+  isCompileName,
   lookupSubmission,
   saveCompileSchedule,
   updateCompileConfig,
@@ -58,6 +59,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '#/shared/ui/dialog'
+import { Input } from '#/shared/ui/input'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '#/shared/ui/sheet'
 import { Textarea } from '#/shared/ui/textarea'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -107,6 +109,7 @@ export function CompileForm({
   const configId = compileName ?? target
   const queryClient = useQueryClient()
   const [autoUpdate, setAutoUpdate] = useState(false)
+  const [planName, setPlanName] = useState('')
   const [schedule, setSchedule] = useState<UpdateSchedule>(defaultSchedule)
   const config = useQuery({
     queryKey: ['compile-config', identityScopeKey, configId],
@@ -237,6 +240,14 @@ export function CompileForm({
         ? t('invalidUri')
         : '',
     to: targetError(draft.to.trim()) ? t(targetError(draft.to.trim())!) : '',
+    name:
+      configId || !autoUpdate
+        ? ''
+        : !planName.trim()
+          ? t('schedule.nameRequired')
+          : !isCompileName(planName.trim())
+            ? t('schedule.nameInvalid')
+            : '',
     args: (() => {
       try {
         const parsed = parseArgs(args)
@@ -419,7 +430,7 @@ export function CompileForm({
         await finish(
           await saveCompileSchedule(
             request(),
-            `compile-${id}`,
+            planName.trim(),
             `${Date.now()}:${id}`,
             controller.signal,
           ),
@@ -725,6 +736,35 @@ export function CompileForm({
             onEnabled={setAutoUpdate}
             onChange={setSchedule}
           />
+          {autoUpdate && !configId && (
+            <section className="space-y-2">
+              <label
+                htmlFor="compile-name"
+                className="block text-sm font-medium"
+              >
+                {t('schedule.name')}
+              </label>
+              <Input
+                id="compile-name"
+                value={planName}
+                maxLength={64}
+                aria-invalid={attempted && !!fieldErrors.name}
+                aria-describedby={
+                  attempted && fieldErrors.name
+                    ? 'error-name'
+                    : 'compile-name-hint'
+                }
+                onChange={(event) => setPlanName(event.target.value)}
+              />
+              <p
+                id="compile-name-hint"
+                className="text-xs text-muted-foreground"
+              >
+                {t('schedule.nameHint')}
+              </p>
+              {fieldError('name')}
+            </section>
+          )}
           {!configId && (
             <details id="compile-advanced" className="border-t pt-4">
               <summary className="cursor-pointer rounded text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">
@@ -790,6 +830,7 @@ export function CompileForm({
                   disabled={busy || uncertain}
                   onClick={() => {
                     setAutoUpdate(false)
+                    setPlanName('')
                     setSchedule(defaultSchedule)
                     setDraftStarted(true)
                     setDraft(empty)

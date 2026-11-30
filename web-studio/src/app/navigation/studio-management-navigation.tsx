@@ -86,7 +86,7 @@ export function StudioManagementNavigation({
     {
       label: 'adminNavigation.services',
       items: [
-        ...(isRoot && !gatewayOnly
+        ...(isRoot && !gatewayOnly && !developmentMode
           ? ([
               {
                 to: '/admin/vikingbot',
@@ -133,7 +133,8 @@ export function StudioManagementNavigation({
     {
       label: 'adminNavigation.extensions',
       items: [
-        ...(showGateway && (showRootConfiguration || gatewayOnly)
+        ...(showGateway &&
+        (showRootConfiguration || gatewayOnly || developmentMode)
           ? ([
               {
                 to: '/admin/gateway',

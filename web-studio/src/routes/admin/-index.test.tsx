@@ -25,9 +25,9 @@ it('opens the dashboard directly instead of an empty landing page', async () => 
   expect(screen.getByText('/admin/dashboard')).toBeTruthy()
 })
 
-it('opens server configuration in local development without unavailable membership APIs', async () => {
+it('opens Gateway management in local development without unavailable Admin APIs', async () => {
   state.mode = 'dev'
   const Index = Route.options.component as ComponentType
   render(<Index />)
-  expect(screen.getByText('/admin/configuration/server')).toBeTruthy()
+  expect(screen.getByText('/admin/gateway')).toBeTruthy()
 })

@@ -29,7 +29,10 @@ const api = vi.hoisted(() => ({
   })),
   navigate: vi.fn(),
 }))
-vi.mock('#/features/workbench/compile/lib/api', () => api)
+vi.mock('#/features/workbench/compile/lib/api', async (original) => ({
+  ...(await original<object>()),
+  ...api,
+}))
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => api.navigate,
   useBlocker: () => {},
@@ -275,6 +278,9 @@ it('saves a weekly plan without navigating to a task or leaving a submission rec
   api.saveCompileSchedule.mockResolvedValueOnce({ compile_name: 'weekly-plan' })
   const page = mountRestoredDraft()
   fireEvent.click(page.getByRole('checkbox', { name: 'schedule.enabled' }))
+  fireEvent.change(page.getByLabelText('schedule.name'), {
+    target: { value: '每周计划' },
+  })
   await choose(
     page.getByRole('combobox', { name: 'schedule.frequency' }),
     'schedule.weekly',
@@ -296,6 +302,7 @@ it('saves a weekly plan without navigating to a task or leaving a submission rec
     auto_update: true,
     update_schedule: configuredTarget.update_schedule,
   })
+  expect(api.saveCompileSchedule.mock.calls[0][1]).toBe('每周计划')
   expect(api.createCompile).not.toHaveBeenCalled()
   expect(sessionStorage.getItem(storageKey)).toBeNull()
 })
@@ -306,6 +313,9 @@ it('keeps a failed plan save retryable without task submission recovery', async 
     .mockResolvedValueOnce(configuredTarget)
   const page = mountRestoredDraft()
   fireEvent.click(page.getByRole('checkbox', { name: 'schedule.enabled' }))
+  fireEvent.change(page.getByLabelText('schedule.name'), {
+    target: { value: 'weekly-plan' },
+  })
   page.submit()
   await waitFor(() => expect(page.getByRole('alert')).toBeTruthy())
   expect(sessionStorage.getItem(storageKey)).toBeNull()
