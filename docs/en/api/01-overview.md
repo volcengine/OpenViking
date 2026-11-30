@@ -503,6 +503,7 @@ This catalog follows the routes actually mounted by the server. Each group headi
 | POST | `/api/v1/pack/import` | Import an `.ovpack` |
 | POST | `/api/v1/pack/backup` | Back up public scopes |
 | POST | `/api/v1/pack/restore` | Restore a backup package |
+| GET | `/api/v1/pack/download/{task_id}` | Download the `.ovpack` from an asynchronous export or backup |
 
 ### [Background Tasks](17-tasks.md), [Runtime Observer](18-observer.md), and [Metrics](09-metrics.md)
 

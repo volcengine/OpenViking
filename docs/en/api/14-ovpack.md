@@ -474,6 +474,24 @@ ov restore ./backups/openviking.ovpack --on-conflict overwrite --vector-mode req
 
 ---
 
+### Download an asynchronous export or backup
+
+After an asynchronous export or backup succeeds, use `download_path` from the task result to download the `.ovpack`. The `task_id` identifies the export or backup task. Authenticate as the same identity that submitted the task. Downloading an account backup also requires the `ROOT` or `ADMIN` role. The archive is retained for 24 hours after the task completes.
+
+```http
+GET /api/v1/pack/download/{task_id}
+```
+
+```bash
+curl -f http://localhost:1933/api/v1/pack/download/ceee086a-542a-4e03-90d7-3381d872d249 \
+  -H 'X-API-Key: your-key' \
+  --output backup.ovpack
+```
+
+A successful response returns HTTP `200` and streams `application/zip` bytes. `Content-Disposition` provides the file name, and `Content-Length` provides the file size. An unfinished task returns `412`. A missing task, a task owned by another identity, or an expired archive returns `404`.
+
+---
+
 ## Related Documentation
 
 - [OVPack Guide](../guides/09-ovpack.md) - format, migration, and workflows

@@ -458,6 +458,24 @@ ov restore ./backups/openviking.ovpack --on-conflict overwrite --vector-mode req
 
 ---
 
+### 下载异步导出或备份文件
+
+异步导出或备份成功后，使用任务结果中的 `download_path` 下载 `.ovpack`。`task_id` 是导出或备份任务的 ID，下载时使用提交该任务的身份鉴权。下载账号备份还要求 `ROOT` 或 `ADMIN` 角色。文件从任务完成起保留 24 小时。
+
+```http
+GET /api/v1/pack/download/{task_id}
+```
+
+```bash
+curl -f http://localhost:1933/api/v1/pack/download/ceee086a-542a-4e03-90d7-3381d872d249 \
+  -H 'X-API-Key: your-key' \
+  --output backup.ovpack
+```
+
+成功时返回 HTTP `200` 和 `application/zip` 字节流。`Content-Disposition` 提供文件名，`Content-Length` 提供文件大小。任务尚未完成时返回 `412`。任务不存在、属于其他身份或产物已过期时返回 `404`。
+
+---
+
 ## 相关文档
 
 - [OVPack 指南](../guides/09-ovpack.md) - 格式、迁移和操作流程
