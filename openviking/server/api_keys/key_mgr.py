@@ -6,7 +6,7 @@ import base64
 import hashlib
 import hmac
 import secrets
-from typing import Optional, Tuple, TypeGuard
+from typing import TYPE_CHECKING, Optional, Tuple, TypeGuard
 
 from typing_extensions import deprecated
 
@@ -23,6 +23,9 @@ from openviking_cli.exceptions import (
     PermissionDeniedError,
     UnauthenticatedError,
 )
+
+if TYPE_CHECKING:
+    from openviking.privacy.data_policy import UserDataPolicyService
 
 
 def _encode_segment(data: str) -> str:
@@ -88,6 +91,11 @@ class APIKeyManager:
         self._store = store
         self._root_api_key = root_key
         self._issue_user_keys = issue_user_keys
+        self._data_policies: UserDataPolicyService | None = None
+
+    def bind_data_policy_service(self, service: "UserDataPolicyService") -> None:
+        self._data_policies = service
+        service.bind_account_store(self._store)
 
     def require_writable(self) -> None:
         """Reject management writes before handlers acquire filesystem leases."""
@@ -199,8 +207,12 @@ class APIKeyManager:
         return key
 
     async def delete_account(self, account_id: str) -> None:
-        await self._store.delete_account(account_id)
-        _report_registry_change("space_change", account_id, "", "deleted")
+        try:
+            await self._store.delete_account(account_id)
+            _report_registry_change("space_change", account_id, "", "deleted")
+        finally:
+            if self._data_policies is not None:
+                self._data_policies.invalidate_account(account_id)
 
     async def register_user(
         self,
@@ -298,7 +310,14 @@ class APIKeyManager:
         return await self._store.replace_deletion_task(account_id, user_id, **owner)
 
     async def finish_deletion(self, account_id, user_id, task_id):
-        return await self._store.finish_deletion(account_id, user_id, task_id)
+        try:
+            return await self._store.finish_deletion(account_id, user_id, task_id)
+        finally:
+            if self._data_policies is not None:
+                if user_id is None:
+                    self._data_policies.invalidate_account(account_id)
+                else:
+                    self._data_policies.invalidate_user(account_id, user_id)
 
     async def get_deletion(self, account_id, user_id=None):
         return await self._store.get_deletion(account_id, user_id)
@@ -313,13 +332,23 @@ class APIKeyManager:
         return await self._store.get_frozen_files(account_id, user_id)
 
     async def list_frozen_files(self, account_id: str) -> dict[str, tuple[str, ...]]:
-        return await self._store.list_frozen_files(account_id)
+        return {
+            owner: paths
+            for owner, paths in (await self._store.list_frozen_files(account_id)).items()
+            if paths
+        }
 
     async def set_frozen_file(
         self, account_id: str, user_id: str, path: str, frozen: bool
     ) -> tuple[str, ...]:
         self.require_writable()
-        return await self._store.set_frozen_file(account_id, user_id, path, frozen)
+        if self._data_policies is not None:
+            self._data_policies.invalidate_frozen(account_id, user_id)
+        try:
+            return await self._store.set_frozen_file(account_id, user_id, path, frozen)
+        finally:
+            if self._data_policies is not None:
+                self._data_policies.invalidate_frozen(account_id, user_id)
 
     async def get_user(self, account_id, user_id):
         return await self._store.get_user(account_id, user_id)

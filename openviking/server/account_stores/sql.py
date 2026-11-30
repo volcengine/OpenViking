@@ -13,7 +13,6 @@ import secrets
 from contextlib import asynccontextmanager
 from datetime import timezone
 from functools import lru_cache
-from time import monotonic
 from typing import AsyncGenerator
 from uuid import uuid4
 
@@ -36,7 +35,6 @@ from openviking.server.account_stores.models import (
     AccountSummary,
     AuthSnapshot,
     DeletionRecord,
-    EmptyFrozenFileCache,
     GroupSummary,
     UsersPage,
     UserSummary,
@@ -255,7 +253,6 @@ class SQLAccountStore(AccountStore):
         self._sql_lease = False
         self._engine: AsyncEngine | None = None
         self._sessions: async_sessionmaker[AsyncSession] | None = None
-        self._empty_frozen_files = EmptyFrozenFileCache()
 
     @staticmethod
     def _validate_credential_storage(mode: object) -> str:
@@ -403,7 +400,6 @@ class SQLAccountStore(AccountStore):
         self._sessions = sessions
 
     async def close(self) -> None:
-        self._empty_frozen_files.clear()
 
         async def cleanup() -> None:
             if self._engine is not None:
@@ -510,9 +506,6 @@ class SQLAccountStore(AccountStore):
         return self._account_summary(*row) if row else None
 
     async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
-        if self._empty_frozen_files.contains(account_id, user_id):
-            return ()
-        started_at, revision = monotonic(), self._empty_frozen_files.revision
         async with self._session_factory() as session:
             value = await session.scalar(
                 select(User.frozen_files)
@@ -530,8 +523,6 @@ class SQLAccountStore(AccountStore):
                 )
             )
         paths = validate_frozen_files(json.loads(value) if value is not None else [], user_id)
-        if not paths:
-            self._empty_frozen_files.remember(account_id, user_id, started_at, revision)
         return paths
 
     async def list_frozen_files(self, account_id: str) -> dict[str, tuple[str, ...]]:
@@ -549,48 +540,40 @@ class SQLAccountStore(AccountStore):
                     .where(
                         Account.service_name == self._service_name,
                         Account.account_id == account_id,
-                        User.frozen_files.is_not(None),
                     )
                 )
             ).all()
         return {
-            user_id: paths
+            user_id: validate_frozen_files(json.loads(value) if value is not None else [], user_id)
             for user_id, value in rows
-            if (paths := validate_frozen_files(json.loads(value), user_id))
         }
 
     async def set_frozen_file(
         self, account_id: str, user_id: str, path: str, frozen: bool
     ) -> tuple[str, ...]:
         uri = frozen_file_uri(user_id, path)
-        self._empty_frozen_files.invalidate(account_id, user_id)
-        try:
-            async with self._transaction() as session:
-                account = await session.scalar(
-                    select(Account)
-                    .where(
-                        Account.service_name == self._service_name, Account.account_id == account_id
-                    )
-                    .with_for_update(read=True)
-                )
-                if account is None:
-                    raise NotFoundError(account_id, "account")
-                self._require_active(account)
-                user = await self._lock_user(session, account, user_id)
-                if frozen:
-                    self._require_active(user)
-                    if user.role != Role.USER:
-                        raise PermissionDeniedError("Frozen files require a USER target")
-                await session.refresh(user, ["frozen_files"])
-                paths = update_frozen_files(
-                    json.loads(user.frozen_files) if user.frozen_files is not None else [],
-                    user_id,
-                    uri,
-                    frozen,
-                )
-                user.frozen_files = json.dumps(paths) if paths else None
-        finally:
-            self._empty_frozen_files.invalidate(account_id, user_id)
+        async with self._transaction() as session:
+            account = await session.scalar(
+                select(Account)
+                .where(Account.service_name == self._service_name, Account.account_id == account_id)
+                .with_for_update(read=True)
+            )
+            if account is None:
+                raise NotFoundError(account_id, "account")
+            self._require_active(account)
+            user = await self._lock_user(session, account, user_id)
+            if frozen:
+                self._require_active(user)
+                if user.role != Role.USER:
+                    raise PermissionDeniedError("Frozen files require a USER target")
+            await session.refresh(user, ["frozen_files"])
+            paths = update_frozen_files(
+                json.loads(user.frozen_files) if user.frozen_files is not None else [],
+                user_id,
+                uri,
+                frozen,
+            )
+            user.frozen_files = json.dumps(paths) if paths else None
         return paths
 
     async def get_user(self, account_id: str, user_id: str) -> UserSummary | None:

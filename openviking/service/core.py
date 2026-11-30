@@ -618,9 +618,9 @@ class OpenVikingService:
         """Bind account capabilities without taking ownership of the auth plugin."""
         from openviking.ttl.wiring import build_ttl_adapter, install_ttl_hook, set_ttl_adapter
 
-        self._viking_fs.set_frozen_file_reader(
-            getattr(manager, "get_frozen_files", None), getattr(manager, "list_frozen_files", None)
-        )
+        if manager is not None:
+            assert self._privacy_config_service is not None
+            manager.bind_data_policy_service(self._privacy_config_service.data_policies)
         self._compile_service.lifecycle.resolve_groups = (
             manager.get_user_group_ids if manager is not None else None
         )
@@ -657,7 +657,8 @@ class OpenVikingService:
             self._compile_scheduler.set_identity_resolver(None, None)
         if self._viking_fs is not None:
             self._viking_fs.set_deletion_guard(None)
-            self._viking_fs.set_frozen_file_reader(None)
+            if self._privacy_config_service is not None:
+                self._privacy_config_service.data_policies.bind_account_store(None)
         get_task_tracker().set_deletion_guard(None)
         if self._watch_manager is not None:
             self._watch_manager.set_deletion_guard(None)
@@ -772,7 +773,7 @@ class OpenVikingService:
                 user_count,
             )
         self._privacy_config_service = UserPrivacyConfigService(self._viking_fs)
-        self._viking_fs.set_global_policy_service(self._privacy_config_service.global_policies)
+        self._viking_fs.set_data_policy_service(self._privacy_config_service.data_policies)
         self._privacy_sanitizer = PrivacySanitizer(self._privacy_config_service)
         self._viking_fs.set_privacy_sanitizer(self._privacy_sanitizer)
         self._resource_processor.set_privacy_sanitizer(self._privacy_sanitizer)

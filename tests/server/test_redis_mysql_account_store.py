@@ -359,7 +359,7 @@ async def test_main_batch_membership_and_conditional_key_rotation_invalidate_sna
     assert (await snapshot(reader, "new-key"))["user_id"] == "alice"
 
 
-async def test_frozen_cache_and_invalidation_are_per_user(backend, monkeypatch):
+async def test_frozen_metadata_reads_use_authoritative_user_rows(backend, monkeypatch):
     reader, writer = backend.reader, backend.writer
     await writer.create_user_with_api_key("acme", "bob", "user", "bob-key")
     for user_id in ("alice", "bob"):
@@ -377,12 +377,12 @@ async def test_frozen_cache_and_invalidation_are_per_user(backend, monkeypatch):
             assert await reader.get_frozen_files("acme", user_id) == (
                 f"viking://user/{user_id}/resources/a.md",
             )
-    assert loads == ["alice", "bob"]
+    assert loads == ["alice", "bob", "alice", "bob"]
     await writer.set_frozen_file("acme", "bob", "resources/b.md", True)
     assert await reader.get_frozen_files("acme", "alice") == ("viking://user/alice/resources/a.md",)
-    assert loads == ["alice", "bob"]
+    assert loads == ["alice", "bob", "alice", "bob", "alice"]
     assert await reader.get_frozen_files("acme", "bob") == (
         "viking://user/bob/resources/a.md",
         "viking://user/bob/resources/b.md",
     )
-    assert loads == ["alice", "bob", "bob"]
+    assert loads == ["alice", "bob", "alice", "bob", "alice", "bob"]

@@ -10,7 +10,6 @@ import hmac
 import json
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from datetime import datetime, timezone
-from time import monotonic
 from typing import Dict, Optional
 
 from argon2 import PasswordHasher
@@ -26,7 +25,6 @@ from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
     AccountSummary,
     DeletionRecord,
-    EmptyFrozenFileCache,
     GroupSummary,
     UsersPage,
     UserSummary,
@@ -62,8 +60,6 @@ logger = get_logger(__name__)
 
 ACCOUNTS_PATH = "/local/_system/accounts.json"
 USERS_PATH_TEMPLATE = "/local/{account_id}/_system/users.json"
-FROZEN_FILES_ROOT_TEMPLATE = "/local/_system/frozen_files/{account_id}"
-FROZEN_FILES_PATH_TEMPLATE = FROZEN_FILES_ROOT_TEMPLATE + "/{user_id}/files.json"
 GROUPS_PATH_TEMPLATE = "/local/{account_id}/_system/groups.json"
 _MAX_FILE_ACCOUNT_ID_BYTES = 255
 
@@ -155,7 +151,6 @@ class FileStore(AccountStore):
         # File locks remain responsible for inter-instance coordination.
         self._mutation_lock = AsyncSemaphore(1)
         self._deletion_lock = AsyncSemaphore(1)
-        self._empty_frozen_files = EmptyFrozenFileCache()
 
     @property
     def read_only(self) -> bool:
@@ -234,7 +229,6 @@ class FileStore(AccountStore):
         )
 
     async def close(self) -> None:
-        self._empty_frozen_files.clear()
         if self._watch_task is None:
             return
         self._watch_task.cancel()
@@ -1294,9 +1288,7 @@ class FileStore(AccountStore):
         fs_ctx["lease_ref"] = ref
         return fs_ctx
 
-    async def _write_json(
-        self, path: str, data: dict | list[str], lease_ref: object | None = None
-    ) -> None:
+    async def _write_json(self, path: str, data: dict, lease_ref: object | None = None) -> None:
         """Write a JSON file to AGFS with encryption support."""
         self._require_writable()
         content = json.dumps(data, ensure_ascii=False, indent=2)
@@ -1364,14 +1356,14 @@ class FileStore(AccountStore):
                 uri=ACCOUNTS_PATH,
                 conflict_type="account_registry_busy",
             ) from exc
-        frozen_guards = AsyncExitStack()
+        user_guards = AsyncExitStack()
         try:
             data = await self._read_accounts_for_update()
             accounts = data.setdefault("accounts", {})
             for account_id in reject_existing_account_ids or set():
                 if account_id in accounts:
                     raise AlreadyExistsError(account_id, "account")
-            frozen_leases = {}
+            user_leases = {}
             guarded_accounts = set(delete_account_ids or set())
             guarded_accounts.update(
                 account_id
@@ -1381,9 +1373,11 @@ class FileStore(AccountStore):
                 and accounts[account_id].get("deletion") != self._accounts[account_id].deletion
             )
             for account_id in sorted(guarded_accounts):
-                frozen_leases[account_id] = await frozen_guards.enter_async_context(
-                    self._frozen_file_lock(account_id)
-                )
+                path = USERS_PATH_TEMPLATE.format(account_id=account_id)
+                if await self._read_json(path) is not None:
+                    user_leases[account_id] = await user_guards.enter_async_context(
+                        self._users_registry_lock(account_id)
+                    )
             created_account_ids = set()
             for account_id in updated_account_ids or set():
                 info = self._accounts.get(account_id)
@@ -1399,16 +1393,17 @@ class FileStore(AccountStore):
             for account_id in delete_account_ids or set():
                 accounts.pop(account_id, None)
             for account_id in delete_account_ids or set():
-                path, frozen_lease = frozen_leases[account_id]
-                with suppress(AGFSNotFoundError):
-                    await self._async_agfs.rm(
-                        path, recursive=True, fs_ctx=self._fs_ctx_with_lease(path, frozen_lease)
-                    )
+                if account_id in user_leases:
+                    path, user_lease = user_leases[account_id]
+                    with suppress(AGFSNotFoundError):
+                        await self._async_agfs.rm(
+                            path, fs_ctx=self._fs_ctx_with_lease(path, user_lease)
+                        )
             await self._write_json(ACCOUNTS_PATH, data, lease_ref=lease)
             return created_account_ids
         finally:
             try:
-                await frozen_guards.aclose()
+                await user_guards.aclose()
             finally:
                 await self._async_agfs.pathlock_release(lease)
 
@@ -1422,7 +1417,8 @@ class FileStore(AccountStore):
         replace_existing: bool = False,
         expected_api_keys: dict[str, str] | None = None,
         lease_ref: object | None = None,
-    ) -> None:
+        frozen_change: tuple[str, str, bool] | None = None,
+    ) -> tuple[str, ...] | None:
         """Merge targeted user mutations, or initialize a newly created account."""
         path = USERS_PATH_TEMPLATE.format(account_id=account_id)
         lease = lease_ref
@@ -1435,7 +1431,6 @@ class FileStore(AccountStore):
                     uri=path,
                     conflict_type="user_registry_busy",
                 ) from exc
-        frozen_guards = AsyncExitStack()
         try:
             if replace_existing:
                 users = copy.deepcopy(updated_users or {})
@@ -1443,21 +1438,6 @@ class FileStore(AccountStore):
             else:
                 data = await self._read_json(path) or {"users": {}}
                 users = data.setdefault("users", {})
-            targets = set(deleted_user_ids or set())
-            targets.update(
-                user_id
-                for user_id, info in (updated_users or {}).items()
-                if user_id in users
-                and (
-                    users[user_id].get("role") != info.get("role")
-                    or users[user_id].get("deletion") != info.get("deletion")
-                )
-            )
-            frozen_leases = {}
-            for user_id in sorted(targets):
-                frozen_leases[user_id] = await frozen_guards.enter_async_context(
-                    self._frozen_file_lock(account_id, user_id)
-                )
             # Check persisted credentials while holding the cross-instance lease.
             # Request-time authentication and the local cache may already be stale.
             for user_id, expected_key in (expected_api_keys or {}).items():
@@ -1466,26 +1446,43 @@ class FileStore(AccountStore):
                     current_user.get("key", ""), expected_key
                 ):
                     raise UnauthenticatedError("API key is no longer active")
-            if updated_users is None:
+            if updated_users is None and frozen_change is None:
                 account = self._accounts.get(account_id)
                 if account is None:
-                    return
+                    return None
                 users = copy.deepcopy(account.users)
                 data["users"] = users
             elif not replace_existing:
-                for user_id, user_info in updated_users.items():
+                for user_id, user_info in (updated_users or {}).items():
                     if user_id in (reject_existing_user_ids or set()) and user_id in users:
                         raise AlreadyExistsError(user_id, "user")
-                    users[user_id] = copy.deepcopy(user_info)
+                    replacement = copy.deepcopy(user_info)
+                    if user_id in users and "frozen_files" in users[user_id]:
+                        replacement["frozen_files"] = users[user_id]["frozen_files"]
+                    users[user_id] = replacement
             for user_id in deleted_user_ids or set():
                 users.pop(user_id, None)
-            for user_id in deleted_user_ids or set():
-                frozen_path, frozen_lease = frozen_leases[user_id]
-                with suppress(AGFSNotFoundError):
-                    await self._async_agfs.rm(
-                        frozen_path, fs_ctx=self._fs_ctx_with_lease(frozen_path, frozen_lease)
-                    )
-                self._empty_frozen_files.invalidate(account_id, user_id)
+            paths = None
+            if frozen_change is not None:
+                user_id, uri, frozen = frozen_change
+                accounts = (await self._read_accounts_for_update()).get("accounts", {})
+                account_info = accounts.get(account_id)
+                if account_info is None:
+                    raise NotFoundError(account_id, "account")
+                if account_info.get("deletion"):
+                    raise FailedPreconditionError("Account deletion is in progress")
+                target_user = users.get(user_id)
+                if target_user is None:
+                    raise NotFoundError(user_id, "user")
+                if frozen:
+                    if target_user.get("deletion"):
+                        raise FailedPreconditionError("User deletion is in progress")
+                    if target_user.get("role", "user") != Role.USER:
+                        raise PermissionDeniedError("Frozen files require a USER target")
+                paths = update_frozen_files(
+                    target_user.get("frozen_files", []), user_id, uri, frozen
+                )
+                target_user["frozen_files"] = list(paths)
             await self._write_json(path, data, lease_ref=lease)
 
             account = self._accounts.get(account_id)
@@ -1493,12 +1490,10 @@ class FileStore(AccountStore):
                 key_index = self._build_account_key_index(account_id, users)
                 account.users = users
                 self._account_key_indexes[account_id] = key_index
+            return paths
         finally:
-            try:
-                await frozen_guards.aclose()
-            finally:
-                if lease_ref is None:
-                    await self._async_agfs.pathlock_release(lease)
+            if lease_ref is None:
+                await self._async_agfs.pathlock_release(lease)
 
     async def _write_groups_json(
         self,
@@ -1541,55 +1536,38 @@ class FileStore(AccountStore):
         return self._account_summary(account_id, info)
 
     @asynccontextmanager
-    async def _frozen_file_lock(self, account_id: str, user_id: str | None = None):
-        path = FROZEN_FILES_PATH_TEMPLATE.format(account_id=account_id, user_id=user_id or "")
-        acquire = self._async_agfs.pathlock_acquire_exact
-        if user_id is None:
-            path = FROZEN_FILES_ROOT_TEMPLATE.format(account_id=account_id)
-            acquire = self._async_agfs.pathlock_acquire_tree
+    async def _users_registry_lock(self, account_id: str):
+        path = USERS_PATH_TEMPLATE.format(account_id=account_id)
         try:
-            lease = await acquire(path, timeout_secs=10.0)
+            lease = await self._async_agfs.pathlock_acquire_exact(path, timeout_secs=10.0)
         except LockAcquisitionError as exc:
             raise ResourceBusyError(
-                "Another frozen file operation is in progress. Please retry.",
+                "Another user operation is in progress for this account. Please retry.",
                 uri=path,
-                conflict_type="frozen_files_busy",
+                conflict_type="user_registry_busy",
             ) from exc
         try:
             yield path, lease
         finally:
             await self._async_agfs.pathlock_release(lease)
 
-    async def _read_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
-        path = FROZEN_FILES_PATH_TEMPLATE.format(account_id=account_id, user_id=user_id)
-        try:
-            content = await self._async_agfs.read(path)
-        except AGFSNotFoundError:
-            return ()
-        return validate_frozen_files(json.loads(getattr(content, "content", content)), user_id)
-
     async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
         if error := validate_user_id(user_id):
             raise InvalidArgumentError(error)
         if error := validate_account_id(account_id):
             raise InvalidArgumentError(error)
-        if self._empty_frozen_files.contains(account_id, user_id):
-            return ()
-        started_at, revision = monotonic(), self._empty_frozen_files.revision
-        paths = await self._read_frozen_files(account_id, user_id)
-        if not paths:
-            self._empty_frozen_files.remember(account_id, user_id, started_at, revision)
-        return paths
+        data = await self._read_json(USERS_PATH_TEMPLATE.format(account_id=account_id))
+        user = (data or {}).get("users", {}).get(user_id, {})
+        return validate_frozen_files(user.get("frozen_files", []), user_id)
 
     async def list_frozen_files(self, account_id: str) -> dict[str, tuple[str, ...]]:
         if error := validate_account_id(account_id):
             raise InvalidArgumentError(error)
         data = await self._read_json(USERS_PATH_TEMPLATE.format(account_id=account_id))
-        result = {}
-        for user_id in (data or {}).get("users", {}):
-            if paths := await self.get_frozen_files(account_id, user_id):
-                result[user_id] = paths
-        return result
+        return {
+            user_id: validate_frozen_files(user.get("frozen_files", []), user_id)
+            for user_id, user in (data or {}).get("users", {}).items()
+        }
 
     async def set_frozen_file(
         self, account_id: str, user_id: str, path: str, frozen: bool
@@ -1598,31 +1576,9 @@ class FileStore(AccountStore):
         uri = frozen_file_uri(user_id, path)
         if error := validate_account_id(account_id):
             raise InvalidArgumentError(error)
-        self._empty_frozen_files.invalidate(account_id, user_id)
-        try:
-            async with self._frozen_file_lock(account_id, user_id) as (record_path, lease):
-                accounts = (await self._read_accounts_for_update()).get("accounts", {})
-                account = accounts.get(account_id)
-                if account is None:
-                    raise NotFoundError(account_id, "account")
-                if account.get("deletion"):
-                    raise FailedPreconditionError("Account deletion is in progress")
-                users = await self._read_json(USERS_PATH_TEMPLATE.format(account_id=account_id))
-                user = (users or {}).get("users", {}).get(user_id)
-                if user is None:
-                    raise NotFoundError(user_id, "user")
-                if frozen:
-                    if user.get("deletion"):
-                        raise FailedPreconditionError("User deletion is in progress")
-                    if user.get("role", "user") != Role.USER:
-                        raise PermissionDeniedError("Frozen files require a USER target")
-                paths = update_frozen_files(
-                    await self._read_frozen_files(account_id, user_id), user_id, uri, frozen
-                )
-                await self._write_json(record_path, list(paths), lease_ref=lease)
-                return paths
-        finally:
-            self._empty_frozen_files.invalidate(account_id, user_id)
+        paths = await self._save_users_json(account_id, frozen_change=(user_id, uri, frozen))
+        assert paths is not None
+        return paths
 
     def _account_summary(self, account_id: str, info: AccountInfo) -> AccountSummary:
         """Credential-free metadata for one in-memory account (O(1))."""

@@ -738,7 +738,14 @@ async def test_restore_without_project_dir_restores_full_account_tree(
     assert c2_resp.status_code == 200, c2_resp.text
     c2_oid = c2_resp.json()["result"]["commit_oid"]
 
-    service.viking_fs.set_frozen_file_reader(AsyncMock(return_value=()), AsyncMock(return_value={}))
+    from types import SimpleNamespace
+
+    service.privacy_configs.data_policies.bind_account_store(
+        SimpleNamespace(
+            get_frozen_files=AsyncMock(return_value=()),
+            list_frozen_files=AsyncMock(return_value={}),
+        )
+    )
     preflight = AsyncMock(wraps=service.viking_fs._ensure_restore_plan_access)
     monkeypatch.setattr(service.viking_fs, "_ensure_restore_plan_access", preflight)
     restore_resp = await client.post(
@@ -938,3 +945,38 @@ async def test_restore_rejects_unknown_field_per_pydantic_forbid(client_with_res
     assert body["error"]["code"] == "INVALID_ARGUMENT"
     # The offending field name must surface in the error so the user can fix it.
     assert "dryRun" in body["error"]["message"]
+
+
+async def test_full_restore_preserves_frozen_files_for_reserved_name_user(service):
+    from openviking.server.store_assembly import build_api_key_manager
+
+    account_id, user_id = "frozen-restore", ".sync_log.json"
+    manager = build_api_key_manager(root_key="snapshot-test-root", viking_fs=service.viking_fs)
+    await manager.load()
+    manager.bind_data_policy_service(service.privacy_configs.data_policies)
+    try:
+        await manager.create_account(account_id, "admin")
+        await manager.register_user(account_id, user_id)
+        ctx = RequestContext(UserIdentifier(account_id, user_id), Role.ROOT)
+        root = f"viking://user/{user_id}/resources/project"
+        frozen_uri, free_uri = f"{root}/keep.md", f"{root}/free.md"
+        for uri in (frozen_uri, free_uri):
+            await service.viking_fs.write_file(uri, "v1", ctx=ctx)
+        v1 = await service.viking_fs.commit(message="user snapshot v1", paths=[root], ctx=ctx)
+        for uri in (frozen_uri, free_uri):
+            await service.viking_fs.write_file(uri, "v2", ctx=ctx)
+        await service.viking_fs.commit(message="user snapshot v2", paths=[root], ctx=ctx)
+        await manager.set_frozen_file(account_id, user_id, "resources/project/keep.md", True)
+
+        with pytest.raises(PermissionDeniedError) as denied:
+            await service.viking_fs.restore(source_commit=v1["commit_oid"], ctx=ctx)
+        assert denied.value.details["reason"] == "admin_file_frozen"
+        for uri in (frozen_uri, free_uri):
+            assert await service.viking_fs.read_file(uri, ctx=ctx) == "v2"
+
+        await manager.set_frozen_file(account_id, user_id, "resources/project/keep.md", False)
+        await service.viking_fs.restore(source_commit=v1["commit_oid"], ctx=ctx)
+        for uri in (frozen_uri, free_uri):
+            assert await service.viking_fs.read_file(uri, ctx=ctx) == "v1"
+    finally:
+        await manager.close()

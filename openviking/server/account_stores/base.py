@@ -39,7 +39,7 @@ class AccountStore(ABC):
         return ()
 
     async def list_frozen_files(self, account_id: str) -> dict[str, tuple[str, ...]]:
-        """Collect restrictions for mutations covering multiple user roots."""
+        """Return all registered user snapshots, including empty lists, for account-wide checks."""
         return {}
 
     async def set_frozen_file(

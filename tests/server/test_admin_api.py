@@ -235,7 +235,7 @@ async def lightweight_admin_client(lightweight_admin_app):
 async def test_admin_frozen_files_reach_native_fs_and_background(
     admin_app, admin_service, admin_client, monkeypatch, user_id
 ):
-    import openviking.server.account_stores.models as account_models
+    import openviking.privacy.data_policy as data_policy
     from openviking_cli.exceptions import PermissionDeniedError
 
     account_id = _uid()
@@ -244,16 +244,16 @@ async def test_admin_frozen_files_reach_native_fs_and_background(
     user_key = await manager.register_user(account_id, user_id)
     other_key = await manager.create_account(_uid(), "admin")
     fs = admin_service.viking_fs
-    fs.set_frozen_file_reader(manager.get_frozen_files, manager.list_frozen_files)
+    manager.bind_data_policy_service(admin_service.privacy_configs.data_policies)
     user = UserIdentifier(account_id, user_id)
     uri = f"viking://user/{user_id}/skills/example/SKILL.md"
     await fs.write_file(uri, "original", ctx=RequestContext(user, Role.USER))
     with monkeypatch.context() as patch:
         refresh = AsyncMock(side_effect=OSError("account metadata unavailable"))
-        patch.setattr(manager._store, "_read_frozen_files", refresh)
+        patch.setattr(manager._store, "get_frozen_files", refresh)
         await fs.write_file(uri, "original", ctx=RequestContext(user, Role.USER))
         refresh.assert_not_awaited()
-        patch.setattr(account_models, "monotonic", lambda: float("inf"))
+        patch.setattr(data_policy, "monotonic", lambda: float("inf"))
         with pytest.raises(OSError, match="account metadata unavailable"):
             await fs.write_file(uri, "replacement", ctx=RequestContext(user, Role.USER))
         assert await fs.read_file(uri, ctx=RequestContext(user, Role.USER)) == "original"
@@ -329,6 +329,7 @@ async def admin_app(admin_service):
 
     manager = build_api_key_manager(root_key=ROOT_KEY, viking_fs=admin_service.viking_fs)
     await manager.load()
+    manager.bind_data_policy_service(admin_service.privacy_configs.data_policies)
     app.state.api_key_manager = manager
     app.state.deletion_service = await setup_deletion(
         service=admin_service,
@@ -3646,9 +3647,8 @@ async def test_remove_user(
     bob_ctx = RequestContext(user=UserIdentifier(acct, "bob"), role=Role.USER)
     private_uri = "viking://user/bob/memories/private.md"
     await admin_service.viking_fs.write_file(private_uri, "private", ctx=bob_ctx)
-    admin_service.viking_fs.set_frozen_file_reader(
-        admin_app.state.api_key_manager.get_frozen_files,
-        admin_app.state.api_key_manager.list_frozen_files,
+    admin_app.state.api_key_manager.bind_data_policy_service(
+        admin_service.privacy_configs.data_policies
     )
     await admin_app.state.api_key_manager.set_frozen_file(acct, "bob", "memories/private.md", True)
     alice_upload_uri = "viking://upload/1800000000000-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

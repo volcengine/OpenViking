@@ -460,7 +460,10 @@ class _SnapshotMixin:
             else f"/local/{account}"
         )
         partial_exc: Optional[GitRestoreWritebackPartialError] = None
-        await self._load_frozen_files(real_ctx, [project_dir or "viking://"], recursive=True)
+        policies = getattr(self, "_data_policy_service", None)
+        has_frozen_files = policies is not None and await policies.has_frozen_files(
+            real_ctx, project_dir or "viking://", recursive=True
+        )
         try:
             lock_options = {"owner_lease_ref": lease_ref} if lease_ref is not None else {}
             lease = await self._async_agfs.pathlock_acquire_tree(lock_path, **lock_options)
@@ -471,7 +474,7 @@ class _SnapshotMixin:
             )
 
         try:
-            if acl_project_dir is not None or any(real_ctx.frozen_files.values()):
+            if acl_project_dir is not None or has_frozen_files:
                 if acl_project_dir is not None:
                     await self._ensure_access(acl_project_dir, real_ctx)
                 plan = await self._async_agfs.run(

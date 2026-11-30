@@ -5,13 +5,11 @@
 import hashlib
 import inspect
 import re
-from collections.abc import Awaitable
 from contextlib import contextmanager
 from dataclasses import replace
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
 
 from openviking.core.context import ContextLevel
-from openviking.core.global_policy import PolicyPathScope
 from openviking.core.namespace import (
     is_accessible as namespace_is_accessible,
 )
@@ -99,67 +97,14 @@ class _AccessMixin:
     def set_deletion_guard(self, guard: Optional[Callable[[str, str], bool]]) -> None:
         self._deletion_guard = guard
 
-    def set_frozen_file_reader(
-        self,
-        reader: Callable[[str, str], Awaitable[tuple[str, ...]]] | None,
-        lister: Callable[[str], Awaitable[dict[str, tuple[str, ...]]]] | None = None,
-    ) -> None:
-        """Load account write restrictions on demand for requests and background work."""
-        self._frozen_file_reader = reader
-        self._frozen_file_lister = lister
-
-    async def _load_frozen_files(
-        self, ctx: RequestContext, uris: Sequence[str], *, recursive: bool = False
-    ) -> None:
-        if ctx.frozen_files_all_loaded:
-            return
-        reader = getattr(self, "_frozen_file_reader", None)
-        if reader is None:
-            return
-        user_ids = set()
-        for uri in uris:
-            parts = self._safe_uri_parts(uri)
-            if recursive and (not parts or parts == ["user"]):
-                lister = getattr(self, "_frozen_file_lister", None)
-                if lister is None:
-                    raise FailedPreconditionError("Frozen file listing is unavailable")
-                for user_id, paths in (await lister(ctx.account_id)).items():
-                    ctx.bind_frozen_files(user_id, paths)
-                ctx.frozen_files_all_loaded = True
-                return
-            if len(parts) >= 2 and parts[0] == "user":
-                user_ids.add(parts[1])
-        for user_id in sorted(user_ids):
-            if user_id not in ctx.frozen_files:
-                ctx.bind_frozen_files(user_id, await reader(ctx.account_id, user_id))
-
     async def _ensure_file_changes_allowed(
         self, uris: Sequence[str], ctx: Optional[RequestContext], *, recursive: bool = False
     ) -> None:
-        """Reject intersecting changes, independently of roles, ACL and task leases."""
-        real_ctx = self._ctx_or_default(ctx)
-        await self._load_frozen_files(real_ctx, uris, recursive=recursive)
-        if not real_ctx.frozen_files:
-            return
-        frozen_files: Iterable[PolicyPathScope]
-        for uri in dict.fromkeys(uris):
-            parts = self._safe_uri_parts(uri)
-            if len(parts) >= 2 and parts[0] == "user":
-                frozen_files = real_ctx.frozen_files.get(parts[1], ())
-            elif recursive and (not parts or parts == ["user"]):
-                frozen_files = (item for paths in real_ctx.frozen_files.values() for item in paths)
-            else:
-                continue
-            if not frozen_files:
-                continue
-            scope = PolicyPathScope(self._uri_to_path(uri, ctx=real_ctx), recursive)
-            if any(scope.intersection(frozen) is not None for frozen in frozen_files):
-                error = PermissionDeniedError(
-                    "File changes are blocked by an account administrator",
-                    resource=uri,
-                )
-                error.details["reason"] = "admin_file_frozen"
-                raise error
+        service = getattr(self, "_data_policy_service", None)
+        if service is not None:
+            await service.ensure_file_changes_allowed(
+                uris, self._ctx_or_default(ctx), recursive=recursive
+            )
 
     @staticmethod
     def _default_ctx() -> RequestContext:
@@ -270,7 +215,7 @@ class _AccessMixin:
         if not owners or owners == {ctx.user.user_id}:
             return ctx
         owner = next(iter(owners))
-        service = getattr(self, "_global_policy_service", None)
+        service = getattr(self, "_data_policy_service", None)
         policy = service.for_owner(ctx, owner) if service is not None else None
         from openviking.core.global_policy import (
             GlobalPolicyError,

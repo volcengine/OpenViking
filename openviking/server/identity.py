@@ -315,15 +315,6 @@ class RequestContext:
     # the triggering user's resource ACL. Tenant and namespace checks still apply.
     bypass_acl: bool = False
     data_access: DataAccessScope | None = field(default=None, repr=False)
-    frozen_files: dict[str, tuple[PolicyPathScope, ...]] = field(default_factory=dict, repr=False)
-    frozen_files_all_loaded: bool = field(default=False, repr=False)
-
-    def bind_frozen_files(self, user_id: str, uris: Iterable[str]) -> None:
-        """Compile server-validated metadata once for this request/execution."""
-        self.frozen_files[user_id] = tuple(
-            PolicyPathScope(f"/local/{self.account_id}/{uri[len('viking://') :]}", False)
-            for uri in uris
-        )
 
     def __post_init__(self) -> None:
         self.role = Role.parse(self.role)

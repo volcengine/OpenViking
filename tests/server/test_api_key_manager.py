@@ -5,6 +5,7 @@
 
 import asyncio
 import hashlib
+import json
 import threading
 import uuid
 from types import SimpleNamespace
@@ -128,8 +129,10 @@ async def test_frozen_file_writers_cannot_exceed_one_user_quota(manager, manager
         await peer.close()
 
 
-async def test_frozen_file_reads_only_fetch_the_target_user(manager, manager_service, monkeypatch):
-    from openviking.server.account_stores.file import FROZEN_FILES_PATH_TEMPLATE
+async def test_frozen_file_reads_use_user_registry_without_account_refresh(
+    manager, manager_service, monkeypatch
+):
+    from openviking.server.account_stores.file import USERS_PATH_TEMPLATE
 
     await manager.create_account("freeze-read", "admin")
     for user_id in ("alice", "bob"):
@@ -147,7 +150,7 @@ async def test_frozen_file_reads_only_fetch_the_target_user(manager, manager_ser
     assert await manager.get_frozen_files("freeze-read", "alice") == (
         "viking://user/alice/resources/a.md",
     )
-    assert reads == [FROZEN_FILES_PATH_TEMPLATE.format(account_id="freeze-read", user_id="alice")]
+    assert reads == [USERS_PATH_TEMPLATE.format(account_id="freeze-read")]
     assert "frozen_files" not in original_read("/local/_system/accounts.json").decode()
     reads.clear()
     assert set(await manager.list_frozen_files("freeze-read")) == {"alice", "bob"}
@@ -158,8 +161,7 @@ async def test_frozen_file_updates_coordinate_with_lifecycle(
     manager, manager_service, monkeypatch, transition
 ):
     from openviking.server.account_stores.file import (
-        FROZEN_FILES_PATH_TEMPLATE,
-        FROZEN_FILES_ROOT_TEMPLATE,
+        USERS_PATH_TEMPLATE,
     )
 
     account_id = "freeze-lifecycle"
@@ -169,7 +171,7 @@ async def test_frozen_file_updates_coordinate_with_lifecycle(
     peer = build_api_key_manager(root_key=ROOT_KEY, viking_fs=manager_service.viking_fs)
     await peer.load()
     entered, release, attempting = asyncio.Event(), asyncio.Event(), asyncio.Event()
-    alice_path = FROZEN_FILES_PATH_TEMPLATE.format(account_id=account_id, user_id="alice")
+    alice_path = USERS_PATH_TEMPLATE.format(account_id=account_id)
     original_write = manager._store._write_json
 
     async def pause_alice(path, data, **kwargs):
@@ -180,14 +182,8 @@ async def test_frozen_file_updates_coordinate_with_lifecycle(
 
     monkeypatch.setattr(manager._store, "_write_json", pause_alice)
     locks = peer._store._async_agfs
-    method = (
-        "pathlock_acquire_tree" if transition == "account_deletion" else "pathlock_acquire_exact"
-    )
-    watched_path = (
-        FROZEN_FILES_ROOT_TEMPLATE.format(account_id=account_id)
-        if transition == "account_deletion"
-        else alice_path
-    )
+    method = "pathlock_acquire_exact"
+    watched_path = alice_path
     original_acquire = getattr(locks, method)
 
     async def record_attempt(path, *args, **kwargs):
@@ -202,9 +198,6 @@ async def test_frozen_file_updates_coordinate_with_lifecycle(
     lifecycle = None
     try:
         await asyncio.wait_for(entered.wait(), 5)
-        assert await asyncio.wait_for(
-            peer.set_frozen_file(account_id, "bob", "resources/b.md", True), 5
-        ) == ("viking://user/bob/resources/b.md",)
         if transition == "role":
             operation = peer.set_role(account_id, "alice", "admin")
         else:
@@ -256,15 +249,12 @@ async def test_user_deletion_removes_frozen_metadata_before_recreation(manager):
     assert await manager.get_frozen_files("freeze-recreate", "alice") == ()
 
 
-@pytest.mark.parametrize("scope", ["user", "account"])
-@pytest.mark.parametrize("failure", ["metadata", "registry"])
+@pytest.mark.parametrize("scope", ["user", "account", "account_users"])
 async def test_frozen_metadata_cleanup_failures_keep_deletion_retryable(
-    manager, manager_service, monkeypatch, scope, failure
+    manager, manager_service, monkeypatch, scope
 ):
     from openviking.server.account_stores.file import (
         ACCOUNTS_PATH,
-        FROZEN_FILES_PATH_TEMPLATE,
-        FROZEN_FILES_ROOT_TEMPLATE,
         USERS_PATH_TEMPLATE,
     )
 
@@ -281,17 +271,14 @@ async def test_frozen_metadata_cleanup_failures_keep_deletion_retryable(
         owner_user_id="admin",
     )
     store = manager._store
-    metadata_path = (
-        FROZEN_FILES_PATH_TEMPLATE.format(account_id=account_id, user_id="alice")
-        if scope == "user"
-        else FROZEN_FILES_ROOT_TEMPLATE.format(account_id=account_id)
-    )
     registry_path = (
         USERS_PATH_TEMPLATE.format(account_id=account_id) if scope == "user" else ACCOUNTS_PATH
     )
-    target = store._async_agfs if failure == "metadata" else store
-    method = "rm" if failure == "metadata" else "_write_json"
-    failed_path = metadata_path if failure == "metadata" else registry_path
+    if scope == "account_users":
+        target, method = store._async_agfs, "rm"
+        failed_path = USERS_PATH_TEMPLATE.format(account_id=account_id)
+    else:
+        target, method, failed_path = store, "_write_json", registry_path
     original = getattr(target, method)
 
     async def fail_cleanup(path, *args, **kwargs):
@@ -309,7 +296,7 @@ async def test_frozen_metadata_cleanup_failures_keep_deletion_retryable(
     try:
         assert (await peer.get_deletion(account_id, user_id))["task_id"] == "cleanup"
         assert await peer.finish_deletion(account_id, user_id, "cleanup")
-        if scope == "account":
+        if scope != "user":
             await peer.create_account(account_id, "admin")
         await peer.register_user(account_id, "alice")
         assert await peer.get_frozen_files(account_id, "alice") == ()
@@ -333,14 +320,16 @@ def test_user_frozen_metadata_rejects_corrupt_or_foreign_paths(value):
         validate_frozen_files(value, "alice")
 
 
-@pytest.mark.parametrize("content", [b"null", b"{}", b'["viking://user/bob/resources/a.md"]'])
+@pytest.mark.parametrize("content", [None, {}, ["viking://user/bob/resources/a.md"]])
 async def test_file_frozen_reads_reject_invalid_metadata(manager, manager_service, content):
-    from openviking.server.account_stores.file import FROZEN_FILES_PATH_TEMPLATE
+    from openviking.server.account_stores.file import USERS_PATH_TEMPLATE
 
     await manager.create_account("freeze-invalid", "admin")
     await manager.register_user("freeze-invalid", "alice")
-    path = FROZEN_FILES_PATH_TEMPLATE.format(account_id="freeze-invalid", user_id="alice")
-    manager_service.viking_fs.agfs.write(path, content)
+    path = USERS_PATH_TEMPLATE.format(account_id="freeze-invalid")
+    data = json.loads(manager_service.viking_fs.agfs.read(path))
+    data["users"]["alice"]["frozen_files"] = content
+    manager_service.viking_fs.agfs.write(path, json.dumps(data).encode())
     with pytest.raises(InvalidArgumentError):
         await manager.get_frozen_files("freeze-invalid", "alice")
 
