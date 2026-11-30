@@ -51,10 +51,13 @@ openviking-server --config /path/to/ov.conf
 
 ## 顶层配置
 
+服务名、账号 ID 和用户 ID 最长为 64 个字符。
+
 | 配置项 | 类型 / 可选值 | 默认值 | 作用 |
 |---|---|---|---|
 | `default_account` | string | `"default"` | Service context 使用的默认账号 |
 | `default_user` | string | `"default"` | Service context 使用的默认用户 |
+| `service_name` | string | `"openviking-server"` | 缓存命名空间与 OTel 默认配置共用的部署名称 |
 | `enable_default_resources` | boolean | `true` | 补齐缺省本地 Embedding/VectorDB 并预置默认 Account 目录，见[资源配置](../guides/01-configuration.md) |
 | `embedding` | object | 内置本地 Dense 模型 | 向量化模型和稀疏/混合检索配置；默认使用 `local` / `bge-small-zh-v1.5-f16` |
 | `vlm` | object | 空配置 | 内容理解、摘要和记忆抽取使用的模型；使用相关能力前需要配置可用模型 |

@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from openviking.core.identifiers import MAX_IDENTIFIER_LENGTH
 from openviking_cli.session.user_id import UserIdentifier
 
 from .agent_evolution_config import AgentEvolutionConfig
@@ -252,9 +253,11 @@ class OpenVikingConfig(BaseModel):
         return data
 
     default_account: Optional[str] = Field(
-        default="default", description="Default account identifier"
+        default="default", max_length=MAX_IDENTIFIER_LENGTH, description="Default account identifier"
     )
-    default_user: Optional[str] = Field(default="default", description="Default user identifier")
+    default_user: Optional[str] = Field(
+        default="default", max_length=MAX_IDENTIFIER_LENGTH, description="Default user identifier"
+    )
     default_agent: Optional[str] = Field(
         default=None,
         description="Deprecated and ignored. User is the only data-plane identity.",

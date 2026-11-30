@@ -1475,10 +1475,15 @@ mod validate_tests {
         for ok in ["acct", "a", "user-1", "u_2", "name.tag", "a@b", "ABC123"] {
             assert!(validate_account_id(ok).is_ok(), "{ok:?} should be valid");
         }
+        assert!(validate_account_id(&"a".repeat(64)).is_ok());
     }
 
     #[test]
     fn validate_account_id_rejects_malicious() {
+        assert!(matches!(
+            validate_account_id(&"a".repeat(65)),
+            Err(GitError::InvalidAccountId(_)),
+        ));
         for bad in [
             "",        // empty
             ".",       // dot

@@ -82,17 +82,23 @@ _RETAINED_REVOKED_CREDENTIALS = 10
 _DEFAULT_ACCOUNT_ID = "default"
 
 
-def _validate_length(value: str, name: str) -> None:
-    if len(value) > _SQL_IDENTIFIER_MAX_LENGTH:
+def _validate_length(
+    value: str, name: str, max_length: int = _SQL_IDENTIFIER_MAX_LENGTH
+) -> None:
+    """Check value against max_length; raise InvalidArgumentError using name or return None."""
+    if len(value) > max_length:
         raise InvalidArgumentError(
-            f"{name} must not exceed {_SQL_IDENTIFIER_MAX_LENGTH} characters."
+            f"{name} must not exceed {max_length} characters."
         )
 
 
-def _validate(value: str, validator, name: str) -> None:
+def _validate(
+    value: str, validator, name: str, max_length: int = _SQL_IDENTIFIER_MAX_LENGTH
+) -> None:
+    """Validate value syntax and named length limit; raise InvalidArgumentError or return None."""
     if error := validator(value):
         raise InvalidArgumentError(error)
-    _validate_length(value, name)
+    _validate_length(value, name, max_length)
 
 
 def _validate_role(role: str) -> Role:
@@ -1035,6 +1041,7 @@ class SQLAccountStore(AccountStore):
             group_id,
             lambda value: validate_identifier_part(value, "group_id"),
             "group_id",
+            max_length=255,
         )
         try:
             async with self._transaction() as session:

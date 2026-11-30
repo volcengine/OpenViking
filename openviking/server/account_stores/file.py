@@ -17,7 +17,7 @@ from argon2.exceptions import VerificationError
 from typing_extensions import deprecated
 
 from openviking.concurrency import AsyncSemaphore
-from openviking.core.identifiers import validate_identifier_length
+from openviking.core.identifiers import MAX_IDENTIFIER_LENGTH, validate_identifier_length
 from openviking.pyagfs import AGFSAlreadyExistsError, AGFSNotFoundError, AsyncAGFSClient
 from openviking.pyagfs.async_client import fs_ctx_from_agfs_path
 from openviking.server.account_stores.base import AccountStore
@@ -61,7 +61,7 @@ logger = get_logger(__name__)
 ACCOUNTS_PATH = "/local/_system/accounts.json"
 USERS_PATH_TEMPLATE = "/local/{account_id}/_system/users.json"
 GROUPS_PATH_TEMPLATE = "/local/{account_id}/_system/groups.json"
-_MAX_FILE_ACCOUNT_ID_BYTES = 255
+_MAX_FILE_ACCOUNT_ID_BYTES = MAX_IDENTIFIER_LENGTH
 
 
 # Argon2id parameters shared with API key hashing.

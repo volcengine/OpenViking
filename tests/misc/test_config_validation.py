@@ -253,6 +253,22 @@ def test_agfs_queuefs_validation_rejects_invalid_shapes(queuefs, match):
         AGFSConfig(path="/tmp/ov-test", backend="local", queuefs=queuefs)
 
 
+@pytest.mark.parametrize("field", ["service_name", "default_account", "default_user"])
+@pytest.mark.parametrize("enable_default_resources", [True, False])
+def test_identifier_config_length_limit(field, enable_default_resources):
+    """Verify field boundaries with the given resource mode; return no value."""
+    config = OpenVikingConfig.from_dict({
+        field: "a" * 64,
+        "enable_default_resources": enable_default_resources,
+    })
+    assert getattr(config, field) == "a" * 64
+    with pytest.raises(ValueError, match=f"{field}.*64"):
+        OpenVikingConfig.from_dict({
+            field: "a" * 65,
+            "enable_default_resources": enable_default_resources,
+        })
+
+
 def test_cache_instances_build_redis_binding_config():
     assert OpenVikingConfig.from_dict({}).service_name == "openviking-server"
 

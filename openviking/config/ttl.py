@@ -84,7 +84,7 @@ def resolve_effective_ttl(
 
 def validate_ttl_root(uri: str, *, allow_peer_scope: bool = False) -> None:
     """Validate a concrete scan root, or the shared Peer scope for policy reads."""
-    from openviking.core.identifiers import validate_identifier_part
+    from openviking.core.identifiers import validate_identifier_part, validate_user_id
 
     kind = classify_ttl_uri(uri)
     parts = uri_parts(uri)
@@ -93,7 +93,7 @@ def validate_ttl_root(uri: str, *, allow_peer_scope: bool = False) -> None:
         kind is None
         or (not peer_scope and len(parts) != TTL_ROOT_DEPTH[kind])
         or uri != "viking://" + "/".join(parts)
-        or validate_identifier_part(parts[1], "user_id")
+        or validate_user_id(parts[1])
         or (
             kind == TTLIndexType.PEER_EVENTS
             and not peer_scope

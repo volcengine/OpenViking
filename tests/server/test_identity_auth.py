@@ -103,6 +103,18 @@ async def test_key_identity_supplies_groups_to_both_contexts(runtime, groups, mo
     assert session.actor_peer_id is None
 
 
+@pytest.mark.parametrize("field", ["account_id", "user_id"])
+@pytest.mark.parametrize("context_builder", [get_request_context, get_session_request_context])
+async def test_context_rejects_oversized_identity_as_invalid_argument(runtime, field, context_builder):
+    """Use context_builder to reject the oversized field as a business error; return no value."""
+    request = await make_request(runtime)
+    identity = ResolvedIdentity(role=Role.USER, **{
+        "account_id": "acme", "user_id": "alice", field: "a" * 65,
+    })
+    with pytest.raises(InvalidArgumentError, match=f"{field}.*64"):
+        await context_builder(request, identity, x_api_key_ctx=None, authorization_ctx=None)
+
+
 async def test_key_store_error_and_unknown_identity_fail_closed():
     store = AsyncMock(spec=AccountStore)
     store.get_auth_snapshot.return_value = None
@@ -194,21 +206,21 @@ async def test_trusted_group_header_rejects_invalid_group_id(runtime):
 async def test_oversized_trusted_identity_does_not_block_valid_registration(runtime):
     request = await make_request(runtime, "trusted", trusted_flush_interval=300)
     plugin = request.app.state.auth_plugin
-    account_id = "a" * 255
+    account_id = "a" * 64
     await plugin.resolve_identity(
         request, api_key="root", x_openviking_account=account_id, x_openviking_user="alice"
     )
 
-    with pytest.raises(InvalidArgumentError, match="account_id.*255.*UTF-8 bytes"):
+    with pytest.raises(InvalidArgumentError, match="account_id.*64"):
         await plugin.resolve_identity(
             request,
             api_key="root",
-            x_openviking_account="a" * 256,
+            x_openviking_account="a" * 65,
             x_openviking_user="bob",
         )
 
-    long_user_id = "u" * 256
-    with pytest.raises(InvalidArgumentError, match="user_id.*255"):
+    long_user_id = "u" * 65
+    with pytest.raises(InvalidArgumentError, match="user_id.*64"):
         await plugin.resolve_identity(
             request, api_key="root", x_openviking_account="acme", x_openviking_user=long_user_id
         )
@@ -218,8 +230,9 @@ async def test_oversized_trusted_identity_does_not_block_valid_registration(runt
     assert await runtime.get_registered_user_role("acme", long_user_id) is None
 
 
-async def test_trusted_registration_preserves_existing_oversized_account():
-    account_id = "a" * 1024
+async def test_trusted_registration_rejects_existing_oversized_account():
+    """Reject an oversized stored account without changing its users; return no value."""
+    account_id = "a" * 65
     agfs = InMemoryAGFS()
     agfs.write(
         "/local/_system/accounts.json",
@@ -234,17 +247,14 @@ async def test_trusted_registration_preserves_existing_oversized_account():
     try:
         request = await make_request(manager, "trusted", trusted_flush_interval=300)
         plugin = request.app.state.auth_plugin
-        identity = await plugin.resolve_identity(
-            request, api_key="root", x_openviking_account=account_id, x_openviking_user="alice"
-        )
-        assert identity.role == Role.ADMIN
-
-        await plugin.resolve_identity(
-            request, api_key="root", x_openviking_account=account_id, x_openviking_user="bob"
-        )
+        before = dict(agfs._files)
+        with pytest.raises(InvalidArgumentError, match="account_id.*64"):
+            await plugin.resolve_identity(
+                request, api_key="root", x_openviking_account=account_id, x_openviking_user="alice"
+            )
         await plugin.flush_trusted_identities()
 
-        assert await manager.get_registered_user_role(account_id, "bob") == Role.USER
+        assert agfs._files == before
     finally:
         await manager.close()
 
