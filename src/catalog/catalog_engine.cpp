@@ -718,7 +718,12 @@ std::string CatalogEngine::Impl::aggregate_filter(
       if (!filter.HasMember("filter")) {
         dsl.AddMember("filter", filter, dsl.GetAllocator());
       }
-      index.visit_filtered_labels(encode(dsl.ObjectEmpty() ? filter : dsl), add);
+      // Snapshot labels under the index lock, then read Store outside it.
+      std::vector<uint64_t> filtered_labels;
+      index.visit_filtered_labels(
+          encode(dsl.ObjectEmpty() ? filter : dsl),
+          [&](uint64_t label) { filtered_labels.push_back(label); });
+      for (const auto label : filtered_labels) add(label);
     }
     flush();
   });
