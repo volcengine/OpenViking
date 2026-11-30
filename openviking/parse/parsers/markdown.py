@@ -20,6 +20,7 @@ The parser handles scenarios:
 import asyncio
 import hashlib
 import os
+import posixpath
 import re
 import time
 from dataclasses import dataclass, field
@@ -45,6 +46,7 @@ from openviking.parse.parsers.constants import (
     DOCUMENTATION_EXTENSIONS,
     IGNORE_EXTENSIONS,
 )
+from openviking.utils.path_safety import normalize_storage_path_segments
 from openviking_cli.utils.config.parser_config import ParserConfig
 from openviking_cli.utils.logger import get_logger
 
@@ -1098,22 +1100,26 @@ class MarkdownParser(BaseParser):
         try:
             local_path = unquote(path_part, errors="strict")
         except UnicodeDecodeError:
-            return link
+            # Existing source filenames can contain literal percent sequences like %FF.
+            local_path = path_part
         if os.path.isabs(local_path):
             return link
 
         target_disk = os.path.normpath(os.path.join(src_dir, local_path))
         try:
+            target_source_path = Path(target_disk).relative_to(import_root_abs)
             import_root = os.path.realpath(import_root_abs)
             if os.path.commonpath([import_root, os.path.realpath(target_disk)]) != import_root:
                 return link
         except ValueError:
-            return link  # different drives, etc.
+            return link  # outside the import root or on a different drive
         if not os.path.exists(target_disk):
             return link
 
-        def _to_rel(new_disk: str, keep_suffix: bool) -> str:
-            relative = os.path.relpath(new_disk, source_new_dir).replace(os.sep, "/")
+        target_output_path = normalize_storage_path_segments(target_source_path.as_posix())
+
+        def _to_rel(output_path: str, keep_suffix: bool) -> str:
+            relative = posixpath.relpath(output_path, source_new_dir)
             if local_path != path_part:
                 relative = quote(relative, safe="/")
             if keep_suffix:
@@ -1124,9 +1130,8 @@ class MarkdownParser(BaseParser):
 
         ext = os.path.splitext(target_disk)[1].lower()
         if ext not in _MD_DIR_EXTS:
-            # Non-.md target (image, sibling directory, ...): keep its path; only the
-            # source's added depth shifts the relative prefix.
-            return _to_rel(target_disk, keep_suffix=True)
+            # Non-Markdown targets use the directory import's storage path.
+            return _to_rel(target_output_path, keep_suffix=True)
 
         # .md target → on ingest MarkdownParser turns it into some layout (a directory
         # of section files, or — in future variants — a single file). Resolve against
@@ -1138,7 +1143,7 @@ class MarkdownParser(BaseParser):
         if not layout:
             return link  # target unparsable → leave the link untouched
 
-        target_parent = os.path.dirname(target_disk)
+        target_parent = posixpath.dirname(target_output_path)
         landing, landing_is_dir = self._doc_landing(layout)
 
         if query or fragment:
@@ -1153,18 +1158,18 @@ class MarkdownParser(BaseParser):
                     )
                 ]
                 if len(hits) == 1:
-                    return _to_rel(os.path.join(target_parent, hits[0]), keep_suffix=True)
+                    return _to_rel(posixpath.join(target_parent, hits[0]), keep_suffix=True)
             # B) Single-file document (a bare file, or a directory holding exactly one
             #    file) → the anchor/query lives in that one file; keep the suffix.
             if len(layout) == 1:
-                return _to_rel(os.path.join(target_parent, next(iter(layout))), keep_suffix=True)
+                return _to_rel(posixpath.join(target_parent, next(iter(layout))), keep_suffix=True)
 
         # C) Single bare file with no suffix to place (e.g. a future small .md kept as
         #    a file) → point at the file itself (empty suffix ⇒ no trailing slash).
         if not landing_is_dir:
-            return _to_rel(os.path.join(target_parent, landing), keep_suffix=True)
+            return _to_rel(posixpath.join(target_parent, landing), keep_suffix=True)
         # D) Directory landing → point at the directory and drop any suffix.
-        return _to_rel(os.path.join(target_parent, landing), keep_suffix=False)
+        return _to_rel(posixpath.join(target_parent, landing), keep_suffix=False)
 
     async def _ingest_will_handle_image(self, link: str, rewrite_ctx: _RewriteContext) -> bool:
         """Whether ``_ingest_local_images`` will take this image reference: it must
@@ -1194,7 +1199,7 @@ class MarkdownParser(BaseParser):
         section_subpath: str,
         rewrite_ctx: _RewriteContext,
     ) -> str:
-        """Rewrite relative markdown links in `content` (disk-coordinate).
+        """Resolve local Markdown links on disk and rewrite them relative to the imported output.
 
         Image embeds (``![...]``) that ingestion will take are left untouched —
         ``_ingest_local_images`` (PR #2429) copies them next to the section and
@@ -1207,10 +1212,13 @@ class MarkdownParser(BaseParser):
 
         src_dir = os.path.dirname(os.path.abspath(rewrite_ctx.source_path))
         import_root_abs = os.path.abspath(rewrite_ctx.import_root)
+        source_parent = normalize_storage_path_segments(
+            os.path.relpath(src_dir, import_root_abs).replace(os.sep, "/")
+        )
         if rewrite_ctx.flatten_single_output:
-            source_new_dir = os.path.join(src_dir, section_subpath)
+            source_new_dir = posixpath.join(source_parent, section_subpath)
         else:
-            source_new_dir = os.path.join(src_dir, rewrite_ctx.doc_name, section_subpath)
+            source_new_dir = posixpath.join(source_parent, rewrite_ctx.doc_name, section_subpath)
 
         out: List[str] = []
         last = 0
