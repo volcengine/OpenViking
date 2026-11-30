@@ -143,13 +143,14 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 | PUT | `/gateway/admin/upstreams/{identifier}` | 创建或替换上游 |
 | DELETE | `/gateway/admin/upstreams/{identifier}` | 删除没有密钥在用的上游 |
 | POST | `/gateway/admin/upstreams/{identifier}/test` | 测试上游连接或模型 |
+| POST | `/gateway/admin/upstreams/{identifier}/models` | 从已保存的上游拉取模型 ID |
 | POST | `/gateway/admin/upstreams/import-vlm` | 导入 OpenViking 的模型配置 |
 | GET | `/gateway/admin/policies` | 列出上下文配置 |
 | GET | `/gateway/admin/policies/{identifier}` | 读取单个上下文配置 |
 | PUT | `/gateway/admin/policies/{identifier}` | 创建或替换上下文配置 |
 | DELETE | `/gateway/admin/policies/{identifier}` | 删除没有密钥在用的上下文配置 |
 
-ID 由调用方指定。`PUT` 提交完整对象，未知字段会导致校验失败。各字段的含义、默认值和取值范围见[配置参考](../gateway/13-configuration.md#configuration-reference)。
+ID 由调用方指定。`PUT` 提交完整对象，未知字段会导致校验失败。上游 `PUT` 省略 `priority` 时沿用已存储的值，新建上游则使用 `0`；显式提交 `priority` 才会修改它，因此其他编辑操作会保留在 Studio 中设置的[路由顺序](../gateway/07-upstreams.md#routing)。各字段的含义、默认值和取值范围见[配置参考](../gateway/13-configuration.md#configuration-reference)。
 
 上游的 `api_key` 和 `headers` 只写不读：
 
@@ -194,6 +195,27 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 | 两者 | 网络错误、超时、重定向、5xx 或其他状态码 | `upstream_unavailable` | `false` |
 
 连接测试返回 `passed`，说明地址可达，已存凭证也有效。`models_unavailable` 和 `rate_limited` 只能说明地址可达，Studio 显示为中性色的 **连接可用**；要验证 API Key，请再做一次模型测试。Coding Plan 授权只拦截模型测试，未授权的 Coding Plan 上游照样可以做连接测试。模型测试通过说明所选模型完成了本次请求，不代表其他模型也可用，也不会授权使用 Coding Plan。
+
+### 拉取上游模型 {#fetch-upstream-models}
+
+`POST /gateway/admin/upstreams/{identifier}/models` 需要写权限和已存在的上游，无需请求体。网关使用已保存的 URL、凭证和请求头发送一次 `GET /v1/models`，按[常规路径规则](../gateway/07-upstreams.md#base-url)拼接 Base URL：Chat Completions 和 Responses 上游追加 `/models`，Anthropic 上游追加 `/v1/models`。Anthropic 请求还会加 `limit=1000`；已存请求头未设置 `anthropic-version` 时，默认使用 `2023-06-01`。已存 Base URL 中的查询参数值优先。超时时间取已配置上游超时与 60 秒中的较小值，不继续请求后续分页。例如 `https://api.openai.com/v1` 拼为 `https://api.openai.com/v1/models`，Anthropic Base URL `https://api.anthropic.com` 拼为 `https://api.anthropic.com/v1/models?limit=1000`。
+
+返回 `{ok, reason, url, kind: "models", models, status?, truncated?}`。`models` 提取 `data[].id` 中的字符串，按响应顺序去重，忽略没有字符串 ID 的条目。`status` 是服务商的 HTTP 状态码，没有收到响应时省略；`url` 保留 `{api_key}` 占位符。拉取不会修改已存上游，需通过 `PUT` 保存选中的 ID 才会生效。Studio 会先把选中的名称并入表单已有模型，再由用户保存。
+
+| 服务商响应或限制 | `reason` | `ok` |
+| --- | --- | --- |
+| 2xx，响应为包含 `data` 列表的 JSON 对象，空列表也有效 | `passed` | `true` |
+| 完整接口地址（`append_endpoint_path: false`）；不发请求，`url` 返回配置的生成接口 URL | `exact_endpoint_untestable` | `false` |
+| 没有存储 API Key，或由客户端自带凭证；不发请求 | `upstream_key_missing` | `false` |
+| 404 或 405；请手动填写模型名 | `models_unavailable` | `false` |
+| 401 或 403 | `upstream_key_rejected` | `false` |
+| 429 | `rate_limited` | `false` |
+| 其他 2xx：不是合法 JSON、没有 `data` 列表，或响应体超过 1 MiB | `invalid_response` | `false` |
+| 网络错误、超时、重定向或其他 HTTP 状态码 | `upstream_unavailable` | `false` |
+
+失败时 `models` 为空列表。合法响应带 `has_more: true` 时，返回首页 ID，并标记 `ok: true`、`truncated: true`。2xx 响应体超过 1,048,576 字节时，返回 `ok: false`、`reason: "invalid_response"`、`models: []` 和 `truncated: true`，不会导入不完整的 JSON。错误响应超限时，保留该 HTTP 状态对应的原因，并标记 `truncated: true`。上游不存在时返回 HTTP 404；只读调用方在发出任何服务商请求之前收到 HTTP 403。
+
+与连接测试一样，拉取模型 ID 不受 Coding Plan 授权开关限制，但不会授权套餐使用，也不验证列表中的模型能否生成回复。模型列表是否可用取决于服务商接口，方舟、BytePlus 方舟和 Coding Plan 上游也一样。这个路由无法取回模型列表时，`models_unavailable` 和 `rate_limited` 都返回 `ok: false`，与连接测试的判断不同。
 
 ### 导入 VLM 配置 {#import-vlm-settings}
 

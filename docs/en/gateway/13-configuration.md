@@ -297,7 +297,7 @@ In Studio: **Upstreams** → an upstream. The tables follow the editor's four se
 
 | Studio label | API name | Default | Accepted values | Meaning |
 | --- | --- | --- | --- | --- |
-| Priority | `priority` | `0` | Integer | Higher values win for new conversations. |
+| List position | `priority` | `0` | Integer | Higher values come first for new conversations; ties use ascending upstream ID order. In Studio, set this by moving rows in the upstream list. |
 | Enabled | `enabled` | `true` | | A turned-off upstream receives no requests. |
 | Allow OpenViking tools | `allow_gateway_tools` | `true` | | Whether OpenViking tools can be offered through this upstream. |
 | Restore reasoning the client drops | `replay_reasoning` | `null` (follows the provider) | `null`, `true`, `false` | Puts reasoning the client dropped back on earlier replies. `null` means on for `deepseek`, `ark` and `byteplus` and off for other providers; `true` or `false` overrides that. Studio saves `null` while the switch matches the provider default. |

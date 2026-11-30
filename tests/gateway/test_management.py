@@ -406,6 +406,176 @@ async def test_upstream_connection_status_contract(running_gateway, status, body
 
 
 @pytest.mark.parametrize(
+    "status,body,reason,models",
+    [
+        (
+            200,
+            {"data": [{"id": "b"}, {"id": "a"}, {"id": "b"}, {"id": 1}, None, "x"]},
+            "passed",
+            ["b", "a"],
+        ),
+        (200, {"data": []}, "passed", []),
+        (200, {"data": {}}, "invalid_response", []),
+        (200, [], "invalid_response", []),
+        (200, {"error": {"code": "bad"}}, "invalid_response", []),
+        (401, {}, "upstream_key_rejected", []),
+        (403, {}, "upstream_key_rejected", []),
+        (404, {}, "models_unavailable", []),
+        (405, {}, "models_unavailable", []),
+        (429, {}, "rate_limited", []),
+        (503, {}, "upstream_unavailable", []),
+    ],
+)
+async def test_fetch_models_contract(running_gateway, status, body, reason, models):
+    app, client, admin, _, _, _ = running_gateway
+    requests = []
+
+    async def handler(request):
+        if request.path == "/v1/models":
+            requests.append(
+                (request.method, await request.read(), request.headers["Authorization"])
+            )
+            response = web.StreamResponse(status=status)
+            await response.prepare(request)
+            raw = json.dumps(body).encode()
+            for start in range(0, len(raw), 7):
+                await response.write(raw[start : start + 7])
+                await asyncio.sleep(0)
+            await response.write_eof()
+            return response
+
+    app.state.test_backend["handler"] = handler
+    result = (await client.post(P + "/upstreams/chat/models", headers=admin)).json()
+    assert result["ok"] is (reason == "passed")
+    assert result["kind"] == "models" and result["status"] == status
+    assert result["reason"] == reason and result["models"] == models
+    assert result["url"].endswith("/v1/models")
+    assert requests == [("GET", b"", "Bearer model-secret")]
+    assert "truncated" not in result
+
+
+@pytest.mark.parametrize("operation", ["models", "test"])
+@pytest.mark.parametrize("version_header", [None, "Anthropic-Version", "anthropic-version"])
+async def test_anthropic_model_listing_headers(running_gateway, operation, version_header):
+    app, client, admin, _, _, _ = running_gateway
+    requests = []
+    if version_header:
+        upstream = await app.state.management.get("tenant", "upstreams", "anthropic")
+        upstream["headers"] = {version_header: "2099-01-01"}
+        await app.state.management.save("tenant", "upstreams", "anthropic", upstream)
+
+    async def handler(request):
+        if request.path == "/v1/models":
+            requests.append((dict(request.query), request.headers.copy()))
+            return web.json_response({"data": [{"id": "claude"}], "has_more": True})
+
+    app.state.test_backend["handler"] = handler
+    result = (
+        await client.post(P + f"/upstreams/anthropic/{operation}", headers=admin, json={})
+    ).json()
+    assert result["ok"]
+    assert len(requests) == 1
+    query, headers = requests[0]
+    assert headers.getall("anthropic-version") == ["2099-01-01" if version_header else "2023-06-01"]
+    assert headers["x-api-key"] == "model-secret"
+    assert query == ({"limit": "1000"} if operation == "models" else {})
+    if operation == "models":
+        assert result["models"] == ["claude"] and result["truncated"]
+
+
+@pytest.mark.parametrize("extra_bytes", [0, 1])
+async def test_fetch_models_response_size_limit(running_gateway, extra_bytes):
+    from openviking_gateway.management import UPSTREAM_MODELS_RESPONSE_LIMIT
+
+    app, client, admin, _, _, _ = running_gateway
+    raw = b'{"data": [{"id": "model"}]}'
+    raw += b" " * (UPSTREAM_MODELS_RESPONSE_LIMIT - len(raw) + extra_bytes)
+
+    async def handler(request):
+        if request.path == "/v1/models":
+            return web.Response(body=raw)
+
+    app.state.test_backend["handler"] = handler
+    result = (await client.post(P + "/upstreams/chat/models", headers=admin)).json()
+    assert result["ok"] is (extra_bytes == 0)
+    assert result.get("truncated", False) is bool(extra_bytes)
+    assert result["models"] == ([] if extra_bytes else ["model"])
+    assert result["reason"] == ("invalid_response" if extra_bytes else "passed")
+
+
+@pytest.mark.parametrize("body", [b"not json", b"\xff", b'{"data":'])
+async def test_fetch_models_invalid_json(running_gateway, body):
+    app, client, admin, _, _, _ = running_gateway
+
+    async def handler(request):
+        if request.path == "/v1/models":
+            return web.Response(body=body)
+
+    app.state.test_backend["handler"] = handler
+    result = (await client.post(P + "/upstreams/chat/models", headers=admin)).json()
+    assert not result["ok"] and result["reason"] == "invalid_response"
+
+
+@pytest.mark.parametrize(
+    "changes,reason,status",
+    [
+        ({"append_endpoint_path": False}, "exact_endpoint_untestable", 200),
+        ({"auth_mode": "passthrough"}, "upstream_key_missing", 200),
+        ({"api_key": ""}, "upstream_key_missing", 200),
+        ({"api_key": "sk-ant-oat-subscription"}, "oauth_credential_unsupported", 403),
+    ],
+)
+async def test_fetch_models_blocked_before_dispatch(running_gateway, changes, reason, status):
+    app, client, admin, _, _, _ = running_gateway
+    upstream = await app.state.management.get("tenant", "upstreams", "chat")
+    await app.state.management.save("tenant", "upstreams", "chat", {**upstream, **changes})
+    requests = []
+
+    async def handler(request):
+        if request.path.startswith("/v1"):
+            requests.append(request.path)
+
+    app.state.test_backend["handler"] = handler
+    response = await client.post(P + "/upstreams/chat/models", headers=admin)
+    assert response.status_code == status and response.json()["reason"] == reason
+    assert not requests
+
+
+async def test_fetch_models_saved_url_key_and_coding_plan(running_gateway):
+    app, client, admin, _, _, _ = running_gateway
+    upstream = await app.state.management.get("tenant", "upstreams", "chat")
+    stored = upstream["base_url"] + "?tenant=a&key={api_key}"
+    await app.state.management.save(
+        "tenant", "upstreams", "chat", {**upstream, "base_url": stored, "coding_plan": True}
+    )
+    requests = []
+
+    async def handler(request):
+        if request.path == "/v1/models":
+            requests.append((dict(request.query), dict(request.headers)))
+            return web.json_response({"data": [{"id": "plan-model"}]})
+
+    app.state.test_backend["handler"] = handler
+    result = (await client.post(P + "/upstreams/chat/models", headers=admin)).json()
+    assert result["ok"] and result["models"] == ["plan-model"]
+    assert result["url"] == upstream["base_url"] + "/models?tenant=a&key={api_key}"
+    assert len(requests) == 1
+    assert requests[0][0] == {"tenant": "a", "key": "model-secret"}
+    assert "Authorization" not in requests[0][1]
+
+
+async def test_fetch_models_requires_write_access_and_existing_upstream(running_gateway):
+    app, client, admin, _, captured, _ = running_gateway
+    response = await client.post(P + "/upstreams/missing/models", headers=admin)
+    assert response.status_code == 404 and response.json()["reason"] == "not_found"
+    app.state.config.management_key = MANAGER[next(iter(MANAGER))]
+    before = len(captured)
+    response = await client.post(P + "/upstreams/chat/models", headers=admin)
+    assert response.status_code == 403 and response.json()["reason"] == "management_key_required"
+    assert len(captured) == before
+
+
+@pytest.mark.parametrize(
     "protocol,path,input_field,limit_field",
     [
         ("chat", "/api/v3/chat/completions", "messages", "max_tokens"),
@@ -592,6 +762,20 @@ async def test_base_change_drops_all_retained_secrets(running_gateway):
     assert response.status_code == 200
     saved = await app.state.management.get("tenant", "upstreams", "chat")
     assert saved["api_key"] == "" and saved["headers"] == {"New-Header": "explicit"}
+
+
+async def test_upstream_save_preserves_omitted_priority(running_gateway):
+    _, client, admin, _, _, _ = running_gateway
+    payload = {"name": "ordered", "protocol": "chat", "base_url": "https://model.test/v1"}
+    path = P + "/upstreams/ordered"
+    response = await client.put(path, headers=admin, json=payload)
+    assert response.status_code == 200 and response.json()["priority"] == 0
+    response = await client.put(path, headers=admin, json={**payload, "priority": 7})
+    assert response.status_code == 200 and response.json()["priority"] == 7
+    response = await client.put(path, headers=admin, json={**payload, "enabled": False})
+    assert response.status_code == 200 and response.json()["priority"] == 7
+    response = await client.put(path, headers=admin, json={**payload, "priority": 0})
+    assert response.status_code == 200 and response.json()["priority"] == 0
 
 
 async def test_safe_validation_detail_and_typed_request_reason(running_gateway):
