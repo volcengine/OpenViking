@@ -9,6 +9,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { getRuntimeDefinition, modelIdPattern, staticModelEntries } from './runtime-catalog.mjs';
 import { loadDurableModels, availableChatModels } from './durable-models.mjs';
+import { OMP_LAUNCHER } from './omp.mjs';
 
 const execute = promisify(execFile);
 const cache = new Map();
@@ -24,6 +25,16 @@ export function cachedFileModels(runtime, directory) {
 async function discover(runtime, config) {
   if (runtime === 'codex') return cachedFileModels(runtime, process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
   if (runtime === 'traex') return cachedFileModels(runtime, path.join(process.env.TRAE_HOME || path.join(os.homedir(), '.trae'), 'cli'));
+  if (runtime === 'omp') {
+    const bin = config.ompBin || OMP_LAUNCHER;
+    const { stdout } = await execute(bin, ['models', '--json'], {
+      timeout: 20_000, maxBuffer: 8 * 1024 * 1024, cwd: os.homedir(), windowsHide: true,
+    });
+    const { models } = JSON.parse(stdout);
+    return models.filter((model) => model.kind === 'chat' && model.selector).map((model) => ({
+      id: model.selector, efforts: model.thinking?.length ? model.thinking : ['off'],
+    }));
+  }
   if (runtime === 'pi' || runtime === 'durable') {
     const { models } = await loadDurableModels();
     return (await availableChatModels(models)).map((m) => ({
@@ -49,7 +60,7 @@ export async function settingsModels(snapshot, runtimes, config = {}) {
       catalogs[runtime] = snapshot.models;
       return;
     }
-    const key = `${runtime}:${config.opencodeBin || ''}:${config.agyBin || ''}`;
+    const key = `${runtime}:${config.piBin || ''}:${config.ompBin || ''}:${config.opencodeBin || ''}:${config.agyBin || ''}`;
     const previous = cache.get(key);
     if (previous && Date.now() - previous.at < 30000) { catalogs[runtime] = previous.models; return; }
     try {

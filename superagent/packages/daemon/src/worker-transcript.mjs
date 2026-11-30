@@ -24,6 +24,8 @@ export const HANDOVER_CHARS = 6_000;
 const TAIL_BYTES = 2 * 1024 * 1024;
 
 export const TRANSCRIPT_FORMATS = Object.freeze({
+  // OMP writes Pi's session format under its own session ids.
+  omp: 'OMP session JSONL: one event per line; `"type":"message"` lines hold the conversation (message.role user, assistant, toolResult)',
   pi: 'Pi session JSONL: one event per line; `"type":"message"` lines hold the conversation (message.role user, assistant, toolResult)',
   codex: 'Codex rollout JSONL: one event per line; `"type":"response_item"` lines hold the messages, tool calls and their output',
   traex: 'TraeX rollout JSONL (Codex\'s format): `"type":"response_item"` lines hold the messages, tool calls and their output',
@@ -112,6 +114,8 @@ const READERS = {
   },
 };
 READERS.traex = READERS.codex;
+// Same bytes, same reader: an alias avoids a second implementation drifting.
+READERS.omp = READERS.pi;
 
 // The last entries of a session file: inputs and the worker's own words, each
 // clipped, and between them its tool calls, one line each, gathered into one

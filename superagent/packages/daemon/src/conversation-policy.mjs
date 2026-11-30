@@ -402,12 +402,13 @@ function ownDirectories(config) {
 // until its timeout. On Pi a command without a timeout of its own is stopped
 // after PI_SHELL_DEFAULT_S (pi-mcp-extension.mjs), so the model must know to
 // give longer work its own; a workers router is capped shorter (workers.md).
+const PI_LIKE_RUNTIMES = new Set(['pi', 'omp']);
 function shellSection(config, { runtime = null, worker = false } = {}) {
   const lines = [
     `- Search file contents with ${cliCommandCode(ripgrepCommand(config))} rather than \`grep -r\`: it skips what .gitignore excludes, hidden files and binaries (\`-uu\` adds ignored and hidden files), and is much faster in a large tree.`,
     `- Search only where the answer can be: ${worker ? 'your directory first, then the' : 'the'} repository or directory the request is about. Never search a whole home directory, \`/\`, or OpenViking SuperAgent's own installation and data (${ownDirectories(config).map((dir) => cliCommandCode(dir)).join(', ')}): they hold hundreds of thousands of files, and one search there runs for many minutes. When the request is about one of them, search the subdirectory it concerns.`,
   ];
-  if (runtime === 'pi' && (worker || config.scheduler !== 'workers')) {
+  if (PI_LIKE_RUNTIMES.has(runtime) && (worker || config.scheduler !== 'workers')) {
     lines.push(`- A shell command without a \`timeout\` of its own is stopped after ${PI_SHELL_DEFAULT_S / 60} minutes, and none runs longer than ${PI_SHELL_MAX_S / 60}: give a build, test run or install that needs more its own \`timeout\` (in seconds).`);
   }
   // A TraeX worker waits for each command, so each is stopped after the

@@ -11,7 +11,8 @@ import { bundledLarkCli } from './lark-cli-bin.mjs';
 import { managedPiBin } from './pi-runtime.mjs';
 import { OV_SOUL_URI } from './conversation-policy.mjs';
 import { defaultDshSkillRoots, dshSkillRootChoices } from './dsh-config.mjs';
-import { RUNTIME_IDS } from './runtime-catalog.mjs';
+import { RUNTIME_IDS, RUNTIME_ALIASES } from './runtime-catalog.mjs';
+import { OMP_LAUNCHER } from './omp.mjs';
 
 // A deployment manifest may name its storage directories with POSIX paths even
 // when setup reads it on Windows. Only those manifest settings keep POSIX
@@ -88,12 +89,12 @@ function csvEnv(name) {
   );
 }
 
-function enumEnv(name, fallback, allowed) {
+function enumEnv(name, fallback, allowed, aliases = null) {
   const value = process.env[name] || fallback;
-  if (!allowed.includes(value)) {
+  if (!allowed.includes(value) && !(aliases && Object.hasOwn(aliases, value))) {
     throw new Error(`${name} must be one of: ${allowed.join(', ')}`);
   }
-  return value;
+  return aliases?.[value] ?? value;
 }
 
 function jsonStringArrayEnv(name, fallback = []) {
@@ -227,8 +228,8 @@ export function getConfig() {
     || path.join(os.homedir(), '.ov-superagent', 'data');
   const dataDir = manifestDirEnv('OV_SUPERAGENT_DATA_DIR', configuredDataDir);
   const primaryRuntime = process.env.OV_SUPERAGENT_PRIMARY_RUNTIME
-    ? enumEnv('OV_SUPERAGENT_PRIMARY_RUNTIME', '', RUNTIME_IDS) : '';
-  const fallbackRuntime = enumEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', 'codex', RUNTIME_IDS);
+    ? enumEnv('OV_SUPERAGENT_PRIMARY_RUNTIME', '', RUNTIME_IDS, RUNTIME_ALIASES) : '';
+  const fallbackRuntime = enumEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', 'codex', RUNTIME_IDS, RUNTIME_ALIASES);
   const configuredTempDir = (process.env.OV_SUPERAGENT_TEMP_DIR ?? '').trim();
   if (configuredTempDir && !path.isAbsolute(configuredTempDir)) {
     throw new Error('OV_SUPERAGENT_TEMP_DIR must be an absolute path');
@@ -333,6 +334,7 @@ export function getConfig() {
     traexBin: process.env.TRAEX_BIN || process.env.TRAECLI_BIN || traexCommand(),
     claudeBin: process.env.CLAUDE_BIN || 'claude',
     piBin: process.env.PI_BIN || managedPiBin(),
+    ompBin: process.env.OMP_BIN || OMP_LAUNCHER,
     opencodeBin: process.env.OPENCODE_BIN || 'opencode',
     agyBin: process.env.AGY_BIN || 'agy',
     initialModel: process.env.OV_SUPERAGENT_MODEL || '',
@@ -346,6 +348,12 @@ export function getConfig() {
     piModel: process.env.OV_SUPERAGENT_PI_MODEL || '',
     piEffort: enumEnv(
       'OV_SUPERAGENT_PI_EFFORT',
+      'medium',
+      ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+    ),
+    ompModel: process.env.OV_SUPERAGENT_OMP_MODEL || '',
+    ompEffort: enumEnv(
+      'OV_SUPERAGENT_OMP_EFFORT',
       'medium',
       ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
     ),

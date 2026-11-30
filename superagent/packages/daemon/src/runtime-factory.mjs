@@ -6,6 +6,7 @@ import { TraexAgent } from './traex.mjs';
 import { ClaudeAgent } from './claude.mjs';
 import { VolcAgent } from './volc.mjs';
 import { PiAgent } from './pi.mjs';
+import { OmpAgent } from './omp.mjs';
 import { DurableAgent } from './durable.mjs';
 import { OpencodeAgent } from './opencode.mjs';
 import { AgyAgent } from './agy.mjs';
@@ -22,6 +23,7 @@ export function createRuntimeFactories(config, store, logger, overrides = {}) {
     claude: ClaudeAgent,
     volc: VolcAgent,
     pi: PiAgent,
+    omp: OmpAgent,
     durable: DurableAgent,
     opencode: OpencodeAgent,
     agy: AgyAgent,

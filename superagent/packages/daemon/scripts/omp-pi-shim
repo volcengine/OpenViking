@@ -1,0 +1,701 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+# SPDX-License-Identifier: AGPL-3.0
+"""Translate OMP's CLI and stream dialect to the daemon's Pi contract.
+
+The daemon owns turns, sessions and policy. This process only translates names
+and fields, resumes by OMP's own session path, and records the identity OMP
+reports. It never invents a successful terminal frame or a ready notification.
+"""
+import base64
+import binascii
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+
+try:
+    import fcntl
+except ImportError:  # Windows has no flock; the launcher itself is POSIX-only.
+    fcntl = None
+
+OMP = os.environ.get('OMP_BINARY', 'omp')
+BRIDGE = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'omp-vika-bridge.mjs')
+REGISTRY_DIR = os.environ.get('OMP_SESSION_REGISTRY_DIR') or os.path.join(os.path.expanduser('~'), '.ov-superagent', 'omp-session-map')
+LOG = os.environ.get('OMP_SHIM_LOG') or os.path.join(os.path.expanduser('~'), '.ov-superagent', 'logs', 'omp-shim.log')
+
+# daemon 的 MAX_LINE_BYTES (pi.mjs:26): 超过它的非 SKIPPABLE 帧会被 SIGKILL。
+DAEMON_MAX_LINE_BYTES = 5_000_000
+# OMP 二进制内 rpc 重组上限 (Ste=67108864); 单帧超它 OMP 发 rpc_frame_error。
+OMP_MAX_FRAME_BYTES = 67_108_864
+# 两者取小者: shim 重组后的帧不能超过 daemon 的行上限。
+MAX_REASSEMBLED_BYTES = min(OMP_MAX_FRAME_BYTES, DAEMON_MAX_LINE_BYTES)
+# 一个 chunkId 最多等这么久凑齐; 超时丢弃并告警 (不泄漏, 不无限等)。
+CHUNK_TIMEOUT_S = 30
+# negotiate_protocol 等响应的上限; 超时显式回退 v1。
+NEGOTIATE_TIMEOUT_S = 2
+# shim 内部查询用的固定 RPC id (向 OMP 问它自己的会话身份)。
+STATE_RPC_ID = 'shim-state'
+
+# OMP 的 thinking 档位集 (omp --help + ConfiguredThinkingLevel 实测):
+# off/minimal/low/medium/high/xhigh/max/auto。daemon runtime-catalog 给 omp 声明
+# 不含 auto 的七档, 两集在七档上一致 → 直通, 不再硬映射。
+# 'auto' 在 OMP 是"按任务动态选档", 与 daemon 的固定 effort 语义不等价, 降 medium
+# 并告警 (只此一档需要处理; 'inherit' 是 OMP CLI 内部值, 不会到 shim)。
+THINKING_DOWNGRADE = {'auto': 'medium'}
+
+
+def log(msg):
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, 'a') as f:
+            f.write(time.strftime('%Y-%m-%dT%H:%M:%S') + ' ' + msg + '\n')
+    except Exception:
+        pass
+
+
+def registry_path(daemon_sid):
+    return os.path.join(REGISTRY_DIR, daemon_sid)
+
+
+def read_registry(daemon_sid):
+    """v2 注册表是 JSON {daemon, omp, path}; 兼容 v1 的裸路径行。"""
+    try:
+        raw = open(registry_path(daemon_sid)).read().strip()
+    except Exception:
+        return None
+    if not raw:
+        return None
+    if raw.startswith('{'):
+        try:
+            rec = json.loads(raw)
+            if isinstance(rec, dict) and rec.get('path'):
+                return rec
+        except Exception:
+            pass
+        return None
+    return {'daemon': daemon_sid, 'omp': None, 'path': raw}
+
+
+def write_registry(daemon_sid, omp_sid, path):
+    """两层注册表 JSON {daemon, omp, path} 的写入。
+
+    并发安全: 同一 daemon sid 下同时只应有一个活 shim, 但 daemon 重启重放旧
+    sid 时会短兵相接。read-modify-write 加 flock 互斥, 后写者整体覆盖前一次
+    的问题就没了 (t10 P3); 写完 fsync, 进程被杀时也不会留下空文件。
+    """
+    rec = read_registry(daemon_sid) or {}
+    rec['daemon'] = daemon_sid
+    if omp_sid:
+        rec['omp'] = omp_sid
+    rec['path'] = path
+    target = registry_path(daemon_sid)
+    try:
+        fd = os.open(target, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            os.lseek(fd, 0, os.SEEK_SET)
+            os.truncate(fd, 0)
+            with os.fdopen(fd, 'w') as f:
+                json.dump(rec, f)
+                f.flush()
+                os.fsync(f.fileno())
+            fd = None      # fdopen 已接管; 关文件时 flock 自动释放
+        finally:
+            if fd is not None:
+                os.close(fd)
+        return True
+    except Exception:
+        return False
+
+
+def translate_frame(raw):
+    """OMP 帧名 → daemon 期望帧名; 字段缺失时从 OMP 命名宽容兜底。
+
+    v2 纪律 A: 只改名, 不增删帧。终态由 runtime 自己的帧翻译而来。
+    """
+    if (b'toolcall_start' not in raw and b'toolcall_end' not in raw):
+        return raw
+    try:
+        d = json.loads(raw.decode('utf-8', 'replace'))
+    except Exception:
+        return raw
+    t = d.get('type')
+    if t == 'toolcall_start':
+        out = dict(d)
+        out['type'] = 'tool_execution_start'
+        out['toolCallId'] = out.get('toolCallId') or d.get('id') or d.get('toolId')
+        out['toolName'] = out.get('toolName') or d.get('name')
+        if 'args' not in out:
+            out['args'] = d.get('arguments')
+        try:
+            return (json.dumps(out, ensure_ascii=False) + '\n').encode('utf-8')
+        except Exception:
+            return raw
+    if t == 'toolcall_end':
+        out = dict(d)
+        out['type'] = 'tool_execution_end'
+        out['toolCallId'] = out.get('toolCallId') or d.get('id') or d.get('toolId')
+        out['toolName'] = out.get('toolName') or d.get('name')
+        if not out.get('result'):
+            out['result'] = d.get('result') or d.get('output') or d.get('content')
+        out['isError'] = bool(d.get('isError') or d.get('is_error'))
+        try:
+            return (json.dumps(out, ensure_ascii=False) + '\n').encode('utf-8')
+        except Exception:
+            return raw
+    return raw
+
+
+def terminal_frame(raw):
+    """rpc 模式: runtime 自己的 prompt_result → daemon 的收口帧。
+
+    字段映射 (非合成): status==='completed' → agent_settled;
+    其他 → agent_settled + message_update{assistantMessageEvent:{type:'error'}},
+    daemon 的 _handleLine (pi.mjs:729) 会置 turnError, _completeTurn 走失败分支。
+    json 模式没有 prompt_result (实测), 返回空 — 其收口由 worker-executor 的
+    message_end + 退出码负责, 与 v1 的合成帧无关。
+    """
+    try:
+        d = json.loads(raw.decode('utf-8', 'replace'))
+    except Exception:
+        return None
+    if d.get('type') != 'prompt_result':
+        return None
+    status = d.get('status')
+    if status == 'completed':
+        return b'{"type": "agent_settled"}\n'
+    error = d.get('error')
+    if isinstance(error, str) and error.strip():
+        reason = error.strip()
+    elif isinstance(error, dict) and (error.get('message') or error.get('code')):
+        code = error.get('code') or error.get('name') or 'error'
+        detail = str(error.get('message') or error.get('detail') or '').strip()
+        reason = ('%s: %s' % (code, detail)).strip(': ') if detail else str(code)
+    elif status == 'aborted':
+        # OMP aborts without an error payload (probed: status only).
+        reason = 'aborted'
+    else:
+        reason = 'prompt %s' % (status or 'failed')
+    log('prompt_result status=%s reason=%s' % (status, reason[:200]))
+    error_frame = json.dumps({
+        'type': 'message_update',
+        'assistantMessageEvent': {'type': 'error', 'reason': 'omp prompt %s: %s' % (status, reason)},
+    }, ensure_ascii=False)
+    # The error frame must come FIRST: _handleLine sets turnError from it, and
+    # the agent_settled branch then settles the turn with that error
+    # (pi.mjs:729-732, 797-801). The other order would settle it as success.
+    return (error_frame + '\n' + json.dumps({'type': 'agent_settled'}, ensure_ascii=False) + '\n').encode('utf-8')
+
+
+def map_thinking(level):
+    if level in THINKING_DOWNGRADE:
+        log('thinking %s -> %s (OMP auto is per-turn dynamic, not equivalent)' % (level, THINKING_DOWNGRADE[level]))
+        return THINKING_DOWNGRADE[level]
+    return level
+
+
+def reassemble_chunk(raw, chunks):
+    """Decode one protocol-v2 chunk into a complete UTF-8 JSONL frame.
+
+    OMP transports each chunk as base64 bytes. Reassembly is bounded by the
+    daemon's line limit and incomplete sequences expire through sweep_chunks().
+    """
+    try:
+        d = json.loads(raw.decode('utf-8', 'replace'))
+    except Exception:
+        return raw
+    if d.get('type') != 'rpc_chunk':
+        return raw
+    cid = d.get('chunkId')
+    idx = d.get('index')
+    cnt = d.get('count', 0)
+    data = d.get('data') or ''
+    if cid is None or idx is None or not isinstance(idx, int) or idx < 0:
+        return b''
+    try:
+        payload = base64.b64decode(data, validate=True)
+    except (binascii.Error, ValueError):
+        log('invalid base64 chunk cid=%s index=%s (dropped)' % (cid, idx))
+        chunks.pop(cid, None)
+        return b''
+    buf = chunks.setdefault(cid, {'index': {}, 'count': cnt, 'bytes': 0, 'first_seen': time.time()})
+    if idx in buf['index']:
+        return b''
+    buf['index'][idx] = payload
+    buf['bytes'] += len(payload)
+    buf['count'] = max(cnt, buf['count'])
+    if buf['bytes'] > MAX_REASSEMBLED_BYTES:
+        log('chunk buffer over limit cid=%s bytes=%d > %d (dropped)' % (cid, buf['bytes'], MAX_REASSEMBLED_BYTES))
+        chunks.pop(cid, None)
+        return b''
+    if len(buf['index']) >= max(buf['count'], 1):
+        payload = b''.join(buf['index'][k] for k in sorted(buf['index']))
+        chunks.pop(cid, None)
+        try:
+            text = payload.decode('utf-8')
+        except UnicodeDecodeError:
+            log('chunk frame is not UTF-8 cid=%s (dropped)' % cid)
+            return b''
+        return (text.rstrip() + '\n').encode('utf-8')
+    return b''
+
+
+def translate_stdin_line(line):
+    """daemon→OMP 方向的帧翻译: thinking 档位直通 (v2-1)"""
+    if b'set_thinking_level' not in line:
+        return line
+    try:
+        d = json.loads(line.decode('utf-8', 'replace'))
+    except Exception:
+        return line
+    if d.get('type') == 'set_thinking_level' and 'level' in d:
+        d['level'] = map_thinking(d['level'])
+        try:
+            return (json.dumps(d, ensure_ascii=False) + '\n').encode('utf-8')
+        except Exception:
+            return line
+    return line
+
+
+# `omp --help` 列出的 flag 全集 (68 个 long + 4 个 short, 2026-11-30 实测 19.1.1)。
+# 用来判断 -r/--resume 是否带值; 与 shim 自己消费的 flag 无耦合。
+# 短 flag 的粘连形 (-c<val>) 不在表内: 它们不以空格分隔, 不会是 -r 的下一个参数。
+OMP_FLAGS = frozenset("""
+--add-dir --advisor --alias --allow-home --api-key --append-system-prompt
+--approval-mode --auto-approve --config --continue --cwd --detailed --export
+--extension --external-thinking --from-claude --from-codex --goal
+--hide-thinking --hook --max-cost --max-fps --max-time --mode --model --models
+--motion --no-context-files --no-extensions --no-judge --no-lsp --no-prewalk
+--no-pty --no-rules --no-session --no-skills --no-spotlight --no-title
+--no-tools --no-ui --offline --plan --plan-yolo --plan-yolo-into --plugin-dir
+--prewalk --prewalk-into --print --print-thoughts --profile --project
+--provider --restore --resume --service-tier --session-dir --skills --slow
+--smol --spinner-interval --system-prompt --system-prompt-template --thinking
+--tools --view --wait-async --warn-cost
+-c -e -p -r
+""".split())
+
+
+def is_omp_flag(arg):
+    """下一个参数是不是 OMP 的已知 flag (用来判断 -r 是否带了值)。
+
+    白名单来自 `omp --help` 的全部 long flag 加四个 short flag (-c -e -p -r)。
+    判定"有值"不能用 startswith('-'): 路径本身可以以 - 开头 (目录名如此),
+    而 -weird.jsonl 这种更可能是路径而不是 flag。白名单是唯一判据:
+    OMP 对未知 flag 报错退出, 不会静默吞掉, 所以宁可当成值。
+    """
+    if not arg.startswith('-') or arg == '-':
+        return False        # 单个 - 是 stdin 约定, 不是 flag
+    return arg in OMP_FLAGS
+
+
+def build_args(argv):
+    """返回 (out_args, session_id, session_dir)"""
+    out = []
+    session_id = None
+    session_dir = None
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == '--approve':
+            out.append('--yolo'); i += 1
+        elif a == '--session-id':
+            # OMP 没有这个 flag; 它的会话 id 由 -r <path> 反查决定 (omp --help 全文确认)。
+            # daemon 的 session_id 只作注册表 key, 不传给 OMP。
+            session_id = argv[i + 1] if i + 1 < len(argv) else None; i += 2
+        elif a == '--session-dir':
+            session_dir = argv[i + 1] if i + 1 < len(argv) else None
+            # 无值就丢掉这个 flag, 不传空串: OMP 收到空 --session-dir 会用
+            # 自己的默认目录, 注册表登记的路径就与实际不符 (t10 P4)。
+            if session_dir:
+                out += ['--session-dir', session_dir]
+            i += 2
+        elif a == '-ne':
+            # Pi's short switch is not an OMP flag. Disable discovery while
+            # keeping the explicit --extension bridge passed by the daemon.
+            out.append('--no-extensions')
+            i += 1
+        elif a == '--thinking':
+            val = argv[i + 1] if i + 1 < len(argv) else ''
+            out += ['--thinking', map_thinking(val)]; i += 2
+        elif a == '--extension':
+            val = argv[i + 1] if i + 1 < len(argv) else ''
+            if val.startswith('builtin:'):
+                i += 2                      # pi 专属 builtin, OMP 不识别
+            elif 'pi-mcp-extension' in val:
+                out += ['--extension', BRIDGE]  # 替换为 OMP 版 bridge
+                i += 2
+            else:
+                out += ['--extension', val]; i += 2
+        elif a == '-r' or a == '--resume':
+            # OMP 的 -r 收一个路径 (或 ID 前缀); 无参数时是交互选择器, daemon
+            # 不会那么用。原样透传, 值缺失就丢掉这个 flag 而不是传空串。
+            # 判定"有值"看下一个参数是不是 OMP 的已知 flag, 而不是看它以 - 开头:
+            # 路径本身可以以 - 开头 (目录名如此), 那也是一个合法的 session 文件。
+            if i + 1 < len(argv) and not is_omp_flag(argv[i + 1]):
+                out += [a, argv[i + 1]]; i += 2
+            else:
+                i += 1
+        else:
+            out.append(a); i += 1
+    return out, session_id, session_dir
+
+
+# OMP 写会话文件的命名: <ISO 时间戳>_<omp uuid>.jsonl (实测, workers/*/ 与
+# pi-sessions/ 都是它)。只认这个模式, 不用 *.jsonl: 目录里可能有别的 jsonl
+# (本机实测: 把 shim stdout 重定向进 session_dir 就会被当成会话文件, OMP 报
+# "the session file holds no entries" 退出)。时间戳部分也校验, 挡掉随手命名的。
+OMP_SESSION_GLOB = '*_*.jsonl'
+OMP_SESSION_RE = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z_[0-9a-f-]{36}\.jsonl$')
+
+
+def is_omp_session_file(path):
+    return bool(OMP_SESSION_RE.match(os.path.basename(path)))
+
+
+def resolve_resume(session_id, session_dir):
+    """v2-5: 删 .resume-json-ok 门, -r 直通。
+
+    先按 daemon sid 查两层注册表拿 path; 查不到时用 session_dir 下最新的
+    OMP 会话文件兜底 (只有 OMP 会按它的命名写这里)。
+    """
+    if not session_dir:
+        return None
+    if session_id:
+        rec = read_registry(session_id)
+        if rec and rec.get('path') and os.path.isfile(rec['path']):
+            return rec['path']
+        if rec and not os.path.isfile(rec.get('path') or ''):
+            log('resume registry entry stale (path gone): %s' % rec.get('path'))
+    try:
+        files = [f for f in glob.glob(os.path.join(session_dir, OMP_SESSION_GLOB)) if is_omp_session_file(f)]
+        files.sort(key=os.path.getmtime)
+    except Exception:
+        files = []
+    return files[-1] if files else None
+
+
+def record_session(session_id, session_dir, baseline, omp_sid=None, omp_file=None):
+    """把本次运行中新建(或最新)的会话文件登记到注册表 (JSON 两层映射)
+
+    omp_file 是 runtime 自己报的 sessionFile (get_state)。它优先于
+    "目录下最新文件" 的猜测: 一个 daemon sid 目录下可能有别的会话文件
+    (fork、旧 round), 只有 runtime 认领的那个是这一轮的。
+    """
+    if not session_id or not session_dir:
+        return None
+    try:
+        target = None
+        if omp_file and os.path.isfile(omp_file):
+            target = omp_file
+        else:
+            # 只认 OMP 的会话文件命名: 目录里可能有别的 jsonl (本机实测过
+            # 把 shim stdout 重定向进 session_dir 的情况), 拿它当会话文件会
+            # 让注册表记下一个 OMP 永远不会去读的路径。
+            files = [f for f in sorted(glob.glob(os.path.join(session_dir, OMP_SESSION_GLOB)),
+                                       key=os.path.getmtime) if is_omp_session_file(f)]
+            fresh = [f for f in files if f not in baseline]
+            target = fresh[-1] if fresh else (files[-1] if files else None)
+        if target:
+            if write_registry(session_id, omp_sid, target):
+                return target
+    except Exception:
+        pass
+    return None
+
+
+def session_id_from_frame(raw):
+    """OMP 的 session 帧自带它自己的会话 id; 抓出来写注册表 (v2-4)
+
+    只 json 模式有 session 帧 (实测: rpc 模式的帧流里没有它)。
+    """
+    if b'"type":"session"' not in raw and b'"type": "session"' not in raw:
+        return None
+    try:
+        d = json.loads(raw.decode('utf-8', 'replace'))
+    except Exception:
+        return None
+    if d.get('type') != 'session':
+        return None
+    sid = d.get('id')
+    return str(sid) if sid else None
+
+
+def session_from_state_response(raw, want_id):
+    """rpc 模式: get_state 的响应里 runtime 自己报 sessionId + sessionFile。
+
+    rpc 模式的帧流没有 session 帧 (实测两次), 但 get_state 的 data 同时带
+    `sessionId` 与 `sessionFile` — 身份是 runtime 认领的, 不是外部指定的
+    (OAR 纪律 D / omp-studio 的 runtime-owned identity)。返回 (sid, path)。
+    """
+    if want_id.encode('utf-8') not in raw:
+        return None
+    if b'"type":"response"' not in raw and b'"type": "response"' not in raw:
+        return None
+    try:
+        d = json.loads(raw.decode('utf-8', 'replace'))
+    except Exception:
+        return None
+    if d.get('id') != want_id or d.get('type') != 'response':
+        return None
+    data = d.get('data') or {}
+    sid = data.get('sessionId')
+    path = data.get('sessionFile')
+    if not sid and not path:
+        return None
+    return (str(sid) if sid else None, str(path) if path else None)
+
+
+def main():
+    argv = sys.argv[1:]
+    if '--version' in argv:
+        # Preflight must observe the binary it will run, not a pinned string
+        # supplied by this launcher.
+        try:
+            version = subprocess.run([OMP, '--version'], capture_output=True, text=True, timeout=20)
+        except Exception as error:
+            print('omp version probe failed: %s' % error, file=sys.stderr)
+            return 1
+        sys.stdout.write(version.stdout or version.stderr)
+        return version.returncode
+    if '--list-models' in argv:
+        r = subprocess.run([OMP, 'models', '--json'], capture_output=True, text=True, timeout=60)
+        try:
+            document = json.loads(r.stdout)
+            selectors = [entry['selector'] for entry in document.get('models', []) if entry.get('kind') == 'chat']
+            print('provider        model    context')
+            for selector in selectors:
+                print(selector.replace('/', '        '))
+            return 0
+        except Exception:
+            sys.stdout.write(r.stdout or r.stderr)
+            return r.returncode
+    out_args, session_id, session_dir = build_args(argv)
+    if '--help' in out_args:
+        try:
+            r = subprocess.run([OMP] + out_args, capture_output=True, text=True, timeout=60)
+            sys.stdout.write(r.stdout or r.stderr)
+        except Exception as e:
+            print('shim help error:', e)
+        print('  --session-id <id>     (resume via registry: OMP -r <path>)')
+        print('  --approve             (mapped to --yolo)')
+        print('  rpc                   (rpc mode supported)')
+        return 0
+
+    os.makedirs(REGISTRY_DIR, exist_ok=True)
+    # daemon 显式传了 -r/--resume (omp 任务续接另一个 omp 任务) 时以它为准,
+    # 不再查注册表追加第二个 — OMP 只会认一个。
+    explicit_resume = any(a in ('-r', '--resume') for a in out_args)
+    resume_path = None if explicit_resume else resolve_resume(session_id, session_dir)
+    if resume_path:
+        out_args += ['-r', resume_path]
+
+    def flag_value(args, flag):
+        for idx, a in enumerate(args):
+            if a == flag and idx + 1 < len(args):
+                return args[idx + 1]
+        return None
+
+    mode_val = flag_value(out_args, '--mode')
+    is_rpc = mode_val == 'rpc'
+    is_json = mode_val == 'json' or '-p' in out_args or '--print' in out_args
+    # baseline: 本次运行前 session_dir 里已有的 OMP 会话文件 (命名同上)。
+    baseline = set(glob.glob(os.path.join(session_dir, OMP_SESSION_GLOB))) if session_dir else set()
+
+    log('spawn mode=%s session=%s resume=%s args=%s' % (
+        mode_val, session_id or '-', resume_path or '-', ' '.join(out_args)[:500]))
+
+    # json/print 模式 (worker): 提示词是位置参数, stdin 用 DEVNULL —
+    # 若给 PIPE, OMP 会优先等 stdin EOF 读提示词, 位置参数被无视 (实测坑)
+    stdin_target = subprocess.DEVNULL if is_json else subprocess.PIPE
+    proc = subprocess.Popen([OMP] + out_args,
+                            stdin=stdin_target, stdout=subprocess.PIPE, stderr=None)
+    lock = threading.Lock()
+    translated = [0]
+    # v2 chunk 重组状态: negotiated 后 OMP 用 rpc_chunk 分片发 >1MiB 帧
+    negotiated = [False]
+    negotiate_result = [None]          # None=未决, True=v2, False=回退 v1
+    negotiate_deadline = [0.0]
+    max_frame_bytes = [OMP_MAX_FRAME_BYTES]
+    chunks = {}  # chunkId -> {index: data, count: n, bytes: n, first_seen: ts}
+    omp_session_id = [None]
+    omp_session_file = [None]     # runtime 自己报的 sessionFile (rpc 模式)
+    live_session_recorded = [False]
+
+    def persist_live_session():
+        if not is_rpc or live_session_recorded[0] or not omp_session_id[0]:
+            return
+        target = record_session(session_id, session_dir, baseline,
+                                omp_session_id[0], omp_session_file[0])
+        if target:
+            live_session_recorded[0] = True
+            log('record live rpc session %s (omp=%s) -> %s' % (
+                session_id or '?', omp_session_id[0] or '?', target))
+
+    def write_to_omp(payload):
+        try:
+            proc.stdin.write((json.dumps(payload, ensure_ascii=False) + '\n').encode('utf-8'))
+            proc.stdin.flush()
+            return True
+        except Exception:
+            return False
+
+    def deliver(raw):
+        tr = translate_frame(raw)
+        if tr is not raw:
+            translated[0] += 1
+        sys.stdout.buffer.write(tr)
+        sys.stdout.buffer.flush()
+
+    def note_negotiate(raw):
+        """v2-3: 读 negotiate_protocol 的响应, 双向落账。"""
+        if b'"type":"response"' not in raw or b'shim-v2' not in raw:
+            return
+        try:
+            d = json.loads(raw.decode('utf-8', 'replace'))
+        except Exception:
+            return
+        if d.get('id') != 'shim-v2':
+            return
+        if d.get('success') is True and (d.get('data') or {}).get('protocolVersion') == 2:
+            negotiate_result[0] = True
+            log('negotiate v2 -> protocolVersion=%s' % (d.get('data') or {}).get('protocolVersion'))
+        else:
+            negotiate_result[0] = False
+            log('negotiate v2 rejected: %s (staying on v1)' % json.dumps(d, ensure_ascii=False)[:200])
+
+    def reassemble(raw):
+        return reassemble_chunk(raw, chunks)
+
+    def sweep_chunks():
+        """30s 未凑齐的 chunkId 删除并告警 (进程退出前也应剩 0 条)"""
+        now = time.time()
+        for cid in [c for c, b in chunks.items() if now - b['first_seen'] > CHUNK_TIMEOUT_S]:
+            log('chunk timeout cid=%s (%d/%d parts)' % (cid, len(chunks[cid]['index']), chunks[cid]['count']))
+            chunks.pop(cid, None)
+
+    def fwd_stdout():
+        try:
+            for raw in proc.stdout:
+                sid = session_id_from_frame(raw)
+                if sid and not omp_session_id[0]:
+                    omp_session_id[0] = sid
+                    log('session frame omp sid=%s' % sid)
+                    record_session(session_id, session_dir, baseline, omp_session_id[0], omp_session_file[0])
+                if not negotiated[0] and b'"type":"ready"' in raw:
+                    negotiated[0] = True
+                    try:
+                        d = json.loads(raw.decode('utf-8', 'replace'))
+                        if d.get('maxFrameBytes'):
+                            max_frame_bytes[0] = int(d['maxFrameBytes'])
+                            log('ready maxFrameBytes=%d' % max_frame_bytes[0])
+                    except Exception:
+                        pass
+                    ok = write_to_omp({'id': 'shim-v2', 'type': 'negotiate_protocol', 'protocolVersion': 2})
+                    log('negotiate_protocol v2 sent=%s' % ok)
+                    # 不等响应: 转发线程继续跑, chunk 重组在响应到达或超时后启用。
+                    # 响应到了 note_negotiate 里置位; 超时由 sweep_chunks 兜。
+                    negotiate_deadline[0] = time.time() + NEGOTIATE_TIMEOUT_S
+                    if is_rpc and not omp_session_id[0]:
+                        # rpc 模式没有 session 帧; 向 runtime 要它自己的身份
+                        # (get_state 的 data 带 sessionId + sessionFile)。
+                        # 响应在 fwd_stdout 里被消费, 不透传给 daemon。
+                        if write_to_omp({'id': STATE_RPC_ID, 'type': 'get_state'}):
+                            log('get_state sent (session identity)')
+                note_negotiate(raw)
+                if STATE_RPC_ID.encode() in raw:
+                    got = session_from_state_response(raw, STATE_RPC_ID)
+                    if got:
+                        sid, path = got
+                        if sid:
+                            omp_session_id[0] = sid
+                            log('get_state -> sessionId=%s sessionFile=%s' % (sid, path or '-'))
+                        if path:
+                            omp_session_file[0] = path
+                        # RPC processes live until the daemon stops them, often
+                        # without a normal child exit. Persist the runtime's own
+                        # identity now so a restarted router can resume it. The
+                        # file may not exist at `ready`; retry on later frames.
+                        persist_live_session()
+                        continue    # 内部查询, 不回给 daemon
+                if negotiate_result[0] is True and b'"type":"rpc_chunk"' in raw:
+                    raw = reassemble(raw)
+                    if not raw:
+                        continue
+                if b'"type":"prompt_result"' in raw:
+                    # v2-2: rpc 模式改判 runtime 自己的终态, 不再合成。
+                    term = terminal_frame(raw)
+                    if term is not None:
+                        deliver(term)
+                        continue
+                persist_live_session()
+                deliver(raw)
+                if negotiated[0]:
+                    if negotiate_result[0] is None and time.time() > negotiate_deadline[0]:
+                        negotiate_result[0] = False
+                        log('negotiate v2 timeout after %ss, staying on v1' % NEGOTIATE_TIMEOUT_S)
+                    sweep_chunks()
+        except Exception:
+            pass
+
+    def fwd_stdin():
+        try:
+            for line in sys.stdin.buffer:
+                proc.stdin.write(translate_stdin_line(line))
+                proc.stdin.flush()
+        except Exception:
+            pass
+        finally:
+            # 关键: 我们 stdin EOF 后必须关闭 OMP 的 stdin,
+            # 否则 OMP 会一直等管道 EOF (rpc 收帧也依赖此信号退出)
+            try:
+                proc.stdin.close()
+            except Exception:
+                pass
+
+    t1 = threading.Thread(target=fwd_stdout, daemon=True)
+    t2 = None
+    if not is_json:
+        t2 = threading.Thread(target=fwd_stdin, daemon=True)
+    t1.start()
+    if t2:
+        t2.start()
+    try:
+        rc = proc.wait()
+        # The child can exit while translated final frames are still buffered in
+        # the forwarding thread. Join it before recording the session or returning.
+        t1.join(timeout=5)
+        if t1.is_alive():
+            log('stdout drain timed out after child exit')
+            proc.kill()
+            t1.join(timeout=1)
+    finally:
+        if t2:
+            t2.join(timeout=1)
+        # json 模式(worker): 进程退出后会话文件已落盘, 登记注册表
+        target = record_session(session_id, session_dir, baseline,
+                                omp_session_id[0], omp_session_file[0])
+        if target:
+            log('record %s (omp=%s) -> %s' % (session_id or '?', omp_session_id[0] or '?', target))
+        if translated[0]:
+            try:
+                log('exit=%d translated_frames=%d' % (rc, translated[0]))
+            except Exception:
+                pass
+        if chunks:
+            log('chunk leak check: %d (cid=%s)' % (len(chunks), list(chunks)[:3]))
+        try:
+            proc.kill()
+        except Exception:
+            pass
+    return rc
+
+
+if __name__ == '__main__':
+    sys.exit(main())

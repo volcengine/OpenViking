@@ -169,14 +169,16 @@ describe('WorkerExecutor', () => {
     t.after(() => { for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
     const executor = new WorkerExecutor({ config });
     const id = 'bbbbbbbb-0000-4000-8000-000000000001';
+    const ompId = '01a229cf-7ff3-73cf-8504-9bb3938980ac';
     const files = {
       pi: path.join(config.dataDir, 'workers', 't1', `2026-11-18T10-00-00-000Z_${id}.jsonl`),
+      omp: path.join(config.dataDir, 'workers', 't1', `2026-11-18T10-00-00-000Z_${ompId}.jsonl`),
       claude: path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', '-srv-workspace-tasks-t1', `${id}.jsonl`),
       codex: path.join(process.env.CODEX_HOME, 'sessions', '2026', '11', '18', `rollout-2026-11-18T10-00-00-${id}.jsonl`),
       traex: path.join(process.env.TRAE_HOME, 'cli', 'sessions', '2026', '11', '18', `rollout-2026-11-18T10-00-00-${id}.jsonl`),
     };
     for (const [runtime, file] of Object.entries(files)) {
-      const current = task({ runtime, native_session: id, turns: 1 });
+      const current = task({ runtime, native_session: runtime === 'omp' ? ompId : id, turns: 1 });
       assert.equal(executor.sessionState(current), 'deleted', `${runtime}: no file`);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, '{"type":"session"}\n');
@@ -184,6 +186,30 @@ describe('WorkerExecutor', () => {
       assert.equal(executor.sessionState(current, { maxBytes: 4 }), 'large', runtime);
     }
     assert.equal(executor.sessionState(task({ runtime: 'claude', native_session: null })), 'kept', 'no checkpoint: nothing to judge');
+  });
+
+  it('keeps the session id OMP reports for its own session, under the file it names', async (t) => {
+    const { dir, config, task } = setup(t);
+    const piExtensions = path.join(process.env.PI_CODING_AGENT_DIR, 'extensions');
+    fs.mkdirSync(piExtensions, { recursive: true });
+    fs.writeFileSync(path.join(piExtensions, 'pi-only.ts'), 'export default function (pi) {}\n');
+    config.ompBin = fakeCli(dir, 'omp', [
+      { type: 'session', version: 3, id: '01a229cf-7ff3-73cf-8504-9bb3938980ac', timestamp: '2026-11-30T00-16-34-291Z' },
+      { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'done' }], usage: { input: 10, output: 2 } } },
+    ]);
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'omp', model: null, effort: null }) });
+    const result = await executor.start({ task: task({ runtime: 'omp' }), prompt: 'p', authority: 'x' }).done;
+    assert.equal(result.nativeSession, '01a229cf-7ff3-73cf-8504-9bb3938980ac');
+    const argv = calls(dir, 'omp')[0].argv;
+    assert.deepEqual(argv.flatMap((arg, index) => (arg === '--extension' ? [argv[index + 1]] : [])), [PI_MCP_EXTENSION],
+      'OMP loads the Core bridge, not extensions discovered for Pi');
+    assert.ok(argv.includes('-ne'), 'OMP disables its own extension discovery');
+    const file = path.join(config.dataDir, 'workers', 't1', '2026-11-18T10-00-00-000Z_01a229cf-7ff3-73cf-8504-9bb3938980ac.jsonl');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{"type":"session"}\n');
+    assert.equal(executor.sessionState(task({ runtime: 'omp', native_session: '01a229cf-7ff3-73cf-8504-9bb3938980ac', turns: 1 })), 'kept');
+    assert.equal(executor.sessionState(task({ runtime: 'omp', native_session: task().session_id, turns: 1 })), 'deleted',
+      'the daemon id names no OMP file');
   });
 
   it('says when the session a Claude Code or Codex turn resumed is gone, so the task starts a new one', async (t) => {
@@ -204,6 +230,41 @@ describe('WorkerExecutor', () => {
     assert.equal(traex.sessionLost, true);
     const fresh = await executor.start({ task: task({ runtime: 'codex', native_session: null, turns: 0 }), prompt: 'p', authority: 'x' }).done;
     assert.equal(fresh.sessionLost, undefined, 'only a turn that resumed a session lost it');
+  });
+
+  it('says when the session an OMP turn resumed is gone, from what OMP prints', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.ompBin = installNodeCommand(dir, 'omp', {
+      commonjs: true,
+      body: '#!/usr/bin/env node\nprocess.stderr.write(\'Error: Session "/tmp/gone.jsonl" not found.\\n\');\nprocess.exit(1);\n',
+    });
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'omp', model: null, effort: null }) });
+    const lost = await executor.start({ task: task({ runtime: 'omp', native_session: '01a229cf-7ff3-73cf-8504-9bb3938980ac', turns: 2 }), prompt: 'p', authority: 'x' }).done;
+    assert.equal(lost.sessionLost, true);
+    const fresh = await executor.start({ task: task({ runtime: 'omp', native_session: null, turns: 0 }), prompt: 'p', authority: 'x' }).done;
+    assert.equal(fresh.sessionLost, undefined, 'only a turn that resumed a session lost it');
+  });
+
+  it('starts a task that follows another OMP task from a copy of that task\'s session, resumed by path', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.ompBin = fakeCli(dir, 'omp', [{ type: 'agent_settled' }]);
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'omp', model: null, effort: null }) });
+    const parentDir = path.join(config.dataDir, 'workers', 't3');
+    fs.mkdirSync(parentDir, { recursive: true });
+    const parentFile = path.join(parentDir, '2026-11-16T09-00-00-000Z_01a229cf-7ff3-73cf-8504-9bb3938980ac.jsonl');
+    fs.writeFileSync(parentFile, '{"type":"session"}\n');
+    const fork = { taskId: 't3', runtime: 'omp', sessionId: '01a229cf-7ff3-73cf-8504-9bb3938980ac' };
+    await executor.start({ task: task({ runtime: 'omp' }), prompt: 'p', authority: 'x', fork }).done;
+    await executor.start({ task: task({ runtime: 'omp', native_session: '01a229cf-7ff3-73cf-8504-9bb3938980ac', turns: 2 }), prompt: 'p', authority: 'x', fork }).done;
+    const childFile = path.join(config.dataDir, 'workers', 't1', path.basename(parentFile));
+    assert.notEqual(childFile, parentFile, 'the child never opens the parent\'s file for append');
+    assert.deepEqual(fs.readFileSync(childFile), Buffer.from('{"type":"session"}\n'), 'resumes a copy of the parent');
+    assert.deepEqual(fs.readFileSync(parentFile), Buffer.from('{"type":"session"}\n'), 'the parent remains untouched');
+    await executor.start({ task: task({ runtime: 'omp' }), prompt: 'p', authority: 'x', fork: { ...fork, sessionId: 'missing' } }).done;
+    fs.writeFileSync(parentFile, Buffer.alloc(FORK_MAX_BYTES + 1));
+    await executor.start({ task: task({ runtime: 'omp' }), prompt: 'p', authority: 'x', fork }).done;
+    const resumes = calls(dir, 'omp').map((call) => (call.argv.includes('-r') ? call.argv[call.argv.indexOf('-r') + 1] : null));
+    assert.deepEqual(resumes, [childFile, null, null, null], 'first turn only, and only a session that is there and not too large');
   });
 
   it('starts a task that follows a Claude Code or Codex task from a fork of that task\'s session, unless it is gone or too large', async (t) => {

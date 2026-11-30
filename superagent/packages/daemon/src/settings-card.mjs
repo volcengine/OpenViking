@@ -93,9 +93,11 @@ function modelsOf(runtime, snapshot) {
     const pattern = modelIdPattern(runtime);
     return snapshot.models.filter((entry) => pattern.test(entry.id)).map((entry) => ({ id: entry.id, efforts: entry.efforts ?? [] }));
   }
-  if (runtime === 'pi') {
-    // Pi's configured providers are available before any worker is started.
-    const configured = process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), '.pi', 'agent');
+  if (runtime === 'pi' || runtime === 'omp') {
+    // Pi-compatible providers are available before any worker is started.
+    const configured = runtime === 'omp'
+      ? process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), '.omp', 'agent')
+      : process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), '.pi', 'agent');
     const directory = configured.replace(/^~(?=\/|$)/, os.homedir());
     try {
       const data = JSON.parse(fs.readFileSync(path.join(directory, 'models.json'), 'utf8'));

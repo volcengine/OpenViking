@@ -20,7 +20,7 @@ import {
 describe('runtime catalog', () => {
   it('owns runtime ids, aliases, static models, efforts, and capabilities', () => {
     assert.equal(DEFAULT_RUNTIME_ID, 'codex');
-    assert.deepEqual(RUNTIME_IDS, ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'dsh', 'opencode', 'agy']);
+    assert.deepEqual(RUNTIME_IDS, ['codex', 'traex', 'claude', 'volc', 'pi', 'omp', 'durable', 'dsh', 'opencode', 'agy']);
     assert.deepEqual(RUNTIME_ALIASES, {
       codex: 'codex',
       traex: 'traex',
@@ -32,6 +32,8 @@ describe('runtime catalog', () => {
       volcengine: 'volc',
       ark: 'volc',
       pi: 'pi',
+      omp: 'omp',
+      'oh-my-pi': 'omp',
       durable: 'durable',
       'pi-durable': 'durable',
       pidurable: 'durable',
@@ -114,7 +116,7 @@ describe('runtime catalog', () => {
     assert.equal(getRuntimeDefinition('agy').ovIsolation, 'config-home');
     assert.deepEqual(getRuntimeDefinition('agy').capabilities, getRuntimeDefinition('opencode').capabilities);
     assert.deepEqual(RUNTIME_IDS.map((id) => [id, getRuntimeDefinition(id).capabilities.agentTools]), [
-      ['codex', 'core'], ['traex', 'core'], ['claude', 'core'], ['volc', 'lark-cli'], ['pi', 'core'],
+      ['codex', 'core'], ['traex', 'core'], ['claude', 'core'], ['volc', 'lark-cli'], ['pi', 'core'], ['omp', 'core'],
       ['durable', 'core'],
       ['dsh', 'core'],
       ['opencode', 'core'],
@@ -297,6 +299,18 @@ describe('runtime catalog', () => {
   });
 });
 
+describe('OMP runtime', () => {
+  it('is a first-class Pi-compatible runtime with its own identity', () => {
+    assert.ok(RUNTIME_IDS.includes('omp'));
+    assert.equal(getRuntimeDefinition('oh-my-pi').id, 'omp');
+    assert.equal(getRuntimeDefinition('omp').canonicalDefault, 'omp');
+    assert.equal(getRuntimeDefinition('omp').capabilities.agentTools, 'core');
+    assert.equal(getRuntimeDefinition('omp').capabilities.sessionAuthority, 'preserve-process');
+    assert.ok(getRuntimeDefinition('omp').efforts.includes('max'));
+    assert.ok(Object.isFrozen(getRuntimeDefinition('omp').capabilities));
+  });
+});
+
 describe('runtime catalog dependency direction', () => {
   it('keeps adapter constants in the catalog and concrete adapters out of command policy', () => {
     const source = (name) => fs.readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8');
@@ -309,10 +323,10 @@ describe('runtime catalog dependency direction', () => {
     assert.doesNotMatch(commands, /\.(?:setModel|setEffort|rotateSession|interruptTurn|deliverBatch)\s*\(/);
     assert.doesNotMatch(coordinator, /\b(?:TRAE?X|CLAUDE|VOLC|PI|DURABLE|OPENCODE|AGY)_(?:MODELS|EFFORTS)\b/);
     assert.doesNotMatch(coordinator, /from ['"]\.\/(?:codex|traex|claude|volc|pi|durable|opencode|agy)\.mjs['"]/);
-    for (const adapter of ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'opencode', 'agy']) {
+    for (const adapter of ['codex', 'traex', 'claude', 'volc', 'pi', 'omp', 'durable', 'opencode', 'agy']) {
       assert.match(compositionRoot, new RegExp(`from ['"]\\./${adapter}\\.mjs['"]`));
     }
-    for (const adapter of ['codex.mjs', 'traex.mjs', 'claude.mjs', 'volc.mjs', 'pi.mjs', 'durable.mjs', 'opencode.mjs', 'agy.mjs']) {
+    for (const adapter of ['codex.mjs', 'traex.mjs', 'claude.mjs', 'volc.mjs', 'pi.mjs', 'omp.mjs', 'durable.mjs', 'opencode.mjs', 'agy.mjs']) {
       assert.match(source(adapter), /from ['"]\.\/runtime-catalog\.mjs['"]/, adapter);
     }
   });

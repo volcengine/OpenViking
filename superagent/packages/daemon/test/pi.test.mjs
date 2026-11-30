@@ -48,6 +48,7 @@ class FakeChild extends EventEmitter {
     super();
     this.pid = 987_654_322;
     this.exitCode = null;
+    this.signalCode = null;
     this.writes = [];
     this.stdin = new EventEmitter();
     this.stdin.writable = true;
@@ -63,6 +64,7 @@ class FakeChild extends EventEmitter {
   finish(code = 0, signal = null) {
     if (this.exitCode !== null) return;
     this.exitCode = code;
+    this.signalCode = signal;
     this.emit('exit', code, signal);
   }
   kill(signal = 'SIGTERM') { this.finish(signal === 'SIGKILL' ? 137 : 0, signal); }
@@ -216,6 +218,25 @@ function harness({ config = baseConfig, store = makeStore(), agentOptions = {}, 
 }
 
 describe('PiAgent persistent rpc runtime', () => {
+  it('treats a child killed by signal as exited even when its exit code stays null', async () => {
+    const { agent, persistent } = harness();
+    await agent.start();
+    const child = persistent[0];
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    child.signalCode = 'SIGTERM';
+    child.exitCode = null;
+    child.emit('exit', null, 'SIGTERM');
+    await agent.stop();
+    await exited;
+    assert.equal(agent.child, null);
+  });
+
+  it('keeps the OMP binary override in the sanitized child environment', () => {
+    const env = sanitizePiEnv({ PATH: '/bin', OMP_BINARY: '/opt/omp/bin/omp', OMP_IDENTITY: 'internal' }, '', null, {});
+    assert.equal(env.OMP_BINARY, '/opt/omp/bin/omp');
+    assert.equal(env.OMP_IDENTITY, 'internal');
+  });
+
   it('changes models between turns and waits for model and effort acknowledgement in the same session', async () => {
     const { agent, persistent, failures } = harness();
     await agent.start();
@@ -355,8 +376,27 @@ describe('PiAgent persistent rpc runtime', () => {
     assert.deepEqual(failures[0].receiptIds, ['receipt-stop']);
   });
 
+  it('states the shell timeout rule for OMP too, whose policy is assembled under its own runtime id', async () => {
+    const { agent, calls } = harness({ agentOptions: { runtimeId: 'omp' } });
+    await agent.start();
+    const prompt = fs.readFileSync(calls.at(-1).args[calls.at(-1).args.indexOf('--append-system-prompt') + 1], 'utf8');
+    assert.equal(agent.systemPrompt, assembleConversationPolicy(baseConfig, { runtime: 'omp' }));
+    assert.match(prompt, /stopped after 5 minutes, and none runs longer than 60/);
+  });
+
   it('caps a workers router\'s own shell instead of giving it the default timeout', async () => {
     const { agent, calls } = harness({ config: { ...baseConfig, scheduler: 'workers' } });
+    await agent.start();
+    const { args, options: { env } } = calls.at(-1);
+    assert.deepEqual([env.PERSONAL_AGENT_SHELL_LIMIT_S, env.PERSONAL_AGENT_WORK_TOOL_BUDGET, env.PERSONAL_AGENT_SHELL_DEFAULT_S, env.PERSONAL_AGENT_SHELL_MAX_S],
+      ['30', '6', undefined, undefined]);
+    const runtimePrompt = fs.readFileSync(args[args.indexOf('--append-system-prompt') + 1], 'utf8');
+    assert.match(runtimePrompt, /keep commands within 30 seconds/);
+    assert.doesNotMatch(runtimePrompt, /stopped after 5 minutes/);
+  });
+
+  it('keeps an OMP workers router on its shorter scheduler cap', async () => {
+    const { agent, calls } = harness({ config: { ...baseConfig, scheduler: 'workers' }, agentOptions: { runtimeId: 'omp' } });
     await agent.start();
     const { args, options: { env } } = calls.at(-1);
     assert.deepEqual([env.PERSONAL_AGENT_SHELL_LIMIT_S, env.PERSONAL_AGENT_WORK_TOOL_BUDGET, env.PERSONAL_AGENT_SHELL_DEFAULT_S, env.PERSONAL_AGENT_SHELL_MAX_S],

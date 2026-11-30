@@ -66,6 +66,11 @@ export function sanitizePiEnv(environment, profile = '', actions = null, config 
   if (typeof environment.ARK_API_KEY === 'string' && environment.ARK_API_KEY) {
     safeEnv.ARK_API_KEY = environment.ARK_API_KEY;
   }
+  // The compatibility launcher reads its own binary override. Keep it distinct
+  // from Pi's so an OMP child always runs the same CLI that was preflighted.
+  if (typeof environment.OMP_BINARY === 'string' && environment.OMP_BINARY) {
+    safeEnv.OMP_BINARY = environment.OMP_BINARY;
+  }
   return safeEnv;
 }
 
@@ -104,6 +109,7 @@ export class PiAgent {
     this.logger = logger;
     this._spawn = options.spawn ?? nodeSpawn;
     this._isolationArgs = options.isolationArgs ?? piIsolationArgs;
+    this._toolArgs = options.toolArgs ?? piToolArgs;
     this.onTurnFailed = options.onTurnFailed ?? null;
     this.onTurnSucceeded = options.onTurnSucceeded ?? null;
     this.onTurnAbandoned = options.onTurnAbandoned ?? null;
@@ -114,9 +120,15 @@ export class PiAgent {
     this.rpcTimeoutMs = options.rpcTimeoutMs ?? RPC_TIMEOUT_MS;
 
     const cognition = store.getCognitionState?.()
-      ?? { runtime: PI_RUNTIME.id, epoch: 1, authorityToken: null };
+      ?? { runtime: options.runtimeId ?? PI_RUNTIME.id, epoch: 1, authorityToken: null };
     this.runtime = PI_RUNTIME.id;
     this.capabilities = PI_RUNTIME.capabilities;
+    // A subclass such as OMP keeps Pi's supervision without sharing the
+    // settings where /model and /effort persist the user's selection.
+    this.modelSettingKey = options.modelSettingKey ?? 'pi_model';
+    this.effortSettingKey = options.effortSettingKey ?? 'pi_effort';
+    this.modelConfigKey = options.modelConfigKey ?? 'piModel';
+    this.effortConfigKey = options.effortConfigKey ?? 'piEffort';
     this.cognitionEpoch = options.cognitionEpoch ?? cognition.epoch;
     this.authorityToken = options.authorityToken ?? cognition.authorityToken ?? '';
     this.sessionPersistence = options.sessionPersistence !== false;
@@ -125,16 +137,16 @@ export class PiAgent {
     this.syncedThroughSeq = options.syncedThroughSeq ?? 0;
     this.deliveredThroughSeq = this.syncedThroughSeq;
 
-    this.systemPrompt = assembleConversationPolicy(config, { runtime: 'pi', logger });
+    this.systemPrompt = assembleConversationPolicy(config, { runtime: options.runtimeId ?? 'pi', logger });
     this.developerInstructionsText = this.systemPrompt;
     this.model = options.model
-      ?? store.getSetting?.('pi_model')
+      ?? store.getSetting?.(this.modelSettingKey)
       ?? options.initialModel
-      ?? config.piModel
+      ?? config[this.modelConfigKey]
       ?? '';
     this.effort = options.effort
-      ?? store.getSetting?.('pi_effort')
-      ?? config.piEffort
+      ?? store.getSetting?.(this.effortSettingKey)
+      ?? config[this.effortConfigKey]
       ?? 'medium';
 
     this.sessionId = null;
@@ -340,7 +352,7 @@ export class PiAgent {
         '--approve',
         ...isolationArgs,
         '--extension', PI_MCP_EXTENSION,
-        ...piToolArgs(),
+        ...this._toolArgs(),
       ];
       if (model) args.push('--model', model);
 
@@ -605,7 +617,7 @@ export class PiAgent {
       inboundSeq: prepared.seqs.at(-1) ?? null,
       summary: wasActive ? input : undefined,
       metadata: {
-        runtime: PI_RUNTIME.id,
+        runtime: this.runtime,
         input,
         historyChars: Math.max(0, prepared.body.length - input.length),
         inboundSeqs: prepared.seqs,
@@ -636,7 +648,7 @@ export class PiAgent {
         status: 'COMPLETED',
         summary: toolName || 'Pi tool completed',
         metadata: {
-          runtime: PI_RUNTIME.id,
+          runtime: this.runtime,
           toolId: toolCallId || undefined,
           toolName: toolName || undefined,
           ...(startedAtMs ? { durationMs: Date.now() - startedAtMs } : {}),
@@ -718,13 +730,13 @@ export class PiAgent {
       if (kind === 'thinking_end') {
         this._recordActivity('agent.thinking', {
           inboundSeq: this._activeSeqs().at(-1) ?? null,
-          metadata: { runtime: PI_RUNTIME.id, thinking: event.content || undefined },
+          metadata: { runtime: this.runtime, thinking: event.content || undefined },
         });
       } else if (kind === 'text_end' && event.content) {
         this._recordActivity('agent.note', {
           inboundSeq: this._activeSeqs().at(-1) ?? null,
           summary: String(event.content),
-          metadata: { runtime: PI_RUNTIME.id, delivery: 'telemetry_only' },
+          metadata: { runtime: this.runtime, delivery: 'telemetry_only' },
         });
       } else if (kind === 'error') {
         this.turnError = recoverable(new Error(String(event.reason || 'pi assistant error')));
@@ -766,7 +778,7 @@ export class PiAgent {
         inboundSeq: this._activeSeqs().at(-1) ?? null,
         summary: name || 'unknown tool',
         status: 'RUNNING',
-        metadata: { runtime: PI_RUNTIME.id, toolId: message.toolCallId, toolName: name, input: activityPayload(message.args) },
+        metadata: { runtime: this.runtime, toolId: message.toolCallId, toolName: name, input: activityPayload(message.args) },
       });
       return;
     }
@@ -780,7 +792,7 @@ export class PiAgent {
         status: message.isError === true ? 'FAILED' : 'COMPLETED',
         summary: String(message.toolName || (message.isError === true ? 'Pi tool failed' : 'Pi tool completed')),
         metadata: {
-          runtime: PI_RUNTIME.id,
+          runtime: this.runtime,
           toolId: message.toolCallId,
           toolName: message.toolName,
           ...(startedAtMs ? { durationMs: Date.now() - startedAtMs } : {}),
@@ -826,7 +838,7 @@ export class PiAgent {
       status: error ? 'failed' : 'completed',
       summary: error ? safe(error) : undefined,
       metadata: {
-        runtime: PI_RUNTIME.id,
+        runtime: this.runtime,
         inboundSeqs: seqs,
         ...(turnStartedAtMs ? { durationMs: Date.now() - turnStartedAtMs } : {}),
         ...(this.turnUsage ?? {}),
@@ -871,7 +883,7 @@ export class PiAgent {
       status: 'failed',
       summary: safe(error),
       metadata: {
-        runtime: PI_RUNTIME.id,
+        runtime: this.runtime,
         inboundSeqs: seqs,
         terminal: error instanceof CognitionLimitError,
       },
@@ -1132,7 +1144,7 @@ export class PiAgent {
   }
 
   setModel(model, { persist = true } = {}) {
-    if (persist) this.store.setSetting?.('pi_model', model);
+    if (persist) this.store.setSetting?.(this.modelSettingKey, model);
     this.model = model;
   }
 
@@ -1141,7 +1153,7 @@ export class PiAgent {
   }
 
   setEffort(effort, { persist = true } = {}) {
-    if (persist) this.store.setSetting?.('pi_effort', effort);
+    if (persist) this.store.setSetting?.(this.effortSettingKey, effort);
     this.effort = effort;
   }
 
@@ -1200,7 +1212,7 @@ export class PiAgent {
     try {
       this.activitySeq += 1;
       this.store.recordActivity?.({
-        eventKey: `pi:${this.sessionId ?? 'na'}:${kind}:${this.activitySeq}`,
+        eventKey: `${this.runtime}:${this.sessionId ?? 'na'}:${kind}:${this.activitySeq}`,
         kind,
         summary: fields.summary,
         status: fields.status,
@@ -1247,7 +1259,7 @@ export class PiAgent {
       terminateProcessTree(child, 'SIGKILL');
       await Promise.race([exited, delay(1_000)]);
     }
-    if (child.exitCode === null) throw new Error('pi process did not exit after SIGKILL');
+    if (child.exitCode === null && child.signalCode === null) throw new Error('pi process did not exit after SIGKILL');
   }
 
   async stop() {

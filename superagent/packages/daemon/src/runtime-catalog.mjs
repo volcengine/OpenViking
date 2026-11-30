@@ -219,6 +219,25 @@ export const RUNTIME_CATALOG = Object.freeze({
   // Durable agent harness on @earendil-works/pi-durable. A host child process
   // owns one SQLite storage; sessions are durable conversations and the host
   // resumes a run the previous daemon generation left unfinished.
+  // OMP is a coding-first Pi fork; the bundled launcher supplies Pi's CLI and
+  // stream contracts while the daemon keeps OMP's own identity.
+  omp: runtimeDefinition({
+    id: 'omp',
+    ovIsolation: 'launch-args',
+    aliases: ['omp', 'oh-my-pi'],
+    directAliases: ['omp'],
+    canonicalDefault: 'omp',
+    efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+    capabilities: {
+      modelCatalog: 'dynamic',
+      effortControl: 'selectable',
+      activeInput: 'steer',
+      scopePolicy: 'any',
+      outputOwnership: 'runtime',
+      sessionAuthority: 'preserve-process',
+      agentTools: 'core',
+    },
+  }),
   durable: runtimeDefinition({
     id: 'durable',
     ovIsolation: 'closed',

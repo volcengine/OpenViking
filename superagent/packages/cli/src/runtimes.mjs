@@ -11,6 +11,7 @@ import { cleanPm2ControlEnv } from '../../updater/src/pm2.mjs';
 import { safeError } from '../../daemon/src/logger.mjs';
 import { prepareAgyGeminiDir } from '../../daemon/src/ov-isolation.mjs';
 import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
+import { normalizeOmpVersion, OMP_LAUNCHER, OMP_VERSION } from '../../daemon/src/omp.mjs';
 import { assertSupportedOpencodeVersion } from '../../daemon/src/opencode-runtime.mjs';
 import { DSH_DEFAULT_MODEL, assertSupportedDshVersion, dshVersionText } from '../../daemon/src/dsh-runtime.mjs';
 import { t } from './i18n.mjs';
@@ -177,6 +178,8 @@ export async function detectRuntimes({
       : t('没有可用模型：运行 ov-superagent pi 后 /login，或编辑 ~/.pi/agent/models.json', 'no model yet: run ov-superagent pi and /login, or edit ~/.pi/agent/models.json'),
   });
 
+  runtimes.push(await detectOmp({ env: spawnEnv, execFileImpl }));
+
   const durable = await detectDurable({ env, execFileImpl });
   if (durable) runtimes.push(durable);
 
@@ -188,6 +191,50 @@ export async function detectRuntimes({
   const dsh = await detectDsh({ env, execFileImpl, probe: dshProbe });
   runtimes.push(dsh);
   return runtimes;
+}
+
+// OMP is external; the launcher is bundled and OMP itself is on PATH. Check
+// the pinned version and its own model catalogue, without making a model call.
+async function detectOmp({ env, execFileImpl }) {
+  const explicit = env.OMP_BIN?.trim();
+  const bin = explicit ? locateBinary(explicit, env) : OMP_LAUNCHER;
+  const result = {
+    id: 'omp', label: 'OMP (oh-my-pi)', model: 'omp', bin, binEnv: 'OMP_BIN',
+    installed: Boolean(bin), available: false, note: '',
+  };
+  if (!bin) {
+    result.note = explicit
+      ? t(`Cannot find the executable ${explicit}`, `Cannot find the executable ${explicit}`)
+      : t('未安装：需要 oh-my-pi 19.1.1', 'Not installed: requires oh-my-pi 19.1.1');
+    return result;
+  }
+  const version = await run(execFileImpl, bin, ['--version'], env);
+  if (!version.ok) {
+    result.note = explicit
+      ? t(`无法执行：${bin}`, `Cannot execute: ${bin}`)
+      : t('无法执行内置 OMP 启动器；安装 oh-my-pi 或设置 OMP_BIN',
+        'Cannot execute the bundled OMP launcher; install oh-my-pi or set OMP_BIN');
+    return result;
+  }
+  const raw = normalizeOmpVersion(version.stdout);
+  if (raw !== OMP_VERSION) {
+    result.note = t(`需要 OMP ${OMP_VERSION}，当前为 "${raw}"`,
+      `OMP ${OMP_VERSION} is required; got "${raw}"`);
+    return result;
+  }
+  const listing = await run(execFileImpl, bin, ['models', '--json'], env);
+  let models = [];
+  try {
+    const { models: entries } = JSON.parse(listing.stdout);
+    if (Array.isArray(entries)) models = entries.filter((entry) => entry?.kind === 'chat' && typeof entry.selector === 'string')
+      .map((entry) => entry.selector);
+  } catch { /* An unavailable or incompatible catalogue leaves no model to run. */ }
+  result.available = listing.ok && models.length > 0;
+  result.note = result.available
+    ? t(`OMP ${OMP_VERSION}，使用 ${models[0]}`, `OMP ${OMP_VERSION}, uses ${models[0]}`)
+    : t('没有可用模型：运行 omp 后 /login，或配置 OMP 的 provider',
+      'no model yet: run omp and /login, or configure an OMP provider');
+  return result;
 }
 
 // The durable runtime ships with OpenViking SuperAgent (like Pi) and talks to provider APIs

@@ -13,6 +13,7 @@ import { sanitizeClaudeEnv } from './claude.mjs';
 import { sanitizeCodexEnv } from './codex.mjs';
 import { sanitizeTraexEnv } from './traex.mjs';
 import { PI_MCP_EXTENSION, PI_SHELL_MAX_S, piCommand, piShellTimeoutEnv, piToolArgs } from './pi-runtime.mjs';
+import { OMP_ISOLATION_ARGS, OMP_LAUNCHER } from './omp.mjs';
 import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs, traexConfigFile } from './ov-isolation.mjs';
 import { safeError } from './logger.mjs';
 import { TASK_INPUT_EVENTS, taskInputHookCommand } from './task-input-hook.mjs';
@@ -40,13 +41,13 @@ function codexTaskInputHookArgs() {
 // same MCP adapter as the router, with an authority that allows only its task
 // tools and reads (ActionService.workerTools).
 
-export const WORKER_RUNTIMES = Object.freeze(['pi', 'codex', 'traex', 'claude']);
+export const WORKER_RUNTIMES = Object.freeze(['pi', 'omp', 'codex', 'traex', 'claude']);
 const MAX_OUTPUT_BYTES = 20_000_000;
 const TRANSIENT = /\b(429|5\d\d)\b|rate.?limit|overloaded|ECONNRESET|ETIMEDOUT|ECONNREFUSED|socket hang up|timed? ?out|temporarily/i;
 // What Claude Code and Codex say when the session a turn resumes is gone
 // (`claude --resume`, `codex exec resume`): the task starts a new session
 // from its record instead of failing.
-const SESSION_LOST = /No conversation found with session ID|no rollout found for thread id/i;
+const SESSION_LOST = /No conversation found with session ID|no rollout found for thread id|Session "[^"]*" not found/i;
 
 function tail(text, chars = 1_500) {
   const value = String(text ?? '').trim();
@@ -85,12 +86,26 @@ function jsonLines(stream, onLine) {
 // resuming a task's own thread (a later turn or round) does not.
 export const FORK_MAX_BYTES = 4 * 1024 * 1024;
 
-// A Pi worker session's file in its task's session directory, if it is there.
+// A Pi or OMP worker session's file in its task's session directory, if it is there.
 function piSessionFile(config, taskId, sessionId) {
   let names;
   try { names = fs.readdirSync(path.join(config.dataDir, 'workers', taskId)); } catch { return null; }
   const name = names.find((entry) => entry.endsWith(`_${sessionId}.jsonl`));
   return name ? path.join(config.dataDir, 'workers', taskId, name) : null;
+}
+
+// OMP has no --fork: -r appends to the file it opens. Copy the parent into
+// this task's directory first, so following a task never mutates its session.
+function ompForkFile(config, task, fork) {
+  const parent = fork?.runtime === 'omp' && !task.native_session ? forkableSession(config, fork) : null;
+  if (!parent) return null;
+  const directory = path.join(config.dataDir, 'workers', task.id);
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const target = path.join(directory, path.basename(parent));
+  try { fs.copyFileSync(parent, target, fs.constants.COPYFILE_EXCL); } catch (error) {
+    if (error?.code !== 'EEXIST') throw error;
+  }
+  return target;
 }
 
 // Claude Code keeps a session as projects/<its directory, encoded>/<id>.jsonl.
@@ -198,7 +213,7 @@ function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 
 // Each runtime: how to build one turn's command, and how to read its result.
 const RUNTIMES = {
   pi: {
-    async command({ config, task, prompt, authority, model, effort, policyFile, fork }) {
+    async command({ config, task, prompt, authority, model, effort, policyFile, fork, isolationArgs = piIsolationArgs }) {
       const env = sanitizePiEnv(process.env, config.profile, agentToolEnv(config, authority), config);
       env.PERSONAL_AGENT_MCP_CONFIG = JSON.stringify({
         ...agentToolServer(config, authority),
@@ -209,13 +224,18 @@ const RUNTIMES = {
       // A command that never ends must not hold the task (pi-runtime.mjs);
       // a worker is not capped like its router.
       Object.assign(env, piShellTimeoutEnv());
-      const isolation = await piIsolationArgs(env, task.workdir);
+      const isolation = await isolationArgs(env, task.workdir);
+      // The parent file is copied before the runtime opens it; ompForkFile
+      // resolves and bounds it with the same rules as Pi's --fork above.
+      const ompResume = !task.native_session && fork?.runtime === 'omp' ? ompForkFile(config, task, fork) : null;
       const args = [
         '--mode', 'json', '-p',
         '--append-system-prompt', policyFile,
         ...(effort ? ['--thinking', effort] : []),
-        // The first turn of a task that follows a Pi task continues a copy of
-        // that task's session under this task's own id.
+        // The first turn of a task that follows another task continues a copy
+        // of that task's session under this task's own id. OMP has no --fork:
+        // its launcher resumes the private copy with -r.
+        ...(ompResume ? ['-r', ompResume] : []),
         ...(fork?.runtime === 'pi' && !task.native_session && forkableSession(config, fork) ? ['--fork', forkableSession(config, fork)] : []),
         '--session-id', task.session_id,
         '--session-dir', path.join(config.dataDir, 'workers', task.id),
@@ -247,6 +267,25 @@ const RUNTIMES = {
           state.usage.inputTokens += Number(message.usage?.input ?? 0);
           state.usage.cachedInputTokens += Number(message.usage?.cacheRead ?? 0);
           state.usage.outputTokens += Number(message.usage?.output ?? 0);
+        },
+      };
+    },
+  },
+  // OMP uses Pi's command and reader contracts through the bundled launcher.
+  omp: {
+    async command(input) {
+      const patchedConfig = { ...input.config, piBin: input.config.ompBin || OMP_LAUNCHER };
+      return RUNTIMES.pi.command({ ...input, config: patchedConfig, isolationArgs: async () => OMP_ISOLATION_ARGS });
+    },
+    reader() {
+      const inner = RUNTIMES.pi.reader();
+      return {
+        state: inner.state,
+        line(event) {
+          // OMP opens its own session. Keep the id it reports so the next
+          // round can find the file OMP wrote, rather than a daemon uuid.
+          if (event.type === 'session' && event.id) inner.state.nativeSession = String(event.id);
+          inner.line(event);
         },
       };
     },
