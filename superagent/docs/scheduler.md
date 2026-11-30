@@ -619,11 +619,17 @@ the reply text, so a rewritten reply is a new message).
   replying remain available. Codex's hosted web search does not pass through
   PreToolUse and is outside this limit. Pi additionally caps router bash at
   30 seconds and disallows `sleep`; those shell-specific rules remain Pi-only.
-- **Restart.** Tasks, inputs and reports are in SQLite. A turn cut by a
-  shutdown is not reported; at start its task runs again from the persisted
-  request history, told to check what it already did before repeating an outside
-  action. Selected final reports still awaiting the inbox are delivered again
-  through their idempotent receipt.
+- **Restart.** Tasks, inputs and reports are in SQLite. If the latest report
+  for an interrupted task's current round and turn is final, startup settles
+  it and acknowledges the inputs the worker had claimed when it filed that
+  report. New requester inputs still need work and follow the usual catch-up
+  rules. Confirmed requests and previous results provide history for the next
+  turn. Context alone does not start another turn. Without a current final
+  report, the worker resumes from the task record and checks its existing work
+  before repeating any outside action. Reports from older databases with no
+  turn recorded cannot settle an interrupted turn. Selected final reports
+  awaiting the inbox still use their idempotent receipt, including legacy
+  reports from tasks that had already settled.
 
 The owner sees the tasks with `/tasks` in a direct chat (how many are running,
 queued, waiting for a reply and dormant; the tasks with a worker on them, then

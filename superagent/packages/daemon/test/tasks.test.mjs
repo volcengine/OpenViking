@@ -65,6 +65,18 @@ function setup(t, options = {}) {
   return { db, tasks, executor, inbox, relayed, activities, workspace, ingest };
 }
 
+function restartTasks(t, { tasks, db, workspace, inbox: previousInbox }) {
+  tasks.shutdown();
+  previousInbox.stop();
+  const executor = fakeExecutor();
+  const inbox = new MessageInbox({ db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
+  const restored = new TaskManager({ db, config: { workspace }, executor, inbox, lineFor: () => '' });
+  t.after(() => { restored.shutdown(); inbox.stop(); });
+  inbox.restore();
+  restored.restore();
+  return { restored, executor, inbox };
+}
+
 function escapeRegExp(value) { return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
 describe('TaskManager', () => {
@@ -350,7 +362,7 @@ describe('TaskManager', () => {
       [['t2', 'pruned', 'kept'], ['t3', 'pruned', 'large'], ['t1', 'removed', 'deleted']]);
     const brief = executor.turns.at(-1).prompt;
     assert.match(brief, /^Your session from the earlier rounds of this task was deleted to save disk some days after it ended: this brief is rebuilt from the task record\.\n\[task t1\] A\n/);
-    assert.match(brief, /This task has had 2 rounds, each a request on the same work, answered in turn; the last is the one to do now\. The requests, as the agent received them:\nRound 1, from Alice \(done\):\n\[chat=oc_a msg=om_\d+ event=e\d+\] 做 A\nRound 2 \(now\), from Bob:\n\[chat=oc_a msg=om_\d+ event=e\d+\] 再加个参数\n/);
+    assert.match(brief, /Previous requests \(history\):\nRound 1, from Alice \(done\):\n\[chat=oc_a msg=om_\d+ event=e\d+\] 做 A\nPending input from the requester:\n\[chat=oc_a msg=om_\d+ event=e\d+\] 再加个参数\n/);
     assert.match(brief, new RegExp(`Your directory: ${escapeRegExp(dir)}\\nYour directory \\(${escapeRegExp(dir)}\\) was deleted to save disk some days after the task ended, and is empty again: start from your results`));
     assert.match(brief, /What your earlier rounds found:\n\| A 的结论\nYour answer to the previous round \(the requester has it\):\n\| A 做完了\nPrevious artifacts: \["branch-A"\]\nWork on the request of round 2, then finish with task_report: its result answers that request\./);
   });
@@ -445,7 +457,7 @@ describe('TaskManager', () => {
     assert.equal(fresh.task.native_session, null);
     assert.notEqual(fresh.task.session_id, resumed.task.session_id);
     assert.match(fresh.prompt, /^The previous worker session could not be safely resumed\. Check existing work before repeating any outside action\.\n\[task t1\] slugify\n/);
-    assert.match(fresh.prompt, /Round 2 \(now\), from unknown:\n\[chat=oc_a msg=om_\d+ event=e\d+\] 改个名/);
+    assert.match(fresh.prompt, /Pending input from the requester:\n\[chat=oc_a msg=om_\d+ event=e\d+\] 改个名/);
     tasks.report('t1', { state: 'done', draft: '改好了' });
     fresh.finish({ text: '' });
     await settle();
@@ -990,38 +1002,40 @@ describe('TaskManager', () => {
     assert.deepEqual(db.prepare('SELECT while_working FROM task_report_deliveries ORDER BY report_id').all().map((r) => r.while_working), [1, 0]);
   });
 
-  it('recovers the latest input if interrupted while publishing a report at the catch-up cap', async (t) => {
-    const { tasks, executor, db, workspace, inbox, relayed } = setup(t);
-    tasks.create({ rows: [row({ content: 'write the report' })], title: 'X', runtime: 'pi' });
-    for (let index = 0; index < 4; index += 1) {
-      tasks.route('t1', [row({ content: `addition ${index + 1}` })], 'owner');
-      tasks.report('t1', { state: 'done', draft: `version ${index + 1}` });
-      if (index === 3) {
-        tasks.flushReports = () => {
-          tasks.shutdown();
-          throw new Error('interrupted before inbox publication');
-        };
+  for (const stage of ['settlement', 'publication']) {
+    it(`recovers the latest input and report at the catch-up cap after interruption before ${stage}`, async (t) => {
+      const env = setup(t);
+      const { tasks, executor, relayed } = env;
+      tasks.create({ rows: [row({ content: 'write the report' })], title: 'X', runtime: 'pi' });
+      for (let index = 0; index < 4; index += 1) {
+        tasks.route('t1', [row({ content: `addition ${index + 1}` })], 'owner');
+        tasks.report('t1', { state: 'done', draft: `version ${index + 1}` });
+        if (index === 3) {
+          if (stage === 'settlement') break;
+          tasks.flushReports = () => {
+            tasks.shutdown();
+            throw new Error('interrupted before inbox publication');
+          };
+        }
+        executor.turns[index].finish({ text: '' });
+        await settle();
       }
-      executor.turns[index].finish({ text: '' });
-      await settle();
-    }
-    assert.equal(executor.turns.length, 4);
-    assert.equal(relayed.length, 0);
+      assert.equal(executor.turns.length, 4);
+      assert.equal(relayed.length, 0);
 
-    const next = fakeExecutor();
-    const restored = new TaskManager({ db, config: { workspace }, executor: next, inbox, lineFor: () => '' });
-    t.after(() => restored.shutdown());
-    restored.restore();
-    assert.equal(relayed.length, 1, 'the saved result is offered after restart');
-    assert.match(relayed[0].item.text, /working=1/);
-    assert.equal(next.turns.length, 1, 'the pending addition is resumed after restart');
-    assert.match(next.turns[0].prompt, /addition 4/);
-    restored.report('t1', { state: 'done', draft: 'all additions included' });
-    next.turns[0].finish({ text: '' });
-    await settle();
-    assert.equal(restored.get('t1').status, 'done');
-    assert.equal(restored.undelivered('t1').length, 0);
-  });
+      const { restored, executor: next, inbox } = restartTasks(t, env);
+      assert.equal(inbox.size, 1, 'the saved result is offered after restart');
+      assert.match(inbox.entries[0].item.text, /working=1/);
+      assert.match(inbox.entries[0].item.text, /version 4/);
+      assert.equal(next.turns.length, 1, 'the pending addition is resumed after restart');
+      assert.match(next.turns[0].prompt, /addition 4/);
+      restored.report('t1', { state: 'done', draft: 'all additions included' });
+      next.turns[0].finish({ text: '' });
+      await settle();
+      assert.equal(restored.get('t1').status, 'done');
+      assert.equal(restored.undelivered('t1').length, 0);
+    });
+  }
 
   it('starts the turns a previous daemon was running again, with a recovery note', async (t) => {
     const { tasks, executor, db, workspace, inbox } = setup(t);
@@ -1040,6 +1054,142 @@ describe('TaskManager', () => {
     assert.match(next.turns[0].prompt, /original request: never publish/);
     assert.equal(next.turns[0].task.native_session, null);
     assert.notEqual(next.turns[0].task.session_id, executor.turns[0].task.session_id);
+  });
+
+  it('settles and relays the original final report after restart without another worker turn', (t) => {
+    const env = setup(t);
+    const { tasks, db } = env;
+    const draft = 'x'.repeat(19_995) + '\nTAIL';
+    tasks.create({ rows: [row()], title: 'X', runtime: 'pi' });
+    tasks.route('t1', [row()], 'owner');
+    assert.equal(tasks.check('t1').length, 1);
+    tasks.report('t1', { state: 'done', draft });
+    const report = db.prepare('SELECT id FROM task_reports').get();
+    const { restored, executor, inbox } = restartTasks(t, env);
+
+    assert.equal(restored.get('t1').status, 'done');
+    assert.equal(executor.turns.length, 0);
+    assert.equal(inbox.size, 1);
+    assert.equal(inbox.entries[0].item.receiptId, `task-report:${report.id}`);
+    assert.ok(inbox.entries[0].item.text.endsWith(`draft:\n| ${draft.replaceAll('\n', '\n| ')}`));
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM task_inputs WHERE delivered_at_ms IS NOT NULL').get().n, 2);
+  });
+
+  it('rolls back the report and its snapshot if marking covered claims fails', (t) => {
+    const { tasks, db } = setup(t);
+    tasks.create({ rows: [row()], title: 'X', runtime: 'pi' });
+    tasks.report('t1', { state: 'progress', summary: 'Previous summary' });
+    db.exec(`CREATE TRIGGER reject_reported BEFORE UPDATE OF reported ON task_input_claims
+      BEGIN SELECT RAISE(ABORT, 'injected claim failure'); END`);
+    assert.throws(() => tasks.report('t1', { state: 'done', summary: 'New summary' }), /injected claim failure/);
+    assert.equal(tasks.get('t1').summary, 'Previous summary');
+    assert.deepEqual(tasks.detail('t1').reports.map((report) => report.state), ['progress']);
+    assert.equal(db.prepare('SELECT reported FROM task_input_claims').get().reported, 0);
+  });
+
+  for (const [state, claimed] of [['done', true], ['done', false], ['needs_user', false]]) {
+    it(`catches up after restart on a request ${claimed ? 'claimed' : 'left unclaimed'} after a ${state} report`, async (t) => {
+      const env = setup(t);
+      const { tasks } = env;
+      const original = row({ content: 'ORIGINAL_REQUEST' });
+      const addition = row({ content: 'NEW_REQUEST' });
+      tasks.create({ rows: [original], title: 'X', runtime: 'pi' });
+      tasks.report('t1', { state, draft: 'ORIGINAL_REPORT', question: 'ORIGINAL_QUESTION' });
+      tasks.route('t1', [addition], 'owner');
+      if (claimed) assert.deepEqual(tasks.check('t1').map((input) => input.seq), [addition.seq]);
+      const { restored, executor, inbox } = restartTasks(t, env);
+
+      assert.equal(executor.turns.length, 1);
+      assert.deepEqual(restored.detail('t1').inputs.map((input) => [input.seq, input.delivered_at_ms != null]),
+        [[original.seq, true], [addition.seq, false]]);
+      assert.match(executor.turns[0].prompt, /Previous requests \(history\):\n[^\n]*ORIGINAL_REQUEST\nPending input from the requester:\n[^\n]*NEW_REQUEST\n/);
+      assert.match(executor.turns[0].prompt, /Previous draft \(may be incomplete\):\n\| ORIGINAL_REPORT/);
+      if (state === 'needs_user') assert.match(executor.turns[0].prompt, /Previous question:\n\| ORIGINAL_QUESTION/);
+      assert.match(executor.turns[0].prompt, /Your previous report was not sent/);
+      assert.equal(inbox.size, 0);
+
+      restored.report('t1', { state: 'done', draft: 'UPDATED_REPORT' });
+      executor.turns[0].finish();
+      await settle();
+      assert.equal(executor.turns.length, 1);
+      assert.equal(restored.get('t1').status, 'done');
+      assert.equal(inbox.size, 1);
+      assert.match(inbox.entries[0].item.text, /UPDATED_REPORT/);
+    });
+  }
+
+  for (const [state, status] of [['needs_user', 'waiting'], ['blocked', 'blocked']]) {
+    it(`recovers a ${state} report without restarting work for context alone`, (t) => {
+      const env = setup(t);
+      const { tasks } = env;
+      const context = row({ content: 'NEW_CONTEXT' });
+      tasks.create({ rows: [row()], title: 'X', runtime: 'pi' });
+      tasks.report('t1', { state, summary: 'FINAL_SUMMARY', question: 'WHAT_NEXT?' });
+      tasks.route('t1', [context], 'context');
+      const { restored, executor, inbox } = restartTasks(t, env);
+
+      assert.equal(executor.turns.length, 0);
+      assert.equal(restored.get('t1').status, status);
+      assert.deepEqual(restored.undelivered('t1').map((input) => input.seq), [context.seq]);
+      assert.equal(inbox.size, 1);
+      assert.match(inbox.entries[0].item.text, new RegExp(`state=${state}`));
+    });
+  }
+
+  for (const history of ['progress report', 'previous turn', 'previous round', 'legacy final report']) {
+    it(`restarts interrupted work with no recoverable final report (${history})`, async (t) => {
+      const env = setup(t);
+      const { tasks, executor, db } = env;
+      tasks.create({ rows: [row({ content: 'ORIGINAL_REQUEST' })], title: 'X', runtime: 'pi' });
+      tasks.report('t1', { state: history === 'progress report' ? 'progress' : 'done', draft: 'FIRST_REPORT' });
+      if (history === 'previous turn') tasks.route('t1', [row({ content: 'PENDING_REQUEST' })], 'owner');
+      if (history.startsWith('previous')) {
+        executor.turns[0].finish();
+        await settle();
+        if (history === 'previous round') tasks.route('t1', [row({ content: 'PENDING_REQUEST' })], 'owner');
+      }
+      if (history === 'legacy final report') db.exec('DROP INDEX task_reports_turn; ALTER TABLE task_reports DROP COLUMN turn');
+      const { restored, executor: next, inbox } = restartTasks(t, env);
+
+      assert.equal(next.turns.length, 1);
+      assert.equal(restored.get('t1').status, 'running');
+      assert.match(next.turns[0].prompt, /Pending input from the requester:\n[^\n]*(ORIGINAL|PENDING)_REQUEST\n/);
+      assert.equal(inbox.size, history === 'previous round' ? 1 : 0);
+      if (history === 'legacy final report') assert.equal(db.prepare('SELECT turn FROM task_reports').get().turn, null);
+    });
+  }
+
+  it('keeps an unacknowledged request from a failed round in history when starting the next round', async (t) => {
+    const { tasks, executor } = setup(t);
+    tasks.create({ rows: [row({ content: 'FAILED_ROUND_REQUEST' })], title: 'X', runtime: 'pi' });
+    executor.turns[0].finish({ error: 'unsupported flag' });
+    await settle();
+    assert.equal(tasks.get('t1').status, 'failed');
+    assert.equal(tasks.detail('t1').inputs[0].delivered_at_ms, null);
+
+    tasks.route('t1', [row({ content: 'REOPENING_REQUEST' })], 'owner');
+    assert.equal(executor.turns.length, 2);
+    assert.match(executor.turns[1].prompt, /Previous requests \(history\):\nRound 1, [^\n]*\(failed\):\n[^\n]*FAILED_ROUND_REQUEST\nPending input from the requester:\n[^\n]*REOPENING_REQUEST\n/);
+  });
+
+  it('voids a reopened round whose requests were all handed back before restart', async (t) => {
+    const env = setup(t);
+    const { tasks, executor, db } = env;
+    tasks.create({ rows: [row()], title: 'X', runtime: 'pi' });
+    tasks.report('t1', { state: 'done', draft: 'FIRST_ROUND' });
+    executor.turns[0].finish();
+    await settle();
+    const other = row();
+    tasks.route('t1', [other], 'owner');
+    tasks.handBack('t1', tasks.inputsBySeq('t1', [other.seq]).map((input) => input.id), 'different work');
+    tasks.report('t1', { state: 'dropped', draft: 'VOIDED_ROUND' });
+    const { restored, executor: next, inbox } = restartTasks(t, env);
+
+    assert.equal(next.turns.length, 0);
+    assert.deepEqual([restored.get('t1').status, restored.get('t1').draft], ['done', 'FIRST_ROUND']);
+    assert.equal(restored.rounds('t1')[1].outcome, 'handed_back');
+    assert.deepEqual(inbox.entries.map((entry) => entry.meta.kind), ['task.report', 'task.handback']);
+    assert.equal(db.prepare("SELECT settled_by FROM task_report_deliveries WHERE report_id = (SELECT id FROM task_reports WHERE round = 2)").get().settled_by, 'handed_back');
   });
 
   it('runs a turn that failed for a passing reason again', async (t) => {
@@ -1186,7 +1336,8 @@ describe('TaskManager', () => {
   });
 
   it('recovers an old unmarked final report, excluding progress and superseded reports', (t) => {
-    const { tasks, executor, relayed } = setup(t);
+    const env = setup(t);
+    const { tasks, db } = env;
     tasks.create({ rows: [row()], title: 'A', runtime: 'pi' });
     tasks.report('t1', { state: 'done', draft: 'superseded result' });
     tasks.report('t1', { state: 'done', draft: 'latest result' });
@@ -1194,24 +1345,36 @@ describe('TaskManager', () => {
     tasks.create({ rows: [row()], title: 'B', runtime: 'pi' });
     tasks.report('t2', { state: 'progress', summary: 'still working' });
     tasks.setStatus('t2', 'blocked');
-    tasks.restore();
-    assert.equal(relayed.length, 1);
-    assert.match(relayed[0].item.text, /latest result/);
-    assert.doesNotMatch(relayed[0].item.text, /superseded result/);
-    assert.equal(executor.turns.length, 2);
+    db.exec('DROP INDEX task_reports_turn; ALTER TABLE task_reports DROP COLUMN turn');
+    const { inbox, executor } = restartTasks(t, env);
+    assert.equal(inbox.size, 1);
+    assert.match(inbox.entries[0].item.text, /latest result/);
+    assert.doesNotMatch(inbox.entries[0].item.text, /superseded result/);
+    assert.equal(executor.turns.length, 0);
   });
 
-  for (const stage of ['start', 'check', 'ended', 'insert', 'commit', 'publish']) {
+  for (const stage of ['start', 'check', 'report', 'settle', 'ended', 'insert', 'commit', 'publish']) {
     it(`recovers after SIGKILL at ${stage}`, { skip: process.platform === 'win32' }, (t) => {
       const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'task-crash-'));
-      const child = spawnSync(process.execPath, [fileURLToPath(new URL('./task-crash-fixture.mjs', import.meta.url)), stage, workspace],
-        { encoding: 'utf8', timeout: 15_000 });
-      assert.equal(child.signal, 'SIGKILL', child.stderr);
+      const crash = (point) => {
+        const child = spawnSync(process.execPath, [fileURLToPath(new URL('./task-crash-fixture.mjs', import.meta.url)), point, workspace],
+          { encoding: 'utf8', timeout: 15_000 });
+        assert.equal(child.signal, 'SIGKILL', child.stderr);
+      };
+      crash(stage);
+      if (stage === 'settle') crash('restore-settle');
       const db = new DatabaseSync(path.join(workspace, 'state.sqlite3'));
       const inbox = new MessageInbox({ db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
       const executor = fakeExecutor();
       const tasks = new TaskManager({ db, config: { workspace }, executor, inbox, lineFor: () => '' });
       t.after(() => { tasks.shutdown(); inbox.stop(); db.close(); fs.rmSync(workspace, { recursive: true, force: true }); });
+      const original = db.prepare('SELECT id, draft FROM task_reports').get();
+      if (stage === 'report' || stage === 'settle') {
+        assert.equal(tasks.get('t1').status, 'running');
+        assert.equal(db.prepare('SELECT reported FROM task_input_claims').get().reported, 1);
+        assert.equal(db.prepare('SELECT delivered_at_ms FROM task_inputs').get().delivered_at_ms, null);
+        assert.equal(db.prepare('SELECT COUNT(*) n FROM task_report_deliveries').get().n, 0);
+      }
       inbox.restore();
       tasks.restore();
       if (stage === 'start' || stage === 'check') {
@@ -1224,12 +1387,17 @@ describe('TaskManager', () => {
         assert.equal(executor.turns.length, 0);
         assert.equal(tasks.get('t1').status, 'done');
         assert.equal(inbox.size, 1);
-        assert.match(inbox.entries[0].item.text, /COMPLETE_RESULT/);
+        assert.equal(inbox.entries[0].item.receiptId, `task-report:${original.id}`);
+        assert.equal(original.draft, 'COMPLETE_RESULT\nREPORT_TAIL');
+        assert.ok(inbox.entries[0].item.text.endsWith('draft:\n| COMPLETE_RESULT\n| REPORT_TAIL'));
+        assert.ok(db.prepare('SELECT delivered_at_ms FROM task_inputs').get().delivered_at_ms);
+        assert.equal(db.prepare('SELECT COUNT(*) n FROM task_input_claims').get().n, 0);
         assert.ok(db.prepare('SELECT relayed_at_ms FROM task_reports').get().relayed_at_ms);
         inbox.restore();
         tasks.restore();
         assert.equal(inbox.size, 1, 'restoring twice does not publish the same receipt twice');
         assert.equal(db.prepare('SELECT COUNT(*) n FROM inbox_pending').get().n, 1);
+        assert.equal(db.prepare('SELECT COUNT(*) n FROM task_report_deliveries').get().n, 1);
       }
     });
   }

@@ -264,6 +264,8 @@ const COLUMNS = [
   ['tasks', 'round', 'INTEGER NOT NULL DEFAULT 1'],
   ['task_inputs', 'round', 'INTEGER NOT NULL DEFAULT 1'],
   ['task_reports', 'round', 'INTEGER NOT NULL DEFAULT 1'],
+  // A legacy report cannot identify the turn that filed it.
+  ['task_reports', 'turn', 'INTEGER'],
   // The model and effort the task took on its runtime ('' the CLI's default,
   // NULL for a task from before: it follows the router's), and the session its
   // last turn ran in, kept when a failed turn drops the checkpoint: a handover
@@ -279,6 +281,7 @@ const COLUMNS = [
 const INDEXES = `
   CREATE INDEX IF NOT EXISTS tasks_ended ON tasks(ended_at_ms);
   CREATE INDEX IF NOT EXISTS task_inputs_seq ON task_inputs(seq);
+  CREATE INDEX IF NOT EXISTS task_reports_turn ON task_reports(task_id, round, turn);
   CREATE INDEX IF NOT EXISTS task_report_deliveries_outbox ON task_report_deliveries(outbox_id);
   CREATE INDEX IF NOT EXISTS task_rounds_thread ON task_rounds(origin_chat, origin_thread);
 `;
@@ -360,7 +363,6 @@ export class TaskManager {
     // Tasks with a turn to run, in the order they asked for it.
     this.pending = [];
     this.running = new Map();
-    this.catchUp = new Map();
     this.retries = new Map();
     this.reportRetry = null;
     this.stopped = false;
@@ -887,12 +889,13 @@ export class TaskManager {
   // After a failed turn: whether the task moved to another runtime, queued to
   // go on there. Its runtime is out of quota, or kept failing for a passing
   // reason past the retries; never for a failure another runtime would share.
-  moveOff(task, reason, detail) {
+  moveOff(task, reason, result) {
     if (!this.runtimes || this.movesThisRound(task) >= MOVES_PER_ROUND) return false;
     const to = this.runtimes.switchTarget(task.runtime);
     if (!to) return false;
     this.transaction(() => {
-      this.handOver(this.get(task.id), to, { reason, detail });
+      this.settleInputs(task, result);
+      this.handOver(this.get(task.id), to, { reason, detail: result.error });
       this.setStatus(task.id, 'queued');
     });
     this.retries.delete(task.id);
@@ -1059,45 +1062,42 @@ export class TaskManager {
     }
   }
 
-  // A turn that failed after its final report acknowledges what the worker
-  // had taken when it filed that report, and nothing it took after.
-  settleInputs(task, result, { reported = false } = {}) {
-    this.transaction(() => {
-      if (!result.error || reported) {
-        this.db.prepare(`UPDATE task_inputs SET delivered_at_ms = ? WHERE id IN
-          (SELECT input_id FROM task_input_claims WHERE task_id = ? AND turn = ?${result.error ? ' AND reported = 1' : ''})`)
-          .run(this.now(), task.id, task.turns);
-      }
-      this.db.prepare('DELETE FROM task_input_claims WHERE task_id = ?').run(task.id);
-      // Only a successful turn is a checkpoint we can resume. After an
-      // interrupted/failed turn, reconstruct from our ledger in a new session.
-      const session = result.error ? null : result.nativeSession ?? (task.runtime === 'codex' ? null : task.session_id);
-      // The session this turn ran in, failed or not: a handover points to it.
-      const ran = result.nativeSession ?? (['codex', 'traex'].includes(task.runtime) ? task.native_session : task.session_id);
-      this.db.prepare('UPDATE tasks SET native_session = ?, last_session = COALESCE(?, last_session) WHERE id = ?')
-        .run(session, ran ?? null, task.id);
-      // A completed turn on the runtime a task moved to: the new session has
-      // taken the work over, and later briefs no longer carry the handover.
-      if (!result.error || reported) {
-        this.db.prepare(`UPDATE task_handovers SET taken_at_ms = ? WHERE task_id = ? AND to_runtime = ? AND taken_at_ms IS NULL`)
-          .run(this.now(), task.id, task.runtime);
-      }
-    });
+  // Runs in the transaction that advances the task. When the CLI failed or
+  // was interrupted after a final report, only claims covered by it count.
+  settleInputs(task, result, final = null) {
+    const ok = result != null && !result.error;
+    if (ok || final) {
+      this.db.prepare(`UPDATE task_inputs SET delivered_at_ms = ? WHERE id IN
+        (SELECT input_id FROM task_input_claims WHERE task_id = ? AND turn = ?${ok ? '' : ' AND reported = 1'})`)
+        .run(this.now(), task.id, task.turns);
+      // A completed turn on the runtime a task moved to has taken over.
+      this.db.prepare(`UPDATE task_handovers SET taken_at_ms = ? WHERE task_id = ? AND to_runtime = ? AND taken_at_ms IS NULL`)
+        .run(this.now(), task.id, task.runtime);
+    }
+    this.db.prepare('DELETE FROM task_input_claims WHERE task_id = ?').run(task.id);
+    // Only a successful CLI exit leaves a checkpoint we can safely resume.
+    const session = ok ? result.nativeSession ?? (task.runtime === 'codex' ? null : task.session_id) : null;
+    const ran = result?.nativeSession ?? (['codex', 'traex'].includes(task.runtime) ? task.native_session : task.session_id);
+    this.db.prepare('UPDATE tasks SET native_session = ?, last_session = COALESCE(?, last_session) WHERE id = ?')
+      .run(session, ran ?? null, task.id);
   }
 
   report(taskId, { state, summary = '', draft = '', question = '', artifacts = [] }) {
     if (!REPORT_STATES.includes(state)) throw new Error(`state must be one of ${REPORT_STATES.join(', ')}`);
-    const task = this.get(taskId);
-    if (!task) throw new Error(`no task ${taskId}`);
-    this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round)
-      VALUES (?, ?, ?, ?, ?, 1, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), this.now(), task.round ?? 1);
-    const known = JSON.parse(task.artifacts_json);
-    const merged = [...new Set([...known, ...artifacts.map((item) => clip(item, 300))])].slice(0, 50);
-    this.db.prepare(`UPDATE tasks SET summary = ?, question = ?, draft = ?, artifacts_json = ?, updated_at_ms = ? WHERE id = ?`)
-      .run(clip(summary || task.summary, 4_000), state === 'needs_user' ? clip(question, 2_000) : '',
-        clip(draft || task.draft, 20_000), JSON.stringify(merged), this.now(), taskId);
-    if (state !== 'progress') this.db.prepare('UPDATE task_input_claims SET reported = 1 WHERE task_id = ?').run(taskId);
-    return this.get(taskId);
+    return this.transaction(() => {
+      const task = this.get(taskId);
+      if (!task) throw new Error(`no task ${taskId}`);
+      this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, turn)
+        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000),
+        this.now(), task.round, task.turns);
+      const known = JSON.parse(task.artifacts_json);
+      const merged = [...new Set([...known, ...artifacts.map((item) => clip(item, 300))])].slice(0, 50);
+      this.db.prepare(`UPDATE tasks SET summary = ?, question = ?, draft = ?, artifacts_json = ?, updated_at_ms = ? WHERE id = ?`)
+        .run(clip(summary || task.summary, 4_000), state === 'needs_user' ? clip(question, 2_000) : '',
+          clip(draft || task.draft, 20_000), JSON.stringify(merged), this.now(), taskId);
+      if (state !== 'progress') this.db.prepare('UPDATE task_input_claims SET reported = 1 WHERE task_id = ? AND turn = ?').run(taskId, task.turns);
+      return this.get(taskId);
+    });
   }
 
   // ---- scheduling -----------------------------------------------------------
@@ -1163,16 +1163,20 @@ export class TaskManager {
     if (recovery) inputs = this.db.prepare('SELECT * FROM task_inputs WHERE task_id = ? AND handed_back_at_ms IS NULL ORDER BY id').all(task.id);
     const owner = inputs.filter((row) => row.role === 'owner');
     const context = inputs.filter((row) => row.role !== 'owner');
+    const unsent = task.turns > 0 && this.catchUpCount(task, task.turns + 1) > 0;
+    const catchUpNote = 'Your previous report was not sent: the requester has not seen it. Your next report replaces it, so it must stand on its own: everything they need, updated for this input.';
     const dirNote = opening ? this.roundDirBrief(task, round) : [];
     if (task.turns === 0 || recovery) {
       const where = `${task.origin_chat ? ` in chat=${chatTag(metadataTag(task.origin_chat), task.origin_thread)}` : ''} (source=${task.origin_source})`;
+      const pending = owner.filter((row) => row.round === task.round && row.delivered_at_ms == null);
+      const history = recovery ? owner.filter((row) => row.round < task.round || row.delivered_at_ms != null) : [];
       return [
         ...prefix,
         `[task ${task.id}] ${task.title}`,
-        ...(round
-          ? [`Requested by ${task.requester_name ?? 'unknown'}${where}. This task has had ${task.round} rounds, each a request on the same work, answered in turn; the last is the one to do now. The requests, as the agent received them:`,
-            ...this.roundLines(task, owner)]
-          : [`Requested by ${task.requester_name ?? 'unknown'}${where}. The request, as the agent received it:`, ...owner.map((row) => row.text)]),
+        `Requested by ${task.requester_name ?? 'unknown'}${where}.${recovery ? '' : ' The request, as the agent received it:'}`,
+        ...(history.length ? ['Previous requests (history):', ...(round ? this.roundLines(task, history) : history.map((row) => row.text))] : []),
+        ...(recovery && pending.length ? ['Pending input from the requester:'] : []),
+        ...pending.map((row) => row.text),
         ...(context.length ? ['Context:', ...context.map((row) => row.text)] : []),
         ...(task.note ? [`Routing note from the agent: ${task.note}`] : []),
         ...this.replyBrief(round ?? this.roundOf(task)),
@@ -1182,7 +1186,9 @@ export class TaskManager {
         ...dirNote,
         ...(recovery && task.summary ? [opening ? 'What your earlier rounds found:' : 'Previous work summary (may be incomplete):', quoted(task.summary)] : []),
         ...(recovery && task.draft ? [opening ? 'Your answer to the previous round (the requester has it):' : 'Previous draft (may be incomplete):', quoted(task.draft)] : []),
+        ...(recovery && task.question ? ['Previous question:', quoted(task.question)] : []),
         ...(recovery && task.artifacts_json !== '[]' ? [`Previous artifacts: ${task.artifacts_json}`] : []),
+        ...(unsent ? [catchUpNote] : []),
         round
           ? `Work on the request of round ${task.round}, then finish with task_report: its result answers that request. You cannot message anyone: the agent replies to the requester from your report.`
           : 'Work on this request, then finish with task_report. You cannot message anyone: the agent replies to the requester from your report.',
@@ -1206,13 +1212,12 @@ export class TaskManager {
           : 'Before you start, check the state of your directory and of what you changed outside it (a branch may have moved or been merged since). Finish with task_report: its result answers this request.',
       ].join('\n');
     }
-    const unsent = (this.catchUp.get(task.id) ?? 0) > 0;
     return [
       ...prefix,
       ...(owner.length ? [`[task ${task.id}] New input from the requester's side:`, ...owner.map((row) => row.text)] : []),
       ...(context.length ? ['Context only (act on it only if it changes your task):', ...context.map((row) => row.text)] : []),
       ...(owner.length || context.length ? [] : [`[task ${task.id}] Continue your task.`]),
-      ...(unsent ? ['Your previous report was not sent: the requester has not seen it. Your next report replaces it, so it must stand on its own: everything they need, updated for this input.'] : []),
+      ...(unsent ? [catchUpNote] : []),
       'Finish with task_report.',
     ].join('\n');
   }
@@ -1220,10 +1225,10 @@ export class TaskManager {
   // A rebuilt brief's requests, round by round. Rounds handed back entirely
   // were never this task's.
   roundLines(task, owner) {
-    return this.rounds(task.id).filter((round) => round.outcome !== 'handed_back').flatMap((round) => [
-      `Round ${round.round}${round.round === task.round ? ' (now)' : ''}, from ${round.requester_name ?? 'unknown'}${round.round !== task.round && round.outcome ? ` (${round.outcome})` : ''}:`,
-      ...owner.filter((row) => (row.round ?? 1) === round.round).map((row) => row.text),
-    ]);
+    return this.rounds(task.id).filter((round) => round.outcome !== 'handed_back').flatMap((round) => {
+      const lines = owner.filter((row) => row.round === round.round).map((row) => row.text);
+      return lines.length ? [`Round ${round.round}, from ${round.requester_name ?? 'unknown'}${round.outcome ? ` (${round.outcome})` : ''}:`, ...lines] : [];
+    });
   }
 
   // What a round found of its directory when it reopened the task.
@@ -1306,7 +1311,6 @@ export class TaskManager {
     const fork = this.forkSource(task);
     const inputs = this.undelivered(task.id);
     const prompt = this.brief(task, inputs);
-    const reportsBefore = this.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM task_reports WHERE task_id = ?').get(task.id).id;
     this.transaction(() => {
       this.db.prepare(`UPDATE tasks SET status = 'running', turns = turns + 1, recovering = 0, updated_at_ms = ?, ended_at_ms = NULL,
         session_id = ? WHERE id = ?`).run(this.now(), task.turns > 0 && !task.native_session ? randomUUID() : task.session_id, task.id);
@@ -1328,27 +1332,42 @@ export class TaskManager {
       this.tokens.delete(token);
       this.running.delete(task.id);
     }
-    // Shutting down: the task stays `running`, and restore() resumes it.
+    // Shutting down: the task stays `running` for restore() to reconcile.
     if (this.stopped) return;
     try {
-      this.afterTurn(task.id, result ?? {}, reportsBefore, slot);
+      this.afterTurn(task.id, result ?? {}, slot);
     } catch (error) {
       this.logger?.error('task_after_turn_failed', { task: task.id, error: safeError(error) });
     }
     this.pump();
   }
 
-  afterTurn(taskId, result, reportsBefore, slot) {
+  turnReport(task) {
+    const latest = this.db.prepare('SELECT * FROM task_reports WHERE task_id = ? AND round = ? AND turn = ? ORDER BY id DESC LIMIT 1')
+      .get(task.id, task.round, task.turns);
+    return { latest, final: latest && latest.state !== 'progress' ? latest : null };
+  }
+
+  // A catch-up turn follows a final report held back for fresher input.
+  // Count those reports since the last one selected for delivery this round.
+  catchUpCount(task, beforeTurn) {
+    return this.db.prepare(`SELECT COUNT(*) AS n FROM (
+      SELECT MAX(id) AS id FROM task_reports WHERE task_id = ? AND round = ? AND turn < ?
+        AND id > COALESCE((SELECT MAX(r.id) FROM task_reports r JOIN task_report_deliveries d ON d.report_id = r.id
+          WHERE r.task_id = ? AND r.round = ?), 0)
+      GROUP BY turn
+    ) latest JOIN task_reports r ON r.id = latest.id WHERE r.state != 'progress'`)
+      .get(task.id, task.round, beforeTurn, task.id, task.round).n;
+  }
+
+  afterTurn(taskId, result, slot) {
     const task = this.get(taskId);
     if (!task || task.status === 'stopped') return;
-    const structured = this.db.prepare('SELECT * FROM task_reports WHERE task_id = ? AND id > ? ORDER BY id DESC LIMIT 1')
-      .get(taskId, reportsBefore);
-    const final = structured && structured.state !== 'progress' ? structured : null;
+    const { latest, final } = this.turnReport(task);
     // A turn whose worker filed its final report is complete however its CLI
     // exited after that (often a rate limit on its closing words): the report
     // stands, and running the turn again could repeat what it did outside.
     const failed = Boolean(result.error) && !final;
-    this.settleInputs(task, result, { reported: Boolean(final) });
     this.recordActivity('task.turn_completed', {
       summary: `${taskId} ${result.error ? `failed${final ? ' after its report' : ''}: ${result.error}` : 'turn ended'}`,
       status: result.error ? 'failed' : 'completed',
@@ -1359,7 +1378,7 @@ export class TaskManager {
     // failed turn goes on at once on another runtime, without retrying here.
     const failure = result.error ? classifyWorkerFailure(result.error) : null;
     if (failure?.exhausted) this.runtimes?.markUnavailable?.(task.runtime, result.error);
-    if (failed && failure.exhausted && this.moveOff(task, 'exhausted', result.error)) return;
+    if (failed && failure.exhausted && this.moveOff(task, 'exhausted', result)) return;
     // A passing failure (one the CLI calls transient, or one the router's
     // failure policy calls recoverable; never a used-up quota, which would only
     // fail again here) runs the turn again; so does one whose resumed session
@@ -1367,55 +1386,61 @@ export class TaskManager {
     // the next turn starts a new session from the task record.
     const passing = failed && !failure.exhausted && Boolean(result.transient || failure.recoverable);
     if ((passing || (failed && result.sessionLost)) && (this.retries.get(taskId) ?? 0) < TRANSIENT_RETRIES) {
+      this.transaction(() => {
+        this.settleInputs(task, result);
+        this.setStatus(taskId, 'queued');
+      });
       this.retries.set(taskId, (this.retries.get(taskId) ?? 0) + 1);
-      this.setStatus(taskId, 'queued');
       this.request(taskId);
       return;
     }
     // Still failing for a passing reason after the retries: another runtime
     // may serve where this one does not.
-    if (passing && this.moveOff(task, 'failing', result.error)) return;
+    if (passing && this.moveOff(task, 'failing', result)) return;
     this.retries.delete(taskId);
-    if (this.voidRound(task)) return;
-    let report = final;
-    if (!report) {
-      // No final report: the worker's last words are its answer, marked as
-      // such; a failed turn reports the failure.
-      const state = result.error ? 'failed' : 'done';
-      const id = this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round)
-        VALUES (?, ?, ?, ?, '', 0, ?, ?)`).run(taskId, state, clip(result.error ?? structured?.summary ?? '', 4_000),
-        clip(result.error ? '' : result.text, 20_000), this.now(), task.round ?? 1).lastInsertRowid;
-      report = this.db.prepare('SELECT * FROM task_reports WHERE id = ?').get(id);
-      if (!result.error && result.text) this.db.prepare('UPDATE tasks SET draft = ? WHERE id = ?').run(clip(result.text, 20_000), taskId);
-    }
-    // Task-level freshness: what the requester added during the turn must be
-    // in the result before it is relayed.
-    const fresh = this.undelivered(taskId).filter((row) => row.role === 'owner');
-    const caught = this.catchUp.get(taskId) ?? 0;
-    if (!failed && fresh.length > 0 && caught < CATCH_UP_TURNS) {
-      this.catchUp.set(taskId, caught + 1);
-      this.setStatus(taskId, 'queued');
+    const settled = this.settleTurn(task, result, { latest, final });
+    if (!settled) return;
+    if (!settled.catchingUp) this.flushReports();
+    if (settled.status === 'queued') {
       this.request(taskId);
-      return;
+    } else if (ENDED.has(settled.status)) {
+      this.handBackUnseen(taskId, `the task ended (${settled.status}) before its worker saw them`);
     }
-    this.catchUp.delete(taskId);
-    // Past the catch-up turns the report goes out without the requester's
-    // latest input, and the worker goes on with that input: a delivery naming
-    // the task stays allowed until this report is settled (working()).
-    const ahead = !failed && fresh.length > 0;
-    // Persist the next state with the report obligation. At the catch-up cap,
-    // restore() must still resume the pending input if publication is interrupted.
-    this.transaction(() => {
-      this.setStatus(taskId, ahead ? 'queued' : STATUS_FOR[report.state] ?? 'done');
-      this.db.prepare('INSERT OR IGNORE INTO task_report_deliveries(report_id, created_at_ms, while_working) VALUES (?, ?, ?)')
-        .run(report.id, this.now(), ahead ? 1 : 0);
+  }
+
+  // Commit the input acknowledgements, next state and delivery obligation
+  // before either publishing the report or starting another worker turn.
+  settleTurn(task, result, { latest, final }) {
+    const settled = this.transaction(() => {
+      this.settleInputs(task, result, final);
+      if (this.voidRound(task)) return null;
+      let report = final;
+      if (!report) {
+        // The worker's last words are its answer when it filed no final report.
+        const state = result.error ? 'failed' : 'done';
+        const draft = result.error ? '' : clip(result.text, 20_000);
+        const id = this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, turn)
+          VALUES (?, ?, ?, ?, '', 0, ?, ?, ?)`).run(task.id, state, clip(result.error ?? latest?.summary ?? '', 4_000),
+          draft, this.now(), task.round, task.turns).lastInsertRowid;
+        report = { id, state };
+        if (!result.error && result.text) this.db.prepare('UPDATE tasks SET draft = ? WHERE id = ?').run(draft, task.id);
+      }
+      const ahead = (final || !result?.error) && this.undelivered(task.id).some((row) => row.role === 'owner');
+      const catchingUp = ahead && this.catchUpCount(task, task.turns) < CATCH_UP_TURNS;
+      const status = ahead ? 'queued' : STATUS_FOR[report.state] ?? 'done';
+      this.setStatus(task.id, status);
+      if (!result && ahead) this.db.prepare('UPDATE tasks SET recovering = 1 WHERE id = ?').run(task.id);
+      // At the catch-up cap the router can relay this result while the worker
+      // handles the remaining input (working()).
+      if (!catchingUp) {
+        this.db.prepare('INSERT OR IGNORE INTO task_report_deliveries(report_id, created_at_ms, while_working) VALUES (?, ?, ?)')
+          .run(report.id, this.now(), ahead ? 1 : 0);
+      }
+      return { status, catchingUp };
     });
-    this.flushReports();
-    if (ahead) {
-      this.request(taskId);
-    } else if (ENDED.has(this.get(taskId)?.status)) {
-      this.handBackUnseen(taskId, `the task ended (${this.get(taskId).status}) before its worker saw them`);
-    }
+    if (!settled) this.recordActivity('task.round_handed_back', { summary: `${task.id} round ${task.round} was handed back entirely`,
+      metadata: { task: task.id, round: task.round } });
+    return settled;
   }
 
   // A round of a task that reopened, whose every request line its worker
@@ -1433,19 +1458,14 @@ export class TaskManager {
     const last = this.db.prepare(`SELECT summary, draft FROM task_reports r WHERE task_id = ? AND round < ? AND state != 'progress'
       AND NOT EXISTS (SELECT 1 FROM task_rounds x WHERE x.task_id = r.task_id AND x.round = r.round AND x.outcome = 'handed_back')
       ORDER BY id DESC LIMIT 1`).get(task.id, task.round);
-    this.transaction(() => {
-      for (const { id } of this.db.prepare("SELECT id FROM task_reports WHERE task_id = ? AND round = ? AND state != 'progress'").all(task.id, task.round)) {
-        this.db.prepare(`INSERT OR IGNORE INTO task_report_deliveries(report_id, created_at_ms, settled_at_ms, settled_by)
-          VALUES (?, ?, ?, 'handed_back')`).run(id, this.now(), this.now());
-      }
-      this.db.prepare(`UPDATE tasks SET status = ?, ended_at_ms = ?, updated_at_ms = ?, summary = ?, draft = ?, question = '' WHERE id = ?`)
-        .run(ENDED.has(round.reopened_from) ? round.reopened_from : 'done', this.now(), this.now(),
-          last?.summary ?? task.summary, last?.draft ?? task.draft, task.id);
-      this.endRound(task, 'handed_back');
-    });
-    this.catchUp.delete(task.id);
-    this.recordActivity('task.round_handed_back', { summary: `${task.id} round ${task.round} was handed back entirely`,
-      metadata: { task: task.id, round: task.round } });
+    for (const { id } of this.db.prepare("SELECT id FROM task_reports WHERE task_id = ? AND round = ? AND state != 'progress'").all(task.id, task.round)) {
+      this.db.prepare(`INSERT OR IGNORE INTO task_report_deliveries(report_id, created_at_ms, settled_at_ms, settled_by)
+        VALUES (?, ?, ?, 'handed_back')`).run(id, this.now(), this.now());
+    }
+    this.db.prepare(`UPDATE tasks SET status = ?, ended_at_ms = ?, updated_at_ms = ?, summary = ?, draft = ?, question = '' WHERE id = ?`)
+      .run(ENDED.has(round.reopened_from) ? round.reopened_from : 'done', this.now(), this.now(),
+        last?.summary ?? task.summary, last?.draft ?? task.draft, task.id);
+    this.endRound(task, 'handed_back');
     return true;
   }
 
@@ -1602,9 +1622,13 @@ export class TaskManager {
     }
   }
 
-  // Tasks a previous daemon generation was running start again with a
-  // recovery note; queued ones go back in line.
+  // Settle final reports from interrupted turns while their claims still
+  // exist. Other interrupted turns start again with a recovery note.
   restore() {
+    for (const task of this.db.prepare("SELECT * FROM tasks WHERE status = 'running'").all()) {
+      const report = this.turnReport(task);
+      if (report.final) this.settleTurn(task, null, report);
+    }
     this.transaction(() => {
       this.db.exec('DELETE FROM task_input_claims');
       // Also recover final reports left unmarked by versions before the
@@ -1612,7 +1636,7 @@ export class TaskManager {
       this.db.prepare(`INSERT OR IGNORE INTO task_report_deliveries(report_id, created_at_ms)
         SELECT r.id, ? FROM tasks t JOIN task_reports r ON r.task_id = t.id
         WHERE t.status IN ('done', 'waiting', 'blocked', 'dropped', 'failed') AND r.state != 'progress'
-          AND r.relayed_at_ms IS NULL AND r.id = (SELECT MAX(id) FROM task_reports WHERE task_id = t.id)`).run(this.now());
+          AND r.turn IS NULL AND r.relayed_at_ms IS NULL AND r.id = (SELECT MAX(id) FROM task_reports WHERE task_id = t.id)`).run(this.now());
       this.db.exec("UPDATE tasks SET native_session = NULL WHERE status IN ('queued', 'running')");
       // Reports a router turn of the previous daemon held and never settled.
       this.db.exec(`UPDATE task_report_deliveries SET inbox_id = NULL, offers = offers + 1
@@ -1876,8 +1900,7 @@ export class TaskManager {
     };
   }
 
-  // Worker turns in flight end with the daemon; their tasks stay `running`
-  // and restore() starts them again.
+  // Worker turns in flight leave their tasks `running` for restore().
   shutdown() {
     this.stopped = true;
     clearTimeout(this.reportRetry);

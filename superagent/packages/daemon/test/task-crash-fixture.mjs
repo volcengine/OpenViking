@@ -22,14 +22,19 @@ if (stage === 'insert') {
   const persist = inbox.persist.bind(inbox);
   inbox.persist = (...args) => { persist(...args); kill(); };
 }
-if (stage === 'commit') {
+if (['settle', 'restore-settle', 'commit'].includes(stage)) {
   const exec = db.exec.bind(db);
+  const table = stage === 'commit' ? 'inbox_pending' : 'task_report_deliveries';
   db.exec = (sql) => {
-    if (sql === 'COMMIT' && db.prepare('SELECT COUNT(*) n FROM inbox_pending').get().n > 0) kill();
+    if (sql === 'COMMIT' && db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get()) kill();
     return exec(sql);
   };
 }
 if (stage === 'publish') inbox.publish = kill;
+if (stage === 'restore-settle') {
+  tasks.restore();
+  throw new Error('fault point restore-settle was not reached');
+}
 const row = { seq: 1, event_id: 'e1', connector_instance: 'test', source: 'test', scope_key: 'test:a',
   chat_id: 'a', message_id: 'm1', sender_id: 'alice', content: 'ORIGINAL_REQUEST: never publish' };
 tasks.create({ rows: [row], title: 'X', runtime: 'claude' });
@@ -38,6 +43,7 @@ if (stage === 'check') {
   tasks.check('t1');
   kill();
 }
-tasks.report('t1', { state: 'done', draft: 'COMPLETE_RESULT' });
+tasks.report('t1', { state: 'done', draft: 'COMPLETE_RESULT\nREPORT_TAIL' });
+if (stage === 'report') kill();
 await new Promise((resolve) => setImmediate(resolve));
 throw new Error(`fault point ${stage} was not reached`);
