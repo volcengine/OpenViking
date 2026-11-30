@@ -18,7 +18,7 @@ import { settingsModels } from './settings-models.mjs';
 import { SETTINGS_CARD, applySettings, redrawn, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
 import { executePrimaryCommand } from './primary-channel.mjs';
 import { executeTasksCommand, refreshesCard, taskStatusLine } from './task-commands.mjs';
-import { executeWorkersCommand } from './worker-commands.mjs';
+import { applyWorkerSetting } from './worker-settings-actions.mjs';
 import { ConnectorManager } from './connectors/process.mjs';
 import { ActionService } from './actions/service.mjs';
 import { startActionApi, stopActionApi } from './actions/api.mjs';
@@ -362,7 +362,7 @@ export class PersonalAgentDaemon {
           settings: router,
           preferences: (task) => this.workerPreferences(task),
         });
-        // What workers run on, apart from the router (/workers).
+        // What workers run on, apart from the router.
         this.workerSettings = new WorkerSettings({
           store: this.store, config: this.config, router, logger: this.logger.child({ component: 'worker-settings' }),
         });
@@ -555,9 +555,7 @@ export class PersonalAgentDaemon {
 
   async runCommand(command, event, inbound, label) {
     let outcome;
-    // A group may ask only the read-only questions; executeCommand refuses the
-    // rest before touching the runtime. Its answers carry no runtime, model,
-    // slot or disk detail, and /tasks is scoped to the group it was asked in.
+    // Group task cards are scoped to this chat and have no callback controls.
     const publicView = event.chatType === 'group';
     try {
       outcome = await executeCommand(command, this.agentRuntime, {
@@ -566,16 +564,11 @@ export class PersonalAgentDaemon {
           event, config: this.config, connectors: this.connectors,
         }),
         tasks: (parsed) => executeTasksCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, publicView }),
-        workers: (parsed) => executeWorkersCommand(parsed, {
-          event, connectors: this.connectors, settings: this.workerSettings ?? null, tasks: this.tasks, router: this.agentRuntime, publicView,
-        }),
-        statusExtra: () => (publicView ? taskStatusLine(this.tasks, { chatId: event.chatId }) : [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks)].filter(Boolean).join('\n')),
-        // On Lark /runtime and /status answer with a card too (settings-card.mjs).
-        // The workers' settings are the owner's to change, as with /workers, and
-        // neither card belongs in a group.
+        statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks)].filter(Boolean).join('\n'),
+        // The status card is shared by groups and direct chats; settings stay private.
         runtimeCard: publicView ? null : async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime, this.workerSettings?.preferred()], this.config), settings: this.connectors.isOwner(event) ? this.workerSettings ?? null : null,
           saved: (runtime) => this.routerSaved(runtime) }),
-        statusCard: publicView ? null : (snapshot) => statusCard({ ...statusHeadline(snapshot), snapshot, settings: this.workerSettings ?? null,
+        statusCard: (snapshot) => statusCard({ ...statusHeadline(snapshot), snapshot, settings: this.workerSettings ?? null,
           tasksLine: taskStatusLine(this.tasks), slots: this.tasks?.overview({ recent: 0 }).slots ?? null }),
       });
     } catch (error) {
@@ -687,8 +680,8 @@ export class PersonalAgentDaemon {
     }
     else if (action === 'apply') {
       const run = (name, arg) => executeCommand({ name, arg }, this.agentRuntime).catch((error) => ({ ok: false, text: safeError(error) }));
-      const runWorkers = (arg) => executeWorkersCommand({ name: 'workers', arg }, {
-        event, connectors: this.connectors, settings: this.workerSettings ?? null, tasks: this.tasks, router: this.agentRuntime,
+      const runWorkers = (name, value) => applyWorkerSetting(name, value, {
+        settings, tasks: this.tasks, router: this.agentRuntime,
       });
       const result = await applySettings({ interaction, snapshot, settings, run, runWorkers });
       snapshot = await this.agentRuntime.snapshot({ catalog: 'cached' });

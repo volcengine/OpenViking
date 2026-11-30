@@ -100,6 +100,8 @@ describe('parseCommand', () => {
     assert.deepEqual(parseCommand('/run claude'), { name: 'runtime', arg: 'claude' });
     assert.deepEqual(parseCommand(' /primary STATUS '), { name: 'primary', arg: 'STATUS' });
     assert.deepEqual(parseCommand('/p'), { name: 'primary', arg: '' });
+    assert.deepEqual(parseCommand('/task t12'), { name: 'task', arg: 't12' });
+    assert.deepEqual(parseCommand('/tasks'), { name: 'tasks', arg: '' });
   });
 
   it('keeps everything after the command token as one arg', () => {
@@ -180,7 +182,7 @@ describe('commandCandidate on a card', () => {
       assert.equal(commandCandidate(choice({ superagent_command: '/tasks', arg, refresh: true })), null, String(arg));
     }
     assert.equal(commandCandidate(choice({ superagent_command: '/new', arg: '', refresh: true })), null);
-    // Groups get the text view, not a card with buttons that can run commands.
+    // Group cards have no controls that run commands.
     assert.equal(commandCandidate(choice({ superagent_command: '/tasks', arg: '', refresh: true }, { chatType: 'group' })), null);
   });
 });
@@ -508,26 +510,14 @@ describe('executeCommand', () => {
 });
 
 describe('executeCommand in a group', () => {
-  it('answers /help and /status without naming the runtime, model or session', async () => {
+  it('lists the group task queries in /help', async () => {
     const codex = fakeCodex({ model: 'gpt-5.5' });
     const help = await executeCommand(parseCommand('/help'), codex, { publicView: true });
     assert.equal(help.ok, true);
     assert.match(help.text, /群里可用的只读命令/);
     assert.match(help.text, /\/tasks — 查看这个群里的后台任务/);
-    assert.doesNotMatch(help.text, /Runtime|模型：|gpt|当前会话/);
-
-    const status = await executeCommand(parseCommand('/status'), codex, {
-      publicView: true, statusExtra: () => '后台任务：运行中 1（/tasks 查看）',
-    });
-    assert.equal(status.text, '状态：空闲\n后台任务：运行中 1（/tasks 查看）');
-    assert.equal(status.card, undefined, 'no settings card in a group');
-
-    const offline = fakeCodex({
-      state: { connected: false, activeTurn: 0, queued: 0 },
-      workStatus: { working: false, startedAtMs: null, connected: false, queued: 0, switching: false },
-    });
-    const down = await executeCommand(parseCommand('/status'), offline, { publicView: true });
-    assert.equal(down.text, '状态：暂时没连上');
+    assert.match(help.text, /\/task <编号>/);
+    assert.doesNotMatch(help.text, /\/workers/);
   });
 
   it('refuses every command that changes the session or a setting, before touching the runtime', async () => {
@@ -535,7 +525,7 @@ describe('executeCommand in a group', () => {
     for (const line of ['/new', '/runtime codex', '/model gpt-5.5', '/effort high', '/primary', '/primary status']) {
       const outcome = await executeCommand(parseCommand(line), codex, { publicView: true });
       assert.equal(outcome.ok, false, line);
-      assert.match(outcome.text, /^群里只能用 \/help、\/status、\/tasks、\/workers/, line);
+      assert.match(outcome.text, /^群里只能用 \/help、\/status、\/tasks、\/task <编号>/, line);
     }
     const unknown = await executeCommand(parseCommand('/foo'), codex, { publicView: true });
     assert.match(unknown.text, /^未知命令：\/foo\n\n群里只能用/);

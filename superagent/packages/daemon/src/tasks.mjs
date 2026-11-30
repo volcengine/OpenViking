@@ -16,7 +16,7 @@ import { recentTranscript, TRANSCRIPT_FORMATS } from './worker-transcript.mjs';
 // longer work to a task with task_create. Each task gets a worker: its own
 // session, run one turn at a time (worker-executor.mjs), on the runtime,
 // model and effort the workers' settings name when the task starts, or
-// reopens with no session to go on in (worker-settings.mjs, /workers). A task
+// reopens with no session to go on in (worker-settings.mjs, /runtime card). A task
 // keeps them while it works, and in every round its session goes on in.
 // It moves to another runtime only when it must: its runtime's quota ran out,
 // or its turns keep failing there. The move is a handover (task_handovers):
@@ -1122,7 +1122,7 @@ export class TaskManager {
 
   // Slots in force now: `slots` turns at once, plus up to `reservedSlots`
   // more that only a follow-up may take. The instance's counts, overridden by
-  // what the owner set (/workers slots). Read on every pump and in the
+  // the persisted slot overrides. Read on every pump and in the
   // overview, so a raised limit starts waiting tasks at once and a lowered
   // one drains: no running turn is stopped.
   limits() {

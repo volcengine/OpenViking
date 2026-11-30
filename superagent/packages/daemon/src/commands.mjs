@@ -24,20 +24,12 @@ import {
 // Default vocabulary for callers; command validation uses current model metadata.
 export const EFFORT_LEVELS = getRuntimeDefinition(DEFAULT_RUNTIME_ID).efforts;
 
-const COMMANDS = ['new', 'help', 'status', 'runtime', 'model', 'effort', 'primary', 'tasks', 'workers'];
+const COMMANDS = ['new', 'help', 'status', 'runtime', 'model', 'effort', 'primary', 'tasks', 'task'];
 
-// The commands a group may run, and only as a question: /tasks lists only that
-// group's tasks (task-commands.mjs), and /workers counts what the shared
-// workers are doing without naming runtimes or settings (worker-commands.mjs).
-// Everything that changes the session or an instance setting stays in the
-// owner's direct chat.
-const PUBLIC_COMMANDS = new Set(['help', 'status', 'tasks', 'workers']);
+// Group commands are queries; task-commands.mjs scopes their tasks to the chat.
+const PUBLIC_COMMANDS = new Set(['help', 'status', 'tasks', 'task']);
 
-export const PUBLIC_ONLY_TEXT = '群里只能用 /help、/status、/tasks、/workers；其他命令和设置请在私聊里用。';
-
-export function publicCommand(command) {
-  return Boolean(command?.name && PUBLIC_COMMANDS.has(command.name));
-}
+const PUBLIC_ONLY_TEXT = '群里只能用 /help、/status、/tasks、/task <编号>；其他命令和设置请在私聊里用。';
 
 function settingsAdjustmentText(result) {
   const lines = [];
@@ -130,9 +122,9 @@ export function helpText(snapshot, { publicView = false } = {}) {
       '/help — 显示群里可用的命令',
       '/status — 查看我是否在工作',
       '/tasks — 查看这个群里的后台任务',
-      '/workers — 查看这个群的后台任务占用了多少 worker',
+      '/task <编号> — 查看这个群里的任务详情',
       '',
-      '在群里 @ 我 再发命令；其他命令、任务详情和停止任务只能在私聊里用。',
+      '在群里 @ 我 再发命令；任务卡片不提供刷新和任务选择，停止任务和修改设置只能在私聊里用。',
     ].join('\n');
   }
   const supportsEffort = snapshot.capabilities?.effortControl === 'selectable';
@@ -144,7 +136,7 @@ export function helpText(snapshot, { publicView = false } = {}) {
     '/primary — 将当前 IM 设为主 IM（仅限 owner 私聊，无需重启）',
     '/primary status — 查看当前主 IM（仅限 owner 私聊）',
     '/tasks [编号 | stop 编号] — 查看或停止后台任务（workers 调度，仅限 owner 私聊）',
-    '/workers [runtime | model | effort | fallback | slots …] — 查看或设置后台 worker 的 Runtime、模型、推理档位、备用 Runtime 和并发槽位，与 router 分开（workers 调度，仅限 owner 私聊）',
+    '/task <编号> — 查看后台任务详情（仅限 owner 私聊）',
     '/runtime [名称] — 查看或切换 Runtime（可简写 /run）',
     '/model [名称] — 查看或切换当前 Runtime 的模型，保留会话',
   ];
@@ -191,13 +183,8 @@ export function statusHeadline(snapshot, nowMs = Date.now()) {
   return { headline, queued: status.queued ?? 0 };
 }
 
-export function statusText(snapshot, nowMs = Date.now(), { publicView = false } = {}) {
+export function statusText(snapshot, nowMs = Date.now()) {
   const { headline, queued } = statusHeadline(snapshot, nowMs);
-  // A group learns whether the agent is working, not on which runtime, model
-  // or effort, nor how many messages are queued inside the instance.
-  if (publicView) return headline
-    .replace('Runtime 未连接', '暂时没连上')
-    .replace('正在切换 Runtime', '正在切换运行环境');
   const lines = [
     headline,
     `Runtime：${snapshot.runtime ?? 'codex'}`,
@@ -257,27 +244,24 @@ function modelMenuLines(models, runtime) {
 // own event/config context and do not wait for or change the model session.
 // `runtimeCard(snapshot)` and `statusCard(snapshot)` answer /runtime (with no
 // argument) and /status with a card too, where the caller can send one.
-export async function executeCommand(command, runtime, { primary, tasks, workers, statusExtra = () => '', runtimeCard = null, statusCard = null, publicView = false } = {}) {
+export async function executeCommand(command, runtime, { primary, tasks, statusExtra = () => '', runtimeCard = null, statusCard = null, publicView = false } = {}) {
   // A group line reached the command layer only because it @mentioned the bot;
   // anything that is not one of the read-only views is answered here, before a
   // runtime call or a handler could change anything.
-  if (publicView && !publicCommand(command)) {
+  if (publicView && !PUBLIC_COMMANDS.has(command.name)) {
     if (!command.name) {
       const head = command.matches.length > 1
         ? `命令 /${command.token} 有歧义：${command.matches.map((name) => `/${name}`).join('、')}`
         : `未知命令：/${command.token}`;
-      return { ok: false, text: `${head}\n\n群里只能用 /help、/status、/tasks、/workers。` };
+      return { ok: false, text: `${head}\n\n${PUBLIC_ONLY_TEXT}` };
     }
     return { ok: false, text: PUBLIC_ONLY_TEXT };
   }
   if (command.name === 'primary') {
     return primary ? primary(command) : { ok: false, text: '当前环境不支持 /primary。' };
   }
-  if (command.name === 'tasks') {
-    return tasks ? tasks(command) : { ok: false, text: '当前环境不支持 /tasks。' };
-  }
-  if (command.name === 'workers') {
-    return workers ? workers(command) : { ok: false, text: '当前环境不支持 /workers。' };
+  if (command.name === 'tasks' || command.name === 'task') {
+    return tasks ? tasks(command) : { ok: false, text: `当前环境不支持 /${command.name}。` };
   }
   const cached = await runtime.snapshot({ catalog: 'cached' });
   if (!command.name) {
@@ -290,8 +274,8 @@ export async function executeCommand(command, runtime, { primary, tasks, workers
   if (command.name === 'help') return { ok: true, text: helpText(cached, { publicView }) };
 
   if (command.name === 'status') {
-    return { ok: true, text: [statusText(cached, Date.now(), { publicView }), statusExtra()].filter(Boolean).join('\n'),
-      ...(!publicView && statusCard ? { card: statusCard(cached) } : {}) };
+    return { ok: true, text: [statusText(cached), statusExtra()].filter(Boolean).join('\n'),
+      ...(statusCard ? { card: statusCard(cached) } : {}) };
   }
 
   if (command.name === 'new') {
