@@ -31,6 +31,7 @@ from openviking.resource.processing_mode import (
     normalize_processing_mode,
 )
 from openviking.server.identity import RequestContext
+from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.acl import AclAction, AclSpec, AclUpdate
 from openviking.storage.catalog import (
     ITEM_ATTRS_OMITTED,
@@ -431,6 +432,7 @@ class ResourceProcessor:
         source_complete: bool = True,
         target_was_reserved: bool = False,
         as_item: bool = False,
+        item_attrs: Any = ITEM_ATTRS_OMITTED,
     ) -> Any:
         """Resolve and commit one artifact through the canonical update plan."""
         from openviking.metrics.datasources.resource import ResourceIngestionEventDataSource
@@ -446,12 +448,23 @@ class ResourceProcessor:
         )
         from openviking.storage.resource_target import AgfsResourceTarget
 
+        fs = get_viking_fs()
         target = AgfsResourceTarget(
-            viking_fs=get_viking_fs(),
+            viking_fs=fs,
             root_uri=root_uri,
             ctx=ctx,
             lease_ref=lease_ref,
         )
+        if as_item and (target_preexisting or root_is_file):
+            await declare_item(
+                fs,
+                root_uri,
+                ctx,
+                as_item=True,
+                item_attrs=item_attrs,
+                is_dir=not root_is_file,
+                existing_only=True,
+            )
         telemetry = get_current_telemetry()
         initial_vector_inventory = None
         if not source_complete:
@@ -461,7 +474,6 @@ class ResourceProcessor:
                 raise FailedPreconditionError(
                     "Incomplete updates are refused; only first imports may commit partially"
                 )
-            fs = get_viking_fs()
             await fs._ensure_access(root_uri, ctx, action=AclAction.WRITE)
             if await fs.exists(root_uri, ctx=ctx):
                 stat = await fs.stat(root_uri, ctx=ctx, skip_count=True)
@@ -621,8 +633,41 @@ class ResourceProcessor:
         content_commit_started_at = time.perf_counter()
         try:
             with telemetry.measure("resource.content_commit"):
+                actions = context_plan.content_tree_actions
+                if as_item and not target_preexisting:
+
+                    async def create_item_root() -> dict[str, Any] | None:
+                        await fs.mkdir(root_uri, ctx=ctx, lease_ref=lease_ref)
+                        try:
+                            declaration = await declare_item(
+                                fs, root_uri, ctx, as_item=True, item_attrs=item_attrs, is_dir=True
+                            )
+                            item_root = declaration.get("_item_root") if declaration else None
+                            if item_root and (not vectorize or processing_mode == VECTORS_ONLY):
+                                raise InvalidArgumentError(
+                                    "A new Item requires indexing its directory root"
+                                )
+                            return item_root
+                        except Exception as exc:
+                            try:
+                                await fs.remove_files(root_uri, ctx=ctx, lease_ref=lease_ref)
+                            except Exception as cleanup_error:
+                                raise exc from cleanup_error
+                            raise
+
+                    # Only publish the declaration once the plan and its directory exist.
+                    item_root = await run_to_completion(create_item_root)
+                    actions = tuple(action for action in actions if action.relative_path)
+                    if item_root and context_plan.semantic_plan is not None:
+                        context_plan = replace(
+                            context_plan,
+                            semantic_plan=replace(
+                                context_plan.semantic_plan,
+                                ingest_options=replace(ingest_options, item_root=item_root),
+                            ),
+                        )
                 await execute_content_tree_actions(
-                    context_plan.content_tree_actions,
+                    actions,
                     store=commit_store,
                     artifact_ref=artifact_ref,
                     target=target,
@@ -1185,26 +1230,6 @@ class ResourceProcessor:
                         artifact_ref, output_store=output_store, viking_fs=viking_fs, ctx=ctx
                     )
                     local_artifact_doc_rel = self._artifact_doc_rel(artifact_ref, temp_uri)
-                    declaration = await declare_item(
-                        viking_fs,
-                        root_uri,
-                        ctx,
-                        as_item=as_item,
-                        item_attrs=item_attrs,
-                        is_dir=not root_is_file,
-                        existing_only=target_preexisting,
-                    )
-                    item_root = declaration.get("_item_root") if declaration else None
-                    if item_root:
-                        if (
-                            not kwargs.get("build_index", True)
-                            or normalize_processing_mode(kwargs.get("processing_mode"))
-                            == VECTORS_ONLY
-                        ):
-                            raise InvalidArgumentError(
-                                "A new Item requires indexing its directory root"
-                            )
-                        ingest_options = replace(ingest_options, item_root=item_root)
                     context_update_plan = await self._commit_directory_artifact_with_plan(
                         output_store=artifact_store,
                         artifact_ref=artifact_ref,
@@ -1227,7 +1252,13 @@ class ResourceProcessor:
                         source_complete=not bool(parse_failures),
                         target_was_reserved=newly_reserved,
                         as_item=as_item,
+                        item_attrs=item_attrs,
                     )
+                    if as_item and context_update_plan.semantic_plan is not None:
+                        ingest_options = replace(
+                            ingest_options,
+                            item_root=context_update_plan.semantic_plan.ingest_options.item_root,
+                        )
                     incremental_noop = target_preexisting and context_update_plan.is_noop()
                     temp_uri = root_uri
                     source_committed = True

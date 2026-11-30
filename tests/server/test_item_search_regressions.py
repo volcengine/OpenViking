@@ -4,9 +4,12 @@
 
 """Item identity, resource lifecycle, and retrieval regressions."""
 
+from unittest.mock import AsyncMock
+
 import pytest
 
 from openviking.server.identity import RequestContext, Role
+from openviking.utils.resource_processor import ResourceProcessor
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -43,3 +46,40 @@ async def test_new_skill_declares_before_writing_and_can_retry(client, service, 
     assert await fs.exists(f"{root}/SKILL.md", ctx=ctx())
     resolved = await execute({"op": "resolve", "uris": [root]}, ctx=ctx())
     assert resolved["data"][0]["item_uuid"]
+
+
+async def test_failed_import_preparation_does_not_declare_item(
+    client, service, upload_temp_dir, monkeypatch
+):
+    root = "viking://resources/import-retry"
+
+    async def add_resource(**options):
+        upload = await client.post(
+            "/api/v1/resources/temp_upload",
+            files={"file": ("proof.md", "# Proof\nA stable document.", "text/markdown")},
+        )
+        assert upload.status_code == 200, upload.text
+        return await client.post(
+            "/api/v1/resources",
+            json={
+                "temp_file_id": upload.json()["result"]["temp_file_id"],
+                "to": root,
+                "wait": True,
+                **options,
+            },
+        )
+
+    sanitize = AsyncMock(side_effect=OSError("synthetic artifact read failure"))
+    with monkeypatch.context() as mock:
+        mock.setattr(ResourceProcessor, "_sanitize_parse_artifact", sanitize)
+        failed = await add_resource(as_item=True)
+    assert failed.status_code >= 400, failed.text
+    sanitize.assert_awaited_once()
+    assert not await service.viking_fs.exists(root, ctx=ctx())
+
+    plain = await add_resource()
+    assert plain.status_code == 200, plain.text
+    resolved = await service.vikingdb_manager.catalog_execute(
+        {"op": "resolve", "uris": [root]}, ctx=ctx()
+    )
+    assert not resolved["data"][0].get("item_uuids")

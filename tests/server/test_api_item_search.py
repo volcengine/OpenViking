@@ -23,7 +23,9 @@ async def test_item_search_keeps_member_and_root_roles_separate(client, service,
     root = "viking://resources/item"
     attrs = {"asset_id": "V1"}
     receipt = await post(client, "fs/mkdir", uri=root, as_item=True, item_attrs=attrs)
-    members = [f"{root}/a.md", f"{root}/b.md"]
+    child = f"{root}/child"
+    await post(client, "fs/mkdir", uri=child, as_item=True, item_attrs={"asset_id": "V2"})
+    members = [f"{child}/a.md", f"{child}/b.md"]
     for uri in members:
         await post(
             client,
@@ -33,6 +35,7 @@ async def test_item_search_keeps_member_and_root_roles_separate(client, service,
             wait=True,
             processing_mode="vectors_only",
         )
+    await service.resources.wait_processed()
     query = {"query": "beach", "target_uri": root, "level": [2]}
     ordinary = await post(client, "search/find", **query)
     assert {hit["uri"] for hit in ordinary["resources"]} == set(members)
@@ -65,3 +68,22 @@ async def test_item_search_keeps_member_and_root_roles_separate(client, service,
         filter=predicate,
     )
     assert [(hit["uri"], hit["score"]) for hit in result["resources"]] == [(root, 0.0)]
+
+    result = await post(
+        client,
+        "search/find",
+        query="",
+        target_uri=root,
+        level=[2],
+        search_as_item={},
+        filter={
+            "op": "or",
+            "conds": [
+                predicate,
+                {"op": "must", "field": "uri", "conds": [members[0]], "para": "-d=0"},
+            ],
+        },
+    )
+    assert {
+        hit["uri"]: hit["item_extra_info"]["candidate_members_count"] for hit in result["resources"]
+    } == {root: 2, child: 1}
