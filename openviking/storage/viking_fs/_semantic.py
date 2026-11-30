@@ -206,25 +206,13 @@ class _SemanticMixin:
             keywords_query=query if not filter_only and search_type == "keywords" else None,
             keywords_args=keywords_args,
         )
-        groups = grouped.get("groups", [])
-        if not isinstance(groups, list) or not groups:
+        groups = grouped["groups"]
+        if not groups:
             return FindResult(memories=[], resources=[], skills=[])
-
-        if any(
-            not isinstance(group, dict)
-            or not group.get("entity_id")
-            or not group.get("entity_uri")
-            or "entity_attrs" not in group
-            or "entity_score" not in group
-            for group in groups
-        ):
-            raise RuntimeError(
-                "Item groups must include identity, score, root URI and own attributes"
-            )
 
         root_uris = []
         for group in groups:
-            root_uri = str(group["entity_uri"])
+            root_uri = group["entity_uri"]
             if root_uri.startswith("/"):
                 root_uri = "viking://" + root_uri.lstrip("/")
             root_uris.append(root_uri)
@@ -239,7 +227,6 @@ class _SemanticMixin:
         for group, root_uri in zip(groups, root_uris, strict=True):
             if access is not None and not access.get(root_uri, False):
                 continue
-            item_uuid = str(group["entity_id"])
             candidate_uris = [
                 uri for uri in group.get("candidate_members_uri", []) if isinstance(uri, str)
             ]
@@ -269,7 +256,7 @@ class _SemanticMixin:
                     level=ContextLevel.ABSTRACT,
                     score=float(group["entity_score"]),
                     match_reason="filter" if filter_only else "",
-                    item_uuid=item_uuid,
+                    item_uuid=group["entity_id"],
                     item_attrs=decode_item_attrs(attrs),
                     item_extra_info=extra_info,
                 )

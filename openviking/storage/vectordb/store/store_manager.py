@@ -267,7 +267,9 @@ class StoreManager:
     def get_delta_data_after_ts(self, ns_ts: int) -> Iterator[DeltaRecord]:
         """Lazily deserialize delta records so a large delta table can be replayed on
         memory-constrained hosts without materializing the whole list."""
-        for _, bytes_data in self.storage.iter_seek_to_end(str(ns_ts), StoreManager.DeltaTable):
+        for _, bytes_data in self.storage.iter_seek_to_end(
+            str(ns_ts), StoreManager.DeltaTable
+        ):
             yield DeltaRecord.from_bytes(data=bytes_data)
 
     def delete_delta_data_before_ts(self, ns_ts: int) -> int:

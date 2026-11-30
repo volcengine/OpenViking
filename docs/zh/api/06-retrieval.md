@@ -23,9 +23,9 @@ OpenViking 提供多种检索方法，包括简单的向量相似度搜索、关
 
 ## Item Search（预览） {#item-search-preview}
 
-通过 `mkdir` 或 `add_resource` 传入 `as_item=true` 和可选的字符串键值对 `item_attrs`，可声明新的目录 Item。属性只属于根。新 Skill 包自动声明，已有 Item 在重试、重导入和移动时保留 UUID。
+用 `mkdir` 或 `add_resource` 的 `as_item=true` 声明新目录。可选的字符串键值对 `item_attrs` 只属于根。新 Skill 包会自动声明为 Item。重试、重导入和移动保留 Item UUID。
 
-HTTP、SDK 和 MCP 的 list 模式 `find`、`search` 传入 `search_as_item: {}` 即可开启，CLI 使用 `--search-as-item`。默认按最高成员分 `max` 聚合，可选 `sum` 求和。空查询配过滤条件时分数为 0。结果沿用原分类数组，返回根的 URI、UUID、自身属性和聚合分。
+HTTP、SDK 和 MCP 的 list 模式 `find`、`search` 用 `search_as_item: {}`，CLI 用 `--search-as-item`。Item 检索跳过会话上下文，拒绝 `read_content`、`include_provenance` 和事件时间衰减。`level` 过滤成员。结果沿用原分类数组，返回 Item 根 URI、UUID、属性和分数。默认 `max` 取最高成员分，`sum` 对成员分求和。空查询配过滤条件时，每个 Item 的分数为 0。
 
 VikingDB 需要账号分片的库，`uri` 为 path，`item_uuids` 是继承字段，`item_attrs` 是普通字段。首次通过导入声明时，需要 `semantic_and_vectors` 构建 L0。向量和 BM25 Item 检索使用 union `group_by`，纯过滤走标量分页。当前 VikingDB 的属性条件按候选记录求值，属性只存根上时可能滤掉成员。
 
@@ -87,8 +87,6 @@ VikingDB 需要账号分片的库，`uri` 为 path，`item_uuids` 是继承字�
 | include_provenance | bool | 否 | False | 在序列化结果中附带 provenance / query-plan 细节 |
 | read_content | bool | 否 | False | 按可见内容 read 语义读取每个最终命中的 URI，并以内联 `content` 返回。单个读取失败时保留原命中，不附加内容。 |
 | telemetry | bool \| object | 否 | False | 在响应中附带遥测数据 |
-
-Item 模式的 `level` 过滤成员层级；根结果字段和互斥参数见 [Item Search](#item-search-preview)。
 
 **目标解析说明**：
 - `target_uri` 为空时，非 ROOT 检索默认搜索当前用户根 `viking://user/{user}` 和公共 `viking://resources`。
@@ -438,8 +436,6 @@ ov find "红色海报风格" --image ./poster.png --uri "viking://resources/imag
 | include_provenance | bool | 否 | False | 在序列化结果中附带 provenance / query-plan 细节 |
 | read_content | bool | 否 | False | 按可见内容 read 语义读取每个最终命中的 URI，并以内联 `content` 返回。单个读取失败时保留原命中，不附加内容；仅支持 `mode="list"`。 |
 | telemetry | bool \| object | 否 | False | 在响应中附带遥测数据 |
-
-Item 模式的 `level` 过滤成员层级；根结果字段和互斥参数见 [Item Search](#item-search-preview)。
 
 普通 `search()` 需要文本 query 或图片。纯过滤内容查询使用 `find()`。
 

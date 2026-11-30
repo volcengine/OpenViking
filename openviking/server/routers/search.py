@@ -542,7 +542,6 @@ async def search(
 
     async def _search():
         session = None
-        # Item mode does not consume session context, even when intent is enabled.
         if (
             request.search_as_item is None
             and request.session_id

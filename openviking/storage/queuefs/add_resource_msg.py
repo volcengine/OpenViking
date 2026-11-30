@@ -246,11 +246,7 @@ class AddResourceMsg:
             acl=data.get("acl"),
             tags=(list(data["tags"]) if isinstance(data.get("tags"), list) else None),
             tag_mode=str(data.get("tag_mode") or "replace"),
-            as_item=bool(data.get("as_item", False)),
-            item_attrs=(
-                {str(key): str(value) for key, value in data["item_attrs"].items()}
-                if isinstance(data.get("item_attrs"), dict)
-                else None
-            ),
+            as_item=data.get("as_item", False),
+            item_attrs=data.get("item_attrs"),
             internal_task=bool(data.get("internal_task", False)),
         )

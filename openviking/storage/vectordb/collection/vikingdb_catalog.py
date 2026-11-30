@@ -233,27 +233,19 @@ class VikingDBCatalog:
                 "item_identity_mode": mode,
                 "item_identity_modes": [mode],
                 "item_attrs_inherit": False,
-                "preserve_item_root": True,
             }
         if op == "resolve":
             return self._resolve(scope, [_uri(uri) for uri in request["uris"]], mode)
         uri = _uri(request["uri"])
         record_id = _id(scope, uri)
-        attrs = _attrs(request["item_attrs"]) if "item_attrs" in request else None
-        node_type = request.get("node_type", "dir")
-        # The filesystem update plan lists the directories being removed.
-        ids_to_check = [_id(scope, _uri(p)) for p in request.get("uris", [])]
-        if op == "declare_item" or attrs is not None or node_type != "dir":
-            ids_to_check.append(record_id)
-        rows = self._fetch(scope, list(dict.fromkeys(ids_to_check)))
-        own = rows.get(record_id, {})
-        existing = own.get("item_uuids") or []
-        if existing and attrs is not None and attrs != sorted(own.get("item_attrs") or []):
-            raise ValueError("item_attrs cannot change after an Item is declared")
-
         if op == "declare_item":
-            ids = request.get("item_uuids")
-            if (
+            own = self._fetch(scope, [record_id]).get(record_id, {})
+            existing = own.get("item_uuids") or []
+            attrs = _attrs(request["item_attrs"]) if "item_attrs" in request else None
+            if existing and attrs is not None and attrs != sorted(own.get("item_attrs") or []):
+                raise ValueError("item_attrs cannot change after an Item is declared")
+            ids = request.get("item_uuids", [])
+            if "item_uuids" in request and (
                 not isinstance(ids, list)
                 or len(ids) != 1
                 or not isinstance(ids[0], str)
@@ -261,6 +253,8 @@ class VikingDBCatalog:
                 or "\0" in ids[0]
             ):
                 raise ValueError("Item declaration requires one item_uuids value")
+            if not (existing or ids):
+                return {}
             return {
                 "uri": uri,
                 "item_uuid": (existing or ids)[0],
@@ -268,7 +262,12 @@ class VikingDBCatalog:
                 "index_with_root": not existing,
             }
 
-        if existing and node_type != "dir":
+        node_type = request.get("node_type", "dir")
+        ids_to_check = [_id(scope, _uri(p)) for p in request.get("uris", [])]
+        if node_type != "dir":
+            ids_to_check.append(record_id)
+        rows = self._fetch(scope, list(dict.fromkeys(ids_to_check)))
+        if node_type != "dir" and rows.get(record_id, {}).get("item_uuids"):
             raise ValueError("Cannot change an Item root node type")
         if any(r["uri"] != uri and r.get("item_uuids") for r in rows.values()):
             raise ValueError("Cannot replace a resource root containing independent child Items")

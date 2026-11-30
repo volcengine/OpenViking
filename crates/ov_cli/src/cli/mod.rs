@@ -58,12 +58,36 @@ pub(crate) struct ItemSearchArgs {
 }
 
 impl ItemSearchArgs {
+    pub(crate) fn accepts_empty_query(
+        &self,
+        context_types: Option<&[String]>,
+        tags: Option<&[String]>,
+    ) -> bool {
+        self.search_as_item
+            && (self.filter.is_some()
+                || context_types.is_some_and(|values| !values.is_empty())
+                || tags.is_some_and(|values| !values.is_empty()))
+    }
+
     pub(crate) fn grouping(&self) -> Option<serde_json::Value> {
         self.search_as_item.then(|| match &self.aggregation {
             Some(aggregation) => serde_json::json!({"aggregation": aggregation}),
             None => serde_json::json!({}),
         })
     }
+}
+
+fn parse_item_attrs(input: &str) -> Result<serde_json::Value, String> {
+    let attrs: std::collections::BTreeMap<String, String> =
+        serde_json::from_str(input).map_err(|err| err.to_string())?;
+    if attrs.iter().any(|(key, value)| {
+        key.is_empty() || key.contains('=') || key.contains('\0') || value.contains('\0')
+    }) {
+        return Err(
+            "Item attributes cannot have empty keys, '=' in keys, or NUL characters.".to_string(),
+        );
+    }
+    Ok(serde_json::json!(attrs))
 }
 
 const MAX_TIME_DECAY_DURATION_DAYS: u128 = 3000 * 365;
@@ -333,7 +357,7 @@ pub(crate) enum Commands {
             value_name = "json",
             requires = "as_item",
             conflicts_with = "manifest",
-            value_parser = |s: &str| serde_json::from_str::<serde_json::Value>(s),
+            value_parser = parse_item_attrs,
             help_heading = "Common options"
         )]
         item_attrs: Option<serde_json::Value>,
@@ -591,7 +615,7 @@ pub(crate) enum Commands {
             long = "item-attrs",
             value_name = "json",
             requires = "as_item",
-            value_parser = |s: &str| serde_json::from_str::<serde_json::Value>(s),
+            value_parser = parse_item_attrs,
             help_heading = "Common options"
         )]
         item_attrs: Option<serde_json::Value>,

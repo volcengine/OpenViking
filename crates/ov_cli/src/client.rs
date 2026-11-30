@@ -1,4 +1,3 @@
-use crate::cli::ItemSearchArgs;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use std::env;
@@ -867,7 +866,8 @@ impl HttpClient {
         tags: Option<Vec<String>>,
         read_content: bool,
         events_time_decay_protection: Option<String>,
-        item: ItemSearchArgs,
+        filter: Option<&Value>,
+        search_as_item: Option<Value>,
     ) -> Result<serde_json::Value> {
         let image_url = normalize_image_input(image)?;
         let mut body = serde_json::json!({
@@ -881,11 +881,11 @@ impl HttpClient {
             "time_field": time_field,
             "level": level,
             "context_type": context_type,
-            "filter": item.filter,
+            "filter": filter,
             "tags": tags,
             "read_content": read_content.then_some(true),
             "events_time_decay_protection": events_time_decay_protection,
-            "search_as_item": item.grouping(),
+            "search_as_item": search_as_item,
         });
         compact_request_body(&mut body);
         self.post("/api/v1/search/find", &body).await
@@ -909,7 +909,8 @@ impl HttpClient {
         tags: Option<Vec<String>>,
         read_content: bool,
         events_time_decay_protection: Option<String>,
-        item: ItemSearchArgs,
+        filter: Option<&Value>,
+        search_as_item: Option<Value>,
         args: Option<&Map<String, Value>>,
     ) -> Result<serde_json::Value> {
         let image_url = normalize_image_input(image)?;
@@ -928,12 +929,12 @@ impl HttpClient {
             "time_field": time_field,
             "level": level,
             "context_type": context_type,
-            "filter": item.filter,
+            "filter": filter,
             "tags": tags,
             "read_content": read_content.then_some(true),
             "events_time_decay_protection": events_time_decay_protection,
             "args": args,
-            "search_as_item": item.grouping(),
+            "search_as_item": search_as_item,
         });
         compact_request_body(&mut body);
         self.post("/api/v1/search/search", &body).await
@@ -2623,7 +2624,8 @@ mod tests {
                 None,
                 false,
                 None,
-                crate::cli::ItemSearchArgs::default(),
+                None,
+                None,
                 None,
             )
             .await
@@ -2660,7 +2662,8 @@ mod tests {
                 Some(vec!["project=openviking".to_string()]),
                 false,
                 Some("7d".to_string()),
-                crate::cli::ItemSearchArgs::default(),
+                None,
+                None,
                 None,
             )
             .await

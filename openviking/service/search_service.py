@@ -201,7 +201,6 @@ class SearchService:
         viking_fs = self._ensure_initialized()
 
         session_info = None
-        # Item mode and intent-off searches do not use session context.
         if (
             search_as_item is None
             and session is not None

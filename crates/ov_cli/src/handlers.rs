@@ -1,7 +1,4 @@
-use crate::cli::ItemSearchArgs;
-use crate::CliContext;
-use crate::cli::PrivacyCommands;
-use crate::cli::{SkillAddArgs, UploadCliOptions};
+use crate::cli::{ItemSearchArgs, PrivacyCommands};
 use crate::client;
 use crate::commands;
 use crate::config::merge_csv_options;
@@ -12,6 +9,8 @@ use crate::terminal_ui::{
 };
 use crate::theme;
 use crate::tui;
+use crate::CliContext;
+use crate::cli::{SkillAddArgs, UploadCliOptions};
 use colored::Colorize;
 use serde_json::{Map, Value};
 
@@ -39,7 +38,6 @@ pub async fn handle_add_resource(
     acl: Option<Value>,
     ctx: CliContext,
 ) -> Result<()> {
-    validate_cli_item_declaration(as_item, item_attrs.as_ref())?;
     let is_url =
         path.starts_with("http://") || path.starts_with("https://") || path.starts_with("git@");
     validate_watch_source(is_url, watch_interval)?;
@@ -1646,13 +1644,10 @@ pub async fn handle_find(
     ctx: CliContext,
 ) -> Result<()> {
     let query = query.unwrap_or_default();
-    let has_item_filter = item.search_as_item
-        && (item.filter.is_some()
-            || context_type
-                .as_ref()
-                .is_some_and(|values| !values.is_empty())
-            || tags.as_ref().is_some_and(|values| !values.is_empty()));
-    if query.trim().is_empty() && image.is_none() && !has_item_filter {
+    if query.trim().is_empty()
+        && image.is_none()
+        && !item.accepts_empty_query(context_type.as_deref(), tags.as_deref())
+    {
         return Err(Error::Client(
             "Search query or --image must not be empty.".to_string(),
         ));
@@ -1741,13 +1736,10 @@ pub async fn handle_search(
     ctx: CliContext,
 ) -> Result<()> {
     let query = query.unwrap_or_default();
-    let has_item_filter = item.search_as_item
-        && (item.filter.is_some()
-            || context_type
-                .as_ref()
-                .is_some_and(|values| !values.is_empty())
-            || tags.as_ref().is_some_and(|values| !values.is_empty()));
-    if query.trim().is_empty() && image.is_none() && !has_item_filter {
+    if query.trim().is_empty()
+        && image.is_none()
+        && !item.accepts_empty_query(context_type.as_deref(), tags.as_deref())
+    {
         return Err(Error::Client(
             "Search query or --image must not be empty.".to_string(),
         ));
@@ -2091,7 +2083,6 @@ pub async fn handle_mkdir(
     acl: Option<Value>,
     ctx: CliContext,
 ) -> Result<()> {
-    validate_cli_item_declaration(as_item, item_attrs.as_ref())?;
     let client = ctx.get_client();
     commands::filesystem::mkdir(
         &client,
@@ -2104,40 +2095,6 @@ pub async fn handle_mkdir(
         ctx.compact,
     )
     .await
-}
-
-fn validate_cli_item_declaration(as_item: bool, item_attrs: Option<&Value>) -> Result<()> {
-    let Some(item_attrs) = item_attrs else {
-        return Ok(());
-    };
-    if !as_item {
-        return Err(Error::Client(
-            "--item-attrs requires --as-item.".to_string(),
-        ));
-    }
-    let Some(attrs) = item_attrs.as_object() else {
-        return Err(Error::Client(
-            "--item-attrs must be a flat JSON string map.".to_string(),
-        ));
-    };
-    if attrs.iter().any(|(key, value)| {
-        key.is_empty() || key.contains('=') || key.contains('\0') || !value.is_string()
-    }) {
-        return Err(Error::Client(
-            "--item-attrs must be a flat JSON string map with non-empty keys that do not contain '=' or NUL."
-                .to_string(),
-        ));
-    }
-    if attrs
-        .values()
-        .filter_map(Value::as_str)
-        .any(|value| value.contains('\0'))
-    {
-        return Err(Error::Client(
-            "--item-attrs values must not contain NUL.".to_string(),
-        ));
-    }
-    Ok(())
 }
 
 pub async fn handle_rm(

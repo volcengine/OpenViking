@@ -23,9 +23,9 @@ Score thresholds follow one rule: a request `score_threshold` overrides everythi
 
 ## Item Search (preview)
 
-Declare a new directory with `as_item=true` and optional string-map `item_attrs` in `mkdir` or `add_resource`. Item attributes belong to the root. New Skill packages declare Items automatically. Existing Items retain their UUID across retries, reimport, and move.
+Use `as_item=true` in `mkdir` or `add_resource` to declare a new directory. The optional `item_attrs` string map applies to the root only. New Skill packages declare Items automatically. Retries, reimports and moves preserve the Item UUID.
 
-Pass `search_as_item: {}` to list-mode `find` or `search` over HTTP, SDK, or MCP. In the CLI use `--search-as-item`. The default `max` aggregates by best member score, and `sum` adds member scores. Empty query with a filter returns zero scores. The response keeps the existing classified arrays and returns the Item root, its UUID, attributes, and aggregate score.
+Pass `search_as_item: {}` to list-mode `find` or `search` over HTTP, SDK or MCP. In the CLI use `--search-as-item`. Item queries skip session context and reject `read_content`, `include_provenance` and event time decay. The `level` filter applies to members. Each result gives the Item root URI, UUID, attributes and score in the existing result arrays. The default `max` uses the best member score. `sum` adds member scores. An empty query with a filter gives each Item a score of zero.
 
 VikingDB requires an account-sharded collection with `uri` of type path, inherited `item_uuids`, and non-inherited `item_attrs`. First declaration through import requires building L0 with `semantic_and_vectors`. Vector and BM25 Item queries use union `group_by`, and filter-only queries page through scalar matches. Current VikingDB attribute predicates evaluate each candidate record, so a matching property stored only on the root may exclude its members.
 
@@ -87,8 +87,6 @@ The `find()` method runs one global vector similarity search in QUICK mode for s
 | include_provenance | bool | No | False | Include provenance/query-plan details in serialized result |
 | read_content | bool | No | False | Read each final matched URI with the visible-content read semantics and inline the result as `content`. Individual read failures leave the hit unchanged. |
 | telemetry | bool \| object | No | False | Attach telemetry data to response |
-
-In Item mode, `level` filters member tiers. See [Item Search](#item-search-preview) for root result fields and incompatible options.
 
 **Target resolution notes**:
 - With empty `target_uri`, non-ROOT retrieval searches the current user root (`viking://user/{user}`) and shared `viking://resources`.
@@ -438,8 +436,6 @@ Semantic retrieval with optional session-aware query planning.
 | include_provenance | bool | No | False | Include provenance/query-plan details in serialized result |
 | read_content | bool | No | False | Read each final matched URI with the visible-content read semantics and inline the result as `content`. Individual read failures leave the hit unchanged. Only supported by `mode="list"`. |
 | telemetry | bool \| object | No | False | Attach telemetry data to response |
-
-In Item mode, `level` filters member tiers. See [Item Search](#item-search-preview) for root result fields and incompatible options.
 
 Ordinary `search()` requires a text query or image. Use `find()` for filter-only content retrieval.
 

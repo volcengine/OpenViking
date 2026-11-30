@@ -364,7 +364,9 @@ class LocalCollection(ICollection):
         return self._catalog
 
     def catalog_execute(self, request: Dict[str, Any]) -> Dict[str, Any]:
-        if not self._catalog_enabled and request["op"] in ("configure", "declare_item"):
+        op = request["op"]
+        creates_catalog = op == "configure" or (op == "declare_item" and "item_uuids" in request)
+        if not self._catalog_enabled and creates_catalog:
             # Publish activation under the same barrier as vector writes.
             with self._index_mutation_barrier.exclusive_mutation():
                 with self._catalog_lock:
@@ -374,14 +376,15 @@ class LocalCollection(ICollection):
                     )["enabled"]
                     return result
         with self._catalog_lock:
-            if not self._catalog_enabled and request["op"] == "resolve":
+            if not self._catalog_enabled and op == "resolve":
                 return {
                     "data": [{"uri": uri} for uri in request["uris"]],
                     "revision": "0",
                 }
-            if not self._catalog_enabled and request["op"] == "validate_resource_update":
-                return {"valid": True, "has_item": False, "revision": "0"}
-            if not self._catalog_enabled and request["op"] in (
+            if not self._catalog_enabled and op == "validate_resource_update":
+                return {"valid": True, "revision": "0"}
+            if not self._catalog_enabled and op in (
+                "declare_item",
                 "delete_subtree",
                 "move_subtree",
             ):

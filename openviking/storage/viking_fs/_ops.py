@@ -313,7 +313,8 @@ class _OpsMixin:
         async def _finish_missing_delete() -> Dict[str, Any]:
             """Clean orphan index records for an idempotent delete."""
             estimated_count = await _delete_vectors()
-            await delete_catalog_subtree(self, target_uri, ctx)
+            if recursive:
+                await delete_catalog_subtree(self, target_uri, ctx)
             logger.info("rm target not found, cleaned orphan index: %s", safe_uri_for_log(str(uri)))
             return {"estimated_deleted_count": estimated_count}
 
@@ -390,7 +391,8 @@ class _OpsMixin:
                 raise
             # Add estimated_deleted_count to the result
             emit_file_change(target_uri, ctx, "deleted", is_dir=is_dir)
-            await delete_catalog_subtree(self, target_uri, ctx)
+            if is_dir:
+                await delete_catalog_subtree(self, target_uri, ctx)
             if isinstance(result, dict):
                 result["estimated_deleted_count"] = estimated_count
             else:
@@ -924,9 +926,8 @@ class _OpsMixin:
             # Update or remove source VectorDB records before deleting the source.
             catalog_undo = None
             try:
-                catalog_undo = await move_catalog_subtree(
-                    self, old_uri, new_uri, self._ctx_or_default(ctx)
-                )
+                if is_dir:
+                    catalog_undo = await move_catalog_subtree(self, old_uri, new_uri, ctx)
                 vector_result = None
                 if vector_mode == "transfer":
                     if prepared_vectors is not None:
@@ -942,7 +943,7 @@ class _OpsMixin:
             except Exception:
                 if catalog_undo is not None:
                     try:
-                        await restore_catalog_move(self, catalog_undo, self._ctx_or_default(ctx))
+                        await restore_catalog_move(self, catalog_undo, ctx)
                     except Exception as _log_error:
                         logger.warning(
                             "Failed to restore Catalog after move failure: %s -> %s error_type=%s",

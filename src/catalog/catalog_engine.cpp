@@ -69,6 +69,8 @@ class CatalogEngine::Impl {
                                   const std::string& uri) const;
   std::vector<const Declaration*> resolve_items(const std::string& scope,
                                                  const std::string& uri) const;
+  std::vector<std::string> subtree_keys(const std::string& scope,
+                                        const std::string& uri) const;
   bool union_mode() const;
   std::string identity_revision(const std::string& scope) const;
   void unindex_declaration(const std::string& record_key);
@@ -343,6 +345,20 @@ bool CatalogEngine::Impl::union_mode() const {
   return collection_union_mode_.value_or(true);
 }
 
+std::vector<std::string> CatalogEngine::Impl::subtree_keys(
+    const std::string& scope, const std::string& uri) const {
+  std::vector<std::string> keys;
+  const auto root = key(scope, uri);
+  if (uri != "/" && declarations_.count(root)) keys.push_back(root);
+
+  const auto prefix = uri == "/" ? root : root + "/";
+  for (auto it = declarations_.lower_bound(prefix);
+       it != declarations_.end() && it->first.rfind(prefix, 0) == 0; ++it) {
+    keys.push_back(it->first);
+  }
+  return keys;
+}
+
 std::string CatalogEngine::Impl::identity_revision(const std::string& scope) const {
   const auto found = scope_revisions_.find(scope);
   const auto scope_revision = found == scope_revisions_.end() ? 0 : found->second;
@@ -399,9 +415,7 @@ JsonValue CatalogEngine::Impl::compile_filter(const std::string& scope,
     return out;
   }
 
-  // Posting lookup selects matching roots. The ordered sparse frontier only
-  // excludes immediate declared children; deeper descendants are already hidden
-  // by that child. This keeps wide and nested filters linear in declarations.
+  // Excluding the nearest declared children also excludes their descendants.
   std::set<std::string> matched;
   const auto op = required_string(filter, "op");
   if (op != "must" && op != "must_not") {
@@ -528,8 +542,6 @@ void CatalogEngine::Impl::group_candidates(
     return left.label < right.label;
   };
   std::map<std::string, Group> grouped;
-  // Union mode credits every declared ancestor of the candidate. Shadow mode
-  // credits its nearest declaration.
   source([&](const Candidate& candidate) {
     for (const auto* item : resolve_items(scope, candidate.uri)) {
       const auto entry = grouped.emplace(
@@ -570,7 +582,6 @@ void CatalogEngine::Impl::group_candidates(
               if (left.score != right.score) return left.score > right.score;
               return left.uuid < right.uuid;
             });
-  // Report the number of eligible Items before enforcing the response limit.
   const auto group_count = groups.size();
   if (groups.size() > static_cast<size_t>(max_groups)) groups.resize(max_groups);
 
@@ -744,12 +755,6 @@ std::string CatalogEngine::Impl::execute(const std::string& request_json) {
         required_string(req, "node_type") != "dir") {
       throw std::invalid_argument("Cannot change an Item root node type");
     }
-    if (req.HasMember("item_attrs")) {
-      auto attrs = read_item_attrs(req["item_attrs"]);
-      if (own != declarations_.end()) {
-        require_unchanged_attrs(std::move(attrs), own->second.item_attrs);
-      }
-    }
     if (req.HasMember("uris")) {
       if (!req["uris"].IsArray()) {
         throw std::invalid_argument("Catalog resource update expects a list of removed URIs");
@@ -765,10 +770,9 @@ std::string CatalogEngine::Impl::execute(const std::string& request_json) {
       }
     }
     result.AddMember("valid", true, allocator);
-    result.AddMember("has_item", resolve_item(scope, uri) != nullptr, allocator);
   } else if (op == "declare_item") {
     const auto uri = canonical(required_string(req, "uri"));
-    const auto generated_uuid = required_item_uuid(req);
+    const auto generated_uuid = req.HasMember("item_uuids") ? required_item_uuid(req) : "";
     const bool attrs_supplied = req.HasMember("item_attrs");
     auto attrs = attrs_supplied ? read_item_attrs(req["item_attrs"])
                                 : std::vector<std::string>{};
@@ -778,7 +782,7 @@ std::string CatalogEngine::Impl::execute(const std::string& request_json) {
       if (attrs_supplied) {
         require_unchanged_attrs(std::move(attrs), existing_item->second.item_attrs);
       }
-    } else {
+    } else if (!generated_uuid.empty()) {
       if (uuid_roots_.count(key(scope, generated_uuid))) {
         throw std::invalid_argument("item_uuid already belongs to another root");
       }
@@ -794,11 +798,14 @@ std::string CatalogEngine::Impl::execute(const std::string& request_json) {
       commit({{"@catalog", "{}"}, {item_key, encode(declaration)}});
       scope_revisions_[scope] = ++revision_;
     }
-    const auto& item = declarations_.at(item_key);
-    put_string(result, "uri", uri, allocator);
-    put_string(result, "item_uuid", item.item_uuid, allocator);
-    result.AddMember("item_uuids", json_strings(std::array{item.item_uuid}, allocator), allocator);
-    result.AddMember("item_attrs", json_strings(item.item_attrs, allocator), allocator);
+    const auto found = declarations_.find(item_key);
+    if (found != declarations_.end()) {
+      const auto& item = found->second;
+      put_string(result, "uri", uri, allocator);
+      put_string(result, "item_uuid", item.item_uuid, allocator);
+      result.AddMember("item_uuids", json_strings(std::array{item.item_uuid}, allocator), allocator);
+      result.AddMember("item_attrs", json_strings(item.item_attrs, allocator), allocator);
+    }
   } else if (op == "resolve") {
     if (!req.HasMember("uris") || !req["uris"].IsArray()) {
       throw std::invalid_argument("Catalog resolve requires uris");
@@ -824,51 +831,31 @@ std::string CatalogEngine::Impl::execute(const std::string& request_json) {
       data.PushBack(row, allocator);
     }
     result.AddMember("data", data, allocator);
-  } else if (op == "compile_filter" || op == "compile_item_filter") {
+  } else if (op == "compile_item_filter") {
     if (!req.HasMember("filter")) {
       throw std::invalid_argument("Catalog requires filter");
     }
-    auto filter = op == "compile_item_filter"
-                      ? compile_item_filter(scope, req["filter"], allocator)
-                      : compile_filter(scope, req["filter"], allocator);
+    auto filter = compile_item_filter(scope, req["filter"], allocator);
     result.AddMember("filter", filter, allocator);
-  } else if (op == "group_candidates") {
-    if (!req.HasMember("candidates") || !req["candidates"].IsArray()) {
-      throw std::invalid_argument("Catalog grouping requires candidates");
-    }
-    group_candidates(req, scope, result, [&](const CandidateConsumer& consume) {
-      for (const auto& input : req["candidates"].GetArray()) {
-        const auto label = required_string(input, "label");
-        const auto uri = canonical(required_string(input, "uri"));
-        if (!input.HasMember("score") || !input["score"].IsNumber() ||
-            !std::isfinite(input["score"].GetDouble())) {
-          throw std::invalid_argument("candidate score must be finite");
-        }
-        consume({label, uri, input["score"].GetDouble()});
-      }
-    });
   } else if (op == "move_subtree") {
     const auto from_uri = canonical(required_string(req, "from_uri"));
     const auto to_uri = canonical(required_string(req, "to_uri"));
-    if (from_uri == to_uri || in_tree(to_uri, from_uri) ||
-        in_tree(from_uri, to_uri)) {
+    if (in_tree(to_uri, from_uri) || in_tree(from_uri, to_uri)) {
       throw std::invalid_argument(
           "Catalog move source and target subtrees must not overlap");
     }
 
     // Snapshot changed Item declarations for rollback if the transfer fails.
-    const auto prefix = key(scope, "/");
-    std::vector<std::string> source_keys;
+    const auto source_keys = subtree_keys(scope, from_uri);
     std::map<std::string, std::string> updates;
     JsonValue previous(rapidjson::kObjectType);
-    for (auto it = declarations_.lower_bound(prefix);
-         it != declarations_.end() && it->first.rfind(prefix, 0) == 0; ++it) {
-      const auto& uri = it->second.root_uri;
-      if (!in_tree(uri, from_uri)) continue;
+    for (const auto& source_key : source_keys) {
+      const auto& item = declarations_.at(source_key);
+      const auto& uri = item.root_uri;
       const auto suffix = uri.substr(from_uri.size());
       const auto moved_uri = to_uri + suffix;
       const auto moved_key = key(scope, moved_uri);
-      auto declaration = parse(it->second.payload);
+      auto declaration = parse(item.payload);
       previous.AddMember(json_text(uri, allocator), JsonValue(declaration, allocator), allocator);
       const auto existing = declarations_.find(moved_key);
       auto target = existing == declarations_.end()
@@ -876,21 +863,18 @@ std::string CatalogEngine::Impl::execute(const std::string& request_json) {
                         : JsonValue(parse(existing->second.payload), allocator);
       previous.AddMember(json_text(moved_uri, allocator), target, allocator);
       put_string(declaration, "uri", moved_uri, declaration.GetAllocator());
-      source_keys.push_back(it->first);
       updates[moved_key] = encode(declaration);
     }
     if (!source_keys.empty()) {
       commit(updates, source_keys);
       scope_revisions_[scope] = ++revision_;
-    }
-    result.AddMember("moved_nodes", static_cast<uint64_t>(source_keys.size()), allocator);
-    if (!source_keys.empty()) {
       JsonValue undo(rapidjson::kObjectType);
       put_string(undo, "from_uri", from_uri, allocator);
       put_string(undo, "to_uri", to_uri, allocator);
       undo.AddMember("previous", previous, allocator);
       result.AddMember("undo", undo, allocator);
     }
+    result.AddMember("moved_nodes", static_cast<uint64_t>(source_keys.size()), allocator);
   } else if (op == "restore_move") {
     if (!req.HasMember("undo") || !req["undo"].IsObject()) {
       throw std::invalid_argument("Catalog restore_move requires undo");
@@ -898,8 +882,7 @@ std::string CatalogEngine::Impl::execute(const std::string& request_json) {
     const auto& undo = req["undo"];
     const auto from_uri = canonical(required_string(undo, "from_uri"));
     const auto to_uri = canonical(required_string(undo, "to_uri"));
-    if (from_uri == to_uri || in_tree(to_uri, from_uri) ||
-        in_tree(from_uri, to_uri)) {
+    if (in_tree(to_uri, from_uri) || in_tree(from_uri, to_uri)) {
       throw std::invalid_argument(
           "Catalog restore source and target subtrees must not overlap");
     }
@@ -925,22 +908,15 @@ std::string CatalogEngine::Impl::execute(const std::string& request_json) {
         updates[key(scope, uri)] = encode(entry.value);
       }
     }
-    // Restore saved declarations and remove move-created targets in one store
-    // transaction before advancing the account revision.
-    commit(updates, deletes);
     if (!updates.empty() || !deletes.empty()) {
+      commit(updates, deletes);
       scope_revisions_[scope] = ++revision_;
     }
     result.AddMember("restored_nodes", static_cast<uint64_t>(updates.size()),
                      allocator);
   } else if (op == "delete_subtree") {
     const auto uri = canonical(required_string(req, "uri"));
-    const auto prefix = key(scope, "/");
-    std::vector<std::string> keys;
-    for (auto it = declarations_.lower_bound(prefix);
-         it != declarations_.end() && it->first.rfind(prefix, 0) == 0; ++it) {
-      if (in_tree(it->second.root_uri, uri)) keys.push_back(it->first);
-    }
+    const auto keys = subtree_keys(scope, uri);
     if (!keys.empty()) {
       commit({}, keys);
       scope_revisions_[scope] = ++revision_;

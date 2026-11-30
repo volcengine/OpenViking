@@ -77,8 +77,9 @@ async def declare_item(
     as_item: bool,
     item_attrs: Any = ITEM_ATTRS_OMITTED,
     is_dir: bool,
+    existing_only: bool = False,
 ) -> dict[str, Any] | None:
-    """Prepare or replay an Item declaration at its actual root."""
+    """Replay a root declaration, proposing a UUID only when creation is allowed."""
     normalized_attrs = validate_item_declaration(as_item, item_attrs, is_dir=is_dir)
     if not as_item:
         return None
@@ -91,16 +92,16 @@ async def declare_item(
         raise NotInitializedError("Catalog storage")
 
     try:
-        request: dict[str, Any] = {
-            "op": "declare_item",
-            "uri": uri,
-            # The native operation keeps an existing value and uses this only
-            # for the first declaration under its collection lock.
-            "item_uuids": [str(uuid.uuid4())],
-        }
+        request: dict[str, Any] = {"op": "declare_item", "uri": uri}
+        if not existing_only:
+            request["item_uuids"] = [str(uuid.uuid4())]
         if normalized_attrs is not None:
             request["item_attrs"] = encode_item_attrs(normalized_attrs)
         result = await storage.catalog_execute(request, ctx=ctx)
+        if existing_only and "item_uuid" not in result:
+            raise FailedPreconditionError(
+                "Existing ordinary resources cannot be promoted to Items; import into a new Item root"
+            )
         declaration = {
             "item_uuid": result["item_uuid"],
             "uri": result["uri"],
@@ -130,13 +131,11 @@ async def validate_resource_item_update(
     ctx,
     *,
     as_item: bool,
-    item_attrs: Any = ITEM_ATTRS_OMITTED,
     is_dir: bool | None = None,
     directory_uris: list[str] | None = None,
     build_index: bool = True,
 ) -> None:
     """Check a replacement before committing bytes under its resource lease."""
-    attrs = validate_item_declaration(as_item, item_attrs, is_dir=is_dir)
     execute = getattr(storage, "catalog_execute", None)
     if execute is None:
         if as_item:
@@ -145,8 +144,6 @@ async def validate_resource_item_update(
     request: dict[str, Any] = {"op": "validate_resource_update", "uri": uri}
     if is_dir is not None:
         request["node_type"] = "dir" if is_dir else "file"
-    if attrs is not None:
-        request["item_attrs"] = encode_item_attrs(attrs)
     if directory_uris:
         request["uris"] = directory_uris
     if not build_index and not as_item:
@@ -156,23 +153,6 @@ async def validate_resource_item_update(
     except UnimplementedError:
         if as_item:
             raise
-
-
-async def require_existing_item_root(storage, uri: str, ctx) -> None:
-    """Allow an existing Item retry, without promoting an ordinary resource."""
-    execute = getattr(storage, "catalog_execute", None)
-    if execute is None:
-        raise UnimplementedError("Item declarations require Catalog support")
-    resolved = await execute({"op": "resolve", "uris": [uri]}, ctx=ctx)
-    normalized = uri.removeprefix("viking://").strip("/")
-    if any(
-        str(row.get("item_root_uri", "")).removeprefix("viking://").strip("/") == normalized
-        for row in resolved.get("data", [])
-    ):
-        return
-    raise FailedPreconditionError(
-        "Existing ordinary resources cannot be promoted to Items; import into a new Item root"
-    )
 
 
 async def _catalog_lifecycle(fs, request: dict[str, Any], ctx) -> dict[str, Any]:

@@ -1496,12 +1496,8 @@ class ResourceService:
                 skip_watch_management=not manage_watch,
                 tags=tags,
                 tag_mode=tag_mode,
-                as_item=bool(processor_kwargs.get("as_item", False)),
-                item_attrs=(
-                    dict(processor_kwargs["item_attrs"])
-                    if isinstance(processor_kwargs.get("item_attrs"), dict)
-                    else None
-                ),
+                as_item=processor_kwargs.get("as_item", False),
+                item_attrs=processor_kwargs.get("item_attrs"),
                 allow_local_path_resolution=(
                     True
                     if (plan.staged_source is not None or plan.shared_source is not None)

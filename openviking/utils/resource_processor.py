@@ -35,7 +35,6 @@ from openviking.storage.acl import AclAction, AclSpec, AclUpdate
 from openviking.storage.catalog import (
     ITEM_ATTRS_OMITTED,
     declare_item,
-    require_existing_item_root,
     validate_item_declaration,
     validate_resource_item_update,
 )
@@ -432,7 +431,6 @@ class ResourceProcessor:
         source_complete: bool = True,
         target_was_reserved: bool = False,
         as_item: bool = False,
-        item_attrs: Any = ITEM_ATTRS_OMITTED,
     ) -> Any:
         """Resolve and commit one artifact through the canonical update plan."""
         from openviking.metrics.datasources.resource import ResourceIngestionEventDataSource
@@ -588,13 +586,12 @@ class ResourceProcessor:
                 and action.operation
                 in {ContentTreeOperation.DELETE, ContentTreeOperation.REPLACE_KIND}
             ]
-            if target_preexisting and (as_item or removed_directories):
+            if target_preexisting and removed_directories:
                 await validate_resource_item_update(
                     self.vikingdb,
                     root_uri,
                     ctx,
                     as_item=as_item,
-                    item_attrs=item_attrs,
                     is_dir=not root_is_file,
                     directory_uris=removed_directories,
                     build_index=vectorize,
@@ -1189,9 +1186,6 @@ class ResourceProcessor:
                         artifact_ref, output_store=output_store, viking_fs=viking_fs, ctx=ctx
                     )
                     local_artifact_doc_rel = self._artifact_doc_rel(artifact_ref, temp_uri)
-                    if as_item and target_preexisting:
-                        await require_existing_item_root(self.vikingdb, root_uri, ctx)
-                    # A declaration failure must leave a new target available to retry.
                     declaration = await declare_item(
                         viking_fs,
                         root_uri,
@@ -1199,6 +1193,7 @@ class ResourceProcessor:
                         as_item=as_item,
                         item_attrs=item_attrs,
                         is_dir=not root_is_file,
+                        existing_only=target_preexisting,
                     )
                     item_root = declaration.get("_item_root") if declaration else None
                     if item_root:
@@ -1233,7 +1228,6 @@ class ResourceProcessor:
                         source_complete=not bool(parse_failures),
                         target_was_reserved=newly_reserved,
                         as_item=as_item,
-                        item_attrs=item_attrs,
                     )
                     incremental_noop = target_preexisting and context_update_plan.is_noop()
                     temp_uri = root_uri

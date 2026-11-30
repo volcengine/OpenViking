@@ -73,7 +73,6 @@ from openviking.storage.acl import AclAction, AclMode, AclSpec
 from openviking.storage.catalog import (
     ITEM_ATTRS_OMITTED,
     declare_item,
-    require_existing_item_root,
     validate_item_declaration,
 )
 from openviking.storage.content_write import ContentWriteCoordinator
@@ -710,9 +709,6 @@ class FSService:
                 else:
                     if not target.get("isDir", False):
                         raise AGFSAlreadyExistsError(f"path already exists: {directory_uri}")
-                    await require_existing_item_root(
-                        viking_fs._get_vector_store(), directory_uri, ctx
-                    )
                     item_replay = True
             acl_update = (
                 await viking_fs.prepare_acl_update(directory_uri, acl, ctx)
@@ -730,6 +726,7 @@ class FSService:
                         as_item=True,
                         item_attrs=item_attrs,
                         is_dir=True,
+                        existing_only=item_replay,
                     )
 
                 declaration = await run_to_completion(declare)
