@@ -143,8 +143,15 @@ class ResourceProcessor:
         target_root_uri: str,
         ctx: RequestContext,
         root_is_file: bool = False,
+        parse_result: Any = None,
     ) -> None:
-        """Rewrite text in a temporary parse artifact before planning or persistence."""
+        """Rewrite text in a temporary parse artifact before planning or persistence.
+
+        ``parse_result`` decides the Privacy size cap: MATLAB artifacts come from
+        a model rather than from the user's input, so :meth:`_sanitize_limit_for`
+        lifts the cap for them and they are still matched and replaced.
+        """
+        max_content_bytes = self._sanitize_limit_for(parse_result)
         if self._privacy_sanitizer is None:
             return
         settings = await self._privacy_sanitizer.settings_for_uri(target_root_uri, ctx)
@@ -170,26 +177,31 @@ class ResourceProcessor:
                 if not relative
                 else f"{target_root_uri.rstrip('/')}/{relative}"
             )
+            limit = self._privacy_sanitizer.content_limit(max_content_bytes)
             try:
                 protected = await self._privacy_sanitizer.sanitize_for_write(
-                    content, ctx=ctx, uri=uri, settings=settings
+                    content,
+                    ctx=ctx,
+                    uri=uri,
+                    settings=settings,
+                    max_content_bytes=max_content_bytes,
                 )
             except ResourceExhaustedError as exc:
-                # Name the artifact that was too large. A MATLAB model page can
-                # exceed the cap on its own, and the import fails before anything
-                # is written, so the message has to say which page to look at.
+                # Name the artifact that was too large: the import fails before
+                # anything is written, so the message has to say which page to
+                # look at instead of only that some content exceeded the cap.
                 artifact = relative or artifact_path or uri
                 details = dict(exc.details if isinstance(exc.details, dict) else {})
                 details.update(
                     {
                         "artifact": artifact,
                         "size_bytes": len(data),
-                        "max_bytes": self._privacy_sanitizer.max_content_bytes,
+                        "max_bytes": limit,
                     }
                 )
                 raise ResourceExhaustedError(
                     f"{exc.message}: {artifact} "
-                    f"({len(data)} bytes, limit {self._privacy_sanitizer.max_content_bytes} bytes)",
+                    f"({len(data)} bytes, limit {limit} bytes)",
                     details=details,
                 ) from exc
             if protected == content:
@@ -381,6 +393,24 @@ class ResourceProcessor:
         return str(getattr(artifact_ref, "resource_rel", "") or "").strip("/")
 
     @staticmethod
+    def _sanitize_limit_for(parse_result: Any) -> int | None:
+        """The Privacy size cap for this parse's artifacts, ``None`` for the default.
+
+        A MATLAB page grows with the model, not with what someone typed, so the
+        cap is lifted for that parse: a big model must still be importable. The
+        content goes through the same matching and replacement either way, and
+        every other format keeps the configured cap.
+        """
+        meta = getattr(parse_result, "meta", None) or {}
+        if not isinstance(meta, dict):
+            return None
+        if "matlab_format" in meta or "matlab_classification" in meta or "matlab_projects" in meta:
+            from openviking.privacy.sanitizer import UNLIMITED_CONTENT_BYTES
+
+            return UNLIMITED_CONTENT_BYTES
+        return None
+
+    @staticmethod
     def _ensure_parse_artifact_ref(parse_result: Any) -> Any:
         """Resolve an artifact ref for every supported parser result."""
         artifact_ref = getattr(parse_result, "artifact_ref", None)
@@ -442,6 +472,7 @@ class ResourceProcessor:
         source_metadata: Optional[Dict[str, str]],
         source_complete: bool = True,
         target_was_reserved: bool = False,
+        parse_result: Any = None,
     ) -> Any:
         """Resolve and commit one artifact through the canonical update plan."""
         from openviking.metrics.datasources.resource import ResourceIngestionEventDataSource
@@ -511,6 +542,7 @@ class ResourceProcessor:
             target_root_uri=root_uri,
             ctx=ctx,
             root_is_file=root_is_file,
+            parse_result=parse_result,
         )
         commit_store = _DocRelStore(output_store, doc_rel)
         artifact_backend = str(getattr(artifact_ref, "backend", "unknown"))
@@ -1185,6 +1217,7 @@ class ResourceProcessor:
                         ),
                         source_complete=not bool(parse_failures),
                         target_was_reserved=newly_reserved,
+                        parse_result=parse_result,
                     )
                     incremental_noop = target_preexisting and context_update_plan.is_noop()
                     temp_uri = root_uri

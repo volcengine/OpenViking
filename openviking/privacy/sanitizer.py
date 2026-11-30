@@ -42,6 +42,11 @@ MIN_PROTECTED_VALUE_CHARS = 6
 DEFAULT_MATCHER_CACHE_TTL_SECONDS = 3600.0
 DEFAULT_SANITIZER_MAX_CONTENT_BYTES = 16 * 1024 * 1024
 DEFAULT_SANITIZER_MAX_REPLACEMENTS = 10000
+# A caller that has to sanitize content the cap was not meant for (a MATLAB parse
+# artifact page grows with the model instead of with the user's input) passes
+# this as ``max_content_bytes``: large enough for any string Python can hold,
+# while still going through the same matching and replacement path.
+UNLIMITED_CONTENT_BYTES = 1 << 62
 
 
 @dataclass(frozen=True)
@@ -143,6 +148,14 @@ class PrivacySanitizer:
         """Maximum UTF-8 input size accepted by this sanitizer."""
         return self._max_content_bytes
 
+    def content_limit(self, max_content_bytes: int | None = None) -> int:
+        """The byte cap for one call: the configured one unless the caller sets it."""
+        if max_content_bytes is None:
+            return self._max_content_bytes
+        if max_content_bytes <= 0:
+            raise ValueError("max_content_bytes must be positive")
+        return int(max_content_bytes)
+
     @property
     def max_replacements(self) -> int:
         return self._max_replacements
@@ -229,6 +242,7 @@ class PrivacySanitizer:
         max_replacements: int | None = None,
         fail_on_match_limit: bool = True,
         settings: ResolvedPrivacyConfig | None = None,
+        max_content_bytes: int | None = None,
     ) -> PrivacySanitizationResult:
         """Replace registered values in an explicitly selected document."""
         if (
@@ -252,13 +266,14 @@ class PrivacySanitizer:
         if not matcher.has_values:
             return PrivacySanitizationResult(content=content)
         content_bytes = len(content.encode("utf-8"))
-        if content_bytes > self._max_content_bytes:
+        limit = self.content_limit(max_content_bytes)
+        if content_bytes > limit:
             raise ResourceExhaustedError(
                 "Content exceeds the Privacy sanitizer size limit",
                 details={
                     "uri": uri,
                     "size_bytes": content_bytes,
-                    "max_bytes": self._max_content_bytes,
+                    "max_bytes": limit,
                 },
             )
         return await asyncio.to_thread(
@@ -331,8 +346,14 @@ class PrivacySanitizer:
         ctx: RequestContext,
         uri: str,
         settings: ResolvedPrivacyConfig | None = None,
+        max_content_bytes: int | None = None,
     ) -> str:
-        """Apply automatic matching, keeping input on overflow or structure failure."""
+        """Apply automatic matching, keeping input on overflow or structure failure.
+
+        ``max_content_bytes`` overrides the sanitizer's cap for this one write; a
+        caller that hands over a large artifact page of its own making passes
+        :data:`UNLIMITED_CONTENT_BYTES`.
+        """
         if not content:
             return content
         if settings is None:
@@ -342,7 +363,12 @@ class PrivacySanitizer:
         reason = "match_limit_exceeded"
         try:
             result = await self.sanitize(
-                content, ctx=ctx, uri=uri, settings=settings, fail_on_match_limit=False
+                content,
+                ctx=ctx,
+                uri=uri,
+                settings=settings,
+                fail_on_match_limit=False,
+                max_content_bytes=max_content_bytes,
             )
             if not result.match_limit_exceeded:
                 return result.content
