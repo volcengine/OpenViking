@@ -134,13 +134,13 @@
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->
 
-- 69254be: Add `AgentConnect.isPrelaunch` to use the prelaunch service endpoint across all displayed and copied integration instructions. When enabled it overrides `baseUrl`; existing endpoints remain unchanged by default.
+- 69254be: Use the host-provided `AgentConnect.baseUrl` across displayed and copied integration instructions.
 
 <!-- /release-note:en-US -->
 
 <!-- release-note:zh-CN -->
 
-- 69254be: 新增 `AgentConnect.isPrelaunch`，统一切换所有接入说明展示和复制内容中的预发布服务地址。开启时优先于 `baseUrl`，默认保持现有地址行为。
+- 69254be: 接入说明的展示和复制内容统一使用宿主提供的 `AgentConnect.baseUrl`。
 
 <!-- /release-note:zh-CN -->
 <!-- release-note:en-US -->

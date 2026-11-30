@@ -43,11 +43,6 @@ export type {
 } from './hitl/types.js';
 
 export {
-  isVikingBotMemoryWriteResult,
-  readVikingBotMemoryWriteResult,
-} from './chat/memory-write-result.js';
-
-export {
   buildVikingBotMessage,
   isVikingBotMessage,
 } from './chat/viking-bot-message.js';

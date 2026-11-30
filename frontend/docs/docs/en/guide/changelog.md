@@ -37,7 +37,7 @@ Changes in stable releases of `@openviking/react`.
 
 - 69254be: Keep the AgentConnect navigation visible while scrolling long desktop setup guides, with an independently scrollable agent list in short viewports. Preserve the horizontal navigation on narrow screens.
 
-- 69254be: Add `AgentConnect.isPrelaunch` to use the prelaunch service endpoint across all displayed and copied integration instructions. When enabled it overrides `baseUrl`; existing endpoints remain unchanged by default.
+- 69254be: Use the host-provided `AgentConnect.baseUrl` across displayed and copied integration instructions.
 
 - 69254be: Show selected compile Skills in the picker field and remove the repeated single candidate after selection. Align candidate spacing and checked indicators with the console. Preserve candidate descriptions, using the URI only when no valid description is supplied.
 

@@ -4,18 +4,17 @@ import { act, createElement } from 'react';
 import { AgentConnect } from '@openviking/react/components/agent-connect';
 import { mount } from './helpers/module-dom.mjs';
 
-const pre =
-  'https://shms8eb05es6du8q1aoq5.apigateway-cn-beijing.volceapi.com/openviking';
 const custom = 'https://custom.example/openviking';
+const other = 'https://other.example/openviking';
 const click = (button) => act(() => button.click());
 
-test('prelaunch endpoint reaches displayed and copied instructions across catalogs and locales', async () => {
+test('the host endpoint reaches displayed and copied instructions across catalogs and locales', async () => {
   const copied = [];
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
     value: { writeText: async (text) => copied.push(text) },
   });
-  const props = { apiKey: 'test-key', baseUrl: custom, isPrelaunch: true };
+  const props = { apiKey: 'test-key', baseUrl: custom };
   const host = await mount(createElement(AgentConnect, props));
   try {
     for (const locale of ['en-US', 'zh-CN']) {
@@ -42,12 +41,11 @@ test('prelaunch endpoint reaches displayed and copied instructions across catalo
             await click(copy);
             const text = copied.at(-1);
             assert.ok(text);
-            assert.ok(!text.includes(custom), item.textContent);
             // The Doubao connector only asks for a key; it has no endpoint setting.
             if (!/Doubao|豆包/.test(item.textContent)) {
-              assert.ok(text.includes(pre), item.textContent);
+              assert.ok(text.includes(custom), item.textContent);
               assert.ok(
-                host.container.textContent.includes(pre),
+                host.container.textContent.includes(custom),
                 item.textContent,
               );
             }
@@ -56,11 +54,11 @@ test('prelaunch endpoint reaches displayed and copied instructions across catalo
       }
     }
     await host.render(
-      createElement(AgentConnect, { ...props, isPrelaunch: false }),
+      createElement(AgentConnect, { ...props, baseUrl: other }),
     );
     await click(host.container.querySelector('.ov-agent-connect__copy'));
-    assert.ok(copied.at(-1).includes(custom));
-    assert.ok(!copied.at(-1).includes(pre));
+    assert.ok(copied.at(-1).includes(other));
+    assert.ok(!copied.at(-1).includes(custom));
   } finally {
     await host.unmount();
   }

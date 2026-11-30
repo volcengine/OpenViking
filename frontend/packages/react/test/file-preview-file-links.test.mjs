@@ -55,18 +55,18 @@ test('file links navigate through FileBrowser while keeping external links nativ
     link('browser-file', '记忆根目录').click();
     await waitFor(() =>
       evidence().reads.includes(
-        'viking://resources/chengyuhua_wiki/entity/chengyuhua用户记忆根目录.md',
+        'viking://resources/sample-reader_wiki/entity/sample-reader用户记忆根目录.md',
       ),
     );
     await waitFor(() =>
       document.querySelector(
-        '#browser-file [data-file-tree-row-id="viking://resources/chengyuhua_wiki/entity/chengyuhua用户记忆根目录.md"][aria-selected="true"]',
+        '#browser-file [data-file-tree-row-id="viking://resources/sample-reader_wiki/entity/sample-reader用户记忆根目录.md"][aria-selected="true"]',
       ),
     );
 
     document
       .querySelector(
-        '#browser-file [data-file-tree-row-id="viking://resources/chengyuhua_wiki/index.md"]',
+        '#browser-file [data-file-tree-row-id="viking://resources/sample-reader_wiki/index.md"]',
       )
       .click();
     await waitFor(() => link('browser-file', '赏析'));
@@ -75,23 +75,25 @@ test('file links navigate through FileBrowser while keeping external links nativ
     link('browser-file', '孙悟空').click();
     await waitFor(() =>
       evidence().reads.includes(
-        'viking://resources/chengyuhua_wiki/entity/孙悟空.md',
+        'viking://resources/sample-reader_wiki/entity/孙悟空.md',
       ),
     );
 
     document
       .querySelector(
-        '#browser-file [data-file-tree-row-id="viking://resources/chengyuhua_wiki/index.md"]',
+        '#browser-file [data-file-tree-row-id="viking://resources/sample-reader_wiki/index.md"]',
       )
       .click();
     await waitFor(() => link('browser-file', 'Sources'));
     link('browser-file', 'Sources').click();
-    await waitFor(() => evidence().reads.includes('viking://user/chengyuhua'));
+    await waitFor(() =>
+      evidence().reads.includes('viking://user/sample-reader'),
+    );
 
     // An escaped slash must stay inside its segment: `a%2Fb.md` is one file, not `a/b.md`.
     document
       .querySelector(
-        '#browser-file [data-file-tree-row-id="viking://resources/chengyuhua_wiki/index.md"]',
+        '#browser-file [data-file-tree-row-id="viking://resources/sample-reader_wiki/index.md"]',
       )
       .click();
     await waitFor(() => link('browser-file', 'Encoded slash'));
@@ -112,7 +114,7 @@ test('file links navigate through FileBrowser while keeping external links nativ
     // A double-encoded slash is a different resource from a single-encoded one.
     document
       .querySelector(
-        '#browser-file [data-file-tree-row-id="viking://resources/chengyuhua_wiki/index.md"]',
+        '#browser-file [data-file-tree-row-id="viking://resources/sample-reader_wiki/index.md"]',
       )
       .click();
     await waitFor(() => link('browser-file', 'Double encoded slash'));
@@ -129,7 +131,7 @@ test('file links navigate through FileBrowser while keeping external links nativ
     // An escaped space decodes within its segment.
     document
       .querySelector(
-        '#browser-file [data-file-tree-row-id="viking://resources/chengyuhua_wiki/index.md"]',
+        '#browser-file [data-file-tree-row-id="viking://resources/sample-reader_wiki/index.md"]',
       )
       .click();
     await waitFor(() => link('browser-file', 'Encoded space'));
@@ -141,7 +143,7 @@ test('file links navigate through FileBrowser while keeping external links nativ
     // A cross-document fragment opens the file and then locates the anchor in its body.
     document
       .querySelector(
-        '#browser-file [data-file-tree-row-id="viking://resources/chengyuhua_wiki/index.md"]',
+        '#browser-file [data-file-tree-row-id="viking://resources/sample-reader_wiki/index.md"]',
       )
       .click();
     await waitFor(() => link('browser-file', 'Cross document anchor'));
@@ -152,7 +154,7 @@ test('file links navigate through FileBrowser while keeping external links nativ
       evidence()
         .reads.slice(readsBeforeCross)
         .includes(
-          'viking://resources/chengyuhua_wiki/analysis/三打白骨精艺术赏析.md',
+          'viking://resources/sample-reader_wiki/analysis/三打白骨精艺术赏析.md',
         ),
     );
     await waitFor(() => evidence().scrolled.length > scrollsBeforeCross);
@@ -162,7 +164,7 @@ test('file links navigate through FileBrowser while keeping external links nativ
     // element that only exists in the late response gets located.
     document
       .querySelector(
-        '#browser-file [data-file-tree-row-id="viking://resources/chengyuhua_wiki/index.md"]',
+        '#browser-file [data-file-tree-row-id="viking://resources/sample-reader_wiki/index.md"]',
       )
       .click();
     await waitFor(() => link('browser-file', 'Delayed anchor'));
@@ -172,7 +174,7 @@ test('file links navigate through FileBrowser while keeping external links nativ
     await waitFor(() =>
       evidence()
         .reads.slice(readsBeforeDelayed)
-        .includes('viking://resources/chengyuhua_wiki/concept/delayed.md'),
+        .includes('viking://resources/sample-reader_wiki/concept/delayed.md'),
     );
     await waitFor(() => evidence().scrolled.length > scrollsBeforeDelayed);
     assert.match(evidence().scrolled.at(-1), /late-anchor$/);
@@ -180,7 +182,7 @@ test('file links navigate through FileBrowser while keeping external links nativ
     // A query-only target stays on the current file instead of resolving to its directory.
     document
       .querySelector(
-        '#browser-file [data-file-tree-row-id="viking://resources/chengyuhua_wiki/index.md"]',
+        '#browser-file [data-file-tree-row-id="viking://resources/sample-reader_wiki/index.md"]',
       )
       .click();
     await waitFor(() => link('browser-file', 'Query only'));
@@ -194,14 +196,14 @@ test('file links navigate through FileBrowser while keeping external links nativ
           '#browser-file [data-file-tree-row-id][aria-selected="true"]',
         )
         ?.getAttribute('data-file-tree-row-id'),
-      'viking://resources/chengyuhua_wiki/index.md',
+      'viking://resources/sample-reader_wiki/index.md',
       'a query-only link keeps the current file selected',
     );
 
     // `%2e%2e` is a dot segment once decoded, so it walks up exactly like `../`.
     document
       .querySelector(
-        '#browser-file [data-file-tree-row-id="viking://resources/chengyuhua_wiki/index.md"]',
+        '#browser-file [data-file-tree-row-id="viking://resources/sample-reader_wiki/index.md"]',
       )
       .click();
     await waitFor(() => link('browser-file', 'Encoded dot'));
@@ -219,7 +221,7 @@ test('file links navigate through FileBrowser while keeping external links nativ
     // The bare-origin form keeps its exact URI while still carrying the fragment.
     document
       .querySelector(
-        '#browser-file [data-file-tree-row-id="viking://resources/chengyuhua_wiki/index.md"]',
+        '#browser-file [data-file-tree-row-id="viking://resources/sample-reader_wiki/index.md"]',
       )
       .click();
     await waitFor(() => link('browser-file', 'Root anchor'));
@@ -237,7 +239,7 @@ test('file links navigate through FileBrowser while keeping external links nativ
     // Dot segments inside an absolute target collapse to the resource the tree knows.
     document
       .querySelector(
-        '#browser-file [data-file-tree-row-id="viking://resources/chengyuhua_wiki/index.md"]',
+        '#browser-file [data-file-tree-row-id="viking://resources/sample-reader_wiki/index.md"]',
       )
       .click();
     await waitFor(() => link('browser-file', 'Dot path'));
@@ -255,7 +257,7 @@ test('file links navigate through FileBrowser while keeping external links nativ
     // A target starting with `/` is rooted at the resource origin, not the current directory.
     document
       .querySelector(
-        '#browser-file [data-file-tree-row-id="viking://resources/chengyuhua_wiki/index.md"]',
+        '#browser-file [data-file-tree-row-id="viking://resources/sample-reader_wiki/index.md"]',
       )
       .click();
     await waitFor(() => link('browser-file', 'Root relative'));
@@ -273,7 +275,7 @@ test('file links navigate through FileBrowser while keeping external links nativ
     // A query string is not part of the path.
     document
       .querySelector(
-        '#browser-file [data-file-tree-row-id="viking://resources/chengyuhua_wiki/index.md"]',
+        '#browser-file [data-file-tree-row-id="viking://resources/sample-reader_wiki/index.md"]',
       )
       .click();
     await waitFor(() => link('browser-file', 'Query string'));
@@ -290,7 +292,7 @@ test('file links navigate through FileBrowser while keeping external links nativ
     // The bare origin stays exact: the tree matches the root by that literal value.
     document
       .querySelector(
-        '#browser-file [data-file-tree-row-id="viking://resources/chengyuhua_wiki/index.md"]',
+        '#browser-file [data-file-tree-row-id="viking://resources/sample-reader_wiki/index.md"]',
       )
       .click();
     await waitFor(() => link('browser-file', 'Root resource'));
@@ -316,7 +318,7 @@ test('file links navigate through FileBrowser while keeping external links nativ
     ]) {
       document
         .querySelector(
-          '#browser-file [data-file-tree-row-id="viking://resources/chengyuhua_wiki/index.md"]',
+          '#browser-file [data-file-tree-row-id="viking://resources/sample-reader_wiki/index.md"]',
         )
         .click();
       await waitFor(() => link('browser-file', name));

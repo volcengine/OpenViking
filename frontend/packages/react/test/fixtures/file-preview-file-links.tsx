@@ -4,12 +4,12 @@ import { FilePreview } from '@openviking/react/components/file-preview';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 
 const rootUri = 'viking://resources';
-const wikiRoot = `${rootUri}/chengyuhua_wiki`;
+const wikiRoot = `${rootUri}/sample-reader_wiki`;
 const wikiIndex = `${wikiRoot}/index.md`;
 const wikiAnalysis = `${wikiRoot}/analysis/三打白骨精艺术赏析.md`;
 const wikiEntity = `${wikiRoot}/entity/孙悟空.md`;
-const wikiRootEntity = `${wikiRoot}/entity/chengyuhua用户记忆根目录.md`;
-const userRoot = 'viking://user/chengyuhua';
+const wikiRootEntity = `${wikiRoot}/entity/sample-reader用户记忆根目录.md`;
+const userRoot = 'viking://user/sample-reader';
 const literalDirs = ['Finance#Q4', '100%', '100%20'].map(
   (name) => `${rootUri}/${name}`,
 );
@@ -27,19 +27,19 @@ HTMLElement.prototype.scrollIntoView = function (options) {
 };
 
 const wikiIndexContent = [
-  '[记忆根目录](entity/chengyuhua用户记忆根目录.md)',
+  '[记忆根目录](entity/sample-reader用户记忆根目录.md)',
   '[赏析](analysis/三打白骨精艺术赏析.md)',
   `[Sources](${userRoot})`,
   '[Encoded slash](viking://resources/a%2Fb.md)',
   '[Double encoded slash](viking://resources/a%252Fb.md)',
   '[Encoded space](viking://resources/child%20folder/note.md)',
   '[Root relative](/root-level.md)',
-  '[Query string](entity/chengyuhua用户记忆根目录.md?view=full)',
+  '[Query string](entity/sample-reader用户记忆根目录.md?view=full)',
   '[Root resource](viking://)',
   '[Cross document anchor](analysis/三打白骨精艺术赏析.md#install)',
   '[Delayed anchor](concept/delayed.md#late-anchor)',
   '[Query only](?view=full)',
-  '[Dot path](viking://resources/chengyuhua_wiki/../guide.md)',
+  '[Dot path](viking://resources/sample-reader_wiki/../guide.md)',
   '[Encoded dot](%2e%2e/guide.md)',
   '[Root anchor](viking://resources#install)',
   // A relative link writes escapes for the author's own text, so %23 must reach the

@@ -9,8 +9,8 @@ const { mentionSearchRows, compileSkillQueries } = await import(
 test('search rows mark direct hits and keep inferred ancestors unselectable', () => {
   const rows = mentionSearchRows([
     'viking://resources/PRD/',
-    'viking://resources/PRD/2026_Q3/AgentPlan/企业版_AgentPlan_PRD需求.md',
-    'viking://resources/PRD/2026_Q3/prd_memory_支持自定义.md',
+    'viking://resources/PRD/sample-quarter/DemoProject/产品需求示例.md',
+    'viking://resources/PRD/sample-quarter/示例文档.md',
   ]);
   const byUri = new Map(rows.map((row) => [row.uri, row]));
   assert.equal(byUri.get('viking://resources').selectable, false);
@@ -20,20 +20,24 @@ test('search rows mark direct hits and keep inferred ancestors unselectable', ()
   assert.equal(byUri.get('viking://resources/PRD').type, 'directory');
   assert.notEqual(byUri.get('viking://resources/PRD').selectable, false);
   // Ancestors of deeper matches stay unselectable without a match marker.
-  assert.equal(byUri.get('viking://resources/PRD/2026_Q3').selectable, false);
-  assert.equal(byUri.get('viking://resources/PRD/2026_Q3').matched, undefined);
   assert.equal(
-    byUri.get('viking://resources/PRD/2026_Q3/AgentPlan').selectable,
+    byUri.get('viking://resources/PRD/sample-quarter').selectable,
     false,
   );
   assert.equal(
-    byUri.get('viking://resources/PRD/2026_Q3/prd_memory_支持自定义.md')
-      .matched,
+    byUri.get('viking://resources/PRD/sample-quarter').matched,
+    undefined,
+  );
+  assert.equal(
+    byUri.get('viking://resources/PRD/sample-quarter/DemoProject').selectable,
+    false,
+  );
+  assert.equal(
+    byUri.get('viking://resources/PRD/sample-quarter/示例文档.md').matched,
     true,
   );
   assert.notEqual(
-    byUri.get('viking://resources/PRD/2026_Q3/prd_memory_支持自定义.md')
-      .selectable,
+    byUri.get('viking://resources/PRD/sample-quarter/示例文档.md').selectable,
     false,
   );
 });
@@ -77,18 +81,21 @@ test('search rows honor entry access like browsed rows', () => {
 test('search rows expand directories that lead to deeper matches', () => {
   const rows = mentionSearchRows([
     'viking://resources/PRD/',
-    'viking://resources/PRD/2026_Q3/AgentPlan/企业版_AgentPlan_PRD需求.md',
+    'viking://resources/PRD/sample-quarter/DemoProject/产品需求示例.md',
   ]);
   const byUri = new Map(rows.map((row) => [row.uri, row]));
   assert.equal(byUri.get('viking://resources/PRD').hasChildren, true);
-  assert.equal(byUri.get('viking://resources/PRD/2026_Q3').hasChildren, true);
   assert.equal(
-    byUri.get('viking://resources/PRD/2026_Q3/AgentPlan').hasChildren,
+    byUri.get('viking://resources/PRD/sample-quarter').hasChildren,
+    true,
+  );
+  assert.equal(
+    byUri.get('viking://resources/PRD/sample-quarter/DemoProject').hasChildren,
     true,
   );
   assert.equal(
     byUri.get(
-      'viking://resources/PRD/2026_Q3/AgentPlan/企业版_AgentPlan_PRD需求.md',
+      'viking://resources/PRD/sample-quarter/DemoProject/产品需求示例.md',
     ).hasChildren,
     false,
   );
