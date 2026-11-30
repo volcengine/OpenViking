@@ -461,6 +461,8 @@ class ToolOutputExternalizationConfig(BaseModel):
 class AccountStoreConfig(BaseModel):
     """Startup-only selection of the complete account store provider."""
 
+    model_config = ConfigDict(hide_input_in_errors=True)
+
     provider: str = "file"
     params: Dict[str, Any] = Field(default_factory=dict)
     bootstrap_default_account: bool = Field(
@@ -472,12 +474,27 @@ class AccountStoreConfig(BaseModel):
     @classmethod
     def _validate_provider(cls, value: str) -> str:
         normalized = value.strip().lower()
-        supported = {"file", "mysql", "redis_mysql", "postgres"}
+        supported = {"file", "mysql", "redis_mysql", "postgres", "http"}
         if normalized not in supported:
             raise ValueError(
                 "account_store.provider must be one of: " + ", ".join(sorted(supported))
             )
         return normalized
+
+    @model_validator(mode="after")
+    def _validate_http_params(self) -> "AccountStoreConfig":
+        if self.provider == "http":
+            from openviking.server.account_stores.http import HTTPAccountStoreConfig
+
+            try:
+                HTTPAccountStoreConfig.model_validate(self.params)
+            except ValidationError:
+                raise ValueError(
+                    "HTTP account storage requires valid base_url, token, credential_storage "
+                    "and a base64-encoded 32-byte credential_encryption_key for encrypted "
+                    "storage in params"
+                ) from None
+        return self
 
 
 class ServerConfig(BaseModel):
