@@ -93,9 +93,12 @@ memory 仅协调同一个客户端内的操作。租约有效期间，共享同�
 | `git.author_email` | `bot@viking.local` | 默认提交者邮箱 |
 | `git.local.base_dir` | `""` | Git 对象/引用的存放目录。**留空时默认使用 `{storage.workspace}/.ovgit`** |
 | `git.snapshot.gc.enabled` | `true` | 删除快照后在后台回收对象。使用 S3 时，存储桶须从未启用版本控制。只有 `GetBucketVersioning` 确认版本控制从未启用时才会物理回收。查询失败时可查看告警日志，恢复访问后重启实例以重新探测。 |
-| `git.snapshot.gc.grace_seconds` | `3600` | 物理回收的宽限期（秒），最小值为 600。同一实例对同一账号的下一轮后台 GC 最早在上一轮结束 1 小时后开始。 |
+| `git.snapshot.gc.grace_seconds` | `3600` | 物理回收的宽限期（秒），最小值为 600。 |
+| `git.snapshot.gc.scheduler` | `local` | 同一账号的两轮扫描间隔至少一小时，从前一轮结束计时。`local` 在实例内合并删除；多实例共享对象库时可选 `expiry`，各实例须使用一致的 GC 宽限期、同步的系统时钟，以及相同的 expiry 命名空间和共享缓存，并运行 publisher 和 queue worker。 |
 | `git.snapshot.log.provider` | `sqlite` | `snapshot/log?paths=...` 的路径历史索引 provider：`sqlite`、`mysql`、`postgres` 或 `none` |
 | `git.snapshot.log.sqlite.path` | `{storage.workspace}/_system/snapshot/log/snapshot_log.db` | 可选 SQLite 数据库绝对路径。留空时每个 workspace 使用自己的索引库 |
+
+多实例部署应在所有 expiry publisher 和 queue worker 升级后，再启用 `git.snapshot.gc.scheduler = "expiry"`。旧 publisher 会清理无法识别的任务类型。
 
 写入节点复用超过 300 秒的旧对象时会刷新其修改时间，使配置滚动更新期间采用最短宽限期的其他节点也能安全回收。已开启版本控制的 S3 存储桶在刷新旧对象时可能产生新版本，即使本节点已停用物理回收。
 

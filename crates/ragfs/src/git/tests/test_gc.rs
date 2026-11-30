@@ -200,3 +200,27 @@ async fn scheduled_gc_spaces_scans_from_completion_and_respects_pending_grace() 
         assert!(second >= first + Duration::from_secs(120 + 3600));
     }
 }
+
+#[tokio::test]
+async fn external_gc_only_suppresses_scheduling_for_one_delete() {
+    let (_dir, vfs, _, _, svc) = make_service("acct");
+    let ids = delete_chain(&svc, &vfs, 4).await;
+    let external = svc
+        .delete_commits_with_external_gc(deletion(&ids[..1], false), true)
+        .await
+        .unwrap();
+    assert!(external.gc_enabled);
+    assert!(svc.scheduled_gc.lock().unwrap().is_empty());
+
+    svc.delete_commits(deletion(&ids[1..2], false))
+        .await
+        .unwrap();
+    assert!(svc.scheduled_gc.lock().unwrap().contains_key("acct"));
+
+    let disabled = svc.with_gc(false, std::time::Duration::from_secs(600));
+    let plan = disabled
+        .delete_commits_with_external_gc(deletion(&ids[2..3], true), true)
+        .await
+        .unwrap();
+    assert!(!plan.gc_enabled);
+}

@@ -4,7 +4,9 @@
 
 import asyncio
 import sys
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from functools import partial
 from typing import Any, Dict, List, Literal, Optional, Union
 
 from openviking.observability.log_safety import safe_uri_for_log, short_hash
@@ -20,6 +22,7 @@ from openviking.server.error_mapping import is_not_found_error, map_exception
 from openviking.server.identity import AccessDecision, RequestContext, Role
 from openviking.server.skill_history import reject_generic_skill_mutation
 from openviking.service.task_domain import TaskPatch
+from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.service.task_work_index import detach_task_context
 from openviking.storage.acl import AclAction
 from openviking.storage.viking_fs._base import (
@@ -43,6 +46,13 @@ _DERIVED_FILE_NAMES = frozenset({".abstract.md", ".overview.md", ".relations.jso
 
 class _SnapshotMixin:
     """Snapshot/git-like version control (commit/restore/show/diff/log)."""
+
+    _snapshot_gc_reporter: Optional[Callable[[str, int], Awaitable[None]]] = None
+
+    def set_snapshot_gc_reporter(
+        self, reporter: Optional[Callable[[str, int], Awaitable[None]]]
+    ) -> None:
+        self._snapshot_gc_reporter = reporter
 
     def _snapshot_read_check_uris(self, uris: List[str], ctx: RequestContext) -> List[str]:
         """Return commit/diff-paths targets that require ordinary read authorization."""
@@ -391,18 +401,26 @@ class _SnapshotMixin:
         if real_ctx.role not in {Role.ROOT, Role.ADMIN, Role.USER}:
             raise PermissionDeniedError("This role cannot delete snapshots", resource="viking://")
         kwargs = {"account": real_ctx.account_id, "commit_ids": commit_ids}
+        reporter = self._snapshot_gc_reporter
         for attempt in range(3):
             result = await self._async_agfs.run("git_delete", **kwargs, dry_run=True)
             await self._ensure_delete_plan_access(result["plan"], real_ctx)
             if dry_run:
                 break
             try:
-                result = await self._async_agfs.run(
-                    "git_delete",
+                apply_args = {
                     **kwargs,
-                    dry_run=False,
-                    expected_overlay_root=result["overlay_root"],
-                )
+                    "dry_run": False,
+                    "expected_overlay_root": result["overlay_root"],
+                }
+                if reporter is None:
+                    result = await self._async_agfs.run("git_delete", **apply_args)
+                else:
+                    # A cancelled request can still commit inside the native binding.
+                    # Finish the registration before propagating that cancellation.
+                    result = await run_to_completion(
+                        partial(self._delete_and_report_snapshot_gc, apply_args, reporter)
+                    )
                 break
             except GitConcurrentCommitError:
                 if attempt == 2:
@@ -418,6 +436,30 @@ class _SnapshotMixin:
                 entry["commit"]: len(entry["changed_paths"]) for entry in result["plan"]
             }
         return response
+
+    async def _delete_and_report_snapshot_gc(
+        self, apply_args: Dict[str, Any], reporter: Callable[[str, int], Awaitable[None]]
+    ) -> Dict[str, Any]:
+        result = await self._async_agfs.run("git_delete", **apply_args, external_gc=True)
+        if result["gc_enabled"]:
+            # The overlay is already committed. Retry only the scheduling write.
+            for attempt in range(3):
+                try:
+                    await reporter(apply_args["account"], result["reclaim_after"])
+                    break
+                except Exception as exc:
+                    if attempt == 2:
+                        logger.error(
+                            "Failed to schedule snapshot GC after committed delete",
+                            extra={
+                                "account_hash": short_hash(apply_args["account"]),
+                                "reclaim_after": result["reclaim_after"],
+                                "error_type": type(exc).__name__,
+                            },
+                        )
+                    else:
+                        await asyncio.sleep(0.05 * (2**attempt))
+        return result
 
     async def restore(
         self,

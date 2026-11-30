@@ -652,6 +652,7 @@ pub fn delete_response_to_pydict(
     result.set_item("overlay_root", resp.overlay_root.map(|id| id.to_string()))?;
     result.set_item("deleted_at", resp.deleted_at)?;
     result.set_item("reclaim_after", resp.reclaim_after)?;
+    result.set_item("gc_enabled", resp.gc_enabled)?;
     Ok(result.into_any().unbind())
 }
 

@@ -112,6 +112,7 @@ class GitSnapshotGcConfig(BaseModel):
     """Background snapshot object reclamation."""
 
     enabled: bool = True
+    scheduler: Literal["local", "expiry"] = "local"
     grace_seconds: int = Field(default=3600, ge=600)
 
 

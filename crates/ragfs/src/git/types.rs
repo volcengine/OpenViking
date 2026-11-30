@@ -272,6 +272,8 @@ pub struct DeletePlanEntry {
 pub struct DeleteResponse {
     /// True when the result describes a preview.
     pub dry_run: bool,
+    /// Whether this service can physically reclaim snapshot objects.
+    pub gc_enabled: bool,
     /// Target commits in request order.
     pub deleted: Vec<ObjectId>,
     /// Retained children and their effective parents after deletion.

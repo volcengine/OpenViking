@@ -19,10 +19,11 @@ impl RAGFSBindingClient {
     }
 
     /// Plan or apply an atomic deletion of historical snapshot commits.
-    #[pyo3(signature = (**kwargs))]
+    #[pyo3(signature = (*, external_gc=false, **kwargs))]
     fn git_delete(
         &self,
         py: Python<'_>,
+        external_gc: bool,
         kwargs: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Py<PyAny>> {
         let svc = self.git_service.clone().ok_or_else(|| {
@@ -30,8 +31,11 @@ impl RAGFSBindingClient {
         })?;
         let empty = PyDict::new(py);
         let req = git::parse_delete_request(kwargs.unwrap_or(&empty))?;
-        let resp = py_detach_blocking(py, move || self.rt.block_on(svc.delete_commits(req)))
-            .map_err(|e| git::map_git_error(py, e))?;
+        let resp = py_detach_blocking(py, move || {
+            self.rt
+                .block_on(svc.delete_commits_with_external_gc(req, external_gc))
+        })
+        .map_err(|e| git::map_git_error(py, e))?;
         git::delete_response_to_pydict(py, resp)
     }
 

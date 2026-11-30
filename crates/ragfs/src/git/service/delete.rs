@@ -419,10 +419,10 @@ impl Planner<'_> {
                     )
                     .await;
             }
-            self.svc.schedule_gc(self.account);
         }
         Ok(DeleteResponse {
             dry_run: req.dry_run,
+            gc_enabled: self.svc.gc_enabled,
             deleted: ids.to_vec(),
             reparented: edit.set_grafts,
             plan,
@@ -437,6 +437,15 @@ impl Planner<'_> {
 impl GitService {
     /// Delete non-tip commits with one compare-and-swap on the account history.
     pub async fn delete_commits(&self, req: DeleteRequest) -> Result<DeleteResponse, GitError> {
+        self.delete_commits_with_external_gc(req, false).await
+    }
+
+    /// An external scheduler can take ownership of GC for this deletion only.
+    pub async fn delete_commits_with_external_gc(
+        &self,
+        req: DeleteRequest,
+        external_gc: bool,
+    ) -> Result<DeleteResponse, GitError> {
         validate_account_id(&req.account)?;
         let mut targets = HashSet::new();
         let mut ids = Vec::new();
@@ -473,7 +482,13 @@ impl GitService {
             };
             match planner.execute(&req, &ids).await {
                 Err(GitError::OverlayConflict) if req.expected_overlay_root.is_none() => continue,
-                result => return result,
+                Ok(response) => {
+                    if !response.dry_run && !external_gc {
+                        self.schedule_gc(&req.account);
+                    }
+                    return Ok(response);
+                }
+                Err(err) => return Err(err),
             }
         }
         Err(GitError::OverlayConflict)

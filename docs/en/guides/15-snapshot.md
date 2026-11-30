@@ -95,9 +95,12 @@ Configuration reference:
 | `git.author_email` | `bot@viking.local` | Default author email |
 | `git.local.base_dir` | `""` | Directory holding Git objects/refs. **When empty, defaults to `{storage.workspace}/.ovgit`** |
 | `git.snapshot.gc.enabled` | `true` | Schedule physical reclamation of objects after snapshot deletion. On S3, use an unversioned bucket. Physical GC requires a successful `GetBucketVersioning` check confirming versioning was never enabled. If the check fails, inspect the warning, restore access and restart the instance to retry. |
-| `git.snapshot.gc.grace_seconds` | `3600` | Minimum age in seconds before reclamation. Must be at least 600. Within one instance, successive background GC scans for the same account start at least one hour after the previous scan finishes. |
+| `git.snapshot.gc.grace_seconds` | `3600` | Minimum age in seconds before reclamation. Must be at least 600. |
+| `git.snapshot.gc.scheduler` | `local` | Scans for an account are spaced at least one hour from the previous scan’s completion. Use `local` for per-instance scheduling or `expiry` for instances sharing an object store. Use the same grace period, synchronized clocks, expiry namespace and shared cache, and run the expiry publisher and a queue worker. |
 | `git.snapshot.log.provider` | `sqlite` | Path history index provider for `snapshot/log?paths=...`: `sqlite`, `mysql`, `postgres`, or `none` |
 | `git.snapshot.log.sqlite.path` | `{storage.workspace}/_system/snapshot/log/snapshot_log.db` | Optional absolute SQLite database path. When omitted, each workspace gets its own index DB |
+
+Upgrade all expiry publishers and queue workers before enabling `git.snapshot.gc.scheduler = "expiry"`. Older publishers discard unrecognized item types.
 
 Writers refresh reused objects older than 300 seconds so peers configured with the minimum grace period can collect safely during a configuration rollout. Refreshing a stale object on a versioned S3 bucket can create another object version, even when local collection is disabled.
 
