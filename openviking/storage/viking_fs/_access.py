@@ -660,9 +660,11 @@ class _AccessMixin:
     async def delete_acl(self, uri: str, ctx: Optional[RequestContext] = None) -> Dict[str, Any]:
         return await self.set_acl(uri, [], acl_mode=AclMode.INHERIT, ctx=ctx)
 
-    async def _ensure_identity_not_deleting(self, ctx: RequestContext) -> None:
+    async def _ensure_identity_not_deleting(
+        self, ctx: RequestContext, *, include_root: bool = False
+    ) -> None:
         guard = getattr(self, "_deletion_guard", None)
-        if ctx.role != Role.ROOT and guard is not None:
+        if (include_root or ctx.role != Role.ROOT) and guard is not None:
             result = guard(ctx.account_id, ctx.user.user_id)
             if await result if inspect.isawaitable(result) else result:
                 raise FailedPreconditionError("Identity deletion is in progress")

@@ -15,10 +15,14 @@ from openviking.pyagfs.exceptions import AGFSNotADirectoryError, AGFSNotFoundErr
 from openviking.resource.watch_store_file import FileWatchStore
 from openviking.resource.watch_types import WatchAuthority, WatchPatch, WatchTask
 from openviking.server.identity import RequestContext, Role
+from openviking.service.deletion import DeletionService
 from openviking.storage.acl import AclAction, AclManager
 from openviking.storage.collection_schemas import CollectionSchemas
-from openviking.storage.internal_names import TRANSFER_BACKUP_ROOT
 from openviking.storage.queuefs.process_result import ProcessOutcome
+from openviking.storage.transfer_backups import (
+    reserve_transfer_backup,
+    transfer_backup_account_bucket,
+)
 from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb import engine as vectordb_engine
 from openviking.storage.viking_fs import VikingFS
@@ -595,7 +599,7 @@ async def test_directory_merge_rolls_back_only_transferred_entries(
     fs, backend = indexed_fs
     ctx = root_ctx()
     source, target = "viking://resources/source", "viking://resources/target"
-    backup_parent = TRANSFER_BACKUP_ROOT
+    backup_parent = transfer_backup_account_bucket(ctx.account_id)
     source_files = {
         "shared.bin": b"\x00\xffnew",
         "added.bin": b"added",
@@ -663,8 +667,8 @@ async def test_directory_merge_rolls_back_only_transferred_entries(
         assert (await fs.stat(f"{target}/new-empty", ctx=ctx))["isDir"]
         (operation_backup,) = await fs._async_agfs.ls(backup_parent)
         backup = f"{backup_parent}/{operation_backup['name']}"
-        saved = await fs._async_agfs.ls(backup)
-        saved_bytes = {await fs._async_agfs.read(f"{backup}/{entry['name']}") for entry in saved}
+        saved = await fs._async_agfs.ls(f"{backup}/d")
+        saved_bytes = {await fs._async_agfs.read(f"{backup}/d/{entry['name']}") for entry in saved}
         assert saved_bytes == {
             target_files[name] for name in target_files.keys() & copied_files.keys()
         }
@@ -850,7 +854,7 @@ async def test_directory_rollback_separates_acl_restore_and_index_cleanup(
         assert await fs.read_file_bytes(target_uri, ctx=ctx) == b"private original"
         with pytest.raises(PermissionDeniedError):
             await fs.read_file_bytes(target_uri, ctx=outsider)
-        assert await fs._async_agfs.ls(TRANSFER_BACKUP_ROOT) == []
+        assert await fs._async_agfs.ls(transfer_backup_account_bucket(ctx.account_id)) == []
         return
 
     assert not await backend.get([legacy_target_id], ctx=ctx)
@@ -858,13 +862,54 @@ async def test_directory_rollback_separates_acl_restore_and_index_cleanup(
     assert not await fs.exists(target_uri, ctx=ctx)
     with pytest.raises((PermissionDeniedError, NotFoundError)):
         await fs.read_file_bytes(target_uri, ctx=outsider)
-    (operation_backup,) = await fs._async_agfs.ls(TRANSFER_BACKUP_ROOT)
-    backup = f"{TRANSFER_BACKUP_ROOT}/{operation_backup['name']}"
-    (file,) = await fs._async_agfs.ls(backup)
-    backup_path = f"{backup}/{file['name']}"
+    bucket = transfer_backup_account_bucket(ctx.account_id)
+    (operation_backup,) = await fs._async_agfs.ls(bucket)
+    backup = f"{bucket}/{operation_backup['name']}"
+    (file,) = await fs._async_agfs.ls(f"{backup}/d")
+    backup_path = f"{backup}/d/{file['name']}"
     assert await fs._async_agfs.read(backup_path) == b"private original"
     with pytest.raises(NotFoundError):
         await fs.read_file_bytes(fs._path_to_uri(backup_path, ctx=ctx), ctx=ctx)
+
+    agfs = fs._async_agfs
+    original_owner = await agfs.cat(f"{backup}/o")
+    operation_id = json.loads(original_owner)["operation_id"]
+    # Changing the last UUID bit preserves the short job key.
+    colliding_id = f"{int(operation_id, 16) ^ 1:032x}"
+    reservation = await reserve_transfer_backup(agfs, ctx.account_id, colliding_id)
+    try:
+        assert reservation.path != backup
+        assert await agfs.read(backup_path) == b"private original"
+    finally:
+        await agfs.pathlock_release(reservation.lease)
+
+    # A short bucket may be shared. Only the recorded owner is eligible for cleanup.
+    other_backup = f"{bucket}/other"
+    await agfs.ensure_parent_dirs(f"{other_backup}/d/body")
+    await agfs.write(f"{other_backup}/o", b'{"account_id":"other"}')
+    await agfs.write(f"{other_backup}/d/body", b"other account")
+    deletion = DeletionService(
+        service=SimpleNamespace(viking_fs=fs), manager=None, service_loop=asyncio.get_running_loop()
+    )
+    rm = agfs.rm
+
+    async def skip_backup_body(path, *args, **kwargs):
+        if path != f"{backup}/d":
+            return await rm(path, *args, **kwargs)
+
+    with monkeypatch.context() as override:
+        override.setattr(agfs, "rm", skip_backup_body)
+        with pytest.raises(RuntimeError, match="Transfer backup directory still exists"):
+            await deletion._delete_account_files(ctx.account_id)
+    with pytest.raises(AGFSNotFoundError):
+        await agfs.stat(f"/local/{ctx.account_id}", bypass_cache=True)
+    assert await agfs.read(backup_path) == b"private original"
+    assert await agfs.cat(f"{backup}/o") == original_owner
+
+    await deletion._delete_account_files(ctx.account_id)
+    with pytest.raises(AGFSNotFoundError):
+        await agfs.stat(backup, bypass_cache=True)
+    assert await agfs.read(f"{other_backup}/d/body") == b"other account"
 
 
 @pytest.mark.asyncio
@@ -891,7 +936,7 @@ async def test_directory_merge_with_empty_vector_plan_skips_backups(
     assert await fs.read_file_bytes(f"{target}/shared.bin", ctx=ctx) == b"new"
     assert (await backend.get([old_id], ctx=ctx))[0]["abstract"] == "old index"
     with pytest.raises(AGFSNotFoundError):
-        await fs._async_agfs.stat(TRANSFER_BACKUP_ROOT)
+        await fs._async_agfs.stat(transfer_backup_account_bucket(ctx.account_id))
     assert await fs.exists(source, ctx=ctx) == (operation == "cp")
 
 
@@ -918,13 +963,13 @@ async def test_root_directory_merge_backs_up_outside_locked_trees(
     )
     vector_error = RuntimeError("injected vector failure")
     method = "_copy_vector_store_uris" if operation == "cp" else "_update_vector_store_uris"
-    backup_parent = TRANSFER_BACKUP_ROOT
+    backup_parent = transfer_backup_account_bucket(ctx.account_id)
 
     async def apply_vectors(*args, **kwargs):
         (operation_backup,) = await fs._async_agfs.ls(backup_parent)
         backup = f"{backup_parent}/{operation_backup['name']}"
-        (file,) = await fs._async_agfs.ls(backup)
-        path = f"{backup}/{file['name']}"
+        (file,) = await fs._async_agfs.ls(f"{backup}/d")
+        path = f"{backup}/d/{file['name']}"
         assert await fs._async_agfs.read(path) == b"old"
         with pytest.raises(NotFoundError):
             await fs.read_file_bytes(fs._path_to_uri(path, ctx=ctx), ctx=ctx)
@@ -988,8 +1033,8 @@ async def test_independent_directory_transfers_hold_private_backups_through_roll
     move = asyncio.create_task(fs.mv(b_source, b_target, ctx=ctx))
     try:
         await asyncio.wait_for(entered.wait(), timeout=10)
-        backup_dir = fs._path_to_uri(TRANSFER_BACKUP_ROOT, ctx=ctx)
-        parent = TRANSFER_BACKUP_ROOT
+        backup_dir = fs._path_to_uri(transfer_backup_account_bucket(ctx.account_id), ctx=ctx)
+        parent = transfer_backup_account_bucket(ctx.account_id)
         backups = await fs._async_agfs.ls(parent)
         assert len(backups) == 2
         for entry in backups:
@@ -1029,10 +1074,10 @@ async def test_encrypted_transfer_restores_from_system_backup(tmp_path, monkeypa
     error = RuntimeError("injected vector failure")
 
     async def check_backup_and_fail(*args, **kwargs):
-        (entry,) = await fs._async_agfs.ls(TRANSFER_BACKUP_ROOT)
-        backup = f"{TRANSFER_BACKUP_ROOT}/{entry['name']}"
-        (file,) = await fs._async_agfs.ls(backup)
-        assert await fs._async_agfs.read(f"{backup}/{file['name']}") == b"original"
+        (entry,) = await fs._async_agfs.ls(transfer_backup_account_bucket(ctx.account_id))
+        backup = f"{transfer_backup_account_bucket(ctx.account_id)}/{entry['name']}"
+        (file,) = await fs._async_agfs.ls(f"{backup}/d")
+        assert await fs._async_agfs.read(f"{backup}/d/{file['name']}") == b"original"
         raise error
 
     monkeypatch.setattr(
@@ -1049,7 +1094,7 @@ async def test_encrypted_transfer_restores_from_system_backup(tmp_path, monkeypa
 
         assert exc_info.value is error
         assert await fs.read_file_bytes(f"{target}/file", ctx=ctx) == b"original"
-        assert await fs._async_agfs.ls(TRANSFER_BACKUP_ROOT) == []
+        assert await fs._async_agfs.ls(transfer_backup_account_bucket(ctx.account_id)) == []
     finally:
         client.close()
 
@@ -1080,7 +1125,7 @@ async def test_directory_transfer_rollback_keeps_new_target_root(
     assert await fs.ls(target, ctx=ctx, show_all_hidden=True) == []
     assert await fs.read_file_bytes(f"{source}/new/file.bin", ctx=ctx) == b"payload"
     with pytest.raises(AGFSNotFoundError):
-        await fs._async_agfs.stat(TRANSFER_BACKUP_ROOT)
+        await fs._async_agfs.stat(transfer_backup_account_bucket(ctx.account_id))
 
 
 @pytest.mark.asyncio

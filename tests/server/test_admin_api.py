@@ -57,6 +57,7 @@ from openviking.session.memory.memory_isolation_handler import MemoryIsolationHa
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry, get_default_registry
 from openviking.session.memory.patch_merge_context_provider import PatchMergeContextProvider
 from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
+from openviking.storage.transfer_backups import reserve_transfer_backup
 from openviking_cli.exceptions import OpenVikingError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config import get_openviking_config
@@ -409,6 +410,8 @@ async def test_delete_account_files_disables_automatic_pathlock(monkeypatch):
     agfs = Mock()
     agfs.rm = AsyncMock()
     agfs.stat = AsyncMock(side_effect=AGFSNotFoundError(path))
+    agfs.pathlock_acquire_tree = AsyncMock(return_value={"lease_ref": "backup-cleanup"})
+    agfs.pathlock_release = AsyncMock()
     service = Mock()
     service.viking_fs._async_agfs = agfs
     deletion = DeletionService(
@@ -2587,6 +2590,15 @@ async def test_delete_account(
     path = f"/local/{acct}/resources/project/nested/file.md"
     await _agfs_write(admin_service, path, "project data")
     await _agfs_write(admin_service, "/local/other/resources/keep.md", "keep")
+    agfs = admin_service.viking_fs._async_agfs
+    backup = await reserve_transfer_backup(agfs, acct, uuid.uuid4().hex)
+    backup_body = f"{backup.data_path}/body"
+    try:
+        await agfs.ensure_parent_dirs(backup_body, fs_ctx=backup.fs_ctx())
+        await backup.write_owner(agfs, acct)
+        await agfs.write(backup_body, b"retained original", fs_ctx=backup.fs_ctx())
+    finally:
+        await agfs.pathlock_release(backup.lease)
     old_task = await get_task_tracker().create(
         "session_commit", account_id=acct, user_id="alice", resource_id="old-session"
     )
@@ -2686,6 +2698,8 @@ async def test_delete_account(
     assert adapter.count(Eq("account_id", acct)) == 100_001
     assert adapter.get(deleted_ids[:100])
     assert not await _agfs_exists(admin_service, f"/local/{acct}")
+    with pytest.raises(AGFSNotFoundError):
+        await agfs.stat(backup.path, bypass_cache=True)
     assert await _agfs_exists(admin_service, "/local/other/resources/keep.md")
     assert await manager.get_deletion(acct) is None
     assert not await manager.has_user(acct, "alice")
@@ -2773,7 +2787,9 @@ async def test_delete_account_retries_cleanup_and_retires_ttl_callbacks(
     await cache_runtime.redis.set(prefix + "backfill:initial:done", "1")
     await cache_runtime.redis.zadd(other, {"viking://user/alice/sessions/kept": 1})
     unlink = cache_runtime.unlink
-    monkeypatch.setattr(cache_runtime, "unlink", AsyncMock(side_effect=OSError("Redis unavailable")))
+    monkeypatch.setattr(
+        cache_runtime, "unlink", AsyncMock(side_effect=OSError("Redis unavailable"))
+    )
     delete_config = AsyncMock(side_effect=OSError("provider unavailable"))
     monkeypatch.setattr(admin_service.runtime_config_manager, "delete_account", delete_config)
     try:

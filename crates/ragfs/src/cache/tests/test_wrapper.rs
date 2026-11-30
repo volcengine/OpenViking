@@ -316,7 +316,7 @@ async fn query_bucket_expiration_uses_override_or_provider_default() {
 }
 
 #[tokio::test]
-async fn cachefs_bypass_stat_observes_external_create_and_delete() {
+async fn cachefs_bypass_metadata_observes_external_create_and_delete() {
     let dir = tempfile::tempdir().unwrap();
     let present = dir.path().join("present");
     let missing = dir.path().join("missing");
@@ -329,16 +329,28 @@ async fn cachefs_bypass_stat_observes_external_create_and_delete() {
     );
     assert_eq!(cache.stat("/present").await.unwrap().size, 3);
     assert!(cache.stat("/missing").await.is_err());
+    assert_eq!(
+        sorted_names(cache.read_dir("/", None, None, None, None).await.unwrap()),
+        vec!["present"],
+    );
 
     // An independent writer can change storage before invalidation arrives.
     std::fs::remove_file(present).unwrap();
     std::fs::write(missing, b"new file").unwrap();
     assert!(cache.stat("/present").await.is_ok());
+    assert_eq!(
+        sorted_names(cache.read_dir("/", None, None, None, None).await.unwrap()),
+        vec!["present"],
+    );
 
     let ctx = Arc::new(FsContextInner::new("acct").with_bypass_cache(true));
     FS_CTX.scope(ctx, async {
         assert!(cache.stat("/present").await.is_err());
         assert_eq!(cache.stat("/missing").await.unwrap().size, 8);
+        assert_eq!(
+            sorted_names(cache.read_dir("/", None, None, None, None).await.unwrap()),
+            vec!["missing"],
+        );
     })
     .await;
 }

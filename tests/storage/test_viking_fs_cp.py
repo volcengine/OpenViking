@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import asyncio
-from base64 import b32decode
+import json
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -15,6 +15,7 @@ from openviking.pyagfs.exceptions import AGFSDirectoryNotEmptyError
 from openviking.resource.watch_storage import WATCH_TASK_CONTROL_URIS
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.abstract_overview import parse_abstract_overview
+from openviking.storage.transfer_backups import transfer_backup_account_bucket
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.viking_fs import _ops as viking_fs_ops
 from openviking_cli.exceptions import (
@@ -104,13 +105,15 @@ class _DirectoryCopyAGFS(_CopyAGFS):
         self.exact_leases: list[tuple[str, dict]] = []
 
     async def pathlock_acquire_tree(self, path):
-        self.directories.add(path)
         lease = {"lease_ref": "backup-lease"}
         self.events.append(("acquire-tree", path, lease))
         return lease
 
     async def ensure_parent_dirs(self, path, *, fs_ctx=None):
-        self.directories.add(path.rsplit("/", 1)[0])
+        parent = path.rsplit("/", 1)[0]
+        while parent:
+            self.directories.add(parent)
+            parent = parent.rsplit("/", 1)[0]
 
     async def stat(self, path, fs_ctx=None, *, bypass_cache=False):
         self.events.append(("stat", path, fs_ctx))
@@ -551,7 +554,7 @@ async def test_directory_transfer_preserves_error_and_releases_lock(
     fs = _viking_fs(monkeypatch, agfs)
     source, target = "viking://resources/source", "viking://resources/target"
     target_path = fs._uri_to_path(target, ctx=_ctx())
-    backup_parent = viking_fs_ops.TRANSFER_BACKUP_ROOT
+    backup_parent = transfer_backup_account_bucket(_ctx().account_id)
     agfs.directories.add(target_path)
     agfs.files.update(
         {f"{target_path}/data.bin": b"old data", f"{target_path}/.hidden": b"old hidden"}
@@ -598,7 +601,7 @@ async def test_directory_transfer_preserves_error_and_releases_lock(
     backups = {
         path: content
         for path, content in agfs.files.items()
-        if path.startswith(backup_parent + "/")
+        if path.startswith(backup_parent + "/") and "/d/" in path
     }
     assert agfs.events[-1] == ("release", agfs.operation_lease)
     assert {path: agfs.files[path] for path in before if path.startswith(source_path + "/")} == {
@@ -623,9 +626,8 @@ async def test_directory_transfer_preserves_error_and_releases_lock(
     if failure == "restore":
         assert agfs.files[f"{target_path}/.hidden"] == b"damaged during restore"
         assert set(backups.values()) == {b"old hidden", b"old data"}
-        (backup_root,) = {path.rsplit("/", 1)[0] for path in backups}
-        backup_key = backup_root.rsplit("/", 1)[-1]
-        operation_id = b32decode(backup_key.upper() + "======").hex()
+        (backup_root,) = {path.rsplit("/d/", 1)[0] for path in backups}
+        operation_id = json.loads(agfs.files[f"{backup_root}/o"])["operation_id"]
         assert f"operation_id={operation_id}" in message
         assert f"retained_backup={viking_fs_ops.safe_path_for_log(backup_root)}" in message
         assert message.startswith("transfer target rollback was incomplete")

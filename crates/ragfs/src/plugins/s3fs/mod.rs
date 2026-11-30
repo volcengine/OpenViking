@@ -685,11 +685,12 @@ impl FileSystem for S3FileSystem {
     ) -> Result<Vec<FileInfo>> {
         let normalized = Self::normalize_path(path);
 
-        // Check cache
-        if let Some(files) = self.dir_cache.get(&normalized).await {
-            return Ok(crate::core::filesystem::apply_read_dir_options(
-                files, offset, limit, sort_by, sort_order,
-            ));
+        if !FsContextView::current().bypass_cache() {
+            if let Some(files) = self.dir_cache.get(&normalized).await {
+                return Ok(crate::core::filesystem::apply_read_dir_options(
+                    files, offset, limit, sort_by, sort_order,
+                ));
+            }
         }
 
         // Build prefix for listing

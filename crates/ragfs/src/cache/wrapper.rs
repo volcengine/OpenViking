@@ -703,6 +703,19 @@ impl FileSystem for CachedFileSystem {
                 .await;
         }
 
+        let fetch = || async {
+            let mut entries = self
+                .backend
+                .read_dir(path, None, None, sort_by, sort_order)
+                .await?;
+            entries.retain(|entry| !is_hidden_internal_name(&entry.name));
+            Ok(apply_read_dir_options(
+                entries, offset, limit, sort_by, sort_order,
+            ))
+        };
+        if FsContextView::current().bypass_cache() {
+            return fetch().await;
+        }
         let (request, query_hash) = match canonical_query_request(json!({
             "path": normalized.as_str(),
             "offset": offset,
@@ -719,17 +732,8 @@ impl FileSystem for CachedFileSystem {
                     .await;
             }
         };
-        self.get_or_fill_query("read_dir", &normalized, request, query_hash, || async {
-            let mut entries = self
-                .backend
-                .read_dir(path, None, None, sort_by, sort_order)
-                .await?;
-            entries.retain(|entry| !is_hidden_internal_name(&entry.name));
-            Ok(apply_read_dir_options(
-                entries, offset, limit, sort_by, sort_order,
-            ))
-        })
-        .await
+        self.get_or_fill_query("read_dir", &normalized, request, query_hash, fetch)
+            .await
     }
 
     async fn read_internal_dir(&self, path: &str) -> Result<Vec<FileInfo>> {

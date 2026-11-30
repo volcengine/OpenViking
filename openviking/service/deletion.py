@@ -20,6 +20,10 @@ from openviking.service.task_tracker_concurrency import OwnerLoopDispatcher, run
 from openviking.service.task_work_index import bind_task_context, extract_task_metadata
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase
 from openviking.storage.queuefs.process_result import ProcessResult
+from openviking.storage.transfer_backups import (
+    delete_account_transfer_backups,
+    transfer_backup_account_bucket,
+)
 from openviking.storage.viking_fs import LS_ALL_NODES
 from openviking_cli.exceptions import NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
@@ -433,18 +437,26 @@ class DeletionService:
     async def _delete_account_files(self, account_id: str) -> None:
         agfs = self._service.viking_fs._async_agfs
         path = f"/local/{account_id}"
+        # Drain transfers before removing account data. Hold the bucket lease
+        # through verification so no backup can write across this cleanup.
+        bucket = transfer_backup_account_bucket(account_id)
+        lease = await agfs.pathlock_acquire_tree(bucket, timeout_secs=_CANCEL_WAIT_SECONDS)
         try:
-            await agfs.rm(path, recursive=True, auto_pathlock=False)
-        except Exception as exc:
-            if not is_not_found_error(exc):
-                raise
-        try:
-            await agfs.stat(path)
-        except Exception as exc:
-            if is_not_found_error(exc):
-                return
-            raise
-        raise RuntimeError("Account directory still exists after deletion")
+            try:
+                await agfs.rm(path, recursive=True, auto_pathlock=False)
+            except Exception as exc:
+                if not is_not_found_error(exc):
+                    raise
+            try:
+                await agfs.stat(path, bypass_cache=True)
+            except Exception as exc:
+                if not is_not_found_error(exc):
+                    raise
+            else:
+                raise RuntimeError("Account directory still exists after deletion")
+            await delete_account_transfer_backups(agfs, account_id, lease)
+        finally:
+            await agfs.pathlock_release(lease)
 
     async def _cancel_tasks(self, account_id: str, user_id: str | None) -> None:
         tracker = get_task_tracker()

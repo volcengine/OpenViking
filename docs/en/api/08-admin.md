@@ -1507,7 +1507,7 @@ Asynchronously delete a workspace and all associated users and data (ROOT only).
 
 **Processing Flow:**
 1. Verify ROOT privileges and persist the account deletion fence, immediately rejecting its keys and ordinary requests; persist a system-owned `account_delete` Task and queued work, then return `status=deleting` and `task_id`
-2. Stop account watches and business tasks, then remove vectors, OAuth grants, usage/audit data, and the entire account AGFS directory, including account-owned task records
+2. Stop account watches and business tasks, then remove vectors, OAuth grants, and usage/audit data. Wait for active directory transfer backups to release their leases, then remove the entire account AGFS directory, including account-owned task records, and verify deletion of the account's retained backups in system storage
 3. Remove the account registry entry and complete the Task only after cleanup succeeds
 
 Account and user cleanup share one queue with a single consumer. Account tasks clean the entire account directly. Later user cleanup tasks complete without further cleanup if their target was deleted. Old tasks also skip accounts or users recreated with the same IDs. Account-owned task records are deleted with the account and are not recreated by late deliveries; system-owned cleanup Tasks remain queryable.

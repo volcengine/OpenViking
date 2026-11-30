@@ -7,7 +7,6 @@ import inspect
 import math
 import time
 import uuid
-from base64 import b32encode
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -22,7 +21,6 @@ from openviking.core.namespace import (
 )
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log, short_hash
 from openviking.observability.reporting.facts import emit_file_change, file_exists_before
-from openviking.pyagfs.async_client import fs_ctx_from_agfs_path
 from openviking.pyagfs.exceptions import (
     AGFSClientError,
     AGFSDirectoryNotEmptyError,
@@ -37,7 +35,12 @@ from openviking.storage.abstract_overview import (
 )
 from openviking.storage.acl import AclAction, acl_ancestors, is_acl_uri
 from openviking.storage.expr import And, Eq, PathScope, RawDSL
-from openviking.storage.internal_names import TRANSFER_BACKUP_ROOT, is_storage_internal_name
+from openviking.storage.internal_names import is_storage_internal_name
+from openviking.storage.transfer_backups import (
+    TransferBackup,
+    remove_transfer_backup,
+    reserve_transfer_backup,
+)
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
 from openviking.storage.viking_fs._base import (
     LS_ALL_NODES,
@@ -148,16 +151,6 @@ class _TransferEntry:
     target_path: str
     is_dir: bool
     target_exists: bool
-
-
-@dataclass(frozen=True)
-class _TransferBackup:
-    path: str
-    operation_id: str
-    lease: Dict[str, Any]
-
-    def fs_ctx(self) -> Dict[str, str]:
-        return {**fs_ctx_from_agfs_path(self.path), "lease_ref": self.lease["lease_ref"]}
 
 
 class _OpsMixin:
@@ -799,31 +792,32 @@ class _OpsMixin:
         *,
         ctx: Optional[RequestContext],
         lease_ref: Dict[str, Any],
-    ) -> _TransferBackup | None:
+    ) -> TransferBackup | None:
         """Save the original bytes of files the transfer will overwrite."""
         overwrites = [entry for entry in manifest if not entry.is_dir and entry.target_exists]
         if not overwrites:
             return None
-        # Keep all UUID bits in 26 ASCII bytes, with one canonical case for local storage.
-        operation_key = b32encode(bytes.fromhex(operation_id)).decode("ascii").rstrip("=").lower()
-        backup_root = f"{TRANSFER_BACKUP_ROOT}/{operation_key}"
-        paths = {
-            self._transfer_backup_path(backup_root, entry.target_path): entry.target_path
-            for entry in overwrites
-        }
-        if len(paths) != len(overwrites):
-            raise RuntimeError("Transfer backup key collision")
-        lease = await self._async_agfs.pathlock_acquire_tree(backup_root)
-        backup = _TransferBackup(backup_root, operation_id, lease)
         # The target's tree lease protects the reads. This separate tree lease
         # protects the backup's writes and keeps it in place through compensation.
         source_ctx = {**self._pathlock_fs_ctx(ctx, lease_ref), "bypass_cache": "true"}
+        account_id = source_ctx["account_id"]
+        backup = await reserve_transfer_backup(self._async_agfs, account_id, operation_id)
         backup_ctx = backup.fs_ctx()
         try:
+            await self._ensure_identity_not_deleting(self._ctx_or_default(ctx), include_root=True)
+            paths = {
+                self._transfer_backup_path(backup.data_path, entry.target_path): entry.target_path
+                for entry in overwrites
+            }
+            if len(paths) != len(overwrites):
+                raise RuntimeError("Transfer backup key collision")
             await self._async_agfs.ensure_parent_dirs(next(iter(paths)), fs_ctx=backup_ctx)
-            for backup_path, target_path in paths.items():
+            for index, (backup_path, target_path) in enumerate(paths.items()):
                 # Logical reads and writes use each path's own encryption domain.
                 data = await self._async_agfs.cat(target_path, fs_ctx=source_ctx)
+                if index == 0:
+                    # Once data is available, record ownership before persisting it.
+                    await backup.write_owner(self._async_agfs, account_id)
                 await self._async_agfs.write(backup_path, data, fs_ctx=backup_ctx)
         except BaseException:
             await self._close_transfer_backup(backup, keep=False)
@@ -838,7 +832,7 @@ class _OpsMixin:
     async def _rollback_transfer_target(
         self,
         manifest: tuple[_TransferEntry, ...],
-        backup: _TransferBackup | None,
+        backup: TransferBackup | None,
         operation_id: str,
         vector_error: Exception,
         *,
@@ -875,7 +869,7 @@ class _OpsMixin:
             try:
                 if overwritten and not withheld:
                     assert backup is not None
-                    backup_path = self._transfer_backup_path(backup.path, entry.target_path)
+                    backup_path = self._transfer_backup_path(backup.data_path, entry.target_path)
                     data = await self._async_agfs.cat(backup_path, fs_ctx=backup.fs_ctx())
                     await self._async_agfs.write(entry.target_path, data, fs_ctx=fs_ctx)
                 else:
@@ -901,10 +895,10 @@ class _OpsMixin:
             )
         return not restore_failed
 
-    async def _close_transfer_backup(self, backup: _TransferBackup, *, keep: bool) -> None:
+    async def _close_transfer_backup(self, backup: TransferBackup, *, keep: bool) -> None:
         try:
             if not keep:
-                await self._async_agfs.rm(backup.path, recursive=True, fs_ctx=backup.fs_ctx())
+                await remove_transfer_backup(self._async_agfs, backup.path, backup.fs_ctx())
         except Exception as exc:
             if not is_not_found_error(exc):
                 logger.error(
@@ -926,7 +920,7 @@ class _OpsMixin:
 
     async def _finish_transfer(
         self,
-        backup: _TransferBackup | None,
+        backup: TransferBackup | None,
         lease_ref: Dict[str, Any],
         *,
         keep_backup: bool,

@@ -9,13 +9,20 @@ Tests the python binding mode of VikingFS with S3 backend (MinIO/TOS).
 import json
 import os
 import uuid
+from hashlib import sha1
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking.pyagfs.exceptions import AGFSNotFoundError
 from openviking.server.identity import RequestContext, Role
+from openviking.service.deletion import DeletionService
+from openviking.storage.transfer_backups import (
+    reserve_transfer_backup,
+    transfer_backup_account_bucket,
+)
 from openviking.storage.viking_fs import VikingFS
 from openviking.utils.agfs_utils import RagfsBindingConfig, create_agfs_client
 from openviking_cli.session.user_id import UserIdentifier
@@ -79,23 +86,23 @@ def s3_writer(tmp_path):
 @pytest.fixture(scope="module")
 def s3_long_prefix_fs(tmp_path_factory):
     prefix = (AGFS_CONF.s3.prefix or "").rstrip("/")
-    remaining = 950 - len(prefix.encode("utf-8")) - bool(prefix)
+    remaining = 968 - len(prefix.encode("utf-8")) - bool(prefix)
     if remaining < 64:
-        pytest.skip("configured prefix leaves too little space for an isolated 950-byte prefix")
+        pytest.skip("configured prefix leaves too little space for an isolated 968-byte prefix")
     isolated = uuid.uuid4().hex + "a" * (remaining - 32)
     suffix = "/".join(isolated[start : start + 180] for start in range(0, remaining, 180))
     suffix = suffix[:remaining]
     if suffix.endswith("/"):
         suffix = suffix[:-1] + "a"
     prefix = "/".join(filter(None, (prefix, suffix)))
-    assert len(prefix.encode("utf-8")) == 950
+    assert len(prefix.encode("utf-8")) == 968
     s3 = AGFS_CONF.s3.model_copy(update={"prefix": prefix})
     config = AGFS_CONF.model_copy(
         update={"path": str(tmp_path_factory.mktemp("agfs-s3-long-prefix")), "s3": s3}
     )
     client = create_agfs_client(RagfsBindingConfig(agfs=config))
     try:
-        yield VikingFS(agfs=client)
+        yield VikingFS(agfs=client), prefix
     finally:
         client.close()
 
@@ -153,14 +160,32 @@ class TestVikingFSBindingS3:
     async def test_merge_with_long_storage_prefix(
         self, s3_long_prefix_fs, monkeypatch, operation, fail_vectors
     ):
-        fs = s3_long_prefix_fs
-        # Both transfer trees fit, even with account IDs that made the old
-        # account-relative backup lock exceed the S3 key limit.
-        account = "transfer" + uuid.uuid4().hex[:23]
+        fs, prefix = s3_long_prefix_fs
+        account = "t" + uuid.uuid4().hex[:10]
         ctx = RequestContext(user=UserIdentifier(account, "root"), role=Role.ROOT)
         source, target = "viking://s", "viking://t"
         error = RuntimeError("vector write failed")
-        prepare_vector_phase(fs, monkeypatch, operation, error if fail_vectors else None)
+        prepare_vector_phase(fs, monkeypatch, operation)
+        method = "_copy_vector_store_uris" if operation == "cp" else "_update_vector_store_uris"
+
+        async def check_backup_keys(*args, **kwargs):
+            agfs = fs._async_agfs
+            bucket = transfer_backup_account_bucket(account)
+            (job,) = await agfs.ls(bucket)
+            path = f"{bucket}/{job['name']}"
+            (body,) = await agfs.ls(f"{path}/d")
+            body_path = f"{path}/d/{body['name']}"
+            # Tree acquisition uses the exact-style sidecar in the parent.
+            digest = sha1(path.encode()).hexdigest()[:16]
+            lock_path = f"{bucket}/.exact.ovlock.{job['name']}.{digest}"
+            for key in (body_path, lock_path):
+                assert len(f"{prefix}/{key.removeprefix('/local/')}".encode()) <= 1024
+            assert await agfs.read(body_path) == b"old"
+            await agfs.stat(lock_path, bypass_cache=True)
+            if fail_vectors:
+                raise error
+
+        monkeypatch.setattr(fs, method, check_backup_keys)
         kwargs = {"recursive": True} if operation == "cp" else {}
         try:
             await fs.write_file_bytes(f"{source}/f", b"new", ctx=ctx)
@@ -214,6 +239,42 @@ class TestVikingFSBindingS3:
                 assert await fs.read_file_bytes(target_file, ctx=ctx) == b"old"
         finally:
             await fs.rm(root, recursive=True, ctx=ctx)
+
+    async def test_account_deletion_lists_retained_backups_from_other_s3_client(
+        self, viking_fs_binding_s3_instance, s3_writer
+    ):
+        fs = viking_fs_binding_s3_instance
+        reader = fs._async_agfs
+        writer = s3_writer._async_agfs
+        account = f"t{uuid.uuid4().hex[:10]}"
+        bucket = transfer_backup_account_bucket(account)
+        deletion = DeletionService(
+            service=SimpleNamespace(viking_fs=fs), manager=None, service_loop=None
+        )
+
+        async def retain_backup():
+            backup = await reserve_transfer_backup(writer, account, uuid.uuid4().hex)
+            try:
+                body = f"{backup.data_path}/file"
+                await writer.ensure_parent_dirs(body, fs_ctx=backup.fs_ctx())
+                await backup.write_owner(writer, account)
+                await writer.write(body, b"retained original", fs_ctx=backup.fs_ctx())
+            finally:
+                await writer.pathlock_release(backup.lease)
+            return backup.path
+
+        # Cache the first job, then write a second job through another instance.
+        first = await retain_backup()
+        try:
+            assert {entry["name"] for entry in await reader.ls(bucket)} == {first.rsplit("/", 1)[1]}
+            second = await retain_backup()
+            assert {entry["name"] for entry in await reader.ls(bucket)} == {first.rsplit("/", 1)[1]}
+            await deletion._delete_account_files(account)
+            for path in (first, second):
+                with pytest.raises(AGFSNotFoundError):
+                    await writer.stat(path, bypass_cache=True)
+        finally:
+            await writer.rm(bucket, recursive=True)
 
     @pytest.mark.parametrize("operation", ["cp", "mv"])
     @pytest.mark.parametrize("fail_vectors", [False, True])
