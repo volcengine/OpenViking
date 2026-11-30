@@ -64,8 +64,8 @@ KNOWN_EXTENSIONS.update(IGNORE_EXTENSIONS)
 # contains ")" is captured truncated; it then fails the on-disk existence check
 # and is left unchanged (conservative). Such filenames are unsupported.
 _MD_LINK_RE = re.compile(r"(!?)\[([^\]]*)\]\(([^)]+)\)")
-# Splits a link target into its path part and optional "#fragment"/"?query" suffix.
-_MD_FRAGMENT_RE = re.compile(r"^([^#?]*)([#?].*)?$")
+# Keep the original query and fragment spelling while resolving the local path.
+_MD_DESTINATION_RE = re.compile(r"([^#?\r\n]*)(\?[^#\r\n]*)?(#[^\r\n]*)?")
 # Extensions whose targets become directories on ingest (see _rewrite_single_link).
 _MD_DIR_EXTS = {".md", ".markdown", ".mdown", ".mkd"}
 
@@ -1087,46 +1087,40 @@ class MarkdownParser(BaseParser):
     ) -> str:
         """Rewrite one link target; return original `link` if it must not change."""
         raw = link.strip()
-        if (
-            not raw
-            or raw.startswith("#")
-            or raw.startswith("/")
-            or raw.startswith("mailto:")
-            or "://" in raw
-        ):
+        destination = unwrap_link_destination(raw)
+        match = _MD_DESTINATION_RE.fullmatch(destination)
+        if match is None:
             return link
-
-        m = _MD_FRAGMENT_RE.match(raw)
-        if m is None:
+        path_part, query, fragment = match.groups(default="")
+        if not path_part or path_part.startswith(("/", "mailto:")) or "://" in path_part:
             return link
-        path_part = m.group(1)
-        suffix = m.group(2) or ""
-        if not path_part:
-            return link  # pure fragment/query
 
         try:
-            path_for_lookup = unquote(path_part, errors="strict")
+            local_path = unquote(path_part, errors="strict")
         except UnicodeDecodeError:
-            path_for_lookup = path_part
-        if (
-            path_for_lookup.startswith("/")
-            or os.path.splitext(path_for_lookup)[1].lower() not in _MD_DIR_EXTS
-        ):
-            path_for_lookup = path_part
-        target_disk = os.path.normpath(os.path.join(src_dir, path_for_lookup))
-        if not os.path.exists(target_disk):
             return link
+        if os.path.isabs(local_path):
+            return link
+
+        target_disk = os.path.normpath(os.path.join(src_dir, local_path))
         try:
-            if os.path.commonpath([import_root_abs, target_disk]) != import_root_abs:
+            import_root = os.path.realpath(import_root_abs)
+            if os.path.commonpath([import_root, os.path.realpath(target_disk)]) != import_root:
                 return link
         except ValueError:
             return link  # different drives, etc.
+        if not os.path.exists(target_disk):
+            return link
 
         def _to_rel(new_disk: str, keep_suffix: bool) -> str:
-            r = os.path.relpath(new_disk, source_new_dir).replace(os.sep, "/")
-            if path_for_lookup != path_part:
-                r = quote(r, safe="/")
-            return (r + suffix) if keep_suffix else (r if r.endswith("/") else r + "/")
+            relative = os.path.relpath(new_disk, source_new_dir).replace(os.sep, "/")
+            if local_path != path_part:
+                relative = quote(relative, safe="/")
+            if keep_suffix:
+                relative += query + fragment
+            elif not relative.endswith("/"):
+                relative += "/"
+            return f"<{relative}>" if destination != raw else relative
 
         ext = os.path.splitext(target_disk)[1].lower()
         if ext not in _MD_DIR_EXTS:
@@ -1147,10 +1141,10 @@ class MarkdownParser(BaseParser):
         target_parent = os.path.dirname(target_disk)
         landing, landing_is_dir = self._doc_landing(layout)
 
-        if suffix:
+        if query or fragment:
             # A) #anchor uniquely located in a real section → point at that section file.
-            if suffix.startswith("#"):
-                anchor = unquote(suffix[1:])
+            if fragment:
+                anchor = unquote(fragment[1:])
                 hits = [
                     rel
                     for rel, text in layout.items()
