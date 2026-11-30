@@ -665,6 +665,8 @@ For local output, replace the `kafka` object in the example with this `file_log`
 {
   "file_log": {
     "path": "/var/log/metric_logs/metric.log",
+    "directory_mode": "0700",
+    "file_mode": "0600",
     "rotation_interval_hours": 1,
     "backup_count": 168
   }
@@ -673,6 +675,23 @@ For local output, replace the `kafka` object in the example with this `file_log`
 
 Each line contains one JSON event. Point your log collector at the active file and
 its rotated copies. Restart OpenViking after updating the reporting configuration.
+
+On POSIX systems, new log directories, including missing intermediate directories,
+default to `0700`, and log files default to `0600`. File permissions are restricted
+at creation, including after rotation or another worker reopening the active file.
+Reopening an existing active log also restricts its permissions. The reporter does
+not change the process-wide umask; the deployment's umask can further restrict new
+directory permissions.
+
+The default permits the service user and appropriately privileged collectors to
+read events. For a collector running as a separate user, provision a dedicated log
+group and directory shared with the service, then explicitly set `directory_mode`
+to `"0750"` and `file_mode` to `"0640"`. Set the directory's setgid bit so newly
+rotated files inherit that group. Files only allow `0600` or `0640`; directories
+only allow `0700` or `0750`, preventing access by other local users. Existing parent
+directories are not chmod-ed automatically, to avoid changing shared directories.
+When upgrading, check existing directories and historical rotated files separately.
+On Windows, configure the deployment's ACLs to restrict access.
 
 ## Related Documentation
 

@@ -2,6 +2,11 @@
 
 import asyncio
 import json
+import os
+import stat
+import subprocess
+import sys
+from pathlib import Path
 from queue import Full
 from threading import Event
 from types import SimpleNamespace
@@ -102,6 +107,154 @@ def test_file_reporting_rollover_preserves_all_events(tmp_path):
         for line in file.read_text().splitlines()
     ]
     assert sorted(ids) == ["after", "before"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
+@pytest.mark.parametrize("mask", [0o022, 0o000])
+@pytest.mark.parametrize(
+    ("settings", "directory_mode", "file_mode"),
+    [
+        ({}, 0o700, 0o600),
+        ({"directory_mode": "0750", "file_mode": "0640"}, 0o750, 0o640),
+    ],
+)
+def test_file_reporting_permissions_at_creation_and_rollover(
+    tmp_path, mask, settings, directory_mode, file_mode
+):
+    # Isolate umask from pytest and any writer threads in the parent process.
+    script = """
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+from openviking.observability.reporting.file_reporter import FileEventReporter
+
+path = Path(sys.argv[1])
+mask, directory_mode, file_mode = map(int, sys.argv[2:5])
+settings = json.loads(sys.argv[5])
+os.umask(mask)
+original_fchmod = os.fchmod
+created_modes = []
+
+def check_creation_mode(descriptor, mode):
+    actual = stat.S_IMODE(os.fstat(descriptor).st_mode)
+    assert actual == file_mode & ~mask, (actual, file_mode, mask)
+    created_modes.append(actual)
+    original_fchmod(descriptor, mode)
+
+os.fchmod = check_creation_mode
+reporter = FileEventReporter({"file_log": {"path": str(path), **settings}})
+try:
+    assert reporter.report({"event_id": "before"})
+    reporter.flush()
+    assert stat.S_IMODE(path.stat().st_mode) == file_mode
+    reporter._handler.rolloverAt = 0
+    assert reporter.report({"event_id": "after"})
+finally:
+    reporter.close()
+
+logs = sorted(path.parent.glob("metric.log*"))
+assert len(logs) == 2
+assert len(created_modes) >= 2
+assert all(stat.S_IMODE(p.stat().st_mode) == file_mode for p in logs)
+assert stat.S_IMODE(path.parent.stat().st_mode) == directory_mode & ~mask
+assert stat.S_IMODE(path.parent.parent.stat().st_mode) == directory_mode & ~mask
+assert stat.S_IMODE((path.parent / ".metric.log.lock").stat().st_mode) == 0o600
+assert sorted(json.loads(line)["event_id"] for p in logs for line in p.read_text().splitlines()) == ["after", "before"]
+assert os.umask(mask) == mask
+"""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            script,
+            str(tmp_path / "new" / "nested" / "metric.log"),
+            str(mask),
+            str(directory_mode),
+            str(file_mode),
+            json.dumps(settings),
+        ],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
+def test_file_reporting_restricts_existing_log_without_changing_shared_parent(tmp_path):
+    tmp_path.chmod(0o755)
+    path = tmp_path / "metric.log"
+    path.write_text('{"event_id":"existing"}\n')
+    path.chmod(0o644)
+    reporter = FileEventReporter({"file_log": {"path": str(path)}})
+    try:
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        assert reporter.report({"event_id": "appended"})
+    finally:
+        reporter.close()
+    assert stat.S_IMODE(tmp_path.stat().st_mode) == 0o755
+    assert [json.loads(line)["event_id"] for line in path.read_text().splitlines()] == [
+        "existing",
+        "appended",
+    ]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
+def test_file_reporting_keeps_permissions_after_another_writer_rotates(tmp_path):
+    path = tmp_path / "metric.log"
+    first = FileEventReporter({"file_log": {"path": str(path)}})
+    second = FileEventReporter({"file_log": {"path": str(path)}})
+    try:
+        for reporter, event_id in [(first, "first_before"), (second, "second_before")]:
+            assert reporter.report({"event_id": event_id})
+            reporter.flush()
+        first._handler.rolloverAt = 0
+        for reporter, event_id in [(first, "first_after"), (second, "second_after")]:
+            assert reporter.report({"event_id": event_id})
+            reporter.flush()
+    finally:
+        first.close()
+        second.close()
+    logs = list(tmp_path.glob("metric.log*"))
+    assert len(logs) == 2
+    assert all(stat.S_IMODE(log.stat().st_mode) == 0o600 for log in logs)
+    assert sorted(
+        json.loads(line)["event_id"] for log in logs for line in log.read_text().splitlines()
+    ) == ["first_after", "first_before", "second_after", "second_before"]
+
+
+@pytest.mark.skipif(not hasattr(os, "O_NOFOLLOW"), reason="O_NOFOLLOW unavailable")
+def test_file_reporting_does_not_follow_a_log_file_symlink(tmp_path):
+    target = tmp_path / "other.log"
+    target.write_text("unrelated data")
+    target.chmod(0o644)
+    path = tmp_path / "metric.log"
+    path.symlink_to(target)
+    with pytest.raises(OSError):
+        FileEventReporter({"file_log": {"path": str(path)}})
+    assert target.read_text() == "unrelated data"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o644
+
+
+@pytest.mark.parametrize(
+    ("setting", "mode"),
+    [
+        ("file_mode", "0644"),
+        ("file_mode", "0666"),
+        ("file_mode", "invalid"),
+        ("file_mode", True),
+        ("directory_mode", "0755"),
+        ("directory_mode", "0777"),
+    ],
+)
+def test_file_reporting_rejects_permissions_for_other_users(tmp_path, setting, mode):
+    path = tmp_path / "not_created" / "metric.log"
+    with pytest.raises(ValueError, match=setting):
+        FileEventReporter({"file_log": {"path": str(path), setting: mode}})
+    assert not path.parent.exists()
 
 
 def test_file_reporting_exposes_write_failure(tmp_path, monkeypatch):
