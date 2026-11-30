@@ -784,13 +784,9 @@ async def vectorize_file(
                 or (content_type is None and is_text_file(file_name))
             )
         ):
-            from openviking.storage.viking_vector_index_backend import (
-                VIKINGDB_CONTENT_MAX_SIZE,
-            )
-
             embedding_msg.context_data["_materialized_content"] = _coerce_text_file_content(
                 file_content
-            )[:VIKINGDB_CONTENT_MAX_SIZE]
+            )
         _apply_planned_field_patch(embedding_msg, field_patch)
         enqueued = await submit(embedding_msg)
         if not enqueued:

@@ -1029,6 +1029,77 @@ async def test_vectorize_file_bounds_content_before_enqueue(monkeypatch, content
 
 
 @pytest.mark.asyncio
+async def test_fulltext_source_is_preserved_until_backend_budget_validation(monkeypatch):
+    from openviking.storage.collection_schemas import TextEmbeddingHandler
+    from openviking.storage.viking_vector_index_backend import (
+        VIKINGDB_CONTENT_MAX_SIZE,
+        _SingleAccountBackend,
+    )
+    from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig
+
+    original = "中文" * (VIKINGDB_CONTENT_MAX_SIZE + 17)
+    queue = DummyQueue()
+    fs = DummyFS(original)
+    monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
+    monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: fs)
+    monkeypatch.setattr(
+        embedding_utils,
+        "get_openviking_config",
+        lambda: types.SimpleNamespace(
+            embedding=types.SimpleNamespace(text_source="summary_first", max_input_tokens=1000)
+        ),
+    )
+    ctx = DummyReq()
+    assert await embedding_utils.vectorize_file(
+        file_path="viking://user/default/resources/test.md",
+        summary_dict={"name": "test.md", "summary": "short embedding summary"},
+        parent_uri="viking://user/default/resources",
+        ctx=ctx,
+        file_content=original.encode("utf-8"),
+        materialize_content=True,
+    )
+    msg = queue.items[0]
+    assert msg.message == "short embedding summary"
+    assert msg.context_data["_materialized_content"] == original
+    content = await TextEmbeddingHandler._materialize_content(msg, ctx, trim=False)
+    assert content == original
+
+    writes = []
+
+    def prepare_content_for_write(value):
+        # Stand in for the remote adapter's supported per-field byte budget.
+        if len(value.encode("utf-8")) > 65535:
+            raise ValueError("full-text content exceeds 65535 bytes")
+        return value
+
+    adapter = types.SimpleNamespace(
+        mode="bytedviking",
+        USE_CONTENT_FIELD=True,
+        prepare_content_for_write=prepare_content_for_write,
+        get_collection=lambda: types.SimpleNamespace(
+            get_meta_data=lambda: {
+                "Fields": [{"FieldName": name} for name in ("id", "content", "account_id")]
+            }
+        ),
+        upsert=lambda data: writes.append(data) or [data["id"]],
+    )
+    backend = _SingleAccountBackend(
+        VectorDBBackendConfig(backend="local", dimension=2), "default", adapter
+    )
+    with pytest.raises(ValueError, match="65535"):
+        await backend.upsert({"id": "record", "content": content})
+    assert writes == []
+
+    # The legacy backend keeps its established truncation at the final write.
+    adapter.mode = "volcengine"
+    legacy = _SingleAccountBackend(
+        VectorDBBackendConfig(backend="local", dimension=2), "default", adapter
+    )
+    assert await legacy.upsert({"id": "record", "content": content}) == "record"
+    assert writes[0]["content"] == original[:VIKINGDB_CONTENT_MAX_SIZE]
+
+
+@pytest.mark.asyncio
 async def test_index_resource_skips_session_namespace(monkeypatch):
     queue = DummyQueue()
     monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
