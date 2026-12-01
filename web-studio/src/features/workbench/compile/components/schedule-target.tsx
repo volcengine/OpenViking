@@ -36,10 +36,6 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 const SCHEDULE_TIME_ZONE = 'Asia/Shanghai'
-const parseTime = (value: string | null | undefined) => {
-  const time = value ? new Date(value) : null
-  return time && !Number.isNaN(time.getTime()) ? time : null
-}
 type ConfigPage = Awaited<ReturnType<typeof fetchCompileConfigs>>
 
 export function CompileScheduleTarget({
@@ -49,6 +45,7 @@ export function CompileScheduleTarget({
 }) {
   const { t, i18n } = useTranslation('compile')
   const { identityScopeKey } = useAppConnection()
+  const configId = target.compile_name ?? target.to
   const client = useQueryClient()
   const navigate = useNavigate()
   const switchId = useId()
@@ -60,19 +57,17 @@ export function CompileScheduleTarget({
       // Read fresh source/Skill settings so a list action cannot restore stale ones.
       const controller = new AbortController()
       pendingRead.current = controller
-      const config = await fetchCompileConfig(
-        target.compile_name,
-        controller.signal,
-      )
+      const config = await fetchCompileConfig(configId, controller.signal)
       // The active connection may have changed while reading the configuration.
       controller.signal.throwIfAborted()
       return updateCompileConfig({
-        compile_name: target.compile_name,
+        ...(config.compile_name
+          ? { compile_name: config.compile_name, args: config.args }
+          : {}),
+        to: target.to,
         from: config.from,
         skill: config.skill,
         instruction: config.instruction,
-        // Updates replace args, so carry the saved ones forward.
-        args: config.args,
         auto_update: schedule !== null,
         update_schedule: schedule,
       })
@@ -87,8 +82,8 @@ export function CompileScheduleTarget({
             ...data,
             pages: data.pages.map((page) => ({
               ...page,
-              configs: page.configs.map((item) =>
-                item.compile_name === target.compile_name
+              targets: page.targets.map((item) =>
+                (item.compile_name ?? item.to) === configId
                   ? { ...item, ...config }
                   : item,
               ),
@@ -102,7 +97,7 @@ export function CompileScheduleTarget({
       await Promise.all([
         client.invalidateQueries({ queryKey: listKey }),
         client.invalidateQueries({
-          queryKey: ['compile-config', identityScopeKey, target.compile_name],
+          queryKey: ['compile-config', identityScopeKey, configId],
           refetchType: 'none',
         }),
       ])
@@ -116,11 +111,11 @@ export function CompileScheduleTarget({
   const time = schedule
     ? `${String(schedule.hour).padStart(2, '0')}:${String(schedule.minute).padStart(2, '0')}`
     : ''
-  const nextRun = parseTime(target.next_triggered_slot)
+  const nextRun = target.next_run_at ? new Date(target.next_run_at) : null
+  const validNextRun =
+    target.auto_update && nextRun && !Number.isNaN(nextRun.getTime())
   const lastRun =
-    target.last_run_time == null
-      ? null
-      : new Date(target.last_run_time * 1000)
+    target.last_run_time == null ? null : new Date(target.last_run_time * 1000)
   const formatTime = (value: Date) =>
     value.toLocaleString(i18n.language, { timeZone: SCHEDULE_TIME_ZONE })
 
@@ -130,23 +125,25 @@ export function CompileScheduleTarget({
       aria-busy={mutation.isPending}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 space-y-1">
-          <h2 className="break-words text-sm font-medium [overflow-wrap:anywhere]">
-            {target.compile_name}
-          </h2>
-          <p className="break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">
-            <ContextLink uri={target.to}>{target.to}</ContextLink>
-          </p>
-        </div>
+        <h2 className="min-w-0 flex-1 break-words text-sm font-medium [overflow-wrap:anywhere]">
+          <ContextLink uri={target.to}>{target.to}</ContextLink>
+          {target.compile_name && (
+            <span className="block text-xs text-muted-foreground">
+              {target.compile_name}
+            </span>
+          )}
+        </h2>
         <Button
           variant="ghost"
           size="sm"
           disabled={mutation.isPending}
-          aria-label={`${t('schedule.edit')}: ${target.compile_name}`}
+          aria-label={`${t('schedule.edit')}: ${configId}`}
           onClick={() =>
             void navigate({
               to: '/compile/new',
-              search: { name: target.compile_name },
+              search: target.compile_name
+                ? { compileName: target.compile_name }
+                : { target: target.to },
             })
           }
         >
@@ -156,11 +153,11 @@ export function CompileScheduleTarget({
       <div className="flex flex-wrap items-center gap-3">
         <label htmlFor={switchId} className="text-sm font-medium">
           {t('schedule.autoUpdate')}
-          <span className="sr-only">{`: ${target.compile_name}`}</span>
+          <span className="sr-only">{`: ${configId}`}</span>
         </label>
         <Switch
           id={switchId}
-          aria-label={`${t('schedule.autoUpdate')}: ${target.compile_name}`}
+          aria-label={`${t('schedule.autoUpdate')}: ${configId}`}
           checked={target.auto_update}
           disabled={mutation.isPending}
           onCheckedChange={(checked) => {
@@ -205,7 +202,7 @@ export function CompileScheduleTarget({
               size="sm"
               className="h-auto px-1 py-0.5 text-xs text-muted-foreground"
               disabled={mutation.isPending}
-              aria-label={`${t(target.auto_update ? 'schedule.adjust' : 'schedule.setUp')}: ${target.compile_name}`}
+              aria-label={`${t(target.auto_update ? 'schedule.adjust' : 'schedule.setUp')}: ${configId}`}
               onClick={openEditor}
             >
               <PencilIcon className="size-3" />
@@ -218,7 +215,7 @@ export function CompileScheduleTarget({
             {t('schedule.nextRun')}
           </dt>
           <dd>
-            {nextRun && target.auto_update ? (
+            {validNextRun ? (
               <time dateTime={nextRun.toISOString()}>
                 {formatTime(nextRun)}
               </time>
@@ -227,20 +224,30 @@ export function CompileScheduleTarget({
             )}
           </dd>
         </div>
-        <div className="space-y-1">
-          <dt className="text-xs text-muted-foreground">
-            {t('schedule.lastRun')}
-          </dt>
-          <dd>
-            {lastRun ? (
-              <time dateTime={lastRun.toISOString()}>
-                {formatTime(lastRun)}
-              </time>
-            ) : (
-              t('schedule.neverRun')
-            )}
-          </dd>
-        </div>
+        {target.last_run_time !== undefined && (
+          <div className="space-y-1">
+            <dt className="text-xs text-muted-foreground">
+              {t('schedule.lastRun')}
+            </dt>
+            <dd>
+              {lastRun && !Number.isNaN(lastRun.getTime()) ? (
+                <time dateTime={lastRun.toISOString()}>
+                  {formatTime(lastRun)}
+                </time>
+              ) : (
+                t('schedule.neverRun')
+              )}
+            </dd>
+          </div>
+        )}
+        {target.running !== undefined && (
+          <div className="space-y-1">
+            <dt className="text-xs text-muted-foreground">
+              {t('schedule.execution')}
+            </dt>
+            <dd>{t(target.running ? 'schedule.running' : 'schedule.idle')}</dd>
+          </div>
+        )}
       </dl>
       {!editing && mutation.isError && (
         <CompileError
@@ -283,9 +290,10 @@ function ScheduleDialog({
   const { identityScopeKey } = useAppConnection()
   const [schedule, setSchedule] = useState<UpdateSchedule>(defaultSchedule)
   const [filled, setFilled] = useState(false)
+  const configId = target.compile_name ?? target.to
   const config = useQuery({
-    queryKey: ['compile-config', identityScopeKey, target.compile_name],
-    queryFn: ({ signal }) => fetchCompileConfig(target.compile_name, signal),
+    queryKey: ['compile-config', identityScopeKey, configId],
+    queryFn: ({ signal }) => fetchCompileConfig(configId, signal),
     staleTime: 0,
   })
   useEffect(() => {
@@ -307,7 +315,7 @@ function ScheduleDialog({
             {t(target.auto_update ? 'schedule.adjust' : 'schedule.turnOn')}
           </DialogTitle>
           <DialogDescription className="break-all">
-            {target.compile_name}
+            {target.compile_name ?? target.to}
           </DialogDescription>
         </DialogHeader>
         <form

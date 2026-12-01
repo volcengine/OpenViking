@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   BUILTIN_SKILLS_ROOT,
-  createCompileConfig,
+  createCompile,
   fetchCompileConfig,
   fetchCompileConfigs,
   fetchCompileSkills,
-  isCompileName,
+  saveCompileSchedule,
   updateCompileConfig,
   fetchCompileTask,
   fetchCompileTasks,
@@ -40,46 +40,47 @@ beforeEach(() => {
 })
 
 describe('Compile scheduling APIs', () => {
-  it('creates a named configuration without executing it', async () => {
-    clientMocks.post.mockResolvedValueOnce({ compile_name: '每日_wiki' })
-    const body = {
-      compile_name: '每日_wiki',
-      from: ['viking://resources/source'],
+  it('accepts a saved configuration without inventing a task ID', async () => {
+    const config = {
       to: 'viking://resources/wiki',
-      skill: 'viking://agent/skills/wiki',
-      args: {
-        auto_update: true,
-        update_schedule: { frequency: 'daily' as const, hour: 9, minute: 0 },
-      },
+      auto_update: true,
+      next_run_at: '2026-11-03T09:00:00+08:00',
     }
-    await expect(createCompileConfig(body)).resolves.toEqual({
-      compile_name: '每日_wiki',
-    })
-    expect(clientMocks.post).toHaveBeenLastCalledWith({
-      url: '/api/v1/compile/create',
-      body,
-    })
+    clientMocks.post.mockResolvedValueOnce(config)
+    const result = await createCompile(
+      {
+        from: ['viking://resources/source'],
+        to: config.to,
+        skill: 'viking://agent/skills/wiki',
+        args: { auto_update: true },
+      },
+      'schedule-save-key',
+    )
+    expect(result).toEqual(config)
+    expect(result).not.toHaveProperty('task_id')
   })
 
-  it('addresses configurations by compile_name and passes cursors unchanged', async () => {
-    const cursor = 'team-wiki_2'
+  it('passes target cursors and URI query values without changing them', async () => {
+    const cursor = 'viking://resources/a folder?value=1'
+    clientMocks.get.mockResolvedValueOnce({ targets: [], next_cursor: null })
+    clientMocks.get.mockResolvedValueOnce({ to: cursor })
+    clientMocks.post.mockResolvedValueOnce({ to: cursor })
     await fetchCompileConfigs(cursor)
     expect(clientMocks.get).toHaveBeenLastCalledWith({
       url: '/api/v1/compile/configs',
       signal: undefined,
       query: { limit: 30, cursor },
     })
-    await fetchCompileConfig('团队 wiki?')
+    await fetchCompileConfig(cursor)
     expect(clientMocks.get).toHaveBeenLastCalledWith({
       url: '/api/v1/compile/config',
       signal: undefined,
-      query: { compile_name: '团队 wiki?' },
+      query: { to: cursor },
     })
     const body = {
-      compile_name: 'team-wiki',
+      to: cursor,
       from: ['viking://resources/source'],
       skill: 'viking://agent/skills/wiki',
-      args: { mode_hint: 'summary' },
       auto_update: false,
       update_schedule: null,
     }
@@ -90,17 +91,75 @@ describe('Compile scheduling APIs', () => {
     })
   })
 
-  it.each([
-    ['team-wiki_2', true],
-    ['每日编译', true],
-    ['-leading', false],
-    ['has space', false],
-    ['a'.repeat(64), true],
-    ['a'.repeat(65), false],
-    ['汉'.repeat(32), true],
-    ['汉'.repeat(33), false],
-  ])('validates compile name %s', (name, valid) => {
-    expect(isCompileName(name)).toBe(valid)
+  it('creates a named configuration without executing it on a server with an empty new catalog', async () => {
+    const signal = new AbortController().signal
+    const body = {
+      from: ['viking://resources/source'],
+      to: 'viking://resources/wiki',
+      skill: 'viking://agent/skills/wiki',
+      args: {
+        auto_update: true,
+        update_schedule: { frequency: 'daily', hour: 8, minute: 30 },
+      },
+    }
+    clientMocks.get.mockResolvedValueOnce({ configs: [], next_cursor: null })
+    clientMocks.post.mockResolvedValueOnce({ compile_name: 'wiki-plan' })
+
+    await expect(
+      saveCompileSchedule(body, 'wiki-plan', 'unused-on-new-server', signal),
+    ).resolves.toEqual({ compile_name: 'wiki-plan' })
+    expect(clientMocks.post).toHaveBeenCalledExactlyOnceWith({
+      url: '/api/v1/compile/create',
+      body: { ...body, compile_name: 'wiki-plan' },
+      signal,
+    })
+  })
+
+  it('uses the legacy plan endpoint when the catalog returns targets', async () => {
+    const body = {
+      from: ['viking://resources/source'],
+      to: 'viking://resources/wiki',
+      skill: 'viking://agent/skills/wiki',
+      args: { auto_update: true },
+    }
+    clientMocks.get.mockResolvedValueOnce({ targets: [], next_cursor: null })
+    clientMocks.post.mockResolvedValueOnce({ to: body.to })
+
+    await saveCompileSchedule(
+      body,
+      'wiki-plan',
+      'legacy-plan-key',
+      new AbortController().signal,
+    )
+    expect(clientMocks.post).toHaveBeenCalledExactlyOnceWith({
+      url: '/api/v1/compile',
+      body,
+      headers: { 'Idempotency-Key': 'legacy-plan-key' },
+    })
+  })
+
+  it('reads a named config and normalizes the next scheduled slot', async () => {
+    const config = {
+      compile_name: 'wiki-plan',
+      to: 'viking://resources/wiki',
+      next_triggered_slot: '2026-11-20T08:30:00+08:00',
+    }
+    clientMocks.get.mockResolvedValueOnce({
+      configs: [config],
+      next_cursor: null,
+    })
+    clientMocks.get.mockResolvedValueOnce(config)
+
+    const catalog = await fetchCompileConfigs()
+    expect(catalog.targets[0].next_run_at).toBe(config.next_triggered_slot)
+    await expect(fetchCompileConfig('wiki-plan')).resolves.toMatchObject({
+      next_run_at: config.next_triggered_slot,
+    })
+    expect(clientMocks.get).toHaveBeenLastCalledWith({
+      url: '/api/v1/compile/config',
+      signal: undefined,
+      query: { compile_name: 'wiki-plan' },
+    })
   })
 })
 
