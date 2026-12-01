@@ -1081,6 +1081,7 @@ impl FilesystemPathLockProvider {
         source: Option<&str>,
         now: u128,
         stale_before: u128,
+        acquisition_started_at: Instant,
     ) -> PathLockResult<()> {
         let mut first_error = None;
         for acquisition in acquisitions.iter().rev() {
@@ -1099,7 +1100,7 @@ impl FilesystemPathLockProvider {
                         owner,
                         holder,
                         restored,
-                        stale_before,
+                        stale_before.saturating_add(acquisition_started_at.elapsed().as_nanos()),
                     )
                     .await
                 }
@@ -1397,7 +1398,15 @@ impl PathLockProvider for FilesystemPathLockProvider {
         };
         if let Err(error) = result {
             if let Err(rollback_error) = self
-                .rollback_holders(&acquisitions, owner, holder, source, now, stale_before)
+                .rollback_holders(
+                    &acquisitions,
+                    owner,
+                    holder,
+                    source,
+                    now,
+                    stale_before,
+                    acquisition_started_at,
+                )
                 .await
             {
                 return Err(PathLockError::Internal(format!(
