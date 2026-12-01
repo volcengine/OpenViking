@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { checkDws, DWS_ALL_GROUPS, DWS_EVENT, DwsSubscription, markdownForDws, sendDws } from '../src/dingtalk/dws.mjs';
-import { chatId, normalizeDwsMessage, normalizeMessage, parseMessageTarget } from '../src/dingtalk/events.mjs';
+import { chatId, messageId, normalizeDwsMessage, normalizeMessage, parseMessageTarget } from '../src/dingtalk/events.mjs';
 import { DingTalkGate } from '../src/dingtalk/gate.mjs';
 import { parsePolicy } from '../src/dingtalk/policy.mjs';
 import { DingTalkClient } from '../src/dingtalk/client.mjs';
@@ -24,6 +24,54 @@ const fixture = {
   sender_open_dingtalk_id: 'sender-open-id', sender: 'member', content: '@Robot hello',
   event_time: 1_795_593_200_000,
 };
+
+test('DWS file and its quoted request preserve the exact file message ID', () => {
+  const content = '[文件] paper.pdf fileId: paper-resource';
+  const file = normalizeDwsMessage({ ...fixture, content }, { group, tenantId: config.tenantId });
+  assert.equal(file.message.type, 'file');
+  assert.deepEqual(file.content.attachments, [{ id: 'paper-resource', type: 'file', name: 'paper.pdf' }]);
+  const followUp = normalizeDwsMessage({ ...fixture, message_id: 'request', content: 'Summarize',
+    quoted_message: { conversation_id: group, message_id: fixture.message_id, content },
+  }, { group, tenantId: config.tenantId });
+  assert.equal(followUp.message.parent_id, file.message.id);
+  assert.ok(followUp.content.text.includes(`Quoted [file name="paper.pdf" msg=${file.message.id}]`));
+});
+
+test('DWS downloads same-name attachments by message ID through the media operation', async t => {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dws-media-test-'));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  let downloaded = 0;
+  const client = new DingTalkClient({ tempDir }, { async run(bin, args, options) {
+    const id = args[args.indexOf('--msg-ids') + 1];
+    const messages = id === 'missing' ? [] : [{ messageId: id, conversationId: id === 'foreign' ? 'other' : group,
+      resourceRefs: [{ resourceIdType: 'fileId', resourceId: id, name: 'same.pdf' }] }];
+    if (!args.includes('--download-resources')) return { code: 0, stdout: JSON.stringify({ messages }) };
+    downloaded += 1;
+    if (id === 'failed') return { code: 0, stdout: JSON.stringify({ messages, resourceDownloads: { ok: false } }) };
+    const localPath = 'files/same.pdf';
+    await mkdir(path.join(options.cwd, 'files'));
+    await writeFile(path.join(options.cwd, localPath), id);
+    return { code: 0, stdout: JSON.stringify({ messages, resourceDownloads: { ok: true,
+      downloads: [{ localPath, resourceId: id, messageId: id === 'first' ? '' : id, sizeBytes: id.length }],
+    } }) };
+  } });
+  client.policy = parsePolicy({ dws: config, groups: { [group]: { channel: 'dws', strategy: 'ambient' } } });
+  const media = id => invokeOperation(client, 'message.media', { message_id: messageId(group, id) });
+  for (const [id, error] of [['missing', /not found/], ['foreign', /another group/]]) {
+    await assert.rejects(media(id), error);
+  }
+  assert.equal(downloaded, 0);
+  await assert.rejects(media('failed'), /download failed/);
+  const paths = [];
+  for (const id of ['first', 'second', 'first']) {
+    const { media: [file] } = await media(id);
+    assert.equal(file.name, 'same.pdf');
+    assert.equal(file.mime_type, 'application/pdf');
+    assert.equal(await readFile(file.path, 'utf8'), id);
+    paths.push(file.path);
+  }
+  assert.equal(new Set(paths).size, 3);
+});
 
 test('DingTalk read queries use the configured profile and DWS group policy', async () => {
   const calls = [];

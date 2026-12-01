@@ -37,7 +37,7 @@ const MANIFESTS = Object.freeze({
       'message.send': { content: ['markdown'] },
       'message.reply': { content: ['markdown'] },
     },
-    queries: ['chat.list', 'chat.messages', 'message.search', 'chat.members.list'],
+    queries: ['chat.list', 'chat.messages', 'message.search', 'chat.members.list', 'message.media'],
     auth_schema: EMPTY_SCHEMA, config_schema: EMPTY_SCHEMA,
   }),
   qq: connectorManifest({

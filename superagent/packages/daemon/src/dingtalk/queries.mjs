@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { chatId, messageId, parseChatId } from './events.mjs';
+import { chatId, dwsFileAttachment, dwsFileLabel, messageId, parseChatId } from './events.mjs';
 
 export function dwsQueryGroup(policy, id) {
   if (!id) throw new Error('DingTalk DWS queries require chat_id');
@@ -25,19 +25,27 @@ export function dwsChatPage(page, policy, query, limit) {
 
 export function dwsHistoryPage(page, group, tenantId) {
   const id = chatId(group);
-  const messages = page.messages.filter(message => {
+  const messages = page.messages.flatMap(message => {
     if (message.conversationId !== group) throw new Error('DingTalk DWS returned a message outside the requested group');
-    return typeof message.text === 'string' && message.text.length > 0;
-  }).map(message => ({
-    message_id: messageId(group, message.messageId),
-    chat_id: id,
-    tenant_key: tenantId,
-    conversation: { id, type: 'group', tenant_id: tenantId },
-    create_time: message.createTime,
-    msg_type: 'text',
-    sender: { id: message.senderId ?? null, name: message.sender ?? null, type: 'unknown' },
-    content: message.text,
-  }));
+    const fallback = dwsFileAttachment(message.text);
+    const listed = (message.resourceRefs ?? []).filter(ref => ref.resourceIdType === 'fileId')
+      .map(ref => ({ id: ref.resourceId, type: 'file', name: ref.name }));
+    const attachments = listed.length ? listed : fallback ? [fallback] : [];
+    const text = typeof message.text === 'string' && !fallback ? message.text : '';
+    if (!text && !attachments.length) return [];
+    const message_id = messageId(group, message.messageId);
+    return [{
+      message_id,
+      chat_id: id,
+      tenant_key: tenantId,
+      conversation: { id, type: 'group', tenant_id: tenantId },
+      create_time: message.createTime,
+      msg_type: attachments.length ? 'file' : 'text',
+      sender: { id: message.senderId ?? null, name: message.sender ?? null, type: 'unknown' },
+      content: [text, ...attachments.map(file => dwsFileLabel(file, message_id))].filter(Boolean).join('\n'),
+      ...(attachments.length ? { attachments } : {}),
+    }];
+  });
   return { chat_id: id, messages, has_more: incomplete(page) };
 }
 

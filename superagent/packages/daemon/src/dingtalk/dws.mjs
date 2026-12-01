@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { once } from 'node:events';
+import { lstat, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import { spawn } from '../platform/index.mjs';
 import { sanitizeNonArkChildEnv, terminateProcessTree } from '../process-utils.mjs';
 import { safeError } from '../logger.mjs';
+import { preparePrivateDirectory } from '../private-temp.mjs';
 
 export const DWS_EVENT = 'user_im_message_receive_group';
 export const DWS_ALL_GROUPS = 'user_im_message_receive_group_all';
@@ -24,10 +26,10 @@ function dwsEnv({ configDir }) {
   return env;
 }
 
-export async function queryDws(registry, { cliBin, profile, configDir }, args, timeoutMs) {
+export async function queryDws(registry, { cliBin, profile, configDir }, args, timeoutMs, cwd) {
   const { code, stdout, timedOut } = await registry.run(cliBin,
     ['--profile', profile, 'chat', ...args, '--format', 'json'],
-    { timeoutMs, env: dwsEnv({ configDir }) });
+    { timeoutMs, cwd, env: dwsEnv({ configDir }) });
   if (timedOut) throw new Error('DingTalk DWS query timed out');
   if (code !== 0) throw new Error(`DingTalk DWS query failed (exit ${code})`);
   let page;
@@ -38,6 +40,58 @@ export async function queryDws(registry, { cliBin, profile, configDir }, args, t
   }
   if (page.error || page.success === false) throw new Error('DingTalk DWS query failed');
   return page;
+}
+
+function dwsMediaMessage(page, group, message) {
+  const found = page.messages?.find(item => item.messageId === message);
+  if (!found) throw new Error('DingTalk attachment message was not found');
+  if (found.conversationId !== group) throw new Error('DingTalk attachment belongs to another group');
+  return found;
+}
+
+export async function downloadDwsMedia(registry, config, { group, message, tempDir, timeoutMs }) {
+  const args = ['+messages-mget', '--msg-ids', message, '--no-reactions', '--no-threads'];
+  const deadline = Date.now() + timeoutMs;
+  // The lookup has no group selector. Check the message before downloading.
+  const lookup = dwsMediaMessage(await queryDws(registry, config, args, timeoutMs), group, message);
+  const ids = new Set((lookup.resourceRefs ?? []).filter(ref => ref.resourceIdType === 'fileId')
+    .map(ref => ref.resourceId));
+  if (!ids.size) throw new Error('DingTalk message has no downloadable file');
+  const root = preparePrivateDirectory(tempDir);
+  const directory = await mkdtemp(path.join(preparePrivateDirectory(path.join(root, 'dingtalk-media')), 'download-'));
+  try {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new Error('DingTalk DWS download timed out before download started');
+    const page = await queryDws(registry, config, [...args, '--download-resources', '--output-dir', './files'],
+      remaining, directory);
+    dwsMediaMessage(page, group, message);
+    const ledger = page.resourceDownloads;
+    if (!ledger?.ok || ledger.failedCount || ledger.partial) throw new Error('DingTalk DWS attachment download failed');
+    const media = [];
+    const output = await realpath(path.join(directory, 'files'));
+    for (const entry of ledger.downloads) {
+      // DWS may omit the ledger message ID for a fileId. The resource still
+      // has to match the refs from the verified message lookup.
+      if (entry.messageId && entry.messageId !== message) {
+        throw new Error('DingTalk download returned a resource from another message');
+      }
+      if (!ids.delete(entry.resourceId)) continue;
+      const saved = path.resolve(directory, entry.localPath);
+      const stat = await lstat(saved);
+      if (!stat.isFile() || path.dirname(await realpath(saved)) !== output || stat.size !== entry.sizeBytes) {
+        throw new Error('DingTalk download did not return a complete local file');
+      }
+      const name = path.basename(saved);
+      media.push({ path: saved, name, kind: 'file',
+        mime_type: path.extname(name).toLowerCase() === '.pdf' ? 'application/pdf' : 'application/octet-stream',
+        size: stat.size });
+    }
+    if (ids.size) throw new Error('DingTalk DWS attachment download was incomplete');
+    return { media };
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true }).catch(() => {});
+    throw error;
+  }
 }
 
 export async function checkDws(registry, { cliBin, profile, configDir }) {

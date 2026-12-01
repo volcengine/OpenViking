@@ -295,7 +295,8 @@ triggers processing on a same-group quote of the configured sender identity
 (the robot by default, or the authorized user with `sendAs: "user"`). Stream
 `mention` continues to use actual robot mentions. DWS 1.0.69 exposes structured
 quote data and omits structured mentions from its flattened events. DWS
-currently processes text content only. There is no independent per-group
+handles text and file descriptors. Files download on request through
+`get_message_media`, using the configured DWS user. There is no independent per-group
 model-call limit or outbound rate limit in this Connector.
 
 For opt-in personal sending, add `"sendAs": "user"` and `"userOpenId"` to

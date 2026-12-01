@@ -8,7 +8,7 @@ import { safeError, opaqueRef } from '../logger.mjs';
 import { CONTEXT_AGE_MS } from '../onebot/gate.mjs';
 import { chatId, isDwsGroupMessage, normalizeDwsMessage, messageId, normalizeMessage, parseChatId, parseMessageTarget } from './events.mjs';
 import { requestDingTalk, sendGroup } from './api.mjs';
-import { checkDws, DwsSubscription, queryDws, sendDws } from './dws.mjs';
+import { checkDws, downloadDwsMedia, DwsSubscription, queryDws, sendDws } from './dws.mjs';
 import { DingTalkGate } from './gate.mjs';
 import { classifyDws, loadPolicy, parsePolicy } from './policy.mjs';
 import { DingTalkState } from './state.mjs';
@@ -139,6 +139,15 @@ export class DingTalkClient {
     const group = dwsQueryGroup(this.policy, id);
     const page = await this.#queryDws(['+chat-members-list', '--conversation-id', group, '--single-page']);
     return dwsMemberPage(page, group, this.policy.dws.userOpenId, limit);
+  }
+
+  async getMedia({ message_id: id }) {
+    const { group, message } = parseMessageTarget(id);
+    if (this.policy.route(group).channel !== 'dws') {
+      throw new Error('DingTalk attachment downloads require a group enabled for DWS');
+    }
+    return downloadDwsMedia(this.registry, this.policy.dws,
+      { group, message, tempDir: this.config.tempDir, timeoutMs: this.config.sendTimeoutMs ?? 30_000 });
   }
 
   startSubscription(onLine, onUnexpectedExit) {
@@ -292,8 +301,7 @@ export class DingTalkClient {
     if (this.state !== state) return;
     const event = normalizeDwsMessage(raw, { group, tenantId: this.policy.dws.tenantId });
     if (!event) {
-      // Text is the only content this Connector reads; say so once per group
-      // and content type instead of dropping an image or a card without trace.
+      // Record skipped content once per group and type.
       if (isDwsGroupMessage(raw, group) && typeof raw.content !== 'string') {
         this.noteSkippedContent(group, contentKind(raw.content));
       }

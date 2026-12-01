@@ -12,6 +12,16 @@ const decode = (value) => Buffer.from(value, 'base64url').toString('utf8');
 export const chatId = (conversationId) => `dtc_${encode(conversationId)}`;
 export const messageId = (conversationId, msgId) => `dtm_${encode(conversationId)}.${encode(msgId)}`;
 
+// DWS 1.0.70 projects file messages into its flattened content string.
+export function dwsFileAttachment(content) {
+  const match = typeof content === 'string' && /^\[文件\]\s+([^\r\n]+?)\s+fileId:\s*(\S{1,512})\s*$/.exec(content);
+  return match ? { id: match[2], type: 'file', name: match[1] } : null;
+}
+
+export function dwsFileLabel(file, id) {
+  return `[file name=${JSON.stringify(file.name)} msg=${id}]`;
+}
+
 // The DingTalk openConversationId of a chat= or msg= id.
 export function parseChatId(id) {
   const match = /^dtc_([\w-]+)$/.exec(String(id ?? ''));
@@ -65,17 +75,22 @@ export function normalizeDwsMessage(raw, { group, tenantId }) {
   if (!text) return null;
   const time = raw.event_time || raw.timestamp;
   const id = messageId(group, raw.message_id);
+  const file = dwsFileAttachment(text);
   const quote = raw.quoted_message;
   const quoted = quote?.conversation_id === group && quote.message_id ? quote : null;
+  const parent = quoted ? messageId(group, quoted.message_id) : null;
+  const quotedFile = dwsFileAttachment(quoted?.content);
+  const body = file ? dwsFileLabel(file, id) : text;
   return eventMessage('dingtalk', {
     id: `message:${id}`,
     kind: 'message.created',
     occurred_at: time,
     subject: { type: 'message', id },
     actor: { type: 'user', id: raw.sender_open_dingtalk_id, ...(raw.sender ? { name: raw.sender } : {}) },
-    content: { text },
+    content: { text: quotedFile ? `${body}\nQuoted ${dwsFileLabel(quotedFile, parent)}` : body,
+      ...(file ? { attachments: [file] } : {}) },
     conversation: { type: 'group', id: chatId(group), tenant_id: tenantId },
-    message: { id, type: 'text', mentions: [], ...(quoted ? { parent_id: messageId(group, quoted.message_id) } : {}) },
+    message: { id, type: file ? 'file' : 'text', mentions: [], ...(parent ? { parent_id: parent } : {}) },
     ...(quoted?.sender_open_dingtalk_id ? { data: { quoted_sender_id: quoted.sender_open_dingtalk_id } } : {}),
     reply_route: { action: 'message.reply', input: { message_id: id } },
   });

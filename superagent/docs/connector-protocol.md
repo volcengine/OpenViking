@@ -685,9 +685,11 @@ profile changes. Transport recovery follows the existing Connector lifecycle.
 DWS reconnection provides no missed-event replay guarantee.
 
 With DWS CLI 1.0.70, the Connector also exposes `chat.list`,
-`chat.messages`, `message.search`, and `chat.members.list`. Reads use the
+`chat.messages`, `message.search`, `chat.members.list`, and `message.media`. Reads use the
 configured DWS user and the DWS group policy, including its `allGroups`
 fallback and explicit group overrides. Message and member reads require a
-specific group ID. History accepts `as: "user"`. History and search currently
-return text, and the Connector reports partial pages without a Core cursor.
+specific group ID. History accepts `as: "user"`. History and search show file
+descriptors alongside text and report partial pages without a Core cursor.
+For `message.media`, pass the full message ID. The configured DWS user
+downloads files on demand after the Connector confirms the message's group.
 Historical reads leave the ingest log and memory unchanged.
