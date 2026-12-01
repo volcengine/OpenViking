@@ -137,6 +137,64 @@ describe('automatic credential encryption', () => {
     await reloaded.initialize()
     expect(reloaded.read(profilesSlot)).toBe('second-window-key')
   })
+  it('merges a whole-slot save into what another window stored meanwhile', async () => {
+    const f = await fixture()
+    const merge = (stored: string | null, incoming: string) =>
+      JSON.stringify([
+        ...new Set([
+          ...(stored ? (JSON.parse(stored) as string[]) : []),
+          ...(JSON.parse(incoming) as string[]),
+        ]),
+      ])
+    const first = f.open()
+    const second = f.open()
+    await first.initialize()
+    await second.initialize()
+    first.write(profilesSlot, '["first-window"]')
+    await first.flush()
+    second.write(profilesSlot, '["second-window"]', merge)
+    await second.flush()
+    const reloaded = f.open()
+    await reloaded.initialize()
+    expect(JSON.parse(reloaded.read(profilesSlot)!)).toEqual([
+      'first-window',
+      'second-window',
+    ])
+  })
+  it('merges the newest record when a failed save is retried', async () => {
+    const f = await fixture()
+    const merge = (stored: string | null, incoming: string) =>
+      JSON.stringify([
+        ...new Set([
+          ...(stored ? (JSON.parse(stored) as string[]) : []),
+          ...(JSON.parse(incoming) as string[]),
+        ]),
+      ])
+    let fail = true
+    const disk = {
+      ...f.disk,
+      setItem: (slot: string, value: string) => {
+        if (fail) throw new Error('quota')
+        f.disk.setItem(slot, value)
+      },
+    }
+    const store = new CredentialStorage(disk, f.getKey)
+    await store.initialize()
+    store.write(profilesSlot, '["this-window"]', merge)
+    await expect(store.flush()).rejects.toThrow('quota')
+    const other = f.open()
+    await other.initialize()
+    other.write(profilesSlot, '["other-window"]')
+    await other.flush()
+    fail = false
+    await store.retry()
+    const reloaded = f.open()
+    await reloaded.initialize()
+    expect(JSON.parse(reloaded.read(profilesSlot)!)).toEqual([
+      'other-window',
+      'this-window',
+    ])
+  })
   it('reports a quota failure separately and saves it on retry', async () => {
     const f = await fixture()
     const failures: string[] = []

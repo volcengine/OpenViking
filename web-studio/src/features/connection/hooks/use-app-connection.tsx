@@ -52,6 +52,7 @@ import {
   normalizeProfileConnection,
   persistConnectionProfiles,
   readConnectionProfiles,
+  removeConnectionProfile,
   updateActiveProfile,
 } from '#/features/connection/lib/profiles'
 import type {
@@ -724,10 +725,7 @@ export function AppConnectionProvider({
       deleteProfile: (id) => {
         const current = profilesRef.current!
         if (id === current.activeId) return
-        storeProfiles({
-          ...current,
-          profiles: current.profiles.filter((p) => p.id !== id),
-        })
+        storeProfiles(removeConnectionProfile(current, id))
       },
       clearGeneratedCredential: () => setGeneratedCredential(null),
       connection,

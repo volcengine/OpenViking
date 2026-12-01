@@ -244,6 +244,24 @@ it('reports a quota failure separately and saves it on retry', async () => {
   expect(localStorage.getItem('ov_console_connection')).toBe('late-value')
 })
 
+it('refuses to replace ciphertext another window saved with plaintext', async () => {
+  vi.stubGlobal('crypto', {})
+  const api = await start()
+  const encrypted =
+    '{"format":"ov-credentials-aes-gcm-v1","ciphertext":"other-window"}'
+  localStorage.setItem('ov_console_connection_profiles', encrypted)
+  const failures: string[] = []
+  const onError = (event: Event) =>
+    failures.push((event as CustomEvent<{ reason: string }>).detail.reason)
+  window.addEventListener('ov-credential-storage-error', onError)
+  expect(() =>
+    api.writeCredentialStorage('ov_console_connection_profiles', 'plain'),
+  ).toThrow('Encrypted credentials already stored')
+  window.removeEventListener('ov-credential-storage-error', onError)
+  expect(localStorage.getItem('ov_console_connection_profiles')).toBe(encrypted)
+  expect(failures).toEqual(['encrypted'])
+})
+
 it('restores readable legacy data without overwriting an encrypted slot', async () => {
   vi.stubGlobal('crypto', {})
   const encrypted =

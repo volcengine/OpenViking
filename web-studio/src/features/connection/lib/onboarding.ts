@@ -13,6 +13,7 @@ import {
 import { resolveConnectionDataRoot } from '#/features/connection/lib/probe'
 import {
   isValidConnectionUrl,
+  mergeConnectionProfiles,
   normalizeProfileConnection,
   PROFILES_STORAGE_KEY,
 } from '#/features/connection/lib/profiles'
@@ -338,6 +339,7 @@ export async function completeStudioSetup(
           )
         : [...saved, { id, name, connection }],
     }),
+    mergeConnectionProfiles,
   )
   writeCredentialStorage('ov_console_connection', JSON.stringify(connection))
   await flushCredentialStorage()

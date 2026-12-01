@@ -3,9 +3,11 @@ import {
   activateIdentityProfile,
   groupProfilesByService,
   isValidConnectionUrl,
+  mergeConnectionProfiles,
   normalizeProfileConnection,
   persistConnectionProfiles,
   readConnectionProfiles,
+  removeConnectionProfile,
   savedDataIdentities,
   updateActiveProfile,
 } from '#/features/connection/lib/profiles'
@@ -208,3 +210,89 @@ vi.mock('#/features/connection/lib/credential-storage', () => ({
     localStorage.setItem(key, value),
   flushCredentialStorage: async () => {},
 }))
+
+it('keeps a profile another window saved while this window switches identity', () => {
+  const saved = { serviceSelection: 'opensource' as const, ...fallback }
+  const first = { id: 'first', name: 'default/alice', connection: saved }
+  const added = {
+    id: 'added',
+    name: 'team/bob',
+    connection: { ...saved, userId: 'bob', apiKey: 'bob-key' },
+  }
+  const stored = JSON.stringify({
+    activeId: 'added',
+    profiles: [first, added],
+  })
+  const incoming = JSON.stringify({
+    activeId: 'first',
+    profiles: [first],
+  })
+  const merged = JSON.parse(mergeConnectionProfiles(stored, incoming))
+  expect(merged.activeId).toBe('first')
+  expect(merged.profiles.map((profile: { id: string }) => profile.id)).toEqual([
+    'first',
+    'added',
+  ])
+})
+
+it('lets this window win for a profile both windows hold and drops duplicates', () => {
+  const saved = { serviceSelection: 'opensource' as const, ...fallback }
+  const changed = { ...saved, userId: 'carol', apiKey: 'carol-key' }
+  const stored = JSON.stringify({
+    activeId: 'first',
+    profiles: [
+      { id: 'first', name: 'default/alice', connection: saved },
+      { id: 'copy', name: 'team/carol', connection: changed },
+    ],
+  })
+  const incoming = JSON.stringify({
+    activeId: 'first',
+    profiles: [{ id: 'first', name: 'team/carol', connection: changed }],
+  })
+  const merged = JSON.parse(mergeConnectionProfiles(stored, incoming))
+  expect(merged.profiles).toEqual([
+    { id: 'first', name: 'team/carol', connection: changed },
+  ])
+})
+
+it('never saves back a profile another window deleted', () => {
+  const saved = { serviceSelection: 'opensource' as const, ...fallback }
+  const first = { id: 'first', name: 'default/alice', connection: saved }
+  const other = {
+    id: 'other',
+    name: 'team/bob',
+    connection: { ...saved, userId: 'bob', apiKey: 'bob-key' },
+  }
+  const stored = JSON.stringify({
+    activeId: 'first',
+    profiles: [first],
+    deletedIds: ['other'],
+  })
+  const incoming = JSON.stringify({
+    activeId: 'other',
+    profiles: [first, other],
+  })
+  const merged = JSON.parse(mergeConnectionProfiles(stored, incoming))
+  expect(merged.profiles.map((profile: { id: string }) => profile.id)).toEqual([
+    'first',
+  ])
+  expect(merged.deletedIds).toEqual(['other'])
+  expect(readConnectionProfiles(fallback).deletedIds).toBeUndefined()
+})
+
+it('records a deletion so a window opened earlier cannot resurrect it', () => {
+  const value = readConnectionProfiles(fallback)
+  expect(removeConnectionProfile(value, value.activeId)).toBe(value)
+  expect(removeConnectionProfile(value, 'other').deletedIds).toEqual(['other'])
+})
+
+it('saves this window snapshot unchanged when nothing else was stored', () => {
+  const saved = { serviceSelection: 'opensource' as const, ...fallback }
+  const incoming = JSON.stringify({
+    activeId: 'first',
+    profiles: [{ id: 'first', name: 'default/alice', connection: saved }],
+  })
+  expect(mergeConnectionProfiles(null, incoming)).toBe(incoming)
+  expect(mergeConnectionProfiles('{ broken', incoming)).toBe(incoming)
+  expect(mergeConnectionProfiles(incoming, 'not-json')).toBe('not-json')
+})

@@ -5,7 +5,6 @@ import {
   credentialStorageMode,
   retryCredentialStorage,
 } from '#/features/connection/lib/credential-storage'
-import type { CredentialStorageFailure } from '#/features/connection/lib/credential-storage'
 import '#/i18n'
 import i18n from '#/i18n/core'
 import { routeTree } from '#/routeTree.gen'
@@ -53,13 +52,16 @@ async function start() {
     return
   }
   window.addEventListener('ov-credential-storage-error', (event) => {
-    const reason = (event as CustomEvent<{ reason?: CredentialStorageFailure }>)
-      .detail.reason
+    // Events dispatched by an older window carry no detail.
+    const detail = (event as CustomEvent<{ reason?: unknown } | null>).detail
+    const reason = detail?.reason
     toast.error(
       i18n.t(
         reason === 'quota'
           ? 'studio:credentialStorage.quotaError'
-          : 'studio:credentialStorage.saveError',
+          : reason === 'encrypted'
+            ? 'studio:credentialStorage.encryptedError'
+            : 'studio:credentialStorage.saveError',
       ),
       {
         id: 'credential-storage',

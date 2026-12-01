@@ -8,6 +8,8 @@ const studio = {
       'Credentials have not been saved locally. Check browser storage permissions and retry saving.',
     quotaError:
       'Browser storage is full, so the credentials were not saved. Free up space for this site and retry.',
+    encryptedError:
+      'Another window already saves credentials encrypted, so this page did not overwrite them. Reload this page and retry.',
     retrySave: 'Retry saving',
   },
   managementKey: {

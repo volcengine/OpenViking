@@ -7,6 +7,8 @@ const studio = {
     saveError: '凭据尚未保存到本机，请检查浏览器存储权限后重试保存。',
     quotaError:
       '浏览器本地存储已满，凭据未能保存。请清理此站点的存储空间后重试。',
+    encryptedError:
+      '另一个窗口已用加密方式保存凭据，本页没有用明文覆盖它。请刷新本页后重试。',
     retrySave: '重试保存',
   },
   managementKey: {

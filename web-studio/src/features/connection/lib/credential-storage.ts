@@ -15,8 +15,10 @@ const KEY_STORE = 'keys'
 
 class CredentialStorageUnavailable extends Error {}
 class CredentialKeyMissing extends Error {}
+/** Another window already stores this slot encrypted; a plaintext save would replace it. */
+class CredentialPlaintextDowngrade extends Error {}
 
-export type CredentialStorageFailure = 'quota' | 'storage'
+export type CredentialStorageFailure = 'quota' | 'storage' | 'encrypted'
 
 function isQuotaExceeded(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false
@@ -29,13 +31,26 @@ function isQuotaExceeded(error: unknown): boolean {
   )
 }
 
+function failureReason(error: unknown): CredentialStorageFailure {
+  if (error instanceof CredentialPlaintextDowngrade) return 'encrypted'
+  return isQuotaExceeded(error) ? 'quota' : 'storage'
+}
+
 /** Notifies main.tsx so it can pick the matching localized message. */
 function reportStorageFailure(
   error: unknown,
   onError: (failure: CredentialStorageFailure) => void,
 ): void {
-  onError(isQuotaExceeded(error) ? 'quota' : 'storage')
+  onError(failureReason(error))
 }
+
+/**
+ * A slot saved as a whole snapshot (the profile catalogue) would replace what
+ * another Studio window saved after this window loaded. A merger unions the
+ * newest stored record into the incoming one inside the write queue, so it also
+ * covers retries.
+ */
+export type SlotMerger = (stored: string | null, incoming: string) => string
 
 function dispatchStorageFailure(failure: CredentialStorageFailure): void {
   window.dispatchEvent(
@@ -126,10 +141,11 @@ async function loadBrowserKey(create: boolean): Promise<CryptoKey> {
 export class CredentialStorage {
   private key?: CryptoKey
   private values = new Map<Slot, string>()
-  private persisted = new Map<Slot, string | null>()
   private pending: Promise<void> = Promise.resolve()
   private initialization?: Promise<void>
   private failures = new Map<Slot, unknown>()
+  /** Whole-slot saves merge into the newest record instead of replacing it. */
+  private mergers = new Map<Slot, SlotMerger>()
 
   constructor(
     private readonly storage: Pick<Storage, 'getItem' | 'setItem'>,
@@ -148,7 +164,6 @@ export class CredentialStorage {
     const entries = CREDENTIAL_SLOTS.map(
       (slot) => [slot, this.storage.getItem(slot)] as const,
     )
-    for (const [slot, raw] of entries) this.persisted.set(slot, raw)
     // Never replace a lost key when ciphertext exists: preserve data for recovery.
     this.key = await this.getKey(
       !entries.some(([, raw]) => raw && isEncrypted(raw)),
@@ -174,7 +189,8 @@ export class CredentialStorage {
     for (const [slot, raw] of decoded)
       if (raw !== null) this.values.set(slot, raw)
     for (const [slot, raw] of entries)
-      if (raw && !isEncrypted(raw)) await this.encryptAndStore(slot, raw)
+      if (raw && !isEncrypted(raw))
+        this.storage.setItem(slot, await this.encrypt(slot, raw))
   }
 
   read(slot: Slot): string | null {
@@ -182,8 +198,9 @@ export class CredentialStorage {
     return this.values.get(slot) ?? null
   }
 
-  write(slot: Slot, value: string): void {
+  write(slot: Slot, value: string, merge?: SlotMerger): void {
     if (!this.key) throw new Error('Credential storage not initialized')
+    if (merge) this.mergers.set(slot, merge)
     this.values.set(slot, value)
     // Serialize writes, including rapid User switches, so old ciphertext cannot win.
     this.pending = this.pending
@@ -196,11 +213,6 @@ export class CredentialStorage {
       this.failures.set(slot, error)
       reportStorageFailure(error, this.onError)
     })
-  }
-
-  /** Another tab wrote this slot: adopt its record as the next write's baseline. */
-  syncPersisted(slot: Slot, raw: string | null): void {
-    this.persisted.set(slot, raw)
   }
 
   /** Re-saves the slots a previous write could not persist. */
@@ -237,45 +249,59 @@ export class CredentialStorage {
     if (this.failures.size) throw this.failures.values().next().value
   }
 
+  /** The newest stored value, so a whole-slot write can merge into it. */
+  private async readStored(slot: Slot): Promise<string | null> {
+    const raw = this.storage.getItem(slot)
+    if (!raw) return null
+    if (!isEncrypted(raw)) return raw
+    try {
+      const envelope = JSON.parse(raw)
+      const bytes = await crypto.subtle.decrypt(
+        {
+          name: 'AES-GCM',
+          iv: decode(envelope.iv),
+          additionalData: new TextEncoder().encode(slot),
+        },
+        this.key!,
+        decode(envelope.ciphertext),
+      )
+      return new TextDecoder().decode(bytes)
+    } catch {
+      // Unreadable ciphertext is replaced on this write; merging would fail.
+      return null
+    }
+  }
+
   private async encryptAndStore(slot: Slot, value: string) {
+    const merge = this.mergers.get(slot)
+    const next = merge ? merge(await this.readStored(slot), value) : value
+    this.storage.setItem(slot, await this.encrypt(slot, next))
+  }
+
+  private async encrypt(slot: Slot, value: string): Promise<string> {
     const iv = crypto.getRandomValues(new Uint8Array(12))
     const ciphertext = await crypto.subtle.encrypt(
       { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(slot) },
       this.key!,
       new TextEncoder().encode(value),
     )
-    const encrypted = JSON.stringify({
+    return JSON.stringify({
       format: FORMAT,
       iv: encode(iv),
       ciphertext: encode(new Uint8Array(ciphertext)),
     })
-    const write = () => {
-      // Windows opened earlier hold a stale baseline. Their snapshot must not
-      // be rejected: read the newest record, adopt it as the baseline, then
-      // save this window's switch. The most recent switch wins on disk.
-      const stored = this.storage.getItem(slot)
-      if (stored !== (this.persisted.get(slot) ?? null))
-        this.persisted.set(slot, stored)
-      this.storage.setItem(slot, encrypted)
-      this.persisted.set(slot, encrypted)
-    }
-    try {
-      write()
-    } catch (error) {
-      // A transient failure (another tab mid-write) is usually gone on retry.
-      if (isQuotaExceeded(error)) throw error
-      write()
-    }
   }
 }
 
 class SessionCredentialStorage {
+  protected readonly mergers = new Map<Slot, SlotMerger>()
   constructor(protected readonly values = new Map<Slot, string>()) {}
   async initialize() {}
   read(slot: Slot): string | null {
     return this.values.get(slot) ?? null
   }
-  write(slot: Slot, value: string) {
+  write(slot: Slot, value: string, merge?: SlotMerger) {
+    if (merge) this.mergers.set(slot, merge)
     this.values.set(slot, value)
   }
   async retry() {}
@@ -288,14 +314,13 @@ class PlaintextCredentialStorage extends SessionCredentialStorage {
 
   constructor(
     private readonly disk: Storage,
-    private readonly persisted: Map<Slot, string | null>,
     values: Map<Slot, string>,
   ) {
     super(values)
   }
 
-  override write(slot: Slot, value: string) {
-    super.write(slot, value)
+  override write(slot: Slot, value: string, merge?: SlotMerger) {
+    super.write(slot, value, merge)
     try {
       this.persist(slot, value)
       this.failures.delete(slot)
@@ -307,21 +332,15 @@ class PlaintextCredentialStorage extends SessionCredentialStorage {
   }
 
   private persist(slot: Slot, value: string) {
-    const write = () => {
-      // An older window must adopt a record written by another tab instead of
-      // rejecting its own save; the most recent switch wins on disk.
-      const stored = this.disk.getItem(slot)
-      if (stored !== (this.persisted.get(slot) ?? null))
-        this.persisted.set(slot, stored)
-      this.disk.setItem(slot, value)
-      this.persisted.set(slot, value)
-    }
-    try {
-      write()
-    } catch (error) {
-      if (isQuotaExceeded(error)) throw error
-      write()
-    }
+    const stored = this.disk.getItem(slot)
+    // A window that already saved ciphertext keeps it: writing plaintext here
+    // would downgrade the record this origin stores.
+    if (stored && isEncrypted(stored))
+      throw new CredentialPlaintextDowngrade(
+        'Encrypted credentials already stored for this slot',
+      )
+    const merge = this.mergers.get(slot)
+    this.disk.setItem(slot, merge ? merge(stored, value) : value)
   }
 
   override async retry() {
@@ -359,25 +378,13 @@ function unencryptedStorage(): SessionCredentialStorage {
     // legacy records can still restore the current workspace in page memory.
     if (entries.some(([, raw]) => raw && isEncrypted(raw)))
       return new SessionCredentialStorage(values)
-    return new PlaintextCredentialStorage(disk, new Map(entries), values)
+    return new PlaintextCredentialStorage(disk, values)
   } catch {
     return new SessionCredentialStorage()
   }
 }
 
 let storage: CredentialStorage | SessionCredentialStorage | undefined
-let watchingStorage = false
-
-/** Keeps this page's write baseline in step with other Studio windows. */
-function watchCredentialStorage(): void {
-  if (watchingStorage || typeof window === 'undefined') return
-  watchingStorage = true
-  window.addEventListener('storage', (event) => {
-    if (!event.key || !CREDENTIAL_SLOTS.includes(event.key as Slot)) return
-    if (storage instanceof CredentialStorage)
-      storage.syncPersisted(event.key as Slot, event.newValue)
-  })
-}
 export function credentialStorageMode():
   | 'persistent'
   | 'plaintext'
@@ -403,15 +410,18 @@ export async function initializeCredentialStorage(): Promise<void> {
     storage = unencryptedStorage()
     await storage.initialize()
   }
-  watchCredentialStorage()
   // The runtime SDK does not persist its key; remove the obsolete plaintext mirror.
   window.sessionStorage.removeItem('ov_console_api_key')
 }
 export function readCredentialStorage(slot: Slot): string | null {
   return storage!.read(slot)
 }
-export function writeCredentialStorage(slot: Slot, value: string): void {
-  storage!.write(slot, value)
+export function writeCredentialStorage(
+  slot: Slot,
+  value: string,
+  merge?: SlotMerger,
+): void {
+  storage!.write(slot, value, merge)
 }
 export function flushCredentialStorage(): Promise<void> {
   return storage!.flush()
@@ -419,6 +429,6 @@ export function flushCredentialStorage(): Promise<void> {
 /** Re-saves credentials a failed write left unsaved, for the toast action. */
 export function retryCredentialStorage(): Promise<void> {
   return storage!.retry().catch((error: unknown) => {
-    dispatchStorageFailure(isQuotaExceeded(error) ? 'quota' : 'storage')
+    dispatchStorageFailure(failureReason(error))
   })
 }

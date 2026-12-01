@@ -14,6 +14,41 @@ export type SavedDataIdentity = Pick<
   'baseUrl' | 'serviceSelection' | 'accountId' | 'userId' | 'apiKey'
 >
 
+/** Serialized deletions are kept bounded; profile ids are uuid-sized. */
+export const MAX_DELETED_PROFILE_IDS = 100
+
+function isConnectionProfile(value: unknown): value is ConnectionProfile {
+  if (!value || typeof value !== 'object') return false
+  const { id, name, connection } = value as {
+    id?: unknown
+    name?: unknown
+    connection?: unknown
+  }
+  if (
+    typeof id !== 'string' ||
+    !id ||
+    typeof name !== 'string' ||
+    !name.trim() ||
+    !connection ||
+    typeof connection !== 'object'
+  )
+    return false
+  const fields = connection as Record<string, unknown>
+  return (
+    ['accountId', 'userId', 'apiKey', 'adminApiKey', 'baseUrl'].every(
+      (key) => typeof fields[key] === 'string',
+    ) &&
+    ['opensource', 'volcengine'].includes(fields.serviceSelection as string)
+  )
+}
+
+function cleanDeletedIds(value: unknown): Array<string> {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter((id): id is string => typeof id === 'string' && Boolean(id))
+    .slice(-MAX_DELETED_PROFILE_IDS)
+}
+
 function isSavedDataIdentity(value: unknown): value is SavedDataIdentity {
   if (!value || typeof value !== 'object') return false
   const entry = value as Record<string, unknown>
@@ -92,6 +127,8 @@ export type ConnectionProfile = {
 export type ConnectionProfiles = {
   activeId: string
   profiles: Array<ConnectionProfile>
+  /** Ids deleted in a window, so a window opened earlier cannot save them back. */
+  deletedIds?: Array<string>
 }
 
 /** Service navigation groups credentials without changing the saved profiles. */
@@ -167,24 +204,7 @@ export function readConnectionProfiles(
       'activeId' in raw &&
       Array.isArray(raw.profiles)
     ) {
-      const profiles = raw.profiles.filter(
-        (profile): profile is ConnectionProfile => {
-          if (!profile || typeof profile !== 'object') return false
-          const connection = profile.connection
-          return (
-            typeof profile.id === 'string' &&
-            Boolean(profile.id) &&
-            typeof profile.name === 'string' &&
-            Boolean(profile.name.trim()) &&
-            connection &&
-            typeof connection === 'object' &&
-            ['accountId', 'userId', 'apiKey', 'adminApiKey', 'baseUrl'].every(
-              (key) => typeof connection[key] === 'string',
-            ) &&
-            ['opensource', 'volcengine'].includes(connection.serviceSelection)
-          )
-        },
-      )
+      const profiles = raw.profiles.filter(isConnectionProfile)
       const unique = profiles
         .filter(
           (profile, index) =>
@@ -201,11 +221,15 @@ export function readConnectionProfiles(
           }
         })
       if (unique.length) {
+        const deletedIds = 'deletedIds' in raw ? raw.deletedIds : undefined
         return {
           profiles: unique,
           activeId: unique.some((p) => p.id === raw.activeId)
             ? (raw.activeId as string)
             : unique[0].id,
+          ...(Array.isArray(deletedIds) && deletedIds.length
+            ? { deletedIds: cleanDeletedIds(deletedIds) }
+            : {}),
         }
       }
     }
@@ -226,9 +250,90 @@ export function readConnectionProfiles(
 
 export function persistConnectionProfiles(value: ConnectionProfiles): void {
   try {
-    writeCredentialStorage(PROFILES_STORAGE_KEY, JSON.stringify(value))
+    writeCredentialStorage(
+      PROFILES_STORAGE_KEY,
+      JSON.stringify(value),
+      mergeConnectionProfiles,
+    )
   } catch {
     // Match the existing connection persistence in restricted browsers.
+  }
+}
+
+function parseProfilesRecord(raw: string | null): ConnectionProfiles | null {
+  if (!raw) return null
+  try {
+    const value: unknown = JSON.parse(raw)
+    if (!value || typeof value !== 'object') return null
+    const { activeId, profiles, deletedIds } = value as {
+      activeId?: unknown
+      profiles?: unknown
+      deletedIds?: unknown
+    }
+    if (!Array.isArray(profiles)) return null
+    const cleaned = cleanDeletedIds(deletedIds)
+    return {
+      activeId: typeof activeId === 'string' ? activeId : '',
+      profiles: profiles.filter(isConnectionProfile),
+      ...(cleaned.length ? { deletedIds: cleaned } : {}),
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The profile slot holds the whole catalogue, so a window that loaded it before
+ * another window saved would replace that window's profile with its own stale
+ * copy. Saving unions the newest stored record in: this window's own profiles
+ * and active id win, unknown profiles are kept, deleted ones stay deleted.
+ */
+export function mergeConnectionProfiles(
+  stored: string | null,
+  incoming: string,
+): string {
+  const next = parseProfilesRecord(incoming)
+  if (!next) return incoming
+  const current = parseProfilesRecord(stored)
+  if (!current) return incoming
+  const deleted = new Set([
+    ...(current.deletedIds ?? []),
+    ...(next.deletedIds ?? []),
+  ])
+  const profiles = next.profiles.filter((profile) => !deleted.has(profile.id))
+  const ids = new Set(profiles.map((profile) => profile.id))
+  const fingerprints = new Set(
+    profiles.map((profile) => connectionProfileFingerprint(profile.connection)),
+  )
+  for (const profile of current.profiles) {
+    const fingerprint = connectionProfileFingerprint(profile.connection)
+    if (deleted.has(profile.id) || ids.has(profile.id)) continue
+    if (fingerprints.has(fingerprint)) continue
+    profiles.push(profile)
+    ids.add(profile.id)
+    fingerprints.add(fingerprint)
+  }
+  return JSON.stringify({
+    activeId: next.activeId,
+    profiles,
+    ...(deleted.size
+      ? { deletedIds: [...deleted].slice(-MAX_DELETED_PROFILE_IDS) }
+      : {}),
+  })
+}
+
+/** Deletes a profile and records it, so an older window cannot resurrect it. */
+export function removeConnectionProfile(
+  value: ConnectionProfiles,
+  id: string,
+): ConnectionProfiles {
+  if (id === value.activeId) return value
+  return {
+    ...value,
+    profiles: value.profiles.filter((profile) => profile.id !== id),
+    deletedIds: [...(value.deletedIds ?? []), id].slice(
+      -MAX_DELETED_PROFILE_IDS,
+    ),
   }
 }
 
