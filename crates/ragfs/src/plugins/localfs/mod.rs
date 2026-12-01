@@ -410,7 +410,13 @@ impl LocalFileSystem {
 
         let limit = if size == 0 { u64::MAX } else { size };
         let mut data = Vec::new();
-        file.take(limit).read_to_end(&mut data)?;
+        let mut reader = (&mut file).take(limit);
+        reader.read_to_end(&mut data)?;
+
+        if is_stream && size != 0 && reader.limit() == 0 {
+            // Keep the read end open through EOF so stream writers can finish.
+            io::copy(&mut file, &mut io::sink())?;
+        }
         Ok(data)
     }
 
