@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from openviking.core.directories import preset_directory_uris
 from openviking.core.namespace import AGENT_SKILLS_ROOT, canonical_user_root
+from openviking.core.peer_id import safe_peer_id
 from openviking.core.retrieval_targets import default_target_directories
 from openviking.core.retrieval_types import SearchType
 from openviking.retrieve.context_assembler.params import (
@@ -29,7 +30,7 @@ from openviking.retrieve.rerank_scoring import Reranker, RerankScores
 from openviking.retrieve.skill_results import package_abstract, skill_root_uri
 from openviking.server.identity import RequestContext
 from openviking.utils.search_filters import merge_context_type_filter
-from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 from openviking_cli.retrieve import ContextType
 from openviking_cli.utils.logger import get_logger
 
@@ -207,6 +208,40 @@ async def _safe_find(service: Any, errors: List[str], method: str, **kwargs: Any
         return None
 
 
+async def _list_other_peer_roots(
+    service: Any,
+    peers_root: str,
+    open_ctx: RequestContext,
+    actor_peer_id: Optional[str],
+    errors: List[str],
+) -> List[str]:
+    """List visible peer directories once for all memory buckets."""
+    roots: Dict[str, None] = {}
+    offset = 0
+    try:
+        while True:
+            page = await service.fs.ls(uri=peers_root, ctx=open_ctx, offset=offset, sort_by="name")
+            for entry in page.entries:
+                if not entry.get("isDir") or entry.get("access") == "denied":
+                    continue
+                uri = _uri(entry).rstrip("/")
+                parent, _, peer_id = uri.rpartition("/")
+                if (
+                    parent == peers_root
+                    and peer_id != actor_peer_id
+                    and safe_peer_id(peer_id) == peer_id
+                ):
+                    roots[uri] = None
+            if not page.has_more or not page.entries:
+                return list(roots)
+            offset += len(page.entries)
+    except NotFoundError:
+        return []
+    except Exception as exc:
+        errors.append(f"{type(exc).__name__}: {exc}"[:200])
+        return []
+
+
 async def gather_candidates(
     *,
     service: Any,
@@ -313,7 +348,7 @@ async def gather_candidates(
         *,
         query: str,
         find_ctx: RequestContext,
-        target_uri: str,
+        target_uri: str | List[str],
         find_limit: int,
         find_filter: Optional[Dict[str, Any]] = None,
     ) -> Any:
@@ -333,7 +368,9 @@ async def gather_candidates(
             events_time_decay_protection=events_time_decay_protection,
         )
 
-    async def gather_bucket(bucket: str, quota: int, width: int) -> List[Candidate]:
+    async def gather_bucket(
+        bucket: str, quota: int, width: int, other_peers: Sequence[str]
+    ) -> List[Candidate]:
         targets = category_targets(bucket, ctx)
         context_type = {
             "resources": ContextType.RESOURCE,
@@ -387,13 +424,13 @@ async def gather_candidates(
                 for query in planned
                 for target in targets
             ]
-        peer_offset = len(searches)
-        if peer_scope == "all" and bucket in MEMORY_CATEGORIES:
+        if other_peers and bucket in MEMORY_CATEGORIES:
+            peer_targets = [f"{root}/memories/{bucket}" for root in other_peers]
             searches.extend(
                 _find(
                     query=query,
                     find_ctx=open_ctx,
-                    target_uri=f"{user_root}/peers",
+                    target_uri=peer_targets,
                     find_limit=_overfetch(max(quota * OTHER_PEER_OVERFETCH, width)),
                     find_filter=bucket_filter,
                 )
@@ -401,17 +438,7 @@ async def gather_candidates(
             )
 
         results = await asyncio.gather(*searches)
-        found: List[Any] = []
-        for result in results[:peer_offset]:
-            found.extend(_extract(result, bucket))
-        for result in results[peer_offset:]:
-            found.extend(
-                item
-                for item in _extract(result, bucket)
-                if f"/memories/{bucket}/" in _uri(item)
-                and origin_for_uri(_uri(item), ctx.actor_peer_id, user_root) == "other_peer"
-            )
-        found = dedupe_keep_best(found)
+        found = dedupe_keep_best([item for result in results for item in _extract(result, bucket)])
         searched[bucket] = len(found)
         candidates = _build([(item, bucket) for item in found])
         if bucket == "skills":
@@ -485,6 +512,11 @@ async def gather_candidates(
     else:
         active = [(bucket, quota) for bucket, quota in quotas.items() if quota > 0]
         total = sum(quota for _, quota in active)
+        other_peers = []
+        if peer_scope == "all" and any(bucket in MEMORY_CATEGORIES for bucket, _ in active):
+            other_peers = await _list_other_peer_roots(
+                service, f"{user_root}/peers", open_ctx, ctx.actor_peer_id, retrieval_errors
+            )
 
         def width(quota: int) -> int:
             # The quota total is already the over-fetch; a dominant bucket still
@@ -493,7 +525,9 @@ async def gather_candidates(
                 return total
             return max(total, quota * RERANK_CANDIDATE_MULTIPLIER)
 
-        buckets = await asyncio.gather(*(gather_bucket(b, q, width(q)) for b, q in active))
+        buckets = await asyncio.gather(
+            *(gather_bucket(b, q, width(q), other_peers) for b, q in active)
+        )
         if reranker is not None:
             pool, capped = _cap_rerank_pool(active, buckets)
             buckets, rerank_stats = await _rerank_groups(

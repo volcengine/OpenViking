@@ -8,6 +8,7 @@ import pytest
 from openviking.core.mcp_converter import mcp_to_skill
 from openviking.models.rerank import RerankClient
 from openviking.server.identity import RequestContext, Role
+from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config import RerankConfig
 from tests.server.test_api_resources import _wait_task_terminal
@@ -161,6 +162,115 @@ async def assert_indexed(client, uri, context_type="resources"):
         )
     )
     assert any(hit["uri"] == uri for hit in found[context_type]), found
+
+
+async def _seed_memories(service, user, directory, names, *, exact_match=True):
+    ctx = RequestContext(user=user, role=Role.ROOT)
+    fs = service.viking_fs
+    await fs.mkdir(directory, exist_ok=True, ctx=ctx)
+    dimension = fs.query_embedder.get_dimension()
+    # The offline query embedder returns 0.1 in every dimension.
+    vector = [0.1] * dimension if exact_match else [0.1, 0.0] * (dimension // 2)
+    records = []
+    for name in names:
+        uri = f"{directory}/{name}.md"
+        await fs.write_file(uri, f"Release notes for {name}.", ctx=ctx)
+        records.append(
+            {
+                "id": vector_record_id(user.account_id, uri),
+                "account_id": user.account_id,
+                "uri": uri,
+                "context_type": "memory",
+                "level": 2,
+                "abstract": f"Release notes for {name}.",
+                "vector": vector,
+            }
+        )
+    assert len(await fs.vector_store.upsert_many(records, ctx=ctx)) == len(records)
+
+
+async def _search_context(client, **options):
+    return result(
+        await client.post(
+            "/api/v1/search/search",
+            headers={"X-OpenViking-Actor-Peer": "current"},
+            json={"query": "release", "mode": "context", **options},
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "options", [{"quotas": {"events": 1}}, {"purpose": "coding"}], ids=["events", "coding"]
+)
+async def test_cross_peer_context_recalls_events_amid_higher_scoring_entities(
+    client, service, options
+):
+    user = UserIdentifier.the_default_user()
+    memories = "viking://user/default/peers/other/memories"
+    await _seed_memories(service, user, f"{memories}/events", ["release"], exact_match=False)
+    await _seed_memories(service, user, f"{memories}/entities", [f"entity-{i}" for i in range(100)])
+
+    found = await _search_context(client, **options)
+    events = [
+        (entry["uri"], entry["origin"])
+        for entry in found["entries"]
+        if entry["category"] == "events"
+    ]
+    assert events == [(f"{memories}/events/release.md", "other_peer")], found
+
+
+@pytest.mark.parametrize("actor_hits", [3, 4])
+async def test_cross_peer_context_keeps_other_peer_candidates_amid_actor_hits(
+    client, service, actor_hits
+):
+    user = UserIdentifier.the_default_user()
+    peers = "viking://user/default/peers"
+    await _seed_memories(
+        service, user, f"{peers}/other/memories/events", ["release"], exact_match=False
+    )
+    await _seed_memories(
+        service, user, f"{peers}/current/memories/events", [f"actor-{i}" for i in range(actor_hits)]
+    )
+
+    found = await _search_context(client, quotas={"events": 1})
+    assert found["stats"]["searched"]["events"] == 2, found
+    assert [entry["origin"] for entry in found["entries"]] == ["actor_peer"], found
+
+
+async def test_cross_peer_context_respects_filters_threshold_and_scope(client, service):
+    directory = "viking://user/default/peers/other/memories/events"
+    target = f"{directory}/release.md"
+    await _seed_memories(
+        service, UserIdentifier.the_default_user(), directory, ["release"], exact_match=False
+    )
+    await _seed_memories(
+        service, UserIdentifier("another-account", "default"), directory, ["foreign"]
+    )
+    await _seed_memories(
+        service,
+        UserIdentifier.the_default_user("another-user"),
+        "viking://user/another-user/peers/other/memories/events",
+        ["foreign"],
+    )
+
+    # Leave room for any out-of-scope records to appear in both stats and entries.
+    options = {"quotas": {"events": 3}}
+    found = await _search_context(client, **options)
+    assert found["stats"]["searched"]["events"] == 1, found
+    assert [entry["uri"] for entry in found["entries"]] == [target], found
+
+    matching_filter = {"op": "must", "field": "uri", "conds": [target]}
+    matched = await _search_context(client, **options, filter=matching_filter, score_threshold=0.5)
+    assert [entry["uri"] for entry in matched["entries"]] == [target], matched
+
+    excluding_filter = {"op": "must_not", "field": "uri", "conds": [target]}
+    for restriction in (
+        {"filter": excluding_filter},
+        {"score_threshold": 0.99},
+        {"peer_scope": "actor"},
+    ):
+        excluded = await _search_context(client, **options, **restriction)
+        assert excluded["entries"] == [], excluded
 
 
 @pytest.mark.parametrize("mcp_format", [False, True], ids=["dict", "mcp"])
