@@ -469,6 +469,7 @@ namespace 中混跑新旧版本；保留已有持久化队列 handoff。
 | 字段 | 类型 / 常用值 | 默认值 | 作用 |
 |---|---|---|---|
 | `download_temp_dir` | 路径或 `null` | 系统临时目录 | 内置 parser 下载文件、Git checkout 和压缩包解压使用的临时目录 |
+| `user_agent` | 字符串或 `null` | `OpenViking/<version> (+https://github.com/volcengine/OpenViking)` | 内置 HTTP、网页抓取与 WebFeed 请求使用的自定义 `User-Agent`（环境变量 `OPENVIKING_USER_AGENT` 优先级更高） |
 
 配置后，parser 会在该目录下创建带有 `ov_git_`、`ov_zip_` 等前缀的临时目录；未配置时继续使用系统临时目录。
 

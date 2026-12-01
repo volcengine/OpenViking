@@ -182,7 +182,7 @@ class ParserApiConfig(BaseModel):
 
 
 class ParserRuntimeConfig(BaseModel):
-    """Runtime directories used by built-in parser download/extraction paths."""
+    """Runtime settings used by built-in parser download/extraction paths."""
 
     download_temp_dir: Optional[str] = Field(
         default=None,
@@ -191,6 +191,21 @@ class ParserRuntimeConfig(BaseModel):
             "Defaults to the system temporary directory."
         ),
     )
+    user_agent: Optional[str] = Field(
+        default=None,
+        description=(
+            "Custom User-Agent header for built-in HTTP and web feed resource fetching. "
+            "Overridden by OPENVIKING_USER_AGENT when set."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _normalize_and_validate(self) -> "ParserRuntimeConfig":
+        if self.user_agent is not None:
+            if "\r" in self.user_agent or "\n" in self.user_agent:
+                raise ValueError("parsers.user_agent must not contain CR or LF characters")
+            self.user_agent = self.user_agent.strip() or None
+        return self
 
 
 class CompileApiConfig(BaseModel):
@@ -654,9 +669,7 @@ class OpenVikingConfig(BaseModel):
             config_copy = config.copy()
             expiry = config_copy.get("expiry")
             if isinstance(expiry, dict) and "redis" in expiry:
-                raise ValueError(
-                    "expiry.redis is no longer supported; use expiry.cache.instance"
-                )
+                raise ValueError("expiry.redis is no longer supported; use expiry.cache.instance")
 
             parser_types = [
                 "pdf",
@@ -686,8 +699,8 @@ class OpenVikingConfig(BaseModel):
 
             # Handle parser configurations from nested "parsers" section
             parser_configs = {}
-            missing_parser_download_temp_dir = object()
-            parser_download_temp_dir = missing_parser_download_temp_dir
+            parser_runtime_fields = ("download_temp_dir", "user_agent")
+            parser_runtime_overrides: Dict[str, Any] = {}
             if "parsers" in config_copy:
                 parser_configs = config_copy.pop("parsers")
                 if parser_configs is None:
@@ -701,12 +714,12 @@ class OpenVikingConfig(BaseModel):
                         "Config field 'parsers.excel' was removed and is ignored; "
                         "spreadsheet parsing now uses 'parsers.anydoc'."
                     )
-                parser_download_temp_dir = parser_configs.pop(
-                    "download_temp_dir", missing_parser_download_temp_dir
-                )
+                for runtime_field in parser_runtime_fields:
+                    if runtime_field in parser_configs:
+                        parser_runtime_overrides[runtime_field] = parser_configs.pop(runtime_field)
                 warn_unknown_fields(
                     data=parser_configs,
-                    valid_fields=set(parser_types) | {"download_temp_dir"},
+                    valid_fields=set(parser_types) | set(parser_runtime_fields),
                     path_prefix="parsers",
                     logger=_get_config_logger(),
                 )
@@ -745,8 +758,10 @@ class OpenVikingConfig(BaseModel):
             instance._check_expiry_backend()
 
             # Apply parser configurations
-            if parser_download_temp_dir is not missing_parser_download_temp_dir:
-                instance.parser = ParserRuntimeConfig(download_temp_dir=parser_download_temp_dir)
+            if parser_runtime_overrides:
+                merged_parser_runtime = instance.parser.model_dump()
+                merged_parser_runtime.update(parser_runtime_overrides)
+                instance.parser = ParserRuntimeConfig(**merged_parser_runtime)
 
             for parser_type in parser_types:
                 if parser_type in parser_configs:

@@ -492,6 +492,7 @@ content commit; provision `local_root` with enough space for concurrent imports.
 | Field | Type / common values | Default | Purpose |
 |---|---|---|---|
 | `download_temp_dir` | path or `null` | system temp directory | Temporary directory for built-in parser downloads, Git checkouts, and archive extraction |
+| `user_agent` | string or `null` | `OpenViking/<version> (+https://github.com/volcengine/OpenViking)` | Custom `User-Agent` header for HTTP, web crawl, and web feed fetching (overridden by `OPENVIKING_USER_AGENT`) |
 
 When configured, parsers create temporary directories with prefixes such as `ov_git_` and `ov_zip_` below this directory. When unset, the system temporary directory is used.
 

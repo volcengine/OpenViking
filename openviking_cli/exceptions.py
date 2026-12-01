@@ -128,13 +128,19 @@ class PermissionDeniedError(OpenVikingError):
 class UnavailableError(OpenVikingError):
     """Service temporarily unavailable."""
 
-    def __init__(self, service: str = "service", reason: str = ""):
+    def __init__(
+        self,
+        service: str = "service",
+        reason: str = "",
+        details: Optional[dict] = None,
+    ):
         message = f"{service.capitalize()} unavailable"
         if reason:
             message += f": {reason}"
-        super().__init__(
-            message, code="UNAVAILABLE", details={"service": service, "reason": reason}
-        )
+        merged_details = {"service": service, "reason": reason}
+        if details:
+            merged_details.update(details)
+        super().__init__(message, code="UNAVAILABLE", details=merged_details)
 
 
 class ResourceExhaustedError(OpenVikingError):

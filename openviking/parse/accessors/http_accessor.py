@@ -16,6 +16,7 @@ Features:
 - IANA Media Type (MIME) based content detection for URLs without file extensions
 """
 
+import os
 import socket
 import tempfile
 from enum import Enum
@@ -47,6 +48,7 @@ from openviking_cli.exceptions import (
     PermissionDeniedError,
     UnavailableError,
 )
+from openviking_cli.utils.config.consts import OPENVIKING_USER_AGENT_ENV
 from openviking_cli.utils.logger import get_logger
 
 from .base import DataAccessor, LocalResource, SourceType
@@ -408,6 +410,51 @@ class URLTypeDetector:
         return self.URL_TYPE_TO_EXT.get(url_type, ".html")
 
 
+def _build_default_user_agent() -> str:
+    """Build an honest client User-Agent string with the package version."""
+    try:
+        from openviking import __version__
+
+        version = (__version__ or "").strip()
+    except Exception:
+        version = ""
+    if not version:
+        version = "unknown"
+    return f"OpenViking/{version} (+https://github.com/volcengine/OpenViking)"
+
+
+def _sanitize_user_agent(value: Optional[str]) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip()
+    if not cleaned or "\r" in cleaned or "\n" in cleaned:
+        return None
+    return cleaned
+
+
+def resolve_http_user_agent(explicit: Optional[str] = None) -> str:
+    """Resolve effective User-Agent from explicit arg, env, config, or default."""
+    resolved = _sanitize_user_agent(explicit)
+    if resolved:
+        return resolved
+
+    resolved = _sanitize_user_agent(os.getenv(OPENVIKING_USER_AGENT_ENV))
+    if resolved:
+        return resolved
+
+    try:
+        from openviking_cli.utils.config import get_openviking_config
+
+        parser_cfg = getattr(get_openviking_config(), "parser", None)
+        resolved = _sanitize_user_agent(getattr(parser_cfg, "user_agent", None))
+        if resolved:
+            return resolved
+    except Exception:
+        pass
+
+    return HTTPAccessor.DEFAULT_USER_AGENT
+
+
 class HTTPAccessor(DataAccessor):
     """
     Accessor for HTTP/HTTPS URLs.
@@ -424,11 +471,7 @@ class HTTPAccessor(DataAccessor):
 
     PRIORITY = 50  # Lower than GitAccessor, higher than fallback
 
-    DEFAULT_USER_AGENT = (
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/120.0.0.0 Safari/537.36"
-    )
+    DEFAULT_USER_AGENT = _build_default_user_agent()
 
     def __init__(
         self,
@@ -437,8 +480,16 @@ class HTTPAccessor(DataAccessor):
     ):
         """Initialize HTTP accessor."""
         self.timeout = timeout
-        self.user_agent = user_agent or self.DEFAULT_USER_AGENT
+        self._user_agent = _sanitize_user_agent(user_agent)
         self._url_detector = URLTypeDetector(timeout=min(timeout, 10.0))
+
+    @property
+    def user_agent(self) -> str:
+        return resolve_http_user_agent(self._user_agent)
+
+    @user_agent.setter
+    def user_agent(self, value: Optional[str]) -> None:
+        self._user_agent = _sanitize_user_agent(value)
 
     @property
     def priority(self) -> int:
@@ -631,6 +682,25 @@ class HTTPAccessor(DataAccessor):
                     ) from e
                 except httpx.InvalidURL as e:
                     raise InvalidArgumentError(f"Invalid source URL: {url}") from e
+                except httpx.RemoteProtocolError as e:
+                    host = urlparse(url).hostname or url
+                    hint = (
+                        f"Remote server '{host}' closed the connection unexpectedly; if its WAF "
+                        f"blocks the User-Agent header, set {OPENVIKING_USER_AGENT_ENV} or "
+                        "parsers.user_agent in ov.conf."
+                    )
+                    raw_reason = str(e).strip()
+                    sep = " " if raw_reason.endswith((".", "!", "?")) else ". "
+                    reason = f"{raw_reason}{sep}{hint}" if raw_reason else hint
+                    raise UnavailableError(
+                        "source URL",
+                        reason=reason,
+                        details={
+                            "source": url,
+                            "host": host,
+                            "hint": hint,
+                        },
+                    ) from e
                 except httpx.RequestError as e:
                     raise UnavailableError("source URL", reason=str(e)) from e
 
