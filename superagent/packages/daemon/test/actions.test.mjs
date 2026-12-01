@@ -727,10 +727,15 @@ describe('OpenViking tools', () => {
   });
 
   it('validates the tool input before any OpenViking call', async (t) => {
-    const { call } = setup(t, { ids: ['weixin'], ovTools: fakeOvTools() });
+    let remoteCalls = 0;
+    const ovTools = fakeOvTools({ find: async () => { remoteCalls += 1; return { text: 'No matching context found.', data: { hits: [], total: 0 } }; } });
+    const { call } = setup(t, { ids: ['weixin'], ovTools });
     await assert.rejects(() => call('openviking_find', {}), /query is required/);
     await assert.rejects(() => call('openviking_find', { query: 'x', limit: 51 }), /limit must be at most 50/);
     await assert.rejects(() => call('openviking_find', { query: 'x', min_score: 2 }), /min_score must be at most 1/);
+    await assert.rejects(() => call('openviking_find', { query: 'x', min_score: 1.1 }), /min_score must be at most 1/);
+    await assert.rejects(() => call('openviking_find', { query: 'x', min_score: -0.1 }), /min_score must be at least 0/);
+    assert.equal(remoteCalls, 0, 'invalid fractional bounds never reach OpenViking');
     await assert.rejects(() => call('openviking_read', { uri: 'http://nope' }), /uri has an invalid format/);
     await assert.rejects(() => call('openviking_list', { uri: 'viking://x', offset: -1 }), /offset must be at least 0/);
     await assert.rejects(() => call('openviking_search', { query: 'x', search_type: 'literal' }), /search_type must be one of/);
@@ -740,6 +745,10 @@ describe('OpenViking tools', () => {
     await assert.rejects(() => call('openviking_remember', { decision_id: 'message:om_nowhere', topic: '称呼', preference: '叫他老张' }),
       (error) => error.code === 'unknown_decision' && /^Not remembered/.test(error.message));
     assert.match((await call('openviking_find', { query: 'hello' })).text, /No matching context found/);
+    assert.equal(remoteCalls, 1);
+    await call('openviking_find', { query: 'hello', min_score: 0 });
+    await call('openviking_find', { query: 'hello', min_score: 1 });
+    assert.equal(remoteCalls, 3, 'both valid endpoints still reach OpenViking');
   });
 
   it('rechecks read authority after the remote answer', async (t) => {

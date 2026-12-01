@@ -227,39 +227,76 @@ def reassemble_chunk(raw, chunks):
         d = json.loads(raw.decode('utf-8', 'replace'))
     except Exception:
         return raw
+    if not isinstance(d, dict):
+        return raw
     if d.get('type') != 'rpc_chunk':
         return raw
     cid = d.get('chunkId')
     idx = d.get('index')
-    cnt = d.get('count', 0)
-    data = d.get('data') or ''
-    if cid is None or idx is None or not isinstance(idx, int) or idx < 0:
+    cnt = d.get('count')
+    declared = d.get('byteLength')
+    data = d.get('data')
+    # bool is an int subclass in Python, but is not a protocol integer.
+    if (not isinstance(cid, str) or not 1 <= len(cid) <= 128
+            or type(idx) is not int or type(cnt) is not int
+            or cnt < 1 or idx < 0 or idx >= cnt
+            or (declared is not None and (type(declared) is not int or declared < 0))
+            or not isinstance(data, str) or not data):
+        log('invalid chunk metadata cid=%r index=%r count=%r (dropped)' % (cid, idx, cnt))
+        if isinstance(cid, str):
+            chunks.pop(cid, None)
         return b''
     try:
         payload = base64.b64decode(data, validate=True)
+        if base64.b64encode(payload).decode('ascii') != data:
+            raise ValueError('noncanonical base64')
     except (binascii.Error, ValueError):
         log('invalid base64 chunk cid=%s index=%s (dropped)' % (cid, idx))
         chunks.pop(cid, None)
         return b''
-    buf = chunks.setdefault(cid, {'index': {}, 'count': cnt, 'bytes': 0, 'first_seen': time.time()})
+    if len(payload) > MAX_REASSEMBLED_BYTES:
+        log('chunk payload over limit cid=%s (dropped)' % cid)
+        chunks.pop(cid, None)
+        return b''
+    buf = chunks.get(cid)
+    if buf is not None and (buf['count'] != cnt or buf['declared'] != declared):
+        log('inconsistent chunk metadata cid=%s (dropped)' % cid)
+        chunks.pop(cid, None)
+        return b''
+    if buf is None:
+        buf = chunks[cid] = {'index': {}, 'count': cnt, 'declared': declared, 'bytes': 0, 'first_seen': time.time()}
     if idx in buf['index']:
         return b''
     buf['index'][idx] = payload
     buf['bytes'] += len(payload)
-    buf['count'] = max(cnt, buf['count'])
     if buf['bytes'] > MAX_REASSEMBLED_BYTES:
         log('chunk buffer over limit cid=%s bytes=%d > %d (dropped)' % (cid, buf['bytes'], MAX_REASSEMBLED_BYTES))
         chunks.pop(cid, None)
         return b''
-    if len(buf['index']) >= max(buf['count'], 1):
-        payload = b''.join(buf['index'][k] for k in sorted(buf['index']))
+    if len(buf['index']) == cnt:
+        # Equality plus idx < cnt proves the sequence is exactly 0..count-1.
+        payload = b''.join(buf['index'][k] for k in range(cnt))
         chunks.pop(cid, None)
-        try:
-            text = payload.decode('utf-8')
-        except UnicodeDecodeError:
-            log('chunk frame is not UTF-8 cid=%s (dropped)' % cid)
+        if declared is not None and len(payload) != declared:
+            log('chunk length mismatch cid=%s (dropped)' % cid)
             return b''
-        return (text.rstrip() + '\n').encode('utf-8')
+        try:
+            frame = json.loads(payload.decode('utf-8'))
+        except (UnicodeDecodeError, ValueError):
+            log('chunk frame is not UTF-8 JSON cid=%s (dropped)' % cid)
+            return b''
+        if not isinstance(frame, dict):
+            log('chunk frame is not an object cid=%s (dropped)' % cid)
+            return b''
+        try:
+            serialized = (json.dumps(frame, ensure_ascii=False, separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8')
+        except (UnicodeError, ValueError):
+            log('chunk frame cannot be serialized cid=%s (dropped)' % cid)
+            return b''
+        if len(serialized) > DAEMON_MAX_LINE_BYTES:
+            log('chunk frame over daemon line limit cid=%s bytes=%d (dropped)' % (cid, len(serialized)))
+            return b''
+        return serialized
     return b''
 
 
@@ -382,9 +419,32 @@ def is_omp_session_file(path):
     return bool(OMP_SESSION_RE.match(os.path.basename(path)))
 
 
+def valid_session_jsonl(path):
+    """A checkpoint needs a session header and complete JSONL records."""
+    try:
+        if not os.path.isfile(path) or os.path.getsize(path) > MAX_RESUME_BYTES:
+            return False
+        entries = []
+        with open(path, 'r', encoding='utf-8') as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                entry = json.loads(line)
+                if not isinstance(entry, dict):
+                    return False
+                entries.append(entry)
+        if not entries:
+            return False
+        # Current OMP writes an optional fixed-width title slot first.
+        header = entries[1] if entries[0].get('type') == 'title' and len(entries) > 1 else entries[0]
+        return header.get('type') == 'session' and isinstance(header.get('id'), str) and bool(header['id'])
+    except (OSError, UnicodeError, ValueError):
+        return False
+
+
 def resumable_file(path):
     try:
-        return is_omp_session_file(path) and os.path.getsize(path) <= MAX_RESUME_BYTES
+        return is_omp_session_file(path) and valid_session_jsonl(path)
     except Exception:
         return False
 
@@ -696,8 +756,8 @@ def main():
                         negotiate_result[0] = False
                         log('negotiate v2 timeout after %ss, staying on v1' % NEGOTIATE_TIMEOUT_S)
                     sweep_chunks()
-        except Exception:
-            pass
+        except Exception as error:
+            log('stdout forwarding failed: %s: %s' % (type(error).__name__, error))
 
     def fwd_stdin():
         try:

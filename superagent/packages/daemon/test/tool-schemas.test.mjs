@@ -41,6 +41,19 @@ describe('Core tool schemas', () => {
     assert.deepEqual(broken, []);
   });
 
+  it('enforces numeric bounds for fractional numbers and integers at both endpoints', () => {
+    const bounded = { type: 'number', minimum: -1.5, maximum: 2.5 };
+    for (const value of [-1.5, 0, 1.1, 2.5]) validateInput(bounded, value);
+    assert.throws(() => validateInput(bounded, -1.5001), /at least -1\.5/);
+    assert.throws(() => validateInput(bounded, 2.5001), /at most 2\.5/);
+    assert.throws(() => validateInput(bounded, '1.1'), /must be a number/);
+    assert.throws(() => validateInput({ ...bounded, type: 'integer' }, 1.1), /must be an integer/);
+    assert.throws(() => validateInput({ type: 'integer', minimum: 1, maximum: 3 }, 0), /at least 1/);
+    assert.throws(() => validateInput({ type: 'integer', minimum: 1, maximum: 3 }, 4), /at most 3/);
+    validateInput({ type: 'object', properties: { limit: bounded } }, { limit: 2.5 });
+    assert.throws(() => validateInput({ type: 'object', properties: { limit: bounded } }, { limit: 2.6 }), /at most 2\.5/);
+  });
+
   it('keep the length bounds and refused characters of an input reference', () => {
     const reference = tool('send_message').inputSchema.properties.decision_id;
     validateInput(reference, 'e'.repeat(4096));

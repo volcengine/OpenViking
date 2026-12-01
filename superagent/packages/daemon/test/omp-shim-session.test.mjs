@@ -73,7 +73,8 @@ function plan(f, value) {
 function sessionFile(directory, name = sessionName, size = 128) {
   fs.mkdirSync(directory, { recursive: true });
   const target = path.join(directory, name);
-  fs.writeFileSync(target, Buffer.alloc(size, 120));
+  const content = '{"type":"session","id":"native-worker"}\n';
+  fs.writeFileSync(target, size <= content.length ? content : content + ' '.repeat(size - content.length));
   return target;
 }
 
@@ -97,6 +98,20 @@ function runShim(f, args, expectedStatus = 0) {
   return result;
 }
 
+function chunk(payload, overrides = {}) {
+  return {
+    type: 'rpc_chunk', chunkId: 'chunk-fixture', index: 0, count: 1,
+    data: Buffer.from(JSON.stringify(payload)).toString('base64'),
+    ...overrides,
+  };
+}
+
+function runChunks(f, frames) {
+  plan(f, { output: frames.map((frame) => JSON.stringify(frame) + '\n').join('') });
+  const result = runShim(f, ['--mode', 'rpc']);
+  return result.stdout.trim().split('\n').filter(Boolean).map(JSON.parse);
+}
+
 function resolveViaPython(f, sessionId, sessionDir) {
   const source = [
     'import importlib.machinery, json, os, sys',
@@ -112,6 +127,71 @@ function resolveViaPython(f, sessionId, sessionDir) {
 }
 
 describe('OMP shim session eligibility and privacy', posix, () => {
+  it('drops malformed chunk metadata without delivering it or losing the next valid frame', () => {
+    const invalid = [
+      chunk({ type: 'BAD_INDEX' }, { index: 1, count: 1 }),
+      chunk({ type: 'BAD_STRING_COUNT' }, { count: '1' }),
+      chunk({ type: 'BAD_ZERO_COUNT' }, { count: 0 }),
+      chunk({ type: 'BAD_NEGATIVE_COUNT' }, { count: -1 }),
+      chunk({ type: 'BAD_FRACTIONAL_COUNT' }, { count: 1.5 }),
+      chunk({ type: 'BAD_BOOLEAN_INDEX' }, { index: true }),
+      chunk({ type: 'BAD_MISSING_DATA' }, { data: undefined }),
+      chunk({ type: 'BAD_OBJECT_ID' }, { chunkId: {} }),
+      chunk({ type: 'BAD_EMPTY_ID' }, { chunkId: '' }),
+      chunk({ type: 'BAD_LONG_ID' }, { chunkId: 'x'.repeat(129) }),
+      chunk({ type: 'BAD_DECLARED_LENGTH' }, { byteLength: '1' }),
+      chunk({ type: 'BAD_NEGATIVE_LENGTH' }, { byteLength: -1 }),
+      { ...chunk({ type: 'BAD_LENGTH_MISMATCH' }), byteLength: 999 },
+      { ...chunk({ type: 'BAD_BASE64' }), data: 'Zh==' },
+      chunk([]),
+    ];
+    const frames = runChunks(fixture(), [
+      { type: 'ready', maxFrameBytes: 1048576 },
+      { type: 'response', id: 'other', success: true },
+      { type: 'response', id: 'shim-v2', success: true, data: { protocolVersion: 2 } },
+      ...invalid,
+      chunk({ type: 'agent_start' }),
+    ]);
+    assert.deepEqual(frames.slice(-1), [{ type: 'agent_start' }]);
+  });
+
+  it('reassembles out-of-order chunks and drops inconsistent or duplicate parts safely', () => {
+    const marker = { type: 'message_update', text: '深度边界' };
+    const raw = Buffer.from(JSON.stringify(marker));
+    const declared = raw.length;
+    const parts = [raw.subarray(0, 5), raw.subarray(5, 13), raw.subarray(13)];
+    const frames = runChunks(fixture(), [
+      { type: 'ready', maxFrameBytes: 1048576 },
+      { type: 'response', id: 'shim-v2', success: true, data: { protocolVersion: 2 } },
+      { ...chunk(marker, { index: 2, count: 3, byteLength: declared }), data: parts[2].toString('base64') },
+      { ...chunk(marker, { index: 0, count: 3, byteLength: declared }), data: parts[0].toString('base64') },
+      { ...chunk(marker, { index: 1, count: 3, byteLength: declared }), data: parts[1].toString('base64') },
+      { ...chunk(marker, { index: 1, count: 3, byteLength: declared }), data: parts[1].toString('base64') },
+      { ...chunk(marker, { index: 0, count: 2, byteLength: declared }), data: parts[0].toString('base64') },
+      chunk({ type: 'agent_start' }),
+    ]);
+    assert.deepEqual(frames.slice(-2), [marker, { type: 'agent_start' }]);
+  });
+
+  it('rejects empty, truncated and non-object checkpoints instead of retrying them', () => {
+    const f = fixture();
+    const privateDir = path.join(f.workers, 'task-1');
+    const valid = '{"type":"session","id":"native"}\n{"type":"message","message":{"role":"user"}}\n';
+    const corrupt = sessionFile(privateDir, sessionName, 0);
+    for (const content of ['', '{"type":"session"}\n{"type":"message"', '[]\n', 'not json\n',
+      '{"type":"title"}\n', '{"type":"message","message":{}}\n', '{"type":"session"}\n']) {
+      fs.writeFileSync(corrupt, content);
+      registryFile(f, 'corrupt-checkpoint', corrupt);
+      assert.equal(resolveViaPython(f, 'corrupt-checkpoint', privateDir), null, JSON.stringify(content));
+      assert.equal(resolveViaPython(f, 'legacy-corrupt', privateDir), null, JSON.stringify(content));
+    }
+    for (const content of [valid, `{"type":"title","v":1}\n${valid}`, valid.trimEnd(), '\n' + valid]) {
+      fs.writeFileSync(corrupt, content);
+      registryFile(f, 'valid-checkpoint', corrupt);
+      assert.equal(resolveViaPython(f, 'valid-checkpoint', privateDir), corrupt, JSON.stringify(content));
+    }
+  });
+
   it('never directory-resumes a new daemon id from shared pi-sessions', () => {
     const f = fixture();
     const shared = path.join(f.root, 'pi-sessions');
