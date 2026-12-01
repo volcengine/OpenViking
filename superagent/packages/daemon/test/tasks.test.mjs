@@ -837,7 +837,8 @@ describe('TaskManager', () => {
     now += 1_000;
     original.tasks.route('t1', [row()], 'owner');
     original.tasks.shutdown();
-    original.db.exec(`DROP INDEX tasks_enqueue_seq;
+    original.db.exec(`DROP TRIGGER tasks_replay_queue_entry;
+      DROP INDEX tasks_enqueue_seq;
       ALTER TABLE tasks DROP COLUMN priority;
       ALTER TABLE tasks DROP COLUMN enqueue_seq;
       ALTER TABLE tasks DROP COLUMN enqueue_turn;`);
@@ -889,6 +890,36 @@ describe('TaskManager', () => {
       await settle();
     }
     assert.deepEqual(restored.executor.turns.map((turn) => turn.task.id), ['t3', 't4', 't2']);
+  });
+
+  it('keeps the priority and position of a task replayed by an older release', async (t) => {
+    const options = { slots: 1, reservedSlots: 0 };
+    const original = setup(t, options);
+    const { tasks, executor, db } = original;
+    tasks.create({ rows: [row()], title: 'Blocker', runtime: 'pi' });
+    tasks.create({ rows: [row()], title: 'High task interrupted while running', runtime: 'pi' });
+    tasks.setPriority('t2', 'high');
+    const position = tasks.get('t2').enqueue_seq;
+    executor.turns[0].finish();
+    await settle();
+    assert.equal(tasks.get('t2').turns, 1);
+    tasks.create({ rows: [row()], title: 'Later queued task', runtime: 'pi' });
+    tasks.shutdown();
+
+    // Each older daemon recovers the running task, then starts it again.
+    // Its UPDATE increments turns but does not write any queue metadata.
+    for (let replay = 0; replay < 2; replay += 1) {
+      db.exec(`
+        UPDATE tasks SET status = 'queued', recovering = 1 WHERE id = 't2';
+        UPDATE tasks SET status = 'running', recovering = 0, turns = turns + 1 WHERE id = 't2';
+      `);
+    }
+    assert.equal(tasks.get('t2').turns, 3);
+
+    const restored = restart(t, original, options);
+    assert.equal(restored.tasks.get('t2').priority, 'high');
+    assert.equal(restored.tasks.get('t2').enqueue_seq, position);
+    assert.deepEqual(restored.executor.turns.map((turn) => turn.task.id), ['t2']);
   });
 
   it('queues a retry at normal priority behind existing normal tasks', async (t) => {

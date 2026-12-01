@@ -289,6 +289,19 @@ const INDEXES = `
   CREATE INDEX IF NOT EXISTS task_rounds_thread ON task_rounds(origin_chat, origin_thread);
 `;
 
+// SQLite must advance the marker even when a rolled-back daemon starts a
+// replay. Only carry it forward when it already belongs to the interrupted
+// turn. An older daemon's fresh queue entries still need repair in restore().
+const REPLAY_QUEUE_ENTRY = `
+  CREATE TRIGGER IF NOT EXISTS tasks_replay_queue_entry
+  AFTER UPDATE OF turns ON tasks
+  WHEN OLD.status = 'queued' AND OLD.recovering = 1 AND NEW.status = 'running'
+    AND OLD.enqueue_turn = OLD.turns
+  BEGIN
+    UPDATE tasks SET enqueue_turn = NEW.turns WHERE id = NEW.id;
+  END;
+`;
+
 // A session larger than this is not carried on into a new round: the round
 // starts a fresh one from the task record, as when the session was lost.
 export const ROUND_SESSION_MAX_BYTES = 4 * 1024 * 1024;
@@ -355,6 +368,7 @@ export class TaskManager {
       if (column === 'settled_at_ms') this.db.exec('UPDATE task_report_deliveries SET settled_at_ms = created_at_ms WHERE inbox_id IS NOT NULL');
     }
     this.db.exec(INDEXES);
+    this.db.exec(REPLAY_QUEUE_ENTRY);
     this.endBlocked();
     // Tasks from before rounds had one: the request that created them.
     this.db.exec(`INSERT OR IGNORE INTO task_rounds(task_id, round, ${ORIGIN.join(', ')}, opened_at_ms, ended_at_ms, outcome)
@@ -1348,8 +1362,7 @@ export class TaskManager {
     const reportsBefore = this.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM task_reports WHERE task_id = ?').get(task.id).id;
     this.transaction(() => {
       this.db.prepare(`UPDATE tasks SET status = 'running', turns = turns + 1, recovering = 0, updated_at_ms = ?, ended_at_ms = NULL,
-        enqueue_turn = turns + 1, session_id = ? WHERE id = ?`)
-        .run(this.now(), task.turns > 0 && !task.native_session ? randomUUID() : task.session_id, task.id);
+        session_id = ? WHERE id = ?`).run(this.now(), task.turns > 0 && !task.native_session ? randomUUID() : task.session_id, task.id);
       this.claimInputs(this.get(task.id), inputs);
     });
     this.tokens.set(token, task.id);
