@@ -643,6 +643,43 @@ schema 当前为 v2。已有预览版 v1 时，先停止全部 writer，由管�
 | `upload_signed_ttl_seconds` | integer | `600` | 签名上传、下载 URL 有效期 |
 | `temp_upload.default_mode` | `"local"` / `"shared"` | `"local"` | 临时上传存储模式 |
 
+### 分配器内存回收
+
+高并发、大请求体高峰结束后，即使 Python 对象已释放，glibc 分配器仍可能在多个 arena 中保留大量空闲页而不自动归还操作系统。开启该选项后，服务进程会启动一个串行后台线程，在低负载空闲窗口检查分配器空闲量并调用 glibc `malloc_trim(trim_pad_bytes)`，在不重启服务的情况下将可归还的物理内存页交还系统。
+
+```json
+{
+  "server": {
+    "memory_reclaim": {
+      "enabled": false,
+      "check_interval_seconds": 60,
+      "min_free_bytes": 268435456,
+      "min_free_ratio": 0.2,
+      "idle_seconds": 30,
+      "cooldown_seconds": 300,
+      "trim_pad_bytes": 0
+    }
+  }
+}
+```
+
+| 字段 | 默认值 | 作用 |
+|---|---|---|
+| `enabled` | `false` | 按需在每个服务进程启用后台 glibc 内存回收（启动时生效） |
+| `check_interval_seconds` | `60` | 检查间隔（秒，`> 0`）；首次检查同样等待一个周期 |
+| `min_free_bytes` | `268435456` | 触发回收所需的 glibc 空闲字节下限（`mallinfo2().fordblks`，默认 256 MiB），也作为下次回收所需的 RSS / 空闲量新增门槛 |
+| `min_free_ratio` | `0.2` | `fordblks / arena` 空闲比例下限，范围 `(0, 1]` |
+| `idle_seconds` | `30` | 要求当前无在途请求，且距离最近一次业务请求结束至少经过该秒数（忽略 `/health`、`/ready`、`/metrics` 探针）；设为 `0` 表示不要求静默窗口 |
+| `cooldown_seconds` | `300` | 每次尝试回收后的最短冷却时间（秒），无效果或失败的尝试同样冷却 |
+| `trim_pad_bytes` | `0` | 传给 `malloc_trim(pad)` 的保留字节数（在 glibc 中用于保留主 arena 顶部缓冲） |
+
+说明与边界：
+
+- 仅在 Linux + glibc 2.33+ 下生效，并校验 `malloc`/`free`/`mallinfo2`/`malloc_trim` 来自同一共享库；非 Linux 平台或通过 `LD_PRELOAD` 替换分配器（如 jemalloc）时自动跳过并记录启动日志。
+- 回收在独立线程中串行执行，不阻塞事件循环，也不会强制触发 Python GC 或清理应用缓存。
+- glibc 的 `malloc_trim` 通过 `madvise(MADV_DONTNEED)` 归还物理页，通常不会缩小虚拟 `fordblks`；回收器会记录回收后的 RSS 和 `fordblks` 水位，避免服务空闲时每隔一个冷却周期反复无效 trim。
+- 由于分配器锁和后续缺页仍有一定时延开销，该能力默认关闭，建议按实际部署负载实测后启用。
+
 ### 文件加密与 API Key 哈希
 
 文件加密和 API Key 哈希在顶层 `encryption` 中配置，不属于 `server`：

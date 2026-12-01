@@ -27,6 +27,7 @@ from openviking.server.dependencies import set_server_config
 from openviking.server.error_mapping import map_exception
 from openviking.server.gateway_host import ScopedRoute, create_embedded_gateway
 from openviking.server.identity import Role
+from openviking.server.memory_reclaim import RequestActivityMiddleware, RequestActivityTracker
 from openviking.server.models import ERROR_CODE_TO_HTTP_STATUS, ErrorInfo, Response
 from openviking.server.profile_middleware import ProfileMiddleware
 from openviking.server.request_id import REQUEST_ID_HEADER, RequestIdMiddleware
@@ -421,6 +422,12 @@ def create_app(
         allow_headers=["*"],
         expose_headers=[REQUEST_ID_HEADER],
     )
+    if config.memory_reclaim.enabled:
+        activity_tracker = RequestActivityTracker()
+        app.state.memory_reclaim_activity = activity_tracker
+        app.add_middleware(RequestActivityMiddleware, tracker=activity_tracker)
+    else:
+        app.state.memory_reclaim_activity = None
 
     app.include_router(system_router)
     app.include_router(metrics_router)

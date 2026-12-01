@@ -477,6 +477,18 @@ class AccountStoreConfig(BaseModel):
         return normalized
 
 
+class MemoryReclaimConfig(BaseModel):
+    """Startup-only controls for returning free glibc heap pages to the OS."""
+
+    enabled: bool = False
+    check_interval_seconds: float = Field(60.0, gt=0, allow_inf_nan=False)
+    min_free_bytes: int = Field(256 * 1024 * 1024, gt=0)
+    min_free_ratio: float = Field(0.2, gt=0, le=1, allow_inf_nan=False)
+    idle_seconds: float = Field(30.0, ge=0, allow_inf_nan=False)
+    cooldown_seconds: float = Field(300.0, gt=0, allow_inf_nan=False)
+    trim_pad_bytes: int = Field(0, ge=0)
+
+
 class ServerConfig(BaseModel):
     host: str = "127.0.0.1"
     port: int = 1933
@@ -526,6 +538,7 @@ class ServerConfig(BaseModel):
     trusted_identity_flush_interval_seconds: float = Field(300.0, ge=0)
     trusted_identity_pending_max_size: int = Field(10_000, gt=0)
     observability: ObservabilityConfig = Field(default_factory=ObservabilityConfig)
+    memory_reclaim: MemoryReclaimConfig = Field(default_factory=MemoryReclaimConfig)
     usage_reporter: UsageReporterConfig = Field(default_factory=UsageReporterConfig)
     # Built-in Redis TTL; disabled unless explicitly configured.
     ttl_adapter: Optional[TTLAdapterConfig] = None

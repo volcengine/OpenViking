@@ -674,6 +674,47 @@ When `base_url` is configured, OV sends the current user's OV API key in `X-API-
 | `upload_signed_ttl_seconds` | integer | `600` | Signed upload and download URL lifetime |
 | `temp_upload.default_mode` | `"local"` / `"shared"` | `"local"` | Temporary upload storage |
 
+### Allocator Memory Reclamation
+
+Large concurrent request bursts can expand glibc arenas and leave free heap pages
+retained in the process after Python objects are released. When enabled, a serial
+background thread checks allocator free space during low-load periods and calls
+glibc `malloc_trim(trim_pad_bytes)` to return eligible pages to the OS without
+restarting the server.
+
+```json
+{
+  "server": {
+    "memory_reclaim": {
+      "enabled": false,
+      "check_interval_seconds": 60,
+      "min_free_bytes": 268435456,
+      "min_free_ratio": 0.2,
+      "idle_seconds": 30,
+      "cooldown_seconds": 300,
+      "trim_pad_bytes": 0
+    }
+  }
+}
+```
+
+| Field | Default | Purpose |
+|---|---|---|
+| `enabled` | `false` | Opt-in background glibc heap reclaimer per server process (read at startup) |
+| `check_interval_seconds` | `60` | Interval between checks in seconds (`> 0`); the first check waits one interval |
+| `min_free_bytes` | `268435456` | Minimum glibc free bytes (`mallinfo2().fordblks`, 256 MiB) and minimum RSS/free growth before a subsequent trim |
+| `min_free_ratio` | `0.2` | Minimum `fordblks / arena` ratio, in `(0, 1]` |
+| `idle_seconds` | `30` | Require zero in-flight requests and at least this many quiet seconds after the last non-probe request (`/health`, `/ready`, `/metrics` are ignored); `0` skips the quiet-window wait |
+| `cooldown_seconds` | `300` | Minimum delay after any trim attempt, including no-op or failed attempts |
+| `trim_pad_bytes` | `0` | Padding argument passed to `malloc_trim(pad)` (retains main-arena top headroom in glibc) |
+
+Requirements and caveats:
+
+- Requires Linux with glibc 2.33+ (`mallinfo2` and `malloc_trim` resolved from the same shared library as `malloc`/`free`). Non-Linux hosts and interposed allocators (such as `LD_PRELOAD=libjemalloc.so`) are skipped with an info log at startup.
+- Runs off the event loop and never forces Python GC or evicts application caches.
+- Because `malloc_trim` releases physical pages via `madvise(MADV_DONTNEED)` without always reducing virtual `fordblks`, the reclaimer tracks post-trim RSS and `fordblks` watermarks so an idle server does not repeat futile trims after cooldown.
+- Disabled by default because allocator locks and later page faults can still affect latency; enable and measure RSS vs. latency under your workload.
+
 ### Encryption and API Key Hashing
 
 File encryption and API key hashing are configured in the top-level `encryption` section, not under `server`:
