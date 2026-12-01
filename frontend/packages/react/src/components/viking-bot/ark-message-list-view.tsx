@@ -122,6 +122,10 @@ export function VikingBotMessageListView({
             ) : item.message ? (
               <VikingBotMessageRow
                 message={item.message}
+                debugSource={JSON.stringify([
+                  debugContext?.sessionId ?? listKey,
+                  item.id,
+                ])}
                 debugText={() =>
                   createMessageDebugText({
                     message: item.message!,

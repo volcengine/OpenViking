@@ -1,3 +1,4 @@
+import { taskNotices } from './task-notices.zh-CN.js';
 import { compileHelp } from './compile-help.js';
 import { transferSession } from './transfer-session.zh-CN.js';
 import { coreParameters } from './core-parameters.js';
@@ -32,25 +33,16 @@ const messages: typeof enUS = {
   grepLimitReached: '已达到搜索上限，可能还有其他匹配结果。',
   telemetryResult: (value: string) => `遥测：${value}`,
   taskResult: '任务结果',
-  memoryCommit: {
-    idle: '提交会话',
-    pending: '会话提交中',
-    submitted: '会话提交中',
-    success: '会话已提交',
-    empty: '当前会话暂无可生成的新记忆',
-    skipped: '本轮未生成新记忆',
-    failed: '会话提交失败',
-    completed: '记忆提取已完成',
-    saved: '记忆已生成，并保存至目录文件',
-    view: '查看记忆',
-  },
+  ...taskNotices,
   compileQuickInputs: {
     createWiki: {
-      label: '创建 Wiki',
-      prompt: '将选中的目录中的文件整理成 Wiki，保留来源和文档之间的关联',
+      label: 'Wiki',
+      description: '将指定数据源编译为 Wiki。',
+      prompt: '将选中目录中的文件整理成 Wiki。',
     },
     dailyReport: {
       label: '定时日报',
+      description: '将指定数据源编译为日报。',
       prompt: '基于选中的目录生成日报，并设置定时更新',
     },
   },

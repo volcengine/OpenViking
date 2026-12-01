@@ -23,7 +23,7 @@ def test_schema_parser_ignores_commented_migration_template():
 def report(tmp_path, *, skipped=None, omitted=None):
     suite = ET.Element("testsuite")
     cases = (
-        [("tests.server.test_account_services", name) for name in sorted(ci.ACCOUNT_CASES)]
+        sorted(ci.ACCOUNT_CASES)
         + [
             ("tests.server.test_creation_identity_check", name)
             for name in sorted(ci.CREATION_IDENTITY_CASES)
@@ -76,7 +76,7 @@ def test_verifier_accepts_real_coverage_and_expected_file_skip(tmp_path):
 @pytest.mark.parametrize(
     "name",
     [
-        *sorted(ci.ACCOUNT_CASES),
+        *(name for _, name in sorted(ci.ACCOUNT_CASES)),
         *sorted(ci.CREATION_IDENTITY_CASES),
         "test_auth[encrypted]",
         "test_history[mysql-stage]",

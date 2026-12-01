@@ -14,7 +14,7 @@ const messages = {
   moreActions: 'More actions',
   actionFailed: 'The action failed',
   copyPath: 'Copy path',
-  copied: 'Node path copied',
+  copied: 'Path copied',
   copyFailed: 'Could not copy',
   previewMode: 'Preview',
   sourceMode: 'Source',
@@ -29,6 +29,10 @@ const messages = {
   retry: 'Retry',
   loadFailed: 'Failed to load the file',
   saveFailed: 'Failed to save',
+  discardTitle: 'Discard unsaved changes?',
+  discardDescription: 'Changes to this file will be lost if you leave.',
+  keepEditing: 'Keep editing',
+  discardDraft: 'Discard and leave',
   versionNoteTitle: 'Add a version note',
   versionNoteLabel: 'Description',
   versionNotePlaceholder: 'Describe this version',
@@ -48,4 +52,9 @@ export const renderErrors = {
   preview: 'File preview failed.',
   content: 'Tab content could not be displayed.',
   editor: 'File editor could not be displayed.',
+};
+
+export const jsonPreviewLabels = {
+  collapseLine: (lineNumber: number) => `Collapse line ${lineNumber}`,
+  expandLine: (lineNumber: number) => `Expand line ${lineNumber}`,
 };

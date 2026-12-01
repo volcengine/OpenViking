@@ -61,10 +61,23 @@ test('consecutive creation failures recover every input once in one invocation, 
     assert.doesNotMatch(inputs[0].text, /temporary creation failure/);
     assert.deepEqual(inputs[0].attachments, [image]);
     assert.deepEqual(inputs[0].references, [reference]);
+    // A message with references is stored as the prompt the model received, which is
+    // also what the bubble shows; the typed text is its last section.
+    const stored = saved.map((message) => message.parts[0].text);
+    assert.equal(stored.at(-1), 'answer');
     assert.deepEqual(
-      saved.map((message) => message.parts[0].text),
-      ['code-A-7f2d', 'code-B-9e3a', 'What were my codes?', 'answer'],
+      stored.slice(0, 3).map((text) => text.split('### 用户问题\n').at(-1)),
+      ['code-A-7f2d', 'code-B-9e3a', 'What were my codes?'],
     );
+    // Only the recovered input carries the reference envelope; the later turns are
+    // plain text, and each keeps its own text once.
+    assert.ok(stored[0].includes('### 引用资料'));
+    assert.equal(stored[0].split('### 用户问题\n').at(-1), 'code-A-7f2d');
+    assert.deepEqual(stored.slice(1), [
+      'code-B-9e3a',
+      'What were my codes?',
+      'answer',
+    ]);
     assert.ok(saved.every((message) => !message.clientError));
     assert.equal(
       new Set(saved.map((message) => message.id)).size,

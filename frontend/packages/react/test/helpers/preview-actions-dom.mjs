@@ -39,9 +39,9 @@ const dialog = () =>
 const openDelete = async () => {
   if (more()) {
     await click(more());
-    await click(menuItem('Delete document'));
+    await click(menuItem('Delete'));
   } else {
-    await click(document.querySelector('[aria-label="Delete document"]'));
+    await click(document.querySelector('[aria-label="Delete"]'));
   }
 };
 const failure = () =>

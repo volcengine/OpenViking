@@ -1,14 +1,22 @@
+import { toPreviewError } from './fs-stat.js';
 import { OV_PATHS } from '../../client/paths.js';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
-import type { FilePreviewFileTab } from '../../components/file-preview/index.js';
+import type {
+  FilePreviewDirectoryTab,
+  FilePreviewFileTab,
+} from '../../components/file-preview/index.js';
 import { isBinaryFile, mimeTypeOf, toBinaryTab } from './fs-file-kind.js';
 import { fileTypeIcon } from './fs-icon.js';
 import { readFileContent } from './fs-read-content.js';
 import { createPreviewImageResolver } from './fs-preview-images.js';
-import { createFileEditing, type WikiSaveStatus } from './fs-file-editing.js';
+import {
+  createFileEditing,
+  type WikiSaveStatusHandler,
+} from './fs-file-editing.js';
 import { nameFromUri } from '../../shared/directory-tree/rows.js';
 import { toFileTab } from './fs-model.js';
 import type { ReadDashboardHint } from './dashboard-resource.js';
+import type { CachedPreviewBody } from './preview-body-cache.js';
 
 /** 读取正文的行数上限；读满即按截断处理。The line cap; a full read counts as truncated. */
 export const MAX_LINES = 2000;
@@ -28,9 +36,9 @@ export async function readFile(
   options: OvRequestOptions,
   openParent?: (uri: string) => Promise<void>,
   onSave?: () => void,
-  isWiki = false,
-  onWikiSaveStatus?: (status?: WikiSaveStatus) => void,
+  onWikiSaveStatus?: WikiSaveStatusHandler,
   readHint?: ReadDashboardHint,
+  cache?: CachedPreviewBody,
 ): Promise<{
   tab: FilePreviewFileTab & { compileOutput?: boolean };
   resolveWikiTab?: () => Promise<
@@ -60,9 +68,10 @@ export async function readFile(
     uri,
     options,
     MAX_LINES,
-    isWiki,
+    false,
     readHint,
     true,
+    cache,
   );
   const resolveImage = createPreviewImageResolver(client, uri, false, options);
   const toTab = ({
@@ -82,6 +91,7 @@ export async function readFile(
       onSave,
       wiki,
       onWikiSaveStatus,
+      readHint,
     ),
   });
   const resolveWiki = result.resolveWiki;
@@ -94,4 +104,22 @@ export async function readFile(
         if (wiki) return toTab({ ...wiki, resolveWiki: undefined });
       }),
   };
+}
+
+export function resolveWikiFileTab(
+  result:
+    Awaited<ReturnType<typeof readFile>> | { tab: FilePreviewDirectoryTab },
+  signal: AbortSignal,
+  onTabs: (_tabs: FilePreviewFileTab[]) => void,
+  onError: (_cause: Error) => void,
+) {
+  if ('resolveWikiTab' in result)
+    void result.resolveWikiTab?.().then(
+      (updatedTab) => {
+        if (!signal.aborted && updatedTab) onTabs([updatedTab]);
+      },
+      (cause: unknown) => {
+        if (!signal.aborted) onError(toPreviewError(cause));
+      },
+    );
 }
