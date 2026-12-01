@@ -52,18 +52,23 @@ DIRECTORY_CATEGORY_RULES = (
     "Reuse an exact existing name when the scopes match, including across languages. If an "
     "existing name is wider, choose a narrower reusable name. Update the same existing entity "
     "in its current category.",
-    "- Merge sibling directories only when their cards show the same practical purpose and "
-    "scope, such as aliases or an accidental split of one category. A shared topic, a few "
-    "similar cards, or a broader label is insufficient. Keep both directories when each "
-    "serves a distinct purpose or the evidence is inconclusive. For several sources, check "
-    "each source against the same existing destination and submit one merge per accepted source.",
+    "- Decide directory merges by the category each directory represents. Start with "
+    "candidate names that mean the same thing, such as synonyms, translations, and "
+    "abbreviations. Review both directories to confirm they represent the same category at "
+    "the same level of detail. They can contain different entities and complementary "
+    "subtopics within that category. Keep distinct cards when merging. Keep directories "
+    "separate when their purposes differ, one category is broader, or the evidence is "
+    "inconclusive. For several sources, check each against the same existing destination "
+    "and submit one merge per accepted source.",
     "- For every entity confirmed to have multiple cards in the merge group, pick one existing "
     "canonical card, preferably in the destination. Update it with the distinct facts from all "
     "copies. Submit a delete-with-replacement for every other copy, including aliases with "
     "different filenames, pointing to that same canonical card. Keep distinct or uncertain "
     "identities separate.",
-    "- Leave distinct existing cards in their current categories for the directory operations "
-    "to move. Use the surviving category for a new card only when the card fits its scope.",
+    "- The directory operation moves distinct existing cards and sets their category. Omit "
+    "category updates for cards that the directory operation will move. Apply any content edits "
+    "at their current paths. Use the surviving category for a new card only when the card fits "
+    "that category's scope.",
     "- Keep the destination name if it describes the combined cards. Otherwise, put one rename "
     "to an unused sibling after all merges into that destination. A language change alone does "
     "not warrant a rename.",
