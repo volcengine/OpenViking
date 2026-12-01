@@ -501,7 +501,13 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
         if not uris:
             return f"# Search{query_label} found no memory files."
         listing = "\n".join(f"# - {uri}" for uri in uris)
-        if "read" in context.available_tools:
+        if "read" in context.available_tools and context.supports_directory_merges:
+            guidance = (
+                "read a search result only when new conversation facts may require editing it. "
+                "For directory maintenance, use the directory inventory and list the chosen "
+                "directories before reading any same-name cards"
+            )
+        elif "read" in context.available_tools:
             guidance = "read them with the read tool before updating them"
         else:
             guidance = (
