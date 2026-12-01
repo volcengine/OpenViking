@@ -433,6 +433,7 @@ async def test_fetch_models_contract(running_gateway, status, body, reason, mode
                 (request.method, await request.read(), request.headers["Authorization"])
             )
             return web.json_response(body, status=status)
+        return None
 
     app.state.test_backend["handler"] = handler
     result = (await client.post(P + "/upstreams/chat/models", headers=admin)).json()
@@ -457,6 +458,7 @@ async def test_anthropic_model_listing_headers(running_gateway, operation, versi
         if request.path == "/v1/models":
             requests.append((dict(request.query), request.headers.copy()))
             return web.json_response({"data": [{"id": "claude"}], "has_more": True})
+        return None
 
     app.state.test_backend["handler"] = handler
     result = (
@@ -482,6 +484,7 @@ async def test_fetch_models_response_size_limit(running_gateway):
     async def handler(request):
         if request.path == "/v1/models":
             return web.Response(body=raw)
+        return None
 
     app.state.test_backend["handler"] = handler
     result = (await client.post(P + "/upstreams/chat/models", headers=admin)).json()
@@ -523,6 +526,7 @@ async def test_fetch_models_allowed_for_coding_plan(running_gateway):
     async def handler(request):
         if request.path == "/v1/models":
             return web.json_response({"data": [{"id": "plan-model"}]})
+        return None
 
     app.state.test_backend["handler"] = handler
     result = (await client.post(P + "/upstreams/chat/models", headers=admin)).json()
