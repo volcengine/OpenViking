@@ -29,8 +29,9 @@ from openviking.retrieve.context_assembler.params import (
 from openviking.retrieve.rerank_scoring import Reranker, RerankScores
 from openviking.retrieve.skill_results import package_abstract, skill_root_uri
 from openviking.server.identity import RequestContext
+from openviking.storage.expr import And, Eq, FilterExpr, PathScope, RawDSL
 from openviking.utils.search_filters import merge_context_type_filter
-from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
+from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.retrieve import ContextType
 from openviking_cli.utils.logger import get_logger
 
@@ -208,35 +209,50 @@ async def _safe_find(service: Any, errors: List[str], method: str, **kwargs: Any
         return None
 
 
-async def _list_other_peer_roots(
+async def _indexed_other_peer_roots(
     service: Any,
     peers_root: str,
     open_ctx: RequestContext,
     actor_peer_id: Optional[str],
     errors: List[str],
 ) -> List[str]:
-    """List visible peer directories once for all memory buckets."""
+    """Find logical peer roots shared by all memory buckets."""
+    scope: List[FilterExpr] = [PathScope("uri", peers_root), Eq("context_type", "memory")]
+    if actor_peer_id:
+        scope.append(
+            RawDSL(
+                {
+                    "op": "must_not",
+                    "field": "uri",
+                    "conds": [f"{peers_root}/{actor_peer_id}"],
+                    "para": "-d=-1",
+                }
+            )
+        )
+    peer_filter = And(scope)
+    prefix = f"{peers_root}/"
     roots: Dict[str, None] = {}
-    offset = 0
+    cursor = None
     try:
         while True:
-            page = await service.fs.ls(uri=peers_root, ctx=open_ctx, offset=offset, sort_by="name")
-            for entry in page.entries:
-                if not entry.get("isDir") or entry.get("access") == "denied":
+            records, cursor = await service.vikingdb_manager.scroll(
+                filter=peer_filter, cursor=cursor, output_fields=["uri"], ctx=open_ctx
+            )
+            for record in records:
+                uri = _uri(record)
+                if not uri.startswith(prefix):
                     continue
-                uri = _uri(entry).rstrip("/")
-                parent, _, peer_id = uri.rpartition("/")
+                peer_id, _, relative = uri[len(prefix) :].partition("/")
                 if (
-                    parent == peers_root
-                    and peer_id != actor_peer_id
+                    peer_id != actor_peer_id
                     and safe_peer_id(peer_id) == peer_id
+                    and (relative == "memories" or relative.startswith("memories/"))
                 ):
-                    roots[uri] = None
-            if not page.has_more or not page.entries:
+                    # The indexed URI retains the peer ID even when storage
+                    # shortens the physical directory name.
+                    roots[f"{prefix}{peer_id}"] = None
+            if cursor is None:
                 return list(roots)
-            offset += len(page.entries)
-    except NotFoundError:
-        return []
     except Exception as exc:
         errors.append(f"{type(exc).__name__}: {exc}"[:200])
         return []
@@ -514,7 +530,7 @@ async def gather_candidates(
         total = sum(quota for _, quota in active)
         other_peers = []
         if peer_scope == "all" and any(bucket in MEMORY_CATEGORIES for bucket, _ in active):
-            other_peers = await _list_other_peer_roots(
+            other_peers = await _indexed_other_peer_roots(
                 service, f"{user_root}/peers", open_ctx, ctx.actor_peer_id, retrieval_errors
             )
 

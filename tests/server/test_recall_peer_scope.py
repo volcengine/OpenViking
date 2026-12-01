@@ -4,6 +4,7 @@
 import httpx
 
 from openviking.server.identity import RequestContext, Role
+from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.retrieve import ContextType, MatchedContext
 
 
@@ -42,6 +43,21 @@ async def test_default_scope_searches_other_peers_with_an_open_context(
     seed_ctx = RequestContext(user=service.user, role=Role.ROOT)
     for uri, text in content.items():
         await service.viking_fs.write_file(uri, text, ctx=seed_ctx)
+    other_uri = f"{other_target}/other.md"
+    await service.vikingdb_manager.upsert_many(
+        [
+            {
+                "id": vector_record_id(seed_ctx.account_id, other_uri),
+                "account_id": seed_ctx.account_id,
+                "uri": other_uri,
+                "context_type": "memory",
+                "level": 2,
+                "abstract": "other",
+                "vector": [0.1] * service.viking_fs.query_embedder.get_dimension(),
+            }
+        ],
+        ctx=seed_ctx,
+    )
     read = service.fs.read
 
     async def fake_find(**kwargs):

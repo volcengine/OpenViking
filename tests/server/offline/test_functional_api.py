@@ -202,12 +202,16 @@ async def _search_context(client, **options):
 @pytest.mark.parametrize(
     "options", [{"quotas": {"events": 1}}, {"purpose": "coding"}], ids=["events", "coding"]
 )
+@pytest.mark.parametrize("peer_id", ["other", "p" * 256], ids=["short-peer", "long-peer"])
 async def test_cross_peer_context_recalls_events_amid_higher_scoring_entities(
-    client, service, options
+    client, service, options, peer_id
 ):
     user = UserIdentifier.the_default_user()
-    memories = "viking://user/default/peers/other/memories"
+    memories = f"viking://user/default/peers/{peer_id}/memories"
     await _seed_memories(service, user, f"{memories}/events", ["release"], exact_match=False)
+    found = await _search_context(client, **options)
+    assert [entry["uri"] for entry in found["entries"]] == [f"{memories}/events/release.md"], found
+
     await _seed_memories(service, user, f"{memories}/entities", [f"entity-{i}" for i in range(100)])
 
     found = await _search_context(client, **options)
@@ -220,13 +224,14 @@ async def test_cross_peer_context_recalls_events_amid_higher_scoring_entities(
 
 
 @pytest.mark.parametrize("actor_hits", [3, 4])
+@pytest.mark.parametrize("peer_id", ["other", "p" * 256], ids=["short-peer", "long-peer"])
 async def test_cross_peer_context_keeps_other_peer_candidates_amid_actor_hits(
-    client, service, actor_hits
+    client, service, actor_hits, peer_id
 ):
     user = UserIdentifier.the_default_user()
     peers = "viking://user/default/peers"
     await _seed_memories(
-        service, user, f"{peers}/other/memories/events", ["release"], exact_match=False
+        service, user, f"{peers}/{peer_id}/memories/events", ["release"], exact_match=False
     )
     await _seed_memories(
         service, user, f"{peers}/current/memories/events", [f"actor-{i}" for i in range(actor_hits)]
@@ -238,7 +243,9 @@ async def test_cross_peer_context_keeps_other_peer_candidates_amid_actor_hits(
 
 
 async def test_cross_peer_context_respects_filters_threshold_and_scope(client, service):
-    directory = "viking://user/default/peers/other/memories/events"
+    # Share a prefix with the actor while still being a different peer.
+    peer_id = "current-" + "p" * 248
+    directory = f"viking://user/default/peers/{peer_id}/memories/events"
     target = f"{directory}/release.md"
     await _seed_memories(
         service, UserIdentifier.the_default_user(), directory, ["release"], exact_match=False
@@ -258,6 +265,11 @@ async def test_cross_peer_context_respects_filters_threshold_and_scope(client, s
     found = await _search_context(client, **options)
     assert found["stats"]["searched"]["events"] == 1, found
     assert [entry["uri"] for entry in found["entries"]] == [target], found
+    flat = await _search_context(client)
+    assert flat["stats"]["quotas"] is None, flat
+    assert [entry["uri"] for entry in flat["entries"] if entry["origin"] == "other_peer"] == [
+        target
+    ], flat
 
     matching_filter = {"op": "must", "field": "uri", "conds": [target]}
     matched = await _search_context(client, **options, filter=matching_filter, score_threshold=0.5)
