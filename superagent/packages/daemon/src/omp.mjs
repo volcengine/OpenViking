@@ -97,10 +97,14 @@ export class OmpAgent extends PiAgent {
       if (PI_EFFORTS.includes(effort)) this.effort = effort;
       const response = await this._rpc({ type: 'get_available_models' });
       const available = response?.data?.models;
-      return Array.isArray(available) ? available.map((entry) => ({
-        id: formatPiModelId(entry),
-        efforts: entry?.reasoning ? [...PI_EFFORTS] : ['off'],
-      })).filter((entry) => entry.id) : [];
+      return Array.isArray(available) ? available.map((entry) => {
+        const id = formatPiModelId(entry);
+        const declared = entry?.thinking?.efforts;
+        const efforts = Array.isArray(declared) && declared.length
+          ? declared.filter((effort) => PI_EFFORTS.includes(effort))
+          : entry?.reasoning ? [...PI_EFFORTS] : ['off'];
+        return { id, efforts: efforts.length ? efforts : ['off'] };
+      }).filter((entry) => entry.id) : [];
     } catch {
       return [];
     }

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { settingsModels } from '../src/settings-models.mjs';
 
 describe('OMP settings model catalogue', () => {
@@ -18,12 +19,18 @@ if [ "$1" = "models" ] && [ "$2" = "--json" ]; then
   printf '%s\\n' '{"models":[{"provider":"stepfun","kind":"chat","id":"step-5","selector":"stepfun/step-5","thinking":["low","medium","high"]},{"provider":"stepfun","kind":"chat","id":"step-3.7-flash","selector":"stepfun/step-3.7-flash","thinking":[]}]}'
 fi
 `, { mode: 0o755 });
-      const result = await settingsModels(
-        { runtime: 'codex', model: '', effort: '' },
-        ['omp'],
-        { ompBin: bin },
-      );
-      assert.deepEqual(result.catalogs.omp.map(({ id }) => id), [
+      const snapshot = { runtime: 'codex', model: '', effort: '' };
+      const started = Date.now();
+      const first = await settingsModels(snapshot, ['omp'], { ompBin: bin });
+      assert.ok(Date.now() - started < 1_000, 'a cold OMP catalogue must not delay the settings card');
+      assert.deepEqual(first.catalogs.omp, [], 'no invented default is selectable before discovery');
+      let discovered;
+      for (let attempt = 0; attempt < 40; attempt++) {
+        await delay(25);
+        discovered = await settingsModels(snapshot, ['omp'], { ompBin: bin });
+        if (discovered.catalogs.omp.some(({ id }) => id === 'stepfun/step-5')) break;
+      }
+      assert.deepEqual(discovered.catalogs.omp.map(({ id }) => id), [
         'stepfun/step-5', 'stepfun/step-3.7-flash',
       ]);
     } finally {

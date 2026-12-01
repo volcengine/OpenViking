@@ -194,6 +194,54 @@ describe('OMP runtime metadata', () => {
     assert.deepEqual(persisted, [{ runtime: 'omp', model: 'stepfun/step-5', effort: 'low' }]);
   });
 
+  it('uses each OMP model\'s declared efforts instead of Pi\'s full effort set', async () => {
+    const store = { getCognitionState: () => null, getSetting: () => null };
+    const agent = new OmpAgent(baseConfig, store, null);
+    agent.connected = true;
+    agent.model = 'stepfun/step-5';
+    const requests = [];
+    agent._rpc = async (request) => {
+      requests.push(request);
+      return { data: { models: [
+        { provider: 'stepfun', id: 'step-5', reasoning: true, thinking: { efforts: ['low', 'medium', 'high', 'xhigh', 'max'] } },
+        { provider: 'acme', id: 'limited', reasoning: true, thinking: { efforts: ['minimal', 'high'] } },
+        { provider: 'acme', id: 'legacy', reasoning: true },
+        { provider: 'acme', id: 'plain', reasoning: false },
+      ] } };
+    };
+    assert.deepEqual(await agent.listModels(), [
+      { id: 'stepfun/step-5', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+      { id: 'acme/limited', efforts: ['minimal', 'high'] },
+      { id: 'acme/legacy', efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] },
+      { id: 'acme/plain', efforts: ['off'] },
+    ]);
+    assert.deepEqual(requests.map(({ type }) => type), ['get_available_models']);
+  });
+
+  it('keeps declared effort subsets when model discovery finishes after the first query', async () => {
+    const store = { getCognitionState: () => null, getSetting: () => null };
+    const agent = new OmpAgent(baseConfig, store, null);
+    agent.connected = true;
+    agent.model = 'stepfun/step-5';
+    const models = [
+      { provider: 'acme', id: 'limited', reasoning: true, thinking: { efforts: ['minimal', 'high'] } },
+      { provider: 'acme', id: 'legacy', reasoning: true },
+      { provider: 'acme', id: 'plain', reasoning: false },
+    ];
+    const requests = [];
+    agent._rpc = async (request) => {
+      requests.push(request);
+      if (request.type === 'get_state') return { data: { model: { provider: 'stepfun', id: 'step-5' }, thinkingLevel: 'high' } };
+      return { data: { models: requests.filter(({ type }) => type === 'get_available_models').length === 1 ? [] : models } };
+    };
+    assert.deepEqual(await agent.listModels(), [
+      { id: 'acme/limited', efforts: ['minimal', 'high'] },
+      { id: 'acme/legacy', efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] },
+      { id: 'acme/plain', efforts: ['off'] },
+    ]);
+    assert.deepEqual(requests.map(({ type }) => type), ['get_available_models', 'get_state', 'get_available_models']);
+  });
+
   it('records activity under OMP identity and keeps Pi on its own prefix', () => {
     const events = [];
     const store = { getCognitionState: () => null, getSetting: () => null, recordActivity: (event) => events.push(event) };

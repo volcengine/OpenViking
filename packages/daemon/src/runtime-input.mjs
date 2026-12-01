@@ -1,0 +1,300 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0
+
+import { lookupMemberName, sanitizeMemberName } from './roster.mjs';
+import { normalizeEvent } from './event.mjs';
+
+// Runtime-neutral authenticated envelope shared by every adapter. Untrusted
+// content stays on one physical line so it cannot forge metadata.
+
+// The submit-item contract shared by every runtime backend: a text line with an
+// optional inbound seq and delivery receipt id.
+export function eventDeliveryItem(event, seq = event.seq, overrides = {}) {
+  return {
+    seq, text: formatInboundLine(event),
+    conversationKey: event.conversationKey,
+    scopeKey: event.scopeKey,
+    scope: { kind: event.source, key: event.scopeKey, conversationKey: event.conversationKey },
+    chatType: event.kind.startsWith('message.') ? event.chatType : null,
+    // A few quick reactions are one input, in a direct chat as in a group.
+    batched: event.kind.startsWith('message.reaction.'),
+    ...(event.replyRoute ? { target: {
+      connector: event.connectorInstance, ...event.replyRoute,
+      chatId: event.chatId, threadId: event.threadId, messageId: event.messageId,
+    } } : {}),
+    ...overrides,
+  };
+}
+
+// Percent-encodes what would break a tag (whitespace, brackets) and `%` itself,
+// so readMetadataTag gives back the exact id a tool argument copied from a tag.
+export function metadataTag(value) {
+  return String(value).replace(/[\s\[\]%]/g, (character) => encodeURIComponent(character));
+}
+
+export function readMetadataTag(value) {
+  return decodeURIComponent(value);
+}
+
+function eventContent(event) {
+  return [event.title, event.content,
+    ...(event.attachments ?? []).map((item) => `[attachment type=${metadataTag(item.type)} id=${metadataTag(item.id)}]`),
+  ].filter(Boolean).join('\n');
+}
+
+export function formatEventLine(event) {
+  const fields = [
+    `source=${metadataTag(event.source)}`,
+    ...(event.connectorInstance !== event.source ? [`instance=${metadataTag(event.connectorInstance)}`] : []),
+    `kind=${metadataTag(event.kind)}`,
+    // A non-chat event that can be answered (a mail) carries its reply target.
+    ...(event.messageId ? [`msg=${metadataTag(event.messageId)}`] : []),
+    `event=${metadataTag(event.eventId)}`,
+    `subject=${metadataTag(event.subject.type)}:${metadataTag(event.subject.id)}`,
+    `time=${isoMinute(event.createTimeMs)}`,
+    ...(event.actor ? [`actor=${metadataTag(event.actor.type)}:${metadataTag(event.actor.id)}`] : []),
+  ];
+  return `[${fields.join(' ')}] ${oneLine(eventContent(event))}`;
+}
+
+// A transport's next prompt body: the one-shot daemon notice AgentRuntime left
+// on it (RuntimeAdapter.setTurnNotice), then the input lines. Taking it clears
+// it, so it is shown once.
+export function withTurnNotice(agent, text) {
+  const notice = agent.turnNotice;
+  agent.turnNotice = null;
+  return notice ? `${notice}\n${text}` : text;
+}
+
+export function deliveryItem({ text, seq = null, receiptId }) {
+  return receiptId === null || receiptId === undefined
+    ? { text, seq }
+    : { text, seq, receiptId };
+}
+
+export function receiptIds(items) {
+  return [...new Set(items
+    .map((item) => item.receiptId)
+    .filter((receiptId) => receiptId !== null && receiptId !== undefined))];
+}
+
+export function withReceiptIds(fields, ids) {
+  return ids.length > 0 ? { ...fields, receiptIds: ids } : fields;
+}
+export function shortenId(id) {
+  if (!id) return 'unknown';
+  const match = /^([a-z]{1,4}_)(.+)$/.exec(id);
+  if (match) return match[1] + match[2].slice(0, 8);
+  return String(id).slice(0, 11);
+}
+
+export function isoMinute(ms) {
+  return `${new Date(ms).toISOString().slice(0, 16)}Z`;
+}
+
+// Senders that are another bot or app: integrations, alerts, other agents.
+export const BOT_SENDERS = new Set(['bot', 'app']);
+
+// Lark names come from the chat roster, or from the event where there is no
+// roster (a document comment); other connectors name the sender in the event
+// itself.
+// The name a line's `from=` shows for its sender, as the OV sync writes it
+// (formatCognitionJournalLine): OV memory files a person's preferences under
+// this name.
+export function senderLabel(event) {
+  return fromLabel(event.chatId, event.senderId, null, event.source, event.senderName);
+}
+
+function fromLabel(chatId, senderId, resolveName = null, source = 'lark', senderName = null) {
+  if (source !== 'lark') return sanitizeMemberName(senderName) ?? shortenId(senderId);
+  if (resolveName) {
+    try {
+      const resolved = resolveName(chatId, senderId);
+      if (resolved) return resolved;
+    } catch { /* fall through to the shared resolver / stub */ }
+  }
+  return lookupMemberName(chatId, senderId) ?? sanitizeMemberName(senderName) ?? shortenId(senderId);
+}
+
+// How a quoted message begins, as one tag value: no whitespace, brackets or
+// `=`, so it can neither end the tag nor pass for another field.
+const QUOTE_CHARS = 60;
+
+function quoteTag(text) {
+  const words = String(text ?? '').replace(/[\u0000-\u001f\u007f\u2028\u2029[\]=]/g, ' ').trim().split(/\s+/).join('_');
+  const chars = [...words];
+  return chars.length > QUOTE_CHARS ? `${chars.slice(0, QUOTE_CHARS).join('')}…` : words;
+}
+
+// `thread=` carries the full thread id, escaped like msg= and event=. It once
+// showed only a prefix: models passed that prefix to list_thread_messages,
+// which rejects it, and threads sharing a prefix looked like one thread.
+export function chatTag(chatId, threadId) {
+  const chat = chatId || 'unknown';
+  return threadId ? `${chat} thread=${metadataTag(threadId)}` : chat;
+}
+
+export function oneLine(text) {
+  return String(text ?? '')
+    .replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ⏎ ')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ');
+}
+
+// Whom a message's @mentions call, by id against the bot's own id on that
+// Connector: 'me', 'other' or 'mixed' (the bot and someone else). null when
+// nothing is mentioned or the bot's id is unknown, never a guess from names.
+export function mentionTarget(mentions, selfId) {
+  if (!Array.isArray(mentions) || mentions.length === 0) return null;
+  if (typeof selfId !== 'string' || !selfId) return null;
+  const me = mentions.some((mention) => mention?.id === selfId);
+  const other = mentions.some((mention) => mention?.id !== selfId);
+  if (me && other) return 'mixed';
+  return me ? 'me' : 'other';
+}
+
+const MENTION_TARGETS = new Set(['me', 'other', 'mixed']);
+
+function withMentionNames(content, mentions) {
+  for (const mention of mentions ?? []) {
+    if (typeof mention?.key !== 'string' || !mention.key) continue;
+    const label = oneLine(mention.name).trim() || shortenId(mention.id);
+    content = content.split(mention.key).join(`@${label}`);
+  }
+  return content;
+}
+
+function renderInboundContent(message) {
+  return oneLine(withMentionNames(eventContent(message), message.mentions));
+}
+
+// What a quoted inbound message says, for quote=: @names as on its own line,
+// but an attachment as just its kind ([image]), since a cut-off attachment id
+// would only crowd out the words. quoteTag flattens newlines itself.
+function quotedContent(message) {
+  const content = [message.title, message.content,
+    ...(message.attachments ?? []).map((item) => `[${item.type || 'attachment'}]`),
+  ].filter(Boolean).join('\n');
+  return withMentionNames(content, message.mentions);
+}
+
+export function formatInboundLine(message, resolveName = null, authenticated = {}) {
+  if (message.kind && (!message.kind.startsWith('message.') || !message.chatId || !message.messageId)) {
+    return formatEventLine(message);
+  }
+  const idleForMs = Number(authenticated?.idleForMs);
+  const idleTag = Number.isFinite(idleForMs) && idleForMs >= 0
+    ? ` idle=${Math.max(1, Math.floor(idleForMs / 1_000))}s`
+    : '';
+  // A one-time reminder: the last turn ended without a decision on this line.
+  const undecidedTag = authenticated?.undecided ? ' undecided=1' : '';
+  // The sender is the owner this connector reported at check.
+  const ownerTag = authenticated?.owner ? ' owner=1' : '';
+  const replyTo = authenticated?.replyTo;
+  // A quoted message Core has stored shows how it begins, whoever wrote it. One
+  // Core never saw shows its full id, escaped like msg=, so the model can match
+  // it against msg= in history or pass it to a tool (a prefix could do neither).
+  const quote = replyTo?.kind === 'me' || replyTo?.kind === 'user' ? quoteTag(replyTo.text) : '';
+  const replyTag = replyTo
+    ? ` reply_to=${replyTo.kind === 'me'
+      ? 'me'
+      : replyTo.kind === 'user'
+        ? fromLabel(replyTo.chatId ?? message.chatId, replyTo.senderId, resolveName, message.source, replyTo.senderName)
+        : metadataTag(replyTo.id ?? 'unknown')}${quote ? ` quote=${quote}` : ''}`
+    : '';
+  const bots = authenticated?.botsSinceHuman;
+  const botsTag = Number.isSafeInteger(bots) && bots > 0 ? ` bots_since_human=${bots}` : '';
+  const mentionTag = MENTION_TARGETS.has(authenticated?.mention) ? ` mention=${authenticated.mention}` : '';
+  const line = `[chat=${chatTag(metadataTag(message.chatId), message.threadId)}${message.external ? ' external=true' : ''} source=${message.source || 'lark'}`
+    + (message.connectorInstance && message.connectorInstance !== message.source ? ` instance=${metadataTag(message.connectorInstance)}` : '')
+    + ` msg=${metadataTag(message.messageId)} event=${metadataTag(message.eventId)}`
+    + (message.messageType === 'card_action' ? ` card=${message.parentId}` : '')
+    + (['recall', 'reaction'].includes(message.messageType) ? ` target=${metadataTag(message.parentId)}` : '')
+    + ` time=${isoMinute(message.createTimeMs)} from=${fromLabel(message.chatId, message.senderId, resolveName, message.source, message.senderName)}${ownerTag}`
+    + `${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${botsTag}${replyTag}${mentionTag}${idleTag}${undecidedTag}] ${renderInboundContent(message)}`;
+  return line;
+}
+
+// `[daemon context …]` after a group line: the last lines before it in its
+// chat, or in its thread (with the message that opened the thread while the
+// thread is short), oldest first. A continuous session holds a chat's lines
+// among those of every other chat; here they sit next to the line they lead up
+// to, so whom it answers can be read off them. They are history the agent was
+// shown, not inputs: no msg= or event= to decide on, and each one clipped.
+export const CONTEXT_LINES = 5;
+const CONTEXT_CHARS = 200;
+const NOT_SAID = new Set(['reaction', 'recall', 'card_action']);
+
+export function scopeContext(store, event, inboundSeq, options = {}) {
+  if (event.chatType !== 'group' || !event.chatId || NOT_SAID.has(event.messageType) || !store?.scopeJournalBefore) return '';
+  // Context only helps: a failure to read it never holds up the line.
+  try {
+    return contextBlock(store, event, inboundSeq, options);
+  } catch {
+    return '';
+  }
+}
+
+function contextBlock(store, event, inboundSeq, { isOwner = () => false, limit = CONTEXT_LINES }) {
+  const threadId = event.threadId ?? null;
+  // Reactions and clicks are journaled too but say nothing: read past them.
+  let lines = store.scopeJournalBefore({ chatId: event.chatId, threadId, inboundSeq, limit: limit * 3 })
+    .map((item) => contextLine(store, item, isOwner)).filter(Boolean).slice(-limit);
+  if (threadId && lines.length < limit && event.threadRootId) {
+    const root = store.journalMessage(event.chatId, event.threadRootId);
+    const line = root ? contextLine(store, root, isOwner) : null;
+    if (line) lines = [line, ...lines];
+  }
+  if (lines.length === 0) return '';
+  const label = event.messageId ? `msg=${event.messageId}` : `event=${event.eventId}`;
+  return [`[daemon context ${label}: the last ${lines.length} lines before it in this ${threadId ? 'thread' : 'chat'}, oldest first]`,
+    ...lines].join('\n');
+}
+
+function clipped(text) {
+  const chars = [...oneLine(text).trim()];
+  return chars.length > CONTEXT_CHARS ? `${chars.slice(0, CONTEXT_CHARS).join('')}…` : chars.join('');
+}
+
+function contextLine(store, item, isOwner) {
+  const time = isoMinute(item.atMs);
+  if (item.kind === 'outbound') return `- ${time} from=me: ${clipped(item.text)}`;
+  let message = null;
+  try {
+    message = item.metadata?.event ? normalizeEvent(item.metadata.event) : null;
+  } catch { /* an older row: its text and sender still do */ }
+  if (!message) return `- ${time} from=${fromLabel(item.chatId, item.actor)}: ${clipped(item.text)}`;
+  if (NOT_SAID.has(message.messageType)) return null;
+  const replyTo = resolveReplyTarget(store, message);
+  const replyTag = replyTo?.kind === 'me'
+    ? ' reply_to=me'
+    : replyTo?.kind === 'user'
+      ? ` reply_to=${fromLabel(replyTo.chatId ?? message.chatId, replyTo.senderId, null, message.source, replyTo.senderName)}`
+      : '';
+  return `- ${time} from=${fromLabel(message.chatId, message.senderId, null, message.source, message.senderName)}`
+    + `${isOwner(message) ? ' owner=1' : ''}${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${replyTag}`
+    + `: ${clipped(quotedContent(message))}`;
+}
+
+// A quote-reply's target, resolved from local history: 'me' when the sender
+// quoted one of the bot's own messages (a strong addressing signal), 'user'
+// with that message's text when it quoted a stored inbound message. Plain
+// thread membership (parent == thread root) is not a quote and stays untagged.
+// A recall's or reaction's parent is the message acted on, not a quote: a
+// recall gets no tag (the withdrawn text must not come back as quote=), and a
+// reaction keeps whose message it was but not someone else's text. A card
+// click always answers the agent's own card.
+export function resolveReplyTarget(store, message) {
+  if (message.messageType === 'card_action') return { kind: 'me' };
+  if (message.messageType === 'recall') return null;
+  const parentId = message.parentId;
+  if (!parentId || parentId === message.messageId) return null;
+  if (message.threadRootId && parentId === message.threadRootId) return null;
+  const author = store.resolveMessageAuthor?.(parentId, message.connectorInstance ?? message.source ?? 'lark');
+  if (author?.kind === 'user') {
+    // Without the text the model could not tell which of someone's messages
+    // was quoted.
+    const { message: quoted, ...user } = author;
+    return quoted && message.messageType !== 'reaction' ? { ...user, text: quotedContent(quoted) } : user;
+  }
+  return author ?? { kind: 'unknown', id: parentId };
+}

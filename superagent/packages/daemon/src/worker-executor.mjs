@@ -139,6 +139,11 @@ function ompForkFile(config, task, fork) {
   const target = path.join(directory, path.basename(parent));
   try { fs.copyFileSync(parent, target, fs.constants.COPYFILE_EXCL); } catch (error) {
     if (error?.code !== 'EEXIST') throw error;
+    // A previous interrupted attempt may have left this path behind. Reuse it
+    // only when it is the complete parent checkpoint, never another session.
+    if (!validNativeCheckpoint(target) || !fs.readFileSync(target).equals(fs.readFileSync(parent))) {
+      return null;
+    }
   }
   return resumableSessionFile(target);
 }

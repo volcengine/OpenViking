@@ -3,9 +3,8 @@
 
 // OMP loads this extension instead of Pi's pi-mcp-extension.mjs. It registers
 // the daemon's tools directly and applies the same shell and task-input rules.
-// Pi's MCP registration prefixes tool names with mcp__personal_agent__; this
-// host has no MCP server registration API, so the compatibility launcher adds
-// the prefix before exposing these tools to the model.
+// Tool names are registered directly and keep the Core names; this host has
+// no MCP server registration API and adds no mcp__personal_agent__ prefix.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -59,9 +58,10 @@ function schemaToZod(z, schema, required = true) {
       for (const [k, v] of Object.entries(props)) shape[k] = schemaToZod(z, v, req.has(k));
       node = z.object(shape);
       // JSON Schema allows undeclared keys unless additionalProperties is
-      // false. OMP's default object validator strips them, so preserve the
-      // Core schema's free-form extension fields explicitly.
-      if (schema.additionalProperties === true) node = node.passthrough();
+      // false. OMP's default object validator strips them, so preserve open
+      // objects and reject unknown fields on closed ones before Core sees them.
+      if (schema.additionalProperties === false) node = node.strict();
+      else node = node.passthrough();
       break;
     }
     default: node = z.any();
@@ -146,8 +146,8 @@ export default async function vikaBridge(pi) {
     try {
       pi.registerTool({
         name: 'vika_switch_model', label: '切换模型', loadMode: 'essential',
-        description: 'Switch the current session model: stepfun/step-3.7-flash for lightweight work, stepfun/step-5 for deeper reasoning. Use task_create for large multi-step work.',
-        parameters: pi.zod.object({ model: pi.zod.enum(['stepfun/step-3.7-flash', 'stepfun/step-5']) }),
+        description: 'Switch the current session model by its provider/model selector. The selector is checked against the models available in this OMP session. Use task_create for large multi-step work.',
+        parameters: pi.zod.object({ model: pi.zod.string().min(1) }),
         async execute(_id, params, _signal, _onUpdate, ctx) {
           const model = ctx?.models?.resolve(params.model);
           if (!model) throw new Error(`OMP 找不到模型 ${params.model}`);
@@ -221,7 +221,14 @@ export default async function vikaBridge(pi) {
     // 闲置兜底: turn 结束后发现新输入则开启新一轮
     pi.on('turn_end', async () => {
       const ctxText = await pull();
-      if (ctxText) { try { pi.sendUserMessage(ctxText); } catch { /* Non-blocking wake-up. */ } }
+      if (ctxText) {
+        try {
+          // OMP returns a Promise; a synchronous try cannot catch its rejection.
+          await pi.sendUserMessage(ctxText);
+        } catch (error) {
+          console.warn('vika_bridge_task_input_failed', error?.message ?? error);
+        }
+      }
     });
   }
 

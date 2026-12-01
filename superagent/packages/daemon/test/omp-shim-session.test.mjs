@@ -28,7 +28,8 @@ function fixture() {
   const bin = path.join(root, 'bin');
   const registry = path.join(root, 'registry');
   const workers = path.join(root, 'workers');
-  for (const directory of [home, bin, registry, workers]) fs.mkdirSync(directory);
+  const sessions = path.join(root, 'sessions');
+  for (const directory of [home, bin, registry, workers, sessions]) fs.mkdirSync(directory);
   const omp = path.join(bin, 'omp');
   const planFile = path.join(root, 'plan.json');
   const argsLog = path.join(root, 'args.jsonl');
@@ -43,17 +44,27 @@ if (plan.sessionName) {
   fs.writeFileSync(target, plan.sessionContent || '{"type":"session","id":"native-worker"}\\n');
 }
 if (plan.output) process.stdout.write(plan.output);
+if (plan.echoPrompts) {
+  const readline = require('node:readline');
+  const lines = readline.createInterface({ input: process.stdin });
+  lines.on('line', (line) => {
+    const request = JSON.parse(line);
+    if (request.type !== 'prompt') return;
+    process.stdout.write(JSON.stringify({ type: 'response', id: request.id, success: true,
+      data: { agentInvoked: request.message !== '/local' } }) + '\\n');
+  });
+}
 if (plan.delayedOutput) {
   for (const item of plan.delayedOutput) {
     setTimeout(() => process.stdout.write(item.line), item.afterMs);
   }
-  setTimeout(() => process.exit(plan.exitCode || 0), plan.exitAfterMs || 0);
+  setTimeout(() => process.exit(plan.exitCode || 0), plan.exitAfterMs || 250);
 } else {
   process.exitCode = plan.exitCode || 0;
 }
 `, { mode: 0o755 });
   return {
-    root, home, bin, registry, workers, omp, planFile, argsLog, log,
+    root, home, bin, registry, workers, sessions, omp, planFile, argsLog, log,
     env: {
       ...process.env,
       HOME: home,
@@ -106,9 +117,23 @@ function chunk(payload, overrides = {}) {
   };
 }
 
-function runChunks(f, frames) {
-  plan(f, { output: frames.map((frame) => JSON.stringify(frame) + '\n').join('') });
-  const result = runShim(f, ['--mode', 'rpc']);
+function chunkFrame(payload, { count = 2 } = {}) {
+  const bytes = Buffer.from(JSON.stringify(payload));
+  const size = Math.floor(bytes.length / count);
+  const ends = Array.from({ length: count + 1 }, (_, index) => index === count ? bytes.length : index * size);
+  return Array.from({ length: count }, (_, index) => ({
+    type: 'rpc_chunk', chunkId: `frame-${payload.type}-${payload.id || 'none'}`, index, count,
+    byteLength: bytes.length,
+    data: bytes.subarray(ends[index], ends[index + 1]).toString('base64'),
+  }));
+}
+
+function runChunks(f, frames, args = []) {
+  plan(f, {
+    delayedOutput: [{ afterMs: 25, line: frames.map((frame) => JSON.stringify(frame) + '\n').join('') }],
+    exitAfterMs: 400,
+  });
+  const result = runShim(f, ['--mode', 'rpc', ...args]);
   return result.stdout.trim().split('\n').filter(Boolean).map(JSON.parse);
 }
 
@@ -304,6 +329,199 @@ describe('OMP shim session eligibility and privacy', posix, () => {
     const table = runShim(f, ['--list-models']);
     assert.match(table.stdout, /fixture\s+model/);
     assert.deepEqual(invocations(f)[1], ['models', '--json']);
+  });
+
+  it('settles a yielded RPC prompt only after the session settles', () => {
+    const frames = runChunks(fixture(), [
+      { type: 'ready' },
+      { type: 'response', id: 'shim-v2', success: true, data: { protocolVersion: 2 } },
+      { type: 'response', id: 'shim-state', success: false, data: {} },
+      { type: 'prompt_result', status: 'completed', sessionSettled: false },
+      { type: 'prompt_result', status: 'completed', sessionSettled: false },
+      { type: 'message_update', phase: 'subagent-still-running' },
+    ]);
+    assert.equal(frames.some(({ type }) => type === 'agent_settled'), false);
+    assert.equal(frames.some(({ id }) => id === 'shim-state'), false, 'internal state responses never reach the daemon');
+    assert.equal(frames.at(-1).phase, 'subagent-still-running');
+
+    const settled = runChunks(fixture(), [
+      { type: 'ready' },
+      { type: 'response', id: 'shim-v2', success: true, data: { protocolVersion: 2 } },
+      { type: 'response', id: 'shim-state', success: false, data: {} },
+      { type: 'prompt_result', status: 'completed', sessionSettled: false },
+      { type: 'prompt_result', status: 'completed', sessionSettled: false },
+      { type: 'session_settled' },
+    ]);
+    assert.equal(settled.filter(({ type }) => type === 'agent_settled').length, 2,
+      'every cached completion is delivered when the session settles');
+    assert.equal(settled.some(({ type }) => type === 'session_settled'), false, 'the consumed notification is not duplicated');
+  });
+
+  it('preserves immediate and failed terminal semantics', () => {
+    for (const [result, settled] of [
+      [{ status: 'completed' }, true],
+      [{ status: 'completed', sessionSettled: true }, true],
+      [{ status: 'aborted' }, false],
+      [{ status: 'error', error: 'fixture failed' }, false],
+    ]) {
+      const frames = runChunks(fixture(), [
+        { type: 'response', id: 'shim-v2', success: true, data: { protocolVersion: 2 } },
+        { type: 'prompt_result', ...result },
+      ]);
+      assert.equal(frames.filter(({ type }) => type === 'agent_settled').length, 1, JSON.stringify(result));
+      const terminal = frames.at(-1);
+      assert.equal(terminal.type, 'agent_settled');
+      const error = frames.find(({ assistantMessageEvent }) => assistantMessageEvent?.type === 'error');
+      assert.equal(Boolean(error), !settled, JSON.stringify(result));
+      if (!settled) assert.ok(frames.indexOf(error) < frames.indexOf(terminal), 'the error precedes terminal settlement');
+    }
+    const failed = runChunks(fixture(), [
+      { type: 'prompt_result', status: 'completed', sessionSettled: false },
+      { type: 'prompt_result', status: 'error', error: 'failed after yield' },
+      { type: 'session_settled' },
+    ]);
+    assert.equal(failed.filter(({ type }) => type === 'agent_settled').length, 1,
+      'a failure after yield cannot be followed by a stale success');
+    assert.equal(failed.at(-1).type, 'session_settled');
+  });
+
+  it('consumes chunked state responses without leaking them', () => {
+    const f = fixture();
+    const target = path.join(f.sessions, sessionName);
+    plan(f, { sessionDir: f.sessions, sessionName });
+    const frames = [
+      { type: 'ready' },
+      { type: 'response', id: 'shim-v2', success: true, data: { protocolVersion: 2 } },
+      ...chunkFrame({ type: 'response', id: 'shim-state', success: true, data: {
+        sessionId: 'native-worker', sessionFile: target,
+      } }),
+      { type: 'agent_start' },
+    ];
+    plan(f, {
+      sessionDir: f.sessions, sessionName,
+      delayedOutput: [{ afterMs: 25, line: frames.map((frame) => JSON.stringify(frame) + '\n').join('') }],
+      exitAfterMs: 400,
+    });
+    const output = runShim(f, ['--mode', 'rpc', '--session-id', 'daemon-rpc', '--session-dir', f.sessions])
+      .stdout.trim().split('\n').filter(Boolean).map(JSON.parse);
+    assert.deepEqual(output.map(({ type }) => type), ['ready', 'response', 'agent_start']);
+    assert.equal(fs.existsSync(path.join(f.registry, 'daemon-rpc')), true, 'the runtime-owned session is recorded');
+  });
+
+  it('does not register a baseline checkpoint when the runtime path is delayed', () => {
+    const f = fixture();
+    const privateDir = path.join(f.workers, 'task-1');
+    const baseline = sessionFile(privateDir);
+    const fresh = path.join(privateDir, '2026-11-30T00-00-01-000Z_01a22d25-193e-77c9-8a33-68db106558d5.jsonl');
+    const source = [
+      'import importlib.machinery, json, os, sys',
+      `m = importlib.machinery.SourceFileLoader("omp_shim_session_record_test", ${JSON.stringify(shim)}).load_module()`,
+      'os.makedirs(os.path.dirname(sys.argv[3]), mode=0o700, exist_ok=True)',
+      'os.chmod(os.path.dirname(sys.argv[3]), 0o777)',
+      'print(json.dumps(m.record_session("daemon-rpc", sys.argv[1], set([sys.argv[2]]), "native-new", sys.argv[3])))',
+    ].join(';');
+    const invoke = () => {
+      const result = spawnSync(python, ['-c', source, privateDir, baseline, fresh], {
+        env: f.env, encoding: 'utf8', timeout: 10_000,
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout);
+    };
+    assert.equal(invoke(), null, 'the known runtime path is authoritative even before it exists');
+    registryFile(f, 'daemon-rpc', fresh);
+    assert.equal(resolveViaPython(f, 'daemon-rpc', privateDir), null,
+      'a registered but not-yet-written path never falls back to the baseline');
+    fs.copyFileSync(baseline, fresh);
+    assert.equal(invoke(), fresh);
+    assert.equal(fs.statSync(f.registry).mode & 0o777, 0o700, 'registry directory permissions are tightened');
+    assert.equal(fs.statSync(path.join(f.registry, 'daemon-rpc')).mode & 0o777, 0o600);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.registry, 'daemon-rpc'), 'utf8')), {
+      daemon: 'daemon-rpc', omp: 'native-new', path: fresh,
+    });
+  });
+
+  it('serializes concurrent registry updates and keeps their final record intact', () => {
+    const f = fixture();
+    const source = [
+      'import importlib.machinery, json, os, sys',
+      `m = importlib.machinery.SourceFileLoader("omp_shim_registry_test", ${JSON.stringify(shim)}).load_module()`,
+      'children = []\nfor index in range(12):\n    pid = os.fork()\n    if pid == 0:\n        m.write_registry("shared", "native", "session-%d.jsonl" % index)\n        os._exit(0)\n    children.append(pid)\nfor pid in children:\n    os.waitpid(pid, 0)\nprint(json.dumps(m.read_registry("shared")))',
+    ].join(';');
+    const result = spawnSync(python, ['-c', source], { env: f.env, encoding: 'utf8', timeout: 10_000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    const record = JSON.parse(result.stdout);
+    assert.equal(record.daemon, 'shared');
+    assert.equal(record.omp, 'native');
+    assert.match(record.path, /^session-\d+\.jsonl$/);
+    assert.equal(fs.statSync(path.join(f.registry, 'shared')).mode & 0o777, 0o600);
+  });
+
+  it('does not settle a failed local prompt response', () => {
+    const frames = runChunks(fixture(), [
+      { type: 'response', id: 'local-failed', success: false, data: { agentInvoked: false } },
+    ]);
+    assert.deepEqual(frames.map(({ id }) => id), ['local-failed']);
+  });
+
+  it('exits cleanly when OMP finishes while the daemon keeps stdin open', async () => {
+    const f = fixture();
+    plan(f, {
+      delayedOutput: [{ afterMs: 25, line: '{"type":"prompt_result","status":"completed"}\n' }],
+      exitAfterMs: 250,
+    });
+    const child = spawn(python, [shim, '--mode', 'rpc'], {
+      env: f.env, stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    child.stdout.resume();
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    const [code, signal] = await once(child, 'close');
+    assert.equal(code, 0, stderr);
+    assert.equal(signal, null);
+    assert.equal(stderr, '', 'no buffered-reader shutdown failure');
+  });
+
+  it('settles only local prompt responses that did not invoke the agent', async () => {
+    const f = fixture();
+    plan(f, { echoPrompts: true });
+    const child = spawn(python, [shim, '--mode', 'rpc'], {
+      env: f.env, stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.stdin.write('{"type":"prompt","id":"local-1","message":"/local"}\n');
+    try {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`local prompt timed out: ${stderr}`)), 10_000);
+        child.stdout.on('data', () => {
+          if (!stdout.includes('"agent_settled"')) return;
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+      assert.equal(stdout.includes('"id":"local-1"'), false, 'the synchronous local response is consumed');
+      child.stdin.write('{"type":"prompt","id":"agent-1","message":"work"}\n');
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`agent response timed out: ${stderr}`)), 10_000);
+        child.stdout.on('data', () => {
+          if (!stdout.includes('"id":"agent-1"')) return;
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+      assert.equal(stdout.split('"agent_settled"').length - 1, 1, 'agent prompts wait for prompt_result');
+    } finally {
+      child.stdin.end();
+      const [code] = await once(child, 'close');
+      assert.equal(code, 0, stderr);
+    }
   });
 
   it('keeps forwarding after ready without a negotiation response, then falls back to v1', async () => {

@@ -53,6 +53,12 @@ async function discover(runtime, config) {
   return staticModelEntries(runtime);
 }
 
+async function refreshOmpModels(config, key) {
+  const models = await discover('omp', config);
+  const unique = [...new Map(models.filter((m) => modelIdPattern('omp').test(m.id ?? '')).map((m) => [m.id, m])).values()];
+  cache.set(key, { at: Date.now(), models: unique });
+}
+
 export async function settingsModels(snapshot, runtimes, config = {}) {
   const catalogs = {};
   await Promise.all([...new Set(runtimes)].filter(Boolean).map(async (runtime) => {
@@ -63,6 +69,25 @@ export async function settingsModels(snapshot, runtimes, config = {}) {
     const key = `${runtime}:${config.piBin || ''}:${config.ompBin || ''}:${config.opencodeBin || ''}:${config.agyBin || ''}`;
     const previous = cache.get(key);
     if (previous && Date.now() - previous.at < 30000) { catalogs[runtime] = previous.models; return; }
+    if (runtime === 'omp') {
+      // `omp models --json` can block for its full 20s timeout. Return the last
+      // catalogue (or static defaults on a cold cache) without waiting; the
+      // background refresh populates the cache for the next card draw.
+      catalogs[runtime] = previous?.models ?? staticModelEntries(runtime);
+      if (!previous?.pending) {
+        const request = { at: previous?.at ?? 0, models: previous?.models ?? catalogs[runtime], pending: null };
+        cache.set(key, request);
+        request.pending = Promise.resolve().then(() => refreshOmpModels(config, key));
+        void request.pending.catch(() => {
+          // Keep the previous/static catalogue selectable; retry on the next draw.
+          if (cache.get(key) === request) {
+            if (request.models === catalogs[runtime]) request.at = 0;
+            request.pending = null;
+          }
+        });
+      }
+      return;
+    }
     try {
       const models = await discover(runtime, config);
       const unique = [...new Map(models.filter((m) => modelIdPattern(runtime).test(m.id ?? '')).map((m) => [m.id, m])).values()];

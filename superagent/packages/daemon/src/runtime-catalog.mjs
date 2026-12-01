@@ -216,9 +216,6 @@ export const RUNTIME_CATALOG = Object.freeze({
       agentTools: 'core',
     },
   }),
-  // Durable agent harness on @earendil-works/pi-durable. A host child process
-  // owns one SQLite storage; sessions are durable conversations and the host
-  // resumes a run the previous daemon generation left unfinished.
   // OMP is a coding-first Pi fork; the bundled launcher supplies Pi's CLI and
   // stream contracts while the daemon keeps OMP's own identity.
   omp: runtimeDefinition({
@@ -238,6 +235,9 @@ export const RUNTIME_CATALOG = Object.freeze({
       agentTools: 'core',
     },
   }),
+  // Durable agent harness on @earendil-works/pi-durable. A host child process
+  // owns one SQLite storage; sessions are durable conversations and the host
+  // resumes a run the previous daemon generation left unfinished.
   durable: runtimeDefinition({
     id: 'durable',
     ovIsolation: 'closed',
@@ -310,11 +310,12 @@ export const RUNTIME_CATALOG = Object.freeze({
     canonicalDefault: 'agy',
     // Antigravity encodes the effort in the model id suffix (see `agy models`),
     // so there is no separate effort control. A session/prompt sent during a
-    // live turn ends that turn early, so input arriving mid-turn must wait.
+    // live turn takes that turn over, so input arriving mid-turn goes straight
+    // in; an agy older than 1.5.20 gets it as the next turn (agy.mjs).
     capabilities: {
       modelCatalog: 'dynamic',
       effortControl: 'unsupported',
-      activeInput: 'queue-next-turn',
+      activeInput: 'steer',
       scopePolicy: 'any',
       outputOwnership: 'runtime',
       sessionAuthority: 'preserve-process',

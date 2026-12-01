@@ -216,8 +216,8 @@ function coreConfig(socketPath) {
 }
 
 function fixtureZod(onEnum = () => {}) {
-  // OMP validates these schemas before execute. In particular, closed object
-  // schemas strip unknown keys while records preserve them.
+  // OMP validates these schemas before execute. Closed objects reject unknown
+  // keys, while records and explicitly open objects preserve them.
   const schema = (parse, optional = false) => ({
     parse: (value) => {
       if (optional && value === undefined) return undefined;
@@ -227,10 +227,18 @@ function fixtureZod(onEnum = () => {}) {
   });
   const z = {
     any: () => schema((value) => value),
-    string: () => schema((value) => {
-      assert.equal(typeof value, 'string');
-      return value;
-    }),
+    string: () => {
+      const node = schema((value) => {
+        assert.equal(typeof value, 'string');
+        return value;
+      });
+      node.min = (length) => schema((value) => {
+        assert.equal(typeof value, 'string');
+        assert.ok(value.length >= length);
+        return value;
+      });
+      return node;
+    },
     number: () => schema((value) => {
       assert.equal(typeof value, 'number');
       return value;
@@ -261,6 +269,11 @@ function fixtureZod(onEnum = () => {}) {
         return parsed;
       });
       node.passthrough = () => schema((value) => ({ ...node.parse(value), ...value }));
+      node.strict = () => schema((value) => {
+        const unknown = Object.keys(value).filter((key) => !Object.hasOwn(shape, key));
+        assert.deepEqual(unknown, [], `unknown keys rejected: ${unknown.join(', ')}`);
+        return node.parse(value);
+      });
       return node;
     },
     record: (_key, value) => schema((input) => {
@@ -336,10 +349,10 @@ describe('OMP Vika bridge', () => {
       assert.equal(h.tools[0].loadMode, 'essential');
       assert.equal(h.tools.some(({ name }) => name.startsWith('vika_')), true, 'the bridge owns runtime model/effort controls');
       const modelTool = h.tools.find(({ name }) => name === 'vika_switch_model');
-      assert.match(modelTool.description, /stepfun\/step-5\b/);
-      assert.doesNotMatch(modelTool.description, /step-5-preview/);
-      assert.equal(h.modelEnums.some((values) => values.includes('stepfun/step-5')), true);
-      assert.equal(h.modelEnums.some((values) => values.includes('stepfun/step-5-preview')), false);
+      assert.match(modelTool.description, /provider\/model selector/);
+      assert.equal(h.modelEnums.some((values) => values.includes('stepfun/step-5')), false,
+        'the model tool must not truncate the live catalogue to a fixed enum');
+      assert.doesNotThrow(() => modelTool.parameters.parse({ model: 'acme/new-chat' }));
       const media = await h.tools[0].execute('call', {});
       assert.deepEqual(media.content.map(({ type }) => type), ['text', 'image']);
       assert.equal(media.content[1].mimeType, 'image/png');
@@ -595,10 +608,10 @@ describe('OMP Vika bridge', () => {
     try {
       await vikaBridge(h.pi);
       const control = h.tools.find(({ name }) => name === declaredOnly.name);
-      assert.deepEqual(
-        control.parameters.parse({ known: 'declared', nested: 'must not be accepted' }),
-        { known: 'declared' },
-        'the control proves this Zod approximation still strips keys from closed objects',
+      assert.throws(
+        () => control.parameters.parse({ known: 'declared', reply_in_thred: 'thread-1' }),
+        /unknown keys rejected: reply_in_thred/,
+        'a closed Core schema rejects the misspelling instead of replying outside its thread',
       );
       for (const [index, input] of inputs.entries()) {
         const tool = h.tools.find(({ name }) => name === tools[index].name);
@@ -678,6 +691,12 @@ describe('OMP Vika bridge', () => {
       assert.strictEqual(h.calls.find(([kind]) => kind === 'model')[1], model);
       assert.match(result.content[0].text, /模型已切换为 stepfun\/step-5/);
 
+      const arbitrary = { provider: 'acme', id: 'new-chat' };
+      const arbitraryContext = { models: { resolve: (selector) => selector === 'acme/new-chat' ? arbitrary : undefined } };
+      await tool.execute('call', tool.parameters.parse({ model: 'acme/new-chat' }), undefined, undefined, arbitraryContext);
+      assert.strictEqual(h.calls.filter(([kind]) => kind === 'model').at(-1)[1], arbitrary,
+        'a model outside the former StepFun enum resolves through the live context');
+
       await assert.rejects(
         () => tool.execute('call', tool.parameters.parse({ model: 'stepfun/step-3.7-flash' }), undefined, undefined, context),
         (error) => {
@@ -686,7 +705,7 @@ describe('OMP Vika bridge', () => {
         },
       );
       assert.deepEqual(resolvedSelectors, ['stepfun/step-5', 'stepfun/step-3.7-flash']);
-      assert.equal(h.calls.filter(([kind]) => kind === 'model').length, 1, 'a failed lookup must not call setModel');
+      assert.equal(h.calls.filter(([kind]) => kind === 'model').length, 2, 'a failed lookup must not call setModel');
 
       await assert.rejects(
         () => tool.execute('call', tool.parameters.parse({ model: 'stepfun/step-5' }), undefined, undefined, undefined),
@@ -704,7 +723,7 @@ describe('OMP Vika bridge', () => {
           expected,
         );
       }
-      assert.equal(h.calls.filter(([kind]) => kind === 'model').length, 1, 'a missing context resolver must not call setModel');
+      assert.equal(h.calls.filter(([kind]) => kind === 'model').length, 2, 'a missing context resolver must not call setModel');
 
       const rejecting = harness({ modelResult: () => false });
       await vikaBridge(rejecting.pi);

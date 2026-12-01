@@ -114,7 +114,10 @@ describe('runtime catalog', () => {
     assert.deepEqual(getRuntimeDefinition('agy').directAliases, ['agy', 'antigravity']);
     assert.deepEqual(getRuntimeDefinition('agy').models, []);
     assert.equal(getRuntimeDefinition('agy').ovIsolation, 'config-home');
-    assert.deepEqual(getRuntimeDefinition('agy').capabilities, getRuntimeDefinition('opencode').capabilities);
+    assert.deepEqual(getRuntimeDefinition('agy').capabilities, {
+      ...getRuntimeDefinition('opencode').capabilities,
+      activeInput: 'steer',
+    });
     assert.deepEqual(RUNTIME_IDS.map((id) => [id, getRuntimeDefinition(id).capabilities.agentTools]), [
       ['codex', 'core'], ['traex', 'core'], ['claude', 'core'], ['volc', 'lark-cli'], ['pi', 'core'], ['omp', 'core'],
       ['durable', 'core'],

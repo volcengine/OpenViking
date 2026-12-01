@@ -64,8 +64,10 @@ export function runtimeAvailabilitySnapshot(config = {}, options = {}) {
   }));
   if ((options.supportsShellScripts ?? supportsShellScripts) && result.omp.available) {
     const command = (config.ompBin || OMP_LAUNCHER).trim();
-    const cache = defaultOmpCache;
-    result.omp.available = cache?.key === ompProbeKey(command, env) ? cache.available : false;
+    const cache = options.probeOmp
+      ? injectedOmpCaches.get(options.probeOmp) ?? null
+      : defaultOmpCache;
+    if (cache?.key === ompProbeKey(command, env) && !cache.pending) result.omp.available = cache.available;
   }
   return result;
 }
@@ -96,7 +98,8 @@ function ompProbeKey(command, env) {
   return JSON.stringify([command, env.PATH ?? '',
     env.OMP_BINARY ?? '', env.PI_CODING_AGENT_DIR ?? '', env.PI_CONFIG_DIR ?? '',
     env.PI_CONFIG_FILES ?? '', env.OMP_PROFILE ?? '', env.PI_PROFILE ?? '',
-    env.XDG_CONFIG_HOME ?? '', env.XDG_DATA_HOME ?? '', env.HOME ?? '']);
+    env.XDG_CONFIG_HOME ?? '', env.XDG_DATA_HOME ?? '', env.XDG_STATE_HOME ?? '',
+    env.XDG_CACHE_HOME ?? '', env.HOME ?? '']);
 }
 
 async function ompAvailability(config, options) {

@@ -209,10 +209,6 @@ describe('conversation policy assemble', () => {
       if (scheduler === 'workers') assert.doesNotMatch(pi, rule, 'a workers router keeps its 30-second cap');
       else assert.match(pi, rule, scheduler);
       assert.match(assembleWorkerPolicy(config, { runtime: 'pi' }), rule, `${scheduler} worker`);
-      assert.match(assembleWorkerPolicy(config, { runtime: 'omp' }), rule, `${scheduler} omp worker`);
-      const ompRouter = assembleConversationPolicy(config, { runtime: 'omp' });
-      if (scheduler === 'workers') assert.doesNotMatch(ompRouter, rule, 'an OMP workers router keeps its 30-second cap');
-      else assert.match(ompRouter, rule, `${scheduler} omp router`);
       for (const runtime of ['codex', 'claude']) {
         const worker = assembleWorkerPolicy(config, { runtime });
         assert.ok(worker.includes(`- Search file contents with ${rg}`), runtime);

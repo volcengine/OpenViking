@@ -6,6 +6,8 @@ import { linkConfig } from './platform/index.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
 // OpenViking SuperAgent owns OpenViking for the agents it runs (ov-session-context.mjs,
@@ -227,19 +229,49 @@ function ompResolveBinary(env) {
   throw new Error(`OMP launcher not found: ${binary}`);
 }
 
+const execFileAsync = promisify(execFile);
+const ompIsolationCache = new Map();
+
+function ompIsolationCacheKey(env, cwd) {
+  // The child receives the complete environment. Keep unrelated per-turn keys
+  // out of this daemon-lifetime cache while covering every setting discovery
+  // reads (including profile/config overrides and the HOME fallbacks).
+  return JSON.stringify([cwd, env.OMP_BINARY ?? '', env.PI_CODING_AGENT_DIR ?? '',
+    env.PI_CONFIG_DIR ?? '', env.PI_CONFIG_FILES ?? '', env.OMP_PROFILE ?? '',
+    env.PI_PROFILE ?? '', env.XDG_CONFIG_HOME ?? '', env.XDG_DATA_HOME ?? '',
+    env.XDG_STATE_HOME ?? '', env.XDG_CACHE_HOME ?? '', env.HOME ?? '', env.PATH ?? '']);
+}
+
 export async function ompIsolationArgs(env = process.env, workspace = process.cwd()) {
   const cwd = path.resolve(workspace);
+  const key = ompIsolationCacheKey(env, cwd);
+  let pending = ompIsolationCache.get(key);
+  if (!pending) {
+    pending = Promise.resolve().then(() => discoverOmpIsolationArgs(env, cwd));
+    ompIsolationCache.set(key, pending);
+  }
+  try {
+    const args = await pending;
+    ompIsolationCache.set(key, Promise.resolve(args));
+    return args;
+  } catch (error) {
+    // A transient launcher failure must not poison later turns.
+    if (ompIsolationCache.get(key) === pending) ompIsolationCache.delete(key);
+    throw error;
+  }
+}
+
+async function discoverOmpIsolationArgs(env, cwd) {
   const runtime = ompProbeCommand(env);
   // The probe imports only OMP's path-only discovery APIs and exits before any
   // extension module can be evaluated. Run it under Bun, as OMP itself is a Bun
   // program and its YAML/settings providers use Bun APIs.
-  const { execFileSync } = await import('node:child_process');
   let result;
   try {
-    const output = execFileSync(runtime.command, [
+    const { stdout } = await execFileAsync(runtime.command, [
       ...runtime.args, OMP_ISOLATION_PROBE, ompPackageRoot(env), cwd,
     ], { env, encoding: 'utf8', timeout: 30_000, maxBuffer: 8 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
-    result = JSON.parse(output);
+    result = JSON.parse(stdout);
   } catch (error) {
     throw new Error(`OMP extension isolation discovery failed: ${error.message}`);
   }

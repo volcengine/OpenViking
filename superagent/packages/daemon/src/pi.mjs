@@ -1217,10 +1217,11 @@ export class PiAgent {
     if (!Array.isArray(models)) return [];
     return models.map((model) => {
       const id = formatPiModelId(model);
-      return {
-        id,
-        efforts: model?.reasoning ? [...PI_EFFORTS] : ['off'],
-      };
+      const declared = model?.thinking?.efforts;
+      const efforts = Array.isArray(declared) && declared.length
+        ? declared.filter((effort) => PI_EFFORTS.includes(effort))
+        : model?.reasoning ? [...PI_EFFORTS] : ['off'];
+      return { id, efforts: efforts.length ? efforts : ['off'] };
     }).filter((model) => model.id);
   }
 

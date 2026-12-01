@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { RUNTIME_IDS } from '../src/runtime-catalog.mjs';
-import { runtimeAvailability } from '../src/runtime-availability.mjs';
+import { runtimeAvailability, runtimeAvailabilitySnapshot } from '../src/runtime-availability.mjs';
 
 // The bundled runtimes are absolute paths inside the install (Pi's bundle entry,
 // Durable's host script), so the stub matches them by file name; the rest are bare
@@ -120,6 +120,21 @@ describe('runtime availability', () => {
     assert.equal(calls, 1);
   });
 
+  it('snapshot keeps a pending OMP selectable and adopts its completed result', async () => {
+    const launcher = path.join(path.sep, 'opt', 'omp');
+    const firstProbe = deferred();
+    const options = {
+      env: { PATH: '/usr/bin' }, exists: () => true, now: () => 1_000,
+      probeOmp: () => firstProbe.promise,
+    };
+    const pending = runtimeAvailability({ ompBin: launcher }, options);
+    await Promise.resolve();
+    assert.equal(runtimeAvailabilitySnapshot({ ompBin: launcher }, options).omp.available, true);
+    firstProbe.resolve(false);
+    assert.equal((await pending).omp.available, false);
+    assert.equal(runtimeAvailabilitySnapshot({ ompBin: launcher }, options).omp.available, false);
+  });
+
   it('refreshes the OMP probe when launcher-affecting environment changes', async () => {
     const launcher = path.join(path.sep, 'opt', 'omp');
     const calls = [];
@@ -133,6 +148,7 @@ describe('runtime availability', () => {
     const changes = {
       OMP_BINARY: '/opt/omp-binary-b',
       PI_CODING_AGENT_DIR: '/opt/pi-agent-b',
+      XDG_CACHE_HOME: '/opt/cache-b',
       HOME: '/home/operator-b',
       PATH: '/opt/bin-b:/usr/bin',
     };

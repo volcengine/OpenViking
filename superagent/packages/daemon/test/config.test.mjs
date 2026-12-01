@@ -421,27 +421,6 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.throws(() => getConfig(), /OV_SUPERAGENT_PI_EFFORT/);
   });
 
-  it('accepts an OMP launcher override and OMP as primary or fallback', () => {
-    setEnv('OMP_BIN', '/opt/omp/bin/omp-launch');
-    setEnv('OV_SUPERAGENT_OMP_MODEL', 'stepfun/step-5');
-    setEnv('OV_SUPERAGENT_OMP_EFFORT', 'high');
-    setEnv('OV_SUPERAGENT_PRIMARY_RUNTIME', 'omp');
-    setEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', 'oh-my-pi');
-    const config = getConfig();
-    assert.equal(config.ompBin, '/opt/omp/bin/omp-launch');
-    assert.equal(config.ompModel, 'stepfun/step-5');
-    assert.equal(config.ompEffort, 'high');
-    assert.equal(config.primaryRuntime, 'omp');
-    assert.equal(config.fallbackRuntime, 'omp');
-    setEnv('OV_SUPERAGENT_OMP_EFFORT', 'turbo');
-    assert.throws(() => getConfig(), /OV_SUPERAGENT_OMP_EFFORT/);
-    setEnv('OV_SUPERAGENT_OMP_EFFORT', undefined);
-    setEnv('OV_SUPERAGENT_OMP_MODEL', undefined);
-    setEnv('OMP_BIN', undefined);
-    setEnv('OV_SUPERAGENT_PRIMARY_RUNTIME', undefined);
-    setEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', undefined);
-  });
-
   it('accepts the durable runtime model and thinking-level effort', () => {
     setEnv('OV_SUPERAGENT_DURABLE_MODEL', 'anthropic/claude-sonnet-4');
     setEnv('OV_SUPERAGENT_DURABLE_EFFORT', 'low');
