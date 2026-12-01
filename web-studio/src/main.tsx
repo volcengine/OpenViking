@@ -3,7 +3,9 @@ import { queryClient } from '#/app/providers/query-client'
 import {
   initializeCredentialStorage,
   credentialStorageMode,
+  retryCredentialStorage,
 } from '#/features/connection/lib/credential-storage'
+import type { CredentialStorageFailure } from '#/features/connection/lib/credential-storage'
 import '#/i18n'
 import i18n from '#/i18n/core'
 import { routeTree } from '#/routeTree.gen'
@@ -50,11 +52,28 @@ async function start() {
     rootElement.textContent = i18n.t('studio:credentialStorage.startError')
     return
   }
-  window.addEventListener('ov-credential-storage-error', () => {
-    toast.error(i18n.t('studio:credentialStorage.saveError'), {
-      id: 'credential-storage',
-      duration: Infinity,
-    })
+  window.addEventListener('ov-credential-storage-error', (event) => {
+    const reason = (event as CustomEvent<{ reason?: CredentialStorageFailure }>)
+      .detail.reason
+    toast.error(
+      i18n.t(
+        reason === 'quota'
+          ? 'studio:credentialStorage.quotaError'
+          : 'studio:credentialStorage.saveError',
+      ),
+      {
+        id: 'credential-storage',
+        duration: Infinity,
+        closeButton: true,
+        action: {
+          label: i18n.t('studio:credentialStorage.retrySave'),
+          onClick: () => {
+            toast.dismiss('credential-storage')
+            void retryCredentialStorage()
+          },
+        },
+      },
+    )
   })
   if (!rootElement.innerHTML) {
     const root = ReactDOM.createRoot(rootElement)

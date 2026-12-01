@@ -16,6 +16,35 @@ const KEY_STORE = 'keys'
 class CredentialStorageUnavailable extends Error {}
 class CredentialKeyMissing extends Error {}
 
+export type CredentialStorageFailure = 'quota' | 'storage'
+
+function isQuotaExceeded(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const { name, code } = error as { name?: unknown; code?: unknown }
+  return (
+    name === 'QuotaExceededError' ||
+    name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    code === 22 ||
+    code === 1014
+  )
+}
+
+/** Notifies main.tsx so it can pick the matching localized message. */
+function reportStorageFailure(
+  error: unknown,
+  onError: (failure: CredentialStorageFailure) => void,
+): void {
+  onError(isQuotaExceeded(error) ? 'quota' : 'storage')
+}
+
+function dispatchStorageFailure(failure: CredentialStorageFailure): void {
+  window.dispatchEvent(
+    new CustomEvent('ov-credential-storage-error', {
+      detail: { reason: failure },
+    }),
+  )
+}
+
 function encode(bytes: Uint8Array): string {
   return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))
 }
@@ -105,7 +134,9 @@ export class CredentialStorage {
   constructor(
     private readonly storage: Pick<Storage, 'getItem' | 'setItem'>,
     private readonly getKey = browserKey,
-    private readonly onError: () => void = () => {},
+    private readonly onError: (
+      failure: CredentialStorageFailure,
+    ) => void = () => {},
   ) {}
 
   initialize(): Promise<void> {
@@ -163,8 +194,38 @@ export class CredentialStorage {
       })
     void this.pending.catch((error: unknown) => {
       this.failures.set(slot, error)
-      this.onError()
+      reportStorageFailure(error, this.onError)
     })
+  }
+
+  /** Another tab wrote this slot: adopt its record as the next write's baseline. */
+  syncPersisted(slot: Slot, raw: string | null): void {
+    this.persisted.set(slot, raw)
+  }
+
+  /** Re-saves the slots a previous write could not persist. */
+  async retry(): Promise<void> {
+    const failed = [...this.failures.keys()]
+    if (!failed.length) return
+    this.pending = this.pending
+      .catch(() => {})
+      .then(async () => {
+        for (const slot of failed) {
+          const value = this.values.get(slot)
+          if (value === undefined) {
+            this.failures.delete(slot)
+            continue
+          }
+          try {
+            await this.encryptAndStore(slot, value)
+            this.failures.delete(slot)
+          } catch (error) {
+            this.failures.set(slot, error)
+          }
+        }
+      })
+    await this.pending
+    if (this.failures.size) throw this.failures.values().next().value
   }
 
   async flush(): Promise<void> {
@@ -183,17 +244,28 @@ export class CredentialStorage {
       this.key!,
       new TextEncoder().encode(value),
     )
-    // Another tab must not silently replace newly saved User credentials with
-    // its older in-memory profile list. Keep the newer record intact.
-    if (this.storage.getItem(slot) !== (this.persisted.get(slot) ?? null))
-      throw new Error('Credentials changed in another tab')
     const encrypted = JSON.stringify({
       format: FORMAT,
       iv: encode(iv),
       ciphertext: encode(new Uint8Array(ciphertext)),
     })
-    this.storage.setItem(slot, encrypted)
-    this.persisted.set(slot, encrypted)
+    const write = () => {
+      // Windows opened earlier hold a stale baseline. Their snapshot must not
+      // be rejected: read the newest record, adopt it as the baseline, then
+      // save this window's switch. The most recent switch wins on disk.
+      const stored = this.storage.getItem(slot)
+      if (stored !== (this.persisted.get(slot) ?? null))
+        this.persisted.set(slot, stored)
+      this.storage.setItem(slot, encrypted)
+      this.persisted.set(slot, encrypted)
+    }
+    try {
+      write()
+    } catch (error) {
+      // A transient failure (another tab mid-write) is usually gone on retry.
+      if (isQuotaExceeded(error)) throw error
+      write()
+    }
   }
 }
 
@@ -206,6 +278,7 @@ class SessionCredentialStorage {
   write(slot: Slot, value: string) {
     this.values.set(slot, value)
   }
+  async retry() {}
   async flush() {}
 }
 
@@ -222,19 +295,50 @@ class PlaintextCredentialStorage extends SessionCredentialStorage {
   }
 
   override write(slot: Slot, value: string) {
+    super.write(slot, value)
     try {
-      // A tab using encrypted storage or newer credentials must win.
-      if (this.disk.getItem(slot) !== this.persisted.get(slot))
-        throw new Error('Credentials changed in another tab')
-      this.disk.setItem(slot, value)
-      this.persisted.set(slot, value)
-      super.write(slot, value)
+      this.persist(slot, value)
       this.failures.delete(slot)
     } catch (error) {
       this.failures.set(slot, error)
-      window.dispatchEvent(new Event('ov-credential-storage-error'))
+      reportStorageFailure(error, dispatchStorageFailure)
       throw error
     }
+  }
+
+  private persist(slot: Slot, value: string) {
+    const write = () => {
+      // An older window must adopt a record written by another tab instead of
+      // rejecting its own save; the most recent switch wins on disk.
+      const stored = this.disk.getItem(slot)
+      if (stored !== (this.persisted.get(slot) ?? null))
+        this.persisted.set(slot, stored)
+      this.disk.setItem(slot, value)
+      this.persisted.set(slot, value)
+    }
+    try {
+      write()
+    } catch (error) {
+      if (isQuotaExceeded(error)) throw error
+      write()
+    }
+  }
+
+  override async retry() {
+    for (const slot of [...this.failures.keys()]) {
+      const value = this.read(slot)
+      if (value === null) {
+        this.failures.delete(slot)
+        continue
+      }
+      try {
+        this.persist(slot, value)
+        this.failures.delete(slot)
+      } catch (error) {
+        this.failures.set(slot, error)
+      }
+    }
+    if (this.failures.size) throw this.failures.values().next().value
   }
 
   override async flush() {
@@ -262,6 +366,18 @@ function unencryptedStorage(): SessionCredentialStorage {
 }
 
 let storage: CredentialStorage | SessionCredentialStorage | undefined
+let watchingStorage = false
+
+/** Keeps this page's write baseline in step with other Studio windows. */
+function watchCredentialStorage(): void {
+  if (watchingStorage || typeof window === 'undefined') return
+  watchingStorage = true
+  window.addEventListener('storage', (event) => {
+    if (!event.key || !CREDENTIAL_SLOTS.includes(event.key as Slot)) return
+    if (storage instanceof CredentialStorage)
+      storage.syncPersisted(event.key as Slot, event.newValue)
+  })
+}
 export function credentialStorageMode():
   | 'persistent'
   | 'plaintext'
@@ -275,9 +391,11 @@ export async function initializeCredentialStorage(): Promise<void> {
     typeof crypto.subtle === 'undefined' ||
     typeof indexedDB === 'undefined'
       ? unencryptedStorage()
-      : new CredentialStorage(window.localStorage, browserKey, () => {
-          window.dispatchEvent(new Event('ov-credential-storage-error'))
-        })
+      : new CredentialStorage(
+          window.localStorage,
+          browserKey,
+          dispatchStorageFailure,
+        )
   try {
     await storage.initialize()
   } catch (error) {
@@ -285,6 +403,7 @@ export async function initializeCredentialStorage(): Promise<void> {
     storage = unencryptedStorage()
     await storage.initialize()
   }
+  watchCredentialStorage()
   // The runtime SDK does not persist its key; remove the obsolete plaintext mirror.
   window.sessionStorage.removeItem('ov_console_api_key')
 }
@@ -296,4 +415,10 @@ export function writeCredentialStorage(slot: Slot, value: string): void {
 }
 export function flushCredentialStorage(): Promise<void> {
   return storage!.flush()
+}
+/** Re-saves credentials a failed write left unsaved, for the toast action. */
+export function retryCredentialStorage(): Promise<void> {
+  return storage!.retry().catch((error: unknown) => {
+    dispatchStorageFailure(isQuotaExceeded(error) ? 'quota' : 'storage')
+  })
 }

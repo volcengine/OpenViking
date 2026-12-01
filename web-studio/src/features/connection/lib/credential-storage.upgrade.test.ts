@@ -211,17 +211,37 @@ it('keeps helper save failures visible to flush until each failed slot is saved'
   await expect(api.flushCredentialStorage()).resolves.toBeUndefined()
 })
 
-it('does not overwrite a record updated by another tab', async () => {
+it('keeps the newest switch when another tab already saved', async () => {
   vi.stubGlobal('crypto', {})
   localStorage.setItem('ov_console_connection', JSON.stringify(connection))
   const api = await start()
-  const newer = JSON.stringify({ ...connection, apiKey: 'newer-synthetic-key' })
-  localStorage.setItem('ov_console_connection', newer)
+  localStorage.setItem(
+    'ov_console_connection',
+    JSON.stringify({ ...connection, apiKey: 'other-synthetic-key' }),
+  )
+  api.writeCredentialStorage('ov_console_connection', 'this-window')
+  await api.flushCredentialStorage()
+  expect(localStorage.getItem('ov_console_connection')).toBe('this-window')
+})
+
+it('reports a quota failure separately and saves it on retry', async () => {
+  vi.stubGlobal('crypto', {})
+  const api = await start()
+  const failures: string[] = []
+  const onError = (event: Event) =>
+    failures.push((event as CustomEvent<{ reason: string }>).detail.reason)
+  window.addEventListener('ov-credential-storage-error', onError)
+  const fail = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('quota', 'QuotaExceededError')
+  })
   expect(() =>
-    api.writeCredentialStorage('ov_console_connection', 'stale'),
-  ).toThrow('another tab')
-  expect(localStorage.getItem('ov_console_connection')).toBe(newer)
-  await expect(api.flushCredentialStorage()).rejects.toThrow('another tab')
+    api.writeCredentialStorage('ov_console_connection', 'late-value'),
+  ).toThrow('quota')
+  expect(failures).toEqual(['quota'])
+  fail.mockRestore()
+  await api.retryCredentialStorage()
+  window.removeEventListener('ov-credential-storage-error', onError)
+  expect(localStorage.getItem('ov_console_connection')).toBe('late-value')
 })
 
 it('restores readable legacy data without overwriting an encrypted slot', async () => {

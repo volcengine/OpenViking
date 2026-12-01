@@ -123,18 +123,42 @@ describe('automatic credential encryption', () => {
     await reloaded.initialize()
     expect(reloaded.read(profilesSlot)).toBe('user-secret')
   })
-  it('does not let a stale tab overwrite credentials saved by another tab', async () => {
+  it('adopts a record saved by another tab and saves the newest switch', async () => {
     const f = await fixture()
     const first = f.open()
     const second = f.open()
     await first.initialize()
     await second.initialize()
-    first.write(profilesSlot, 'new-user-key')
+    first.write(profilesSlot, 'first-window-key')
     await first.flush()
-    second.write(profilesSlot, 'stale-user-key')
-    await expect(second.flush()).rejects.toThrow('another tab')
+    second.write(profilesSlot, 'second-window-key')
+    await second.flush()
     const reloaded = f.open()
     await reloaded.initialize()
-    expect(reloaded.read(profilesSlot)).toBe('new-user-key')
+    expect(reloaded.read(profilesSlot)).toBe('second-window-key')
+  })
+  it('reports a quota failure separately and saves it on retry', async () => {
+    const f = await fixture()
+    const failures: string[] = []
+    let fail = true
+    const disk = {
+      ...f.disk,
+      setItem: (slot: string, value: string) => {
+        if (fail) throw new DOMException('quota', 'QuotaExceededError')
+        f.disk.setItem(slot, value)
+      },
+    }
+    const store = new CredentialStorage(disk, f.getKey, (failure) =>
+      failures.push(failure),
+    )
+    await store.initialize()
+    store.write(connectionSlot, 'late-key')
+    await expect(store.flush()).rejects.toThrow('quota')
+    expect(failures).toEqual(['quota'])
+    fail = false
+    await store.retry()
+    const reloaded = f.open()
+    await reloaded.initialize()
+    expect(reloaded.read(connectionSlot)).toBe('late-key')
   })
 })
