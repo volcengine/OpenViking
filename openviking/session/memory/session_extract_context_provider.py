@@ -21,6 +21,9 @@ from openviking.session.memory.dataclass import (
     DirectoryOperation,
     MemoryFile,
 )
+from openviking.session.memory.extraction_output_protocol.prompt_fragments import (
+    DIRECTORY_INSPECTION_RULES,
+)
 from openviking.session.memory.memory_isolation_handler import (
     MemoryIsolationHandler,
     RoleScope,
@@ -230,16 +233,7 @@ class SessionExtractContextProvider(ExtractContextProvider):
         if self.supports_directory_merges():
             tools = "the native tools supplied with this request"
             tool_rule = "Use the supplied tools for inspection and the output contract for changes"
-            directory_inspection = (
-                "\n- Decide which directories to merge from the directory names in the inventory. "
-                "For a merge, start with native `ls` with `recursive=false` only on the chosen "
-                "directories, including the existing destination. For a rename, list only its "
-                "existing source. For directory maintenance, use `read` only when you need the "
-                "contents of same-name cards identified by those listings. Read search results "
-                "separately when new conversation facts may require an ordinary card update. "
-                "Submit a merge or rename in the final output after reviewing the required "
-                "listings. Defer the operation if a required listing fails or is truncated."
-            )
+            directory_inspection = DIRECTORY_INSPECTION_RULES
         contains_resource_uri = self._conversation_contains_resource_uri()
         resource_uri_handling = (
             """

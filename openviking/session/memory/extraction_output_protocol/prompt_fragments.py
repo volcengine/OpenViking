@@ -36,6 +36,16 @@ PYTHON_COMMIT_RULE = (
     "If there are no changes, return only sdk.commit()."
 )
 PYTHON_METHODS_HEADER = ("", "Available write methods for this extraction:")
+DIRECTORY_INSPECTION_RULES = (
+    "\n- Decide which directories to merge from the directory names in the inventory. "
+    "For a merge, start with native `ls` with `recursive=false` only on the chosen "
+    "directories, including the existing destination. For a rename, list only its "
+    "existing source. For directory maintenance, use `read` only when you need the "
+    "contents of same-name cards identified by those listings. Read search results "
+    "separately when new conversation facts may require an ordinary card update. "
+    "Submit a merge or rename in the final output after reviewing the required "
+    "listings. Defer the operation if a required listing fails or is truncated."
+)
 DIRECTORY_CATEGORY_RULES = (
     "- Remove redundant sibling directories while preserving meaningful category distinctions. "
     "Decide from their names alone before listing files. Merge clear synonyms, translations, "
