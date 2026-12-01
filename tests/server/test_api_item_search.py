@@ -46,8 +46,8 @@ async def test_item_search_keeps_member_and_root_roles_separate(client, service,
     predicate = {"op": "must", "field": "item_attrs", "conds": ["asset_id=V1"]}
     aggregate = CatalogEngine.aggregate_filter
 
-    def retry_after_change(catalog, index, store, row, request, matches=None):
-        assert matches and matches[0]
+    def retry_after_change(catalog, index, store, row, request, matches=None, *, query=None):
+        assert matches is None and query is not None
         monkeypatch.setattr(CatalogEngine, "aggregate_filter", aggregate)
         catalog.execute(
             {
@@ -57,7 +57,7 @@ async def test_item_search_keeps_member_and_root_roles_separate(client, service,
                 "item_uuids": ["new"],
             }
         )
-        raise RuntimeError("Catalog changed during Item aggregation")
+        return None
 
     monkeypatch.setattr(CatalogEngine, "aggregate_filter", retry_after_change)
     for aggregation, score in {"max": max(scores), "sum": sum(scores)}.items():

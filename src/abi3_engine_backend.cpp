@@ -2057,9 +2057,11 @@ PyObject* py_catalog_engine_aggregate_filter(PyObject*, PyObject* args) {
   PyObject* row_capsule = nullptr;
   PyObject* labels_obj = nullptr;
   PyObject* scores_obj = nullptr;
+  PyObject* query_obj = nullptr;
   const char* request = nullptr;
-  if (!PyArg_ParseTuple(args, "OOOOs|OO", &catalog_capsule, &index_capsule,
-                        &store_capsule, &row_capsule, &request, &labels_obj, &scores_obj)) return nullptr;
+  if (!PyArg_ParseTuple(args, "OOOOs|OOO", &catalog_capsule, &index_capsule,
+                        &store_capsule, &row_capsule, &request, &labels_obj, &scores_obj,
+                        &query_obj)) return nullptr;
   auto* catalog = capsule_to_ptr<vdb::CatalogEngine>(catalog_capsule, kCatalogCapsuleName);
   if (!catalog) return nullptr;
   auto* index = capsule_to_ptr<vdb::IndexEngine>(index_capsule, kIndexCapsuleName);
@@ -2070,18 +2072,26 @@ PyObject* py_catalog_engine_aggregate_filter(PyObject*, PyObject* args) {
   if (!row) return nullptr;
   std::vector<uint64_t> labels;
   std::vector<float> scores;
+  const bool has_matches = labels_obj != nullptr && labels_obj != Py_None;
+  const bool has_query = query_obj != nullptr && query_obj != Py_None;
   try {
-    if (labels_obj && (!scores_obj || !py_to_uint64_vector(labels_obj, &labels) ||
-                       !py_to_float_vector(scores_obj, &scores))) {
+    if (has_matches && (!scores_obj || !py_to_uint64_vector(labels_obj, &labels) ||
+                        !py_to_float_vector(scores_obj, &scores))) {
       if (!PyErr_Occurred()) raise_value_error("Item candidate labels require scores");
       return nullptr;
     }
+    vdb::SearchRequest query;
+    if (has_query && !parse_search_request(query_obj, &query)) return nullptr;
     const std::string owned_request(request);
     const auto result = call_without_gil([&]() {
       return catalog->aggregate_filter(*index, *store, *row->bytes_row, owned_request,
-                                       labels_obj ? &labels : nullptr, &scores);
+                                       has_matches ? &labels : nullptr, &scores,
+                                       has_query ? &query : nullptr);
     });
-    return PyUnicode_FromStringAndSize(result.data(), result.size());
+    if (!result) {
+      Py_RETURN_NONE;
+    }
+    return PyUnicode_FromStringAndSize(result->data(), result->size());
   } catch (const std::invalid_argument& exc) {
     raise_value_error(exc.what());
     return nullptr;

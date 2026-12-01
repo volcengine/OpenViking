@@ -20,6 +20,7 @@ namespace vectordb {
 class IndexEngine;
 class KVStore;
 class BytesRow;
+struct SearchRequest;
 
 // Collection-owned explicit declarations; effective values are resolved in C++.
 class CatalogEngine {
@@ -27,10 +28,11 @@ class CatalogEngine {
   explicit CatalogEngine(const std::string& path);
   std::string execute(const std::string& request_json);
   // The caller checks the Store/index snapshot and retries on concurrent writes.
-  std::string aggregate_filter(IndexEngine& index, KVStore& candidates,
-                               const BytesRow& row, const std::string& request_json,
-                               const std::vector<uint64_t>* labels = nullptr,
-                               const std::vector<float>* scores = nullptr);
+  // An empty result signals a change to the Catalog revision during the query.
+  std::optional<std::string> aggregate_filter(
+      IndexEngine& index, KVStore& candidates, const BytesRow& row,
+      const std::string& request_json, const std::vector<uint64_t>* labels = nullptr,
+      const std::vector<float>* scores = nullptr, const SearchRequest* query = nullptr);
  private:
   using JsonDoc = rapidjson::Document;
   using JsonValue = rapidjson::Value;
@@ -42,7 +44,7 @@ class CatalogEngine {
     double score;
   };
   using CandidateConsumer = std::function<void(uint64_t, const Candidate&)>;
-  using CandidateSource = std::function<void(const CandidateConsumer&)>;
+  using CandidateSource = std::function<bool(const CandidateConsumer&)>;
   static std::optional<Candidate> project_candidate(const JsonValue& fields,
                                                       const std::string& primary_key,
                                                       double score);
@@ -55,7 +57,7 @@ class CatalogEngine {
   };
   using GroupFilter = std::function<bool(const Declaration&, uint64_t)>;
 
-  void group_candidates(const JsonValue& request, const std::string& scope,
+  bool group_candidates(const JsonValue& request, const std::string& scope,
                         const GroupFilter& filter, JsonDoc& result,
                         const CandidateSource& source) const;
 

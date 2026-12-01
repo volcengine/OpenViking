@@ -417,7 +417,7 @@ CatalogEngine::GroupFilter CatalogEngine::compile_group_filter(
   };
 }
 
-void CatalogEngine::group_candidates(
+bool CatalogEngine::group_candidates(
     const JsonValue& req, const std::string& scope, const GroupFilter& filter,
     JsonDoc& result, const CandidateSource& source) const {
   auto& allocator = result.GetAllocator();
@@ -453,7 +453,7 @@ void CatalogEngine::group_candidates(
   const double initial_score = aggregation == "max"
                                    ? -std::numeric_limits<double>::infinity() : 0.0;
   std::unordered_map<const Declaration*, Group> grouped;
-  source([&](uint64_t label, const Candidate& candidate) {
+  const auto consume = [&](uint64_t label, const Candidate& candidate) {
     for (auto* item = resolve_item(scope, candidate.uri); item;
          item = resolve_item(scope, parent(item->root_uri))) {
       if (filter && !filter(*item, label)) continue;
@@ -471,7 +471,8 @@ void CatalogEngine::group_candidates(
       group.members.push_back(candidate);
       std::push_heap(group.members.begin(), group.members.end(), better_member);
     }
-  });
+  };
+  if (!source(consume)) return false;
   // Apply the threshold after all members have contributed to the Item score.
   std::vector<Group> groups;
   for (auto& pair : grouped) {
@@ -509,6 +510,7 @@ void CatalogEngine::group_candidates(
     output_groups.PushBack(output, allocator);
   }
   result.AddMember("groups", output_groups, allocator);
+  return true;
 }
 
 std::optional<CatalogEngine::Candidate> CatalogEngine::project_candidate(
@@ -538,22 +540,58 @@ std::optional<CatalogEngine::Candidate> CatalogEngine::project_candidate(
   return Candidate{std::move(label), canonical(required_string(fields, "uri")), score};
 }
 
-std::string CatalogEngine::aggregate_filter(
+std::optional<std::string> CatalogEngine::aggregate_filter(
     IndexEngine& index, KVStore& candidates, const BytesRow& row,
     const std::string& request_json, const std::vector<uint64_t>* labels,
-    const std::vector<float>* scores) {
+    const std::vector<float>* scores, const SearchRequest* query) {
   const auto req = parse(request_json);
   const auto scope = required_string(req, "scope");
   const auto table = required_string(req, "candidate_table");
   const auto primary_key = required_string(req, "primary_key");
   std::unique_lock<std::mutex> guard(mutex_);
   const auto revision = identity_revision(scope);
+  SearchResult recalled;
+  if (query) {
+    if (labels || !req.HasMember("filter")) {
+      throw std::invalid_argument("Native Item recall requires a filter and no supplied candidates");
+    }
+    JsonDoc count_dsl(rapidjson::kObjectType);
+    auto& allocator = count_dsl.GetAllocator();
+    const auto compiled = compile_item_filter(scope, req["filter"], allocator);
+    guard.unlock();
+    JsonValue predicate(compiled.HasMember("filter") ? compiled["filter"] : compiled, allocator);
+    JsonValue sorter(rapidjson::kObjectType);
+    sorter.AddMember("op", "count", allocator);
+    count_dsl.AddMember("filter", predicate, allocator);
+    count_dsl.AddMember("sorter", sorter, allocator);
+    SearchRequest count_query;
+    count_query.topk = 1;
+    count_query.dsl = json_stringify(count_dsl);
+    SearchRequest recall_query = *query;
+    recall_query.dsl = json_stringify(compiled);
+
+    const auto count_response = index.search(count_query);
+    JsonDoc counts;
+    counts.Parse(count_response.extra_json.c_str());
+    const bool counted = counts.IsObject() && counts.HasMember("__total_count__") &&
+                         counts["__total_count__"].IsUint();
+    if (counted) {
+      recall_query.topk = counts["__total_count__"].GetUint();
+      if (recall_query.topk != 0) recalled = index.search(recall_query);
+    }
+    guard.lock();
+    if (identity_revision(scope) != revision) return std::nullopt;
+    if (!counted) throw std::invalid_argument("Native index could not count eligible Item members");
+    labels = &recalled.labels;
+    scores = &recalled.scores;
+  }
+
   JsonDoc result(rapidjson::kObjectType);
   auto& allocator = result.GetAllocator();
   const auto group_filter = req.HasMember("filter")
                                 ? compile_group_filter(index, scope, req["filter"], true)
                                 : GroupFilter{};
-  group_candidates(req, scope, group_filter, result, [&](const CandidateConsumer& consume) {
+  const auto stream_candidates = [&](const CandidateConsumer& consume) {
     std::vector<uint64_t> filtered_labels;
     if (!labels) {
       if (!req.HasMember("filter")) throw std::invalid_argument("Catalog requires filter");
@@ -582,9 +620,7 @@ std::string CatalogEngine::aggregate_filter(
       const auto records = candidates.get_data(keys);
       if (labels) {
         guard.lock();
-        if (identity_revision(scope) != revision) {
-          throw std::runtime_error("Catalog changed during Item aggregation");
-        }
+        if (identity_revision(scope) != revision) return false;
       }
       if (records.size() != keys.size()) {
         throw std::runtime_error("Incomplete Item candidate batch");
@@ -613,7 +649,9 @@ std::string CatalogEngine::aggregate_filter(
         }
       }
     }
-  });
+    return true;
+  };
+  if (!group_candidates(req, scope, group_filter, result, stream_candidates)) return std::nullopt;
   put_string(result, "revision", revision, allocator);
   return json_stringify(result);
 }

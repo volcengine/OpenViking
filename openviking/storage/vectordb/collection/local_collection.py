@@ -27,7 +27,7 @@ from openviking.storage.vectordb.collection.result import (
     UpsertDataResult,
 )
 from openviking.storage.vectordb.index.index import IIndex
-from openviking.storage.vectordb.index.local_index import PersistentIndex, VolatileIndex
+from openviking.storage.vectordb.index.local_index import LocalIndex, PersistentIndex, VolatileIndex
 from openviking.storage.vectordb.meta.collection_meta import CollectionMeta, create_collection_meta
 from openviking.storage.vectordb.meta.index_meta import create_index_meta
 from openviking.storage.vectordb.store.data import CandidateData, DeltaRecord
@@ -826,9 +826,11 @@ class LocalCollection(ICollection):
             if not self.store_mgr:
                 raise RuntimeError("Store manager is not initialized")
 
-            options = {}
+            options: dict[str, Any] = {}
             revision = None
-            if not filter_only:
+            if not filter_only and isinstance(index, LocalIndex) and index.dense_search is None:
+                options = {"dense_vector": dense_vector or [], "sparse_vector": sparse_vector}
+            elif not filter_only:
                 compiled = self.catalog_execute({"op": "compile_item_filter", **request})
                 predicate = compiled["filter"]
                 counts = index.aggregate(
@@ -859,8 +861,10 @@ class LocalCollection(ICollection):
                     continue
                 raise
             if (
-                revision is None or grouped["revision"] == revision
-            ) and barrier.is_item_snapshot_current(snapshot):
+                grouped is not None
+                and (revision is None or grouped["revision"] == revision)
+                and barrier.is_item_snapshot_current(snapshot)
+            ):
                 return grouped
         raise RuntimeError("Collection changed repeatedly during Item recall; retry the request")
 
