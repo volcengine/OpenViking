@@ -18,7 +18,7 @@ import {
 
 // What a read-only probe needs the bridge to expose. The daemon method set is
 // what `ov-superagent setup` is verifying -- the runtime this install will drive -- plus
-// `superagent/settings/describe`, the one read that `ov-superagent dsh model list` and the
+// `superagent/settings/describe`, the read that setup and the
 // models page both start from. It is checked on the handshake rather than
 // exercised here, because this probe must not need a configured route.
 // The credential write methods (`superagent/credentials/*`) and `superagent/settings/mutate`
@@ -207,7 +207,7 @@ function catalogueNote(reply) {
 //
 // `dataDir` probes one existing home instead of a throwaway one: setup uses it
 // on an instance that already exists, because that instance's routes live there
-// (the same home `ov-superagent dsh model list` starts a control process against). The
+// (the same home setup starts a control process against). The
 // directory belongs to the caller then -- nothing is removed, and the probe
 // starts from the same separate `control-patch.yml` the control client writes,
 // never from the daemon's `run/patch.yml`, so a live instance's launch patch is

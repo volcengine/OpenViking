@@ -329,7 +329,7 @@ export async function detectDsh({
   const probeEnv = { ...env, ...secrets, ...(credential ? { DEEPSEEK_API_KEY: credential } : {}) };
   // Availability is the protocol: the binary answers, the bridge handshake
   // succeeds, and DSH can enumerate its own routes. Whether those routes carry
-  // credentials is DSH's configuration (`ov-superagent dsh model list`), not something a
+  // credentials is DSH's configuration, not something a
   // keyless probe can decide — so it is reported, never used to hide the runtime.
   const handshake = await probe(bin, { env: probeEnv, ...(dataDir ? { dataDir, dshHomeMode, homeDir } : {}) });
   result.route = handshake.route ?? '';
@@ -350,12 +350,12 @@ export async function detectDsh({
     return result;
   }
   // No route served a model. This probe runs in a throwaway DSH home, so it can
-  // never see the routes the model menu wrote into a real instance: say
+  // never see the routes stored in a real instance: say
   // what was actually verified (the protocol) instead of claiming the instance
   // has no model.
   const detail = handshake.note ? `（${handshake.note}）` : '';
-  result.note = t(`SDK bridge 兼容（${versionLabel}）；model 目录由 DSH 自己管理（ov-superagent dsh model list），本机内置 route ${via} 需要 DEEPSEEK_API_KEY${detail}`,
-    `SDK bridge compatible (${versionLabel}); model routes belong to DSH itself (ov-superagent dsh model list), and the built-in route ${via} needs DEEPSEEK_API_KEY${detail}`);
+  result.note = t(`SDK bridge 兼容（${versionLabel}）；model 目录由 DSH 自己管理，本机内置 route ${via} 需要 DEEPSEEK_API_KEY${detail}`,
+    `SDK bridge compatible (${versionLabel}); model routes belong to DSH itself, and the built-in route ${via} needs DEEPSEEK_API_KEY${detail}`);
   return result;
 }
 

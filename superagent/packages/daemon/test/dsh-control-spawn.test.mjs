@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// How the short-lived DSH control process (the `ov-superagent dsh model`
-// commands) starts its `dsh` binary. npm installs the CLI as a .cmd shim on
+// How the short-lived DSH control process used by setup starts its `dsh`
+// binary. npm installs the CLI as a .cmd shim on
 // Windows, which Node's CreateProcess cannot execute: a raw
 // child_process.spawn throws EINVAL before the process exists. The session
 // runtime moved to the platform launcher in #7394; the control client must use

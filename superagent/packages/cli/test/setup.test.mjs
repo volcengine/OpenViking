@@ -224,6 +224,7 @@ test('a first setup: Feishu + Weixin, Codex, OpenViking; scans run only after ev
     ...(capabilities.updater ? [['start', 'updater']] : []),
     ['greet', 'ou_owner'],
   ]);
+  assert.match(h.calls.find(([kind]) => kind === 'greet')[2], /发 \/help 可以查看可用命令/);
   // Feishu gets a hello; Weixin delivers nothing until the owner writes, so the owner is told to.
   assert.match(h.written(), /已就绪。\n  飞书：私聊里它已经跟你打了招呼，直接回它\n  微信：先给它发一句「你好」，在那之前它没法主动找你\n  控制台：http:\/\/127\.0\.0\.1:3737/);
   assert.doesNotMatch(h.written(), /最后一步/, 'said once, in the list of what to do next');
@@ -1753,6 +1754,7 @@ test('the ov-superagent command prints usage, and upgrade lists the configured t
   const help = spawnSync(process.execPath, [bin, 'help'], { encoding: 'utf8', env });
   assert.equal(help.status, 0);
   assert.match(help.stdout, /ov-superagent <命令>[\s\S]*setup[\s\S]*upgrade/);
+  assert.doesNotMatch(help.stdout, /dsh model/);
   const english = spawnSync(process.execPath, [bin, '--lang', 'en', 'help'], { encoding: 'utf8', env });
   assert.match(english.stdout, /ov-superagent <command>[\s\S]*setup[\s\S]*--lang <zh\|en>/);
   assert.doesNotMatch(english.stdout, /[一-龥]/);
@@ -1767,6 +1769,9 @@ test('the ov-superagent command prints usage, and upgrade lists the configured t
   assert.match(spawnSync(process.execPath, [bin, 'help'], { encoding: 'utf8', env: plain }).stdout, /ov-superagent <command>/);
   const unknown = spawnSync(process.execPath, [bin, 'nope'], { encoding: 'utf8', env });
   assert.equal(unknown.status, 2);
+  const removedDsh = spawnSync(process.execPath, [bin, 'dsh', 'model', 'list'], { encoding: 'utf8', env });
+  assert.equal(removedDsh.status, 2);
+  assert.match(removedDsh.stderr, /没有「dsh」这个命令/);
   const upgrade = spawnSync(process.execPath, [bin, 'upgrade', 'beta', 'extra'], {
     encoding: 'utf8',
     env: { ...process.env, OV_SUPERAGENT_UPDATER_TARGETS_JSON: JSON.stringify({
@@ -1882,6 +1887,7 @@ test('in English, a first setup says it all in English, and the bot says hello i
   assert.match(text, /Vee \(primary\) is ready\.\n  Feishu\/Lark: It said hello in your chat; just reply\n  WeChat: Say "hi" to it first/);
   const [, , hello] = h.calls.find(([kind]) => kind === 'greet');
   assert.match(hello, /^Hi, I'm Vee, now running on your computer\. .* When I need to reach you on my own/);
+  assert.match(hello, /send \/help to see the available commands/);
   // OV_SUPERAGENT_LANG is the owner's own choice, so later commands keep it.
   assert.equal(fs.readFileSync(path.join(h.home, '.ov-superagent', 'language'), 'utf8'), 'en\n');
 });

@@ -69,7 +69,7 @@ const DAEMON_ENV_FIELDS = Object.freeze([
 ]);
 // Read from the operator environment only: forwarded to the daemon and updater
 // processes, but never accepted from the deployment manifest. DSH owns its model
-// configuration (`ov-superagent dsh model`, the instance's DSH settings document), so a
+// configuration (the instance's DSH settings document), so a
 // manifest copy would be a second source that only some callers ever read.
 // The binary path is *not* here: `DSH_BIN` is a deployment fact like every other
 // runtime's `*_BIN`, so it stays in DAEMON_ENV_FIELDS.

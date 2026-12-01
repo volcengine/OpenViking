@@ -247,11 +247,10 @@ test('declining the model offer explains the problem and saves nothing', async (
   assert.equal(h.prompter.questions.some((question) => /Gateway base URL/.test(question)), false);
   assert.equal(fs.existsSync(path.join(h.home, '.ov-superagent', 'config.json')), false);
   assert.equal(fs.existsSync(path.join(h.dataDir, 'dsh')), false);
-  // Adding is the menu's job now: the hint is the command that opens it, with
-  // the instance named, not a flag form the CLI no longer has.
-  assert.match(h.written(), /dsh model --instance primary/, 'the command to open the menu is shown');
-  assert.match(h.written(), /"Add a model"/, 'and which menu entry to pick');
-  assert.doesNotMatch(h.written(), /dsh model add /);
+  assert.match(h.written(), /ov-superagent setup/, 'the setup command is shown');
+  assert.match(h.written(), /instance primary/, 'the instance to edit is named');
+  assert.match(h.written(), /"DSH configuration & skills"/, 'the setting to open is named');
+  assert.doesNotMatch(h.written(), /ov-superagent dsh/);
 });
 
 test('without a terminal, setup prints the hint and refuses to save a model-less DSH', async (t) => {
@@ -263,10 +262,10 @@ test('without a terminal, setup prints the hint and refuses to save a model-less
     answers: ['小V', '', '', '1', '1', '', '2', 'y'],
   });
   await assert.rejects(setupCommand(h.options), /DeepSeek Harness has no usable model; nothing was saved/);
-  // On Windows the command is the batch launcher, so the hint names
-  // `ov-superagent.cmd`; the arguments after it are the same.
-  assert.match(h.written(), /ov-superagent(?:\.cmd)? dsh model --instance/);
-  assert.doesNotMatch(h.written(), /ov-superagent dsh model add /);
+  // On Windows the command is the batch launcher.
+  assert.match(h.written(), /ov-superagent(?:\.cmd)? setup/);
+  assert.match(h.written(), /"DSH configuration & skills"/);
+  assert.doesNotMatch(h.written(), /ov-superagent dsh/);
   assert.equal(fs.existsSync(path.join(h.home, '.ov-superagent', 'config.json')), false);
 });
 
