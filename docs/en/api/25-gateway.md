@@ -32,7 +32,7 @@ Read-only views of upstreams leave out the API key, header values and header nam
 | --- | --- | --- |
 | GET | `/gateway/admin/access` | The caller's permissions: `managed`, `can_write_objects`, `can_import_vlm`, `can_issue_for_others`, `role`, `account_id`, `user_id`, `warnings` |
 | GET | `/gateway/admin/overview` | A summary of visible log records up to `request_log_limit` (default 10,000): usage, cache hits, recall, saving problems, OpenViking status, log retention and estimated cost. Optional `today_start`: the viewer's local midnight in epoch seconds; see [Cost estimates](#cost-estimates). |
-| GET | `/gateway/admin/logs` | A JSON array of the newest log records the caller can see, newest first; `limit` defaults to 200, range 1–1000, also capped by `request_log_limit`. See [Log records](#log-records). |
+| GET | `/gateway/admin/logs` | A JSON array of the newest log records the caller can see, newest first; `limit` defaults to 200, range 1–1000. See [Log records](#log-records). |
 | GET | `/gateway/admin/guides` | The client address `base_url`, plus `public_url_configured`; `base_url` is `public_url` followed by `/gateway`, or the request's origin followed by `/gateway` when `public_url` is empty |
 | GET | `/gateway/admin/tools` | The OpenViking tools available to the caller, with names, descriptions and annotations, read with the caller's own OpenViking key (root: with the OpenViking key of a gateway key issued in this account, or the last catalog read, since OpenViking refuses root on `/mcp`) |
 
@@ -94,7 +94,7 @@ The log holds metadata only, never message content, keys or error messages. Ever
 | `context_tokens`, `context_window` | Estimated context size, and the window it was compared with |
 | `input_tokens`, `output_tokens`, `cached_tokens`, `cache_write_tokens` | Token usage summed over every provider call of the request, OpenViking tool rounds included. `input_tokens` includes cached and cache-write tokens. |
 | `upstream_calls` | Per-call metadata, including `kind` (`model`, `tool_continuation`, `summary`), `upstream_id`, `model`, `auth_mode`, original provider `usage`, status and error identifiers. Usage retains provider details, including cache counters; it never contains message text or credentials. |
-| `estimated_cost` | Added by `/logs` when stored-log estimates are enabled and prices exist; an object with `totals`, `partial` and `includes_summary`, or `null` when this row cannot be estimated. Not stored in the original log; see [Cost estimates](#cost-estimates). |
+| `estimated_cost` | Added by `/logs` when an upstream has prices; an object with `totals`, `partial` and `includes_summary`, or `null` when this row cannot be estimated. Not stored in the original log; see [Cost estimates](#cost-estimates). |
 | `duration_ms` | Time from sending the request to the provider until the reply finished |
 | `read_ms`, `auth_ms`, `route_ms`, `prepare_ms` | Time spent reading the body, checking the key (with OpenViking), choosing the upstream, and preparing memory (recall and compaction included) |
 | `added_ms`, `upstream_ttfb_ms`, `first_chunk_ms`, `total_ms` | Time from receipt until the provider request started, from that start until the provider's response headers, from receipt until the first streamed chunk reached the client, and from receipt until the record was written |
@@ -109,7 +109,7 @@ Fields that start with `first_upstream_` and `hidden_upstream_` split the token 
 
 Configure optional upstream [`prices` and `currency`](../gateway/13-configuration.md#upstream-prices) to estimate charges from recorded token usage. `/logs` and `/overview` use current prices on each read and the same account/user visibility as the underlying logs. Currency labels remain separate; no currency conversion is performed. Estimates cover API-key calls with usable evidence, including main calls, tool continuations and summaries. See [calculation and exclusions](../gateway/07-upstreams.md#cost-calculation).
 
-`/logs` omits `estimated_cost` when no upstream has prices or `request_log_sink` is not `store`. With prices configured, a row with no calculable cost gets `estimated_cost: null`. A calculable row has this shape, including separate totals if calls used different currencies:
+`/logs` omits `estimated_cost` when no upstream has prices. With prices configured, a row with no calculable cost gets `estimated_cost: null`. A calculable row has this shape, including separate totals if calls used different currencies:
 
 ```json
 {
@@ -121,9 +121,9 @@ Configure optional upstream [`prices` and `currency`](../gateway/13-configuratio
 }
 ```
 
-`partial` means at least one eligible call lacked a price or usable usage, or reported incomplete input/output counters. Failed calls without usage contribute zero and do not cause partial estimates; failed calls with usage are estimated. `includes_summary` is true when a priced summary call contributed, including when the main request later failed. If a call lacks `upstream_id`, its request's ID is used; if neither identifies an available upstream, that call cannot be priced. Older records without per-call evidence use their normalized top-level counts only when the current upstream establishes managed API-key authentication.
+`partial` means at least one eligible call lacked a price or usage. Failed calls without usage contribute zero and do not cause partial estimates; failed calls with usage are estimated. `includes_summary` is true when a priced summary call contributed, including when the main request later failed. If a call lacks `upstream_id`, its request's ID is used; if neither identifies an available upstream, that call cannot be priced. Records written before per-call usage evidence existed have no `upstream_calls` and get `estimated_cost: null`.
 
-`/overview` adds `cost`, which is `null` if there are no configured prices, no loaded records, or the request-log sink is `stdout` or `file`. Otherwise its shape is:
+`/overview` adds `cost`, which is `null` if there are no configured prices or no loaded records. Otherwise its shape is:
 
 ```json
 {

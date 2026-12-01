@@ -3,7 +3,7 @@ const requests = {
     label: '估算费用',
     estimate: '估算 {{value}}',
     partial: '部分',
-    partialHint: '部分调用缺少价格或完整用量；估算仅包含已计价的用量。',
+    partialHint: '部分调用缺少价格或用量；估算仅包含已计价的用量。',
     includesSummary: '含压缩摘要调用。',
     unavailable: '无法估算：缺少价格或用量，或调用使用订阅账号。',
   },

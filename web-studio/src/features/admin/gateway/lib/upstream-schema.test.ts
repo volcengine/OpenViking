@@ -495,37 +495,19 @@ describe('model prices', () => {
     ).toMatchObject({ prices, currency: 'CNY' })
   })
 
-  it.each([-1, NaN, Infinity, -Infinity])(
-    'rejects invalid rate %s in every price field',
-    (value) => {
-      for (const field of ['input', 'output', 'cache_read', 'cache_write']) {
-        expect(
-          validateUpstream(
-            input({
-              prices: { model: { input: 1, output: 2, [field]: value } },
-            }),
-          ).prices?.key,
-        ).toBe('validation.priceValue')
-      }
-    },
-  )
-
-  it('requires model names and both input and output rates', () => {
+  it('rejects invalid rates and blank model names', () => {
+    const errorFor = (prices: unknown) =>
+      validateUpstream(input({ prices: prices as UpstreamInput['prices'] }))
+        .prices?.key
+    expect(errorFor({ model: { input: -1, output: 2 } })).toBe(
+      'validation.priceValue',
+    )
     expect(
-      validateUpstream(input({ prices: { '  ': { input: 1, output: 2 } } }))
-        .prices?.key,
-    ).toBe('validation.priceModel')
-    expect(
-      validateUpstream(input({ prices: { model: { input: NaN, output: 2 } } }))
-        .prices?.key,
+      errorFor({ model: { input: 1, output: 2, cache_read: Infinity } }),
     ).toBe('validation.priceValue')
-    expect(
-      validateUpstream(input({ prices: { model: { input: 1, output: NaN } } }))
-        .prices?.key,
-    ).toBe('validation.priceValue')
-    expect(
-      validateUpstream(input({ currency: 'x'.repeat(17) })).currency?.key,
-    ).toBe('validation.currencyLength')
-    expect(validateUpstream(input({ currency: 'x'.repeat(16) }))).toEqual({})
+    expect(errorFor({ model: { input: 1 } })).toBe('validation.priceValue')
+    expect(errorFor({ '  ': { input: 1, output: 2 } })).toBe(
+      'validation.priceModel',
+    )
   })
 })

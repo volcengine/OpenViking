@@ -32,7 +32,7 @@
 | --- | --- | --- |
 | GET | `/gateway/admin/access` | 调用方的权限：`managed`、`can_write_objects`、`can_import_vlm`、`can_issue_for_others`、`role`、`account_id`、`user_id`、`warnings` |
 | GET | `/gateway/admin/overview` | 汇总可见日志，最多 `request_log_limit` 条（默认 10,000）：用量、缓存命中、召回、保存异常、OpenViking 状态、日志保留期和估算费用。可选 `today_start`：浏览者本地当天零点的 Unix 时间戳（秒），见[费用估算](#cost-estimates)。 |
-| GET | `/gateway/admin/logs` | 调用方可见的最新日志，以 JSON 数组返回，最新的在前；`limit` 默认 200，取值 1–1000，同时不超过 `request_log_limit`。字段见[日志记录](#log-records)。 |
+| GET | `/gateway/admin/logs` | 调用方可见的最新日志，以 JSON 数组返回，最新的在前；`limit` 默认 200，取值 1–1000。字段见[日志记录](#log-records)。 |
 | GET | `/gateway/admin/guides` | 客户端接入地址 `base_url`，以及 `public_url_configured`；`base_url` 是 `public_url` 加 `/gateway`，未设置 `public_url` 时取请求的来源地址加 `/gateway` |
 | GET | `/gateway/admin/tools` | 调用方能用的 OpenViking 工具：名称、描述和 annotations，用调用方自己的 OpenViking 密钥读取（OpenViking 拒绝 root 访问 `/mcp`，所以 root 改用本账号已签发网关密钥对应的 OpenViking 密钥，没有时返回上次读到的目录） |
 
@@ -94,7 +94,7 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 | `context_tokens`、`context_window` | 估算的上下文大小，以及用来比较的上下文窗口 |
 | `input_tokens`、`output_tokens`、`cached_tokens`、`cache_write_tokens` | 本次请求所有服务商调用（含 OpenViking 工具轮次）的 token 用量合计。`input_tokens` 已包含缓存命中和缓存写入的 token。 |
 | `upstream_calls` | 逐次调用元数据，包括 `kind`（`model`、`tool_continuation`、`summary`）、`upstream_id`、`model`、`auth_mode`、服务商原始 `usage`、状态及错误标识。用量保留服务商细分字段，包括缓存计数，不含消息文本或凭证。 |
-| `estimated_cost` | 启用存储日志估算且有价格时，由 `/logs` 添加；对象含 `totals`、`partial`、`includes_summary`，本行无法估算时为 `null`。不写入原始日志，见[费用估算](#cost-estimates)。 |
+| `estimated_cost` | 有上游配置价格时，由 `/logs` 添加；对象含 `totals`、`partial`、`includes_summary`，本行无法估算时为 `null`。不写入原始日志，见[费用估算](#cost-estimates)。 |
 | `duration_ms` | 从把请求发给服务商到回复结束的耗时 |
 | `read_ms`、`auth_ms`、`route_ms`、`prepare_ms` | 读取请求体、检查密钥（含向 OpenViking 确认）、选择上游、准备记忆（含检索和压缩）的耗时 |
 | `added_ms`、`upstream_ttfb_ms`、`first_chunk_ms`、`total_ms` | 从收到请求到开始请求服务商、从开始请求到收到服务商响应头、从收到请求到第一段流式数据送达客户端、从收到请求到写入记录的耗时 |
@@ -109,7 +109,7 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 
 配置可选上游字段 [`prices`、`currency`](../gateway/13-configuration.md#upstream-prices)，即可按已记录的 token 用量估算费用。`/logs` 和 `/overview` 每次读取都使用当前价格，可见账号和用户范围与日志一致。不同币种标签分开统计，不做汇率换算。估算覆盖有可用证据的 API Key 调用，包括主调用、工具后续调用和摘要，见[计算与排除规则](../gateway/07-upstreams.md#cost-calculation)。
 
-没有任何上游配置价格，或 `request_log_sink` 不是 `store` 时，`/logs` 省略 `estimated_cost`。配置价格后，无法估算的记录返回 `estimated_cost: null`。能够估算的记录形态如下；同一请求的调用使用不同币种时分别合计：
+没有任何上游配置价格时，`/logs` 省略 `estimated_cost`。配置价格后，无法估算的记录返回 `estimated_cost: null`。能够估算的记录形态如下；同一请求的调用使用不同币种时分别合计：
 
 ```json
 {
@@ -121,9 +121,9 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 }
 ```
 
-`partial` 表示至少一次应计价调用缺少价格或可用用量，或输入、输出计数不完整。失败调用未上报用量时贡献为零，不导致部分估算；有用量则估算。`includes_summary` 表示金额计入了可计价的摘要调用，即使主请求随后失败也可以计入。调用缺少 `upstream_id` 时使用请求的上游 ID，两者都无法找到可用上游时，该调用不能计价。没有逐次调用证据的旧记录，只有当前上游能够确认托管 API Key 鉴权时，才用顶层归一化计数回退估算。
+`partial` 表示至少一次应计价调用缺少价格或用量。失败调用未上报用量时贡献为零，不导致部分估算；有用量则估算。`includes_summary` 表示金额计入了可计价的摘要调用，即使主请求随后失败也可以计入。调用缺少 `upstream_id` 时使用请求的上游 ID，两者都无法找到可用上游时，该调用不能计价。逐次调用用量证据出现之前写入的记录没有 `upstream_calls`，返回 `estimated_cost: null`。
 
-`/overview` 新增 `cost`。没有配置价格、没有已加载记录，或日志输出为 `stdout`、`file` 时为 `null`，否则形态如下：
+`/overview` 新增 `cost`。没有配置价格或没有已加载记录时为 `null`，否则形态如下：
 
 ```json
 {

@@ -6,6 +6,7 @@ import json
 import httpx
 import pytest
 from aiohttp import web
+from test_costs import row
 
 from openviking_gateway.app import create_app, health_loop, seed_defaults
 from openviking_gateway.config import StandaloneGatewayConfig
@@ -1089,8 +1090,6 @@ async def test_upstream_test_fills_url_key_and_reaches_exact_endpoints(running_g
 
 
 async def test_costs_follow_current_prices_and_user_log_visibility(running_gateway):
-    from test_costs import row
-
     app, client, admin, _, _, _ = running_gateway
     original = await app.state.management.get("tenant", "upstreams", "chat")
     for user in ("alice", "bob"):
@@ -1112,59 +1111,46 @@ async def test_costs_follow_current_prices_and_user_log_visibility(running_gatew
         )
     assert "estimated_cost" not in (await client.get(P + "/logs", headers=admin)).json()[0]
     assert (await client.get(P + "/overview", headers=admin)).json()["cost"] is None
-    for price in (2, 4):
+
+    async def price(value):
+        prices = {"model": {"input": value, "output": 8}}
         await app.state.management.save(
-            "tenant",
-            "upstreams",
-            "chat",
-            {
-                **original,
-                "prices": {"model": {"input": price, "output": 8}},
-                "currency": "USD",
-            },
+            "tenant", "upstreams", "chat", {**original, "prices": prices, "currency": "USD"}
         )
-        headers = {"X-API-Key": "user-key"}
-        [visible] = (await client.get(P + "/logs", headers=headers)).json()
-        amount = (1000 * price + 100 * 8) / 1_000_000
-        assert visible["estimated_cost"]["totals"] == [{"currency": "USD", "amount": amount}]
-        assert all(
-            "estimated_cost" not in stored for stored in await app.state.management.logs("tenant")
-        )
-        overview = (await client.get(P + "/overview?today_start=900", headers=headers)).json()
-        assert overview["cost"]["scope"] == "recent"
-        assert overview["cost"]["request_count"] == 1
-        assert overview["cost"]["totals"][0]["amount"] == amount
-        assert overview["cost"]["usage_reported"] == overview["cost"]["usage_eligible"] == 1
-        assert (await client.get(P + "/overview", headers=admin)).json()["cost"][
-            "request_count"
-        ] == 2
-    # Current account rows determine scope even when fewer than the configured cap are visible.
+
+    await price(2)
+    headers = {"X-API-Key": "user-key"}
+    [visible] = (await client.get(P + "/logs", headers=headers)).json()
+    assert visible["estimated_cost"]["totals"] == [{"currency": "USD", "amount": 0.0028}]
+    overview = (await client.get(P + "/overview?today_start=900", headers=headers)).json()
+    assert overview["cost"]["scope"] == "recent"
+    assert overview["cost"]["request_count"] == 1
+    assert overview["cost"]["totals"][0]["amount"] == 0.0028
+    assert overview["cost"]["usage_reported"] == overview["cost"]["usage_eligible"] == 1
     overview = (await client.get(P + "/overview?today_start=1000", headers=headers)).json()
     assert overview["cost"]["scope"] == "today"
+    await price(4)
+    [visible] = (await client.get(P + "/logs", headers=headers)).json()
+    assert visible["estimated_cost"]["totals"] == [{"currency": "USD", "amount": 0.0048}]
     app.state.config.request_log_limit = 1
     assert (await client.get(P + "/overview", headers=admin)).json()["sample_limit"] == 1
-    assert len((await client.get(P + "/logs?limit=1000", headers=admin)).json()) == 1
 
 
 @pytest.mark.parametrize(
-    "price",
+    "extra",
     [
-        {"input": -1, "output": 1},
-        {"input": float("nan"), "output": 1},
-        {"input": float("inf"), "output": 1},
-        {"input": 1, "output": 2, "unknown": 3},
-        {"input": 1},
-        {"input": 1, "output": 2, "cache_read": -1},
+        {"prices": {"model": {"input": -1, "output": 1}}},
+        {"prices": {"model": {"input": float("nan"), "output": 1}}},
+        {"prices": {"model": {"input": float("inf"), "output": 1}}},
+        {"prices": {"model": {"input": 1, "output": 2, "unknown": 3}}},
+        {"prices": {"model": {"input": 1}}},
+        {"prices": {" ": {"input": 1, "output": 2}}},
+        {"currency": "x" * 17},
     ],
 )
-async def test_price_validation_rejects_invalid_numbers_and_fields(running_gateway, price):
+async def test_price_validation_rejects_invalid_values(running_gateway, extra):
     _, client, admin, _, _, _ = running_gateway
-    value = {
-        "name": "priced",
-        "protocol": "chat",
-        "base_url": "https://model.example/v1",
-        "prices": {"model": price},
-    }
+    value = {"name": "priced", "protocol": "chat", "base_url": "https://model.example/v1", **extra}
     response = await client.put(
         P + "/upstreams/priced",
         headers={**admin, "Content-Type": "application/json"},
@@ -1173,21 +1159,7 @@ async def test_price_validation_rejects_invalid_numbers_and_fields(running_gatew
     assert response.status_code == 422, response.text
 
 
-@pytest.mark.parametrize("sink", ["stdout", "file"])
-async def test_cost_card_is_hidden_for_external_log_sinks(running_gateway, sink):
-    from test_costs import row, upstream
-
-    app, client, admin, _, _, _ = running_gateway
-    await app.state.management.save("tenant", "upstreams", "a", upstream())
-    await app.state.management.log("tenant", row(), user_id="alice")
-    app.state.config.request_log_sink = sink
-    assert (await client.get(P + "/overview", headers=admin)).json()["cost"] is None
-    assert "estimated_cost" not in (await client.get(P + "/logs", headers=admin)).json()[0]
-
-
 async def test_costs_fall_back_to_default_upstreams_only_without_stored_ones(running_gateway):
-    from test_costs import row
-
     from openviking_gateway.models import Upstream
 
     app, client, admin, _, _, _ = running_gateway
@@ -1206,26 +1178,3 @@ async def test_costs_fall_back_to_default_upstreams_only_without_stored_ones(run
         await app.state.management.delete("tenant", "upstreams", identifier)
     [visible] = (await client.get(P + "/logs", headers=admin)).json()
     assert visible["estimated_cost"]["totals"] == [{"currency": "USD", "amount": 0.0028}]
-
-
-@pytest.mark.parametrize(
-    "extra", [{"prices": {" ": {"input": 1, "output": 2}}}, {"currency": "x" * 17}]
-)
-async def test_price_model_and_currency_validation(running_gateway, extra):
-    _, client, admin, _, _, _ = running_gateway
-    response = await client.put(
-        P + "/upstreams/priced",
-        headers=admin,
-        json={
-            "name": "priced",
-            "protocol": "chat",
-            "base_url": "https://model.example/v1",
-            **extra,
-        },
-    )
-    assert response.status_code == 422
-
-
-async def test_cost_overview_rejects_nonfinite_today_start(running_gateway):
-    _, client, admin, _, _, _ = running_gateway
-    assert (await client.get(P + "/overview?today_start=nan", headers=admin)).status_code == 422

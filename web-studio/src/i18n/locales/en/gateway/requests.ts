@@ -4,7 +4,7 @@ const requests = {
     estimate: 'Est. {{value}}',
     partial: 'Partial',
     partialHint:
-      'Some calls have no price or complete usage; the estimate includes only the priced usage.',
+      'Some calls have no price or no usage; the estimate includes only the priced usage.',
     includesSummary: 'Includes compression summary calls.',
     unavailable:
       'No estimate: the price or usage is missing, or the call uses a subscription.',
