@@ -12,7 +12,7 @@ from typing import Any, Literal, Sequence, cast
 
 from openviking.pyagfs.protocols import CacheRuntimeHandleProtocol
 
-from .api import ExpiryRegistration, ExpiryRegistrationResult, ItemIdentity
+from .api import SNAPSHOT_GC_ITEM_TYPE, ExpiryRegistration, ExpiryRegistrationResult, ItemIdentity
 from .keys import ExpiryKeys
 from .metrics import ExpiryMetrics
 from .models import (
@@ -69,6 +69,7 @@ class CacheRuntimeExpiryStore:
         for name in (
             "ensure_metadata",
             "upsert_resource",
+            "snapshot_gc",
             "publish_minute",
             "cleanup_source_page",
             "defer_registration",
@@ -180,6 +181,9 @@ class CacheRuntimeExpiryStore:
         self, shard_id: int, item_id: str, task: ExpiryRegistration
     ) -> ExpiryRegistrationResult:
         """Register one resource due time and return the accepted timestamp."""
+        if task.identity.item_type == SNAPSHOT_GC_ITEM_TYPE:
+            due = await self.snapshot_gc(shard_id, item_id, "report", task.due_at_ms)
+            return ExpiryRegistrationResult(due)
         raw = await self._eval(
             "upsert_resource",
             [self._keys.source(shard_id)],
@@ -187,6 +191,22 @@ class CacheRuntimeExpiryStore:
             retry="resolve_by_caller",
         )
         return ExpiryRegistrationResult(int(raw))
+
+    async def snapshot_gc(
+        self,
+        shard_id: int,
+        item_id: str,
+        operation: Literal["report", "begin", "complete", "failed"],
+        value: int = 0,
+    ) -> int:
+        """Update the account's pending GC deadlines and source registration atomically."""
+        raw = await self._eval(
+            "snapshot_gc",
+            [self._keys.source(shard_id), self._keys.snapshot_gc(shard_id, item_id)],
+            [item_id, operation, value],
+            retry="resolve_by_caller",
+        )
+        return int(raw)
 
     async def unregister_resource(
         self,

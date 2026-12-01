@@ -1,3 +1,4 @@
+import { taskNotices } from './task-notices.en-US.js';
 import { compileHelp } from './compile-help.js';
 import { transferErrors, transferSession } from './transfer-session.en-US.js';
 import { coreParameters } from './core-parameters.js';
@@ -63,25 +64,17 @@ const messages = {
   grepLimitReached: 'The search reached its limit. More matches may exist.',
   telemetryResult: (value: string) => `Telemetry: ${value}`,
   taskResult: 'Task result',
-  memoryCommit: {
-    idle: 'Extract long-term memory',
-    pending: 'Extract long-term memory',
-    submitted: 'Extract long-term memory',
-    success: 'Long-term memory extracted',
-    empty: 'There are no new messages to extract memories from.',
-    skipped: 'No new memories were generated.',
-    failed: 'Could not submit the session',
-    completed: 'Memory extraction completed.',
-    saved: 'Memories were generated and saved.',
-    view: 'View memory',
-  },
+  ...taskNotices,
+
   compileQuickInputs: {
     createWiki: {
       label: 'Wiki',
+      description: 'Compile selected source directories into a Wiki.',
       prompt: 'Organize the files in the selected directory into a Wiki.',
     },
     dailyReport: {
       label: 'Schedule daily report',
+      description: 'Compile selected source directories into a daily report.',
       prompt:
         'Generate a daily report from the selected directory and schedule updates',
     },

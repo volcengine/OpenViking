@@ -52,6 +52,11 @@ function compare(english, chinese, key) {
       `${key}: formatter parameters`,
     );
   } else if (typeof english === 'string') {
+    if (key === 'modules/file-browser/locales.previewModelNotice') {
+      assert.equal(english, '', key);
+      assert.equal(chinese, '', key);
+      return;
+    }
     assert.ok(english.trim(), key);
     assert.ok(chinese.trim(), key);
     assert.deepEqual(

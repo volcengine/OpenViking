@@ -65,27 +65,26 @@ test('inactive Skill upload releases its focus and body lock while its inline an
   const wiki = 'viking://agent/skills/wiki/SKILL.md';
   const report = 'viking://agent/skills/report/SKILL.md';
   const answers = [];
+  const card = {
+    id: 'skill',
+    cardType: 'compile_skill',
+    title: 'Skill',
+    payload: {},
+    request: {
+      kind: 'choice',
+      options: [
+        { value: wiki, label: 'Wiki Skill' },
+        { value: report, label: 'Report Skill' },
+      ],
+    },
+  };
+  const present = (value, options) =>
+    presentCard(value, 'en-US', { client }, [], [], [], options);
+  assert.equal(present(card).request.initialValue, undefined);
   const skill = {
-    ...presentCard(
-      {
-        id: 'skill',
-        cardType: 'compile_skill',
-        title: 'Skill',
-        payload: {},
-        request: {
-          kind: 'choice',
-          options: [
-            { value: wiki, label: 'Wiki Skill' },
-            { value: report, label: 'Report Skill' },
-          ],
-          initialValue: wiki,
-        },
-      },
-      'en-US',
-      { client },
-      [],
-      [],
-      [],
+    ...present(
+      { ...card, request: { ...card.request, initialValue: report } },
+      { kept: true },
     ),
     requestKey: 'skill',
     onSubmit: (answer) => answers.push(answer),
@@ -96,11 +95,13 @@ test('inactive Skill upload releases its focus and body lock while its inline an
     [...document.querySelectorAll(`${scope} button`)].find(
       (button) => button.textContent === text,
     );
+  const trigger = () =>
+    host.container.querySelector('[aria-haspopup="dialog"]');
   try {
-    await click(host.container.querySelector(`input[value="${report}"]`));
-    await click(host.container.querySelector('[aria-haspopup="dialog"]'));
+    assert.ok(trigger().textContent.includes(report));
+    await click(trigger());
     await settle();
-    await click(named('.ov-context-picker', 'Upload skill'));
+    await click(named('.ov-context-picker', 'Add Skill'));
     assert.ok(document.querySelector('.ov-viking-bot__compile-skill-upload'));
     assert.equal(document.body.style.overflowY, 'hidden');
     await host.render(frame('command', conversation));
@@ -114,10 +115,7 @@ test('inactive Skill upload releases its focus and body lock while its inline an
     await settle();
     assert.equal(document.activeElement === terminal, true);
     await host.render(frame('conversation', conversation));
-    assert.equal(
-      host.container.querySelector(`input[value="${report}"]`).checked,
-      true,
-    );
+    assert.ok(trigger().textContent.includes(report));
     await click(host.container.querySelector('button[type="submit"]'));
     assert.deepEqual(
       answers.map(({ value }) => value),

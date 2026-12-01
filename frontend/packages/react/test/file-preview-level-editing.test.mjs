@@ -1,4 +1,4 @@
-import { waitForEditor } from './helpers/preview-editor-dom.mjs';
+import { setEditor, waitForEditor } from './helpers/preview-editor-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mount } from './helpers/module-dom.mjs';
@@ -7,7 +7,7 @@ import { act, createElement } from 'react';
 const { FilePreview } =
   await import('@openviking/react/components/file-preview');
 
-async function setup(controlled = false) {
+async function setup(controlled = false, previewProps = {}) {
   const canceled = [];
   const requests = [];
   const saved = [];
@@ -36,7 +36,9 @@ async function setup(controlled = false) {
       },
     },
   };
-  const view = await mount(createElement(FilePreview, { tabs: [tab] }));
+  const render = (props) =>
+    createElement(FilePreview, { tabs: [tab], ...props });
+  const view = await mount(render(previewProps));
   await act(async () => actions.startEditing());
   await waitForEditor(view.container);
   const editor = () => view.container.querySelector('.cm-content');
@@ -56,6 +58,7 @@ async function setup(controlled = false) {
     saved,
     editor,
     clickLevel,
+    rerender: (props) => view.render(render({ ...previewProps, ...props })),
     actions: () => actions,
   };
 }
@@ -114,6 +117,72 @@ test('controlled requests preserve drafts until the host accepts a different lev
     await act(async () => state.actions().startEditing());
     await waitForEditor(state.view.container);
     assert.equal(state.editor()?.textContent, 'unsaved draft');
+  } finally {
+    await state.view.unmount();
+  }
+});
+
+test('a changed draft survives declining a level change and is discarded on confirmation', async () => {
+  const state = await setup();
+  try {
+    await setEditor(state.editor(), 'changed draft');
+    await state.clickLevel('L1');
+    const dialog = () => document.querySelector('[role="dialog"]');
+    const action = (name) =>
+      [...dialog().querySelectorAll('button')].find(
+        (button) => button.textContent === name,
+      );
+    assert.equal(state.editor()?.textContent, 'changed draft');
+    assert.deepEqual(state.requests, []);
+    await act(async () => action('Keep editing').click());
+    assert.equal(state.editor()?.textContent, 'changed draft');
+    await state.clickLevel('L1');
+    await act(async () => action('Discard and leave').click());
+    assert.equal(state.editor() === null, true);
+    assert.deepEqual(state.canceled, ['changed draft']);
+    assert.deepEqual(state.requests, ['L1']);
+  } finally {
+    await state.view.unmount();
+  }
+});
+
+test('declining unavailable tabs or levels after confirmation preserves the draft', async () => {
+  const selections = [];
+  const state = await setup(false, {
+    onActiveKeyChange: (key) => selections.push(key),
+  });
+  const other = {
+    kind: 'content',
+    key: 'other',
+    title: 'Other',
+    content: 'Other',
+  };
+  const confirms = () =>
+    [...document.querySelectorAll('[role="dialog"] button')].find(
+      (button) => button.textContent === 'Discard and leave',
+    );
+  try {
+    await setEditor(state.editor(), 'changed draft');
+    for (const available of [[{ ...other, disabled: true }], []]) {
+      await state.rerender({ tabs: [state.tab, other] });
+      await act(async () =>
+        state.view.container
+          .querySelector('[role="tab"][data-key="other"]')
+          .click(),
+      );
+      await state.rerender({ tabs: [state.tab, ...available] });
+      await act(async () => confirms().click());
+      assert.equal(state.editor()?.textContent, 'changed draft');
+    }
+    await state.clickLevel('L1');
+    await state.rerender({
+      tabs: [{ ...state.tab, levels: state.tab.levels.slice(0, 1) }],
+    });
+    await act(async () => confirms().click());
+    assert.equal(state.editor()?.textContent, 'changed draft');
+    assert.deepEqual(selections, []);
+    assert.deepEqual(state.requests, []);
+    assert.deepEqual(state.canceled, []);
   } finally {
     await state.view.unmount();
   }

@@ -85,9 +85,9 @@
   /* CodeMirror measures the vertical placement; the console aligns the card to the right. */
   left: auto !important;
   right: 16px;
-  width: min(520px, calc(100% - 32px));
-  border: 1px solid var(--ov-ui-file-preview-annotation-border);
-  border-radius: 6px;
+  width: min(320px, calc(100% - 32px));
+  border: 0.5px solid var(--ov-ui-file-preview-annotation-border);
+  border-radius: 4px;
   color: var(--ov-ui-file-preview-text);
   background: var(--ov-ui-file-preview-annotation-tooltip);
   box-shadow: 0 4px 12px
@@ -95,14 +95,18 @@
       --ov-ui-color-editor-conflict-shadow,
       var(--ov-ui-editor-conflict-shadow-default)
     );
-  font:
-    12px / 20px system-ui,
-    sans-serif;
+  font: 12px / 20px var(--ov-ui-font-family, 'PingFang SC', sans-serif);
   overflow-wrap: anywhere;
 }
 .ov-file-preview__annotation-tooltip-content {
-  overflow: auto;
-  padding: 10px 12px;
+  /* The box holds five lines of the 20px line height plus its own padding; a
+     longer reason scrolls instead of growing the card over the code below it. */
+  box-sizing: border-box;
+  max-height: calc(100px + 16px);
+  overflow-y: auto;
+  /* Scrolling a long reason must not chain to the code behind the tooltip. */
+  overscroll-behavior: contain;
+  padding: 8px 12px;
 }
 .ov-file-preview__annotation-tooltip .cm-tooltip-arrow {
   display: none;
@@ -114,8 +118,8 @@
   box-sizing: border-box;
   width: 8px;
   height: 8px;
-  border-right: 1px solid var(--ov-ui-file-preview-annotation-border);
-  border-bottom: 1px solid var(--ov-ui-file-preview-annotation-border);
+  border-right: 0.5px solid var(--ov-ui-file-preview-annotation-border);
+  border-bottom: 0.5px solid var(--ov-ui-file-preview-annotation-border);
   background: var(--ov-ui-file-preview-annotation-tooltip);
   transform: rotate(45deg);
   content: '';
@@ -125,16 +129,12 @@
   bottom: auto;
   transform: rotate(225deg);
 }
-.ov-file-preview__annotation-tooltip strong {
-  display: block;
-  font-weight: 500;
-}
 .ov-file-preview__annotation-tooltip section + section {
   margin-top: 8px;
 }
 .ov-file-preview__annotation-tooltip p {
-  margin: 4px 0 0;
-  color: var(--ov-ui-file-preview-text-muted);
+  margin: 0;
+  color: var(--ov-ui-file-preview-text);
 }
 .ov-file-preview__code-editor .cm-cursor {
   border-left-color: var(--ov-ui-file-preview-text);

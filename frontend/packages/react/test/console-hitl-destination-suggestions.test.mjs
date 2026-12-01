@@ -13,28 +13,57 @@ import {
 test('output directory suggestions and receipts display Chinese while submitting the original URI', async () => {
   const uri = 'viking://resources/%E4%B8%AD%E6%96%87%252F_wiki';
   const label = 'viking://resources/中文%252F_wiki';
-  const fetch = recordingFetch(({ uri }) => ok({ uri, isDir: true }));
+  const fetch = recordingFetch(({ path, uri }) =>
+    path === '/api/v1/fs/ls'
+      ? ok([{ uri: 'viking://system/skills/llm-wiki/SKILL.md', isDir: false }])
+      : ok({ uri, isDir: true }),
+  );
+  // A skill card with several candidates and no suggestion has no default, which keeps
+  // the group on the step-by-step path; it is asked after the destination.
   const view = await mountHitl(
-    [card('compile_target', 'Target', { suggested_value: uri })],
+    [
+      card('compile_target', 'Target', { suggested_value: uri }),
+      card('compile_skill', 'Skill', {
+        candidates: [
+          { uri: 'viking://system/skills/llm-wiki', label: 'Wiki' },
+          { uri: 'viking://system/skills/report', label: 'Report' },
+        ],
+      }),
+    ],
     { fetch },
   );
   try {
     await view.start();
-    const option = view.container.querySelector(
-      '.ov-viking-bot__interaction-option',
+    assert.equal(
+      view.container.querySelector('.ov-viking-bot__compile-target button')
+        .textContent,
+      label,
     );
-    assert.ok(option);
-    assert.ok(option.textContent.includes(label));
-    assert.equal(option.querySelector('input').value, uri);
+    assert.equal(view.props.interaction.request.initialValue, uri);
     await submit(view);
     await settle();
     assert.equal(fetch.calls[0].uri, uri);
+    // The destination is answered; the skill is still open, so nothing is sent yet.
+    assert.equal(view.requests.length, 1);
+    await click(
+      view.container.querySelector('.ov-viking-bot__compile-skill button'),
+    );
+    await settle();
+    const picker = document.querySelector('.ov-viking-bot__skill-picker');
+    await click(picker.querySelector('[role=treeitem][aria-label="SKILL.md"]'));
+    await click(
+      picker.querySelector('.ov-context-picker__actions button:last-child'),
+    );
+    await submit(view);
+    await settle();
+    assert.equal(view.requests.length, 2);
     assert.equal(JSON.parse(view.requests[1].text).answers[0].value, uri);
     const receipt = view.props.messages.find(
       (message) => message.answerSummary,
     );
     assert.deepEqual(receipt?.answerSummary, [
       { label: 'Target', value: label },
+      { label: 'Skill', value: 'Wiki' },
     ]);
   } finally {
     await view.unmount();
@@ -58,21 +87,9 @@ test('generated output directory suggestions preserve directory names and user I
     await submit(view);
     await click(view.container.querySelector('input[value=wiki]'));
     await submit(view);
-    const values = [
-      ...view.container.querySelectorAll(
-        '.ov-viking-bot__interaction-option input',
-      ),
-    ].map((item) => item.value);
-    assert.ok(values.includes('viking://resources/研发周报_wiki'));
-    assert.ok(
-      values.includes(
-        'viking://user/alice@example.com/resources/研发周报_wiki',
-      ),
-    );
-    assert.ok(
-      values.every(
-        (value) => !/%E7%A0%94%E5%8F%91%E5%91%A8%E6%8A%A5/i.test(value),
-      ),
+    assert.equal(
+      view.props.interaction.request.initialValue,
+      'viking://resources/研发周报_wiki',
     );
   } finally {
     await view.unmount();
@@ -95,18 +112,7 @@ test('generated suggestions reuse an existing encoded target with the same reada
     await submit(view);
     await click(view.container.querySelector('input[value=wiki]'));
     await submit(view);
-    const options = [
-      ...view.container.querySelectorAll('.ov-viking-bot__interaction-option'),
-    ];
-    const values = options.map((item) => item.querySelector('input').value);
-    assert.ok(values.includes(existing));
-    assert.ok(!values.includes('viking://resources/研发周报_wiki'));
-    assert.equal(
-      options.filter((item) =>
-        item.textContent.includes('viking://resources/研发周报_wiki'),
-      ).length,
-      1,
-    );
+    assert.equal(view.props.interaction.request.initialValue, existing);
   } finally {
     await view.unmount();
   }
@@ -131,17 +137,7 @@ test('generated suggestions reuse a current-user alias for an existing encoded t
     await submit(view);
     await click(view.container.querySelector('input[value=wiki]'));
     await submit(view);
-    const values = [
-      ...view.container.querySelectorAll(
-        '.ov-viking-bot__interaction-option input',
-      ),
-    ].map((item) => item.value);
-    assert.ok(values.includes(existing));
-    assert.ok(
-      !values.includes(
-        'viking://user/alice@example.com/resources/研发周报_wiki',
-      ),
-    );
+    assert.equal(view.props.interaction.request.initialValue, existing);
   } finally {
     await view.unmount();
   }

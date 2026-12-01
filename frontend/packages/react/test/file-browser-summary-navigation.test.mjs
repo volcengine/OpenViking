@@ -104,15 +104,14 @@ test('root summary reveals the root without a tree row; out-of-root links still 
   const handle = createRef();
   const view = await mount(render(fetch, handle));
   try {
-    for (const uri of [ROOT, 'viking://']) {
-      const link = `${uri}${uri.endsWith('/') ? '' : '/'}.overview.md`;
-      assert.equal(await command(handle, link), uri === ROOT);
-      assert.match(activeLevel(view)?.textContent ?? '', /L1/);
-      assert.equal(
-        fetch.calls.filter((call) => summaries.test(call.path)).at(-1).uri,
-        uri,
-      );
-    }
+    assert.equal(await command(handle, `${ROOT}/.overview.md`), true);
+    assert.match(activeLevel(view)?.textContent ?? '', /L1/);
+    const reads = () => fetch.calls.filter((call) => summaries.test(call.path));
+    assert.equal(reads().at(-1).uri, ROOT);
+    const before = reads().length;
+    assert.equal(await command(handle, 'viking://.overview.md'), false);
+    assert.equal(reads().length, before);
+    assert.match(activeLevel(view)?.textContent ?? '', /L1/);
   } finally {
     await view.unmount();
   }

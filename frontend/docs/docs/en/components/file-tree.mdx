@@ -196,7 +196,8 @@ Defaults follow `locale`; the table lists the English ones.
 | refresh        | Hint and accessible name of the refresh button                                  | `string`             | `Refresh file tree`    |
 | empty          | Message when the whole tree is empty                                            | `string`             | `No files yet`         |
 | emptyDirectory | Message inside an expanded empty folder                                         | `string`             | `This folder is empty` |
-| shared         | Label on the shared resources root; an empty string hides it                    | `string`             | `Shared`               |
+| shared         | Label on the shared resources and agent roots. An empty string hides it.        | `string`             | `Shared`               |
+| system         | Label on the system root. An empty string hides it.                             | `string`             | `System`               |
 | error          | Default message when a children load or the whole tree fails                    | `string`             | `Failed to load`       |
 | retry          | Text of the retry button                                                        | `string`             | `Retry`                |
 | loadMore       | Text of the load-more button                                                    | `string`             | `Load more`            |
@@ -301,6 +302,7 @@ Semantic key of a directory. The component matches it from the structure of a ro
 - Built-in copy covers fixed levels only: `viking://resources` matches `sharedResources`, `viking://resources/docs` does not, and deeper nodes are up to you.
 - The description appears after the name. Hovering a row opens a tooltip on its right with the title, description, trigger copy and path. The nine long-term memory keys (`profile` to `experiences`) show their description in the tooltip only.
 - A row's own `description` wins over the built-in one, and an empty string hides it. `labels.info` overrides copy per key, an empty string hides that key too, and keys you leave out use the built-in copy for the current language.
+- Set `labels.info.field.description` to display a label before the description. The default layout shows the description directly below the title.
 - A `uri` that matches no key gets no built-in tooltip. When you provide `renderRowTooltip`, the tooltip content is entirely yours.
 
 ```tsx
@@ -313,7 +315,7 @@ Semantic key of a directory. The component matches it from the structure of a ro
         memories: 'Distilled whenever a session is committed',
       },
       field: {
-        description: 'Description',
+        description: 'About this directory',
         triggerBehavior: 'Trigger',
         path: 'Path',
       },

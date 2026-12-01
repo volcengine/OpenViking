@@ -414,15 +414,28 @@
   flex-shrink: 0;
   gap: 2px;
 }
-.ov-viking-bot__session-meta-action.ov-button {
+.ov-viking-bot__session-meta-action {
   width: 22px;
   height: 22px;
   border-radius: 5px;
   padding: 0;
 }
+.ov-viking-bot__session-meta-action.ov-resource-link {
+  display: inline-grid;
+  place-items: center;
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+}
+.ov-viking-bot__session-meta-action.ov-resource-link:hover {
+  background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+}
 .ov-viking-bot__session-meta-action > svg {
   width: 13px;
   height: 13px;
+}
+.ov-viking-bot__session-meta-action.ov-button > svg {
+  width: 14px;
+  height: 14px;
 }
 .ov-viking-bot__session-meta .ov-button:not(:disabled),
 .ov-viking-bot__session-actions
