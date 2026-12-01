@@ -6,6 +6,7 @@
 //
 //   /tasks              live tasks, the last few that ended, slots in use
 //   /tasks t12          one task: request, inputs, reports and their delivery
+//   /tasks t12 refs 2   page 2 of its string references
 //   /task t12           one task, also available in a group
 //   /tasks stop t12 …   stop it (and hand back what its worker never saw)
 //
@@ -16,10 +17,14 @@
 import { formatBytes } from './task-dirs.mjs';
 
 const TASK_ID = /^t[0-9]{1,6}$/;
-const USAGE = '用法：/tasks 查看任务；/tasks <编号> 查看详情；/tasks stop <编号> [原因] 停止任务';
+const USAGE = '用法：/tasks 查看任务；/tasks <编号> 查看详情；/tasks <编号> refs [页码] 查看产出引用；/tasks stop <编号> [原因] 停止任务';
 const GROUP_USAGE = '用法：/tasks 查看本群任务；/task <编号> 查看本群任务详情；停止任务请在私聊里用。';
 const RECENT = 5;
 const LIVE_SHOWN = 20;
+const REFERENCE_PREVIEW = 3;
+const REFERENCES_PER_PAGE = 10;
+// Keep text-only details within the limits of task connectors.
+const DETAIL_TEXT_LIMIT = 3900;
 
 const STATUS = { queued: '排队', running: '运行', waiting: '等待回复', blocked: '受阻', done: '完成', dropped: '无需处理', failed: '失败', stopped: '已停止' };
 const STATE = { done: '完成', needs_user: '提问', blocked: '受阻', dropped: '无需处理', failed: '失败', progress: '进展' };
@@ -329,6 +334,7 @@ function detailCard(task, parts, now, { live, publicView = false }) {
     elements.push(detailTable([['reference', '产出']],
       parts.artifacts.map((reference) => ({ reference: cardText(oneLine(reference, 300)) }))));
   }
+  if (parts.referenceHint) elements.push(note(parts.referenceHint));
   if (parts.followUps.length) {
     elements.push({ tag: 'markdown', content: `**${FOLLOW_UPS}（${parts.followUps.length}）**` }, note(FOLLOW_UPS_NOTE),
       detailTable([['round', '轮次', '80px'], ['at', '时间', '110px'], ['tag', '类型', '100px', 'options'], ['text', '内容', '320px'], ['read', 'worker']],
@@ -412,7 +418,8 @@ function detailParts(task, now, firstRound) {
     })),
     children: task.children.map((child) => `${child.id}（${STATUS[child.status] ?? child.status}）`).join('、'),
     runtime: task.runtime ? `${task.runtime}${task.model ? ` · 模型 ${task.model}` : ''}${task.effort ? ` · 档位 ${task.effort}` : ''}` : '',
-    artifacts: task.references ?? JSON.parse(task.artifacts_json || '[]').slice(0, 5),
+    artifacts: task.references?.slice(0, REFERENCE_PREVIEW) ?? JSON.parse(task.artifacts_json || '[]').slice(0, 5),
+    referenceHint: task.references?.length > REFERENCE_PREVIEW ? `完整产出引用：/tasks ${task.id} refs` : '',
     dir: `${task.workdir}${task.dir?.removed_at_ms ? '（已清理）' : task.dir?.pruned_at_ms ? '（依赖目录已清理）' : ''}`,
   };
 }
@@ -448,10 +455,17 @@ function detailText(task, parts) {
       lines.push(`  ${clock(report.at)} 第 ${report.round} 轮 · ${STATE[report.state] ?? report.state} · ${report.delivery}：${oneLine(report.text, 80)}`);
     }
   }
-  if (parts.artifacts.length) lines.push(`产出：${parts.artifacts.join('、')}`);
-  if (task.lastError) lines.push(`最近一次失败（${clock(task.lastError.occurred_at_ms)}）：${oneLine(task.lastError.summary, 160)}`);
-  lines.push(`worker 运行次数：${task.turns} · 目录：${parts.dir}`);
-  return lines.join('\n');
+  const dir = parts.dir.length <= 600 ? parts.dir : `${parts.dir.slice(0, 599)}…`;
+  const tail = [
+    ...(parts.artifacts.length ? [`产出：${parts.artifacts.join('、')}`] : []),
+    ...(parts.referenceHint ? [parts.referenceHint] : []),
+    ...(task.lastError ? [`最近一次失败（${clock(task.lastError.occurred_at_ms)}）：${oneLine(task.lastError.summary, 160)}`] : []),
+    `worker 运行次数：${task.turns} · 目录：${dir}`,
+  ].join('\n');
+  const body = lines.join('\n');
+  const room = DETAIL_TEXT_LIMIT - tail.length - 1;
+  const shown = body.length <= room ? body : `${body.slice(0, room - 1).trimEnd()}…`;
+  return `${shown}\n${tail}`;
 }
 
 function detail(tasks, taskId, now, { chatId = null } = {}) {
@@ -461,6 +475,20 @@ function detail(tasks, taskId, now, { chatId = null } = {}) {
   // A group can see the current work, while the owner keeps the detailed history.
   const parts = detailParts(task, now, chatId === null ? 1 : task.worker_round_start);
   return { ok: true, text: detailText(task, parts), card: detailCard(task, parts, now, { live: tasks.isLive(task), publicView: chatId !== null }) };
+}
+
+function referencePage(tasks, taskId, page) {
+  const task = tasks.detail(taskId, { historicalReferences: true });
+  if (!task) return { ok: false, text: `没有任务 ${taskId}。\n${USAGE}` };
+  const total = Math.max(1, Math.ceil(task.references.length / REFERENCES_PER_PAGE));
+  if (page > total) return { ok: false, text: `${taskId} 的产出引用共 ${total} 页。 /tasks ${taskId} refs ${total}` };
+  const offset = (page - 1) * REFERENCES_PER_PAGE;
+  const references = task.references.slice(offset, offset + REFERENCES_PER_PAGE);
+  return { ok: true, text: [
+    `${taskId} 产出引用（${page}/${total}）`,
+    ...(references.length ? references : ['暂无产出引用。']),
+    ...(page < total ? [`下一页：/tasks ${taskId} refs ${page + 1}`] : []),
+  ].join('\n') };
 }
 
 export function executeTasksCommand(command, { event, connectors, tasks, now = Date.now(), publicView = false }) {
@@ -478,8 +506,15 @@ export function executeTasksCommand(command, { event, connectors, tasks, now = D
   if (!tasks) return { ok: false, text: '这个实例没有启用 workers 调度（agents[].scheduler = "workers"），没有后台任务。' };
   if (command.name === 'task') return TASK_ID.test(arg.toLowerCase()) ? detail(tasks, arg.toLowerCase(), now) : { ok: false, text: '用法：/task <编号> 查看任务详情' };
   const [verb = '', ...rest] = arg.split(/\s+/).filter(Boolean);
+  const taskId = verb.toLowerCase();
   if (!verb) return overview(tasks, now);
-  if (TASK_ID.test(verb.toLowerCase()) && rest.length === 0) return detail(tasks, verb.toLowerCase(), now);
+  if (TASK_ID.test(taskId) && rest.length === 0) return detail(tasks, taskId, now);
+  if (TASK_ID.test(taskId) && rest[0]?.toLowerCase() === 'refs' && rest.length <= 2) {
+    const pageArg = rest[1] ?? '1';
+    const page = Number(pageArg);
+    if (/^[1-9][0-9]*$/.test(pageArg) && Number.isSafeInteger(page)) return referencePage(tasks, taskId, page);
+    return { ok: false, text: USAGE };
+  }
   if (verb.toLowerCase() === 'stop' && TASK_ID.test(String(rest[0] ?? '').toLowerCase())) {
     const taskId = rest[0].toLowerCase();
     const task = tasks.get(taskId);

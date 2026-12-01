@@ -21,6 +21,11 @@ import { ProcessRegistry } from '../src/process-utils.mjs';
 import { Store } from '../src/store.mjs';
 import { Harness } from '../src/harness.mjs';
 import { ActionService } from '../src/actions/service.mjs';
+import { parseCommand } from '../src/commands.mjs';
+import { normalizeEvent } from '../src/event.mjs';
+import { MessageInbox } from '../src/inbox.mjs';
+import { executeTasksCommand } from '../src/task-commands.mjs';
+import { TaskManager } from '../src/tasks.mjs';
 import { invokeOperation } from '../src/connectors/operations.mjs';
 import { chatEvent, mailEvent } from './event-fixture.mjs';
 import { fileLink } from './symlink-fixture.mjs';
@@ -230,6 +235,49 @@ test('text sends stay owner-only, use quote routes, preserve literal Markdown, a
   assert.equal(calls.length, 1);
   assert.equal(calls[0][1].parse_mode, undefined);
   assert.equal(calls[0][1].reply_parameters.message_id, 42);
+});
+
+test('delivers owner task detail and every page of report references through Telegram', async (t) => {
+  const delivered = [];
+  const c = await client(t, async (method, body) => {
+    assert.equal(method, 'sendMessage');
+    delivered.push(body.text);
+    return response({ message_id: 100 + delivered.length, chat: { id: Number(account.chatId) } });
+  });
+  const store = new Store(':memory:', logger);
+  const config = { workspace: c.config.dataDir };
+  const inbox = new MessageInbox({ db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
+  const tasks = new TaskManager({ db: store.db, config, inbox, lineFor: (row) => row.event_id,
+    executor: { start: () => ({ done: new Promise(() => {}) }) } });
+  t.after(() => { tasks.shutdown(); inbox.stop(); store.close(); });
+  const origin = chatEvent({ source: 'telegram', chatId: account.chatId, senderId: account.ownerId, chatType: 'p2p' });
+  store.ingest(origin);
+  const task = tasks.create({ rows: store.acceptedEvents(origin.eventId), title: 'Report references', runtime: 'pi' });
+  const artifacts = Array.from({ length: 20 }, (_, index) => `https://example.com/${index}/${'x'.repeat(265)}`);
+  tasks.report(task.id, { state: 'done', artifacts });
+  const connectors = {
+    isOwner: (event) => event.senderId === account.ownerId,
+    manifests: () => [['telegram', getConnectorManifest('telegram')]],
+    invoke: (_connector, operation, input) => invokeOperation(c, operation, input),
+  };
+  const actions = new ActionService({ config, store, connectors, logger });
+  for (const [index, arg] of [task.id, `${task.id} refs`, `${task.id} refs 2`].entries()) {
+    const update = normalizeUpdate(incoming(index + 1, `/tasks ${arg}`), account);
+    const event = normalizeEvent(update.envelope);
+    c.state.recordRoute(update.id, update.nativeId, account.chatId);
+    const outcome = executeTasksCommand(parseCommand(event.content), { event, connectors, tasks });
+    assert.equal(outcome.ok, true);
+    c.nextSendAt = 0;
+    const result = await actions.replyToEvent(event, outcome.text, 'command-reply', { card: outcome.card });
+    assert.equal(result.ok, true, result.error?.message);
+  }
+  assert.match(delivered[0], /\/tasks t1 refs/);
+  assert.match(delivered[1], /\/tasks t1 refs 2/);
+  assert.deepEqual(delivered.slice(1).flatMap((text) => text.split('\n').filter((line) => line.startsWith('https://'))), artifacts);
+  const ownerEvent = normalizeEvent(normalizeUpdate(incoming(), account).envelope);
+  const lookup = parseCommand(`/tasks ${task.id} refs 3`);
+  assert.match(executeTasksCommand(lookup, { event: ownerEvent, connectors, tasks }).text, /共 2 页/);
+  assert.equal(executeTasksCommand(lookup, { event: { ...ownerEvent, senderId: '99' }, connectors, tasks }).ok, false);
 });
 
 test('queued sends expire before dispatch and 429 waits are cancellable', async (t) => {

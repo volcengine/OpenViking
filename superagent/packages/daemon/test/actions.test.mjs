@@ -2128,9 +2128,13 @@ describe('workers scheduler', () => {
         event: { chatType: 'p2p', senderType: 'user' }, connectors: { isOwner: () => true }, tasks: next.tasks,
       });
       assert.ok(owner.text.includes(oldUrl));
-      assert.ok(owner.text.includes(oldBranch));
       assert.ok(JSON.stringify(owner.card).includes(oldUrl));
-      assert.ok(JSON.stringify(owner.card).includes(oldBranch));
+      assert.ok(JSON.stringify(owner.card).includes(`/tasks ${task.id} refs`));
+      const ownerReferences = executeTasksCommand({ name: 'tasks', arg: `${task.id} refs` }, {
+        event: { chatType: 'p2p', senderType: 'user' }, connectors: { isOwner: () => true }, tasks: next.tasks,
+      });
+      assert.ok(ownerReferences.text.includes(oldUrl));
+      assert.ok(ownerReferences.text.includes(oldBranch));
       const authorized = await reopened.call('task_list', {
         task_id: task.id, for_event: event(reopened, 'om_originalArtifactHistory'),
       });
@@ -2226,6 +2230,66 @@ describe('workers scheduler', () => {
     assert.equal(fs.existsSync(parent.task.workdir), false);
     assert.equal(fs.existsSync(again.tasks.get(parentId).workdir), true);
   });
+
+  for (const movedBeforeUpgrade of [false, true]) {
+    it(`migrates a waiting follows task's ${movedBeforeUpgrade ? 'retired' : 'current'} parent directory from a legacy database`, async (t) => {
+      const initial = setup(t, { scheduler: 'workers' });
+      let time = Date.now();
+      const config = { now: () => time++, taskDirBudgetGb: 1 / 1024 ** 3 };
+      const first = attachTasks(initial.service, initial.store, initial.workspace, 'pi', config);
+      const start = (messageId, follows) => initial.call('task_create', {
+        title: messageId, trigger_ids: [initial.inbound({ messageId }).eventId], ...(follows ? { follows } : {}),
+      });
+      const { data: { task_id: parentId } } = await start('om_legacyParent');
+      const parent = first.turns[0];
+      fs.writeFileSync(path.join(parent.task.workdir, 'report.txt'), 'parent bytes');
+      const { data: { artifact_ids: [id] } } = await initial.call('task_report', {
+        state: 'done', retain_files: ['report.txt'],
+      }, parent.authority);
+      const { data: restored } = await initial.call('task_artifact_restore', { artifact_id: id }, parent.authority);
+      const filename = path.join(parent.task.workdir, restored.path);
+      const tick = () => new Promise((resolve) => setImmediate(resolve));
+      parent.finish({ text: '' });
+      await tick();
+      const { data: { task_id: childId } } = await start('om_waitingLegacyChild', parentId);
+      const child = first.turns[1];
+      assert.ok(child.prompt.includes(parent.task.workdir));
+      await initial.call('task_report', { state: 'needs_user', question: 'Which version should I edit?' }, child.authority);
+      child.finish({ text: '' });
+      await tick();
+      assert.equal(first.tasks.get(childId).status, 'waiting');
+      const moveParent = async (fixture) => fixture.call('task_route', {
+        task_id: parentId, role: 'owner', trigger_ids: [fixture.inbound({
+          messageId: 'om_reopenLegacyParent', senderId: 'ou_bob',
+        }).eventId],
+      });
+      if (movedBeforeUpgrade) await moveParent(initial);
+      first.tasks.shutdown();
+      await tick();
+      initial.store.db.exec('ALTER TABLE tasks DROP COLUMN parent_workdir');
+
+      const restarted = initial.restart();
+      const again = attachTasks(restarted.service, restarted.store, restarted.workspace, 'pi', config);
+      again.tasks.restore();
+      assert.equal(again.tasks.get(childId).status, 'waiting');
+      assert.deepEqual((await again.tasks.sweepDirs()).removed, []);
+      assert.equal(fs.readFileSync(filename, 'utf8'), 'parent bytes');
+      if (!movedBeforeUpgrade) await moveParent(restarted);
+      assert.notEqual(again.tasks.get(parentId).workdir, parent.task.workdir);
+      assert.deepEqual((await again.tasks.sweepDirs()).removed, []);
+      await restarted.call('task_route', { task_id: childId, role: 'owner', trigger_ids: [
+        restarted.inbound({ messageId: 'om_answerLegacyChild' }).eventId,
+      ] });
+      const resumed = again.turns.find(({ task }) => task.id === childId);
+      assert.equal(resumed.task.native_session, child.task.session_id);
+      assert.equal(fs.readFileSync(filename, 'utf8'), 'parent bytes');
+      await restarted.call('task_report', { state: 'done' }, resumed.authority);
+      resumed.finish({ text: '' });
+      await tick();
+      assert.deepEqual((await again.tasks.sweepDirs()).removed, [parentId]);
+      assert.equal(fs.existsSync(parent.task.workdir), false);
+    });
+  }
 
   it('passes a restored parent directory and forkable session only to follows in the same scope', async (t) => {
     const { call, service, store, workspace, directory, inbound } = setup(t, { scheduler: 'workers' });

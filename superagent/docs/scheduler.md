@@ -576,8 +576,9 @@ cleanup when those tasks end.
 
 String references from reports stay in task history. A requester can look up
 references from their own scope with `task_list({task_id, for_event})`, and
-the instance owner can view the complete reference history in the private
-`/tasks <id>` detail. A worker's follow-up brief uses the current workspace's
+the private `/tasks <id>` detail previews references for the instance owner.
+Open `/tasks <id> refs [page]` to read the complete history, ten references
+at a time. A worker's follow-up brief uses the current workspace's
 references. The retained file list shows indexed versions until expiry. An
 expired or missing copy is unavailable for delivery or restore.
 

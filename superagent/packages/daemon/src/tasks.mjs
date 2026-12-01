@@ -379,6 +379,7 @@ export class TaskManager {
         CASE WHEN status IN ${ENDED_SQL} THEN status END
       FROM tasks WHERE round = 1 AND id NOT IN (SELECT task_id FROM task_rounds)`);
     this.migrateArtifactReferences();
+    this.backfillParentWorkdirs();
     // Worker authority tokens: token -> task id, for the turn that holds it.
     this.tokens = new Map();
     // Tasks with a turn to run, in the order they asked for it.
@@ -446,6 +447,38 @@ export class TaskManager {
       // Keep an old mixed aggregate off the current workspace's brief.
       this.db.exec(`UPDATE tasks SET artifacts_json = '[]', artifact_refs_start = worker_round_start
         WHERE artifact_refs_start <> worker_round_start`);
+    });
+  }
+
+  backfillParentWorkdirs() {
+    const children = this.db.prepare(`SELECT t.*, (
+        SELECT MIN(seen_at_ms) FROM task_inputs WHERE task_id = t.id AND round = 1
+      ) AS first_seen_at
+      FROM tasks t WHERE t.parent_id IS NOT NULL AND t.parent_workdir IS NULL
+        AND t.worker_round_start = 1 AND t.turns > 0 AND t.status NOT IN ${ENDED_SQL}`).all();
+    if (!children.length) return;
+    const retired = this.db.prepare('SELECT path FROM task_workdirs WHERE retired_at_ms IS NOT NULL').all().map((row) => row.path);
+    const remember = this.db.prepare('UPDATE tasks SET parent_workdir = ?, has_restored_artifacts = MAX(has_restored_artifacts, ?) WHERE id = ?');
+    this.transaction(() => {
+      for (const child of children) {
+        const parent = this.get(child.parent_id);
+        if (!parent || (parent.worker_round_start > 1 && child.first_seen_at == null)) continue;
+        // Use when the worker first saw its input, since it can have waited
+        // in the queue while the parent moved to a new directory.
+        const rounds = this.rounds(parent.id);
+        const moved = rounds.findIndex((round) => round.workdir_state === 'isolated' && round.opened_at_ms > child.first_seen_at);
+        if (moved === -1) {
+          if (this.canSeeWorkerState(child, parent)) remember.run(parent.workdir, parent.has_restored_artifacts, child.id);
+          continue;
+        }
+        const earlier = rounds.slice(0, moved);
+        if (!earlier.length || !sameArtifactScope(roundArtifactScope(this.roundOf(child)), roundArtifactScope(earlier.at(-1)))) continue;
+        const generation = earlier.findLast((round) => round.workdir_state === 'isolated')?.round ?? 1;
+        const prefix = `${parent.id}-r${generation}-`;
+        const candidates = retired.filter((workdir) => path.dirname(workdir) === path.dirname(parent.workdir)
+          && (generation === 1 ? path.basename(workdir) === parent.id : path.basename(workdir).startsWith(prefix)));
+        if (candidates.length === 1) remember.run(candidates[0], 1, child.id);
+      }
     });
   }
 
