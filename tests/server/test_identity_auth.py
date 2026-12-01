@@ -207,18 +207,25 @@ async def test_oversized_trusted_identity_does_not_block_valid_registration(runt
             x_openviking_user="bob",
         )
 
-    long_user_id = "u" * 256
-    with pytest.raises(InvalidArgumentError, match="user_id.*255"):
+    long_user_id = "u" * 65
+    with pytest.raises(InvalidArgumentError, match="user_id.*64"):
         await plugin.resolve_identity(
             request, api_key="root", x_openviking_account="acme", x_openviking_user=long_user_id
         )
+    valid_user_id = "u" * 64
+    await plugin.resolve_identity(
+        request, api_key="root", x_openviking_account="acme", x_openviking_user=valid_user_id
+    )
     await plugin.flush_trusted_identities()
 
     assert await runtime.get_registered_user_role(account_id, "alice") == Role.USER
+    assert await runtime.get_registered_user_role("acme", valid_user_id) == Role.USER
     assert await runtime.get_registered_user_role("acme", long_user_id) is None
 
 
-async def test_trusted_registration_preserves_existing_oversized_account():
+@pytest.mark.parametrize("user_id", ["alice", "u" * 1024], ids=["normal-user", "long-user"])
+async def test_trusted_registration_preserves_existing_oversized_account(user_id):
+    """Keep existing user_id usable and register a new short user; return None."""
     account_id = "a" * 1024
     agfs = InMemoryAGFS()
     agfs.write(
@@ -227,7 +234,7 @@ async def test_trusted_registration_preserves_existing_oversized_account():
     )
     agfs.write(
         f"/local/{account_id}/_system/users.json",
-        json.dumps({"users": {"alice": {"role": "admin"}}}).encode(),
+        json.dumps({"users": {user_id: {"role": "admin"}}}).encode(),
     )
     manager = build_api_key_manager("root", SimpleNamespace(agfs=agfs), issue_user_keys=False)
     await manager.load()
@@ -235,7 +242,7 @@ async def test_trusted_registration_preserves_existing_oversized_account():
         request = await make_request(manager, "trusted", trusted_flush_interval=300)
         plugin = request.app.state.auth_plugin
         identity = await plugin.resolve_identity(
-            request, api_key="root", x_openviking_account=account_id, x_openviking_user="alice"
+            request, api_key="root", x_openviking_account=account_id, x_openviking_user=user_id
         )
         assert identity.role == Role.ADMIN
 

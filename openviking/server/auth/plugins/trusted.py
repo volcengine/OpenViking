@@ -15,7 +15,6 @@ from fastapi import Request
 from openviking.config.binding import has_valid_cluster_resources, validate_cluster_resources
 from openviking.core.identifiers import (
     validate_account_id,
-    validate_identifier_length,
     validate_identifier_part,
     validate_user_id,
 )
@@ -265,14 +264,15 @@ class TrustedAuthPlugin(AuthPlugin):
         return self._flush_interval_seconds > 0
 
     async def _queue_trusted_identity(self, account_id: str, user_id: str) -> None:
+        """Queue account_id/user_id after validating new users; return None."""
         manager = self._api_key_manager
         if manager is not None:
             if await manager.get_deletion(account_id, user_id) is not None:
                 return
             if await manager.get_user(account_id, user_id) is not None:
                 return
-        if length_error := validate_identifier_length(user_id, "user_id"):
-            raise InvalidArgumentError(length_error)
+        if len(user_id) > 64:
+            raise InvalidArgumentError("user_id must not exceed 64 characters.")
         if user_id in self._in_flight.get(account_id, set()):
             return
         if user_id in self._pending.get(account_id, set()):
