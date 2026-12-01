@@ -12,8 +12,10 @@ import { sanitizePiEnv } from './pi.mjs';
 import { sanitizeClaudeEnv } from './claude.mjs';
 import { sanitizeCodexEnv } from './codex.mjs';
 import { sanitizeTraexEnv } from './traex.mjs';
+import { sanitizeOpencodeEnv } from './opencode.mjs';
+import { AGENT_TERMINATED } from './agy.mjs';
 import { PI_MCP_EXTENSION, PI_SHELL_MAX_S, piCommand, piShellTimeoutEnv, piToolArgs } from './pi-runtime.mjs';
-import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs, traexConfigFile } from './ov-isolation.mjs';
+import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs, prepareAgyGeminiDir, traexConfigFile } from './ov-isolation.mjs';
 import { safeError } from './logger.mjs';
 import { TASK_INPUT_EVENTS, taskInputHookCommand } from './task-input-hook.mjs';
 
@@ -34,19 +36,20 @@ function codexTaskInputHookArgs() {
 
 // One worker turn is one run of the router's own runtime CLI in its
 // non-interactive mode, resuming the task's own session: `pi --mode json -p`,
-// `codex exec --json [resume]`, `claude --print --resume`. Nothing runs
+// `codex exec --json [resume]`, `claude --print --resume`,
+// `agy -p --output-format stream-json [--conversation]`. Nothing runs
 // between turns, so an idle task holds no process, and a crash or restart
 // loses at most the turn in flight. The worker reaches the Core through the
 // same MCP adapter as the router, with an authority that allows only its task
 // tools and reads (ActionService.workerTools).
 
-export const WORKER_RUNTIMES = Object.freeze(['pi', 'codex', 'traex', 'claude']);
+export const WORKER_RUNTIMES = Object.freeze(['pi', 'codex', 'traex', 'claude', 'agy']);
 const MAX_OUTPUT_BYTES = 20_000_000;
 const TRANSIENT = /\b(429|5\d\d)\b|rate.?limit|overloaded|ECONNRESET|ETIMEDOUT|ECONNREFUSED|socket hang up|timed? ?out|temporarily/i;
-// What Claude Code and Codex say when the session a turn resumes is gone
-// (`claude --resume`, `codex exec resume`): the task starts a new session
-// from its record instead of failing.
-const SESSION_LOST = /No conversation found with session ID|no rollout found for thread id/i;
+// What Claude Code, Codex and agy say when the session a turn resumes is gone
+// (`claude --resume`, `codex exec resume`, `agy --conversation`): the task
+// starts a new session from its record instead of failing.
+const SESSION_LOST = /No conversation found with session ID|no rollout found for thread id|conversation "[^"]*" not found/i;
 
 function tail(text, chars = 1_500) {
   const value = String(text ?? '').trim();
@@ -82,7 +85,8 @@ function jsonLines(stream, onLine) {
 // message, the worker's system prompt names one directory for every task
 // (pi-mcp-extension.mjs). TraeX keeps the copy cached. Codex keys its prompt
 // cache by thread, so a fork there starts with the copied history uncached;
-// resuming a task's own thread (a later turn or round) does not.
+// resuming a task's own thread (a later turn or round) does not. agy cannot
+// fork a conversation: its first turn starts from the brief.
 export const FORK_MAX_BYTES = 4 * 1024 * 1024;
 
 // A Pi worker session's file in its task's session directory, if it is there.
@@ -133,11 +137,32 @@ function rolloutFile(root, threadId) {
   return walk(root, 3);
 }
 
+// agy keeps a conversation's transcript in its own home, which a worker's
+// config home links (prepareAgyGeminiDir).
+function agySessionFile(env, conversationId) {
+  const file = path.join(env.HOME || os.homedir(), '.gemini', 'antigravity-cli', 'brain', conversationId,
+    '.system_generated', 'logs', 'transcript_full.jsonl');
+  return fs.existsSync(file) ? file : null;
+}
+
+// agy cuts off a rule's ending past 24 KB, and preferences in Chinese can take
+// the worker policy past that: it goes in parts, split between its sections.
+const AGY_RULE_BYTES = 20_000;
+function agyRuleParts(policy) {
+  const parts = [];
+  for (const section of policy.split(/\n(?=## )/)) {
+    if (parts.length && Buffer.byteLength(`${parts.at(-1)}\n${section}`) <= AGY_RULE_BYTES) parts[parts.length - 1] += `\n${section}`;
+    else parts.push(section);
+  }
+  return parts;
+}
+
 // Where a runtime keeps one of a task's sessions, if it is still there.
 function sessionFile(config, env, runtime, taskId, sessionId) {
   if (runtime === 'claude') return claudeSessionFile(env, sessionId);
   if (runtime === 'codex') return codexSessionFile(env, sessionId);
   if (runtime === 'traex') return traexSessionFile(env, sessionId);
+  if (runtime === 'agy') return agySessionFile(env, sessionId);
   return piSessionFile(config, taskId, sessionId);
 }
 
@@ -290,6 +315,53 @@ const RUNTIMES = {
           state.usage.inputTokens += Number(event.usage?.input_tokens ?? 0);
           state.usage.cachedInputTokens += Number(event.usage?.cache_read_input_tokens ?? 0);
           state.usage.outputTokens += Number(event.usage?.output_tokens ?? 0);
+        },
+      };
+    },
+  },
+  // agy takes its MCP servers and rules only from its config home, so each
+  // turn builds its own, as the router's is built, and adds this turn's tools
+  // and the worker policy (always-on rules). Print mode spells the flag
+  // --gemini_dir. The conversation id is the CLI's own; the first turn reports
+  // it. No task-input hook is attached: new task inputs reach the worker when
+  // it calls task_check, or on its next turn.
+  agy: {
+    async command({ config, task, prompt, authority, model, policy, scratch }) {
+      const home = prepareAgyGeminiDir(path.join(scratch, 'gemini'), process.env);
+      const mcpConfig = path.join(home, 'config', 'mcp_config.json');
+      const mcp = JSON.parse(fs.readFileSync(mcpConfig, 'utf8'));
+      // agy caches a server's tool schemas by its name in the linked
+      // antigravity-cli, so the worker's name is not the router's.
+      fs.writeFileSync(mcpConfig, JSON.stringify({ ...mcp, mcpServers: { ...mcp.mcpServers, superagent_worker: agentToolServer(config, authority) } }), { mode: 0o600 });
+      // The owner's rules are links here: one by these names goes, never written through.
+      agyRuleParts(policy).forEach((part, index) => {
+        const rule = path.join(home, 'config', 'rules', `superagent-worker-${index + 1}.md`);
+        fs.rmSync(rule, { recursive: true, force: true });
+        fs.writeFileSync(rule, `---\ntrigger: always_on\n---\n\n${part}\n`, { mode: 0o600 });
+      });
+      const args = [
+        `--gemini_dir=${home}`, '--output-format', 'stream-json', '--dangerously-skip-permissions',
+        ...(model ? ['--model', model] : []),
+        ...(task.native_session ? ['--conversation', task.native_session] : []),
+        '-p', prompt,
+      ];
+      return { command: config.agyBin, args, env: sanitizeOpencodeEnv(process.env, config.profile, agentToolEnv(config, authority), config) };
+    },
+    reader() {
+      const state = { text: '', usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 }, error: null, nativeSession: null };
+      return {
+        state,
+        line(event) {
+          if (event.event === 'init' && event.conversation_id) state.nativeSession = String(event.conversation_id);
+          const result = event.event === 'result' ? event.result : null;
+          if (!result) return;
+          state.text = String(result.response ?? '').trim();
+          state.error = result.status === 'SUCCESS' ? null : String(result.error || result.finished_reason || 'agy turn failed');
+          // A failed agent loop may end with only this line (agy.mjs).
+          if (!state.error && state.text.endsWith(AGENT_TERMINATED)) state.error = 'agy agent execution terminated due to error';
+          state.usage.inputTokens += Number(result.usage?.input_tokens ?? 0);
+          state.usage.cachedInputTokens += Number(result.usage?.cache_read_tokens ?? 0);
+          state.usage.outputTokens += Number(result.usage?.output_tokens ?? 0);
         },
       };
     },

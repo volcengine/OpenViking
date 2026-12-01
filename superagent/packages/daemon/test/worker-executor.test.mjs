@@ -46,6 +46,26 @@ function setup(t) {
   return { dir, config, task };
 }
 
+// A home of the test's own: an agy worker's config home links the owner's
+// ~/.gemini, and its transcripts are there.
+function agyHome(t, dir) {
+  const saved = process.env.HOME;
+  process.env.HOME = path.join(dir, 'home');
+  t.after(() => { if (saved === undefined) delete process.env.HOME; else process.env.HOME = saved; });
+  return path.join(process.env.HOME, '.gemini');
+}
+
+// What `agy -p --output-format stream-json` printed for one turn (tools and
+// steps trimmed).
+const CONVERSATION = '5f2996e0-43cb-4aea-a56e-402b14e1cefd';
+const AGY_TURN = [
+  { event: 'init', conversation_id: CONVERSATION, init: { model: 'gemini-4-hydrogen-low', cwd: '/tmp/p1', tools: ['call_mcp_tool', 'run_command'], permission_mode: 'always-proceed' } },
+  { event: 'step_update', step_update: { conversation_id: CONVERSATION, step_index: 3, state: 'ACTIVE', step_type: 'agent_response', text_delta: 'The codeword' } },
+  { event: 'result', result: { conversation_id: CONVERSATION, status: 'SUCCESS', response: 'The codeword is **MANGO**.\n\nThe command printed:\n```\nhello-probe\n```\n',
+    duration_seconds: 5.6209050000000005, num_turns: 1,
+    usage: { input_tokens: 13354, output_tokens: 186, thinking_tokens: 117, cache_read_tokens: 9026, total_tokens: 13540 } } },
+];
+
 describe('WorkerExecutor', () => {
   it('reads the remaining CLI output after process exit before completing a turn', async (t) => {
     const { config, task } = setup(t);
@@ -162,10 +182,11 @@ describe('WorkerExecutor', () => {
 
   it('says whether a task\'s last session can go on into a new round, on every runtime: kept, deleted or too large', (t) => {
     const { dir, config, task } = setup(t);
-    const saved = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME, TRAE_HOME: process.env.TRAE_HOME };
+    const saved = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME, TRAE_HOME: process.env.TRAE_HOME, HOME: process.env.HOME };
     process.env.CLAUDE_CONFIG_DIR = path.join(dir, 'claude-home');
     process.env.CODEX_HOME = path.join(dir, 'codex-home');
     process.env.TRAE_HOME = path.join(dir, 'trae-home');
+    process.env.HOME = path.join(dir, 'home');
     t.after(() => { for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
     const executor = new WorkerExecutor({ config });
     const id = 'bbbbbbbb-0000-4000-8000-000000000001';
@@ -174,6 +195,7 @@ describe('WorkerExecutor', () => {
       claude: path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', '-srv-workspace-tasks-t1', `${id}.jsonl`),
       codex: path.join(process.env.CODEX_HOME, 'sessions', '2026', '11', '18', `rollout-2026-11-18T10-00-00-${id}.jsonl`),
       traex: path.join(process.env.TRAE_HOME, 'cli', 'sessions', '2026', '11', '18', `rollout-2026-11-18T10-00-00-${id}.jsonl`),
+      agy: path.join(process.env.HOME, '.gemini', 'antigravity-cli', 'brain', id, '.system_generated', 'logs', 'transcript_full.jsonl'),
     };
     for (const [runtime, file] of Object.entries(files)) {
       const current = task({ runtime, native_session: id, turns: 1 });
@@ -183,6 +205,7 @@ describe('WorkerExecutor', () => {
       assert.equal(executor.sessionState(current), 'kept', runtime);
       assert.equal(executor.sessionState(current, { maxBytes: 4 }), 'large', runtime);
     }
+    assert.equal(executor.transcriptFile('agy', 't1', id), fs.realpathSync(files.agy), 'what a handover from agy names');
     assert.equal(executor.sessionState(task({ runtime: 'claude', native_session: null })), 'kept', 'no checkpoint: nothing to judge');
   });
 
@@ -392,11 +415,98 @@ describe('WorkerExecutor', () => {
     assert.equal(call.argv.at(-1), 'replayed original');
   });
 
+  it('runs agy in print mode from a config home of its own, resuming the conversation it named on the first turn', async (t) => {
+    const { dir, config, task } = setup(t);
+    const gemini = agyHome(t, dir);
+    // The owner's agy: a server of theirs, OpenViking's, and a rule by the name the worker's policy takes.
+    fs.mkdirSync(path.join(gemini, 'antigravity-cli'), { recursive: true });
+    fs.mkdirSync(path.join(gemini, 'config', 'rules'), { recursive: true });
+    fs.writeFileSync(path.join(gemini, 'config', 'mcp_config.json'),
+      JSON.stringify({ mcpServers: { sitedrop: { command: 'sitedrop' }, openviking: { command: 'ov', args: ['mcp'] } } }));
+    const ownerRule = path.join(gemini, 'config', 'rules', 'superagent-worker-1.md');
+    fs.writeFileSync(ownerRule, 'the owner\'s own rule');
+    config.agyBin = fakeCli(dir, 'agy', AGY_TURN);
+    let model = 'gemini-4-hydrogen-low';
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'agy', model, effort: 'high' }) });
+    assert.ok(executor.supports('agy'));
+    const first = await executor.start({ task: task({ runtime: 'agy', turns: 0 }), prompt: '[task t1] 查一下', authority: 'tok' }).done;
+    assert.deepEqual(first, {
+      text: 'The codeword is **MANGO**.\n\nThe command printed:\n```\nhello-probe\n```',
+      usage: { inputTokens: 13354, cachedInputTokens: 9026, outputTokens: 186 }, error: null, nativeSession: CONVERSATION, transient: false,
+    });
+    const home = path.join(config.dataDir, 'workers', 't1', 'gemini');
+    const [one] = calls(dir, 'agy');
+    assert.deepEqual(one.argv, [`--gemini_dir=${home}`, '--output-format', 'stream-json', '--dangerously-skip-permissions',
+      '--model', 'gemini-4-hydrogen-low', '-p', '[task t1] 查一下'], 'no effort apart from the model id');
+    assert.equal(one.authority, 'tok');
+    const mcpConfig = path.join(home, 'config', 'mcp_config.json');
+    const { mcpServers } = JSON.parse(fs.readFileSync(mcpConfig, 'utf8'));
+    assert.deepEqual(Object.keys(mcpServers), ['sitedrop', 'superagent_worker'], 'the owner\'s servers but OpenViking\'s, and this turn\'s tools, not by the router\'s name');
+    assert.deepEqual(mcpServers.superagent_worker.args.slice(-2), ['--authority', 'tok']);
+    if (process.platform !== 'win32') assert.equal(fs.statSync(mcpConfig).mode & 0o777, 0o600, 'it carries the turn\'s authority');
+    const rule = path.join(home, 'config', 'rules', 'superagent-worker-1.md');
+    assert.equal(fs.lstatSync(rule).isSymbolicLink(), false);
+    assert.match(fs.readFileSync(rule, 'utf8'), /^---\ntrigger: always_on\n---\n\n## Worker\n\nYou are a worker for Vika\./);
+    assert.equal(fs.readFileSync(ownerRule, 'utf8'), 'the owner\'s own rule', 'the policy replaced the link to it, not the owner\'s file');
+
+    model = null;
+    await executor.start({ task: task({ runtime: 'agy', native_session: CONVERSATION, turns: 1 }), prompt: 'second', authority: 'tok2' }).done;
+    const [, two] = calls(dir, 'agy');
+    assert.deepEqual(two.argv, [`--gemini_dir=${home}`, '--output-format', 'stream-json', '--dangerously-skip-permissions',
+      '--conversation', CONVERSATION, '-p', 'second'], 'no --model when none is set');
+    assert.deepEqual(JSON.parse(fs.readFileSync(mcpConfig, 'utf8')).mcpServers.superagent_worker.args.slice(-2), ['--authority', 'tok2'], 'built again for each turn');
+  });
+
+  it('gives agy the worker policy in rules below its 24 KB limit, in order and whole', async (t) => {
+    const { dir, config, task } = setup(t);
+    agyHome(t, dir);
+    config.agyBin = fakeCli(dir, 'agy', AGY_TURN);
+    // The most of the owner's and the requester's preferences a turn reads, in Chinese.
+    const zh = (chars) => '回复用中文，先给结论再给细节。'.repeat(chars / 15);
+    const executor = new WorkerExecutor({ config, preferences: async () => ({ owner: `## 回复\n${zh(3000)}`, requester: `## 语气\n${zh(1500)}` }) });
+    await executor.start({ task: task({ runtime: 'agy', turns: 0 }), prompt: 'p', authority: 'x' }).done;
+    const scratch = path.join(config.dataDir, 'workers', 't1');
+    const rules = path.join(scratch, 'gemini', 'config', 'rules');
+    const names = fs.readdirSync(rules).sort();
+    assert.deepEqual(names, ['superagent-worker-1.md', 'superagent-worker-2.md']);
+    const front = '---\ntrigger: always_on\n---\n\n';
+    const parts = names.map((name) => fs.readFileSync(path.join(rules, name), 'utf8'));
+    for (const part of parts) {
+      assert.ok(Buffer.byteLength(part) < 24_000, `${Buffer.byteLength(part)} bytes`);
+      assert.ok(part.startsWith(`${front}## `));
+    }
+    const policy = fs.readFileSync(path.join(scratch, 'worker-policy.md'), 'utf8');
+    assert.ok(Buffer.byteLength(policy) > 24_000);
+    assert.equal(parts.map((part) => part.slice(front.length, -1)).join('\n'), policy);
+  });
+
+  it('says when the conversation an agy turn resumed is gone, and fails a turn its agent loop ended in error', async (t) => {
+    const { dir, config, task } = setup(t);
+    agyHome(t, dir);
+    const gone = '00000000-1111-2222-3333-444444444441';
+    // What agy printed for --conversation with an id it does not have.
+    const result = { event: 'result', result: { conversation_id: gone, status: 'ERROR', response: '', error: `conversation "${gone}" not found`,
+      duration_seconds: 0.000064959, num_turns: 0, usage: { input_tokens: 0, output_tokens: 0, thinking_tokens: 0, cache_read_tokens: 0, total_tokens: 0 },
+      finished_reason: 'error' } };
+    config.agyBin = installNodeCommand(dir, 'agy', {
+      commonjs: true,
+      body: `#!/usr/bin/env node\nprocess.stdout.write(${JSON.stringify(`${JSON.stringify(result)}\n`)});\nprocess.stderr.write(${JSON.stringify(`error: conversation "${gone}" not found\n`)});\nprocess.exit(1);\n`,
+    });
+    const executor = new WorkerExecutor({ config });
+    const lost = await executor.start({ task: task({ runtime: 'agy', native_session: gone, turns: 2 }), prompt: 'p', authority: 'x' }).done;
+    assert.deepEqual([lost.error, lost.sessionLost, lost.nativeSession], [`conversation "${gone}" not found`, true, null]);
+
+    config.agyBin = fakeCli(dir, 'agy-terminated', [AGY_TURN[0],
+      { event: 'result', result: { conversation_id: CONVERSATION, status: 'SUCCESS', response: '我先看看。\n⚠ Agent execution terminated due to error.' } }]);
+    const terminated = await executor.start({ task: task({ runtime: 'agy', native_session: CONVERSATION, turns: 2 }), prompt: 'p', authority: 'x' }).done;
+    assert.deepEqual([terminated.error, terminated.sessionLost], ['agy agent execution terminated due to error', undefined]);
+  });
+
   it('runs only on the runtimes it knows, and a stopped turn ends as stopped', async (t) => {
     const { dir, config, task } = setup(t);
     const executor = new WorkerExecutor({ config });
-    assert.deepEqual(['pi', 'codex', 'claude', 'durable', 'opencode', 'volc'].map((id) => executor.supports(id)),
-      [true, true, true, false, false, false]);
+    assert.deepEqual(['pi', 'codex', 'claude', 'agy', 'durable', 'opencode', 'volc'].map((id) => executor.supports(id)),
+      [true, true, true, true, false, false, false]);
     assert.throws(() => executor.start({ task: task({ runtime: 'durable' }), prompt: 'p', authority: 'x' }), /workers do not run on durable/);
     const slow = installNodeCommand(dir, 'slow-pi', { commonjs: true, body: '#!/usr/bin/env node\nsetTimeout(() => {}, 60_000);\n' });
     config.piBin = slow;
