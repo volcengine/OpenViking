@@ -11,11 +11,13 @@ from collections.abc import Awaitable, Callable, Iterable
 from pathlib import Path
 from typing import Any, TypeVar
 
-from openviking.core.namespace import relative_uri_path
+import httpx
+
 from openviking.utils.path_safety import sanitize_relative_viking_path
+from openviking_cli.exceptions import OpenVikingError
 from vikingbot.compile.hashing import content_hash, digest
 from vikingbot.compile.models import COMPILE_DRAFT_ROOT, COMPILE_STAGING_ROOT
-from vikingbot.compile.results import Document, Source
+from vikingbot.compile.results import Document
 
 T = TypeVar("T")
 ROOT = f"{COMPILE_STAGING_ROOT}/pipeline"
@@ -24,9 +26,9 @@ MAX_JOB_ATTEMPTS = 4
 
 
 class TaskFiles:
-    """Small independently replaced shards, accessed through the sandbox's file API.
+    """Read and atomically replace task-owned shards.
 
-    The task owns these paths. Same-directory rename publishes a complete JSON file;
+    Same-directory rename publishes a complete task-owned JSON file;
     host-accessible sandboxes use native replacement, remote ones use exec/mv.
     A missing or interrupted shard is absent state, never successful work.
     """
@@ -54,7 +56,7 @@ class TaskFiles:
         return reference
 
     async def get(self, path: str) -> Any:
-        """Read an optional shard; transport/permission errors remain failures."""
+        """Read a shard by relative key, returning None for missing or malformed JSON."""
         try:
             return json.loads(await self.sandbox.read_file_bytes(f"{ROOT}/{path}.json"))
         except (FileNotFoundError, json.JSONDecodeError):
@@ -69,8 +71,8 @@ class PipelineResume:
         self.plan = plan
         self.groups = {}
         self.jobs = {}
-        self.published = set()
-        self.reused_paths = set()
+        # Each pair ties a target file to the workspace path of its confirmed draft.
+        self.published_drafts: set[tuple[str, str]] = set()
         assignments = {}
         for row in messages:
             kind, stage = row.get("kind"), row.get("stage")
@@ -85,21 +87,23 @@ class PipelineResume:
             elif kind == "groups":
                 self.groups[row["worker"]] = row
             elif kind == "compile_result":
-                receipt = json.loads(row["content"]).get("result") or {}
-                for field in ("created", "updated", "unchanged"):
-                    self.published.update(receipt.get(field, []))
+                outcome = json.loads(row["content"])
+                self.published_drafts.update(outcome.get("published_drafts", {}).items())
 
     @classmethod
-    def from_session(cls, loop, request, task_id, skill):
-        """Find a compatible plan and its retries; the current instruction guides pending work."""
+    async def from_session(cls, loop, request, task_id, skill, client):
+        """Return a compatible plan and its retries, checking the Skill directory when snapshot IDs differ."""
         if not request.conversation_id:
             return None
         messages = loop.sessions.get_or_create(loop.conversation_key, skip_heartbeat=True).messages
         expected = request.model_dump(
             by_alias=True, exclude={"conversation_id", "instruction"}, exclude_none=True
         )
-        # Publishing into the target can advance head while the retained sources stay valid.
-        expected.get("changes", {}).pop("head", None)
+        # A new account head does not invalidate the plan; jobs match freshly read inputs.
+        expected_changes = expected.get("changes", {})
+        expected_changes.pop("head", None)
+        snapshot = expected_changes.get("skill_snapshot")
+        skill_head = snapshot.pop("snapshot_id", None) if isinstance(snapshot, dict) else None
         tasks = []
         for row in messages:
             if row["role"] != "user":
@@ -110,10 +114,29 @@ class PipelineResume:
             if not isinstance(previous, dict):
                 continue
             previous.pop("instruction", None)
-            if isinstance(previous.get("changes"), dict):
-                previous["changes"].pop("head", None)
-            if previous == expected:
-                tasks.append(row["task_id"])
+            changes = previous.get("changes")
+            snapshot = None
+            if isinstance(changes, dict):
+                changes.pop("head", None)
+                snapshot = changes.get("skill_snapshot")
+            skill_base = snapshot.pop("snapshot_id", None) if isinstance(snapshot, dict) else None
+            if previous != expected:
+                continue
+            # Skill snapshots point to account commits, so output writes can change the ID alone.
+            if skill_base != skill_head:
+                if not all(
+                    isinstance(ref, str) and ref.strip() for ref in (skill_base, skill_head)
+                ):
+                    continue
+                try:
+                    diff = await client.diff_paths(
+                        [request.skill], base=skill_base, head=skill_head, limit=1
+                    )
+                except (OpenVikingError, httpx.TransportError, OSError):
+                    continue
+                if diff.get("changes") != []:
+                    continue
+            tasks.append(row["task_id"])
         else:
             return None
         plans = {
@@ -142,40 +165,6 @@ class PipelineResume:
         if path.resolve() != path:
             raise ValueError("Invalid retained artifact path")
         return path
-
-    async def sources(self, files, roots, source_inventory):
-        """Copy validated source shards into the active sandbox, or request fresh seeding."""
-        # A null count means an input read failed before planning; retry source collection.
-        if "range_count" in self.plan and self.plan["range_count"] is None:
-            return None
-        task = self.plan["task_id"]
-        sources = []
-        try:
-            directory = self.path(task, f"{ROOT}/sources")
-            entries = list(directory.glob("*.json"))
-            if not directory.is_dir() or len(entries) != self.plan.get("range_count", len(entries)):
-                return None
-            for entry in entries:
-                path = self.path(task, f"{ROOT}/sources/{entry.name}")
-                shard = json.loads(await asyncio.to_thread(path.read_bytes))
-                if not isinstance(shard, dict):
-                    return None
-                metadata = {k: v for k, v in shard.items() if k not in ("text", "context", "image")}
-                uri = metadata["uri"]
-                if digest(metadata)[:24] != entry.stem or not any(
-                    uri == root or relative_uri_path(root, uri) for root in roots
-                ):
-                    return None
-                if "image" not in shard and content_hash(shard["text"]) != metadata["hash"]:
-                    return None
-                await files.put(f"sources/{entry.stem}", shard)
-                sources.append(Source(entry.stem, metadata))
-        except (ValueError, KeyError, TypeError, OSError):
-            return None
-        if "range_count" not in self.plan and source_inventory is not None:
-            if {s.metadata["uri"] for s in sources} != set(await source_inventory()):
-                return None
-        return sorted(sources, key=lambda s: (s.metadata["uri"], s.metadata["start_char"]))
 
     @staticmethod
     def job_key(stage, instructions, fields):
@@ -221,7 +210,6 @@ class PipelineResume:
             return None
         if row.get("read_all_evidence"):
             runtime.recovery_evidence.update(fields["source_refs"])
-        self.reused_paths.update(d.workspace_path for d in documents)
         return documents
 
 

@@ -270,25 +270,12 @@ class Pipeline:
             raise ValueError("Worker completed without Markdown files")
         return documents, digest(hashes)
 
-    async def run(self, batches, *, source_inventory=None) -> RenderedBundle:
+    async def run(self, batches) -> RenderedBundle:
         """Prepare inputs, validate a plan, execute selected stages, and retain honest diagnostics."""
         try:
-            self.resume = PipelineResume.from_session(
-                self.loop, self.request, self.session_key.chat_id, self.skill
+            self.resume = await PipelineResume.from_session(
+                self.loop, self.request, self.session_key.chat_id, self.skill, self.client
             )
-            sources = None
-            if self.resume and not (self.changes or {}).get("recovery_sources"):
-                sources = await self.resume.sources(
-                    self.files, self.request.from_, source_inventory
-                )
-            if sources is None:
-                sources = await self.seed(batches)
-            else:
-                for source in sources:
-                    self.sources[source.source_id] = source
-                    self.evidence[source.source_id] = source.metadata
-                    self.status[source.source_id] = "pending"
-            self.timestamp = utc_now()
 
             def validate(proposal):
                 parse_plan(proposal.plan, proposal.contract)
@@ -302,6 +289,11 @@ class Pipeline:
                     validate(proposal)
                 except ValueError:
                     self.resume = proposal = None
+
+            # Live source bodies can change without appearing in a snapshot diff.
+            sources = await self.seed(batches)
+            self.timestamp = utc_now()
+
             if proposal is None:
                 context = {
                     "skill": self.skill,
@@ -319,10 +311,7 @@ class Pipeline:
                     context,
                     PlanProposal,
                     validate,
-                    record_fields={
-                        "skill_hash": content_hash(self.skill),
-                        "range_count": None if self.failures else len(sources),
-                    },
+                    record_fields={"skill_hash": content_hash(self.skill)},
                 )
             self.contract = proposal.contract
             nodes = parse_plan(proposal.plan, self.contract)

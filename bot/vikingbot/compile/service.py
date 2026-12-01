@@ -21,6 +21,7 @@ from loguru import logger
 from openviking.core.namespace import classify_uri, relative_uri_path, uri_parts
 from openviking.core.skill_loader import validate_skill_format
 from openviking.utils.path_safety import (
+    safe_join_viking_uri,
     sanitize_relative_viking_path,
 )
 from openviking_cli.exceptions import OpenVikingError
@@ -354,8 +355,14 @@ class BotCompileService:
             del self._conversation_users[key]
             self.agent_loop.sessions.evict(key)
 
-    async def _finish_task(self, task_id: str, mutate: Callable[[CompileTask], None]) -> None:
-        """Save the terminal transition and append its outcome to the session once."""
+    async def _finish_task(
+        self,
+        task_id: str,
+        mutate: Callable[[CompileTask], None],
+        *,
+        published_drafts: dict[str, str] | None = None,
+    ) -> None:
+        """Save the terminal transition and record its outcome and confirmed drafts once."""
         finished = False
 
         def finish(task: CompileTask) -> None:
@@ -367,14 +374,16 @@ class BotCompileService:
         task = await self.store.update(task_id, finish)
         if finished:
             try:
-                await self._record_result(task)
+                await self._record_result(task, published_drafts=published_drafts)
             except OSError as exc:
                 logger.warning(
                     "Compile {} could not write its final session result: {}", task_id, exc
                 )
 
-    async def _record_result(self, task: CompileTask) -> None:
-        """Append the durable terminal outcome once, including acknowledged writes on cancellation."""
+    async def _record_result(
+        self, task: CompileTask, *, published_drafts: dict[str, str] | None = None
+    ) -> None:
+        """Append the outcome with any confirmed target URIs mapped to their draft paths."""
         sessions = self.agent_loop.sessions
         key = task.conversation_key
         if not sessions.has_persisted(key):
@@ -387,6 +396,8 @@ class BotCompileService:
         for field in ("outputs", "unconfirmed"):
             if task.meta.get(field):
                 outcome[field] = task.meta[field]
+        if published_drafts:
+            outcome["published_drafts"] = published_drafts
         await sessions.append_messages(
             key,
             [
@@ -886,7 +897,7 @@ class BotCompileService:
         await self._set_state(task_id, status="running", stage="pipeline")
 
         async def source_inventory():
-            """List live inputs once when preparing sources or verifying a legacy snapshot."""
+            """Select inputs once for preparation and the publication coverage check."""
             nonlocal source_files
             if source_files is None:
                 source_files = await self._list_pipeline_source_files(client, request)
@@ -921,7 +932,8 @@ class BotCompileService:
                     yield batch
 
         try:
-            rendered = await pipeline.run(source_batches(), source_inventory=source_inventory)
+            rendered = await pipeline.run(source_batches())
+            expected = await source_inventory()
             # Cancellation must stop recovery before any write, including a queued cancel.
             current = await self.store.get(task_id)
             if current.status in TERMINAL_STATUSES or current.status == "cancelling":
@@ -941,22 +953,17 @@ class BotCompileService:
                     f"Unresolved target conflict: {conflict['uri']}: {conflict['message']}"
                 )
             published = (
-                [*rendered.created, *rendered.updated, *rendered.unchanged]
+                {*rendered.created, *rendered.updated, *rendered.unchanged}
                 if skill_target
-                else [
+                else {
                     *result.get("created", []),
                     *result.get("updated", []),
                     *result.get("unchanged", []),
                     *rendered.unchanged,
-                ]
+                }
             )
             if skill_target and conflicts:
-                published = []
-            expected = (
-                source_files
-                if source_files is not None
-                else {s["uri"] for s in pipeline.evidence.values()}
-            )
+                published.clear()
             partial = bool(pipeline.failures or conflicts) or not pipeline.fully_published(
                 expected, published, rendered.deleted_on_resume
             )
@@ -987,7 +994,7 @@ class BotCompileService:
                         ]
                     )
                 ),
-                page_count=len(set(published)),
+                page_count=len(published),
                 link_count=rendered.link_count,
                 warnings=pipeline.warnings,
                 completion_status="partial" if partial else None,
@@ -1011,7 +1018,12 @@ class BotCompileService:
                         else None
                     )
 
-            await self._finish_task(task_id, complete)
+            published_drafts = {}
+            for document in pipeline.artifacts:
+                uri = safe_join_viking_uri(request.to, document.path)
+                if uri in published:
+                    published_drafts[uri] = document.workspace_path
+            await self._finish_task(task_id, complete, published_drafts=published_drafts)
             # Retain source snapshots and drafts for audit and same-workspace replay.
             return True
         except OpenVikingError as exc:

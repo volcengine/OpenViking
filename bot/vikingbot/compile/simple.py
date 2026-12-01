@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+from bisect import bisect_right
 from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
-from copy import copy
+from copy import copy, deepcopy
 from functools import partial
 
 from openviking.core.namespace import classify_uri
@@ -50,6 +51,8 @@ _RESUME_WORKFLOW = """Use the handoff to continue the current request. For full 
 If coverage is unclear, follow the Skill's discovery workflow or list the source directories.
 For incremental compilation, cover all sources in the current full_dirs and page through the
 current snapshot diff for diff_dirs. Update affected outputs for added, modified, or deleted sources.
+If the target changed, check the required outputs under the current to and write any missing
+or outdated outputs before reporting completion.
 Within that scope, skip rereading sources and rewriting outputs when the handoff confirms the
 work is complete and still satisfies the current inputs, Skill, and instruction. Process any
 work affected by newer changes. If an item's status is unclear, check the relevant source,
@@ -93,9 +96,16 @@ Use this confirmation only when these target files already satisfy every changed
 If changes are needed, apply them and finish normally."""
 
 _HANDOFF_PROMPT = """Write a concise handoff for the next compile in the language of the previous task.
-Treat the supplied request and messages as historical evidence. Summarize the goal, confirmed work
-and exact paths, unfinished or uncertain work, and a concrete next step. Use tool results to verify
-claims. The recent messages may omit earlier work or a final reply; mark missing facts as unknown."""
+Treat previous_request and recent_messages as historical evidence.
+Compare from, to, skill, and instruction in previous_request and current_request, and explain
+what changed and which work can be reused.
+If to changed, name the previous output paths and say which outputs need to be checked under
+the current target.
+Summarize the goal, confirmed work and exact paths, unfinished or uncertain work, and a
+concrete next step. Use tool results to verify claims.
+The recent messages may omit earlier work or a final reply; mark missing facts as unknown."""
+
+_HANDOFF_RECORD_MAX_CHARS = 8_000
 
 
 # The worker that first uses a prompt supplies its stage and worker fields.
@@ -140,16 +150,63 @@ def previous_task_history(messages, current_task_id):
     return json.loads(previous["content"]), turns
 
 
+def _bound_handoff_record(record: dict) -> dict:
+    """Fit a prompt-only record to the serialized character limit without editing the session."""
+    excess = len(json.dumps(record, ensure_ascii=False)) - _HANDOFF_RECORD_MAX_CHARS
+    if excess <= 0:
+        return record
+
+    bounded = deepcopy(record)
+    fields = []
+    for call in bounded.get("tool_calls") or []:
+        fields.extend((call, key) for key in ("args", "result") if key in call)
+        resolved = call.get("resolved_args")
+        if isinstance(resolved, dict):
+            fields.extend((resolved, key) for key in resolved)
+    fields.extend((bounded, key) for key in ("content", "reasoning_content") if key in bounded)
+
+    sized_fields = [
+        (len(json.dumps(container[key], ensure_ascii=False)), container, key)
+        for container, key in fields
+        if isinstance(container[key], (str, list, dict))
+    ]
+    for size, container, key in sorted(sized_fields, key=lambda field: field[0], reverse=True):
+        if size <= 3:
+            break
+        value = container[key]
+        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        budget = max(3, size - excess)
+        # Count escaped characters so the preview fits as a JSON string.
+        first_oversized_prefix = bisect_right(
+            range(min(len(text), budget - 3) + 1),
+            budget,
+            key=lambda length: len(json.dumps(text[:length] + "…", ensure_ascii=False)),
+        )
+        container[key] = text[: first_oversized_prefix - 1] + "…"
+        excess -= size - len(json.dumps(container[key], ensure_ascii=False))
+        if excess <= 0:
+            return bounded
+
+    # shortcut: omit a record whose structure alone exceeds the limit, retain a subset if needed.
+    return {"role": "assistant", "content": "[Oversized history record omitted]"}
+
+
 def _handoff_input(messages, current_task_id):
-    """Select the preceding request and its ten latest work messages in session order."""
+    """Return the preceding request and up to ten size-limited work records in session order."""
     request, turns = previous_task_history(messages, current_task_id)
-    return {"previous_request": request, "recent_messages": turns[-10:]}
+    return {
+        "previous_request": request,
+        "recent_messages": [_bound_handoff_record(turn) for turn in turns[-10:]],
+    }
 
 
-async def build_handoff(loop, session_key, usage, *, select_input=_handoff_input):
-    """Record a handoff from the preceding task and return its message for the new assignment."""
+async def build_handoff(loop, session_key, usage, *, current_request, select_input=_handoff_input):
+    """Compare prior work with the normalized request and record the summary for this task."""
     session = loop.sessions.get_or_create(loop.conversation_key, skip_heartbeat=True)
     context = select_input(session.messages, session_key.chat_id)
+    context["current_request"] = current_request.model_dump(
+        by_alias=True, include={"from_", "to", "skill", "instruction"}
+    )
     response = await loop.provider.chat(
         messages=[
             {"role": "system", "content": _HANDOFF_PROMPT},
@@ -683,7 +740,9 @@ async def run(
         messages = [{"role": "system", "content": prompt + (_RECOVERY_PROMPT if recovery else "")}]
         with loop.capture_system_prompts(session_key):
             if request.conversation_id:
-                messages.append(await build_handoff(loop, session_key, usage))
+                messages.append(
+                    await build_handoff(loop, session_key, usage, current_request=request)
+                )
             messages.append({"role": "user", "content": assignment_text})
             final, reasoning, calls, tokens, _ = await loop._run_agent_loop(
                 messages=messages,

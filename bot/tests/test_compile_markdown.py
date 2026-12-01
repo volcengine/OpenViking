@@ -28,10 +28,12 @@ from vikingbot.compile.ops import finalize
 from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.pipeline import Pipeline
+from vikingbot.compile.pipeline_io import PipelineResume
 from vikingbot.compile.plan import Contract, PlanProposal, Routing, Transform, parse_plan
 from vikingbot.compile.renderer import RenderedBundle
 from vikingbot.compile.results import Document, Group, RouteResponse
 from vikingbot.compile.service import BotCompileService
+from vikingbot.compile.skill_resources import EvidenceReader
 from vikingbot.compile.sources import split_source
 from vikingbot.config.schema import Config, SessionKey
 from vikingbot.openviking_mount.ov_server import VikingClient
@@ -224,6 +226,27 @@ async def test_complex_followup_without_compatible_plan_starts_with_planner(
     first = pipeline.loop.provider.chat.await_args_list[0].kwargs["messages"]
     assert first[0]["content"].startswith("Choose")
     assert "previous_task_handoff" not in json.loads(first[1]["content"])
+
+
+async def test_complex_resume_checks_skill_changes_between_snapshots(pipeline):
+    request, loop, client = pipeline.request, pipeline.loop, pipeline.client
+    previous = pipeline.session_key.model_copy(update={"chat_id": "cmp_previous"})
+    snapshot = {"uri": request.skill, "snapshot_id": "2"}
+    request.changes = {"head": "current", "skill_snapshot": snapshot}
+    prior = request.model_dump(by_alias=True, exclude_none=True)
+    prior["changes"] = {"head": "previous", "skill_snapshot": {**snapshot, "snapshot_id": "1"}}
+    await loop.record(previous, json.dumps(prior), role="user")
+    plan = PlanProposal(contract=contract(), plan=MAP_ONLY)
+    await loop.record(previous, plan.model_dump_json(), stage="plan", kind="decision")
+    await loop.record(pipeline.session_key, request.model_dump_json(by_alias=True), role="user")
+    request.conversation_id = previous.chat_id
+    client.diff_paths = AsyncMock(return_value={"changes": []})
+
+    args = (loop, request, pipeline.session_key.chat_id, pipeline.skill, client)
+    assert await PipelineResume.from_session(*args) is not None
+    client.diff_paths.assert_awaited_once_with([request.skill], base="1", head="2", limit=1)
+    client.diff_paths.return_value = {"changes": [{"uri": f"{request.skill}/references/style.md"}]}
+    assert await PipelineResume.from_session(*args) is None
 
 
 @pytest.mark.parametrize("ending", ["success", "budget", "truncated"])
@@ -445,6 +468,7 @@ async def test_finalization_checks_unique_paths_and_current_content(pipeline):
         await finalize.run(pipeline, [doc, doc])
     uri = pipeline.target + "/topic.md"
     seen = b"Original target"
+    pipeline.resume = SimpleNamespace(published_drafts={(uri, "older-draft.md")})
     pipeline.client.download_bytes.side_effect = [
         seen,
         b"Manual edit",
@@ -524,7 +548,7 @@ async def test_service_publishes_final_markdown_with_batch_write_and_honors_canc
             service._finish_cancellation("test"), service._finish_cancellation("test")
         )
         assert task.status == "cancelled"
-        service._record_result.assert_awaited_once_with(task)
+        service._record_result.assert_awaited_once_with(task, published_drafts=None)
     else:
         await call
         write = pipeline.client.batch_write.await_args.kwargs
@@ -1000,6 +1024,35 @@ def test_simple_handoff_uses_previous_request_even_without_final_reply():
     }
 
 
+def test_simple_handoff_bounds_each_record_without_changing_history():
+    text = ('正文\n"\\\x01') * 2_000
+    write_args = {"path": "page.md", "content": text}
+    write = {
+        "tool_name": "openviking_write",
+        "args": json.dumps(write_args, ensure_ascii=False),
+        "resolved_args": write_args,
+        "result": text,
+    }
+    turn = {"role": "assistant", "task_id": "A", "content": text}
+    history = [
+        {"task_id": "A", "role": "user", "content": '"previous"'},
+        {**turn, "content": "", "tool_calls": [write]},
+        turn,
+        {"task_id": "B", "role": "user", "content": '"current"'},
+    ]
+    original = json.dumps(history, ensure_ascii=False)
+
+    records = simple._handoff_input(history, "B")["recent_messages"]
+
+    assert all(len(json.dumps(record, ensure_ascii=False)) <= 8_000 for record in records)
+    [bounded_write] = records[0]["tool_calls"]
+    assert bounded_write["resolved_args"]["path"] == "page.md"
+    assert bounded_write["resolved_args"]["content"].endswith("…")
+    assert all(bounded_write[field].endswith("…") for field in ("args", "result"))
+    assert records[1]["content"].endswith("…")
+    assert json.dumps(history, ensure_ascii=False) == original
+
+
 @pytest.fixture
 async def conversation_service(pipeline, tmp_path, monkeypatch):
     """Use the task service and disk sessions with a local stub for OpenViking I/O."""
@@ -1032,23 +1085,36 @@ async def run_conversation_task(service, request):
     return await service.store.get(accepted.task_id)
 
 
-async def test_simple_full_resume_completes_without_another_write(pipeline, conversation_service):
+@pytest.mark.parametrize("switch_target", [False, True], ids=["same-target", "changed-target"])
+async def test_simple_full_resume_passes_current_request(
+    pipeline, conversation_service, switch_target
+):
     service, request = conversation_service
     uri = request.to + "/page.md"
     pipeline.client.write = AsyncMock(return_value={"uri": uri, "content_updated": True})
-    pipeline.loop.provider.chat = scripted_chat(
+    chat = scripted_chat(
         [("openviking_write", {"path": "page.md", "content": "Finished page"})],
         LLMResponse("Done"),
         LLMResponse("The previous task finished page.md."),
         LLMResponse("No further changes needed."),
     )
+    pipeline.loop.provider.chat = chat
     first = await run_conversation_task(service, request)
     assert first.status == "completed" and first.result.updated == [uri]
 
     request.args = {"session-id": first.task_id}
+    if switch_target:
+        request.to += "-empty"
+    chat.reset_mock()
     second = await run_conversation_task(service, request)
-    assert second.status == "completed" and second.result.completion_status is None
-    assert second.result.page_count == 0
+
+    handoff = chat.await_args_list[0].kwargs["messages"]
+    context = json.loads(handoff[-1]["content"])
+    assert context["previous_request"]["to"] == first.sanitized_request.to
+    assert context["current_request"]["to"] == request.to
+    if not switch_target:
+        assert second.status == "completed" and second.result.completion_status is None
+        assert second.result.page_count == 0
     pipeline.client.write.assert_awaited_once()
 
 
@@ -1287,6 +1353,7 @@ async def test_complex_resume_across_map_and_reduce_failures(
     fail = None
     paths = {}
     targets = {}
+    bodies = {}
 
     async def chat(messages, **kwargs):
         system = messages[0]["content"]
@@ -1306,13 +1373,15 @@ async def test_complex_resume_across_map_and_reduce_failures(
 
     async def worker(runtime, system, data, *, stage, worker, attempt_id):
         assert f"User instruction:\n{request.instruction}\n" in system
+        ref = data["inputs"][0]["payload"]["source_ranges"][0]
+        text = (await EvidenceReader(runtime.files, data).read(ref))["text"]
         if stage == "map":
             name = data["inputs"][0]["payload"]["uri"].rsplit("/", 1)[1]
         else:
             name = data["documents"][0]["path"]
         calls.append((stage, name))
         root = f"__compile_staging__/drafts/{attempt_id}/output"
-        await runtime.files.sandbox.write_file(f"{root}/{name}", f"# {name}")
+        await runtime.files.sandbox.write_file(f"{root}/{name}", f"# {name}\n\n{text}")
         paths[stage, name] = runtime.files.sandbox.local_file_path(f"{root}/{name}")
         if (stage, name) == fail:
             raise ValueError("interrupted after a partial write")
@@ -1320,6 +1389,9 @@ async def test_complex_resume_across_map_and_reduce_failures(
 
     root = request.from_[0]
     client = pipeline.client
+    client.read_raw.side_effect = lambda uri: (
+        pipeline.skill if uri.endswith("/SKILL.md") else bodies.get(uri, "Source fact")
+    )
     client.list_resources.side_effect = lambda uri, **_: (
         [{"uri": f"{root}/a.md"}, {"uri": f"{root}/b.md"}] if uri == root else []
     )
@@ -1346,25 +1418,25 @@ async def test_complex_resume_across_map_and_reduce_failures(
     client.download_bytes.side_effect = download
     client.batch_write.side_effect = publish
     monkeypatch.setattr(compile_pipeline, "write_drafts", worker)
-    monkeypatch.setattr(Shuffle, "vectors", AsyncMock(return_value=[[1.0], [1.0]]))
+    monkeypatch.setattr(
+        Shuffle, "vectors", AsyncMock(side_effect=lambda texts: [[1.0]] * len(texts))
+    )
     pipeline.loop.provider.chat = chat
 
     async def run(failed_job=None):
         nonlocal fail
         fail = failed_job
         calls.clear()
-        client.read_raw.reset_mock()
         task = await run_conversation_task(service, request)
         assert task.status == "completed", task.error
         if "session-id" in request.args:
-            assert all(c.args[0].endswith("/SKILL.md") for c in client.read_raw.await_args_list)
             assert "plan" not in calls and ("map", "a.md") not in calls
         return task
 
     request.args = {
         "changes": {
             "base": None,
-            "head": "before-publication",
+            "head": "same-snapshot",
             "full_dirs": request.from_,
             "diff_dirs": [],
             "execution": {"mode": "full"},
@@ -1372,8 +1444,8 @@ async def test_complex_resume_across_map_and_reduce_failures(
     }
     first = await run(("map", "b.md"))
     assert "plan" in calls and first.result.completion_status == "partial"
+    assert first.result.created == [f"{request.to}/a.md"]
     request.args["session-id"] = first.task_id
-    request.args["changes"]["head"] = "after-publication"
     request.instruction = "Include concrete examples in the remaining sections."
     assert (await run(("reduce", "b.md"))).result.completion_status == "partial"
     assert ("map", "b.md") in calls and "route" in calls and ("reduce", "a.md") not in calls
@@ -1406,3 +1478,10 @@ async def test_complex_resume_across_map_and_reduce_failures(
     await check_resume({a})
     client.download_bytes.assert_not_awaited()
     client.batch_write.assert_not_awaited()
+
+    # Editing an ignored source changes its live body while the snapshot ID stays fixed.
+    bodies[f"{root}/b.md"] = "Updated source fact"
+    result = (await run()).result
+    assert result.created == [b] and result.unchanged == [a]
+    assert calls == [("map", "b.md"), "route", ("reduce", "b.md")]
+    assert targets[b].endswith(b"Updated source fact")

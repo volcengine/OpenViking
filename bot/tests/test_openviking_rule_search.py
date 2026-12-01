@@ -122,7 +122,7 @@ async def test_rule_preview_save_failure_is_explicit_and_does_not_cut_a_rule():
 
 
 @pytest.mark.parametrize("mode", ["normal", "readonly"])
-def test_rule_search_tool_is_registered_in_all_openviking_modes(mode):
+def test_default_openviking_tools_by_mode(mode):
     config = Config(mode=mode)
     registry = ToolRegistry(config=config)
 
@@ -130,3 +130,4 @@ def test_rule_search_tool_is_registered_in_all_openviking_modes(mode):
 
     assert registry.has("openviking_rule_search")
     assert registry.has("openviking_add_resource") is (mode != "readonly")
+    assert not registry.has("openviking_add_skill")

@@ -39,26 +39,20 @@ async def run(runtime, documents):
                 runtime.warnings.append(str(exc))
                 continue
         contents[path] = content
-        if runtime.resume and document.workspace_path in runtime.resume.reused_paths:
-            published_uri = (
-                safe_join_viking_uri(runtime.target, path.split("/")[0])
-                if runtime.skill_target
-                else uri
-            )
-            if published_uri in runtime.resume.published:
-                bundle.used_publication_receipt = True
-                try:
-                    is_file = not (await runtime.client.stat(uri)).get("isDir")
-                except Exception as exc:
-                    if not isinstance(exc, OpenVikingError) or exc.code != "NOT_FOUND":
-                        runtime.warnings.append(f"Could not verify published file {uri}: {exc}")
-                        continue
-                    is_file = False
-                if is_file:
-                    bundle.unchanged.append(uri)
-                else:
-                    bundle.deleted_on_resume.add(uri)
-                continue
+        if runtime.resume and (uri, document.workspace_path) in runtime.resume.published_drafts:
+            bundle.used_publication_receipt = True
+            try:
+                is_file = not (await runtime.client.stat(uri)).get("isDir")
+            except Exception as exc:
+                if not isinstance(exc, OpenVikingError) or exc.code != "NOT_FOUND":
+                    runtime.warnings.append(f"Could not verify published file {uri}: {exc}")
+                    continue
+                is_file = False
+            if is_file:
+                bundle.unchanged.append(uri)
+            else:
+                bundle.deleted_on_resume.add(uri)
+            continue
         try:
             current = await runtime.client.download_bytes(uri)
         except OpenVikingError as exc:
