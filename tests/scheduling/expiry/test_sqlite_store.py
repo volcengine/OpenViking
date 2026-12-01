@@ -4,6 +4,7 @@
 import asyncio
 import multiprocessing
 import time
+from contextlib import asynccontextmanager
 
 import pytest
 
@@ -233,6 +234,7 @@ async def test_runtime_uses_sqlite_on_dedicated_expiry_loop(tmp_path):
         ExpiryConfig(
             service_name="test",
             shard_count=1,
+            max_inflight_requests=1,
             sqlite={"path": str((tmp_path / "expiry.db").resolve())},
         ),
         cache_runtime=None,
@@ -249,8 +251,80 @@ async def test_runtime_uses_sqlite_on_dedicated_expiry_loop(tmp_path):
         await runtime.start_roles()
         result = await runtime.scheduler.report(registration)
         assert result.accepted_due_at_ms >= registration.due_at_ms
+        snapshot = ExpiryRegistration(
+            ItemIdentity(SNAPSHOT_GC_ITEM_TYPE, "account", "system", "gc"),
+            due_at_ms=int(time.time() * 1000),
+            timeout_seconds=3600,
+        )
+        result = await runtime.scheduler.report(snapshot)
+        assert result.accepted_due_at_ms >= snapshot.due_at_ms
     finally:
         await runtime.close()
+
+
+@pytest.mark.parametrize("item_type", ["session", SNAPSHOT_GC_ITEM_TYPE])
+async def test_sqlite_store_calculates_accepted_due_after_write_starts(
+    tmp_path, item_type
+):
+    store = _store(tmp_path / "expiry.db")
+    await store.open()
+    await store.ensure_namespace(NamespaceSpec(1, HASH_NAME, HASH_SEED, IDENTITY_ENCODING))
+    original_write = store._write
+    write_started = asyncio.Event()
+    continue_write = asyncio.Event()
+    now_ms = 100
+
+    @asynccontextmanager
+    async def delayed_write():
+        write_started.set()
+        await continue_write.wait()
+        async with original_write() as connection:
+            yield connection
+
+    store._write = delayed_write
+    store._now_ms = lambda: now_ms
+    registration = ExpiryRegistration(
+        ItemIdentity(item_type, "account", "user", "local"),
+        due_at_ms=1,
+        timeout_seconds=3600,
+    )
+
+    try:
+        pending = asyncio.create_task(store.upsert_resource(0, "item", registration))
+        await write_started.wait()
+        now_ms = 200
+        continue_write.set()
+        assert (await pending).accepted_due_at_ms == 201
+    finally:
+        await store.close()
+
+
+async def test_waiting_writers_do_not_exhaust_connection_pool(tmp_path):
+    path = tmp_path / "expiry.db"
+    store = _store(path)
+    blocker = _store(path)
+    await store.open()
+    await blocker.open()
+    await store.ensure_namespace(NamespaceSpec(1, HASH_NAME, HASH_SEED, IDENTITY_ENCODING))
+
+    writes = []
+    try:
+        async with blocker._write():
+            writes = [
+                asyncio.create_task(store.enable_consumer(f"item-{index}"))
+                for index in range(5)
+            ]
+            await asyncio.sleep(0.05)
+            assert await asyncio.wait_for(store.read_progress(0), timeout=0.5) == 0
+        await asyncio.gather(*writes)
+    finally:
+        for write in writes:
+            if not write.done():
+                write.cancel()
+        if writes:
+            await asyncio.gather(*writes, return_exceptions=True)
+        await blocker.close()
+        await store.close()
 
 
 async def test_sqlite_store_coalesces_snapshot_gc_reports(tmp_path):

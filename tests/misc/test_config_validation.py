@@ -24,6 +24,7 @@ from openviking_cli.utils.config.consts import OPENVIKING_CONFIG_ENV
 from openviking_cli.utils.config.embedding_config import EmbeddingConfig, EmbeddingModelConfig
 from openviking_cli.utils.config.open_viking_config import (
     OpenVikingConfig,
+    initialize_openviking_config,
     is_valid_openviking_config,
 )
 from openviking_cli.utils.config.storage_config import StorageConfig
@@ -2004,6 +2005,37 @@ def test_expiry_sqlite_optional_overrides(tmp_path):
         tmp_path / "_system" / "expiry" / "expiry.db"
     )
     assert config.expiry.sqlite.busy_timeout_ms == 10000
+
+
+@pytest.mark.parametrize("explicit_path", [False, True])
+def test_workspace_override_updates_only_derived_expiry_sqlite_path(
+    tmp_path, monkeypatch, explicit_path
+):
+    initial = tmp_path / "initial"
+    final = tmp_path / "final"
+    configured = tmp_path / "configured" / "expiry.db"
+    sqlite = {"path": str(configured)} if explicit_path else {}
+    config = OpenVikingConfig.from_dict(
+        {
+            "storage": {"workspace": str(initial)},
+            "memory": {
+                "session_auto_commit": {
+                    "enabled": True,
+                    "idle_backend": "sqlite",
+                }
+            },
+            "expiry": {"sqlite": sqlite},
+        }
+    )
+    monkeypatch.setattr(
+        "openviking_cli.utils.config.open_viking_config.get_openviking_config",
+        lambda: config,
+    )
+
+    initialized = initialize_openviking_config(path=str(final))
+
+    expected = configured if explicit_path else final / "_system" / "expiry" / "expiry.db"
+    assert initialized.expiry.sqlite.path == str(expected)
 
 
 def test_expiry_rejects_mixed_or_mismatched_backends(tmp_path):

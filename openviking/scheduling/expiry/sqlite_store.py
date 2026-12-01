@@ -201,6 +201,7 @@ class SQLiteExpiryStore:
         self._service_key = keys.service_key
         self._io = executor
         self._engine: AsyncEngine | None = None
+        self._write_lock: asyncio.Lock | None = None
         self._enabled_consumers: set[str] = set()
 
     @_on_expiry_loop
@@ -245,6 +246,7 @@ class SQLiteExpiryStore:
         except BaseException:
             await engine.dispose()
             raise
+        self._write_lock = asyncio.Lock()
         self._engine = engine
 
     @_on_expiry_loop
@@ -253,6 +255,7 @@ class SQLiteExpiryStore:
         if engine is None:
             return
         self._engine = None
+        self._write_lock = None
         await engine.dispose()
 
     @_on_expiry_loop
@@ -438,14 +441,16 @@ class SQLiteExpiryStore:
         self, shard_id: int, item_id: str, task: ExpiryRegistration
     ) -> ExpiryRegistrationResult:
         if task.identity.item_type == SNAPSHOT_GC_ITEM_TYPE:
-            due = await self.snapshot_gc(shard_id, item_id, "report", task.due_at_ms)
+            due = await self._snapshot_gc(shard_id, item_id, "report", task.due_at_ms)
             return ExpiryRegistrationResult(due)
         if not item_id:
             raise StoreOperationError("invalid_identity", "Timer item identifier is empty")
-        accepted = max(task.due_at_ms, self._now_ms() + 1)
-        if accepted > _MAX_SUPPORTED_DUE:
-            raise StoreOperationError("invalid_report", "Due time is outside the supported range")
         async with self._write() as connection:
+            accepted = max(task.due_at_ms, self._now_ms() + 1)
+            if accepted > _MAX_SUPPORTED_DUE:
+                raise StoreOperationError(
+                    "invalid_report", "Due time is outside the supported range"
+                )
             await connection.execute(
                 text(
                     """
@@ -472,6 +477,15 @@ class SQLiteExpiryStore:
         operation: Literal["report", "begin", "complete", "failed"],
         value: int = 0,
     ) -> int:
+        return await self._snapshot_gc(shard_id, item_id, operation, value)
+
+    async def _snapshot_gc(
+        self,
+        shard_id: int,
+        item_id: str,
+        operation: Literal["report", "begin", "complete", "failed"],
+        value: int = 0,
+    ) -> int:
         """Coalesce account GC reports and cooldown changes in one transaction."""
         if not item_id:
             raise StoreOperationError("invalid_identity", "Timer item identifier is empty")
@@ -480,13 +494,13 @@ class SQLiteExpiryStore:
         if operation not in {"report", "begin", "complete", "failed"}:
             raise StoreOperationError("invalid_report", "Snapshot GC operation is invalid")
 
-        now_ms = self._now_ms()
         values = {
             "service_key": self._service_key,
             "shard_id": shard_id,
             "item_id": item_id,
         }
         async with self._write() as connection:
+            now_ms = self._now_ms()
             row = (
                 await connection.execute(
                     text(
@@ -1248,14 +1262,19 @@ class SQLiteExpiryStore:
 
     @asynccontextmanager
     async def _write(self) -> AsyncIterator[AsyncConnection]:
-        async with self._require_engine().connect() as connection:
-            await connection.execute(text("BEGIN IMMEDIATE"))
-            try:
-                yield connection
-            except BaseException:
-                await connection.rollback()
-                raise
-            await connection.commit()
+        engine = self._require_engine()
+        lock = self._write_lock
+        if lock is None:
+            raise StoreOperationError("not_started", "SQLite expiry store is not open")
+        async with lock:
+            async with engine.connect() as connection:
+                await connection.execute(text("BEGIN IMMEDIATE"))
+                try:
+                    yield connection
+                except BaseException:
+                    await connection.rollback()
+                    raise
+                await connection.commit()
 
     def _require_engine(self) -> AsyncEngine:
         if self._engine is None:

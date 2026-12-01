@@ -8,7 +8,7 @@ from threading import Lock
 from typing import Any, Dict, List, Literal, Optional
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, ValidationError, model_validator
 
 from openviking_cli.session.user_id import UserIdentifier
 
@@ -226,6 +226,8 @@ class RuntimeConfigSettings(BaseModel):
 
 class OpenVikingConfig(BaseModel):
     """Main configuration for OpenViking."""
+
+    _expiry_sqlite_path_derived: bool = PrivateAttr(default=False)
 
     enable_default_resources: bool = Field(
         default=True,
@@ -618,6 +620,7 @@ class OpenVikingConfig(BaseModel):
                         )
                     }
                 )
+                self._expiry_sqlite_path_derived = True
             self.expiry.sqlite = sqlite
         elif self.expiry.cache is None:
             raise ValueError("Expiry backend 'redis' requires expiry.cache configuration")
@@ -1087,6 +1090,14 @@ def initialize_openviking_config(
         config.storage.agfs.path = resolved
         if config.storage.vectordb is not None:
             config.storage.vectordb.path = resolved
+        if config._expiry_sqlite_path_derived and config.expiry.sqlite is not None:
+            config.expiry.sqlite = config.expiry.sqlite.model_copy(
+                update={
+                    "path": str(
+                        workspace_path / "_system" / "expiry" / "expiry.db"
+                    )
+                }
+            )
 
     if config.storage.vectordb is not None:
         config.storage.vectordb.apply_resolved_dimension(config.embedding.dimension)
