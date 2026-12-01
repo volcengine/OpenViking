@@ -835,22 +835,38 @@ impl FileSystem for LocalFileSystem {
     async fn read(&self, path: &str, offset: u64, size: u64) -> Result<Vec<u8>> {
         let local_path = self.resolve_path(path)?;
 
-        let metadata = fs::metadata(&local_path).map_err(|e| Self::map_error(path, e))?;
+        let metadata = fs::metadata(&local_path).map_err(|_| Error::NotFound(path.to_string()))?;
         if metadata.is_dir() {
             return Err(Error::plugin(format!("is a directory: {}", path)));
         }
 
         let mut file = fs::File::open(&local_path).map_err(|e| Self::map_error(path, e))?;
         if offset != 0 {
-            if let Err(error) = file.seek(SeekFrom::Start(offset)) {
-                // A filesystem may reject positions beyond its maximum file offset.
-                let at_or_beyond_eof = metadata.is_file() && offset >= metadata.len();
-                let invalid_offset =
-                    offset > i64::MAX as u64 || error.kind() == ErrorKind::InvalidInput;
-                if at_or_beyond_eof && invalid_offset {
+            let skip_prefix = if metadata.is_file() {
+                match file.seek(SeekFrom::Start(offset)) {
+                    Ok(_) => false,
+                    Err(error) if error.kind() == ErrorKind::NotSeekable => true,
+                    Err(error) => {
+                        // A filesystem may reject positions beyond its maximum file offset.
+                        let invalid_offset =
+                            offset > i64::MAX as u64 || error.kind() == ErrorKind::InvalidInput;
+                        if offset >= metadata.len() && invalid_offset {
+                            return Ok(Vec::new());
+                        }
+                        return Err(Self::map_error(path, error));
+                    }
+                }
+            } else {
+                true
+            };
+
+            if skip_prefix {
+                // Discard the prefix of the stream without storing it in memory.
+                let skipped = io::copy(&mut (&mut file).take(offset), &mut io::sink())
+                    .map_err(|e| Self::map_error(path, e))?;
+                if skipped < offset {
                     return Ok(Vec::new());
                 }
-                return Err(Self::map_error(path, error));
             }
         }
 
