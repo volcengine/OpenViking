@@ -40,6 +40,33 @@ function clock(ms) {
   return `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
+// When /tasks measures a task from: a round that reopened an ended task was
+// asked later than the task itself.
+function askedAt(task) {
+  return task.round_opened_at_ms ?? task.created_at_ms;
+}
+
+// How long a task has run: from when it was asked to when it ended, or to now
+// while it is still going. The wait for a worker slot is part of it: the task
+// record keeps no later start.
+function duration(task, now) {
+  return since(askedAt(task), task.ended_at_ms ?? now);
+}
+
+// The two moments duration() measures between, in one cell. A row is narrow:
+// the end's date is left out when it is the start's day, and the years show
+// only when the span crosses one.
+function ranBetween(task) {
+  const start = askedAt(task);
+  const end = task.ended_at_ms;
+  const years = Boolean(end) && new Date(start).getFullYear() !== new Date(end).getFullYear();
+  const moment = (ms) => (years ? `${new Date(ms).getFullYear()}-${clock(ms)}` : clock(ms));
+  if (!end) return `${moment(start)} → 进行中`;
+  const sameDay = new Date(start).toDateString() === new Date(end).toDateString();
+  const closing = moment(end);
+  return `${moment(start)} → ${sameDay ? closing.slice(6) : closing}`;
+}
+
 // When a card was drawn, to the second: a refresh shows it took.
 function drawnAt(ms) {
   const date = new Date(ms);
@@ -205,6 +232,7 @@ const COLUMNS = {
   id: { name: 'id', display_name: '编号', data_type: 'text', width: '80px' },
   status: { name: 'status', display_name: '状态', data_type: 'options', width: '100px' },
   elapsed: { name: 'elapsed', display_name: '时长', data_type: 'text' },
+  span: { name: 'span', display_name: '运行时间段', data_type: 'text' },
   title: { name: 'title', display_name: '任务', data_type: 'text', width: '240px' },
   requester: { name: 'requester', display_name: '请求人', data_type: 'text' },
   where: { name: 'where', display_name: '位置', data_type: 'text' },
@@ -224,7 +252,7 @@ function plain(content, style = {}) {
 // One group of tasks as a table, paged by Lark ten rows at a time. A task at
 // work has no result yet: its group has no such column.
 function table(tasks, now, { result }) {
-  const keys = ['id', 'status', 'elapsed', 'title', 'requester', 'where', ...(result ? ['result'] : [])];
+  const keys = ['id', 'status', 'elapsed', 'span', 'title', 'requester', 'where', ...(result ? ['result'] : [])];
   return {
     tag: 'table', page_size: 10, row_height: 'low', freeze_first_column: true,
     header_style: { background_style: 'grey', bold: true },
@@ -235,7 +263,8 @@ function table(tasks, now, { result }) {
       return {
         id: task.id,
         status: [{ text: label, color }],
-        elapsed: elapsed(task, now),
+        elapsed: duration(task, now),
+        span: ranBetween(task),
         title: cardText(`${oneLine(task.title, 120)}${more.length ? `（${more.join(' · ')}）` : ''}`),
         requester: cardText(task.requester_name ?? '未知'),
         where: cardText(where(task)),
