@@ -470,6 +470,68 @@ async def test_notice_leads_the_reply_and_never_reaches_the_model(
     assert len({log["session"] for log in logs}) == 1
 
 
+@pytest.mark.parametrize("hint_header", [False, True], ids=["prompt", "header"])
+async def test_anthropic_suggestion_warms_the_conversation_cache(running_gateway, hint_header):
+    app, client, admin, key, _, writes = running_gateway
+    await show_recall(client, admin, tools=True)
+    protocol = "anthropic"
+    path = PATHS[protocol]
+    requests: list[dict] = []
+    upstream: list[dict] = []
+    model_backend(app, protocol, True, requests, upstream, lambda n: native_response(protocol, n))
+    headers = {"Authorization": "Bearer " + key["key"], "X-Claude-Code-Session-Id": "suggest"}
+    body = request_body(protocol, True)
+    marker = {"type": "ephemeral", "ttl": "1h"}
+    body["system"] = [{"type": "text", "text": "Be helpful.", "cache_control": marker}]
+    # Claude Code writes the main call's breakpoint at its input and the suggestion's
+    # at the last answer, ahead of the suggestion prompt itself.
+    status = {"type": "text", "text": "<total_tokens>15000000 tokens left</total_tokens>"}
+    body["messages"].append({"role": "system", "content": [{**status, "cache_control": marker}]})
+    first = await client.post(path, headers=headers, json=body)
+    assert first.status_code == 200, first.text
+    [answer] = visible_output(protocol, first, True)
+    assert answer["content"][0]["text"] == NOTICE
+    body["messages"][1] = {"role": "system", "content": status["text"]}
+    body["messages"].append(answer)
+
+    title = {
+        **body,
+        "messages": [*body["messages"], {"role": "user", "content": "Generate a concise title"}],
+    }
+    assert (await client.post(path, headers=headers, json=title)).status_code == 200
+    assert requests[-1]["tools"] == body["tools"]
+
+    marked_answer = copy.deepcopy(answer)
+    marked_answer["content"][-1]["cache_control"] = marker
+    suggestion_headers = headers
+    prompt = "[SUGGESTION MODE: Suggest what the user might naturally type next]"
+    if hint_header:
+        suggestion_headers = {**headers, "X-Claude-Code-Request-Type": "suggest"}
+        prompt = "Predict the user's next action."
+    side = {
+        **body,
+        "messages": [*body["messages"][:-1], marked_answer, {"role": "user", "content": prompt}],
+    }
+    response = await client.post(path, headers=suggestion_headers, json=side)
+    assert response.status_code == 200, response.text
+    suggestion = requests[-1]
+    body["messages"].append({"role": "user", "content": "Continue with the plan"})
+    body["messages"].append({"role": "system", "content": [{**status, "cache_control": marker}]})
+    response = await client.post(path, headers=headers, json=body)
+    assert response.status_code == 200, response.text
+    followup = requests[-1]
+
+    assert len(writes) == 2
+    assert visible_output(protocol, response, True)[0]["content"][0]["text"] == NOTICE
+    assert "Memory data" in followup["messages"][0]["content"][-1]["text"]
+    assert "OpenViking recall:" not in orjson.dumps(suggestion["messages"]).decode()
+    assert suggestion["system"] == followup["system"]
+    assert suggestion["tool_choice"] == followup["tool_choice"]
+    assert suggestion["messages"][-2]["content"][-1].pop("cache_control") == marker
+    assert suggestion["messages"][:-1] == followup["messages"][:-2]
+    assert suggestion["tools"] == followup["tools"], "suggestion writes a different cache prefix"
+
+
 async def test_anthropic_reasoning_restore_ignores_the_notice(running_gateway):
     app, client, admin, key, _, _ = running_gateway
     await show_recall(client, admin)

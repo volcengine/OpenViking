@@ -251,6 +251,11 @@ class ToolProtocol(ABC):
         return message.get("role") == "assistant"
 
     @staticmethod
+    def caches_previous_reply(messages: list[dict]) -> bool:
+        """Whether the request marks the reply before its new prompt for caching."""
+        return False
+
+    @staticmethod
     def accepts_context(message: dict) -> bool:
         """Whether append_context can extend the message: a user message or a tool result."""
         return message.get("role") == "user"

@@ -507,13 +507,20 @@ class MemoryKernel:
                 for t in request.original.get("tools") or []
             )
             hidden = any((K.HIDDEN, anchor) in request.records for anchor in request.body_chain)
+            # Claude Code's suggestion caches the prefix through the previous reply.
+            # Its tool definitions must match the conversation for that cache to be reusable.
+            warms_cache = (
+                not request.disabled
+                and request.kind == "auxiliary"
+                and request.anchor == len(request.messages) - 1
+                and adapter.caches_previous_reply(request.body[adapter.field])
+            )
             if reason or collision:
                 request.metrics["tool_skip_reason"] = reason or "tool_name_collision"
                 request.hidden_history_unavailable = hidden
-            elif owner or hidden:
-                # Only the conversation's own turns get gateway tools. Others that resend
-                # history using them still replay it byte for byte, for provider caches and
-                # thinking signatures, but the tool loop refuses their calls.
+            elif owner or hidden or warms_cache:
+                # Replay can require the definitions too. Only the conversation's own
+                # turns can execute gateway calls.
                 adapter.add_tools(request.body, tools)
                 request.tools_active, request.tools_closed = True, not owner
                 request.metrics["tools_tokens"] = token_estimate(
