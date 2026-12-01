@@ -275,6 +275,7 @@ const COLUMNS = [
   ['tasks', 'last_session', 'TEXT'],
   ['tasks', 'priority', "TEXT NOT NULL DEFAULT 'normal'"],
   ['tasks', 'enqueue_seq', 'INTEGER'],
+  ['tasks', 'enqueue_turn', 'INTEGER'],
 ];
 
 // Lookups on every input line, so that they cost the same with ten thousand
@@ -1031,7 +1032,8 @@ export class TaskManager {
       // Allocate the position and reset priority together for each new turn
       // in the queue. A later input can touch the task without moving it.
       this.db.prepare(`UPDATE tasks SET status = 'queued', updated_at_ms = ?, ended_at_ms = NULL,
-        priority = 'normal', enqueue_seq = (SELECT COALESCE(MAX(enqueue_seq), 0) + 1 FROM tasks) WHERE id = ?`)
+        priority = 'normal', enqueue_turn = turns + 1,
+        enqueue_seq = (SELECT COALESCE(MAX(enqueue_seq), 0) + 1 FROM tasks) WHERE id = ?`)
         .run(this.now(), taskId);
       return;
     }
@@ -1346,7 +1348,8 @@ export class TaskManager {
     const reportsBefore = this.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM task_reports WHERE task_id = ?').get(task.id).id;
     this.transaction(() => {
       this.db.prepare(`UPDATE tasks SET status = 'running', turns = turns + 1, recovering = 0, updated_at_ms = ?, ended_at_ms = NULL,
-        session_id = ? WHERE id = ?`).run(this.now(), task.turns > 0 && !task.native_session ? randomUUID() : task.session_id, task.id);
+        enqueue_turn = turns + 1, session_id = ? WHERE id = ?`)
+        .run(this.now(), task.turns > 0 && !task.native_session ? randomUUID() : task.session_id, task.id);
       this.claimInputs(this.get(task.id), inputs);
     });
     this.tokens.set(token, task.id);
@@ -1659,16 +1662,20 @@ export class TaskManager {
         SELECT r.id, ? FROM tasks t JOIN task_reports r ON r.task_id = t.id
         WHERE t.status IN ('done', 'waiting', 'blocked', 'dropped', 'failed') AND r.state != 'progress'
           AND r.relayed_at_ms IS NULL AND r.id = (SELECT MAX(id) FROM task_reports WHERE task_id = t.id)`).run(this.now());
-      // Assign legacy positions using one snapshot of the existing maximum.
+      // A new queue entry targets the next turn. A recovering task replays the
+      // last turn. Older daemons can enqueue a new turn without replacing its
+      // predecessor's queue metadata.
       this.db.exec(`
-        WITH legacy AS MATERIALIZED (
-          SELECT id, ROW_NUMBER() OVER (ORDER BY updated_at_ms, rowid)
-            + (SELECT COALESCE(MAX(enqueue_seq), 0) FROM tasks) AS seq
-          FROM tasks WHERE status IN ('queued', 'running') AND enqueue_seq IS NULL
-        )
-        UPDATE tasks SET enqueue_seq = legacy.seq FROM legacy WHERE tasks.id = legacy.id;
         UPDATE tasks SET native_session = NULL WHERE status IN ('queued', 'running');
         UPDATE tasks SET status = 'queued', recovering = 1 WHERE status = 'running';
+        WITH legacy AS MATERIALIZED (
+          SELECT id, turns + (recovering = 0) AS turn, ROW_NUMBER() OVER (ORDER BY updated_at_ms, rowid)
+            + (SELECT COALESCE(MAX(enqueue_seq), 0) FROM tasks) AS seq
+          FROM tasks WHERE status = 'queued'
+            AND (enqueue_seq IS NULL OR enqueue_turn IS NOT (turns + (recovering = 0)))
+        )
+        UPDATE tasks SET priority = 'normal', enqueue_seq = legacy.seq, enqueue_turn = legacy.turn
+        FROM legacy WHERE tasks.id = legacy.id;
       `);
       // Reports a router turn of the previous daemon held and never settled.
       this.db.exec(`UPDATE task_report_deliveries SET inbox_id = NULL, offers = offers + 1

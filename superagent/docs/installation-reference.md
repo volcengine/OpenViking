@@ -243,6 +243,10 @@ The updater is a separate process, so it can finish even when the bot's own proc
 
 Rollback on macOS / Linux: `ln -sfn "$(readlink ~/.ov-superagent/rollback)" ~/.ov-superagent/current && ov-superagent restart`. On Windows, rerun the installer with the version named by `~\.ov-superagent\rollback`: `& ([scriptblock]::Create((irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1))) -Version <version> -NoSetup`, then `ov-superagent restart`.
 
+The instance keeps its SQLite state across a release rollback. On a later
+upgrade, tasks newly queued by a release that does not track priority are
+restored at `normal` in [legacy queue order](scheduler.md#slots).
+
 ```bash
 ov-superagent status
 ov-superagent logs <instance-id>

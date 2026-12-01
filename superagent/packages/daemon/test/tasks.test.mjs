@@ -815,7 +815,10 @@ describe('TaskManager', () => {
     const first = restart(t, original, options);
     assert.deepEqual(first.executor.turns.map((turn) => turn.task.id), ['t3']);
 
-    const { executor } = restart(t, first, options);
+    const second = restart(t, first, options);
+    assert.match(second.executor.turns[0].prompt, /The daemon restarted while you were working on this task/);
+
+    const { executor } = restart(t, second, options);
     assert.match(executor.turns[0].prompt, /The daemon restarted while you were working on this task/);
     for (let index = 0; index < 3; index += 1) {
       executor.turns[index].finish();
@@ -836,7 +839,8 @@ describe('TaskManager', () => {
     original.tasks.shutdown();
     original.db.exec(`DROP INDEX tasks_enqueue_seq;
       ALTER TABLE tasks DROP COLUMN priority;
-      ALTER TABLE tasks DROP COLUMN enqueue_seq;`);
+      ALTER TABLE tasks DROP COLUMN enqueue_seq;
+      ALTER TABLE tasks DROP COLUMN enqueue_turn;`);
 
     const migrated = restart(t, original, options);
     assert.deepEqual(migrated.executor.turns.map((turn) => turn.task.id), ['t2']);
@@ -850,6 +854,41 @@ describe('TaskManager', () => {
       await settle();
     }
     assert.deepEqual(executor.turns.map((turn) => turn.task.id), ['t2', 't3', 't1']);
+  });
+
+  it('restores a task requeued by an older release at normal priority in legacy FIFO order', async (t) => {
+    let now = 1_000;
+    const options = { slots: 1, reservedSlots: 0, now: () => now };
+    const original = setup(t, options);
+    const { tasks, executor, db } = original;
+    for (const title of ['Running', 'High for its first round', 'Running at rollback', 'First in the legacy queue']) {
+      tasks.create({ rows: [row()], title, runtime: 'pi' });
+    }
+    tasks.setPriority('t2', 'high');
+    for (let index = 0; index < 2; index += 1) {
+      executor.turns[index].finish();
+      await settle();
+    }
+    assert.equal(tasks.get('t2').status, 'done');
+    assert.deepEqual(executor.turns.map((turn) => turn.task.id), ['t1', 't2', 't3']);
+    tasks.shutdown();
+
+    // Model the old writer: it creates a queued task without queue metadata,
+    // and reopens the completed task without updating its old metadata.
+    db.exec("UPDATE tasks SET enqueue_seq = NULL, enqueue_turn = NULL WHERE id = 't4'");
+    now += 1_000;
+    const input = row();
+    tasks.insertRound('t2', 2, input, null, { firstTurn: 2, reopenedFrom: 'done' });
+    tasks.addInput('t2', input, 'owner', 2);
+    db.prepare("UPDATE tasks SET round = 2, status = 'queued', ended_at_ms = NULL, updated_at_ms = ? WHERE id = 't2'").run(now);
+
+    const restored = restart(t, original, options);
+    assert.equal(restored.tasks.get('t2').priority, 'normal');
+    for (let index = 0; index < 2; index += 1) {
+      restored.executor.turns[index].finish();
+      await settle();
+    }
+    assert.deepEqual(restored.executor.turns.map((turn) => turn.task.id), ['t3', 't4', 't2']);
   });
 
   it('queues a retry at normal priority behind existing normal tasks', async (t) => {

@@ -443,9 +443,11 @@ leaves every running turn free to finish.
 Each new queue entry starts at `normal`, including when an answer wakes a
 waiting task, a request reopens a round, or a worker exits and the task follows
 up, retries, or moves to another runtime. A daemon restart keeps the priority
-and queue position of queued tasks and turns interrupted by the restart. On the
-first restart with this schema, recoverable tasks that lack a queue position
-receive one in order of last update time, with SQLite row ID breaking ties.
+and queue position of queued tasks and turns interrupted by the restart. When
+recoverable tasks lack queue metadata for their current turn, they enter at
+`normal` after the saved positions, in order of last update time, with SQLite
+row ID breaking ties. This includes new queue entries made by an older release
+between a [rollback and a later upgrade](installation-reference.md#upgrade-and-rollback).
 
 Configure slot counts through the daemon environment. Existing per-instance
 slot overrides in SQLite still take precedence over the environment and survive
