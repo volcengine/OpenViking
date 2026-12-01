@@ -233,7 +233,7 @@ The gateway chooses among remaining candidates in routing order: highest `priori
 
 The conversation stays pinned to its original upstream. A later turn tries that upstream first again, so a continuing outage adds a failed call on each turn. A switched turn is flagged **Upstream switched** (`upstream_changed`), costs a provider cache miss and drops earlier Claude thinking. Completed recall and compaction results are reused, so failover does not repeat a successful memory search. A first request without a session header is the exception: it starts a new session pinned to the target and searches again.
 
-Compaction summary calls follow the same conditions and per-upstream switches. The summary and the main request fail over separately: after a summary moves from A to B, the main request still tries A first. A summary rejected with 400 keeps its existing retry on the upstream that rejected it; signed thinking from another provider can cause this rejection.
+Compaction summary calls follow the same conditions and per-upstream switches. The summary and the main request fail over separately: after a summary moves from A to B, the main request still tries A first. The existing retry after a summary is rejected with 400 starts again from the original upstream; signed thinking from another provider can cause this rejection.
 
 Later calls inside an OpenViking tool loop, `/v1/responses/{id}` operations and errors the gateway returns before calling an upstream do not fail over. A response created after failover is mapped to the upstream that created it for later `/v1/responses/{id}` operations. A `previous_response_id` from another provider may be rejected by the target; the gateway returns that rejection.
 
