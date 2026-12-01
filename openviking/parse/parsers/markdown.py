@@ -217,7 +217,11 @@ class MarkdownParser(BaseParser):
 
         # Compile regex patterns for better performance
         self._heading_pattern = re.compile(r"^(#{1,6})[ \t]+(.+)$", re.MULTILINE)
-        self._code_block_pattern = re.compile(r"```(\w*)\n(.*?)```", re.DOTALL)
+        self._setext_heading_pattern = re.compile(
+            r"^ {0,3}(\S[^\r\n]*?)[ \t]*\r?\n {0,3}(=+|-+)[ \t]*\r?$",
+            re.MULTILINE,
+        )
+        self._fence_pattern = re.compile(r"^ {0,3}(`{3,}|~{3,})")
         self._inline_code_pattern = re.compile(r"`([^`]+)`")
         self._link_pattern = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
         self._image_pattern = re.compile(r"!\[([^\]]*)\]\(((?:[^()]|\([^()]*\))+)\)")
@@ -629,12 +633,8 @@ class MarkdownParser(BaseParser):
         Returns:
             List of tuples (start_pos, end_pos, title, level)
         """
-        # Collect all excluded ranges
-        excluded_ranges = []
-
-        # Triple backtick code blocks
-        for match in self._code_block_pattern.finditer(content):
-            excluded_ranges.append((match.start(), match.end()))
+        # Fenced code blocks
+        excluded_ranges = self._fenced_code_ranges(content)
 
         # HTML comments <!-- ... -->
         for match in self._html_comment_pattern.finditer(content):
@@ -665,12 +665,85 @@ class MarkdownParser(BaseParser):
                 continue
             headings.append((match.start(), match.end(), title, level))
 
-        return headings
+        for match in self._setext_heading_pattern.finditer(content):
+            pos = match.start()
+            if any(start <= pos < end for start, end in excluded_ranges):
+                continue
+            title = match.group(1).strip(" \t")
+            if self._heading_pattern.match(title):
+                continue
+            level = 1 if match.group(2).startswith("=") else 2
+            headings.append((match.start(), match.end(), title, level))
+
+        return sorted(headings, key=lambda heading: heading[0])
+
+    def _fenced_code_ranges(self, content: str) -> List[Tuple[int, int]]:
+        """Return source ranges for backtick and tilde fenced code blocks."""
+        ranges = []
+        fence_start = None
+        fence_marker = ""
+        offset = 0
+        for line in content.splitlines(keepends=True):
+            line_end = offset + len(line)
+            match = self._fence_pattern.match(line)
+            if fence_start is None:
+                if match:
+                    fence_start = offset
+                    fence_marker = match.group(1)
+            elif match:
+                marker = match.group(1)
+                if (
+                    marker[0] == fence_marker[0]
+                    and len(marker) >= len(fence_marker)
+                    and line.strip() == marker
+                ):
+                    ranges.append((fence_start, line_end))
+                    fence_start = None
+            offset = line_end
+        if fence_start is not None:
+            ranges.append((fence_start, len(content)))
+        return ranges
+
+    def _markdown_paragraphs(self, content: str, max_chars: int) -> List[str]:
+        """Split paragraphs outside fences and keep fitting fences out of raw slicing."""
+        fences = self._fenced_code_ranges(content)
+        raw_paragraphs = []
+        start = 0
+        for match in re.finditer(r"\n\n", content):
+            if any(fence_start <= match.start() < fence_end for fence_start, fence_end in fences):
+                continue
+            raw_paragraphs.append(content[start : match.start()])
+            start = match.end()
+        raw_paragraphs.append(content[start:])
+
+        paragraphs = []
+        for para in raw_paragraphs:
+            if len(para) <= max_chars:
+                paragraphs.append(para)
+                continue
+            last = 0
+            split = False
+            for fence_start, fence_end in self._fenced_code_ranges(para):
+                if fence_end - fence_start > max_chars:
+                    continue
+                prefix = para[last:fence_start].strip()
+                if prefix:
+                    paragraphs.append(prefix)
+                paragraphs.append(para[fence_start:fence_end].strip())
+                last = fence_end
+                split = True
+            if not split:
+                paragraphs.append(para)
+                continue
+            suffix = para[last:].strip()
+            if suffix:
+                paragraphs.append(suffix)
+        return paragraphs
 
     def _smart_split_content(self, content: str, max_size: int) -> List[str]:
         """Split by character budget, preserving an indivisible Markdown table row."""
         max_chars = min(max_size, self.config.max_section_chars)
-        paragraphs = content.split("\n\n")
+        paragraphs = self._markdown_paragraphs(content, max_chars)
         parts = []
         current = ""
 
@@ -1750,26 +1823,33 @@ class MarkdownParser(BaseParser):
         direct_content_end = section_end
         first_child_idx = None
         child_indices = []
+        child_level = None
         for j in range(idx + 1, next_same_level_idx):
-            if headings[j][3] == level + 1:
+            if child_level is None or headings[j][3] <= child_level:
                 if first_child_idx is None:
                     first_child_idx = j
                     direct_content_end = headings[j][0]
                 child_indices.append(j)
+                child_level = headings[j][3]
 
         has_children = first_child_idx is not None
 
         # Build content
         heading_prefix = "#" * level
+        heading_markup = (
+            f"{heading_prefix} {title}"
+            if self._heading_pattern.match(content, start_pos, end_pos)
+            else content[start_pos:end_pos].strip()
+        )
         section_start = end_pos  # After heading line
-        full_content = f"{heading_prefix} {title}\n\n{content[section_start:section_end].strip()}"
+        full_content = f"{heading_markup}\n\n{content[section_start:section_end].strip()}"
         full_chars = len(full_content)
 
         direct_content = ""
         if has_children:
             direct_text = content[section_start:direct_content_end].strip()
             if direct_text:
-                direct_content = f"{heading_prefix} {title}\n\n{direct_text}"
+                direct_content = f"{heading_markup}\n\n{direct_text}"
 
         return {
             "name": section_name,
