@@ -37,7 +37,11 @@ from openviking.server.config import (
     validate_server_config,
 )
 from openviking_cli.utils.config import OPENVIKING_CONFIG_ENV
-from openviking_cli.utils.config.config_loader import expand_config_environment, resolve_config_path
+from openviking_cli.utils.config.config_loader import (
+    UnsetEnvironmentReferenceError,
+    expand_config_environment,
+    resolve_config_path,
+)
 from openviking_cli.utils.config.consts import (
     DEFAULT_CONFIG_DIR,
     DEFAULT_OV_CONF,
@@ -370,6 +374,10 @@ def _main(recovery):
         config = load_server_config(args.config)
         ov_config = OpenVikingConfigSingleton.initialize(config_path=args.config)
     except (FileNotFoundError, ValueError) as e:
+        if isinstance(e, UnsetEnvironmentReferenceError):
+            # The message names variables and config keys only; it never includes values.
+            print(f"{e}", file=sys.stderr, flush=True)
+            sys.exit(1)
         if isinstance(e, ValueError):
             print(
                 f"Failed to load OpenViking server configuration ({type(e).__name__}).",
@@ -548,7 +556,9 @@ def _main(recovery):
                         else args.config
                     ),
                 )
-                print(f"OpenViking HTTP Server is running on {config.host}:{config.port}", flush=True)
+                print(
+                    f"OpenViking HTTP Server is running on {config.host}:{config.port}", flush=True
+                )
                 restart_requested = _run_restartable_server(
                     app,
                     recovery=recovery,
