@@ -42,6 +42,8 @@ HTTP、SDK 和 MCP 的 `find` 或列表模式 `search` 传 `search_as_item={}`�
 
 VikingDB 集合需按 `account_id` 分片，`uri` 为 path 类型。两个 Item 字段均为 `list<string>`，`item_uuids` 按 `uri` 以 `union` 模式继承，`item_attrs` 仅存根。首次以 Item 导入需用 `semantic_and_vectors` 构建 L0。过滤 `item_attrs` 时传 `key=value` 条件。本地引擎检查 Item 根。VikingDB 检查候选记录，按根属性筛选时可能漏掉命中的 L2 文件。
 
+VikingDB 纯过滤 Item 检索会分页扫描所有匹配成员，`limit` 只限制最终返回的 Item 数。即使 `limit=1`，匹配成员跨越更多页时，请求数也会增加。
+
 ## 检索流程
 
 检索的核心流程如下：

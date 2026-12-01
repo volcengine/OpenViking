@@ -42,6 +42,8 @@ Pass `search_as_item={}` to `find` or list-mode `search` over HTTP, SDK, or MCP.
 
 For VikingDB, shard the collection by `account_id` and use a path field for `uri`. Both Item fields use `list<string>`. Inherit `item_uuids` by `uri` in `union` mode and store `item_attrs` on roots. The first Item import must build L0 with `semantic_and_vectors`. Filters on `item_attrs` use `key=value` conditions. The local engine checks Item roots. VikingDB checks candidate records, so root attributes can exclude matching L2 files.
 
+Filter-only Item Search on VikingDB pages through all matching members. `limit` caps the number of Items returned. Even with `limit=1`, more pages of matching members require more requests.
+
 ## Retrieval Pipeline
 
 The core retrieval pipeline is as follows:
