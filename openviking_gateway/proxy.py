@@ -478,12 +478,15 @@ class ProxyRequest:
                 raise
             except (aiohttp.ClientError, asyncio.TimeoutError) as error:
                 failure = upstream_failure(error)
-                retry = failure.detail["reason"] != "upstream_timeout"
+                # Once a status has arrived, a broken body read is that status's failure.
+                retry = self.response is None and failure.detail["reason"] != "upstream_timeout"
             if not (rest and retry):
                 if failure:
+                    status = None
                     if self.response is not None:
+                        status = self.response.status
                         self.response.close()
-                    self.billing.end(self.model_call, error=failure.detail["reason"])
+                    self.billing.end(self.model_call, status=status, error=failure.detail["reason"])
                     self.metrics["duration_ms"] = elapsed_ms(self.started)
                     raise failure from None
                 break
@@ -739,6 +742,9 @@ class ProxyRequest:
                 allow_redirects=False,
             ) as response:
                 status = response.status
+                # Every status but 403 qualifies on its own, so do not wait on its body.
+                if status >= 300 and failed_status(status):
+                    raise SummaryError(f"summary_http_{status}", (status, "upstream_error"))
                 raw = await response.read()
                 try:
                     value = orjson.loads(raw)
@@ -757,7 +763,8 @@ class ProxyRequest:
         except (aiohttp.ClientError, asyncio.TimeoutError) as error:
             failure = "summary_unavailable"
             reason = upstream_failure(error).detail["reason"]
-            switch = None if reason == "upstream_timeout" else (status, reason)
+            # Only a request that never got a status may be resent elsewhere.
+            switch = (None, reason) if status is None and reason != "upstream_timeout" else None
             raise SummaryError("summary_unavailable", switch) from error
         except ValueError as error:
             failure = "summary_unavailable"

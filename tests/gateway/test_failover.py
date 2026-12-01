@@ -571,3 +571,100 @@ async def test_stream_failure_after_first_chunk_never_switches(running_gateway):
     assert "upstream_disconnected" in response.text
     assert calls == ["Bearer a-secret"]
     assert "failover" not in await log(app)
+
+
+def cut_off(status, release=None):
+    """Send ``status`` headers, then lose the body: drop the connection, or stall on ``release``."""
+
+    async def respond(request):
+        response = web.StreamResponse(status=status, headers={"Content-Type": "application/json"})
+        response.content_length = 4096
+        await response.prepare(request)
+        await response.write(b'{"error":')
+        if release is None:
+            request.transport.close()
+        else:
+            await release.wait()
+        return response
+
+    return respond
+
+
+async def test_403_whose_body_is_lost_is_not_resent(running_gateway):
+    app, client, _, _, _, _ = running_gateway
+    app.state.config.default_upstreams["a"].failover = True
+    calls = []
+
+    async def handle(request):
+        if request.path != CHAT:
+            return None
+        calls.append(request.headers["Authorization"])
+        return await cut_off(403)(request)
+
+    app.state.test_backend["handler"] = handle
+    response = await client.post(CHAT, headers=AUTH, json=BODY)
+    assert response.status_code >= 500
+    assert calls == ["Bearer a-secret"]
+    row = await log(app)
+    assert "failover" not in row
+    assert row["upstream_calls"][0]["status"] == 403
+
+
+def summary_backend(app, summary):
+    """Answer the first summary request with ``summary``; everything else succeeds."""
+    calls = []
+
+    async def handle(request):
+        if request.path != CHAT:
+            return None
+        name = request.headers["Authorization"].removeprefix("Bearer ").removesuffix("-secret")
+        body = await request.json()
+        kind = "summary" if body.get("max_tokens") == 1000 + SUMMARY_HEADROOM else "model"
+        calls.append((name, kind))
+        if kind == "summary" and len(calls) == 1:
+            return await summary(request)
+        if kind == "summary":
+            return web.json_response(summary_response("chat", "Use the blue cluster."))
+        return None
+
+    app.state.test_backend["handler"] = handle
+    app.state.config.default_upstreams["a"].failover = True
+    profile = app.state.config.default_profile
+    profile.compaction, profile.context_window, profile.summary_max_tokens = True, 1024, 1000
+    body = {
+        "model": "model",
+        "messages": [
+            {"role": "user", "content": "Background " * 1000},
+            {"role": "assistant", "content": "Use blue."},
+            {"role": "user", "content": "Verify the deployment?"},
+        ],
+    }
+    return calls, body
+
+
+async def test_summary_lost_after_status_is_not_resent(running_gateway):
+    app, client, _, _, _, _ = running_gateway
+    calls, body = summary_backend(app, cut_off(200))
+    await client.post(CHAT, headers={**AUTH, "X-OpenViking-Session": "lost"}, json=body)
+    assert calls[0] == ("a", "summary") and ("b", "summary") not in calls, calls
+    assert not any(hop.get("kind") == "summary" for hop in (await log(app)).get("failover", []))
+
+
+async def test_summary_failure_status_switches_without_waiting_for_body(running_gateway):
+    app, client, _, _, _, _ = running_gateway
+    release = asyncio.Event()
+    calls, body = summary_backend(app, cut_off(429, release))
+    try:
+        response = await client.post(
+            CHAT, headers={**AUTH, "X-OpenViking-Session": "stalled"}, json=body
+        )
+    finally:
+        release.set()
+    assert response.status_code == 200, response.text
+    assert [call for call in calls if call[1] == "summary"] == [("a", "summary"), ("b", "summary")]
+    assert (await log(app))["failover"][0] == {
+        "upstream_id": "a",
+        "status": 429,
+        "reason": "upstream_error",
+        "kind": "summary",
+    }
