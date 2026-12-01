@@ -24,6 +24,7 @@ import {
 import { resolveContent } from './content.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
 import { TOOLS, publicTool, toolDefinition, validateInput } from './tools.mjs';
+import { larkMessageReads } from '../conversation-policy.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
 
 const NO_ACTION = 'No action was taken.';
@@ -447,7 +448,7 @@ export class ActionService {
 
   definition(tool) {
     return toolDefinition(tool, {
-      larkMessageAccess: this.config.larkMessageAccess, workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
+      larkMessageAccess: larkMessageReads(this.config), workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
     });
   }
 
@@ -1517,8 +1518,10 @@ export class ActionService {
       throw blocked('unsupported', 'cursor is supported only for Slack queries and Lark chat/thread message history.');
     }
     // A bot-only Lark instance reads every message as the bot, so only in the
-    // chats it has joined; the tool schema already offers no other identity.
-    if (this.config.larkMessageAccess === 'bot' && this.manifest(connector).name === 'lark') {
+    // chats it has joined; so does one whose owner did not consent to reads
+    // as them (privacyConsent ownerMessages). The tool schema already offers
+    // no other identity.
+    if (larkMessageReads(this.config) === 'bot' && this.manifest(connector).name === 'lark') {
       if (input.as === 'user') {
         throw blocked('unsupported', 'This instance reads only the chats the Lark bot has joined; reading as the owner is turned off.');
       }

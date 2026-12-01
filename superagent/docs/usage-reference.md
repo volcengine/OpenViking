@@ -287,6 +287,19 @@ Setup asks whether to search/read Feishu messages as your user (`agents[].larkMe
 
 Feishu retains previous app grants. Disabling user scopes later blocks history but may leave user-identity search available. The choice therefore follows the app and is asked only for creation/replacement. To restrict a previously allowed app to bot-only conversations, create a new bot. Setup warns if you choose denial for an app previously authorized to read messages.
 
+### Privacy consent
+
+For a Feishu instance, setup shows what the bot may do with your data and asks you to tick what to allow, then to type `同意` / `agree` (Enter alone does not confirm). Always disclosed: conversations and what the bot reads are stored in OpenViking memory; meeting notes too when that switch is on; group members see the bot's replies.
+
+| Capability | Default | Off means |
+| --- | --- | --- |
+| `ownerDocs` read docs/wiki/Base as you | on | the prompt tells the agent to run `lark-cli` for these only `--as bot` |
+| `ownerCalendar` calendar and contacts as you | on | same, for calendar and contacts |
+| `ownerMessages` read chat history as you | off | `search_messages` and history run as the bot (enforced by the daemon, like `larkMessageAccess: bot`) |
+| `linkAutoGrant` give a group read access when posting a doc link | off | stored for runtime enforcement |
+
+Saved as `agents[].privacyConsent = { version, acceptedAt, capabilities }`. An instance without it behaves as before; `status` shows each instance's consent, `start` warns when it is missing or for an older notice, and the next `setup` change of that instance asks first. Change it later under **Other settings → Privacy consent**.
+
 Document comments additionally require long-connection `drive.notice.comment_add_v1` (included by setup) and sharing the document with the bot. `docs:document.comment:*` scopes are in `permission.json`.
 
 After upgrades, setup checks every Feishu instance for scopes, message/comment events, card callbacks, and owner authorization. Missing items are shown in the action menu and Feishu app settings. Choose QR repair and save; an owner/admin scan adds missing app configuration, another scan refreshes user authorization if needed, then the instance restarts.
