@@ -86,7 +86,7 @@ Connector. `content` lists the message bodies an action accepts (`markdown`,
 `file`, `file_key`, `card`); `mentions` and `thread` opt into those Lark
 features; `idempotent: true` means the provider honours the idempotency key, so
 the Core may retry an `UNCERTAIN` attempt with the same key; `interim: false`
-means the target takes no interim message (staged replies), only the result;
+means the target takes no interim message, only the result;
 `approval: true`
 means the action speaks for the owner (an email reply), so the Core never runs it
 for the agent: it shows the draft to the owner on the primary IM and runs it

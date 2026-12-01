@@ -78,7 +78,7 @@ describe('idle liveness and explicit silence', () => {
     store.initializeCognition('codex', 'token');
     const state = harness();
     const service = new ActionService({
-      config: { workspace: directory, tempDir: directory, maxReplyChars: 1_000, channel: 'lark', explicitSilence: true },
+      config: { workspace: directory, tempDir: directory, maxReplyChars: 1_000, channel: 'lark' },
       store, connectors: fakeConnectors(), liveness: state.extension, logger: quiet,
     });
     store.ingest(chatEvent({ messageId: 'om_idle12345678', chatId: 'oc_idle12345678' }));

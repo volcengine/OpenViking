@@ -45,8 +45,12 @@ export function policyHashOf(text, ...parts) {
 }
 
 // Where the soul is kept unless the instance names another place
-// (agents[].soulUri): its own OV user's memories.
-export const OV_SOUL_URI = 'viking://~/memories/soul.md';
+// (agents[].soulUri): its own OV user's memories. The lowercase address was
+// the former default and remains a read fallback for old manifests.
+export const OV_SOUL_URI = 'viking://~/SOUL.md';
+// TODO(2027-03-31): Remove automatic legacy fallback no later than this date.
+// Explicit agents[].soulUri values remain configurable Viking addresses.
+export const LEGACY_OV_SOUL_URI = 'viking://~/memories/soul.md';
 
 // agents[].soulUri may also name a local file (an absolute path), so the soul
 // is not bound to OpenViking.
@@ -247,23 +251,32 @@ export async function loadSoul(config, client, {
     config.soulMissing = missing;
     return text.trim() !== '';
   }
-  for (let attempt = 1; typeof client?.read === 'function'; attempt += 1) {
-    try {
-      text = String(await client.read(uri, 0, -1) ?? '');
-      missing = text.trim() === '';
+  const candidates = uri === OV_SOUL_URI ? [OV_SOUL_URI, LEGACY_OV_SOUL_URI] : [uri];
+  for (const candidate of candidates) {
+    let unavailable = false;
+    for (let attempt = 1; typeof client?.read === 'function'; attempt += 1) {
+      try {
+        text = String(await client.read(candidate, 0, -1) ?? '');
+        missing = text.trim() === '';
+        break;
+      } catch (error) {
+        const status = error?.httpStatus;
+        if (status === 404) {
+          missing = true;
+          break;
+        }
+        const lasting = status >= 400 && status < 500 && status !== 408 && status !== 429;
+        if (lasting || attempt >= attempts) {
+          logger?.warn('ov_soul_unavailable', { attempts: attempt, error: safeError(error) });
+          unavailable = true;
+          break;
+        }
+        await sleep(delayMs * attempt);
+      }
+    }
+    if (unavailable || !missing) {
+      if (text.trim()) config.soulUri = candidate;
       break;
-    } catch (error) {
-      const status = error?.httpStatus;
-      if (status === 404) {
-        missing = true;
-        break;
-      }
-      const lasting = status >= 400 && status < 500 && status !== 408 && status !== 429;
-      if (lasting || attempt >= attempts) {
-        logger?.warn('ov_soul_unavailable', { attempts: attempt, error: safeError(error) });
-        break;
-      }
-      await sleep(delayMs * attempt);
     }
   }
   config.soulText = text;
@@ -271,16 +284,21 @@ export async function loadSoul(config, client, {
   return text.trim() !== '';
 }
 
-// On unless the instance turns it off (agents[].naturalWriting).
 function naturalWritingSection(config) {
-  return config.naturalWriting === false ? '' : renderPrompt(config, 'natural-writing.md');
+  return renderPrompt(config, 'natural-writing.md');
 }
 
-// Appended last, and only with OV_SUPERAGENT_EXPLICIT_SILENCE on, so an instance with it
-// off assembles exactly the policy (and policyHash) it had without the feature.
-// Only the Core-tool runtimes assemble this policy; Volc never sees it. It
-// overrides the Core's and the Role's "stay silent" / "end the turn" wording
-// instead of editing it.
+// Only with agents[].groupAddressedOnly on, after the Role it overrides and
+// before explicit silence, which turns its "stay silent" into stay_silent. Off,
+// the policy (and policyHash) is what it was without it.
+function groupAddressedOnlySection(config = {}) {
+  return config.groupAddressedOnly ? renderPrompt(config, 'group-addressed-only.md') : '';
+}
+
+// Every input gets a decision: a delivery, or stay_silent. Only the Core-tool
+// runtimes assemble this policy; Volc never sees it. It comes after the Role
+// and overrides the Core's and the Role's "stay silent" / "end the turn"
+// wording, which a soul written for the Core may still use.
 const EXPLICIT_SILENCE_PROMPT = [
   '## Explicit silence',
   '',
@@ -292,10 +310,6 @@ const EXPLICIT_SILENCE_PROMPT = [
   '- If `stay_silent` reports newer input, decide on that input from its own line. If you set a temporary `OnIt` and then decide not to answer, `stay_silent` removes it.',
   '- Daemon notes such as `[mail reply sent]` lines need no decision.',
 ].join('\n');
-
-function explicitSilencePromptSection(config = {}) {
-  return config.explicitSilence ? EXPLICIT_SILENCE_PROMPT : '';
-}
 
 // The inbox scheduler (agents[].scheduler inbox): how waiting inputs and
 // their notices work. Appended last, and only then, so the legacy scheduler
@@ -399,13 +413,6 @@ function shellSection(config, { runtime = null, worker = false } = {}) {
   return ['## Shell', '', ...lines].join('\n');
 }
 
-// How a decision is delivered: one final delivery, or (agents[].stagedReplies)
-// the OnIt acknowledgement and interim findings of a longer task before it.
-// Each instance gets one of the two, in the Core's own place for it.
-function deliveryRules(config) {
-  return renderPrompt(config, path.join('delivery', config.stagedReplies ? 'staged.md' : 'single.md'));
-}
-
 function dwsCliSection(config, { showCommand = true } = {}) {
   const dws = agentCliCommands(config).find(({ name }) => name === 'dws');
   if (!dws) return '';
@@ -431,7 +438,7 @@ function bundledCliSection(config) {
 // of its own (Pi).
 export function assembleConversationPolicy(config = {}, { runtime = null, logger = null } = {}) {
   return joinSections([
-    renderPrompt(config, 'core.md').replace('{{DELIVERY_RULES}}', () => deliveryRules(config)),
+    renderPrompt(config, 'core.md'),
     renderPrompt(config, 'events.md'),
     ...connectorSections(config),
     ...externalSections(config, logger),
@@ -441,7 +448,8 @@ export function assembleConversationPolicy(config = {}, { runtime = null, logger
     config.meetingNotes ? renderPrompt(config, 'meeting-notes.md') : '',
     roleSection(config),
     naturalWritingSection(config),
-    explicitSilencePromptSection(config),
+    groupAddressedOnlySection(config),
+    EXPLICIT_SILENCE_PROMPT,
     inboxSection(config),
     workersSection(config),
     runtimeCompletionSection(runtime),
@@ -493,6 +501,7 @@ export function assembleVolcConversationPolicy(config = {}, extra = []) {
     ...extra,
     roleSection(config),
     naturalWritingSection(config),
+    groupAddressedOnlySection(config),
   ]);
 }
 

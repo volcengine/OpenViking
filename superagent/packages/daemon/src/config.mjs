@@ -63,7 +63,7 @@ function boolEnv(name, fallback) {
 }
 
 // OV_SUPERAGENT_SOUL_URI (agents[].soulUri): where the instance's soul is kept
-// in OpenViking. Unset, it is the instance's own viking://~/memories/soul.md.
+// in OpenViking. Unset, it is the instance's own viking://~/SOUL.md.
 function soulUriEnv() {
   const uri = (process.env.OV_SUPERAGENT_SOUL_URI ?? '').trim();
   if (!uri) return OV_SOUL_URI;
@@ -299,8 +299,9 @@ export function getConfig() {
     workspace,
     promptDir,
     soulUri: soulUriEnv(),
-    // On by default; agents[].naturalWriting: false turns it off.
-    naturalWriting: boolEnv('OV_SUPERAGENT_NATURAL_WRITING', true),
+    // agents[].groupAddressedOnly: in groups, speak only when addressed,
+    // whatever the Role says. Off, the policy is what it was without it.
+    groupAddressedOnly: boolEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', false),
     openVikingConfigPath: (process.env.OPENVIKING_CLI_CONFIG_FILE || '').trim(),
     // Opt-in per instance (agents[].ovAutoRecall, config file only): besides
     // the preferences it always shows, the daemon runs one OV search per line
@@ -419,28 +420,20 @@ export function getConfig() {
       min: 1_000,
       max: 86_400_000,
     }),
-    // Per instance (agents[].explicitSilence; the manifest defaults it on except
-    // on Ark and always pins this env): the stay_silent tool, the decisions
-    // ledger and the turn-end decision check. Off, the daemon offers the same
-    // tools and assembles the same policy text as without them. Unpinned (a
-    // daemon started without a manifest) it stays off.
-    explicitSilence: boolEnv('OV_SUPERAGENT_EXPLICIT_SILENCE', false),
     // Number of times an undecided chat input is offered again. Its seq comes
     // with each reminder so the next turn end can settle it, up to this limit.
     decisionReminderLimit: intEnv('OV_SUPERAGENT_DECISION_REMINDER_LIMIT', 3, { min: 0, max: 100 }),
-    // Opt-in per instance (agents[].stagedReplies): a longer task may get an
-    // OnIt and interim findings before its final delivery.
-    stagedReplies: boolEnv('OV_SUPERAGENT_STAGED_REPLIES', false),
     ovCommitOnly: boolEnv('EXPERIMENTAL_OV_COMMIT_ONLY', false),
     // agents[].scheduler: legacy puts every input into the running turn at
     // once; inbox holds inputs while the model works, notifies it, and lets it
     // read them at a checkpoint (inbox.mjs); workers adds worker sessions
-    // the main session hands longer work to (tasks.mjs). Read at start only.
-    scheduler: enumEnv('OV_SUPERAGENT_SCHEDULER', 'legacy', ['legacy', 'inbox', 'workers']),
+    // the main session hands longer work to (tasks.mjs), and is the default.
+    // Read at start only.
+    scheduler: enumEnv('OV_SUPERAGENT_SCHEDULER', 'workers', ['legacy', 'inbox', 'workers']),
     // Worker turns running at once, plus how many more only a follow-up to
     // an existing task may take (tasks.mjs, whose built-in WORKER_SLOTS /
     // RESERVED_SLOTS these defaults must equal; worker-settings.mjs
-    // MAX_WORKER_SLOTS bounds both). /workers slots overrides them for one
+    // MAX_WORKER_SLOTS bounds both). Persisted slot settings override them for one
     // instance.
     workerSlots: intEnv('OV_SUPERAGENT_WORKER_SLOTS', 3, { min: 1, max: 64 }),
     workerReservedSlots: intEnv('OV_SUPERAGENT_WORKER_RESERVED_SLOTS', 1, { min: 0, max: 64 }),
@@ -461,6 +454,15 @@ export function getConfig() {
     // agents[].larkOwnerOpenId: the owner of a bot-only instance, which has no
     // user login to tell them by (setup keeps who confirmed the app's scan).
     larkOwnerOpenId: openIdEnv('OV_SUPERAGENT_LARK_OWNER_OPEN_ID'),
+    // agents[].larkVoiceExactDuration: a voice message's length comes from the
+    // upload's own `duration`, which lark-cli computes and rounds up to whole
+    // seconds. On, the daemon uploads the Ogg Opus itself with the exact
+    // milliseconds and sends the file key, at the cost of one more CLI call.
+    larkVoiceExactDuration: boolEnv('OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION', false),
+    // agents[].larkVoiceFileFallback: audio that cannot become a voice message
+    // (no ffmpeg, or a container it cannot read) is sent as a file attachment
+    // instead of failing the delivery. Off, it is an error.
+    larkVoiceFileFallback: boolEnv('OV_SUPERAGENT_LARK_VOICE_FILE_FALLBACK', false),
     // Opt-in per instance (agents[].meetingNotes), on one instance at most:
     // the owner's Feishu/Lark meeting notes are stored in OV.
     meetingNotes: boolEnv('OV_SUPERAGENT_MEETING_NOTES', false) && connectors.includes('lark'),

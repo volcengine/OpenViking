@@ -4,18 +4,34 @@
 import { normalizeEvent, deterministicFilter } from './event.mjs';
 import { commandCandidate, parseCommand } from './commands.mjs';
 import { GroupBurstRouter } from './group-burst.mjs';
-import { BOT_SENDERS, formatInboundLine, resolveReplyTarget, eventDeliveryItem, senderLabel } from './runtime-input.mjs';
+import { BOT_SENDERS, formatInboundLine, resolveReplyTarget, eventDeliveryItem, scopeContext, senderLabel } from './runtime-input.mjs';
 import { opaqueRef, safeError } from './logger.mjs';
 import { parseProtocolLine } from './connectors/protocol.mjs';
 
-// Recall (ov-recall.mjs) reads OV on the ingress path, which every later
-// line waits behind, so only where the agent is likely to answer: direct
-// chats, lines that @mention it, document comments, and events outside chats
-// such as mail. Never for another bot's line or a card click.
-function wantsRecall(event, mention) {
-  if (BOT_SENDERS.has(event.senderType) || ['card_action', 'recall', 'reaction'].includes(event.messageType)) return false;
-  if (!event.chatId) return true;
-  return event.chatType === 'p2p' || event.chatType === 'doc_comment' || mention === 'me' || mention === 'mixed';
+// What recall (ov-recall.mjs) shows after a line. The owner's preferences go
+// with every line: they are the owner's standing instructions, and whether to
+// speak at all is decided on lines that address no one. The sender's go with
+// what a person wrote. Both are cached, so a line rarely waits on OV for
+// them. The context search reads OV on the ingress path, which every later
+// line waits behind, so it runs only where the agent is likely to answer:
+// direct chats, lines that @mention it, document comments, and events outside
+// chats such as mail.
+function recallScope(event, mention) {
+  const fromPerson = !BOT_SENDERS.has(event.senderType) && !['recall', 'reaction'].includes(event.messageType);
+  const likelyAnswered = !event.chatId || event.chatType === 'p2p' || event.chatType === 'doc_comment'
+    || mention === 'me' || mention === 'mixed';
+  return { sender: fromPerson, search: fromPerson && event.messageType !== 'card_action' && likelyAnswered };
+}
+
+// Whom a line calls, as far as the daemon can tell, for the event_delivered
+// log: me (an @mention or a quote of the agent's message), owner (the owner
+// wrote it), other (it @mentions or quotes someone else) or none. Whether it
+// continues someone's exchange is the model's reading, not counted here.
+function addressing({ owner, mention, replyTo }) {
+  if (mention === 'me' || mention === 'mixed' || replyTo?.kind === 'me') return 'me';
+  if (owner) return 'owner';
+  if (mention === 'other' || replyTo?.kind === 'user') return 'other';
+  return 'none';
 }
 
 // What an inbox notice says about a waiting input: where it is and who wrote
@@ -132,9 +148,11 @@ export class Harness {
       return;
     }
     const filterReason = deterministicFilter(event, this.config);
-    // Only eligible, replyable P2P messages can invoke local slash commands.
+    const mention = this.mentionTarget(event);
+    // Only eligible, replyable messages can invoke local slash commands: a
+    // direct chat as before, a group line only when it @mentions the bot itself.
     // A slash in any other event body remains ordinary model input.
-    const commandText = filterReason ? null : commandCandidate(event);
+    const commandText = filterReason ? null : commandCandidate(event, { mention });
     const command = commandText === null ? null : parseCommand(commandText);
     // The owner answering a numbered draft (发送 N ...) is the Core's to
     // carry out, like a slash command; it never reaches the model as such.
@@ -170,7 +188,13 @@ export class Harness {
         command: command.name ?? 'unknown',
       });
       this.enqueueIngress(async () => {
-        this.groupBurst.flushAll();
+        // A group line never changes the session — the command layer refuses
+        // every command there that is not one of the read-only views, before it
+        // touches the runtime — so no group command has to overtake a buffered
+        // batch: it answers from local state and the batch keeps its window.
+        // A control action in a direct chat still goes after the batches that
+        // already arrived.
+        if (event.chatType !== 'group') this.groupBurst.flushAll();
         await this.onSlashCommand(command, event, result.inbound);
       });
       return;
@@ -197,12 +221,14 @@ export class Harness {
     if (handler) {
       return this.enqueueIngress(() => handler(event));
     }
+    const owner = this.isOwner(event);
     this.logger.info('event_delivered', {
       seq: result.inbound.seq,
       messageRef: opaqueRef(event.messageId),
       chatRef: opaqueRef(event.chatId),
       conversationRef: opaqueRef(event.conversationKey),
       chatType: event.chatType,
+      ...(event.chatId ? { addressed: addressing({ owner, mention, replyTo: resolveReplyTarget(this.store, event) }) } : {}),
     });
     this.enqueueIngress(async () => {
       const idleHint = event.chatId && event.replyRoute && this.liveness?.beforeInbound(event, result.inbound, {
@@ -213,10 +239,8 @@ export class Harness {
       // slow or failing lark-cli only degrades the label back to the id stub.
       // A document has no members to list: its Connector names the commenter.
       if (event.source === 'lark' && event.chatId && event.chatType !== 'doc_comment') await this.roster?.warm(event.chatId);
-      const owner = this.isOwner(event);
-      const mention = this.mentionTarget(event);
       // Bounded like the warm-up above, and never rejects.
-      const recall = this.recall && wantsRecall(event, mention) ? await this.recall.forEvent(event, { owner }) : '';
+      const recall = this.recall ? await this.recall.forEvent(event, { owner, ...recallScope(event, mention) }) : '';
       await this.runtime.prepareInputContext?.();
       const line = formatInboundLine(event, null, {
         ...(idleHint ?? {}),
@@ -228,7 +252,8 @@ export class Harness {
           ? { botsSinceHuman: this.store.botsSincePerson(event.scopeKey, result.inbound.seq) } : {}),
       });
       const hint = event.chatId ? this.taskHint?.(event, { owner }) ?? '' : '';
-      this.route(eventDeliveryItem(event, result.inbound.seq, { text: [line, hint, recall].filter(Boolean).join('\n') }),
+      const context = scopeContext(this.store, event, result.inbound.seq, { isOwner: (message) => this.isOwner(message) });
+      this.route(eventDeliveryItem(event, result.inbound.seq, { text: [line, hint, context, recall].filter(Boolean).join('\n') }),
         inputMeta(event, { owner, mention }));
     });
   }

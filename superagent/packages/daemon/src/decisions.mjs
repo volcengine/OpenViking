@@ -52,26 +52,9 @@ export function switchNotice({ from, to, failed = false, sent = [] }) {
   return lines.join('\n');
 }
 
-// A switch that only means something to a runtime with Core agent tools
-// (explicitSilence: stay_silent and the turn-end check; stagedReplies: interim
-// messages). On the others it is inert, so say so once per runtime instead of
-// letting an operator believe it is on. Returns whether it warned.
-function warnIfInert(on, runtime, logger, message, what) {
-  if (!on) return false;
-  if (getRuntimeDefinition(runtime)?.capabilities.agentTools === 'core') return false;
-  logger.warn(message, {
-    runtime,
-    reason: `runtime has no core agent tools; ${what} is not applied for this runtime`,
-  });
-  return true;
-}
-
-export function warnIfSilenceInert(config, runtime, logger) {
-  return warnIfInert(config.explicitSilence, runtime, logger, 'explicit_silence_not_applied', 'explicit silence');
-}
-
-export function warnIfStagedRepliesInert(config, runtime, logger) {
-  return warnIfInert(config.stagedReplies, runtime, logger, 'staged_replies_not_applied', 'staged replies');
+// Whether the runtime has the Core agent tools, stay_silent among them.
+function coreTools(runtime) {
+  return getRuntimeDefinition(runtime)?.capabilities.agentTools === 'core';
 }
 
 // Whether an unsettled input needs a decision: every chat message on every IM
@@ -95,18 +78,19 @@ function expected(row) {
 // the freshness fence or counting as a new input. Later misses are recorded.
 export class DecisionPolicy {
   constructor({
-    store, harness, logger, recordActivity, explicitSilence = true, decisionReminderLimit = 3,
+    store, harness, logger, recordActivity, decisionReminderLimit = 3,
     notifyFailure = null, isStopping = () => false,
   }) {
-    Object.assign(this, { store, harness, logger, recordActivity, explicitSilence, decisionReminderLimit, notifyFailure, isStopping });
+    Object.assign(this, { store, harness, logger, recordActivity, decisionReminderLimit, notifyFailure, isStopping });
     this.nudged = new Map();
     this.recovered = new Set();
   }
 
   onTurnSucceeded({ inboundSeqs = [] } = {}) {
-    if (this.isStopping() || !this.explicitSilence) return;
+    if (this.isStopping()) return;
+    // Volc has no stay_silent, so its inputs never carry a decision.
     const runtime = this.store.getCognitionState().runtime;
-    if (getRuntimeDefinition(runtime)?.capabilities.agentTools !== 'core') return;
+    if (!coreTools(runtime)) return;
     try {
       this.settle({ inboundSeqs, runtime });
     } catch (error) {
@@ -203,7 +187,8 @@ export class DecisionPolicy {
         continue;
       }
       this.remember(row.seq, this.recovered);
-      this.harness.redeliverUndecided(row, { seq: row.seq, undecided: this.explicitSilence });
+      // undecided=1 only where the policy explains it: Volc's has no stay_silent.
+      this.harness.redeliverUndecided(row, { seq: row.seq, undecided: coreTools(runtime) });
       this.missing(row, 'NUDGED', runtime, 'loop_stopped');
       counts.redelivered += 1;
     }

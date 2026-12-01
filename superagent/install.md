@@ -17,7 +17,7 @@ Install OpenViking SuperAgent and verify that it can receive and answer messages
 | TraeX | Install and sign in to a version supporting `app-server` |
 | Pi / Durable | Bundled; reuses model configuration from `~/.pi/agent`. Without existing configuration, run `ov-superagent pi` after installation and use `/login` |
 | OpenCode | Install and sign in to **1.x**, version 1.15.7 or later; this release does not support 2.x |
-| Antigravity | Install the `agy` CLI and sign in; tested with 1.5.3 |
+| Antigravity | Install the `agy` CLI and sign in; tested with 1.5.21. Input sent mid-turn needs 1.5.20 or later; older versions take it when the turn ends |
 | DeepSeek Harness | Install `dsh` **0.2.x**, 0.2.2-rc.1 or later, on Node 24.9+; model routes and credentials are managed with `ov-superagent dsh model` |
 
 See [runtime configuration](docs/installation-reference.md#prerequisites) for models, version detection, and environment variables. Do not put API keys in `config.json` or commit them to a repository.

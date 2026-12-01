@@ -11,6 +11,7 @@ import {
   matchPrefix,
   parseCommand,
 } from '../src/commands.mjs';
+import { RUNTIME_IDS } from '../src/runtime-catalog.mjs';
 
 function fakeCodex(overrides = {}) {
   const calls = [];
@@ -100,6 +101,8 @@ describe('parseCommand', () => {
     assert.deepEqual(parseCommand('/run claude'), { name: 'runtime', arg: 'claude' });
     assert.deepEqual(parseCommand(' /primary STATUS '), { name: 'primary', arg: 'STATUS' });
     assert.deepEqual(parseCommand('/p'), { name: 'primary', arg: '' });
+    assert.deepEqual(parseCommand('/task t12'), { name: 'task', arg: 't12' });
+    assert.deepEqual(parseCommand('/tasks'), { name: 'tasks', arg: '' });
   });
 
   it('keeps everything after the command token as one arg', () => {
@@ -121,19 +124,41 @@ describe('commandCandidate', () => {
     assert.equal(commandCandidate(chatEvent({ chatType: 'p2p', content: '普通消息', mentions: [] })), '普通消息');
   });
 
-  it('never accepts slash commands in group chats, mentioned or not', () => {
-    assert.equal(commandCandidate(chatEvent({ chatType: 'group', content: '/help', mentions: [] })), null);
-    assert.equal(commandCandidate(chatEvent({ chatType: 'group', content: '/help' })), null);
-    assert.equal(commandCandidate(chatEvent({ chatType: 'group', content: '/primary' })), null);
-    const mentions = [{ key: '@_user_1', name: 'Alpha', id: 'ou_bot12345678' }];
-    assert.equal(
-      commandCandidate(chatEvent({ chatType: 'group', content: '@_user_1 /new', mentions })),
-      null,
-    );
-    assert.equal(
-      commandCandidate(chatEvent({ chatType: 'group', content: '/model gpt-5.5 @_user_1', mentions })),
-      null,
-    );
+  it('takes a group command only from a line that calls the bot itself', () => {
+    const me = { key: '@_user_1', name: 'Alpha', id: 'ou_bot12345678' };
+    const other = { key: '@_user_2', name: 'Bob', id: 'ou_bob' };
+    const group = (content, mentions, fields = {}) => chatEvent({ chatType: 'group', content, mentions, ...fields });
+    assert.equal(commandCandidate(group('@_user_1 /help', [me]), { mention: 'me' }), '/help');
+    assert.equal(commandCandidate(group('@_user_1 /tasks t3', [me]), { mention: 'me' }), '/tasks t3');
+    assert.equal(commandCandidate(group('/tasks @_user_1', [me]), { mention: 'me' }), '/tasks');
+    assert.equal(commandCandidate(group('\u200b@_user_1 /tasks', [me]), { mention: 'me' }), '/tasks', 'Lark puts a zero-width space before a mention');
+    // Someone else's line, or one that calls both, is not the bot's command.
+    assert.equal(commandCandidate(group('@_user_2 /help', [other]), { mention: 'other' }), null);
+    assert.equal(commandCandidate(group('@_user_1 @_user_2 /help', [me, other]), { mention: 'mixed' }), null);
+    // No mention, or a Connector that cannot say whether the bot was called.
+    assert.equal(commandCandidate(group('/help', []), { mention: null }), null);
+    assert.equal(commandCandidate(group('@_user_1 /help', [me])), null);
+    // Another bot's line never runs a command.
+    assert.equal(commandCandidate(group('@_user_1 /help', [me], { senderType: 'bot' }), { mention: 'me' }), null);
+    // Ordinary text that calls the bot stays a message, so it can still be an
+    // approval reply or reach the model.
+    assert.equal(commandCandidate(group('@_user_1 你好', [me]), { mention: 'me' }), null);
+    assert.equal(commandCandidate(group('@_user_1 发送 1', [me]), { mention: 'me' }), null);
+    // Writes are recognised here too; the command layer refuses them outside a
+    // direct chat before they can change anything.
+    assert.equal(commandCandidate(group('@_user_1 /new', [me]), { mention: 'me' }), '/new');
+    assert.equal(commandCandidate(group('@_user_1 /model gpt-5.5', [me]), { mention: 'me' }), '/model gpt-5.5');
+  });
+
+  it('opens a group command on Lark only, whose mentions are placeholders', () => {
+    const me = { key: '@_user_1', name: 'Alpha', id: 'ou_bot12345678' };
+    // Slack and OneBot keep the display name in the text ("@Alpha /help"), so a
+    // group line there would never parse; it stays ordinary input for now.
+    assert.equal(commandCandidate(chatEvent({ source: 'slack', chatType: 'group', content: '@Alpha /help', mentions: [me] }), { mention: 'me' }), null);
+    assert.equal(commandCandidate(chatEvent({ source: 'onebot', chatType: 'group', content: '@Alpha /help', mentions: [me] }), { mention: 'me' }), null);
+    // A direct chat keeps its commands on every Connector.
+    assert.equal(commandCandidate(chatEvent({ source: 'slack', chatType: 'p2p', content: '/help', mentions: [] })), '/help');
+    assert.equal(commandCandidate(chatEvent({ source: 'onebot', chatType: 'p2p', content: '/tasks', mentions: [] })), '/tasks');
   });
 });
 
@@ -158,6 +183,7 @@ describe('commandCandidate on a card', () => {
       assert.equal(commandCandidate(choice({ superagent_command: '/tasks', arg, refresh: true })), null, String(arg));
     }
     assert.equal(commandCandidate(choice({ superagent_command: '/new', arg: '', refresh: true })), null);
+    // Group cards have no controls that run commands.
     assert.equal(commandCandidate(choice({ superagent_command: '/tasks', arg: '', refresh: true }, { chatType: 'group' })), null);
   });
 });
@@ -165,8 +191,8 @@ describe('commandCandidate on a card', () => {
 describe('matchPrefix', () => {
   it('lets an exact match win over longer candidates and reports ambiguity', () => {
     assert.deepEqual(matchPrefix('low', ['low', 'lower']), ['low']);
-    assert.deepEqual(matchPrefix('m', EFFORT_LEVELS), ['minimal', 'medium']);
-    assert.deepEqual(matchPrefix('', EFFORT_LEVELS), []);
+    assert.deepEqual(matchPrefix('m', ['low', 'minimal', 'medium']), ['minimal', 'medium']);
+    assert.deepEqual(matchPrefix('', ['low', 'minimal', 'medium']), []);
   });
 });
 
@@ -286,6 +312,36 @@ describe('executeCommand', () => {
     assert.equal(codex.calls.length, 0);
   });
 
+  it('names a runtime with no model chosen as its default, never as the runtime id', async () => {
+    // Pi reports its canonical default ("pi"), which is the manifest's runtime
+    // selector. Nobody chose it and /model cannot set it; what the session runs
+    // on is the fact worth naming.
+    const pi = fakeCodex({
+      runtime: 'pi',
+      model: 'pi',
+      resolvedModel: 'ollama/deepseek-v4.1-flash:1017',
+      listModels: async () => [{ id: 'ollama/deepseek-v4.1-flash:1017', efforts: ['high'] }],
+    });
+
+    const help = await executeCommand({ name: 'help', arg: '' }, pi);
+    assert.match(help.text, /模型：默认（ollama\/deepseek-v4\.1-flash:1017）/);
+    assert.doesNotMatch(help.text, /模型：pi/);
+
+    const status = await executeCommand({ name: 'status', arg: '' }, pi);
+    assert.match(status.text, /模型：默认（ollama\/deepseek-v4\.1-flash:1017）/);
+
+    const model = await executeCommand({ name: 'model', arg: '' }, pi);
+    assert.match(model.text, /当前模型：默认（ollama\/deepseek-v4\.1-flash:1017）/);
+    // Already named by the default, so it is not repeated as 实际模型.
+    assert.doesNotMatch(model.text, /实际模型/);
+    assert.doesNotMatch(model.text, /当前模型：pi/);
+
+    // Without a session model to name, it is just 默认.
+    const bare = fakeCodex({ runtime: 'pi', model: 'pi', listModels: async () => [] });
+    assert.match((await executeCommand({ name: 'help', arg: '' }, bare)).text, /模型：默认\n/);
+    assert.match((await executeCommand({ name: 'model', arg: '' }, bare)).text, /当前模型：默认\n/);
+  });
+
   it('model resolves prefixes against the live list and rejects unknown or ambiguous names', async () => {
     const codex = fakeCodex({
       listModels: async () => [
@@ -363,6 +419,15 @@ describe('executeCommand', () => {
     assert.match(result.text, /claude/);
     assert.match(result.text, /ark/);
     assert.deepEqual(agent.calls, []);
+  });
+
+  it('lists the runtimes this machine can start, not the whole catalogue', async () => {
+    const agent = fakeCodex();
+    const availability = Object.fromEntries(RUNTIME_IDS.map((id) => [id, { available: ['pi', 'durable', 'dsh'].includes(id) }]));
+    const result = await executeCommand({ name: 'runtime', arg: '' }, agent, { availability });
+
+    assert.match(result.text, /^当前 Runtime：codex\n可选：pi、durable、dsh\n/);
+    assert.doesNotMatch(result.text, /traex|claude|ark|opencode/);
   });
 
   it('selects runtime aliases and treats the current runtime as a no-op', async () => {
@@ -481,5 +546,29 @@ describe('executeCommand', () => {
     assert.match(outcome.text, /未知命令：\/foo/);
     assert.match(outcome.text, /可用命令/);
     assert.equal(codex.calls.length, 0);
+  });
+});
+
+describe('executeCommand in a group', () => {
+  it('lists the group task queries in /help', async () => {
+    const codex = fakeCodex({ model: 'gpt-5.5' });
+    const help = await executeCommand(parseCommand('/help'), codex, { publicView: true });
+    assert.equal(help.ok, true);
+    assert.match(help.text, /群里可用的只读命令/);
+    assert.match(help.text, /\/tasks — 查看这个群里的后台任务/);
+    assert.match(help.text, /\/task <编号>/);
+    assert.doesNotMatch(help.text, /\/workers/);
+  });
+
+  it('refuses every command that changes the session or a setting, before touching the runtime', async () => {
+    const codex = fakeCodex({ model: 'gpt-5.5' });
+    for (const line of ['/new', '/runtime codex', '/model gpt-5.5', '/effort high', '/primary', '/primary status']) {
+      const outcome = await executeCommand(parseCommand(line), codex, { publicView: true });
+      assert.equal(outcome.ok, false, line);
+      assert.match(outcome.text, /^群里只能用 \/help、\/status、\/tasks、\/task <编号>/, line);
+    }
+    const unknown = await executeCommand(parseCommand('/foo'), codex, { publicView: true });
+    assert.match(unknown.text, /^未知命令：\/foo\n\n群里只能用/);
+    assert.deepEqual(codex.calls, []);
   });
 });

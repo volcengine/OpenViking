@@ -212,6 +212,74 @@ test('runtimes: installed and logged-in CLIs are offered, the rest say what is m
   assert.match(runtimes[3].note, /OPENAI_API_KEY/);
 });
 
+// Codex and Claude Code installed but signed in to neither OpenAI nor Anthropic.
+function loggedOutAgents(t) {
+  const bin = tempDir(t, 'superagent-agents-bin-');
+  for (const name of ['codex', 'claude']) fs.writeFileSync(path.join(bin, name), '#!/bin/sh\n', { mode: 0o755 });
+  const home = tempDir(t, 'superagent-agents-home-');
+  const write = (file, text) => {
+    fs.mkdirSync(path.dirname(path.join(home, file)), { recursive: true });
+    fs.writeFileSync(path.join(home, file), text);
+  };
+  const execFileImpl = async (command, args) => {
+    if (command.endsWith('codex')) throw Object.assign(new Error('exit 1'), { stdout: '', stderr: 'Not logged in\n' });
+    if (command.endsWith('claude')) return { stdout: JSON.stringify({ loggedIn: false }) };
+    return { stdout: args.includes('-e') ? '[]' : '' };
+  };
+  const detect = async (id, env = {}) => (await detectRuntimes({ env: { PATH: bin, HOME: home, ...env }, execFileImpl, piBin: '/managed/pi.js' }))
+    .find((runtime) => runtime.id === id);
+  return { home, write, detect };
+}
+
+test('runtimes: Codex runs without the OpenAI login on the custom provider its config selects at the top level', async (t) => {
+  const { write, detect } = loggedOutAgents(t);
+  const codex = async (config) => { write('.codex/config.toml', config); return detect('codex'); };
+  const ollama = '[model_providers."ollama"]\nbase_url = "http://localhost:11434/v1"\n';
+
+  assert.match((await detect('codex')).note, /codex login/);
+  const custom = await codex(`model_provider = "ollama" # local\n\n${ollama}`);
+  assert.equal(custom.available, true);
+  assert.match(custom.note, /「ollama」/);
+  // A profile's provider needs --profile, which the daemon never passes.
+  assert.equal((await codex(`[profiles.local]\nmodel_provider = "ollama"\n\n${ollama}`)).available, false);
+  assert.equal((await codex(`profile = "local"\n\n[profiles.local]\nmodel_provider = "ollama"\n\n${ollama}`)).available, false);
+  // Not a way around the login: a provider that requires it, or one never defined.
+  assert.equal((await codex(`model_provider = "ollama"\n\n${ollama}requires_openai_auth = true\n`)).available, false);
+  assert.equal((await codex('model_provider = "ghost"\n')).available, false);
+});
+
+test('runtimes: Codex and Claude Code count only what the daemon process will get', async (t) => {
+  const { home, write, detect } = loggedOutAgents(t);
+  const provider = (key) => `model_provider = "cloud"\n\n[model_providers.cloud]\nbase_url = "https://llm.example/v1"\nenv_key = "${key}"\n`;
+
+  // pm2 does not forward CODEX_HOME, so the daemon's Codex reads ~/.codex.
+  const elsewhere = path.join(home, 'elsewhere');
+  write('elsewhere/config.toml', provider('OPENROUTER_API_KEY'));
+  assert.equal((await detect('codex', { CODEX_HOME: elsewhere, OPENROUTER_API_KEY: 'sk-or' })).available, false);
+
+  // A provider key the daemon never receives, then one the secrets file supplies.
+  write('.codex/config.toml', provider('OLLAMA_API_KEY'));
+  const unforwarded = await detect('codex', { OLLAMA_API_KEY: 'sk-ollama' });
+  assert.equal(unforwarded.available, false);
+  assert.match(unforwarded.note, /OLLAMA_API_KEY.*daemon/);
+  write('.codex/config.toml', provider('OPENROUTER_API_KEY'));
+  assert.match((await detect('codex')).note, /secrets\.env/);
+  write('.ov-superagent/secrets.env', 'OPENROUTER_API_KEY=sk-or\nANTHROPIC_AUTH_TOKEN=gateway-token\n');
+  assert.equal((await detect('codex')).available, true);
+
+  // Claude Code: a token from the secrets file, a gateway from the shell, and
+  // the official host, which still takes a key.
+  const token = await detect('claude');
+  assert.equal(token.available, true);
+  assert.match(token.note, /ANTHROPIC_AUTH_TOKEN/);
+  fs.rmSync(path.join(home, '.ov-superagent', 'secrets.env'));
+  assert.equal((await detect('claude')).available, false);
+  const gateway = await detect('claude', { ANTHROPIC_BASE_URL: 'https://gateway.example' });
+  assert.equal(gateway.available, true);
+  assert.match(gateway.note, /gateway\.example/);
+  assert.equal((await detect('claude', { ANTHROPIC_BASE_URL: 'https://api.anthropic.com', ANTHROPIC_API_KEY: 'sk-ant' })).available, true);
+});
+
 test('runtimes: durable is offered when a provider has credentials', async () => {
   const execFileImpl = async (command, args) => {
     if (args.includes('-e')) return { stdout: '["openai/gpt-4o"]' };
