@@ -119,13 +119,18 @@ Connector requires an exact `to` target and does not support `wait=true`. A `tos
 
 #### Re-import a local directory
 
-Pass the `root_uri` from the initial import as `--to` when you re-import a local directory.
+Import the local directory once and note the returned `root_uri`. After editing the directory,
+pass that same URI as `--to` to update the original resource. For example, if the first import
+returned `viking://resources/handbook`:
 
 ```bash
 ov add-resource ./handbook --to viking://resources/handbook --wait
 ```
 
-OpenViking uploads and parses the directory again, then reuses semantic artifacts and vectors for unchanged content. Old files or subdirectories absent from the new parsed output may be removed from the target. With automatic naming, a name collision can create a separate resource with a suffix such as `_1`.
+Each re-import uploads and parses the directory again. OpenViking reuses semantic artifacts and
+vectors for unchanged content. **Re-import is not append-only:** old files or subdirectories missing
+from the new parsed output may be removed from the target. Without `--to`, automatic naming can
+create a separate resource with a suffix such as `_1` instead of updating the original.
 
 #### Watch Task Creation
 - Set `watch_interval > 0` (in minutes) when calling `add_resource` with a re-readable source, such as a URL, sitemap, or RSS feed, to create a watch task
