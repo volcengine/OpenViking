@@ -567,10 +567,12 @@ separately.
 A worker uses its current round to list and restore versions.
 `task_artifact_restore({artifact_id})` returns a relative path in a new
 subdirectory of the current task. A later round in the same request scope
-can continue editing it. If the task reopens in a different scope after a
-restore, the worker starts in a fresh workspace and session. The previous
-workspace remains eligible for ordinary cleanup. The list shows indexed
-versions until expiry. An expired or missing copy is unavailable for delivery or restore.
+can continue editing it, and a task that follows it in that scope can use
+its directory and fork an eligible session. If a task with restored data
+reopens in a different scope, the worker starts in a fresh workspace and
+session. Previous workspace references retire with that workspace, which
+remains eligible for ordinary cleanup. The list shows indexed versions
+until expiry. An expired or missing copy is unavailable for delivery or restore.
 
 ### What the router sees
 

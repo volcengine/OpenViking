@@ -373,18 +373,22 @@ const DORMANT_NOTE = '（久未回复：router 的任务提示里不再出现，
 // requests round by round, what came in on top, its results and their
 // delivery, and its runtime moves. The lists keep their full length here;
 // each form shows the last few.
-function detailParts(task, now) {
+function detailParts(task, now, firstRound) {
+  const rounds = task.rounds.filter((round) => round.round >= firstRound);
+  const inputs = task.inputs.filter((input) => input.round >= firstRound);
+  const originSeq = firstRound === 1 ? task.origin_seq : rounds[0]?.origin_seq;
   // A later round's request is listed with its round, not as a follow-up.
-  const reopenedBy = new Set(task.rounds.filter((round) => round.round > 1).map((round) => round.origin_seq));
-  const roundText = (round) => task.inputs.find((input) => input.seq === round.origin_seq && input.role === 'owner')?.text;
+  const reopened = rounds.filter((round) => round.round > firstRound);
+  const reopenedBy = new Set(reopened.map((round) => round.origin_seq));
+  const roundText = (round) => inputs.find((input) => input.seq === round.origin_seq && input.role === 'owner')?.text;
   return {
     state: `${state(task, now)}${task.dormant ? DORMANT_NOTE : ''}`,
-    request: task.inputs.filter((input) => input.role === 'owner' && input.seq === task.origin_seq).map((input) => said(input.text)),
-    rounds: task.rounds.filter((round) => round.round > 1).map((round) => ({
+    request: inputs.filter((input) => input.role === 'owner' && input.seq === originSeq).map((input) => said(input.text)),
+    rounds: reopened.map((round) => ({
       at: round.opened_at_ms, round: round.round, requester: round.requester_name ?? '未知', text: said(roundText(round)),
       outcome: round.outcome === 'handed_back' ? '已退回' : round.outcome ? STATUS[round.outcome] ?? round.outcome : '进行中',
     })),
-    followUps: task.inputs.filter((input) => (input.seq !== task.origin_seq && !reopenedBy.has(input.seq)) || input.role !== 'owner')
+    followUps: inputs.filter((input) => (input.seq !== originSeq && !reopenedBy.has(input.seq)) || input.role !== 'owner')
       .map((input) => ({
         at: input.created_at_ms, text: said(input.text),
         round: input.round ?? 1,
@@ -392,13 +396,13 @@ function detailParts(task, now) {
         // Whether its worker has seen it; a line handed back is no longer its.
         read: input.handed_back_at_ms ? null : Boolean(input.seen_at_ms || input.delivered_at_ms),
       })),
-    reports: task.reports.filter((report) => report.state !== 'progress').map((report) => ({
+    reports: task.reports.filter((report) => report.round >= firstRound && report.state !== 'progress').map((report) => ({
       at: report.created_at_ms, round: report.round ?? 1, state: report.state, text: report.draft || report.question || report.summary,
       delivery: report.settled_at_ms ? DELIVERY[report.settled_by === 'stay_silent' ? 'silent' : report.settled_by === 'unrelayed' ? 'unrelayed' : report.settled_by ? 'sent' : 'settled']
         : report.inbox_id ? `待 router 转发${report.offers ? `（已重投 ${report.offers} 次）` : ''}`
           : report.relayed_at_ms === null && report.offers === null ? '未投递（被后续结果取代）' : '待投递',
     })),
-    handovers: (task.handovers ?? []).map((handover) => ({
+    handovers: (task.handovers ?? []).filter((handover) => handover.round >= firstRound).map((handover) => ({
       at: handover.created_at_ms, round: handover.round, from: handover.from_runtime, to: handover.to_runtime,
       reason: HANDOVER_REASON[handover.reason] ?? handover.reason, pending: !handover.taken_at_ms,
     })),
@@ -450,7 +454,8 @@ function detail(tasks, taskId, now, { chatId = null } = {}) {
   if (chatId && tasks.get(taskId)?.origin_chat !== chatId) return { ok: false, text: `本群没有任务 ${taskId}。` };
   const task = tasks.detail(taskId);
   if (!task) return { ok: false, text: `没有任务 ${taskId}。\n${USAGE}` };
-  const parts = detailParts(task, now);
+  // A group can see the current work, while the owner keeps the detailed history.
+  const parts = detailParts(task, now, chatId === null ? 1 : task.worker_round_start);
   return { ok: true, text: detailText(task, parts), card: detailCard(task, parts, now, { live: tasks.isLive(task), publicView: chatId !== null }) };
 }
 

@@ -19,7 +19,9 @@ import { eventMessage } from '../src/connectors/protocol.mjs';
 import { normalizeEvent } from '../src/event.mjs';
 import { Harness } from '../src/harness.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
+import { executeTasksCommand } from '../src/task-commands.mjs';
 import { TaskManager } from '../src/tasks.mjs';
+import { forkableSession } from '../src/worker-executor.mjs';
 import { formatInboundLine } from '../src/runtime-input.mjs';
 import { personDirectory, personId } from '../src/ov-person.mjs';
 import { localSocketPath, supportsFileModes } from '../src/platform/index.mjs';
@@ -1960,9 +1962,9 @@ describe('workers scheduler', () => {
   function attachTasks(service, store, workspace, runtime = 'pi', { now, ...limits } = {}) {
     const turns = [];
     const executor = {
-      start({ task, prompt, authority }) {
+      start({ task, prompt, authority, fork }) {
         let finish;
-        const turn = { task, prompt, authority, done: new Promise((resolve) => { finish = resolve; }) };
+        const turn = { task, prompt, authority, fork, done: new Promise((resolve) => { finish = resolve; }) };
         turn.finish = finish;
         turns.push(turn);
         return { done: turn.done, stop: () => finish({ text: '', error: 'stopped' }) };
@@ -2059,7 +2061,9 @@ describe('workers scheduler', () => {
           fs.appendFileSync(path.join(task.workdir, restored), ' with edits');
         }
       }
-      await restarted.call('task_report', { state: 'done', draft: 'Continued from the first version.' }, authority);
+      const retiredFile = path.join(task.workdir, editedPath);
+      await restarted.call('task_report', { state: 'done', draft: `Continued from the first version. ${editedPath}`,
+        artifacts: [editedPath, retiredFile] }, authority);
       finish({ text: '' });
       await tick();
       assert.ok(tasks.detail(task.id).reports.at(-1).inbox_id);
@@ -2107,6 +2111,31 @@ describe('workers scheduler', () => {
       assert.doesNotMatch(worker.prompt, /Continued from the first version/);
       await assert.rejects(reopened.call('task_artifact_restore', { artifact_id: ids[0] }, worker.authority),
         { code: 'artifact_unavailable' });
+      assert.equal(fs.existsSync(retiredFile), true, 'the retired file is still on disk');
+      const detail = await reopened.call('task_list', { task_id: task.id }, worker.authority);
+      assert.doesNotMatch(detail.text, /artifact-[^/]+\/report\.pdf/);
+      assert.deepEqual(JSON.parse(next.tasks.detail(task.id).artifacts_json), []);
+      const shared = executeTasksCommand({ name: 'task', arg: task.id }, {
+        event: other, tasks: next.tasks, publicView: true,
+      });
+      assert.equal(shared.ok, true);
+      assert.ok(!shared.text.includes(editedPath));
+      assert.ok(!JSON.stringify(shared.card).includes(editedPath));
+      await reopened.call('task_report', { state: 'done', artifacts: ['feature/new-round'] }, worker.authority);
+      worker.finish({ text: '' });
+      await tick();
+      assert.deepEqual(JSON.parse(next.tasks.detail(task.id).artifacts_json), ['feature/new-round']);
+
+      await reopened.call('task_create', { trigger_ids: [reopened.inbound({
+        messageId: 'om_otherFollow', threadId, senderId: 'ou_bob',
+      }).eventId], title: 'Follow the new round', follows: task.id });
+      assert.match(next.turns[1].prompt, /Its artifacts: feature\/new-round/);
+      assert.doesNotMatch(next.turns[1].prompt, /artifact-[^/]+\/report\.pdf/);
+      assert.ok(!next.turns[1].prompt.includes(retiredFile));
+      await reopened.call('task_create', { trigger_ids: [event(reopened, 'om_originalFollow')], title: 'Restore the original', follows: task.id });
+      const original = next.turns[2];
+      const { data: restored } = await reopened.call('task_artifact_restore', { artifact_id: ids[0] }, original.authority);
+      assert.equal(hash(fs.readFileSync(path.join(original.task.workdir, restored.path))), hash(versions[0]));
       if (cleanup === 'age') time += 14 * day;
       const nextSessionDir = path.join(reopened.directory, 'workers', path.basename(worker.task.workdir));
       fs.mkdirSync(nextSessionDir, { recursive: true });
@@ -2116,6 +2145,89 @@ describe('workers scheduler', () => {
       assert.equal(fs.existsSync(sessionDir), false);
     });
   }
+
+  it('passes a restored parent directory and forkable session only to follows in the same scope', async (t) => {
+    const { call, service, store, workspace, directory, inbound } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const threadId = 'omt_followArtifact';
+    const start = (messageId, options = {}, follows) => call('task_create', {
+      title: messageId, trigger_ids: [inbound({ messageId, threadId, ...options }).eventId], ...(follows ? { follows } : {}),
+    });
+    const { data: { task_id: id } } = await start('om_parentArtifact');
+    const parent = turns[0];
+    fs.writeFileSync(path.join(parent.task.workdir, 'report.txt'), 'original');
+    const { data: { artifact_ids: [artifactId] } } = await call('task_report', {
+      state: 'done', retain_files: ['report.txt'],
+    }, parent.authority);
+    const { data: { path: restored } } = await call('task_artifact_restore', { artifact_id: artifactId }, parent.authority);
+    await call('task_report', { state: 'done', artifacts: [restored, 'feature/report'] }, parent.authority);
+    parent.finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    const parentSession = tasks.get(id).native_session;
+    const sessions = path.join(directory, 'workers', id);
+    fs.mkdirSync(sessions, { recursive: true });
+    const transcript = path.join(sessions, `session_${parentSession}.jsonl`);
+    fs.writeFileSync(transcript, 'restored file context');
+
+    const { data: { task_id: childId } } = await start('om_sameScopeFollow', {}, id);
+    const same = turns[1];
+    assert.ok(same.prompt.includes(parent.task.workdir));
+    assert.ok(same.prompt.includes(restored));
+    assert.match(same.prompt, /feature\/report/);
+    assert.equal(forkableSession({ dataDir: directory }, same.fork), transcript);
+    await start('om_otherSenderFollow', { senderId: 'ou_bob' }, id);
+    await start('om_otherThreadFollow', { threadId: 'omt_otherArtifact' }, id);
+    for (const other of turns.slice(2)) {
+      assert.ok(!other.prompt.includes(parent.task.workdir));
+      assert.ok(!other.prompt.includes(restored));
+      assert.equal(other.fork, null);
+    }
+
+    await call('task_report', { state: 'done', artifacts: [path.join(parent.task.workdir, restored)] }, same.authority);
+    same.finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    await call('task_route', { task_id: childId, role: 'owner', trigger_ids: [
+      inbound({ messageId: 'om_crossScopeChild', threadId, senderId: 'ou_bob' }).eventId,
+    ] });
+    const reopened = turns.at(-1);
+    assert.equal(reopened.task.id, childId);
+    assert.notEqual(reopened.task.workdir, same.task.workdir);
+    assert.equal(reopened.task.native_session, null);
+    assert.ok(!reopened.prompt.includes(restored));
+  });
+
+  it('keeps ordinary task continuation after a first restore write fails and its partial file is removed', async (t) => {
+    const { call, service, store, workspace, inbound } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const origin = inbound({ messageId: 'om_failedRestoreOrigin' });
+    const task = tasks.create({ rows: store.acceptedEvents(origin.eventId), title: 'Files', runtime: 'pi' });
+    fs.writeFileSync(path.join(task.workdir, 'report.txt'), 'original');
+    const { authority } = turns[0];
+    const { data: { artifact_ids: [artifactId] } } = await call('task_report', {
+      state: 'done', retain_files: ['report.txt'], artifacts: ['feature/report'],
+    }, authority);
+
+    const write = fs.writeFileSync;
+    const mock = t.mock.method(fs, 'writeFileSync', (filename, _bytes, options) => {
+      write(filename, 'partial bytes', options);
+      throw new Error('injected restore write failure');
+    });
+    try {
+      await assert.rejects(call('task_artifact_restore', { artifact_id: artifactId }, authority), { code: 'artifact_restore_failed' });
+    } finally {
+      mock.mock.restore();
+    }
+    assert.deepEqual(fs.readdirSync(task.workdir), ['report.txt']);
+    turns[0].finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    const previousSession = tasks.get(task.id).native_session;
+    assert.ok(previousSession);
+    const other = inbound({ messageId: 'om_afterFailedRestore', senderId: 'ou_bob' });
+    await call('task_route', { task_id: task.id, role: 'owner', trigger_ids: [other.eventId] });
+    assert.equal(turns[1].task.workdir, task.workdir);
+    assert.equal(turns[1].task.native_session, previousSession);
+    assert.deepEqual(JSON.parse(tasks.get(task.id).artifacts_json), ['feature/report']);
+  });
 
   it('rejects unauthorized artifact reads, delivery destinations and worker authorities', async (t) => {
     const { call, service, store, workspace, inbound, connectors, directory } = setup(t, {

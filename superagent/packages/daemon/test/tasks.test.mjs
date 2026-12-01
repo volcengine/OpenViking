@@ -69,6 +69,22 @@ function setup(t, options = {}) {
 function escapeRegExp(value) { return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
 describe('TaskManager', () => {
+  it('clears legacy references carried across a workspace isolation when loading old task state', (t) => {
+    const { db, tasks, inbox, executor } = setup(t);
+    const ordinary = tasks.create({ rows: [row()], title: 'Ordinary task', runtime: 'pi' });
+    tasks.report(ordinary.id, { state: 'done', artifacts: ['feature/report'] });
+    const isolated = tasks.create({ rows: [row()], title: 'Previously isolated task', runtime: 'pi' });
+    db.prepare('UPDATE tasks SET worker_round_start = 2, artifacts_json = ? WHERE id = ?')
+      .run(JSON.stringify(['artifact-retired/report.txt']), isolated.id);
+    db.exec('ALTER TABLE tasks DROP COLUMN artifact_refs_start');
+    const restart = () => new TaskManager({ db, config: tasks.config, inbox, executor, lineFor: () => '' });
+    const restarted = restart();
+    assert.deepEqual(JSON.parse(restarted.detail(ordinary.id).artifacts_json), ['feature/report']);
+    assert.deepEqual(JSON.parse(restarted.detail(isolated.id).artifacts_json), []);
+    restarted.report(isolated.id, { state: 'done', artifacts: ['feature/current'] });
+    assert.deepEqual(JSON.parse(restart().detail(isolated.id).artifacts_json), ['feature/current']);
+  });
+
   it('publishes an independent copy with each report, including files with the same name', async (t) => {
     const { tasks, executor } = setup(t);
     const origin = row({ thread_id: 'omt_artifacts' });
@@ -1339,6 +1355,39 @@ describe('TaskManager', () => {
       }
     });
   }
+
+  it('isolates an interrupted artifact restore after reopening the daemon database', async (t) => {
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'task-crash-'));
+    const child = spawnSync(process.execPath, [fileURLToPath(new URL('./task-crash-fixture.mjs', import.meta.url)), 'restore-artifact', workspace],
+      { encoding: 'utf8', timeout: 15_000 });
+    const db = new DatabaseSync(path.join(workspace, 'state.sqlite3'));
+    const inbox = new MessageInbox({ db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
+    const executor = fakeExecutor();
+    const tasks = new TaskManager({ db, config: { workspace, dataDir: path.join(workspace, 'data') }, executor, inbox,
+      lineFor: (input) => input.content });
+    t.after(async () => {
+      await tasks.shutdown();
+      inbox.stop();
+      db.close();
+      fs.rmSync(workspace, { recursive: true, force: true });
+    });
+    assert.equal(child.status, 86, child.stderr);
+    const task = tasks.get('t1');
+    const partialDir = fs.readdirSync(task.workdir).find((name) => name.startsWith('artifact-'));
+    assert.ok(partialDir);
+    assert.equal(fs.readFileSync(path.join(task.workdir, partialDir, 'report.txt'), 'utf8'), 'partial bytes');
+    tasks.restore();
+    tasks.report(task.id, { state: 'done' });
+    executor.turns[0].finish();
+    await settle();
+    const priorSession = tasks.get(task.id).native_session;
+    assert.ok(priorSession);
+    tasks.route(task.id, [row({ seq: 2, sender_id: 'bob', connector_instance: 'test', source: 'test', chat_id: 'a', scope_key: 'test:a' })], 'owner');
+    const reopened = executor.turns[1].task;
+    assert.notEqual(reopened.workdir, task.workdir);
+    assert.equal(reopened.native_session, null);
+    assert.deepEqual(fs.readdirSync(reopened.workdir), []);
+  });
 
   it('takes its slot count from the worker settings, and a raised limit starts queued work at once', async (t) => {
     let limits = { slots: 1, reservedSlots: 0 };

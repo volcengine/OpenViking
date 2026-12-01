@@ -93,12 +93,15 @@ export class TaskArtifacts {
     return null;
   }
 
-  restore(workdir, { name, bytes }) {
+  restore(workdir, { name, bytes }, protect) {
     const directory = fs.mkdtempSync(path.join(workdir, 'artifact-'));
+    let removeProtection;
     try {
+      removeProtection = protect();
       fs.writeFileSync(path.join(directory, name), bytes, { flag: 'wx', mode: 0o600 });
     } catch (error) {
       fs.rmSync(directory, { recursive: true, force: true });
+      removeProtection?.();
       throw error;
     }
     return `${path.basename(directory)}/${name}`;

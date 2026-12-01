@@ -277,6 +277,7 @@ const COLUMNS = [
   // The workdir and native session may contain bytes restored for this scope.
   ['tasks', 'has_restored_artifacts', 'INTEGER NOT NULL DEFAULT 0'],
   ['tasks', 'worker_round_start', 'INTEGER NOT NULL DEFAULT 1'],
+  ['tasks', 'artifact_refs_start', 'INTEGER NOT NULL DEFAULT 1'],
   ['task_workdirs', 'retired_at_ms', 'INTEGER'],
 ];
 
@@ -369,6 +370,10 @@ export class TaskManager {
       if (column === 'settled_at_ms') this.db.exec('UPDATE task_report_deliveries SET settled_at_ms = created_at_ms WHERE inbox_id IS NOT NULL');
     }
     this.db.exec(INDEXES);
+    // Older isolated workspaces could carry a mixed list of string references.
+    // Only a list recorded for the current workspace can be shown safely.
+    this.db.exec(`UPDATE tasks SET artifacts_json = '[]', artifact_refs_start = worker_round_start
+      WHERE artifact_refs_start <> worker_round_start`);
     this.artifacts = new TaskArtifacts({ db, dataDir: config.dataDir, now });
     this.endBlocked();
     // Tasks from before rounds had one: the request that created them.
@@ -549,16 +554,16 @@ export class TaskManager {
     return parts.length ? ` · ${parts.join(' · ')}` : '';
   }
 
-  // What became of a task's latest final report: sent (when, as which
+  // What became of the current workspace's latest final report: sent (when, as which
   // message, what it said), answered with silence, never relayed, or still on
   // its way. 'settled' is a report settled before this was recorded. A round
   // its worker handed back has no result.
   delivery(task) {
     const row = this.db.prepare(`SELECT r.id, r.state, r.created_at_ms, d.inbox_id, d.settled_at_ms, d.settled_by, d.outbox_id
       FROM task_reports r LEFT JOIN task_report_deliveries d ON d.report_id = r.id
-      WHERE r.task_id = ? AND r.state != 'progress' AND NOT EXISTS (SELECT 1 FROM task_rounds x
+      WHERE r.task_id = ? AND r.round >= ? AND r.state != 'progress' AND NOT EXISTS (SELECT 1 FROM task_rounds x
         WHERE x.task_id = r.task_id AND x.round = r.round AND x.outcome = 'handed_back')
-      ORDER BY r.id DESC LIMIT 1`).get(task.id);
+      ORDER BY r.id DESC LIMIT 1`).get(task.id, task.worker_round_start);
     if (!row) return null;
     const state = row.settled_at_ms == null ? (row.inbox_id != null ? 'offered' : 'pending')
       : row.settled_by === 'stay_silent' ? 'silent' : row.settled_by === 'unrelayed' ? 'unrelayed' : row.settled_by ? 'sent' : 'settled';
@@ -893,8 +898,9 @@ export class TaskManager {
     const { model, effort } = this.settingsFor(runtime);
     this.db.prepare(`UPDATE tasks SET round = ?, status = 'queued', ended_at_ms = NULL, updated_at_ms = ?,
       workdir = ?, native_session = NULL, last_session = NULL, runtime = ?, model = ?, effort = ?,
-      has_restored_artifacts = 0, worker_round_start = ?, summary = '', draft = '', question = '' WHERE id = ?`)
-      .run(number, this.now(), workdir, runtime, model, effort, number, task.id);
+      has_restored_artifacts = 0, worker_round_start = ?, summary = '', draft = '', question = '',
+      artifacts_json = '[]', artifact_refs_start = ? WHERE id = ?`)
+      .run(number, this.now(), workdir, runtime, model, effort, number, number, task.id);
     return this.roundOf(task, number);
   }
 
@@ -1225,11 +1231,13 @@ export class TaskManager {
     const file = this.readArtifact(id, this.workerArtifactScope(task));
     if (!file) return null;
     if (!isDirectoryWithin(task.workdir, this.config.workspace)) throw new Error('The task directory is unavailable');
-    // Persist the restriction before touching disk so it survives interruption.
-    if (!task.has_restored_artifacts) {
-      this.db.prepare('UPDATE tasks SET has_restored_artifacts = 1 WHERE id = ?').run(task.id);
-    }
-    return this.artifacts.restore(task.workdir, file);
+    return this.artifacts.restore(task.workdir, file, () => {
+      if (task.has_restored_artifacts) return;
+      // Commit before writing any bytes. Undo only after the partial copy is gone.
+      const protect = this.db.prepare('UPDATE tasks SET has_restored_artifacts = ? WHERE id = ?');
+      protect.run(1, task.id);
+      return () => protect.run(0, task.id);
+    });
   }
 
   // ---- scheduling -----------------------------------------------------------
@@ -1274,7 +1282,7 @@ export class TaskManager {
     }
   }
 
-  brief(task, inputs) {
+  brief(task, inputs, parent) {
     const round = (task.round ?? 1) > 1 ? this.roundOf(task) : null;
     // The first turn of a round that reopened the task.
     const opening = Boolean(round) && task.turns + 1 === round.first_turn;
@@ -1320,13 +1328,13 @@ export class TaskManager {
         // Where the router's memory lookups led: a start, never findings.
         ...(sameContext && task.leads ? ['Leads from the agent\'s memory lookups. They may be incomplete or out of date: read their sources, search again as you need, and check what matters before you rely on it.', quoted(task.leads)] : []),
         ...this.replyBrief(round ?? this.roundOf(task)),
-        ...(sameContext ? this.parentBrief(task) : []),
+        ...(parent ? this.parentBrief(parent) : []),
         ...this.historyBrief(task),
         `Your directory: ${task.workdir}`,
         ...dirNote,
         ...(recovery && task.summary ? [opening ? 'What your earlier rounds found:' : 'Previous work summary (may be incomplete):', quoted(task.summary)] : []),
         ...(recovery && task.draft ? [opening ? 'Your answer to the previous round (the requester has it):' : 'Previous draft (may be incomplete):', quoted(task.draft)] : []),
-        ...(recovery && sameContext && task.artifacts_json !== '[]' ? [`Previous artifacts: ${task.artifacts_json}`] : []),
+        ...(recovery && task.artifacts_json !== '[]' ? [`Previous artifacts: ${task.artifacts_json}`] : []),
         round
           ? `Work on the request of round ${task.round}, then finish with task_report: its result answers that request. You cannot message anyone: the agent replies to the requester from your report.`
           : 'Work on this request, then finish with task_report. You cannot message anyone: the agent replies to the requester from your report.',
@@ -1403,22 +1411,21 @@ export class TaskManager {
 
   // What a task that follows another starts from: that work's request and
   // results, and where its files are.
-  parentBrief(task) {
-    const parent = task.parent_id ? this.get(task.parent_id) : null;
-    if (!parent || !this.canSeeWorkerState(task, parent)) return [];
+  parentBrief(parent) {
     const lines = (round) => this.db.prepare(`SELECT text FROM task_inputs WHERE task_id = ? AND role = 'owner' AND round = ?
       AND handed_back_at_ms IS NULL ORDER BY id LIMIT 3`).all(parent.id, round);
     // With several rounds, its last request says where that work stands.
-    const last = this.rounds(parent.id).filter((round) => round.round > 1 && round.outcome !== 'handed_back').at(-1);
+    const firstRound = parent.worker_round_start;
+    const last = this.rounds(parent.id).filter((round) => round.round > firstRound && round.outcome !== 'handed_back').at(-1);
     const artifacts = JSON.parse(parent.artifacts_json);
     return [
       `This task follows ${parent.id} "${oneLine(clip(parent.title, 80))}" (${parent.status}), earlier work it builds on. Its request:`,
-      ...lines(1).map((row) => quoted(clip(row.text, 600))),
+      ...lines(firstRound).map((row) => quoted(clip(row.text, 600))),
       ...(last ? [`Its last request, round ${last.round}:`, ...lines(last.round).map((row) => quoted(clip(row.text, 600)))] : []),
       ...(parent.summary ? ['What that work found:', quoted(clip(parent.summary, SUMMARY_CHARS))] : []),
       ...(parent.draft ? ['Its last answer to the requester:', quoted(clip(parent.draft, PARENT_DRAFT_CHARS))] : []),
       ...(artifacts.length ? [`Its artifacts: ${artifacts.map(oneLine).join(', ')}`] : []),
-      ...(parent.has_restored_artifacts ? [] : this.parentDirBrief(parent)),
+      ...this.parentDirBrief(parent),
       'Do only what this task asks; check what that work already did before redoing it.',
     ];
   }
@@ -1436,10 +1443,8 @@ export class TaskManager {
   // The session a task that follows another may start from: that task's,
   // on the same runtime, at its last good checkpoint. The executor decides
   // whether it can be forked; the brief carries the summary either way.
-  forkSource(task) {
-    if (!task.parent_id || task.turns > 0) return null;
-    const parent = this.get(task.parent_id);
-    if (!parent || parent.has_restored_artifacts || parent.runtime !== task.runtime) return null;
+  forkSource(task, parent) {
+    if (!parent || task.turns > 0 || parent.runtime !== task.runtime) return null;
     const sessionId = parent.native_session ?? (parent.turns > 0 && parent.runtime !== 'codex' ? parent.session_id : null);
     return sessionId ? { workerKey: path.basename(parent.workdir), runtime: parent.runtime, sessionId } : null;
   }
@@ -1447,13 +1452,18 @@ export class TaskManager {
   async runTurn(task, { reserved = false } = {}) {
     task = this.leaveUnavailable(task);
     const token = randomUUID();
-    const fork = this.forkSource(task);
+    const predecessor = task.parent_id && task.worker_round_start === 1 && !task.native_session ? this.get(task.parent_id) : null;
+    const parent = predecessor && this.canSeeWorkerState(task, predecessor) ? predecessor : null;
+    const fork = this.forkSource(task, parent);
     const inputs = this.undelivered(task.id);
-    const prompt = this.brief(task, inputs);
+    const prompt = this.brief(task, inputs, parent);
     const reportsBefore = this.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM task_reports WHERE task_id = ?').get(task.id).id;
     this.transaction(() => {
       this.db.prepare(`UPDATE tasks SET status = 'running', turns = turns + 1, recovering = 0, updated_at_ms = ?, ended_at_ms = NULL,
-        session_id = ? WHERE id = ?`).run(this.now(), task.turns > 0 && !task.native_session ? randomUUID() : task.session_id, task.id);
+        session_id = ?, has_restored_artifacts = ? WHERE id = ?`).run(this.now(),
+        task.turns > 0 && !task.native_session ? randomUUID() : task.session_id,
+        // A child can inherit restored data through the parent's session or directory.
+        task.has_restored_artifacts || parent?.has_restored_artifacts || 0, task.id);
       this.claimInputs(this.get(task.id), inputs);
     });
     this.tokens.set(token, task.id);
