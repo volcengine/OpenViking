@@ -320,7 +320,12 @@ class TempUploadStore:
     async def _read_pack_upload(self, upload_id: str, ctx: RequestContext) -> _PackUpload:
         if _split_shared_upload_id(upload_id) is None:
             raise NotFoundError(upload_id, "OVPack upload")
-        meta = await self._read_shared_meta(upload_id, ctx)
+        try:
+            meta = await self._read_shared_meta(upload_id, ctx)
+        except PermissionDeniedError as exc:
+            if exc.__cause__ is not None and is_not_found_error(exc.__cause__):
+                raise NotFoundError(upload_id, "OVPack upload") from exc
+            raise
         self._validate_shared_meta(meta, f"shared_{upload_id}", ctx)
         if meta.get("version") != _PACK_UPLOAD_VERSION:
             raise NotFoundError(upload_id, "OVPack upload")

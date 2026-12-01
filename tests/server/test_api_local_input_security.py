@@ -314,7 +314,8 @@ async def test_ovpack_http_round_trip(
         data={"resume": json.dumps({"upload_id": upload_id})},
         headers={"X-OpenViking-Account": "another-account"},
     )
-    assert denied.status_code == 403
+    assert denied.status_code == 404
+    assert denied.json()["error"]["details"]["type"] == "OVPack upload"
     status = (await upload_resume({"upload_id": upload_id})).json()["result"]
     assert status["uploaded_parts"] == [1]
     assert "temp_file_id" not in status

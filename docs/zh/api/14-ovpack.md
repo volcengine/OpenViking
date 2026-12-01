@@ -29,6 +29,11 @@ CLI 的 `export`、`backup`、`import`、`restore` 默认等待。
 
 ### 上传断点续传
 
+服务端支持断点续传时，CLI 的 `ov import`、`ov restore` 和 Python SDK 的 `import_ovpack()`、
+`restore_ovpack()` 会自动为大于 8 MiB 的包启用分片上传。上传途中断线时，在同一台机器、
+同一个服务地址和身份下，对同一个文件重跑原命令或调用，客户端会查询已收到的分片并补传。
+上传会话已经过期时，客户端会开始新的上传。
+
 继续使用 `POST /api/v1/resources/temp_upload`。整文件上传只需原有的 `file` 和 `upload_mode`。
 分片上传在同一请求中增加名为 `resume` 的表单字段，其值为 JSON。
 

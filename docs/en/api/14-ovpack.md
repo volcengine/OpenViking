@@ -35,6 +35,13 @@ check the result. Omit the local output path for asynchronous export and backup,
 
 ### Resumable uploads
 
+When the server supports resumable uploads, the `ov import` and `ov restore` CLI commands
+and the Python SDK's `import_ovpack()` and `restore_ovpack()` methods automatically upload
+archives larger than 8 MiB in parts.
+After an interruption, repeat the same command or call with the same file, machine,
+server address, and credentials. The client checks which parts were received and sends
+the remaining parts. If the upload session has expired, the client starts a new upload.
+
 Use the existing `POST /api/v1/resources/temp_upload` endpoint. Whole-file uploads use
 the existing `file` and `upload_mode` fields. To upload an OVPack in parts, add a
 `resume` form field containing JSON.

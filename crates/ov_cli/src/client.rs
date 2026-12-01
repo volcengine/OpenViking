@@ -1772,11 +1772,7 @@ impl HttpClient {
         } else {
             self.create_uploader().with_upload_mode(Some("shared".into()))
         };
-        if show_progress {
-            uploader.upload_temp_file_with_progress(path, false).await
-        } else {
-            uploader.upload_temp_file(path).await
-        }
+        uploader.upload_pack_file(path, show_progress).await
     }
 
     // ============ Admin Methods ============
