@@ -65,7 +65,7 @@ Every model request is logged, including the ones the gateway refuses itself, su
 | **All** | Every record |
 | **New messages** | Requests that start a turn with a new user message |
 | **Tool steps** | Requests that continue a turn, for example with tool results |
-| **Issues** | Degraded requests, requests whose turn could not be saved (**Failed**), and requests with HTTP 400 or above, from the provider (see [The upstream returned an error](12-troubleshooting.md#the-upstream-returned-an-error)) or from the gateway (see [Clients get an error from the gateway](12-troubleshooting.md#clients-get-an-error-from-the-gateway)) |
+| **Issues** | Degraded requests, requests whose turn could not be saved (**Failed**), and requests with HTTP 400 or above, from the provider (see [The upstream returned an error](12-troubleshooting.md#the-upstream-returned-an-error)) or from the gateway (see [Clients get an error from the gateway](12-troubleshooting.md#clients-get-an-error-from-the-gateway)); also requests whose secrets could not be sealed or unsealed, including a streamed reply that ended with a sealing error such as `secret_unseal_failed` under the upstream's status |
 | **Request type** | One of the [request types](#request-types) |
 
 Search matches the model, conversation ID, request ID, key name or prefix, and upstream name. The log stores only a hash of the conversation ID, so Studio hashes a pasted conversation ID in the browser before matching. This works only when Studio is opened over HTTPS or on localhost; over plain HTTP, searching by conversation ID finds nothing.
@@ -81,7 +81,7 @@ Search matches the model, conversation ID, request ID, key name or prefix, and u
 | **Tokens** | Input tokens, the cached share and output tokens; estimated cost when prices are configured |
 | **Memory** | What [recall](../guides/15-gateway.md#key-terms) did in this request (see below) |
 | **Saving** | The request's [saving status](#saving-status); hover for the reason |
-| **Issue** | The issue, for a degraded request; **Failed over** when the gateway switched upstreams after a failure |
+| **Issue** | The issue, for a degraded request; **Failed over** when the gateway switched upstreams after a failure; with [**Seal secrets**](14-seal-secrets.md) on, how much was sealed (hover for the counts), or why sealing failed |
 
 The **Memory** column uses this notation:
 
@@ -103,6 +103,7 @@ Expand a row to see:
 - context window use, and whether the history was compacted or the model started a new window
 - the saving status and, for a request that saved its turn, how many messages it wrote and the OpenViking session
 - OpenViking tool details, including why tools were not offered
+- with **Seal secrets** on, the sealed texts, newly stored values and unsealed references, the seal calls, cache hits and time spent sealing (see [In the request log](14-seal-secrets.md#request-log)), and why sealing failed
 - the profile settings the client sent in `X-OpenViking-Context`, by name only; they take effect only on a conversation's first request
 
 For a request with an issue, the expanded row also explains what happened and what to do. A **Failed over** request can still succeed: its status is the final response the client received. The management API records each switch in `failover` and each model or summary attempt in `upstream_calls`; see [Request log fields](../api/25-gateway.md#log-records). The original conversation upstream stays pinned for later turns; see [Failover](07-upstreams.md#failover).
