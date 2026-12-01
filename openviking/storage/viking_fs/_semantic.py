@@ -210,12 +210,7 @@ class _SemanticMixin:
         if not groups:
             return FindResult(memories=[], resources=[], skills=[])
 
-        root_uris = []
-        for group in groups:
-            root_uri = group["entity_uri"]
-            if root_uri.startswith("/"):
-                root_uri = "viking://" + root_uri.lstrip("/")
-            root_uris.append(root_uri)
+        root_uris = [group["entity_uri"] for group in groups]
         access = (
             await self._can_access_many(root_uris, ctx) if ctx.data_access is not None else None
         )

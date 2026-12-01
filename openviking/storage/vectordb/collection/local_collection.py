@@ -72,7 +72,7 @@ class _AccountMutations:
 class _MutationMarker:
     def __init__(self):
         self.changed = False
-        self.labels: set[str] = set()
+        self.labels: set[str] | None = None
         self.accounts: tuple[_AccountMutations, ...] = ()
 
     def mark_changed(self) -> None:
@@ -120,9 +120,11 @@ class _IndexMutationBarrier:
                     if marker.changed:
                         account.generation += 1
                     account.active -= 1
-                self._writing_labels.difference_update(marker.labels)
+                if marker.labels:
+                    self._writing_labels.difference_update(marker.labels)
                 self._active_mutations -= 1
-                self._condition.notify_all()
+                if marker.labels or marker.accounts or self._active_mutations == 0:
+                    self._condition.notify_all()
 
     def reserve_labels(self, marker: _MutationMarker, labels: Iterable[str]) -> None:
         """Keep previous ownership stable from the Store read through index update."""
@@ -1110,15 +1112,13 @@ class LocalCollection(ICollection):
             raise RuntimeError("Store manager is not initialized")
         barrier = self._index_mutation_barrier
         with barrier.mutation() as mutation:
-            barrier.reserve_labels(mutation, (str(candidate.label) for candidate in cands_list))
+            before_write = None
+            if self._catalog_enabled:
+                barrier.reserve_labels(mutation, (str(candidate.label) for candidate in cands_list))
+                before_write = partial(barrier.before_member_write, mutation)
             need_record_delta = True if self.indexes.count() > 0 else False
             delta_list = self.store_mgr.add_cands_data(
-                cands_list,
-                ttl,
-                need_record_delta,
-                before_write=partial(barrier.before_member_write, mutation)
-                if self._catalog_enabled
-                else None,
+                cands_list, ttl, need_record_delta, before_write=before_write
             )
             mutation.mark_changed()
 
@@ -1183,14 +1183,13 @@ class LocalCollection(ICollection):
             raise RuntimeError("Store manager is not initialized")
         barrier = self._index_mutation_barrier
         with barrier.mutation() as mutation:
-            barrier.reserve_labels(mutation, map(str, labels_list))
+            before_write = None
+            if self._catalog_enabled:
+                barrier.reserve_labels(mutation, map(str, labels_list))
+                before_write = partial(barrier.before_member_write, mutation)
             need_record_delta = True if self.indexes.count() > 0 else False
             delta_list = self.store_mgr.delete_data(
-                labels_list,
-                need_record_delta,
-                before_write=partial(barrier.before_member_write, mutation)
-                if self._catalog_enabled
-                else None,
+                labels_list, need_record_delta, before_write=before_write
             )
             mutation.mark_changed()
 
@@ -1293,10 +1292,11 @@ class LocalCollection(ICollection):
             return
         barrier = self._index_mutation_barrier
         with barrier.mutation() as mutation:
+            track_items = self._catalog_enabled
             delta_list = self.store_mgr.expire_data(
-                before_read=partial(barrier.reserve_labels, mutation),
+                before_read=partial(barrier.reserve_labels, mutation) if track_items else None,
                 before_write=partial(barrier.before_member_write, mutation)
-                if self._catalog_enabled
+                if track_items
                 else None,
             )
             if delta_list:

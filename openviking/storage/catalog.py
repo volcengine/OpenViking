@@ -83,7 +83,9 @@ async def declare_item(
 
     if is_system_uri(uri):
         raise InvalidArgumentError("Item declarations are not supported for the system namespace")
-    await fs._ensure_access(uri, ctx, action=AclAction.WRITE)
+    # Fresh mkdir and resource roots already went through VikingFS.mkdir.
+    if existing_only or new_skill:
+        await fs._ensure_access(uri, ctx, action=AclAction.WRITE)
     storage = fs._get_vector_store()
     if storage is None:
         raise NotInitializedError("Catalog storage")

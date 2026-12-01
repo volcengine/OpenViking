@@ -7,7 +7,6 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Optional
 
-from openviking.core.search_args import keyword_recall_options
 from openviking.storage.errors import VikingDBException
 from openviking.storage.expr import required_account_ids
 from openviking.storage.vector_ids import vector_record_id
@@ -139,7 +138,13 @@ class VikingDBItemCollectionMixin:
         if keywords_query is not None:
             path = "/api/vikingdb/data/search/keywords"
             request["query"] = keywords_query
-            request.update(keyword_recall_options(keywords_args, max_groups))
+            if keywords_args:
+                for key in ("bm25_k1", "bm25_b"):
+                    if key in keywords_args:
+                        request[key] = keywords_args[key]
+                input_limit = keywords_args.get("post_process_input_limit")
+                if input_limit is not None:
+                    request["advance"] = {"post_process_input_limit": max(input_limit, max_groups)}
         else:
             path = "/api/vikingdb/data/search/vector"
             request["dense_vector"] = dense_vector

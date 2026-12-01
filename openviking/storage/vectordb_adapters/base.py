@@ -518,12 +518,12 @@ class CollectionAdapter(ABC):
             filters=self._compile_filter(filter),
             **options,
         )
-        for group in result.get("groups", []):
-            if isinstance(group.get("entity_uri"), str):
-                group["entity_uri"] = self._decode_uri_field_value(group["entity_uri"])
-            group["candidate_members_uri"] = [
-                self._decode_uri_field_value(uri) for uri in group.get("candidate_members_uri", [])
-            ]
+        for group in result["groups"]:
+            group["entity_uri"] = self._decode_uri_field_value(group["entity_uri"])
+            if "candidate_members_uri" in group:
+                group["candidate_members_uri"] = [
+                    self._decode_uri_field_value(uri) for uri in group["candidate_members_uri"]
+                ]
         return result
 
     def query(

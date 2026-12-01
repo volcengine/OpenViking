@@ -590,22 +590,23 @@ class ResourceProcessor:
                     source_metadata=source_metadata,
                     root_is_file=root_is_file,
                 )
-            removed_directories = [
-                root_uri.rstrip("/") + "/" + action.relative_path
-                for action in context_plan.content_tree_actions
-                if action.old_kind == "directory"
-                and action.operation
-                in {ContentTreeOperation.DELETE, ContentTreeOperation.REPLACE_KIND}
-            ]
-            if target_preexisting and removed_directories and (vectorize or as_item):
-                await validate_resource_item_update(
-                    self.vikingdb,
-                    root_uri,
-                    ctx,
-                    as_item=as_item,
-                    is_dir=not root_is_file,
-                    directory_uris=removed_directories,
-                )
+            if target_preexisting and (vectorize or as_item):
+                removed_directories = [
+                    root_uri.rstrip("/") + "/" + action.relative_path
+                    for action in context_plan.content_tree_actions
+                    if action.old_kind == "directory"
+                    and action.operation
+                    in {ContentTreeOperation.DELETE, ContentTreeOperation.REPLACE_KIND}
+                ]
+                if removed_directories:
+                    await validate_resource_item_update(
+                        self.vikingdb,
+                        root_uri,
+                        ctx,
+                        as_item=as_item,
+                        is_dir=not root_is_file,
+                        directory_uris=removed_directories,
+                    )
         except Exception:
             telemetry.set(
                 "resource.update_plan.duration_ms",
@@ -1253,11 +1254,6 @@ class ResourceProcessor:
                         as_item=as_item,
                         item_attrs=item_attrs,
                     )
-                    if as_item and context_update_plan.semantic_plan is not None:
-                        ingest_options = replace(
-                            ingest_options,
-                            item_root=context_update_plan.semantic_plan.ingest_options.item_root,
-                        )
                     incremental_noop = target_preexisting and context_update_plan.is_noop()
                     temp_uri = root_uri
                     source_committed = True
@@ -1317,7 +1313,6 @@ class ResourceProcessor:
                 "acl_update": ingest_options.acl_update.model_dump(mode="json")
                 if ingest_options.acl_update
                 else None,
-                **({"item_root": ingest_options.item_root} if ingest_options.item_root else {}),
                 "context_update_plan": (
                     context_update_plan.to_dict() if context_update_plan is not None else None
                 ),
@@ -1390,8 +1385,6 @@ class ResourceProcessor:
             ingest_options = replace(
                 ingest_options, acl_update=AclUpdate.model_validate(prepared["acl_update"])
             )
-        if prepared.get("item_root") is not None:
-            ingest_options = replace(ingest_options, item_root=prepared["item_root"])
         semantic_source = prepared.get("semantic_source")
         context_update_plan_data = prepared.get("context_update_plan")
         context_update_plan = None
