@@ -1039,6 +1039,7 @@ class SQLiteExpiryStore:
         changed = await self._cas_bucket_score(bucket, item.item_id, item.score, claim_score)
         return Claim(bucket, item.item_id, claim_score) if changed else None
 
+    @_on_expiry_loop
     async def advance_retry(self, claim: Claim) -> bool:
         attempt, _ = decode_claim_score(claim.claim_score)
         return await self._cas_bucket_score(
@@ -1196,7 +1197,6 @@ class SQLiteExpiryStore:
             )
         return result.rowcount == 1
 
-    @_on_expiry_loop
     async def _cas_bucket_score(
         self,
         bucket: BucketRef,

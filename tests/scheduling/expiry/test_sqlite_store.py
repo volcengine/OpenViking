@@ -258,6 +258,22 @@ async def test_runtime_uses_sqlite_on_dedicated_expiry_loop(tmp_path):
         )
         result = await runtime.scheduler.report(snapshot)
         assert result.accepted_due_at_ms >= snapshot.due_at_ms
+
+        store = runtime._store
+        owner = await store.try_acquire_owner(OwnerRole.SCHEDULER, 0, "publisher", 120)
+        assert owner is not None
+        bucket = BucketRef("session", 0, 60_000)
+        await store.stage_items(owner, bucket, ["item"])
+        item = (await store.read_bucket_page(bucket, attempt=0, limit=1)).items[0]
+        claim = await store.claim(
+            bucket,
+            item,
+            attempt=0,
+            started_at_seconds=int(time.time()),
+        )
+        assert claim is not None
+        assert await store.advance_retry(claim)
+        assert (await store.read_bucket_page(bucket, attempt=1, limit=1)).items
     finally:
         await runtime.close()
 
