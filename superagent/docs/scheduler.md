@@ -80,7 +80,8 @@ Connector event → Harness (validate, dedupe, ledger) → inbox_pending
   at run time delivers everything waiting at once and routes new inputs the
   legacy way. A runtime that cannot take input mid-turn (OpenCode,
   `activeInput: queue-next-turn`) gets no notices; its waiting inputs start its
-  next turn.
+  next turn. An `agy` older than 1.5.20 is still sent notices, but each one
+  waits for the current turn to end and runs as a turn of its own.
 - **Slash commands, approvals, meeting notes.** Slash commands and approval
   replies are handled by the Core before the inbox. Daemon notes about a chat
   (`[mail reply sent]`) and undecided-line reminders wait in the inbox like
