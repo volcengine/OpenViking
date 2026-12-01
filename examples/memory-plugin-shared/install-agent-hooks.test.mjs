@@ -123,6 +123,23 @@ test("Cursor preserves unmanaged and user-modified skills on install and uninsta
   }
 });
 
+test("Cursor replaces skills an installer copied before ownership tracking", () => {
+  const home = mkdtempSync(join(tmpdir(), "openviking-cursor-legacy-skill-"));
+  const skill = join(home, ".cursor", "skills", "openviking-memory");
+  try {
+    mkdirSync(join(home, ".openviking", "agent-integrations", "cursor"), { recursive: true });
+    mkdirSync(skill, { recursive: true });
+    writeFileSync(join(skill, "SKILL.md"), "Old installer copy.\n");
+    runInstall(home, "cursor");
+    assert.notEqual(readFileSync(join(skill, "SKILL.md"), "utf8"), "Old installer copy.\n");
+    const replaced = join(home, ".openviking", "cursor-skill-ownership", "replaced");
+    const [kept] = readdirSync(replaced).filter((name) => name.startsWith("openviking-memory-"));
+    assert.equal(readFileSync(join(replaced, kept, "SKILL.md"), "utf8"), "Old installer copy.\n");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("Cursor preserves a same-named symlink and its target", () => {
   const home = mkdtempSync(join(tmpdir(), "openviking-cursor-link-"));
   try {

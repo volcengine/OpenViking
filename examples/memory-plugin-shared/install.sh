@@ -2828,13 +2828,24 @@ agent_remove_trae_cli_configs() { # agent_remove_trae_cli_configs <hooks> <traec
 # same name is left alone on upgrade and uninstall.
 HOST_SKILLS="openviking-memory openviking-skills ov-experience-memory openviking-rule-search ov-memory-doctor"
 
-install_host_skills() { # install_host_skills <client> <source-dir> <skills-dir>
-  local client="$1" source="$2" dest="$3" lib skill
+# Installers before ownership tracking left the integration but no ownership
+# records; their skill copies are ours to replace. Read before the integration
+# is reassembled.
+skills_predate_ownership() { # skills_predate_ownership <client>
+  if [ -d "$OV_HOME/agent-integrations/$1" ] && [ ! -d "$OV_HOME/$1-skill-ownership" ]; then
+    printf 1
+  else
+    printf 0
+  fi
+}
+
+install_host_skills() { # install_host_skills <client> <source-dir> <skills-dir> [<adopt-untracked>]
+  local client="$1" source="$2" dest="$3" adopt="${4:-0}" lib skill
   lib="$(require_install_lib_dir)" || return 1
   mkdir -p "$dest"
   for skill in $HOST_SKILLS; do
     "$NODE_BIN" "$lib/owned-skill.mjs" install \
-      "$source/$skill" "$dest/$skill" "$OV_HOME/$client-skill-ownership/$skill.json" || return 1
+      "$source/$skill" "$dest/$skill" "$OV_HOME/$client-skill-ownership/$skill.json" "$adopt" || return 1
   done
 }
 
@@ -3031,7 +3042,8 @@ trae_mcp_path() { # trae_mcp_path <client-id>
 
 install_cursor() {
   step_heading "$(t 'Cursor integration' 'Cursor 集成')"
-  local root hooks_path mcp_path legacy_plugins
+  local root hooks_path mcp_path legacy_plugins adopt
+  adopt="$(skills_predate_ownership cursor)"
   ensure_bundle
   root="$(assemble_agent_integration cursor cursor)" || return 1
   hooks_path="$HOME/.cursor/hooks.json"
@@ -3039,7 +3051,7 @@ install_cursor() {
   agent_write_json_configs cursor "$hooks_path" "$mcp_path" "$root" cursor "$NODE_BIN"
   mkdir -p "$HOME/.cursor/rules"
   cp "$root/hosts/cursor/rules/openviking-memory.mdc" "$HOME/.cursor/rules/openviking-memory.mdc"
-  install_host_skills cursor "$root/skills" "$HOME/.cursor/skills" || return 1
+  install_host_skills cursor "$root/skills" "$HOME/.cursor/skills" "$adopt" || return 1
   info "$(t 'Cursor hooks installed:' 'Cursor hooks 已安装：') $hooks_path"
   info "$(t 'Cursor MCP installed:' 'Cursor MCP 已安装：') $mcp_path"
   info "$(t 'Cursor Rule and Skill installed under ~/.cursor.' 'Cursor Rule 与 Skill 已安装到 ~/.cursor。')"
@@ -3391,14 +3403,15 @@ NODE
   done
 }
 install_trae_variant() { # install_trae_variant <trae|trae-cn>
-  local client_id="$1" root hooks_path mcp_path
+  local client_id="$1" root hooks_path mcp_path adopt
   step_heading "$(tui_bin_label "$client_id" "$client_id") $(t 'integration' '集成')"
+  adopt="$(skills_predate_ownership "$client_id")"
   ensure_bundle
   root="$(assemble_agent_integration trae "$client_id")" || return 1
   hooks_path="$HOME/.$client_id/hooks.json"
   mcp_path="$(trae_mcp_path "$client_id")"
   agent_write_json_configs trae "$hooks_path" "$mcp_path" "$root" "$client_id" "$NODE_BIN"
-  install_host_skills "$client_id" "$root/skills" "$HOME/.$client_id/skills" || return 1
+  install_host_skills "$client_id" "$root/skills" "$HOME/.$client_id/skills" "$adopt" || return 1
   info "$client_id hooks: $hooks_path"
   info "$client_id MCP: $mcp_path"
   info "$client_id skills: $HOME/.$client_id/skills"
