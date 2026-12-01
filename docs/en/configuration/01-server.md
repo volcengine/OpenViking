@@ -677,9 +677,15 @@ When `base_url` is configured, OV sends the current user's OV API key in `X-API-
 ### Allocator memory reclamation
 
 Large transient workloads, including embedded Gateway requests, can leave free
-pages in the process's native allocator after objects are released. To
-periodically return those pages to the operating system, enable
-`server.memory_reclaim` in `ov.conf` and restart the server:
+pages in the process's native allocator after objects are released. The
+background reclaimer returns eligible free pages to the operating system
+**while the server keeps running; reclamation itself does not require a restart**.
+
+**Enabling automatic reclamation:** these settings are read at server startup.
+For an existing deployment, install a version containing this feature, set
+`server.memory_reclaim.enabled` to `true` in `ov.conf`, and restart the server
+to load the code and configuration. Subsequent automatic reclamation runs in
+that same process. Later configuration changes also take effect after a restart.
 
 ```json
 {
@@ -719,6 +725,15 @@ and current RSS (resident set size) in bytes before and after; concurrent
 allocations can also affect those samples. The worker runs off the event loop,
 but allocator locks and later page faults can still affect request latency.
 The feature is opt-in so deployments can measure that tradeoff.
+
+**One-off reclamation without restarting an existing process:** on Linux with
+glibc, an operator can invoke `malloc_trim(0)` inside the running process using
+GDB (GNU Debugger), after confirming that glibc is the allocator in use.
+This external diagnostic operation can return allocator-free pages without
+installing the feature or restarting the service. It does not enable the
+automatic worker or reload configuration. Debugger attachment and allocator
+locks can briefly pause execution; it is not a guarantee of uninterrupted
+request processing.
 
 ### Encryption and API Key Hashing
 
