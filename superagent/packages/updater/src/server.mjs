@@ -30,6 +30,7 @@ import {
   appControlEnv,
   cleanPm2ControlEnv,
   isInside,
+  pm2DeleteTimeout,
   pm2Processes,
   resolveRelease,
   startApp,
@@ -80,7 +81,7 @@ async function removeStaleManagedDaemonApps({ targets, release, pm2Bin, execFile
     if (typeof app !== 'string' || !MANAGED_DAEMON_APP.test(app) || configuredApps.has(app)) continue;
     const execPath = await realpath(processInfo.pm2_env?.pm_exec_path || '').catch(() => null);
     if (!execPath || !isInside(releasesRoot, execPath)) continue;
-    await execFileImpl(pm2Bin, ['delete', app], { timeout: 30_000, env: pm2Env });
+    await execFileImpl(pm2Bin, ['delete', app], { timeout: pm2DeleteTimeout(processInfo), env: pm2Env });
     removedApps.push(app);
   }
 
@@ -147,15 +148,22 @@ async function upgradeApp(spec, {
       .then(() => true, () => false);
     if (ready) return { skipped: true };
   }
+  const deleteTimeoutMs = pm2DeleteTimeout(previous);
+  // Resolve the rollback release before anything is deleted: an app running
+  // outside the managed releases is refused here, while it is still untouched.
   const previousConfig = previous ? await previousConfigForProcess(previous, release) : null;
-  if (previous) {
-    await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: 30_000, env: appPm2Env });
-  }
 
   try {
+    // The delete belongs inside this try: pm2 removes an app only after it has
+    // stopped, so the command can outlast a client timeout. When that happened
+    // the upgrade ended with the app deleted and nothing started in its place,
+    // and no rollback ran either.
+    if (previous) {
+      await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: deleteTimeoutMs, env: appPm2Env });
+    }
     await startApp(spec, { release, configPath, pm2Bin, execFileImpl, fetchImpl, readyOptions, pm2Env });
   } catch (error) {
-    await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: 30_000, env: appPm2Env }).catch(() => {});
+    await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: deleteTimeoutMs, env: appPm2Env }).catch(() => {});
     if (previousConfig) {
       await execFileImpl(pm2Bin, [
         'start',

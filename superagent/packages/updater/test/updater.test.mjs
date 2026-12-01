@@ -51,6 +51,7 @@ const {
   scheduleUpdaterRestart,
   upgradeTarget,
 } = await import('../src/server.mjs');
+const { pm2DeleteTimeout } = await import('../src/pm2.mjs');
 
 async function fixtureTempRoot(prefix) {
   return realpath(await mkdtemp(path.join(os.tmpdir(), prefix)));
@@ -435,6 +436,64 @@ test('failed replacement restores the app from the release that owned its old ex
     ['pm2', 'start', previous.config, '--only', 'superagent-beta', '--update-env'],
     ['ready', 'http://127.0.0.1:3740/ready', previous.entry],
   ]);
+});
+
+test('pm2 delete waits past the app kill_timeout instead of racing it', () => {
+  assert.equal(pm2DeleteTimeout({ pm2_env: { kill_timeout: 30_000 } }), 60_000);
+  assert.equal(pm2DeleteTimeout({ pm2_env: { kill_timeout: 5_000 } }), 35_000);
+  assert.equal(pm2DeleteTimeout(undefined), 60_000);
+  assert.equal(pm2DeleteTimeout({ pm2_env: { kill_timeout: 'not-a-number' } }), 60_000);
+});
+
+test('a delete that times out cannot leave the app deleted and not restarted', async () => {
+  const fixture = await fixtureRelease();
+  const entryRelative = path.join('packages', 'daemon', 'src', 'main.mjs');
+  const previous = await fixtureAppRelease(fixture, '0.4.0-previous', entryRelative);
+  const currentEntry = path.join(fixture.release, entryRelative);
+  await mkdir(path.dirname(currentEntry), { recursive: true });
+  await writeFile(currentEntry, '');
+  let activeEntry = previous.entry;
+  const deleteTimeouts = [];
+  let deletes = 0;
+
+  const execFileImpl = async (_command, args, options) => {
+    if (args[0] === 'jlist') {
+      return {
+        stdout: JSON.stringify(activeEntry ? [{
+          name: 'superagent-beta',
+          pm2_env: { status: 'online', pm_exec_path: activeEntry, kill_timeout: 30_000 },
+        }] : []),
+      };
+    }
+    if (args[0] === 'delete') {
+      deletes += 1;
+      deleteTimeouts.push(options.timeout);
+      activeEntry = null;
+      // What a 30s client timeout did to a daemon that stopped at 30s: pm2
+      // killed and removed the app, while the command itself failed.
+      if (deletes === 1) throw new Error('pm2 delete timed out after 30000ms');
+      return { stdout: '' };
+    }
+    if (args[0] === 'start') {
+      activeEntry = args[1] === previous.config ? previous.entry : currentEntry;
+      return { stdout: '' };
+    }
+    if (args[0] === 'save') return { stdout: '' };
+    throw new Error(`unexpected PM2 operation: ${args[0]}`);
+  };
+
+  await assert.rejects(upgradeTarget('beta', {
+    releaseLink: fixture.releaseLink,
+    publishReleaseImpl: useFixtureRelease(fixture),
+    execFileImpl,
+    fetchImpl: async () => ({ ok: true }),
+    readyOptions: { attempts: 1, intervalMs: 0 },
+  }), /pm2 delete timed out/);
+
+  // The upgrade still reports the failure, but the app is back on the release
+  // it was running before instead of gone.
+  assert.equal(activeEntry, previous.entry);
+  assert.deepEqual(deleteTimeouts, [60_000, 60_000]);
 });
 
 test('web upgrade and old-release rollback never inherit Ark credentials from PM2 control', async () => {

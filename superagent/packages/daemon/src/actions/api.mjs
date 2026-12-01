@@ -5,6 +5,7 @@ import { isNamedPipe } from '../platform/index.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { closeServer } from '../close-server.mjs';
 import { redactSensitive, safeError } from '../logger.mjs';
 import { parseUniqueJson } from '../unique-json.mjs';
 
@@ -89,7 +90,7 @@ export async function startActionApi({ socketPath, service, logger }) {
 export async function stopActionApi(server) {
   if (!server) return;
   const socketPath = server.address();
-  await new Promise((resolve) => server.close(resolve));
+  await closeServer(server, 2_000);
   if (typeof socketPath === 'string' && !isNamedPipe(socketPath)) fs.rmSync(socketPath, { force: true });
 }
 

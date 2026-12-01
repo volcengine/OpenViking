@@ -177,6 +177,20 @@ export async function pm2Processes({ pm2Bin, execFileImpl, pm2Env }) {
   return parseJlist(result?.stdout);
 }
 
+const PM2_DEFAULT_KILL_TIMEOUT_MS = 30_000;
+const PM2_STOP_MARGIN_MS = 30_000;
+
+// `pm2 delete` and `pm2 stop` return only after the app stopped, and pm2 bounds
+// that wait by the app's own kill_timeout. A client timeout equal to that bound
+// fires the moment pm2 starts its SIGKILL branch, so a slow stop is reported as
+// a failed command. Wait past the app's whole window, plus the same margin the
+// CLI uses.
+export function pm2DeleteTimeout(processInfo) {
+  const killTimeout = Number(processInfo?.pm2_env?.kill_timeout);
+  const base = Number.isFinite(killTimeout) && killTimeout > 0 ? killTimeout : PM2_DEFAULT_KILL_TIMEOUT_MS;
+  return base + PM2_STOP_MARGIN_MS;
+}
+
 // The Web never sees Ark credentials, even when an older release's ecosystem
 // file would pass them through.
 export function appControlEnv(app, pm2Env) {

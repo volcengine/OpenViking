@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { getConfig, publicConfig } from './config.mjs';
 import { createLogger } from './logger.mjs';
 import { PersonalAgentDaemon } from './daemon.mjs';
+import { createSignalHandler } from './signal-shutdown.mjs';
 
 const require = createRequire(import.meta.url);
 const {
@@ -40,16 +41,11 @@ if (deployment.ignoredFields.length > 0) {
   logger.warn('config_fields_ignored', { fields: deployment.ignoredFields, manifest: deployment.manifestPath });
 }
 const daemon = new PersonalAgentDaemon(config, logger);
-let signalHandled = false;
-
-async function handleSignal(signal) {
-  if (signalHandled) return;
-  signalHandled = true;
-  const forceTimer = setTimeout(() => process.exit(1), config.shutdownTimeoutMs + 2_000);
-  forceTimer.unref();
-  await daemon.shutdown(signal, 0);
-  clearTimeout(forceTimer);
-}
+const handleSignal = createSignalHandler({
+  daemon,
+  shutdownTimeoutMs: config.shutdownTimeoutMs,
+  logger,
+});
 
 onShutdown(handleSignal);
 

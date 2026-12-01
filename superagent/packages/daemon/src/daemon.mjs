@@ -31,6 +31,7 @@ import { startHttpApi } from './http-api.mjs';
 import { InstanceLock } from './lock.mjs';
 import { pruneLarkMedia } from './lark-media.mjs';
 import { safeChatLookupError, safeError } from './logger.mjs';
+import { closeServer } from './close-server.mjs';
 import { approvalNote } from './actions/approval.mjs';
 import { CARD_BUSY, CARD_TOO_OLD, editCard, resolveCardAction, settledChoiceCard } from './card-messages.mjs';
 import { LARK_MESSAGE_EVENT_KINDS, resolveLarkMessageEvent } from './lark-message-events.mjs';
@@ -822,10 +823,7 @@ export class PersonalAgentDaemon {
       try { await this.connectors?.stop(); } catch (error) { this.logger.warn('connector_stop_failed', { error }); }
       try { await this.registry.stopAll(Math.min(3_000, this.config.shutdownTimeoutMs)); } catch {}
       if (this.httpServer) {
-        await Promise.race([
-          new Promise((resolve) => this.httpServer.close(resolve)),
-          delay(2_000),
-        ]);
+        await closeServer(this.httpServer, 2_000);
       }
       this.recordSystemActivity('system.stopped', {
         summary: '本次守护进程运行已结束',
