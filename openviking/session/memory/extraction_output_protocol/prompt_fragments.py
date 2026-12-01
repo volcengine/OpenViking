@@ -36,22 +36,7 @@ PYTHON_COMMIT_RULE = (
     "If there are no changes, return only sdk.commit()."
 )
 PYTHON_METHODS_HEADER = ("", "Available write methods for this extraction:")
-ENTITY_CATEGORY_SELECTION_GUIDANCE = (
-    "Name every new card's category for the contents a reader would look up. For an activity, "
-    "name the specific action or practice. For a change or condition, name what it affects. "
-    "For definitions and facts, name the specific term or attribute they explain. For a general "
-    "entity profile, use its concrete type or role. Someone who sees only the category name "
-    "should be able to predict this card's primary use. Keep the new specific name if the "
-    "existing name is wider or answers a different question. One conversation may produce "
-    "more than one category. Use the available names to file new cards. Reserve listing files "
-    "for existing directories you are considering merging."
-)
 DIRECTORY_CATEGORY_RULES = (
-    "- Choose a category independently for each new card based on its primary contents. "
-    "Name the activity, affected subject, specific term, or concrete type the card covers. "
-    "Reuse an exact existing name when the scopes match, including across languages. If an "
-    "existing name is wider, choose a narrower reusable name. Update the same existing entity "
-    "in its current category.",
     "- Decide which sibling directories to merge from their names alone, before listing their "
     "files. Merge names that denote the same category at the same level of detail, such as "
     "synonyms, translations, or abbreviations. Keep different scopes or purposes separate. "
@@ -64,7 +49,7 @@ DIRECTORY_CATEGORY_RULES = (
     "same-name cards in place when their identities differ or are uncertain.",
     "- Use the directory operation alone to move existing cards without filename collisions. "
     "It moves the files and sets their category. Apply separate content edits at the cards' "
-    "current paths. Use the surviving category for a new card only when it fits that scope.",
+    "current paths.",
     "- Keep the destination name if it describes the shared category. Otherwise, put one rename "
     "to an unused sibling after all merges into that destination. A language change alone does "
     "not warrant a rename.",
