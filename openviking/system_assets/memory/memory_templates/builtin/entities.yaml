@@ -31,10 +31,12 @@ fields:
   - name: category
     type: string
     description: |
-      A reusable category for the aspect the card covers, such as an activity, rule,
-      property, or relationship. For a general profile, use the entity's concrete
-      type or role. Use a name that tells readers where to find the same kind of
-      information. Keep a matching existing name exactly. Write new names in {{ language }}.
+      A reusable category that describes the card's primary contents.
+      Name the particular activity, the subject affected by a change or condition,
+      or the specific term or attribute the card explains. For general profiles
+      use the entity's concrete type or role. Use the same group for cards a reader
+      would expect to find together. Keep a matching existing name exactly.
+      Write new names in {{ language }}.
       {% if language == 'en' %}Use lowercase with underscores and at most 3 words for new names.{% else %}Keep new names concise and natural in {{ language }}.{% endif %}
     merge_op: replace
 

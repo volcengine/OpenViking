@@ -37,21 +37,21 @@ PYTHON_COMMIT_RULE = (
 )
 PYTHON_METHODS_HEADER = ("", "Available write methods for this extraction:")
 ENTITY_CATEGORY_SELECTION_GUIDANCE = (
-    "Name each new card's category for the part of the subject it actually describes. "
-    "If the card covers a specific activity, rule, property, or relationship, choose a "
-    "reusable group that names that aspect. If it profiles the entity as a whole, use its "
-    "concrete kind or role. A reader should be able to tell from the category name where "
-    "to find this kind of information. Reuse an existing name when it describes the same "
-    "scope. Choose a more specific group if the existing names only match the broad topic. "
-    "One conversation may produce more than one category. Use the available names to file "
-    "new cards. Reserve listing files for existing directories you are considering merging."
+    "Name every new card's category for the contents a reader would look up. For an activity, "
+    "name the specific action or practice. For a change or condition, name what it affects. "
+    "For definitions and facts, name the specific term or attribute they explain. For a general "
+    "entity profile, use its concrete type or role. Someone who sees only the category name "
+    "should be able to predict this card's primary use. Keep the new specific name if the "
+    "existing name is wider or answers a different question. One conversation may produce "
+    "more than one category. Use the available names to file new cards. Reserve listing files "
+    "for existing directories you are considering merging."
 )
 DIRECTORY_CATEGORY_RULES = (
-    "- Choose a reusable category independently for each new card. Name the specific "
-    "aspect the card covers, or its concrete entity type if it gives a general profile. "
-    "Reuse an exact existing name when the scopes match, including across languages. "
-    "Choose a more specific group when the existing names only match the broad topic. "
-    "Update the same existing entity in its current category.",
+    "- Choose a category independently for each new card based on its primary contents. "
+    "Name the activity, affected subject, specific term, or concrete type the card covers. "
+    "Reuse an exact existing name when the scopes match, including across languages. If an "
+    "existing name is wider, choose a narrower reusable name. Update the same existing entity "
+    "in its current category.",
     "- Merge sibling directories only when their cards show the same practical purpose and "
     "scope, such as aliases or an accidental split of one category. A shared topic, a few "
     "similar cards, or a broader label is insufficient. Keep both directories when each "
