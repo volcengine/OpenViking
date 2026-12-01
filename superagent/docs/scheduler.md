@@ -277,6 +277,7 @@ pull request, a document), and it takes only what is about that result:
 | `task_route` | Lines for a task: `owner` (something on the result it works toward or delivered; for an ended task, a new round) or `context` (background for a task at work). Refused for a stopped task, and `context` for an ended one. |
 | `task_stop` | Stops a task and its worker; only when the requester or the owner asks. |
 | `task_list` | The working set (every live task but the dormant ones, named in one line, and the 32 most recently ended), one task in detail, the tasks one person asked for (`for_event`), or a search over titles, dormant tasks included. Each line says how long a task has been working and whether its latest result was sent (how long ago, as which message). |
+| `task_artifact_list` | Retained files for one task, paged across the rounds accessible from the request named by `decision_id`. |
 
 Routing an input to a task records it as decided (`decisions`, `silent`), so the
 turn-end check does not ask again; the relayed result records the delivery over
@@ -359,7 +360,8 @@ how a reply reads there (the origin connector's lines marked
 follows, the requester's earlier tasks in that chat (in a direct chat, all of
 theirs), and its directory. Its Core tools are `task_check` (lines routed to it
 since it last looked), `task_report`, `task_list` (only what its requester asked
-for, scoped like that list) and the reads (chat and thread history, search,
+for, scoped like that list), `task_artifact_list`, `task_artifact_restore`,
+and the reads (chat and thread history, search,
 media, mail, OpenViking reads); never a delivery, a decision, a timer or a
 memory write. Its authority token is valid for its turn only.
 
@@ -533,6 +535,36 @@ makes it live again in that step's sense: what was already moved away is gone
 it was being measured waits for the next sweep. `/tasks` shows how much the
 task directories took at the last sweep. Claude Code, Codex and TraeX keep
 their own session files in their homes; those are not swept.
+
+### Retained task files
+
+Workers can retain deliverable files with `task_report.retain_files`. Pass a
+list of nonempty regular files relative to the task directory, up to 20 MiB
+total per report. Use a report that can be relayed (`done`, `needs_user`,
+`blocked`, or `failed`). `artifacts` still records links, branch names, and
+paths. Every retained copy has its own ID, even if another report retained a
+file with the same name. The report and its file index commit together.
+
+The daemon keeps the copies under `<dataDir>/task-artifacts/` and the index in
+the instance SQLite database. Retention lasts 30 days from publication and
+survives task directory cleanup and daemon restarts. Each instance allows
+1 GiB of retained copies, independently of the task directory budget. A report
+that would exceed this limit fails and can be retried after the sweep frees
+expired space. The same sweep removes expired copies and files left without
+an index by an interrupted publication.
+
+The requester can access the files of each round they asked for on the same
+Connector instance, in the same chat and thread. The router uses
+`task_artifact_list({task_id, decision_id})` with the authenticated request
+event. Pass the returned `next_cursor` as `cursor` for the next page. Resend
+a version with `artifact_id` as the sole body of `send_message` or
+`reply_message` and use the new request as `decision_id`. The ordinary
+report flow settles task reports separately.
+
+A worker uses its current round to list and restore versions.
+`task_artifact_restore({artifact_id})` returns a relative path in a new
+subdirectory of the current task. The list shows indexed versions until
+expiry. An expired or missing copy is unavailable for delivery or restore.
 
 ### What the router sees
 

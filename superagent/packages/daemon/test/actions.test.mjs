@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -40,22 +41,30 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'actions-'));
   const workspace = path.join(directory, 'workspace');
   fs.mkdirSync(workspace);
-  const store = new Store(path.join(directory, 'state.sqlite3'), logger);
-  store.initializeCognition('codex', TOKEN);
   const connectors = given ?? fakeConnectors({ ids, run, owners });
   const logs = [];
   const record = (level) => (message, fields = {}) => logs.push({ level, message, ...fields });
-  const service = new ActionService({
-    config: { workspace, tempDir: path.join(directory, 'tmp'), maxReplyChars: 1_000, channel, profile,
-      larkMessageAccess, serverFence, ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
-      ...(scheduler !== undefined ? { scheduler } : {}) },
-    store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, onNoProgress,
-    logger: { debug() {}, info: record('info'), warn: record('warn'), error: record('error'), child() { return this; } },
-  });
-  t.after(() => { store.close(); fs.rmSync(directory, { recursive: true, force: true }); });
-  const call = (tool, input, authority = TOKEN) => service.call(tool, input, { authority });
-  const inbound = (fields) => store.ingest(chatEvent({ chatType: 'group', ...fields })).inbound;
-  return { directory, workspace, store, connectors, service, call, inbound, logs };
+  function open() {
+    const store = new Store(path.join(directory, 'state.sqlite3'), logger);
+    store.initializeCognition('codex', TOKEN);
+    const service = new ActionService({
+      config: { workspace, tempDir: path.join(directory, 'tmp'), maxReplyChars: 1_000, channel, profile,
+        larkMessageAccess, serverFence, ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
+        ...(scheduler !== undefined ? { scheduler } : {}) },
+      store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, onNoProgress,
+      logger: { debug() {}, info: record('info'), warn: record('warn'), error: record('error'), child() { return this; } },
+    });
+    const call = (tool, input, authority = TOKEN) => service.call(tool, input, { authority });
+    const inbound = (fields) => store.ingest(chatEvent({ chatType: 'group', ...fields })).inbound;
+    return { directory, workspace, store, connectors, service, call, inbound, logs };
+  }
+  let current = open();
+  t.after(() => { current.store.close(); fs.rmSync(directory, { recursive: true, force: true }); });
+  return { ...current, restart() {
+    current.store.close();
+    current = open();
+    return current;
+  } };
 }
 
 describe('agent tools', () => {
@@ -1948,7 +1957,7 @@ describe('inbox scheduler', () => {
 });
 
 describe('workers scheduler', () => {
-  function attachTasks(service, store, workspace, runtime = 'pi') {
+  function attachTasks(service, store, workspace, runtime = 'pi', { now, ...limits } = {}) {
     const turns = [];
     const executor = {
       start({ task, prompt, authority }) {
@@ -1960,7 +1969,8 @@ describe('workers scheduler', () => {
       },
     };
     const inbox = new MessageInbox({ db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
-    const tasks = new TaskManager({ db: store.db, config: { workspace }, executor, inbox, lineFor: (row) => `line ${row.seq}` });
+    const tasks = new TaskManager({ db: store.db, config: { workspace, dataDir: path.dirname(workspace), ...limits },
+      executor, inbox, now, lineFor: (row) => `line ${row.seq}` });
     service.attachTasks(tasks, { runtime: () => runtime, supports: (id) => ['pi', 'codex', 'traex', 'claude'].includes(id) });
     return { tasks, turns };
   }
@@ -1971,15 +1981,229 @@ describe('workers scheduler', () => {
     const { service, store, workspace } = setup(t, { scheduler: 'workers' });
     const router = service.tools().map((tool) => tool.name);
     assert.deepEqual(router.filter((name) => name.startsWith('task_') || name === 'message_check'),
-      ['message_check', 'task_create', 'task_route', 'task_stop', 'task_list']);
+      ['message_check', 'task_create', 'task_route', 'task_stop', 'task_list', 'task_artifact_list']);
     const { tasks, turns } = attachTasks(service, store, workspace);
     tasks.create({ rows: [store.ingest(chatEvent({ messageId: 'om_workerTool1234', chatType: 'group' })).inbound]
       .map((inbound) => store.db.prepare('SELECT * FROM connector_events WHERE seq = ?').get(inbound.seq)), title: 'x', runtime: 'pi' });
     const worker = service.tools({ authority: turns[0].authority }).map((tool) => tool.name);
     assert.ok(worker.includes('task_report') && worker.includes('task_check') && worker.includes('list_chat_messages'));
+    assert.ok(worker.includes('task_artifact_list') && worker.includes('task_artifact_restore'));
+    assert.ok(!router.includes('task_artifact_restore'));
     for (const name of ['send_message', 'reply_message', 'react_to_message', 'notify_owner', 'stay_silent', 'message_check', 'task_create', 'create_timer']) {
       assert.ok(!worker.includes(name), name);
     }
+  });
+
+  for (const cleanup of ['age', 'budget']) {
+    it(`lists, resends and restores both retained versions after ${cleanup} cleanup and a restart`, async (t) => {
+      const hashes = [];
+      const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+      const initial = setup(t, { scheduler: 'workers', run: (_connector, _action, { content }) => {
+        assert.equal(content.name, 'report.pdf');
+        hashes.push(hash(fs.readFileSync(content.path)));
+        return { message_id: `om_artifactSent${hashes.length}` };
+      } });
+      const threadId = cleanup === 'budget' ? 'omt_artifacts' : null;
+      const event = (fixture, messageId) => fixture.inbound({ messageId, threadId }).eventId;
+      const row = (fixture, id) => fixture.store.acceptedEvents(id)[0];
+      const tick = () => new Promise((resolve) => setImmediate(resolve));
+      const day = 86_400_000;
+      let time = 100 * day;
+      const config = { now: () => time,
+        ...(cleanup === 'budget' ? { taskDirBudgetGb: 1 / 1024 ** 3 } : {}) };
+      const first = attachTasks(initial.service, initial.store, initial.workspace, 'pi', config);
+      const firstRequest = event(initial, 'om_publishFirst');
+      const task = first.tasks.create({ rows: [row(initial, firstRequest)], title: 'Reports', runtime: 'pi' });
+      const versions = ['first PDF bytes', 'second PDF bytes'];
+      const ids = [];
+      for (const [index, bytes] of versions.entries()) {
+        if (index) first.tasks.route(task.id, [row(initial, event(initial, 'om_publishSecond'))], 'owner');
+        fs.writeFileSync(path.join(task.workdir, 'report.pdf'), bytes);
+        const worker = first.turns[index];
+        const response = await initial.call('task_report', { state: 'done', retain_files: ['report.pdf'] }, worker.authority);
+        ids.push(response.data.artifact_ids[0]);
+        if (!index && !threadId) {
+          await assert.rejects(initial.call('send_message', { chat_id: 'oc-chat', decision_id: firstRequest, artifact_id: ids[0] }),
+            { code: 'artifact_unavailable' });
+        }
+        worker.finish({ text: '' });
+        await tick();
+      }
+      if (cleanup === 'age') time += 14 * day;
+      assert.deepEqual((await first.tasks.sweepDirs()).removed, [task.id]);
+      assert.equal(fs.existsSync(task.workdir), false);
+      await first.tasks.shutdown();
+      const restarted = initial.restart();
+      const { tasks, turns } = attachTasks(restarted.service, restarted.store, restarted.workspace, 'pi', config);
+      const newRequest = event(restarted, 'om_resendAndContinue');
+      await assert.rejects(restarted.call('task_artifact_list', { task_id: task.id }), { code: 'invalid_input', message: /decision_id is required/ });
+      const search = { task_id: task.id, decision_id: newRequest, limit: 1 };
+      const newest = (await restarted.call('task_artifact_list', search)).data;
+      const oldest = (await restarted.call('task_artifact_list', { ...search, cursor: newest.next_cursor })).data;
+      const [firstCopy] = oldest.artifacts;
+      const [secondCopy] = newest.artifacts;
+      assert.deepEqual([firstCopy.id, secondCopy.id], ids);
+      assert.deepEqual([firstCopy.round, secondCopy.round], [1, 2]);
+      assert.deepEqual([firstCopy.report_id, secondCopy.report_id], tasks.detail(task.id).reports.map(({ id }) => id));
+      assert.equal(oldest.next_cursor, null);
+
+      tasks.route(task.id, [row(restarted, newRequest)], 'owner');
+      const { authority, finish } = turns[0];
+      for (const [index, id] of ids.entries()) {
+        const restored = (await restarted.call('task_artifact_restore', { artifact_id: id }, authority)).data.path;
+        assert.match(restored, /^artifact-[^/]+\/report\.pdf$/);
+        assert.equal(hash(fs.readFileSync(path.join(task.workdir, restored))), hash(versions[index]));
+      }
+      await restarted.call('task_report', { state: 'done', draft: 'Continued from the first version.' }, authority);
+      finish({ text: '' });
+      await tick();
+      assert.ok(tasks.detail(task.id).reports.at(-1).inbox_id);
+      const delivery = threadId
+        ? { tool: 'reply_message', target: { message_id: 'om_resendAndContinue', reply_in_thread: true } }
+        : { tool: 'send_message', target: { chat_id: 'oc-chat' } };
+      const send = { ...delivery.target, decision_id: newRequest, artifact_id: ids[0] };
+      await assert.rejects(restarted.call(delivery.tool, { ...send, markdown: 'second body' }),
+        { code: 'invalid_content', message: /exactly one/ });
+      await restarted.call(delivery.tool, send);
+      assert.equal((await restarted.call(delivery.tool, send)).data.duplicate, true);
+      assert.deepEqual(hashes, [hash(versions[0])]);
+      assert.equal(tasks.detail(task.id).reports.at(-1).settled_at_ms, null);
+      const laterRequest = event(restarted, 'om_resendSecond');
+      await restarted.call(delivery.tool, {
+        ...send, decision_id: laterRequest, artifact_id: ids[1],
+        ...(threadId ? { message_id: 'om_resendSecond' } : {}),
+      });
+      assert.deepEqual(hashes, versions.map(hash));
+      assert.ok(restarted.connectors.calls.every(({ input }) => !fs.existsSync(input.content.path)));
+    });
+  }
+
+  it('rejects unauthorized artifact reads, delivery destinations and worker authorities', async (t) => {
+    const { call, service, store, workspace, inbound, connectors, directory } = setup(t, {
+      scheduler: 'workers', ids: ['lark', 'lark-other'],
+    });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const request = (messageId, overrides) => store.acceptedEvents(inbound({
+      messageId, threadId: 'omt_original', senderId: 'ou_alice', ...overrides,
+    }).eventId)[0];
+    const origin = request('om_original');
+    const task = tasks.create({ rows: [origin], title: 'Report', runtime: 'pi' });
+    fs.writeFileSync(path.join(task.workdir, 'report.pdf'), 'first');
+    const firstWorker = turns[0];
+    const { data: { artifact_ids: [id] } } = await call('task_report', {
+      state: 'done', retain_files: ['report.pdf'],
+    }, firstWorker.authority);
+    firstWorker.finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    await assert.rejects(call('task_artifact_restore', { artifact_id: id }, firstWorker.authority), { code: 'unknown_tool' });
+    await assert.rejects(call('task_artifact_list', { task_id: task.id }, firstWorker.authority), { code: 'authority_revoked' });
+
+    const bob = request('om_bob', { senderId: 'ou_bob' });
+    tasks.route(task.id, [bob], 'owner', { requester: 'Bob' });
+    const secondWorker = turns[1];
+    fs.writeFileSync(path.join(task.workdir, 'report.pdf'), 'second');
+    const { data: { artifact_ids: [bobsId] } } = await call('task_report', {
+      state: 'done', retain_files: ['report.pdf'],
+    }, secondWorker.authority);
+    const unavailable = { code: 'artifact_unavailable', message: 'Task artifact is unavailable. No action was taken.' };
+    await assert.rejects(call('task_artifact_restore', { artifact_id: id }, secondWorker.authority), unavailable);
+    await assert.rejects(call('task_artifact_restore', { artifact_id: randomUUID() }, secondWorker.authority), unavailable);
+    await assert.rejects(call('task_artifact_restore', { artifact_id: 'unknown-artifact' }, secondWorker.authority), unavailable);
+    assert.deepEqual(fs.readdirSync(task.workdir), ['report.pdf']);
+    assert.deepEqual((await call('task_artifact_list', { task_id: task.id }, secondWorker.authority)).data.artifacts.map((item) => item.id), [bobsId]);
+    const anotherChat = request('om_otherChat', { chatId: 'oc-other' });
+    const anotherThread = request('om_otherThread', { threadId: 'omt_other' });
+    const anotherInstance = request('om_otherInstance', { connectorInstance: 'lark-other' });
+    for (const decision of [bob, anotherChat, anotherThread, anotherInstance]) {
+      const decisionInput = { decision_id: decision.event_id, decision_instance: decision.connector_instance };
+      const listed = await call('task_artifact_list', { task_id: task.id, ...decisionInput });
+      assert.deepEqual(listed.data.artifacts.map((item) => item.id), decision === bob ? [bobsId] : []);
+      const reply = { ...decisionInput, message_id: decision.message_id, reply_in_thread: true };
+      await assert.rejects(call('reply_message', { ...reply, artifact_id: id }), unavailable);
+      await assert.rejects(call('reply_message', { ...reply, artifact_id: randomUUID() }), unavailable);
+    }
+    const alice = request('om_alice');
+    assert.deepEqual((await call('task_artifact_list', { task_id: task.id, decision_id: alice.event_id })).data.artifacts.map((item) => item.id), [id]);
+    for (const [target, inThread] of [[anotherChat, true], [anotherThread, true], [alice, false]]) {
+      await assert.rejects(call('reply_message', {
+        decision_id: alice.event_id, message_id: target.message_id, artifact_id: id, reply_in_thread: inThread,
+      }), { code: 'artifact_destination' });
+    }
+    assert.equal(connectors.calls.length, 0);
+    assert.equal(fs.existsSync(path.join(directory, 'tmp', 'outbox')), false);
+    tasks.stop(task.id);
+    await assert.rejects(call('task_report', { state: 'done', retain_files: ['report.pdf'] }, secondWorker.authority),
+      { code: 'invalid_input', message: /must be running/ });
+  });
+
+  it('rolls back partial artifact publications and allows a later retry', async (t) => {
+    const { call, service, store, workspace, inbound, directory } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const origin = inbound({ messageId: 'om_artifactRollback' });
+    const task = tasks.create({ rows: store.acceptedEvents(origin.eventId), title: 'Files', runtime: 'pi' });
+    const { authority } = turns[0];
+    const retained = path.join(directory, 'task-artifacts');
+    for (const name of ['first.txt', 'second.txt']) fs.writeFileSync(path.join(task.workdir, name), name);
+    const submit = (retain_files, state = 'done') => call('task_report', { state, draft: 'new draft', retain_files }, authority);
+    const nothingPublished = async () => {
+      assert.equal(tasks.detail(task.id).reports.length, 0);
+      assert.equal(tasks.get(task.id).draft, '');
+      assert.deepEqual((await call('task_artifact_list', { task_id: task.id }, authority)).data.artifacts, []);
+      assert.deepEqual(fs.existsSync(retained) ? fs.readdirSync(retained) : [], []);
+    };
+    for (const state of ['progress', 'dropped']) {
+      await assert.rejects(submit(['first.txt'], state), { code: 'invalid_input', message: /retain_files/ });
+    }
+    await assert.rejects(submit(['first.txt', '../outside.txt']), { code: 'artifact_publish_failed', message: /Retry task_report/ });
+    await nothingPublished();
+    const writeFile = fs.writeFileSync;
+    let writes = 0;
+    const mock = t.mock.method(fs, 'writeFileSync', (file, ...args) => {
+      if (typeof file === 'number' && ++writes === 2) throw new Error('injected disk failure');
+      return writeFile(file, ...args);
+    });
+    await assert.rejects(submit(['first.txt', 'second.txt']), { code: 'artifact_publish_failed', message: /Retry task_report/ });
+    mock.mock.restore();
+    await nothingPublished();
+    store.db.exec(`CREATE TRIGGER fail_artifact BEFORE INSERT ON task_artifacts WHEN NEW.name = 'second.txt'
+      BEGIN SELECT RAISE(ROLLBACK, 'injected SQLite failure'); END;`);
+    await assert.rejects(submit(['first.txt', 'second.txt']), { code: 'artifact_publish_failed', message: /Retry task_report/ });
+    await nothingPublished();
+    store.db.exec('DROP TRIGGER fail_artifact');
+    store.db.exec(`CREATE TABLE deferred_artifact_check (
+      report_id INTEGER REFERENCES task_reports(id) DEFERRABLE INITIALLY DEFERRED);
+      CREATE TRIGGER fail_artifact_commit AFTER INSERT ON task_artifacts
+      BEGIN INSERT INTO deferred_artifact_check VALUES (-1); END;`);
+    await assert.rejects(submit(['first.txt', 'second.txt']), { code: 'artifact_publish_failed', message: /Retry task_report/ });
+    await nothingPublished();
+    store.db.exec('DROP TRIGGER fail_artifact_commit');
+    assert.equal((await submit(['first.txt', 'second.txt'])).data.artifact_ids.length, 2);
+    assert.equal(tasks.detail(task.id).reports.length, 1);
+  });
+
+  it('keeps a retained copy after Connector rejection and treats a missing copy as unavailable', async (t) => {
+    const { call, service, store, workspace, inbound, directory, connectors } = setup(t, {
+      scheduler: 'workers', run: async () => { throw new Error('injected Connector rejection'); },
+    });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const origin = inbound({ messageId: 'om_makeFile' });
+    const task = tasks.create({ rows: store.acceptedEvents(origin.eventId), title: 'Files', runtime: 'pi' });
+    fs.writeFileSync(path.join(task.workdir, 'report.pdf'), 'retained bytes');
+    const { authority } = turns[0];
+    const { data: { artifact_ids: [id] } } = await call('task_report', { state: 'done', retain_files: ['report.pdf'] }, authority);
+    const request = inbound({ messageId: 'om_resendFile' });
+    const send = { chat_id: 'oc-chat', decision_id: request.eventId, artifact_id: id };
+    await assert.rejects(call('send_message', send), /injected Connector rejection/);
+    const [attempt] = connectors.calls;
+    assert.equal(fs.existsSync(attempt.input.content.path), false);
+    const restored = await call('task_artifact_restore', { artifact_id: id }, authority);
+    assert.equal(fs.readFileSync(path.join(task.workdir, restored.data.path), 'utf8'), 'retained bytes');
+
+    fs.unlinkSync(path.join(directory, 'task-artifacts', id));
+    const unavailable = { code: 'artifact_unavailable', message: 'Task artifact is unavailable. No action was taken.' };
+    await assert.rejects(call('send_message', send), unavailable);
+    await assert.rejects(call('task_artifact_restore', { artifact_id: id }, authority), unavailable);
+    assert.equal(connectors.calls.length, 1);
   });
 
   it('a worker reports and reads under its own authority, and can deliver nothing', async (t) => {
@@ -1992,6 +2216,8 @@ describe('workers scheduler', () => {
     const reported = await call('task_report', { state: 'done', draft: 'answer', artifacts: ['https://x/pr/1'] }, token);
     assert.match(reported.text, /^Recorded\. End your turn now/);
     assert.equal(tasks.get('t1').draft, 'answer');
+    assert.match((await call('task_list', { task_id: 't1' }, token)).text, /https:\/\/x\/pr\/1/);
+    assert.deepEqual((await call('task_artifact_list', { task_id: 't1' }, token)).data.artifacts, []);
     await assert.rejects(call('send_message', { chat_id: 'oc-chat', markdown: 'hi', decision_id: 'message:om_workerAuth1234' }, token),
       (error) => error.code === 'unknown_tool');
     await assert.rejects(call('task_report', { state: 'done' }), (error) => error.code === 'unknown_tool', 'not for the router');

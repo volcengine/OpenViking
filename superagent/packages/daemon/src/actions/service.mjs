@@ -53,6 +53,8 @@ const HANDLERS = {
   task_list: 'taskList',
   task_check: 'taskCheck',
   task_report: 'taskReport',
+  task_artifact_list: 'taskArtifactList',
+  task_artifact_restore: 'taskArtifactRestore',
   task_handback: 'taskHandback',
   list_chats: 'listChats',
   list_chat_members: 'listChatMembers',
@@ -83,6 +85,7 @@ const HANDLERS = {
 // the router is the only outlet.
 const WORKER_TOOLS = new Set([
   'task_check', 'task_report', 'task_handback', 'task_list', 'list_chats', 'list_chat_members', 'list_chat_messages', 'search_messages',
+  'task_artifact_list', 'task_artifact_restore',
   'list_thread_messages', 'get_message_media', 'read_email', 'read_meeting_note', 'read_openviking_session_context',
   'get_time', 'openviking_find', 'openviking_search', 'openviking_read', 'openviking_list',
 ]);
@@ -96,6 +99,10 @@ const SETTLING = new Set(['send_message', 'notify_owner', 'reply_message', 'stay
 // into a log or an activity.
 function blocked(code, message, detail = null) {
   return Object.assign(new Error(message), { code, ...(detail ? { detail } : {}) });
+}
+
+function unavailableArtifact() {
+  return blocked('artifact_unavailable', `Task artifact is unavailable. ${NO_ACTION}`);
 }
 
 // Tools whose success changes something (a delivery, a decision, a timer), as
@@ -347,18 +354,50 @@ export class ActionService {
   }
 
   async taskReport(input, caller) {
+    let report;
     try {
-      this.requireTasks().report(caller.task, {
+      report = this.requireTasks().report(caller.task, {
         state: input.state, summary: input.summary ?? '', draft: input.draft ?? '', question: input.question ?? '', artifacts: input.artifacts ?? [],
+        retainFiles: input.retain_files,
       });
     } catch (error) {
+      if (error.code === 'artifact_publish_failed') throw error;
       throw blocked('invalid_input', `${error.message}. ${NO_ACTION}`);
     }
+    const ids = report.artifactIds;
+    const text = input.state === 'progress' ? 'Recorded. Keep working; finish with a final report.'
+      : 'Recorded. End your turn now: the agent relays your report.';
     return {
-      text: input.state === 'progress' ? 'Recorded. Keep working; finish with a final report.'
-        : 'Recorded. End your turn now: the agent relays your report.',
-      data: { state: input.state },
+      text: ids.length ? `${text} Retained artifact IDs: ${ids.join(', ')}.` : text,
+      data: { state: input.state, ...(ids.length ? { artifact_ids: ids } : {}) },
     };
+  }
+
+  async taskArtifactList(input, caller) {
+    const tasks = this.requireTasks();
+    if (caller.task && (input.decision_id !== undefined || input.decision_instance !== undefined)) {
+      throw blocked('invalid_input', 'A worker lists artifacts under its current round; omit the decision fields.');
+    }
+    if (!caller.task && input.decision_id === undefined) {
+      throw blocked('invalid_input', 'decision_id is required for the router to list task artifacts.');
+    }
+    const event = caller.task ? undefined : this.resolveDecision(input, caller, 'Artifact listing blocked');
+    const data = tasks.listArtifacts(input.task_id, { event, authority: caller.authority, limit: input.limit, cursor: input.cursor });
+    const lines = data.artifacts.map(({ id, round, report_id, name, size_bytes }) =>
+      `${id} round=${round} report=${report_id} name=${JSON.stringify(name)} (${size_bytes} bytes)`);
+    if (data.next_cursor !== null) lines.push(`More results: cursor=${data.next_cursor}`);
+    return { text: lines.join('\n') || 'No retained artifacts available for this task.', data };
+  }
+
+  async taskArtifactRestore(input, caller) {
+    let relative;
+    try {
+      relative = this.requireTasks().restoreArtifact(input.artifact_id, caller.authority);
+    } catch {
+      throw blocked('artifact_restore_failed', `Could not copy the task artifact into the current task directory. Check the directory and retry. ${NO_ACTION}`);
+    }
+    if (!relative) throw unavailableArtifact();
+    return { text: `Restored to ${JSON.stringify(relative)} relative to your task directory.`, data: { path: relative } };
   }
 
   // message_check: the waiting inputs, oldest first, as the model's next input.
@@ -475,6 +514,9 @@ export class ActionService {
         }
       }
       const taskIds = Array.isArray(input.task_ids) ? [...new Set(input.task_ids)] : [];
+      if (input.artifact_id !== undefined && tool.action && (taskIds.length || input.response_to_id !== undefined)) {
+        throw blocked('invalid_input', `Use the new request as decision_id for artifact delivery and omit task_ids and response_to_id. ${NO_ACTION}`);
+      }
       if (taskIds.length && this.tasks && name !== 'stay_silent') {
         const working = this.tasks.working(taskIds);
         if (working.length) {
@@ -482,7 +524,7 @@ export class ActionService {
         }
       }
       let result = await this[HANDLERS[name]](input, caller);
-      if (this.tasks && SETTLING.has(name) && !trace.interim && !result.data?.dry_run) {
+      if (this.tasks && SETTLING.has(name) && input.artifact_id === undefined && !trace.interim && !result.data?.dry_run) {
         const settled = this.tasks.settleReports({ taskIds, seqs: [trace.decisionSeq, trace.responseSeq],
           by: name, outboxId: name === 'stay_silent' ? null : trace.outboxId ?? result.outbox_id ?? null });
         if (settled) trace.settledReports = settled;
@@ -955,7 +997,17 @@ export class ActionService {
     return true;
   }
 
-  async content(input, connector, action, { chatId, fence, caller, answerer = fence.sender_id }) {
+  deliveryArtifact(id, fence, { connector, chatId, threadId, inThread, conversation }) {
+    if (!fence.chat_id || connector !== fence.connector_instance || chatId !== fence.chat_id
+      || threadId !== fence.thread_id || inThread !== Boolean(fence.thread_id) || conversation !== fence.conv_key) {
+      throw blocked('artifact_destination', `Deliver the task artifact in the chat and thread of the new request. ${NO_ACTION}`);
+    }
+    const file = this.requireTasks().readArtifact(id, fence);
+    if (!file || file.originSeq == null || fence.seq <= file.originSeq) throw unavailableArtifact();
+    return file;
+  }
+
+  async content(input, connector, action, { chatId, fence, caller, answerer = fence.sender_id, artifactTarget }) {
     const spec = this.actionSpec(connector, action, chatId);
     if (!spec) throw blocked('unsupported', `${connector} cannot deliver this to chat_id=${chatId}. ${NO_ACTION}`);
     if (input.card_images !== undefined && (!spec.card_images || this.manifest(connector).name !== 'lark')) {
@@ -967,8 +1019,10 @@ export class ActionService {
         workspace: this.config.workspace,
         tempDir: this.config.tempDir,
         maxTextChars: Math.min(this.config.maxReplyChars, spec.max_text_chars ?? Infinity),
+        readArtifact: artifactTarget && ((id) => this.deliveryArtifact(id, fence, artifactTarget)),
       });
     } catch (error) {
+      if (['artifact_unavailable', 'artifact_destination'].includes(error.code)) throw error;
       throw blocked('invalid_content', error.message);
     }
     caller.trace.contentType = content.type;
@@ -1119,11 +1173,12 @@ export class ActionService {
     this.authorize(fence);
     this.authorizeTimerDelivery(fence, { connector, action: 'message.send', chatId: input.chat_id });
     // A plain send lands in the chat's main conversation.
-    const interim = this.interim(input, caller, fence, connector,
-      conversationKeyFor(connector, { tenant_id: fence.tenant_key, id: input.chat_id }), spec);
+    const conversation = conversationKeyFor(connector, { tenant_id: fence.tenant_key, id: input.chat_id });
+    const interim = this.interim(input, caller, fence, connector, conversation, spec);
     this.assertStaysInThread(fence, connector, input.chat_id);
     const responseTo = this.attribution(caller, input.response_to_id, fence);
-    const content = await this.content(input, connector, 'message.send', { chatId: input.chat_id, fence, caller });
+    const content = await this.content(input, connector, 'message.send', { chatId: input.chat_id, fence, caller,
+      artifactTarget: { connector, chatId: input.chat_id, threadId: null, inThread: false, conversation } });
     try {
       const result = await this.deliver({
         caller, connector, action: 'message.send',
@@ -1189,8 +1244,11 @@ export class ActionService {
     this.authorizeTimerDelivery(fence, { connector, action: 'message.reply', chatId });
     if (spec.approval) return this.proposeReply(input, caller, connector, fence);
     this.authorize(fence);
-    const responseTo = this.attribution(caller, input.response_to_id, fence, { connector, messageId: input.message_id });
-    const content = await this.content(input, connector, 'message.reply', { chatId, fence, caller });
+    const responseTo = this.attribution(caller, input.response_to_id, fence,
+      input.artifact_id === undefined ? { connector, messageId: input.message_id } : null);
+    const content = await this.content(input, connector, 'message.reply', { chatId, fence, caller,
+      artifactTarget: { connector, chatId: target?.chat_id, threadId: target?.thread_id, inThread, conversation: target?.conv_key },
+    });
     try {
       const result = await this.deliver({
         caller, connector, action: 'message.reply',

@@ -93,20 +93,23 @@ const TASK_IDS = {
   task_ids: { type: 'array', maxItems: 10, items: TASK_ID,
     description: 'The tasks whose [task report] this delivery relays or settles (task= values). Only for reports; leave it out otherwise.' },
 };
+const ARTIFACT = { type: 'string', minLength: 1, description: 'ID of one retained task file.' };
+const ARTIFACT_BODY = { artifact_id: { ...ARTIFACT,
+  description: 'Resend a retained file on the new request in its original chat/thread. Mutually exclusive with every other body. Omit task_ids and response_to_id.' } };
 
 export const TOOLS = [
   {
     name: 'send_message',
     action: 'message.send',
     title: 'Send a message to a chat',
-    description: 'Start one new bot message in a chat, outside any thread: exactly one of markdown, file_path, file_key, card, or choices. Use a full chat id from daemon-authenticated metadata or list_chats. Never answer a thread= message with it: reply to its msg= with reply_in_thread instead. choices returns immediately; the answer arrives later as authenticated card input. The decision must be a chat message; a non-chat event (email, calendar, issue, ...) can only notify_owner. One final delivery per decision, only when the user asked for it or a requested follow-up is due.',
+    description: 'Start one new bot message in a chat, outside any thread. Provide one message body. Use a full chat id from daemon-authenticated metadata or list_chats. Never answer a thread= message with it: reply to its msg= with reply_in_thread instead. choices returns immediately; the answer arrives later as authenticated card input. The decision must be a chat message; a non-chat event (email, calendar, issue, ...) can only notify_owner. One final delivery per decision, only when the user asked for it or a requested follow-up is due.',
     inputSchema: schema({
       source: SOURCE,
       chat_id: { type: 'string', pattern: ID, description: 'Full chat id (the chat= value). Never guess or shorten.' },
       ...CONTENT_PROPERTIES, ...MENTIONS,
       ...DECISION_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
     }, ['chat_id', 'decision_id']),
-    workersInput: TASK_IDS,
+    workersInput: { ...TASK_IDS, ...ARTIFACT_BODY },
     annotations: WRITE,
   },
   {
@@ -129,7 +132,7 @@ export const TOOLS = [
     name: 'reply_message',
     action: 'message.reply',
     title: 'Reply to a message',
-    description: 'Reply as the bot to one message with exactly one of markdown, file_path, file_key, card, or choices. Lark and Slack: set reply_in_thread to continue or start its thread (on Slack a reply to a message inside a thread always stays in it); for a card action, message_id is its card= id. A mail (source=email) is never answered directly: your markdown becomes a draft the owner confirms in their direct chat on the primary IM (a card on Lark, a numbered message elsewhere), and it is sent only if the owner confirms it there, possibly after editing it. One final delivery per decision, only when the user asked for it or a requested follow-up is due.',
+    description: 'Reply as the bot to one message with one message body. Lark and Slack: set reply_in_thread to continue or start its thread (on Slack a reply to a message inside a thread always stays in it); for a card action, message_id is its card= id. A mail (source=email) is never answered directly: your markdown becomes a draft the owner confirms in their direct chat on the primary IM (a card on Lark, a numbered message elsewhere), and it is sent only if the owner confirms it there, possibly after editing it. One final delivery per decision, only when the user asked for it or a requested follow-up is due.',
     inputSchema: schema({
       source: SOURCE,
       message_id: { type: 'string', pattern: ID, description: 'Full message id (msg= or card=) to reply to. Never guess or shorten.' },
@@ -137,7 +140,7 @@ export const TOOLS = [
       reply_in_thread: { type: 'boolean', default: false, description: 'Lark and Slack: reply inside the message thread. Set it on every reply to a message that has thread=.' },
       ...DECISION_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
     }, ['message_id', 'decision_id']),
-    workersInput: TASK_IDS,
+    workersInput: { ...TASK_IDS, ...ARTIFACT_BODY },
     annotations: WRITE,
   },
   {
@@ -249,7 +252,28 @@ export const TOOLS = [
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
-    // Only a worker's authority sees these two.
+    name: 'task_artifact_list',
+    router: true,
+    title: 'List retained task files',
+    description: 'List retained file IDs and metadata across the task rounds you may access, newest first. The router must pass the authenticated request as decision_id. A worker uses its current round and omits decision fields.',
+    inputSchema: schema({
+      task_id: TASK_ID,
+      decision_id: DECISION, decision_instance: DECISION_INSTANCE,
+      limit: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
+      cursor: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER, description: 'next_cursor from the previous page.' },
+    }, ['task_id']),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'task_artifact_restore',
+    worker: true,
+    title: 'Restore a retained task file',
+    description: 'Copy an authorized retained file by ID into a new subdirectory of your current task. Returns the path relative to your task directory.',
+    inputSchema: schema({ artifact_id: ARTIFACT }, ['artifact_id']),
+    annotations: { ...LOCAL_WRITE, idempotentHint: false },
+  },
+  {
+    // Only a worker's authority sees this.
     name: 'task_check',
     worker: true,
     title: 'Read new inputs for this task',
@@ -280,8 +304,10 @@ export const TOOLS = [
       question: { type: 'string', maxLength: 2_000, description: 'With needs_user: one concrete question for the requester.' },
       artifacts: { type: 'array', maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 300 },
         description: 'What you created or changed: pull request or issue URLs, branch names, file paths, document links.' },
+      retain_files: { type: 'array', items: { type: 'string', minLength: 1 },
+        description: 'Files to retain as deliverables on this report, relative to your task directory. Nonempty regular files, up to 20 MiB total. Use only with done, needs_user, blocked, or failed.' },
     }, ['state']),
-    annotations: LOCAL_WRITE,
+    annotations: { ...LOCAL_WRITE, idempotentHint: false },
   },
   {
     name: 'list_chats',

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { draftRules } from './conversation-policy.mjs';
 import { chatTag, metadataTag, oneLine } from './runtime-input.mjs';
 import { safeError } from './logger.mjs';
+import { TaskArtifacts } from './task-artifacts.mjs';
 import { emptyTrash, formatBytes, isDirectory, isDirectoryWithin, moveToTrash, scanDir, TRASH, unsavedWork } from './task-dirs.mjs';
 import { classifyWorkerFailure } from './worker-settings.mjs';
 import { recentTranscript, TRANSCRIPT_FORMATS } from './worker-transcript.mjs';
@@ -351,6 +352,7 @@ export class TaskManager {
       if (column === 'settled_at_ms') this.db.exec('UPDATE task_report_deliveries SET settled_at_ms = created_at_ms WHERE inbox_id IS NOT NULL');
     }
     this.db.exec(INDEXES);
+    this.artifacts = new TaskArtifacts({ db, dataDir: config.dataDir, now });
     this.endBlocked();
     // Tasks from before rounds had one: the request that created them.
     this.db.exec(`INSERT OR IGNORE INTO task_rounds(task_id, round, ${ORIGIN.join(', ')}, opened_at_ms, ended_at_ms, outcome)
@@ -395,7 +397,7 @@ export class TaskManager {
       this.db.exec('COMMIT');
       return result;
     } catch (error) {
-      this.db.exec('ROLLBACK');
+      if (this.db.isTransaction) this.db.exec('ROLLBACK');
       throw error;
     }
   }
@@ -1095,19 +1097,76 @@ export class TaskManager {
     });
   }
 
-  report(taskId, { state, summary = '', draft = '', question = '', artifacts = [] }) {
+  report(taskId, { state, summary = '', draft = '', question = '', artifacts = [], retainFiles }) {
     if (!REPORT_STATES.includes(state)) throw new Error(`state must be one of ${REPORT_STATES.join(', ')}`);
+    if (retainFiles !== undefined && ['progress', 'dropped'].includes(state)) {
+      throw new Error(`retain_files is unavailable for a ${state} report; use a deliverable report`);
+    }
     const task = this.get(taskId);
     if (!task) throw new Error(`no task ${taskId}`);
-    this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round)
-      VALUES (?, ?, ?, ?, ?, 1, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), this.now(), task.round ?? 1);
-    const known = JSON.parse(task.artifacts_json);
-    const merged = [...new Set([...known, ...artifacts.map((item) => clip(item, 300))])].slice(0, 50);
-    this.db.prepare(`UPDATE tasks SET summary = ?, question = ?, draft = ?, artifacts_json = ?, updated_at_ms = ? WHERE id = ?`)
-      .run(clip(summary || task.summary, 4_000), state === 'needs_user' ? clip(question, 2_000) : '',
-        clip(draft || task.draft, 20_000), JSON.stringify(merged), this.now(), taskId);
-    if (state !== 'progress') this.db.prepare('UPDATE task_input_claims SET reported = 1 WHERE task_id = ?').run(taskId);
-    return this.get(taskId);
+    if (retainFiles?.length && task.status !== 'running') throw new Error('The worker must be running to retain files');
+    const staged = [];
+    try {
+      return this.transaction(() => {
+        if (retainFiles?.length) {
+          if (!isDirectoryWithin(task.workdir, this.config.workspace)) throw new Error('The task directory is unavailable');
+          this.artifacts.stage(task.workdir, retainFiles, staged);
+        }
+        const time = this.now();
+        const { lastInsertRowid } = this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round)
+          VALUES (?, ?, ?, ?, ?, 1, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), time, task.round);
+        if (staged.length) this.artifacts.index(staged, task, lastInsertRowid, time);
+        const known = JSON.parse(task.artifacts_json);
+        const merged = [...new Set([...known, ...artifacts.map((item) => clip(item, 300))])].slice(0, 50);
+        this.db.prepare(`UPDATE tasks SET summary = ?, question = ?, draft = ?, artifacts_json = ?, updated_at_ms = ? WHERE id = ?`)
+          .run(clip(summary || task.summary, 4_000), state === 'needs_user' ? clip(question, 2_000) : '',
+            clip(draft || task.draft, 20_000), JSON.stringify(merged), time, taskId);
+        if (state !== 'progress') this.db.prepare('UPDATE task_input_claims SET reported = 1 WHERE task_id = ?').run(taskId);
+        return { ...this.get(taskId), artifactIds: staged.map(({ id }) => id) };
+      });
+    } catch (error) {
+      this.artifacts.discard(staged);
+      if (retainFiles === undefined) throw error;
+      this.logger?.warn('task_artifact_publish_failed', { task: taskId, error: safeError(error) });
+      const detail = error.code ? 'Check that the files exist and storage is writable.' : `${error.message}.`;
+      throw Object.assign(new Error(`Report was not recorded. ${detail} Retry task_report when ready.`), { code: 'artifact_publish_failed' });
+    }
+  }
+
+  artifactRounds(taskId, { sender_id: requester, chat_id: chat, scope_key: scope } = {}) {
+    if (!requester || !chat || !scope) return [];
+    // A chat's canonical scope includes the Connector instance, tenant,
+    // conversation and thread. The requester must also match this round.
+    return this.rounds(taskId).filter((round) => round.requester_id === requester && round.origin_scope === scope);
+  }
+
+  workerArtifactScope(task) {
+    if (!task || task.status !== 'running') return {};
+    const { requester_id, origin_chat, origin_scope } = this.roundOf(task);
+    return { sender_id: requester_id, chat_id: origin_chat, scope_key: origin_scope };
+  }
+
+  listArtifacts(taskId, { event, authority, limit = 20, cursor = null }) {
+    const scope = event ?? this.workerArtifactScope(this.get(this.workerFor(authority)));
+    const rounds = this.artifactRounds(taskId, scope);
+    return this.artifacts.list(taskId, rounds.map(({ round }) => round), { limit, cursor });
+  }
+
+  readArtifact(id, scope) {
+    const artifact = this.artifacts.get(id);
+    if (!artifact) return null;
+    const origin = this.artifactRounds(artifact.task_id, scope).find(({ round }) => round === artifact.round);
+    if (!origin) return null;
+    const file = this.artifacts.read(artifact);
+    return file ? { ...file, originSeq: origin.origin_seq } : null;
+  }
+
+  restoreArtifact(id, authority) {
+    const task = this.get(this.workerFor(authority));
+    const file = this.readArtifact(id, this.workerArtifactScope(task));
+    if (!file) return null;
+    if (!isDirectoryWithin(task.workdir, this.config.workspace)) throw new Error('The task directory is unavailable');
+    return this.artifacts.restore(task.workdir, file);
   }
 
   // ---- scheduling -----------------------------------------------------------
@@ -1698,6 +1757,13 @@ export class TaskManager {
   async sweepDirs() {
     if (this.sweeping) return this.sweeping;
     this.sweeping = (async () => {
+      let artifactError;
+      try {
+        artifactError = this.transaction(() => this.artifacts.sweep());
+      } catch (error) {
+        artifactError = error;
+      }
+      if (artifactError) this.logger?.warn('task_artifacts_sweep_failed', { error: safeError(artifactError) });
       const trashes = [path.join(this.config.workspace, 'tasks', TRASH),
         ...(this.config.dataDir ? [path.join(this.config.dataDir, 'workers', TRASH)] : [])];
       for (const trash of trashes) await emptyTrash(trash);

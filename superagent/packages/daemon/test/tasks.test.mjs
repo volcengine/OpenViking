@@ -3,6 +3,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -55,7 +56,7 @@ function setup(t, options = {}) {
   const publish = inbox.publish.bind(inbox);
   inbox.publish = (entry) => { relayed.push({ item: entry.item, meta: entry.meta }); publish(entry); };
   const tasks = new TaskManager({
-    db, config: { workspace }, executor, inbox,
+    db, config: { workspace, dataDir: path.join(workspace, 'data') }, executor, inbox,
     lineFor: (input) => `[chat=${input.chat_id} msg=${input.message_id} event=${input.event_id}] ${input.content}`,
     recordActivity: (kind, fields) => activities.push({ kind, ...fields }),
     ...options,
@@ -68,6 +69,78 @@ function setup(t, options = {}) {
 function escapeRegExp(value) { return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
 describe('TaskManager', () => {
+  it('publishes an independent copy with each report, including files with the same name', async (t) => {
+    const { tasks, executor } = setup(t);
+    const origin = row({ thread_id: 'omt_artifacts' });
+    const task = tasks.create({ rows: [origin], title: 'Reports', runtime: 'pi' });
+    const filename = path.join(task.workdir, 'report.pdf');
+    fs.writeFileSync(filename, 'first version');
+    const { artifactIds: [first] } = tasks.report(task.id, { state: 'done', retainFiles: ['report.pdf'], artifacts: ['feat/report'] });
+    executor.turns[0].finish({ text: '' });
+    await settle();
+    tasks.route(task.id, [row({ thread_id: 'omt_artifacts' })], 'owner');
+    fs.writeFileSync(filename, 'second version');
+    const { artifactIds: [second] } = tasks.report(task.id, { state: 'done', retainFiles: ['report.pdf'] });
+    assert.notEqual(first, second);
+    const { artifacts } = tasks.listArtifacts(task.id, { event: origin });
+    assert.deepEqual(artifacts.map(({ id, round, name }) => [id, round, name]),
+      [[second, 2, 'report.pdf'], [first, 1, 'report.pdf']]);
+    assert.notEqual(artifacts[0].report_id, artifacts[1].report_id);
+    assert.equal(tasks.readArtifact(first, origin).bytes.toString(), 'first version');
+    assert.equal(tasks.readArtifact(second, origin).bytes.toString(), 'second version');
+    assert.deepEqual(JSON.parse(tasks.get(task.id).artifacts_json), ['feat/report']);
+  });
+
+  it('enforces both retention limits, keeps unexpired copies and reclaims expired copies and orphans', async (t) => {
+    const day = 86_400_000;
+    let time = 100 * day;
+    const { tasks, workspace, db } = setup(t, { now: () => time });
+    const origin = row();
+    const task = tasks.create({ rows: [origin], title: 'Reports', runtime: 'pi' });
+    const dir = path.join(workspace, 'data', 'task-artifacts');
+    for (const file of ['one.bin', 'two.bin']) {
+      const target = path.join(task.workdir, file);
+      fs.writeFileSync(target, 'x');
+      fs.truncateSync(target, 11 * 1024 ** 2);
+    }
+    fs.writeFileSync(path.join(task.workdir, 'report.pdf'), 'version');
+    fs.writeFileSync(path.join(task.workdir, 'empty.txt'), '');
+    assert.throws(() => tasks.report(task.id, { state: 'done', retainFiles: ['one.bin', 'two.bin'] }), /at most 20 MiB per report/);
+    assert.throws(() => tasks.report(task.id, { state: 'done', retainFiles: ['empty.txt'] }), /nonempty regular file/);
+    assert.throws(() => tasks.report(task.id, { state: 'done', retainFiles: ['.'] }), /file_path escapes the workspace/);
+    assert.equal(tasks.detail(task.id).reports.length, 0);
+    assert.deepEqual(tasks.listArtifacts(task.id, { event: origin }).artifacts, []);
+    const { artifactIds: [id] } = tasks.report(task.id, { state: 'done', retainFiles: ['report.pdf'] });
+    const orphan = randomUUID();
+    fs.writeFileSync(path.join(dir, orphan), 'left by an interrupted report');
+    time += 29 * day;
+    await tasks.sweepDirs();
+    assert.equal(fs.existsSync(path.join(dir, orphan)), false);
+    assert.equal(tasks.readArtifact(id, origin).bytes.toString(), 'version');
+    // Simulate a full quota without allocating a GiB on disk.
+    db.prepare('UPDATE task_artifacts SET size_bytes = ? WHERE id = ?').run(1024 ** 3, id);
+    assert.throws(() => tasks.report(task.id, { state: 'done', retainFiles: ['report.pdf'] }), /storage is full/);
+    assert.deepEqual(tasks.listArtifacts(task.id, { event: origin }).artifacts.map((item) => item.id), [id]);
+    assert.equal(tasks.detail(task.id).reports.length, 1);
+    assert.deepEqual(fs.readdirSync(dir), [id]);
+    time += day;
+    assert.equal(tasks.readArtifact(id, origin), null);
+    assert.deepEqual(tasks.listArtifacts(task.id, { event: origin }).artifacts, []);
+    // One locked file cannot keep other expired copies on the quota.
+    fs.writeFileSync(path.join(dir, orphan), 'locked orphan');
+    const unlink = fs.unlinkSync;
+    const mock = t.mock.method(fs, 'unlinkSync', (file) => {
+      if (file === path.join(dir, orphan)) throw Object.assign(new Error('injected sharing violation'), { code: 'EBUSY' });
+      return unlink(file);
+    });
+    await tasks.sweepDirs();
+    mock.mock.restore();
+    assert.deepEqual(fs.readdirSync(dir), [orphan]);
+    assert.equal(tasks.report(task.id, { state: 'done', retainFiles: ['report.pdf'] }).artifactIds.length, 1);
+    await tasks.sweepDirs();
+    assert.equal(fs.existsSync(path.join(dir, orphan)), false);
+  });
+
   it('does not leave a runnable task with a partially recorded request', (t) => {
     const { tasks, db, executor } = setup(t);
     db.exec("CREATE TRIGGER fail_input BEFORE INSERT ON task_inputs WHEN NEW.text LIKE '%FAIL_INPUT%' BEGIN SELECT RAISE(ABORT, 'injected input failure'); END;");
