@@ -37,12 +37,12 @@ PYTHON_COMMIT_RULE = (
 )
 PYTHON_METHODS_HEADER = ("", "Available write methods for this extraction:")
 DIRECTORY_CATEGORY_RULES = (
-    "- Decide which sibling directories to merge from their names alone, before listing their "
-    "files. Merge clear synonyms, translations, or abbreviations for the same category. Also "
-    "merge a subcategory into an existing destination when the destination name clearly covers "
-    "the whole source category as a subtype. Keep peer categories separate when they only share "
-    "a topic or partly overlap. A generic catch-all or a newly coined umbrella label does not "
-    "qualify as the destination. "
+    "- Remove redundant sibling directories while preserving meaningful category distinctions. "
+    "Decide from their names alone before listing files. Merge clear synonyms, translations, "
+    "or abbreviations for the same category. Also merge a subcategory into an existing parent "
+    "when every member of the source category belongs to that parent by definition. Keep directories "
+    "separate when they only share a topic, partly overlap, or have an unclear relationship. "
+    "A generic catch-all or a newly coined umbrella label does not qualify as the destination. "
     "For several sources, compare each name with the same existing destination and submit "
     "one merge per qualifying source.",
     "- Use file listings to find filename collisions in the selected merge group. Read "
@@ -53,9 +53,9 @@ DIRECTORY_CATEGORY_RULES = (
     "- Use the directory operation alone to move existing cards without filename collisions. "
     "It moves the files and sets their category. Apply separate content edits at the cards' "
     "current paths.",
-    "- Keep the destination name if it describes the shared category. Otherwise, put one rename "
-    "to an unused sibling after all merges into that destination. A language change alone does "
-    "not warrant a rename.",
+    "- Keep the destination name if it describes the shared category. If a clearer name is needed, "
+    "choose an unused sibling name with the same scope and put one rename after all merges into "
+    "that destination. A language change alone does not warrant a rename.",
     "- Include relevant directory operations even without card changes. When revising the "
     "output after a read, keep the operations that still apply.",
 )
