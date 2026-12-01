@@ -411,6 +411,16 @@ async def test_responses_mapping_stays_on_winner_and_resource_requests_do_not_re
     assert len([row for row in rows if row.get("failover")]) == 1
 
 
+async def test_other_endpoints_are_forwarded_once(running_gateway):
+    app, client, _, _, _, _ = running_gateway
+    app.state.config.default_upstreams["a"].failover = True
+    calls = backend(app, {"a": (503, ERROR)}, path="/v1/files")
+    response = await client.post("/v1/files", headers=AUTH, json={"purpose": "assistants"})
+    assert response.status_code == 503 and response.content == ERROR
+    assert [name for name, _, _ in calls] == ["a"]
+    assert "failover" not in await log(app)
+
+
 async def test_sealing_session_is_reused_without_duplicate_vault_calls(running_gateway):
     app, client, _, _, _, _ = running_gateway
     app.state.config.default_upstreams["a"].failover = True
