@@ -67,6 +67,14 @@ def test_anthropic_and_openai_cache_accounting_agree():
     assert row_cost(row(anthropic), price_index([upstream(protocol="anthropic")])) == expected
     # An Anthropic-compatible relay that reports only OpenAI counters includes cache.
     assert row_cost(row(), price_index([upstream(protocol="anthropic")])) == expected
+    # A relay may zero-fill input_tokens next to an OpenAI total that holds the cache.
+    relay = call(usage={**call()["usage"], "input_tokens": 0})
+    assert row_cost(row(relay), price_index([upstream(protocol="anthropic")])) == expected
+    # A full cache hit reports input_tokens 0 natively and still counts the cache once.
+    hit = call(usage={"input_tokens": 0, "output_tokens": 100, "cache_read_input_tokens": 1000})
+    assert row_cost(row(hit), price_index([upstream(protocol="anthropic")]))["totals"] == [
+        {"currency": "USD", "amount": 0.0013}
+    ]
 
 
 def test_all_calls_are_counted_once_and_keep_their_own_upstream_currency():
