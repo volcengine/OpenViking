@@ -62,10 +62,9 @@ DIRECTORY_CATEGORY_RULES = (
     "keep one existing card, preferably in the destination, add the distinct facts from the "
     "other copies, and delete those copies with the surviving card as replacement. Leave "
     "same-name cards in place when their identities differ or are uncertain.",
-    "- The directory operation moves distinct existing cards and sets their category. Omit "
-    "category updates for cards that the directory operation will move. Apply any content edits "
-    "at their current paths. Use the surviving category for a new card only when the card fits "
-    "that category's scope.",
+    "- Use the directory operation alone to move existing cards without filename collisions. "
+    "It moves the files and sets their category. Apply separate content edits at the cards' "
+    "current paths. Use the surviving category for a new card only when it fits that scope.",
     "- Keep the destination name if it describes the shared category. Otherwise, put one rename "
     "to an unused sibling after all merges into that destination. A language change alone does "
     "not warrant a rename.",

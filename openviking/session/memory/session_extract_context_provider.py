@@ -232,12 +232,13 @@ class SessionExtractContextProvider(ExtractContextProvider):
             tool_rule = "Use the supplied tools for inspection and the output contract for changes"
             directory_inspection = (
                 "\n- Decide which directories to merge from the directory names in the inventory. "
-                "Then use native `ls` with `recursive=false` only on the chosen directories, "
-                "including the existing destination. For a rename, list its existing source "
-                "the same way. Use the listings to find filename collisions and `read` only "
-                "the colliding cards whose contents you still need. Submit a merge or rename "
-                "in the final output after reviewing the required listings. Defer the operation "
-                "if a required listing fails or is truncated."
+                "For a merge, start with native `ls` with `recursive=false` only on the chosen "
+                "directories, including the existing destination. For a rename, list only its "
+                "existing source. For directory maintenance, use `read` only when you need the "
+                "contents of same-name cards identified by those listings. Read search results "
+                "separately when new conversation facts may require an ordinary card update. "
+                "Submit a merge or rename in the final output after reviewing the required "
+                "listings. Defer the operation if a required listing fails or is truncated."
             )
         contains_resource_uri = self._conversation_contains_resource_uri()
         resource_uri_handling = (
