@@ -230,7 +230,21 @@ class StreamingMemoryUpdater:
     ) -> StreamingMemoryUpdateResult | None:
         grouped_requests = split_request_by_merge_group(request)
         if not grouped_requests:
-            return None
+            errors = list(request.operations.errors or [])
+            if not errors:
+                return None
+            # An update whose resolver produced only errors has no merge group to
+            # join. Surface the errors on the submitter's result instead of
+            # dropping the request, mirroring MemoryUpdater's own error path.
+            apply_result = MemoryUpdateResult()
+            for error in errors:
+                apply_result.add_error("unknown", ValueError(error))
+            return StreamingMemoryUpdateResult(
+                operations=request.operations,
+                apply_result=apply_result,
+                request_count=1,
+                metadata={"flush_reason": "errors_only", "operation_count": 0},
+            )
         submissions = [
             (await self._get_group_batcher(group_key)).submit(group_request)
             for group_key, group_request in grouped_requests
@@ -2095,13 +2109,15 @@ def _link_matches_scoped_uris(
 
 
 def _apply_error_matches_scoped_uris(error: Any, *, scoped_uris: set[str]) -> bool:
-    if not scoped_uris:
-        return False
     try:
         uri = error[0]
     except Exception:
         return True
-    return str(uri) in scoped_uris or str(uri) == "unknown"
+    # Resolver failures carry no target URI, so they belong to the submitting
+    # request even when this flush touched none of the submitter's files.
+    if str(uri) == "unknown":
+        return True
+    return bool(scoped_uris) and str(uri) in scoped_uris
 
 
 def combine_streaming_memory_results(

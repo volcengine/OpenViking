@@ -858,6 +858,34 @@ async def test_merge_requests_skips_patch_merge_for_same_session(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_submit_reports_resolver_errors_without_operations():
+    """An update carrying only resolver errors must not be dropped as empty."""
+    updater = StreamingMemoryUpdater(registry=_registry())
+    try:
+        result = await updater.submit(
+            MemoryUpdateRequest(
+                operations=ResolvedOperations(
+                    upsert_operations=[],
+                    delete_file_contents=[],
+                    errors=["memory type 'missing' is not registered"],
+                ),
+                messages=[Message(id="m1", role="user", parts=[TextPart("remember this")])],
+                ctx=_ctx(),
+                metadata={"session_id": "session-a"},
+            )
+        )
+    finally:
+        await updater.close()
+
+    assert result.metadata["flush_reason"] == "errors_only"
+    assert result.request_count == 1
+    assert result.metadata["scoped_to_submitter"] is True
+    assert [(uri, str(error)) for uri, error in result.apply_result.errors] == [
+        ("unknown", "memory type 'missing' is not registered")
+    ]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "case", ["alias", "duplicate", "two_replacements", "unsafe_delete", "abstain", "write_failure"]
 )
