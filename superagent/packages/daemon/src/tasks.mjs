@@ -273,6 +273,8 @@ const COLUMNS = [
   ['tasks', 'model', 'TEXT'],
   ['tasks', 'effort', 'TEXT'],
   ['tasks', 'last_session', 'TEXT'],
+  ['tasks', 'priority', "TEXT NOT NULL DEFAULT 'normal'"],
+  ['tasks', 'enqueue_seq', 'INTEGER'],
 ];
 
 // Lookups on every input line, so that they cost the same with ten thousand
@@ -280,6 +282,7 @@ const COLUMNS = [
 // asked in a thread. Created after COLUMNS (outbox_id is a later column).
 const INDEXES = `
   CREATE INDEX IF NOT EXISTS tasks_ended ON tasks(ended_at_ms);
+  CREATE INDEX IF NOT EXISTS tasks_enqueue_seq ON tasks(enqueue_seq);
   CREATE INDEX IF NOT EXISTS task_inputs_seq ON task_inputs(seq);
   CREATE INDEX IF NOT EXISTS task_report_deliveries_outbox ON task_report_deliveries(outbox_id);
   CREATE INDEX IF NOT EXISTS task_rounds_thread ON task_rounds(origin_chat, origin_thread);
@@ -359,7 +362,7 @@ export class TaskManager {
       FROM tasks WHERE round = 1 AND id NOT IN (SELECT task_id FROM task_rounds)`);
     // Worker authority tokens: token -> task id, for the turn that holds it.
     this.tokens = new Map();
-    // Tasks with a turn to run, in the order they asked for it.
+    // Tasks with a turn to run. The database holds their dispatch order.
     this.pending = [];
     this.running = new Map();
     this.catchUp = new Map();
@@ -751,6 +754,7 @@ export class TaskManager {
       );
       this.insertRound(id, 1, origin, requester, { firstTurn: 1 });
       for (const row of rows) this.addInput(id, row, 'owner', 1);
+      this.setStatus(id, 'queued');
     });
     this.recordActivity('task.created', { summary: `${id} ${title}`, inboundSeq: origin.seq, metadata: { task: id, ...(parent ? { parent } : {}) } });
     this.request(id);
@@ -831,8 +835,9 @@ export class TaskManager {
     const moving = Boolean(target && task.runtime && target !== task.runtime && this.executor.supports?.(target) !== false);
     const session = moving ? 'switched' : state;
     this.insertRound(task.id, number, origin, requester, { firstTurn: task.turns + 1, reopenedFrom: task.status, workdir, session });
-    this.db.prepare(`UPDATE tasks SET round = ?, status = 'queued', ended_at_ms = NULL, updated_at_ms = ?,
-      native_session = ? WHERE id = ?`).run(number, this.now(), session === 'kept' ? task.native_session : null, task.id);
+    this.db.prepare('UPDATE tasks SET round = ?, native_session = ? WHERE id = ?')
+      .run(number, session === 'kept' ? task.native_session : null, task.id);
+    this.setStatus(task.id, 'queued');
     if (moving) {
       // The session it leaves is the one it ended with.
       this.handOver({ ...this.get(task.id), native_session: task.native_session }, target, { reason: 'round' });
@@ -1022,9 +1027,24 @@ export class TaskManager {
   }
 
   setStatus(taskId, status) {
+    if (status === 'queued') {
+      // Allocate the position and reset priority together for each new turn
+      // in the queue. A later input can touch the task without moving it.
+      this.db.prepare(`UPDATE tasks SET status = 'queued', updated_at_ms = ?, ended_at_ms = NULL,
+        priority = 'normal', enqueue_seq = (SELECT COALESCE(MAX(enqueue_seq), 0) + 1 FROM tasks) WHERE id = ?`)
+        .run(this.now(), taskId);
+      return;
+    }
     this.db.prepare('UPDATE tasks SET status = ?, updated_at_ms = ?, ended_at_ms = ? WHERE id = ?')
       .run(status, this.now(), ENDED.has(status) ? this.now() : null, taskId);
     if (ENDED.has(status)) this.endRound(this.get(taskId), status);
+  }
+
+  setPriority(taskId, priority) {
+    if (priority !== 'normal' && priority !== 'high') return 'invalid_priority';
+    const { changes } = this.db.prepare("UPDATE tasks SET priority = ? WHERE id = ? AND status = 'queued'").run(priority, taskId);
+    if (changes) return 'updated';
+    return this.get(taskId) ? 'not_queued' : 'not_found';
   }
 
   endRound(task, outcome) {
@@ -1114,10 +1134,10 @@ export class TaskManager {
 
   // A task with a turn running needs nothing more: what was routed to it
   // meanwhile is still undelivered when the turn ends (afterTurn).
-  request(taskId) {
+  request(taskId, { defer = false } = {}) {
     if (this.stopped || this.pending.includes(taskId) || this.running.has(taskId)) return;
     this.pending.push(taskId);
-    this.pump();
+    if (!defer) this.pump();
   }
 
   // Slots in force now: `slots` turns at once, plus up to `reservedSlots`
@@ -1135,20 +1155,25 @@ export class TaskManager {
   pump() {
     const { slots, reservedSlots } = this.limits();
     while (!this.stopped && this.pending.length > 0) {
-      const reserved = [...this.running.values()].filter((slot) => slot.reserved).length;
-      const normal = this.running.size - reserved;
-      let index = normal < slots ? 0 : -1;
-      // Beyond the normal slots only a follow-up to a task that already ran,
-      // and only while all turns together stay under both counts: after a
-      // lowered limit, the normal turns past it use up the reserved slots too.
-      if (index < 0 && this.running.size < slots + reservedSlots) {
-        index = this.pending.findIndex((id) => { const task = this.get(id); return (task?.turns ?? 0) > 0 || Boolean(task?.parent_id); });
+      const reservedInUse = [...this.running.values()].filter((slot) => slot.reserved).length;
+      const reserved = this.running.size - reservedInUse >= slots;
+      // When limits drop, excess normal turns count against reserved slots.
+      if (reserved && this.running.size >= slots + reservedSlots) return;
+      const queued = this.db.prepare(`SELECT id, priority = 'high' AS high, enqueue_seq, turns, parent_id
+        FROM tasks WHERE id = ? AND status = 'queued'`);
+      let next = null;
+      for (let index = this.pending.length - 1; index >= 0; index -= 1) {
+        const task = queued.get(this.pending[index]);
+        if (!task) {
+          this.pending.splice(index, 1);
+          continue;
+        }
+        if (reserved && task.turns === 0 && !task.parent_id) continue;
+        if (!next || task.high > next.high || (task.high === next.high && task.enqueue_seq < next.enqueue_seq)) next = task;
       }
-      if (index < 0) return;
-      const [taskId] = this.pending.splice(index, 1);
-      const task = this.get(taskId);
-      if (!task || task.status === 'stopped') continue;
-      void this.runTurn(task, { reserved: normal >= slots });
+      if (!next) return;
+      this.pending.splice(this.pending.indexOf(next.id), 1);
+      void this.runTurn(this.get(next.id), { reserved });
     }
   }
 
@@ -1624,7 +1649,7 @@ export class TaskManager {
   }
 
   // Tasks a previous daemon generation was running start again with a
-  // recovery note; queued ones go back in line.
+  // recovery note; each turn keeps its priority and place in line.
   restore() {
     this.transaction(() => {
       this.db.exec('DELETE FROM task_input_claims');
@@ -1634,17 +1659,27 @@ export class TaskManager {
         SELECT r.id, ? FROM tasks t JOIN task_reports r ON r.task_id = t.id
         WHERE t.status IN ('done', 'waiting', 'blocked', 'dropped', 'failed') AND r.state != 'progress'
           AND r.relayed_at_ms IS NULL AND r.id = (SELECT MAX(id) FROM task_reports WHERE task_id = t.id)`).run(this.now());
-      this.db.exec("UPDATE tasks SET native_session = NULL WHERE status IN ('queued', 'running')");
+      // Assign legacy positions using one snapshot of the existing maximum.
+      this.db.exec(`
+        WITH legacy AS MATERIALIZED (
+          SELECT id, ROW_NUMBER() OVER (ORDER BY updated_at_ms, rowid)
+            + (SELECT COALESCE(MAX(enqueue_seq), 0) FROM tasks) AS seq
+          FROM tasks WHERE status IN ('queued', 'running') AND enqueue_seq IS NULL
+        )
+        UPDATE tasks SET enqueue_seq = legacy.seq FROM legacy WHERE tasks.id = legacy.id;
+        UPDATE tasks SET native_session = NULL WHERE status IN ('queued', 'running');
+        UPDATE tasks SET status = 'queued', recovering = 1 WHERE status = 'running';
+      `);
       // Reports a router turn of the previous daemon held and never settled.
       this.db.exec(`UPDATE task_report_deliveries SET inbox_id = NULL, offers = offers + 1
         WHERE settled_at_ms IS NULL AND inbox_id IS NOT NULL AND offers < ${REOFFERS_AFTER_FAILURE}
           AND NOT EXISTS (SELECT 1 FROM inbox_pending i WHERE i.id = task_report_deliveries.inbox_id)`);
     });
     this.flushReports();
-    for (const task of this.db.prepare("SELECT * FROM tasks WHERE status IN ('queued', 'running') ORDER BY updated_at_ms").all()) {
-      if (task.status === 'running') this.db.prepare("UPDATE tasks SET status = 'queued', recovering = 1 WHERE id = ?").run(task.id);
-      this.request(task.id);
+    for (const { id } of this.db.prepare("SELECT id FROM tasks WHERE status = 'queued'").all()) {
+      this.request(id, { defer: true });
     }
+    this.pump();
   }
 
   // ---- task directories -----------------------------------------------------

@@ -434,6 +434,19 @@ already in, so at most the sum runs at once (4 by default); a reserved count of 
 makes every slot equal. Both are daemon env, read at start: `env` in
 `config.json` sets them for every instance of the deployment.
 
+When a slot opens, the scheduler considers the tasks eligible for that slot.
+It starts `high` before `normal`. Tasks with the same priority start in the
+order they entered the queue, even if a priority changes or more input arrives.
+A first-turn task with no parent still needs a normal slot. Changing priority
+leaves every running turn free to finish.
+
+Each new queue entry starts at `normal`, including when an answer wakes a
+waiting task, a request reopens a round, or a worker exits and the task follows
+up, retries, or moves to another runtime. A daemon restart keeps the priority
+and queue position of queued tasks and turns interrupted by the restart. On the
+first restart with this schema, recoverable tasks that lack a queue position
+receive one in order of last update time, with SQLite row ID breaking ties.
+
 Configure slot counts through the daemon environment. Existing per-instance
 slot overrides in SQLite still take precedence over the environment and survive
 restart. `/tasks` shows the counts in force. The `/workers` command, including
@@ -649,15 +662,19 @@ its card. Only when Lark says the card is too old to edit (230031, 14 days) does
 the answer go as a new card; a card still busy at the last try is being pressed
 again, and any other refusal is logged, with nothing sent. Each press logs what
 became of it (`command_card_refresh`). The owner stops a task with
-`/tasks stop t12`; `/status` counts the tasks
-at work. `/runtime` offers the owner worker Runtime, model and effort settings. The Core answers these without the model.
+`/tasks stop t12`. The overview and task detail show the priority of each
+queued task. In the owner's direct chat, `/tasks priority t12 high` raises a
+queued task and `/tasks priority t12 normal` returns it to normal.
+`/status` counts the tasks at work. `/runtime` offers the owner worker Runtime,
+model and effort settings. The Core answers these without the model.
 
 A Lark group uses the same task cards. A user must @mention only the bot:
 `/tasks` lists tasks whose `origin_chat` is this group, and `/task <id>` opens
 one of those tasks. The group cards have no refresh button or task selector;
-the owner's direct-chat cards keep their controls. Task stopping and settings
-changes remain private. `/task <id>` is also available to the owner in a direct
-chat as an alias for `/tasks <id>`. Group `/status` sends the same instance status
+the owner's direct-chat cards keep their controls. Stopping tasks, changing
+task priorities and changing settings are available in the owner's direct chat.
+`/task <id>` is also available to the owner in a direct chat as an alias for
+`/tasks <id>`. Group `/status` sends the same instance status
 card as a direct chat, including runtime and worker information. `/workers` is
 removed in both contexts. Group commands are Lark-only and accept user senders;
 other bots' messages remain ordinary model input.

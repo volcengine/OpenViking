@@ -8,6 +8,7 @@
 //   /tasks t12          one task: request, inputs, reports and their delivery
 //   /task t12           one task, also available in a group
 //   /tasks stop t12 …   stop it (and hand back what its worker never saw)
+//   /tasks priority t12 high|normal   set the priority of a queued task
 //
 // The overview is also a card (Card JSON 2.0, a table per group of tasks),
 // sent where the connector takes cards (Lark); elsewhere, and should the card
@@ -16,8 +17,8 @@
 import { formatBytes } from './task-dirs.mjs';
 
 const TASK_ID = /^t[0-9]{1,6}$/;
-const USAGE = '用法：/tasks 查看任务；/tasks <编号> 查看详情；/tasks stop <编号> [原因] 停止任务';
-const GROUP_USAGE = '用法：/tasks 查看本群任务；/task <编号> 查看本群任务详情；停止任务请在私聊里用。';
+const USAGE = '用法：/tasks 查看任务；/tasks <编号> 查看详情；/tasks stop <编号> [原因] 停止任务；/tasks priority <编号> <normal|high> 调整排队优先级';
+const GROUP_USAGE = '用法：/tasks 查看本群任务；/task <编号> 查看本群任务详情；停止任务请在私聊里用，调整优先级也仅限 owner 私聊。';
 const RECENT = 5;
 const LIVE_SHOWN = 20;
 
@@ -104,16 +105,24 @@ function elapsed(task, now) {
   return `${since(task.ended_at_ms ?? task.updated_at_ms, now)}前`;
 }
 
-function state(task, now) {
+function priorityLabel(task) {
+  return `优先级 ${task.priority}`;
+}
+
+function state(task, now, { showPriority = true } = {}) {
   if (task.status === 'running') return `运行 ${elapsed(task, now)}`.replace(' （', '（');
-  if (task.status === 'queued') return `排队 ${elapsed(task, now)}`;
+  if (task.status === 'queued') return `排队 ${elapsed(task, now)}${showPriority ? ` · ${priorityLabel(task)}` : ''}`;
   if (task.status === 'waiting') return `等 ${task.requester_name ?? '请求人'} 回复 ${elapsed(task, now)}`;
   return `${STATUS[task.status] ?? task.status} · ${elapsed(task, now)}`;
 }
 
-// What else marks a task in a list: more than one round, the task it follows.
+// What else marks a task in a list: its queue priority, rounds and parent.
 function extras(task) {
-  return [...(task.round > 1 ? [`${task.round} 次请求`] : []), ...(task.parent_id ? [`跟进 ${task.parent_id}`] : [])];
+  const labels = [];
+  if (task.status === 'queued') labels.push(priorityLabel(task));
+  if (task.round > 1) labels.push(`${task.round} 次请求`);
+  if (task.parent_id) labels.push(`跟进 ${task.parent_id}`);
+  return labels;
 }
 
 // What became of its latest result, for a task that has one to show.
@@ -124,7 +133,7 @@ function delivered(task, labels = DELIVERY) {
 
 function line(task, now) {
   const result = delivered(task);
-  return `${task.id} ${state(task, now)}「${oneLine(task.title, 40)}」${task.requester_name ?? '未知'} · ${where(task)}${extras(task).map((extra) => ` · ${extra}`).join('')}${result ? ` · 结果${result}` : ''}`;
+  return `${task.id} ${state(task, now, { showPriority: false })}「${oneLine(task.title, 40)}」${task.requester_name ?? '未知'} · ${where(task)}${extras(task).map((extra) => ` · ${extra}`).join('')}${result ? ` · 结果${result}` : ''}`;
 }
 
 // The tasks that have not ended, by what they are doing: a worker on them
@@ -500,6 +509,17 @@ export function executeTasksCommand(command, { event, connectors, tasks, now = D
   const [verb = '', ...rest] = arg.split(/\s+/).filter(Boolean);
   if (!verb) return overview(tasks, now);
   if (TASK_ID.test(verb.toLowerCase()) && rest.length === 0) return detail(tasks, verb.toLowerCase(), now);
+  if (verb.toLowerCase() === 'priority') {
+    if (rest.length !== 2) return { ok: false, text: USAGE };
+    const [id, priority] = rest;
+    const taskId = id.toLowerCase();
+    if (!TASK_ID.test(taskId)) return { ok: false, text: USAGE };
+    const result = tasks.setPriority(taskId, priority);
+    if (result === 'invalid_priority') return { ok: false, text: USAGE };
+    if (result === 'not_found') return { ok: false, text: `没有任务 ${taskId}。` };
+    if (result === 'not_queued') return { ok: false, text: `仅可调整排队任务的优先级。任务 ${taskId} 当前未排队。` };
+    return { ok: true, text: `已将 ${taskId} 的排队优先级设为 ${priority}。` };
+  }
   if (verb.toLowerCase() === 'stop' && TASK_ID.test(String(rest[0] ?? '').toLowerCase())) {
     const taskId = rest[0].toLowerCase();
     const task = tasks.get(taskId);

@@ -67,6 +67,15 @@ function setup(t, options = {}) {
 
 function escapeRegExp(value) { return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
+function restart(t, { tasks, db, workspace, inbox }, options) {
+  tasks.shutdown();
+  const executor = fakeExecutor();
+  const restored = new TaskManager({ db, config: { workspace }, executor, inbox, lineFor: (input) => input.content, ...options });
+  t.after(() => restored.shutdown());
+  restored.restore();
+  return { tasks: restored, executor, db, workspace, inbox };
+}
+
 describe('TaskManager', () => {
   it('does not leave a runnable task with a partially recorded request', (t) => {
     const { tasks, db, executor } = setup(t);
@@ -755,6 +764,134 @@ describe('TaskManager', () => {
     await settle();
     assert.equal(executor.turns.at(-1).task.id, 't2', 'a catch-up turn');
     assert.equal(seen.at(-1), null, 'only the first turn forks');
+  });
+
+  it('dispatches high priority at the next free slot without interrupting a turn', async (t) => {
+    const { tasks, executor } = setup(t, { slots: 1, reservedSlots: 0 });
+    for (const title of ['Running', 'First in line', 'High priority']) {
+      tasks.create({ rows: [row()], title, runtime: 'pi' });
+    }
+    tasks.setPriority('t3', 'high');
+    assert.equal(tasks.get('t1').status, 'running');
+    assert.deepEqual(executor.turns.map((turn) => turn.task.id), ['t1']);
+
+    executor.turns[0].finish();
+    await settle();
+    assert.deepEqual(executor.turns.map((turn) => turn.task.id), ['t1', 't3']);
+    assert.equal(tasks.get('t2').status, 'queued');
+  });
+
+  for (const priority of ['high', 'normal']) {
+    it(`keeps FIFO for ${priority} tasks enqueued in the same millisecond`, async (t) => {
+      const { tasks, executor } = setup(t, { slots: 1, reservedSlots: 0, now: () => 1_000 });
+      for (const title of ['Running', 'First in line', 'Second in line']) {
+        tasks.create({ rows: [row()], title, runtime: 'pi' });
+      }
+      if (priority === 'high') tasks.setPriority('t3', 'high');
+      tasks.setPriority('t2', 'high');
+      tasks.setPriority('t2', priority);
+      tasks.route('t2', [row()], 'owner');
+
+      executor.turns[0].finish();
+      await settle();
+      executor.turns[1].finish();
+      await settle();
+      assert.deepEqual(executor.turns.map((turn) => turn.task.id), ['t1', 't2', 't3']);
+    });
+  }
+
+  it('restores priority and queue order for queued work and interrupted turns', async (t) => {
+    let now = 1_000;
+    const options = { slots: 1, reservedSlots: 0, now: () => now };
+    const original = setup(t, options);
+    for (const title of ['Running', 'Normal', 'First high', 'Second high']) {
+      original.tasks.create({ rows: [row()], title, runtime: 'pi' });
+    }
+    original.tasks.setPriority('t4', 'high');
+    original.tasks.setPriority('t3', 'high');
+    now += 1_000;
+    original.tasks.route('t3', [row()], 'owner');
+
+    const first = restart(t, original, options);
+    assert.deepEqual(first.executor.turns.map((turn) => turn.task.id), ['t3']);
+
+    const { executor } = restart(t, first, options);
+    assert.match(executor.turns[0].prompt, /The daemon restarted while you were working on this task/);
+    for (let index = 0; index < 3; index += 1) {
+      executor.turns[index].finish();
+      await settle();
+    }
+    assert.deepEqual(executor.turns.map((turn) => turn.task.id), ['t3', 't4', 't1', 't2']);
+  });
+
+  it('migrates a legacy queue by last update and row order, then keeps that order', async (t) => {
+    let now = 1_000;
+    const options = { slots: 1, reservedSlots: 0, now: () => now };
+    const original = setup(t, options);
+    for (const title of ['Running', 'First tied task', 'Second tied task']) {
+      original.tasks.create({ rows: [row()], title, runtime: 'pi' });
+    }
+    now += 1_000;
+    original.tasks.route('t1', [row()], 'owner');
+    original.tasks.shutdown();
+    original.db.exec(`DROP INDEX tasks_enqueue_seq;
+      ALTER TABLE tasks DROP COLUMN priority;
+      ALTER TABLE tasks DROP COLUMN enqueue_seq;`);
+
+    const migrated = restart(t, original, options);
+    assert.deepEqual(migrated.executor.turns.map((turn) => turn.task.id), ['t2']);
+    assert.equal(migrated.tasks.get('t3').priority, 'normal');
+    now += 1_000;
+    migrated.tasks.route('t3', [row()], 'owner');
+
+    const { executor } = restart(t, migrated, options);
+    for (let index = 0; index < 2; index += 1) {
+      executor.turns[index].finish();
+      await settle();
+    }
+    assert.deepEqual(executor.turns.map((turn) => turn.task.id), ['t2', 't3', 't1']);
+  });
+
+  it('queues a retry at normal priority behind existing normal tasks', async (t) => {
+    const { tasks, executor } = setup(t, { slots: 1, reservedSlots: 0 });
+    for (const title of ['Running', 'Retry after its first turn', 'Normal']) {
+      tasks.create({ rows: [row()], title, runtime: 'pi' });
+    }
+    tasks.setPriority('t2', 'high');
+    executor.turns[0].finish();
+    await settle();
+    executor.turns[1].finish({ error: 'network interrupted', transient: true });
+    await settle();
+    assert.equal(tasks.get('t2').priority, 'normal');
+    executor.turns[2].finish();
+    await settle();
+    assert.deepEqual(executor.turns.map((turn) => turn.task.id), ['t1', 't2', 't3', 't2']);
+  });
+
+  it('ranks only eligible follow-ups for reserved slots and restores no stopped high task', async (t) => {
+    const options = { slots: 1, reservedSlots: 1 };
+    const original = setup(t, options);
+    const { tasks, executor } = original;
+    tasks.create({ rows: [row()], title: 'Running', runtime: 'pi' });
+    tasks.create({ rows: [row()], title: 'Independent high', runtime: 'pi' });
+    tasks.setPriority('t2', 'high');
+    for (const title of ['Reserved slot in use', 'Normal follow-up', 'High follow-up']) {
+      tasks.create({ rows: [row()], title, runtime: 'pi', parent: 't1' });
+    }
+    tasks.setPriority('t5', 'high');
+    assert.deepEqual(executor.turns.map((turn) => turn.task.id), ['t1', 't3']);
+    executor.turns[1].finish();
+    await settle();
+    assert.deepEqual(executor.turns.map((turn) => turn.task.id), ['t1', 't3', 't5']);
+    assert.equal(tasks.get('t2').status, 'queued');
+
+    tasks.stop('t2');
+    executor.turns[0].finish();
+    await settle();
+    assert.deepEqual(executor.turns.map((turn) => turn.task.id), ['t1', 't3', 't5', 't4']);
+    const restored = restart(t, original, options);
+    assert.deepEqual(restored.executor.turns.map((turn) => turn.task.id), ['t5', 't4']);
+    assert.equal(restored.tasks.get('t2').status, 'stopped');
   });
 
   it('keeps one slot for follow-ups: a task that ran, or one that follows another', async (t) => {

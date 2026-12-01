@@ -137,6 +137,7 @@ export function helpText(snapshot, { publicView = false } = {}) {
     '/primary — 将当前 IM 设为主 IM（仅限 owner 私聊，无需重启）',
     '/primary status — 查看当前主 IM（仅限 owner 私聊）',
     '/tasks [编号 | stop 编号] — 查看或停止后台任务（workers 调度，仅限 owner 私聊）',
+    '/tasks priority <编号> <normal|high> — 调整排队任务的优先级（仅限 owner 私聊）',
     '/task <编号> — 查看后台任务详情（仅限 owner 私聊）',
     '/runtime [名称] — 查看或切换 Runtime（可简写 /run）',
     '/model [名称] — 查看或切换当前 Runtime 的模型，保留会话',

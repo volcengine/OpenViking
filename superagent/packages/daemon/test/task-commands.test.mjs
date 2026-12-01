@@ -12,12 +12,13 @@ import { TaskManager } from '../src/tasks.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
 import { executeTasksCommand, refreshesCard, taskStatusLine } from '../src/task-commands.mjs';
 import { executeCommand, helpText, parseCommand } from '../src/commands.mjs';
+import { PersonalAgentDaemon } from '../src/daemon.mjs';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const OWNER_DM = { chatType: 'p2p', senderType: 'user', senderId: 'ou_owner' };
 const connectors = { isOwner: (event) => event.senderId === 'ou_owner' };
 
-function setup(t, { now = Date.now } = {}) {
+function setup(t, { now = Date.now, ...options } = {}) {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'task-commands-'));
   t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
   const db = new DatabaseSync(':memory:');
@@ -36,7 +37,7 @@ function setup(t, { now = Date.now } = {}) {
     },
   };
   const inbox = new MessageInbox({ db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
-  const tasks = new TaskManager({ db, config: { workspace }, executor, inbox, now, lineFor: (row) => `[chat=${row.chat_id} event=${row.event_id}] ${row.content}` });
+  const tasks = new TaskManager({ db, config: { workspace }, executor, inbox, now, lineFor: (row) => `[chat=${row.chat_id} event=${row.event_id}] ${row.content}`, ...options });
   t.after(() => { tasks.shutdown(); inbox.stop(); });
   let seq = 0;
   const row = (fields = {}) => {
@@ -55,6 +56,74 @@ describe('/tasks', () => {
       assert.match(executeTasksCommand({ name: 'tasks', arg: '' }, { event, connectors, tasks }).text, /^仅限已绑定的 owner 在与机器人的私聊中使用 \/tasks。$/);
     }
     assert.match(executeTasksCommand({ name: 'tasks', arg: '' }, { event: OWNER_DM, connectors, tasks: null }).text, /没有启用 workers 调度/);
+  });
+
+  it('sets queued priority in the owner DM and shows it in both views', (t) => {
+    const { tasks, row, run } = setup(t, { slots: 1, reservedSlots: 0 });
+    tasks.create({ rows: [row()], title: 'Running', runtime: 'pi' });
+    tasks.create({ rows: [row()], title: 'Queued', runtime: 'pi' });
+    assert.match(run('t2').text, /优先级 normal/);
+    const raised = run('priority t2 high');
+    assert.equal(raised.ok, true);
+    assert.match(raised.text, /t2.*high/);
+    const overview = run('');
+    assert.match(overview.text, /t2 .*优先级 high/);
+    const table = overview.card.body.elements.find((element) => element.tag === 'table');
+    assert.match(table.rows.find((entry) => entry.id === 't2').title, /优先级 high/);
+    const detail = run('t2');
+    assert.match(detail.text, /状态：排队 .*优先级 high/);
+    const facts = detail.card.body.elements.find((element) => element.tag === 'table');
+    assert.match(facts.rows.find((entry) => entry.key === '状态').value, /排队 .*优先级 high/);
+    assert.equal(run('priority t2 normal').ok, true);
+    assert.match(run('t2').text, /优先级 normal/);
+    assert.doesNotMatch(run('t1').text, /优先级/);
+  });
+
+  it('reports invalid priority commands, unknown tasks and tasks outside the queue', async (t) => {
+    const { tasks, turns, row, run } = setup(t, { slots: 1, reservedSlots: 0 });
+    tasks.create({ rows: [row()], title: 'Waiting for a reply', runtime: 'pi' });
+    tasks.report('t1', { state: 'needs_user', question: 'Which one?' });
+    turns[0].finish();
+    await settle();
+    tasks.create({ rows: [row()], title: 'Done', runtime: 'pi' });
+    turns[1].finish();
+    await settle();
+    tasks.create({ rows: [row()], title: 'Running', runtime: 'pi' });
+    tasks.create({ rows: [row()], title: 'Queued', runtime: 'pi' });
+    tasks.create({ rows: [row()], title: 'Stopped', runtime: 'pi' });
+    tasks.stop('t5');
+
+    for (const arg of ['priority', 'priority t4', 'priority t4 high extra', 'priority 4 high', 'priority t4 urgent']) {
+      const outcome = run(arg);
+      assert.equal(outcome.ok, false, arg);
+      assert.match(outcome.text, /^用法：.*\/tasks priority <编号> <normal\|high>/);
+    }
+    assert.deepEqual(run('priority t99 high'), { ok: false, text: '没有任务 t99。' });
+    for (const id of ['t1', 't2', 't3', 't5']) {
+      const outcome = run(`priority ${id} high`);
+      assert.equal(outcome.ok, false, id);
+      assert.match(outcome.text, /^仅可调整排队任务/);
+    }
+    assert.match(run('t4').text, /优先级 normal/);
+  });
+
+  it('reports a failed SQLite write and dispatches using the saved priority', async (t) => {
+    const { tasks, turns, row, run, db } = setup(t, { slots: 1, reservedSlots: 0 });
+    for (const title of ['Running', 'Normal', 'High']) tasks.create({ rows: [row()], title, runtime: 'pi' });
+    assert.equal(run('priority t3 high').ok, true);
+    db.exec(`CREATE TRIGGER reject_priority BEFORE UPDATE OF priority ON tasks WHEN OLD.id = 't3'
+      BEGIN SELECT RAISE(ABORT, 'injected priority failure'); END;`);
+    const line = '/tasks priority t3 normal';
+    const daemon = {
+      tasks, connectors, runtimesAvailableHere: () => null, recordSystemActivity() {},
+    };
+    const outcome = await PersonalAgentDaemon.prototype.runCommand.call(daemon, parseCommand(line), OWNER_DM, null, line);
+    assert.equal(outcome.ok, false);
+    assert.match(outcome.text, /^命令执行失败：.*injected priority failure/);
+    assert.match(run('t3').text, /优先级 high/);
+    turns[0].finish();
+    await settle();
+    assert.deepEqual(turns.map((turn) => turn.task.id), ['t1', 't3']);
   });
 
   it('lists live tasks with what each is doing, the last ones that ended, and the slots in use', async (t) => {
@@ -253,6 +322,8 @@ describe('/tasks', () => {
   it('dispatches task queries and adds the tasks at work to /status', async () => {
     assert.deepEqual(parseCommand('/tasks t3'), { name: 'tasks', arg: 't3' });
     assert.match(helpText({}), /\/tasks \[编号 \| stop 编号\] — 查看或停止后台任务/);
+    assert.match(helpText({}), /\/tasks priority <编号> <normal\|high>/);
+    assert.doesNotMatch(helpText({}, { publicView: true }), /priority/);
     const runtime = { snapshot: async () => ({ runtime: 'pi', model: 'm', work: { working: false, connected: true } }) };
     assert.deepEqual(await executeCommand({ name: 'tasks', arg: '' }, runtime, { tasks: () => ({ ok: true, text: 'listed' }) }), { ok: true, text: 'listed' });
     assert.match((await executeCommand({ name: 'tasks', arg: '' }, runtime)).text, /当前环境不支持 \/tasks。/);
@@ -305,14 +376,26 @@ describe('/tasks in a group', () => {
   });
 
   it('keeps task control commands in the owner direct chat', async (t) => {
-    const { tasks, row } = setup(t);
+    const { tasks, row, run } = setup(t, { slots: 1, reservedSlots: 0 });
     tasks.create({ rows: [row({ content: '本群任务' })], title: '本群的任务', requester: 'Alice', runtime: 'pi' });
+    tasks.create({ rows: [row()], title: '本群的排队任务', runtime: 'pi' });
     for (const arg of ['t1', 'stop t1', 'stop t1 不需要了']) {
       const refused = await ask(tasks, GROUP, arg);
       assert.equal(refused.ok, false, arg);
       assert.match(refused.text, /停止任务请在私聊里用/);
     }
     assert.equal(tasks.isLive(tasks.get('t1')), true);
+    const arg = 'priority t2 high';
+    const group = await ask(tasks, { ...GROUP, senderId: OWNER_DM.senderId }, arg);
+    assert.equal(group.ok, false);
+    assert.match(group.text, /调整优先级也仅限 owner 私聊/);
+    const nonOwner = executeTasksCommand({ name: 'tasks', arg }, { event: { ...OWNER_DM, senderId: 'ou_alice' }, connectors, tasks });
+    assert.equal(nonOwner.ok, false);
+    assert.match(nonOwner.text, /^仅限已绑定的 owner/);
+    assert.match(run('t2').text, /优先级 normal/);
+    assert.equal(run(arg).ok, true);
+    assert.match((await ask(tasks, GROUP, 't2', 'task')).text, /优先级 high/);
+    assert.equal((await ask(tasks, { ...GROUP, chatId: 'oc_other' }, 't2', 'task')).ok, false);
   });
 
   it('says so when the instance has no worker scheduler', async (t) => {
