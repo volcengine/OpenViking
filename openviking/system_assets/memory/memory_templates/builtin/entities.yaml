@@ -31,12 +31,10 @@ fields:
   - name: category
     type: string
     description: |
-      A reusable category that describes the card's primary contents.
-      For instructions use the particular action they explain. For troubleshooting
-      use the operation that failed. For reference use the concept being explained.
-      General entity profiles can use the concrete entity type. Use the same group for
-      cards whose contents a reader would expect to find together. Keep a matching
-      existing name exactly. Write new names in {{ language }}.
+      A reusable category for the aspect the card covers, such as an activity, rule,
+      property, or relationship. For a general profile, use the entity's concrete
+      type or role. Use a name that tells readers where to find the same kind of
+      information. Keep a matching existing name exactly. Write new names in {{ language }}.
       {% if language == 'en' %}Use lowercase with underscores and at most 3 words for new names.{% else %}Keep new names concise and natural in {{ language }}.{% endif %}
     merge_op: replace
 
