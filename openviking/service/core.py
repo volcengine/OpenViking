@@ -813,7 +813,6 @@ class OpenVikingService:
             privacy_config_service=self._privacy_config_service,
             privacy_sanitizer=self._privacy_sanitizer,
             watch_manager=self._watch_manager,
-            live_context_mount_store=self._live_context_mount_store,
         )
         self._pack_service.set_dependencies(
             viking_fs=self._viking_fs,

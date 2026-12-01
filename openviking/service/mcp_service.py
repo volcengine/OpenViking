@@ -9,7 +9,7 @@ import hashlib
 import json
 import re
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, AsyncIterator
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
@@ -1258,6 +1258,43 @@ class MCPService:
                 "tool_count": len(tool_names),
             }
 
+    async def _write_mount(
+        self,
+        record: LiveContextMountRecord,
+        previous: LiveContextMountRecord | None,
+        content: str,
+        ctx: RequestContext,
+        *,
+        wait: bool,
+        tags: list[str] | None,
+    ) -> None:
+        """Save metadata first and restore it on file errors under the store lock."""
+        try:
+            await self._mount_store.upsert(record, ctx)
+        except OpenVikingError as exc:
+            raise OpenVikingError(
+                "Could not save live context mount record; file writing was not attempted",
+                code=exc.code,
+                details=exc.details,
+            ) from exc
+        try:
+            await self._service.fs.write(
+                record.node_uri, content, ctx=ctx, mode="replace", wait=wait, tags=tags
+            )
+        except (Exception, asyncio.CancelledError):
+            try:
+                if previous is None:
+                    await self._mount_store.remove(record.node_uri, ctx, recursive=False)
+                else:
+                    await self._mount_store.upsert(previous, ctx)
+            except Exception as exc:
+                raise OpenVikingError(
+                    "File writing failed and the live context mount record could not be rolled back",
+                    code="PROCESSING_ERROR",
+                    details={"node_uri": record.node_uri, "reconciliation_required": True},
+                ) from exc
+            raise
+
     async def mount(
         self,
         tool_uri: str,
@@ -1298,15 +1335,7 @@ class MCPService:
                     "description": description,
                     "timeout_seconds": timeout_seconds,
                 }
-                await self._service.fs.write(
-                    node_uri,
-                    content,
-                    ctx=ctx,
-                    mode="replace",
-                    wait=wait,
-                    tags=tags,
-                )
-                await self._mount_store.upsert(
+                await self._write_mount(
                     LiveContextMountRecord(
                         node_uri=node_uri,
                         mcp_name=server_name,
@@ -1317,7 +1346,11 @@ class MCPService:
                         data=json.dumps(mount_data, ensure_ascii=False, sort_keys=True),
                         created_at=created_at,
                     ),
+                    existing,
+                    content,
                     ctx,
+                    wait=wait,
+                    tags=tags,
                 )
 
         return {
@@ -1359,7 +1392,8 @@ class MCPService:
                 prepared.append(item)
 
             async with self._mount_store.lock(ctx):
-                for item in prepared:
+                completed: list[dict[str, Any]] = []
+                for index, item in enumerate(prepared):
                     existing = await self._mount_store.get(item["node_uri"], ctx)
                     item["created_at"] = existing.created_at if existing is not None else _now()
                     item["data"] = {
@@ -1368,36 +1402,8 @@ class MCPService:
                         "timeout_seconds": item["timeout_seconds"],
                     }
 
-                completed: list[dict[str, Any]] = []
-                for index, item in enumerate(prepared):
-                    write_error = None
                     try:
-                        await self._service.fs.write(
-                            item["node_uri"],
-                            item["content"],
-                            ctx=ctx,
-                            mode="replace",
-                            wait=wait,
-                            tags=item.get("tags"),
-                        )
-                    except Exception as exc:
-                        write_error = exc
-                        # Refresh/wait can fail after the content was persisted.
-                        # Register that node without rewriting its content or ACL.
-                        try:
-                            persisted = (
-                                await self._service.fs.read(
-                                    item["node_uri"], ctx=replace(ctx, bypass_acl=True)
-                                )
-                                == item["content"]
-                            )
-                        except Exception:
-                            persisted = False
-                        if not persisted:
-                            failed.append(self._batch_item_failure(item["node_uri"], exc))
-                            continue
-                    try:
-                        await self._mount_store.upsert(
+                        await self._write_mount(
                             LiveContextMountRecord(
                                 node_uri=item["node_uri"],
                                 mcp_name=item["server_name"],
@@ -1408,22 +1414,27 @@ class MCPService:
                                 data=json.dumps(item["data"], ensure_ascii=False, sort_keys=True),
                                 created_at=item["created_at"],
                             ),
+                            existing,
+                            item["content"],
                             ctx,
+                            wait=wait,
+                            tags=item.get("tags"),
                         )
-                    except OpenVikingError as exc:
-                        self._annotate_batch_failure(
-                            exc,
-                            completed,
-                            failed,
-                            node_uris,
-                            [remaining["node_uri"] for remaining in prepared[index + 1 :]],
-                        )
-                        raise
+                    except Exception as exc:
+                        if isinstance(exc, OpenVikingError) and exc.details.get(
+                            "reconciliation_required"
+                        ):
+                            self._annotate_batch_failure(
+                                exc,
+                                completed,
+                                failed,
+                                node_uris,
+                                [remaining["node_uri"] for remaining in prepared[index + 1 :]],
+                            )
+                            raise
+                        failed.append(self._batch_item_failure(item["node_uri"], exc))
+                        continue
                     completed.append(item)
-                    if write_error is not None:
-                        failed.append(
-                            self._batch_item_failure(item["node_uri"], write_error, applied=True)
-                        )
 
         results = [
             {
@@ -1545,6 +1556,32 @@ class MCPService:
             "applied": applied,
         }
 
+    async def _remove_mount(
+        self, record: LiveContextMountRecord, ctx: RequestContext, *, wait: bool
+    ) -> None:
+        """Delete metadata first and restore it on file errors under the store lock."""
+        node_uri = record.node_uri
+        try:
+            await self._mount_store.remove(node_uri, ctx, recursive=False)
+        except OpenVikingError as exc:
+            raise OpenVikingError(
+                "Could not remove live context mount record; file deletion was not attempted",
+                code=exc.code,
+                details=exc.details,
+            ) from exc
+        try:
+            await self._service.fs.rm(node_uri, ctx=ctx, wait=wait)
+        except (Exception, asyncio.CancelledError):
+            try:
+                await self._mount_store.upsert(record, ctx)
+            except Exception as exc:
+                raise OpenVikingError(
+                    "File removal failed and the live context mount record could not be restored",
+                    code="PROCESSING_ERROR",
+                    details={"node_uri": node_uri, "reconciliation_required": True},
+                ) from exc
+            raise
+
     async def unmount(
         self,
         node_uri: str,
@@ -1553,11 +1590,11 @@ class MCPService:
         wait: bool = False,
     ) -> dict[str, Any]:
         node_uri = self._validate_node_uri(node_uri, ctx)
-        async with self._service.fs.removal(node_uri, ctx) as removal:
+        async with self._mount_store.lock(ctx):
             row = await self._mount_store.get(node_uri, ctx)
             if row is None:
                 raise NotFoundError(node_uri, "live context mount")
-            await removal.execute(wait=wait)
+            await self._remove_mount(row, ctx, wait=wait)
         return {
             "node_uri": node_uri,
             "mcp": row.mcp_name,
@@ -1583,27 +1620,11 @@ class MCPService:
         for index, node_uri in enumerate(normalized_node_uris):
             try:
                 self._validate_node_uri(node_uri, ctx)
-                async with self._service.fs.removal(node_uri, ctx) as removal:
+                async with self._mount_store.lock(ctx):
                     row = await self._mount_store.get(node_uri, ctx)
                     if row is None:
                         raise NotFoundError(node_uri, "live context mount")
-                    try:
-                        await removal.execute(wait=wait)
-                    except Exception as exc:
-                        if isinstance(exc, OpenVikingError) and exc.details.get(
-                            "reconciliation_required"
-                        ):
-                            raise
-                        try:
-                            removed = (
-                                not await self._service.viking_fs.exists(node_uri, ctx=ctx)
-                                and await self._mount_store.get(node_uri, ctx) is None
-                            )
-                        except Exception:
-                            removed = False
-                        if not removed:
-                            raise
-                        failed.append(self._batch_item_failure(node_uri, exc, applied=True))
+                    await self._remove_mount(row, ctx, wait=wait)
                     completed.append(
                         {
                             "node_uri": row.node_uri,

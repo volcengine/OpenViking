@@ -51,7 +51,7 @@ def live_mount_fs(local_fs_service, request_context, monkeypatch):
     mount_store = LiveContextMountStore(viking_fs)
     mcps = MCPService(owner, mount_store)
     mcps._async_agfs = viking_fs._async_agfs
-    fs.set_dependencies(viking_fs=viking_fs, live_context_mount_store=mount_store)
+    fs.set_dependencies(viking_fs=viking_fs)
     monkeypatch.setattr(
         fs_module,
         "enqueue_directory_refresh",
@@ -373,19 +373,30 @@ async def test_batch_unmount_reports_partial_failure(live_mount_fs):
     assert await _live_mount_uris(live_mount_fs) == set()
 
 
-async def test_batch_unmount_stops_after_persistence_failure(live_mount_fs, monkeypatch):
-    _, mcps, viking_fs, ctx = live_mount_fs
+@pytest.mark.parametrize("batch", [False, True])
+async def test_unmount_stops_before_file_deletion_on_persistence_failure(
+    live_mount_fs, monkeypatch, batch
+):
+    fs, mcps, viking_fs, ctx = live_mount_fs
     first, second = "viking://resources/one.md", "viking://resources/two.md"
     for uri in (first, second):
         await _seed_live_mount(live_mount_fs, uri)
     monkeypatch.setattr(
         mcps._mount_store, "_write_database", AsyncMock(side_effect=OSError("unavailable"))
     )
-    with pytest.raises(OpenVikingError) as raised:
-        await mcps.batch_unmount([first, second], ctx)
+    remove = AsyncMock(wraps=fs.rm)
+    monkeypatch.setattr(fs, "rm", remove)
+    with pytest.raises(OpenVikingError, match="file deletion was not attempted") as raised:
+        if batch:
+            await mcps.batch_unmount([first, second], ctx)
+        else:
+            await mcps.unmount(first, ctx)
     assert raised.value.details["reconciliation_required"] is True
-    assert raised.value.details["not_attempted"] == [second]
-    assert not await viking_fs.exists(first, ctx=ctx)
+    if batch:
+        assert raised.value.details["not_attempted"] == [second]
+    remove.assert_not_awaited()
+    assert await _live_mount_uris(live_mount_fs) == {first, second}
+    assert await viking_fs.exists(first, ctx=ctx)
     assert await viking_fs.exists(second, ctx=ctx)
 
 
