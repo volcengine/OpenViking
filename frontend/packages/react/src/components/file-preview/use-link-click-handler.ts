@@ -1,8 +1,9 @@
 import type { MarkdownAdapterOptions } from '@ark-design/ui/file-viewer/adapters/markdown';
-import { useCallback, useRef } from 'react';
+import { useCallback, useContext, useRef } from 'react';
 
 import type { useFilePreviewActions } from './use-file-preview-actions.js';
 import type { FilePreviewDirectoryTab, FilePreviewFileTab } from './types.js';
+import { FilePreviewEditContext } from './file-preview-edit-context.js';
 import { levelToFileTab } from './file-preview-source.js';
 
 /**
@@ -28,21 +29,25 @@ export function useLinkClickHandler(
   actions: ReturnType<typeof useFilePreviewActions>,
   levelKey?: string,
 ): MarkdownAdapterOptions['onLinkClick'] {
+  const resourceFileLinks = useContext(
+    FilePreviewEditContext,
+  )?.resourceFileLinks;
   const fileTab =
     tab?.kind === 'directory'
       ? levelToFileTab(tab, levelKey ?? tab.levels[0].key)
       : tab;
+  const localAnchors = tab?.kind === 'directory' || Boolean(resourceFileLinks);
   const latest = useRef({
     fileTab,
     actions,
-    directory: tab?.kind === 'directory',
+    localAnchors,
   });
-  latest.current = { fileTab, actions, directory: tab?.kind === 'directory' };
+  latest.current = { fileTab, actions, localAnchors };
   const handler = useCallback<
     NonNullable<MarkdownAdapterOptions['onLinkClick']>
   >((event, link) => {
     const url = link.url.trim();
-    if (latest.current.directory && url.startsWith('#')) {
+    if (latest.current.localAnchors && url.startsWith('#')) {
       let id;
       try {
         id = decodeURIComponent(url.slice(1));
@@ -60,7 +65,5 @@ export function useLinkClickHandler(
     const target = latest.current.fileTab;
     if (target) void latest.current.actions.openUri(target, link.url);
   }, []);
-  return tab?.kind === 'directory' || fileTab?.operations?.openUri
-    ? handler
-    : undefined;
+  return localAnchors || fileTab?.operations?.openUri ? handler : undefined;
 }

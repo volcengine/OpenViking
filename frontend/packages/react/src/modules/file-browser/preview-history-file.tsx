@@ -9,26 +9,22 @@ import {
 } from './preview-history-controls.js';
 import { PreviewHistoryList } from './preview-history-list.js';
 import { PreviewHistoryRevision } from './preview-history-revision.js';
-import { PreviewHistorySnapshot } from './preview-history-snapshot.js';
 import { PreviewHistoryRestore } from './preview-history-restore.js';
-import { usePreviewMutation } from './use-preview-mutation.js';
+import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';
 import { usePreviewHistory } from './use-preview-history.js';
 import type { PreviewHistoryProps } from './preview-history.js';
 
 export function PreviewHistoryFile(props: PreviewHistoryProps) {
   const history = usePreviewHistory(props);
   const [toast, toastHolder] = useToast({ locale: props.locale });
-  const copyFailure = () =>
-    toast.error({ id: 'copy-history', content: props.text.copyFailed });
   const [view, setView] = useState<'preview' | 'source'>('preview');
-  const [copiedId, setCopiedId] = useState<string>();
-  const copy = usePreviewMutation(props.uri, props.requestOptions);
   const text = {
     ...props.text,
     loading: props.loadingText,
     retry: props.retryText,
   };
   const selected = history.selected;
+  const copy = useCopyFeedback(JSON.stringify([props.uri, selected?.id]));
   const deleted = history.content.data === null;
   const comparison =
     history.compare && (history.query.data?.length ?? 0) > 1 ? (
@@ -42,14 +38,6 @@ export function PreviewHistoryFile(props: PreviewHistoryProps) {
   return (
     <>
       {toastHolder}
-      {props.canSaveSnapshot ? (
-        <PreviewHistorySnapshot
-          uri={props.uri}
-          text={text}
-          requestOptions={props.requestOptions}
-          onSaved={history.query.retry}
-        />
-      ) : null}
       <div
         className={`ov-file-history__body${props.directory ? ' ov-file-history__single-pane ov-file-history__directory' : ''}`}
       >
@@ -66,11 +54,7 @@ export function PreviewHistoryFile(props: PreviewHistoryProps) {
             locale={props.locale}
             comparison={comparison}
             onCompare={() => history.setCompare(!history.requestedCompare)}
-            onSelect={(id) => {
-              history.select(id);
-              setCopiedId(undefined);
-              copy.reset();
-            }}
+            onSelect={history.select}
           />
         ) : null}
         {props.showContent ? (
@@ -129,8 +113,7 @@ export function PreviewHistoryFile(props: PreviewHistoryProps) {
               !deleted && (!history.base || history.current.data === null)
             }
             identical={history.identical}
-            copy={copy}
-            copied={Boolean(copiedId && copiedId === selected?.id)}
+            copyStatus={copy.status}
             text={text}
             setView={setView}
             extraActions={
@@ -161,12 +144,10 @@ export function PreviewHistoryFile(props: PreviewHistoryProps) {
             onCopy={() => {
               const body = history.content.data;
               if (typeof body === 'string' && selected)
-                void copy.run(
-                  async () => navigator.clipboard.writeText(body),
-                  () => setCopiedId(selected.id),
-                  undefined,
-                  copyFailure,
-                );
+                void copy.copy(async () => {
+                  await navigator.clipboard.writeText(body);
+                  return true;
+                });
             }}
           />
         ) : null}

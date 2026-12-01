@@ -9,7 +9,8 @@ const active = (view) => view.container.querySelector('[data-active-step]');
 const click = (node) => act(async () => node.click());
 const button = (view, text) =>
   [...active(view).querySelectorAll('button')].find(
-    (node) => node.textContent === text,
+    (node) =>
+      node.textContent === text || node.getAttribute('aria-label') === text,
   );
 const input = (node, value) =>
   act(async () => {

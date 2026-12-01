@@ -20,7 +20,7 @@ export function VikingBotInteractionView({
   locale: localeProp,
   labels: overrides,
   ...props
-}: VikingBotInteractionProps & { onPrevious?: () => void }) {
+}: VikingBotInteractionProps) {
   const track = useTrack();
   const events = {
     onSubmit: (answer: VikingBotInteractionAnswer) => {
@@ -36,12 +36,14 @@ export function VikingBotInteractionView({
   };
   const locale = useLocale(localeProp);
   const labels = resolveInteractionLabels(locale, overrides);
+  // A steps request owns its previous button; the host's applies to single cards.
+  const { onPrevious, ...rest } = props;
   if (request.kind === 'steps')
     return (
       <LocaleProvider locale={locale}>
         <InteractionSteps
           key={JSON.stringify([request.kind, requestKey])}
-          {...props}
+          {...rest}
           request={request}
           className={className}
           locale={locale}
@@ -49,6 +51,12 @@ export function VikingBotInteractionView({
         />
       </LocaleProvider>
     );
+  const progress =
+    total > 1 ? (
+      <span className="ov-viking-bot__interaction-progress" aria-current="step">
+        {labels.progress(index, total)}
+      </span>
+    ) : undefined;
   return (
     <LocaleProvider locale={locale}>
       <section
@@ -58,19 +66,15 @@ export function VikingBotInteractionView({
         aria-label={labels.title}
         aria-busy={props.submitting || undefined}
       >
-        {total > 1 ? (
-          <p
-            className="ov-viking-bot__interaction-progress"
-            aria-current="step"
-          >
-            {labels.progress(index, total)}
-          </p>
-        ) : null}
+        {request.kind === 'custom' || request.kind === 'target'
+          ? progress
+          : null}
         {request.kind === 'custom' ? (
           <CustomInteraction
             key={JSON.stringify([request.kind, requestKey ?? index])}
-            {...props}
+            {...rest}
             {...events}
+            onPrevious={onPrevious}
             request={request}
             labels={labels}
             locale={locale}
@@ -78,8 +82,9 @@ export function VikingBotInteractionView({
         ) : request.kind === 'target' ? (
           <TargetInteraction
             key={JSON.stringify([request.kind, requestKey ?? index])}
-            {...props}
+            {...rest}
             {...events}
+            onPrevious={onPrevious}
             request={request}
             labels={labels}
             locale={locale}
@@ -87,11 +92,13 @@ export function VikingBotInteractionView({
         ) : (
           <InteractionForm
             key={JSON.stringify([request.kind, requestKey ?? index])}
-            {...props}
+            {...rest}
             {...events}
+            onPrevious={onPrevious}
             request={request}
             locale={locale}
             labels={labels}
+            progress={progress}
           />
         )}
       </section>

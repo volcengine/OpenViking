@@ -13,7 +13,7 @@ const nextFile = 'viking://resources/next.txt';
 const fileTime = '2026-11-11T22:10:00.123Z';
 const folderTime = '2026-11-12T11:00:00.000Z';
 
-test('preview footer shows real modification time, text count and a resource-only model notice', async () => {
+test('preview footer shows metadata and hides the optional model notice by default', async () => {
   const oldStat = deferred();
   const fetch = recordingFetch(({ path, uri }) => {
     if (path === '/api/v1/fs/ls') {
@@ -56,12 +56,12 @@ test('preview footer shows real modification time, text count and a resource-onl
     await view.render(page(resource));
     assert.match(footer().textContent, /0 字符数\s*·\s*更新于 /);
     assert.equal(time().dateTime, fileTime);
-    assert.equal(model(), '内容解析由 内容理解大模型 提供');
+    assert.equal(model(), undefined);
 
     await view.render(page(directory));
     assert.equal(time().dateTime, folderTime);
     assert.match(footer().textContent, /17 字符数/);
-    assert.ok(model());
+    assert.equal(model(), undefined);
     assert.match(footer().textContent, /AI 生成/);
 
     const [, overview] = view.container.querySelectorAll(
@@ -79,10 +79,10 @@ test('preview footer shows real modification time, text count and a resource-onl
     assert.equal(model(), undefined);
     assert.doesNotMatch(footer().textContent, /AI 生成/);
 
-    await view.render(page(nextFile, { previewModelNotice: '' }));
+    await view.render(page(nextFile, { previewModelNotice: '自定义解析提示' }));
     assert.equal(time().dateTime, fileTime);
     assert.match(footer().textContent, /0 字符数/);
-    assert.equal(model(), undefined);
+    assert.equal(model(), '自定义解析提示');
     await act(async () => oldStat.resolve(await ok({ modTime: folderTime })));
     assert.equal(time().dateTime, fileTime);
   } finally {
