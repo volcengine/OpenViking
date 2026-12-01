@@ -15,6 +15,7 @@ import { DingTalkClient } from '../src/dingtalk/client.mjs';
 import { DingTalkState } from '../src/dingtalk/state.mjs';
 import { ProcessRegistry } from '../src/process-utils.mjs';
 import { spawn } from '../src/platform/index.mjs';
+import { invokeOperation } from '../src/connectors/operations.mjs';
 
 const config = { cliBin: 'dws', profile: 'corp:user', tenantId: 'corp', robotOpenId: 'robot-open-id', selfOpenId: 'robot-open-id' };
 const group = 'cidFixture/+=';
@@ -23,6 +24,47 @@ const fixture = {
   sender_open_dingtalk_id: 'sender-open-id', sender: 'member', content: '@Robot hello',
   event_time: 1_795_593_200_000,
 };
+
+test('DingTalk read queries use the configured profile and DWS group policy', async () => {
+  const calls = [];
+  const row = { conversationId: group, messageId: fixture.message_id, senderId: fixture.sender_open_dingtalk_id,
+    sender: fixture.sender, createTime: '2026-11-25T12:00:00Z', text: 'Group history' };
+  const pages = {
+    '+my-groups': { groups: [{ conversationId: group, name: 'Team' }, { conversationId: 'disabled', name: 'Other' }] },
+    '+messages-list': { messages: [row], hasMore: true },
+    '+search-msg': { messages: [row] },
+    '+chat-members-list': { conversationId: group, users: [{ openDingtalkId: fixture.sender_open_dingtalk_id, name: 'Member' }], bots: [] },
+  };
+  const client = new DingTalkClient({}, { async run(bin, args) {
+    calls.push({ bin, args });
+    return { code: 0, stdout: JSON.stringify(pages[args[3]]) };
+  } });
+  client.policy = parsePolicy({ defaultChannel: 'off', dws: config,
+    groups: { [group]: { channel: 'dws', strategy: 'ambient' }, disabled: { channel: 'off' } } });
+  const invoke = (operation, input) => invokeOperation(client, operation, input);
+  const id = chatId(group);
+  assert.deepEqual((await invoke('chat.list', {})).chats.map(chat => chat.chat_id), [id]);
+  const history = await invoke('chat.messages', { chat_id: id, as: 'user' });
+  assert.equal(history.has_more, true);
+  assert.equal(history.messages[0].content, row.text);
+  assert.equal(parseMessageTarget(history.messages[0].message_id).message, row.messageId);
+  assert.equal((await invoke('message.search', { chat_id: id, query: 'history' })).messages.length, 1);
+  assert.equal((await invoke('chat.members.list', { chat_id: id })).members[0].user_id, row.senderId);
+  assert.equal(calls.length, 4);
+  for (const call of calls) {
+    assert.equal(call.bin, config.cliBin);
+    assert.deepEqual(call.args.slice(0, 3), ['--profile', config.profile, 'chat']);
+  }
+  await assert.rejects(invoke('message.search', { query: 'private' }), /require chat_id/);
+  await assert.rejects(invoke('chat.messages', { chat_id: chatId('disabled') }), /group enabled for DWS/);
+  await assert.rejects(invoke('chat.messages', { chat_id: id, as: 'bot' }), /pass as=user/);
+  assert.equal(calls.length, 4);
+
+  pages['+search-msg'].messages = [{ ...row, conversationId: 'disabled' }];
+  await assert.rejects(invoke('message.search', { chat_id: id, query: 'history' }), /outside the requested group/);
+  pages['+chat-members-list'].conversationId = 'disabled';
+  await assert.rejects(invoke('chat.members.list', { chat_id: id }), /outside the requested group/);
+});
 
 test('DingTalk policy keeps default Stream and validates each explicit group route', () => {
   const policy = parsePolicy({ dws: config, groups: { [group]: { channel: 'dws', strategy: 'ambient' }, disabled: { channel: 'off' }, quoted: { channel: 'dws', strategy: 'reply-only' } } });

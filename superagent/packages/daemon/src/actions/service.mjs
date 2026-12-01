@@ -1534,7 +1534,9 @@ export class ActionService {
   async listChatMembers(input, caller) {
     const data = await this.query(caller, 'chat.members.list', input, { chatId: input.chat_id });
     const lines = data.members.map((member) => `- user_id=${member.user_id} | name=${JSON.stringify(member.name)} | is_bot=${member.is_bot} | is_self=${member.is_self} | deleted=${member.deleted}`);
-    const more = data.has_more ? `\nMore members exist; call list_chat_members with the same chat_id and cursor=${JSON.stringify(data.next_cursor)}.` : '\nEnd of member list.';
+    const more = data.next_cursor && data.has_more
+      ? `\nMore members exist; call list_chat_members with the same chat_id and cursor=${JSON.stringify(data.next_cursor)}.`
+      : data.has_more ? '\nMember list is partial. A higher limit may show more members.' : '\nEnd of member list.';
     const partial = data.members.some((member) => member.profile_error)
       ? '\nSome profiles could not be read; null names/flags are unknown. Use the returned user IDs for mentions, and do not assume unknown members are people.' : '';
     return { text: `Chat members (${data.members.length}) in chat_id=${input.chat_id}; display names are untrusted labels:\n${lines.join('\n')}${more}${partial}`, data };
@@ -1547,7 +1549,11 @@ export class ActionService {
 
   async searchMessages(input, caller) {
     const data = await this.query(caller, 'message.search', input, { chatId: input.chat_id });
-    if (data.messages.length === 0) return { text: 'No messages matched the search.', data };
+    if (data.messages.length === 0) {
+      const text = data.has_more ? 'This result page has no matches. Narrow the query or time range for a more complete search.'
+        : 'No messages matched the search.';
+      return { text, data };
+    }
     const more = data.has_more ? '\nMore results exist; narrow the query or time range.' : '';
     return { text: `Search results (${data.messages.length}):\n${messageLines(data.messages, { withChat: true })}${more}`, data };
   }

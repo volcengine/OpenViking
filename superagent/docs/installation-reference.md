@@ -328,6 +328,13 @@ at runtime. The installation UI still provisions DingTalk as a secondary
 connector. The Core's reply, task and authorization policies continue to apply
 in both modes. DWS reconnect does not establish missed-event replay.
 
+Install DWS CLI 1.0.70 for DingTalk group discovery, recent text history,
+keyword search, and member lookup. These Core tools read with the configured
+DWS profile and follow the same group routes as the subscription. Pass
+`as: "user"` for history and a group `chat_id` for history, search, and
+members. Search defaults to the CLI's seven-day look-back unless a time
+range is supplied. Use `has_more` to identify partial results.
+
 Mention the bot in a group text message to test delivery. Group replies are Markdown, and native timers can send Markdown to the original group. See [DingTalk](connector-protocol.md#dingtalk) for message ids and persistence.
 
 ## Managing instances with setup

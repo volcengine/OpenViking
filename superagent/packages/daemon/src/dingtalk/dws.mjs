@@ -22,6 +22,22 @@ function dwsEnv({ configDir }) {
   return env;
 }
 
+export async function queryDws(registry, { cliBin, profile, configDir }, args, timeoutMs) {
+  const { code, stdout, timedOut } = await registry.run(cliBin,
+    ['--profile', profile, 'chat', ...args, '--format', 'json'],
+    { timeoutMs, env: dwsEnv({ configDir }) });
+  if (timedOut) throw new Error('DingTalk DWS query timed out');
+  if (code !== 0) throw new Error(`DingTalk DWS query failed (exit ${code})`);
+  let page;
+  try {
+    page = JSON.parse(stdout);
+  } catch {
+    throw new Error('DingTalk DWS query returned invalid JSON');
+  }
+  if (page.error || page.success === false) throw new Error('DingTalk DWS query failed');
+  return page;
+}
+
 export async function checkDws(registry, { cliBin, profile, configDir }) {
   const { code, stdout, stderr, timedOut } = await registry.run(cliBin,
     ['--profile', profile, 'auth', 'status', '--format', 'json'], { timeoutMs: 15_000, env: dwsEnv({ configDir }) });

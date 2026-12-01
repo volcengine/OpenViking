@@ -8,10 +8,11 @@ import { safeError, opaqueRef } from '../logger.mjs';
 import { CONTEXT_AGE_MS } from '../onebot/gate.mjs';
 import { chatId, isDwsGroupMessage, normalizeDwsMessage, messageId, normalizeMessage, parseChatId, parseMessageTarget } from './events.mjs';
 import { requestDingTalk, sendGroup } from './api.mjs';
-import { checkDws, DwsSubscription, sendDws } from './dws.mjs';
+import { checkDws, DwsSubscription, queryDws, sendDws } from './dws.mjs';
 import { DingTalkGate } from './gate.mjs';
 import { classifyDws, loadPolicy, parsePolicy } from './policy.mjs';
 import { DingTalkState } from './state.mjs';
+import { dwsChatPage, dwsHistoryPage, dwsMemberPage, dwsQueryGroup } from './queries.mjs';
 
 // The SDK reconnects a dropped Stream by itself, every second and silently.
 // One that stays down this long (a reset secret, a disabled app, no network)
@@ -54,6 +55,12 @@ export class DingTalkClient {
     this.allGroupsWarned = false;
   }
 
+  async describeManifest(manifest) {
+    const policy = await loadPolicy(this.config.dataDir);
+    if (policy.dws) return manifest;
+    return { ...manifest, capabilities: manifest.capabilities.filter(capability => capability !== 'search'), queries: [] };
+  }
+
   async preflight() {
     this.policy = await loadPolicy(this.config.dataDir, this.config.dwsCliBin);
     const mixed = this.policy.stream && this.policy.dws;
@@ -89,6 +96,42 @@ export class DingTalkClient {
         return accessToken;
       }).finally(() => { this.#tokenRequest = null; });
     return this.#tokenRequest;
+  }
+
+  #queryDws(args) {
+    const config = this.policy.dws;
+    if (!config) throw new Error('DingTalk read queries require a configured DWS profile');
+    return queryDws(this.registry, config, args, this.timeoutMs);
+  }
+
+  async listChats({ query = '', limit = 100 }) {
+    const page = await this.#queryDws(['+my-groups', '--page-all']);
+    return dwsChatPage(page, this.policy, query, limit);
+  }
+
+  async listChatMessages({ chat_id: id, limit = 20, as }) {
+    if (as === 'bot') throw new Error('DingTalk history uses the DWS user profile; pass as=user');
+    const group = dwsQueryGroup(this.policy, id);
+    const page = await this.#queryDws(['+messages-list', '--group', group,
+      '--time', new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      '--forward=false', '--limit', String(limit), '--no-reactions']);
+    return dwsHistoryPage(page, group, this.policy.dws.tenantId);
+  }
+
+  async searchMessages({ chat_id: id, query, limit = 20, start, end }) {
+    const group = dwsQueryGroup(this.policy, id);
+    const args = ['+search-msg', '--chat-id', group, '--query', query, '--limit', String(limit),
+      '--no-reactions', '--no-enrich'];
+    if (start) args.push('--start', start);
+    if (end) args.push('--end', end);
+    const page = await this.#queryDws(args);
+    return dwsHistoryPage(page, group, this.policy.dws.tenantId);
+  }
+
+  async listChatMembers(id, { limit = 100 } = {}) {
+    const group = dwsQueryGroup(this.policy, id);
+    const page = await this.#queryDws(['+chat-members-list', '--conversation-id', group, '--single-page']);
+    return dwsMemberPage(page, group, this.policy.dws.userOpenId, limit);
   }
 
   startSubscription(onLine, onUnexpectedExit) {

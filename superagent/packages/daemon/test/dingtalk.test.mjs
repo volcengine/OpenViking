@@ -299,6 +299,8 @@ test('the deployment manifest and connector worker recognize DingTalk as a secon
   assert.deepEqual(JSON.parse(env.OV_SUPERAGENT_CONNECTORS_JSON), ['dingtalk', 'lark']);
   await assert.rejects(connector.preflight(), /Configure DingTalk app credentials/);
   assert.equal(connector.manifest.name, 'dingtalk');
+  assert.deepEqual(connector.manifest.queries, []);
+  assert.ok(!connector.manifest.capabilities.includes('search'));
 });
 
 test('DingTalk event ids are stable across redeliveries and message ids carry their group', () => {

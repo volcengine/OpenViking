@@ -680,3 +680,11 @@ acknowledging its callback and removes it after writing it to Core's pipe.
 DWS stages pending messages by configured profile and discards them when the
 profile changes. Transport recovery follows the existing Connector lifecycle.
 DWS reconnection provides no missed-event replay guarantee.
+
+With DWS CLI 1.0.70, the Connector also exposes `chat.list`,
+`chat.messages`, `message.search`, and `chat.members.list`. Reads use the
+configured DWS user and the DWS group policy, including its `allGroups`
+fallback and explicit group overrides. Message and member reads require a
+specific group ID. History accepts `as: "user"`. History and search currently
+return text, and the Connector reports partial pages without a Core cursor.
+Historical reads leave the ingest log and memory unchanged.
