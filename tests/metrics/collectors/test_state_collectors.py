@@ -132,6 +132,51 @@ def test_queue_collector_maps_status(monkeypatch):
     assert 'openviking_queue_errors_total{queue="semantic"} 2' in text
 
 
+def test_queue_collector_resumes_counting_after_source_counter_reset(monkeypatch):
+    class DummyQueueStatus:
+        def __init__(
+            self, pending: int, in_progress: int, processed: int, error_count: int
+        ) -> None:
+            self.pending = pending
+            self.in_progress = in_progress
+            self.processed = processed
+            self.error_count = error_count
+
+    class DummyQueueManager:
+        def __init__(self) -> None:
+            self.status = DummyQueueStatus(0, 0, 10, 2)
+
+        async def check_status(self):
+            return {"semantic": self.status}
+
+    manager = DummyQueueManager()
+    monkeypatch.setattr(
+        "openviking.metrics.datasources.queue.get_queue_manager",
+        lambda: manager,
+    )
+    registry = MetricRegistry()
+    collector = QueueCollector(data_source=QueuePipelineStateDataSource())
+
+    collector.collect(registry)
+    manager.status = DummyQueueStatus(0, 0, 12, 3)
+    collector.collect(registry)
+    text = PrometheusExporter(registry=registry).render()
+    assert 'openviking_queue_processed_total{queue="semantic"} 12' in text
+    assert 'openviking_queue_errors_total{queue="semantic"} 3' in text
+
+    # The queue is recreated and its cumulative counters restart from zero.
+    manager.status = DummyQueueStatus(0, 0, 2, 0)
+    collector.collect(registry)
+    manager.status = DummyQueueStatus(0, 0, 5, 1)
+    collector.collect(registry)
+
+    text = PrometheusExporter(registry=registry).render()
+    # Work done after the reset must keep accumulating instead of being
+    # swallowed until the fresh counter overtakes the stale high-water mark.
+    assert 'openviking_queue_processed_total{queue="semantic"} 17' in text
+    assert 'openviking_queue_errors_total{queue="semantic"} 4' in text
+
+
 def test_task_tracker_collector_maps_counts(monkeypatch, registry, render_prometheus):
     counts = {"pending": 1, "running": 2, "completed": 3, "failed": 4}
     snapshot = Mock(return_value={"session_commit": counts})

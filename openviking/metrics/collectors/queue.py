@@ -129,24 +129,33 @@ class QueueCollector(StateMetricCollector):
             prev_processed = int(self._last_processed.get(queue_name, 0))
             if processed >= prev_processed:
                 delta = processed - prev_processed
-                if delta:
-                    registry.inc_counter(
-                        self.PROCESSED_TOTAL,
-                        labels=labels,
-                        label_names=("queue",),
-                        amount=delta,
-                    )
-                self._last_processed[queue_name] = processed
+            else:
+                # The queue was recreated and its cumulative counters restarted
+                # from zero: everything it has processed since then is new work.
+                delta = processed
+            if delta > 0:
+                registry.inc_counter(
+                    self.PROCESSED_TOTAL,
+                    labels=labels,
+                    label_names=("queue",),
+                    amount=delta,
+                )
+            # Always re-baseline, including after a reset. Keeping the stale
+            # high-water mark would silently drop new work until the fresh
+            # counter overtakes the old value again.
+            self._last_processed[queue_name] = processed
 
             errors = int(status.error_count)
             prev_errors = int(self._last_errors.get(queue_name, 0))
             if errors >= prev_errors:
                 delta = errors - prev_errors
-                if delta:
-                    registry.inc_counter(
-                        self.ERRORS_TOTAL,
-                        labels=labels,
-                        label_names=("queue",),
-                        amount=delta,
-                    )
-                self._last_errors[queue_name] = errors
+            else:
+                delta = errors
+            if delta > 0:
+                registry.inc_counter(
+                    self.ERRORS_TOTAL,
+                    labels=labels,
+                    label_names=("queue",),
+                    amount=delta,
+                )
+            self._last_errors[queue_name] = errors
