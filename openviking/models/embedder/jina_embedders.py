@@ -222,9 +222,7 @@ class JinaDenseEmbedder(DenseEmbedderBase):
             return result
         except openai.APIError as e:
             self._raise_task_error(e)
-            raise RuntimeError(f"Jina API error: {e.message}") from e
-        except Exception as e:
-            raise RuntimeError(f"Embedding failed: {str(e)}") from e
+            raise
 
     @model_error_boundary
     async def embed_async(self, text: str, is_query: bool = False) -> EmbedResult:
@@ -251,9 +249,7 @@ class JinaDenseEmbedder(DenseEmbedderBase):
             return result
         except openai.APIError as e:
             self._raise_task_error(e)
-            raise RuntimeError(f"Jina API error: {e.message}") from e
-        except Exception as e:
-            raise RuntimeError(f"Embedding failed: {str(e)}") from e
+            raise
 
     def get_dimension(self) -> int:
         """Get embedding dimension

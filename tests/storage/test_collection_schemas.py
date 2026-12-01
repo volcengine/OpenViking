@@ -987,7 +987,7 @@ async def test_embedding_auth_error_fails_terminally_without_reenqueue(monkeypat
     assert result.error == (
         "Failed to generate embedding: "
         "Error code: 401 - {'code': 'AuthenticationError'} Unauthorized "
-        "(uri=viking://resources/sample)"
+        "(status=401) (uri=viking://resources/sample)"
     )
     assert vikingdb.enqueued == []  # terminal: not re-enqueued
     (await handler.breaker()).check()  # breaker not tripped (would raise if open)

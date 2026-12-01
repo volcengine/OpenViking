@@ -399,16 +399,11 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
 
             return EmbedResult(dense_vector=vector)
 
-        try:
-            return self._run_once(
-                _call,
-                logger=logger,
-                operation_name="OpenAI embedding",
-            )
-        except openai.APIError as e:
-            raise RuntimeError(f"OpenAI API error: {e.message}") from e
-        except Exception as e:
-            raise RuntimeError(f"Embedding failed: {str(e)}") from e
+        return self._run_once(
+            _call,
+            logger=logger,
+            operation_name="OpenAI embedding",
+        )
 
     @model_error_boundary
     async def embed_async(
@@ -424,17 +419,12 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
             self._update_telemetry_token_usage(response)
             return EmbedResult(dense_vector=self._truncate_vector(response.data[0].embedding))
 
-        try:
-            return await self._run_once_async(
-                _call,
-                is_query=is_query,
-                logger=logger,
-                operation_name="OpenAI async embedding",
-            )
-        except openai.APIError as e:
-            raise RuntimeError(f"OpenAI API error: {e.message}") from e
-        except Exception as e:
-            raise RuntimeError(f"Embedding failed: {str(e)}") from e
+        return await self._run_once_async(
+            _call,
+            is_query=is_query,
+            logger=logger,
+            operation_name="OpenAI async embedding",
+        )
 
     def get_dimension(self) -> int:
         """Get embedding dimension
