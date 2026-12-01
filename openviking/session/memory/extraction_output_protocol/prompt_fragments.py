@@ -37,29 +37,38 @@ PYTHON_COMMIT_RULE = (
 )
 PYTHON_METHODS_HEADER = ("", "Available write methods for this extraction:")
 DIRECTORY_INSPECTION_RULES = (
-    "\n- Decide which directories to merge from the directory names in the inventory. "
-    "For a merge, start with native `ls` with `recursive=false` only on the chosen "
-    "directories, including the existing destination. For a rename, list only its "
-    "existing source. For directory maintenance, use `read` only when you need the "
-    "contents of same-name cards identified by those listings. Read search results "
-    "separately when new conversation facts may require an ordinary card update. "
-    "Submit a merge or rename in the final output after reviewing the required "
-    "listings. Defer the operation if a required listing fails or is truncated."
+    "\n- Review the inventory of existing sibling entity directories even when the "
+    "conversation needs no card changes. Choose merge pairs from directory names alone. "
+    "If no directory operation is needed, skip directory-maintenance tools. After choosing "
+    "a pair, call native `ls` only on the chosen source and existing destination. Send one "
+    "`uri` argument per call, using the inventory root plus the selected directory name. "
+    "The tool defaults to listing one level. For a rename, list only its existing source. "
+    "Use the listings to check for filename collisions. For directory maintenance, use "
+    "`read` only for colliding file URIs whose cards you need to inspect. "
+    "Read search results separately when new conversation facts may require an ordinary card update. "
+    "Submit directory operations after reviewing the required listings. Defer an operation "
+    "if a required listing fails or is truncated."
 )
 DIRECTORY_CATEGORY_RULES = (
-    "- Remove redundant sibling directories while preserving meaningful category distinctions. "
-    "Decide from their names alone before listing files. Merge clear synonyms, translations, "
-    "or abbreviations for the same category. Also merge a subcategory into an existing parent "
-    "when every member of the source category belongs to that parent by definition. Keep directories "
-    "separate when they only share a topic, partly overlap, or have an unclear relationship. "
-    "A generic catch-all or a newly coined umbrella label does not qualify as the destination. "
-    "For several sources, compare each name with the same existing destination and submit "
-    "one merge per qualifying source.",
-    "- Use file listings to find filename collisions in the selected merge group. Read "
-    "colliding cards as needed to check whether they describe the same entity. If they do, "
-    "keep one existing card, preferably in the destination, add the distinct facts from the "
-    "other copies, and delete those copies with the surviving card as replacement. Leave "
-    "same-name cards in place when their identities differ or are uncertain.",
+    "- Merge sibling directories whose names clearly denote the same category, including "
+    "synonyms, translations, and abbreviations. For example, `技术服务工具` and "
+    "`technical_service_tool` denote the same category. Merge a subcategory into an existing "
+    "specific parent when the source name clearly falls within its scope, such as "
+    "`园区无障碍设施` into `园区设施`. Keep categories with distinct lookup purposes, "
+    "partial overlap, or unclear scope separate. For example, keep `错误码` and `服务错误` "
+    "as separate categories. Use a destination whose existing name fits each source on its "
+    "own. Exclude generic catch-all destinations and newly coined umbrella labels. For "
+    "several sources, submit one merge per qualifying source.",
+    "- Both endpoints of a merge must be whole existing sibling directory URIs from the "
+    "inventory. An `.md` URI identifies a card. Handle duplicate cards in a single directory "
+    "with ordinary card edits and replacement deletes.",
+    "- Check whether the same-name cards describe the same entity. Match each read card "
+    "object to its full URI. When merging `A` into `B` and both contain `x.md` for the "
+    "same entity, edit `B/x.md` in place to add the distinct facts, then delete `A/x.md` "
+    "with `B/x.md` as its replacement. When only source directories have the duplicate, "
+    "choose one source card to keep and use it as the replacement for the others. Keep the "
+    "survivor's name and category unchanged in these edits. Leave same-name cards in place "
+    "when their identities differ or are uncertain.",
     "- Use the directory operation alone to move existing cards without filename collisions. "
     "It moves the files and sets their category. Apply separate content edits at the cards' "
     "current paths.",
