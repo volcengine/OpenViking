@@ -244,6 +244,51 @@ it('reports a quota failure separately and saves it on retry', async () => {
   expect(localStorage.getItem('ov_console_connection')).toBe('late-value')
 })
 
+it('keeps a failed profile edit through the follow-up save and retry', async () => {
+  vi.stubGlobal('crypto', {})
+  const api = await start()
+  const { persistConnectionProfiles } = await import('./profiles')
+  const retainedConnection = {
+    serviceSelection: 'opensource' as const,
+    baseUrl: 'http://studio.test:1933',
+    accountId: 'default',
+    userId: 'alice',
+    apiKey: 'old-key',
+    adminApiKey: '',
+  }
+  const record = (key: string) => ({
+    activeId: 'first',
+    profiles: [
+      {
+        id: 'first',
+        name: 'default/alice',
+        connection: { ...retainedConnection, apiKey: key },
+      },
+    ],
+  })
+  const slot = 'ov_console_connection_profiles'
+  localStorage.setItem(slot, JSON.stringify(record('old-key')))
+  const fail = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('quota', 'QuotaExceededError')
+  })
+  persistConnectionProfiles(record('rotated-key'), ['first'])
+  // Editing the active profile saves twice; the second save carries no edit.
+  persistConnectionProfiles(record('rotated-key'))
+  await expect(api.flushCredentialStorage()).rejects.toThrow('quota')
+  fail.mockRestore()
+  await api.retryCredentialStorage()
+  expect(
+    JSON.parse(localStorage.getItem(slot)!).profiles[0].connection.apiKey,
+  ).toBe('rotated-key')
+  // The edit is settled, so a later save no longer overrides the stored record.
+  localStorage.setItem(slot, JSON.stringify(record('rotated-by-other')))
+  persistConnectionProfiles(record('rotated-key'))
+  await api.flushCredentialStorage()
+  expect(
+    JSON.parse(localStorage.getItem(slot)!).profiles[0].connection.apiKey,
+  ).toBe('rotated-by-other')
+})
+
 it('refuses to replace ciphertext another window saved with plaintext', async () => {
   vi.stubGlobal('crypto', {})
   const api = await start()

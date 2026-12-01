@@ -257,6 +257,26 @@ describe('automatic credential encryption', () => {
     await reloaded.initialize()
     expect(JSON.parse(reloaded.read(profilesSlot)!)).toEqual(['plain'])
   })
+  it('runs the persistence hook only after a write lands, including a retry', async () => {
+    const f = await fixture()
+    const persisted = vi.fn()
+    let fail = true
+    const disk = {
+      ...f.disk,
+      setItem: (slot: string, value: string) => {
+        if (fail) throw new Error('quota')
+        f.disk.setItem(slot, value)
+      },
+    }
+    const store = new CredentialStorage(disk, f.getKey)
+    await store.initialize()
+    store.write(connectionSlot, 'value', undefined, persisted)
+    await expect(store.flush()).rejects.toThrow('quota')
+    expect(persisted).not.toHaveBeenCalled()
+    fail = false
+    await store.retry()
+    expect(persisted).toHaveBeenCalledOnce()
+  })
   it('reports a quota failure separately and saves it on retry', async () => {
     const f = await fixture()
     const failures: string[] = []

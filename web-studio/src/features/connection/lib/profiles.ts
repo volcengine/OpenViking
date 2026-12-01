@@ -248,18 +248,33 @@ export function readConnectionProfiles(
   }
 }
 
+/**
+ * Profile edits that have not reached storage yet. Editing the active profile
+ * triggers more than one save, and the later ones carry no edit of their own, so
+ * a failed save keeps its ids here until a write actually lands. Otherwise a
+ * retry would see no edits and write the stored record over the user's change.
+ */
+const unsavedProfileIds = new Set<string>()
+
 export function persistConnectionProfiles(
   value: ConnectionProfiles,
   changedIds?: Iterable<string>,
 ): void {
+  for (const id of changedIds ?? []) unsavedProfileIds.add(id)
+  const present = new Set(value.profiles.map((profile) => profile.id))
+  for (const id of [...unsavedProfileIds])
+    if (!present.has(id)) unsavedProfileIds.delete(id)
+  // The edits this write carries. A later save of the same action must keep
+  // them if this one fails, and this write clears them only once it lands.
+  const written = [...unsavedProfileIds]
   try {
     writeCredentialStorage(
       PROFILES_STORAGE_KEY,
       JSON.stringify(value),
-      changedIds
-        ? (stored, incoming) =>
-            mergeConnectionProfiles(stored, incoming, changedIds)
-        : mergeConnectionProfiles,
+      (stored, incoming) => mergeConnectionProfiles(stored, incoming, written),
+      () => {
+        for (const id of written) unsavedProfileIds.delete(id)
+      },
     )
   } catch {
     // Match the existing connection persistence in restricted browsers.
@@ -279,6 +294,22 @@ function profileContentKey(profile: ConnectionProfile): string {
       identity.apiKey,
     ]),
   ])
+}
+
+/** Remembered surface state is this window's view and rides along a merge. */
+function withRememberedSurface(
+  stored: ConnectionProfile,
+  incoming: ConnectionProfile,
+): ConnectionProfile {
+  return {
+    ...stored,
+    ...(incoming.workbenchIdentity
+      ? { workbenchIdentity: incoming.workbenchIdentity }
+      : {}),
+    ...(incoming.managementAccountId
+      ? { managementAccountId: incoming.managementAccountId }
+      : {}),
+  }
 }
 
 /**
@@ -362,10 +393,11 @@ export function mergeConnectionProfiles(
   for (const profile of next.profiles) {
     if (deleted.has(profile.id)) continue
     const storedProfile = storedById.get(profile.id)
-    // An untouched profile keeps whatever another window saved for it.
+    // An untouched profile keeps whatever another window saved for it, with the
+    // surface state this window remembers for it.
     add(
       storedProfile && edited && !edited.has(profile.id)
-        ? storedProfile
+        ? withRememberedSurface(storedProfile, profile)
         : profile,
     )
   }

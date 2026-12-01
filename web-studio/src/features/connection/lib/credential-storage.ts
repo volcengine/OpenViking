@@ -52,6 +52,9 @@ function reportStorageFailure(
  */
 export type SlotMerger = (stored: string | null, incoming: string) => string
 
+/** Runs after the merged record reached storage, never on a failed write. */
+export type SlotPersistence = () => void
+
 function dispatchStorageFailure(failure: CredentialStorageFailure): void {
   window.dispatchEvent(
     new CustomEvent('ov-credential-storage-error', {
@@ -146,6 +149,8 @@ export class CredentialStorage {
   private failures = new Map<Slot, unknown>()
   /** Whole-slot saves merge into the newest record instead of replacing it. */
   private mergers = new Map<Slot, SlotMerger>()
+  /** Runs once a write actually reached storage, so the caller can settle it. */
+  private persistedHooks = new Map<Slot, SlotPersistence>()
 
   constructor(
     private readonly storage: Pick<Storage, 'getItem' | 'setItem'>,
@@ -198,17 +203,24 @@ export class CredentialStorage {
     return this.values.get(slot) ?? null
   }
 
-  write(slot: Slot, value: string, merge?: SlotMerger): void {
+  write(
+    slot: Slot,
+    value: string,
+    merge?: SlotMerger,
+    persisted?: SlotPersistence,
+  ): void {
     if (!this.key) throw new Error('Credential storage not initialized')
     if (merge) this.mergers.set(slot, merge)
     else this.mergers.delete(slot)
+    if (persisted) this.persistedHooks.set(slot, persisted)
+    else this.persistedHooks.delete(slot)
     this.values.set(slot, value)
     // Serialize writes, including rapid User switches, so old ciphertext cannot win.
     this.pending = this.pending
       .catch(() => {})
       .then(async () => {
         // The merger belongs to this write, not to whatever the slot holds next.
-        await this.encryptAndStore(slot, value, merge)
+        await this.encryptAndStore(slot, value, merge, persisted)
         this.failures.delete(slot)
       })
     void this.pending.catch((error: unknown) => {
@@ -231,7 +243,12 @@ export class CredentialStorage {
             continue
           }
           try {
-            await this.encryptAndStore(slot, value, this.mergers.get(slot))
+            await this.encryptAndStore(
+              slot,
+              value,
+              this.mergers.get(slot),
+              this.persistedHooks.get(slot),
+            )
             this.failures.delete(slot)
           } catch (error) {
             this.failures.set(slot, error)
@@ -274,9 +291,15 @@ export class CredentialStorage {
     }
   }
 
-  private async encryptAndStore(slot: Slot, value: string, merge?: SlotMerger) {
+  private async encryptAndStore(
+    slot: Slot,
+    value: string,
+    merge?: SlotMerger,
+    persisted?: SlotPersistence,
+  ) {
     const next = merge ? merge(await this.readStored(slot), value) : value
     this.storage.setItem(slot, await this.encrypt(slot, next))
+    persisted?.()
   }
 
   private async encrypt(slot: Slot, value: string): Promise<string> {
@@ -296,15 +319,23 @@ export class CredentialStorage {
 
 class SessionCredentialStorage {
   protected readonly mergers = new Map<Slot, SlotMerger>()
+  protected readonly persistedHooks = new Map<Slot, SlotPersistence>()
   constructor(protected readonly values = new Map<Slot, string>()) {}
   async initialize() {}
   read(slot: Slot): string | null {
     return this.values.get(slot) ?? null
   }
-  write(slot: Slot, value: string, merge?: SlotMerger) {
+  write(
+    slot: Slot,
+    value: string,
+    merge?: SlotMerger,
+    persisted?: SlotPersistence,
+  ) {
     if (merge) this.mergers.set(slot, merge)
     else this.mergers.delete(slot)
     this.values.set(slot, value)
+    // Memory-only storage cannot be retried, so the write counts as landed.
+    persisted?.()
   }
   async retry() {}
   async flush() {}
@@ -321,11 +352,23 @@ class PlaintextCredentialStorage extends SessionCredentialStorage {
     super(values)
   }
 
-  override write(slot: Slot, value: string, merge?: SlotMerger) {
-    super.write(slot, value, merge)
+  override write(
+    slot: Slot,
+    value: string,
+    merge?: SlotMerger,
+    persisted?: SlotPersistence,
+  ) {
+    // The disk write below decides whether the save landed, so this stays out of
+    // the memory-only base that would call `persisted` right away.
+    if (merge) this.mergers.set(slot, merge)
+    else this.mergers.delete(slot)
+    if (persisted) this.persistedHooks.set(slot, persisted)
+    else this.persistedHooks.delete(slot)
+    this.values.set(slot, value)
     try {
       this.persist(slot, value, merge)
       this.failures.delete(slot)
+      persisted?.()
     } catch (error) {
       this.failures.set(slot, error)
       reportStorageFailure(error, dispatchStorageFailure)
@@ -354,6 +397,7 @@ class PlaintextCredentialStorage extends SessionCredentialStorage {
       try {
         this.persist(slot, value, this.mergers.get(slot))
         this.failures.delete(slot)
+        this.persistedHooks.get(slot)?.()
       } catch (error) {
         this.failures.set(slot, error)
       }
@@ -421,8 +465,9 @@ export function writeCredentialStorage(
   slot: Slot,
   value: string,
   merge?: SlotMerger,
+  persisted?: SlotPersistence,
 ): void {
-  storage!.write(slot, value, merge)
+  storage!.write(slot, value, merge, persisted)
 }
 export function flushCredentialStorage(): Promise<void> {
   return storage!.flush()

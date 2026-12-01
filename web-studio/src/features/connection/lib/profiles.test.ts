@@ -330,6 +330,41 @@ it('still lets a profile this window edited replace the stored one', () => {
   ])
 })
 
+it('keeps stored credentials while saving the surface this window remembered', () => {
+  const saved = { serviceSelection: 'opensource' as const, ...fallback }
+  const stored = JSON.stringify({
+    activeId: 'first',
+    profiles: [
+      {
+        id: 'first',
+        name: 'default/alice',
+        connection: { ...saved, apiKey: 'rotated-key' },
+      },
+    ],
+  })
+  const workbenchIdentity = {
+    accountId: saved.accountId,
+    userId: saved.userId,
+    apiKey: 'workbench-key',
+  }
+  const incoming = JSON.stringify({
+    activeId: 'first',
+    profiles: [
+      {
+        id: 'first',
+        name: 'default/alice',
+        connection: saved,
+        workbenchIdentity,
+      },
+    ],
+  })
+  // Switching to the management surface only remembers an identity; it must not
+  // roll back the stored key or be dropped from the saved record.
+  const merged = JSON.parse(mergeConnectionProfiles(stored, incoming, []))
+  expect(merged.profiles[0].connection.apiKey).toBe('rotated-key')
+  expect(merged.profiles[0].workbenchIdentity).toEqual(workbenchIdentity)
+})
+
 it('does not empty the catalogue when two windows delete each other profile', () => {
   const saved = { serviceSelection: 'opensource' as const, ...fallback }
   const first = { id: 'first', name: 'default/alice', connection: saved }
