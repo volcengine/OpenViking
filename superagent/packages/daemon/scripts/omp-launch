@@ -1,3 +1,0 @@
-#!/bin/sh
-# Run the compatibility shim shipped next to this launcher.
-exec "$(dirname "$0")/omp-pi-shim" "$@"
