@@ -643,6 +643,46 @@ schema 当前为 v2。已有预览版 v1 时，先停止全部 writer，由管�
 | `upload_signed_ttl_seconds` | integer | `600` | 签名上传、下载 URL 有效期 |
 | `temp_upload.default_mode` | `"local"` / `"shared"` | `"local"` | 临时上传存储模式 |
 
+### 分配器内存回收
+
+大批临时分配（包括内嵌 Gateway 请求）结束后，即使对象已释放，进程的原生分配器仍可能保留空闲内存页。
+在 `ov.conf` 中启用 `server.memory_reclaim` 并重启服务，即可定期尝试将这些页面归还操作系统：
+
+```json
+{
+  "server": {
+    "memory_reclaim": {
+      "enabled": true,
+      "check_interval_seconds": 60,
+      "min_free_bytes": 268435456,
+      "min_free_ratio": 0.2,
+      "cooldown_seconds": 300
+    }
+  }
+}
+```
+
+| 字段 | 默认值 | 作用 |
+|---|---|---|
+| `enabled` | `false` | 在每个服务进程中启用后台回收线程 |
+| `check_interval_seconds` | `60` | 检查间隔，单位秒，必须为正；首次检查也等待此间隔 |
+| `min_free_bytes` | `268435456` | 分配器空闲堆内存下限，单位字节（256 MiB 内存） |
+| `min_free_ratio` | `0.2` | 空闲内存 / 分配器 arena 总内存的比例下限，范围 `(0, 1]` |
+| `cooldown_seconds` | `300` | 每次尝试后的最短冷却秒数，包括无效果或失败的尝试 |
+
+容量和比例门槛必须同时满足。独立线程调用 GNU C Library（glibc，系统 C 库）的
+`mallinfo2()` 和 `malloc_trim(0)`，同一运行实例不会并发回收；退出时等待正在执行的回收结束。
+需要 Linux 和 glibc 2.33 及以上版本；不支持的平台、缺失函数或通过预加载替换分配器
+（如 jemalloc）时跳过，并在启动日志中说明。
+
+回收范围是整个服务进程，包含内嵌 Gateway，不影响独立部署的 Gateway 进程。
+它不会强制执行 Python 垃圾回收，也不会清除活跃对象或应用缓存；内存碎片及
+Python 自己持有的内存池仍可能阻止回收。分配器空闲字节数表示可复用的虚拟堆空间，
+不保证这些内存驻留或可归还，因此空闲量较大时也可能没有回收效果。
+每次尝试记录原生函数结果、耗时秒数及前后的 RSS（Resident Set Size，驻留内存）字节数；
+并发分配也会影响这些采样值。回收不占用事件循环线程，但分配器锁和后续缺页仍可能影响请求时延，
+因此默认关闭，便于部署方实测后启用。
+
 ### 文件加密与 API Key 哈希
 
 文件加密和 API Key 哈希在顶层 `encryption` 中配置，不属于 `server`：

@@ -674,6 +674,52 @@ When `base_url` is configured, OV sends the current user's OV API key in `X-API-
 | `upload_signed_ttl_seconds` | integer | `600` | Signed upload and download URL lifetime |
 | `temp_upload.default_mode` | `"local"` / `"shared"` | `"local"` | Temporary upload storage |
 
+### Allocator memory reclamation
+
+Large transient workloads, including embedded Gateway requests, can leave free
+pages in the process's native allocator after objects are released. To
+periodically return those pages to the operating system, enable
+`server.memory_reclaim` in `ov.conf` and restart the server:
+
+```json
+{
+  "server": {
+    "memory_reclaim": {
+      "enabled": true,
+      "check_interval_seconds": 60,
+      "min_free_bytes": 268435456,
+      "min_free_ratio": 0.2,
+      "cooldown_seconds": 300
+    }
+  }
+}
+```
+
+| Field | Default | Purpose |
+|---|---|---|
+| `enabled` | `false` | Enable a background reclaimer in each server process |
+| `check_interval_seconds` | `60` | Positive interval between checks; the first check waits one interval |
+| `min_free_bytes` | `268435456` | Minimum allocator-free heap memory, in bytes (256 MiB) |
+| `min_free_ratio` | `0.2` | Minimum free / total arena memory ratio, in `(0, 1]` |
+| `cooldown_seconds` | `300` | Minimum delay after each trim attempt, including no-op or failed attempts |
+
+Both free-memory thresholds must be met. A dedicated thread calls glibc
+`mallinfo2()` and `malloc_trim(0)`, with no concurrent trims within a runtime.
+Shutdown waits for an in-flight attempt. Linux with glibc 2.33+ is required;
+unsupported platforms, missing symbols, and interposed allocators such as
+preloaded jemalloc are skipped with a startup log.
+
+This is process-wide, including the embedded Gateway; it does not affect a
+separately hosted Gateway process. It neither forces Python garbage collection
+nor evicts live objects or application caches. Fragmentation and Python-owned
+arenas can prevent reclamation. Allocator-free bytes describe reusable virtual
+heap space, not guaranteed resident or releasable memory, so even a large free
+count may lead to a no-op. Each attempt logs the native result, elapsed seconds,
+and current RSS (resident set size) in bytes before and after; concurrent
+allocations can also affect those samples. The worker runs off the event loop,
+but allocator locks and later page faults can still affect request latency.
+The feature is opt-in so deployments can measure that tradeoff.
+
 ### Encryption and API Key Hashing
 
 File encryption and API key hashing are configured in the top-level `encryption` section, not under `server`:

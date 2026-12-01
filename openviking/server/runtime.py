@@ -9,6 +9,7 @@ from fastapi import FastAPI
 
 from openviking.server.config import ServerConfig
 from openviking.server.dependencies import set_service
+from openviking.server.memory_reclaim import MemoryReclaimer
 from openviking.service.core import OpenVikingService
 from openviking_cli.utils import get_logger
 from openviking_cli.utils.logger import init_otel_log_handler_from_server_config
@@ -62,6 +63,7 @@ class ServerRuntime:
         self.owns_service = owns_service
         self._stack = AsyncExitStack()
         self._mcp_stack = AsyncExitStack()
+        self._memory_reclaimer = MemoryReclaimer(self.config.memory_reclaim)
 
     def _mount_ttl_routes(self) -> None:
         if "api" in self.config.roles and self.service.ttl_adapter is not None:
@@ -177,9 +179,11 @@ class ServerRuntime:
             queue_worker="queue_worker" in config.roles,
             scheduler="scheduler" in config.roles,
         )
+        self._memory_reclaimer.start()
 
     async def close(self) -> None:
         """Drain execution, close plugins and host stores, then release core resources."""
+        await self._memory_reclaimer.close()
         # Do not close dependencies while their execution is still running.
         try:
             await self.service.stop_background()

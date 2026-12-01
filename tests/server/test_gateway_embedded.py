@@ -201,6 +201,7 @@ async def test_server_lifespan_routes_defaults_and_cors(tmp_path, monkeypatch, m
             reconcile_system_assets_on_startup=False, enable_default_resources=True
         ),
         configure_runtime=Mock(),
+        pack_tasks=SimpleNamespace(upload_store=None),
         initialize=AsyncMock(),
         recover=AsyncMock(),
         start_background=AsyncMock(),
@@ -216,6 +217,13 @@ async def test_server_lifespan_routes_defaults_and_cors(tmp_path, monkeypatch, m
         ),
     )
     initialized = []
+    reclaimer = SimpleNamespace(start=Mock(), close=AsyncMock())
+
+    def start_reclaimer():
+        service.start_background.assert_awaited_once()
+
+    reclaimer.start.side_effect = start_reclaimer
+    monkeypatch.setattr(runtime_module, "MemoryReclaimer", lambda config: reclaimer)
 
     async def wire(runtime):
         app, config = runtime.app, runtime.config
@@ -242,6 +250,8 @@ async def test_server_lifespan_routes_defaults_and_cors(tmp_path, monkeypatch, m
     assert app.state.gateway_app.state.openviking_url == "http://127.0.0.1:1999"
     async with app.router.lifespan_context(app):
         assert initialized == [True]
+        reclaimer.start.assert_called_once()
+        reclaimer.close.assert_not_awaited()
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app), base_url="http://test"
         ) as client:
@@ -317,6 +327,7 @@ async def test_server_lifespan_routes_defaults_and_cors(tmp_path, monkeypatch, m
                     pass
             assert exc.value.status_code == 426
             assert exc.value.headers["upgrade"] == "HTTP/1.1"
+    reclaimer.close.assert_awaited_once()
     # Gateway objects are stored with the server's encryption.
     with sqlite3.connect(tmp_path / "gateway" / "management.sqlite3") as db:
         values = [row[0] for row in db.execute("SELECT value FROM objects")]
