@@ -38,11 +38,13 @@ PYTHON_COMMIT_RULE = (
 PYTHON_METHODS_HEADER = ("", "Available write methods for this extraction:")
 DIRECTORY_CATEGORY_RULES = (
     "- Decide which sibling directories to merge from their names alone, before listing their "
-    "files. Merge only clear synonyms, translations, or abbreviations for the same category at "
-    "the same level of detail. Keep directories with different scopes or purposes separate, "
-    "even if they share a topic, partly overlap, or fit under a broader category. "
+    "files. Merge clear synonyms, translations, or abbreviations for the same category. Also "
+    "merge a subcategory into an existing destination when the destination name clearly covers "
+    "the whole source category as a subtype. Keep peer categories separate when they only share "
+    "a topic or partly overlap. A generic catch-all or a newly coined umbrella label does not "
+    "qualify as the destination. "
     "For several sources, compare each name with the same existing destination and submit "
-    "one merge per matching source.",
+    "one merge per qualifying source.",
     "- Use file listings to find filename collisions in the selected merge group. Read "
     "colliding cards as needed to check whether they describe the same entity. If they do, "
     "keep one existing card, preferably in the destination, add the distinct facts from the "
