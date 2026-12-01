@@ -1029,7 +1029,7 @@ async def test_vectorize_file_bounds_content_before_enqueue(monkeypatch, content
 
 
 @pytest.mark.asyncio
-async def test_fulltext_source_is_preserved_until_backend_budget_validation(monkeypatch):
+async def test_fulltext_source_is_preserved_until_backend_content_preparation(monkeypatch):
     from openviking.storage.collection_schemas import TextEmbeddingHandler
     from openviking.storage.viking_vector_index_backend import (
         VIKINGDB_CONTENT_MAX_SIZE,
@@ -1065,12 +1065,14 @@ async def test_fulltext_source_is_preserved_until_backend_budget_validation(monk
     assert content == original
 
     writes = []
+    prepared_inputs = []
+    prepared_content = "中文" * 10922
 
     def prepare_content_for_write(value):
-        # Stand in for the remote adapter's supported per-field byte budget.
-        if len(value.encode("utf-8")) > 65535:
-            raise ValueError("full-text content exceeds 65535 bytes")
-        return value
+        # The integration contract is that the adapter receives the full source
+        # and its prepared output, not the source, reaches the write operation.
+        prepared_inputs.append(value)
+        return prepared_content
 
     adapter = types.SimpleNamespace(
         mode="bytedviking",
@@ -1086,9 +1088,9 @@ async def test_fulltext_source_is_preserved_until_backend_budget_validation(monk
     backend = _SingleAccountBackend(
         VectorDBBackendConfig(backend="local", dimension=2), "default", adapter
     )
-    with pytest.raises(ValueError, match="65535"):
-        await backend.upsert({"id": "record", "content": content})
-    assert writes == []
+    assert await backend.upsert({"id": "record", "content": content}) == "record"
+    assert prepared_inputs == [original]
+    assert writes[0]["content"] == prepared_content
 
     # The legacy backend keeps its established truncation at the final write.
     adapter.mode = "volcengine"
@@ -1096,7 +1098,7 @@ async def test_fulltext_source_is_preserved_until_backend_budget_validation(monk
         VectorDBBackendConfig(backend="local", dimension=2), "default", adapter
     )
     assert await legacy.upsert({"id": "record", "content": content}) == "record"
-    assert writes[0]["content"] == original[:VIKINGDB_CONTENT_MAX_SIZE]
+    assert writes[1]["content"] == original[:VIKINGDB_CONTENT_MAX_SIZE]
 
 
 @pytest.mark.asyncio

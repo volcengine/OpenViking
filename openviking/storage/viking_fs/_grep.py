@@ -311,7 +311,7 @@ class _GrepMixin:
             adapter = getattr(backend, "_adapter", None)
             cache_key = (*cache_key, id(adapter))
             config = getattr(adapter, "config", {})
-            if not isinstance(config, dict) or not config.get("fulltext_read_enabled", False):
+            if not isinstance(config, dict) or not config.get("enable_fulltext_read", False):
                 self._fulltext_available.pop(cache_key, None)
                 return False
             cached = self._fulltext_available.get(cache_key)

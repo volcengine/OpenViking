@@ -41,7 +41,7 @@ class StationStore:
             _mode="bytedviking",
             collection_name="context",
             index_name="default",
-            _adapter=SimpleNamespace(config={"fulltext_read_enabled": True}),
+            _adapter=SimpleNamespace(config={"enable_fulltext_read": True}),
             fulltext_available=self.fulltext_available,
         )
 
@@ -91,7 +91,7 @@ async def test_station_auto_route_requires_real_fulltext_probe(station_fs):
 async def test_station_read_rollback_overrides_positive_probe_cache(station_fs):
     fs, store = station_fs
     assert await fs._collection_has_fulltext(store, CTX) is True
-    store.backend._adapter.config["fulltext_read_enabled"] = False
+    store.backend._adapter.config["enable_fulltext_read"] = False
     assert await fs._collection_has_fulltext(store, CTX) is False
     assert await fs._resolve_grep_engine("auto", ROOT, CTX, 0) == "fs"
 
@@ -100,7 +100,7 @@ async def test_station_read_rollback_overrides_positive_probe_cache(station_fs):
 async def test_station_backend_replacement_does_not_reuse_prior_capability(station_fs):
     fs, store = station_fs
     assert await fs._collection_has_fulltext(store, CTX) is True
-    store.backend._adapter = SimpleNamespace(config={"fulltext_read_enabled": True})
+    store.backend._adapter = SimpleNamespace(config={"enable_fulltext_read": True})
     store.available = False
     assert await fs._collection_has_fulltext(store, CTX) is False
 
@@ -393,6 +393,7 @@ class ContentAdapter:
 
     def __init__(self):
         self.validated = []
+        self.prepared_content = None
         self.writes = []
         self.probe_threads = []
 
@@ -408,9 +409,7 @@ class ContentAdapter:
         text = value.decode("utf-8") if isinstance(value, bytes) else value
         if not isinstance(text, str):
             raise ValueError("full-text content must be UTF-8 text")
-        if len(text.encode("utf-8")) > 65535:
-            raise ValueError("full-text content exceeds 65535 bytes")
-        return text
+        return text if self.prepared_content is None else self.prepared_content
 
     def upsert(self, data):
         self.writes.append(data)
@@ -433,19 +432,20 @@ def content_backend(adapter):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["upsert", "update"])
-async def test_station_write_validates_original_content_before_backend_write(operation):
+async def test_station_write_uses_backend_prepared_content(operation):
     adapter = ContentAdapter()
+    adapter.prepared_content = "中" * 21845
     backend = content_backend(adapter)
     original = "中" * (VIKINGDB_CONTENT_MAX_SIZE + 17)
     data = {"id": "record", "uri": FILE, "content": original}
     if operation == "upsert":
-        with pytest.raises(ValueError, match="65535"):
-            await backend.upsert(data)
+        assert await backend.upsert(data) == "record"
     else:
         result = await backend.update(data)
-        assert result.error_message and "65535" in result.error_message
+        assert not result.error_message
     assert adapter.validated == [original]
-    assert adapter.writes == []
+    assert len(adapter.writes) == 1
+    assert adapter.writes[0]["content"] == adapter.prepared_content
     assert data["content"] == original
 
 

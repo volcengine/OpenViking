@@ -949,7 +949,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             embedding_msg,
                             ctx,
                             # Keep the original until the backend write boundary.
-                            # Station validation must reject oversize source content.
+                            # The backend applies its physical field limits.
                             trim=False,
                         )
                     inserted_data.pop("_materialized_content", None)
