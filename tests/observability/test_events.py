@@ -55,6 +55,30 @@ def test_event_bus_fans_out_and_enriches_root_metadata():
     assert seen_a[0].user_id == "user-1"
 
 
+def test_explicit_null_account_id_is_not_replaced_by_ambient_context():
+    """A sample emitted before authentication keeps its anonymous account."""
+    _GLOBAL_EVENT_BUS.clear()
+    seen: list[ObservabilityEvent] = []
+    register_event_subscriber("explicit-null-account", seen.append)
+
+    root = RootSpanAttributes(
+        http_method="GET",
+        http_route="/api/v1/demo",
+        request_id="req-1",
+        account_id="acct-late",
+    )
+    token = bind_root_observability_context(root)
+    try:
+        try_publish_event("http.inflight", {"route": "/x", "value": 1.0, "account_id": None})
+    finally:
+        reset_root_observability_context(token)
+        _GLOBAL_EVENT_BUS.clear()
+
+    assert len(seen) == 1
+    assert seen[0].account_id is None
+    assert seen[0].request_id == "req-1"
+
+
 def test_metric_datasource_publishes_to_shared_bus_without_metrics_init():
     _GLOBAL_EVENT_BUS.clear()
     seen: list[ObservabilityEvent] = []

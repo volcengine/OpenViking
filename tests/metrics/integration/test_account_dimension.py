@@ -164,3 +164,31 @@ def test_account_dimension_does_not_inject_account_id_for_unsupported_metric_nam
     text = PrometheusExporter(registry=registry).render()
     assert "openviking_unsupported_total{" not in text
     assert "openviking_unsupported_total 1" in text
+
+
+def test_account_dimension_unknown_sentinel_does_not_consume_active_capacity():
+    """The `__unknown__` label is not a tenant and must not use up the active-account cap."""
+    registry = MetricRegistry()
+    configure_metric_account_dimension(
+        enabled=True,
+        metric_allowlist={HTTPCollector.INFLIGHT_REQUESTS},
+        max_active_accounts=1,
+    )
+    try:
+        collector = HTTPCollector()
+        collector.receive(
+            "http.inflight",
+            {"route": "/x", "value": 0.0, "account_id": None},
+            registry,
+        )
+        collector.receive(
+            "http.inflight",
+            {"route": "/x", "value": 0.0, "account_id": "acct-real"},
+            registry,
+        )
+    finally:
+        reset_metric_account_dimension()
+
+    text = PrometheusExporter(registry=registry).render()
+    assert 'openviking_http_inflight_requests{account_id="__unknown__",route="/x"} 0' in text
+    assert 'openviking_http_inflight_requests{account_id="acct-real",route="/x"} 0' in text

@@ -173,7 +173,9 @@ class MetricAccountDimensionPolicy:
             return UNKNOWN_ACCOUNT_ID
 
         normalized = str(account_id or "").strip()
-        if not normalized:
+        if not normalized or normalized == UNKNOWN_ACCOUNT_ID:
+            # The unknown sentinel is not a tenant: it must never consume the
+            # active-account budget meant for real account labels.
             return UNKNOWN_ACCOUNT_ID
 
         with self._lock:

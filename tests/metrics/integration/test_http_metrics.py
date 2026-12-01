@@ -92,6 +92,56 @@ def test_http_metrics_middleware_emits_authenticated_account_id(registry):
     assert not any(event.payload.get("route") == "/metrics" for event in events)
 
 
+def test_http_inflight_start_sample_keeps_its_unauthenticated_account(registry):
+    """The pre-auth inflight sample must not migrate to the authenticated account."""
+    app = FastAPI()
+    app.add_middleware(HTTPObservabilityMiddleware)
+    app.add_middleware(RequestIdMiddleware)
+    app.include_router(metrics_router)
+    route = "/api/v1/sessions/{session_id}"
+
+    @app.get(route)
+    async def get_session(request: Request, session_id: str):
+        request.state.root_span_attrs.account_id = request.headers.get("x-test-account")
+        return {"session_id": session_id}
+
+    config = ServerConfig.model_validate(
+        {
+            "observability": {
+                "metrics": {
+                    "enabled": True,
+                    "account_dimension": {
+                        "enabled": True,
+                        "metric_allowlist": [HTTPCollector.INFLIGHT_REQUESTS],
+                    },
+                }
+            }
+        }
+    )
+    init_metrics_from_server_config(config, app=app, registry=registry)
+    try:
+        with TestClient(app) as client:
+            response = client.get("/api/v1/sessions/first", headers={"x-test-account": "acct-real"})
+            scrape = client.get("/metrics")
+    finally:
+        shutdown_metrics(app=app)
+
+    assert response.status_code == 200
+    assert scrape.status_code == 200
+    # The request starts unauthenticated (route not resolved yet): that sample
+    # belongs to __unknown__ and the rebalance must clear the same series.
+    assert (
+        'openviking_http_inflight_requests{account_id="__unknown__",route="/__unmatched__"} 0'
+        in scrape.text
+    )
+    assert 'route="/__unmatched__"} 1' not in scrape.text
+    assert 'account_id="acct-real",route="/__unmatched__"' not in scrape.text
+    assert (
+        f'openviking_http_inflight_requests{{account_id="acct-real",route="{route}"}} 0'
+        in scrape.text
+    )
+
+
 def test_http_metrics_middleware_logs_error_when_metrics_write_fails(monkeypatch):
     def fail(**kwargs):
         raise RuntimeError("metrics write failed")

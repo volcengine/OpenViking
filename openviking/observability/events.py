@@ -142,6 +142,13 @@ def build_event(event_name: str, payload: dict[str, Any] | None = None) -> Obser
         if tasks:
             normalized_payload["metric_tasks"] = list(tasks.values())
     metadata = _metadata_from_context(normalized_payload)
+    if "account_id" in normalized_payload:
+        # The emitter resolved the account when the event was produced, so an
+        # explicit null is authoritative. Falling back to the ambient request
+        # account would attribute an anonymous sample to the account that
+        # authenticated only after the sample was taken.
+        account = normalized_payload["account_id"]
+        metadata["account_id"] = None if account is None else str(account)
     return ObservabilityEvent(
         event_name=str(event_name),
         payload=normalized_payload,

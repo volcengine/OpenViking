@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar
 
+from openviking.metrics.account_dimension import UNKNOWN_ACCOUNT_ID
 from openviking.metrics.core.base import MetricCollector
 
 from .base import EventMetricCollector
@@ -126,11 +127,18 @@ class HTTPCollector(EventMetricCollector):
     def record_inflight(
         self, registry, *, route: str, value: float, account_id: str | None = None
     ) -> None:
-        """Set the inflight request gauge value for one route template."""
+        """Set the inflight request gauge value for one route template.
+
+        The gauge must keep the account dimension it was emitted with: the start
+        sample is captured before authentication and the finalize rebalance
+        publishes its -1 after it. Resolving a missing account from the ambient
+        request context would move that -1 to the authenticated account and
+        strand the unauthenticated series at 1.
+        """
         registry.set_gauge(
             self.INFLIGHT_REQUESTS,
             float(value),
             labels={"route": str(route)},
             label_names=("route",),
-            account_id=None if account_id is None else str(account_id),
+            account_id=UNKNOWN_ACCOUNT_ID if account_id is None else str(account_id),
         )
