@@ -424,6 +424,13 @@ class ProxyRequest:
         original, original_raw = self.body, self.raw
         with self.record.stage("route"):
             await self.route()
+        # Only a model call may fail over; every other path is forwarded once.
+        self.call_kind = (
+            "model"
+            if self.request.method == "POST"
+            and self.path in {"/v1/responses", "/v1/messages", "/v1/chat/completions"}
+            else "passthrough"
+        )
         kept = {}
         while True:
             with self.record.stage("prepare"):
@@ -445,13 +452,7 @@ class ProxyRequest:
                 self.metrics["added_ms"] = elapsed_ms(self.record.started)
             self.record.attempted = True
             self.model_call = self.begin_call(
-                "model"
-                if self.request.method == "POST"
-                and self.path in {"/v1/responses", "/v1/messages", "/v1/chat/completions"}
-                else "passthrough",
-                self.upstream,
-                self.body,
-                self.headers,
+                self.call_kind, self.upstream, self.body, self.headers
             )
             self.response, failure, retry = None, None, False
             rest = self.fallbacks(self.upstream)
@@ -595,7 +596,7 @@ class ProxyRequest:
             upstream_key(self.upstream, self.request.headers)
 
     def fallbacks(self, current):
-        if not current.get("failover") or self.path.startswith("/v1/responses/"):
+        if not current.get("failover") or self.call_kind != "model":
             return []
         return [
             upstream
