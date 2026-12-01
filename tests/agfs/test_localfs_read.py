@@ -37,18 +37,27 @@ def test_read_directory(localfs_client, tmp_path):
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="requires a POSIX FIFO")
 @pytest.mark.parametrize(
-    ("offset", "size", "expected"),
-    [(3, 4, b"3456"), (4, -1, b"456789"), (12, 4, b"")],
+    ("offset", "size", "expected", "payload_size"),
+    [
+        (3, 4, b"3456", 10),
+        (4, -1, b"456789", 10),
+        (12, 4, b"", 10),
+        (3, 4, b"3456", 4 * 1024 * 1024),
+        (0, 4, b"0123", 4 * 1024 * 1024),
+    ],
 )
-def test_read_fifo_range(localfs_client, tmp_path, offset, size, expected):
+def test_read_fifo_range(localfs_client, tmp_path, offset, size, expected, payload_size):
     fifo = tmp_path / "fifo"
     os.mkfifo(fifo)
     with subprocess.Popen(
         [
             sys.executable,
             "-c",
-            "from pathlib import Path; import sys; Path(sys.argv[1]).write_bytes(b'0123456789')",
+            "from pathlib import Path; import sys; "
+            "payload = b'0123456789'.ljust(int(sys.argv[2]), b'x'); "
+            "sys.exit(Path(sys.argv[1]).write_bytes(payload) != len(payload))",
             str(fifo),
+            str(payload_size),
         ]
     ) as writer:
         try:

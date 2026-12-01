@@ -841,40 +841,44 @@ impl FileSystem for LocalFileSystem {
         }
 
         let mut file = fs::File::open(&local_path).map_err(|e| Self::map_error(path, e))?;
-        if offset != 0 {
-            let skip_prefix = if metadata.is_file() {
-                match file.seek(SeekFrom::Start(offset)) {
-                    Ok(_) => false,
-                    Err(error) if error.kind() == ErrorKind::NotSeekable => true,
-                    Err(error) => {
-                        // A filesystem may reject positions beyond its maximum file offset.
-                        let invalid_offset =
-                            offset > i64::MAX as u64 || error.kind() == ErrorKind::InvalidInput;
-                        if offset >= metadata.len() && invalid_offset {
-                            return Ok(Vec::new());
-                        }
-                        return Err(Self::map_error(path, error));
+        let mut is_stream = !metadata.is_file();
+        if !is_stream && (offset != 0 || size != 0) {
+            match file.seek(SeekFrom::Start(offset)) {
+                Ok(_) => {}
+                Err(error) if offset == 0 || error.kind() == ErrorKind::NotSeekable => {
+                    is_stream = true;
+                }
+                Err(error) => {
+                    // A filesystem may reject positions beyond its maximum file offset.
+                    let invalid_offset =
+                        offset > i64::MAX as u64 || error.kind() == ErrorKind::InvalidInput;
+                    if offset >= metadata.len() && invalid_offset {
+                        return Ok(Vec::new());
                     }
+                    return Err(Self::map_error(path, error));
                 }
-            } else {
-                true
-            };
+            }
+        }
 
-            if skip_prefix {
-                // Discard the prefix of the stream without storing it in memory.
-                let skipped = io::copy(&mut (&mut file).take(offset), &mut io::sink())
-                    .map_err(|e| Self::map_error(path, e))?;
-                if skipped < offset {
-                    return Ok(Vec::new());
-                }
+        if is_stream && offset != 0 {
+            let skipped = io::copy(&mut (&mut file).take(offset), &mut io::sink())
+                .map_err(|e| Self::map_error(path, e))?;
+            if skipped < offset {
+                return Ok(Vec::new());
             }
         }
 
         let limit = if size == 0 { u64::MAX } else { size };
         let mut data = Vec::new();
-        file.take(limit)
+        let mut reader = (&mut file).take(limit);
+        reader
             .read_to_end(&mut data)
             .map_err(|e| Self::map_error(path, e))?;
+
+        if is_stream && size != 0 && reader.limit() == 0 {
+            // Keep the read end open through EOF so stream writers can finish.
+            io::copy(&mut file, &mut io::sink()).map_err(|e| Self::map_error(path, e))?;
+        }
         Ok(data)
     }
 
