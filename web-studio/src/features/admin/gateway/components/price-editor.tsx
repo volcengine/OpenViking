@@ -119,7 +119,7 @@ export function PriceEditor(props: Props) {
               </label>
             ))}
           </div>
-          {lastIndex.get(row.model.trim()) !== index ? (
+          {row.model.trim() && lastIndex.get(row.model.trim()) !== index ? (
             <p className="text-xs text-amber-600 dark:text-amber-300">
               {t('keyValue.duplicate')}
             </p>

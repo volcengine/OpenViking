@@ -1133,7 +1133,9 @@ async def test_costs_follow_current_prices_and_user_log_visibility(running_gatew
     [visible] = (await client.get(P + "/logs", headers=headers)).json()
     assert visible["estimated_cost"]["totals"] == [{"currency": "USD", "amount": 0.0048}]
     app.state.config.request_log_limit = 1
-    assert (await client.get(P + "/overview", headers=admin)).json()["sample_limit"] == 1
+    overview = (await client.get(P + "/overview", headers=admin)).json()
+    assert (overview["sample_limit"], overview["requests"]) == (1, 1)
+    assert len((await client.get(P + "/logs", headers=admin)).json()) == 2
 
 
 @pytest.mark.parametrize(

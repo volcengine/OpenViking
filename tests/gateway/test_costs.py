@@ -95,7 +95,7 @@ def test_price_lookup_prefers_response_model_then_alias_then_request():
     assert row_cost(value, price_index(upstreams))["totals"][0]["amount"] == 0.0011
 
 
-@pytest.mark.parametrize("auth", ["coding_plan", "subscription"])
+@pytest.mark.parametrize("auth", ["coding_plan", "unknown"])
 def test_non_api_key_calls_are_not_priced(auth):
     assert row_cost(row(call(auth_mode=auth)), price_index([upstream()])) is None
 
@@ -106,6 +106,7 @@ def test_missing_usage_or_price_is_partial_and_not_zero():
     zero = row(call(usage={"prompt_tokens": 0, "completion_tokens": 0}))
     assert row_cost(zero, index)["totals"][0]["amount"] == 0
     assert row_cost(row(call(), call(model="unpriced", upstream_id="deleted")), index)["partial"]
+    assert row_cost(row(call(), call(usage={})), index)["partial"]
 
 
 def test_failed_calls_count_only_reported_usage():
