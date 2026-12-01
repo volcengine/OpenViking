@@ -568,7 +568,10 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
     # Check if all results are successful (including no-change cases)
     has_failures = any(not result.get("success", False) for result in diff_results)
 
-    if applied_count == 0 and has_failures:
+    # Any unmatched block must fail the whole patch. Persisting the blocks that
+    # did apply while silently dropping the ones that did not corrupts the
+    # target content — the caller would otherwise store a half-edited file.
+    if has_failures:
         raise PatchParseError(
             f"Patch application failed: search content not found in original, original_content={original_content}, patch={patch}"
         )

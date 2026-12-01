@@ -353,9 +353,7 @@ class TestStrPatch:
         schema = StrPatch.model_json_schema()
 
         assert schema["$defs"]["DeleteBlock"]["required"] == ["delete"]
-        block_refs = {
-            option["$ref"] for option in schema["properties"]["blocks"]["items"]["anyOf"]
-        }
+        block_refs = {option["$ref"] for option in schema["properties"]["blocks"]["items"]["anyOf"]}
         assert block_refs == {
             "#/$defs/SearchReplaceBlock",
             "#/$defs/DeleteBlock",
@@ -477,6 +475,19 @@ class TestApplyStrPatch:
         result = apply_str_patch(original, patch)
 
         assert result == "alpha\nBETA\ngamma"
+
+    def test_partial_multi_block_patch_fails_instead_of_half_applying(self):
+        """A block that cannot match must fail the whole patch, not drop silently."""
+        original = "title line\nstatus: pending\nstatus: pending\nfooter"
+        patch = StrPatch(
+            blocks=[
+                SearchReplaceBlock(search="title line", replace="updated title"),
+                SearchReplaceBlock(search="absent text not in document", replace="whatever"),
+            ]
+        )
+
+        with pytest.raises(PatchParseError, match="search content not found"):
+            apply_str_patch(original, patch)
 
 
 # ============================================================================
