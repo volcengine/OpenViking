@@ -67,6 +67,14 @@ describe('WorkerSettings', () => {
     assert.throws(() => settings.setRuntime('dsh'), /workers do not run on dsh/);
   });
 
+  it('runs workers on agy, whose model id names its effort', () => {
+    const { settings } = settingsWith({ router: { runtime: 'agy', model: 'gemini-4-hydrogen-low', effort: '' } });
+    settings.setRuntime('agy');
+    assert.equal(settings.preferred(), 'agy');
+    assert.equal(settings.modelFor('agy').model, 'gemini-4-hydrogen-low');
+    assert.deepEqual(settings.efforts('agy'), [], 'no effort apart from the model');
+  });
+
   it('sends new work and moving tasks past a runtime whose quota ran out, and back once the pause is over', () => {
     const { settings, clock } = settingsWith({ config: { fallbackRuntime: 'pi' } });
     assert.equal(settings.fallback(), 'pi');
