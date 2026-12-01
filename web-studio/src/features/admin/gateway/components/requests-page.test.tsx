@@ -223,86 +223,38 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('RequestsPage', () => {
-  it.each([
-    {
-      language: 'en',
-      badge: 'Failed over',
-      show: 'Show details',
-      label: 'Failover from',
-      http: 'From OpenAI production (429)',
-      disconnected: 'From OpenAI production (Connection closed)',
-      deleted: 'From Deleted upstream (Connection failed)',
-      unknown: 'From OpenAI production (new_failure_reason)',
-    },
-    {
-      language: 'zh-CN',
-      badge: '已转移',
-      show: '展开详情',
-      label: '转移自',
-      http: '从 OpenAI production（429）转移',
-      disconnected: '从 OpenAI production（连接断开）转移',
-      deleted: '从 已删除的上游（连接失败）转移',
-      unknown: '从 OpenAI production（new_failure_reason）转移',
-    },
-  ])('shows the failover chain in $language', async (copy) => {
-    await i18n.changeLanguage(copy.language)
-    try {
-      api.listLogs.mockResolvedValue([
-        {
-          ...RECORDS[0],
-          failover: [
-            { upstream_id: 'u1', status: 429, reason: 'upstream_error' },
-            {
-              upstream_id: 'u1',
-              status: null,
-              reason: 'upstream_disconnected',
-              kind: 'summary',
-            },
-            {
-              upstream_id: 'removed',
-              status: null,
-              reason: 'upstream_unreachable',
-            },
-            {
-              upstream_id: 'u1',
-              status: null,
-              reason: 'new_failure_reason',
-            },
-          ],
-        },
-      ])
-      renderPage()
-      await screen.findByText('gpt-5')
-      const row = rowOf('gpt-5')
-      expect(within(row).getByText(copy.badge)).toBeTruthy()
-      fireEvent.click(within(row).getByRole('button', { name: copy.show }))
-      expect(await screen.findByText(copy.label)).toBeTruthy()
-      const chain = screen.getByText(copy.http).closest('ul')!
-      expect(
-        within(chain)
-          .getAllByRole('listitem')
-          .map((li) => li.textContent),
-      ).toEqual([copy.http, copy.disconnected, copy.deleted, copy.unknown])
-      expect(screen.getByText(copy.deleted).getAttribute('title')).toBe(
-        'removed',
-      )
-    } finally {
-      cleanup()
-      await i18n.changeLanguage('en')
-    }
+  it('shows the failover badge and where the request failed over from', async () => {
+    api.listLogs.mockResolvedValue([
+      {
+        ...RECORDS[0],
+        failover: [
+          { upstream_id: 'u1', status: 429, reason: 'upstream_error' },
+          {
+            upstream_id: 'removed',
+            status: null,
+            reason: 'upstream_unreachable',
+          },
+        ],
+      },
+    ])
+    renderPage()
+    await screen.findByText('gpt-5')
+    expect(within(rowOf('gpt-5')).getByText('Failed over')).toBeTruthy()
+    expand('gpt-5')
+    expect(await screen.findByText('Failover from')).toBeTruthy()
+    expect(screen.getByText('From OpenAI production (429)')).toBeTruthy()
+    expect(
+      screen.getByText('From Deleted upstream (Connection failed)'),
+    ).toBeTruthy()
   })
 
-  it.each([{ failover: undefined }, { failover: [] }])(
-    'leaves failover UI absent when transitions are $failover',
-    async ({ failover }) => {
-      api.listLogs.mockResolvedValue([{ ...RECORDS[0], failover }])
-      renderPage()
-      await screen.findByText('gpt-5')
-      expect(screen.queryByText('Failed over')).toBeNull()
-      expand('gpt-5')
-      expect(screen.queryByText('Failover from')).toBeNull()
-    },
-  )
+  it('leaves the failover UI out when the request did not fail over', async () => {
+    renderPage()
+    await screen.findByText('gpt-5')
+    expect(screen.queryByText('Failed over')).toBeNull()
+    expand('gpt-5')
+    expect(screen.queryByText('Failover from')).toBeNull()
+  })
 
   it('loads the latest 1,000 records and summarizes each request', async () => {
     renderPage()

@@ -77,7 +77,7 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 | `stream_error`、`client_disconnected` | 已开始的响应体没有正常结束的原因（`upstream_timeout`、`upstream_disconnected`、服务商发送了错误事件时为 `upstream_event`、`client_disconnected`、某个 `tool_*` 原因或 `internal_error`）；客户端离开时后者为 `true` |
 | `upstream_id`、`credential_id`、`openviking_account` | 处理请求的上游、发出请求的网关密钥，以及密钥背后的 OpenViking 账户 |
 | `failover` | 仅在发生转移时存在：按顺序列出离开的上游，格式为 `{upstream_id, status, reason}` 数组。`status` 是失败时的 HTTP 状态码，未收到响应时为 `null`；`reason` 为 `upstream_error`、`upstream_unreachable` 或 `upstream_disconnected`。压缩摘要期间的转移还带有 `kind: "summary"`，主请求的转移省略 `kind`。顶层 `upstream_id` 为最终上游。 |
-| `upstream_calls` | 每次模型和压缩摘要调用分别保留计费依据，包括失败的尝试。失败调用可能没有用量：HTTP 402、429 和 5xx 的转移不等待错误响应体，只有 JSON 已缓冲时才会记录其中的用量。 |
+| `upstream_calls` | 每次模型和压缩摘要调用分别保留计费依据，包括失败的尝试。失败的尝试记录状态码和错误，不含用量。 |
 | `session`、`protocol` | 对话及其协议，[重置保存](#gateway-keys)时要用 |
 | `peer` | 请求的 [Peer](../gateway/03-connect-clients.md#peer)，来自 `X-OpenViking-Actor-Peer` 或密钥的默认 Peer |
 | `degradation` | 异常代码，见[降级请求的异常](../gateway/12-troubleshooting.md#issues-on-degraded-requests) |

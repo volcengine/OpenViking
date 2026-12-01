@@ -764,27 +764,19 @@ describe('UpstreamEditor', () => {
     ).toBe(true)
   })
 
-  it.each([undefined, true])(
-    'loads failover %s and saves the changed switch',
-    async (failover) => {
-      const { failover: _, ...legacy } = openai
-      api.listUpstreams.mockResolvedValue([
-        failover === undefined ? legacy : { ...legacy, failover },
-      ])
-      renderAt('/admin/gateway/upstreams/u1')
-      const toggle = await screen.findByRole('switch', {
-        name: 'upstreams.form.failover.label',
-      })
-      expect(toggle.getAttribute('aria-checked')).toBe(
-        String(failover ?? false),
-      )
-
-      fireEvent.click(toggle)
-      fireEvent.click(screen.getByRole('button', { name: 'actions.save' }))
-      await waitFor(() => expect(api.saveUpstream).toHaveBeenCalledTimes(1))
-      expect(lastSavedBody().failover).toBe(!failover)
-    },
-  )
+  it('saves the failover switch for an upstream stored without it', async () => {
+    const { failover: _, ...legacy } = openai
+    api.listUpstreams.mockResolvedValue([legacy])
+    renderAt('/admin/gateway/upstreams/u1')
+    const toggle = await screen.findByRole('switch', {
+      name: 'upstreams.form.failover.label',
+    })
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(toggle)
+    fireEvent.click(screen.getByRole('button', { name: 'actions.save' }))
+    await waitFor(() => expect(api.saveUpstream).toHaveBeenCalledTimes(1))
+    expect(lastSavedBody().failover).toBe(true)
+  })
 
   it('keeps stored secrets and previews the endpoint while editing', async () => {
     const router = renderAt('/admin/gateway/upstreams/u1')

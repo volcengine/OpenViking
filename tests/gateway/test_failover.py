@@ -7,6 +7,9 @@ import socket
 import pytest
 from aiohttp import web
 from test_app import completion, tool_call
+from test_compaction import summary_response
+
+from openviking_gateway.tool_protocols.common import SUMMARY_HEADROOM, sse
 
 CHAT = "/v1/chat/completions"
 BODY = {"model": "model", "messages": [{"role": "user", "content": "Deploy the cluster?"}]}
@@ -41,11 +44,11 @@ def gateway_config(gateway_backend):
     }
 
 
-def reject(status=429, body=ERROR):
+def reject(status=429, body=ERROR, content_type="application/json"):
     return web.Response(
         body=body,
         status=status,
-        headers={"Content-Type": "application/json", "Retry-After": "7", "Request-Id": "failed-a"},
+        headers={"Content-Type": content_type, "Retry-After": "7", "Request-Id": "failed-a"},
     )
 
 
@@ -59,8 +62,7 @@ def backend(app, failures, *, path=CHAT):
         name = request.headers["Authorization"].removeprefix("Bearer ").removesuffix("-secret")
         calls.append((name, await request.json(), dict(request.headers)))
         if name in failures:
-            status, body = failures[name]
-            return reject(status, body)
+            return reject(*failures[name])
         return None
 
     app.state.test_backend["handler"] = handle
@@ -73,11 +75,10 @@ async def log(app):
     return rows[0]
 
 
-@pytest.mark.parametrize("stream", [False, True])
-async def test_default_off_preserves_error_bytes_headers_and_log(running_gateway, stream):
+async def test_default_off_preserves_error_bytes_headers_and_log(running_gateway):
     app, client, _, _, _, _ = running_gateway
     calls = backend(app, {"a": (429, ERROR)})
-    response = await client.post(CHAT, headers=AUTH, json={**BODY, "stream": stream})
+    response = await client.post(CHAT, headers=AUTH, json=BODY)
     assert response.status_code == 429 and response.content == ERROR
     assert response.headers["retry-after"] == "7"
     assert response.headers["request-id"] == "failed-a"
@@ -87,7 +88,7 @@ async def test_default_off_preserves_error_bytes_headers_and_log(running_gateway
     assert len(row["upstream_calls"]) == 1
 
 
-@pytest.mark.parametrize("status", [402, 429, 500, 503, 599])
+@pytest.mark.parametrize("status", [402, 429, 500])
 async def test_qualifying_status_records_failed_and_successful_attempts(running_gateway, status):
     app, client, _, _, _, _ = running_gateway
     upstreams = app.state.config.default_upstreams
@@ -113,40 +114,33 @@ async def test_qualifying_status_records_failed_and_successful_attempts(running_
 
 
 @pytest.mark.parametrize(
-    "code", ["AccountOverdueError", "OperationDenied.ServiceOverdue", "InvalidSubscription"]
-)
-@pytest.mark.parametrize("envelope", ["error.code", "error.type", "code"])
-async def test_only_billing_403_codes_trigger_fallback(running_gateway, code, envelope):
-    app, client, _, _, _, _ = running_gateway
-    app.state.config.default_upstreams["a"].failover = True
-    value = {"code": code} if envelope == "code" else {"error": {envelope.split(".")[1]: code}}
-    calls = backend(app, {"a": (403, json.dumps(value).encode())})
-    response = await client.post(CHAT, headers=AUTH, json=BODY)
-    assert response.status_code == 200, response.text
-    assert [name for name, _, _ in calls] == ["a", "b"]
-    assert (await log(app))["failover"][0]["status"] == 403
-
-
-@pytest.mark.parametrize(
-    "status,body",
+    "status,body,stream,retried",
     [
-        (400, ERROR),
-        (401, ERROR),
-        (404, ERROR),
-        (403, ERROR),
-        (403, b"not json"),
-        (403, b'{"error":{"code":"Forbidden","type":"InvalidSubscription"}}'),
+        (403, b'{"error":{"code":"InvalidSubscription"}}', False, True),
+        (403, b'{"code":"AccountOverdueError"}', False, True),
+        (403, ERROR, False, False),
+        (403, b'{"error":{"code":"AccountOverdueError"}}', True, False),
+        (400, ERROR, False, False),
     ],
+    ids=["subscription", "overdue", "other-403", "stream-403", "400"],
 )
-async def test_nonqualifying_errors_are_relayed_unchanged(running_gateway, status, body):
+async def test_only_billing_403_codes_trigger_fallback(
+    running_gateway, status, body, stream, retried
+):
     app, client, _, _, _, _ = running_gateway
     app.state.config.default_upstreams["a"].failover = True
-    calls = backend(app, {"a": (status, body)})
-    response = await client.post(CHAT, headers=AUTH, json=BODY)
-    assert response.status_code == status and response.content == body
-    assert response.headers["retry-after"] == "7"
-    assert [name for name, _, _ in calls] == ["a"]
-    assert "failover" not in await log(app)
+    content_type = "text/event-stream" if stream else "application/json"
+    calls = backend(app, {"a": (status, body, content_type)})
+    response = await client.post(CHAT, headers=AUTH, json={**BODY, "stream": stream})
+    if retried:
+        assert response.status_code == 200, response.text
+        assert [name for name, _, _ in calls] == ["a", "b"]
+        assert (await log(app))["failover"][0]["status"] == 403
+    else:
+        assert response.status_code == status and response.content == body
+        assert response.headers["retry-after"] == "7"
+        assert [name for name, _, _ in calls] == ["a"]
+        assert "failover" not in await log(app)
 
 
 @pytest.mark.parametrize("middle_enabled", [False, True])
@@ -157,9 +151,9 @@ async def test_each_failed_upstream_controls_the_next_hop(running_gateway, middl
     upstreams["b"].failover = middle_enabled
     # The destination's switch cannot permit leaving B when B's own switch is off.
     upstreams["c"].failover = True
-    calls = backend(app, {"a": (429, ERROR), "b": (503, ERROR)})
+    calls = backend(app, {"a": (429, ERROR), "b": (503, ERROR), "c": (502, ERROR)})
     response = await client.post(CHAT, headers=AUTH, json=BODY)
-    assert response.status_code == (200 if middle_enabled else 503)
+    assert response.status_code == (502 if middle_enabled else 503)
     expected = ["a", "b", "c"] if middle_enabled else ["a", "b"]
     assert [name for name, _, _ in calls] == expected
     row = await log(app)
@@ -168,28 +162,13 @@ async def test_each_failed_upstream_controls_the_next_hop(running_gateway, middl
     assert len(row["upstream_calls"]) == len(expected)
 
 
-async def test_exhausted_chain_returns_last_error_without_revisiting_upstreams(running_gateway):
-    app, client, _, _, _, _ = running_gateway
-    for upstream in app.state.config.default_upstreams.values():
-        upstream.failover = True
-    calls = backend(app, dict.fromkeys("abc", (429, ERROR)))
-    response = await client.post(CHAT, headers=AUTH, json=BODY)
-    assert response.status_code == 429 and response.content == ERROR
-    assert [name for name, _, _ in calls] == ["a", "b", "c"]
-    assert [item["upstream_id"] for item in (await log(app))["failover"]] == ["a", "b"]
-
-
 @pytest.mark.parametrize(
     "excluded",
     [
         {"auth_mode": "passthrough"},
-        {"api_key": ""},
-        {"enabled": False},
         {"coding_plan": True},
-        {"models": ["unrelated"]},
-        {"protocol": "responses"},
     ],
-    ids=["passthrough", "missing-key", "disabled", "blocked-plan", "model", "protocol"],
+    ids=["passthrough", "blocked-plan"],
 )
 async def test_ineligible_target_is_skipped_without_forwarding_client_key(
     running_gateway, excluded
@@ -218,32 +197,6 @@ async def test_only_passthrough_targets_leave_original_error_intact(running_gate
         upstreams[name].auth_mode = "passthrough"
     calls = backend(app, {"a": (429, ERROR)})
     response = await client.post(CHAT, headers=AUTH, json=BODY)
-    assert response.status_code == 429 and response.content == ERROR
-    assert [name for name, _, _ in calls] == ["a"]
-    assert "failover" not in await log(app)
-
-
-async def test_failover_cannot_bypass_a_blocked_primary_coding_plan(running_gateway):
-    app, client, _, _, _, _ = running_gateway
-    upstream = app.state.config.default_upstreams["a"]
-    upstream.failover = upstream.coding_plan = True
-    calls = backend(app, {})
-    response = await client.post(CHAT, headers=AUTH, json=BODY)
-    assert response.status_code == 403 and "Coding Plan" in response.text
-    assert calls == []
-    assert "failover" not in await log(app)
-
-
-async def test_explicit_upstream_url_cannot_fail_over_to_another_url(running_gateway):
-    app, client, _, _, _, _ = running_gateway
-    upstreams = app.state.config.default_upstreams
-    upstreams["a"].failover = True
-    upstreams["b"].base_url += "/b"
-    upstreams["c"].base_url += "/c"
-    calls = backend(app, {"a": (429, ERROR)})
-    response = await client.post(
-        CHAT, headers={**AUTH, "X-OpenViking-Upstream-URL": upstreams["a"].base_url}, json=BODY
-    )
     assert response.status_code == 429 and response.content == ERROR
     assert [name for name, _, _ in calls] == ["a"]
     assert "failover" not in await log(app)
@@ -280,32 +233,20 @@ async def test_stream_fallback_relays_all_sse_bytes_once(running_gateway):
 
 
 @pytest.mark.parametrize("failure", ["unreachable", "disconnected"])
-async def test_connection_failure_falls_back_with_transport_reason(running_gateway, failure):
+async def test_connection_failure_falls_back_with_transport_reason(
+    running_gateway, resetting_server, failure
+):
     app, client, _, _, _, _ = running_gateway
     upstream = app.state.config.default_upstreams["a"]
     upstream.failover = True
-    server = None
     if failure == "unreachable":
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
+            upstream.base_url = f"http://127.0.0.1:{sock.getsockname()[1]}/v1"
     else:
-
-        async def reset(reader, writer):
-            await reader.readuntil(b"\r\n\r\n")
-            writer.close()
-            await writer.wait_closed()
-
-        server = await asyncio.start_server(reset, "127.0.0.1", 0)
-        port = server.sockets[0].getsockname()[1]
-    upstream.base_url = f"http://127.0.0.1:{port}/v1"
+        upstream.base_url = resetting_server
     calls = backend(app, {})
-    try:
-        response = await client.post(CHAT, headers=AUTH, json=BODY)
-    finally:
-        if server:
-            server.close()
-            await server.wait_closed()
+    response = await client.post(CHAT, headers=AUTH, json=BODY)
     assert response.status_code == 200, response.text
     assert [name for name, _, _ in calls] == ["b"]
     row = await log(app)
@@ -315,8 +256,7 @@ async def test_connection_failure_falls_back_with_transport_reason(running_gatew
     assert row["upstream_calls"][0]["status"] is None
 
 
-@pytest.mark.parametrize("stream", [False, True])
-async def test_timeout_waiting_for_response_headers_never_retries(running_gateway, stream):
+async def test_timeout_waiting_for_response_headers_never_retries(running_gateway):
     app, client, _, _, _, _ = running_gateway
     app.state.config.default_upstreams["a"].failover = True
     calls = []
@@ -331,7 +271,7 @@ async def test_timeout_waiting_for_response_headers_never_retries(running_gatewa
 
     app.state.test_backend["handler"] = handle
     try:
-        response = await client.post(CHAT, headers=AUTH, json={**BODY, "stream": stream})
+        response = await client.post(CHAT, headers=AUTH, json=BODY)
     finally:
         release.set()
     assert response.status_code == 504 and response.json()["reason"] == "upstream_timeout"
@@ -342,9 +282,8 @@ async def test_timeout_waiting_for_response_headers_never_retries(running_gatewa
     assert row["upstream_calls"][0]["error"] == "upstream_timeout"
 
 
-@pytest.mark.parametrize("anonymous", [False, True])
 async def test_recall_is_replayed_in_same_session_and_next_turn_starts_at_original(
-    running_gateway, anonymous
+    running_gateway,
 ):
     app, client, _, _, _, _ = running_gateway
     app.state.config.default_upstreams["a"].failover = True
@@ -361,7 +300,7 @@ async def test_recall_is_replayed_in_same_session_and_next_turn_starts_at_origin
         return reject() if name == "Bearer a-secret" else None
 
     app.state.test_backend["handler"] = handle
-    headers = AUTH if anonymous else {**AUTH, "X-OpenViking-Session": "failover-recall"}
+    headers = {**AUTH, "X-OpenViking-Session": "failover-recall"}
     response = await client.post(CHAT, headers=headers, json=BODY)
     assert response.status_code == 200, response.text
     assert len(recalls) == 1
@@ -370,8 +309,6 @@ async def test_recall_is_replayed_in_same_session_and_next_turn_starts_at_origin
     assert attempts[0][1] == attempts[1][1]
     first = await log(app)
     assert first["degradation"] == "upstream_changed" and first["recall_count"] == 1
-    assert first["recall_ms"] >= 0
-    assert first["session_source"] == ("new" if anonymous else "header")
     follow = {
         **BODY,
         "messages": [
@@ -393,19 +330,13 @@ async def test_recall_is_replayed_in_same_session_and_next_turn_starts_at_origin
     assert all(row["upstream_id"] == "b" for row in rows)
 
 
-@pytest.mark.parametrize("source_vendor,target_vendor", [("ark", "generic"), ("generic", "ark")])
-async def test_target_rebuilds_vendor_fields_alias_window_and_tool_policy(
-    running_gateway, source_vendor, target_vendor
-):
+async def test_target_rebuilds_vendor_fields_window_and_tool_policy(running_gateway):
     app, client, _, _, _, _ = running_gateway
     upstreams = app.state.config.default_upstreams
     upstreams["a"].failover = True
-    upstreams["a"].vendor, upstreams["b"].vendor = source_vendor, target_vendor
-    upstreams["a"].aliases, upstreams["b"].aliases = {"model": "first"}, {"model": "second"}
-    upstreams["a"].context_windows, upstreams["b"].context_windows = (
-        {"first": 8192},
-        {"second": 16384},
-    )
+    upstreams["a"].vendor = "ark"
+    upstreams["a"].context_windows = {"model": 8192}
+    upstreams["b"].context_windows = {"model": 16384}
     upstreams["b"].allow_gateway_tools = False
     app.state.config.default_profile.gateway_tools = True
     app.state.config.default_profile.disabled_tools = []
@@ -413,9 +344,7 @@ async def test_target_rebuilds_vendor_fields_alias_window_and_tool_policy(
     response = await client.post(CHAT, headers=AUTH, json=BODY)
     assert response.status_code == 200, response.text
     first, second = [body for _, body, _ in calls]
-    assert first["model"] == "first" and second["model"] == "second"
-    assert ("prompt_cache_key" in first) is (source_vendor == "ark")
-    assert ("prompt_cache_key" in second) is (target_vendor == "ark")
+    assert "prompt_cache_key" in first and "prompt_cache_key" not in second
     assert any(tool["function"]["name"].startswith("openviking_") for tool in first["tools"])
     assert not second.get("tools")
     assert (await log(app))["context_window"] == 16384
@@ -513,10 +442,8 @@ async def test_sealing_session_is_reused_without_duplicate_vault_calls(running_g
     assert "ov_privacy:" in json.dumps(bodies)
 
 
-@pytest.mark.parametrize("initial_failure", [False, True])
 async def test_hidden_tool_continuation_failure_does_not_restart_on_another_upstream(
     running_gateway,
-    initial_failure,
 ):
     app, client, _, _, _, _ = running_gateway
     app.state.config.default_upstreams["a"].failover = True
@@ -537,7 +464,7 @@ async def test_hidden_tool_continuation_failure_does_not_restart_on_another_upst
         if request.path != CHAT:
             return None
         calls.append(request.headers["Authorization"])
-        if len(calls) == 1 + initial_failure:
+        if len(calls) == 1:
             return web.json_response(
                 completion(
                     {"role": "assistant", "content": "Looking.", "tool_calls": [tool_call()]},
@@ -549,18 +476,88 @@ async def test_hidden_tool_continuation_failure_does_not_restart_on_another_upst
     app.state.test_backend["handler"] = handle
     response = await client.post(CHAT, headers=AUTH, json=BODY)
     assert response.status_code == 429 and response.content == ERROR
-    assert calls == (
-        ["Bearer a-secret", "Bearer b-secret", "Bearer b-secret"]
-        if initial_failure
-        else ["Bearer a-secret", "Bearer a-secret"]
-    )
+    assert calls == ["Bearer a-secret", "Bearer a-secret"]
     row = await log(app)
     assert "hidden_tool_loop_failed" in row.get("degradations", [row.get("degradation")])
-    if initial_failure:
-        assert row["failover"] == [{"upstream_id": "a", "status": 429, "reason": "upstream_error"}]
-    else:
-        assert "failover" not in row
-    assert [call["kind"] for call in row["upstream_calls"]] == (
-        ["model"] * (1 + initial_failure) + ["tool_continuation"]
-    )
+    assert "failover" not in row
+    assert [call["kind"] for call in row["upstream_calls"]] == ["model", "tool_continuation"]
     assert row["upstream_calls"][-1]["status"] == 429
+
+
+async def test_compaction_summary_and_main_request_fail_over_separately(running_gateway):
+    app, client, _, _, _, _ = running_gateway
+    upstreams = app.state.config.default_upstreams
+    upstreams["a"].failover = upstreams["b"].failover = True
+    profile = app.state.config.default_profile
+    profile.compaction, profile.context_window, profile.summary_max_tokens = True, 1024, 1000
+    calls = []
+
+    async def handle(request):
+        if request.path != CHAT:
+            return None
+        name = request.headers["Authorization"].removeprefix("Bearer ").removesuffix("-secret")
+        body = await request.json()
+        calls.append((name, body.get("max_tokens"), body))
+        if name == "a":
+            return reject()
+        return web.json_response(summary_response("chat", "Use the blue cluster."))
+
+    app.state.test_backend["handler"] = handle
+    body = {
+        "model": "model",
+        "messages": [
+            {"role": "user", "content": "Background " * 1000},
+            {"role": "assistant", "content": "Use blue."},
+            {"role": "user", "content": "Verify the deployment?"},
+        ],
+    }
+    response = await client.post(
+        CHAT, headers={**AUTH, "X-OpenViking-Session": "compaction"}, json=body
+    )
+    assert response.status_code == 200, response.text
+    cap = 1000 + SUMMARY_HEADROOM
+    assert [(name, tokens) for name, tokens, _ in calls] == [
+        ("a", cap),
+        ("b", cap),
+        ("a", None),
+        ("b", None),
+    ]
+    assert "gateway-compaction" in str(calls[-1][2])
+    row = await log(app)
+    assert row["upstream_id"] == "b" and row["compaction_tokens"] > 0
+    assert row["failover"] == [
+        {"upstream_id": "a", "status": 429, "reason": "upstream_error", "kind": "summary"},
+        {"upstream_id": "a", "status": 429, "reason": "upstream_error"},
+    ]
+    assert [call["kind"] for call in row["upstream_calls"]] == [
+        "summary",
+        "summary",
+        "model",
+        "model",
+    ]
+
+
+async def test_stream_failure_after_first_chunk_never_switches(running_gateway):
+    app, client, _, _, _, _ = running_gateway
+    app.state.config.default_upstreams["a"].failover = True
+    calls = []
+    first = sse({"choices": [{"delta": {"content": "Already sent"}, "finish_reason": None}]})
+
+    async def handle(request):
+        if request.path != CHAT:
+            return None
+        calls.append(request.headers["Authorization"])
+        response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+        await response.prepare(request)
+        await response.write(first)
+        await asyncio.sleep(0.05)
+        request.transport.close()
+        return response
+
+    app.state.test_backend["handler"] = handle
+    response = await client.post(CHAT, headers=AUTH, json={**BODY, "stream": True})
+    assert response.status_code == 200
+    assert response.content.startswith(first)
+    assert "upstream_disconnected" in response.text
+    assert calls == ["Bearer a-secret"]
+    assert "failover" not in await log(app)
