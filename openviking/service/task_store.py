@@ -18,12 +18,14 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Protocol
 
 from openviking.pyagfs import AsyncAGFSClient
+from openviking.pyagfs.async_client import fs_ctx_from_agfs_path
 from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSNotFoundError
 from openviking.service.task_domain import (
     ACTIVE_TASK_STATUSES,
     TERMINAL_TASK_STATUSES,
     DeletedTask,
     DeleteExpiredResult,
+    TaskPatch,
     TaskRecord,
     TaskRetentionPolicy,
     TaskStatus,
@@ -35,6 +37,7 @@ from openviking.service.task_domain import (
     finalize_task,
     processing_seconds,
     sanitize_error,
+    serialize_work_errors,
     summarize_works,
 )
 from openviking.service.task_events import append_task_event
@@ -46,6 +49,7 @@ from openviking.service.task_tracker_concurrency import (
 SYSTEM_TASK_ACCOUNT_ID = "_system"
 SYSTEM_TASK_USER_ID = "root"
 TaskStatsSnapshot = Dict[str, Dict[str, int]]
+QueueWorkCounts = Dict[str, Dict[str, int]]
 
 
 class WorkRegistration(str, Enum):
@@ -112,6 +116,14 @@ class StoreOperationResult:
 
 
 @dataclass(frozen=True)
+class TaskCreationResult:
+    """The stored Task and whether this call inserted it."""
+
+    task: TaskRecord
+    created: bool
+
+
+@dataclass(frozen=True)
 class TaskDeletionBlocker:
     task_id: str
     account_id: str
@@ -149,7 +161,19 @@ class TaskWorkStore(Protocol):
     @property
     def work_recovery_mode(self) -> WorkRecoveryMode: ...
 
-    async def create(self, task: TaskRecord, *, reject_if_active: bool = False) -> TaskRecord: ...
+    async def create(
+        self, task: TaskRecord, *, reject_if_active: bool = False
+    ) -> TaskCreationResult: ...
+
+    async def withdraw_unaccepted(
+        self, task_id: str, *, account_id: str, user_id: str
+    ) -> StoreOperationResult:
+        """Atomically delete an initial pending Task only while it has no Work.
+
+        Reject Tasks with execution progress or any retained Work, including
+        closed Work. Serialize this decision with Task and Work mutations.
+        """
+        ...
 
     async def get_task(
         self,
@@ -158,6 +182,15 @@ class TaskWorkStore(Protocol):
         account_id: Optional[str] = None,
         user_id: Optional[str] = None,
     ) -> Optional[TaskRecord]: ...
+
+    async def get_durable_task(
+        self, task_id: str, *, account_id: str, user_id: str
+    ) -> Optional[TaskRecord]:
+        """Read one owner's persisted Task, including private state, bypassing local caches.
+
+        Return None if the Task is absent. Storage and decoding errors propagate.
+        """
+        ...
 
     async def get_task_with_events(
         self,
@@ -180,6 +213,12 @@ class TaskWorkStore(Protocol):
         include_internal: bool = True,
         q: Optional[str] = None,
     ) -> List[TaskRecord]: ...
+
+    async def list_durable(
+        self, account_id: str, *, task_type: Optional[str] = None
+    ) -> List[TaskRecord]:
+        """Read shared task records without a process-local cache for resource admission."""
+        ...
 
     async def delete_tasks(
         self,
@@ -205,29 +244,10 @@ class TaskWorkStore(Protocol):
         user_id: Optional[str],
     ) -> StoreOperationResult: ...
 
-    async def update_stage(
+    async def patch_task(
         self,
         task_id: str,
-        stage: str,
-        *,
-        meta: Optional[Dict[str, Any]],
-        account_id: Optional[str],
-        user_id: Optional[str],
-    ) -> StoreOperationResult: ...
-
-    async def update_auth(
-        self,
-        task_id: str,
-        values: Dict[str, Any],
-        *,
-        account_id: str,
-        user_id: str,
-    ) -> StoreOperationResult: ...
-
-    async def merge_meta(
-        self,
-        task_id: str,
-        values: Dict[str, Any],
+        patch: TaskPatch,
         *,
         account_id: str,
         user_id: str,
@@ -265,24 +285,6 @@ class TaskWorkStore(Protocol):
         user_id: str,
     ) -> StoreOperationResult: ...
 
-    async def mark_enqueue_complete(
-        self,
-        task_id: str,
-        work_id: str,
-        *,
-        account_id: str,
-        user_id: str,
-    ) -> StoreOperationResult: ...
-
-    async def is_enqueue_complete(
-        self,
-        task_id: str,
-        work_id: str,
-        *,
-        account_id: str,
-        user_id: str,
-    ) -> bool: ...
-
     async def add_work(
         self, work: WorkRecord, *, account_id: str, user_id: str
     ) -> StoreOperationResult: ...
@@ -309,7 +311,13 @@ class TaskWorkStore(Protocol):
     ) -> Dict[str, WorkRecord]: ...
 
     async def start_work(
-        self, task_id: str, work_id: str, *, account_id: str, user_id: str
+        self,
+        task_id: str,
+        work_id: str,
+        *,
+        account_id: str,
+        user_id: str,
+        queue_name: Optional[str] = None,
     ) -> StoreOperationResult: ...
 
     async def finish_work(
@@ -319,7 +327,7 @@ class TaskWorkStore(Protocol):
         state: WorkState,
         *,
         error: Optional[str],
-        errors: Optional[Collection[str]],
+        errors: Optional[Collection[Any]],
         context_count_delta: int,
         account_id: str,
         user_id: str,
@@ -351,12 +359,16 @@ class TaskWorkStore(Protocol):
 
     async def has_open_work(
         self,
-        task_id: str,
+        task_id: Optional[str],
         *,
         exclude_work_id: Optional[str],
         account_id: Optional[str],
         user_id: Optional[str],
+        exclude_inline: bool = False,
     ) -> bool: ...
+
+    async def get_queue_work_counts(self, *, account_id: str) -> QueueWorkCounts:
+        """Count pending/running non-Inline Work by queue across an account's users."""
 
     async def summarize_works(
         self,
@@ -388,10 +400,36 @@ class TaskWorkStore(Protocol):
 TaskStore = TaskWorkStore
 
 
+def _can_withdraw_task(task: TaskRecord, *, has_work: bool) -> bool:
+    return (
+        task.status is TaskStatus.PENDING
+        and not has_work
+        and task.stage is None
+        and task.result is None
+        and task.error is None
+        and task.processing_seconds is None
+    )
+
+
 @dataclass
 class _WorkSet:
     works: Dict[str, WorkRecord]
     open_count: int = 0
+
+    def has_open_work(
+        self, exclude_work_id: Optional[str] = None, *, exclude_inline: bool = False
+    ) -> bool:
+        if self.open_count == 0:
+            return False
+        if exclude_inline:
+            return any(
+                work.is_open() and work.queue_name != "Inline" and work.work_id != exclude_work_id
+                for work in self.works.values()
+            )
+        if exclude_work_id is None:
+            return True
+        excluded = self.works.get(exclude_work_id)
+        return self.open_count > int(excluded is not None and excluded.is_open())
 
 
 @dataclass(frozen=True)
@@ -413,6 +451,36 @@ class PersistentTaskStore(TaskWorkStore):
     SYSTEM_DIRNAME = "_system"
     TASKS_DIRNAME = "tasks"
 
+    @classmethod
+    def has_task_store(cls, agfs: Any) -> bool:
+        """Check legacy File task roots, including empty directories.
+
+        Probe task roots without listing users or task files. Only absent
+        paths mean no store; other storage failures must propagate.
+        """
+
+        def is_directory(path: str) -> bool:
+            try:
+                return bool(agfs.stat(path, ctx=fs_ctx_from_agfs_path(path)).get("isDir"))
+            except (AGFSNotFoundError, FileNotFoundError):
+                return False
+
+        if is_directory(cls._task_root_dir(SYSTEM_TASK_ACCOUNT_ID)):
+            return True
+        try:
+            accounts = agfs.ls(cls.ROOT_PREFIX, ctx=fs_ctx_from_agfs_path(cls.ROOT_PREFIX))
+        except (AGFSNotFoundError, FileNotFoundError):
+            return False
+        for account in accounts:
+            if not account.get("isDir") or not account.get("name"):
+                continue
+            account_id = str(account["name"])
+            if account_id == SYSTEM_TASK_ACCOUNT_ID:
+                continue
+            if is_directory(cls._task_root_dir(account_id)):
+                return True
+        return False
+
     def __init__(self, agfs: Any) -> None:
         self._agfs = agfs if isinstance(agfs, AsyncAGFSClient) else AsyncAGFSClient(agfs)
         self._ensured_task_dirs: set[tuple[str, str]] = set()
@@ -428,7 +496,9 @@ class PersistentTaskStore(TaskWorkStore):
     def work_recovery_mode(self) -> WorkRecoveryMode:
         return WorkRecoveryMode.QUEUE_SNAPSHOT
 
-    async def create(self, task: TaskRecord, *, reject_if_active: bool = False) -> TaskRecord:
+    async def create(
+        self, task: TaskRecord, *, reject_if_active: bool = False
+    ) -> TaskCreationResult:
         if not task.account_id or not task.user_id:
             raise ValueError("PersistentTaskStore requires account_id and user_id")
         business_key = (task.account_id, task.user_id, task.task_type, task.resource_id)
@@ -446,14 +516,34 @@ class PersistentTaskStore(TaskWorkStore):
             async with self._record_locks.acquire(owner):
                 existing = await self._load_task(task.task_id, task.account_id, task.user_id)
                 if existing is not None:
-                    return self._copy_task(existing, self._work_sets.get(owner))
+                    return TaskCreationResult(
+                        self._copy_task(existing, self._work_sets.get(owner)), created=False
+                    )
                 stored = deepcopy(task)
                 append_task_events(stored, None)
                 await self._write_task(stored)
                 with self._lock:
                     self._task_cache[owner] = stored
                     self._work_sets[owner] = _WorkSet({})
-                return deepcopy(stored)
+                return TaskCreationResult(deepcopy(stored), created=True)
+
+    async def withdraw_unaccepted(
+        self, task_id: str, *, account_id: str, user_id: str
+    ) -> StoreOperationResult:
+        if not account_id or not user_id:
+            raise ValueError("Task withdrawal requires account_id and user_id")
+        owner = (account_id, user_id, task_id)
+        async with self._record_locks.acquire(owner):
+            task = await self._load_task(task_id, account_id, user_id)
+            if task is None:
+                return StoreOperationResult.noop(StoreOperationCode.NOT_FOUND)
+            work_set = self._work_sets.get(owner)
+            if not _can_withdraw_task(task, has_work=bool(work_set and work_set.works)):
+                return StoreOperationResult.rejected(
+                    StoreOperationCode.INVALID_STATE, "Task has already been used"
+                )
+            await self._delete_task_unlocked(owner, task_exists=True)
+            return StoreOperationResult.applied()
 
     async def get_task(
         self,
@@ -499,7 +589,7 @@ class PersistentTaskStore(TaskWorkStore):
     ) -> StoreOperationResult:
         def mutate(task: TaskRecord, _work_set: _WorkSet) -> StoreOperationResult:
             if task.status not in (TaskStatus.PENDING, TaskStatus.RUNNING):
-                return _inactive_task_result(task, "Task cannot be started")
+                return _task_state_rejection(task.status.value, "Task cannot be started")
             task.status = TaskStatus.RUNNING
             if stage is not None:
                 task.stage = stage
@@ -507,53 +597,20 @@ class PersistentTaskStore(TaskWorkStore):
 
         return await self._mutate_task(task_id, account_id, user_id, mutate)
 
-    async def update_stage(
+    async def patch_task(
         self,
         task_id: str,
-        stage: str,
-        *,
-        meta: Optional[Dict[str, Any]],
-        account_id: Optional[str],
-        user_id: Optional[str],
-    ) -> StoreOperationResult:
-        def mutate(task: TaskRecord, _work_set: _WorkSet) -> StoreOperationResult:
-            if task.status not in ACTIVE_TASK_STATUSES:
-                return _inactive_task_result(task, "Task stage cannot be updated")
-            task.stage = stage
-            if meta:
-                _deep_merge(task.meta, deepcopy(meta))
-            return StoreOperationResult.applied()
-
-        return await self._mutate_task(task_id, account_id, user_id, mutate)
-
-    async def update_auth(
-        self,
-        task_id: str,
-        values: Dict[str, Any],
+        patch: TaskPatch,
         *,
         account_id: str,
         user_id: str,
     ) -> StoreOperationResult:
         def mutate(task: TaskRecord, _work_set: _WorkSet) -> StoreOperationResult:
             if task.status not in ACTIVE_TASK_STATUSES:
-                return _inactive_task_result(task, "Task auth cannot be updated")
-            _deep_merge(task.auth, deepcopy(values))
-            return StoreOperationResult.applied()
-
-        return await self._mutate_task(task_id, account_id, user_id, mutate)
-
-    async def merge_meta(
-        self,
-        task_id: str,
-        values: Dict[str, Any],
-        *,
-        account_id: str,
-        user_id: str,
-    ) -> StoreOperationResult:
-        def mutate(task: TaskRecord, _work_set: _WorkSet) -> StoreOperationResult:
-            if task.status not in (TaskStatus.PENDING, TaskStatus.RUNNING):
-                return _inactive_task_result(task, "Task meta cannot be updated")
-            _deep_merge(task.meta, deepcopy(values))
+                return _task_state_rejection(task.status.value, "Task cannot be patched")
+            if patch.is_empty():
+                return StoreOperationResult.noop()
+            _apply_task_patch(task, patch)
             return StoreOperationResult.applied()
 
         return await self._mutate_task(task_id, account_id, user_id, mutate)
@@ -609,10 +666,14 @@ class PersistentTaskStore(TaskWorkStore):
                 task.error = sanitize_error(error)
             if cancelled:
                 task.status = TaskStatus.CANCELLING
-            enqueue_markers = task.auth.get("enqueue_complete_work_ids")
-            task.auth = (
-                {"enqueue_complete_work_ids": deepcopy(enqueue_markers)} if enqueue_markers else {}
-            )
+                self._cancel_pending_and_inline_work(work_set)
+            if task.status is not TaskStatus.CANCELLING:
+                enqueue_markers = task.auth.get("enqueue_complete_work_ids")
+                task.auth = (
+                    {"enqueue_complete_work_ids": deepcopy(enqueue_markers)}
+                    if enqueue_markers
+                    else {}
+                )
             finalize_task(task, work_set.works.values())
             return StoreOperationResult.applied()
 
@@ -644,44 +705,23 @@ class PersistentTaskStore(TaskWorkStore):
                     f"Task is already {task.status.value}",
                 )
             task.status = TaskStatus.CANCELLING
+            self._cancel_pending_and_inline_work(work_set)
             finalize_task(task, work_set.works.values())
             return StoreOperationResult.applied()
 
         return await self._mutate_task(task_id, account_id, user_id, mutate)
 
-    async def mark_enqueue_complete(
-        self,
-        task_id: str,
-        work_id: str,
-        *,
-        account_id: str,
-        user_id: str,
-    ) -> StoreOperationResult:
-        def mutate(task: TaskRecord, _work_set: _WorkSet) -> StoreOperationResult:
-            if task.status not in ACTIVE_TASK_STATUSES:
-                return StoreOperationResult.noop(
-                    StoreOperationCode.ALREADY_TERMINAL,
-                    f"Task is already {task.status.value}",
-                )
-            completed = set(task.auth.get("enqueue_complete_work_ids") or ())
-            if work_id in completed:
-                return StoreOperationResult.noop(StoreOperationCode.DUPLICATE)
-            completed.add(work_id)
-            task.auth["enqueue_complete_work_ids"] = sorted(completed)
-            return StoreOperationResult.applied()
-
-        return await self._mutate_task(task_id, account_id, user_id, mutate)
-
-    async def is_enqueue_complete(
-        self,
-        task_id: str,
-        work_id: str,
-        *,
-        account_id: str,
-        user_id: str,
-    ) -> bool:
-        task = await self.get_task(task_id, account_id=account_id, user_id=user_id)
-        return bool(task and work_id in set(task.auth.get("enqueue_complete_work_ids") or ()))
+    @staticmethod
+    def _cancel_pending_and_inline_work(work_set: _WorkSet) -> None:
+        """Settle Inline without waiting for its process; local cancellation follows separately."""
+        now = time.time()
+        for work in work_set.works.values():
+            if work.state is WorkState.PENDING or (
+                work.state is WorkState.RUNNING and work.queue_name == "Inline"
+            ):
+                work.state = WorkState.CANCELLED
+                work.finished_at = work.updated_at = now
+        work_set.open_count = sum(work.is_open() for work in work_set.works.values())
 
     async def add_work(
         self, work: WorkRecord, *, account_id: str, user_id: str
@@ -804,10 +844,30 @@ class PersistentTaskStore(TaskWorkStore):
             }
 
     async def start_work(
-        self, task_id: str, work_id: str, *, account_id: str, user_id: str
+        self,
+        task_id: str,
+        work_id: str,
+        *,
+        account_id: str,
+        user_id: str,
+        queue_name: Optional[str] = None,
     ) -> StoreOperationResult:
-        def mutate(_task: TaskRecord, work: Optional[WorkRecord]) -> _WorkMutationResult:
-            if work is None or not work.is_open():
+        """Atomically admit open Work, including redelivery and reconstructed messages."""
+
+        def mutate(task: TaskRecord, work: Optional[WorkRecord]) -> _WorkMutationResult:
+            if task.status not in (TaskStatus.PENDING, TaskStatus.RUNNING):
+                return _WorkMutationResult(
+                    False, work, _task_state_rejection(task.status.value, "Work cannot be started")
+                )
+            if work is None and queue_name is not None:
+                work = WorkRecord(
+                    task_id=task_id,
+                    work_id=work_id,
+                    queue_name=queue_name,
+                    account_id=account_id,
+                    user_id=user_id,
+                )
+            if work is None:
                 return _WorkMutationResult(
                     False,
                     work,
@@ -816,11 +876,20 @@ class PersistentTaskStore(TaskWorkStore):
                         f"Work {work_id} is unavailable",
                     ),
                 )
+            if work.state is WorkState.CANCELLED:
+                return _WorkMutationResult(
+                    False, work, StoreOperationResult.rejected(StoreOperationCode.ALREADY_CANCELLED)
+                )
+            if not work.is_open():
+                return _WorkMutationResult(
+                    False, work, StoreOperationResult.noop(StoreOperationCode.WORK_NOT_OPEN)
+                )
             now = time.time()
             work.state = WorkState.RUNNING
             work.started_at = work.started_at or now
             work.finished_at = None
             work.updated_at = now
+            task.status = TaskStatus.RUNNING
             return _WorkMutationResult(True, work)
 
         return await self._mutate_work(task_id, work_id, account_id, user_id, mutate)
@@ -832,15 +901,15 @@ class PersistentTaskStore(TaskWorkStore):
         state: WorkState,
         *,
         error: Optional[str],
-        errors: Optional[Collection[str]],
+        errors: Optional[Collection[Any]],
         context_count_delta: int,
         account_id: str,
         user_id: str,
     ) -> StoreOperationResult:
-        if state not in (WorkState.DONE, WorkState.FAILED):
+        if state not in (WorkState.DONE, WorkState.FAILED, WorkState.CANCELLED):
             raise ValueError(f"Non-terminal Work state: {state}")
 
-        def mutate(_task: TaskRecord, work: Optional[WorkRecord]) -> _WorkMutationResult:
+        def mutate(task: TaskRecord, work: Optional[WorkRecord]) -> _WorkMutationResult:
             if work is None or not work.is_open():
                 return _WorkMutationResult(
                     False,
@@ -851,13 +920,13 @@ class PersistentTaskStore(TaskWorkStore):
                     ),
                 )
             now = time.time()
-            work.state = state
+            work.state = WorkState.CANCELLED if task.status is TaskStatus.CANCELLING else state
             work.finished_at = now
             work.updated_at = now
             if error:
                 work.error = sanitize_error(error)
             if state == WorkState.FAILED:
-                details = [sanitize_error(str(value)) for value in errors or () if str(value)]
+                details = serialize_work_errors(errors)
                 work.errors = details or ([work.error] if work.error else [])
             if context_count_delta > 0:
                 work.context_count += context_count_delta
@@ -881,7 +950,7 @@ class PersistentTaskStore(TaskWorkStore):
         account_id: str,
         user_id: str,
     ) -> StoreOperationResult:
-        def mutate(_task: TaskRecord, work: Optional[WorkRecord]) -> _WorkMutationResult:
+        def mutate(task: TaskRecord, work: Optional[WorkRecord]) -> _WorkMutationResult:
             if work is None or not work.is_open():
                 return _WorkMutationResult(
                     False,
@@ -891,14 +960,20 @@ class PersistentTaskStore(TaskWorkStore):
                         f"Work {work_id} is unavailable",
                     ),
                 )
-            work.state = WorkState.PENDING
-            work.requeue_count += max(delta, 0)
-            work.started_at = None
-            work.finished_at = None
+            if task.status is TaskStatus.CANCELLING:
+                work.state = WorkState.CANCELLED
+                work.finished_at = time.time()
+            else:
+                work.state = WorkState.PENDING
+                work.requeue_count += max(delta, 0)
+                work.started_at = None
+                work.finished_at = None
             work.updated_at = time.time()
             return _WorkMutationResult(True, work)
 
-        return await self._mutate_work(task_id, work_id, account_id, user_id, mutate)
+        return await self._mutate_work(
+            task_id, work_id, account_id, user_id, mutate, try_finalize=True
+        )
 
     async def record_work_error(
         self,
@@ -958,23 +1033,45 @@ class PersistentTaskStore(TaskWorkStore):
 
     async def has_open_work(
         self,
-        task_id: str,
+        task_id: Optional[str],
         *,
         exclude_work_id: Optional[str] = None,
         account_id: Optional[str] = None,
         user_id: Optional[str] = None,
+        exclude_inline: bool = False,
     ) -> bool:
+        if task_id is None:
+            if not account_id:
+                raise ValueError("Account Work query requires account_id")
+            with self._lock:
+                return any(
+                    work_set.has_open_work(exclude_work_id, exclude_inline=exclude_inline)
+                    for (account, user, _), work_set in self._work_sets.items()
+                    if account == account_id and (user_id is None or user == user_id)
+                )
         task = await self._load_task(task_id, account_id, user_id)
         if task is None or not task.account_id or not task.user_id:
             return False
         with self._lock:
             work_set = self._work_sets.get((task.account_id, task.user_id, task_id))
-            if work_set is None or work_set.open_count == 0:
-                return False
-            if exclude_work_id is None:
-                return True
-            excluded = work_set.works.get(exclude_work_id)
-            return work_set.open_count > int(excluded is not None and excluded.is_open())
+            return work_set is not None and work_set.has_open_work(
+                exclude_work_id, exclude_inline=exclude_inline
+            )
+
+    async def get_queue_work_counts(self, *, account_id: str) -> QueueWorkCounts:
+        if not account_id:
+            raise ValueError("Queue Work query requires account_id")
+        counts: QueueWorkCounts = {}
+        with self._lock:
+            for (account, _, _), work_set in self._work_sets.items():
+                if account != account_id or work_set.open_count == 0:
+                    continue
+                for work in work_set.works.values():
+                    if not work.is_open() or work.queue_name == "Inline":
+                        continue
+                    bucket = counts.setdefault(work.queue_name, {"pending": 0, "running": 0})
+                    bucket[work.state.value] += 1
+        return counts
 
     async def summarize_works(
         self,
@@ -1087,6 +1184,35 @@ class PersistentTaskStore(TaskWorkStore):
         ]
         tasks.sort(key=lambda task: (task.created_at, task.task_id), reverse=True)
         return tasks if limit is None else tasks[:limit]
+
+    async def list_durable(
+        self, account_id: str, *, task_type: Optional[str] = None
+    ) -> List[TaskRecord]:
+        """Read current shared records, including private state, without populating the cache.
+
+        Internal admission callers hold their resource lock while inspecting these
+        records. Storage and malformed-record errors propagate so missing evidence
+        cannot admit another writer after a process restart.
+        """
+        records = []
+        for user_id in await self._owner_users(account_id):
+            directory = self._task_dir(account_id, user_id)
+            try:
+                entries = await self._ls(directory)
+            except (AGFSNotFoundError, FileNotFoundError):
+                continue
+            for entry in entries:
+                name = str(entry.get("name") or "")
+                if not name.endswith(".json"):
+                    continue
+                try:
+                    payload = json.loads(_decode_bytes(await self._read(f"{directory}/{name}")))
+                except (AGFSNotFoundError, FileNotFoundError):
+                    continue
+                record = _task_from_payload(payload, account_id=account_id, user_id=user_id)
+                if task_type is None or record.task_type == task_type:
+                    records.append(record)
+        return records
 
     async def _list_owner_page(
         self,
@@ -1342,7 +1468,7 @@ class PersistentTaskStore(TaskWorkStore):
                     except BaseException:
                         self._cleanup_scan = None
                         raise
-                    deleted.append(DeletedTask(task_id, account_id, user_id))
+                    deleted.append(DeletedTask(task_id, account_id, user_id, task.task_type))
         return DeleteExpiredResult(tuple(deleted), scanned, scan_complete)
 
     def snapshot_task_stats(self) -> TaskStatsSnapshot:
@@ -1388,7 +1514,7 @@ class PersistentTaskStore(TaskWorkStore):
                 live_task = self._task_cache.get(owner)
                 if live_task is None:
                     return StoreOperationResult.rejected(StoreOperationCode.NOT_FOUND)
-                work_set = self._work_sets.setdefault(owner, _WorkSet({}))
+                work_set = deepcopy(self._work_sets.get(owner, _WorkSet({})))
                 candidate = deepcopy(live_task)
                 previous = deepcopy(live_task)
                 mutation = mutate(candidate, work_set)
@@ -1401,7 +1527,7 @@ class PersistentTaskStore(TaskWorkStore):
                 candidate.updated_at = TaskRecord.next_updated_at(candidate.updated_at)
                 append_task_events(candidate, previous)
                 snapshot = deepcopy(candidate)
-            await self._write_task_and_publish(snapshot, owner, candidate)
+            await self._write_task_and_publish(snapshot, owner, candidate, work_set)
             return mutation
 
     async def _mutate_work(
@@ -1427,7 +1553,11 @@ class PersistentTaskStore(TaskWorkStore):
                     return StoreOperationResult.rejected(StoreOperationCode.NOT_FOUND)
                 work_set = self._work_sets.setdefault(owner, _WorkSet({}))
                 existing = work_set.works.get(work_id)
-                mutation = mutate(live_task, deepcopy(existing) if existing is not None else None)
+                candidate_task = deepcopy(live_task)
+                previous = deepcopy(live_task)
+                mutation = mutate(
+                    candidate_task, deepcopy(existing) if existing is not None else None
+                )
                 if inspect.isawaitable(mutation):
                     raise TypeError("File store mutations must be synchronous")
                 if not isinstance(mutation, _WorkMutationResult):
@@ -1436,16 +1566,14 @@ class PersistentTaskStore(TaskWorkStore):
                 new_open = mutation.work is not None and mutation.work.is_open()
                 open_count = work_set.open_count + int(new_open) - int(old_open)
 
-                candidate_task: Optional[TaskRecord] = None
                 candidate_work_set: Optional[_WorkSet] = None
+                task_changed = candidate_task != live_task
                 finalized = False
                 if (
                     try_finalize
                     and open_count == 0
                     and (mutation.changed or finalize_when_unchanged)
                 ):
-                    candidate_task = deepcopy(live_task)
-                    previous = deepcopy(live_task)
                     works = dict(work_set.works)
                     if mutation.changed:
                         if mutation.work is None:
@@ -1455,9 +1583,15 @@ class PersistentTaskStore(TaskWorkStore):
                     candidate_work_set = _WorkSet(works, open_count)
                     finalized = finalize_task(candidate_task, candidate_work_set.works.values())
 
-                if finalized:
-                    assert candidate_task is not None
-                    assert candidate_work_set is not None
+                if finalized or task_changed:
+                    if candidate_work_set is None:
+                        works = dict(work_set.works)
+                        if mutation.changed:
+                            if mutation.work is None:
+                                works.pop(work_id, None)
+                            else:
+                                works[work_id] = mutation.work
+                        candidate_work_set = _WorkSet(works, open_count)
                     candidate_task.updated_at = TaskRecord.next_updated_at(
                         candidate_task.updated_at
                     )
@@ -1518,6 +1652,17 @@ class PersistentTaskStore(TaskWorkStore):
                 return self._task_cache[owner]
         if not account_id or not user_id:
             return None
+        task = await self.get_durable_task(task_id, account_id=account_id, user_id=user_id)
+        if task is None:
+            return None
+        self._put_if_absent(task)
+        with self._lock:
+            return self._task_cache.get((account_id, user_id, task_id))
+
+    async def get_durable_task(
+        self, task_id: str, *, account_id: str, user_id: str
+    ) -> Optional[TaskRecord]:
+        """Read the owner's task file without consulting or updating this worker's cache."""
         try:
             payload = json.loads(
                 _decode_bytes(await self._read(self._task_path(account_id, user_id, task_id)))
@@ -1525,9 +1670,7 @@ class PersistentTaskStore(TaskWorkStore):
         except (AGFSNotFoundError, FileNotFoundError):
             return None
         task = _task_from_payload(payload, account_id=account_id, user_id=user_id)
-        self._put_if_absent(task)
-        with self._lock:
-            return self._task_cache.get((account_id, user_id, task_id))
+        return task if task.task_id == task_id else None
 
     def _find_cached_owner(
         self, task_id: str, account_id: Optional[str], user_id: Optional[str]
@@ -1672,16 +1815,19 @@ class PersistentTaskStore(TaskWorkStore):
             self._task_dir(account_id, user_id),
         )
 
-    def _system_dir(self, account_id: str) -> str:
+    @classmethod
+    def _system_dir(cls, account_id: str) -> str:
         if account_id == SYSTEM_TASK_ACCOUNT_ID:
-            return f"{self.ROOT_PREFIX}/{account_id}"
-        return f"{self.ROOT_PREFIX}/{account_id}/{self.SYSTEM_DIRNAME}"
+            return f"{cls.ROOT_PREFIX}/{account_id}"
+        return f"{cls.ROOT_PREFIX}/{account_id}/{cls.SYSTEM_DIRNAME}"
 
-    def _task_root_dir(self, account_id: str) -> str:
-        return f"{self._system_dir(account_id)}/{self.TASKS_DIRNAME}"
+    @classmethod
+    def _task_root_dir(cls, account_id: str) -> str:
+        return f"{cls._system_dir(account_id)}/{cls.TASKS_DIRNAME}"
 
-    def _task_dir(self, account_id: str, user_id: str) -> str:
-        return f"{self._task_root_dir(account_id)}/{user_id}"
+    @classmethod
+    def _task_dir(cls, account_id: str, user_id: str) -> str:
+        return f"{cls._task_root_dir(account_id)}/{user_id}"
 
     def _task_path(self, account_id: str, user_id: str, task_id: str) -> str:
         return f"{self._task_dir(account_id, user_id)}/{task_id}.json"
@@ -1695,15 +1841,48 @@ def _deep_merge(target: Dict[str, Any], values: Dict[str, Any]) -> None:
             target[key] = value
 
 
-def _inactive_task_result(task: TaskRecord, message: str) -> StoreOperationResult:
-    if task.status in TERMINAL_TASK_STATUSES:
+def _apply_task_patch(task: TaskRecord, patch: TaskPatch) -> None:
+    if "result" in patch.clear_fields:
+        task.result = None
+    elif patch.result is not None:
+        task.result = deepcopy(patch.result)
+
+    if "stage" in patch.clear_fields:
+        task.stage = None
+    elif patch.stage is not None:
+        task.stage = patch.stage
+
+    if "meta" in patch.clear_fields:
+        task.meta = {}
+    elif patch.meta is not None:
+        _deep_merge(task.meta, deepcopy(patch.meta))
+
+    if "auth" in patch.clear_fields:
+        task.auth = {}
+    elif patch.auth is not None:
+        _deep_merge(task.auth, deepcopy(patch.auth))
+
+    if patch.add_enqueue_complete_work_ids:
+        completed = set(task.auth.get("enqueue_complete_work_ids") or ())
+        completed.update(patch.add_enqueue_complete_work_ids)
+        task.auth["enqueue_complete_work_ids"] = sorted(completed)
+
+
+def _task_state_rejection(status: str, message: str) -> StoreOperationResult:
+    """Map a rejected Task state to a result; callers decide which states they allow."""
+    if status in (TaskStatus.CANCELLING.value, TaskStatus.CANCELLED.value):
+        return StoreOperationResult.rejected(
+            StoreOperationCode.ALREADY_CANCELLED,
+            f"{message}: task is {status}",
+        )
+    if status in {item.value for item in TERMINAL_TASK_STATUSES}:
         return StoreOperationResult.rejected(
             StoreOperationCode.ALREADY_TERMINAL,
-            f"{message}: task is already {task.status.value}",
+            f"{message}: task is already {status}",
         )
     return StoreOperationResult.rejected(
         StoreOperationCode.INVALID_STATE,
-        f"{message}: task is {task.status.value}",
+        f"{message}: task is {status}",
     )
 
 

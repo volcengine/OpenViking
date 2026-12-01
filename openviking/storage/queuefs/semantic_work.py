@@ -8,9 +8,8 @@ import asyncio
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, TypeVar
 
 from openviking.server.identity import RequestContext
-from openviking.service.task_tracker import get_task_tracker
+from openviking.service.task_tracker import wait_for_enqueued_work
 from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.service.task_work_index import get_enqueued_work_ids, get_task_context
 from openviking.storage.queuefs.process_result import ProcessResult
 from openviking.storage.queuefs.semantic_executor import SemanticTreeStats
 from openviking.storage.queuefs.semantic_lock import SemanticLockScope
@@ -51,11 +50,15 @@ class SemanticMessageWork:
         return resolve_telemetry(self.msg.telemetry_id)
 
     async def acquire_lock(self, ctx: RequestContext) -> bool:
-        self.scope = await SemanticLockScope.resolve(
-            self.msg.lock_handoff,
-            caller_lock=self.caller_lock,
-            fallback_path_factory=lambda: get_viking_fs()._uri_to_path(self.msg.uri, ctx=ctx),
-        )
+        async def acquire() -> None:
+            self.scope = await SemanticLockScope.resolve(
+                self.msg.lock_handoff,
+                caller_lock=self.caller_lock,
+                ctx=ctx,
+                fallback_path_factory=lambda: get_viking_fs()._uri_to_path(self.msg.uri, ctx=ctx),
+            )
+
+        await run_to_completion(acquire)
         return True
 
     async def run_write(self, factory: Callable[[], Awaitable[_Result]]) -> _Result:
@@ -63,14 +66,9 @@ class SemanticMessageWork:
 
     async def finish_processing(self, succeeded: bool) -> None:
         assert self.scope is not None
-        context = get_task_context()
-        if self.msg.wait_for_request_completion and context is not None:
-            await get_task_tracker().wait_for_task_work(
-                context.task_id,
-                exclude_work_id=context.work_id,
-            )
-        elif self.msg.lock_handoff is not None:
-            await self._wait_for_embedding_work(
+        if self.msg.lock_handoff is not None or self.msg.generation_trigger == "directory_refresh":
+            await wait_for_enqueued_work(
+                "Embedding",
                 stop_waiting=getattr(self.processor, "_embedding_worker_stopped", None),
             )
         if succeeded:
@@ -80,26 +78,13 @@ class SemanticMessageWork:
     def failure_result(self, stats: SemanticTreeStats | None) -> ProcessResult | None:
         return None
 
-    async def _wait_for_embedding_work(
-        self,
-        *,
-        stop_waiting: Callable[[], bool] | None = None,
-    ) -> None:
-        context = get_task_context()
-        work_ids = get_enqueued_work_ids("Embedding")
-        if context is not None and work_ids:
-            await get_task_tracker().wait_for_work(
-                context.task_id,
-                work_ids,
-                stop_waiting=stop_waiting,
-            )
-
     async def reenqueue(self) -> None:
         async def enqueue(queue, msg):
             if self.scope is not None and self.scope.lock is not None and self.scope._owned:
                 await self.processor._enqueue_semantic_retry(queue, msg, self.scope)
             else:
-                await queue.enqueue(msg)
+                # A retry needs a replacement delivery even inside the memory deduplication window.
+                await queue.enqueue(msg, deduplicate_memory=False)
 
         await self.processor._reenqueue_semantic_msg(self.msg, enqueue=enqueue)
 
@@ -127,7 +112,7 @@ class SkillSemanticMessageWork(SemanticMessageWork):
     """Keep Skill tracking and package ownership alive until writes settle.
 
     A failed run retains its lease for retry; cancellation drains started work
-    before update rollback can proceed. None of this state is shared by messages.
+    before update cleanup can proceed. None of this state is shared by messages.
     """
 
     def __init__(
@@ -170,7 +155,8 @@ class SkillSemanticMessageWork(SemanticMessageWork):
     async def finish_processing(self, succeeded: bool) -> None:
         async def finish():
             if not self.msg.skip_vectorization:
-                await self._wait_for_embedding_work(
+                await wait_for_enqueued_work(
+                    "Embedding",
                     stop_waiting=self.processor._embedding_worker_stopped,
                 )
             if succeeded:
@@ -198,7 +184,7 @@ class SkillSemanticMessageWork(SemanticMessageWork):
                     lambda: self.processor._enqueue_skill_retry(queue, msg, self.scope)
                 )
             else:
-                await run_to_completion(lambda: queue.enqueue(msg))
+                await run_to_completion(lambda: queue.enqueue(msg, deduplicate_memory=False))
 
         # The shared circuit-breaker delay remains interruptible. Only the
         # actual lock handoff and enqueue operation must finish once started.
@@ -231,5 +217,5 @@ class SkillSemanticMessageWork(SemanticMessageWork):
             unregister_telemetry(self.msg.telemetry_id)
 
     async def cancel_queued(self) -> None:
-        # Skill rollback must observe release before this item is settled.
+        # Skill update cleanup must observe release before this item is settled.
         await self.processor._release_cancelled_semantic_lock(self.msg)

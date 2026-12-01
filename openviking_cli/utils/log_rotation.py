@@ -45,6 +45,10 @@ def interprocess_lock(path: Path) -> Iterator[None]:
 class ProcessSafeTimedRotatingFileHandler(TimedRotatingFileHandler):
     """Timed handler that coordinates rollover with sibling worker processes."""
 
+    # Writer threads that own a long-lived log opt in so an unopenable lock cannot
+    # stop them; every other caller prefers losing the single blocked line.
+    emit_without_lock = False
+
     def __init__(self, filename: Path, **kwargs: Any) -> None:
         self._process_lock_path = filename.with_name(f".{filename.name}.lock")
         if os.name == "nt":
@@ -68,7 +72,7 @@ class ProcessSafeTimedRotatingFileHandler(TimedRotatingFileHandler):
                         self.stream.close()
                         self.stream = None
         except OSError:
-            if not emitted:
+            if self.emit_without_lock and not emitted:
                 # A lock timeout or unwritable lock directory must not stop logging.
                 try:
                     super().emit(record)

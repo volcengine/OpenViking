@@ -5,6 +5,7 @@
 What differs between wire protocols lives in their adapters in ``tool_protocols``.
 """
 
+import asyncio
 import hashlib
 import json
 import math
@@ -124,6 +125,12 @@ def parse_body(raw: bytes) -> dict | None:
         return None
 
 
+def string_type(value: Any) -> str:
+    """A block's ``type`` when it is a string; malformed histories may carry an object."""
+    kind = value.get("type") if isinstance(value, dict) else None
+    return kind if isinstance(kind, str) else ""
+
+
 def text_content(message: dict) -> str:
     content = message.get("content", "")
     if isinstance(content, str):
@@ -133,7 +140,7 @@ def text_content(message: dict) -> str:
             x.get("text", "")
             for x in content
             if isinstance(x, dict)
-            and x.get("type") in {"text", "input_text", "output_text"}
+            and string_type(x) in {"text", "input_text", "output_text"}
             and isinstance(x.get("text", ""), str)
         )
     return ""
@@ -162,10 +169,10 @@ def normalize(value: Any) -> Any:
             if not (
                 isinstance(v, dict)
                 and (
-                    v.get("type") in {"thinking", "redacted_thinking"}
+                    string_type(v) in {"thinking", "redacted_thinking"}
                     or (
-                        v.get("type") in {"text", "input_text", "output_text"}
-                        and not v.get("text", "").strip()
+                        string_type(v) in {"text", "input_text", "output_text"}
+                        and not (isinstance(v.get("text", ""), str) and v.get("text", "").strip())
                     )
                 )
             )
@@ -182,7 +189,7 @@ def normalize(value: Any) -> Any:
             content = out["content"]
             if isinstance(content, list) and len(content) == 1 and isinstance(content[0], dict):
                 block = content[0]
-                if set(block) == {"type", "text"} and block["type"] in {
+                if set(block) == {"type", "text"} and string_type(block) in {
                     "text",
                     "input_text",
                     "output_text",
@@ -191,7 +198,9 @@ def normalize(value: Any) -> Any:
             if isinstance(content, str):
                 content = unwrap_client(content).strip()
             out["content"] = content
-        if out.get("type") in {"text", "input_text", "output_text"}:
+        if string_type(out) in {"text", "input_text", "output_text"} and isinstance(
+            out.get("text", ""), str
+        ):
             out["text"] = unwrap_client(out.get("text", "")).strip()
         # Responses message items may omit type/status/id when resent by a client.
         # IDs of opaque items (item_reference, reasoning, calls) remain significant.
@@ -203,8 +212,16 @@ def normalize(value: Any) -> Any:
     return value
 
 
+SECRET_REFERENCE_PREFIX = b"{{ov_privacy:"
+SECRET_REFERENCE = re.compile(rb"\{\{ov_privacy:[^\s{}\"\\]*\}\}")
+
+
 def prefix_chain(messages: list[dict], after: Sequence[str] = ()) -> list[str]:
-    """Anchors of ``messages``; ``after``, the chain of the history before them, continues it."""
+    """Anchors of ``messages``; ``after``, the chain of the history before them, continues it.
+
+    Every secret reference hashes alike: renaming or rotating a credential changes the
+    reference a client's plain value seals to, not the conversation.
+    """
     previous = next(
         (bytes.fromhex(a) for a in reversed(after) if a),
         hashlib.sha256(NORMALIZATION_VERSION.encode()).digest(),
@@ -225,9 +242,10 @@ def prefix_chain(messages: list[dict], after: Sequence[str] = ()) -> list[str]:
         ):
             result.append("")
             continue
-        previous = hashlib.sha256(
-            previous + orjson.dumps(canonical, option=orjson.OPT_SORT_KEYS)
-        ).digest()
+        data = orjson.dumps(canonical, option=orjson.OPT_SORT_KEYS)
+        if SECRET_REFERENCE_PREFIX in data:
+            data = SECRET_REFERENCE.sub(b"{{ov_privacy}}", data)
+        previous = hashlib.sha256(previous + data).digest()
         result.append(previous.hex())
     return result
 
@@ -252,22 +270,23 @@ def plugin_present(body: dict, headers: dict) -> bool:
     if headers.get("x-openviking-plugin"):
         return True
 
-    def marked(text):
-        # An echoed or summarized gateway envelope is not a plugin installation.
-        text = re.sub(
-            r"<openviking-context\b[^>]*>",
-            lambda match: (
-                ""
-                if any(
-                    name.lower() == "source" and value.lower().startswith("gateway-")
-                    for name, _, value in re.findall(r"([\w-]+)\s*=\s*(['\"])(.*?)\2", match[0])
-                )
-                else match[0]
-            ),
-            text,
-            flags=re.I,
+    def from_gateway(attrs):
+        return any(
+            name.lower() == "source" and value.lower().startswith("gateway-")
+            for name, _, value in re.findall(r"([\w-]+)\s*=\s*(['\"])(.*?)\2", attrs)
         )
-        return any(re.search(rf"<{re.escape(tag)}(?:\s|>)", text, re.I) for tag in PLUGIN_TAGS)
+
+    def marked(text):
+        # Plugins inject whole blocks. A tag quoted as code is not one (a compaction
+        # summary may quote the gateway's own envelope), nor is a gateway envelope.
+        text = re.sub(r"^```.*?^```|`[^`\n]*`", "", text, flags=re.M | re.S)
+        return any(
+            not from_gateway(attrs)
+            for tag in map(re.escape, PLUGIN_TAGS)
+            for attrs in re.findall(
+                rf"<{tag}(\s[^<>]*)?>(?:(?!<{tag}[\s>]).)*?</{tag}\s*>", text, re.I | re.S
+            )
+        )
 
     # Plugins mark the context they inject. OpenViking tools alone, as from an MCP
     # connection, only keep the gateway's tools out (see client_openviking_tools).
@@ -316,7 +335,7 @@ def client_openviking_tools(body: dict, names) -> bool:
             continue
         # Hosted MCP servers (Responses mcp, Anthropic mcp_servers and mcp_toolset) list
         # no tools, so their name is all there is.
-        server = definition.get("type") in {"mcp", "mcp_toolset", "url"}
+        server = string_type(definition) in {"mcp", "mcp_toolset", "url"}
         named_tool = isinstance(definition.get("name"), str) and not server
         # A tool must be one of OpenViking's, so a connector's authenticate tool is not.
         if any(
@@ -361,6 +380,29 @@ def auxiliary(text: str) -> bool:
     )
 
 
+def appended_request(message: dict) -> str:
+    """The text a client appended to a tool result, as Claude Code appends its compaction
+    request: the message's last block, read as conversation is, or ""."""
+    content = message.get("content")
+    if message.get("role") != "user" or not isinstance(content, list) or not content:
+        return ""
+    last = content[-1]
+    if not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content) or not (
+        isinstance(last, dict) and string_type(last) == "text" and isinstance(last.get("text"), str)
+    ):
+        return ""
+    return clean_text(unwrap_client(last["text"]))
+
+
+def codex_turn(headers: dict) -> dict:
+    """Codex's turn metadata, or {}."""
+    try:
+        turn = orjson.loads(headers.get("x-codex-turn-metadata") or "null")
+    except orjson.JSONDecodeError:
+        return {}
+    return turn if isinstance(turn, dict) else {}
+
+
 def classify(body: dict, headers: dict, messages: list[dict]) -> tuple[str, int]:
     anchor = next((i for i in range(len(messages) - 1, -1, -1) if is_user(messages[i])), -1)
     request_class = headers.get("x-claude-code-request-class", "")
@@ -386,16 +428,14 @@ def classify(body: dict, headers: dict, messages: list[dict]) -> tuple[str, int]
         return "auxiliary", anchor
     # Codex sends the whole turn metadata (workspace paths, remotes, tool names) on every
     # request; only its request_kind says what the request is.
-    try:
-        turn = orjson.loads(headers.get("x-codex-turn-metadata") or "null")
-    except orjson.JSONDecodeError:
-        turn = None
-    if isinstance(turn, dict) and turn.get("request_kind") in ("compaction", "memory"):
+    if codex_turn(headers).get("request_kind") in ("compaction", "memory"):
         return "auxiliary", anchor
     # Each part on its own and as plain text, so a pattern's anchors and line breaks hold.
     parts = [text_content({"content": body.get(key, "")}) for key in ("system", "instructions")]
     if anchor >= 0:
         parts.append(text_content(messages[anchor]))
+    if messages:
+        parts.append(appended_request(messages[-1]))
     if any(auxiliary(part) for part in parts if part):
         return "auxiliary", anchor
     if anchor < 0:
@@ -416,8 +456,10 @@ def session_id(headers: dict) -> str | None:
         "thread-id",
         "x-claude-code-session-id",
         "x-opencode-session-id",
+        "x-deepseek-harness-session-id",
         "x-session-id",
         "session-id",
+        "session_id",
     ):
         if headers.get(key):
             return hashlib.sha256(headers[key].encode()).hexdigest()
@@ -436,7 +478,7 @@ def strip_thinking(messages: list[dict]) -> list[dict]:
             message["content"] = [
                 b
                 for b in message["content"]
-                if b.get("type") not in {"thinking", "redacted_thinking"}
+                if string_type(b) not in {"thinking", "redacted_thinking"}
             ]
     return result
 
@@ -483,6 +525,51 @@ def usage_of(value: dict, excludes_cache: bool = False) -> dict:
         "cached_tokens": cached,
         "cache_write_tokens": written,
     }
+
+
+# Stay below the common 60-second load-balancer idle timeout.
+HEARTBEAT_SECONDS = 15
+
+
+async def heartbeat(chunks, seconds):
+    """Yield None during idle periods while one task owns the source iterator."""
+    queue, end = asyncio.Queue(1), object()
+
+    async def pump():
+        try:
+            async for chunk in chunks:
+                await queue.put(chunk)
+        except asyncio.CancelledError as error:
+            # A deadline can cancel queue.put while the source's timeout is suspended at yield.
+            if throw := getattr(chunks, "athrow", None):
+                await throw(error)
+            raise
+        finally:
+            # Close suspended generators in the task that owns their timeout contexts.
+            if close := getattr(chunks, "aclose", None):
+                await close()
+
+    def wake_consumer(task):
+        # A full queue already wakes the consumer; completion must not block cleanup.
+        if queue.empty():
+            queue.put_nowait(end)
+
+    task = asyncio.create_task(pump())
+    task.add_done_callback(wake_consumer)
+    try:
+        while not task.done() or not queue.empty():
+            try:
+                chunk = await asyncio.wait_for(queue.get(), seconds)
+            except asyncio.TimeoutError:
+                yield None
+                continue
+            if chunk is end:
+                break
+            yield chunk
+        await task
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 class SSEDecoder:

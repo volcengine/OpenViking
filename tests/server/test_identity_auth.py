@@ -10,7 +10,7 @@ import pytest
 from starlette.requests import Request
 
 from openviking.server.account_stores.base import AccountStore
-from openviking.server.api_keys import APIKeyManager
+from openviking.server.api_keys import APIKeyManager, generate_api_key
 from openviking.server.auth import (
     get_request_context,
     get_session_request_context,
@@ -74,35 +74,47 @@ async def make_request(
     return request
 
 
-async def test_key_identity_and_groups_are_resolved_independently(runtime):
+@pytest.mark.parametrize("groups", [(), ("team",)])
+async def test_key_identity_supplies_groups_to_both_contexts(runtime, groups, monkeypatch):
     key = await runtime.register_user("acme", "bob")
-    await runtime.create_group("acme", "team")
-    await runtime.add_group_member("acme", "team", "bob")
+    for group in groups:
+        await runtime.create_group("acme", group)
+        await runtime.add_group_members("acme", group, ["bob"])
+
     request = await make_request(runtime, headers=[(b"x-openviking-user", b"spoof")])
     plugin = request.app.state.auth_plugin
     identity = await plugin.resolve_identity(
         request, api_key=key, x_openviking_user="spoof", x_openviking_account="spoof"
     )
+
+    async def redundant_read(*args):
+        pytest.fail("resolved API-key identity must supply its own groups and deletion proof")
+
+    monkeypatch.setattr(runtime, "get_user_group_ids", redundant_read)
+    monkeypatch.setattr(runtime, "get_deletion", redundant_read)
+    monkeypatch.setattr(runtime, "get_frozen_files", redundant_read)
     ctx = await get_request_context(request, identity, "peer", key, None)
-    assert (ctx.user.user_id, ctx.role, ctx.group_ids) == ("bob", Role.USER, ("team",))
+    assert (ctx.user.user_id, ctx.role, ctx.group_ids) == ("bob", Role.USER, groups)
     assert ctx.actor_peer_id == "peer"
     assert ctx.api_key == key
     assert "x-openviking-user" not in request.headers
     session = await get_session_request_context(request, identity, key, None)
+    assert session.group_ids == groups
     assert session.actor_peer_id is None
 
 
 async def test_key_store_error_and_unknown_identity_fail_closed():
     store = AsyncMock(spec=AccountStore)
-    store.verify_api_key.return_value = ("acme", "missing")
-    store.get_user.return_value = None
+    store.get_auth_snapshot.return_value = None
     manager = APIKeyManager("root", store)
     request = await make_request(manager)
-    with pytest.raises(UnauthenticatedError, match="Unknown"):
-        await request.app.state.auth_plugin.resolve_identity(request, api_key="verified-key")
-    store.get_user.side_effect = OSError("database offline")
+    key = generate_api_key("acme", "missing")
+    with pytest.raises(UnauthenticatedError, match="Invalid"):
+        await request.app.state.auth_plugin.resolve_identity(request, api_key=key)
+    store.get_auth_snapshot.side_effect = OSError("database offline")
+
     with pytest.raises(OSError, match="database offline"):
-        await request.app.state.auth_plugin.resolve_identity(request, api_key="verified-key")
+        await request.app.state.auth_plugin.resolve_identity(request, api_key=key)
 
 
 async def test_trusted_explicit_user_role_with_root_key(runtime):
@@ -122,6 +134,61 @@ async def test_trusted_explicit_user_role_with_root_key(runtime):
         x_openviking_user="alice",
     )
     assert identity.role == Role.USER
+
+
+async def test_trusted_group_header_overrides_internal_group_lookup(runtime):
+    await runtime.create_group("acme", "local-team")
+    await runtime.add_group_members("acme", "local-team", ["alice"])
+    request = await make_request(
+        runtime,
+        "trusted",
+        "root",
+        headers=[(b"x-openviking-groups", b"gateway-team, finance, gateway-team")],
+    )
+    plugin = request.app.state.auth_plugin
+
+    identity = await plugin.resolve_identity(
+        request, api_key="root", x_openviking_account="acme", x_openviking_user="alice"
+    )
+    ctx = await get_request_context(request, identity, None, "root", None)
+
+    assert identity.group_ids == ("gateway-team", "finance")
+    assert ctx.group_ids == ("gateway-team", "finance")
+
+
+async def test_trusted_empty_group_header_falls_back_to_internal_group_lookup(runtime):
+    await runtime.create_group("acme", "local-team")
+    await runtime.add_group_members("acme", "local-team", ["alice"])
+    request = await make_request(
+        runtime,
+        "trusted",
+        "root",
+        headers=[(b"x-openviking-groups", b" , ")],
+    )
+    plugin = request.app.state.auth_plugin
+
+    identity = await plugin.resolve_identity(
+        request, api_key="root", x_openviking_account="acme", x_openviking_user="alice"
+    )
+    ctx = await get_request_context(request, identity, None, "root", None)
+
+    assert identity.group_ids == ()
+    assert ctx.group_ids == ("local-team",)
+
+
+async def test_trusted_group_header_rejects_invalid_group_id(runtime):
+    request = await make_request(
+        runtime,
+        "trusted",
+        "root",
+        headers=[(b"x-openviking-groups", b"good,bad/group")],
+    )
+    plugin = request.app.state.auth_plugin
+
+    with pytest.raises(InvalidArgumentError, match="group_id"):
+        await plugin.resolve_identity(
+            request, api_key="root", x_openviking_account="acme", x_openviking_user="alice"
+        )
 
 
 async def test_oversized_trusted_identity_does_not_block_valid_registration(runtime):
@@ -260,12 +327,17 @@ async def test_trusted_cancelled_flush_requeues_batch_and_shutdown_preserves_sto
 
     monkeypatch.setattr(runtime, "ensure_trusted_identities", blocked_batch)
     flush = asyncio.create_task(plugin.flush_trusted_identities())
-    await entered.wait()
-    flush.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await flush
-    monkeypatch.setattr(runtime, "ensure_trusted_identities", original)
-    await plugin.shutdown()
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        flush.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(flush, timeout=2)
+    finally:
+        if not flush.done():
+            flush.cancel()
+            await asyncio.gather(flush, return_exceptions=True)
+        monkeypatch.setattr(runtime, "ensure_trusted_identities", original)
+        await asyncio.wait_for(plugin.shutdown(), timeout=2)
     assert await runtime.has_user("acme", "bob")
     assert await runtime.get_registered_user_role("acme", "alice") == Role.ADMIN
 
@@ -282,27 +354,72 @@ async def test_builtin_external_mapping_preserves_identity_and_user_role(
     from openviking.server.auth.plugins import ldap as ldap_module
     from openviking.server.auth.plugins import oidc as oidc_module
 
+    config = (
+        OIDCConfig(issuer="https://issuer.test", audience="openviking")
+        if mode == "oidc"
+        else LDAPConfig(host="directory.test", base_dn="dc=test")
+    )
+    config.identity.role.source = "fixed"
+    config.identity.role.value = "root"
+
     if mode == "oidc":
+        import base64
+        import time
+
+        jwt = pytest.importorskip("jwt", minversion="2.15.1")
+        assert oidc_module._check_jwt_available()
         plugin = oidc_module.OIDCAuthPlugin()
-        config = OIDCConfig(issuer="https://issuer.test")
-        headers = [(b"authorization", b"Bearer external.token.value")]
-        monkeypatch.setattr(oidc_module, "_check_jwt_available", lambda: True)
-        monkeypatch.setattr(
-            plugin,
-            "_validate_token",
-            AsyncMock(return_value={"sub": "auth0|123", "org": "Team", "preferred": "Alice"}),
-        )
-        expected = ("default", "auth0_123")
+        secret = b"oidc-identity-mapping-test-secret"
+        claims = {
+            "iss": config.issuer,
+            "aud": config.audience,
+            "exp": int(time.time()) + 60,
+            "sub": "alice_prod",
+            "org": "Team",
+            "https://openviking.example/user_id": "Alice",
+        }
+        expected = ("default", "alice_prod")
         if custom:
+            claims["sub"] = "auth0|123"
             config.identity.account_id.source = "claim"
             config.identity.account_id.claim = "org"
             config.identity.account_id.normalize = "lowercase"
-            config.identity.user_id.claims = ["preferred", "sub"]
-            config.identity.user_id.prefix = "ext-"
-            expected = ("team", "ext-Alice")
+            config.identity.user_id.claim = "https://openviking.example/user_id"
+            expected = ("team", "Alice")
+        token = jwt.encode(claims, secret, algorithm="HS256", headers={"kid": "test"})
+        headers = [(b"authorization", f"Bearer {token}".encode())]
+        server_config = SimpleNamespace(oidc=config)
+        plugin.validate_config(server_config)
+        await plugin.initialize(None, None, server_config)
+        plugin._jwks["test"] = jwt.PyJWK.from_dict(
+            {"kty": "oct", "k": base64.urlsafe_b64encode(secret).decode(), "alg": "HS256"}
+        )
+
+        # Validly signed tokens must not acquire another identity through
+        # implicit character replacement, including after an explicit mapping.
+        invalid_claims = [
+            ({config.identity.user_id.claim: value}, "user_id")
+            for value in ("alice|prod", "alice_prod\n", "")
+        ]
+        if custom:
+            invalid_claims.extend(
+                ({"org": value}, "account_id") for value in ("Team|prod", "Team\n", "_system")
+            )
+        for changes, field in invalid_claims:
+            invalid_token = jwt.encode(
+                {**claims, **changes},
+                secret,
+                algorithm="HS256",
+                headers={"kid": "test"},
+            )
+            request = await make_request(
+                runtime, mode, headers=[(b"authorization", f"Bearer {invalid_token}".encode())]
+            )
+            request.app.state.auth_plugin = plugin
+            with pytest.raises(UnauthenticatedError, match=field):
+                await plugin.resolve_identity(request)
     else:
         plugin = ldap_module.LDAPAuthPlugin()
-        config = LDAPConfig(host="directory.test", base_dn="dc=test")
         headers = [(b"authorization", b"Basic YWxpY2U6cGFzc3dvcmQ=")]
         monkeypatch.setattr(ldap_module, "LDAP_AVAILABLE", True)
         monkeypatch.setattr(
@@ -320,10 +437,8 @@ async def test_builtin_external_mapping_preserves_identity_and_user_role(
             config.identity.account_id.source = "dn_attribute"
             config.identity.account_id.attribute = "ou"
             expected = ("Team", "alice")
-    config.identity.role.source = "fixed"
-    config.identity.role.value = "root"
-    plugin._config = config
-    plugin._mapper = IdentityMapper(config.identity)
+        plugin._config = config
+        plugin._mapper = IdentityMapper(config.identity)
     request = await make_request(runtime, mode, headers=headers)
     request.app.state.auth_plugin = plugin
     identity = await plugin.resolve_identity(request)
@@ -331,3 +446,120 @@ async def test_builtin_external_mapping_preserves_identity_and_user_role(
     assert identity.role == Role.USER
     ctx = await get_request_context(request, identity, None, None, None)
     assert ctx.role == Role.USER
+
+
+@pytest.mark.parametrize(
+    "configured_issuer,token_issuer,claim_changes,wrong_signature,accepted",
+    [
+        ("https://issuer.test/app/", "https://issuer.test/app/", {}, False, True),
+        ("https://issuer.test/app", "https://issuer.test/app", {}, False, True),
+        ("https://issuer.test/app/", "https://issuer.test/app", {}, False, False),
+        ("https://issuer.test/app", "https://issuer.test/app/", {}, False, False),
+        ("https://issuer.test/app", "https://issuer.test/app///", {}, False, False),
+        ("https://issuer.test/app", "https://other.test/app", {}, False, False),
+        (
+            "https://issuer.test/app",
+            "https://issuer.test/app",
+            {"aud": "another-app"},
+            False,
+            False,
+        ),
+        ("https://issuer.test/app", "https://issuer.test/app", {"exp": 1}, False, False),
+        ("https://issuer.test/app", "https://issuer.test/app", {"at_hash": "test"}, False, False),
+        ("https://issuer.test/app", "https://issuer.test/app", {}, True, False),
+    ],
+)
+async def test_oidc_authenticates_jwks_signed_tokens(
+    configured_issuer, token_issuer, claim_changes, wrong_signature, accepted, monkeypatch
+):
+    import time
+
+    import httpx
+
+    jwt = pytest.importorskip("jwt", minversion="2.15.1")
+
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    from openviking.server.auth.oidc_config import OIDCConfig
+    from openviking.server.auth.plugins import oidc as oidc_module
+
+    assert oidc_module._check_jwt_available()
+    plugin = oidc_module.OIDCAuthPlugin()
+    config = SimpleNamespace(oidc=OIDCConfig(issuer=configured_issuer, client_id="openviking"))
+    plugin.validate_config(config)
+    await plugin.initialize(None, None, config)
+    signing_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public_jwk = jwt.algorithms.RSAAlgorithm.to_jwk(signing_key.public_key(), as_dict=True)
+    public_jwk.update(alg="RS256", kid="test")
+
+    def idp_response(request):
+        if str(request.url) == "https://issuer.test/app/.well-known/openid-configuration":
+            return httpx.Response(
+                200, json={"issuer": configured_issuer, "jwks_uri": "https://issuer.test/keys"}
+            )
+        assert str(request.url) == "https://issuer.test/keys"
+        return httpx.Response(200, json={"keys": [public_jwk]})
+
+    client_class = httpx.AsyncClient
+    monkeypatch.setattr(
+        oidc_module.httpx,
+        "AsyncClient",
+        lambda **kwargs: client_class(transport=httpx.MockTransport(idp_response), **kwargs),
+    )
+    token = jwt.encode(
+        {
+            "iss": token_issuer,
+            "aud": "openviking",
+            "sub": "user-1",
+            "exp": int(time.time()) + 60,
+            **claim_changes,
+        },
+        rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        if wrong_signature
+        else signing_key,
+        algorithm="RS256",
+        headers={"kid": "test"},
+    )
+    request = Request({"type": "http", "headers": [(b"authorization", f"Bearer {token}".encode())]})
+    if accepted:
+        identity = await plugin.resolve_identity(request)
+        assert (identity.account_id, identity.user_id, identity.role) == (
+            "default",
+            "user-1",
+            Role.USER,
+        )
+    else:
+        with pytest.raises(UnauthenticatedError):
+            await plugin.resolve_identity(request)
+
+
+@pytest.mark.parametrize("role", ["root", "unknown"])
+async def test_snapshot_cannot_bypass_main_registered_role_validation(role):
+    store = AsyncMock(spec=AccountStore)
+    store.get_auth_snapshot.return_value = {
+        "account_id": "acme",
+        "user_id": "alice",
+        "role": role,
+        "group_ids": (),
+    }
+    manager = APIKeyManager("root-key", store)
+    with pytest.raises(UnauthenticatedError, match="invalid role"):
+        await manager.resolve_identity(generate_api_key("acme", "alice"))
+
+
+async def test_snapshot_accepts_a_registered_custom_role(monkeypatch):
+    monkeypatch.setitem(
+        Role._TOKEN_ROLE_ALLOWLIST, "snapshot-reviewer", frozenset({"snapshot-reviewer"})
+    )
+    store = AsyncMock(spec=AccountStore)
+    store.get_auth_snapshot.return_value = {
+        "account_id": "acme",
+        "user_id": "alice",
+        "role": "snapshot-reviewer",
+        "group_ids": (),
+    }
+    identity = await APIKeyManager("root-key", store).resolve_identity(
+        generate_api_key("acme", "alice")
+    )
+    assert identity.role == "snapshot-reviewer"
+    assert identity.group_ids == ()

@@ -3,67 +3,164 @@
 
 """Service-level tests for content write coordination."""
 
+import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_work_index import bind_task_context
 from openviking.session.memory.dataclass import MemoryFile
 from openviking.session.memory.utils import MemoryFileUtils
 from openviking.session.memory.utils.content_visibility import visible_content
+from openviking.storage.abstract_overview import parse_abstract_overview
 from openviking.storage.acl import AclMode
 from openviking.storage.content_write import ContentWriteCoordinator
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
+from openviking.storage.vector_ids import vector_record_id
+from openviking.utils.tags import build_search_tags_filter
 from openviking_cli.exceptions import (
     InvalidArgumentError,
-    NotFoundError,
     PermissionDeniedError,
 )
 from openviking_cli.session.user_id import UserIdentifier
 
 
-@pytest.fixture(autouse=True)
-def run_direct_coordinator_operations_inline(request, monkeypatch):
-    if "service" in request.fixturenames:
-        return
-
-    async def run_tracked_operation(_task_type, *, operation, **_kwargs):
-        with bind_task_context("test-task", "default", "test-user", enqueued_work=[]):
-            return await operation(), "test-task"
-
-    monkeypatch.setattr(
-        "openviking.storage.content_write.run_tracked_operation",
-        run_tracked_operation,
+async def test_global_write_indexes_shared_file_with_conflict_tags(service):
+    ctx = RequestContext(user=service.user, role=Role.GLOBAL)
+    parent = "viking://resources/team/deployment"
+    uri = f"{parent}/conflict.md"
+    tags = ["has_conflict=true", "conflict_num=1"]
+    await service.fs.write(uri, "Conflicting steps.", ctx, mode="create", wait=True, tags=tags)
+    found = await service.search.find(
+        "", ctx, target_uri=parent, filter=build_search_tags_filter(tags), level=[2]
     )
+    assert [entry.uri for entry in found.resources] == [uri]
 
 
 @pytest.mark.asyncio
-async def test_write_updates_memory_file_and_parent_overview(service):
+@pytest.mark.parametrize("overview_failure", [None, "enqueue", "write"])
+async def test_write_updates_memory_file_and_parent_overview(
+    service, monkeypatch, overview_failure
+):
+    from openviking.observability.events import get_event_bus
+    from openviking.observability.reporting import runtime
+    from openviking.service.task_store import TaskStatus
+    from openviking.service.task_tracker import get_task_tracker
+    from openviking.storage.queuefs import get_queue_manager
+
+    load_model = AsyncMock(side_effect=AssertionError("memory write must not call a text model"))
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.semantic_processor.SemanticProcessor._get_vlm_config",
+        load_model,
+    )
     ctx = RequestContext(user=service.user, role=Role.USER)
-    memory_dir = f"viking://user/{ctx.user.user_space_name()}/memories/preferences"
+    memory_dir = f"viking://user/{ctx.user.user_space_name()}/memories/preferences/alice"
     memory_uri = f"{memory_dir}/theme.md"
 
-    await service.viking_fs.write_file(memory_uri, "Original preference", ctx=ctx)
-
-    result = await service.fs.write(
+    await service.viking_fs.write_file(
         memory_uri,
-        content="Updated preference",
+        MemoryFileUtils.write(
+            MemoryFile(
+                uri=memory_uri,
+                memory_type="preferences",
+                content="Original preference",
+                extra_fields={"user": "alice", "topic": "Theme"},
+            )
+        ),
         ctx=ctx,
-        mode="replace",
-        wait=True,
     )
+
+    overview_uri = f"{memory_dir}/.overview.md"
+    memory_id = vector_record_id(ctx.account_id, memory_uri, level=2)
+    manager = get_queue_manager()
+    semantic_queue = manager.get_queue(manager.SEMANTIC)
+    queue_storage_write = semantic_queue._async_agfs.write
+    l2_visible_on_refresh_submit = []
+
+    async def observe_overview_enqueue(path, payload, *args, **kwargs):
+        if path == f"{semantic_queue.path}/enqueue" and json.loads(payload)["uri"] == memory_dir:
+            l2_visible_on_refresh_submit.append(
+                await service.vikingdb_manager.exists(memory_id, ctx=ctx)
+            )
+            if overview_failure == "enqueue":
+                raise OSError("semantic queue storage unavailable")
+        return await queue_storage_write(path, payload, *args, **kwargs)
+
+    monkeypatch.setattr(semantic_queue._async_agfs, "write", observe_overview_enqueue)
+    if overview_failure == "write":
+        write_file = service.viking_fs.write_file
+
+        async def reject_overview(uri, *args, **kwargs):
+            if uri == overview_uri:
+                raise OSError("overview storage unavailable")
+            return await write_file(uri, *args, **kwargs)
+
+        monkeypatch.setattr(service.viking_fs, "write_file", reject_overview)
+
+    monkeypatch.setattr(runtime, "_reporter", object())
+    events = []
+    bus = get_event_bus()
+    bus.register("content-write-reporting", events.append)
+    try:
+        result = await service.fs.write(
+            memory_uri,
+            content="Updated preference",
+            ctx=ctx,
+            mode="replace",
+            wait=True,
+        )
+    finally:
+        bus.unregister("content-write-reporting")
+
+    writes = [
+        e for e in events if e.event_name == "file_mutation" and e.payload["uri"] == memory_uri
+    ]
+    assert len(writes) == 1
+    task = await get_task_tracker().get(
+        writes[0].payload["task_id"], ctx.account_id, ctx.user.user_id
+    )
+    assert task is not None
+    assert task.status == TaskStatus.COMPLETED
+    assert task.resource_id == memory_uri
+    assert "task_id" not in result
+    assert writes[0].payload["memory_type"] == "preferences"
+    assert writes[0].payload["change_type"] == "modified"
 
     assert result["context_type"] == "memory"
     assert result["semantic_status"] == "skipped"
     assert result["vector_status"] == "complete"
-    assert result["overview_status"] == "complete"
-    assert result["queue_status"]["Embedding"]["processed"] >= 1
+    assert result["overview_status"] == ("failed" if overview_failure == "enqueue" else "queued")
+    assert l2_visible_on_refresh_submit == [True]
+    await service.resources.wait_processed()
+    assert await service.vikingdb_manager.exists(memory_id, ctx=ctx)
     stored = await service.viking_fs.read_file(memory_uri, ctx=ctx)
     assert visible_content(stored, uri=memory_uri) == "Updated preference"
-    assert await service.viking_fs.read_file(f"{memory_dir}/.overview.md", ctx=ctx)
-    with pytest.raises(NotFoundError):
-        await service.viking_fs.read_file(f"{memory_dir}/.abstract.md", ctx=ctx)
+    load_model.assert_not_awaited()
+    if overview_failure:
+        assert not await service.viking_fs.exists(overview_uri, ctx=ctx)
+        return
+    overview = await service.viking_fs.read_file(overview_uri, ctx=ctx)
+    assert "[Theme](./theme.md)" in overview
+    abstract_uri = f"{memory_dir}/.abstract.md"
+    raw_abstract = await service.viking_fs.read_file(abstract_uri, ctx=ctx)
+    l0 = parse_abstract_overview(raw_abstract)
+    assert "Long-term preferences for alice" in l0.body
+    assert l0.is_manual_abstract
+    abstract_id = vector_record_id(ctx.account_id, memory_dir, level=0)
+    assert await service.vikingdb_manager.exists(abstract_id, ctx=ctx)
+
+    await service.vikingdb_manager.strict_delete([abstract_id], ctx=ctx)
+    assert not await service.vikingdb_manager.exists(abstract_id, ctx=ctx)
+    result = await service.fs.write(
+        memory_uri, content="Another preference", ctx=ctx, mode="replace", wait=True
+    )
+    assert result["overview_status"] == "queued"
+    await service.resources.wait_processed()
+    assert await service.vikingdb_manager.exists(abstract_id, ctx=ctx)
+    assert await service.viking_fs.read_file(abstract_uri, ctx=ctx) == raw_abstract
+    assert await service.viking_fs.read_file(overview_uri, ctx=ctx) == overview
+    load_model.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -493,16 +590,18 @@ async def test_memory_create_refreshes_nested_schema_overview(service):
         ),
         ctx=ctx,
         mode="create",
-        wait=False,
+        wait=True,
     )
 
+    await service.resources.wait_processed()
     overview = await service.viking_fs.read_file(f"{memory_dir}/.overview.md", ctx=ctx)
     assert result["root_uri"] == memory_dir
-    assert "[不二周助-link-test.md](./不二周助-link-test.md)" in overview
+    assert "(./不二周助-link-test.md)" in overview
 
 
 @pytest.mark.asyncio
-async def test_memory_rm_refreshes_nested_schema_overview(service):
+@pytest.mark.parametrize("has_preset_abstract", [False, True])
+async def test_memory_rm_refreshes_nested_schema_overview(service, has_preset_abstract):
     ctx = RequestContext(user=service.user, role=Role.USER)
     memory_dir = f"viking://user/{ctx.user.user_space_name()}/memories/entities/动漫角色"
     deleted_uri = f"{memory_dir}/不二周助-delete-test.md"
@@ -523,14 +622,46 @@ async def test_memory_rm_refreshes_nested_schema_overview(service):
         wait=True,
     )
 
+    await service.resources.wait_processed()
     before = await service.viking_fs.read_file(f"{memory_dir}/.overview.md", ctx=ctx)
     assert "[不二周助-delete-test.md](./不二周助-delete-test.md)" in before
 
     await service.fs.rm(deleted_uri, ctx=ctx, wait=True)
 
+    await service.resources.wait_processed()
     after = await service.viking_fs.read_file(f"{memory_dir}/.overview.md", ctx=ctx)
     assert "不二周助-delete-test" not in after
     assert "[越前龙马-keep-test.md](./越前龙马-keep-test.md)" in after
+
+    abstract_uri = f"{memory_dir}/.abstract.md"
+    overview_uri = f"{memory_dir}/.overview.md"
+    abstract_id = vector_record_id(ctx.account_id, memory_dir, level=0)
+    overview_id = vector_record_id(ctx.account_id, memory_dir, level=1)
+    index = service.vikingdb_manager
+    if has_preset_abstract:
+        preset_abstract = await service.viking_fs.read_file(abstract_uri, ctx=ctx)
+        assert parse_abstract_overview(preset_abstract).is_manual_abstract
+    else:
+        # main previously wrote only L1 for these directories.
+        await service.viking_fs.rm(abstract_uri, ctx=ctx, no_vector=True)
+        await index.strict_delete([abstract_id], ctx=ctx)
+
+    assert await index.exists(overview_id, ctx=ctx)
+    await service.fs.rm(kept_uri, ctx=ctx, wait=True)
+
+    await service.resources.wait_processed()
+    assert await service.viking_fs.exists(memory_dir, ctx=ctx)
+    assert not await service.viking_fs.exists(kept_uri, ctx=ctx)
+    assert not await service.viking_fs.exists(overview_uri, ctx=ctx)
+    assert not await index.exists(overview_id, ctx=ctx)
+    assert await index.exists(abstract_id, ctx=ctx) is has_preset_abstract
+    if has_preset_abstract:
+        abstract = parse_abstract_overview(await service.viking_fs.read_file(abstract_uri, ctx=ctx))
+        assert abstract.body == parse_abstract_overview(preset_abstract).body
+        assert abstract.is_manual_abstract
+        assert abstract.metadata["freshness"]["pending_child_changes"] == 0
+    else:
+        assert not await service.viking_fs.exists(abstract_uri, ctx=ctx)
 
 
 class _FakePathLock:
@@ -708,341 +839,6 @@ async def test_write_lock_storage_error_is_not_mapped_to_resource_busy(file_uri)
         )
 
 
-@pytest.mark.asyncio
-async def test_memory_write_wait_skips_semantic_queue_and_releases_write_lock(monkeypatch):
-    file_uri = "viking://user/default/memories/preferences/theme.md"
-    root_uri = "viking://user/default/memories/preferences"
-    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
-    viking_fs = _FakeVikingFS(file_uri=file_uri, root_uri=root_uri)
-    coordinator = ContentWriteCoordinator(viking_fs=viking_fs)
-
-    async def _fake_write_in_place(uri, content, *, mode, ctx, lock_handle=None, lease_ref=None):
-        del uri, content, mode, ctx, lock_handle, lease_ref
-        return b"updated"
-
-    async def _fail_wait_for_request(*, telemetry_id):
-        del telemetry_id
-        raise AssertionError("memory write should not wait for semantic refresh")
-
-    async def _fake_refresh_schema_overview(**kwargs):
-        del kwargs
-        return True
-
-    monkeypatch.setattr(coordinator, "_write_in_place", _fake_write_in_place)
-    monkeypatch.setattr(coordinator, "_wait_for_request", _fail_wait_for_request)
-    monkeypatch.setattr(
-        "openviking.storage.content_write.MemoryUpdater.refresh_schema_overview",
-        _fake_refresh_schema_overview,
-    )
-
-    result = await coordinator.write(
-        uri=file_uri,
-        content="updated",
-        ctx=ctx,
-        wait=True,
-    )
-
-    assert viking_fs._async_agfs.release_calls == ["lock-1"]
-    assert result["semantic_status"] == "skipped"
-    assert result["vector_status"] == "skipped"
-    assert result["overview_status"] == "complete"
-    assert result["queue_status"] is None
-
-
-# Create-mode test helpers
-
-
-class _FakeVikingFSForCreate:
-    """Variant of _FakeVikingFS that supports 'file doesn't exist' scenarios."""
-
-    def __init__(
-        self,
-        file_uri: str,
-        root_uri: str,
-        file_exists: bool = True,
-        existing_dirs: set[str] | None = None,
-    ):
-        self._file_uri = file_uri
-        self._root_uri = root_uri
-        self._file_exists = file_exists
-        self.delete_temp_calls = []
-        self.write_file_calls = []
-        self.rm_calls = []
-        self.content = {}
-        self.existing_dirs = set({root_uri} if existing_dirs is None else existing_dirs)
-        self._async_agfs = _FakePathLock()
-
-    async def stat(self, uri: str, ctx=None, skip_count=False):
-        del ctx
-        assert skip_count is True
-        if uri == self._file_uri:
-            if self._file_exists:
-                return {"isDir": False}
-            raise NotFoundError(uri, "file")
-        if uri in self.existing_dirs:
-            return {"isDir": True}
-        # Parent directories should exist for creation
-        if uri != self._root_uri and uri.startswith(self._root_uri) and uri != self._file_uri:
-            return {"isDir": True}
-        raise NotFoundError(uri, "path")
-
-    def _uri_to_path(self, uri: str, ctx=None):
-        del ctx
-        return f"/fake/{uri.replace('://', '/').strip('/')}"
-
-    async def _ensure_access(self, uri: str, ctx, *, action):
-        del uri, ctx, action
-
-    async def delete_temp(self, temp_uri: str, ctx=None):
-        del ctx
-        self.delete_temp_calls.append(temp_uri)
-
-    async def write_file(
-        self,
-        uri: str,
-        content: str,
-        *,
-        ctx=None,
-        lock_handle=None,
-        lease_ref=None,
-    ):
-        del ctx
-        self.write_file_calls.append((uri, content, lease_ref or lock_handle))
-        self.content[uri] = content
-        parent = uri.rsplit("/", 1)[0]
-        while parent.startswith("viking://") and parent not in self.existing_dirs:
-            self.existing_dirs.add(parent)
-            if "/" not in parent.removeprefix("viking://"):
-                break
-            parent = parent.rsplit("/", 1)[0]
-
-    async def rm(self, uri: str, *, ctx=None, lock_handle=None, lease_ref=None):
-        del ctx, lock_handle, lease_ref
-        self.rm_calls.append(uri)
-        self.content.pop(uri, None)
-
-
-# Create-mode tests
-
-
-@pytest.mark.asyncio
-async def test_create_mode_new_file_success(monkeypatch):
-    file_uri = "viking://user/default/memories/new_file.md"
-    root_uri = "viking://user/default/memories"
-    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
-    viking_fs = _FakeVikingFSForCreate(file_uri=file_uri, root_uri=root_uri, file_exists=False)
-    coordinator = ContentWriteCoordinator(viking_fs=viking_fs)
-
-    write_calls = []
-
-    async def _fake_write_in_place(
-        uri, content, *, mode, ctx, lock_handle=None, lease_ref=None, is_new_file=None
-    ):
-        del ctx, lock_handle, lease_ref
-        write_calls.append((uri, content, mode, is_new_file))
-        return content
-
-    monkeypatch.setattr(coordinator, "_write_in_place", _fake_write_in_place)
-
-    result = await coordinator.write(
-        uri=file_uri, content="new content", mode="create", ctx=ctx, wait=True
-    )
-
-    assert result["mode"] == "create"
-    assert write_calls == [(file_uri, "new content", "replace", True)]
-
-
-@pytest.mark.asyncio
-async def test_create_mode_refreshes_canonical_user_memory_uri(monkeypatch):
-    canonical_uri = "viking://user/default/memories/new_file.md"
-    root_uri = "viking://user/default/memories"
-    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
-    viking_fs = _FakeVikingFSForCreate(
-        file_uri=canonical_uri,
-        root_uri=root_uri,
-        file_exists=False,
-    )
-    coordinator = ContentWriteCoordinator(viking_fs=viking_fs)
-
-    write_calls = []
-    refresh_calls = []
-
-    async def _fake_write_in_place(
-        uri, content, *, mode, ctx, lock_handle=None, lease_ref=None, is_new_file=None
-    ):
-        del ctx, lock_handle, lease_ref
-        write_calls.append((uri, content, mode, is_new_file))
-        return content
-
-    async def _fake_refresh_schema_overview(**kwargs):
-        refresh_calls.append(kwargs)
-        return None
-
-    monkeypatch.setattr(coordinator, "_write_in_place", _fake_write_in_place)
-    monkeypatch.setattr(
-        "openviking.storage.content_write.MemoryUpdater.refresh_schema_overview",
-        _fake_refresh_schema_overview,
-    )
-
-    result = await coordinator.write(
-        uri=canonical_uri, content="new content", mode="create", ctx=ctx, wait=True
-    )
-
-    assert result["uri"] == canonical_uri
-    assert result["root_uri"] == root_uri
-    assert result["context_type"] == "memory"
-    assert write_calls == [(canonical_uri, "new content", "replace", True)]
-    assert refresh_calls[0]["directory_uri"] == root_uri
-
-
-@pytest.mark.asyncio
-async def test_create_mode_overwrites_existing_file(monkeypatch):
-    # create is an upsert alias for replace: an existing target is overwritten,
-    # never rejected with AlreadyExistsError.
-    file_uri = "viking://user/default/memories/existing.md"
-    root_uri = "viking://user/default/memories"
-    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
-    viking_fs = _FakeVikingFSForCreate(file_uri=file_uri, root_uri=root_uri, file_exists=True)
-    coordinator = ContentWriteCoordinator(viking_fs=viking_fs)
-
-    write_calls = []
-
-    async def _fake_write_in_place(
-        uri, content, *, mode, ctx, lock_handle=None, lease_ref=None, is_new_file=None
-    ):
-        del ctx, lock_handle, lease_ref
-        write_calls.append((uri, content, mode, is_new_file))
-        return content.encode("utf-8")
-
-    async def _fake_refresh_schema_overview(**kwargs):
-        del kwargs
-        return True
-
-    monkeypatch.setattr(coordinator, "_write_in_place", _fake_write_in_place)
-    monkeypatch.setattr(
-        "openviking.storage.content_write.MemoryUpdater.refresh_schema_overview",
-        _fake_refresh_schema_overview,
-    )
-
-    result = await coordinator.write(
-        uri=file_uri, content="content", mode="create", ctx=ctx, wait=False
-    )
-
-    # response echoes the requested mode, but an existing target uses replace
-    # rendering (memory keeps its metadata trailer).
-    assert result["mode"] == "create"
-    assert write_calls == [(file_uri, "content", "replace", None)]
-
-
-@pytest.mark.asyncio
-async def test_create_mode_invalid_extension_raises_400(monkeypatch):
-    file_uri = "viking://user/default/memories/test.exe"
-    root_uri = "viking://user/default/memories"
-    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
-    viking_fs = _FakeVikingFSForCreate(file_uri=file_uri, root_uri=root_uri, file_exists=False)
-    coordinator = ContentWriteCoordinator(viking_fs=viking_fs)
-
-    async def _fake_write_in_place(uri, content, *, mode, ctx, lock_handle=None, lease_ref=None):
-        del uri, content, mode, ctx, lock_handle, lease_ref
-        return None
-
-    monkeypatch.setattr(coordinator, "_write_in_place", _fake_write_in_place)
-
-    with pytest.raises(InvalidArgumentError):
-        await coordinator.write(uri=file_uri, content="content", mode="create", ctx=ctx, wait=True)
-
-
-@pytest.mark.asyncio
-async def test_create_mode_parent_dirs_auto_created(monkeypatch):
-    file_uri = "viking://user/default/memories/new_subdir/test.md"
-    root_uri = "viking://user/default/memories"
-    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
-    viking_fs = _FakeVikingFSForCreate(file_uri=file_uri, root_uri=root_uri, file_exists=False)
-    coordinator = ContentWriteCoordinator(viking_fs=viking_fs)
-
-    write_calls = []
-
-    async def _fake_write_in_place(
-        uri, content, *, mode, ctx, lock_handle=None, lease_ref=None, is_new_file=None
-    ):
-        del ctx, lock_handle, lease_ref
-        write_calls.append((uri, content, mode, is_new_file))
-        return content
-
-    monkeypatch.setattr(coordinator, "_write_in_place", _fake_write_in_place)
-
-    result = await coordinator.write(
-        uri=file_uri, content="nested content", mode="create", ctx=ctx, wait=True
-    )
-
-    assert result["mode"] == "create"
-    assert write_calls == [(file_uri, "nested content", "replace", True)]
-
-
-@pytest.mark.asyncio
-async def test_create_mode_valid_extensions_pass(monkeypatch):
-    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
-
-    # Test a representative set of valid extensions
-    valid_extensions = [".md", ".txt", ".json", ".yaml", ".yml", ".py", ".js", ".ts"]
-
-    for ext in valid_extensions:
-        file_uri = f"viking://user/default/memories/test{ext}"
-        root_uri = "viking://user/default/memories"
-        viking_fs = _FakeVikingFSForCreate(file_uri=file_uri, root_uri=root_uri, file_exists=False)
-        coordinator = ContentWriteCoordinator(viking_fs=viking_fs)
-
-        async def _fake_write_in_place(
-            uri, content, *, mode, ctx, lock_handle=None, lease_ref=None, is_new_file=None
-        ):
-            del uri, mode, ctx, lock_handle, lease_ref, is_new_file
-            return content
-
-        async def _fake_wait_for_queues(**_kwargs):
-            return None
-
-        monkeypatch.setattr(coordinator, "_write_in_place", _fake_write_in_place)
-        monkeypatch.setattr(coordinator, "_wait_for_request", _fake_wait_for_queues)
-
-        result = await coordinator.write(
-            uri=file_uri, content="content", mode="create", ctx=ctx, wait=True
-        )
-        assert result["mode"] == "create"
-
-
-@pytest.mark.asyncio
-async def test_create_mode_memory_scope(monkeypatch):
-    file_uri = "viking://user/default/memories/test.md"
-    root_uri = "viking://user/default/memories"
-    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
-    viking_fs = _FakeVikingFSForCreate(file_uri=file_uri, root_uri=root_uri, file_exists=False)
-    coordinator = ContentWriteCoordinator(viking_fs=viking_fs)
-
-    async def _fake_write_in_place(
-        uri, content, *, mode, ctx, lock_handle=None, lease_ref=None, is_new_file=None
-    ):
-        del uri, mode, ctx, lock_handle, lease_ref, is_new_file
-        return content
-
-    refresh_calls = []
-
-    async def _fake_refresh_schema_overview(**kwargs):
-        refresh_calls.append(kwargs)
-        return None
-
-    monkeypatch.setattr(coordinator, "_write_in_place", _fake_write_in_place)
-    monkeypatch.setattr(
-        "openviking.storage.content_write.MemoryUpdater.refresh_schema_overview",
-        _fake_refresh_schema_overview,
-    )
-
-    result = await coordinator.write(
-        uri=file_uri, content="content", mode="create", ctx=ctx, wait=True
-    )
-    assert result["context_type"] == "memory"
-    assert refresh_calls[0]["directory_uri"] == root_uri
-
-
 class _AnyDirVikingFS:
     """Stats the given file uri as a file and every other uri as a directory."""
 
@@ -1090,52 +886,6 @@ async def test_resource_write_anchors_nested_file_to_direct_parent(
 
     assert write_anchor == parent_uri
     assert set_tags_anchor == project_root
-
-
-@pytest.mark.asyncio
-async def test_create_mode_regression_replace_unchanged(monkeypatch):
-    file_uri = "viking://user/default/memories/theme.md"
-    root_uri = "viking://user/default/memories"
-    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
-    viking_fs = _FakeVikingFSForCreate(file_uri=file_uri, root_uri=root_uri, file_exists=True)
-    coordinator = ContentWriteCoordinator(viking_fs=viking_fs)
-
-    async def _fake_write_in_place(uri, content, *, mode, ctx, lock_handle=None, lease_ref=None):
-        # Verify mode="replace" still works
-        assert mode == "replace"
-        del uri, content, ctx, lock_handle, lease_ref
-        return b"updated"
-
-    monkeypatch.setattr(coordinator, "_write_in_place", _fake_write_in_place)
-
-    result = await coordinator.write(
-        uri=file_uri, content="updated", ctx=ctx, mode="replace", wait=True
-    )
-
-    assert result["mode"] == "replace"
-
-
-@pytest.mark.asyncio
-async def test_create_mode_regression_append_unchanged(monkeypatch):
-    file_uri = "viking://user/default/memories/theme.md"
-    root_uri = "viking://user/default/memories"
-    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
-    viking_fs = _FakeVikingFSForCreate(file_uri=file_uri, root_uri=root_uri, file_exists=True)
-    coordinator = ContentWriteCoordinator(viking_fs=viking_fs)
-
-    async def _fake_write_in_place(uri, content, *, mode, ctx, lock_handle=None, lease_ref=None):
-        # Verify mode="append" still works
-        assert mode == "append"
-        del uri, content, ctx, lock_handle, lease_ref
-        return b"previousappended"
-
-    monkeypatch.setattr(coordinator, "_write_in_place", _fake_write_in_place)
-
-    result = await coordinator.write(
-        uri=file_uri, content="appended", ctx=ctx, mode="append", wait=True
-    )
-
-    assert result["mode"] == "append"
 
 
 @pytest.mark.asyncio

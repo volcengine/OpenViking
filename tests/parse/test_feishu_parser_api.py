@@ -16,7 +16,8 @@ from openviking.parse.understanding_api import (
 )
 from openviking.server.identity import RequestContext, Role
 from openviking.service.resource_service import ResourceService
-from openviking.service.task_tracker import TaskStatus
+from openviking.service.task_domain import QueueWorkSummary, WorkSummary
+from openviking.service.task_tracker import TaskStatus, TaskTracker
 from openviking.service.task_work_index import TASK_WORK_ID_FIELD
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg, AddResourcePhase
 from openviking.storage.queuefs.add_resource_processor import AddResourceProcessor
@@ -105,7 +106,7 @@ async def _interrupt_staged_add_resource(monkeypatch, task_status):
     task_tracker = SimpleNamespace(
         create=AsyncMock(return_value=SimpleNamespace(status=TaskStatus.PENDING, result=None)),
         start=AsyncMock(),
-        update_stage=AsyncMock(),
+        patch_task=AsyncMock(),
         get_task_auth=AsyncMock(return_value={}),
         get=AsyncMock(return_value=SimpleNamespace(status=task_status)),
     )
@@ -116,6 +117,7 @@ async def _interrupt_staged_add_resource(monkeypatch, task_status):
     service = SimpleNamespace(
         execute_add_resource_job=AsyncMock(side_effect=asyncio.CancelledError),
         _link_resource_reason_memory=AsyncMock(),
+        _initial_source_checkpoint=ResourceService._initial_source_checkpoint,
     )
     viking_fs = SimpleNamespace(
         _async_agfs=SimpleNamespace(pathlock_release=AsyncMock()),
@@ -328,7 +330,7 @@ async def test_feishu_parse_sends_uat_and_uses_artifact_root(tmp_path: Path):
         zf.writestr("真实文档标题/0.md", "content")
 
     api = _understanding_api_for_parse()
-    api._create_response_for_url = AsyncMock(return_value={"id": "response-1"})
+    api._submit_response = AsyncMock(return_value={"id": "response-1"})
     api._poll_response = AsyncMock(
         return_value={"status": "completed", "result": {"zip_url": "https://tos/result.zip"}}
     )
@@ -338,13 +340,14 @@ async def test_feishu_parse_sends_uat_and_uses_artifact_root(tmp_path: Path):
     result = await api.parse(
         "https://example.larkoffice.com/wiki/wikicnToken",
         feishu_access_token="u-test",
+        enable_nested_import=True,
+        nested_depth=3,
     )
 
-    api._create_response_for_url.assert_awaited_once_with(
-        url="https://example.larkoffice.com/wiki/wikicnToken",
-        doc_type="wiki",
-        lark_file={"user_access_token": "u-test"},
-    )
+    payload = api._submit_response.await_args.args[0]
+    assert payload["input"][0]["content"][0]["lark_file"] == {"user_access_token": "u-test"}
+    assert payload["enable_nested_import"] is True
+    assert payload["nested_depth"] == 3
     api._unpack_zip_to_temp_dir.assert_awaited_once_with(
         zip_path=zip_path,
         resource_name="真实文档标题",
@@ -372,6 +375,8 @@ async def test_feishu_parse_resumes_prepared_response_without_lark_auth(tmp_path
 
     result = await api.parse(
         "https://example.larkoffice.com/docx/doxcnToken",
+        enable_nested_import=True,
+        nested_depth=3,
         **{PREPARED_RESPONSE_ID_ARG: "response-1"},
     )
 
@@ -446,7 +451,18 @@ async def test_feishu_parse_requires_lark_auth():
 
 
 @pytest.mark.asyncio
-async def test_create_response_payload_contains_lark_file(monkeypatch):
+@pytest.mark.parametrize(
+    "options",
+    [
+        {},
+        {"enable_nested_import": True, "nested_depth": 3},
+        {"enable_nested_import": True},
+        {"nested_depth": 3},
+        {"enable_nested_import": False},
+        {"nested_depth": 0},
+    ],
+)
+async def test_submit_feishu_url_sends_explicit_nested_options(monkeypatch, options):
     seen = {}
 
     class FakeResponse:
@@ -478,37 +494,41 @@ async def test_create_response_payload_contains_lark_file(monkeypatch):
     api._api_key = "parser-key"
     api._http_timeout_sec = 10
 
-    result = await api._create_response_for_url(
-        url="https://example.larkoffice.com/base/bascnToken?table=tblToken",
-        doc_type="bitable",
-        lark_file={"user_access_token": "u-test"},
-    )
-
-    assert result == {"id": "response-1"}
-    assert seen["payload"]["input"][0]["content"] == [
-        {
-            "type": "input_file",
-            "file_url": "https://example.larkoffice.com/base/bascnToken?table=tblToken",
-            "lark_file": {"user_access_token": "u-test"},
-        }
-    ]
-
-
-@pytest.mark.asyncio
-async def test_submit_url_returns_response_id_without_persisting_auth():
-    api = _understanding_api_for_parse()
-    api._create_response_for_url = AsyncMock(return_value={"id": "response-1"})
-
+    url = "https://example.larkoffice.com/base/bascnToken?table=tblToken"
     response_id = await api.submit_url(
-        "https://example.larkoffice.com/docx/doxcnToken",
-        feishu_access_token="u-test",
+        url,
+        lark_file={"user_access_token": "u-test"},
+        **options,
     )
 
     assert response_id == "response-1"
-    api._create_response_for_url.assert_awaited_once_with(
-        url="https://example.larkoffice.com/docx/doxcnToken",
-        doc_type="docx",
-        lark_file={"user_access_token": "u-test"},
+    assert seen["url"] == "https://parser.example/api/v3/responses"
+    content = {"type": "input_file", "file_url": url, "lark_file": {"user_access_token": "u-test"}}
+    assert seen["payload"] == {
+        "input": [{"role": "user", "content": [content]}],
+        "tools": [{"type": "understanding"}],
+        "store": True,
+        **options,
+    }
+    # Dict equality alone treats False and 0 as equal.
+    for key, expected in options.items():
+        assert type(seen["payload"][key]) is type(expected)
+
+
+@pytest.mark.asyncio
+async def test_submit_non_feishu_url_omits_nested_options():
+    api = _understanding_api_for_parse()
+    api._submit_response = AsyncMock(return_value={"id": "response-1"})
+    url = "https://example.com/document.pdf"
+
+    await api.submit_url(url, enable_nested_import=True, nested_depth=3)
+
+    api._submit_response.assert_awaited_once_with(
+        {
+            "input": [{"role": "user", "content": [{"type": "input_file", "file_url": url}]}],
+            "tools": [{"type": "understanding"}],
+            "store": True,
+        }
     )
 
 
@@ -570,6 +590,7 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
     source,
     preflight_name,
     internal_task,
+    watch_vfs,
 ):
     root_uri = "viking://resources/lark/doxcnToken"
     submit_understanding = AsyncMock(return_value="response-1")
@@ -584,9 +605,11 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
         ),
     )
     task_tracker = SimpleNamespace(
-        create=AsyncMock(return_value=SimpleNamespace(task_id="task-1")),
+        create=AsyncMock(
+            return_value=SimpleNamespace(task_id="task-1", task_type="add_resource", meta={})
+        ),
         start=AsyncMock(),
-        update_stage=AsyncMock(),
+        patch_task=AsyncMock(),
         complete=AsyncMock(),
         fail=AsyncMock(),
     )
@@ -602,7 +625,7 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
     )
 
     service = ResourceService(
-        viking_fs=SimpleNamespace(),
+        viking_fs=watch_vfs,
         resource_processor=resource_processor,
         skill_processor=SimpleNamespace(),
         runtime_config_manager=_runtime_config_manager(feishu_config),
@@ -625,7 +648,9 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
     async def preflight(_self, _source, *, feishu_access_token=None, **kwargs):
         assert feishu_access_token == "u-secret"
         assert kwargs["feishu_config"] is feishu_config
-        return SimpleNamespace(source_name=preflight_name, source_format="file")
+        return SimpleNamespace(
+            source_name=preflight_name, source_format="file", doc_type=source.split("/")[3]
+        )
 
     async def plan_source_job_target(*, source_info, **_kwargs):
         return root_uri, None, source_info.source_name is None, False
@@ -661,9 +686,11 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
     assert task_tracker.create.await_args.kwargs["meta"] == expected_meta
     submit_understanding.assert_awaited_once_with(
         source,
+        ctx=ctx,
         feishu_access_token="u-secret",
         feishu_config=feishu_config,
         custom_option="forwarded",
+        _feishu_resolved_type=source.split("/")[3],
     )
     payload = queue_manager.enqueue.await_args.args[1]
     assert queue_manager.enqueue.await_args.args[0] == QueueManager.EXTERNAL_PARSE
@@ -709,6 +736,8 @@ async def test_local_source_job_stages_snapshot_before_enqueue(monkeypatch, tmp_
         process_resource=AsyncMock(),
     )
     viking_fs = SimpleNamespace(
+        _ensure_access=AsyncMock(),
+        _get_vector_store=lambda: None,
         create_temp_uri=Mock(return_value="viking://temp/account-1/source-task"),
         write_file_bytes=AsyncMock(),
         delete_temp=AsyncMock(),
@@ -719,7 +748,9 @@ async def test_local_source_job_stages_snapshot_before_enqueue(monkeypatch, tmp_
         resource_processor=resource_processor,
         skill_processor=SimpleNamespace(),
     )
-    service._enqueue_add_resource_job = AsyncMock(return_value=SimpleNamespace(task_id="task-1"))
+    service._enqueue_add_resource_job = AsyncMock(
+        return_value=SimpleNamespace(task_id="task-1", task_type="add_resource", meta={})
+    )
     service._plan_source_job_target = AsyncMock(return_value=(root_uri, None, False, False))
     monkeypatch.setattr(
         service,
@@ -797,12 +828,19 @@ async def test_uat_producer_cancellation_respects_queue_ownership(
     enqueue = AsyncMock()
     handoff = AsyncMock()
     release = AsyncMock()
+    handoff_started = asyncio.Event()
+    finish_handoff = asyncio.Event()
     if cancel_stage == "submit":
         submit_url.side_effect = asyncio.CancelledError
     elif cancel_stage == "enqueue":
         enqueue.side_effect = asyncio.CancelledError
     else:
-        handoff.side_effect = asyncio.CancelledError
+
+        async def slow_handoff(_lease):
+            handoff_started.set()
+            await finish_handoff.wait()
+
+        handoff.side_effect = slow_handoff
 
     resource_processor = SimpleNamespace(
         should_use_understanding_directly=lambda _source, **_kwargs: True,
@@ -810,8 +848,10 @@ async def test_uat_producer_cancellation_respects_queue_ownership(
         tree_builder=SimpleNamespace(resolve_target_uri=AsyncMock(return_value=(root_uri, None))),
     )
     task_tracker = SimpleNamespace(
-        create=AsyncMock(return_value=SimpleNamespace(task_id="task-1")),
-        update_stage=AsyncMock(),
+        create=AsyncMock(
+            return_value=SimpleNamespace(task_id="task-1", task_type="add_resource", meta={})
+        ),
+        patch_task=AsyncMock(),
         fail=AsyncMock(),
     )
     queue_manager = SimpleNamespace(enqueue=enqueue)
@@ -845,6 +885,7 @@ async def test_uat_producer_cancellation_respects_queue_ownership(
             _uri_to_path=lambda _uri, ctx: "/resources/fixed",
             _async_agfs=agfs,
             _ensure_access=AsyncMock(),
+            _get_vector_store=lambda: None,
         ),
         resource_processor=resource_processor,
         skill_processor=SimpleNamespace(),
@@ -866,7 +907,7 @@ async def test_uat_producer_cancellation_respects_queue_ownership(
 
     async def preflight(_self, _source, *, feishu_access_token=None, **_kwargs):
         assert feishu_access_token == "u-secret"
-        return SimpleNamespace(source_name=None, source_format="file")
+        return SimpleNamespace(source_name=None, source_format="file", doc_type="docx")
 
     monkeypatch.setattr(
         "openviking.parse.accessors.feishu_accessor.FeishuAccessor.preflight_source",
@@ -877,8 +918,8 @@ async def test_uat_producer_cancellation_respects_queue_ownership(
         role=Role.USER,
     )
 
-    with pytest.raises(asyncio.CancelledError):
-        await service.add_resource(
+    request = asyncio.create_task(
+        service.add_resource(
             path=source,
             ctx=ctx,
             to=root_uri,
@@ -886,21 +927,33 @@ async def test_uat_producer_cancellation_respects_queue_ownership(
             allow_local_path_resolution=False,
             args={"feishu_access_token": "u-secret"},
         )
+    )
+    if cancel_stage == "handoff":
+        await handoff_started.wait()
+        request.cancel()
+        await asyncio.sleep(0)
+        assert not request.done()
+        finish_handoff.set()
+    with pytest.raises(asyncio.CancelledError):
+        await request
 
     if cancel_stage == "submit":
         release.assert_not_awaited()
         task_tracker.create.assert_not_awaited()
         task_tracker.fail.assert_not_awaited()
         enqueue.assert_not_awaited()
-    else:
+    elif cancel_stage == "enqueue":
         release.assert_awaited_once_with(lock_lease)
         task_tracker.create.assert_awaited_once()
         enqueue.assert_awaited_once()
         assert enqueue.await_args.args[0] == QueueManager.EXTERNAL_PARSE
-        if cancel_stage == "enqueue":
-            task_tracker.fail.assert_awaited_once()
-        else:
-            task_tracker.fail.assert_not_awaited()
+        task_tracker.fail.assert_awaited_once()
+    else:
+        release.assert_not_awaited()
+        task_tracker.create.assert_awaited_once()
+        enqueue.assert_awaited_once()
+        assert enqueue.await_args.args[0] == QueueManager.EXTERNAL_PARSE
+        task_tracker.fail.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
@@ -1080,29 +1133,19 @@ async def test_add_resource_processor_persists_final_uri_and_cleans_staged_sourc
     task_tracker = SimpleNamespace(
         create=AsyncMock(return_value=SimpleNamespace(status=TaskStatus.PENDING)),
         start=AsyncMock(),
-        update_stage=AsyncMock(),
+        patch_task=AsyncMock(),
         complete=AsyncMock(),
         fail=AsyncMock(),
         get_task_auth=AsyncMock(return_value={}),
         wait_for_task_work=AsyncMock(),
-        build_queue_status=Mock(
-            return_value={
-                "Semantic": {
-                    "processed": 0,
-                    "requeue_count": 0,
-                    "error_count": 0,
-                    "errors": [],
-                },
-                "Embedding": {
-                    "processed": 9,
-                    "requeue_count": 0,
-                    "error_count": 0,
-                    "errors": [],
-                },
-            }
+        get_work_summary=AsyncMock(
+            return_value=WorkSummary(
+                queues={"Embedding": QueueWorkSummary(processed=9)},
+                context_count=9,
+            )
         ),
-        get_context_count=Mock(return_value=9),
-        get_queue_timing=Mock(return_value={}),
+        format_queue_status=TaskTracker.format_queue_status,
+        format_queue_timing=TaskTracker.format_queue_timing,
     )
 
     service = SimpleNamespace(
@@ -1110,6 +1153,7 @@ async def test_add_resource_processor_persists_final_uri_and_cleans_staged_sourc
             return_value={"status": "success", "root_uri": final_uri}
         ),
         _link_resource_reason_memory=AsyncMock(),
+        _initial_source_checkpoint=ResourceService._initial_source_checkpoint,
     )
     monkeypatch.setattr(
         "openviking.storage.queuefs.add_resource_processor.get_task_tracker",
@@ -1226,14 +1270,14 @@ async def test_add_resource_processor_collects_stats_without_registered_telemetr
     task_tracker = SimpleNamespace(
         create=AsyncMock(return_value=SimpleNamespace(status=TaskStatus.PENDING)),
         start=AsyncMock(),
-        update_stage=AsyncMock(),
+        patch_task=AsyncMock(),
         complete=AsyncMock(),
         fail=AsyncMock(),
         get_task_auth=AsyncMock(return_value={}),
         wait_for_task_work=AsyncMock(),
-        build_queue_status=Mock(return_value={}),
-        get_context_count=Mock(return_value=context_count),
-        get_queue_timing=Mock(return_value={}),
+        get_work_summary=AsyncMock(return_value=WorkSummary(context_count=context_count)),
+        format_queue_status=Mock(return_value={}),
+        format_queue_timing=Mock(return_value={}),
     )
     monkeypatch.setattr(
         "openviking.storage.queuefs.add_resource_processor.get_task_tracker",
@@ -1257,6 +1301,7 @@ async def test_add_resource_processor_collects_stats_without_registered_telemetr
         SimpleNamespace(
             execute_add_resource_job=AsyncMock(side_effect=execute_add_resource_job),
             _link_resource_reason_memory=AsyncMock(),
+            _initial_source_checkpoint=ResourceService._initial_source_checkpoint,
         ),
         QueueManager.ADD_RESOURCE,
         SimpleNamespace(_async_agfs=SimpleNamespace(pathlock_release=AsyncMock())),
@@ -1298,6 +1343,7 @@ async def test_add_resource_processor_replay_skips_lock_adopt_when_result_exists
             return_value={"status": "success", "root_uri": "viking://resources/duplicated"}
         ),
         _link_resource_reason_memory=AsyncMock(),
+        _initial_source_checkpoint=ResourceService._initial_source_checkpoint,
     )
     task_tracker = SimpleNamespace(
         create=AsyncMock(
@@ -1307,12 +1353,13 @@ async def test_add_resource_processor_replay_skips_lock_adopt_when_result_exists
             )
         ),
         start=AsyncMock(),
-        update_stage=AsyncMock(),
+        patch_task=AsyncMock(),
         complete=AsyncMock(),
         fail=AsyncMock(),
         wait_for_task_work=AsyncMock(),
-        build_queue_status=Mock(return_value={}),
-        get_queue_timing=Mock(return_value={}),
+        get_work_summary=AsyncMock(return_value=WorkSummary()),
+        format_queue_status=Mock(return_value={}),
+        format_queue_timing=Mock(return_value={}),
     )
     monkeypatch.setattr(
         "openviking.storage.queuefs.add_resource_processor.get_task_tracker",
