@@ -1,1 +1,0 @@
-"""Gateway deployment acceptance tests."""
