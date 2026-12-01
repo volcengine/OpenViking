@@ -4,7 +4,7 @@
 
 import pytest
 
-from openviking.storage.index_consistency import _is_index_scope
+from openviking.storage.index_consistency import is_index_source_uri
 
 
 @pytest.mark.parametrize(
@@ -20,7 +20,7 @@ from openviking.storage.index_consistency import _is_index_scope
 )
 def test_non_indexable_scopes_are_skipped(uri: str):
     """FILE_ONLY namespaces and sessions cannot have vector records created for them."""
-    assert _is_index_scope(uri) is False
+    assert is_index_source_uri(uri, is_directory=True) is False
 
 
 @pytest.mark.parametrize(
@@ -32,8 +32,8 @@ def test_non_indexable_scopes_are_skipped(uri: str):
     ],
 )
 def test_indexable_scopes_are_kept(uri: str):
-    assert _is_index_scope(uri) is True
+    assert is_index_source_uri(uri, is_directory=True) is True
 
 
 def test_malformed_uri_is_not_an_index_scope():
-    assert _is_index_scope("not a uri") is False
+    assert is_index_source_uri("not a uri", is_directory=True) is False

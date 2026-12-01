@@ -8,6 +8,7 @@ import base64
 import binascii
 import hashlib
 import hmac
+import json
 import secrets
 from contextlib import asynccontextmanager
 from datetime import timezone
@@ -28,6 +29,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from openviking.core.identifiers import MAX_IDENTIFIER_LENGTH
+from openviking.observability.reporting.facts import report_registry_change
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
     AccountSummary,
@@ -36,6 +38,9 @@ from openviking.server.account_stores.models import (
     GroupSummary,
     UsersPage,
     UserSummary,
+    frozen_file_uri,
+    update_frozen_files,
+    validate_frozen_files,
 )
 from openviking.server.account_stores.sql_schema import (
     Account,
@@ -395,6 +400,7 @@ class SQLAccountStore(AccountStore):
         self._sessions = sessions
 
     async def close(self) -> None:
+
         async def cleanup() -> None:
             if self._engine is not None:
                 await self._engine.dispose()
@@ -498,6 +504,77 @@ class SQLAccountStore(AccountStore):
                 )
             ).one_or_none()
         return self._account_summary(*row) if row else None
+
+    async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
+        async with self._session_factory() as session:
+            value = await session.scalar(
+                select(User.frozen_files)
+                .join(
+                    Account,
+                    and_(
+                        User.service_name == Account.service_name,
+                        User.account_pk == Account.account_pk,
+                    ),
+                )
+                .where(
+                    Account.service_name == self._service_name,
+                    Account.account_id == account_id,
+                    User.user_id == user_id,
+                )
+            )
+        paths = validate_frozen_files(json.loads(value) if value is not None else [], user_id)
+        return paths
+
+    async def list_frozen_files(self, account_id: str) -> dict[str, tuple[str, ...]]:
+        async with self._session_factory() as session:
+            rows = (
+                await session.execute(
+                    select(User.user_id, User.frozen_files)
+                    .join(
+                        Account,
+                        and_(
+                            User.service_name == Account.service_name,
+                            User.account_pk == Account.account_pk,
+                        ),
+                    )
+                    .where(
+                        Account.service_name == self._service_name,
+                        Account.account_id == account_id,
+                    )
+                )
+            ).all()
+        return {
+            user_id: validate_frozen_files(json.loads(value) if value is not None else [], user_id)
+            for user_id, value in rows
+        }
+
+    async def set_frozen_file(
+        self, account_id: str, user_id: str, path: str, frozen: bool
+    ) -> tuple[str, ...]:
+        uri = frozen_file_uri(user_id, path)
+        async with self._transaction() as session:
+            account = await session.scalar(
+                select(Account)
+                .where(Account.service_name == self._service_name, Account.account_id == account_id)
+                .with_for_update(read=True)
+            )
+            if account is None:
+                raise NotFoundError(account_id, "account")
+            self._require_active(account)
+            user = await self._lock_user(session, account, user_id)
+            if frozen:
+                self._require_active(user)
+                if user.role != Role.USER:
+                    raise PermissionDeniedError("Frozen files require a USER target")
+            await session.refresh(user, ["frozen_files"])
+            paths = update_frozen_files(
+                json.loads(user.frozen_files) if user.frozen_files is not None else [],
+                user_id,
+                uri,
+                frozen,
+            )
+            user.frozen_files = json.dumps(paths) if paths else None
+        return paths
 
     async def get_user(self, account_id: str, user_id: str) -> UserSummary | None:
         async with self._session_factory() as session:
@@ -787,6 +864,7 @@ class SQLAccountStore(AccountStore):
         for account_id, user_ids in identities.items():
             if not user_ids:
                 continue
+            created_account = False
             async with self._transaction() as session:
                 account = await session.scalar(
                     select(Account)
@@ -805,7 +883,7 @@ class SQLAccountStore(AccountStore):
                             )
                             session.add(account)
                             await session.flush()
-                        created_accounts += 1
+                        created_account = True
                     except IntegrityError:
                         account = await self._lock_account(session, account_id)
                 if account.deletion_task_id:
@@ -821,7 +899,8 @@ class SQLAccountStore(AccountStore):
                         )
                     ).all()
                 )
-                for user_id in sorted(user_ids - existing):
+                new_users = sorted(user_ids - existing)
+                for user_id in new_users:
                     session.add(
                         User(
                             service_name=self._service_name,
@@ -830,7 +909,23 @@ class SQLAccountStore(AccountStore):
                             role=Role.USER,
                         )
                     )
-                    created_users += 1
+            # The transaction has committed. A later account failure must not
+            # suppress these facts, and a retried batch will find these rows.
+            if created_account:
+                created_accounts += 1
+                report_registry_change(
+                    "space_change", account_id, "", "created", registration_source="trusted_auto"
+                )
+            created_users += len(new_users)
+            for user_id in new_users:
+                report_registry_change(
+                    "membership_change",
+                    account_id,
+                    user_id,
+                    "created",
+                    role="user",
+                    registration_source="trusted_auto",
+                )
         return {"created_accounts": created_accounts, "created_users": created_users}
 
     async def begin_deletion(

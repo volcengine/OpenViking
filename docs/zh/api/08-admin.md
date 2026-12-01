@@ -60,6 +60,35 @@ Admin API 用于多租户环境下的账户、用户和用户组管理。包括�
 - `--sudo` 仅适用于上面的命令，用于普通数据命令会报错
 - 必须配置 `root_api_key` 才能使用 `--sudo`
 
+## 账号内冻结列表
+
+管理员可以为本 account 的普通 USER（包括以 USER 身份运行的 agent）维护独立的冻结文件列表，每个 user 最多十条。配置按 user 持久保存，读写和配额校验只处理目标 user 的列表。操作只读写授权元信息，不读取目标文件，也不授予管理员读取该 user 数据的权限。
+
+```bash
+ov admin freeze-file acme agent-a skills/example/SKILL.md
+ov admin frozen-file-status acme agent-a skills/example/SKILL.md
+ov admin unfreeze-file acme agent-a skills/example/SKILL.md
+```
+
+这三个 CLI 命令也接受 `viking://user/agent-a/skills/example/SKILL.md` 这样的完整 user URI，自动转换为相对路径。URI 中的 user 必须与命令的 `user-id` 一致，否则 CLI 会报错。转换保留原始路径，不解码转义或消除 `..`；服务端继续校验相对路径。
+
+ROOT 可以使用 `--sudo` 管理指定 account。普通 USER 和 GLOBAL 无权管理冻结列表；新增冻结只允许 USER 目标。服务端接收的路径相对于目标 user 根目录，采用 GLOBAL 的严格字面路径语法：不支持通配符、URI、编码转义、`..` 或内部存储文件名，单段不得超过 255 字节。匹配、状态查询和解冻均区分大小写：`a.md` 和 `A.md` 是独立条目。
+
+冻结路径可以尚不存在。状态仅表示路径是否在目标 user 的冻结列表中，不暴露文件存在性、内容、大小或摘要。重复冻结、解冻是幂等的；目标 user 变更角色后仍可解冻；删除 user 时一并清除其冻结配置。
+
+写入、追加、删除、移动、覆盖、后台写入和版本恢复按实际目标路径的所属 user 检查冻结列表。管理员跨 user 操作同样检查目标 user；覆盖多个 user 根目录的递归操作检查全部受影响的规则。删除或移动包含冻结路径的目录、向与冻结路径相交的目标子树复制也会拒绝。读取权限保持原样；解冻不会授予原本没有的权限。业务租约、`bypass_acl` 和关闭自动 PathLock 都不能解除这层保护。经授权的身份注销通过专用清理任务删除该 user 的全部数据，包括冻结文件。
+
+GLOBAL 和 frozen 策略由 `UserDataPolicyService` 分别按需加载，共用 600 秒 TTL 和最多 10,000 个策略快照的 FIFO 缓存。冻结列表（包括空列表）按 `(account_id, user_id)` 缓存；普通读取和鉴权不加载冻结规则。FileStore 将 `frozen_files` 字段保存在现有 `users.json` 的用户记录中，SQL provider 使用用户行，存储 provider 不再维护独立的冻结策略缓存。当前实例的冻结/解冻尝试清除目标用户的冻结快照，身份删除完成后清除其策略；其他实例可能保留缓存规则直到过期。缓存命中不读取后端，也不延长有效期。后端读取失败或冻结元数据无效时会阻止写入，不会被解释为空列表。
+
+| 方法 | 路径 | 参数 |
+|------|------|------|
+| GET | `/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file?path={path}` | 必填 query: `path` |
+| PUT | `/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file` | JSON: `{"path":"skills/example/SKILL.md","frozen":true}` |
+
+响应 `result` 包含 `account_id`、`user_id`、`path`、`frozen`。该状态与 `stat.isLocked` 的短期并发租约状态独立。变更被拒绝时返回 `PERMISSION_DENIED`，`details.reason` 为 `admin_file_frozen`。
+
+MySQL/PostgreSQL 部署需在升级运行时启动前执行一次 `openviking/server/account_stores/sql/changes/0002_user_frozen_files.sql`。新建 MySQL 库先执行 `sql/init.sql`，再按顺序执行 `sql/changes/` 中的迁移；新建 PostgreSQL 库先执行 `sql/postgres/init.sql`，再执行 `0002_user_frozen_files.sql`（之前的列表索引已在 PostgreSQL 初始化 SQL 中）。已有库只执行尚未应用的迁移。开源与商业部署均需在现有 DBA/部署流程中记录该迁移，运行时不自动加列。外部账号存储 provider 需要实现对应元信息能力后才能使用管理命令。
+
 ## 用户组
 
 用户组属于单个 account，用于通过一个 ACL principal 授权多个用户。`group_id` 由调用者创建时指定，使用与 `user_id` 相同的标识符规则，是 account 内唯一且稳定的标识；不存在单独的组名。组内只能加入当前 account 已存在的用户，不支持嵌套组。

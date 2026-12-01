@@ -231,6 +231,87 @@ async def lightweight_admin_client(lightweight_admin_app):
         yield c
 
 
+@pytest.mark.parametrize("user_id", ["agent", ".sync_log.json"])
+async def test_admin_frozen_files_reach_native_fs_and_background(
+    admin_app, admin_service, admin_client, monkeypatch, user_id
+):
+    import openviking.privacy.data_policy as data_policy
+    from openviking_cli.exceptions import PermissionDeniedError
+
+    account_id = _uid()
+    manager = admin_app.state.api_key_manager
+    admin_key = await manager.create_account(account_id, "admin")
+    user_key = await manager.register_user(account_id, user_id)
+    other_key = await manager.create_account(_uid(), "admin")
+    fs = admin_service.viking_fs
+    manager.bind_data_policy_service(admin_service.privacy_configs.data_policies)
+    user = UserIdentifier(account_id, user_id)
+    uri = f"viking://user/{user_id}/skills/example/SKILL.md"
+    await fs.write_file(uri, "original", ctx=RequestContext(user, Role.USER))
+    with monkeypatch.context() as patch:
+        refresh = AsyncMock(side_effect=OSError("account metadata unavailable"))
+        patch.setattr(manager._store, "get_frozen_files", refresh)
+        await fs.write_file(uri, "original", ctx=RequestContext(user, Role.USER))
+        refresh.assert_not_awaited()
+        patch.setattr(data_policy, "monotonic", lambda: float("inf"))
+        with pytest.raises(OSError, match="account metadata unavailable"):
+            await fs.write_file(uri, "replacement", ctx=RequestContext(user, Role.USER))
+        assert await fs.read_file(uri, ctx=RequestContext(user, Role.USER)) == "original"
+    url = f"/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file"
+    result = await admin_client.put(
+        url,
+        headers={"X-API-Key": admin_key},
+        json={"path": "skills/example/SKILL.md", "frozen": True},
+    )
+    assert result.status_code == 200, result.text
+    status = await admin_client.get(
+        url, headers={"X-API-Key": admin_key}, params={"path": "skills/example/SKILL.md"}
+    )
+    assert status.json()["result"]["frozen"] is True
+    assert set(status.json()["result"]) == {"account_id", "user_id", "path", "frozen"}
+    assert await manager.list_frozen_files(account_id) == {user_id: (uri,)}
+    admin_ctx = RequestContext(UserIdentifier(account_id, "admin"), Role.ROOT)
+    with pytest.raises(PermissionDeniedError):
+        await fs.write_file(uri, "replacement", ctx=admin_ctx)
+    with pytest.raises(PermissionDeniedError):
+        await fs._ensure_file_changes_allowed(["viking://user"], admin_ctx, recursive=True)
+    status = await admin_client.get(
+        url, headers={"X-API-Key": admin_key}, params={"path": "skills/example/skill.md"}
+    )
+    assert status.json()["result"]["frozen"] is False
+    for key in (user_key, other_key):
+        denied = await admin_client.put(
+            url,
+            headers={"X-API-Key": key},
+            json={"path": "skills/example/SKILL.md", "frozen": False},
+        )
+        assert denied.status_code == 403
+    for role in (Role.USER, Role.ROOT):
+        with pytest.raises(PermissionDeniedError):
+            await fs.write_file(uri, "replacement", ctx=RequestContext(user, role))
+    with pytest.raises(PermissionDeniedError):
+        await fs.rm(
+            f"viking://user/{user_id}/skills", recursive=True, ctx=RequestContext(user, Role.USER)
+        )
+    with pytest.raises(PermissionDeniedError):
+        await fs.mv(
+            f"viking://user/{user_id}/skills/example",
+            f"viking://user/{user_id}/skills/moved",
+            ctx=RequestContext(user, Role.USER),
+        )
+    assert await fs.read_file(uri, ctx=RequestContext(user, Role.USER)) == "original"
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file(uri, ctx=RequestContext(UserIdentifier(account_id, "admin"), Role.ADMIN))
+    result = await admin_client.put(
+        url,
+        headers={"X-API-Key": admin_key},
+        json={"path": "skills/example/SKILL.md", "frozen": False},
+    )
+    assert result.status_code == 200, result.text
+    await fs.write_file(uri, "updated", ctx=RequestContext(user, Role.USER))
+    assert await fs.read_file(uri, ctx=RequestContext(user, Role.USER)) == "updated"
+
+
 @pytest_asyncio.fixture(scope="function")
 async def admin_service(service):
     """Use the shared service fixture with local fake models."""
@@ -248,6 +329,7 @@ async def admin_app(admin_service):
 
     manager = build_api_key_manager(root_key=ROOT_KEY, viking_fs=admin_service.viking_fs)
     await manager.load()
+    manager.bind_data_policy_service(admin_service.privacy_configs.data_policies)
     app.state.api_key_manager = manager
     app.state.deletion_service = await setup_deletion(
         service=admin_service,
@@ -1982,6 +2064,18 @@ async def test_create_account_rolls_back_when_runtime_config_write_fails(
     assert not await _agfs_exists(admin_service, f"/local/{acct}")
 
 
+async def test_team_compile_status(lightweight_admin_client, template_account):
+    client = lightweight_admin_client
+    account, headers = template_account
+    url = f"/api/v1/admin/accounts/{account}/users/alice/settings"
+    field = "team_compile_status"
+    for status in ("closed", "open", "suspend", "closed"):
+        updated = await client.patch(url, headers=headers, json={field: status})
+        assert updated.json()["result"][field] == status
+        loaded = await client.get(url, headers=headers)
+        assert loaded.json()["result"][field] == status
+
+
 async def test_create_user_paths_accept_initial_user_config(
     lightweight_admin_client: httpx.AsyncClient,
     lightweight_admin_app: FastAPI,
@@ -2048,10 +2142,9 @@ async def test_create_user_paths_accept_initial_user_config(
 async def test_user_settings_preserve_policy_inheritance_backup_and_sparse_updates(
     lightweight_admin_client, lightweight_admin_app, monkeypatch
 ):
-    import fakeredis.aioredis
-
     from openviking.ttl import wiring
     from openviking.ttl.runtime import DirectoryTTL
+    from openviking.ttl.tests.test_support import FakeredisCacheRuntime
     from openviking_cli.exceptions import PermissionDeniedError
     from openviking_cli.utils.config.open_viking_config import set_openviking_config
 
@@ -2128,9 +2221,12 @@ async def test_user_settings_preserve_policy_inheritance_backup_and_sparse_updat
     rejected = await client.patch(url, json={"ttl": {"sessions": 7}}, headers=user_headers)
     assert rejected.status_code == 501 and fs.files == before
 
-    engine = DirectoryTTL(resource_id="settings-contract", timezone_name="UTC")
+    engine = DirectoryTTL(
+        resource_id="settings-contract",
+        cache_runtime=FakeredisCacheRuntime(),
+        timezone_name="UTC",
+    )
     engine.bind_runtime(service, lightweight_admin_app.state.api_key_manager)
-    engine.redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     monkeypatch.setattr(wiring, "_adapter", engine)
     previous_config = get_openviking_config()
     try:
@@ -2241,7 +2337,11 @@ async def test_user_settings_preserve_policy_inheritance_backup_and_sparse_updat
         # Enabling retention must persist recovery intent before changing UserConfig.
         before = dict(fs.files)
         with monkeypatch.context() as failure:
-            failure.setattr(engine, "client", AsyncMock(side_effect=OSError("Redis unavailable")))
+            failure.setattr(
+                engine.cache_runtime,
+                "hsetnx",
+                AsyncMock(side_effect=OSError("Redis unavailable")),
+            )
             rejected = await client.patch(
                 url, json={"ttl": {"user_events": 7}}, headers=root_headers()
             )
@@ -2656,11 +2756,10 @@ async def test_delete_account(
 async def test_delete_account_retries_cleanup_and_retires_ttl_callbacks(
     admin_client, admin_service, admin_app, monkeypatch
 ):
-    import fakeredis.aioredis
-
     from openviking.scheduling.expiry.api import CallbackRequest, ItemIdentity
     from openviking.ttl import wiring
     from openviking.ttl.runtime import DirectoryTTL
+    from openviking.ttl.tests.test_support import FakeredisCacheRuntime
 
     acct = _uid()
     resp = await admin_client.post(
@@ -2669,20 +2768,22 @@ async def test_delete_account_retries_cleanup_and_retires_ttl_callbacks(
         headers=root_headers(),
     )
     user_key = resp.json()["result"]["user_key"]
-    engine = DirectoryTTL(resource_id="account-cleanup")
+    cache_runtime = FakeredisCacheRuntime()
+    engine = DirectoryTTL(resource_id="account-cleanup", cache_runtime=cache_runtime)
     engine.bind_runtime(admin_service, admin_app.state.api_key_manager)
-    engine.redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     scheduler = Mock(report=AsyncMock(), unregister=AsyncMock())
     engine.install_expiry(scheduler)
     monkeypatch.setattr(wiring, "_adapter", engine)
     prefix = engine.prefix(acct)
     other = engine.prefix("other") + "sessions"
-    await engine.redis.zadd(prefix + "sessions", {"viking://user/alice/sessions/s": 1})
-    await engine.redis.hset(prefix + "backfill:initial", "roots", "[]")
-    await engine.redis.set(prefix + "backfill:initial:done", "1")
-    await engine.redis.zadd(other, {"viking://user/alice/sessions/kept": 1})
-    unlink = engine.redis.unlink
-    monkeypatch.setattr(engine.redis, "unlink", AsyncMock(side_effect=OSError("Redis unavailable")))
+    await cache_runtime.redis.zadd(prefix + "sessions", {"viking://user/alice/sessions/s": 1})
+    await cache_runtime.redis.hset(prefix + "backfill:initial", "roots", "[]")
+    await cache_runtime.redis.set(prefix + "backfill:initial:done", "1")
+    await cache_runtime.redis.zadd(other, {"viking://user/alice/sessions/kept": 1})
+    unlink = cache_runtime.unlink
+    monkeypatch.setattr(
+        cache_runtime, "unlink", AsyncMock(side_effect=OSError("Redis unavailable"))
+    )
     delete_config = AsyncMock(side_effect=OSError("provider unavailable"))
     monkeypatch.setattr(admin_service.runtime_config_manager, "delete_account", delete_config)
     try:
@@ -2690,7 +2791,7 @@ async def test_delete_account_retries_cleanup_and_retires_ttl_callbacks(
         assert resp.status_code == 202
         failed = await _wait_for_task(admin_client, resp.json()["result"]["task_id"])
         assert failed["status"] == "failed" and "Redis unavailable" in failed["error"]
-        assert await engine.redis.zcard(prefix + "sessions") == 1
+        assert await cache_runtime.redis.zcard(prefix + "sessions") == 1
         denied = await admin_client.get(
             "/api/v1/fs/ls?uri=viking://", headers={"X-API-Key": user_key}
         )
@@ -2703,7 +2804,7 @@ async def test_delete_account_retries_cleanup_and_retires_ttl_callbacks(
         )
         assert conflict.status_code == 409
 
-        monkeypatch.setattr(engine.redis, "unlink", unlink)
+        monkeypatch.setattr(cache_runtime, "unlink", unlink)
         retry = await admin_client.delete(f"/api/v1/admin/accounts/{acct}", headers=root_headers())
         failed = await _wait_for_task(admin_client, retry.json()["result"]["task_id"])
         assert failed["status"] == "failed" and "provider unavailable" in failed["error"]
@@ -2714,14 +2815,14 @@ async def test_delete_account_retries_cleanup_and_retires_ttl_callbacks(
         assert completed["status"] == "completed"
         assert await admin_app.state.api_key_manager.get_deletion(acct) is None
         assert delete_config.await_count == 2
-        assert not [key async for key in engine.redis.scan_iter(match=prefix + "*")]
-        assert await engine.redis.zcard(other) == 1
+        assert not [key async for key in cache_runtime.redis.scan_iter(match=prefix + "*")]
+        assert await cache_runtime.redis.zcard(other) == 1
 
         # A delivery already in flight cannot revive maintenance for the deleted account.
         callback = CallbackRequest(ItemIdentity("ttl", acct, "_system", "maintenance"))
         assert (await engine.handle(callback)).reason == "account_deleted"
         scheduler.report.assert_not_awaited()
-        assert not [key async for key in engine.redis.scan_iter(match=prefix + "*")]
+        assert not [key async for key in cache_runtime.redis.scan_iter(match=prefix + "*")]
     finally:
         await engine.aclose()
 
@@ -2785,18 +2886,18 @@ async def test_register_user(admin_client: httpx.AsyncClient, caller):
 
     for user_id, registration in (("alice", created), ("bob", resp)):
         listing = await admin_client.get(
-            "/api/v1/fs/ls",
+            "/api/v1/fs/tree",
             params={
                 "uri": f"viking://user/{user_id}/memories",
                 "output": "original",
-                "include_abstract": True,
-                "include_overview": True,
+                "show_all_hidden": True,
+                "level_limit": 2,
             },
             headers={"X-API-Key": registration.json()["result"]["user_key"]},
         )
         assert listing.status_code == 200, listing.text
-        directories = [entry for entry in listing.json()["result"] if entry["isDir"]]
-        assert {entry["name"] for entry in directories} == {
+        entries = listing.json()["result"]
+        assert {entry["name"] for entry in entries if entry["isDir"]} == {
             "preferences",
             "entities",
             "events",
@@ -2804,9 +2905,7 @@ async def test_register_user(admin_client: httpx.AsyncClient, caller):
             "trajectories",
             "experiences",
         }
-        for directory in directories:
-            assert directory["abstract"] and directory["abstract"] != "[.abstract.md is not ready]"
-            assert directory["overview"] and directory["overview"] != "[.overview.md is not ready]"
+        assert not any(not entry["isDir"] and "/" in entry["rel_path"] for entry in entries)
 
 
 @pytest.mark.parametrize("caller", ["root", "admin"])
@@ -3431,6 +3530,8 @@ async def test_user_list_hides_other_prefixes_and_mismatched_keys():
 async def test_sqlite_identity_cleanup_with_tasks_exceeding_variable_limit(
     admin_client, admin_service, admin_app, monkeypatch, tmp_path, scope
 ):
+    from openviking.service.compile_store_sqlite import SQLiteCompileStore
+    from openviking.service.compile_targets import new_record
     from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
     from openviking.service.task_tracker import TaskTracker, set_task_tracker
     from tests.service.test_task_store_sql_deletion import _LimitedConnection, _seed, _snapshot
@@ -3440,7 +3541,13 @@ async def test_sqlite_identity_cleanup_with_tasks_exceeding_variable_limit(
     store._engine_options["connect_args"]["factory"] = _LimitedConnection
     await store.load()
     set_task_tracker(TaskTracker(store))
+    compile_params = {"path": str(tmp_path / "compile.db"), "maxsize": 1}
+    compile_store = SQLiteCompileStore(compile_params, "cleanup")
+    other_compile_store = SQLiteCompileStore(compile_params, "other-service")
     try:
+        await compile_store.load()
+        await other_compile_store.load()
+        monkeypatch.setattr(admin_service, "compile_config_cleanup", compile_store.delete_config)
         await admin_app.state.deletion_service.initialize()
         acct = _uid()
         response = await admin_client.post(
@@ -3457,6 +3564,19 @@ async def test_sqlite_identity_cleanup_with_tasks_exceeding_variable_limit(
         assert response.status_code == 200, response.text
         await _seed(store, [f"task-{i:03}" for i in range(80)], account=acct, user="bob")
         await _seed(store, ["alice-task"], account=acct, user="alice")
+        foreign_account = _uid()
+        record = new_record(
+            {
+                "from": ["viking://resources/source"],
+                "to": "viking://resources/output",
+                "skill": "viking://system/compile/example-skills/llm-wiki",
+                "auto_update": True,
+                "update_schedule": {"frequency": "daily", "hour": 8, "minute": 0},
+            }
+        )
+        for account, user in ((acct, "bob"), (acct, "alice"), (foreign_account, "bob")):
+            await compile_store.create_config(account, user, "wiki", record)
+        await other_compile_store.create_config(acct, "bob", "wiki", record)
         ctx = RequestContext(user=UserIdentifier(acct, "bob"), role=Role.USER)
         uri = "viking://user/bob/memories/private.md"
         await admin_service.viking_fs.write_file(uri, "private", ctx=ctx)
@@ -3485,8 +3605,15 @@ async def test_sqlite_identity_cleanup_with_tasks_exceeding_variable_limit(
             assert not any(row["task_id"].startswith("task-") for row in rows)
         alice = await store.get_task("alice-task", account_id=acct, user_id="alice")
         assert (alice is None) == (scope == "account")
+        assert not [item async for item in compile_store.list_configs(acct, "bob")]
+        alice_configs = [item async for item in compile_store.list_configs(acct, "alice")]
+        assert len(alice_configs) == (0 if scope == "account" else 1)
+        assert len([item async for item in compile_store.list_configs(foreign_account)]) == 1
+        assert len([item async for item in other_compile_store.list_configs(acct, "bob")]) == 1
     finally:
         set_task_tracker(original_tracker)
+        await other_compile_store.close()
+        await compile_store.close()
         await store.close()
 
 
@@ -3505,11 +3632,12 @@ async def test_remove_user(
     monkeypatch.setattr(gateway_module, "delete_data", delete_gateway_data)
     monkeypatch.setattr(admin_app.state.deletion_service, "_gateway_app", gateway)
     acct = _uid()
-    await admin_client.post(
+    created = await admin_client.post(
         "/api/v1/admin/accounts",
         json={"account_id": acct, "admin_user_id": "alice"},
         headers=root_headers(),
     )
+    admin_headers = {"X-API-Key": created.json()["result"]["user_key"]}
     resp = await admin_client.post(
         f"/api/v1/admin/accounts/{acct}/users",
         json={"user_id": "bob", "role": "user"},
@@ -3519,6 +3647,10 @@ async def test_remove_user(
     bob_ctx = RequestContext(user=UserIdentifier(acct, "bob"), role=Role.USER)
     private_uri = "viking://user/bob/memories/private.md"
     await admin_service.viking_fs.write_file(private_uri, "private", ctx=bob_ctx)
+    admin_app.state.api_key_manager.bind_data_policy_service(
+        admin_service.privacy_configs.data_policies
+    )
+    await admin_app.state.api_key_manager.set_frozen_file(acct, "bob", "memories/private.md", True)
     alice_upload_uri = "viking://upload/1800000000000-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     bob_upload_uri = "viking://upload/1800000000000-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     upload_ctx = RequestContext(user=UserIdentifier(acct, "alice"), role=Role.ROOT)
@@ -3535,7 +3667,7 @@ async def test_remove_user(
         user_id="bob",
     )
     resp = await admin_client.delete(
-        f"/api/v1/admin/accounts/{acct}/users/bob", headers=root_headers()
+        f"/api/v1/admin/accounts/{acct}/users/bob", headers=admin_headers
     )
     assert resp.status_code == 202
     task_id = resp.json()["result"]["task_id"]

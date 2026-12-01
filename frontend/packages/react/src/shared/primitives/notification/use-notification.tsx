@@ -8,9 +8,13 @@ import { useLocale } from '../../locale-context.js';
 import { useNotices } from '../notice/use-notices.js';
 import { Notification } from './notification.js';
 import type { NotificationApi, NotificationOptions } from './types.js';
+import type { NoticeListRenderInput } from '../notice/notice-stack.js';
 
 export function useNotification(
-  options: NotificationOptions = {},
+  options: NotificationOptions & {
+    /** 接管列表排布，例如堆叠。 Takes over the list layout, for example stacking. */
+    renderList?: (input: NoticeListRenderInput) => ReactNode;
+  } = {},
 ): readonly [NotificationApi, ReactNode] {
   const locale = useLocale(options.locale);
   const [api, notices, remove] = useNotices();
@@ -22,6 +26,7 @@ export function useNotification(
       onRemove={remove}
       locale={locale}
       labels={options.labels}
+      {...(options.renderList ? { renderList: options.renderList } : {})}
     />,
   ];
 }

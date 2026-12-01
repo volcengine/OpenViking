@@ -45,8 +45,16 @@ const messages = {
   removeAttachment: 'Remove attachment',
   uploadingAttachment: 'Uploading…',
   attachmentUploadFailed: 'Attachment upload failed',
+  sendBlockedByAttachment:
+    'Remove or re-upload the failed attachment before sending',
+  sendBlockedByUpload:
+    'Wait for the attachment to finish uploading before sending',
   copy: 'Copy',
   copied: 'Copied',
+  copySessionId: 'Copy session ID',
+  sessionIdCopied: 'Session ID copied',
+  copyMessage: 'Copy message',
+  messageCopied: 'Message copied',
   copyMessageDebug: 'Copy message diagnostic information',
   copySessionDebug: 'Copy diagnostic metadata for currently loaded messages',
   debugCopied: 'Diagnostic information copied',

@@ -89,7 +89,14 @@ for (const directory of [true, false]) {
       await click(button('Confirm restore', confirmation()));
       assert.match(notificationContent()?.textContent ?? '', /File changed/);
       assert.ok(confirmation());
-      assert.equal(fetch.countOf('/api/v1/snapshot/versions'), 2);
+      assert.equal(
+        fetch.calls.filter(
+          (call) =>
+            call.path.endsWith('/snapshot/versions') &&
+            call.query.limit === '100',
+        ).length,
+        2,
+      );
       assert.equal(fetch.countOf('/api/v1/snapshot/restore'), 1);
       blocked = false;
       if (!directory) {

@@ -43,11 +43,10 @@ test('the FileBrowser editor keeps Wiki metadata outside the draft and confirms 
     const highlighted = () => markedLines().map((line) => line.textContent);
     assert.deepEqual(highlighted(), [body]);
     assert.equal(editableBody(editor).trimEnd(), documentBody);
-    const suffix = editor.querySelector('.ov-file-preview__editor-suffix');
-    assert.equal(suffix?.contentEditable, 'false');
+    assert.equal(editor.textContent.includes('CONFLICTS_CONTENT'), false);
     assert.equal(
-      suffix?.textContent,
-      `<!-- CONFLICTS_CONTENT\n${JSON.stringify(pending)},\n${JSON.stringify(fixed)}\n-->`,
+      editor.querySelector('.ov-file-preview__editor-suffix') === null,
+      true,
     );
     await act(async () =>
       markedLines()[0].dispatchEvent(
@@ -57,10 +56,8 @@ test('the FileBrowser editor keeps Wiki metadata outside the draft and confirms 
     const tooltip = view.container.querySelector(
       '.ov-file-preview__annotation-tooltip',
     );
-    assert.equal(
-      tooltip?.querySelector('strong')?.textContent,
-      pending.problem_description,
-    );
+    // The tooltip shows the reason only; the description repeated the hovered line.
+    assert.equal(tooltip?.querySelector('strong'), null);
     assert.equal(tooltip?.querySelector('p')?.textContent, pending.reason);
     await setEditor(editor, `New introduction\n${documentBody}`);
     assert.deepEqual(highlighted(), [body]);
@@ -72,7 +69,7 @@ test('the FileBrowser editor keeps Wiki metadata outside the draft and confirms 
     await setEditor(editor, 'The process requires three approvals.');
     assert.deepEqual(highlighted(), []);
     assert.equal(editableBody(editor), 'The process requires three approvals.');
-    assert.equal(editor.lastElementChild, suffix);
+    assert.equal(editor.textContent.includes('CONFLICTS_CONTENT'), false);
     await click(button('Save', view.container));
     assert.deepEqual(wikiSaveNotice(), {
       title: 'Processing Wiki changes',
@@ -171,14 +168,15 @@ test('navigating away discards a pending Wiki conflict edit before preview loadi
       view.container.textContent,
       new RegExp(`${otherBody.length} characters`),
     );
-    const otherReads = editReads(otherFile);
+    const otherDashboardReads = editReads(otherFile);
 
     await act(async () => preview.resolve());
     await settle();
     assert.equal(activeTab(), otherFile);
     assert.equal(view.container.querySelector('.cm-content'), null);
     assert.equal(editReads(file), dashboardReads);
-    assert.equal(editReads(otherFile), otherReads);
+    assert.equal(editReads(otherFile), otherDashboardReads);
+    assert.equal(fetch.countOf('/api/v1/content/write'), 0);
   } finally {
     await view.unmount();
   }

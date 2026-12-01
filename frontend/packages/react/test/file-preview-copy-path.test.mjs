@@ -41,7 +41,7 @@ test('path copying is independent of injected actions and host visibility is a m
   try {
     await click(button('Copy path'));
     assert.match(
-      document.querySelector('.ov-toast--error').textContent,
+      document.querySelector('.ov-path-copy-status[role="status"]').textContent,
       /Could not copy/,
     );
     assert.equal(button('Copy path').disabled, false);
@@ -50,7 +50,7 @@ test('path copying is independent of injected actions and host visibility is a m
     assert.equal(copied, source.path);
     assert.match(
       document.querySelector('.ov-path-copy-status[role="status"]').textContent,
-      /Node path copied/,
+      /Path copied/,
     );
     await view.render(
       tree(

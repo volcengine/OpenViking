@@ -9,8 +9,11 @@
 .ov-viking-bot__reference-tags {
   margin-bottom: 10px;
 }
+/* The row spans the reference area, so it is the available width a tag measures
+   itself against; the tag itself still sizes to its content. */
 .ov-viking-bot__reference-row {
   display: flex;
+  width: 100%;
   max-width: 100%;
   min-width: 0;
   align-items: center;
@@ -56,6 +59,7 @@
 .ov-viking-bot__reference-open {
   display: inline-flex;
   min-width: 0;
+  flex: 0 1 auto;
   overflow: hidden;
   padding: 0;
   border: 0;

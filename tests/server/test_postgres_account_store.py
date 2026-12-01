@@ -23,6 +23,8 @@ from sqlalchemy import text
 from sqlalchemy.dialects import mysql, postgresql
 from sqlalchemy.schema import CreateTable
 
+from openviking.observability.events import register_event_subscriber, unregister_event_subscriber
+from openviking.observability.reporting import runtime
 from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.postgres import PostgresAccountStore
 from openviking.server.account_stores.sql_schema import Account, Base
@@ -125,6 +127,11 @@ def pg_database():
             Path(__file__).parents[2] / "openviking/server/account_stores/sql/postgres/init.sql"
         ).read_text()
         admin.execute(script, prepare=False)
+        migration = (
+            Path(__file__).parents[2]
+            / "openviking/server/account_stores/sql/changes/0002_user_frozen_files.sql"
+        ).read_text()
+        admin.execute(migration, prepare=False)
         admin.execute(
             sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(
                 sql.Identifier(schema), sql.Identifier(role)
@@ -379,7 +386,9 @@ async def test_pg_last_admin_and_deletion_fences_cas_and_cascades(pg_manager, pg
         )
 
 
-async def test_pg_concurrent_trusted_bootstrap_and_duplicate_write_rollback(pg_manager):
+async def test_pg_concurrent_trusted_bootstrap_and_duplicate_write_rollback(
+    pg_manager, monkeypatch
+):
     stores = [pg_manager._store]
     peer = PostgresAccountStore(
         service_name=stores[0]._service_name,
@@ -387,6 +396,9 @@ async def test_pg_concurrent_trusted_bootstrap_and_duplicate_write_rollback(pg_m
     )
     # Connection options include the runtime role's configured search_path.
     await peer.load()
+    monkeypatch.setattr(runtime, "is_reporting_enabled", lambda: True)
+    events = []
+    register_event_subscriber("pg-trusted", events.append)
     try:
         results = await asyncio.gather(
             stores[0].ensure_trusted_identities({"trusted": {"alice", "bob"}}),
@@ -394,6 +406,15 @@ async def test_pg_concurrent_trusted_bootstrap_and_duplicate_write_rollback(pg_m
         )
         assert sum(r["created_accounts"] for r in results) == 1
         assert sum(r["created_users"] for r in results) == 2
+        assert sorted(
+            (event.event_name, event.user_id, event.payload["registration_source"])
+            for event in events
+            if event.account_id == "trusted"
+        ) == [
+            ("membership_change", "alice", "trusted_auto"),
+            ("membership_change", "bob", "trusted_auto"),
+            ("space_change", "", "trusted_auto"),
+        ]
         await pg_manager.create_account("acme", "admin")
         with pytest.raises(AlreadyExistsError):
             await pg_manager.create_account("acme", "other")
@@ -401,7 +422,16 @@ async def test_pg_concurrent_trusted_bootstrap_and_duplicate_write_rollback(pg_m
         with pytest.raises(NotFoundError):
             await pg_manager.register_user("missing", "alice")
         assert await peer.get_user("acme", "other") is None
+        assert [
+            (event.event_name, event.user_id, event.payload["registration_source"])
+            for event in events
+            if event.account_id != "trusted"
+        ] == [
+            ("space_change", "", "admin_api"),
+            ("membership_change", "admin", "admin_api"),
+        ]
     finally:
+        unregister_event_subscriber("pg-trusted")
         await peer.close()
 
 
@@ -450,3 +480,49 @@ async def test_pg_missing_schema_fails_without_ddl_or_runtime_lease(pg_database)
         await store.load()
     assert store._engine is None and not store._sql_lease
     await store.close()
+
+
+async def test_pg_frozen_files_use_independent_user_rows(pg_manager, monkeypatch):
+    from openviking_cli.exceptions import InvalidArgumentError
+
+    manager = pg_manager
+    await manager.create_account("frozen-users", "admin")
+    for user_id in ("alice", "bob"):
+        await manager.register_user("frozen-users", user_id)
+        for i in range(10):
+            await manager.set_frozen_file("frozen-users", user_id, f"resources/{i}.md", True)
+        with pytest.raises(InvalidArgumentError):
+            await manager.set_frozen_file("frozen-users", user_id, "resources/overflow.md", True)
+        assert len(await manager.get_frozen_files("frozen-users", user_id)) == 10
+    assert set(await manager.list_frozen_files("frozen-users")) == {"alice", "bob"}
+
+    entered, release = threading.Event(), threading.Event()
+    store = manager._store
+    original_lock = store._lock_user
+
+    async def hold_alice(session, account, user_id):
+        user = await original_lock(session, account, user_id)
+        if user_id == "alice":
+            entered.set()
+            if not await asyncio.to_thread(release.wait, 10):
+                raise TimeoutError("Alice row lock was not released")
+        return user
+
+    monkeypatch.setattr(store, "_lock_user", hold_alice)
+    alice = asyncio.create_task(
+        manager.set_frozen_file("frozen-users", "alice", "resources/0.md", True)
+    )
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        assert (
+            len(
+                await asyncio.wait_for(
+                    manager.set_frozen_file("frozen-users", "bob", "resources/0.md", True), 5
+                )
+            )
+            == 10
+        )
+        assert not alice.done()
+    finally:
+        release.set()
+        await alice

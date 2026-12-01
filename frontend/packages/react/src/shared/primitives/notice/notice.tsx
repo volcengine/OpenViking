@@ -3,6 +3,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import CloseIcon from '../../../../../icons/svg/viking-bot/remove.svg?react';
+import type { ReactNode } from 'react';
 import type { NoticeItem } from './types.js';
 import { StatusIcon } from './status-icon.js';
 
@@ -12,12 +13,15 @@ export function Notice({
   onRemove,
   active,
   kind,
+  footer,
 }: {
   active: boolean;
   kind: 'notification' | 'toast';
   notice: NoticeItem;
   closeLabel: string;
   onRemove: (id: string) => void;
+  /** 卡片底部的一条附加区域，例如堆叠时的「N 个更多通知」。 */
+  footer?: ReactNode;
 }) {
   const {
     id,
@@ -117,6 +121,7 @@ export function Notice({
           {closeIcon ?? <CloseIcon width={16} height={16} />}
         </button>
       ) : null}
+      {footer ? <div className={`ov-${kind}__footer`}>{footer}</div> : null}
     </div>
   );
 }

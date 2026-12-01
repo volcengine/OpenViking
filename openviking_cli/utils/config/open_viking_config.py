@@ -601,9 +601,17 @@ class OpenVikingConfig(BaseModel):
     def uses_redis_compile_schedule(self) -> bool:
         return self.compile_api.scheduler_enabled
 
+    def uses_snapshot_gc_expiry(self) -> bool:
+        gc = self.git.snapshot.gc
+        return self.git.enabled and gc.enabled and gc.scheduler == "expiry"
+
     def uses_redis_expiry(self) -> bool:
         """Whether any feature needs the distributed ExpiryScheduler."""
-        return self.uses_redis_session_expiry() or self.uses_redis_compile_schedule()
+        return (
+            self.uses_redis_session_expiry()
+            or self.uses_redis_compile_schedule()
+            or self.uses_snapshot_gc_expiry()
+        )
 
     agent_evolution: AgentEvolutionConfig = RuntimeField(
         default_factory=AgentEvolutionConfig,
@@ -644,6 +652,11 @@ class OpenVikingConfig(BaseModel):
         try:
             # Make a copy to avoid modifying the original
             config_copy = config.copy()
+            expiry = config_copy.get("expiry")
+            if isinstance(expiry, dict) and "redis" in expiry:
+                raise ValueError(
+                    "expiry.redis is no longer supported; use expiry.cache.instance"
+                )
 
             parser_types = [
                 "pdf",
