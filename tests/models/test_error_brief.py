@@ -40,3 +40,21 @@ def test_unknown_kind_returns_generic():
 @pytest.mark.parametrize("bad", [None, "", "vector_db_write", "processing_failed", "nope"])
 def test_internal_or_unrecognized_type_returns_none(bad):
     assert brief_for(bad) is None
+
+
+def test_model_error_str_includes_status_and_code():
+    from openviking.models.model_error import ModelError, ModelErrorKind
+
+    error = ModelError(
+        ModelErrorKind.INVALID_REQUEST,
+        "ValidationException: max tokens",
+        status_code=400,
+        code="ValidationException",
+    )
+    assert str(error) == ("ValidationException: max tokens (status=400, code=ValidationException)")
+
+
+def test_model_error_str_without_status_or_code_is_message_only():
+    from openviking.models.model_error import ModelError, ModelErrorKind
+
+    assert str(ModelError(ModelErrorKind.UNKNOWN, "boom")) == "boom"
