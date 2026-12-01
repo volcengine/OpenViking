@@ -376,6 +376,7 @@ function checkActivity(report, cfg) {
 const HOST = {
   harness: "codex",
   pluginRoot: PLUGIN_ROOT,
+  hooksTemplate: join(PLUGIN_ROOT, HOOKS_PATH),
   cliName: "codex",
   launcherHint: "Codex",
   // Recall has a timeout of its own here, so it is the knob the prompt hook spends.
