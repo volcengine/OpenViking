@@ -29,7 +29,7 @@ from openviking.retrieve.context_assembler.params import (
 from openviking.retrieve.rerank_scoring import Reranker, RerankScores
 from openviking.retrieve.skill_results import package_abstract, skill_root_uri
 from openviking.server.identity import RequestContext
-from openviking.storage.expr import And, Eq, FilterExpr, PathScope, RawDSL
+from openviking.storage.expr import And, FilterExpr, RawDSL
 from openviking.utils.search_filters import merge_context_type_filter
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.retrieve import ContextType
@@ -38,6 +38,7 @@ from openviking_cli.utils.logger import get_logger
 logger = get_logger(__name__)
 
 LEVEL_SUFFIXES = (".abstract.md", ".overview.md")
+_PEER_DISCOVERY_BATCH_SIZE = 16
 
 
 @dataclass
@@ -217,42 +218,40 @@ async def _indexed_other_peer_roots(
     errors: List[str],
 ) -> List[str]:
     """Find logical peer roots shared by all memory buckets."""
-    scope: List[FilterExpr] = [PathScope("uri", peers_root), Eq("context_type", "memory")]
-    if actor_peer_id:
-        scope.append(
-            RawDSL(
-                {
-                    "op": "must_not",
-                    "field": "uri",
-                    "conds": [f"{peers_root}/{actor_peer_id}"],
-                    "para": "-d=-1",
-                }
-            )
-        )
-    peer_filter = And(scope)
     prefix = f"{peers_root}/"
     roots: Dict[str, None] = {}
-    cursor = None
     try:
         while True:
-            records, cursor = await service.vikingdb_manager.scroll(
-                filter=peer_filter, cursor=cursor, output_fields=["uri"], ctx=open_ctx
+            # Each query starts at the beginning and excludes whole peer subtrees
+            # already discovered. Deleting a record cannot shift a later query.
+            excluded_peers = [f"{prefix}{actor_peer_id}"] if actor_peer_id else []
+            excluded_peers.extend(roots)
+            exclusions: List[FilterExpr] = [
+                RawDSL({"op": "must_not", "field": "uri", "conds": [root], "para": "-d=-1"})
+                for root in excluded_peers
+            ]
+            records = await service.vikingdb_manager.filter_in_tenant(
+                ctx=open_ctx,
+                context_type=ContextType.MEMORY.value,
+                target_directories=[peers_root],
+                extra_filter=And(exclusions) if exclusions else None,
+                limit=_PEER_DISCOVERY_BATCH_SIZE,
+                # The hosted index supports scalar sorting on this integer field.
+                order_by="level",
+                output_fields=["uri"],
             )
+            if not records:
+                return list(roots)
+            previous_count = len(roots)
             for record in records:
                 uri = _uri(record)
                 if not uri.startswith(prefix):
                     continue
-                peer_id, _, relative = uri[len(prefix) :].partition("/")
-                if (
-                    peer_id != actor_peer_id
-                    and safe_peer_id(peer_id) == peer_id
-                    and (relative == "memories" or relative.startswith("memories/"))
-                ):
-                    # The indexed URI retains the peer ID even when storage
-                    # shortens the physical directory name.
+                peer_id = uri[len(prefix) :].split("/", 1)[0]
+                if peer_id != actor_peer_id and safe_peer_id(peer_id) == peer_id:
                     roots[f"{prefix}{peer_id}"] = None
-            if cursor is None:
-                return list(roots)
+            if len(roots) == previous_count:
+                raise RuntimeError("Peer discovery returned no new peer roots")
     except Exception as exc:
         errors.append(f"{type(exc).__name__}: {exc}"[:200])
         return []

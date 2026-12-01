@@ -242,6 +242,49 @@ async def test_cross_peer_context_keeps_other_peer_candidates_amid_actor_hits(
     assert [entry["origin"] for entry in found["entries"]] == ["actor_peer"], found
 
 
+async def test_cross_peer_context_finds_stable_peer_after_unrelated_delete(
+    client, service, monkeypatch
+):
+    user = UserIdentifier.the_default_user()
+    ctx = RequestContext(user=user, role=Role.ROOT)
+    peers = "viking://user/default/peers"
+    noise = f"{peers}/noise/memories/entities"
+    events = f"{peers}/{'p' * 256}/memories/events"
+    await _seed_memories(service, user, events, ["release"])
+    dimension = service.viking_fs.query_embedder.get_dimension()
+    records = []
+    for i in range(100):
+        uri = f"{noise}/entity-{i}"
+        records.append(
+            {
+                "id": vector_record_id(user.account_id, uri, level=0),
+                "account_id": user.account_id,
+                "uri": uri,
+                "context_type": "memory",
+                "level": 0,
+                "vector": [0.1] * dimension,
+            }
+        )
+    store = service.vikingdb_manager
+    assert len(await store.upsert_many(records, ctx=ctx)) == len(records)
+    lookup = store.filter_in_tenant
+    batch_sizes = []
+
+    async def delete_after_first_lookup(**kwargs):
+        rows = await lookup(**kwargs)
+        if not batch_sizes:
+            assert rows and all(row["uri"].startswith(f"{noise}/") for row in rows)
+            assert await store.delete([rows[0]["id"]], ctx=ctx) == 1
+        batch_sizes.append(len(rows))
+        return rows
+
+    monkeypatch.setattr(store, "filter_in_tenant", delete_after_first_lookup)
+    found = await _search_context(client, quotas={"events": 1})
+    assert [entry["uri"] for entry in found["entries"]] == [f"{events}/release.md"], found
+    assert 0 < batch_sizes[0] < len(records)
+    assert batch_sizes[1:] == [1, 0]
+
+
 async def test_cross_peer_context_respects_filters_threshold_and_scope(client, service):
     # Share a prefix with the actor while still being a different peer.
     peer_id = "current-" + "p" * 248

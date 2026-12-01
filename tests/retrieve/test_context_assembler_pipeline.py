@@ -31,7 +31,7 @@ from openviking.retrieve.context_assembler.render import render_context, render_
 from openviking.retrieve.context_assembler.tiers import tier_window
 from openviking.retrieve.rerank_scoring import Reranker
 from openviking.server.identity import RequestContext, Role
-from openviking.storage.expr import And, Eq, PathScope, RawDSL
+from openviking.storage.expr import And, RawDSL
 from openviking.utils.token_estimation import estimate_text_tokens
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
@@ -231,7 +231,7 @@ async def test_resource_bucket_uses_actor_scope_without_other_peer_scan():
         fs=SimpleNamespace(read=None),
         sessions=SimpleNamespace(),
         viking_fs=None,
-        vikingdb_manager=SimpleNamespace(scroll=AsyncMock()),
+        vikingdb_manager=SimpleNamespace(filter_in_tenant=AsyncMock()),
     )
     result = await assemble_context(
         service=service,
@@ -247,7 +247,7 @@ async def test_resource_bucket_uses_actor_scope_without_other_peer_scan():
     targets = [call["target_uri"] for call in calls]
     assert f"{USER_ROOT}/peers/current/resources" in targets
     assert f"{USER_ROOT}/peers" not in targets
-    service.vikingdb_manager.scroll.assert_not_awaited()
+    service.vikingdb_manager.filter_in_tenant.assert_not_awaited()
     assert [(entry.uri, entry.origin) for entry in result.entries] == [(actor_uri, "actor_peer")]
 
 
@@ -1063,12 +1063,12 @@ def _bucket_service(hits_by_target, finds=None, *, indexed_uris=()):
         sessions=SimpleNamespace(),
         viking_fs=None,
         vikingdb_manager=SimpleNamespace(
-            scroll=AsyncMock(return_value=([{"uri": uri} for uri in indexed_uris], None)),
+            filter_in_tenant=AsyncMock(side_effect=[[{"uri": uri} for uri in indexed_uris], []]),
         ),
     )
 
 
-async def test_bucketed_other_peers_share_one_paginated_index_scan():
+async def test_bucketed_other_peers_share_one_index_discovery():
     peers = f"{USER_ROOT}/peers"
     first_peer, last_peer = f"{peers}/first", f"{peers}/last"
     events_targets = tuple(f"{root}/memories/events" for root in (first_peer, last_peer))
@@ -1076,38 +1076,29 @@ async def test_bucketed_other_peers_share_one_paginated_index_scan():
     event = f"{events_targets[1]}/release.md"
     calls = []
     service = _bucket_service({events_targets: [_hit(event, 0.9)]}, finds=calls)
-    service.vikingdb_manager.scroll.side_effect = [
-        (
-            [
-                {"uri": f"{peers}/current/memories/events/mine.md"},
-                {"uri": f"{events_targets[0]}/event.md"},
-                {"uri": f"{peers}/resources-only/resources/doc.md"},
-                {"uri": f"{peers}-elsewhere/nested/memories/events/event.md"},
-            ],
-            "next",
-        ),
-        ([{"uri": f"{entity_targets[0]}/entity.md"}, {"uri": event}], None),
+    service.vikingdb_manager.filter_in_tenant.side_effect = [
+        [{"uri": f"{events_targets[0]}/{i}.md"} for i in range(16)],
+        [{"uri": event}],
+        [],
     ]
 
     result = await _assemble_flat(service, quotas={"events": 1, "entities": 1}, peer_scope="all")
 
-    pages = [call.kwargs for call in service.vikingdb_manager.scroll.await_args_list]
-    assert [call["cursor"] for call in pages] == [None, "next"]
-    for call in pages:
+    discovery_calls = service.vikingdb_manager.filter_in_tenant.await_args_list
+    assert len(discovery_calls) == 3
+    for call_index, invocation in enumerate(discovery_calls):
+        call = invocation.kwargs
         assert call["ctx"].actor_peer_id is None
+        assert call["context_type"] == "memory"
+        assert call["target_directories"] == [peers]
+        assert call["order_by"] == "level"
+        assert call.get("offset", 0) == 0
+        assert call["limit"] == 16
         assert call["output_fields"] == ["uri"]
-        assert call["filter"] == And(
+        assert call["extra_filter"] == And(
             [
-                PathScope("uri", peers),
-                Eq("context_type", "memory"),
-                RawDSL(
-                    {
-                        "op": "must_not",
-                        "field": "uri",
-                        "conds": [f"{peers}/current"],
-                        "para": "-d=-1",
-                    }
-                ),
+                RawDSL({"op": "must_not", "field": "uri", "conds": [root], "para": "-d=-1"})
+                for root in [f"{peers}/current", first_peer, last_peer][: call_index + 1]
             ]
         )
     peer_targets = [call["target_uri"] for call in calls if call["ctx"].actor_peer_id is None]
@@ -1116,24 +1107,26 @@ async def test_bucketed_other_peers_share_one_paginated_index_scan():
     assert [(entry.uri, entry.origin) for entry in result.entries] == [(event, "other_peer")]
 
 
-@pytest.mark.parametrize("scan_fails", [False, True])
-async def test_bucketed_search_keeps_local_results_without_other_peer_targets(scan_fails):
+@pytest.mark.parametrize("lookup_fails", [False, True])
+async def test_bucketed_search_keeps_local_results_without_other_peer_targets(lookup_fails):
     peers = f"{USER_ROOT}/peers"
     own = f"{USER_ROOT}/memories/events"
     actor = f"{peers}/current/memories/events"
     hits = [_hit(f"{own}/own.md", 0.9), _hit(f"{actor}/actor.md", 0.8)]
     calls = []
     service = _bucket_service({own: hits[:1], actor: hits[1:]}, finds=calls)
-    if scan_fails:
-        service.vikingdb_manager.scroll.side_effect = RuntimeError("index scan unavailable")
+    if lookup_fails:
+        service.vikingdb_manager.filter_in_tenant.side_effect = RuntimeError(
+            "index lookup unavailable"
+        )
 
     result = await _assemble_flat(service, quotas={"events": 2}, peer_scope="all")
 
-    service.vikingdb_manager.scroll.assert_awaited_once()
+    service.vikingdb_manager.filter_in_tenant.assert_awaited_once()
     targets = [call["target_uri"] for call in calls]
     assert len(targets) == 2 and own in targets and actor in targets
     assert [entry.uri for entry in result.entries] == [hit["uri"] for hit in hits]
-    expected_errors = ["RuntimeError: index scan unavailable"] if scan_fails else []
+    expected_errors = ["RuntimeError: index lookup unavailable"] if lookup_fails else []
     assert result.stats.get("retrieval_errors", []) == expected_errors
 
 
@@ -1616,7 +1609,7 @@ async def test_context_rerank_keeps_the_other_peer_penalty(quotas):
         search=SimpleNamespace(find=fake_find),
         fs=SimpleNamespace(read=None),
         vikingdb_manager=SimpleNamespace(
-            scroll=AsyncMock(return_value=([{"uri": other}], None)),
+            filter_in_tenant=AsyncMock(side_effect=[[{"uri": other}], []]),
         ),
         sessions=SimpleNamespace(),
         viking_fs=None,
@@ -1634,4 +1627,4 @@ async def test_context_rerank_keeps_the_other_peer_penalty(quotas):
 
     assert [(entry.uri, entry.score) for entry in result.entries] == [(own, 0.85)]
     assert client.calls == [("q", ["own", "theirs"])]
-    assert service.vikingdb_manager.scroll.await_count == int(quotas is not None)
+    assert service.vikingdb_manager.filter_in_tenant.await_count == (2 if quotas is not None else 0)
