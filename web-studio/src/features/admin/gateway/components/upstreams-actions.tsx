@@ -655,7 +655,8 @@ export function DeleteUpstreamDialog({
       toast.success(t('upstreams.toast.deleted', { name: target.name }))
       onOpenChange(false)
       onDeleted?.()
-      await invalidate('upstreams')
+      // Costs are priced from the account's upstreams, so a deleted one changes them too.
+      await invalidate('upstreams', 'overview', 'logs')
     },
     onError: async (error) => {
       const failure = toGatewayError(error)

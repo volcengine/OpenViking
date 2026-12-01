@@ -24,10 +24,11 @@ def call_cost(call, upstream, row_model):
     if model is None:
         return None
     price = prices[model]
-    # Some Anthropic-compatible relays report an OpenAI total instead of input_tokens.
+    # Some Anthropic-compatible relays report an OpenAI total instead of input_tokens,
+    # some next to a zero input_tokens; a zero total is checked against the cache instead.
     tokens = usage_of(
         {"usage": usage},
-        excludes_cache=upstream.get("protocol") == "anthropic" and "input_tokens" in usage,
+        excludes_cache=upstream.get("protocol") == "anthropic" and bool(usage.get("input_tokens")),
     )
     uncached = tokens["input_tokens"] - tokens["cached_tokens"] - tokens["cache_write_tokens"]
     read = price.get("cache_read")

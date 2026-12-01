@@ -508,6 +508,7 @@ describe('UpstreamsPage', () => {
 
   it('deletes an unused upstream after confirmation', async () => {
     api.deleteUpstream.mockResolvedValue({ deleted: true })
+    const invalidated = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
     renderAt('/admin/gateway/upstreams')
     await screen.findByText('Ark')
 
@@ -519,6 +520,16 @@ describe('UpstreamsPage', () => {
     await waitFor(() => expect(api.deleteUpstream).toHaveBeenCalledTimes(1))
     expect(api.deleteUpstream.mock.lastCall?.[1]).toBe('u3')
     expect(toast.success).toHaveBeenCalledWith('upstreams.toast.deleted Ark')
+    // Cost estimates are priced from upstreams, so they refresh with the list.
+    await waitFor(() => {
+      const resources = invalidated.mock.calls.map(
+        ([filters]) => filters?.queryKey?.[2],
+      )
+      expect(resources).toEqual(
+        expect.arrayContaining(['upstreams', 'overview', 'logs']),
+      )
+    })
+    invalidated.mockRestore()
   })
 
   it('explains deleting an upstream that keys use', async () => {
