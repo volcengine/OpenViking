@@ -115,6 +115,7 @@ def test_codex(tmp_path):
     src = CodexSource(_cfg(root), fallback_user="tester")
     ref, msgs, _ = _read_all(src)
     assert ref.native_session_id == "codex-sess"
+    assert ref.started_at == "2026-06-25T00:00:00Z"
     assert [(m.role, m.text) for m in msgs] == [("user", "fix the bug"), ("assistant", "done")]
     assert msgs[1].peer_id == "codex__openai"
 

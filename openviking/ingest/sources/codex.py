@@ -83,7 +83,12 @@ class CodexSource(JsonlLogSource):
                         continue
                     obj = json.loads(raw)
                     if obj.get("type") == "session_meta":
-                        return obj.get("payload", {}) or {}
+                        meta = dict(obj.get("payload") or {})
+                        # The session start time lives at the record's top level
+                        # (``{timestamp, type, payload}``), not inside ``payload``.
+                        if "timestamp" not in meta and obj.get("timestamp") is not None:
+                            meta["timestamp"] = obj["timestamp"]
+                        return meta
         except (OSError, ValueError):
             pass
         return {}
