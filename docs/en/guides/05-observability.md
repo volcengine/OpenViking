@@ -572,6 +572,127 @@ The most common labels you will use while investigating dashboards are:
 - To inspect why one specific request was slow, where tokens went, or which stage blocked resource processing, use `telemetry`
 - To inspect whether request volume, error rates, or latency are degrading over time, use `/metrics`
 
+## Optional event reporting
+
+Enable `server.observability.reporting.enabled` and
+`server.observability.reporting.telemetry.enabled` in `ov.conf`.
+Set `reporting.file_log.path` for local JSONL output. A non-empty
+`reporting.kafka` selects Kafka as the sole output, including when `file_log`
+is also configured. With `kafka` omitted or set to `{}`, the exporter uses the
+configured file output. If both outputs are missing, the exporter logs a
+configuration error and stays off. For Kafka output, install
+`openviking[reporting]` and specify the broker, topic, and required authentication
+settings. Reporting is disabled by default.
+
+The exporter uses an in-memory queue. `telemetry.queue_capacity` must be a positive
+integer (default `1024`). Space and member changes enter the same queue as other
+events. The file worker handles JSONL writes and rotation in the background.
+The Kafka worker submits a batch to the producer before waiting for individual
+acknowledgments. It retries failures to enqueue a send with the producer and
+counts failed or timed-out acknowledgments as delivery failures. Full queues,
+write failures, and process termination can lose events. Business requests can
+continue. The exporter records failed and dropped event counts and surfaces known
+delivery failures on flush and shutdown. Allow a graceful shutdown to drain the
+queue before stopping the process. Use this exporter for best-effort analytics.
+
+For `space_change` and `membership_change`, `change_type=deleted` marks the first
+recorded deletion. Background cleanup and its retries reuse this deletion state,
+so the event is generated once. A VLM call that returns a result without usage
+still reports `call_count=1` and leaves the unknown token fields as `null`.
+Sum known usage values and keep the aggregate `null` when all values are unknown.
+New files in the `resources` and `agent` scopes record the creating user as
+`first_contributor_user_id`.
+
+Deployments may set `account_id`, `resource_id` and `region` in `reporting.telemetry.deployment`.
+`OV_METRICS_ACCOUNT_ID`, `OV_RESOURCE_ID` and `OV_REGION` remain fallback values.
+Original space and member identities remain in `ov_account_id` and `ov_user_id`.
+Set `OV_MODEL_COST_BEARER` to `customer` or `ov`
+only when the deployment knows who owns its model credentials. Otherwise the
+owner stays `unknown`. For mixed credentials, trusted provisioning should set
+`cost_bearer` (`ov`, `customer`, or `unknown`) on each VLM or embedding credential.
+The selected credential's metadata follows successful and failed calls, including
+failover candidates. An explicit `unknown` remains unknown; endpoint rules or a
+deployment default cannot relabel it. Only legacy calls without credential metadata
+use precise `telemetry.model_cost_bearers` rules and then the deployment default;
+conflicting rules stay `unknown`. Events exclude document content, prompts and API keys.
+
+Shared memory batches derive reporting ownership from the current input requests,
+not the long-lived timer's inherited request context. A model call shared by several
+commits is exported once with `source_task_ids` listing the known input Tasks;
+`task_id` and `request_id` are empty when there is no single confirmed owner. Do
+not fan out that call or charge its full token usage to every listed Task. File
+changes recover their trusted operation source when it is unambiguous; a write
+that actually combines multiple Tasks uses the same multi-source representation.
+Space/member identity still comes from the batch's request context. Incremental
+resource re-imports also emit a deletion event after each planned deletion succeeds.
+
+When ROOT provisions or rotates account model credentials through the configuration API,
+`cost_bearer` is persisted with each credential and reaches the selected VLM or embedding
+client. Model sections remain ROOT-only; account admins and members cannot set billing
+ownership through the configuration API.
+
+Example Kafka reporting section in `ov.conf`:
+
+```json
+{
+  "server": {
+    "observability": {
+      "reporting": {
+        "enabled": true,
+        "kafka": {
+          "bootstrap_servers": "broker.example:9092",
+          "topic": "metric-log",
+          "security_protocol": "PLAINTEXT"
+        },
+        "telemetry": {
+          "enabled": true,
+          "queue_capacity": 1024,
+          "deployment": {
+            "account_id": "cloud-account",
+            "resource_id": "library",
+            "region": "cn-beijing"
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+For local output, replace the `kafka` object in the example with this `file_log` object:
+
+```json
+{
+  "file_log": {
+    "path": "/var/log/metric_logs/metric.log",
+    "directory_mode": "0700",
+    "file_mode": "0600",
+    "rotation_interval_hours": 1,
+    "backup_count": 168
+  }
+}
+```
+
+Each line contains one JSON event. Point your log collector at the active file and
+its rotated copies. Restart OpenViking after updating the reporting configuration.
+
+On POSIX systems, new log directories, including missing intermediate directories,
+default to `0700`, and log files default to `0600`. File permissions are restricted
+at creation, including after rotation or another worker reopening the active file.
+Reopening an existing active log also restricts its permissions. The reporter does
+not change the process-wide umask; the deployment's umask can further restrict new
+directory permissions.
+
+The default permits the service user and appropriately privileged collectors to
+read events. For a collector running as a separate user, provision a dedicated log
+group and directory shared with the service, then explicitly set `directory_mode`
+to `"0750"` and `file_mode` to `"0640"`. Set the directory's setgid bit so newly
+rotated files inherit that group. Files only allow `0600` or `0640`; directories
+only allow `0700` or `0750`, preventing access by other local users. Existing parent
+directories are not chmod-ed automatically, to avoid changing shared directories.
+When upgrading, check existing directories and historical rotated files separately.
+On Windows, configure the deployment's ACLs to restrict access.
+
 ## Related Documentation
 
 - [Deployment](03-deployment.md) - server setup
