@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { getConfig, privateRegularFile, projectDir } from '../src/config.mjs';
+import { RESERVED_SLOTS, WORKER_SLOTS } from '../src/tasks.mjs';
 import { managedPiBin } from '../src/pi-runtime.mjs';
 
 const saved = new Map();
@@ -91,16 +92,72 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.throws(() => getConfig(), /unsupported connector/);
   });
 
+  it('accepts an external connector program as a channel without treating it as a built-in', () => {
+    setEnv('OV_SUPERAGENT_CHANNEL', 'mattermost');
+    setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["mattermost","lark"]');
+    setEnv('OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON', JSON.stringify([
+      { id: 'mattermost', command: '/usr/local/bin/ovsa-mattermost', args: ['--once'] },
+    ]));
+    const config = getConfig();
+    assert.equal(config.channel, 'mattermost');
+    assert.deepEqual(config.connectors, ['mattermost', 'lark']);
+    assert.deepEqual(config.externalConnectors, [{
+      id: 'mattermost', command: '/usr/local/bin/ovsa-mattermost', args: ['--once'], prompt: null,
+    }]);
+    setEnv('OV_SUPERAGENT_CHANNEL', 'lark');
+    setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["lark"]');
+    setEnv('OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON', JSON.stringify([{ id: 'lark', command: '/bin/true' }]));
+    assert.throws(() => getConfig(), /built-in/);
+    setEnv('OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON', JSON.stringify([{ id: 'discord', command: 'ovsa-discord' }]));
+    setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["discord"]');
+    setEnv('OV_SUPERAGENT_CHANNEL', 'discord');
+    assert.throws(() => getConfig(), /absolute path/);
+    setEnv('OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON', JSON.stringify([{ id: 'discord', command: '/usr/local/bin/ovsa-discord' }]));
+    setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["lark"]');
+    setEnv('OV_SUPERAGENT_CHANNEL', 'lark');
+    assert.throws(() => getConfig(), /not listed/);
+    setEnv('OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON', JSON.stringify([
+      { id: 'discord', command: '/usr/local/bin/ovsa-discord' },
+      { id: 'discord', command: '/usr/local/bin/ovsa-other' },
+    ]));
+    setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["discord"]');
+    setEnv('OV_SUPERAGENT_CHANNEL', 'discord');
+    assert.throws(() => getConfig(), /two connectors called discord/);
+    setEnv('OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON', JSON.stringify([{ id: 'timer', command: '/bin/true' }]));
+    setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["timer"]');
+    setEnv('OV_SUPERAGENT_CHANNEL', 'timer');
+    assert.throws(() => getConfig(), /reserved/);
+    const missing = path.join(os.tmpdir(), 'ovsa-missing-prompt.md');
+    setEnv('OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON', JSON.stringify([{ id: 'discord', command: '/usr/local/bin/ovsa-discord', prompt: missing }]));
+    setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["discord"]');
+    setEnv('OV_SUPERAGENT_CHANNEL', 'discord');
+    assert.throws(() => getConfig(), /prompt does not exist/);
+    const promptDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-prompt-'));
+    const prompt = path.join(promptDir, 'rules.md');
+    fs.writeFileSync(prompt, 'rules');
+    try {
+      setEnv('OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON', JSON.stringify([{ id: 'discord', command: '/usr/local/bin/ovsa-discord', prompt }]));
+      assert.equal(getConfig().externalConnectors[0].prompt, prompt);
+      setEnv('OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON', JSON.stringify([{ id: 'discord', command: '/usr/local/bin/ovsa-discord', prompt: promptDir }]));
+      assert.throws(() => getConfig(), /regular file/);
+    } finally {
+      fs.rmSync(promptDir, { recursive: true, force: true });
+    }
+  });
+
   it('moves temporary files independently of persistent data and ignores TMPDIR', () => {
     setEnv('OV_SUPERAGENT_DATA_DIR', '/root/.local/share/superagent-primary');
     setEnv('OV_SUPERAGENT_WORKSPACE', '/work/superagent-primary');
     setEnv('OV_SUPERAGENT_TEMP_DIR', undefined);
     setEnv('TMPDIR', '/tmp/system-temp');
     const original = getConfig();
-    assert.equal(original.tempDir, '/root/.local/share/superagent-primary/tmp');
+    // The manifest's data directory keeps its POSIX form, but the default temp
+    // directory is a local path this host joins itself.
+    assert.equal(original.dataDir, '/root/.local/share/superagent-primary');
+    assert.equal(original.tempDir, path.join(original.dataDir, 'tmp'));
     setEnv('OV_SUPERAGENT_TEMP_DIR', '/tmp/superagent-primary/');
     const configured = getConfig();
-    assert.equal(path.resolve(configured.tempDir), '/tmp/superagent-primary');
+    assert.equal(configured.tempDir.startsWith('/') ? path.posix.resolve(configured.tempDir) : path.resolve(configured.tempDir), '/tmp/superagent-primary');
     for (const field of ['dataDir', 'databasePath', 'lockPath', 'workspace']) {
       assert.equal(configured[field], original[field]);
     }
@@ -138,12 +195,6 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_TIMER_OCCURRENCE_CHECK_DELAY_MS', '999');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_TIMER_OCCURRENCE_CHECK_DELAY_MS/);
   });
-  it('keeps explicit silence off unless the instance opts in', () => {
-    setEnv('OV_SUPERAGENT_EXPLICIT_SILENCE', undefined);
-    assert.equal(getConfig().explicitSilence, false);
-    setEnv('OV_SUPERAGENT_EXPLICIT_SILENCE', 'true');
-    assert.equal(getConfig().explicitSilence, true);
-  });
   it('offers an undecided input three times by default, with a bounded override', () => {
     setEnv('OV_SUPERAGENT_DECISION_REMINDER_LIMIT', undefined);
     assert.equal(getConfig().decisionReminderLimit, 3);
@@ -154,17 +205,10 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_DECISION_REMINDER_LIMIT', '-1');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_DECISION_REMINDER_LIMIT/);
   });
-  it('keeps staged replies off unless the instance opts in', () => {
-    setEnv('OV_SUPERAGENT_STAGED_REPLIES', undefined);
-    assert.equal(getConfig().stagedReplies, false);
-    setEnv('OV_SUPERAGENT_STAGED_REPLIES', 'true');
-    assert.equal(getConfig().stagedReplies, true);
-    setEnv('OV_SUPERAGENT_STAGED_REPLIES', 'often');
-    assert.throws(() => getConfig(), /OV_SUPERAGENT_STAGED_REPLIES must be a boolean/);
-    setEnv('OV_SUPERAGENT_STAGED_REPLIES', undefined);
-  });
-  it('keeps the legacy scheduler unless the instance picks the inbox', () => {
+  it('runs the workers scheduler unless the instance picks legacy or the inbox', () => {
     setEnv('OV_SUPERAGENT_SCHEDULER', undefined);
+    assert.equal(getConfig().scheduler, 'workers');
+    setEnv('OV_SUPERAGENT_SCHEDULER', 'legacy');
     assert.equal(getConfig().scheduler, 'legacy');
     setEnv('OV_SUPERAGENT_SCHEDULER', 'inbox');
     assert.equal(getConfig().scheduler, 'inbox');
@@ -173,6 +217,26 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_SCHEDULER', 'parallel');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_SCHEDULER must be one of: legacy, inbox, workers/);
     setEnv('OV_SUPERAGENT_SCHEDULER', undefined);
+  });
+  it('takes the worker slots from the instance, the built-in counts by default', () => {
+    setEnv('OV_SUPERAGENT_WORKER_SLOTS', undefined);
+    setEnv('OV_SUPERAGENT_WORKER_RESERVED_SLOTS', undefined);
+    assert.equal(getConfig().workerSlots, WORKER_SLOTS);
+    assert.equal(getConfig().workerReservedSlots, RESERVED_SLOTS);
+    setEnv('OV_SUPERAGENT_WORKER_SLOTS', '8');
+    setEnv('OV_SUPERAGENT_WORKER_RESERVED_SLOTS', '2');
+    assert.equal(getConfig().workerSlots, 8);
+    assert.equal(getConfig().workerReservedSlots, 2);
+    setEnv('OV_SUPERAGENT_WORKER_SLOTS', '0');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_WORKER_SLOTS must be an integer between 1 and 64/);
+    setEnv('OV_SUPERAGENT_WORKER_SLOTS', 'many');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_WORKER_SLOTS must be an integer between 1 and 64/);
+    setEnv('OV_SUPERAGENT_WORKER_SLOTS', undefined);
+    setEnv('OV_SUPERAGENT_WORKER_RESERVED_SLOTS', '5');
+    assert.equal(getConfig().workerReservedSlots, 5, 'the reserved slots come on top of the others, so they may outnumber them');
+    setEnv('OV_SUPERAGENT_WORKER_RESERVED_SLOTS', '65');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_WORKER_RESERVED_SLOTS must be an integer between 0 and 64/);
+    setEnv('OV_SUPERAGENT_WORKER_RESERVED_SLOTS', undefined);
   });
   it('searches OV per line only on an instance that opts in; preferences need no switch', () => {
     setEnv('OV_SUPERAGENT_OV_AUTO_RECALL', undefined);
@@ -200,6 +264,20 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_LARK_OWNER_OPEN_ID', 'someone');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_LARK_OWNER_OPEN_ID must be a Feishu\/Lark open_id/);
     setEnv('OV_SUPERAGENT_LARK_OWNER_OPEN_ID', undefined);
+  });
+  it('lets a deployment choose the voice-message trade-offs', () => {
+    setEnv('OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION', undefined);
+    setEnv('OV_SUPERAGENT_LARK_VOICE_FILE_FALLBACK', undefined);
+    assert.equal(getConfig().larkVoiceExactDuration, false);
+    assert.equal(getConfig().larkVoiceFileFallback, false);
+    setEnv('OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION', 'true');
+    setEnv('OV_SUPERAGENT_LARK_VOICE_FILE_FALLBACK', 'true');
+    assert.equal(getConfig().larkVoiceExactDuration, true);
+    assert.equal(getConfig().larkVoiceFileFallback, true);
+    setEnv('OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION', 'sometimes');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION must be a boolean/);
+    setEnv('OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION', undefined);
+    setEnv('OV_SUPERAGENT_LARK_VOICE_FILE_FALLBACK', undefined);
   });
   it('stores meeting notes only on an instance that opts in and has Feishu/Lark', () => {
     setEnv('OV_SUPERAGENT_MEETING_NOTES', undefined);
@@ -267,6 +345,13 @@ describe('configuration safety', { concurrency: false }, () => {
   it('rejects an out-of-range codex effort', () => {
     setEnv('OV_SUPERAGENT_CODEX_EFFORT', 'turbo');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_CODEX_EFFORT/);
+  });
+
+  it('accepts the codex effort levels its model catalogue offers', () => {
+    for (const level of ['max', 'ultra']) {
+      setEnv('OV_SUPERAGENT_CODEX_EFFORT', level);
+      assert.equal(getConfig().codexEffort, level);
+    }
   });
 
   it('does not read the removed Codex model environment variable', () => {
@@ -370,9 +455,8 @@ describe('release-owned prompts and the instance role', () => {
   it('reads every prompt from the release and has no mutable kernel paths', () => {
     const config = getConfig();
     assert.equal(config.promptDir, path.join(projectDir, 'packages', 'daemon', 'agent'));
-    assert.equal(config.soulUri, 'viking://~/memories/soul.md');
+    assert.equal(config.soulUri, 'viking://~/SOUL.md');
     assert.equal('rolePromptPath' in config, false);
-    assert.equal(config.naturalWriting, true);
     assert.equal('kernelInnerPath' in config, false);
     assert.equal('kernelOuterPath' in config, false);
     assert.equal('kernelOuterDataPath' in config, false);
@@ -391,10 +475,24 @@ describe('release-owned prompts and the instance role', () => {
     }
   });
 
-  it('turns natural writing off only when asked', () => {
-    setEnv('OV_SUPERAGENT_NATURAL_WRITING', 'false');
-    assert.equal(getConfig().naturalWriting, false);
-    setEnv('OV_SUPERAGENT_NATURAL_WRITING', 'maybe');
-    assert.throws(() => getConfig(), /OV_SUPERAGENT_NATURAL_WRITING must be a boolean/);
+  it('replies in groups only when addressed only when the instance asks', () => {
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', undefined);
+    assert.equal(getConfig().groupAddressedOnly, false);
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', 'true');
+    assert.equal(getConfig().groupAddressedOnly, true);
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', 'maybe');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_GROUP_ADDRESSED_ONLY must be a boolean/);
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', undefined);
+  });
+
+  it('has no switch for natural writing, explicit silence or staged replies: they are always on', () => {
+    for (const name of ['OV_SUPERAGENT_NATURAL_WRITING', 'OV_SUPERAGENT_EXPLICIT_SILENCE', 'OV_SUPERAGENT_STAGED_REPLIES']) {
+      setEnv(name, 'maybe');
+    }
+    const config = getConfig();
+    for (const key of ['naturalWriting', 'explicitSilence', 'stagedReplies']) assert.equal(key in config, false, key);
+    for (const name of ['OV_SUPERAGENT_NATURAL_WRITING', 'OV_SUPERAGENT_EXPLICIT_SILENCE', 'OV_SUPERAGENT_STAGED_REPLIES']) {
+      setEnv(name, undefined);
+    }
   });
 });

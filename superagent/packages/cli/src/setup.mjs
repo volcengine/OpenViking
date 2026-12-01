@@ -13,7 +13,7 @@ import { loginWeixin } from '../../daemon/src/weixin/auth.mjs';
 import { WeixinState } from '../../daemon/src/weixin/state.mjs';
 import { bundledLarkCli } from '../../daemon/src/lark-cli-bin.mjs';
 import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
-import { OV_SOUL_URI, rolePresetText } from '../../daemon/src/conversation-policy.mjs';
+import { LEGACY_OV_SOUL_URI, OV_SOUL_URI, rolePresetText } from '../../daemon/src/conversation-policy.mjs';
 import { LarkCli } from './lark-cli.mjs';
 import {
   COMMENT_EVENT, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, MESSAGE_EVENT, grantedUserScopes, inspectApp, lacksAny, missingConfig, readApp,
@@ -30,6 +30,7 @@ import {
   collectDshModelDraft, dshSettingsDocument, validateDshModelDraft, writeDshModelDraft,
 } from './dsh-model-wizard.mjs';
 import { resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
+import { WORKER_RUNTIMES } from '../../daemon/src/worker-executor.mjs';
 import {
   DSH_HOME_SHARED, defaultDshSkillRoots, dshHomePath, dshSkillDirectories, dshSkillRootChoices,
 } from '../../daemon/src/dsh-config.mjs';
@@ -43,11 +44,12 @@ import { LANGUAGES, languageChoice, list, saveLanguage, setLanguage, t } from '.
 import { releaseInfo } from './version.mjs';
 import { EmailCancelled, askEmail, emailAccountPath, emailInstanceId, mailboxesOf, writeEmailAccount } from './email.mjs';
 import { GoBack } from './prompt.mjs';
-import { IM_LABELS, connectorsOf, ignoredFieldsNotice, imList, primaryMeaning } from './instances.mjs';
+import { IM_LABELS, connectorsOf, ignoredFieldsNotice, imLabel, imList, primaryMeaning } from './instances.mjs';
 import { connectTelegram } from './telegram.mjs';
 import { connectQQ } from './qq.mjs';
 import { connectSlack } from './slack.mjs';
 import { connectOneBot, groupDefault, policyPath } from './onebot.mjs';
+import { connectDingTalk } from './dingtalk.mjs';
 
 // `ov-superagent setup`: add, change or remove an instance. A new instance is asked
 // question by question; a change is a list of every setting with its current
@@ -58,6 +60,13 @@ import { connectOneBot, groupDefault, policyPath } from './onebot.mjs';
 // It is also the one place that connects an IM; `ov-superagent login` only renews.
 
 const PERMISSIONS = new URL('../../../permission.json', import.meta.url);
+
+// A home directory may contain spaces; a command shown for copy/paste must
+// quote its path. superagentCommand returns the bare name when bin is on PATH.
+function displayCommand(env) {
+  const command = superagentCommand(env);
+  return /\s/.test(command) ? `"${command}"` : command;
+}
 
 function resolveLarkCli(env) {
   const bundled = bundledLarkCli({ env });
@@ -103,10 +112,12 @@ const imChoices = () => [
     hint: t('腾讯官方机器人；需要 AppID / AppSecret 和本人私聊验证码', 'official Tencent bot; needs AppID / AppSecret and a private-chat verification code') },
   { label: IM_LABELS.onebot, value: 'onebot',
     hint: t('用 NapCat、LLOneBot 或 Lagrange 登录的普通 QQ 号；需要 WebSocket 地址、access token 和私聊口令', 'an ordinary QQ account logged in to NapCat, LLOneBot or Lagrange; needs the WebSocket address, an access token and a code in a private message') },
+  { label: IM_LABELS.dingtalk, value: 'dingtalk',
+    hint: t('Stream 群机器人，需要另选一个主渠道', 'Stream group bot; pick an owner-capable primary IM as well') },
 ].filter(choice => capabilities.connectors[choice.value] !== false);
 
 // IMs connected by pasting tokens rather than scanning a code.
-const TOKEN_IMS = ['telegram', 'slack', 'qq', 'onebot'];
+const TOKEN_IMS = ['telegram', 'slack', 'qq', 'onebot', 'dingtalk'];
 
 // Where the Feishu/Lark bot app comes from. The same scan page can create an
 // app or pick one the scanner owns or administers. A test tenant cannot scan
@@ -230,6 +241,7 @@ const policyRefusal = (appId, error, { made = false, typed = false } = {}) => t(
 );
 
 const ims = (state) => state.connectors.filter((connector) => connector !== 'email');
+const primaryIms = (state) => ims(state).filter((connector) => connector !== 'dingtalk');
 
 // Which instance to change, or a new one. An instance whose Feishu/Lark app
 // lacks what this release needs says so; its 飞书应用 setting completes it.
@@ -290,6 +302,7 @@ function initialState({ id, env, homeDir, current, runtimes, kept }) {
     workspace: current?.workspace ?? path.join(homeDir, 'superagent-workspace', id),
     runtime: kept ?? runtimes.find((runtime) => runtime.available && (!current || runtime.model === current.model)),
     connectors,
+    externalConnectors: current?.externalConnectors ?? [],
     channel: current?.channel ?? connectors[0],
     ovConfig: current?.ovConfig,
     // A DSH route this run adds, kept in memory until the instance is saved;
@@ -299,7 +312,7 @@ function initialState({ id, env, homeDir, current, runtimes, kept }) {
     dshProbedHome: null,
     dshHomeMode: current?.dshHomeMode === DSH_HOME_SHARED ? DSH_HOME_SHARED : 'isolated',
     dshSkillRoots: [...(current?.dshSkillRoots ?? defaultDshSkillRoots(current?.dshHomeMode))],
-    switches: Object.fromEntries(Object.keys(SWITCH_DEFAULTS).map((key) => [key, current?.[key] ?? switchDefault(key, current?.model)])),
+    switches: Object.fromEntries(Object.keys(SWITCH_DEFAULTS).map((key) => [key, current?.[key] ?? switchDefault(key, current)])),
     larkApp: null,
     mail: { kept: current ? mailboxesOf(current) : [], added: [], updated: new Map(), removed: [] },
   };
@@ -348,10 +361,6 @@ const ROLE_CHOICES = () => ({
   colleague: {
     label: t('AI 同事', 'AI colleague'),
     hint: t('你的 AI 分身：在工作群里像你一样答疑、跟进，和同事及其他 bot 协作', 'your AI counterpart: answers and follows up in work chats as you would, with colleagues and other bots'),
-  },
-  assistant: {
-    label: t('个人助理', 'Personal assistant'),
-    hint: t('只为你工作：记事、提醒，主动把值得知道的事告诉你', 'works for you alone: remembers, reminds, and tells you what is worth knowing'),
   },
   qa: {
     label: t('答疑助手', 'Q&A assistant'),
@@ -481,10 +490,11 @@ function note(ctx, text) {
 
 // A primary IM that was dropped moves to what is left, Feishu first.
 function keepChannel(ctx, state) {
-  if (ims(state).includes(state.channel)) return;
-  const next = ims(state).includes('lark') ? 'lark' : ims(state)[0];
-  note(ctx, t(`主渠道原来是${IM_LABELS[state.channel]}，它不再接入，改成${IM_LABELS[next]}`,
-    `The primary channel was ${IM_LABELS[state.channel]}, which is no longer connected; it is now ${IM_LABELS[next]}`));
+  const choices = primaryIms(state);
+  if (choices.includes(state.channel)) return;
+  const next = choices.includes('lark') ? 'lark' : choices[0];
+  note(ctx, t(`主渠道原来是${imLabel(state.channel)}，它不再接入，改成${imLabel(next)}`,
+    `The primary channel was ${imLabel(state.channel)}, which is no longer connected; it is now ${imLabel(next)}`));
   state.channel = next;
 }
 
@@ -522,9 +532,20 @@ async function askIms(ctx, state) {
   let connectors;
   for (;;) {
     const choices = imChoices();
+    // An instance whose only IM is an external program can confirm this step
+    // without ticking a built-in one. The default still requires one.
+    const custom = (state.externalConnectors ?? []).map((item) => item.id);
     connectors = await ctx.prompter.multiselect(t('接入哪些 IM', 'Which IMs to connect'), choices,
-      { initial: choices.map(({ value }, index) => (state.connectors.includes(value) ? index : -1)).filter((index) => index >= 0) });
-    if (connectors.some((connector) => connector !== 'email')) break;
+      { initial: choices.map(({ value }, index) => (state.connectors.includes(value) ? index : -1)).filter((index) => index >= 0),
+        min: custom.length > 0 ? 0 : 1 });
+    if (primaryIms({ connectors }).length || custom.length > 0) {
+      connectors = [...connectors, ...custom.filter((id) => !connectors.includes(id))];
+      break;
+    }
+    if (connectors.includes('dingtalk')) {
+      ctx.prompter.warn(t('钉钉群机器人需要另选一个支持 owner 私聊的主渠道。', 'DingTalk needs a separate primary IM with owner direct messages.'));
+      continue;
+    }
     ctx.prompter.warn(t('邮箱不能单独接：新邮件提醒和回信确认要发到飞书、微信、Telegram、Slack 或 QQ，再选一个。',
       'Email cannot be the only one: its alerts and reply approvals go to Feishu/Lark, WeChat, Telegram, Slack or QQ, so pick one of those too.'));
   }
@@ -600,18 +621,18 @@ async function askLarkApp(ctx, state) {
 // The primary IM is its own question, Feishu unless it is left out; with a
 // single IM there is nothing to ask.
 async function askChannel(ctx, state) {
-  const choices = ims(state);
+  const choices = primaryIms(state);
   if (choices.length > 1) {
     const preferred = [state.channel, 'lark'].find((im) => choices.includes(im)) ?? choices[0];
     state.channel = await ctx.prompter.select(t(`主渠道（${primaryMeaning()}）`, `Primary channel (${primaryMeaning()})`),
-      choices.map((connector) => ({ label: IM_LABELS[connector], value: connector })),
+      choices.map((connector) => ({ label: imLabel(connector), value: connector })),
       { initial: choices.indexOf(preferred), label: t('主渠道', 'Primary channel') });
     return;
   }
   state.channel = choices[0];
   if (ctx.menu) {
-    note(ctx, t(`只接了${IM_LABELS[state.channel]}，主渠道只能是它；要换，先在「接入的 IM」里多接一个`,
-      `Only ${IM_LABELS[state.channel]} is connected, so it is the primary channel; to change that, connect another IM first`));
+    note(ctx, t(`只接了${imLabel(state.channel)}，主渠道只能是它；要换，先在「接入的 IM」里多接一个`,
+      `Only ${imLabel(state.channel)} is connected, so it is the primary channel; to change that, connect another IM first`));
   }
 }
 
@@ -660,24 +681,28 @@ async function askMailboxes(ctx, state) {
 // The instance's on/off settings, under 其他设置, and what each is when the
 // manifest does not say. OpenViking memory has no switch here: OpenViking SuperAgent always
 // owns it (agents[].ovAutoRecall stays a config-file-only option).
-const SWITCH_DEFAULTS = Object.freeze({ stagedReplies: false, naturalWriting: true, explicitSilence: true, meetingNotes: false });
-// Explicit silence is on by default except on Ark, which has no Core tools to
-// offer stay_silent through (as the deployment manifest defaults it).
-const switchDefault = (key, model) => (key === 'explicitSilence' && model === 'ark' ? false : SWITCH_DEFAULTS[key]);
+const SWITCH_DEFAULTS = Object.freeze({ groupAddressedOnly: true, meetingNotes: false });
+// Replying in groups only when addressed is on for a new instance; one saved
+// without the field keeps replying as its Role says (as the manifest defaults
+// it).
+const switchDefault = (key, current) => {
+  if (key === 'groupAddressedOnly' && current) return false;
+  return SWITCH_DEFAULTS[key];
+};
 // Switching one of these changes the model's policy: a new session.
-const POLICY_SWITCHES = new Set(['stagedReplies', 'naturalWriting', 'explicitSilence', 'meetingNotes']);
+const POLICY_SWITCHES = new Set(['groupAddressedOnly', 'meetingNotes']);
 
 // Whether the instance's Feishu/Lark bot has no user access: a new app as
 // chosen for it, the app kept as it is.
 const larkBotOnly = (state, current) => state.connectors.includes('lark')
   && (state.larkApp ? state.larkApp.access : current?.larkMessageAccess) === 'bot';
 
-// A new personal assistant or AI colleague on Feishu/Lark stores the owner's
-// meeting notes, unless another instance here already does; a Q&A bot, which
-// serves other people, does not, and neither does a bot-only one, since the
-// notes are read as the owner.
+// A new AI colleague on Feishu/Lark stores the owner's meeting notes, unless
+// another instance here already does; a Q&A bot, which serves other people,
+// does not, and neither does a bot-only one, since the notes are read as the
+// owner.
 function defaultMeetingNotes(state, agents, current) {
-  return ['colleague', 'assistant'].includes(state.role) && state.connectors.includes('lark')
+  return state.role === 'colleague' && state.connectors.includes('lark')
     && !larkBotOnly(state, current)
     && !agents.some((agent) => agent.id !== state.id && agent.meetingNotes);
 }
@@ -696,15 +721,12 @@ function meetingNotesRefusal(ctx, state) {
 }
 
 const SWITCHES = () => [
-  { key: 'stagedReplies', label: t('分段回复', 'Staged replies'),
-    hint: t('复杂任务先表态，做的过程中发阶段性结论；简单问题仍只回一条', 'on a longer task, shows it is on it and shares findings along the way; a quick question still gets one reply') },
-  { key: 'naturalWriting', label: t('自然写作', 'Natural writing'),
-    hint: t('写得像人，去掉 AI 腔', 'writes like a person, without the AI tone') },
-  { key: 'explicitSilence', label: t('显式不回复', 'Explicit silence'),
-    hint: t('每条消息都要模型表态：回复，或记下不回；漏了最多提醒三次', 'the model decides on every message: a reply, or a note that it stays silent; a miss gets up to three reminders') },
   { key: 'meetingNotes', label: t('会议纪要入库', 'Meeting notes'),
     hint: t('你参加的飞书会议，智能纪要和文字记录存进 OpenViking；一台机器上只有一个实例能开',
       'the Feishu/Lark AI notes and transcripts of your meetings go into OpenViking; one instance per machine') },
+  { key: 'groupAddressedOnly', label: t('群里被找才回', 'Group replies when addressed'),
+    hint: t('群聊里只在被 @、被引用回复或被叫到名字时回应；@所有人和一般讨论不接话，但照样读',
+      'in groups, replies only when @mentioned, quote-replied to or called by name; not to @all or general discussion, which it still reads') },
 ];
 
 const onOff = (value) => (value ? t('开', 'on') : t('关', 'off'));
@@ -759,7 +781,7 @@ const SETTINGS = [
   { key: 'ims', label: () => t('接入的 IM', 'Connected IMs'), ask: askIms, shown: (state) => imList(state.connectors) },
   { key: 'larkApp', label: () => t('飞书应用', 'Feishu/Lark app'), ask: askLarkApp,
     shown: (state, { current, larkNeeds }) => larkAppShown(state, current, larkNeeds) },
-  { key: 'channel', label: () => t('主渠道', 'Primary channel'), ask: askChannel, shown: (state) => IM_LABELS[state.channel] },
+  { key: 'channel', label: () => t('主渠道', 'Primary channel'), ask: askChannel, shown: (state) => imLabel(state.channel) },
   { key: 'mailboxes', label: () => t('邮箱', 'Mailboxes'), ask: askMailboxes,
     shown: (state) => (mailboxList(state).length ? list(mailboxList(state).map(addressOf)) : t('没有接', 'none')) },
   { key: 'ovConfig', label: () => 'OpenViking', ask: (ctx) => ctx.editOV(),
@@ -1361,6 +1383,53 @@ export async function loginPi({ prompter, env }) {
   });
 }
 
+// The built-in Durable needs one provider key, not a login screen. Setup saves
+// it to the same secrets.env the daemon reads, so the runtime is usable in this
+// run and on every later start.
+const DURABLE_PROVIDERS = [
+  { value: 'DEEPSEEK_API_KEY', label: 'DeepSeek' },
+  { value: 'OPENAI_API_KEY', label: 'OpenAI' },
+  { value: 'ANTHROPIC_API_KEY', label: 'Anthropic' },
+  { value: 'ARK_API_KEY', label: '火山方舟 Ark' },
+];
+
+function durableSecretsFile(env) {
+  const configured = String(env.OV_SUPERAGENT_SECRETS_FILE || '').trim();
+  if (configured) return configured;
+  return (env.HOME || env.USERPROFILE) ? path.join(env.HOME || env.USERPROFILE, '.ov-superagent', 'secrets.env') : '';
+}
+
+function saveDurableProviderKey(env, name, value) {
+  const file = durableSecretsFile(env);
+  if (!file) throw new Error(t('找不到 HOME，无法保存密钥', 'HOME is not set, so the key cannot be saved'));
+  let text = '';
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  const lines = text.split(/\r?\n/).filter((line) => line.trim() && !line.trim().startsWith(`${name}=`));
+  lines.push(`${name}=${value}`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${lines.join('\n')}\n`, { mode: 0o600 });
+  try { fs.chmodSync(file, 0o600); } catch {}
+  return file;
+}
+
+export async function configureDurable({ prompter, env }) {
+  const provider = await prompter.select(t('内置的 Durable 用哪个模型提供方', 'Which provider should the built-in Durable use'),
+    DURABLE_PROVIDERS, { back: false });
+  const key = String(await prompter.secret(t('粘贴 API key（不回显，只写入 secrets.env）',
+    'Paste the API key (hidden; saved only to secrets.env)')) || '').trim();
+  if (!key) {
+    prompter.warn(t('没有填 key，Durable 仍然不可用', 'No key entered, so Durable is still unavailable'));
+    return false;
+  }
+  const file = saveDurableProviderKey(env, provider, key);
+  prompter.success(t(`密钥已写入 ${file}`, `Key saved to ${file}`));
+  return true;
+}
+
 export function greet({ larkCliBin, profile, userId, text }) {
   return new LarkCli(larkCliBin).sendText({ profile, userId, text });
 }
@@ -1463,9 +1532,12 @@ function greeting({ name, newInstance, primary }) {
 
 const found = (labels) => t(`找到 ${list(labels)}`, `Found ${list(labels)}`);
 
-// What the machine offers, in one line, once the check is done.
+// What the machine offers, in one line, once the check is done. A runtime that
+// is selectable but has nothing to run yet (DSH without a model route: setup
+// asks for one before saving) says so rather than reading as ready.
 function foundLine(runtimes) {
-  const ready = runtimes.filter((runtime) => runtime.available).map((runtime) => runtime.label);
+  const ready = runtimes.filter((runtime) => runtime.available)
+    .map((runtime) => (runtime.needsModel ? `${runtime.label}${t('（需配置模型）', ' (needs model setup)')}` : runtime.label));
   return ready.length ? found(ready) : t('还没有能用的 agent', 'No usable agent yet');
 }
 
@@ -1479,25 +1551,33 @@ async function ensureRuntime({ prompter, env, detect, connect, live }, runtimes)
     prompter.warn(t('没有可用的 agent 运行时：', 'No agent runtime can run yet:'));
     const labelWidth = Math.max(...detected.map((runtime) => width(runtime.label)));
     for (const runtime of detected) prompter.write(`      ${padEnd(runtime.label, labelWidth)}  ${runtime.note}\n`);
-    const later = t(`登录好其中一个后，重新运行 ${superagentCommand(env)} setup。`, `Log in to one of them, then run ${superagentCommand(env)} setup again.`);
+    const later = t(`登录好其中一个后，重新运行 ${displayCommand(env)} setup。`, `Log in to one of them, then run ${displayCommand(env)} setup again.`);
     if (!prompter.tty || !connect.pi) {
       prompter.info(later);
       return { stopped: 'unavailable' };
     }
-    const next = await prompter.select(t('现在怎么办', 'What now'), [
-      { label: t('用内置的 Pi，现在登录一个模型', 'Use the built-in Pi and log in to a model now'), value: 'pi',
-        hint: t('在 Pi 里输入 /login，登录后 /quit 回到这里', 'type /login in Pi, then /quit to come back') },
-      { label: t('先退出，我去登录 Codex 或 Claude Code', 'Quit; I will log in to Codex or Claude Code'), value: 'quit' },
-    ], { back: false });
+    const choices = [];
+    if (connect.pi) {
+      choices.push({ label: t('用内置的 Pi，现在登录一个模型', 'Use the built-in Pi and log in to a model now'), value: 'pi',
+        hint: t('在 Pi 里输入 /login，登录后 /quit 回到这里', 'type /login in Pi, then /quit to come back') });
+    }
+    choices.push({ label: t('用内置的 Durable，现在填一个模型密钥', 'Use the built-in Durable and enter a model key now'), value: 'durable',
+      hint: t('填一个 provider 的 API key，写进 secrets.env', 'enter one provider API key; saved to secrets.env') });
+    choices.push({ label: t('先退出，我去登录 Codex 或 Claude Code', 'Quit; I will log in to Codex or Claude Code'), value: 'quit' });
+    const next = await prompter.select(t('现在怎么办', 'What now'), choices, { back: false });
     if (next === 'quit') {
       prompter.info(later);
       return { stopped: 'quit' };
     }
-    // Pi takes the whole screen while it runs.
-    live?.release();
-    await connect.pi({ prompter, env });
-    live?.resume();
-    prompter.redraw();
+    if (next === 'pi') {
+      // Pi takes the whole screen while it runs.
+      live?.release();
+      await connect.pi({ prompter, env });
+      live?.resume();
+      prompter.redraw();
+    } else {
+      await configureDurable({ prompter, env });
+    }
     detected = await step(prompter, t('再看一次有哪些 agent', 'Looking for agents again'), () => detect.runtimes({ env }),
       (again) => (again.some((runtime) => runtime.available)
         ? found(again.filter((runtime) => runtime.available).map((runtime) => runtime.label)) : t('还是没有能用的 agent', 'Still no usable agent')));
@@ -1553,7 +1633,7 @@ function manifestModel(state, current) {
 // draft in hand; the hint no longer prints field values, because the wizard
 // will ask for them.
 function dshModelHint({ env, state }) {
-  const cli = superagentCommand(env);
+  const cli = displayCommand(env);
   const instance = state.id ? ` --instance ${state.id}` : '';
   return t(
     `补一个 model route：${cli} dsh model${instance}\n`
@@ -1698,6 +1778,7 @@ function connectionSteps(prompter, connectors, { saving = false, larkSource = 's
     if (im === 'qq') return t('QQ AppID / AppSecret + 私聊验证码绑定', 'QQ AppID / AppSecret + private-chat verification code');
     if (im === 'slack') return t('Slack 新建或选已有 App + 两个 token + 私聊口令绑定', 'Slack app (new or existing) + two tokens + a code in a direct message');
     if (im === 'onebot') return t(`${IM_LABELS.onebot} WebSocket 地址 + access token + 私聊口令绑定`, `${IM_LABELS.onebot} WebSocket address + access token + a code in a private message`);
+    if (im === 'dingtalk') return t('钉钉 AppKey + AppSecret', 'DingTalk AppKey + AppSecret');
     const scans = scansOf(im, larkSource, larkAccess);
     return t(`${IM_LABELS[im]} ${scans} 次`, `${IM_LABELS[im]} ${scans} ${scans === 1 ? 'scan' : 'scans'}`);
   });
@@ -1772,7 +1853,7 @@ async function setupFlow({
   dshModels = null,
   configureOV = configureOpenViking,
   soul = null,
-  connect = { lark: connectLark, weixin: connectWeixin, telegram: connectTelegram, slack: connectSlack, qq: connectQQ, onebot: connectOneBot, email: askEmail, greet, pi: loginPi },
+  connect = { lark: connectLark, weixin: connectWeixin, telegram: connectTelegram, slack: connectSlack, qq: connectQQ, onebot: connectOneBot, dingtalk: connectDingTalk, email: askEmail, greet, pi: loginPi },
   control = { start: startCommand, restart: restartCommand, autostart: autostartCommand },
   listen = larkMessageListener,
   allocate = allocatePort,
@@ -1782,7 +1863,7 @@ async function setupFlow({
   registrations,
 }) {
   const out = (text) => prompter.write(text);
-  const cli = superagentCommand(env);
+  const cli = displayCommand(env);
   // The manifest is read before detection: a binary path pinned there is what the
   // daemon runs, so the probe has to see it too.
   const { path: configPath, value: manifest, ignored } = readManifest(env);
@@ -1914,6 +1995,11 @@ async function setupFlow({
       workspace: state.workspace,
       model: manifestModel(state, current),
     };
+    // Setup pins the address: new instances take the uppercase default, while
+    // an old manifest that omitted it keeps the lowercase address it used.
+    // TODO(2027-03-31): Remove this implicit legacy pin no later than this date;
+    // explicit soulUri values remain untouched as user configuration.
+    agent.soulUri = current?.soulUri ?? (current ? LEGACY_OV_SOUL_URI : OV_SOUL_URI);
     if (state.runtime?.id === 'dsh') {
       agent.dshHomeMode = state.dshHomeMode;
       agent.dshSkillRoots = [...state.dshSkillRoots];
@@ -1937,7 +2023,16 @@ async function setupFlow({
     // Retired OpenViking options: peers are gone, and remember is always on.
     delete agent.ovRecallScope;
     delete agent.ovRemember;
+    // Retired switches: staged replies, natural writing and explicit silence are always on.
+    delete agent.stagedReplies;
+    delete agent.naturalWriting;
+    delete agent.explicitSilence;
     Object.assign(agent, state.switches);
+    // How inputs reach the model (agents[].scheduler), chosen once, for a new
+    // instance: workers on a runtime workers run on, legacy elsewhere. An edit
+    // keeps what the instance has, set here or by hand. Without the field the
+    // manifest defaults to workers (legacy on Ark).
+    if (!current) agent.scheduler = WORKER_RUNTIMES.includes(state.runtime?.id) ? 'workers' : 'legacy';
     if (emailAccounts.length) agent.emailAccounts = emailAccounts;
     else delete agent.emailAccounts;
     return withDefaultTempDir(agent, { OV_SUPERAGENT_TEMP_DIR: env.OV_SUPERAGENT_TEMP_DIR ?? manifest?.env?.OV_SUPERAGENT_TEMP_DIR });
@@ -1981,7 +2076,7 @@ async function setupFlow({
     state.switches.meetingNotes = defaultMeetingNotes(state, ctx.agents, current);
     const addresses = mailPlan(state).added;
     const channels = ims(state).length > 1
-      ? t(`${imList(ims(state))}，主渠道：${IM_LABELS[state.channel]}`, `${imList(ims(state))}; primary: ${IM_LABELS[state.channel]}`)
+      ? t(`${imList(ims(state))}，主渠道：${imLabel(state.channel)}`, `${imList(ims(state))}; primary: ${imLabel(state.channel)}`)
       : imList(ims(state));
     table(prompter, t(`将添加实例 ${state.id}`, `New instance ${state.id}`), [
       [t('机器人', 'Bot'), `${state.displayName} · ${state.runtime.label}`],
@@ -2096,7 +2191,11 @@ async function setupFlow({
         await connect.qq({ plan, prompter, fetchImpl, canGoBack: prompter.tty && !bound });
         bound = true;
       }
-      if (newIms.includes('onebot')) await connect.onebot({ plan, prompter, canGoBack: prompter.tty && !bound });
+      if (newIms.includes('onebot')) {
+        await connect.onebot({ plan, prompter, canGoBack: prompter.tty && !bound });
+        bound = true;
+      }
+      if (newIms.includes('dingtalk')) await connect.dingtalk({ plan, prompter, canGoBack: prompter.tty && !bound });
       break;
     } catch (error) {
       if (!(error instanceof GoBack)) throw error;
@@ -2216,6 +2315,15 @@ async function setupFlow({
       `\nSaved, but the start did not finish:\n${lines}\nRun ${cli} logs ${id} for the exact error; once fixed, run ${cli} start\n`));
     return 1;
   }
+  // Autostart is asked here, right after the instance starts, while the terminal
+  // is still answering questions - not after the Feishu wait, where it has been
+  // idle for minutes. On Windows a terminal that had gone quiet stopped giving
+  // the question any input; nothing that writes the same Startup entry needs to
+  // run that late. Only mechanisms this platform has, and only while it is off.
+  const autostartAvailable = capabilities.autostart && Boolean(control.autostart);
+  const autostartAttempt = prompter.tty && autostartAvailable && !autostartEnabled({ homeDir, env })
+    ? await offerAutostart({ prompter, env, homeDir, control, cli })
+    : null;
   let greeted = false;
   // Only someone at a terminal can write to the bot while setup waits; where
   // the feed stood before the hello, so a quick reply still counts.
@@ -2231,8 +2339,6 @@ async function setupFlow({
   const received = listener
     ? await confirmReceiving({ prompter, listener, greeted, name: state.displayName, id, cli })
     : false;
-  // Only offer mechanisms implemented by this platform (including Windows logon).
-  if (!current && prompter.tty && capabilities.autostart && control.autostart && !autostartEnabled({ homeDir, env })) await offerAutostart({ prompter, env, homeDir, control, cli });
 
   // What to do next, one line per thing; on Weixin the owner has to write first.
   const next = [];
@@ -2250,6 +2356,8 @@ async function setupFlow({
     next.push(['Slack', t('私聊机器人发任务；要它参与频道，在频道里 /invite 它；命令前加个空格（ /new）',
       'Message the bot directly; /invite it to channels it should join; put a space before commands ( /new)')]);
   }
+  if (newIms.includes('dingtalk')) next.push([IM_LABELS.dingtalk,
+    t('把机器人添加到企业内部群，再 @ 它发送文本。', 'Add the bot to an internal group and mention it in a text message.')]);
   if (newIms.includes('onebot')) {
     const policy = shortenHome(policyPath(plan.dataDir), homeDir);
     // What is in force: the default, or what a policy file the owner wrote says.
@@ -2268,6 +2376,18 @@ async function setupFlow({
     }
     next.push([t('常用命令', 'Commands'), 'ov-superagent status · ov-superagent logs · ov-superagent setup']);
   }
+  // Where starting at login stands, whether it was asked in this run or an
+  // earlier one, and how to change it. What setup just did decides, not the
+  // file: a service the system refused to enable leaves the unit on disk, and
+  // the summary would then claim it is on.
+  if (autostartAvailable) {
+    const state = autostartAttempt ?? (autostartEnabled({ homeDir, env }) ? 'on' : 'off');
+    next.push([t('开机自启', 'Start at login'), state === 'on'
+      ? t(`开 · 想关：${cli} autostart disable`, `on · to turn it off: ${cli} autostart disable`)
+      : state === 'off'
+        ? t(`关 · 想开：${cli} autostart enable`, `off · to turn it on: ${cli} autostart enable`)
+        : t(`开失败 · 重试：${cli} autostart enable`, `failed to turn on · retry: ${cli} autostart enable`)]);
+  }
   const title = t(`${state.displayName}（${id}）${current ? '已更新' : '已就绪'}`, `${state.displayName} (${id}) is ${current ? 'updated' : 'ready'}`);
   if (prompter.fancy) {
     table(prompter, title, next);
@@ -2281,20 +2401,40 @@ async function setupFlow({
   return 0;
 }
 
-// Starting at login is one question at the end of a first setup. A machine
-// without a user service manager says so, and setup still succeeds.
-export async function offerAutostart({ prompter, env, homeDir, control, cli }) {
-  if (!await prompter.confirm(t('开机后自动启动 OpenViking SuperAgent？', 'Start OpenViking SuperAgent when this computer starts?'), true)) {
-    prompter.info(t(`之后想开：${cli} autostart enable`, `To turn it on later: ${cli} autostart enable`));
-    return;
+// Starting at login is one question at the end of a setup that finds it off
+// (the summary then says where it stands). A machine without a user service
+// manager says so, and setup still succeeds.
+//
+// The answer is read as a line, in the terminal's own line mode: raw key events
+// depend on the terminal translating every key, and on Windows one setup run
+// stopped receiving them there - the question was left with nothing able to
+// answer it. A line arrives when Enter is pressed, and with no line at all the
+// answer shown as the default is what happens, so setup always ends.
+export async function offerAutostart({ prompter, env, homeDir, control, cli, timeoutMs = 120_000 }) {
+  const answer = await prompter.confirm(t('开机后自动启动 OpenViking SuperAgent？', 'Start OpenViking SuperAgent when this computer starts?'), true, { line: true, timeoutMs });
+  if (answer === null) {
+    prompter.warn(t(`没收到回答，按默认处理：开机自启开。之后想关：${cli} autostart disable`,
+      `No answer came through; using the default (on). To turn it off later: ${cli} autostart disable`));
+  } else if (!answer) {
+    prompter.info(t(`${cli} autostart enable`, `To turn it on later: ${cli} autostart enable`));
+    return 'off';
   }
   let said = '';
-  await control.autostart(['enable'], { env, homeDir, output: { write: (text) => { said += text; } } }).then(
-    (code) => code === 0
-      ? prompter.success(t('开机自启已开启', 'Autostart is on'))
-      : prompter.warn(said.trim() || t('开机自启没有完整开启', 'Autostart was not fully enabled')),
-    (error) => prompter.warn(t(`这台机器开不了开机自启：${String(error.message).split('\n')[0]}`, `Autostart is not available here: ${String(error.message).split('\n')[0]}`)),
-  );
+  let code = -1;
+  try {
+    code = await control.autostart(['enable'], { env, homeDir, output: { write: (text) => { said += text; } } });
+  } catch (error) {
+    prompter.warn(t(`这台机器开不了开机自启：${String(error.message).split('\n')[0]}。重试：${cli} autostart enable`,
+      `Autostart is not available here: ${String(error.message).split('\n')[0]}. To retry: ${cli} autostart enable`));
+    return 'failed';
+  }
+  if (code === 0) {
+    prompter.success(t('开机自启已开启', 'Autostart is on'));
+    return 'on';
+  }
+  prompter.warn(t(`${said.trim() || t('开机自启没有完整开启', 'Autostart was not fully enabled')}\n重试：${cli} autostart enable`,
+    `${said.trim() || 'Autostart was not fully enabled'}\nTo retry: ${cli} autostart enable`));
+  return 'failed';
 }
 
 // What a change to an instance does, one line each, for the confirmation.
@@ -2330,16 +2470,17 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
       `DSH skill roots: ${beforeRoots.length} → ${afterRoots.length}`));
   }
   for (const { key, label } of SWITCHES()) {
-    const was = before[key] ?? switchDefault(key, before.model);
+    const was = before[key] ?? switchDefault(key, before);
     if (was === after[key]) continue;
     const arrow = `${onOff(was)} → ${onOff(after[key])}`;
     const policy = POLICY_SWITCHES.has(key);
     changes.push(t(`${label}：${arrow}${policy ? '（模型会开一次新的会话）' : ''}`, `${label}: ${arrow}${policy ? ' (the model starts a new session)' : ''}`));
   }
-  for (const im of ['lark', 'weixin', 'telegram', 'slack', 'qq', 'onebot']) {
+  for (const im of ['lark', 'weixin', 'telegram', 'slack', 'qq', 'onebot', 'dingtalk']) {
     if (!was.includes(im) && after.connectors.includes(im)) {
       changes.push(im === 'qq' ? t('接入QQ（需要 AppID / AppSecret 和私聊验证码）', 'Connect QQ (needs AppID / AppSecret and a private-chat verification code)')
         : im === 'onebot' ? t(`接入${IM_LABELS[im]}（需要 WebSocket 地址、access token 和私聊口令）`, `Connect ${IM_LABELS[im]} (needs the WebSocket address, an access token and a code)`)
+        : im === 'dingtalk' ? t('接入钉钉（需要 Stream 群机器人的 AppKey 和 AppSecret）', 'Connect DingTalk (needs the Stream bot AppKey and AppSecret)')
         : im === 'telegram' ? t(`接入${IM_LABELS[im]}（需要 Bot token 和 Start 绑定）`, `Connect ${IM_LABELS[im]} (needs a bot token and Start)`)
         : im === 'slack' ? t(`接入${IM_LABELS[im]}（需要新建或选已有 App、两个 token 和私聊口令绑定）`, `Connect ${IM_LABELS[im]} (needs a new or existing app, two tokens and a code)`)
           : t(`接入${IM_LABELS[im]}（需要扫码）`, `Connect ${IM_LABELS[im]} (needs a scan)`));
@@ -2353,7 +2494,7 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
     changes.push(t(`换飞书应用：${larkAppShown(state, before)}（需要扫码）`, `Another Feishu/Lark app: ${larkAppShown(state, before)} (needs a scan)`));
   }
   if ((before.channel ?? was[0]) !== after.channel) {
-    changes.push(`${t('主渠道：', 'Primary channel: ')}${IM_LABELS[before.channel ?? was[0]]} → ${IM_LABELS[after.channel]}`);
+    changes.push(`${t('主渠道：', 'Primary channel: ')}${imLabel(before.channel ?? was[0])} → ${imLabel(after.channel)}`);
   }
   for (const address of mailboxes.added) changes.push(t(`接入邮箱 ${address}`, `Add mailbox ${address}`));
   for (const address of mailboxes.updated) changes.push(t(`更新邮箱 ${address} 的密码`, `New password for ${address}`));

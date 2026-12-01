@@ -143,7 +143,8 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('persists a raw event and steers the formatted line into the codex app-server', async () => {
-    const env = await startMockEnv();
+    // The model decides on the input, so no reminder shows it again.
+    const env = await startMockEnv({ codex: { behavior: 'silent' } });
     try {
       env.receive(textMessage({ messageId: 'om-e2e', text: '请回复我' }));
       await env.waitForCodexInput(/om-e2e/);
@@ -199,7 +200,9 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
         env.receive(textMessage({ messageId, chatId: 'oc-group', chatType: 'group', text: '@_user_1 帮看看', mentions }));
         await env.waitForCodexInput(new RegExp(messageId));
         await env.daemon.agentRuntime.whenIdle();
-        return env.codexInput().find((entry) => entry.text.includes(messageId)).text;
+        // The line itself; the lines before it follow as [daemon context].
+        return env.codexInput().find((entry) => entry.text.includes(messageId)).text.split('\n')
+          .find((line) => line.startsWith('[chat=') && line.includes(`msg=${messageId} `));
       };
       assert.match(await send('om-to-me', [mention('ou_mockSelf123456')]), / mention=me\] @TestBot 帮看看$/);
       assert.match(await send('om-to-twin', [mention('ou_twin1234567890')]), / mention=other\] @TestBot 帮看看$/);
@@ -212,7 +215,8 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('deduplicates a redelivered event instead of waking the model twice', async () => {
-    const env = await startMockEnv();
+    // The model decides on each input, so no reminder shows it again.
+    const env = await startMockEnv({ codex: { behavior: 'silent' } });
     try {
       const message = textMessage({ messageId: 'om-dup', text: '只处理一次' });
       env.receive(message);
@@ -250,7 +254,8 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('batches an idle group burst into a single model turn', async () => {
-    const env = await startMockEnv();
+    // The model decides on the burst, so no reminder shows it again.
+    const env = await startMockEnv({ codex: { behavior: 'silent' } });
     try {
       env.receive(textMessage({
         messageId: 'om-burst-1', chatId: 'oc-group', chatType: 'group', text: '第一条',
@@ -317,7 +322,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('records an explicit stay_silent from the runtime, with no reply and no reminder turn', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'silent' }, config: { explicitSilence: true } });
+    const env = await startMockEnv({ codex: { behavior: 'silent' } });
     try {
       env.receive(textMessage({ messageId: 'om-silent', text: '谢谢' }));
       await env.waitFor(() => env.daemon.store.db.prepare('SELECT COUNT(*) AS n FROM decisions').get().n === 1);
@@ -336,7 +341,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('reminds three times about a direct message the turns did not decide on, then stops', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'complete' }, config: { explicitSilence: true } });
+    const env = await startMockEnv({ codex: { behavior: 'complete' } });
     try {
       env.receive(textMessage({ messageId: 'om-undecided', text: '在吗' }));
       await env.waitFor(() => env.codexInput().length === 4);
@@ -357,7 +362,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('reminds once about an ordinary group message the turn did not decide on', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'complete' }, config: { explicitSilence: true } });
+    const env = await startMockEnv({ codex: { behavior: 'complete' } });
     try {
       env.receive(textMessage({ messageId: 'om-group-undecided', chatId: 'oc-group', chatType: 'group', text: '大家早' }));
       await env.waitFor(() => env.codexInput().length === 2);
@@ -370,7 +375,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('stops a turn that keeps redoing a settled decision and goes on in the same session with what arrived meanwhile', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'loop' }, config: { explicitSilence: true } });
+    const env = await startMockEnv({ codex: { behavior: 'loop' } });
     const decided = () => env.daemon.store.db.prepare('SELECT event_id, outcome FROM decisions ORDER BY event_id').all()
       .map((row) => `${row.event_id}:${row.outcome}`);
     try {
@@ -409,7 +414,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('moves a session stopped twice within the window to a new one that keeps the history', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'loop' }, config: { explicitSilence: true } });
+    const env = await startMockEnv({ codex: { behavior: 'loop' } });
     try {
       env.receive(textMessage({ messageId: 'om-loop-1', chatId: 'oc-group', chatType: 'group', text: 'LOOP 第一次' }));
       await env.waitFor(() => env.activities('agent.loop_stopped').length === 1, 6_000);
@@ -433,7 +438,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     }
   });
 
-  it('gets a line steered into a stopped turn handled on an instance without explicitSilence', async () => {
+  it('stops a turn that keeps resending one reply, and hands the line steered into it back undecided', async () => {
     const env = await startMockEnv({ codex: { behavior: 'reply-loop' } });
     const repliesTo = (id) => env.replies().filter((args) => args.join(' ').includes(id)).length;
     try {
@@ -446,8 +451,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
 
       const next = env.codexInput().filter((entry) => entry.method === 'turn/start').at(-1).text;
       assert.match(next, /^\[daemon notice\] The daemon stopped your previous turn: it called reply_message for event=evt-om-loop 3 times[^\n]*That input already has its decision/);
-      assert.match(next, /msg=om-waiting event=evt-om-waiting [^\]]*\] 在吗/);
-      assert.doesNotMatch(next, /undecided=1/, 'the tag means nothing without explicitSilence');
+      assert.match(next, /msg=om-waiting event=evt-om-waiting [^\]]* undecided=1\] 在吗/);
       assert.equal(repliesTo('om-loop'), 1, 'the repeated reply went out once');
       assert.deepEqual(env.activities('agent.failure_notice'), []);
     } finally {
@@ -456,7 +460,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('still stops a loop in the session that replaced a session stopped twice', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'loop' }, config: { explicitSilence: true } });
+    const env = await startMockEnv({ codex: { behavior: 'loop' } });
     try {
       env.receive(textMessage({ messageId: 'om-loop-a', chatId: 'oc-group', chatType: 'group', text: 'LOOP a' }));
       await env.waitFor(() => env.daemon.store.db.prepare('SELECT COUNT(*) AS n FROM decisions').get().n === 1);
@@ -489,25 +493,6 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       const outbox = () => env.daemon.store.db.prepare("SELECT status, remote_message_id FROM outbox WHERE action = 'message.reply'").get();
       await env.waitFor(() => outbox()?.status === 'SENT');
       assert.equal(outbox().remote_message_id, 'comment:docx:doxE2eToken:c-e2e:r-e2e-out');
-    } finally {
-      await env.stop();
-    }
-  });
-
-  it('without explicit silence (the default) checks no decisions and offers no stay_silent', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'complete' }, });
-    try {
-      // Kept only to recover what a loop-stopped turn left behind.
-      assert.equal(env.daemon.decisionPolicy.explicitSilence, false);
-      assert.equal(env.daemon.actions.tools().some((tool) => tool.name === 'stay_silent'), false);
-      env.receive(textMessage({ messageId: 'om-plain', text: '在吗' }));
-      await env.waitFor(() => env.codexInput().length === 1);
-      await env.daemon.agentRuntime.whenIdle();
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      assert.equal(env.codexInput().length, 1, 'no reminder turn');
-      assert.doesNotMatch(env.codexInput()[0].text, /undecided=/);
-      assert.equal(env.daemon.store.db.prepare('SELECT COUNT(*) AS n FROM decisions').get().n, 0);
-      assert.deepEqual(env.activities('agent.decision_missing'), []);
     } finally {
       await env.stop();
     }
@@ -669,5 +654,115 @@ describe('/model immediate switch', () => {
     assert.deepEqual(order, ['setModel:gpt-x']);
     assert.equal(replies.length, 1);
     assert.match(replies[0].text, /已切到 gpt-x（下一轮生效，上下文保留）/);
+  });
+});
+
+describe('/tasks card refresh', () => {
+  const LOCKED = () => new Error('lark-cli update answered card failed: Failed to create card content, ext=ErrCode: 11310; ErrMsg: card action is lock; ');
+
+  // updateCard answers with what `edit` returns or throws, call by call.
+  function setup(edit = async () => ({ ok: true })) {
+    const daemon = new PersonalAgentDaemon(
+      { dataDir: os.tmpdir(), lockPath: path.join(os.tmpdir(), 'unused-superagent-tasks-refresh.lock') },
+      createLogger('error', { test: 'tasks-refresh' }),
+    );
+    const logs = [];
+    const keep = (level) => (message, fields) => { if (message === 'command_card_refresh') logs.push({ level, ...fields }); };
+    daemon.logger = { debug() {}, info: keep('info'), warn: keep('warn'), error: keep('error'), child() { return this; } };
+    daemon.cardEditWaitMs = 0;
+    daemon.agentRuntime = { async snapshot() { return { runtime: 'pi', work: { working: false, connected: true } }; } };
+    daemon.store = { appendCognitionJournal() {}, recordActivity() { return true; } };
+    const ended = { id: 't1', status: 'done', title: '查 X', requester_name: 'Alice', origin_source: 'lark', origin_chat_type: 'p2p',
+      round: 1, turns: 1, created_at_ms: Date.now(), updated_at_ms: Date.now(), ended_at_ms: Date.now() };
+    let drawn = 0;
+    daemon.tasks = { overview: () => { drawn += 1; return { live: [], ended: [ended], total: 1, slots: { used: 0, of: 3, reserved: 0, reservedOf: 1 }, dormantDays: 5 }; } };
+    const updates = [];
+    const replies = [];
+    daemon.connectors = { isOwner: () => true, async updateCard(messageId) { updates.push(messageId); return edit(updates.length); } };
+    daemon.actions = { async replyToEvent(event, text, kind, { card }) { replies.push({ text, card }); return { ok: true }; } };
+    let presses = 0;
+    const press = (value = { superagent_command: '/tasks', arg: '', refresh: true }) => {
+      presses += 1;
+      return daemon.handleSlashCommand({ name: 'tasks', arg: '' }, {
+        ...chatEvent({ kind: 'message.action', messageType: 'card_action', chatType: 'p2p', chatId: 'oc_tasks12345678',
+          messageId: `ca_refresh12345${presses}`, parentId: 'om_card123456789', senderId: 'ou_owner12345678' }),
+        data: { interaction: { value } },
+      }, { seq: presses });
+    };
+    const settled = () => Promise.all([...daemon.cardRefreshes.values()].map((state) => state.done));
+    return { daemon, updates, replies, logs, press, settled, drawn: () => drawn };
+  }
+
+  // A promise the test settles when it chooses.
+  function gate() {
+    let open;
+    const promise = new Promise((resolve) => { open = resolve; });
+    return { promise, open };
+  }
+
+  it('redraws the card the button is on, off the ingress queue, and sends no message', async () => {
+    const lark = gate();
+    const { updates, replies, logs, press, settled } = setup(() => lark.promise);
+    await press();
+    // The press is answered before its edit, which waits on Lark until opened.
+    while (updates.length === 0) await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(updates, ['om_card123456789']);
+    lark.open({ ok: true });
+    await settled();
+    assert.deepEqual(replies, []);
+    assert.deepEqual(logs.map(({ outcome, tries }) => [outcome, tries]), [['redrawn', 1]]);
+  });
+
+  it('draws only the newest press on a card', async () => {
+    const lark = gate();
+    const { updates, logs, press, settled, drawn } = setup((call) => (call === 1 ? lark.promise : { ok: true }));
+    await press();
+    await press();
+    await press();
+    lark.open({ ok: true });
+    await settled();
+    assert.equal(updates.length, 2);
+    assert.equal(drawn(), 2, 'the press the newest replaced never ran');
+    assert.deepEqual(logs.map(({ outcome }) => outcome), ['replaced', 'redrawn', 'redrawn']);
+  });
+
+  it('stops waiting out the lock when a newer press comes, and the newer one draws the card', async () => {
+    const { daemon, updates, replies, logs, press, settled } = setup((call) => { if (call === 1) throw LOCKED(); return { ok: true }; });
+    daemon.cardEditWaitMs = 50;
+    await press();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await press();
+    await settled();
+    assert.equal(updates.length, 2);
+    assert.deepEqual(replies, []);
+    assert.deepEqual(logs.map(({ outcome, tries }) => [outcome, tries]), [['superseded', 1], ['redrawn', 1]]);
+  });
+
+  it('only ever edits its card, unless Lark says the card is too old to edit; a task picked always sends one', async () => {
+    const busy = setup(() => { throw LOCKED(); });
+    await busy.press();
+    await busy.settled();
+    assert.equal(busy.updates.length, 4);
+    assert.deepEqual(busy.replies, []);
+    assert.deepEqual(busy.logs.map(({ level, outcome }) => [level, outcome]), [['warn', 'busy']]);
+
+    const refused = setup(() => { throw new Error('lark-cli update answered card failed (230099): ext=ErrCode: 200621; ErrMsg: parse card json err; '); });
+    await refused.press();
+    await refused.settled();
+    assert.equal(refused.updates.length, 1);
+    assert.deepEqual(refused.replies, [], 'a refused edit sends no new card');
+    assert.deepEqual(refused.logs.map(({ outcome }) => outcome), ['failed']);
+
+    const old = setup(() => { throw new Error('lark-cli update answered card failed (230031): Message can only be modified within 14 days after sending.'); });
+    await old.press();
+    await old.settled();
+    assert.equal(old.replies.length, 1);
+    assert.equal(old.replies[0].card.header.title.content, '后台任务');
+    assert.deepEqual(old.logs.map(({ outcome }) => outcome), ['too_old']);
+
+    const picked = setup();
+    await picked.press({ superagent_command: '/tasks' });
+    assert.deepEqual(picked.updates, []);
+    assert.equal(picked.replies.length, 1);
   });
 });

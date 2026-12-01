@@ -13,7 +13,8 @@ const INSTANCE_ID = /^[a-z][a-z0-9-]{0,31}$/;
 const RESERVED_INSTANCE_IDS = Object.freeze(['all', 'web', 'updater']);
 const CONTROL_ENV_MAX_BYTES = 262_144;
 const DEPLOYMENT_MANIFEST_MAX_BYTES = 1_048_576;
-const TOP_LEVEL_FIELDS = Object.freeze(['version', 'defaultInstance', 'env', 'agents']);
+const TOP_LEVEL_FIELDS = Object.freeze(['version', 'defaultInstance', 'env', 'agents', 'web']);
+const WEB_FIELDS = Object.freeze(['host']);
 const DAEMON_ENV_FIELDS = Object.freeze([
   'LARK_CLI_BIN',
   'CODEX_BIN',
@@ -39,6 +40,12 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_TIMER_OCCURRENCE_CHECK_DELAY_MS',
   'OV_SUPERAGENT_TIMER_STORAGE',
   'OV_SUPERAGENT_RETENTION_MS',
+  'OV_SUPERAGENT_TASK_DIR_PRUNE_DAYS',
+  'OV_SUPERAGENT_TASK_DIR_REMOVE_DAYS',
+  'OV_SUPERAGENT_TASK_DIR_BUDGET_GB',
+  'OV_SUPERAGENT_TASK_DORMANT_DAYS',
+  'OV_SUPERAGENT_WORKER_SLOTS',
+  'OV_SUPERAGENT_WORKER_RESERVED_SLOTS',
   'OV_SUPERAGENT_CODEX_EFFORT',
   'OV_SUPERAGENT_TRAEX_EFFORT',
   'OV_SUPERAGENT_CLAUDE_EFFORT',
@@ -85,6 +92,10 @@ const DAEMON_SECRET_ENV_FIELDS = Object.freeze([
   'OPENAI_API_KEY',
   'OPENROUTER_API_KEY',
   'XAI_API_KEY',
+  // Claude Code on an Anthropic-compatible endpoint (a gateway, Ollama,
+  // OpenRouter) instead of the Anthropic login: the URL travels with its token.
+  'ANTHROPIC_BASE_URL',
+  'ANTHROPIC_AUTH_TOKEN',
 ]);
 const DAEMON_PROCESS_ENV_FIELDS = Object.freeze([
   ...DAEMON_ENV_FIELDS,
@@ -96,9 +107,12 @@ const AGENT_FIELDS = Object.freeze([
   'displayName',
   'channel',
   'connectors',
+  'externalConnectors',
   'profile',
   'larkMessageAccess',
   'larkOwnerOpenId',
+  'larkVoiceExactDuration',
+  'larkVoiceFileFallback',
   'port',
   'dataDir',
   'tempDir',
@@ -106,10 +120,8 @@ const AGENT_FIELDS = Object.freeze([
   'ovConfig',
   'ovAutoRecall',
   'soulUri',
-  'explicitSilence',
-  'stagedReplies',
+  'groupAddressedOnly',
   'scheduler',
-  'naturalWriting',
   'model',
   'primaryRuntime',
   'fallbackRuntime',
@@ -123,20 +135,24 @@ const AGENT_FIELDS = Object.freeze([
 ]);
 // The roles shipped with the release (packages/daemon/agent/roles/<name>.md),
 // which setup can seed the instance's soul in OpenViking with.
-const ROLE_PRESETS = Object.freeze(['colleague', 'assistant', 'qa']);
+const ROLE_PRESETS = Object.freeze(['colleague', 'qa']);
 // agents[].larkMessageAccess: `owner` adds the owner's user access to the
 // bot's; `bot` has no user access, only what is shared with the app and the
 // chats the bot has joined.
 const LARK_MESSAGE_ACCESS = Object.freeze(['owner', 'bot']);
 // agents[].soulUri: where the instance's soul is kept (a viking:// address or an
-// absolute local file path), when not
-// at the default viking://~/memories/soul.md.
+// absolute local file path). Setup pins it for each instance; manifests made
+// from before the uppercase default may omit it and use the former
+// viking://~/memories/soul.md. Automatic legacy selection is temporary and
+// will be removed no later than 2027-03-31; explicit soulUri stays configurable.
 const SOUL_URI = /^viking:\/\/[^\s%\\?#]+$/;
 // How inputs reach the model (agents[].scheduler). legacy: every input goes
 // into the running turn as soon as it arrives. inbox: while the model works,
 // inputs wait and it gets a notice; it reads them, oldest first, at a
 // checkpoint (message_check), or they start the next turn. workers: the inbox,
-// and the main session hands longer work to worker sessions (tasks).
+// and the main session hands longer work to worker sessions (tasks). An
+// instance without the field runs workers; Ark, which has no Core tools to
+// read the inbox with, runs legacy.
 const SCHEDULERS = Object.freeze(['legacy', 'inbox', 'workers']);
 // Each mailbox is its own email Connector instance; the id is how the model
 // and the logs tell them apart.
@@ -178,12 +194,12 @@ function resolveSecretsFilePath(env = process.env) {
   return path.join(path.normalize(home), '.ov-superagent', 'secrets.env');
 }
 
-function loadSecretsFile(env = process.env) {
+function loadSecretsFile(env = process.env, fields = DAEMON_SECRET_ENV_FIELDS) {
   const secretsPath = resolveSecretsFilePath(env);
   if (!secretsPath) return {};
   let raw;
   try { raw = fs.readFileSync(secretsPath, 'utf8'); } catch { return {}; }
-  const allowed = new Set(DAEMON_SECRET_ENV_FIELDS);
+  const allowed = new Set(fields);
   const result = {};
   for (const line of raw.split(/\r?\n/)) {
     const trimmed = line.trim();
@@ -216,10 +232,19 @@ function manifestString(value, name, { maxLength = 128 } = {}) {
   return normalized;
 }
 
+// Only paths a manifest declares itself keep POSIX semantics when a manifest
+// written for a POSIX deployment is read on Windows; resolving them with the
+// host rules would produce a `C:\root...`. A path this process derives locally
+// (the OpenViking plugin state, a lock file) is joined with the host's rules.
+const POSIX_MANIFEST_FIELDS = Object.freeze(['dataDir', 'tempDir', 'workspace', 'ovConfig', 'config']);
+
 function manifestAbsolutePath(value, name) {
   const normalized = manifestString(value, name, { maxLength: 4096 });
   if (!path.isAbsolute(normalized)) throw new Error(`${name} must be an absolute path`);
-  return path.normalize(normalized);
+  const field = name.slice(name.lastIndexOf('.') + 1);
+  return POSIX_MANIFEST_FIELDS.includes(field) && normalized.startsWith('/')
+    ? path.posix.normalize(normalized)
+    : path.normalize(normalized);
 }
 
 function optionalManifestString(value, name) {
@@ -249,6 +274,59 @@ function parseDaemonEnv(value, ignored) {
   return Object.freeze(result);
 }
 
+const BUILTIN_CONNECTORS = Object.freeze(['lark', 'weixin', 'email', 'telegram', 'slack', 'qq', 'onebot', 'dingtalk']);
+const BUILTIN_CHANNELS = Object.freeze(['lark', 'weixin', 'telegram', 'slack', 'qq', 'onebot']);
+// Internal event sources. `timer` is how a reminder is delivered; an external
+// program must not take that name and inherit its exemptions.
+const RESERVED_CONNECTOR_IDS = Object.freeze(['timer']);
+const EXTERNAL_CONNECTOR_ID = /^[a-z][a-z0-9-]{0,63}$/;
+
+// The operator's rules for one external IM. The path is checked here so a typo
+// fails in the manifest, not as a bare read error while the runtime starts.
+function readablePromptFile(filePath, label) {
+  let info;
+  try {
+    info = fs.statSync(filePath);
+  } catch (error) {
+    if (error?.code === 'ENOENT') throw new Error(`${label} does not exist`);
+    throw new Error(`${label} cannot be read`);
+  }
+  if (!info.isFile()) throw new Error(`${label} must be a regular file`);
+  try {
+    fs.accessSync(filePath, fs.constants.R_OK);
+  } catch {
+    throw new Error(`${label} cannot be read`);
+  }
+}
+
+// A Connector the operator supplies: an absolute command that speaks protocol
+// 0.2. Its id is listed in `connectors` like a built-in one.
+function manifestExternalConnectors(value, label, ignored) {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new Error(`${label} must be an array`);
+  const ids = new Set();
+  return value.map((entry, index) => {
+    const entryLabel = `${label}[${index}]`;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error(`${entryLabel} must be an object`);
+    ignoreUnknownFields(entry, ['id', 'command', 'args', 'prompt'], `${entryLabel}.`, ignored);
+    const id = manifestString(entry.id, `${entryLabel}.id`, { maxLength: 64 });
+    if (!EXTERNAL_CONNECTOR_ID.test(id)) throw new Error(`${entryLabel}.id is invalid`);
+    if (BUILTIN_CONNECTORS.includes(id)) throw new Error(`${entryLabel}.id must not reuse a built-in connector`);
+    if (RESERVED_CONNECTOR_IDS.includes(id)) throw new Error(`${entryLabel}.id is reserved`);
+    if (ids.has(id)) throw new Error(`${label} has two connectors called ${id}`);
+    ids.add(id);
+    const command = manifestAbsolutePath(entry.command, `${entryLabel}.command`);
+    let args = [];
+    if (entry.args !== undefined) {
+      if (!Array.isArray(entry.args) || entry.args.length > 16) throw new Error(`${entryLabel}.args is invalid`);
+      args = entry.args.map((arg, argIndex) => manifestString(arg, `${entryLabel}.args[${argIndex}]`, { maxLength: 256 }));
+    }
+    const prompt = entry.prompt == null ? null : manifestAbsolutePath(entry.prompt, `${entryLabel}.prompt`);
+    if (prompt !== null) readablePromptFile(prompt, `${entryLabel}.prompt`);
+    return Object.freeze({ id, command, args: Object.freeze(args), prompt });
+  });
+}
+
 function parseAgent(value, index, ignored) {
   const label = `agents[${index}]`;
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -271,6 +349,8 @@ function parseAgent(value, index, ignored) {
     && (!Number.isSafeInteger(value.fallbackReturnAfterMs) || value.fallbackReturnAfterMs < 0 || value.fallbackReturnAfterMs > 86_400_000)) {
     throw new Error(`${label}.fallbackReturnAfterMs must be an integer between 0 and 86400000`);
   }
+  const externalConnectors = manifestExternalConnectors(value.externalConnectors, `${label}.externalConnectors`, ignored);
+  const externalIds = new Set(externalConnectors.map((item) => item.id));
   let connectors = null;
   if (value.connectors !== undefined) {
     if (!Array.isArray(value.connectors) || value.connectors.length === 0) {
@@ -280,20 +360,26 @@ function parseAgent(value, index, ignored) {
       manifestString(connector, `${label}.connectors[${connectorIndex}]`, { maxLength: 64 })
     )))];
     if (connectors.length !== value.connectors.length
-      || connectors.some((connector) => !['lark', 'weixin', 'email', 'telegram', 'slack', 'qq', 'onebot'].includes(connector))) {
-      throw new Error(`${label}.connectors must contain unique lark, weixin, email, telegram, slack, qq or onebot values`);
+      || connectors.some((connector) => !BUILTIN_CONNECTORS.includes(connector) && !externalIds.has(connector))) {
+      throw new Error(`${label}.connectors must contain unique built-in connectors or externalConnectors ids`);
     }
   }
   // The primary IM: where notices to the owner go. A mailbox is never one.
   const channel = value.channel === undefined
-    ? (connectors?.find((connector) => connector !== 'email') ?? 'lark')
+    ? (connectors?.find((connector) => connector !== 'email' && connector !== 'dingtalk') ?? 'lark')
     : manifestString(value.channel, `${label}.channel`);
-  if (!['lark', 'weixin', 'telegram', 'slack', 'qq', 'onebot'].includes(channel)) {
-    throw new Error(`${label}.channel must be lark, weixin, telegram, slack, qq or onebot`);
+  if (channel === 'dingtalk') {
+    throw new Error(`${label}.channel requires an owner-capable IM; add dingtalk to connectors as a secondary channel`);
+  }
+  if (!BUILTIN_CHANNELS.includes(channel) && !externalIds.has(channel)) {
+    throw new Error(`${label}.channel must be a built-in IM or an external connector`);
   }
   connectors ??= [channel];
   if (!connectors.includes(channel)) {
     throw new Error(`${label}.connectors must include ${label}.channel`);
+  }
+  if (externalConnectors.some((item) => !connectors.includes(item.id))) {
+    throw new Error(`${label}.externalConnectors is not listed in ${label}.connectors`);
   }
   const volcSessionId = optionalManifestString(value.volcSessionId, `${label}.volcSessionId`);
   const volcEnvironmentId = optionalManifestString(
@@ -320,6 +406,9 @@ function parseAgent(value, index, ignored) {
   }
   if (connectors.includes('weixin') && model === 'ark') {
     throw new Error(`${label} using the weixin connector cannot use the ark runtime`);
+  }
+  if (externalConnectors.length > 0 && model === 'ark') {
+    throw new Error(`${label} using an external connector cannot use the ark runtime`);
   }
   const emailAccounts = manifestEmailAccounts(value.emailAccounts, `${label}.emailAccounts`, ignored);
   if (connectors.includes('email') !== (emailAccounts.length > 0)) {
@@ -348,6 +437,17 @@ function parseAgent(value, index, ignored) {
     && (typeof value.larkOwnerOpenId !== 'string' || !/^ou_[A-Za-z0-9_-]+$/.test(value.larkOwnerOpenId))) {
     throw new Error(`${label}.larkOwnerOpenId must be a Feishu/Lark open_id (ou_...)`);
   }
+  // The two voice-message trade-offs a deployment can pick (see
+  // agent/lark-message-formats.md): how a voice bubble gets its length, and
+  // what happens to audio that cannot be turned into one.
+  for (const key of ['larkVoiceExactDuration', 'larkVoiceFileFallback']) {
+    if (!connectors.includes('lark') && value[key] !== undefined) {
+      throw new Error(`${label}.${key} is only used by the lark connector`);
+    }
+    if (value[key] !== undefined && typeof value[key] !== 'boolean') {
+      throw new Error(`${label}.${key} must be a boolean`);
+    }
+  }
   if (value.ovAutoRecall !== undefined && typeof value.ovAutoRecall !== 'boolean') {
     throw new Error(`${label}.ovAutoRecall must be a boolean`);
   }
@@ -355,14 +455,8 @@ function parseAgent(value, index, ignored) {
     || !(SOUL_URI.test(value.soulUri) || path.isAbsolute(value.soulUri)))) {
     throw new Error(`${label}.soulUri must be a viking:// address or an absolute file path`);
   }
-  if (value.explicitSilence !== undefined && typeof value.explicitSilence !== 'boolean') {
-    throw new Error(`${label}.explicitSilence must be a boolean`);
-  }
-  if (value.naturalWriting !== undefined && typeof value.naturalWriting !== 'boolean') {
-    throw new Error(`${label}.naturalWriting must be a boolean`);
-  }
-  if (value.stagedReplies !== undefined && typeof value.stagedReplies !== 'boolean') {
-    throw new Error(`${label}.stagedReplies must be a boolean`);
+  if (value.groupAddressedOnly !== undefined && typeof value.groupAddressedOnly !== 'boolean') {
+    throw new Error(`${label}.groupAddressedOnly must be a boolean`);
   }
   if (value.scheduler !== undefined && !SCHEDULERS.includes(value.scheduler)) {
     throw new Error(`${label}.scheduler must be ${SCHEDULERS.join(' or ')}`);
@@ -401,9 +495,12 @@ function parseAgent(value, index, ignored) {
     displayName: manifestString(value.displayName, `${label}.displayName`, { maxLength: 40 }),
     channel,
     connectors: Object.freeze(connectors),
+    externalConnectors: Object.freeze(externalConnectors),
     profile: connectors.includes('lark') ? manifestString(value.profile, `${label}.profile`) : null,
     larkMessageAccess: connectors.includes('lark') ? value.larkMessageAccess ?? 'owner' : null,
     larkOwnerOpenId: connectors.includes('lark') ? value.larkOwnerOpenId ?? null : null,
+    larkVoiceExactDuration: connectors.includes('lark') ? value.larkVoiceExactDuration ?? false : null,
+    larkVoiceFileFallback: connectors.includes('lark') ? value.larkVoiceFileFallback ?? false : null,
     port: value.port,
     dataDir: manifestAbsolutePath(value.dataDir, `${label}.dataDir`),
     tempDir: value.tempDir == null ? null : manifestAbsolutePath(value.tempDir, `${label}.tempDir`),
@@ -411,12 +508,10 @@ function parseAgent(value, index, ignored) {
     ovConfig: manifestAbsolutePath(value.ovConfig, `${label}.ovConfig`),
     ovAutoRecall: value.ovAutoRecall ?? false,
     soulUri: value.soulUri ?? null,
-    // On by default, except on Ark (no Core tools, so no stay_silent); an
-    // explicit false opts out.
-    explicitSilence: value.explicitSilence ?? model !== 'ark',
-    stagedReplies: value.stagedReplies ?? false,
-    scheduler: value.scheduler ?? 'legacy',
-    naturalWriting: value.naturalWriting ?? true,
+    scheduler: value.scheduler ?? (model === 'ark' ? 'legacy' : 'workers'),
+    // In groups, speak only when addressed, whatever the Role says. Setup turns
+    // it on for a new instance; a manifest without it keeps the Role's rules.
+    groupAddressedOnly: value.groupAddressedOnly ?? false,
     model,
     primaryRuntime: value.primaryRuntime ?? null,
     fallbackRuntime: value.fallbackRuntime ?? null,
@@ -503,6 +598,30 @@ function assertIsolatedAgentStorage(agents) {
   }
 }
 
+const WEB_HOSTS = new Set(['127.0.0.1', '0.0.0.0', '::']);
+
+function parseWebSettings(value, ignored) {
+  if (value === undefined || value === null) return Object.freeze({ host: '127.0.0.1' });
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('deployment manifest web must be an object');
+  }
+  ignoreUnknownFields(value, WEB_FIELDS, 'web.', ignored);
+  const host = value.host === undefined ? '127.0.0.1' : manifestString(value.host, 'deployment manifest web.host', { maxLength: 253 });
+  // Each of these also answers on 127.0.0.1, where the CLI and updater probe /ready.
+  if (!WEB_HOSTS.has(host)) {
+    throw new Error('deployment manifest web.host must be 127.0.0.1, 0.0.0.0 or ::');
+  }
+  return Object.freeze({ host });
+}
+
+// The Web's API key lives in secrets.env; empty overrides any key in pm2's own environment.
+function webProcessEnv(deployment, sourceEnv = process.env) {
+  return {
+    OV_SUPERAGENT_WEB_HOST: deployment.web.host,
+    OV_SUPERAGENT_WEB_API_KEY: loadSecretsFile(sourceEnv, ['OV_SUPERAGENT_WEB_API_KEY']).OV_SUPERAGENT_WEB_API_KEY || '',
+  };
+}
+
 function loadDeploymentManifest(env) {
   env = env ?? process.env;
   const manifestPath = resolveDeploymentManifestPath(env);
@@ -532,6 +651,7 @@ function loadDeploymentManifest(env) {
   }
   const defaultInstance = manifestString(value.defaultInstance, 'deployment manifest defaultInstance');
   const daemonEnv = parseDaemonEnv(value.env, ignored);
+  const web = parseWebSettings(value.web, ignored);
   const agents = value.agents.map((agent, index) => parseAgent(agent, index, ignored));
   assertUniqueAgentFields(agents);
   assertIsolatedAgentStorage(agents);
@@ -540,6 +660,7 @@ function loadDeploymentManifest(env) {
     defaultInstance,
     env: daemonEnv,
     agents: Object.freeze(agents),
+    web,
     manifestPath,
     // Paths such as `env.OV_SUPERAGENT_OLD_SETTING` or `agents[0].oldField`, for a warning.
     ignoredFields: Object.freeze(ignored),
@@ -592,6 +713,8 @@ function selectDeploymentAgent(deployment, id = deployment.defaultInstance) {
 // directory, shared by every process of the OS user, so even an inert plugin
 // gets its own directories under the instance's data directory.
 function openVikingAgentEnv(agent) {
+  // The OpenViking plugin state is local to the daemon that runs it, not a
+  // directory named by the manifest: join it with the host's rules.
   const state = path.join(agent.dataDir, 'openviking');
   return {
     OPENVIKING_CLI_CONFIG_FILE: agent.ovConfig,
@@ -644,12 +767,18 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   // Set or removed, so another instance's owner never leaks in.
   if (agent.larkOwnerOpenId) env.OV_SUPERAGENT_LARK_OWNER_OPEN_ID = agent.larkOwnerOpenId;
   else delete env.OV_SUPERAGENT_LARK_OWNER_OPEN_ID;
+  // Always set, so neither the shell nor another instance's value leaks in.
+  if (agent.profile) {
+    env.OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION = agent.larkVoiceExactDuration ? 'true' : 'false';
+    env.OV_SUPERAGENT_LARK_VOICE_FILE_FALLBACK = agent.larkVoiceFileFallback ? 'true' : 'false';
+  } else {
+    delete env.OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION;
+    delete env.OV_SUPERAGENT_LARK_VOICE_FILE_FALLBACK;
+  }
   Object.assign(env, openVikingAgentEnv(agent));
   // Always set, so neither the shell nor another instance's value leaks in.
   env.OV_SUPERAGENT_OV_AUTO_RECALL = agent.ovAutoRecall ? 'true' : 'false';
-  env.OV_SUPERAGENT_EXPLICIT_SILENCE = agent.explicitSilence ? 'true' : 'false';
-  env.OV_SUPERAGENT_NATURAL_WRITING = agent.naturalWriting ? 'true' : 'false';
-  env.OV_SUPERAGENT_STAGED_REPLIES = agent.stagedReplies ? 'true' : 'false';
+  env.OV_SUPERAGENT_GROUP_ADDRESSED_ONLY = agent.groupAddressedOnly ? 'true' : 'false';
   env.OV_SUPERAGENT_SCHEDULER = agent.scheduler;
   env.OV_SUPERAGENT_MEETING_NOTES = agent.meetingNotes ? 'true' : 'false';
   env.OV_SUPERAGENT_DSH_HOME_MODE = agent.dshHomeMode;
@@ -659,6 +788,9 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   delete env.OV_SUPERAGENT_ROLE;
   env.OV_SUPERAGENT_CHANNEL = agent.channel;
   env.OV_SUPERAGENT_CONNECTORS_JSON = JSON.stringify(agent.connectors);
+  if (agent.externalConnectors.length > 0) {
+    env.OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON = JSON.stringify(agent.externalConnectors);
+  } else delete env.OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON;
   if (agent.emailAccounts.length > 0) env.OV_SUPERAGENT_EMAIL_ACCOUNTS_JSON = JSON.stringify(agent.emailAccounts);
   else delete env.OV_SUPERAGENT_EMAIL_ACCOUNTS_JSON;
   if (agent.volcSessionId) {
@@ -694,6 +826,8 @@ module.exports = {
   DAEMON_SHELL_ENV_FIELDS,
   DEPLOYMENT_MANIFEST_MAX_BYTES,
   TOP_LEVEL_FIELDS,
+  parseWebSettings,
+  webProcessEnv,
   applyDeploymentAgentEnv,
   applyDeploymentDaemonEnv,
   deploymentDaemonEnvOverrides,

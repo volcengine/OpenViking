@@ -7,14 +7,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn as nodeSpawn } from './platform/index.mjs';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { cognitionHistoryPrefix, CognitionLimitError } from './cognition.mjs';
 import { safeError as safe } from './logger.mjs';
 import { activityPayload } from './activity.mjs';
 import { sanitizeAgentChildEnv, terminateProcessTree } from './process-utils.mjs';
 import { agentCliCommands } from './agent-clis.mjs';
 import { agentToolEnv, agentToolServer } from './actions/api.mjs';
-import { assembleConversationPolicy } from './conversation-policy.mjs';
+import { assembleConversationPolicy, policyHashOf } from './conversation-policy.mjs';
 import { deliveryItem, receiptIds, withReceiptIds, withTurnNotice } from './runtime-input.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { prepareOpencodeConfigHome } from './ov-isolation.mjs';
@@ -107,7 +107,7 @@ export class OpencodeAgent {
     this.syncedThroughSeq = options.syncedThroughSeq ?? 0;
     this.deliveredThroughSeq = this.syncedThroughSeq;
 
-    this.systemPrompt = assembleConversationPolicy(config);
+    this.systemPrompt = assembleConversationPolicy(config, { logger });
     this.model = options.model
       ?? store.getSetting?.(this.modelSettingKey)
       ?? options.initialModel
@@ -129,6 +129,10 @@ export class OpencodeAgent {
     this.cancelledOwner = null;
     this.activeItems = [];
     this.activeOwner = null;
+    // The session/prompt whose settle ends the active turn (_sendPrompt).
+    this.decidingPrompt = null;
+    // Token counts for the turn_completed row; OpenCode reports none.
+    this.turnUsage = null;
     this.queue = [];
     this.stdoutBuffer = '';
     this.stderrBuffer = '';
@@ -159,10 +163,7 @@ export class OpencodeAgent {
   get resolvedModel() { return this.model || this.sessionModel || ''; }
 
   get policyHash() {
-    return createHash('sha256')
-      .update(this.systemPrompt).update('\0')
-      .update(this.config.workspace).update('\0')
-      .update(this.policyVersion).digest('hex');
+    return policyHashOf(this.systemPrompt, this.config.workspace, this.policyVersion);
   }
 
   get state() {
@@ -640,6 +641,7 @@ export class OpencodeAgent {
     this.modelStartedAtMs = this.turnStartedAtMs;
     this.turnError = null;
     this.turnAcknowledged = false;
+    this.turnUsage = null;
     const hadPrefix = this.needsHistoryPrefix;
     this.needsHistoryPrefix = false;
     this.deliveredThroughSeq = Math.max(this.deliveredThroughSeq, prepared.deliveredThroughSeq);
@@ -654,37 +656,50 @@ export class OpencodeAgent {
         inboundSeqs: prepared.seqs,
       },
     });
-    // session/prompt resolves when the turn ends (stopReason end_turn on
-    // success); a process/error rejection fails the active turn. A turn has no
-    // deadline: a non-finite timeout arms no timer (a huge finite one would
-    // overflow setTimeout and fire after 1 ms).
+    this._sendPrompt(owner, prepared.body, { hadPrefix });
+  }
+
+  // session/prompt resolves when the turn ends (stopReason end_turn on
+  // success); a process/error rejection fails the active turn. A turn has no
+  // deadline: a non-finite timeout arms no timer (a huge finite one would
+  // overflow setTimeout and fire after 1 ms). decidingPrompt decides the turn:
+  // OpenCode sends one prompt per turn; agy.mjs moves it to each steer, and
+  // back if agy refuses one.
+  _sendPrompt(owner, body, fields = {}) {
+    const prompt = { owner, ...fields };
+    this.decidingPrompt = prompt;
     this._request('session/prompt', {
       sessionId: this.sessionId,
-      prompt: [{ type: 'text', text: prepared.body }],
+      prompt: [{ type: 'text', text: body }],
     }, Infinity).then(
-      (result) => {
-        if (this.activeOwner !== owner) return;
-        // ACP stop reasons: end_turn, max_tokens, max_turn_requests, refusal,
-        // cancelled. Only end_turn is a normal finish. OpenCode answers end_turn
-        // to a cancel that lands while it is retrying a provider error.
-        const stopReason = this.cancelledOwner === owner ? 'cancelled' : result?.stopReason;
-        const failed = stopReason && stopReason !== 'end_turn'
-          ? new Error(`${this.runtimeLabel} turn ended: ${stopReason}`)
-          : this._turnEndError();
-        this._completeTurn(failed);
-      },
-      (error) => {
-        if (this.activeOwner !== owner) return;
-        // Only a prompt the agent turned away left the transcript untouched:
-        // keep its catch-up and do not advance the watermark. Any other error
-        // came after the input was accepted, and the catch-up is already there.
-        if (!this.turnAcknowledged && this._promptRefused(error)) {
-          if (hadPrefix) this.needsHistoryPrefix = true;
-          this.deliveredThroughSeq = this.syncedThroughSeq;
-        }
-        this._completeTurn(error);
-      },
+      (result) => this._promptSettled(prompt, { ok: true, result }),
+      (error) => this._promptSettled(prompt, { ok: false, error }),
     );
+    return prompt;
+  }
+
+  _promptSettled(prompt, { ok, result, error }) {
+    const { owner } = prompt;
+    if (this.activeOwner !== owner || this.decidingPrompt !== prompt) return;
+    if (!ok) {
+      // Only a prompt the agent turned away left the transcript untouched:
+      // keep its catch-up and do not advance the watermark. Any other error
+      // came after the input was accepted, and the catch-up is already there.
+      if (!this.turnAcknowledged && this._promptRefused(error)) {
+        if (prompt.hadPrefix) this.needsHistoryPrefix = true;
+        this.deliveredThroughSeq = this.syncedThroughSeq;
+      }
+      this._completeTurn(error);
+      return;
+    }
+    // ACP stop reasons: end_turn, max_tokens, max_turn_requests, refusal,
+    // cancelled. Only end_turn is a normal finish. OpenCode answers end_turn
+    // to a cancel that lands while it is retrying a provider error.
+    const stopReason = this.cancelledOwner === owner ? 'cancelled' : result?.stopReason;
+    const failed = stopReason && stopReason !== 'end_turn'
+      ? new Error(`${this.runtimeLabel} turn ended: ${stopReason}`)
+      : this._turnEndError();
+    this._completeTurn(failed);
   }
 
   // A failure the runtime reports under a normal end_turn. OpenCode has none.
@@ -938,6 +953,7 @@ export class OpencodeAgent {
     const owner = this.activeOwner;
     this._acceptJournal(owner, this.deliveredThroughSeq);
     this.activeOwner = null;
+    this.decidingPrompt = null;
     this.turnActive = false;
     this.turnStartedAtMs = null;
     this.modelWorking = false;
@@ -952,8 +968,10 @@ export class OpencodeAgent {
         runtime: this.runtime,
         inboundSeqs: seqs,
         ...(turnStartedAtMs ? { durationMs: Date.now() - turnStartedAtMs } : {}),
+        ...(this.turnUsage ?? {}),
       },
     });
+    this.turnUsage = null;
     if (error && this.onTurnFailed) {
       try {
         this.onTurnFailed(withReceiptIds({ inboundSeqs: seqs, error: safe(error) }, receipts));
@@ -1071,6 +1089,7 @@ export class OpencodeAgent {
     const acceptanceUnknown = wasActive && this.sessionInitialized;
     const items = this.activeItems.splice(0);
     this.activeOwner = null;
+    this.decidingPrompt = null;
     this.turnActive = false;
     if (this.settingsUpdate) this.settingsUpdate = null;
     this.turnStartedAtMs = null;
@@ -1254,10 +1273,12 @@ export class OpencodeAgent {
     const receipts = receiptIds(this.activeItems);
     this.activeItems.splice(0);
     this.activeOwner = null;
+    this.decidingPrompt = null;
     this.turnActive = false;
     this.turnStartedAtMs = null;
     this.modelWorking = false;
     this.modelStartedAtMs = null;
+    this.turnUsage = null;
     if ((inboundSeqs.length > 0 || receipts.length > 0) && this.onTurnAbandoned) {
       try {
         this.onTurnAbandoned(withReceiptIds({ inboundSeqs }, receipts));
@@ -1342,6 +1363,7 @@ export class OpencodeAgent {
     }
     const items = this.activeItems.splice(0);
     this.activeOwner = null;
+    this.decidingPrompt = null;
     const midTurn = this.turnActive;
     this.turnActive = false;
     if (items.length > 0) this._failItems(items, new Error(`${this.runtimeLabel} stopped during an active turn`));

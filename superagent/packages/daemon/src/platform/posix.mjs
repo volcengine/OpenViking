@@ -8,7 +8,7 @@ export const processOptions = Object.freeze({});
 export function normalizeEnvironment(env = process.env) { return env; }
 export function executableInvocation(command, args) { return { command, args }; }
 export function isNamedPipe() { return false; }
-export function localSocketPath(directory, name = 'actions') { return path.join(directory, `${name}.sock`); }
+export function localSocketPath(directory, name = 'actions') { return path.posix.join(directory, `${name}.sock`); }
 export function homeDir(env = process.env) { return env.HOME; }
 export function binName(name) { return name; }
 export function expandHome(value, home) { return value === '~' ? home : value.replace(/^~(?=\/)/, home); }
@@ -72,6 +72,8 @@ export const loginService = process.platform === 'darwin' ? 'launchd' : 'systemd
 export const systemEnvironmentKeys = Object.freeze([]);
 export const hostPlatformId = `${process.platform}-${process.arch}`;
 export const environmentCaseSensitive = true;
+// The `type` fs.symlink takes for a link to a directory. POSIX ignores it.
+export const directoryLinkType = 'dir';
 
 // Native command tool used by the managed Durable runtime.
 export const codingShell = 'bash';

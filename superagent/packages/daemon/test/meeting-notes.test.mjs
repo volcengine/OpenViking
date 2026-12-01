@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { removeTempDir } from './safe-rm.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -48,10 +49,12 @@ const TRANSCRIPT = '# 文字记录：飞书接入评审 2026年10月23日\n\n> �
 // A lark-cli that answers what the note sync asks, as scripted per test (and
 // changed by it as it goes): `search` the meetings each scan lists, `notes`
 // each meeting's note (none for one without), `ended` when each ended (unix
-// seconds; by default long ago), and `fail` a refusal, as lark-cli prints it
-// on stderr, for the commands that contain a key.
-function lark({ note = {}, documents = {}, search = [[MEETING]], notes = { [MEETING]: NOTE }, ended = {}, fail = {} } = {}) {
-  const script = { note, documents, search, notes, ended, fail };
+// seconds; by default long ago), `began` when each began (unix seconds), and
+// `fail` a refusal, as lark-cli prints it on stderr, for the commands that
+// contain a key. A meeting given `began` is listed as Lark lists it: only by a
+// search whose window holds its beginning, and only once it has ended.
+function lark({ note = {}, documents = {}, search = [[MEETING]], notes = { [MEETING]: NOTE }, ended = {}, began = {}, fail = {} } = {}) {
+  const script = { note, documents, search, notes, ended, began, fail };
   const calls = [];
   let searches = 0;
   const ok = (data) => ({ code: 0, timedOut: false, stdout: JSON.stringify({ ok: true, data }), stderr: '' });
@@ -86,7 +89,11 @@ function lark({ note = {}, documents = {}, search = [[MEETING]], notes = { [MEET
         return ok({ document: { content, revision_id: token === 'docNote' ? 4 : 3 } });
       }
       if (command.startsWith('vc +search')) {
-        const items = script.search[Math.min(searches, script.search.length - 1)];
+        const from = Date.parse(args[args.indexOf('--start') + 1]);
+        const to = Date.parse(args[args.indexOf('--end') + 1]);
+        const listed = (id) => script.began[id] === undefined || (from <= script.began[id] * 1000 && script.began[id] * 1000 <= to
+          && (script.ended[id] === undefined || script.ended[id] * 1000 <= to));
+        const items = script.search[Math.min(searches, script.search.length - 1)].filter(listed);
         searches += 1;
         return ok({ items: items.map((id) => ({ id })), has_more: false });
       }
@@ -100,7 +107,7 @@ function lark({ note = {}, documents = {}, search = [[MEETING]], notes = { [MEET
 
 async function sync(t, { script = {} } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'meeting-notes-'));
-  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  t.after(() => removeTempDir(dataDir));
   const ov = await fakeOV(t);
   const cli = lark(script);
   const log = recorder();
@@ -118,7 +125,11 @@ async function sync(t, { script = {} } = {}) {
     notes.repeat();
     await notes.running;
   };
-  return { notes, cli, log, clock, ov, dataDir, scan, row: (id = MEETING) => new MeetingNoteState(dataDir).meeting(id) };
+  const row = (id = MEETING) => {
+    const state = new MeetingNoteState(dataDir);
+    try { return state.meeting(id); } finally { state.close(); }
+  };
+  return { notes, cli, log, clock, ov, dataDir, scan, row };
 }
 
 describe('meeting notes in OpenViking', () => {
@@ -226,13 +237,37 @@ describe('meeting notes in OpenViking', () => {
     assert.deepEqual([cli.asked(MEETING), cli.asked(OTHER)], asked, 'a settled meeting is not asked again');
   });
 
-  it('the next scan starts six hours before the last one ended', async (t) => {
+  it('the next scan starts a day before the last one ended', async (t) => {
     const { notes, cli, scan } = await sync(t);
     notes.start();
     await notes.running;
     await scan(15 * MINUTE);
-    assert.equal(cli.searches()[1][cli.searches()[1].indexOf('--start') + 1], new Date(NOW - 6 * HOUR).toISOString());
+    assert.equal(cli.searches()[1][cli.searches()[1].indexOf('--start') + 1], new Date(NOW - 24 * HOUR).toISOString());
     assert.equal(cli.asked(MEETING), 1, 'its meeting stored, it is not asked again');
+  });
+
+  it('finds a meeting from a stop long enough that the window has to reach back over the stop', async (t) => {
+    const startedAt = NOW + HOUR;
+    const { notes, scan, row } = await sync(t, { script: {
+      began: { [MEETING]: startedAt / 1000 }, ended: { [MEETING]: (startedAt + 3 * HOUR) / 1000 },
+    } });
+    notes.start();
+    await notes.running;
+    assert.equal(row(), null, 'it began after the first scan');
+    await scan(40 * HOUR);
+    assert.equal(row()?.status, 'stored', 'the window reaches back over the stop to its beginning');
+  });
+
+  it('finds a meeting longer than six hours that a scan saw still running, once it ends', async (t) => {
+    const startedAt = NOW - 20 * HOUR;
+    const { notes, scan, row } = await sync(t, { script: {
+      began: { [MEETING]: startedAt / 1000 }, ended: { [MEETING]: (NOW + 5 * MINUTE) / 1000 },
+    } });
+    notes.start();
+    await notes.running;
+    assert.equal(row(), null, 'still running at the first scan, so not listed yet');
+    await scan(15 * MINUTE);
+    assert.equal(row()?.status, 'stored', 'the window reaches back past its beginning');
   });
 
   it('a meeting that cannot be read is asked again next time; a scan that can read none fails and says why', async (t) => {
@@ -313,7 +348,7 @@ describe('meeting notes in OpenViking', () => {
 describe('Connector worker logs', () => {
   it('go on in the daemon log; anything that is not a log record stays in the crash tail', async (t) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-logs-'));
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    t.after(() => removeTempDir(dir));
     const worker = path.join(dir, 'worker.mjs');
     fs.writeFileSync(worker, `
       process.stderr.write(JSON.stringify({ time: 'x', level: 'info', message: 'meeting_note_stored', connector: 'lark', note: 'ref' }) + '\\n');

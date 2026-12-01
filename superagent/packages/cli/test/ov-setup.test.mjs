@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { supportsFileModes } from '../../daemon/src/platform/index.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -330,7 +331,7 @@ test('choosing a new user on the current admin connection writes a new config an
   assert.deepEqual(registrations, [{ url: `${remote}/api/v1/admin/accounts/team/users`,
     body: { user_id: 'boss.fresh', role: 'user' }, key: 'admin-key' }]);
   assert.deepEqual(JSON.parse(fs.readFileSync(prepared, 'utf8')), { url: remote, api_key: 'new-key', user: 'boss.fresh' });
-  assert.equal(fs.statSync(prepared).mode & 0o777, 0o600);
+  if (supportsFileModes) assert.equal(fs.statSync(prepared).mode & 0o777, 0o600);
   assert.deepEqual([...pending], [prepared]);
   assert.equal(fs.readFileSync(current, 'utf8'), original);
   // Keeping the existing key still reuses the connection without registration.
@@ -364,7 +365,7 @@ test('a typed connection is kept privately for the next instance; a file new ins
     url: remote, api_key: 'test-secret', account: 'team', user: 'owner', actor_peer_id: 'primary', agent_id: 'old',
   } }, h.options);
   assert.equal(saved, savedOVConfigPath(h.home));
-  assert.equal(fs.statSync(saved).mode & 0o777, 0o600);
+  if (supportsFileModes) assert.equal(fs.statSync(saved).mode & 0o777, 0o600);
   assert.deepEqual(JSON.parse(fs.readFileSync(saved, 'utf8')), { url: remote, api_key: 'test-secret', account: 'team', user: 'owner' });
   const detected = await detectOpenViking({ env: h.options.env, homeDir: h.home, fetchImpl: fetchOV() });
   assert.equal(detected.configPath, saved);
@@ -382,7 +383,7 @@ test('setup reads and seeds the soul in OpenViking with the instance identity; a
   const h = fixture(t, []);
   const configPath = path.join(h.home, 'instance.json');
   fs.writeFileSync(configPath, JSON.stringify({ url: remote, api_key: 'test-secret', user: 'bot' }));
-  const uri = 'viking://~/memories/soul.md';
+  const uri = 'viking://~/SOUL.md';
   const calls = [];
   const answers = [];
   const fetchImpl = async (url, init) => {
@@ -401,10 +402,11 @@ test('setup reads and seeds the soul in OpenViking with the instance identity; a
   await assert.rejects(() => readOVSoul({ configPath, uri, fetchImpl }), /HTTP 500/);
 
   // An older release refuses replace on a missing file: create makes it then.
+  // Neither waits for indexing, which at the user root outlasts the timeout.
   answers.push([404, { status: 'error' }], [200, { status: 'ok', result: {} }]);
   assert.equal(await writeOVSoul({ configPath, uri, content: 'seed', fetchImpl }), uri);
   assert.deepEqual(calls.slice(-2).map(({ url, init }) => [url, JSON.parse(init.body)]), [
-    [`${remote}/api/v1/content/write`, { uri, content: 'seed', mode: 'replace', wait: true }],
-    [`${remote}/api/v1/content/write`, { uri, content: 'seed', mode: 'create', wait: true }],
+    [`${remote}/api/v1/content/write`, { uri, content: 'seed', mode: 'replace', wait: false }],
+    [`${remote}/api/v1/content/write`, { uri, content: 'seed', mode: 'create', wait: false }],
   ]);
 });

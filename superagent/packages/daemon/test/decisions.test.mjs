@@ -3,16 +3,15 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { DecisionPolicy, warnIfSilenceInert, warnIfStagedRepliesInert } from '../src/decisions.mjs';
+import { DecisionPolicy } from '../src/decisions.mjs';
 import { Harness } from '../src/harness.mjs';
-import { RUNTIME_IDS, getRuntimeDefinition } from '../src/runtime-catalog.mjs';
 import { Store } from '../src/store.mjs';
 import { chatEvent, mailEvent } from './event-fixture.mjs';
 
 const quiet = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
 
 // A real Store and Harness; the runtime only records what it is handed.
-function setup(t, { runtime = 'codex', explicitSilence = true, decisionReminderLimit = 3, notifyFailure = null } = {}) {
+function setup(t, { runtime = 'codex', decisionReminderLimit = 3, notifyFailure = null } = {}) {
   const store = new Store(':memory:', quiet);
   store.initializeCognition(runtime, 'token');
   const submitted = [];
@@ -30,7 +29,6 @@ function setup(t, { runtime = 'codex', explicitSilence = true, decisionReminderL
     store, harness,
     logger: { ...quiet, info: (message, fields) => logs.push({ message, ...fields }) },
     recordActivity: (kind, fields) => activities.push({ kind, ...fields }),
-    explicitSilence,
     decisionReminderLimit,
     notifyFailure,
     isStopping: () => state.stopping,
@@ -180,49 +178,6 @@ describe('turn-end decision settlement', () => {
   });
 });
 
-describe('explicit silence on a runtime without core agent tools', () => {
-  const capture = () => {
-    const warnings = [];
-    return { warnings, logger: { ...quiet, warn: (message, fields) => warnings.push({ message, ...fields }) } };
-  };
-
-  it('warns once per call that explicit silence is not applied, naming the runtime', () => {
-    const { warnings, logger } = capture();
-    assert.equal(warnIfSilenceInert({ explicitSilence: true }, 'volc', logger), true);
-    assert.equal(warnings.length, 1);
-    assert.equal(warnings[0].message, 'explicit_silence_not_applied');
-    assert.equal(warnings[0].runtime, 'volc');
-    assert.match(warnings[0].reason, /explicit silence is not applied for this runtime/);
-  });
-
-  it('stays quiet on every runtime that has core agent tools', () => {
-    const { warnings, logger } = capture();
-    for (const id of RUNTIME_IDS.filter((runtime) => getRuntimeDefinition(runtime).capabilities.agentTools === 'core')) {
-      assert.equal(warnIfSilenceInert({ explicitSilence: true }, id, logger), false, id);
-    }
-    assert.deepEqual(warnings, []);
-  });
-
-  it('says the same of staged replies, which only the Core-tool runtimes deliver', () => {
-    const { warnings, logger } = capture();
-    assert.equal(warnIfStagedRepliesInert({ stagedReplies: true }, 'volc', logger), true);
-    assert.deepEqual(warnings.map(({ message, runtime }) => [message, runtime]), [['staged_replies_not_applied', 'volc']]);
-    assert.match(warnings[0].reason, /staged replies is not applied for this runtime/);
-    for (const id of RUNTIME_IDS) {
-      const core = getRuntimeDefinition(id).capabilities.agentTools === 'core';
-      assert.equal(warnIfStagedRepliesInert({ stagedReplies: true }, id, logger), !core, id);
-      assert.equal(warnIfStagedRepliesInert({ stagedReplies: false }, id, logger), false, id);
-    }
-  });
-
-  it('stays quiet when the switch is off, whatever the runtime', () => {
-    const { warnings, logger } = capture();
-    for (const id of RUNTIME_IDS) assert.equal(warnIfSilenceInert({ explicitSilence: false }, id, logger), false, id);
-    assert.equal(warnIfSilenceInert({}, 'volc', logger), false);
-    assert.deepEqual(warnings, []);
-  });
-});
-
 describe('loop-stopped turn recovery', () => {
   it('brings back once, with its seq, every input the stopped turn left undecided, then tells the sender', async (t) => {
     const notices = [];
@@ -253,8 +208,8 @@ describe('loop-stopped turn recovery', () => {
     assert.deepEqual(activities.at(-1).status, 'MISSING');
   });
 
-  it('brings a line back untagged on an instance without explicitSilence, where turn ends check nothing', async (t) => {
-    const { submitted, ingest, turn, stopped } = setup(t, { explicitSilence: false });
+  it('brings a line back untagged on Volc, which has no stay_silent and whose turn ends check nothing', async (t) => {
+    const { submitted, ingest, turn, stopped } = setup(t, { runtime: 'volc' });
     const row = ingest({ messageId: 'om_plain12345678', chatId: 'oc_plain1234567' });
     await turn([row.seq]);
     assert.deepEqual(submitted, [], 'no reminder after a normal turn');
@@ -262,5 +217,44 @@ describe('loop-stopped turn recovery', () => {
     assert.equal(submitted.length, 1);
     assert.equal(submitted[0].seq, row.seq);
     assert.doesNotMatch(submitted[0].text, /undecided=/);
+  });
+});
+
+describe('inputs a /runtime switch cut off', () => {
+  it('hands on every undecided one in order, untagged, and leaves the answered ones answered', async (t) => {
+    const { store, policy, submitted, ingest, silence } = setup(t);
+    const answered = ingest({ messageId: 'om_answered12345', chatId: 'oc_done12345678' });
+    silence(answered);
+    const first = ingest({ messageId: 'om_first12345678', chatId: 'oc_work12345678' });
+    const second = ingest({ messageId: 'om_second1234567', chatId: 'oc_work12345678' });
+    const mail = store.ingest(mailEvent({ uid: 11 })).inbound;
+
+    const plan = policy.resumeInterrupted({ inboundSeqs: [mail.seq, second.seq, answered.seq, first.seq, second.seq],
+      from: 'codex', to: 'pi' });
+    // Unlike a loop stop, the older line of a scope is shown too: the new
+    // session never saw it.
+    assert.deepEqual(plan.items.map((item) => item.seq), [first.seq, second.seq, mail.seq]);
+    assert.doesNotMatch(plan.items[0].text, /undecided=1/);
+    assert.equal(submitted.length, 0, 'the switch delivers them itself');
+    assert.match(plan.notice, /It sent nothing after the first of these inputs\.$/);
+  });
+
+  it('quotes what the stopped turn already sent, and not when the switch failed', async (t) => {
+    const { store, policy, ingest } = setup(t);
+    ingest({ messageId: 'om_before1234567', chatId: 'oc_work12345678' });
+    store.appendCognitionJournal({ kind: 'outbound', chatId: 'oc_work12345678', text: 'answered the earlier one' });
+    const cut = ingest({ messageId: 'om_cutoff1234567', chatId: 'oc_work12345678' });
+    store.appendCognitionJournal({ kind: 'outbound', chatId: 'oc_work12345678', text: 'on it, cloning the repo' });
+    store.appendCognitionJournal({ kind: 'outbound', status: 'PENDING', chatId: 'oc_work12345678', text: 'cloned' });
+
+    const lines = policy.resumeInterrupted({ inboundSeqs: [cut.seq], from: 'pi', to: 'codex' }).notice.split('\n');
+    assert.equal(lines[1], 'What it sent after the first of these inputs:');
+    assert.match(lines[2], /from=me\] on it, cloning the repo$/);
+    assert.match(lines[3], /from=me outcome=uncertain\] cloned$/);
+    assert.equal(lines.length, 5, 'nothing sent before the first input');
+    // The old runtime's own session has what it sent.
+    const failed = policy.resumeInterrupted({ inboundSeqs: [cut.seq], from: 'pi', to: 'codex', failed: true });
+    assert.match(failed.notice, /switch to codex failed, so you stay on pi/);
+    assert.doesNotMatch(failed.notice, /cloning/);
   });
 });

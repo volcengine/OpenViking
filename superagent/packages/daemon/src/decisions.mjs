@@ -3,33 +3,58 @@
 
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { opaqueRef, safeError } from './logger.mjs';
+import { formatCognitionJournalLine } from './cognition.mjs';
 
 // Reminder counts by seq in this process. A restart forgets them: the ledger
 // is durable, the reminders are best effort.
 const REMINDER_HISTORY_LIMIT = 10_000;
 // The failure notice for an input a loop-stopped turn held twice.
 const LOOP_STOPPED_ERROR = '模型反复做没有效果的调用，这一轮被 daemon 中止了';
+// What a switch notice quotes of the stopped turn's own deliveries.
+const SENT_LINES = 10;
+const SENT_CHARS = 300;
 
-// A switch that only means something to a runtime with Core agent tools
-// (explicitSilence: stay_silent and the turn-end check; stagedReplies: interim
-// messages). On the others it is inert, so say so once per runtime instead of
-// letting an operator believe it is on. Returns whether it warned.
-function warnIfInert(on, runtime, logger, message, what) {
-  if (!on) return false;
-  if (getRuntimeDefinition(runtime)?.capabilities.agentTools === 'core') return false;
-  logger.warn(message, {
-    runtime,
-    reason: `runtime has no core agent tools; ${what} is not applied for this runtime`,
-  });
-  return true;
+// What the turn a switch stopped had already sent: the outbound journal from
+// the first input it hands on. A fresh session's history ends before that
+// input (cognitionHistoryPrefix), so the next runtime sees these nowhere else.
+function sentSince(store, firstSeq) {
+  const epoch = store.getCognitionState().epoch;
+  const from = store.cognitionJournalSeqForInbound?.(firstSeq, epoch) ?? 0;
+  if (!from) return [];
+  return store.cognitionJournal(epoch, Number.MAX_SAFE_INTEGER, from)
+    .filter((row) => row.kind === 'outbound')
+    .map((row) => {
+      const line = formatCognitionJournalLine(row);
+      return line.length > SENT_CHARS ? `${line.slice(0, SENT_CHARS - 1)}…` : line;
+    });
 }
 
-export function warnIfSilenceInert(config, runtime, logger) {
-  return warnIfInert(config.explicitSilence, runtime, logger, 'explicit_silence_not_applied', 'explicit silence');
+// The daemon notice in front of the inputs a /runtime switch hands on.
+export function switchNotice({ from, to, failed = false, sent = [] }) {
+  if (failed) {
+    return `[daemon notice] A /runtime switch to ${to} failed, so you stay on ${from}. It stopped your previous turn;`
+      + ' the inputs that turn was working on are shown again below. Your session still has what you did:'
+      + ' go on from where you were, without sending again what you already sent.';
+  }
+  const shown = sent.slice(-SENT_LINES);
+  const lines = [
+    `[daemon notice] /runtime switched from ${from} to you while ${from} was working. Its turn was stopped before it finished,`
+      + ' and the inputs it was working on are shown again below. Its reasoning and tool results did not carry over.'
+      + ' Before redoing anything, check what it already did: files it may have changed and commands it may have run'
+      + ' (look at their current state), and what it sent.',
+  ];
+  if (shown.length === 0) lines.push('It sent nothing after the first of these inputs.');
+  else {
+    lines.push(`What it sent after the first of these inputs${sent.length > shown.length ? ` (last ${shown.length} of ${sent.length})` : ''}:`,
+      ...shown,
+      'Do not send these again; a line with outcome=uncertain may or may not have arrived.');
+  }
+  return lines.join('\n');
 }
 
-export function warnIfStagedRepliesInert(config, runtime, logger) {
-  return warnIfInert(config.stagedReplies, runtime, logger, 'staged_replies_not_applied', 'staged replies');
+// Whether the runtime has the Core agent tools, stay_silent among them.
+function coreTools(runtime) {
+  return getRuntimeDefinition(runtime)?.capabilities.agentTools === 'core';
 }
 
 // Whether an unsettled input needs a decision: every chat message on every IM
@@ -53,18 +78,19 @@ function expected(row) {
 // the freshness fence or counting as a new input. Later misses are recorded.
 export class DecisionPolicy {
   constructor({
-    store, harness, logger, recordActivity, explicitSilence = true, decisionReminderLimit = 3,
+    store, harness, logger, recordActivity, decisionReminderLimit = 3,
     notifyFailure = null, isStopping = () => false,
   }) {
-    Object.assign(this, { store, harness, logger, recordActivity, explicitSilence, decisionReminderLimit, notifyFailure, isStopping });
+    Object.assign(this, { store, harness, logger, recordActivity, decisionReminderLimit, notifyFailure, isStopping });
     this.nudged = new Map();
     this.recovered = new Set();
   }
 
   onTurnSucceeded({ inboundSeqs = [] } = {}) {
-    if (this.isStopping() || !this.explicitSilence) return;
+    if (this.isStopping()) return;
+    // Volc has no stay_silent, so its inputs never carry a decision.
     const runtime = this.store.getCognitionState().runtime;
-    if (getRuntimeDefinition(runtime)?.capabilities.agentTools !== 'core') return;
+    if (!coreTools(runtime)) return;
     try {
       this.settle({ inboundSeqs, runtime });
     } catch (error) {
@@ -161,12 +187,52 @@ export class DecisionPolicy {
         continue;
       }
       this.remember(row.seq, this.recovered);
-      this.harness.redeliverUndecided(row, { seq: row.seq, undecided: this.explicitSilence });
+      // undecided=1 only where the policy explains it: Volc's has no stay_silent.
+      this.harness.redeliverUndecided(row, { seq: row.seq, undecided: coreTools(runtime) });
       this.missing(row, 'NUDGED', runtime, 'loop_stopped');
       counts.redelivered += 1;
     }
     if (scopes.size > 0) this.logger.info('stopped_turn_settlement', counts);
     return counts;
+  }
+
+  // A /runtime switch stopped the turn that held these inputs
+  // (AgentRuntime._resumeCut). Each one still without a decision goes on, in
+  // order, in the runtime that stays (the new one, or the old one when the
+  // switch failed), behind a notice of what happened and what was already
+  // sent; an answered one stays answered. Unlike a loop stop, every one of
+  // them is shown: the new session never saw them, and its history ends
+  // before the first. Returns { items, notice }, or null when none is left.
+  resumeInterrupted({ inboundSeqs = [], from, to, failed = false } = {}) {
+    if (this.isStopping()) return null;
+    const rows = [];
+    let decided = 0;
+    for (const seq of new Set(inboundSeqs)) {
+      const row = this.store.inboundBySeq(seq);
+      if (row?.status !== 'DONE' || !row.scopeKey) continue;
+      if (this.store.coveringDecision(row.scopeKey, row.seq)) {
+        decided += 1;
+        continue;
+      }
+      rows.push(row);
+    }
+    rows.sort((a, b) => a.seq - b.seq);
+    this.logger.info('switch_interrupted_settlement', { decided, resumed: rows.length, failed });
+    if (rows.length === 0) return null;
+    const last = rows.at(-1);
+    this.recordActivity('agent.switch_resumed', {
+      summary: failed
+        ? `切换到 ${to} 失败，被打断的 ${rows.length} 条输入交回 ${from} 继续处理`
+        : `${from} 切换到 ${to}，被打断的 ${rows.length} 条输入交给 ${to} 继续处理`,
+      status: failed ? 'RESUMED_ON_PREVIOUS' : 'RESUMED',
+      conversationKey: last.conversationKey,
+      inboundSeq: last.seq,
+      metadata: { from, to, inboundSeqs: rows.map((row) => row.seq), decided },
+    });
+    return {
+      items: rows.map((row) => this.harness.redelivery(row, { seq: row.seq, undecided: false }).item),
+      notice: switchNotice({ from, to, failed, sent: failed ? [] : sentSince(this.store, rows[0].seq) }),
+    };
   }
 
   missing(row, status, runtime, reason = null) {

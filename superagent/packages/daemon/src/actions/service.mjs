@@ -3,7 +3,7 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { conversationKeyFor, eventIdentity, normalizeEvent } from '../event.mjs';
-import { registerCard } from '../card-messages.mjs';
+import { editCard, registerCard } from '../card-messages.mjs';
 import {
   cancelApproval, claimApproval, createApproval, editApproval, finishApproval, getApproval, supersedeApprovals,
 } from '../approvals.mjs';
@@ -14,7 +14,7 @@ import { OVUnavailableError } from '../ov-connection.mjs';
 import { OVSessionClient, withoutWorkingMemory } from '../ov-session-context.mjs';
 import { OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
-import { BOT_SENDERS, isoMinute, readMetadataTag, senderLabel } from '../runtime-input.mjs';
+import { BOT_SENDERS, isoMinute, metadataTag, oneLine, readMetadataTag, senderLabel } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
 import { TimerSchedule } from '../timers.mjs';
 import {
@@ -24,6 +24,7 @@ import {
 import { resolveContent } from './content.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
 import { TOOLS, publicTool, toolDefinition, validateInput } from './tools.mjs';
+import { RouterToolBudget } from '../router-tool-budget.mjs';
 
 const NO_ACTION = 'No action was taken.';
 // Replies to bot messages in one chat/thread with no person writing there,
@@ -33,6 +34,10 @@ const BOT_REPLY_FUSE = 20;
 // stay_silent, send or timer) before the daemon ends that turn. One repeat is
 // a harmless retry; this many is a model that cannot stop.
 const LOOP_BREAK_AFTER = 3;
+// A refusal quotes the last inputs there, each clipped: enough to reconsider
+// on, and all of it within the 2,000 characters the action API returns.
+const QUOTE_INPUTS = 5;
+const QUOTE_CHARS = 200;
 
 const HANDLERS = {
   send_message: 'sendMessage',
@@ -77,7 +82,7 @@ const HANDLERS = {
 // tools and reads. Never a delivery, a decision, a timer or a memory write:
 // the router is the only outlet.
 const WORKER_TOOLS = new Set([
-  'task_check', 'task_report', 'task_handback', 'list_chats', 'list_chat_members', 'list_chat_messages', 'search_messages',
+  'task_check', 'task_report', 'task_handback', 'task_list', 'list_chats', 'list_chat_members', 'list_chat_messages', 'search_messages',
   'list_thread_messages', 'get_message_media', 'read_email', 'read_meeting_note', 'read_openviking_session_context',
   'get_time', 'openviking_find', 'openviking_search', 'openviking_read', 'openviking_list',
 ]);
@@ -87,8 +92,10 @@ const WORKER_TOOLS = new Set([
 const SETTLING = new Set(['send_message', 'notify_owner', 'reply_message', 'stay_silent']);
 
 // A refusal the model can act on; `code` is what logs and activities record.
-function blocked(code, message) {
-  return Object.assign(new Error(message), { code });
+// `detail` (an input it quotes) goes to the model after the message, never
+// into a log or an activity.
+function blocked(code, message, detail = null) {
+  return Object.assign(new Error(message), { code, ...(detail ? { detail } : {}) });
 }
 
 // Tools whose success changes something (a delivery, a decision, a timer), as
@@ -174,6 +181,8 @@ export class ActionService {
     // by resetLoopGuard() at every turn end.
     this.duplicateCounts = new Map();
     this.loopBroken = false;
+    this.routerToolBudget = new RouterToolBudget();
+    this.routerBudgetAuthority = null;
     // One temporary working reaction per conversation, removed by the next
     // final delivery there.
     this.temporaryReactions = new Map();
@@ -216,7 +225,6 @@ export class ActionService {
   // check must not ask for another. The relayed result later records the
   // delivery over it.
   routedDecisions(rows) {
-    if (!this.config.explicitSilence) return;
     for (const row of rows) {
       try { this.store.recordDecision({ row, outcome: 'silent' }); } catch (error) {
         this.logger.warn('decision_record_failed', { error: safeError(error) });
@@ -233,7 +241,7 @@ export class ActionService {
     const tasks = this.requireTasks();
     const runtime = this.taskRuntime();
     if (!this.taskRuntimeSupported(runtime)) {
-      throw blocked('unsupported', `Workers run on pi, codex or claude; this runtime is ${runtime}. Handle the request yourself. ${NO_ACTION}`);
+      throw blocked('unsupported', `Workers run on pi, codex, traex, claude or agy; this runtime is ${runtime}. Handle the request yourself. ${NO_ACTION}`);
     }
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
     // One request, one task: a line a live task already holds as its request
@@ -246,7 +254,7 @@ export class ActionService {
     }
     if (input.follows && !tasks.get(input.follows)) throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION}`);
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
-    const task = tasks.create({ rows, title: input.title, note: input.note ?? '', requester, runtime, parent: input.follows ?? null });
+    const task = tasks.create({ rows, title: input.title, note: input.note ?? '', leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null });
     this.routedDecisions(rows);
     return {
       text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}. Tell the requester once that you are on it; the result comes back as a [task report] input.`,
@@ -266,10 +274,19 @@ export class ActionService {
       throw blocked('other_chat', `Not routed: ${foreign.map((row) => `event=${row.event_id}`).join(', ')} is from another chat than ${target.id}, and only the owner's lines may join a task across chats. Decide on it where it was written. ${NO_ACTION}`);
     }
     let task;
-    try { task = tasks.route(input.task_id, rows, input.role); } catch (error) {
+    const before = target?.round ?? 1;
+    try {
+      task = tasks.route(input.task_id, rows, input.role, { requester: senderLabel(this.store.inboundBySeq(rows[0].seq)) });
+    } catch (error) {
       throw blocked(error.code ?? 'unknown_task', `${error.message}. ${NO_ACTION}`);
     }
     this.routedDecisions(rows);
+    if ((task.round ?? 1) > before) {
+      return {
+        text: `Reopened ${task.id} for round ${task.round}: its worker takes this request on in its own session and directory. Tell the requester once that you are on it; the result comes back as a [task report] input with round=${task.round}.`,
+        data: { task_id: task.id, status: task.status, round: task.round },
+      };
+    }
     return {
       text: `Routed ${rows.length} input(s) to ${task.id} as ${input.role}; status ${task.status}.`,
       data: { task_id: task.id, status: task.status },
@@ -285,8 +302,14 @@ export class ActionService {
     return { text: `${task.id} is ${task.status}.`, data: { task_id: task.id, status: task.status } };
   }
 
-  async taskList(input) {
+  async taskList(input, caller = {}) {
     const tasks = this.requireTasks();
+    // A worker looks up what its requester asked for, where a progress
+    // question from them would (tasks.requesterScope), and nothing else.
+    if (caller.task) {
+      const lines = tasks.listForWorker(caller.task, { taskId: input.task_id ?? null, query: input.query ?? '' });
+      return { text: lines.length ? lines.join('\n') : 'No such task asked for by your requester here.', data: { count: lines.length } };
+    }
     let requester = null;
     if (input.for_event) {
       const found = this.inputEvents(input.for_event);
@@ -400,7 +423,6 @@ export class ActionService {
     if (tool.meetingNotes) return Boolean(this.config.meetingNotes);
     if (tool.openviking) return Boolean(this.ovTools || this.ovClient || this.config.openVikingConfigPath);
     if (tool.timer) return Boolean(this.timers);
-    if (tool.explicitSilence) return Boolean(this.config.explicitSilence);
     if (tool.inbox) return ['inbox', 'workers'].includes(this.config.scheduler);
     if (tool.router) return this.config.scheduler === 'workers';
     if (tool.worker) return false;
@@ -425,7 +447,6 @@ export class ActionService {
 
   definition(tool) {
     return toolDefinition(tool, {
-      explicitSilence: Boolean(this.config.explicitSilence), stagedReplies: Boolean(this.config.stagedReplies),
       larkMessageAccess: this.config.larkMessageAccess, workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
     });
   }
@@ -439,9 +460,8 @@ export class ActionService {
     const trace = { tool: name, via };
     const caller = { authority, trace };
     const tool = TOOLS.find((candidate) => candidate.name === name);
-    // A refused stay_silent is shown like a blocked delivery, only while the
-    // tool is offered (explicitSilence on).
-    const silence = name === 'stay_silent' && Boolean(this.config.explicitSilence);
+    // A refused stay_silent is shown like a blocked delivery.
+    const silence = name === 'stay_silent';
     try {
       caller.task = this.workerTask(authority);
       if (caller.task ? !this.workerMay(tool) : !tool || !this.offered(tool)) throw blocked('unknown_tool', `unknown tool: ${name}`);
@@ -528,30 +548,90 @@ export class ActionService {
   resetLoopGuard() {
     this.duplicateCounts.clear();
     this.loopBroken = false;
+    this.routerToolBudget.reset();
+  }
+
+  // Internal hook endpoint, not an MCP tool: the model cannot reset the
+  // counter. The event loop serializes checks from parallel tool hooks.
+  checkRouterTool({ tool }, { authority } = {}) {
+    this.assertAuthority(authority);
+    if (this.config.scheduler !== 'workers' || this.workerTask(authority)) return { reason: null };
+    if (this.routerBudgetAuthority !== authority) {
+      this.routerToolBudget.reset();
+      this.routerBudgetAuthority = authority;
+    }
+    const reason = this.routerToolBudget.check(tool);
+    if (reason) this.logger.warn('router_tool_budget_exceeded', { tool, used: this.routerToolBudget.used });
+    return { reason };
   }
 
   // Daemon-authored reply (slash command result, failure notice) on an event's
   // own reply route. Never carries model output; keyed once per event+purpose.
-  async replyToEvent(event, text, purpose) {
+  // With a card, the reply is that card where the route takes cards, else the
+  // text; a card that is refused is followed by the text.
+  async replyToEvent(event, text, purpose, { card = null } = {}) {
     if (!event?.replyRoute) return { ok: false, stage: 'no-target' };
-    const trace = { purpose, connector: event.connectorInstance, action: event.replyRoute.action, inboundSeq: event.seq };
+    const send = async (content, as) => {
+      const trace = { purpose, connector: event.connectorInstance, action: event.replyRoute.action, inboundSeq: event.seq,
+        contentType: content.type };
+      try {
+        const result = await this.deliver({
+          caller: { trace },
+          connector: event.connectorInstance,
+          action: event.replyRoute.action,
+          input: { ...event.replyRoute.input, content },
+          key: actionKey('daemon', as, eventIdentity(event)),
+          summary: text,
+          scope: { chatId: event.chatId, threadId: event.threadId, convKey: event.conversationKey },
+          inboundSeq: event.seq ?? null,
+          // Non-chat history is rendered from the event it answers.
+          metadata: event.chatId ? {} : { event: event.envelope },
+        });
+        this.logger.info('daemon_reply', { ...trace, outcome: result.duplicate ? 'duplicate' : result.dry_run ? 'dry_run' : 'ok' });
+        // A card is registered where it landed, so a choice made on it comes
+        // back as this daemon's (card-messages.mjs, resolveCardAction).
+        const warning = this.rememberCard(content, result, { connector: event.connectorInstance, chatId: event.chatId,
+          seen: [event.messageId ? this.store.eventByMessageId(event.messageId, event.connectorInstance) : null] });
+        if (warning) this.logger.warn('daemon_reply_card_unregistered', trace);
+        return { ok: true };
+      } catch (error) {
+        this.logger.warn('daemon_reply', { ...trace, outcome: 'failed', error: safeError(error) });
+        return { ok: false, stage: 'send', error };
+      }
+    };
+    const takesCards = this.actionSpec(event.connectorInstance, event.replyRoute.action, event.chatId)?.content?.includes('card');
+    if (card && takesCards) {
+      const sent = await send({ type: 'card', card }, purpose);
+      if (sent.ok) return sent;
+      return send({ type: 'markdown', text }, `${purpose}:text`);
+    }
+    return send({ type: 'markdown', text }, purpose);
+  }
+
+  // Daemon-authored operational notice to the owner's primary IM. Unlike the
+  // notify_owner tool this does not settle the affected input: a fallback
+  // runtime still owns the user's decision after the notice is sent.
+  async notifyOwnerForEvent(event, text, purpose) {
+    const connector = this.config.channel;
+    const owner = this.connectors.owner?.(connector) ?? null;
+    if (!owner?.target || !this.supporting('message.send', 'actions').includes(connector)) {
+      return { ok: false, stage: 'no-target' };
+    }
+    const trace = { purpose, connector, action: 'message.send', inboundSeq: event?.seq };
     try {
       const result = await this.deliver({
-        caller: { trace },
-        connector: event.connectorInstance,
-        action: event.replyRoute.action,
-        input: { ...event.replyRoute.input, content: { type: 'markdown', text } },
-        key: actionKey('daemon', purpose, eventIdentity(event)),
+        caller: { trace }, connector, action: 'message.send',
+        input: { ...owner.target, content: { type: 'markdown', text } },
+        key: actionKey('daemon', purpose, eventIdentity(event), connector, owner.id),
         summary: text,
-        scope: { chatId: event.chatId, threadId: event.threadId, convKey: event.conversationKey },
-        inboundSeq: event.seq ?? null,
-        // Non-chat history is rendered from the event it answers.
-        metadata: event.chatId ? {} : { event: event.envelope },
+        scope: {},
+        inboundSeq: event?.seq ?? null,
+        metadata: { notify: 'owner' },
       });
-      this.logger.info('daemon_reply', { ...trace, outcome: result.duplicate ? 'duplicate' : result.dry_run ? 'dry_run' : 'ok' });
+      this.logger.info('daemon_owner_notice', { ...trace, outcome: result.duplicate ? 'duplicate' : result.dry_run ? 'dry_run' : 'ok' });
       return { ok: true };
     } catch (error) {
-      this.logger.warn('daemon_reply', { ...trace, outcome: 'failed', error: safeError(error) });
+      this.logger.warn('daemon_owner_notice', { ...trace, outcome: 'failed', error: safeError(error) });
       return { ok: false, stage: 'send', error };
     }
   }
@@ -649,9 +729,9 @@ export class ActionService {
 
   // A delivery made on a decision settles it in the ledger, even when the send
   // then fails or turns uncertain: the model did decide, and a nudge must not
-  // invite a resend. Keyed on the fence, never on the attributed input. Kept
-  // with explicitSilence off too: after a loop stop the ledger is what tells
-  // the inputs that were answered from those the stopped turn left behind.
+  // invite a resend. Keyed on the fence, never on the attributed input. After
+  // a loop stop the ledger is also what tells the inputs that were answered
+  // from those the stopped turn left behind.
   settleDecision(caller, fence, final) {
     if (!caller.authority || !fence || !final) return;
     try {
@@ -709,13 +789,33 @@ export class ActionService {
     const newerSeq = this.store.newerAcceptedSeq(decision.scope_key, decision.seq);
     if (newerSeq !== null) {
       caller.trace.newerSeq = newerSeq;
-      const waiting = this.deliverWaiting(decision.scope_key);
-      if (waiting > 0) {
-        caller.trace.inboxDelivered = waiting;
-        throw blocked('stale_decision', `Delivery blocked: ${waiting} newer input(s) in the same chat/thread, or about the same subject, were waiting in your inbox; they follow as your next input. Read them, then use the newest event= as decision_id if the action still fits.`);
-      }
-      throw blocked('stale_decision', 'Delivery blocked: a newer authenticated input arrived in the same chat/thread, or about the same subject. Reconsider with the new input, then use its event= as decision_id if the action still fits.');
+      const next = this.saidThere(decision.scope_key, decision.seq, caller);
+      throw blocked('stale_decision', `Delivery blocked: a newer authenticated input arrived in the same chat/thread, or about the same subject. ${next.text}`, next.quote);
     }
+  }
+
+  // Where a refusal sends the model: inputs still waiting in the scope go to it
+  // now; else those accepted there after `seq` are quoted (the last few), since
+  // ones it was shown before are no longer in its inbox and no tool reads them
+  // back by event=. A quote has no msg=, which is never a decision_id.
+  saidThere(scopeKey, seq, caller) {
+    const waiting = this.deliverWaiting(scopeKey);
+    if (waiting > 0) {
+      caller.trace.inboxDelivered = waiting;
+      return { text: `${waiting} newer input(s) there were waiting in your inbox; they follow as your next input. Read them, then use the newest event= as decision_id if the action still fits.` };
+    }
+    const { rows, total } = this.store.newerAccepted(scopeKey, seq, QUOTE_INPUTS);
+    if (rows.length === 0) return { text: 'Decide on an input from there.' };
+    const quote = (event) => {
+      const chars = [...oneLine([event.title, event.content, ...(event.attachments ?? [])
+        .map((item) => `[${item.type || 'attachment'}]`)].filter(Boolean).join(' '))];
+      const text = chars.length > QUOTE_CHARS ? `${chars.slice(0, QUOTE_CHARS).join('')}…` : chars.join('');
+      return `event=${metadataTag(event.eventId)} time=${isoMinute(event.createTimeMs)} from=${senderLabel(event)}: ${text}`;
+    };
+    return {
+      text: `Reconsider with what was said there, quoted below oldest first${total > rows.length ? ` (the last ${rows.length} of ${total})` : ''}, then use the newest event= as decision_id if the action still fits.`,
+      quote: rows.map(quote).join('\n'),
+    };
   }
 
   // A safety fuse, not a rule the agent works by: whether to answer a bot is
@@ -808,7 +908,7 @@ export class ActionService {
     // A card action's msg= is internal (ca_...); replies go to its card= id.
     const target = ['card_action', 'reaction'].includes(fence.message_type) ? fence.parent_id : fence.message_id;
     throw blocked('thread_target_mismatch',
-      `Delivery blocked: decision_id is a message inside a thread, and send_message to its chat posts outside that thread. Answer inside the thread with reply_message, message_id=${target}, reply_in_thread=true. ${NO_ACTION}`);
+      `Delivery blocked: decision_id is a message inside a thread, and send_message to its chat posts outside that thread. Answer inside the thread with reply_message, message_id=${target}, reply_in_thread=true. If this message does not answer that thread but carries out a request made in another conversation, decide on the newest input where that request was made instead. ${NO_ACTION}`);
   }
 
   isTimerReminder(fence) {
@@ -835,7 +935,7 @@ export class ActionService {
     return { connector, owner };
   }
 
-  // An interim finding (staged replies) while the work on a request goes on:
+  // An interim finding while the work on a request goes on:
   // text, landing in the decision's own conversation (`convKey`: the chat, or
   // the thread there; null when where it lands is unknown), where the target's
   // action `spec` allows one (a Lark document comment does not). It is not the
@@ -1244,7 +1344,7 @@ export class ActionService {
     }
     this.logger.info('approval_settled', { ...trace, outcome: settled.state, edited: settled.edited ?? false });
     try {
-      await this.connectors.updateCard(cardId, settledApprovalCard(draft, settled));
+      await editCard(this.connectors, cardId, settledApprovalCard(draft, settled));
     } catch (error) {
       this.logger.warn('approval_card_update_failed', { error: safeError(error) });
     }
@@ -1337,8 +1437,8 @@ export class ActionService {
 
   async retractMessage(input, caller) {
     const connector = this.route(caller, 'message.retract', 'actions', input.source, { messageId: input.message_id });
-    // decision_id is offered only with explicit silence on: the retraction is
-    // then fenced and recorded like any other final delivery.
+    // With decision_id the retraction is fenced and recorded like any other
+    // final delivery.
     const fence = input.decision_id === undefined ? null : this.fence(input, caller);
     const target = this.store.deliveredMessage(input.message_id, connector);
     const result = await this.deliver({

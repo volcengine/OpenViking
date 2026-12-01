@@ -47,7 +47,7 @@ export async function startActionApi({ socketPath, service, logger }) {
       send(response, 200, { tools: service.tools({ authority: request.headers[AUTHORITY_HEADER] }) });
       return;
     }
-    if (request.method !== 'POST' || request.url !== '/v1/call') {
+    if (request.method !== 'POST' || !['/v1/call', '/v1/router-tool-check'].includes(request.url)) {
       send(response, 404, { ok: false, error: 'not found' });
       return;
     }
@@ -57,14 +57,21 @@ export async function startActionApi({ socketPath, service, logger }) {
       return;
     }
     try {
+      if (request.url === '/v1/router-tool-check') {
+        const result = service.checkRouterTool(body, { authority: request.headers[AUTHORITY_HEADER] });
+        send(response, 200, { ok: true, result });
+        return;
+      }
       const result = await service.call(body.tool, body.input ?? {}, {
         authority: request.headers[AUTHORITY_HEADER],
         via: request.headers[CLIENT_HEADER] === 'mcp' ? 'mcp' : 'unknown',
       });
       send(response, 200, { ok: true, result });
     } catch (error) {
-      // ActionService.call already logged the refusal with its code.
-      const message = redactSensitive(error instanceof Error ? error.message : String(error)).slice(0, 2_000);
+      // ActionService.call already logged the refusal with its code. Its detail
+      // (an input it quotes) is for the model only.
+      const text = error instanceof Error ? [error.message, error.detail].filter(Boolean).join('\n') : String(error);
+      const message = redactSensitive(text).slice(0, 2_000);
       send(response, 200, { ok: false, error: message });
     }
   });

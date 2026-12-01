@@ -8,6 +8,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { after, describe, it } from 'node:test';
 import { AgyAgent } from '../src/agy.mjs';
+import { agyCanSteer } from '../src/agy-runtime.mjs';
 import { classifyModelError } from '../src/runtime-catalog.mjs';
 import { RuntimeAdapter } from '../src/runtime-adapter.mjs';
 
@@ -63,6 +64,13 @@ class FakeChild extends EventEmitter {
 
 const requests = (child) => child.writes.map((line) => JSON.parse(line)).filter((message) => message.method);
 const prompts = (child) => requests(child).filter((message) => message.method === 'session/prompt');
+// Answers the index-th session/prompt, with a result or an error.
+const settle = (child, index, result = { stopReason: 'end_turn' }) => (
+  child.feed({ jsonrpc: '2.0', id: prompts(child)[index].id, result }));
+const refuse = (child, index, error) => child.feed({ jsonrpc: '2.0', id: prompts(child)[index].id, error });
+const sessionUpdate = (child, update, sessionId = 'agy-ses-1') => (
+  child.feed({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update } }));
+const activitiesOf = (store, kind) => store.activities.filter((activity) => activity.kind === kind);
 
 function makeStore({ globalOverride } = {}) {
   let global = {
@@ -108,7 +116,7 @@ async function waitFor(predicate, timeoutMs = 500) {
   throw new Error('timed out waiting for condition');
 }
 
-function newAgent(store = makeStore(), options = {}, config = baseConfig) {
+function newAgent(store = makeStore(), options = {}, config = baseConfig, logger = quietLogger) {
   const spawnCalls = [];
   const children = [];
   const spawn = (bin, args, spawnOptions) => {
@@ -117,7 +125,7 @@ function newAgent(store = makeStore(), options = {}, config = baseConfig) {
     children.push(child);
     return child;
   };
-  const agent = new AgyAgent(config, store, quietLogger, {
+  const agent = new AgyAgent(config, store, logger, {
     spawn,
     terminateProcessTree: (child, signal) => child.kill(signal),
     startTimeoutMs: 1_000,
@@ -130,9 +138,11 @@ function newAgent(store = makeStore(), options = {}, config = baseConfig) {
 
 const INITIALIZE_RESULT = {
   protocolVersion: 1,
-  agentInfo: { name: 'Antigravity ACP Server', version: '1.5.3' },
+  agentInfo: { name: 'Antigravity ACP Server', version: '1.5.21' },
   agentCapabilities: { loadSession: true, _meta: { antigravity: { systemPrompt: { append: true } } } },
 };
+// Below the steering gate: mid-turn input waits for the next turn.
+const OLD_INITIALIZE_RESULT = { ...INITIALIZE_RESULT, agentInfo: { name: 'Antigravity ACP Server', version: '1.5.3' } };
 
 const MODELS = {
   availableModels: [
@@ -149,10 +159,11 @@ function answerSetModel(child) {
 
 async function driveStart(agent, child, {
   sessionId = 'agy-ses-1', load = false, loadFrames = [], newResult = { sessionId, models: MODELS },
+  initialize = INITIALIZE_RESULT,
 } = {}) {
   await waitFor(() => requests(child).some((message) => message.method === 'initialize'));
   const init = requests(child).find((message) => message.method === 'initialize');
-  child.feed({ jsonrpc: '2.0', id: init.id, result: INITIALIZE_RESULT });
+  child.feed({ jsonrpc: '2.0', id: init.id, result: initialize });
   await flush();
   if (load) {
     await waitFor(() => requests(child).some((message) => message.method === 'session/load'));
@@ -626,9 +637,10 @@ describe('AgyAgent ACP backend', () => {
     assert.equal(new Set(keys).size, 4);
   });
 
-  it('queues mid-turn messages and never has two prompts live', async () => {
+  it('queues mid-turn messages and never has two prompts live on an agy older than 1.5.20', async () => {
     const { agent, children, store } = newAgent();
-    const child = await startSession(agent, children);
+    const child = await startSession(agent, children, { initialize: OLD_INITIALIZE_RESULT });
+    assert.equal(agent.agentVersion, '1.5.3');
     assert.equal(agent.runtime, 'agy');
     assert.equal(store.getGlobalSession().runtime, 'agy');
     agent.deliver('first', 7);
@@ -643,6 +655,386 @@ describe('AgyAgent ACP backend', () => {
     assert.deepEqual(prompts(child)[1].params.prompt, [{ type: 'text', text: 'second' }]);
     child.feed({ jsonrpc: '2.0', id: prompts(child)[1].id, result: { stopReason: 'end_turn' } });
     await waitFor(() => !agent.turnActive);
+    await agent.stop();
+  });
+
+  it('steers only on agy 1.5.20 or newer', () => {
+    for (const version of ['1.5.20', '1.5.21', '1.6.0', '2.0.0']) assert.equal(agyCanSteer(version), true, version);
+    for (const version of ['1.5.3', '1.5.19', '', undefined, 'garbage']) {
+      assert.equal(agyCanSteer(version), false, String(version));
+    }
+  });
+
+  it('steers a mid-turn message into the live turn as a newer session/prompt', async () => {
+    const succeeded = [];
+    const store = makeStore();
+    store.cognitionJournalSeqForInbound = (seq) => seq;
+    const { agent, children } = newAgent(store, { onTurnSucceeded: (info) => succeeded.push(info) });
+    const child = await startSession(agent, children);
+    agent.deliver('first', 7);
+    await waitFor(() => prompts(child).length === 1);
+    assert.equal(agent.deliver('second', 8), true);
+    assert.equal(agent.tryStartBatch([{ text: 'third', seq: 9 }]), false, 'mid-turn input comes through deliverBatch');
+    assert.equal(prompts(child).length, 2, 'sent at once, not queued');
+    assert.deepEqual(prompts(child)[1].params, { sessionId: 'agy-ses-1', prompt: [{ type: 'text', text: 'second' }] });
+    assert.equal(agent.state.queued, 0);
+    settle(child, 0); // the handover: agy resolves the older prompt at once
+    await flush();
+    assert.equal(agent.turnActive, true);
+    assert.equal(activitiesOf(store, 'agent.turn_completed').length, 0);
+    assert.equal(succeeded.length, 0);
+    const steered = activitiesOf(store, 'agent.steered');
+    assert.deepEqual(steered.map((row) => [row.summary, row.inboundSeq, row.metadata.inboundSeqs, row.metadata.runtime]), [
+      ['second', 8, [8], 'agy'],
+    ]);
+    settle(child, 1);
+    await waitFor(() => !agent.turnActive);
+    const completed = activitiesOf(store, 'agent.turn_completed');
+    assert.deepEqual(completed.map((row) => [row.status, row.metadata.inboundSeqs]), [['completed', [7, 8]]]);
+    assert.deepEqual(succeeded.map((info) => info.inboundSeqs), [[7, 8]]);
+    assert.equal(store.global().syncedThroughSeq, 8);
+    await agent.stop();
+  });
+
+  it('lets only the last of several steers end the turn, sending each once agy has taken the one before', async () => {
+    const succeeded = [];
+    const { agent, children, store } = newAgent(makeStore(), { onTurnSucceeded: (info) => succeeded.push(info) });
+    const child = await startSession(agent, children);
+    agent.deliver('first', 7);
+    await waitFor(() => prompts(child).length === 1);
+    agent.deliver('second', 8);
+    agent.deliver('third', 9);
+    assert.equal(prompts(child).length, 2, 'the next steer waits until agy lets go of the first prompt');
+    assert.equal(agent.state.queued, 1);
+    agent.deliver('fourth', 10);
+    settle(child, 0);
+    await flush();
+    assert.equal(prompts(child).length, 3);
+    assert.deepEqual(prompts(child)[2].params.prompt, [{ type: 'text', text: 'third\nfourth' }]);
+    assert.equal(agent.state.queued, 0);
+    settle(child, 1);
+    await flush();
+    assert.equal(agent.turnActive, true);
+    assert.equal(succeeded.length, 0);
+    settle(child, 2);
+    await waitFor(() => !agent.turnActive);
+    assert.deepEqual(succeeded.map((info) => info.inboundSeqs), [[7, 8, 9, 10]]);
+    assert.equal(activitiesOf(store, 'agent.turn_completed').length, 1);
+    assert.deepEqual(activitiesOf(store, 'agent.steered').map((row) => row.summary), ['second', 'third\nfourth']);
+    await agent.stop();
+  });
+
+  it('keeps a running tool and the text streamed so far across the handover', async () => {
+    const { agent, children, store } = newAgent();
+    const child = await startSession(agent, children);
+    agent.deliver('first', 7);
+    await waitFor(() => prompts(child).length === 1);
+    sessionUpdate(child, {
+      sessionUpdate: 'tool_call', toolCallId: 't1', name: 'run_command', title: 'sleep 25', status: 'in_progress', rawInput: { CommandLine: 'sleep 25' },
+    });
+    sessionUpdate(child, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ALPHA ' } });
+    agent.deliver('second', 8);
+    settle(child, 0);
+    await flush();
+    assert.equal(agent.toolStarts.has('t1'), true);
+    sessionUpdate(child, { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed', rawOutput: { output: 'DONE_A' } });
+    sessionUpdate(child, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'BRAVO' } });
+    settle(child, 1);
+    await waitFor(() => !agent.turnActive);
+    const tools = activitiesOf(store, 'agent.tool_completed');
+    assert.deepEqual(tools.map((row) => [row.metadata.toolId, row.status]), [['t1', 'COMPLETED']]);
+    assert.match(JSON.stringify(tools[0].metadata.output), /DONE_A/);
+    assert.deepEqual(activitiesOf(store, 'agent.note').map((row) => row.summary), ['ALPHA BRAVO']);
+    assert.equal(activitiesOf(store, 'agent.turn_completed')[0].status, 'completed');
+    await agent.stop();
+  });
+
+  it('cancels a steered turn once and steers nothing while the cancel is pending', async () => {
+    const failed = [];
+    const { agent, children } = newAgent(makeStore(), { onTurnFailed: (info) => failed.push(info) });
+    const child = await startSession(agent, children);
+    agent.deliver('first', 7);
+    await waitFor(() => prompts(child).length === 1);
+    agent.deliver('second', 8);
+    settle(child, 0);
+    await flush();
+    assert.equal(agent.cancelTurn(), true);
+    assert.deepEqual(requests(child).at(-1), { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: 'agy-ses-1' } });
+    agent.deliver('third', 9);
+    await flush();
+    assert.equal(prompts(child).length, 2, 'agy refuses a prompt while a cancel settles');
+    assert.equal(agent.state.queued, 1);
+    settle(child, 1, { stopReason: 'cancelled' });
+    await waitFor(() => prompts(child).length === 3);
+    assert.deepEqual(failed.map((info) => [info.inboundSeqs, info.error]), [[[7, 8], 'agy turn ended: cancelled']]);
+    assert.deepEqual(prompts(child)[2].params.prompt, [{ type: 'text', text: 'third' }]);
+    settle(child, 2);
+    await waitFor(() => !agent.turnActive);
+    assert.equal(failed.length, 1);
+    await agent.stop();
+  });
+
+  it('holds new prompts after interrupting a steered turn until both prompts have settled', async () => {
+    const abandoned = [];
+    const succeeded = [];
+    const { agent, children } = newAgent(makeStore(), {
+      onTurnAbandoned: (info) => abandoned.push(info),
+      onTurnSucceeded: (info) => succeeded.push(info),
+    });
+    const child = await startSession(agent, children);
+    agent.deliver('first', 7);
+    await waitFor(() => prompts(child).length === 1);
+    agent.deliver('second', 8);
+    assert.equal(prompts(child).length, 2);
+    await agent.interruptTurn();
+    assert.deepEqual(abandoned.map((info) => info.inboundSeqs), [[7, 8]]);
+    agent.deliver('later', 9);
+    assert.equal(agent.tryStartBatch([{ text: 'racer', seq: 10 }]), false);
+    settle(child, 0);
+    await flush();
+    assert.equal(prompts(child).length, 2, 'the steer is still live on the wire');
+    settle(child, 1, { stopReason: 'cancelled' });
+    await waitFor(() => prompts(child).length === 3);
+    assert.deepEqual(prompts(child)[2].params.prompt, [{ type: 'text', text: 'later' }]);
+    settle(child, 2);
+    await waitFor(() => !agent.turnActive);
+    assert.deepEqual(succeeded.map((info) => info.inboundSeqs), [[9]]);
+    await agent.stop();
+  });
+
+  it('puts a steer refused while the older prompt runs first into the next turn', async () => {
+    const succeeded = [];
+    const logged = [];
+    const store = makeStore();
+    store.cognitionJournalSeqForInbound = (seq) => seq;
+    const logger = { ...quietLogger, info: (event) => logged.push(event), child() { return this; } };
+    const { agent, children } = newAgent(store, { onTurnSucceeded: (info) => succeeded.push(info) }, baseConfig, logger);
+    const child = await startSession(agent, children);
+    agent.deliver('first', 7);
+    await waitFor(() => prompts(child).length === 1);
+    new RuntimeAdapter('agy', agent).setTurnNotice('[daemon notice] heads up');
+    agent.deliver('second', 8);
+    assert.equal(agent.deliveredThroughSeq, 8);
+    assert.equal(agent.turnNotice, null, 'the steer carries the notice');
+    agent.deliver('third', 9);
+    assert.equal(prompts(child).length, 2, 'held until agy takes the steer');
+    refuse(child, 1, { code: -32603, message: 'Can\'t add this prompt to the session' });
+    await flush();
+    assert.ok(logged.includes('agy_steer_fell_back'));
+    assert.equal(agent.turnActive, true);
+    assert.equal(agent.deliveredThroughSeq, 7, 'the watermark is back where it was before the steer');
+    assert.equal(agent.state.queued, 2);
+    agent.deliver('fourth', 10);
+    assert.equal(prompts(child).length, 2, 'nothing goes ahead of the refused batch');
+    settle(child, 0);
+    await waitFor(() => prompts(child).length === 3);
+    assert.deepEqual(succeeded.map((info) => info.inboundSeqs), [[7]]);
+    assert.equal(store.global().syncedThroughSeq, 7);
+    assert.equal(activitiesOf(store, 'agent.steered').length, 0, 'the refused steer never joined the turn');
+    assert.deepEqual(prompts(child)[2].params.prompt, [
+      { type: 'text', text: '[daemon notice] heads up\nsecond\nthird\nfourth' },
+    ]);
+    settle(child, 2);
+    await waitFor(() => !agent.turnActive);
+    assert.deepEqual(succeeded.map((info) => info.inboundSeqs), [[7], [8, 9, 10]]);
+    assert.equal(store.global().syncedThroughSeq, 10);
+    await agent.stop();
+  });
+
+  it('fails the whole turn once when the steer fails after the handover', async () => {
+    const failed = [];
+    const { agent, children, store } = newAgent(makeStore(), { onTurnFailed: (info) => failed.push(info) });
+    const child = await startSession(agent, children);
+    agent.deliver('first', 7);
+    await waitFor(() => prompts(child).length === 1);
+    agent.deliver('second', 8);
+    settle(child, 0);
+    await flush();
+    refuse(child, 1, { code: -32603, message: 'model overloaded' });
+    await waitFor(() => !agent.turnActive);
+    assert.deepEqual(failed.map((info) => info.inboundSeqs), [[7, 8]]);
+    assert.match(failed[0].error, /model overloaded/);
+    assert.equal(agent.state.queued, 0, 'agy took the steer, so nothing is requeued');
+    await flush();
+    assert.equal(prompts(child).length, 2);
+    assert.equal(activitiesOf(store, 'agent.turn_completed').length, 1);
+    await agent.stop();
+  });
+
+  it('keeps the catch-up when a refused steer ends the turn', async () => {
+    const store = withHistory(makeStore());
+    const failed = [];
+    const { agent, children } = newAgent(store, { onTurnFailed: (info) => failed.push(info) });
+    const child = await startSession(agent, children);
+    agent.deliver('one', 6);
+    await waitFor(() => prompts(child).length === 1);
+    assert.match(prompts(child)[0].params.prompt[0].text, /daemon OpenViking context/);
+    agent.deliver('two', 7);
+    settle(child, 0);
+    await flush();
+    refuse(child, 1, { code: -32000, message: 'Resource exhausted' });
+    await waitFor(() => failed.length === 1);
+    assert.deepEqual(failed[0].inboundSeqs, [6, 7]);
+    assert.equal(agent.needsHistoryPrefix, true);
+    assert.equal(store.global().syncedThroughSeq, 0, 'a refused prompt was not accepted');
+    agent.deliver('three', 8);
+    await waitFor(() => prompts(child).length === 3);
+    assert.match(prompts(child)[2].params.prompt[0].text, /daemon OpenViking context[\s\S]*three$/);
+    await agent.stop();
+  });
+
+  it('fails a steered turn once when agy exits, and steers again after the reconnect', async () => {
+    const failed = [];
+    const succeeded = [];
+    const { agent, children } = newAgent(makeStore(), {
+      reconnectBaseMs: 1,
+      reconnectCapMs: 1,
+      onTurnFailed: (info) => failed.push(info),
+      onTurnSucceeded: (info) => succeeded.push(info),
+    });
+    await startSession(agent, children);
+    agent.deliver('first', 7);
+    await waitFor(() => prompts(children[0]).length === 1);
+    agent.deliver('second', 8);
+    assert.equal(prompts(children[0]).length, 2);
+    children[0].finish(1);
+    await flush();
+    assert.deepEqual(failed.map((info) => info.inboundSeqs), [[7, 8]]);
+    assert.equal(agent.decidingPrompt, null);
+    assert.equal(agent.openPrompts, 0);
+    await waitFor(() => children[1]);
+    await driveStart(agent, children[1], { sessionId: 'agy-ses-2' });
+    await waitFor(() => agent.connected);
+    agent.deliver('again', 9);
+    await waitFor(() => prompts(children[1]).length === 1);
+    agent.deliver('more', 10);
+    assert.equal(prompts(children[1]).length, 2);
+    settle(children[1], 0);
+    settle(children[1], 1);
+    await waitFor(() => !agent.turnActive);
+    assert.deepEqual(succeeded.map((info) => info.inboundSeqs), [[9, 10]]);
+    assert.equal(failed.length, 1);
+    await agent.stop();
+  });
+
+  it('ends the turn when the steer settles before the prompt it superseded, and waits for that one', async () => {
+    const succeeded = [];
+    const { agent, children } = newAgent(makeStore(), { onTurnSucceeded: (info) => succeeded.push(info) });
+    const child = await startSession(agent, children);
+    agent.deliver('first', 7);
+    await waitFor(() => prompts(child).length === 1);
+    agent.deliver('second', 8);
+    settle(child, 1);
+    await waitFor(() => !agent.turnActive);
+    assert.deepEqual(succeeded.map((info) => info.inboundSeqs), [[7, 8]]);
+    agent.deliver('third', 9);
+    await flush();
+    assert.equal(prompts(child).length, 2, 'the first prompt is still open');
+    settle(child, 0);
+    await waitFor(() => prompts(child).length === 3);
+    settle(child, 2);
+    await waitFor(() => !agent.turnActive);
+    assert.deepEqual(succeeded.map((info) => info.inboundSeqs), [[7, 8], [9]]);
+    await agent.stop();
+  });
+
+  it('steers the live turn on its model while a /model choice waits for the next turn', async () => {
+    const { agent, children, store } = newAgent();
+    const child = await startSession(agent, children);
+    agent.deliver('first', 7);
+    await waitFor(() => prompts(child).length === 1);
+    new RuntimeAdapter('agy', agent).applySettings({ model: 'gemini-3.8-flash-high' });
+    agent.deliver('second', 8);
+    assert.equal(prompts(child).length, 2);
+    assert.equal(requests(child).some((message) => message.method === 'session/set_model'), false);
+    settle(child, 0);
+    await flush();
+    assert.equal(activitiesOf(store, 'agent.steered')[0].metadata.model, 'gemini-3.8-flash-low');
+    settle(child, 1);
+    await waitFor(() => !agent.turnActive);
+    agent.deliver('next', 9);
+    await waitFor(() => requests(child).some((message) => message.method === 'session/set_model'));
+    assert.equal(prompts(child).length, 2, 'the model goes first');
+    answerSetModel(child);
+    await waitFor(() => prompts(child).length === 3);
+    await agent.stop();
+  });
+
+  it('reports the last context size and the output summed over a steered turn', async () => {
+    const { agent, children, store } = newAgent();
+    const child = await startSession(agent, children);
+    sessionUpdate(child, { sessionUpdate: 'usage_update', used: 0, size: 1048576 });
+    agent.deliver('first', 7);
+    await waitFor(() => prompts(child).length === 1);
+    sessionUpdate(child, { sessionUpdate: 'usage_update', used: 11346, size: 1048576 });
+    agent.deliver('second', 8);
+    settle(child, 0, {
+      stopReason: 'end_turn',
+      usage: { inputTokens: 11157, outputTokens: 189, cachedReadTokens: 0, cachedWriteTokens: 0, thoughtTokens: 128, totalTokens: 11346 },
+    });
+    sessionUpdate(child, { sessionUpdate: 'usage_update', used: 12252, size: 1048576 });
+    settle(child, 1, {
+      stopReason: 'end_turn',
+      usage: { inputTokens: 5082, outputTokens: 231, cachedReadTokens: 18754, cachedWriteTokens: 0, thoughtTokens: 167, totalTokens: 24067 },
+    });
+    await waitFor(() => !agent.turnActive);
+    const { metadata } = activitiesOf(store, 'agent.turn_completed')[0];
+    assert.deepEqual(
+      [metadata.inputTokens, metadata.contextWindow, metadata.outputTokens, metadata.reasoningTokens, metadata.cachedInputTokens],
+      [12252, 1048576, 420, 295, undefined],
+    );
+
+    // A context size alone would print an empty output label.
+    agent.deliver('again', 9);
+    await waitFor(() => prompts(child).length === 3);
+    sessionUpdate(child, { sessionUpdate: 'usage_update', used: 13000, size: 1048576 });
+    settle(child, 2);
+    await waitFor(() => !agent.turnActive);
+    assert.deepEqual(Object.keys(activitiesOf(store, 'agent.turn_completed')[1].metadata).sort(), ['durationMs', 'inboundSeqs', 'runtime']);
+    await agent.stop();
+  });
+
+  it('drops the usage of an interrupted turn and of the prompts it left running', async () => {
+    const { agent, children, store } = newAgent();
+    const child = await startSession(agent, children);
+    agent.deliver('first', 7);
+    await waitFor(() => prompts(child).length === 1);
+    sessionUpdate(child, { sessionUpdate: 'usage_update', used: 11346, size: 1048576 });
+    agent.deliver('second', 8);
+    settle(child, 0, { stopReason: 'end_turn', usage: { outputTokens: 189, thoughtTokens: 128 } });
+    await flush();
+    await agent.interruptTurn();
+    assert.equal(agent.turnUsage, null);
+    sessionUpdate(child, { sessionUpdate: 'usage_update', used: 12252, size: 1048576 });
+    settle(child, 1, { stopReason: 'cancelled', usage: { outputTokens: 231 } });
+    await flush();
+    agent.deliver('next', 9);
+    await waitFor(() => prompts(child).length === 3);
+    settle(child, 2, { stopReason: 'end_turn', usage: { outputTokens: 7 } });
+    await waitFor(() => !agent.turnActive);
+    const completed = activitiesOf(store, 'agent.turn_completed');
+    assert.deepEqual(completed.map(({ metadata }) => [
+      metadata.inboundSeqs, metadata.outputTokens, metadata.reasoningTokens, metadata.inputTokens, metadata.contextWindow,
+    ]), [[[9], 7, undefined, undefined, undefined]]);
+    await agent.stop();
+  });
+
+  it('ignores the usage_update agy sends while and after session/load replays', async () => {
+    const store = storedSession();
+    const { agent, children } = newAgent(store);
+    const child = await startSession(agent, children, {
+      load: true, loadFrames: [...replayedTurn, { sessionUpdate: 'usage_update', used: 99_999, size: 1048576 }],
+    });
+    // agy 1.5.21 sends the loaded context size after the session/load answer.
+    sessionUpdate(child, { sessionUpdate: 'usage_update', used: 23_267, size: 1048576 }, 'agy-saved');
+    await flush();
+    assert.equal(agent.turnUsage, null);
+    agent.deliver('continue', 8);
+    await waitFor(() => prompts(child).length === 1);
+    settle(child, 0, { stopReason: 'end_turn', usage: { outputTokens: 5 } });
+    await waitFor(() => !agent.turnActive);
+    const { metadata } = activitiesOf(store, 'agent.turn_completed')[0];
+    assert.deepEqual([metadata.inputTokens, metadata.outputTokens], [undefined, 5]);
     await agent.stop();
   });
 
@@ -742,7 +1134,7 @@ describe('AgyAgent ACP backend', () => {
     const { agent } = newAgent();
     assert.throws(() => agent.setEffort('high'), /agy does not support daemon-side effort control/);
     assert.equal(agent.capabilities.effortControl, 'unsupported');
-    assert.equal(agent.capabilities.activeInput, 'queue-next-turn');
+    assert.equal(agent.capabilities.activeInput, 'steer');
     assert.equal(agent.policyVersion, 'agy-acp-v1');
   });
 });

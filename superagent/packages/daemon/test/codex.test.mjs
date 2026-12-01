@@ -3,6 +3,7 @@
 
 import { ovFixture } from './ov-fixture.mjs';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { describe, it } from 'node:test';
 import {
@@ -88,8 +89,8 @@ function newAgent(store, options = {}, config = baseConfig) {
   return { agent, children };
 }
 
-function accountAgent(options = {}) {
-  let identity = 'outlook';
+function accountAgent({ initialIdentity = 'outlook', requiresOpenaiAuth = true, ...options } = {}) {
+  let identity = initialIdentity;
   let turn = 0;
   const store = makeStore();
   const { agent, children } = newAgent(store, {
@@ -108,7 +109,7 @@ function accountAgent(options = {}) {
           if (child.hold?.(request)) return;
           let result = {};
           if (request.method === 'account/read') result = {
-            requiresOpenaiAuth: true,
+            requiresOpenaiAuth,
             account: current === 'signed-out' ? null : { type: 'chatgpt', email: `alice@${current}.com`, planType: 'pro' },
           };
           if (request.method === 'thread/start' || request.method === 'thread/resume') result = { thread: { id: 'th-shared' } };
@@ -344,7 +345,7 @@ describe('formatting helpers', () => {
     assert.match(rendered, /plugins\.openviking-memory@openviking\.enabled=false/);
     assert.match(rendered, /features\.memories=false/);
     assert.equal(spawnOptions[0].env.LARKSUITE_CLI_PROFILE, 'test-profile');
-    assert.ok(spawnOptions[0].env.PATH.startsWith('/fake:/fake-slack:'));
+    assert.ok(spawnOptions[0].env.PATH.startsWith(['/fake', '/fake-slack', ''].join(path.delimiter)));
     assert.equal(spawnOptions[0].env.OPENVIKING_USAGE_VIEW, 'off');
     assert.equal(spawnOptions[0].env.PERSONAL_AGENT_SOCKET, '/data/actions.sock');
     assert.equal(spawnOptions[0].env.PERSONAL_AGENT_AUTHORITY, agent.authorityToken);
@@ -464,6 +465,36 @@ describe('CodexAgent account changes', () => {
     assert.equal(request.params.model, 'chosen-model');
     assert.equal(request.params.effort, 'high');
     assert.equal(agent.account.signedOut, false);
+  });
+
+  it('starts turns without an auth file when the provider does not require OpenAI login', async (t) => {
+    const { agent, children } = accountAgent({ initialIdentity: 'signed-out', requiresOpenaiAuth: false });
+    t.after(() => { children.forEach(child => child.simulateExit()); return agent.stop(); });
+    await agent.start();
+    agent.deliver('use the custom provider', 1);
+    await waitFor(() => children[0].ofMethod('turn/start').length === 1);
+    assert.equal(agent.account, null);
+  });
+
+  it('does not block a provider that needs no OpenAI login while reconnecting after auth file removal', async (t) => {
+    const { agent, children, change } = accountAgent({ requiresOpenaiAuth: false });
+    t.after(() => { children.forEach(child => child.simulateExit()); return agent.stop(); });
+    await agent.start();
+    const read = agent._readAccount.bind(agent);
+    agent._readAccount = () => {
+      children.at(-1).hold = request => request.method === 'account/read';
+      return read();
+    };
+    change('signed-out');
+    agent.deliver('still use the custom provider', 2);
+    await waitFor(() => children.length === 2 && !agent.reconnecting);
+    const next = children[1];
+    const accountRequest = next.ofMethod('account/read')[0];
+    assert.ok(agent.pending.has(accountRequest.id));
+    assert.equal(next.ofMethod('turn/start')[0]?.params.input[0].text, 'still use the custom provider');
+    next.feed({ id: accountRequest.id, result: { account: null, requiresOpenaiAuth: false } });
+    await flush();
+    assert.equal(agent.account, null);
   });
 
   it('does not recycle a child while /new is preparing or awaiting commit', async (t) => {
@@ -1648,3 +1679,19 @@ it('routes long developer instructions through Codex start/resume RPC only when 
   assert.equal(traex._usesRpcInstructions(), false, 'unverified TraeX protocol support is not inferred');
   assert.equal(traex._threadParams().developerInstructions, undefined);
 });
+
+for (const scheduler of ['workers', 'legacy']) {
+  it(`CodexAgent installs the router hook only for workers scheduling (${scheduler})`, async () => {
+    let args;
+    const children = [];
+    const agent = new CodexAgent({ ...baseConfig, scheduler }, makeStore(), quietLogger, {
+      authMonitor: false,
+      spawn: (_bin, argv) => { args = argv; const child = new FakeChild(); children.push(child); return child; },
+    });
+    try {
+      const child = await handshake(agent, children);
+      assert.equal(args.some((arg) => arg.startsWith('hooks.PreToolUse=')), scheduler === 'workers');
+      assert.equal(child.ofMethod('thread/start')[0].params.config?.bypass_hook_trust, scheduler === 'workers' ? true : undefined);
+    } finally { await agent.stop(); }
+  });
+}

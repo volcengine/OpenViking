@@ -15,10 +15,11 @@ import { safeError as safe } from './logger.mjs';
 import { captureStartupStderr } from './runtime-diagnostics.mjs';
 import { activityPayload } from './activity.mjs';
 import { cognitionHistoryPrefix, CognitionLimitError } from './cognition.mjs';
-import { assembleConversationPolicy } from './conversation-policy.mjs';
+import { assembleConversationPolicy, policyHashOf } from './conversation-policy.mjs';
 import { deliveryItem, receiptIds, withReceiptIds, withTurnNotice } from './runtime-input.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { codexConfigFile, codexIsolationArgs } from './ov-isolation.mjs';
+import { routerToolHookArgs } from './router-tool-hook.mjs';
 
 const CODEX_RUNTIME = getRuntimeDefinition('codex');
 const CODEX_APP_SERVER_CONFIG_ARGS = Object.freeze([
@@ -240,7 +241,7 @@ export class CodexAgent {
     this.allowResume = options.allowResume !== false;
     this.syncedThroughSeq = options.syncedThroughSeq ?? 0;
 
-    this.systemPrompt = assembleConversationPolicy(config);
+    this.systemPrompt = assembleConversationPolicy(config, { runtime: this.runtime, logger });
     this.developerInstructionsText = this.systemPrompt;
     // Persisted slash-command settings win on normal startup. Provider switch
     // paths pass options.model deliberately, while first boot only passes
@@ -286,6 +287,9 @@ export class CodexAgent {
     this.authGeneration = 0;
     this.loadedAuthGeneration = 0;
     this.authBlocked = false;
+    // Keep the last reported provider requirement across app-server replacement.
+    // Until Codex confirms otherwise, an auth-file logout still pauses new turns.
+    this.requiresOpenaiAuth = true;
     this.accountSummary = null;
     this.accountReadSeq = 0;
     this.sessionPreparing = false;
@@ -294,7 +298,7 @@ export class CodexAgent {
       ? new CodexAuthMonitor(options.authFile ?? path.join(path.dirname(codexConfigFile(process.env)), 'auth.json'), () => {
         if (this.stopping) return;
         this.authGeneration += 1;
-        this.authBlocked = this.authMonitor.identity === 'signed-out';
+        this.authBlocked = this.requiresOpenaiAuth && this.authMonitor.identity === 'signed-out';
         try { this.onAccountChanged?.(); } catch (error) {
           this.logger.warn('codex_account_notification_failed', { error: safe(error) });
         }
@@ -306,7 +310,9 @@ export class CodexAgent {
   get authChangePending() { return this.authGeneration !== this.loadedAuthGeneration; }
 
   get account() {
-    return this.authMonitor ? { ...this.accountSummary, switching: this.authChangePending, signedOut: this.authBlocked } : null;
+    if (!this.authMonitor) return null;
+    if (!this.authChangePending && this.accountSummary?.type === 'signed-out' && !this.requiresOpenaiAuth) return null;
+    return { ...this.accountSummary, switching: this.authChangePending, signedOut: this.authBlocked };
   }
 
   // One global thread is shared across every chat; policyHash only detects when the
@@ -314,10 +320,7 @@ export class CodexAgent {
   // policy. Model/effort are deliberately not part of the hash: they are per-turn
   // overrides now, and switching them must not orphan the stored thread.
   get policyHash() {
-    return createHash('sha256')
-      .update(this.developerInstructionsText).update('\0')
-      .update(this.config.workspace).update('\0')
-      .update(this.policyVersion).digest('hex');
+    return policyHashOf(this.developerInstructionsText, this.config.workspace, this.policyVersion);
   }
 
   get state() {
@@ -959,6 +962,7 @@ export class CodexAgent {
       const result = await this._request('account/read', { refreshToken: false }, { timeoutMs: this.accountReadTimeoutMs });
       if (this.child !== child || readSeq !== this.accountReadSeq || !result || !Object.hasOwn(result, 'account')) return;
       this.accountSummary = codexAccountSummary(result);
+      if (typeof result.requiresOpenaiAuth === 'boolean') this.requiresOpenaiAuth = result.requiresOpenaiAuth;
       this.authBlocked = result.requiresOpenaiAuth === true && result.account === null;
       this._drain();
       this._notifyAvailable();
@@ -991,6 +995,7 @@ export class CodexAgent {
         'app-server', '--listen', 'stdio://',
         ...(this._usesRpcInstructions() ? [] : ['-c', `developer_instructions=${tomlString(this.developerInstructionsText)}`]),
         ...this.appServerConfigArgs,
+        ...(this.config.scheduler === 'workers' ? routerToolHookArgs() : []),
         ...this.ovIsolationArgs(),
       ];
       // The daemon's agent tools ride along as an MCP stdio adapter to the Core.
@@ -1014,7 +1019,7 @@ export class CodexAgent {
 
       this.child = child;
       this.accountSummary = null;
-      this.authBlocked = this.authGeneration > 0 && this.authMonitor?.identity === 'signed-out';
+      this.authBlocked = this.requiresOpenaiAuth && this.authGeneration > 0 && this.authMonitor?.identity === 'signed-out';
       this.threadId = null;
       this.activeTurnId = null;
       this.startingTurn = false;
@@ -1084,7 +1089,12 @@ export class CodexAgent {
       cwd: this.config.workspace,
       approvalPolicy: 'never',
       sandbox: 'danger-full-access',
-      ...(this.turnStartEffort && this.effort ? { config: { model_reasoning_effort: this.effort } } : {}),
+      ...((this.turnStartEffort && this.effort) || this.config.scheduler === 'workers' ? { config: {
+        ...(this.turnStartEffort && this.effort ? { model_reasoning_effort: this.effort } : {}),
+        // Headless sessions cannot approve the daemon-installed hook interactively.
+        // App-server reads this override on both thread/start and thread/resume.
+        ...(this.config.scheduler === 'workers' ? { bypass_hook_trust: true } : {}),
+      } } : {}),
       ...(this.model ? { model: this.model } : {}),
     };
   }

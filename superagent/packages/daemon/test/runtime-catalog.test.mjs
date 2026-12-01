@@ -10,6 +10,7 @@ import {
   RUNTIME_CATALOG,
   RUNTIME_IDS,
   getRuntimeDefinition,
+  isRuntimeDefaultModel,
   modelMatchesRuntime,
   parseRuntimeModelSelector,
   resolveRuntimeModelTarget,
@@ -42,6 +43,9 @@ describe('runtime catalog', () => {
     });
     assert.deepEqual(getRuntimeDefinition('claude').models, ['sonnet', 'opus', 'haiku', 'fable']);
     assert.deepEqual(getRuntimeDefinition('claude').efforts, ['low', 'medium', 'high', 'xhigh', 'max']);
+    assert.deepEqual(getRuntimeDefinition('codex').efforts, [
+      'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra',
+    ]);
     assert.equal(getRuntimeDefinition('codex').capabilities.sessionAuthority, 'preserve-process');
     assert.deepEqual(getRuntimeDefinition('traex').directAliases, ['traex', 'trae', 'traecli', 'trae-cli']);
     assert.deepEqual(getRuntimeDefinition('traex').efforts, [
@@ -108,7 +112,10 @@ describe('runtime catalog', () => {
     assert.deepEqual(getRuntimeDefinition('agy').directAliases, ['agy', 'antigravity']);
     assert.deepEqual(getRuntimeDefinition('agy').models, []);
     assert.equal(getRuntimeDefinition('agy').ovIsolation, 'config-home');
-    assert.deepEqual(getRuntimeDefinition('agy').capabilities, getRuntimeDefinition('opencode').capabilities);
+    assert.deepEqual(getRuntimeDefinition('agy').capabilities, {
+      ...getRuntimeDefinition('opencode').capabilities,
+      activeInput: 'steer',
+    });
     assert.deepEqual(RUNTIME_IDS.map((id) => [id, getRuntimeDefinition(id).capabilities.agentTools]), [
       ['codex', 'core'], ['traex', 'core'], ['claude', 'core'], ['volc', 'lark-cli'], ['pi', 'core'],
       ['durable', 'core'],
@@ -185,6 +192,21 @@ describe('runtime catalog', () => {
     for (const [value, expected] of cases) {
       assert.deepEqual(resolveRuntimeModelTarget(value), expected, value);
     }
+  });
+
+  it('tells a canonical default that is only a selector from a model a runtime serves', () => {
+    // The manifest names the runtime by its canonical default ("pi"), so an
+    // unconfigured runtime reports it as its model; it is no id to show or
+    // offer. DSH and Volc serve their canonical default as a real model.
+    for (const id of ['traex', 'claude', 'pi', 'durable', 'opencode', 'agy']) {
+      assert.equal(isRuntimeDefaultModel(id, getRuntimeDefinition(id).canonicalDefault), true, id);
+    }
+    assert.equal(isRuntimeDefaultModel('dsh', 'deepseek-official/deepseek-flash'), false);
+    assert.equal(isRuntimeDefaultModel('volc', 'ark'), false);
+    assert.equal(isRuntimeDefaultModel('pi', 'ollama/deepseek-v4.1-flash:1017'), false);
+    assert.equal(isRuntimeDefaultModel('pi', ''), false);
+    assert.equal(isRuntimeDefaultModel('codex', 'codex'), false);
+    assert.equal(isRuntimeDefaultModel('missing', 'missing'), false);
   });
 
   it('parses command selectors without treating bare runtime-looking names as qualifiers', () => {

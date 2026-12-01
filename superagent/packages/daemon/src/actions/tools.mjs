@@ -8,13 +8,10 @@ import { CONTENT_PROPERTIES } from './content.mjs';
 // `action` / `query` name the Connector operation a tool needs, so a tool is
 // offered only when some configured Connector declares it; `connector` names
 // the kind of Connector whose data a Core-side tool reads; `meetingNotes`
-// marks the tool of the instance that stores meeting notes; `explicitSilence`
-// marks the opt-in stay_silent tool, and `silenceInput` holds the optional
-// fields a tool gains only when explicit silence is on; `stagedInput` and
-// `stagedDescription` are what a tool gains or says instead with staged
-// replies on; on a bot-only Lark instance (larkMessageAccess `bot`) a tool
-// with `identityInput` reads only as the bot, and `botOnlyDescription` is
-// what it says instead (see toolDefinition); `openviking` marks the
+// marks the tool of the instance that stores meeting notes; on a bot-only
+// Lark instance (larkMessageAccess `bot`) a tool with `identityInput` reads
+// only as the bot, and `botOnlyDescription` is what it says instead (see
+// toolDefinition); `openviking` marks the
 // OpenViking memory tools, offered when the instance has an OpenViking
 // connection; `inbox` marks message_check, offered only with the inbox
 // scheduler (agents[].scheduler); `router` marks the task tools the main
@@ -107,9 +104,8 @@ export const TOOLS = [
       source: SOURCE,
       chat_id: { type: 'string', pattern: ID, description: 'Full chat id (the chat= value). Never guess or shorten.' },
       ...CONTENT_PROPERTIES, ...MENTIONS,
-      ...DECISION_FIELDS, idempotency_key: IDEMPOTENCY,
+      ...DECISION_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
     }, ['chat_id', 'decision_id']),
-    stagedInput: INTERIM,
     workersInput: TASK_IDS,
     annotations: WRITE,
   },
@@ -139,9 +135,8 @@ export const TOOLS = [
       message_id: { type: 'string', pattern: ID, description: 'Full message id (msg= or card=) to reply to. Never guess or shorten.' },
       ...CONTENT_PROPERTIES, ...MENTIONS,
       reply_in_thread: { type: 'boolean', default: false, description: 'Lark and Slack: reply inside the message thread. Set it on every reply to a message that has thread=.' },
-      ...DECISION_FIELDS, idempotency_key: IDEMPOTENCY,
+      ...DECISION_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
     }, ['message_id', 'decision_id']),
-    stagedInput: INTERIM,
     workersInput: TASK_IDS,
     annotations: WRITE,
   },
@@ -149,8 +144,7 @@ export const TOOLS = [
     name: 'react_to_message',
     action: 'message.react',
     title: 'React to a message',
-    description: 'Add one emoji reaction as the bot. Prefer it over a short text reply when acknowledgement is useful but you have nothing new to add; normally it is the final delivery for that decision. Set temporary=true only when authenticated idle= metadata permits a working indicator and the work will take a while: the daemon removes it after the next successful final delivery in the same chat/thread, or when your turn ends.',
-    stagedDescription: 'Add one emoji reaction as the bot. Prefer it over a short text reply when acknowledgement is useful but you have nothing new to add; normally it is the final delivery for that decision. Set temporary=true (OnIt) when you take on a request that needs real work first: it shows you are on it and is not a final delivery; the daemon removes it after your final delivery in the same chat/thread, or when your turn ends.',
+    description: 'Add one emoji reaction as the bot. Prefer it over a short text reply when acknowledgement is useful but you have nothing new to add; normally it is the final delivery for that decision. Set temporary=true (OnIt) when you take on a request that needs real work first: it shows you are on it and is not a final delivery; the daemon removes it after your final delivery in the same chat/thread, or when your turn ends.',
     inputSchema: schema({
       source: SOURCE,
       message_id: { type: 'string', pattern: ID, description: 'Full message id to react to.' },
@@ -168,18 +162,14 @@ export const TOOLS = [
     inputSchema: schema({
       source: SOURCE,
       message_id: { type: 'string', pattern: ID, description: 'Full id of the bot message to retract.' },
-    }, ['message_id']),
-    silenceInput: {
       decision_id: { ...DECISION, description: 'event= (never msg=) of the input that asked for this retraction, copied exactly. Records the retraction as your decision on it, so no stay_silent or reply is needed for that input. Freshness fence: blocked if anything newer has arrived there.' },
       decision_instance: DECISION_INSTANCE,
-    },
+    }, ['message_id']),
     annotations: { ...WRITE, destructiveHint: true },
   },
   {
-    // A decision, not a delivery: sends nothing. Offered on every connector,
-    // but only on an instance with explicitSilence on (OV_SUPERAGENT_EXPLICIT_SILENCE).
+    // A decision, not a delivery: sends nothing. Offered on every connector.
     name: 'stay_silent',
-    explicitSilence: true,
     workersInput: TASK_IDS,
     title: 'Decide not to respond',
     description: 'Record that you read an input and deliberately deliver nothing for it: no message, reply, reaction or owner notice. Call it instead of a delivery tool whenever the policy says to stay silent, once per chat/thread (or non-chat subject), with the event= of the newest input you have seen there; that covers the earlier inputs there. It sends nothing, notifies no one, and removes your temporary OnIt in that chat/thread. Repeating it changes nothing: never call it twice for the same input.',
@@ -209,13 +199,14 @@ export const TOOLS = [
     name: 'task_create',
     router: true,
     title: 'Hand a request to a worker',
-    description: 'Start a task: a worker in its own session works on the request and reports back to you as a [task report] input; you relay the result. Use it for requests that need more than a few lookups, and for every new piece of work, also when it builds on a task: then pass follows. Pass the event= of the request line(s), the request itself first. The worker reads the original messages; do not restate the request.',
+    description: 'Start a task: a worker in its own session works on the request and reports back to you as a [task report] input; you relay the result. Use it for requests that need more than a few lookups, and for every new piece of work, also when it builds on a task: then pass follows. More work on what a task delivered (a change, fix or re-run of its pull request, branch or document) is not a new task: task_route it there. Pass the event= of the request line(s), the request itself first. The worker reads the original messages; do not restate the request.',
     inputSchema: schema({
       trigger_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: REF },
         description: 'event= values of the input lines that make up the request, oldest first; the first is the one the result answers.' },
       title: { type: 'string', minLength: 1, maxLength: 120, description: 'A short title, in the request\'s language.' },
       note: { type: 'string', maxLength: 400, description: 'Optional, at most 30 words: routing facts only (who asked, constraints the person stated). Never a plan.' },
-      follows: { ...TASK_ID, description: 'The task this work builds on (its result, files or pull request): the new worker starts from what that task produced. Ended tasks take no inputs, so this is how more work on one starts.' },
+      leads: { type: 'string', maxLength: 3000, description: 'What your memory lookups for this request turned up, for the worker to start from: one line per useful hit (its viking:// URI and what it says), then the queries you ran. Omit it when they found nothing.' },
+      follows: { ...TASK_ID, description: 'The task whose result this separate work builds on: the new worker starts from what that task produced. Not for changing that result itself: that is task_route to that task.' },
       decision_instance: DECISION_INSTANCE,
     }, ['trigger_ids', 'title']),
     annotations: LOCAL_WRITE,
@@ -224,7 +215,7 @@ export const TOOLS = [
     name: 'task_route',
     router: true,
     title: 'Route input to a task',
-    description: 'Give input lines to a task that is still working or waiting. role owner: it changes, narrows, corrects or answers the work that task is doing; its worker sees it while it works. role context: background that bears on that work. A request for another result (another question, fix, review or document), even in the same thread or about the same subject, is a new task: task_create, with follows when it builds on this one. Ended tasks take nothing.',
+    description: 'Give input lines to a task. role owner: it changes, narrows, corrects or adds a condition to the work that task is doing, or answers its question; its worker sees it while it works. After the task reported, more work on what it delivered (a change, fix or re-run of its pull request, branch or document) is owner too, and reopens it for a new round in its own session and directory. role context: background for a task still at work. A request for another result (another question or answer, a review, a document, or a fix or change of something else), even in the same thread or about the same subject, is a new task: task_create, with follows when it builds on this one. A stopped task takes nothing.',
     inputSchema: schema({
       task_id: { type: 'string', pattern: '^t[0-9]{1,6}$', description: 'The task, as task_list or a [daemon tasks] line names it.' },
       trigger_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: REF }, description: 'event= values of the input lines.' },
@@ -248,7 +239,7 @@ export const TOOLS = [
     name: 'task_list',
     router: true,
     title: 'List tasks',
-    description: 'The open tasks and the most recently ended ones, one line each: id, status, title, requester, where, how long it has been working, and whether its latest result was sent (how long ago, as which msg=). With task_id, that task in detail (latest summary, waiting question, artifacts, the reply sent or a draft never sent). With for_event, the tasks the sender of that message asked for. With query, tasks with similar titles, ended ones included. Use it to answer questions about progress without starting work.',
+    description: 'The open tasks and the most recently ended ones, one line each: id, status, title, requester, where, how long it has been working, and whether its latest result was sent (how long ago, as which msg=). With task_id, that task in detail (latest summary, waiting question, artifacts, the reply sent or a draft never sent). With for_event, the tasks the sender of that message asked for. With query, tasks with similar titles, ended ones included. Use it to answer questions about progress without starting work. A worker sees only what its requester asked for (in a group, there): with task_id, that task in detail with its directory.',
     inputSchema: schema({
       task_id: { type: 'string', pattern: '^t[0-9]{1,6}$' },
       for_event: { type: 'string', pattern: REF, maxLength: REF_MAX_LENGTH, description: 'event= of a message: the tasks its sender asked for, newest first, ended ones included. In a group only those asked in that chat; in a direct chat all of theirs.' },
@@ -281,7 +272,7 @@ export const TOOLS = [
     name: 'task_report',
     worker: true,
     title: 'Report on this task',
-    description: 'Report your task\'s outcome to the agent, which relays it to the requester. Finish every turn with it. done: draft is the reply, ready to send. needs_user: question is the one thing a person must decide. blocked, dropped, failed: why, in summary. progress: an interim note that does not end the task.',
+    description: 'Report your task\'s outcome to the agent, which relays it to the requester. Finish every turn with it. done: draft is the reply, ready to send. needs_user: question is the one thing a person must decide, tell you or do (say who, and what) before you go on; the task waits for the answer. blocked (a missing access or prerequisite no one can clear now; it ends the task, and the request that clears it takes the task up again), dropped, failed: why, in summary. progress: an interim note that does not end the task.',
     inputSchema: schema({
       state: { type: 'string', enum: ['progress', 'done', 'needs_user', 'blocked', 'dropped', 'failed'] },
       summary: { type: 'string', maxLength: 4_000, description: 'What you did and found, with evidence. For the agent, not the requester.' },
@@ -446,7 +437,7 @@ export const TOOLS = [
       text: { type: 'string', minLength: 1, maxLength: 4000 },
       timezone: { type: 'string', minLength: 1, maxLength: 100 },
       schedule: { type: 'object' },
-      max_runs: { minimum: 1, maximum: 1_000_000 },
+      max_runs: { type: 'integer', minimum: 1, maximum: 1_000_000 },
       delivery: { type: 'object' },
       ...DECISION_FIELDS,
     }, ['title', 'text', 'schedule', 'delivery', 'decision_id']),
@@ -493,9 +484,9 @@ export const TOOLS = [
     name: 'openviking_find',
     openviking: true,
     title: 'Find in OpenViking',
-    description: 'Start here for substantive questions, troubleshooting, project discussions, past decisions and progress: search for earlier answers and relevant context before researching elsewhere or asking someone to repeat it. Reuse evidence already retrieved for this question. Searches events, entities, people\'s preferences, stored resources and skills; returns ranked abstracts and URIs to expand with openviking_read. Apply privacy constraints already available, and look up missing ones before disclosure. Greetings and self-contained text transformations need no search.',
+    description: 'Start here for every question or request you take up, other than greetings and banter: search for earlier answers and relevant context before answering from what you know, researching elsewhere or asking someone to repeat it. Reuse evidence already retrieved for this question. Searches events, entities, people\'s preferences, stored resources and skills; returns ranked abstracts and URIs to expand with openviking_read. Apply privacy constraints already available, and look up missing ones before disclosure. Greetings and banter need no search.',
     inputSchema: schema({
-      query: { type: 'string', minLength: 1, maxLength: 1000, description: 'What to look for, in natural language.' },
+      query: { type: 'string', minLength: 1, maxLength: 1000, description: 'The thing itself, not a question: its names, numbers, commands, paths or accounts, and the attribute you want (who owns it, who may change it, which branch); a spoken question as who + action + object ("Alice asked me fix issue open PR repository", not "which repo did Alice want fixed?"). Exact names, numbers and commands go to openviking_search with keywords.' },
       limit: LIMIT(50, 10),
       target_uri: { type: 'string', ...VIKING_URI, description: 'Optional viking:// directory to search within.' },
       context_type: { type: 'string', enum: ['memory', 'resource', 'skill'], description: 'Optional kind of context to return.' },
@@ -507,7 +498,7 @@ export const TOOLS = [
     name: 'openviking_search',
     openviking: true,
     title: 'Search OpenViking broadly',
-    description: 'The wider retrieval of the OpenViking long-term memory: the same ranked hits as openviking_find, plus a keywords mode for exact terms. Use it when find missed something phrased differently.',
+    description: 'The wider retrieval of the OpenViking long-term memory: the same ranked hits as openviking_find, plus a keywords mode for exact terms. Use keywords for product names, ids, accounts and commands: a few terms, not a sentence. Use it too when find missed something phrased differently. Keywords scores are on another scale than find\'s: compare hits within one search only.',
     inputSchema: schema({
       query: { type: 'string', minLength: 1, maxLength: 1000, description: 'What to look for; with search_type=keywords it is matched literally and must not be empty.' },
       limit: LIMIT(50, 10),
@@ -590,18 +581,16 @@ export const TOOLS = [
   },
 ];
 
-// A tool as this instance offers it. With explicit silence on, its
-// `silenceInput` fields join the schema as optional properties; off, the
-// definition is exactly the one without the feature.
-export function toolDefinition(tool, { explicitSilence = false, stagedReplies = false, larkMessageAccess = 'owner', workers = false } = {}) {
+// A tool as this instance offers it: with the workers scheduler its
+// `workersInput` fields, and on a bot-only Lark instance the bot identity, join
+// the schema as optional properties.
+export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = false } = {}) {
   const botOnly = larkMessageAccess === 'bot';
   const extra = {
-    ...(explicitSilence ? tool.silenceInput : {}),
-    ...(stagedReplies ? tool.stagedInput : {}),
     ...(workers ? tool.workersInput : {}),
     ...(botOnly && tool.identityInput ? { as: BOT_IDENTITY } : {}),
   };
-  const description = (botOnly && tool.botOnlyDescription) || (stagedReplies && tool.stagedDescription) || tool.description;
+  const description = (botOnly && tool.botOnlyDescription) || tool.description;
   if (Object.keys(extra).length === 0 && description === tool.description) return tool;
   return { ...tool, description, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...extra } } };
 }
