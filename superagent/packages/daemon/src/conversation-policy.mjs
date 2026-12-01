@@ -104,18 +104,28 @@ const READ_IDENTITY = {
 };
 
 // What the owner did not consent to at setup (agents[].privacyConsent), as
-// one rule line in the Lark section, for the router and workers alike; the
-// line is dropped when all of it is allowed.
+// rule lines in the Lark section, for the router and workers alike; the
+// placeholder line is dropped when all of it is allowed.
 const OWNER_CONSENT_LIMITS = [
   ['ownerDocs', 'documents, wiki, Base and Drive'],
   ['ownerCalendar', 'calendar and contacts'],
 ];
 
+// The daemon sends every message as the bot and grants nothing; the group
+// read access seen so far came from the model itself running
+// `drive +member-add --member-type openchat` in the shell. Without the
+// owner's linkAutoGrant it posts the link only.
+const LINK_GRANT_RULE = '- The owner has not allowed you to share documents with a chat by posting their links: never give a chat access to a document or wiki node ({{LARK_CLI}} `drive +member-add` or `wiki +member-add` with `--member-type openchat`), as the bot or as the owner, and do not make it readable by link or by the whole organization. Post the link only; when someone may not be able to open it, say they can request access from its owner. Grant access only when the owner asks for that document in their direct chat with you.';
+
 function ownerConsentLimits(config) {
-  if (config.larkMessageAccess === 'bot') return '';
-  const denied = OWNER_CONSENT_LIMITS.filter(([capability]) => !ownerAllows(config, capability)).map(([, what]) => what);
-  if (!denied.length) return '';
-  return `- The owner has not allowed their identity for ${denied.join(', or ')}: for those, run {{LARK_CLI}} only with \`--as bot\`, which reaches what is shared with the bot, and never with \`--as user\`. When that is not enough, say what the owner would have to share with the bot.`;
+  const rules = [];
+  const denied = config.larkMessageAccess === 'bot' ? []
+    : OWNER_CONSENT_LIMITS.filter(([capability]) => !ownerAllows(config, capability)).map(([, what]) => what);
+  if (denied.length) {
+    rules.push(`- The owner has not allowed their identity for ${denied.join(', or ')}: for those, run {{LARK_CLI}} only with \`--as bot\`, which reaches what is shared with the bot, and never with \`--as user\`. When that is not enough, say what the owner would have to share with the bot.`);
+  }
+  if (!ownerAllows(config, 'linkAutoGrant')) rules.push(LINK_GRANT_RULE);
+  return rules;
 }
 
 export function substitutePromptPlaceholders(text, config = {}) {
@@ -127,8 +137,8 @@ export function substitutePromptPlaceholders(text, config = {}) {
   ).trim();
   return String(text ?? '')
     .replace(/^\{\{LARK_OWNER_CONSENT\}\}.*(?:\n|$)/gm, (line) => {
-      const rule = ownerConsentLimits(config);
-      return rule ? line.replace('{{LARK_OWNER_CONSENT}}', () => rule) : '';
+      const rules = ownerConsentLimits(config);
+      return rules.map((rule) => `${line.replace('{{LARK_OWNER_CONSENT}}', () => rule).replace(/\n?$/, '')}\n`).join('');
     })
     .replaceAll('{{AGENT_NAME}}', agentName(config))
     .replaceAll('{{OV_SUPERAGENT_UPGRADE_TARGET}}', upgradeTarget || '(configured target)')
