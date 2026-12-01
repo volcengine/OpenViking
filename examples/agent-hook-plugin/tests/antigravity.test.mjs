@@ -6,7 +6,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-import { expectExit, runHookScript } from "../../memory-plugin-shared/testing/support.mjs";
+import {
+  expectExit, readRequestBody, runHookScript, withMockOpenViking, writeJson,
+} from "../../memory-plugin-shared/testing/support.mjs";
 import { antigravityTranscriptPath, resolveAntigravityTurnStep } from "../hosts/antigravity.mjs";
 import { evaluateHostUriGuard } from "../scripts/uri-guard.mjs";
 
@@ -54,6 +56,46 @@ test("Antigravity denies a file tool whose location is a viking:// URI", () => {
   assert.deepEqual(guard("run_command", { CommandLine: `echo ${uri}` }), {});
   assert.deepEqual(guard("read_file", { Path: "/tmp/notes.txt" }), {});
   assert.deepEqual(evaluateHostUriGuard("antigravity", {}), {});
+});
+
+test("Antigravity PreInvocation skips memory recall for host control commands", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "openviking-antigravity-hook-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const transcriptPath = join(root, "transcript.jsonl");
+  writeFileSync(transcriptPath, firstTurn);
+  const queries = [];
+  await withMockOpenViking(async (request, response) => {
+    queries.push((await readRequestBody(request))?.query);
+    writeJson(response, { result: { rendered: "antigravity memory", entries: [], stats: {} } });
+  }, async (url) => {
+    const env = {
+      HOME: root,
+      OPENVIKING_URL: url,
+      OPENVIKING_HOOK_STATE_DIR: join(root, "state"),
+      OPENVIKING_MEMORY_ENABLED: "1",
+    };
+    const invoke = (index, lastUserInput) => {
+      appendFileSync(transcriptPath, step(index, {
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        content: `<USER_REQUEST>\n${lastUserInput}\n</USER_REQUEST>`,
+      }));
+      return runHook("pre-invocation", {
+        conversationId: "compact-session", transcriptPath, cwd: root,
+        invocationNum: 0, initialNumSteps: index + 1, lastUserInput,
+      }, env);
+    };
+
+    const commands = ["/compact ", "/compact keep the retry decision", "/clear"];
+    for (const [offset, input] of commands.entries()) {
+      const output = await invoke(5 + offset, input);
+      assert.deepEqual({ output, queries }, { output: {}, queries: [] }, `PreInvocation for ${JSON.stringify(input)}`);
+    }
+
+    const output = await invoke(5 + commands.length, "/compact/notes.md contains the retry decision");
+    assert.match(output.injectSteps?.[0]?.systemMessage?.systemMessage || "", /antigravity memory/);
+    assert.deepEqual(queries, ["/compact/notes.md contains the retry decision"]);
+  });
 });
 
 test("Antigravity recalls once per turn and captures only new transcript text", async () => {

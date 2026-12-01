@@ -181,7 +181,7 @@ export const antigravity = {
   prompt(input) {
     if (Number(input.invocationNum || 0) !== 0) return "";
     const text = cleanAntigravityText(input.lastUserInput);
-    if (!text) return "";
+    if (!text || /^\/(?:compact|clear)(?:\s|$)/.test(text)) return "";
     let turnStep;
     if (input.transcriptPath) {
       try {
