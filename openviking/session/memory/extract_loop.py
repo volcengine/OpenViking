@@ -379,8 +379,8 @@ class ExtractLoop:
                                     "Before finalizing the proposed directory operations, use native "
                                     "ls with recursive=false on these candidates whose file listings "
                                     f"are missing: {json.dumps(unlisted, ensure_ascii=False)}. "
-                                    "Tool calls are available for this inspection. Review the file "
-                                    "names and read possible duplicates as needed, then regenerate "
+                                    "Use these listings to check for filename collisions. Read "
+                                    "only colliding cards as needed, then regenerate "
                                     "the complete result. Omit directory operations with failed "
                                     "or incomplete listings and any card changes that depend on them."
                                 ),
@@ -1662,6 +1662,9 @@ class ExtractLoop:
     async def _check_unread_existing_files(self, operations: ResolvedOperations) -> Dict:
         refetch_uris = {}
         for operation in operations.upsert_operations:
+            # Backend-generated moves already have the source card and no model page ID.
+            if operation.directory_migration and operation.page_id is None:
+                continue
             uris = operation.uris
             if operations.directory_merges:
                 uris = list(uris)
