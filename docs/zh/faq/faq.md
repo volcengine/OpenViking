@@ -39,7 +39,7 @@ Agent 可以先读摘要定位内容，再按需读全文，减少不相关内�
 | L1 | 目录概览 `.overview.md` | 4,000 字符 | 导航与精排 |
 | L2 | 原始文件或解析后的内容 | 无统一上限 | 按需读取详情 |
 
-L0/L1 是目录级附属文件，是否可用取决于处理状态和配置。资源摘要的生成目标按字符计算，可通过 `semantic.abstract_max_chars` 和 `semantic.overview_max_chars` 调整。截断会保留完整句子，因此首句可能超过目标；这不是已存储附属文件的硬上限，详见[上下文层级](../concepts/03-context-layers.md)。
+L0/L1 是目录级附属文件，是否可用取决于处理状态和配置。资源目录的 L1 开头放生成的摘要，末尾放使用指引。渲染时按 `semantic.overview_max_chars` 截断超长摘要，并用剩余空间放导航。自动生成的 L0 尽量从 L1 摘要中取完整句子。首句超过 `semantic.abstract_max_chars` 时，仍保留完整首句。详见[上下文层级](../concepts/03-context-layers.md)。
 
 ### Viking URI 是什么？有什么作用？
 
@@ -261,7 +261,7 @@ session.commit()
 
 ### OpenViking 支持哪些记忆类型？
 
-OpenViking 内置 `profile`、`preferences`、`entities`、`events`、`identity`、`soul`、`cases`、`trajectories`、`experiences` 等记忆类型。提交会话后，系统会按当前记忆策略提取适用内容；也可以根据业务需要扩展或调整记忆类型。
+OpenViking 内置 `profile`、`preferences`、`entities`、`events`、`cases`、`trajectories`、`experiences` 等记忆类型。提交会话后，系统会按当前记忆策略提取适用内容；也可以根据业务需要扩展或调整记忆类型。
 
 记忆存储在当前用户或 Peer 命名空间，不存在当前可写的 `viking://agent/memories` 目录。完整类型与路径见 [上下文类型](../concepts/02-context-types.md)。
 
