@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import http from 'node:http';
+import { createAdminApi, isAdminPath } from './admin-api.mjs';
 import { safeError } from './logger.mjs';
 
 // Local-only observation surface: /api/activity JSON feed plus health probes.
@@ -41,6 +42,20 @@ function requestIsSameOrigin(request) {
   }
 }
 
+// The admin URL of a request target, or null when this is not that surface.
+// A target too long, or one that does not parse, is left to the GET-only path
+// below, which refuses it with the status it already used.
+function adminTarget(rawTarget) {
+  if (typeof rawTarget !== 'string' || rawTarget.length > 2048
+    || !rawTarget.startsWith('/') || rawTarget.startsWith('//')) return null;
+  try {
+    const url = new URL(rawTarget, 'http://localhost');
+    return isAdminPath(url.pathname) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 function send(response, status, contentType, body, extraHeaders = {}) {
   const payload = typeof body === 'string' ? body : JSON.stringify(body);
   response.writeHead(status, {
@@ -55,9 +70,30 @@ function send(response, status, contentType, body, extraHeaders = {}) {
 
 // serviceSnapshot: ({ includeState }) => { healthy, ready, body } — owned by
 // the daemon, which holds the subscriber/runtime state this surface reports.
-export async function startHttpApi({ config, store, logger, serviceSnapshot }) {
+// admin: the pieces the control page's admin API reads and edits (admin-api.mjs);
+// absent, those routes answer 503.
+export async function startHttpApi({ config, store, logger, serviceSnapshot, admin = {} }) {
+  const adminApi = createAdminApi({ config, logger, serviceSnapshot, ...admin });
   const server = http.createServer((request, response) => {
     try {
+      // The admin surface has its own origin rule (loopback pages, or the
+      // origins named in OV_SUPERAGENT_ADMIN_ORIGINS) and its own methods.
+      const adminUrl = adminTarget(request.url);
+      if (adminUrl) {
+        void adminApi.handle(request, response, adminUrl)
+          .catch((error) => {
+            logger.error('http_admin_failed', { error: safeError(error) });
+            if (!response.headersSent) {
+              try {
+                response.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
+                response.end(JSON.stringify({ error: 'internal_error' }));
+              } catch { response.destroy(); }
+            } else {
+              response.destroy();
+            }
+          });
+        return;
+      }
       if (!requestIsSameOrigin(request)) {
         send(response, 403, 'application/json; charset=utf-8', { error: 'forbidden' });
         return;

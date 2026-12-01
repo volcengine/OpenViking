@@ -11,6 +11,7 @@ import {
   BookOpenTextIcon,
   BotIcon,
   BracesIcon,
+  CpuIcon,
   ServerCogIcon,
   ShieldCheckIcon,
   UserRoundIcon,
@@ -45,6 +46,11 @@ const managementItems = [
     title: 'appShell:modes.configuration',
     icon: BracesIcon,
   },
+  {
+    to: '/admin/superagent',
+    title: 'superagent:title',
+    icon: CpuIcon,
+  },
 ] as const
 
 export function StudioManagementNavigation({
@@ -60,7 +66,7 @@ export function StudioManagementNavigation({
   gatewayOnly?: boolean
   developmentMode?: boolean
 }) {
-  const { t } = useTranslation(['appShell', 'settings'])
+  const { t } = useTranslation(['appShell', 'settings', 'superagent'])
   const serviceItems = [
     ...(isRoot && !gatewayOnly
       ? ([

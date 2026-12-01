@@ -467,6 +467,15 @@ export class PersonalAgentDaemon {
           store: this.store,
           logger: this.logger,
           serviceSnapshot: (options) => this.serviceSnapshot(options),
+          // The control page's admin API (admin-api.mjs): status and the
+          // settings the /runtime card edits, through the same commands.
+          admin: {
+            runtime: this.agentRuntime,
+            workers: this.workerSettings ?? null,
+            tasks: this.tasks ?? null,
+            availability: () => this.runtimesAvailableHere(),
+            recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
+          },
         });
       }
       await this.connectors.startSubscription(

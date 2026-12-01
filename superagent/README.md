@@ -115,6 +115,8 @@ For upgrades and rollbacks, see the [platform-specific instructions](docs/instal
 
 Open `http://127.0.0.1:3737` to monitor live message processing, tool calls, and delivery activity.
 
+The control page at web-studio's `/admin/superagent` shows the daemon's status and edits its runtime, model and worker settings through the admin API on the daemon port (3738 by default). See [control page and admin API](docs/console-admin-api.md).
+
 > [!IMPORTANT]
 > **Connect trusted chats only.** The agent can operate on its configured workspace, and chats served by one instance share runtime context. Feishu setup asks whether to authorize searching and reading messages as your user; review the scope before granting access. See [message access](docs/usage-reference.md#message-access).
 

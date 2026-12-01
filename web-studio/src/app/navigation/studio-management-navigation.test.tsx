@@ -39,6 +39,7 @@ it.each([false, true])(
       '/admin/users/permissions',
       '/admin/users/memory-templates',
       '/admin/configuration',
+      '/admin/superagent',
       ...(isRoot ? ['/admin/configuration/server', '/admin/vikingbot'] : []),
     ])
     expect(links[1].hasAttribute('data-active')).toBe(true)
