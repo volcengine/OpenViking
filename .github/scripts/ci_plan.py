@@ -8,7 +8,7 @@ import subprocess
 FULL_OS = [
     "ubuntu-24.04",
     "ubuntu-24.04-arm",
-    "macos-14",
+    "macos-15",
     "macos-15-intel",
     "windows-latest",
 ]
@@ -29,7 +29,8 @@ def plan(paths, full=False):
         r"^(examples/[^/]*(plugin|extension)[^/]*/|examples/memory-plugin-shared/|"
         r"agent-plugins/|\.github/scripts/.*(plugin|marketplace|installer)|"
         r"\.github/workflows/pr\.yml)|"
-        r"^(examples/)?(\.claude-plugin|\.agents/plugins)/marketplace\.json$"
+        r"^(examples/)?(\.claude-plugin|\.agents/plugins)/marketplace\.json$|"
+        r"^tests/fixtures/server_feature_versions\.json$"
     )
     # Keep unfamiliar paths on the safe side: only known independent trees
     # bypass API tests. Added/removed/renamed paths are all included in the diff.

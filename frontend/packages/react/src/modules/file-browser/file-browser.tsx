@@ -1,10 +1,32 @@
-import { ModulePlaceholder } from '../shared/module-placeholder.js';
-import type { ModulePlaceholderProps } from '../shared/types.js';
+import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
+import { NotificationScope } from '../../shared/feedback/notification-scope.js';
+import { useRenderErrors } from './file-browser-labels.js';
+import { forwardRef } from 'react';
+import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
+import { FileBrowserContent } from './file-browser-content.js';
+import type {
+  FileBrowserComponent,
+  FileBrowserHandle,
+  FileBrowserProps,
+} from './types.js';
 
-export type { ModulePlaceholderLabels as FileBrowserLabels } from '../shared/types.js';
-export type FileBrowserProps = ModulePlaceholderProps;
+const FileBrowserView: FileBrowserComponent = forwardRef<
+  FileBrowserHandle,
+  FileBrowserProps
+>(function FileBrowser(props, ref) {
+  const { slots, ...contentProps } = props;
+  return (
+    <ErrorBoundary
+      fallback={slots?.errorFallback}
+      message={useRenderErrors(props.locale).browser}
+      locale={props.locale}
+      resetKeys={[props.rootUri, props.uri]}
+    >
+      <NotificationScope locale={props.locale} isolateRequests>
+        <FileBrowserContent {...contentProps} ref={ref} />
+      </NotificationScope>
+    </ErrorBoundary>
+  );
+});
 
-/** Placeholder only; business Hooks and interactions are not implemented yet. */
-export function FileBrowser(props: FileBrowserProps) {
-  return <ModulePlaceholder {...props} name="File browser" />;
-}
+export const FileBrowser = withMonitoring(FileBrowserView, 'FileBrowser');

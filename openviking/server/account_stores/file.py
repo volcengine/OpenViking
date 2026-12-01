@@ -8,9 +8,9 @@ import fnmatch
 import hashlib
 import hmac
 import json
-import re
 from datetime import datetime, timezone
-from typing import Dict, Literal, Optional, overload
+from time import monotonic
+from typing import Dict, Optional
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
@@ -18,15 +18,20 @@ from typing_extensions import deprecated
 
 from openviking.concurrency import AsyncSemaphore
 from openviking.core.identifiers import validate_identifier_length
+from openviking.observability.reporting.facts import report_registry_change
 from openviking.pyagfs import AGFSAlreadyExistsError, AGFSNotFoundError, AsyncAGFSClient
 from openviking.pyagfs.async_client import fs_ctx_from_agfs_path
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
     AccountSummary,
     DeletionRecord,
+    EmptyFrozenFileCache,
     GroupSummary,
     UsersPage,
     UserSummary,
+    frozen_file_uri,
+    update_frozen_files,
+    validate_frozen_files,
 )
 from openviking.server.api_keys.models import (
     AccountInfo,
@@ -42,6 +47,7 @@ from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
     NotFoundError,
+    PermissionDeniedError,
     UnauthenticatedError,
 )
 from openviking_cli.session.user_id import (
@@ -57,7 +63,6 @@ ACCOUNTS_PATH = "/local/_system/accounts.json"
 USERS_PATH_TEMPLATE = "/local/{account_id}/_system/users.json"
 GROUPS_PATH_TEMPLATE = "/local/{account_id}/_system/groups.json"
 _MAX_FILE_ACCOUNT_ID_BYTES = 255
-_REGISTRY_READ_RETRY_DELAYS = (0.05, 0.1)
 
 
 # Argon2id parameters shared with API key hashing.
@@ -100,11 +105,13 @@ class FileStore(AccountStore):
         api_key_hashing_enabled: bool = False,
         watch_enabled: bool = False,
         watch_interval_seconds: float = 30.0,
+        bootstrap_default_account: bool = True,
     ):
         params = dict(params or {})
         reserved = {
             "viking_fs",
             "api_key_hashing_enabled",
+            "bootstrap_default_account",
         }
         if overridden := reserved.intersection(params):
             names = ", ".join(sorted(overridden))
@@ -112,9 +119,10 @@ class FileStore(AccountStore):
                 f"account_store.params cannot override framework parameters: {names}"
             )
         configured_watch_enabled = params.pop("watch_enabled", watch_enabled)
-        configured_watch_interval = params.pop(
-            "watch_interval_seconds", watch_interval_seconds
-        )
+        configured_watch_interval = params.pop("watch_interval_seconds", watch_interval_seconds)
+        configured_read_only = params.pop("read_only", False)
+        if not isinstance(configured_read_only, bool):
+            raise InvalidArgumentError("read_only must be a boolean")
         if not isinstance(configured_watch_enabled, bool):
             raise InvalidArgumentError("watch_enabled must be a boolean")
         if not isinstance(configured_watch_interval, (int, float)):
@@ -127,11 +135,11 @@ class FileStore(AccountStore):
         self._viking_fs = viking_fs
         self._async_agfs = AsyncAGFSClient(viking_fs.agfs)
         self._api_key_hashing_enabled = api_key_hashing_enabled
+        self._bootstrap_default_account = bootstrap_default_account
+        self._read_only = configured_read_only
         self._watch_enabled = configured_watch_enabled
         self._watch_interval_seconds = (
-            float(configured_watch_interval)
-            if configured_watch_interval > 0
-            else 30.0
+            float(configured_watch_interval) if configured_watch_interval > 0 else 30.0
         )
         self._watch_task: Optional[asyncio.Task] = None
         self._accounts: Dict[str, AccountInfo] = {}
@@ -144,9 +152,11 @@ class FileStore(AccountStore):
         # File locks remain responsible for inter-instance coordination.
         self._mutation_lock = AsyncSemaphore(1)
         self._deletion_lock = AsyncSemaphore(1)
-        self._cache_available = False
-        self._registry_read_retries = 0
-        self._registry_read_failures = 0
+        self._empty_frozen_files = EmptyFrozenFileCache()
+
+    @property
+    def read_only(self) -> bool:
+        return self._read_only
 
     def _discard_account_state(self, account_id: str) -> None:
         """Remove an account and its key index entries from in-memory state."""
@@ -161,53 +171,38 @@ class FileStore(AccountStore):
             return
         try:
             await self._save_accounts_json(delete_account_ids={account_id})
-        except Exception:
-            logger.exception("Failed to persist rollback for account %s", account_id)
+        except Exception as exc:
+            logger.error(
+                "Account creation rollback persistence failed",
+                extra={"account_id": account_id, "error_type": type(exc).__name__},
+            )
 
     async def load(self) -> None:
-        """Load keys into memory (writable startup path; migrates plaintext; see reload())."""
-        async with self._mutation_lock:
-            lease = await self._async_agfs.pathlock_acquire_exact(ACCOUNTS_PATH, timeout_secs=10.0)
-            try:
-                signature = await self._stat_signature(ACCOUNTS_PATH)
-                accounts_data = await self._read_json(
-                    ACCOUNTS_PATH,
-                    required=bool(self._accounts) or signature[1] is not None,
-                    lease_ref=lease,
+        """Load persisted identities; only writers bootstrap and migrate the store."""
+        # Ordinary watched loads are non-mutating; writable hashing upgrades
+        # must retain their initial migration.
+        if self._read_only or (
+            self._watch_enabled
+            and not self._api_key_hashing_enabled
+            and await self._read_json(ACCOUNTS_PATH) is not None
+        ):
+            initialized = await self._reload()
+            if self._read_only and (
+                not initialized or (self._bootstrap_default_account and not self._accounts)
+            ):
+                raise FailedPreconditionError(
+                    "Read-only account store requires an initialized registry."
                 )
-                if accounts_data is None:
-                    default_users_path = USERS_PATH_TEMPLATE.format(account_id="default")
-                    # Orphaned identities are an existing store, never bootstrap evidence.
-                    if await self._stat_signature(default_users_path) != (
-                        default_users_path,
-                        None,
-                        None,
-                    ):
-                        self._cache_available = False
-                        raise FailedPreconditionError(
-                            "Account registry is missing; existing identities require recovery."
-                        )
+            self._start_watcher()
+            return
+        async with self._mutation_lock:
+            accounts_data = await self._read_json(ACCOUNTS_PATH)
+            if accounts_data is None:
+                accounts_data = {"accounts": {}}
+                if self._bootstrap_default_account:
                     now = datetime.now(timezone.utc).isoformat()
-                    accounts_data = {"accounts": {"default": {"created_at": now}}}
-                    users_lease = await self._async_agfs.pathlock_acquire_exact(
-                        default_users_path, timeout_secs=10.0
-                    )
-                    try:
-                        if (
-                            await self._read_json(default_users_path, lease_ref=users_lease)
-                            is not None
-                        ):
-                            raise FailedPreconditionError(
-                                "Account registry is missing; existing identities require recovery."
-                            )
-                        await self._write_json(
-                            default_users_path, {"users": {}}, lease_ref=users_lease
-                        )
-                    finally:
-                        await self._async_agfs.pathlock_release(users_lease)
-                    await self._write_json(ACCOUNTS_PATH, accounts_data, lease_ref=lease)
-            finally:
-                await self._async_agfs.pathlock_release(lease)
+                    accounts_data["accounts"]["default"] = {"created_at": now}
+                await self._write_json(ACCOUNTS_PATH, accounts_data)
 
             accounts, account_key_indexes, user_group_ids = await self._build_state(
                 accounts_data, allow_migration=True
@@ -215,13 +210,16 @@ class FileStore(AccountStore):
             self._accounts = accounts
             self._account_key_indexes = account_key_indexes
             self._user_group_ids = user_group_ids
-            self._cache_available = True
             logger.info(
                 "FileStore loaded: %d accounts, %d user keys",
                 len(self._accounts),
                 sum(len(info.users) for info in self._accounts.values()),
             )
         self._start_watcher()
+
+    def _require_writable(self) -> None:
+        if self._read_only:
+            raise PermissionDeniedError("File account store is read-only.")
 
     def _start_watcher(self) -> None:
         if not self._watch_enabled or self._watch_task is not None:
@@ -233,6 +231,7 @@ class FileStore(AccountStore):
         )
 
     async def close(self) -> None:
+        self._empty_frozen_files.clear()
         if self._watch_task is None:
             return
         self._watch_task.cancel()
@@ -246,11 +245,14 @@ class FileStore(AccountStore):
     async def _watch_store(self) -> None:
         try:
             last_signature = await self._compute_store_signature()
+            # Changes between load() and this task's first scheduling must not
+            # become the baseline for an older in-memory snapshot.
+            if self._read_only:
+                await self._reload()
         except Exception as exc:
-            self._cache_available = False
-            logger.warning(
-                "Initial account store signature failed; watcher will retry error_type=%s",
-                type(exc).__qualname__,
+            logger.info(
+                "Initial account store signature failed; watcher will retry",
+                extra={"error_type": type(exc).__name__},
             )
             last_signature = None
 
@@ -259,32 +261,35 @@ class FileStore(AccountStore):
             try:
                 signature = await self._compute_store_signature()
             except Exception as exc:
-                self._cache_available = False
-                logger.debug(
-                    "Account store signature check failed error_type=%s", type(exc).__qualname__
+                logger.info(
+                    "Account store signature check failed; watcher will retry",
+                    extra={"error_type": type(exc).__name__},
                 )
                 continue
-            if signature == last_signature and self._cache_available:
+            if signature == last_signature:
                 continue
             try:
                 await self._reload()
                 last_signature = signature
                 logger.info("Account store change detected; provider cache reloaded")
             except Exception as exc:
-                self._cache_available = False
-                logger.warning(
-                    "Account store reload failed; will retry error_type=%s", type(exc).__qualname__
+                logger.info(
+                    "Account store reload failed; will retry",
+                    extra={"error_type": type(exc).__name__},
                 )
 
-    async def _reload(self) -> None:
-        """Read-only refresh: re-read store and atomically swap state (never writes/migrates)."""
+    async def _reload(self) -> bool:
+        """Refresh without writes or migration; return whether the registry exists."""
         async with self._mutation_lock:
-            await self._reload_unlocked()
+            return await self._reload_unlocked()
 
-    async def _reload_unlocked(self) -> None:
+    async def _reload_unlocked(self) -> bool:
         """Reload while holding ``_mutation_lock``."""
         async with self._reload_lock:
-            accounts_data = await self._read_json(ACCOUNTS_PATH, required=True)
+            accounts_data = await self._read_json(ACCOUNTS_PATH)
+            if accounts_data is None:
+                # Store not initialized yet (reader started before writer): keep state.
+                return False
 
             accounts, account_key_indexes, user_group_ids = await self._build_state(
                 accounts_data, allow_migration=False
@@ -293,15 +298,17 @@ class FileStore(AccountStore):
             self._accounts = accounts
             self._account_key_indexes = account_key_indexes
             self._user_group_ids = user_group_ids
-            self._cache_available = True
             logger.debug(
                 "FileStore reloaded: %d accounts, %d user keys",
                 len(self._accounts),
                 sum(len(info.users) for info in self._accounts.values()),
             )
+            return True
 
     async def _refresh_accounts_from_store_unlocked(self) -> None:
-        accounts_data = await self._read_json(ACCOUNTS_PATH, required=True)
+        accounts_data = await self._read_json(ACCOUNTS_PATH)
+        if accounts_data is None:
+            return
         persisted_accounts = accounts_data.get("accounts", {})
 
         for account_id in set(self._accounts) - set(persisted_accounts):
@@ -317,15 +324,17 @@ class FileStore(AccountStore):
                     created_at=created_at,
                     groups_loaded=False,
                     deletion=info.get("deletion"),
+                    frozen_files=validate_frozen_files(info.get("frozen_files", [])),
                 )
             else:
                 account.created_at = created_at
                 account.deletion = info.get("deletion")
+                account.frozen_files = validate_frozen_files(info.get("frozen_files", []))
 
     async def _refresh_account_users_from_store_unlocked(self, account_id: str) -> None:
         users_path = USERS_PATH_TEMPLATE.format(account_id=account_id)
+        users_data = await self._read_json(users_path)
         account = self._accounts.get(account_id)
-        users_data = await self._read_json(users_path, required=account is not None)
         if users_data is None and account is None:
             raise NotFoundError(account_id, "account")
 
@@ -354,7 +363,7 @@ class FileStore(AccountStore):
 
         for account_id, info in accounts_data.get("accounts", {}).items():
             users_path = USERS_PATH_TEMPLATE.format(account_id=account_id)
-            users_data = await self._read_json(users_path, required=True)
+            users_data = await self._read_json(users_path)
             users = users_data.get("users", {}) if users_data else {}
             groups_path = GROUPS_PATH_TEMPLATE.format(account_id=account_id)
             groups_data = await self._read_json(groups_path)
@@ -365,6 +374,7 @@ class FileStore(AccountStore):
                 users=users,
                 groups=groups,
                 deletion=info.get("deletion"),
+                frozen_files=validate_frozen_files(info.get("frozen_files", [])),
             )
             user_group_ids.update(
                 {
@@ -374,6 +384,7 @@ class FileStore(AccountStore):
             )
 
             if self._api_key_hashing_enabled and allow_migration:
+                migrated_keys = 0
                 for user_id, user_info in users.items():
                     key_or_hash = user_info.get("key", "")
                     if not key_or_hash or key_or_hash.startswith("$argon2"):
@@ -384,7 +395,12 @@ class FileStore(AccountStore):
                     user_info["key"] = stored_key
                     user_info["key_prefix"] = key_prefix
                     await self._save_users_json(account_id, {user_id: user_info})
-                    logger.info("Migrated API key for user %s in account %s", user_id, account_id)
+                    migrated_keys += 1
+                if migrated_keys:
+                    logger.info(
+                        "Account API key hashing migration completed",
+                        extra={"account_id": account_id, "total": migrated_keys},
+                    )
             account_key_indexes[account_id] = self._build_account_key_index(account_id, users)
 
         return accounts, account_key_indexes, user_group_ids
@@ -393,38 +409,35 @@ class FileStore(AccountStore):
         """Return a cheap (path, size, modTime) signature over accounts.json + all users.json."""
         signature: list[tuple] = []
 
-        accounts_data = await self._read_json(ACCOUNTS_PATH, required=True)
-        signature.append(await self._stat_signature(ACCOUNTS_PATH, required=True))
+        accounts_data = await self._read_json(ACCOUNTS_PATH)
+        signature.append(await self._stat_signature(ACCOUNTS_PATH))
 
         if accounts_data:
             for account_id in accounts_data.get("accounts", {}):
                 users_path = USERS_PATH_TEMPLATE.format(account_id=account_id)
-                signature.append(await self._stat_signature(users_path, required=True))
+                signature.append(await self._stat_signature(users_path))
                 groups_path = GROUPS_PATH_TEMPLATE.format(account_id=account_id)
                 signature.append(await self._stat_signature(groups_path))
 
         return tuple(signature)
 
-    async def _stat_signature(self, path: str, *, required: bool = False) -> tuple:
+    async def _stat_signature(self, path: str) -> tuple:
         """Return a (path, size, mod_time) tuple for one file; missing/error yields a sentinel."""
         try:
             # Bypass plugin-local stat caches: on S3 the sliding-TTL stat cache
             # would otherwise pin stale metadata and mask writer-side changes.
             info = await self._async_agfs.stat(path, bypass_cache=True)
         except AGFSNotFoundError:
-            if required:
-                self._cache_available = False
-                raise FailedPreconditionError(
-                    "Required identity registry metadata is missing."
-                ) from None
             return (path, None, None)
-        except Exception:
-            self._cache_available = False
-            raise
+        except Exception as exc:
+            logger.info(
+                "Account store stat failed; using unavailable signature",
+                extra={"error_type": type(exc).__name__},
+            )
+            return (path, None, None)
 
         if not isinstance(info, dict):
-            self._cache_available = False
-            raise FailedPreconditionError("Invalid identity registry metadata.")
+            return (path, None, None)
 
         size = info.get("size")
         mod_time = info.get("modTime", info.get("mod_time", info.get("mtime")))
@@ -454,9 +467,7 @@ class FileStore(AccountStore):
         user_info = {"role": "admin"}
         if api_key is not None:
             user_info["key"] = (
-                self._hash_api_key(api_key)
-                if self._api_key_hashing_enabled
-                else api_key
+                self._hash_api_key(api_key) if self._api_key_hashing_enabled else api_key
             )
             if self._api_key_hashing_enabled:
                 user_info["key_prefix"] = self._get_key_prefix(api_key)
@@ -480,9 +491,7 @@ class FileStore(AccountStore):
             )
             await self._write_groups_json(account_id, {}, lease_ref=lease_ref)
         except Exception:
-            await self._rollback_create_account(
-                account_id, account_was_created=account_was_created
-            )
+            await self._rollback_create_account(account_id, account_was_created=account_was_created)
             raise
 
     async def _delete_account_identity(self, account_id: str) -> None:
@@ -516,11 +525,7 @@ class FileStore(AccountStore):
 
         user_info = {"role": resolved_role}
         if api_key is not None:
-            stored_key = (
-                self._hash_api_key(api_key)
-                if self._api_key_hashing_enabled
-                else api_key
-            )
+            stored_key = self._hash_api_key(api_key) if self._api_key_hashing_enabled else api_key
             user_info["key"] = stored_key
             if self._api_key_hashing_enabled:
                 user_info["key_prefix"] = self._get_key_prefix(api_key)
@@ -557,11 +562,7 @@ class FileStore(AccountStore):
         if user_info.get("key") and not rotate:
             raise AlreadyExistsError(user_id, "API key")
 
-        material = (
-            self._hash_api_key(api_key)
-            if self._api_key_hashing_enabled
-            else api_key
-        )
+        material = self._hash_api_key(api_key) if self._api_key_hashing_enabled else api_key
         old_user_info = copy.deepcopy(user_info)
         self._remove_key_index_entry(account_id, user_id, old_user_info)
         user_info["key"] = material
@@ -584,9 +585,7 @@ class FileStore(AccountStore):
             )
             raise
 
-    async def _revoke_user_keys(
-        self, account_id: str, user_id: str | None = None
-    ) -> None:
+    async def _revoke_user_keys(self, account_id: str, user_id: str | None = None) -> None:
         """Remove matching credentials from legacy user records."""
         account = self._accounts.get(account_id)
         if account is None:
@@ -615,6 +614,7 @@ class FileStore(AccountStore):
 
     async def ensure_trusted_identities(self, identities: Dict[str, set[str]]) -> dict[str, int]:
         """Merge trusted identities into the registry without creating API keys."""
+        self._require_writable()
         async with self._mutation_lock:
             return await self._ensure_trusted_identities_unlocked(identities)
 
@@ -622,9 +622,7 @@ class FileStore(AccountStore):
         self, identities: Dict[str, set[str]]
     ) -> dict[str, int]:
         normalized = {
-            account_id: set(user_ids)
-            for account_id, user_ids in identities.items()
-            if user_ids
+            account_id: set(user_ids) for account_id, user_ids in identities.items() if user_ids
         }
         if not normalized:
             return {"created_accounts": 0, "created_users": 0}
@@ -644,7 +642,6 @@ class FileStore(AccountStore):
                         raise InvalidArgumentError(error)
 
         created_accounts = 0
-        new_account_ids: set[str] = set()
         created_users = 0
         now = datetime.now(timezone.utc).isoformat()
 
@@ -659,21 +656,31 @@ class FileStore(AccountStore):
                 conflict_type="account_registry_busy",
             ) from exc
         try:
-            accounts_data = await self._read_accounts_for_update(lease_ref=accounts_lease)
+            accounts_data = await self._read_accounts_for_update()
             persisted_accounts = accounts_data.setdefault("accounts", {})
             normalized = {
                 account_id: user_ids
                 for account_id, user_ids in normalized.items()
                 if not (persisted_accounts.get(account_id) or {}).get("deletion")
             }
-            for account_id in normalized:
-                if account_id not in persisted_accounts:
-                    validate_file_account_id(account_id)
-                    persisted_accounts[account_id] = {"created_at": now}
-                    new_account_ids.add(account_id)
-                    created_accounts += 1
-            if created_accounts:
+            new_accounts = [
+                account_id for account_id in normalized if account_id not in persisted_accounts
+            ]
+            for account_id in new_accounts:
+                validate_file_account_id(account_id)
+                persisted_accounts[account_id] = {"created_at": now}
+            if new_accounts:
                 await self._write_json(ACCOUNTS_PATH, accounts_data, lease_ref=accounts_lease)
+                created_accounts += len(new_accounts)
+                # Report each committed write before a later registry write can fail.
+                for account_id in new_accounts:
+                    report_registry_change(
+                        "space_change",
+                        account_id,
+                        "",
+                        "created",
+                        registration_source="trusted_auto",
+                    )
         finally:
             await self._async_agfs.pathlock_release(accounts_lease)
 
@@ -688,11 +695,7 @@ class FileStore(AccountStore):
                     conflict_type="user_registry_busy",
                 ) from exc
             try:
-                users_data = await self._read_json(
-                    path, required=account_id not in new_account_ids, lease_ref=users_lease
-                )
-                if users_data is None:
-                    users_data = {"users": {}}
+                users_data = await self._read_json(path) or {"users": {}}
                 persisted_users = users_data.setdefault("users", {})
                 new_users = sorted(
                     user_id for user_id in user_ids if user_id not in persisted_users
@@ -702,10 +705,18 @@ class FileStore(AccountStore):
                 if new_users:
                     await self._write_json(path, users_data, lease_ref=users_lease)
                     created_users += len(new_users)
+                    for user_id in new_users:
+                        report_registry_change(
+                            "membership_change",
+                            account_id,
+                            user_id,
+                            "created",
+                            role="user",
+                            registration_source="trusted_auto",
+                        )
                     logger.info(
-                        "Persisted trusted identities for account %s: %s",
-                        account_id,
-                        new_users,
+                        "Trusted identities persisted",
+                        extra={"account_id": account_id, "total": len(new_users)},
                     )
 
                 account = self._accounts.get(account_id)
@@ -839,9 +850,7 @@ class FileStore(AccountStore):
                 raise
             return dict(replacement)
 
-    async def _finish_deletion(
-        self, account_id: str, user_id: str | None, task_id: str
-    ) -> bool:
+    async def _finish_deletion(self, account_id: str, user_id: str | None, task_id: str) -> bool:
         """Remove the identity only when this task still owns its deletion fence."""
         async with self._reload_lock, self._deletion_lock:
             account = self._accounts.get(account_id)
@@ -885,9 +894,7 @@ class FileStore(AccountStore):
                 self._rebuild_account_group_index(account_id)
             return True
 
-    def _get_deletion(
-        self, account_id: str, user_id: str | None = None
-    ) -> Optional[dict]:
+    def _get_deletion(self, account_id: str, user_id: str | None = None) -> Optional[dict]:
         account = self._accounts.get(account_id)
         if account is None:
             return None
@@ -925,6 +932,7 @@ class FileStore(AccountStore):
                 "GLOBAL identities cannot change roles; delete and recreate instead."
             )
 
+        old_user_info = copy.deepcopy(account.users[user_id])
         account.users[user_id]["role"] = resolved_role
 
         # Update role in prefix index
@@ -941,7 +949,14 @@ class FileStore(AccountStore):
                     entry.role = resolved_role
                     break
 
-        await self._save_users_json(account_id, {user_id: account.users[user_id]})
+        try:
+            await self._save_users_json(account_id, {user_id: account.users[user_id]})
+        except Exception:
+            account.users[user_id] = old_user_info
+            self._account_key_indexes[account_id] = self._build_account_key_index(
+                account_id, account.users
+            )
+            raise
 
     def _get_accounts(
         self,
@@ -1089,9 +1104,7 @@ class FileStore(AccountStore):
         group = self._require_group(account_id, group_id)
         return sorted(set(group.get("members", [])))
 
-    async def _add_group_members(
-        self, account_id: str, group_id: str, user_ids: list[str]
-    ) -> bool:
+    async def _add_group_members(self, account_id: str, group_id: str, user_ids: list[str]) -> bool:
         async with self._reload_lock:
             account = self._require_account(account_id)
             await self._load_account_groups_if_needed(account_id, account)
@@ -1229,9 +1242,7 @@ class FileStore(AccountStore):
         if key_prefix not in key_index:
             return
         key_index[key_prefix] = [
-            entry
-            for entry in key_index[key_prefix]
-            if entry.user_id != user_id
+            entry for entry in key_index[key_prefix] if entry.user_id != user_id
         ]
         if not key_index[key_prefix]:
             del key_index[key_prefix]
@@ -1253,86 +1264,19 @@ class FileStore(AccountStore):
         )
         return ph.hash(api_key)
 
-    @overload
-    async def _read_json(
-        self, path: str, *, required: Literal[True], lease_ref: object | None = None
-    ) -> dict: ...
+    async def _read_json(self, path: str) -> Optional[dict]:
+        """Read a JSON file from AGFS with encryption support. Returns None if not found."""
+        try:
+            content = await self._async_agfs.read(path)
+            if isinstance(content, bytes):
+                raw = content
+            else:
+                raw = content.content if hasattr(content, "content") else b""
 
-    @overload
-    async def _read_json(
-        self, path: str, *, required: bool = False, lease_ref: object | None = None
-    ) -> Optional[dict]: ...
-
-    async def _read_json(
-        self, path: str, *, required: bool = False, lease_ref: object | None = None
-    ) -> Optional[dict]:
-        """Retry ENOENT for required registries; never synthesize a writable baseline."""
-        delays = _REGISTRY_READ_RETRY_DELAYS if required else ()
-        for attempt in range(len(delays) + 1):
-            try:
-                content = await self._async_agfs.read(
-                    path, fs_ctx=self._fs_ctx_with_lease(path, lease_ref)
-                )
-                raw = content if isinstance(content, bytes) else getattr(content, "content", b"")
-                text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
-                data = json.loads(text)
-                if not isinstance(data, dict):
-                    raise FailedPreconditionError("Invalid identity registry.")
-                if path == ACCOUNTS_PATH:
-                    field = "accounts"
-                elif path.endswith("/_system/users.json"):
-                    field = "users"
-                else:
-                    field = None
-                if field is not None:
-                    entries = data.get(field)
-                    if not isinstance(entries, dict) or any(
-                        not isinstance(info, dict) for info in entries.values()
-                    ):
-                        raise FailedPreconditionError("Invalid identity registry.")
-                if attempt:
-                    logger.info(
-                        "account_store_diag registry_read_recovered path=%s attempts=%d",
-                        path,
-                        attempt + 1,
-                    )
-                return data
-            except AGFSNotFoundError as exc:
-                if attempt < len(delays):
-                    self._registry_read_retries += 1
-                    await asyncio.sleep(delays[attempt])
-                    continue
-                if not required:
-                    return None
-                self._cache_available = False
-                self._registry_read_failures += 1
-                logger.warning(
-                    "account_store_diag registry_missing path=%s attempts=%d "
-                    "retry_total=%d failure_total=%d",
-                    path,
-                    attempt + 1,
-                    self._registry_read_retries,
-                    self._registry_read_failures,
-                )
-                # Only export bounded native classifications, never arbitrary exception text.
-                detail = re.search(
-                    r"stage=(open|metadata|read) .*?kind=([A-Za-z]+) errno=Some\((\d+)\)",
-                    str(exc),
-                )
-                if detail is not None:
-                    logger.warning(
-                        "account_store_diag registry_missing_detail stage=%s kind=%s errno=%s",
-                        *detail.groups(),
-                    )
-                kind = "Account" if path == ACCOUNTS_PATH else "User"
-                raise FailedPreconditionError(
-                    f"{kind} registry is missing; refusing to use an unreadable identity store."
-                ) from None
-            except Exception:
-                if required:
-                    self._cache_available = False
-                raise
-        raise AssertionError("Registry read loop exhausted without a result")
+            text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+            return json.loads(text)
+        except AGFSNotFoundError:
+            return None
 
     @staticmethod
     def _fs_ctx_with_lease(path: str, lease_ref: object | None) -> Dict[str, str] | None:
@@ -1345,13 +1289,14 @@ class FileStore(AccountStore):
         else:
             ref = getattr(lease_ref, "lease_ref", None) or getattr(lease_ref, "id", None)
         if not isinstance(ref, str) or not ref:
-            raise FailedPreconditionError("Invalid identity registry lease.")
+            return None
         fs_ctx = fs_ctx_from_agfs_path(path)
         fs_ctx["lease_ref"] = ref
         return fs_ctx
 
     async def _write_json(self, path: str, data: dict, lease_ref: object | None = None) -> None:
         """Write a JSON file to AGFS with encryption support."""
+        self._require_writable()
         content = json.dumps(data, ensure_ascii=False, indent=2)
         if isinstance(content, str):
             content = content.encode("utf-8")
@@ -1393,8 +1338,13 @@ class FileStore(AccountStore):
             )
         return prefix_index
 
-    async def _read_accounts_for_update(self, *, lease_ref: object | None = None) -> dict:
-        return await self._read_json(ACCOUNTS_PATH, required=True, lease_ref=lease_ref)
+    async def _read_accounts_for_update(self) -> dict:
+        data = await self._read_json(ACCOUNTS_PATH)
+        if data is None:
+            raise FailedPreconditionError(
+                "Account registry is missing; refusing to overwrite it with account changes."
+            )
+        return data
 
     async def _save_accounts_json(
         self,
@@ -1402,6 +1352,7 @@ class FileStore(AccountStore):
         updated_account_ids: set[str] | None = None,
         delete_account_ids: set[str] | None = None,
         reject_existing_account_ids: set[str] | None = None,
+        frozen_file_update: tuple[str, str, bool] | None = None,
     ) -> set[str]:
         """Merge local account changes into the latest locked registry snapshot."""
         try:
@@ -1413,7 +1364,7 @@ class FileStore(AccountStore):
                 conflict_type="account_registry_busy",
             ) from exc
         try:
-            data = await self._read_accounts_for_update(lease_ref=lease)
+            data = await self._read_accounts_for_update()
             accounts = data.setdefault("accounts", {})
             for account_id in reject_existing_account_ids or set():
                 if account_id in accounts:
@@ -1425,12 +1376,40 @@ class FileStore(AccountStore):
                     continue
                 if account_id not in accounts:
                     created_account_ids.add(account_id)
-                accounts[account_id] = {"created_at": info.created_at}
+                accounts.setdefault(account_id, {})["created_at"] = info.created_at
                 if info.deletion is not None:
                     accounts[account_id]["deletion"] = dict(info.deletion)
+                else:
+                    accounts[account_id].pop("deletion", None)
+            frozen_files = None
+            if frozen_file_update is not None:
+                account_id, uri, frozen = frozen_file_update
+                account_data = accounts.get(account_id)
+                if account_data is None:
+                    raise NotFoundError(account_id, "account")
+                if account_data.get("deletion"):
+                    raise FailedPreconditionError("Account deletion is in progress")
+                user_id = uri[len("viking://user/") :].split("/", 1)[0]
+                if frozen:
+                    users_data = await self._read_json(
+                        USERS_PATH_TEMPLATE.format(account_id=account_id)
+                    )
+                    user = (users_data or {}).get("users", {}).get(user_id)
+                    if user is None:
+                        raise NotFoundError(user_id, "user")
+                    if user.get("deletion"):
+                        raise FailedPreconditionError("User deletion is in progress")
+                    if user.get("role", "user") != Role.USER:
+                        raise PermissionDeniedError("Frozen files require a USER target")
+                frozen_files = update_frozen_files(
+                    account_data.get("frozen_files", []), uri, frozen
+                )
+                account_data["frozen_files"] = list(frozen_files)
             for account_id in delete_account_ids or set():
                 accounts.pop(account_id, None)
             await self._write_json(ACCOUNTS_PATH, data, lease_ref=lease)
+            if frozen_file_update is not None and frozen_files is not None:
+                self._accounts[account_id].frozen_files = frozen_files
             return created_account_ids
         finally:
             await self._async_agfs.pathlock_release(lease)
@@ -1451,9 +1430,7 @@ class FileStore(AccountStore):
         lease = lease_ref
         if lease is None:
             try:
-                lease = await self._async_agfs.pathlock_acquire_exact(
-                    path, timeout_secs=10.0
-                )
+                lease = await self._async_agfs.pathlock_acquire_exact(path, timeout_secs=10.0)
             except LockAcquisitionError as exc:
                 raise ResourceBusyError(
                     "Another user operation is in progress for this account. Please retry.",
@@ -1465,17 +1442,8 @@ class FileStore(AccountStore):
                 users = copy.deepcopy(updated_users or {})
                 data = {"users": users}
             else:
-                data = await self._read_json(path, required=True, lease_ref=lease)
+                data = await self._read_json(path) or {"users": {}}
                 users = data.setdefault("users", {})
-            logger.debug(
-                "account_store_diag save_read account=%s replace_existing=%s members=%d "
-                "updated=%d deleted=%d",
-                account_id,
-                replace_existing,
-                len(users),
-                len(updated_users or {}),
-                len(deleted_user_ids or set()),
-            )
             # Check persisted credentials while holding the cross-instance lease.
             # Request-time authentication and the local cache may already be stale.
             for user_id, expected_key in (expected_api_keys or {}).items():
@@ -1498,11 +1466,6 @@ class FileStore(AccountStore):
             for user_id in deleted_user_ids or set():
                 users.pop(user_id, None)
             await self._write_json(path, data, lease_ref=lease)
-            logger.debug(
-                "account_store_diag save_written account=%s members=%d",
-                account_id,
-                len(users),
-            )
 
             account = self._accounts.get(account_id)
             if account is not None:
@@ -1536,18 +1499,12 @@ class FileStore(AccountStore):
 
     async def _refresh_accounts_for_management_read_unlocked(self) -> None:
         """Refresh account state while the caller holds ``_mutation_lock``."""
-        if not self._cache_available:
-            await self._reload_unlocked()
         if not self._watcher_running():
             async with self._reload_lock:
                 await self._refresh_accounts_from_store_unlocked()
 
-    async def _refresh_users_for_management_read_unlocked(
-        self, account_id: str
-    ) -> None:
+    async def _refresh_users_for_management_read_unlocked(self, account_id: str) -> None:
         """Refresh user state while the caller holds ``_mutation_lock``."""
-        if not self._cache_available:
-            await self._reload_unlocked()
         if not self._watcher_running():
             async with self._reload_lock:
                 await self._refresh_account_users_from_store_unlocked(account_id)
@@ -1558,6 +1515,34 @@ class FileStore(AccountStore):
         if info is None:
             return None
         return self._account_summary(account_id, info)
+
+    async def get_frozen_files(self, account_id: str) -> tuple[str, ...]:
+        if self._watcher_running():
+            info = self._accounts.get(account_id)
+            return info.frozen_files if info is not None else ()
+        if self._empty_frozen_files.contains(account_id):
+            return ()
+        started_at, revision = monotonic(), self._empty_frozen_files.revision
+        await self._refresh_accounts_for_management_read()
+        info = self._accounts.get(account_id)
+        paths = info.frozen_files if info is not None else ()
+        if not paths:
+            self._empty_frozen_files.remember(account_id, started_at, revision)
+        return paths
+
+    async def set_frozen_file(
+        self, account_id: str, user_id: str, path: str, frozen: bool
+    ) -> tuple[str, ...]:
+        self._require_writable()
+        uri = frozen_file_uri(user_id, path)
+        self._empty_frozen_files.invalidate(account_id)
+        try:
+            async with self._mutation_lock:
+                await self._refresh_accounts_for_management_read_unlocked()
+                await self._save_accounts_json(frozen_file_update=(account_id, uri, frozen))
+                return self._accounts[account_id].frozen_files
+        finally:
+            self._empty_frozen_files.invalidate(account_id)
 
     def _account_summary(self, account_id: str, info: AccountInfo) -> AccountSummary:
         """Credential-free metadata for one in-memory account (O(1))."""
@@ -1572,21 +1557,13 @@ class FileStore(AccountStore):
         return summary
 
     async def get_user(self, account_id: str, user_id: str) -> UserSummary | None:
-        if not self._cache_available:
-            await self._reload()
         account = self._accounts.get(account_id)
         if account is None:
             return None
         user = account.users.get(user_id)
-        return (
-            UserSummary(user_id=user_id, role=user.get("role", Role.USER))
-            if user
-            else None
-        )
+        return UserSummary(user_id=user_id, role=user.get("role", Role.USER)) if user else None
 
-    async def get_user_membership(
-        self, account_id: str, user_id: str
-    ) -> UserSummary | None:
+    async def get_user_membership(self, account_id: str, user_id: str) -> UserSummary | None:
         """Refresh-first point read, symmetric with ``get_account``.
 
         The hot-path ``get_user`` reads in-memory state directly; this admin
@@ -1604,9 +1581,7 @@ class FileStore(AccountStore):
         "get_user_for_management is a FileStore compatibility path and will be removed.",
         category=None,
     )
-    async def get_user_for_management(
-        self, account_id: str, user_id: str
-    ) -> UserSummary | None:
+    async def get_user_for_management(self, account_id: str, user_id: str) -> UserSummary | None:
         await self._refresh_users_for_management_read(account_id)
         return await self.get_user(account_id, user_id)
 
@@ -1618,6 +1593,7 @@ class FileStore(AccountStore):
         *,
         lease_ref: object | None = None,
     ) -> None:
+        self._require_writable()
         async with self._mutation_lock:
             await self._refresh_accounts_for_management_read_unlocked()
             await self._create_account_identity(
@@ -1634,13 +1610,13 @@ class FileStore(AccountStore):
         *,
         lease_ref: object | None = None,
     ) -> None:
+        self._require_writable()
         async with self._mutation_lock:
             await self._refresh_accounts_for_management_read_unlocked()
-            await self._create_account_identity(
-                account_id, admin_user_id, lease_ref=lease_ref
-            )
+            await self._create_account_identity(account_id, admin_user_id, lease_ref=lease_ref)
 
     async def create_user(self, account_id: str, user_id: str, role: str) -> None:
+        self._require_writable()
         async with self._mutation_lock:
             await self._create_user_identity(account_id, user_id, role)
 
@@ -1651,6 +1627,7 @@ class FileStore(AccountStore):
         role: str,
         api_key: str,
     ) -> None:
+        self._require_writable()
         async with self._mutation_lock:
             await self._create_user_identity(
                 account_id,
@@ -1660,6 +1637,7 @@ class FileStore(AccountStore):
             )
 
     async def delete_account(self, account_id: str) -> None:
+        self._require_writable()
         async with self._mutation_lock:
             await self._refresh_accounts_for_management_read_unlocked()
             await self._delete_account_identity(account_id)
@@ -1706,6 +1684,7 @@ class FileStore(AccountStore):
         )
 
     async def set_role(self, account_id: str, user_id: str, role: str) -> None:
+        self._require_writable()
         async with self._mutation_lock:
             await self._refresh_accounts_for_management_read_unlocked()
             await self._refresh_users_for_management_read_unlocked(account_id)
@@ -1720,6 +1699,7 @@ class FileStore(AccountStore):
         owner_account_id: str,
         owner_user_id: str,
     ) -> tuple[DeletionRecord, bool]:
+        self._require_writable()
         async with self._mutation_lock:
             await self._refresh_accounts_for_management_read_unlocked()
             if user_id is not None:
@@ -1742,6 +1722,7 @@ class FileStore(AccountStore):
         owner_account_id: str,
         owner_user_id: str,
     ) -> DeletionRecord:
+        self._require_writable()
         async with self._mutation_lock:
             return await self._replace_deletion_task(
                 account_id,
@@ -1752,9 +1733,8 @@ class FileStore(AccountStore):
                 owner_user_id=owner_user_id,
             )
 
-    async def finish_deletion(
-        self, account_id: str, user_id: str | None, task_id: str
-    ) -> bool:
+    async def finish_deletion(self, account_id: str, user_id: str | None, task_id: str) -> bool:
+        self._require_writable()
         async with self._mutation_lock:
             return await self._finish_deletion(account_id, user_id, task_id)
 
@@ -1770,9 +1750,8 @@ class FileStore(AccountStore):
     ) -> list[tuple[str, str | None, DeletionRecord]]:
         return self._iter_deletions()
 
-    async def create_group(
-        self, account_id: str, group_id: str
-    ) -> GroupSummary:
+    async def create_group(self, account_id: str, group_id: str) -> GroupSummary:
+        self._require_writable()
         await self._refresh_accounts_for_management_read()
         return await self._create_group(account_id, group_id)
 
@@ -1781,9 +1760,7 @@ class FileStore(AccountStore):
         await self._ensure_account_groups_loaded(account_id)
         return self._get_groups(account_id)
 
-    async def get_group_members(
-        self, account_id: str, group_id: str
-    ) -> list[str]:
+    async def get_group_members(self, account_id: str, group_id: str) -> list[str]:
         await self._refresh_accounts_for_management_read()
         await self._ensure_account_groups_loaded(account_id)
         return self._get_group_members(account_id, group_id)
@@ -1795,9 +1772,8 @@ class FileStore(AccountStore):
         await self._ensure_account_groups_loaded(account_id)
         return self._get_user_group_ids(account_id, user_id)
 
-    async def add_group_members(
-        self, account_id: str, group_id: str, user_ids: list[str]
-    ) -> bool:
+    async def add_group_members(self, account_id: str, group_id: str, user_ids: list[str]) -> bool:
+        self._require_writable()
         async with self._mutation_lock:
             await self._refresh_users_for_management_read_unlocked(account_id)
             return await self._add_group_members(account_id, group_id, user_ids)
@@ -1805,18 +1781,25 @@ class FileStore(AccountStore):
     async def remove_group_members(
         self, account_id: str, group_id: str, user_ids: list[str]
     ) -> bool:
+        self._require_writable()
         async with self._mutation_lock:
             await self._refresh_accounts_for_management_read_unlocked()
             return await self._remove_group_members(account_id, group_id, user_ids)
 
     async def delete_group(self, account_id: str, group_id: str) -> None:
+        self._require_writable()
         await self._refresh_accounts_for_management_read()
         await self._delete_group(account_id, group_id)
 
     async def replace_active_user_api_key(
-        self, account_id: str, user_id: str, api_key: str,
-        *, expected_api_key: str | None = None,
+        self,
+        account_id: str,
+        user_id: str,
+        api_key: str,
+        *,
+        expected_api_key: str | None = None,
     ) -> None:
+        self._require_writable()
         async with self._mutation_lock:
             await self._set_user_key(
                 account_id,
@@ -1844,8 +1827,6 @@ class FileStore(AccountStore):
         account_id_hint: str | None = None,
         user_id_hint: str | None = None,
     ) -> tuple[str, str] | None:
-        if not self._cache_available:
-            await self._reload()
         indexes = (
             (self._account_key_indexes.get(account_id_hint, {}),)
             if account_id_hint is not None
@@ -1866,15 +1847,12 @@ class FileStore(AccountStore):
                     return entry.account_id, entry.user_id
         return None
 
-    async def revoke_active_api_keys(
-        self, account_id: str, user_id: str | None = None
-    ) -> None:
+    async def revoke_active_api_keys(self, account_id: str, user_id: str | None = None) -> None:
+        self._require_writable()
         async with self._mutation_lock:
             await self._revoke_user_keys(account_id, user_id)
 
-    async def get_user_key_fingerprint(
-        self, account_id: str, user_id: str
-    ) -> str | None:
+    async def get_user_key_fingerprint(self, account_id: str, user_id: str) -> str | None:
         account = self._accounts.get(account_id)
         if account is None or account.deletion is not None:
             return None

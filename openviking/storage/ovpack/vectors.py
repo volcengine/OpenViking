@@ -15,6 +15,7 @@ from openviking.core.namespace import (
     owner_fields_for_uri,
 )
 from openviking.server.identity import RequestContext
+from openviking.server.skill_history import is_skill_history_uri
 from openviking.storage.ovpack.format import (
     OVPACK_DENSE_PATH,
     dense_values_bytes,
@@ -223,9 +224,9 @@ async def choose_vector_restore_action(
                 "ovpack dense vector snapshot cannot be restored into a sparse or hybrid index",
                 details={"reason": unsupported_reason},
             )
-        logger.info(
-            "[ovpack] Recomputing vectors because dense snapshot restore is unsupported: "
-            f"{unsupported_reason}"
+        logger.debug(
+            "Recomputing vectors because dense snapshot restore is unsupported: %s",
+            type(unsupported_reason).__name__,
         )
         return "recompute"
 
@@ -237,7 +238,9 @@ async def choose_vector_restore_action(
                 "ovpack dense vector snapshot is incompatible with current embedding config",
                 details={"reason": reason},
             )
-        logger.info(f"[ovpack] Recomputing vectors because snapshot is incompatible: {reason}")
+        logger.debug(
+            "Recomputing vectors because snapshot is incompatible: %s", type(reason).__name__
+        )
         return "recompute"
 
     return "restore"
@@ -301,7 +304,11 @@ async def restore_vector_snapshot(
         if manifest_entry is None:
             continue
         target_uri = manifest_entry_target_uri(root_uri, rel_path, manifest_entry)
-        if target_uri == "viking://user" or is_session_uri(target_uri):
+        if (
+            target_uri == "viking://user"
+            or is_session_uri(target_uri)
+            or is_skill_history_uri(target_uri)
+        ):
             continue
         owner_ctx = content_owner_context_for_uri(target_uri, ctx)
         await _upsert_vector_snapshot_record(

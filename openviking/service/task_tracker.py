@@ -33,6 +33,7 @@ from openviking.service.task_domain import (
     SENSITIVE_TASK_KEYS,
     TERMINAL_TASK_STATUSES,
     TERMINAL_WORK_STATES,
+    DeletedTask,
     DeleteExpiredResult,
     QueueWorkSummary,
     TaskPatch,
@@ -52,6 +53,7 @@ from openviking.service.task_events import PROCESS_EVENT_KINDS
 from openviking.service.task_store import (
     SYSTEM_TASK_ACCOUNT_ID,
     SYSTEM_TASK_USER_ID,
+    QueueWorkCounts,
     StoreOperationCode,
     StoreOperationResult,
     TaskAlreadyActive,
@@ -95,10 +97,9 @@ _CANCELLABLE_TASK_TYPES = {
 _IDENTITY_CLEANUP_TASK_TYPES = {"account_delete", "user_delete"}
 _CANCEL_POLL_INTERVAL = 30
 _WAIT_INITIAL_POLL_INTERVAL = 0.05
-_WAIT_MAX_POLL_INTERVAL = 10.0
+_WAIT_MAX_POLL_INTERVAL = 1.0
 _PUBLIC_QUEUE_NAMES = ("Semantic", "Embedding")
 
-_sanitize_error = sanitize_error
 _sanitize_task_result = sanitize_task_result
 
 
@@ -169,6 +170,18 @@ def set_task_tracker(tracker: Optional["TaskTracker"]) -> None:
     global _instance
     with _init_lock:
         _instance = tracker
+
+
+async def wait_for_enqueued_work(
+    queue_name: str, *, stop_waiting: Optional[Callable[[], bool]] = None
+) -> None:
+    """Wait for work submitted by the current operation to the given queue."""
+    from openviking.service.task_work_index import get_enqueued_work_ids, get_task_context
+
+    context = get_task_context()
+    work_ids = get_enqueued_work_ids(queue_name)
+    if context is not None and work_ids:
+        await get_task_tracker().wait_for_work(context.task_id, work_ids, stop_waiting=stop_waiting)
 
 
 async def run_tracked_operation(
@@ -245,6 +258,8 @@ async def run_tracked_operation(
                 account_id,
                 user_id,
                 enqueued_work=[],
+                task_type=task.task_type,
+                mode=task.meta.get("mode"),
                 work_id=running_work_id,
             ):
                 result = await operation()
@@ -325,6 +340,7 @@ class TaskTracker:
         self._cleanup_task: Optional[asyncio.Task[Any]] = None
         # Bound after Compile storage initialization; shares the cleanup clock and batch size.
         self.compile_history_cleanup: Optional[Callable[..., Awaitable[int]]] = None
+        self.pack_artifact_cleanup: Optional[Callable[[DeletedTask], Awaitable[None]]] = None
         self._cancel_poll_task: Optional[asyncio.Task[Any]] = None
         self._work_index = TaskWorkIndex()
         self._running: ContextVar[tuple[str, str, str, bool] | None] = ContextVar(
@@ -408,8 +424,9 @@ class TaskTracker:
                 restored.append(task)
         return restored
 
-    def start_cleanup_loop(self) -> None:
-        if self._cleanup_task is None or self._cleanup_task.done():
+    def start_cleanup_loop(self, *, cleanup_history: bool = True) -> None:
+        """Start cancellation polling. Set cleanup_history=False on read-only replicas."""
+        if cleanup_history and (self._cleanup_task is None or self._cleanup_task.done()):
             self._cleanup_task = asyncio.create_task(self._cleanup_loop())
         if self._cancel_poll_task is None or self._cancel_poll_task.done():
             self._cancel_poll_task = asyncio.create_task(self._cancel_poll_loop())
@@ -418,6 +435,14 @@ class TaskTracker:
         for task in (self._cleanup_task, self._cancel_poll_task):
             if task is not None and not task.done():
                 task.cancel()
+
+    async def stop_background_loops(self) -> None:
+        """Wait for history cleanup and local cancellation polling to finish."""
+        self.stop_cleanup_loop()
+        tasks = [task for task in (self._cleanup_task, self._cancel_poll_task) if task is not None]
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self._cleanup_task = self._cancel_poll_task = None
 
     async def _cleanup_loop(self) -> None:
         while True:
@@ -466,6 +491,11 @@ class TaskTracker:
             limit=self.CLEANUP_BATCH,
         )
         for deleted in result.deleted:
+            if self.pack_artifact_cleanup is not None:
+                try:
+                    await self.pack_artifact_cleanup(deleted)
+                except Exception:
+                    logger.exception("Failed to clean up pack artifact for task %s", deleted.task_id)
             logger.info(
                 "[TaskTracker] deleted expired task task_id=%s account_id=%s user_id=%s",
                 deleted.task_id,
@@ -490,6 +520,9 @@ class TaskTracker:
         if task_id is not None:
             existing = await self.get(task_id, account_id=account_id, user_id=user_id)
             if existing is not None:
+                from openviking.observability.reporting.facts import remember_request_task
+
+                remember_request_task(existing)
                 return existing
         admission = _admission.get()
         admitted = admission[1] if admission and admission[0] == task_id else None
@@ -543,6 +576,9 @@ class TaskTracker:
                 except BaseException:
                     logger.exception("[TaskTracker] Failed to withdraw Task %s", task.task_id)
             raise
+        from openviking.observability.reporting.facts import remember_request_task
+
+        remember_request_task(created)
         return created
 
     async def create_if_no_running(
@@ -684,6 +720,28 @@ class TaskTracker:
                 user_id=user_id,
             )
         )
+        await self._emit_terminal(task_id, account_id, user_id)
+
+    async def _emit_terminal(self, task_id, account_id, user_id):
+        from openviking.observability.reporting.runtime import is_reporting_enabled
+
+        if not is_reporting_enabled():
+            return
+        try:
+            from openviking.observability.reporting.facts import emit_terminal
+
+            if account_id and user_id:
+                # Work completion is a hot path. MySQL get_task also reads all
+                # started Work intervals to compute processing_seconds, which
+                # telemetry does not need while the Task is still running.
+                status = await self._store.get_task_status(
+                    task_id, account_id=account_id, user_id=user_id
+                )
+                if status not in TERMINAL_TASK_STATUSES:
+                    return
+            emit_terminal(await self.get(task_id, account_id=account_id, user_id=user_id))
+        except Exception:
+            logger.warning("Task terminal telemetry could not be projected")
 
     async def cancel(
         self,
@@ -706,12 +764,12 @@ class TaskTracker:
         self._work_index.cancel_active(task_id, account_id=account_id, user_id=user_id)
         return await self.get(task_id, account_id=account_id, user_id=user_id)
 
-    async def cancel_skill_update_for_rollback(
+    async def cancel_skill_processing(
         self, task_id: str, *, account_id: str, user_id: str
     ) -> Optional[TaskRecord]:
         task = await self.get(task_id, account_id=account_id, user_id=user_id)
         if task is not None and task.task_type != "add_skill":
-            raise ValueError("Only Skill processing can be cancelled for package rollback")
+            raise ValueError("Only Skill processing can be cancelled during update cleanup")
         found = await self._request_cancellation(
             task_id,
             account_id=account_id,
@@ -733,7 +791,7 @@ class TaskTracker:
         user_id: str,
         allow_terminal: bool,
     ) -> StoreOperationResult:
-        return await run_to_completion(
+        result = await run_to_completion(
             lambda: self._store.request_cancellation(
                 task_id,
                 cancellable_types=_CANCELLABLE_TASK_TYPES,
@@ -742,6 +800,9 @@ class TaskTracker:
                 user_id=user_id,
             )
         )
+        if result.is_applied:
+            await self._emit_terminal(task_id, account_id, user_id)
+        return result
 
     async def register_running_task(
         self,
@@ -753,8 +814,7 @@ class TaskTracker:
     ) -> str:
         self._validate_owner(account_id, user_id)
         active_task = asyncio.current_task()
-        status = await self._store.get_task_status(task_id, account_id=account_id, user_id=user_id)
-        if active_task is None or status is None or status in TERMINAL_TASK_STATUSES:
+        if active_task is None:
             raise TaskWorkRejected(f"Task {task_id} is unavailable")
         inline = work_id is None
         running_work_id = work_id or f"inline:{uuid4()}"
@@ -769,12 +829,14 @@ class TaskTracker:
             if registration is WorkRegistration.REJECTED:
                 raise TaskWorkRejected(f"Task {task_id} rejects inline work")
             try:
-                await self.start_work(
+                accepted = await self.start_work(
                     task_id,
                     running_work_id,
                     account_id=account_id,
                     user_id=user_id,
                 )
+                if not accepted.is_applied:
+                    raise TaskWorkRejected(f"Task {task_id} rejects inline work")
             except BaseException:
                 if registration is WorkRegistration.CREATED:
                     await run_to_completion(
@@ -840,6 +902,12 @@ class TaskTracker:
         )
         return self._public(task) if task is not None else None
 
+    async def get_durable_task(
+        self, task_id: str, account_id: str, user_id: str
+    ) -> Optional[TaskRecord]:
+        """Read the persisted record, including private data needed for recovery."""
+        return await self._store.get_durable_task(task_id, account_id=account_id, user_id=user_id)
+
     async def get_task_status(
         self, task_id: str, *, account_id: str, user_id: str
     ) -> Optional[TaskStatus]:
@@ -889,9 +957,7 @@ class TaskTracker:
                 if remaining is not None and remaining <= 0:
                     raise TimeoutError(f"Timed out waiting for Task {task_id}")
                 await asyncio.sleep(
-                    next_poll_interval
-                    if remaining is None
-                    else min(next_poll_interval, remaining)
+                    next_poll_interval if remaining is None else min(next_poll_interval, remaining)
                 )
                 next_poll_interval = min(_WAIT_MAX_POLL_INTERVAL, next_poll_interval * 2)
 
@@ -1057,6 +1123,7 @@ class TaskTracker:
                 task_id, work_id, account_id=account_id, user_id=user_id
             )
         )
+        await self._emit_terminal(task_id, account_id, user_id)
 
     async def reconcile_delivery(
         self,
@@ -1083,9 +1150,17 @@ class TaskTracker:
         return work.state if work is not None else None
 
     async def start_work(
-        self, task_id: str, work_id: str, *, account_id: str, user_id: str
-    ) -> None:
-        await self._store.start_work(task_id, work_id, account_id=account_id, user_id=user_id)
+        self,
+        task_id: str,
+        work_id: str,
+        *,
+        account_id: str,
+        user_id: str,
+        queue_name: Optional[str] = None,
+    ) -> StoreOperationResult:
+        return await self._store.start_work(
+            task_id, work_id, account_id=account_id, user_id=user_id, queue_name=queue_name
+        )
 
     async def mark_work_done(
         self,
@@ -1145,6 +1220,7 @@ class TaskTracker:
             account_id=account_id,
             user_id=user_id,
         )
+        await self._emit_terminal(task_id, account_id, user_id)
 
     async def _finish_work(
         self,
@@ -1170,6 +1246,7 @@ class TaskTracker:
                 user_id=user_id,
             )
         )
+        await self._emit_terminal(task_id, account_id, user_id)
 
     async def record_work_error(
         self,
@@ -1196,6 +1273,7 @@ class TaskTracker:
                 task_id, work_id, account_id=account_id, user_id=user_id
             )
         )
+        await self._emit_terminal(task_id, account_id, user_id)
 
     async def is_cancelling(
         self,
@@ -1250,9 +1328,7 @@ class TaskTracker:
                 if remaining is not None and remaining <= 0:
                     raise TimeoutError(f"Timed out waiting for Work in Task {task_id}")
                 await asyncio.sleep(
-                    next_poll_interval
-                    if remaining is None
-                    else min(next_poll_interval, remaining)
+                    next_poll_interval if remaining is None else min(next_poll_interval, remaining)
                 )
                 next_poll_interval = min(_WAIT_MAX_POLL_INTERVAL, next_poll_interval * 2)
 
@@ -1278,9 +1354,7 @@ class TaskTracker:
                 if remaining is not None and remaining <= 0:
                     raise TimeoutError(f"Timed out waiting for Work in Task {task_id}")
                 await asyncio.sleep(
-                    next_poll_interval
-                    if remaining is None
-                    else min(next_poll_interval, remaining)
+                    next_poll_interval if remaining is None else min(next_poll_interval, remaining)
                 )
                 next_poll_interval = min(_WAIT_MAX_POLL_INTERVAL, next_poll_interval * 2)
 
@@ -1323,8 +1397,7 @@ class TaskTracker:
                 "requeue_count": queue.requeue_count,
                 "error_count": queue.error_count,
                 "errors": [
-                    project_work_error(error)
-                    for error in queue.errors[:MAX_QUEUE_ERROR_DETAILS]
+                    project_work_error(error) for error in queue.errors[:MAX_QUEUE_ERROR_DETAILS]
                 ],
             }
         return result
@@ -1410,18 +1483,25 @@ class TaskTracker:
 
     async def has_work(
         self,
-        task_id: str,
+        task_id: Optional[str] = None,
         *,
         exclude_work_id: Optional[str] = None,
         account_id: Optional[str] = None,
         user_id: Optional[str] = None,
+        exclude_inline: bool = False,
     ) -> bool:
+        """Check open Work for a Task, or for one account when task_id is omitted."""
         return await self._store.has_open_work(
             task_id,
             exclude_work_id=exclude_work_id,
             account_id=account_id,
             user_id=user_id,
+            **({"exclude_inline": True} if exclude_inline else {}),
         )
+
+    async def get_queue_work_counts(self, *, account_id: str) -> QueueWorkCounts:
+        """Read pending/running Work counts for all queues in one account."""
+        return await self._store.get_queue_work_counts(account_id=account_id)
 
     def has_active_producer(self, task_id: str) -> bool:
         state = self._running.get()

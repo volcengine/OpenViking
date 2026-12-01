@@ -5,10 +5,23 @@
 ## 公开导出
 
 - 目录以 `index.ts` 作为唯一出口，包根入口 `src/index.ts` 只从这里取。
-- 根入口只导出各组件、各业务模块的组件本体与主 Props 类型（`<组件名>Props`），作为最常用的快捷方式。
-- 子类型、回调参数类型、行与选项等数据结构、句柄与文案包，一律只从 `components/<组件>`、`modules/<模块>` 子路径导出。根入口不聚合它们。
+- 根入口只导出各业务组件、各区块的组件本体与主 Props 类型（`<组件名>Props`），作为最常用的快捷方式。
+- 子类型、回调参数类型、行与选项等数据结构、句柄与文案包，一律只从 `components/<组件>`、`modules/<区块>` 子路径导出。根入口不聚合它们。
+- `src/client/` 的请求客户端不依赖 React，从 `@openviking/react/client` 交付；它不进入根入口。
 - 依赖可选 peer 的组件不进入根入口：`FilePreview` 的类型引用 `@ark-design/ui`，放进根声明会让该可选 peer 对只用其他根导出的消费者变成必需。
 - 新增或调整导出时，同步维护 `package.json` 的 `exports`、Rslib 入口与声明路径，并从真实打包产物验证根入口与各子路径都能解析。
+
+## Props 字段顺序
+
+公开 Props 按 必选参数 → 可选参数 → 回调 → 插槽 → 文案 → `requestOptions` 排列，回调一律可选。同一类别内保持逻辑相邻，例如受控值与其回调、初始值与其受控值。
+
+由 lint 规则 `ov-ui/props-order` 检查，作用于 `packages/react/src/**/types.ts`。
+
+## 资源导航
+
+- 点击后打开指定文件、目录或会话资源的入口使用 [ResourceLink](src/shared/resource-link/resource-link.tsx)，传入资源 `uri` 和调用方已有的 `onOpenUri`。组件统一链接语义、可用状态和焦点样式，文本截断、图标和布局由调用方控制。
+- 在调用方的样式入口引入 [resource-link.css](src/shared/resource-link/resource-link.css)。交互测试通过链接角色或 `a[href]` 找到入口，验证打开的资源 URI。
+- 发送、移除、复制、打开选择器等操作使用按钮。资源链接与这些操作并列渲染，保持各自可以单独聚焦。
 
 ## useEffect 使用门槛
 
@@ -25,7 +38,7 @@
 | props 改变后重置状态，或同步父子组件状态                         | 优先使用受控状态、提升状态；身份变化需要重置整个子树时使用 `key`                                                                  |
 | 订阅外部可读状态，如 Store 或浏览器在线状态                      | 优先复用订阅 API，或使用 [`useSyncExternalStore`](https://react.dev/reference/react/useSyncExternalStore)，不手写 Effect 镜像状态 |
 
-数据获取优先复用宿主、框架或已有数据层能力。业务模块 Hook 或宿主数据层确需随当前查询参数同步服务端结果时，可以使用 Effect；不能一概改成点击事件，否则 URL 导航等变化可能漏取数据。遵守分层边界：`components/` 及其私有 Hook 仍不得取数或创建业务连接。
+数据获取优先复用宿主、框架或已有数据层能力。区块 Hook 或宿主数据层确需随当前查询参数同步服务端结果时，可以使用 Effect；不能一概改成点击事件，否则 URL 导航等变化可能漏取数据。遵守分层边界：`components/` 及其私有 Hook 仍不得取数或创建业务连接。
 
 ## 每个 Effect 必须说明必要性
 
@@ -50,4 +63,6 @@
 - 按 [`useEffect` 官方约定](https://react.dev/reference/react/useEffect) 声明完整依赖；不得靠省略依赖或关闭 Hooks lint 消除重跑。
 - 按 [Synchronizing with Effects](https://react.dev/learn/synchronizing-with-effects) 对称地建立和清理订阅、连接、定时器等资源；异步请求取消或忽略过期结果，避免旧结果覆盖新状态。
 - 保证开发环境 Strict Mode 的建立、清理、再建立过程正确；不得用“只执行一次”的 ref 标记或全局变量掩盖缺失清理的问题。
-- 浏览器 API 在客户端的必要阶段访问，保持模块导入和服务端渲染安全；不要把副作用搬进渲染函数或 `useMemo` 来规避 Effect。
+- 浏览器 API 在客户端的必要阶段访问；不要把副作用搬进渲染函数或 `useMemo` 来规避 Effect。
+
+业务 Hook 与控制器是区块内部实现，不从根入口或区块子路径导出；`components/` 保持纯 UI、接口无关。

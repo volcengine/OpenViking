@@ -59,6 +59,7 @@ from .options import (
     AddResourceOptions,
     AddSkillOptions,
     BatchAddMessagesOptions,
+    BatchWriteOperation,
     BatchWriteOptions,
     CommitSessionOptions,
     CompileOptions,
@@ -593,8 +594,7 @@ class AsyncHTTPClient:
         extra = dict(option_values.pop("extra", {}) or {})
         payload = dict(fixed or {})
         protected_fields = set(payload) | set(protected or ())
-        official_fields = allowed - {"extra"}
-        conflicts = sorted(set(extra) & (official_fields | protected_fields))
+        conflicts = sorted(set(extra) & (set(option_values) | protected_fields))
         if conflicts:
             raise ValueError(f"extra cannot override '{conflicts[0]}'")
 
@@ -1627,7 +1627,7 @@ class AsyncHTTPClient:
     async def batch_write(
         self,
         root_uri: str,
-        operations: List[Dict[str, Any]],
+        operations: Sequence[Union[BatchWriteOperation, Mapping[str, Any]]],
         wait: bool = True,
         timeout: Optional[float] = None,  # Deprecated and ignored.
         options: Optional[BatchWriteOptions] = None,
@@ -1697,6 +1697,33 @@ class AsyncHTTPClient:
         response = await self._request(
             "POST",
             "/api/v1/fs/attrs/set_tags",
+            json=payload,
+        )
+        return self._handle_response_data(response).get("result", {})
+
+    async def batch_set_tags(
+        self,
+        uris: List[str],
+        tags: Optional[List[str]] = None,
+        mode: str = "replace",
+        recursive: bool = False,
+        options: Optional[SetTagsOptions] = None,
+    ) -> Dict[str, Any]:
+        fixed: Dict[str, Any] = {
+            "uris": [VikingURI.normalize(uri) for uri in uris],
+            "mode": mode,
+            "recursive": recursive,
+        }
+        if tags is not None:
+            fixed["tags"] = tags
+        payload = self._build_options_payload(
+            options,
+            SetTagsOptions,
+            fixed=fixed,
+        )
+        response = await self._request(
+            "POST",
+            "/api/v1/content/batch_set_tags",
             json=payload,
         )
         return self._handle_response_data(response).get("result", {})
@@ -1825,7 +1852,7 @@ class AsyncHTTPClient:
 
     async def grep(
         self,
-        uri: str,
+        uri: Union[str, List[str]],
         pattern: str,
         case_insensitive: bool = False,
         node_limit: int = 256,
@@ -1835,7 +1862,7 @@ class AsyncHTTPClient:
         level_limit: Optional[int] = None,
     ) -> Dict[str, Any]:
         request_json = {
-            "uri": VikingURI.normalize(uri),
+            "uri": self._normalize_target_uri(uri),
             "pattern": pattern,
             "case_insensitive": case_insensitive,
             "node_limit": node_limit,
@@ -1854,7 +1881,7 @@ class AsyncHTTPClient:
     async def glob(
         self,
         pattern: str,
-        uri: str = "viking://",
+        uri: Union[str, List[str]] = "viking://",
         node_limit: int = 256,
         extra_fields: Optional[List[str]] = None,
         tags: Optional[List[str]] = None,
@@ -1862,7 +1889,7 @@ class AsyncHTTPClient:
     ) -> Dict[str, Any]:
         json_body: Dict[str, Any] = {
             "pattern": pattern,
-            "uri": VikingURI.normalize(uri),
+            "uri": self._normalize_target_uri(uri),
             "node_limit": node_limit,
         }
         if extra_fields is not None:
@@ -1951,19 +1978,61 @@ class AsyncHTTPClient:
             return None
         return self._handle_response(response)
 
-    async def compile(
+    async def create_compile_task(
         self,
         from_uris: List[str],
         to: str,
         skill: str,
         options: Optional[CompileOptions] = None,
+        *,
+        compile_name: str,
     ) -> Dict[str, Any]:
-        """Return a queued task, or saved settings when args explicitly configure scheduling."""
+        """Save a persistent Compile configuration without starting an execution.
+
+        compile_name is unique for the caller within the account and is returned unchanged.
+        Scheduling controls belong in options.args; no execution is started.
+        """
+        if not compile_name:
+            raise ValueError("compile_name is required")
         payload = self._build_options_payload(
             options,
             CompileOptions,
-            fixed={"from": list(from_uris), "to": to, "skill": skill},
+            fixed={"compile_name": compile_name, "from": list(from_uris), "to": to, "skill": skill},
         )
+        response = await self._request("POST", "/api/v1/compile/create", json=payload)
+        return self._handle_response(response)
+
+    async def compile(
+        self,
+        from_uris: Optional[List[str]] = None,
+        to: Optional[str] = None,
+        skill: Optional[str] = None,
+        options: Optional[CompileOptions] = None,
+        *,
+        compile_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Queue saved or full inputs and return a task_id for querying or cancellation.
+
+        Named runs use only options.args.owner_user_id; other args are ignored.
+        """
+        if compile_name is not None:
+            if not compile_name:
+                raise ValueError("compile_name must not be empty")
+            if from_uris is not None or to is not None or skill is not None:
+                raise ValueError("compile_name cannot be combined with Compile inputs")
+            payload = self._build_options_payload(
+                options, CompileOptions, fixed={"compile_name": compile_name}
+            )
+            if set(payload) - {"compile_name", "args"}:
+                raise ValueError("compile_name cannot be combined with Compile inputs")
+        else:
+            if not skill or not to or (skill != "memory" and not from_uris):
+                raise ValueError("Full Compile requires to, skill and non-memory from_uris")
+            payload = self._build_options_payload(
+                options,
+                CompileOptions,
+                fixed={"from": list(from_uris or []), "skill": skill, **({"to": to} if to else {})},
+            )
         response = await self._request("POST", "/api/v1/compile", json=payload)
         return self._handle_response(response)
 
@@ -2462,44 +2531,20 @@ class AsyncHTTPClient:
     async def admin_add_group_member(
         self, account_id: str, group_id: str, user_id: str
     ) -> Dict[str, Any]:
-        response = await self._http.put(
-            f"/api/v1/admin/accounts/{account_id}/groups/{group_id}/members/{user_id}"
+        response = await self._request(
+            "PUT",
+            f"/api/v1/admin/accounts/{account_id}/groups/{group_id}/members",
+            json={"user_ids": [user_id]},
         )
         return self._handle_response(response)
 
     async def admin_remove_group_member(
         self, account_id: str, group_id: str, user_id: str
     ) -> Dict[str, Any]:
-        response = await self._http.delete(
-            f"/api/v1/admin/accounts/{account_id}/groups/{group_id}/members/{user_id}"
-        )
-        return self._handle_response(response)
-
-    async def admin_get_agent_evolution(self) -> Dict[str, Any]:
-        """Return the effective Agent Evolution switch for the caller's account."""
-        response = await self._request("GET", "/api/v1/admin/agent-evolution")
-        return self._handle_response(response)
-
-    async def admin_set_agent_evolution(self, enabled: bool) -> Dict[str, Any]:
-        """Persist and hot-reload Agent Evolution for the caller's account."""
         response = await self._request(
-            "PUT", "/api/v1/admin/agent-evolution", json={"enabled": enabled}
-        )
-        return self._handle_response(response)
-
-    async def admin_get_account_settings(self, account_id: str) -> Dict[str, Any]:
-        """Return effective and explicitly overridden settings for one account."""
-        response = await self._request("GET", f"/api/v1/admin/accounts/{account_id}/settings")
-        return self._handle_response(response)
-
-    async def admin_set_account_agent_evolution(
-        self, account_id: str, enabled: bool
-    ) -> Dict[str, Any]:
-        """Update the allowlisted Agent Evolution setting for one account."""
-        response = await self._request(
-            "PATCH",
-            f"/api/v1/admin/accounts/{account_id}/settings",
-            json={"agent_evolution": {"enabled": enabled}},
+            "DELETE",
+            f"/api/v1/admin/accounts/{account_id}/groups/{group_id}/members",
+            json={"user_ids": [user_id]},
         )
         return self._handle_response(response)
 
@@ -2658,7 +2703,7 @@ class AsyncHTTPClient:
 
         # Binary branch: server sets application/octet-stream + X-Snapshot-* headers.
         content_type = response.headers.get("content-type", "")
-        if content_type.startswith("application/octet-stream"):
+        if response.is_success and content_type.startswith("application/octet-stream"):
             return {
                 "oid": response.headers.get("x-snapshot-oid", ""),
                 "size": int(response.headers.get("x-snapshot-size", "0")),
@@ -2672,10 +2717,11 @@ class AsyncHTTPClient:
         *,
         branch: str = "main",
         limit: int = 20,
+        offset: int = 0,
         paths: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
-        """Walk commit history newest-first."""
-        params: Dict[str, Any] = {"branch": branch, "limit": limit}
+        """Walk commit history newest-first, skipping ``offset`` matches."""
+        params: Dict[str, Any] = {"branch": branch, "limit": limit, "offset": offset}
         if paths:
             params["paths"] = paths
         response = await self._request(
@@ -3316,7 +3362,7 @@ class SyncHTTPClient:
     def batch_write(
         self,
         root_uri: str,
-        operations: List[Dict[str, Any]],
+        operations: Sequence[Union[BatchWriteOperation, Mapping[str, Any]]],
         wait: bool = True,
         timeout: Optional[float] = None,  # Deprecated and ignored.
         options: Optional[BatchWriteOptions] = None,
@@ -3351,6 +3397,24 @@ class SyncHTTPClient:
     ) -> Dict[str, Any]:
         return run_async(
             self._async_client.set_tags(uri, tags, mode=mode, recursive=recursive, options=options)
+        )
+
+    def batch_set_tags(
+        self,
+        uris: List[str],
+        tags: Optional[List[str]] = None,
+        mode: str = "replace",
+        recursive: bool = False,
+        options: Optional[SetTagsOptions] = None,
+    ) -> Dict[str, Any]:
+        return run_async(
+            self._async_client.batch_set_tags(
+                uris,
+                tags,
+                mode=mode,
+                recursive=recursive,
+                options=options,
+            )
         )
 
     def acl_get(self, uri: str) -> Dict[str, Any]:
@@ -3434,7 +3498,7 @@ class SyncHTTPClient:
 
     def grep(
         self,
-        uri: str,
+        uri: Union[str, List[str]],
         pattern: str,
         case_insensitive: bool = False,
         node_limit: int = 256,
@@ -3459,7 +3523,7 @@ class SyncHTTPClient:
     def glob(
         self,
         pattern: str,
-        uri: str = "viking://",
+        uri: Union[str, List[str]] = "viking://",
         node_limit: int = 256,
         extra_fields: Optional[List[str]] = None,
         tags: Optional[List[str]] = None,
@@ -3508,14 +3572,35 @@ class SyncHTTPClient:
     def get_task(self, task_id: str) -> Optional[Dict[str, Any]]:
         return run_async(self._async_client.get_task(task_id))
 
-    def compile(
+    def create_compile_task(
         self,
         from_uris: List[str],
         to: str,
         skill: str,
         options: Optional[CompileOptions] = None,
+        *,
+        compile_name: str,
     ) -> Dict[str, Any]:
-        return run_async(self._async_client.compile(from_uris, to, skill, options))
+        """Save a Compile configuration and return its compile_name without executing it."""
+        return run_async(
+            self._async_client.create_compile_task(
+                from_uris, to, skill, options, compile_name=compile_name
+            )
+        )
+
+    def compile(
+        self,
+        from_uris: Optional[List[str]] = None,
+        to: Optional[str] = None,
+        skill: Optional[str] = None,
+        options: Optional[CompileOptions] = None,
+        *,
+        compile_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Queue a persistent execution by name or an independent full compilation."""
+        return run_async(
+            self._async_client.compile(from_uris, to, skill, options, compile_name=compile_name)
+        )
 
     def rule_compile(
         self,
@@ -3751,18 +3836,6 @@ class SyncHTTPClient:
             self._async_client.admin_remove_group_member(account_id, group_id, user_id)
         )
 
-    def admin_get_agent_evolution(self) -> Dict[str, Any]:
-        return run_async(self._async_client.admin_get_agent_evolution())
-
-    def admin_set_agent_evolution(self, enabled: bool) -> Dict[str, Any]:
-        return run_async(self._async_client.admin_set_agent_evolution(enabled))
-
-    def admin_get_account_settings(self, account_id: str) -> Dict[str, Any]:
-        return run_async(self._async_client.admin_get_account_settings(account_id))
-
-    def admin_set_account_agent_evolution(self, account_id: str, enabled: bool) -> Dict[str, Any]:
-        return run_async(self._async_client.admin_set_account_agent_evolution(account_id, enabled))
-
     def list_experience_trajectories(
         self,
         experience_uri: str,
@@ -3886,9 +3959,10 @@ class AsyncHTTPSnapshotNamespace:
         *,
         branch: str = "main",
         limit: int = 20,
+        offset: int = 0,
         paths: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
-        return await self._client.git_log(branch=branch, limit=limit, paths=paths)
+        return await self._client.git_log(branch=branch, limit=limit, offset=offset, paths=paths)
 
     async def diff(
         self,
@@ -3992,9 +4066,10 @@ class SyncHTTPSnapshotNamespace:
         *,
         branch: str = "main",
         limit: int = 20,
+        offset: int = 0,
         paths: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
-        return run_async(self._ns().log(branch=branch, limit=limit, paths=paths))
+        return run_async(self._ns().log(branch=branch, limit=limit, offset=offset, paths=paths))
 
     def diff(
         self,
