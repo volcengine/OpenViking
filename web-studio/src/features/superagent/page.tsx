@@ -738,111 +738,119 @@ export function SuperagentPage() {
 
               <Separator />
 
-              <div className="grid gap-3 md:grid-cols-3">
-                <label className="flex flex-col gap-1 text-sm">
-                  <span className="text-muted-foreground">
-                    {t('settings.workerSection')} · {t('settings.runtime')}
-                  </span>
-                  <Select
-                    value={form.workerRuntime}
-                    onValueChange={(value) =>
-                      update({
-                        workerRuntime: value ?? workerFollow,
-                        workerModel: '',
-                        workerEffort: '',
-                      })
-                    }
-                  >
-                    <SelectTrigger aria-label={t('settings.workerSection')}>
-                      <SelectValue>
-                        {form.workerRuntime === workerFollow
-                          ? t('workers.followRouter')
-                          : form.workerRuntime}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={workerFollow}>
-                        {t('workers.followRouter')}
-                      </SelectItem>
-                      {settings.options.workerRuntimes.map((option) => (
-                        <SelectItem key={option.id} value={option.id}>
-                          {option.available
-                            ? option.id
-                            : `${option.id} (${t('settings.availability')})`}
+              {settings.worker ? (
+                <div className="grid gap-3 md:grid-cols-3">
+                  <label className="flex flex-col gap-1 text-sm">
+                    <span className="text-muted-foreground">
+                      {t('settings.workerSection')} · {t('settings.runtime')}
+                    </span>
+                    <Select
+                      value={form.workerRuntime}
+                      onValueChange={(value) =>
+                        update({
+                          workerRuntime: value ?? workerFollow,
+                          workerModel: '',
+                          workerEffort: '',
+                        })
+                      }
+                    >
+                      <SelectTrigger aria-label={t('settings.workerSection')}>
+                        <SelectValue>
+                          {form.workerRuntime === workerFollow
+                            ? t('workers.followRouter')
+                            : form.workerRuntime}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={workerFollow}>
+                          {t('workers.followRouter')}
                         </SelectItem>
+                        {settings.options.workerRuntimes.map((option) => (
+                          <SelectItem key={option.id} value={option.id}>
+                            {option.available
+                              ? option.id
+                              : `${option.id} (${t('settings.availability')})`}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm">
+                    <span className="text-muted-foreground">
+                      {t('settings.workerSection')} · {t('settings.model')}
+                    </span>
+                    <Input
+                      value={form.workerModel}
+                      onChange={(event) =>
+                        update({ workerModel: event.target.value })
+                      }
+                      placeholder={
+                        settings.worker.model || t('workers.cliDefault')
+                      }
+                      aria-label={`${t('settings.workerSection')} ${t('settings.model')}`}
+                      list="superagent-worker-models"
+                      autoComplete="off"
+                    />
+                    <datalist id="superagent-worker-models">
+                      {modelsFor(settings, workerRuntime).map((id) => (
+                        <option key={id} value={id} />
                       ))}
-                    </SelectContent>
-                  </Select>
-                </label>
-                <label className="flex flex-col gap-1 text-sm">
-                  <span className="text-muted-foreground">
-                    {t('settings.workerSection')} · {t('settings.model')}
-                  </span>
-                  <Input
-                    value={form.workerModel}
-                    onChange={(event) =>
-                      update({ workerModel: event.target.value })
-                    }
-                    placeholder={
-                      settings.worker?.model || t('workers.cliDefault')
-                    }
-                    aria-label={`${t('settings.workerSection')} ${t('settings.model')}`}
-                    list="superagent-worker-models"
-                    autoComplete="off"
-                  />
-                  <datalist id="superagent-worker-models">
-                    {modelsFor(settings, workerRuntime).map((id) => (
-                      <option key={id} value={id} />
-                    ))}
-                  </datalist>
-                </label>
-                <label className="flex flex-col gap-1 text-sm">
-                  <span className="text-muted-foreground">
-                    {t('settings.workerSection')} · {t('settings.effort')}
-                  </span>
-                  <Select
-                    value={form.workerEffort}
-                    onValueChange={(value) =>
-                      update({ workerEffort: value ?? '' })
-                    }
-                  >
-                    <SelectTrigger aria-label={t('settings.effort')}>
-                      <SelectValue>{form.workerEffort || '—'}</SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {effortsFor(settings, workerRuntime).map((level) => (
-                        <SelectItem key={level} value={level}>
-                          {level}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </label>
-                <label className="flex flex-col gap-1 text-sm">
-                  <span className="text-muted-foreground">
-                    {t('settings.slots')}
-                  </span>
-                  <Input
-                    value={form.slots}
-                    onChange={(event) => update({ slots: event.target.value })}
-                    inputMode="numeric"
-                    aria-label={t('settings.slots')}
-                  />
-                </label>
-                <label className="flex flex-col gap-1 text-sm">
-                  <span className="text-muted-foreground">
-                    {t('settings.reservedSlots')}
-                  </span>
-                  <Input
-                    value={form.reservedSlots}
-                    onChange={(event) =>
-                      update({ reservedSlots: event.target.value })
-                    }
-                    inputMode="numeric"
-                    aria-label={t('settings.reservedSlots')}
-                  />
-                </label>
-              </div>
+                    </datalist>
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm">
+                    <span className="text-muted-foreground">
+                      {t('settings.workerSection')} · {t('settings.effort')}
+                    </span>
+                    <Select
+                      value={form.workerEffort}
+                      onValueChange={(value) =>
+                        update({ workerEffort: value ?? '' })
+                      }
+                    >
+                      <SelectTrigger aria-label={t('settings.effort')}>
+                        <SelectValue>{form.workerEffort || '—'}</SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {effortsFor(settings, workerRuntime).map((level) => (
+                          <SelectItem key={level} value={level}>
+                            {level}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm">
+                    <span className="text-muted-foreground">
+                      {t('settings.slots')}
+                    </span>
+                    <Input
+                      value={form.slots}
+                      onChange={(event) =>
+                        update({ slots: event.target.value })
+                      }
+                      inputMode="numeric"
+                      aria-label={t('settings.slots')}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm">
+                    <span className="text-muted-foreground">
+                      {t('settings.reservedSlots')}
+                    </span>
+                    <Input
+                      value={form.reservedSlots}
+                      onChange={(event) =>
+                        update({ reservedSlots: event.target.value })
+                      }
+                      inputMode="numeric"
+                      aria-label={t('settings.reservedSlots')}
+                    />
+                  </label>
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {t('workers.none')}
+                </p>
+              )}
 
               <p className="text-xs text-muted-foreground">
                 {t('settings.scopeHint')}
