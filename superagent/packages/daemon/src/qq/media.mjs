@@ -20,7 +20,7 @@ export function uploadContent(content) {
     if (fs.readSync(fd, bytes, 0, bytes.length, 0) !== bytes.length) throw new Error('QQ upload file changed');
   } finally { fs.closeSync(fd); }
   const name = filename(content.name || content.path);
-  const image = /\.(png|jpe?g)$/i.test(name) && bytes.length <= 20_000_000;
+  const image = !content.as_attachment && /\.(png|jpe?g)$/i.test(name) && bytes.length <= 20_000_000;
   return { bytes, name, fileType: image ? 1 : 4 };
 }
 

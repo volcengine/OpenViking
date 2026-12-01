@@ -326,6 +326,9 @@ export class ConnectorProcess {
       // lookup. Core must not remove snapshots while this worker uses them.
       const count = new Set(input.content.card_images.map((image) => image.digest)).size;
       timeoutMs = (Math.min(count, 32) + 2) * timeoutMs + 1000;
+    } else if (this.type === 'lark' && input.content?.type === 'file' && input.content.as_attachment) {
+      // Upload as a generic file, then send its key.
+      timeoutMs = 2 * timeoutMs + 1000;
     } else if (this.type === 'lark' && input.content?.type === 'file' && isLarkVideo(input.content.path)) {
       // Cover extraction runs before the CLI send.
       timeoutMs += LARK_VIDEO_PREP_MS + 1000;

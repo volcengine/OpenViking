@@ -412,7 +412,7 @@ export class OneBotClient {
     }
     if (content.type === 'file') {
       // QQ shows a file as a message of its own, without a quote.
-      const segment = fileSegment(readUpload(content));
+      const segment = fileSegment(readUpload(content), { asAttachment: content.as_attachment });
       return segment.type === 'image' ? [...reply, segment] : [segment];
     }
     throw new Error(`OneBot does not support ${content.type} messages`);

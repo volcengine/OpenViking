@@ -54,7 +54,7 @@ export async function sendWeixinMessage({ state, to, content, idempotencyKey }) 
     }
     response = await sendText({ ...common, text });
   } else if (content.type === 'file') {
-    const media = readOutboundMedia(content.path);
+    const media = readOutboundMedia(content.path, { asAttachment: content.as_attachment });
     const item = await uploadOutboundMedia({ account, to, media });
     response = await sendItems({ ...common, items: [item] });
   } else {

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { MAX_RETAINED_FILES } from '../task-artifacts.mjs';
 import { CONTENT_PROPERTIES } from './content.mjs';
 
 // One tool surface for every runtime. The MCP adapter relays these definitions
@@ -304,8 +305,8 @@ export const TOOLS = [
       question: { type: 'string', maxLength: 2_000, description: 'With needs_user: one concrete question for the requester.' },
       artifacts: { type: 'array', maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 300 },
         description: 'What you created or changed: pull request or issue URLs, branch names, file paths, document links.' },
-      retain_files: { type: 'array', items: { type: 'string', minLength: 1 },
-        description: 'Files to retain as deliverables on this report, relative to your task directory. Nonempty regular files, up to 20 MiB total. Use only with done, needs_user, blocked, or failed.' },
+      retain_files: { type: 'array', maxItems: MAX_RETAINED_FILES, items: { type: 'string', minLength: 1 },
+        description: 'Retain deliverables for this chat requester. Pass up to 20 nonempty regular files relative to your task directory, up to 20 MiB combined, with done, needs_user, blocked, or failed.' },
     }, ['state']),
     annotations: { ...LOCAL_WRITE, idempotentHint: false },
   },

@@ -18,7 +18,7 @@ export function filePayload(content, chatId, quote = null) {
   const name = path.basename((content.name || content.path).replaceAll('\\', '/'));
   const mime = ({ '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png' })[path.extname(name).toLowerCase()];
   // Large images can still be sent as documents without recompression.
-  const type = mime && bytes.length <= PHOTO_BYTES ? 'photo' : 'document';
+  const type = !content.as_attachment && mime && bytes.length <= PHOTO_BYTES ? 'photo' : 'document';
   const body = new FormData();
   body.set('chat_id', chatId);
   body.set(type, new Blob([bytes], { type: mime ?? 'application/octet-stream' }), name);

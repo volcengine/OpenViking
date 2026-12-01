@@ -86,11 +86,12 @@ function jsonLines(stream, onLine) {
 export const FORK_MAX_BYTES = 4 * 1024 * 1024;
 
 // A Pi worker session's file in its task's session directory, if it is there.
-function piSessionFile(config, taskId, sessionId) {
+function piSessionFile(config, workerKey, sessionId) {
+  const directory = path.join(config.dataDir, 'workers', workerKey);
   let names;
-  try { names = fs.readdirSync(path.join(config.dataDir, 'workers', taskId)); } catch { return null; }
+  try { names = fs.readdirSync(directory); } catch { return null; }
   const name = names.find((entry) => entry.endsWith(`_${sessionId}.jsonl`));
-  return name ? path.join(config.dataDir, 'workers', taskId, name) : null;
+  return name ? path.join(directory, name) : null;
 }
 
 // Claude Code keeps a session as projects/<its directory, encoded>/<id>.jsonl.
@@ -134,17 +135,17 @@ function rolloutFile(root, threadId) {
 }
 
 // Where a runtime keeps one of a task's sessions, if it is still there.
-function sessionFile(config, env, runtime, taskId, sessionId) {
+function sessionFile(config, env, runtime, workerKey, sessionId) {
   if (runtime === 'claude') return claudeSessionFile(env, sessionId);
   if (runtime === 'codex') return codexSessionFile(env, sessionId);
   if (runtime === 'traex') return traexSessionFile(env, sessionId);
-  return piSessionFile(config, taskId, sessionId);
+  return piSessionFile(config, workerKey, sessionId);
 }
 
 // The session file of the task a new one follows, when it can be forked.
 export function forkableSession(config, fork, env = process.env) {
-  if (!fork?.taskId || !fork.sessionId) return null;
-  const file = sessionFile(config, env, fork.runtime, fork.taskId, fork.sessionId);
+  if (!fork?.workerKey || !fork.sessionId) return null;
+  const file = sessionFile(config, env, fork.runtime, fork.workerKey, fork.sessionId);
   if (!file) return null;
   try { return fs.statSync(file).size <= FORK_MAX_BYTES ? file : null; } catch { return null; }
 }
@@ -198,7 +199,7 @@ function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 
 // Each runtime: how to build one turn's command, and how to read its result.
 const RUNTIMES = {
   pi: {
-    async command({ config, task, prompt, authority, model, effort, policyFile, fork }) {
+    async command({ config, task, prompt, authority, model, effort, policyFile, scratch, fork }) {
       const env = sanitizePiEnv(process.env, config.profile, agentToolEnv(config, authority), config);
       env.PERSONAL_AGENT_MCP_CONFIG = JSON.stringify({
         ...agentToolServer(config, authority),
@@ -218,7 +219,7 @@ const RUNTIMES = {
         // that task's session under this task's own id.
         ...(fork?.runtime === 'pi' && !task.native_session && forkableSession(config, fork) ? ['--fork', forkableSession(config, fork)] : []),
         '--session-id', task.session_id,
-        '--session-dir', path.join(config.dataDir, 'workers', task.id),
+        '--session-dir', scratch,
         '--approve',
         ...isolation,
         '--extension', PI_MCP_EXTENSION,
@@ -323,9 +324,9 @@ export class WorkerExecutor {
 
   // The file a runtime keeps one of a task's sessions in, if it is still
   // there: what a worker that takes the task over on another runtime reads.
-  transcriptFile(runtime, taskId, sessionId) {
+  transcriptFile(runtime, workerKey, sessionId) {
     if (!sessionId || !WORKER_RUNTIMES.includes(runtime)) return null;
-    const file = sessionFile(this.config, process.env, runtime, taskId, sessionId);
+    const file = sessionFile(this.config, process.env, runtime, workerKey, sessionId);
     // The file itself, not a link to it: the path is handed to another worker.
     try { return file ? fs.realpathSync(file) : null; } catch { return null; }
   }
@@ -336,7 +337,7 @@ export class WorkerExecutor {
   // and clean them up themselves (Claude Code after 30 days by default).
   sessionState(task, { maxBytes = FORK_MAX_BYTES } = {}) {
     if (!task.native_session || !WORKER_RUNTIMES.includes(task.runtime)) return 'kept';
-    const file = sessionFile(this.config, process.env, task.runtime, task.id, task.native_session);
+    const file = sessionFile(this.config, process.env, task.runtime, path.basename(task.workdir), task.native_session);
     if (!file) return 'deleted';
     try { return fs.statSync(file).size > maxBytes ? 'large' : 'kept'; } catch { return 'deleted'; }
   }
@@ -358,7 +359,8 @@ export class WorkerExecutor {
     let child = null;
     let stopped = false;
     const done = (async () => {
-      const scratch = path.join(this.config.dataDir, 'workers', task.id);
+      // The directory name distinguishes workspaces of different request scopes.
+      const scratch = path.join(this.config.dataDir, 'workers', path.basename(task.workdir));
       fs.mkdirSync(scratch, { recursive: true, mode: 0o700 });
       fs.mkdirSync(task.workdir, { recursive: true });
       const policy = assembleWorkerPolicy(this.config, { runtime: task.runtime, preferences: await this.preferencesFor(task) });

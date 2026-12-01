@@ -116,6 +116,29 @@ describe('WorkerExecutor', () => {
     assert.match(policy, /A shell command without a `timeout` of its own is stopped after 5 minutes, and none runs longer than 60/);
   });
 
+  it('keeps Pi policies and sessions separate when a task changes workspace', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.piBin = fakeCli(dir, 'pi', [{ type: 'agent_settled' }]);
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'pi', model: null, effort: null }) });
+    const original = task();
+    const newKey = 't1-r2-AbCd12';
+    const reopened = task({ workdir: path.join(path.dirname(original.workdir), newKey), turns: 2 });
+    await executor.start({ task: original, prompt: 'original request', authority: 'original' }).done;
+    const oldDir = path.join(config.dataDir, 'workers', original.id);
+    const oldTranscript = path.join(oldDir, `session_${original.session_id}.jsonl`);
+    fs.writeFileSync(oldTranscript, 'original request transcript');
+    await executor.start({ task: reopened, prompt: 'different requester', authority: 'reopened' }).done;
+    const argv = calls(dir, 'pi').at(-1).argv;
+    const arg = (flag) => argv[argv.indexOf(flag) + 1];
+    const newDir = path.join(config.dataDir, 'workers', newKey);
+    assert.equal(arg('--append-system-prompt'), path.join(newDir, 'worker-policy.md'));
+    assert.equal(arg('--session-dir'), newDir);
+    assert.equal(executor.sessionState({ ...original, native_session: original.session_id }), 'kept');
+    assert.equal(executor.sessionState({ ...reopened, native_session: original.session_id }), 'deleted');
+    assert.equal(executor.transcriptFile('pi', newKey, original.session_id), null);
+    assert.equal(executor.transcriptFile('pi', original.id, original.session_id), fs.realpathSync(oldTranscript));
+  });
+
   it('reads the owner\'s and the requester\'s preferences for every turn into its policy, and runs on without them', async (t) => {
     const { dir, config, task } = setup(t);
     config.piBin = fakeCli(dir, 'pi', [{ type: 'agent_settled' }]);
@@ -144,11 +167,11 @@ describe('WorkerExecutor', () => {
     const { dir, config, task } = setup(t);
     config.piBin = fakeCli(dir, 'pi', [{ type: 'agent_settled' }]);
     const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'pi', model: null, effort: null }) });
-    const parentDir = path.join(config.dataDir, 'workers', 't3');
+    const parentDir = path.join(config.dataDir, 'workers', 't3-r2-AbCd12');
     fs.mkdirSync(parentDir, { recursive: true });
     const parentFile = path.join(parentDir, '2026-11-16T09-00-00-000Z_aaaaaaaa-0000-4000-8000-000000000003.jsonl');
     fs.writeFileSync(parentFile, '{"type":"session"}\n');
-    const fork = { taskId: 't3', runtime: 'pi', sessionId: 'aaaaaaaa-0000-4000-8000-000000000003' };
+    const fork = { workerKey: path.basename(parentDir), runtime: 'pi', sessionId: 'aaaaaaaa-0000-4000-8000-000000000003' };
     await executor.start({ task: task(), prompt: 'p', authority: 'x', fork }).done;
     await executor.start({ task: task({ native_session: '6d0f2a51-0000-4000-8000-000000000001', turns: 2 }), prompt: 'p', authority: 'x', fork }).done;
     await executor.start({ task: task(), prompt: 'p', authority: 'x', fork: { ...fork, sessionId: 'missing' } }).done;
@@ -219,15 +242,15 @@ describe('WorkerExecutor', () => {
     config.claudeBin = fakeCli(dir, 'claude', [{ type: 'result', result: 'ok', is_error: false }]);
     config.codexBin = fakeCli(dir, 'codex', [{ type: 'thread.started', thread_id: 'th_child' }]);
     const executor = new WorkerExecutor({ config, settings: () => ({ runtime: null, model: null, effort: null }) });
-    const run = async (runtime, fields = {}, fork = { taskId: 't3', runtime, sessionId: parent }) => {
+    const run = async (runtime, fields = {}, fork = { workerKey: 't3', runtime, sessionId: parent }) => {
       await executor.start({ task: task({ runtime, turns: 0, ...fields }), prompt: 'p', authority: 'x', fork }).done;
     };
     await run('claude');
     await run('claude', { native_session: task().session_id, turns: 1 });
-    await run('claude', {}, { taskId: 't3', runtime: 'claude', sessionId: 'missing' });
+    await run('claude', {}, { workerKey: 't3', runtime: 'claude', sessionId: 'missing' });
     await run('codex');
     await run('codex', { native_session: 'th_child', turns: 1 });
-    await run('codex', {}, { taskId: 't3', runtime: 'codex', sessionId: 'missing' });
+    await run('codex', {}, { workerKey: 't3', runtime: 'codex', sessionId: 'missing' });
     fs.writeFileSync(claudeFile, Buffer.alloc(FORK_MAX_BYTES + 1));
     fs.writeFileSync(codexFile, Buffer.alloc(FORK_MAX_BYTES + 1));
     await run('claude');
@@ -343,7 +366,7 @@ describe('WorkerExecutor', () => {
     const first = await executor.start({ task: task({ runtime: 'traex', turns: 0 }), prompt: 'first', authority: 'tok' }).done;
     assert.deepEqual([first.nativeSession, first.text, first.usage], ['th_traex', '做完了', { inputTokens: 10, cachedInputTokens: 8, outputTokens: 2 }]);
     await executor.start({ task: task({ runtime: 'traex', native_session: 'th_traex', turns: 1 }), prompt: 'second', authority: 'tok' }).done;
-    const fork = { taskId: 't3', runtime: 'traex', sessionId: parent };
+    const fork = { workerKey: 't3', runtime: 'traex', sessionId: parent };
     await executor.start({ task: task({ runtime: 'traex', turns: 0 }), prompt: 'third', authority: 'tok', fork }).done;
     await executor.start({ task: task({ runtime: 'traex', turns: 0 }), prompt: 'fourth', authority: 'tok', fork: { ...fork, sessionId: 'gone' } }).done;
     const [one, two, three, four] = calls(dir, 'traex');

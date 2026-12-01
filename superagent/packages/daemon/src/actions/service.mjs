@@ -3,7 +3,7 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { conversationKeyFor, eventIdentity, normalizeEvent } from '../event.mjs';
-import { editCard, registerCard } from '../card-messages.mjs';
+import { cardDeliveryScope, editCard, registerCard } from '../card-messages.mjs';
 import {
   cancelApproval, claimApproval, createApproval, editApproval, finishApproval, getApproval, supersedeApprovals,
 } from '../approvals.mjs';
@@ -1028,7 +1028,8 @@ export class ActionService {
     caller.trace.contentType = content.type;
     try {
       if (!spec.content?.includes(content.type)) throw blocked('unsupported', `${connector} cannot send ${content.type} messages here. ${NO_ACTION}`);
-      const video = content.type === 'file' && this.manifest(connector)?.name === 'lark' ? unsendableVideoError(content.payload.path) : null;
+      const video = content.type === 'file' && !content.payload.as_attachment && this.manifest(connector)?.name === 'lark'
+        ? unsendableVideoError(content.payload.path) : null;
       if (video) throw blocked('unsupported', `${video.message} ${NO_ACTION}`);
       const mentions = await this.mentions(input, spec, chatId, connector);
       if (mentions.length > 0) {
@@ -1163,12 +1164,19 @@ export class ActionService {
     }
   }
 
+  assertArtifactFileSupport(input, spec, connector) {
+    if (input.artifact_id !== undefined && !spec.content?.includes('file')) {
+      throw blocked('unsupported', `${connector} cannot send file messages here. ${NO_ACTION}`);
+    }
+  }
+
   async sendMessage(input, caller) {
     const connector = this.route(caller, 'message.send', 'actions', input.source, { chatId: input.chat_id });
     const spec = this.actionSpec(connector, 'message.send', input.chat_id);
     if (!spec) {
       throw blocked('unsupported', `chat_id=${input.chat_id} takes no new message: answer one of its messages with reply_message. ${NO_ACTION}`);
     }
+    this.assertArtifactFileSupport(input, spec, connector);
     const fence = this.fence(input, caller);
     this.authorize(fence);
     this.authorizeTimerDelivery(fence, { connector, action: 'message.send', chatId: input.chat_id });
@@ -1225,10 +1233,14 @@ export class ActionService {
   }
 
   async replyMessage(input, caller) {
-    const connector = this.route(caller, 'message.reply', 'actions', input.source, { messageId: input.message_id });
-    const target = this.messageScope(connector, input.message_id);
+    const cardScope = input.artifact_id === undefined ? null
+      : cardDeliveryScope(this.store.db, input.message_id, this.config.profile);
+    const connector = this.route(caller, 'message.reply', 'actions', input.source ?? cardScope?.connector,
+      { messageId: input.message_id });
+    const target = cardScope?.connector === connector ? cardScope : this.messageScope(connector, input.message_id);
     const spec = this.actionSpec(connector, 'message.reply', target?.chat_id);
     if (!spec) throw blocked('unsupported', `message_id=${input.message_id} takes no reply. ${NO_ACTION}`);
+    this.assertArtifactFileSupport(input, spec, connector);
     if (input.card_images !== undefined && !spec.card_images) {
       throw blocked('unsupported', `card_images is supported only by Lark card deliveries. ${NO_ACTION}`);
     }

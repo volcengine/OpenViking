@@ -105,6 +105,8 @@ describe('TaskManager', () => {
     }
     fs.writeFileSync(path.join(task.workdir, 'report.pdf'), 'version');
     fs.writeFileSync(path.join(task.workdir, 'empty.txt'), '');
+    assert.throws(() => tasks.report(task.id, { state: 'done', retainFiles: Array(21).fill('report.pdf') }), /at most 20 items/);
+    assert.equal(fs.existsSync(dir), false);
     assert.throws(() => tasks.report(task.id, { state: 'done', retainFiles: ['one.bin', 'two.bin'] }), /at most 20 MiB per report/);
     assert.throws(() => tasks.report(task.id, { state: 'done', retainFiles: ['empty.txt'] }), /nonempty regular file/);
     assert.throws(() => tasks.report(task.id, { state: 'done', retainFiles: ['.'] }), /file_path escapes the workspace/);
@@ -822,7 +824,7 @@ describe('TaskManager', () => {
     const parent = tasks.get('t1');
     tasks.create({ rows: [row()], title: 'B', runtime: 'pi', parent: 't1' });
     tasks.create({ rows: [row()], title: 'C', runtime: 'codex', parent: 't1' });
-    assert.deepEqual(seen, [null, { taskId: 't1', runtime: 'pi', sessionId: parent.native_session }, null]);
+    assert.deepEqual(seen, [null, { workerKey: 't1', runtime: 'pi', sessionId: parent.native_session }, null]);
     tasks.route('t2', [row({ content: '只看上周' })], 'owner');
     executor.turns[1].finish({ text: 'b' });
     await settle();

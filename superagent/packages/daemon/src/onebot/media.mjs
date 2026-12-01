@@ -61,9 +61,9 @@ export function readUpload(content) {
 // for both segment types; a file in a message (rather than upload_group_file)
 // gets a message id, so its echo is known as the agent's own and it can be
 // retracted.
-export function fileSegment({ bytes, name }) {
+export function fileSegment({ bytes, name }, { asAttachment = false } = {}) {
   const file = `base64://${bytes.toString('base64')}`;
-  return imageType(bytes) ? { type: 'image', data: { file } } : { type: 'file', data: { file, name } };
+  return !asAttachment && imageType(bytes) ? { type: 'image', data: { file } } : { type: 'file', data: { file, name } };
 }
 
 async function readBounded(response, maxBytes) {

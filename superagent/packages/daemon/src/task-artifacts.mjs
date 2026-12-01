@@ -7,6 +7,8 @@ import path from 'node:path';
 import { assertPrivateDirectory, preparePrivateDirectory } from './private-temp.mjs';
 import { readWorkspaceFile } from './workspace-file.mjs';
 
+export const MAX_RETAINED_FILES = 20;
+
 const REPORT_BYTES = 20 * 1024 ** 2;
 const INSTANCE_BYTES = 1024 ** 3;
 const RETAIN_MS = 30 * 86_400_000;

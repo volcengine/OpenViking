@@ -323,6 +323,7 @@ export class LarkClient {
     if (content.type === 'markdown') {
       data = await this.im([...target, '--markdown', renderMentions(content.text, content.mentions), ...suffix], 'send message');
     } else if (content.type === 'file') {
+      if (content.as_attachment) return deliveredMessage(await this.sendStreamAttachment(target, content, suffix));
       if (isLarkVideo(content.path)) return deliveredMessage(await this.deliverVideo(target, content, suffix));
       if (isLarkAudio(content.path)) return deliveredMessage(await this.deliverVoice(target, content, suffix));
       // lark-cli accepts only cwd-relative upload paths.
@@ -378,7 +379,7 @@ export class LarkClient {
         this.logger.warn('lark_voice_fallback_to_file', {
           file: path.basename(content.path), error: error.message,
         });
-        return await this.sendAudioAsFile(target, content, suffix);
+        return await this.sendStreamAttachment(target, content, suffix, { voiceFallback: true });
       }
       // Lark shows the length it reads from the uploaded file, and 00:01 when it
       // finds none, so the file that leaves here has to carry one.
@@ -386,7 +387,7 @@ export class LarkClient {
       if (durationMs === null) {
         if (this.config.larkVoiceFileFallback) {
           this.logger.warn('lark_voice_fallback_to_file', { file: path.basename(content.path), error: 'no length' });
-          return await this.sendAudioAsFile(target, content, suffix);
+          return await this.sendStreamAttachment(target, content, suffix, { voiceFallback: true });
         }
         throw new Error(`ffmpeg did not produce Ogg Opus from ${path.basename(content.path)}, and Lark shows any `
           + `other audio as a 00:01 voice message; ${convertHint(content.path)}`);
@@ -409,7 +410,7 @@ export class LarkClient {
   // the upload being a separate call: the send's idempotency key cannot cover
   // it, so a failed send leaves an unused file key behind.
   async sendVoiceWithDuration(target, file, relative, durationMs, suffix, dir) {
-    const key = await this.uploadAudio('upload voice message',
+    const key = await this.uploadFile('upload voice message',
       { file_type: 'opus', file_name: path.basename(file), duration: durationMs }, relative, dir);
     try {
       return await this.sendVoice(target, key, suffix, dir);
@@ -430,27 +431,25 @@ export class LarkClient {
     }
   }
 
-  // `agents[].larkVoiceFileFallback`: the bytes cannot become a voice message
-  // (no ffmpeg, or a container ffmpeg cannot read), so they go out as an
-  // attachment instead of failing the delivery. Uploaded as `stream` because a
-  // .opus or .ogg name would be typed opus, and Lark rejects an opus-typed file
-  // message (230055) instead of showing it as an attachment.
-  async sendAudioAsFile(target, content, suffix) {
+  // Retained files and the optional voice fallback use the original bytes.
+  // Forcing `stream` also lets Lark attach .opus and .ogg as generic files.
+  async sendStreamAttachment(target, content, suffix, { voiceFallback = false } = {}) {
     const dir = path.dirname(content.path);
     const name = path.basename(content.path);
     // An upload that fails ends the delivery here: nothing was sent.
-    const key = await this.uploadAudio('upload audio attachment',
+    const key = await this.uploadFile(voiceFallback ? 'upload audio attachment' : 'upload attachment',
       { file_type: 'stream', file_name: name }, `./${name}`, dir);
     try {
       return await this.im([...target, '--file', key, ...suffix], 'send attachment', { cwd: dir });
     } catch (error) {
       // The upload is not covered by the send's idempotency key.
-      this.logger.warn('lark_voice_upload_orphaned', { file: name, error: error.message });
+      this.logger.warn(voiceFallback ? 'lark_voice_upload_orphaned' : 'lark_attachment_upload_orphaned',
+        { file: name, error: error.message });
       throw error;
     }
   }
 
-  async uploadAudio(label, body, relative, dir) {
+  async uploadFile(label, body, relative, dir) {
     const data = await this.cli(['im', 'files', 'create', '--as', 'bot', '--data', JSON.stringify(body),
       '--file', `file=${relative}`, '--format', 'json'], label, { cwd: dir });
     const key = data?.file_key;

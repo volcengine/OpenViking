@@ -34,7 +34,7 @@ export const CONTENT_PROPERTIES = {
 
 const BODY_FIELDS = ['markdown', 'file_path', 'file_key', 'card', 'choices', 'artifact_id'];
 
-function freezeFile({ name, bytes }, tempDir) {
+function freezeFile({ name, bytes }, tempDir, { asAttachment = false } = {}) {
   const digest = createHash('sha256').update(bytes).digest('hex');
   // Upload from a private snapshot under the same configurable temp root
   // as downloads, even when the original workspace is under /root.
@@ -50,7 +50,8 @@ function freezeFile({ name, bytes }, tempDir) {
     throw error;
   }
   return {
-    type: 'file', payload: { type: 'file', path: snapshot, name }, canonical: ['file', name, digest],
+    type: 'file', payload: { type: 'file', path: snapshot, name, ...(asAttachment ? { as_attachment: true } : {}) },
+    canonical: [asAttachment ? 'attachment' : 'file', name, digest],
     summary: `[file ${name}]`, cleanup,
   };
 }
@@ -131,7 +132,7 @@ export function resolveContent(input, { workspace, tempDir, maxTextChars, readAr
   }
   if (kind === 'artifact_id') {
     if (!readArtifact) throw new Error('This delivery does not support artifact_id');
-    return freezeFile(readArtifact(value), tempDir);
+    return freezeFile(readArtifact(value), tempDir, { asAttachment: true });
   }
   if (kind === 'choices') {
     const keys = new Set(value.options.map((option) => option.key));

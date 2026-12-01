@@ -235,6 +235,18 @@ it('reports a sent card with failed callback registration without inviting a dup
   assert.equal(f.calls.length, 2);
 });
 
+it('does not infer a delivered card thread from a decision for a different reply target', async (t) => {
+  const f = fixture(t, { thread: true, run: (_bin, args) => {
+    if (args.includes('+messages-mget')) throw new Error('lookup failed');
+    return success({ message_id: remoteId, chat_id: chatId });
+  } });
+  const result = await f.call('reply_message', { message_id: 'om_unseenTarget1234',
+    decision_id: decisionEvent, reply_in_thread: true, choices: question });
+  assert.equal(result.data.message_id, remoteId);
+  assert.match(result.data.delivery_warning, /callback registration failed/);
+  assert.throws(() => normalizeCardAction(f.store.db, callback(), profile), /not sent through/);
+});
+
 it('accepts raw SDK form callbacks without leaking tokens and keeps separate actions on one card', async (t) => {
   const f = fixture(t);
   await f.call('send_message', { chat_id: chatId, decision_id: decisionEvent,

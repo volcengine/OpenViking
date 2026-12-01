@@ -539,8 +539,9 @@ their own session files in their homes; those are not swept.
 ### Retained task files
 
 Workers can retain deliverable files with `task_report.retain_files`. Pass a
-list of nonempty regular files relative to the task directory, up to 20 MiB
-total per report. Use a report that can be relayed (`done`, `needs_user`,
+list of up to 20 nonempty regular files relative to the task directory, with
+a combined size of up to 20 MiB. The round must originate from a chat request
+with an identified requester. Use a report that can be relayed (`done`, `needs_user`,
 `blocked`, or `failed`). `artifacts` still records links, branch names, and
 paths. Every retained copy has its own ID, even if another report retained a
 file with the same name. The report and its file index commit together.
@@ -558,13 +559,18 @@ Connector instance, in the same chat and thread. The router uses
 `task_artifact_list({task_id, decision_id})` with the authenticated request
 event. Pass the returned `next_cursor` as `cursor` for the next page. Resend
 a version with `artifact_id` as the sole body of `send_message` or
-`reply_message` and use the new request as `decision_id`. The ordinary
-report flow settles task reports separately.
+`reply_message` and use the new request as `decision_id`. Resending uses a
+file attachment so the bytes stay intact. The connector and destination must
+support file attachments. The ordinary report flow settles task reports
+separately.
 
 A worker uses its current round to list and restore versions.
 `task_artifact_restore({artifact_id})` returns a relative path in a new
-subdirectory of the current task. The list shows indexed versions until
-expiry. An expired or missing copy is unavailable for delivery or restore.
+subdirectory of the current task. A later round in the same request scope
+can continue editing it. If the task reopens in a different scope after a
+restore, the worker starts in a fresh workspace and session. The previous
+workspace remains eligible for ordinary cleanup. The list shows indexed
+versions until expiry. An expired or missing copy is unavailable for delivery or restore.
 
 ### What the router sees
 

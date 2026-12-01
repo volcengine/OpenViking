@@ -268,7 +268,7 @@ export async function downloadInboundMedia(message, options) {
 
 // The Core has already validated and frozen the upload under its private
 // directory; only the size limit is Weixin-specific.
-export function readOutboundMedia(filePath) {
+export function readOutboundMedia(filePath, { asAttachment = false } = {}) {
   const bytes = fs.readFileSync(filePath);
   if (bytes.length < 1 || bytes.length > WEIXIN_MEDIA_MAX_BYTES) {
     throw new Error(`Weixin file must be nonempty and at most ${WEIXIN_MEDIA_MAX_BYTES} bytes`);
@@ -278,7 +278,7 @@ export function readOutboundMedia(filePath) {
   return {
     bytes,
     fileName,
-    kind: IMAGE_TYPES.has(extension) ? 'image' : 'file',
+    kind: !asAttachment && IMAGE_TYPES.has(extension) ? 'image' : 'file',
     mimeType: IMAGE_TYPES.get(extension) ?? FILE_TYPES.get(extension) ?? 'application/octet-stream',
   };
 }
