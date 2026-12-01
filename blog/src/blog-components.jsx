@@ -162,7 +162,7 @@ function tokenize(src, lang = 'js') {
   const kwSet = new Set(KW[lang] || KW.js);
   while (i < n) {
     const c = src[i], c2 = src[i] + (src[i+1] || '');
-    if (c2 === '//') { let j = i; while (j < n && src[j] !== '\n') j++; push('cm', src.slice(i,j)); i = j; continue; }
+    if (c2 === '//' && src[i - 1] !== ':') { let j = i; while (j < n && src[j] !== '\n') j++; push('cm', src.slice(i,j)); i = j; continue; }
     if (c2 === '/*') { let j = i+2; while (j < n && !(src[j]==='*'&&src[j+1]==='/')) j++; j = Math.min(n, j+2); push('cm', src.slice(i,j)); i = j; continue; }
     if (c === '"' || c === "'" || c === '`') {
       const q = c; let j = i+1;
