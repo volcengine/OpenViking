@@ -469,9 +469,6 @@ export function validateUpstream(
       })
     }
   }
-  if ((input.currency ?? '').length > 16) {
-    collect(errors, 'currency', { key: 'validation.currencyLength' })
-  }
   collect(
     errors,
     'cache_min_tokens',

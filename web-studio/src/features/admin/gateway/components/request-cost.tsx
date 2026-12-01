@@ -16,7 +16,9 @@ export function RequestCost({
   const cost = record.estimated_cost
   return (
     <div className="text-xs text-muted-foreground tabular-nums">
-      <span title={!cost ? t('requests.cost.unavailable') : undefined}>
+      <span
+        title={!details && !cost ? t('requests.cost.unavailable') : undefined}
+      >
         {t('requests.cost.estimate', {
           value: cost
             ? cost.totals
@@ -28,7 +30,7 @@ export function RequestCost({
         })}
       </span>
       {cost?.partial ? (
-        <span title={t('requests.cost.partialHint')}>
+        <span title={details ? undefined : t('requests.cost.partialHint')}>
           {' '}
           · {t('requests.cost.partial')}
         </span>

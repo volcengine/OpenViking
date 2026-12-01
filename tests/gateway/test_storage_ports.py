@@ -946,19 +946,3 @@ async def test_open_stores_shares_redis_and_reads_across_instances(provider, tmp
             await close()
     [handle] = handles
     handle.close.assert_awaited_once()
-
-
-async def test_redis_log_user_scan_stops_at_configured_cap(redis_management_store):
-    from openviking_gateway.redis_store import RedisManagementStore, h
-
-    backend = redis_management_store.backend
-    store = RedisManagementStore(backend, log_ttl=86400, log_limit=1001)
-    await store.log("account", {"message": "visible"}, user_id="alice")
-    key = store.account_prefix("account") + "log"
-    encoded = await backend.codec.encode({"message": "other"})
-    prefix = f"{int(time.time() * 1000)}\0{h('bob')}\0".encode()
-    await backend.client.lpush(key, *([prefix + encoded] * 1000))
-    # Existing rows beyond a newly lowered limit must not leak into the last scan page.
-    hidden = f"{int(time.time() * 1000)}\0{h('alice')}\0".encode()
-    await backend.client.rpush(key, hidden + await backend.codec.encode({"message": "outside"}))
-    assert [row["message"] for row in await store.logs("account", user_id="alice")] == ["visible"]

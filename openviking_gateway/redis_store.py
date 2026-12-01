@@ -261,7 +261,7 @@ class RedisManagementStore:
         user = None if user_id is None else h(user_id).encode()
         page = min(1000, limit) if user is None else 1000
         for start in range(0, self.log_limit, page):
-            rows = await self.client.lrange(key, start, min(start + page, self.log_limit) - 1)
+            rows = await self.client.lrange(key, start, start + page - 1)
             for row in rows:
                 timestamp, owner, value = row.split(b"\0", 2)
                 # Rows are newest first: the rest are older still.

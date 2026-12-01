@@ -32,13 +32,13 @@ A clear drop in the first-call rate usually means the history the gateway sends 
 
 ### Estimated cost {#estimated-cost}
 
-When an upstream has [prices](07-upstreams.md#prices) and stored logs are available, an **Estimated cost** card shows totals by currency and a breakdown by priced model. Different currencies always stay separate. Prices are applied when the page loads, so editing a price or model alias also changes historical estimates. With no configured prices, no stored records, or a `stdout`/`file` request-log sink, the card is hidden.
+When an upstream has [prices](07-upstreams.md#prices), an **Estimated cost** card shows totals by currency and a breakdown by priced model. Prices are applied when the page loads, so editing a price or model alias also changes historical estimates. With no configured prices or no stored records, the card is hidden.
 
 The card labels its range **Today** only if the oldest loaded record is at or before midnight in the viewer's local timezone; it then totals records since that midnight. Otherwise it shows **Recent N requests**, with the earliest loaded record's time. This can be less than a day, even if fewer than `request_log_limit` records are visible: Redis's limit is shared by the account, and users see only their own records. The range applies to this card; the other overview figures still describe the loaded sample.
 
 **Usage reported** shows how many eligible requests reported main-call token usage. Eligible requests have a successful HTTP status (2xx), use Messages, Chat Completions or Responses, and have a main call recorded as API-key authentication. Summary usage alone does not count as main-call coverage. This ratio measures usage availability, not whether every model has a price; Chat streams without `stream_options.include_usage` can lower it.
 
-On a request row, the estimated amount appears under tokens; expand it for the same amount and its details. **Partial** means some eligible calls lack prices or usage, or only some token counters were reported. **Includes compaction summary** means a priced summary call contributed. A dash means no call could be estimated. Main calls, tool continuations and summaries each contribute once; totals can remain partial even when the main reply succeeded. See [How estimates are calculated](07-upstreams.md#cost-calculation) for exclusions and limits.
+On a request row, the estimated amount appears under tokens; expand it for the same amount and its details. **Partial** means some eligible calls lack prices or usage. **Includes compaction summary** means a priced summary call contributed. A dash means no call could be estimated, as for requests recorded before per-call usage evidence existed. Main calls, tool continuations and summaries each contribute once; totals can remain partial even when the main reply succeeded. See [How estimates are calculated](07-upstreams.md#cost-calculation) for exclusions and limits.
 
 ### Long conversations missing the cache {#long-conversations-missing-the-cache}
 
@@ -54,7 +54,7 @@ When an upstream has not reported any cache hit lately, you see a note instead: 
 
 ## Requests {#requests}
 
-The **Requests** tab lists up to the latest 1,000 records of the request log, or `request_log_limit` if lower, newest first, and refreshes every 30 seconds while you are on the first page. Filters and search cover those loaded records.
+The **Requests** tab lists the latest 1,000 records of the request log, newest first, and refreshes every 30 seconds while you are on the first page. Filters and search cover those 1,000 records.
 
 Every model request is logged, including the ones the gateway refuses itself, such as a model the key does not allow, no matching upstream or a body over the size limit, and the ones that fail at the provider or end because the client went away. A request refused before its key was confirmed, such as an invalid gateway key, is not listed: it belongs to no account. A request refused before memory preparation shows as **Forwarded**. See [Clients get an error from the gateway](12-troubleshooting.md#clients-get-an-error-from-the-gateway).
 

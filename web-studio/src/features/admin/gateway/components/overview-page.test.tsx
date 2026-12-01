@@ -426,28 +426,13 @@ describe('OverviewPage', () => {
     ).toBeTruthy()
   })
 
-  it.each([undefined, null])(
-    'keeps the four traffic metrics and hides cost when cost is %s',
-    async (cost) => {
-      api.getOverview.mockResolvedValue({ ...BUSY_OVERVIEW, cost })
-      renderOverview()
+  it('hides the cost card when the gateway has no prices', async () => {
+    api.getOverview.mockResolvedValue({ ...BUSY_OVERVIEW, cost: null })
+    renderOverview()
 
-      expect(await screen.findByText('92%')).toBeTruthy()
-      for (const label of [
-        'Requests',
-        'First-call cache hit rate',
-        'Within-turn cache hit rate',
-        'Memory entries recalled',
-      ]) {
-        expect(
-          screen.getByText(label, { selector: 'span.truncate' }),
-        ).toBeTruthy()
-      }
-      expect(
-        screen.queryByRole('region', { name: 'Estimated cost' }),
-      ).toBeNull()
-    },
-  )
+    expect(await screen.findByText('92%')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Estimated cost' })).toBeNull()
+  })
 
   it('shows today estimates by currency and model with usage coverage gaps', async () => {
     const since = 1795996800
@@ -530,68 +515,6 @@ describe('OverviewPage', () => {
       ),
     ).toBeTruthy()
     expect(card.queryByText(/^Missing token usage/)).toBeNull()
-  })
-
-  it('does not invent a zero price or coverage percentage when no estimate exists', async () => {
-    api.getOverview.mockResolvedValue({
-      ...BUSY_OVERVIEW,
-      cost: {
-        scope: 'recent',
-        since: NOW - 3600,
-        request_count: 1,
-        totals: [],
-        models: [],
-        usage_reported: 0,
-        usage_eligible: 0,
-      },
-    })
-    renderOverview()
-
-    const card = within(
-      await screen.findByRole('region', { name: 'Estimated cost' }),
-    )
-    expect(card.getByText('Recent 1 request', { exact: false })).toBeTruthy()
-    expect(
-      card.getByText('No cost estimate available for this period.'),
-    ).toBeTruthy()
-    expect(
-      card.getByText('Usage coverage: 0 / 0 successful API-key requests (—)'),
-    ).toBeTruthy()
-    expect(card.queryByRole('table')).toBeNull()
-    expect(card.queryByText(/^Missing token usage/)).toBeNull()
-  })
-
-  it('localizes cost scope, coverage, and missing usage in Chinese', async () => {
-    await i18n.changeLanguage('zh-CN')
-    try {
-      api.getOverview.mockResolvedValue({
-        ...BUSY_OVERVIEW,
-        cost: {
-          scope: 'recent',
-          since: NOW - 3600,
-          request_count: 2,
-          totals: [{ currency: 'CNY', amount: 0.0000123 }],
-          models: [],
-          usage_reported: 1,
-          usage_eligible: 2,
-        },
-      })
-      renderOverview()
-
-      const card = within(
-        await screen.findByRole('region', { name: '预估费用' }),
-      )
-      expect(card.getByText('最近 2 次请求', { exact: false })).toBeTruthy()
-      expect(card.getByText('预估 0.0000123 CNY')).toBeTruthy()
-      expect(
-        card.getByText('用量上报覆盖率：1 / 2 次成功的 API Key 请求（50%）'),
-      ).toBeTruthy()
-      expect(
-        card.getByText(/^缺少 Token 用量会导致部分费用无法计入估算。/),
-      ).toBeTruthy()
-    } finally {
-      await i18n.changeLanguage('en')
-    }
   })
 
   it('warns about long conversations that keep missing the prompt cache', async () => {

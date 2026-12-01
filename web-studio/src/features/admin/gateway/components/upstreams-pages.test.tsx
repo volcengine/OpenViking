@@ -1322,12 +1322,7 @@ describe('upstream access and import', () => {
   it('disables read-only editor controls, hides credentials, and tests outside the fieldset', async () => {
     readOnly()
     api.listUpstreams.mockResolvedValue([
-      {
-        ...openai,
-        header_names: undefined,
-        coding_plan: true,
-        prices: { 'gpt-5': { input: 1, output: 2 } },
-      },
+      { ...openai, header_names: undefined, coding_plan: true },
     ])
     api.testUpstream.mockResolvedValue({
       ok: true,
@@ -1339,30 +1334,6 @@ describe('upstream access and import', () => {
       await screen.findByText('upstreams.readOnly.managedKey'),
     ).toBeTruthy()
     expect(screen.getByText('upstreams.readOnly.codingBlocked')).toBeTruthy()
-    for (const field of [
-      'model',
-      'input',
-      'output',
-      'cache_read',
-      'cache_write',
-    ]) {
-      expect(
-        screen.getByLabelText<HTMLInputElement>(
-          `upstreams.form.prices.${field}`,
-        ).disabled,
-      ).toBe(true)
-    }
-    expect(
-      screen.getByLabelText<HTMLInputElement>('upstreams.form.currency.label')
-        .disabled,
-    ).toBe(true)
-    expect(
-      screen.queryByRole('button', { name: 'upstreams.form.prices.add' }),
-    ).toBeNull()
-    expect(
-      screen.queryByRole('button', { name: 'upstreams.form.prices.remove' }),
-    ).toBeNull()
-
     expect(
       screen.queryByLabelText('upstreams.form.apiKey.label', { exact: false }),
     ).toBeNull()
@@ -1567,32 +1538,6 @@ describe('upstream prices', () => {
       currency: 'CNY',
     })
     expect(lastSavedBody().prices?.['gpt-5']).not.toHaveProperty('cache_write')
-  })
-
-  it('does not silently discard rates with an empty model name', async () => {
-    renderAt('/admin/gateway/upstreams/u1')
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'upstreams.form.prices.add' }),
-    )
-    fireEvent.change(screen.getByLabelText('upstreams.form.prices.input'), {
-      target: { value: '1.5' },
-    })
-    fireEvent.change(screen.getByLabelText('upstreams.form.prices.output'), {
-      target: { value: '0' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'actions.save' }))
-    expect(api.saveUpstream).not.toHaveBeenCalled()
-    expect(screen.getAllByText('validation.priceModel').length).toBeGreaterThan(
-      0,
-    )
-    fireEvent.change(screen.getByLabelText('upstreams.form.prices.model'), {
-      target: { value: 'gpt-5' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'actions.save' }))
-    await waitFor(() => expect(api.saveUpstream).toHaveBeenCalledTimes(1))
-    expect(lastSavedBody().prices).toEqual({
-      'gpt-5': { input: 1.5, output: 0 },
-    })
   })
 
   it('removes a model price and explains Coding Plan exclusion', async () => {

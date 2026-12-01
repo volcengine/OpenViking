@@ -158,11 +158,11 @@ Use the model name reported by the upstream response, available as `upstream_cal
 
 Prices produce **estimates** on the [Overview and Requests tabs](10-overview-and-requests.md#estimated-cost), using the current settings every time records are read. Editing prices or aliases changes estimates for old requests too; amounts are never stored in the request log. With no configured prices, cost displays stay hidden. Deployment [`default_upstreams`](13-configuration.md#upstream-prices) accepts the same `prices` and `currency` fields; the gateway uses these defaults only when the account has no stored upstreams.
 
-Only calls whose recorded authentication mode is `api_key` are estimated. Calls recorded as `coding_plan` or `unknown` show tokens without a cost; a `ChatGPT-Account-ID` header makes the authentication classification unknown. Changing an upstream to Coding Plan later does not erase estimates for earlier calls recorded as API-key calls. The gateway cannot discover subscription authentication hidden by a relay such as CPA; leave per-token prices unset on such subscription upstreams.
+Only calls whose recorded authentication mode is `api_key` are estimated. Calls recorded as `coding_plan` or `unknown` show tokens without a cost; a `ChatGPT-Account-ID` header makes the authentication classification unknown. The gateway cannot discover subscription authentication hidden by a relay such as CPA; leave per-token prices unset on such subscription upstreams.
 
 ### How estimates are calculated {#cost-calculation}
 
-Each request adds up its main model calls, OpenViking tool continuation calls and compaction summary calls. Each call uses its own upstream's prices, falling back to the request's upstream ID for older call records. A summary with recorded usage and an identifiable upstream can still contribute when the main request subsequently fails. The estimate is:
+Each request adds up its main model calls, OpenViking tool continuation calls and compaction summary calls. Each call uses its own upstream's prices, falling back to the request's upstream ID for older call records. The estimate is:
 
 ```text
 uncached input = total input - cache read - cache write
@@ -172,9 +172,9 @@ cost = (uncached input × input price + cache read × cache-read price
 
 The gateway normalizes provider usage before applying this formula: Anthropic input excludes cached tokens, while OpenAI input includes them. An Anthropic-compatible relay that reports only OpenAI-style `prompt_tokens` is treated as cache-inclusive.
 
-Missing prices, a deleted upstream or a successful call without usage leave a gap. If any call can be priced, the request shows the known amount as **Partial**; incomplete input/output counters also make it partial. If no call can be priced, it shows a dash. Failed calls with usage contribute their reported usage; failed calls without usage contribute zero and do not make another call's estimate partial. A cut-off stream is estimated from whatever usage was reported.
+Missing prices, a deleted upstream or a successful call without usage leave a gap. If any call can be priced, the request shows the known amount as **Partial**. If no call can be priced, it shows a dash. Failed calls with usage contribute their reported usage; failed calls without usage contribute zero and do not make another call's estimate partial. A cut-off stream is estimated from whatever usage was reported.
 
-Older records without `upstream_calls` use their top-level normalized token counts. They can be estimated only when the current upstream has a stored managed API key, is not marked Coding Plan, and has no `ChatGPT-Account-ID` header; other old records cannot establish API-key authentication.
+Requests recorded before per-call usage evidence existed show no estimate.
 
 Estimates have these limits:
 

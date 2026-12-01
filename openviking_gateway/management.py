@@ -20,7 +20,7 @@ from pydantic import ValidationError
 from .capture import reset_capture
 from .client import VikingError
 from .config import MOUNT_PATH
-from .costs import cost_summary, has_prices, price_index, row_cost
+from .costs import cost_summary, has_prices, row_cost
 from .models import (
     CaptureReset,
     KeyRequest,
@@ -305,14 +305,11 @@ def register_management(app):
     management, store = app.state.management, app.state.store
 
     async def prices(account):
-        upstreams = await management.list(account, "upstreams")
-        return price_index(
-            upstreams
-            or [
-                {**upstream.model_dump(), "id": identifier}
-                for identifier, upstream in app.state.config.default_upstreams.items()
-            ]
-        )
+        upstreams = await management.list(account, "upstreams") or [
+            {**upstream.model_dump(), "id": identifier}
+            for identifier, upstream in app.state.config.default_upstreams.items()
+        ]
+        return {upstream["id"]: upstream for upstream in upstreams}
 
     @router.get("/access")
     async def access(request: Request):
@@ -340,21 +337,15 @@ def register_management(app):
             **overview_summary(logs, time.time(), sample_limit=limit),
             "openviking": app.state.health,
             "log_retention_days": app.state.config.log_retention_days,
-            "cost": cost_summary(logs, await prices(who.account_id), today_start)
-            if app.state.config.request_log_sink == "store"
-            else None,
+            "cost": cost_summary(logs, await prices(who.account_id), today_start),
         }
 
     @router.get("/logs")
     async def logs(request: Request, limit: int = 200):
         who = await caller(request)
-        rows = await management.logs(
-            who.account_id,
-            max(1, min(limit, 1000, app.state.config.request_log_limit)),
-            user_id=who.log_user,
-        )
+        rows = await management.logs(who.account_id, max(1, min(limit, 1000)), user_id=who.log_user)
         index = await prices(who.account_id)
-        if app.state.config.request_log_sink == "store" and has_prices(index):
+        if has_prices(index):
             return [{**row, "estimated_cost": row_cost(row, index)} for row in rows]
         return rows
 

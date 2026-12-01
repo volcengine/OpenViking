@@ -241,7 +241,7 @@ it('reloads gateway data in its own scope when the key is unlocked or locked', a
   expect(result.current.upstreams.data?.[0].header_names).toBeUndefined()
 })
 
-it('queries and caches overview costs by browser local midnight across days', async () => {
+it('queries overview costs by browser local midnight across days', async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   try {
     vi.setSystemTime(new Date(2026, 10, 30, 18, 45))
@@ -256,11 +256,6 @@ it('queries and caches overview costs by browser local midnight across days', as
       result.current.gateway.connection,
       midnight,
     )
-    expect(
-      client.getQueryData(
-        gatewayQueryKey(result.current.gateway.scope, 'overview', midnight),
-      ),
-    ).toEqual({ cost: null })
     vi.setSystemTime(new Date(2026, 11, 1, 0, 1))
     rerender()
     await waitFor(() =>

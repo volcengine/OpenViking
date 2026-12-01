@@ -688,7 +688,7 @@ describe('request estimated costs', () => {
     expect(screen.getByText('Includes compression summary calls.')).toBeTruthy()
     expect(
       screen.getByText(
-        'Some calls have no price or complete usage; the estimate includes only the priced usage.',
+        'Some calls have no price or no usage; the estimate includes only the priced usage.',
       ),
     ).toBeTruthy()
   })

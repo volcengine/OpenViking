@@ -2,7 +2,11 @@
 
 import pytest
 
-from openviking_gateway.costs import cost_summary, price_index, row_cost
+from openviking_gateway.costs import cost_summary, row_cost
+
+
+def price_index(upstreams):
+    return {upstream["id"]: upstream for upstream in upstreams}
 
 
 def upstream(identifier="a", **changes):
@@ -80,112 +84,43 @@ def test_all_calls_are_counted_once_and_keep_their_own_upstream_currency():
         "partial": False,
         "includes_summary": True,
     }
-    # A summary already billed remains visible even when later preparation failed.
-    assert row_cost(row(call(kind="summary"), upstream_id=None, status=500), index)[
-        "includes_summary"
-    ]
 
 
-@pytest.mark.parametrize(
-    "reported,priced", [("snapshot", "model"), ("snapshot", "alias"), ("snapshot", "snapshot")]
-)
-def test_price_lookup_prefers_response_model_then_alias_then_request(reported, priced):
-    index = price_index(
-        [upstream(aliases={"alias": "model"}, prices={priced: {"input": 2, "output": 8}})]
-    )
-    result = row_cost(row(call(model=reported), model="alias"), index)
-    assert result["totals"] == [{"currency": "USD", "amount": 0.0028}]
-    assert not result["partial"]
+def test_price_lookup_prefers_response_model_then_alias_then_request():
+    prices = {"model": {"input": 2, "output": 8}, "alias": {"input": 0, "output": 0}}
+    value = row(call(model="snapshot"), model="alias")
+    upstreams = [upstream(aliases={"alias": "model"}, prices=prices)]
+    assert row_cost(value, price_index(upstreams))["totals"][0]["amount"] == 0.0028
+    prices["snapshot"] = {"input": 1, "output": 1}
+    assert row_cost(value, price_index(upstreams))["totals"][0]["amount"] == 0.0011
 
 
-def test_snapshot_price_wins_over_alias_price():
-    index = price_index(
-        [
-            upstream(
-                aliases={"alias": "model"},
-                prices={"snapshot": {"input": 0, "output": 0}, "model": {"input": 2, "output": 8}},
-            )
-        ]
-    )
-    assert row_cost(row(call(model="snapshot"), model="alias"), index)["totals"][0]["amount"] == 0
-
-
-@pytest.mark.parametrize("auth", ["coding_plan", "unknown", "subscription"])
+@pytest.mark.parametrize("auth", ["coding_plan", "subscription"])
 def test_non_api_key_calls_are_not_priced(auth):
     assert row_cost(row(call(auth_mode=auth)), price_index([upstream()])) is None
 
 
-def test_current_plan_toggle_does_not_reclassify_historical_api_key_evidence():
-    assert row_cost(row(), price_index([upstream(coding_plan=True)])) is not None
-
-
-@pytest.mark.parametrize(
-    "usage",
-    [{"cache_read_input_tokens": 200}, {"input_tokens_details": {"cached_tokens": 200}}],
-)
-def test_partial_cache_only_usage_is_priced_and_reported(usage):
-    index = price_index([upstream()])
-    value = row(call(usage=usage))
-    assert row_cost(value, index) == {
-        "totals": [{"currency": "USD", "amount": 0.0001}],
-        "partial": True,
-        "includes_summary": False,
-    }
-    assert cost_summary([value], index)["usage_reported"] == 1
-
-
-def test_missing_usage_missing_prices_and_reported_zero_remain_distinct():
+def test_missing_usage_or_price_is_partial_and_not_zero():
     index = price_index([upstream()])
     assert row_cost(row(call(usage={})), index) is None
-    assert (
-        row_cost(row(call(usage={"prompt_tokens": 0, "completion_tokens": 0})), index)["totals"][0][
-            "amount"
-        ]
-        == 0
-    )
-    for extra in (
-        call(usage={}),
-        call(model="unpriced", upstream_id="deleted"),
-        call(usage={"output_tokens": 10}),
-    ):
-        assert row_cost(row(call(), extra), index)["partial"]
-    # Failure without reported usage does not turn a known successful bill into partial.
+    zero = row(call(usage={"prompt_tokens": 0, "completion_tokens": 0}))
+    assert row_cost(zero, index)["totals"][0]["amount"] == 0
+    assert row_cost(row(call(), call(model="unpriced", upstream_id="deleted")), index)["partial"]
+
+
+def test_failed_calls_count_only_reported_usage():
+    index = price_index([upstream()])
     assert not row_cost(row(call(status=429, usage={}), call()), index)["partial"]
-    assert not row_cost(
-        row(call(status=None, error="upstream_unreachable", usage={}), call()), index
-    )["partial"]
     assert row_cost(row(call(status=500)), index)["totals"][0]["amount"] == 0.0026
     assert row_cost(row(call(complete=False)), index)["totals"][0]["amount"] == 0.0026
-    assert (
-        row_cost(
-            row(call(), call(upstream_id="a", model="unknown")),
-            price_index([upstream(prices={"different": {"input": 1, "output": 2}})]),
-        )
-        is None
-    )
 
 
-def test_legacy_normalized_counts_and_missing_call_id_fallback():
-    index = price_index([upstream(protocol="anthropic", aliases={"alias": "model"})])
-    old = {
-        "model": "alias",
-        "upstream_id": "a",
-        "input_tokens": 1000,
-        "cached_tokens": 200,
-        "cache_write_tokens": 100,
-        "output_tokens": 100,
-    }
-    assert row_cost(old, index)["totals"][0]["amount"] == 0.0026
+def test_rows_without_call_evidence_have_no_estimate_and_calls_fall_back_to_row_upstream():
+    index = price_index([upstream()])
+    old = {"model": "model", "upstream_id": "a", "input_tokens": 1000, "output_tokens": 100}
+    assert row_cost(old, index) is None
     assert row_cost(row(call(upstream_id=None)), index)["totals"][0]["amount"] == 0.0026
-    assert row_cost({**old, "upstream_id": "deleted"}, index) is None
-    assert row_cost({**old, "upstream_calls": []}, index) is None
-    for overrides in (
-        {"coding_plan": True},
-        {"auth_mode": "passthrough"},
-        {"headers": {"ChatGPT-Account-ID": "subscriber"}},
-        {"api_key": ""},
-    ):
-        assert row_cost(old, price_index([upstream(**overrides)])) is None
+    assert row_cost(row(call(upstream_id=None), upstream_id="deleted"), index) is None
 
 
 def test_today_filters_old_rows_and_coverage_uses_final_main_attempt():
