@@ -212,6 +212,8 @@ const activity = {
       empty: 'empty',
       expandDirectory: 'Expand {{name}}',
       loading: 'loading',
+      loadMore: 'Load more',
+      retry: 'Retry loading more',
       overviewLevel: 'L1',
       search: 'Search context',
       refresh: 'Refresh tree',

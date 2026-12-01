@@ -13,7 +13,7 @@ const { useVikingFsListMock } = vi.hoisted(() => ({
 }))
 
 vi.mock('#/features/workbench/resources/hooks/viking-fm', () => ({
-  useVikingFsList: useVikingFsListMock,
+  useVikingFsListPages: useVikingFsListMock,
 }))
 
 vi.mock('react-i18next', () => ({

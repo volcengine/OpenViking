@@ -1,4 +1,8 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
 
 import {
@@ -44,6 +48,32 @@ export function useVikingFsTree(
   return useQuery({
     queryKey: ['viking-fs-tree', normalizeDirUri(rootUri), options],
     queryFn: () => fetchFsTree(normalizeDirUri(rootUri), options),
+    enabled,
+    ...DEFAULT_QUERY_OPTS,
+  })
+}
+
+export function useVikingFsListPages(
+  uri: string,
+  options: VikingListQueryOptions = {},
+  enabled = true,
+) {
+  return useInfiniteQuery({
+    queryKey: ['viking-fs-ls', normalizeDirUri(uri), 'pages', options],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      fetchFsList(normalizeDirUri(uri), { ...options, offset: pageParam }),
+    getNextPageParam: (lastPage) => lastPage.nextOffset,
+    select: (data) => ({
+      ...data,
+      entries: Array.from(
+        new Map(
+          data.pages
+            .flatMap((page) => page.entries)
+            .map((entry) => [entry.uri, entry]),
+        ).values(),
+      ),
+    }),
     enabled,
     ...DEFAULT_QUERY_OPTS,
   })

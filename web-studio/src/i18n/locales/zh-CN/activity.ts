@@ -202,6 +202,8 @@ const activity = {
       empty: '空',
       expandDirectory: '展开 {{name}}',
       loading: '加载中',
+      loadMore: '加载更多',
+      retry: '重试加载更多',
       overviewLevel: 'L1',
       search: '搜索上下文',
       refresh: '刷新文件系统',
