@@ -225,7 +225,6 @@ export class ActionService {
   // check must not ask for another. The relayed result later records the
   // delivery over it.
   routedDecisions(rows) {
-    if (!this.config.explicitSilence) return;
     for (const row of rows) {
       try { this.store.recordDecision({ row, outcome: 'silent' }); } catch (error) {
         this.logger.warn('decision_record_failed', { error: safeError(error) });
@@ -424,7 +423,6 @@ export class ActionService {
     if (tool.meetingNotes) return Boolean(this.config.meetingNotes);
     if (tool.openviking) return Boolean(this.ovTools || this.ovClient || this.config.openVikingConfigPath);
     if (tool.timer) return Boolean(this.timers);
-    if (tool.explicitSilence) return Boolean(this.config.explicitSilence);
     if (tool.inbox) return ['inbox', 'workers'].includes(this.config.scheduler);
     if (tool.router) return this.config.scheduler === 'workers';
     if (tool.worker) return false;
@@ -449,7 +447,6 @@ export class ActionService {
 
   definition(tool) {
     return toolDefinition(tool, {
-      explicitSilence: Boolean(this.config.explicitSilence), stagedReplies: Boolean(this.config.stagedReplies),
       larkMessageAccess: this.config.larkMessageAccess, workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
     });
   }
@@ -463,9 +460,8 @@ export class ActionService {
     const trace = { tool: name, via };
     const caller = { authority, trace };
     const tool = TOOLS.find((candidate) => candidate.name === name);
-    // A refused stay_silent is shown like a blocked delivery, only while the
-    // tool is offered (explicitSilence on).
-    const silence = name === 'stay_silent' && Boolean(this.config.explicitSilence);
+    // A refused stay_silent is shown like a blocked delivery.
+    const silence = name === 'stay_silent';
     try {
       caller.task = this.workerTask(authority);
       if (caller.task ? !this.workerMay(tool) : !tool || !this.offered(tool)) throw blocked('unknown_tool', `unknown tool: ${name}`);
@@ -733,9 +729,9 @@ export class ActionService {
 
   // A delivery made on a decision settles it in the ledger, even when the send
   // then fails or turns uncertain: the model did decide, and a nudge must not
-  // invite a resend. Keyed on the fence, never on the attributed input. Kept
-  // with explicitSilence off too: after a loop stop the ledger is what tells
-  // the inputs that were answered from those the stopped turn left behind.
+  // invite a resend. Keyed on the fence, never on the attributed input. After
+  // a loop stop the ledger is also what tells the inputs that were answered
+  // from those the stopped turn left behind.
   settleDecision(caller, fence, final) {
     if (!caller.authority || !fence || !final) return;
     try {
@@ -939,7 +935,7 @@ export class ActionService {
     return { connector, owner };
   }
 
-  // An interim finding (staged replies) while the work on a request goes on:
+  // An interim finding while the work on a request goes on:
   // text, landing in the decision's own conversation (`convKey`: the chat, or
   // the thread there; null when where it lands is unknown), where the target's
   // action `spec` allows one (a Lark document comment does not). It is not the
@@ -1441,8 +1437,8 @@ export class ActionService {
 
   async retractMessage(input, caller) {
     const connector = this.route(caller, 'message.retract', 'actions', input.source, { messageId: input.message_id });
-    // decision_id is offered only with explicit silence on: the retraction is
-    // then fenced and recorded like any other final delivery.
+    // With decision_id the retraction is fenced and recorded like any other
+    // final delivery.
     const fence = input.decision_id === undefined ? null : this.fence(input, caller);
     const target = this.store.deliveredMessage(input.message_id, connector);
     const result = await this.deliver({

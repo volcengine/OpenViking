@@ -259,7 +259,7 @@ describe('Lark client on document comments', () => {
 });
 
 describe('agent tools on document comments', () => {
-  function setup(t, { fail = () => false, stagedReplies = false } = {}) {
+  function setup(t, { fail = () => false } = {}) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'doc-comment-'));
     const store = new Store(path.join(directory, 'state.sqlite3'), logger);
     store.initializeCognition('codex', 'token');
@@ -269,8 +269,8 @@ describe('agent tools on document comments', () => {
       if (args.includes('+add-reply')) return larkSuccess({ reply_id: '7618859513273120000' });
       return larkSuccess({ message_id: 'om_sent123456789' });
     } });
-    const service = new ActionService({ config: { workspace: directory, tempDir: path.join(directory, 'tmp'), maxReplyChars: 30_000,
-      stagedReplies }, store, connectors, logger });
+    const service = new ActionService({ config: { workspace: directory, tempDir: path.join(directory, 'tmp'), maxReplyChars: 30_000 },
+      store, connectors, logger });
     t.after(() => { store.close(); fs.rmSync(directory, { recursive: true, force: true }); });
     store.ingest(normalizeEvent(normalizeDocComment(parseCommentNotice(notice()), { replies: thread() }, { selfId: SELF })));
     const call = (tool, input) => service.call(tool, input, { authority: 'token' });
@@ -300,8 +300,8 @@ describe('agent tools on document comments', () => {
       remote_message_id: `comment:docx:${TOKEN}:7618859513273112345:7618859513273120000` });
   });
 
-  it('takes no interim message even with staged replies on: only the result goes in the narrow comment panel', async (t) => {
-    const { store, connectors, call } = setup(t, { stagedReplies: true });
+  it('takes no interim message: only the result goes in the narrow comment panel', async (t) => {
+    const { store, connectors, call } = setup(t);
     await call('react_to_message', { message_id: MSG, emoji_type: 'OnIt', temporary: true, decision_id: decision });
     await assert.rejects(() => call('reply_message', { message_id: MSG, markdown: '收到，我在看', interim: true, decision_id: decision }),
       (error) => error.code === 'unsupported' && /No interim message here: this conversation takes only the result/.test(error.message));

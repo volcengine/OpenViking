@@ -199,10 +199,6 @@ test('a first setup: Feishu + Weixin, Codex, OpenViking; scans run only after ev
     workspace: path.join(h.home, 'superagent-workspace', 'primary'),
     ovConfig: path.join(h.home, '.ov-superagent', 'ov', 'primary.json'),
     soulUri: OV_SOUL_URI,
-    stagedReplies: false,
-    naturalWriting: true,
-    // On by default for every runtime but Ark.
-    explicitSilence: true,
     // New instances reply in groups only when addressed.
     groupAddressedOnly: true,
     // The first AI colleague on Feishu stores the owner's meeting notes.
@@ -670,7 +666,7 @@ function existing(h, agent) {
   fs.mkdirSync(path.join(h.home, '.ov-superagent'), { recursive: true });
   const full = { id: 'asd', displayName: 'ASD', channel: 'lark', connectors: ['lark'], profile: 'superagent-asd', port: 3738,
     dataDir: path.join(h.home, '.ov-superagent', 'data', 'asd'), workspace: path.join(h.home, 'ws'), ovConfig: path.join(h.home, '.ov-superagent', 'ov', 'asd.json'), ovAutoRecall: false,
-    soulUri: LEGACY_OV_SOUL_URI, stagedReplies: false, naturalWriting: true, explicitSilence: false, groupAddressedOnly: false, meetingNotes: false,
+    soulUri: LEGACY_OV_SOUL_URI, groupAddressedOnly: false, meetingNotes: false,
     model: 'codex:', ...agent };
   fs.writeFileSync(path.join(h.home, '.ov-superagent', 'config.json'),
     JSON.stringify({ version: 1, defaultInstance: full.id, env: {}, agents: [full] }));
@@ -741,7 +737,7 @@ test('changing an instance lists every setting; only the ones opened change', as
   const [after] = h.manifest().agents;
   assert.deepEqual(after, { ...before, connectors: ['lark', 'weixin'], channel: 'weixin' });
   // The list shows every value; what was changed is marked.
-  assert.match(h.written(), /1\) 机器人名字\s+ASD\n  2\) 角色\s+保持现在的 soul\n  3\) 工作目录\s+~[\\/]ws\n  4\) Agent 运行时\s+Codex\n  5\) 接入的 IM\s+飞书\n  6\) 飞书应用\s+现在的应用\n  7\) 主渠道\s+飞书\n  8\) 邮箱\s+没有接\n  9\) OpenViking\s+~[\\/]\.ov-superagent[\\/]ov[\\/]asd\.json\n  10\) 其他设置\s+开着：自然写作\n  11\) 保存\n  12\) 放弃修改/);
+  assert.match(h.written(), /1\) 机器人名字\s+ASD\n  2\) 角色\s+保持现在的 soul\n  3\) 工作目录\s+~[\\/]ws\n  4\) Agent 运行时\s+Codex\n  5\) 接入的 IM\s+飞书\n  6\) 飞书应用\s+现在的应用\n  7\) 主渠道\s+飞书\n  8\) 邮箱\s+没有接\n  9\) OpenViking\s+~[\\/]\.ov-superagent[\\/]ov[\\/]asd\.json\n  10\) 其他设置\s+都关着\n  11\) 保存\n  12\) 放弃修改/);
   assert.match(h.written(), /5\) 接入的 IM\s+飞书、微信（已改）[\s\S]*7\) 主渠道\s+微信（已改）\n[\s\S]*11\) 保存（2 项改动）/);
   assert.match(h.written(), /将修改 ASD（asd）：\n  接入微信（需要扫码）\n  主渠道：飞书 → 微信\n/);
   assert.deepEqual(h.calls.map((call) => call.slice(0, 2)), [['weixin', before.dataDir], ['restart', 'asd']]);
@@ -797,35 +793,38 @@ test('changing an instance runtime saves the setup selector before restarting it
 });
 
 test('其他设置 switches each setting where it is, says what changes, and saves it in the manifest', async (t) => {
-  //                    change  other  staged  natural  staged  silence  done  save
-  const h = harness(t, ['2',    '10',  '1',    '2',     '1',    '3',     '6',  '11']);
+  //                    change  other  meeting  group  meeting  done  save
+  const h = harness(t, ['2',    '10',  '1',     '2',   '1',     '3',  '11']);
   const before = existing(h, {});
   assert.equal(await setupCommand(h.options), 0);
-  assert.deepEqual(h.manifest().agents, [{ ...before, naturalWriting: false, explicitSilence: true }]);
+  assert.deepEqual(h.manifest().agents, [{ ...before, groupAddressedOnly: true }]);
   const text = h.written();
-  assert.match(text, /1\) 分段回复\s+关 · 复杂任务先表态，做的过程中发阶段性结论；简单问题仍只回一条\n  2\) 自然写作\s+开 · [^\n]+\n  3\) 显式不回复\s+关 · [^\n]+\n  4\) 会议纪要入库\s+关 · [^\n]+\n  5\) 群里被找才回\s+关 · 群聊里只在被 @、被引用回复或被叫到名字时回应；@所有人和一般讨论不接话，但照样读\n  6\) 完成/);
-  assert.match(text, /1\) 分段回复\s+开 · /, 'a switch shows its new value at once');
-  assert.match(text, /10\) 其他设置\s+开着：显式不回复（已改）/);
-  assert.match(text, /将修改 ASD（asd）：\n  自然写作：开 → 关（模型会开一次新的会话）\n  显式不回复：关 → 开（模型会开一次新的会话）\n/);
-  assert.doesNotMatch(text, /分段回复：/, 'switched on and off again is no change');
+  assert.match(text, /1\) 会议纪要入库\s+关 · [^\n]+\n  2\) 群里被找才回\s+关 · 群聊里只在被 @、被引用回复或被叫到名字时回应；@所有人和一般讨论不接话，但照样读\n  3\) 完成/);
+  assert.match(text, /1\) 会议纪要入库\s+开 · /, 'a switch shows its new value at once');
+  assert.match(text, /10\) 其他设置\s+开着：群里被找才回（已改）/);
+  assert.match(text, /将修改 ASD（asd）：\n  群里被找才回：关 → 开（模型会开一次新的会话）\n/);
+  assert.doesNotMatch(text, /会议纪要入库：/, 'switched on and off again is no change');
+  assert.doesNotMatch(text, /分段回复|自然写作|显式不回复/, 'always on, so no switch');
   assert.deepEqual(h.calls, [['restart', 'asd']]);
 
   // OpenViking memory has no switch: a manifest's own ovAutoRecall stays as
-  // written, and the retired peer-scope and remember options are dropped on save.
-  const recall = harness(t, ['2', '10', '1', '6', '11']);
-  const old = existing(recall, { ovAutoRecall: true, ovRemember: true, ovRecallScope: 'actor' });
+  // written, and the retired peer-scope and remember options are dropped on
+  // save, as are the switches for what is now always on.
+  const recall = harness(t, ['2', '10', '2', '3', '11']);
+  const old = existing(recall, { ovAutoRecall: true, ovRemember: true, ovRecallScope: 'actor',
+    stagedReplies: false, naturalWriting: false, explicitSilence: false });
   assert.equal(await setupCommand(recall.options), 0);
-  const { ovRemember: _remember, ovRecallScope: _scope, ...kept } = old;
-  assert.deepEqual(recall.manifest().agents, [{ ...kept, stagedReplies: true }]);
+  const { ovRemember: _remember, ovRecallScope: _scope, stagedReplies: _staged, naturalWriting: _natural, explicitSilence: _silence, ...kept } = old;
+  assert.deepEqual(recall.manifest().agents, [{ ...kept, groupAddressedOnly: true }]);
   assert.doesNotMatch(recall.written(), /OpenViking 自动召回|OpenViking 主动记忆/);
 });
 
 test('an instance saved before 群里被找才回 keeps replying as its Role says until it is switched on', async (t) => {
   //                    change  other  group  done  save
-  const h = harness(t, ['2',    '10',  '5',   '6',  '11']);
+  const h = harness(t, ['2',    '10',  '2',   '3',  '11']);
   const before = existing(h, { groupAddressedOnly: undefined });
   assert.equal(await setupCommand(h.options), 0);
-  assert.match(h.written(), /5\) 群里被找才回\s+关 · /);
+  assert.match(h.written(), /2\) 群里被找才回\s+关 · /);
   assert.match(h.written(), /群里被找才回：关 → 开（模型会开一次新的会话）\n/);
   assert.deepEqual(h.manifest().agents, [{ ...before, groupAddressedOnly: true }]);
 
@@ -838,20 +837,21 @@ test('an instance saved before 群里被找才回 keeps replying as its Role say
 });
 
 test('a new instance takes a shipped role by what it is for', async (t) => {
-  //                   name  role:assistant  workspace  runtime IMs  confirm
-  const h = harness(t, ['',  '2',            '',        '1',    '2', 'y']);
+  //                   name  role:qa  workspace  runtime IMs  confirm
+  const h = harness(t, ['',  '2',     '',        '1',    '2', 'y']);
   assert.equal(await setupCommand(h.options), 0);
   assert.equal(h.manifest().agents[0].role, undefined);
-  assert.deepEqual(h.souls.map(([kind, { content }]) => [kind, content]), [['read', undefined], ['write', rolePresetText('assistant')]]);
-  assert.match(h.written(), /1\) AI 同事  你的 AI 分身[^\n]*\n  2\) 个人助理  只为你工作[^\n]*\n  3\) 答疑助手  [^\n]*\n  4\) 保持现在的  不写入预设/);
-  assert.match(h.written(), /角色\s+个人助理\n/);
-  assert.match(h.written(), /其他设置\s+开着：自然写作、显式不回复、群里被找才回（以后在修改实例里调）\n/);
+  assert.deepEqual(h.souls.map(([kind, { content }]) => [kind, content]), [['read', undefined], ['write', rolePresetText('qa')]]);
+  assert.match(h.written(), /1\) AI 同事  你的 AI 分身[^\n]*\n  2\) 答疑助手  [^\n]*\n  3\) 保持现在的  不写入预设/);
+  assert.doesNotMatch(h.written(), /个人助理/);
+  assert.match(h.written(), /角色\s+答疑助手\n/);
+  assert.match(h.written(), /其他设置\s+开着：群里被找才回（以后在修改实例里调）\n/);
 });
 
 test('a soul with text is shown and kept unless the owner replaces it; keeping the role touches nothing', async (t) => {
   const soulText = 'You are ASD, who keeps the garden club\'s notes.\n' + Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n');
   //                    change  role  qa   save  replace?(default: keep)
-  const kept = harness(t, ['2', '2', '3', '11', ''], { soulText });
+  const kept = harness(t, ['2', '2', '2', '11', ''], { soulText });
   const before = existing(kept, { soulUri: 'viking://~/memories/asd-soul.md' });
   assert.equal(await setupCommand(kept.options), 0);
   assert.deepEqual(kept.manifest().agents, [before]);
@@ -863,13 +863,13 @@ test('a soul with text is shown and kept unless the owner replaces it; keeping t
   assert.match(kept.written(), /soul 保持不变/);
   assert.deepEqual(kept.calls, [['restart', 'asd']]);
 
-  const replaced = harness(t, ['2', '2', '3', '11', '2'], { soulText });
+  const replaced = harness(t, ['2', '2', '2', '11', '2'], { soulText });
   existing(replaced, {});
   assert.equal(await setupCommand(replaced.options), 0);
   assert.deepEqual(replaced.souls.map(([kind, { content }]) => [kind, content]), [['read', undefined], ['write', rolePresetText('qa')]]);
 
   // Keep current is no change: nothing is read or written.
-  const idle = harness(t, ['2', '2', '4', '11'], { soulText });
+  const idle = harness(t, ['2', '2', '3', '11'], { soulText });
   const config = existing(idle, { role: 'colleague' });
   assert.equal(await setupCommand(idle.options), 0);
   assert.match(idle.written(), /没有改动/);
@@ -1228,7 +1228,7 @@ test('← in 其他设置 leaves every switch as it was, even ones already flipp
   ]);
   await assert.rejects(setupCommand(h.options), { name: 'PromptAborted' });
   await driving;
-  assert.match(h.screen(), /其他设置\s+开着：自然写作\n/);
+  assert.match(h.screen(), /其他设置\s+都关着\n/);
   assert.doesNotMatch(h.screen(), /（已改）/, 'nothing was changed');
 });
 
@@ -1923,7 +1923,7 @@ test('in English, changing an instance: the list, what a setting says, the chang
   assert.deepEqual(h.manifest().agents, [{ ...before, connectors: ['lark', 'weixin'], channel: 'weixin' }]);
   const text = h.written();
   assert.doesNotMatch(text, /[一-鿿]/);
-  assert.match(text, /1\) Bot name\s+ASD\n  2\) Role\s+Keep the current soul\n  3\) Workspace\s+~[\\/]ws\n[\s\S]*  6\) Feishu\/Lark app\s+the current app\n[\s\S]*  10\) Other settings\s+on: Natural writing\n  11\) Save\n  12\) Discard changes/);
+  assert.match(text, /1\) Bot name\s+ASD\n  2\) Role\s+Keep the current soul\n  3\) Workspace\s+~[\\/]ws\n[\s\S]*  6\) Feishu\/Lark app\s+the current app\n[\s\S]*  10\) Other settings\s+all off\n  11\) Save\n  12\) Discard changes/);
   // What a setting says shows above the list drawn after it.
   assert.doesNotMatch(text, /No OpenViking found|Stop using it/);
   assert.match(text, /11\) Save \(2 changes\)/);
@@ -1931,12 +1931,12 @@ test('in English, changing an instance: the list, what a setting says, the chang
   assert.match(text, /ASD \(asd\) is updated\.\n  WeChat: Say "hi" to it first/);
 });
 
-test('meeting notes: on for the first assistant or colleague on Feishu, off for a Q&A bot and for a second instance', async (t) => {
+test('meeting notes: on for the first colleague on Feishu, off for a Q&A bot and for a second instance', async (t) => {
   //                   name role workspace runtime IMs feishu reads-as-you confirm
   const h = harness(t, ['', '',  '',       '3',    '1', '',    '',          'y']);
   assert.equal(await setupCommand(h.options), 0);
   assert.equal(h.manifest().agents[0].meetingNotes, true);
-  assert.match(h.written(), /其他设置\s+开着：自然写作、显式不回复、会议纪要入库、群里被找才回（以后在修改实例里调）/);
+  assert.match(h.written(), /其他设置\s+开着：会议纪要入库、群里被找才回（以后在修改实例里调）/);
 
   const second = harness(t, ['1', '', 'Second', '', '', '3', '1', '', '', 'y']);
   fs.mkdirSync(path.join(second.home, '.ov-superagent'), { recursive: true });
@@ -1946,7 +1946,7 @@ test('meeting notes: on for the first assistant or colleague on Feishu, off for 
   assert.deepEqual(second.manifest().agents.map(({ id, meetingNotes }) => [id, meetingNotes]), [['primary', true], ['agent2', false]]);
 
   //                    name role:qa workspace runtime IMs feishu reads-as-you confirm
-  const qa = harness(t, ['', '3',    '',       '3',    '1', '',    '',          'y']);
+  const qa = harness(t, ['', '2',    '',       '3',    '1', '',    '',          'y']);
   assert.equal(await setupCommand(qa.options), 0);
   assert.equal(qa.manifest().agents[0].meetingNotes, false);
 });
@@ -1963,10 +1963,10 @@ test('meeting notes are read as the owner, so a bot-only Feishu/Lark bot never s
 
   // Switching them on is refused, and nothing changes.
   //                          change asd  other  notes  done  discard
-  const refused = harness(t, ['2',        '10',  '4',   '6',  '12']);
+  const refused = harness(t, ['2',        '10',  '1',   '3',  '12']);
   const before = existing(refused, { larkMessageAccess: 'bot' });
   assert.equal(await setupCommand(refused.options), 0);
-  assert.match(refused.written(), /会议纪要要以你的身份读取：仅机器人权限下不能开\n[\s\S]*4\) 会议纪要入库\s+关 · /);
+  assert.match(refused.written(), /会议纪要要以你的身份读取：仅机器人权限下不能开\n[\s\S]*1\) 会议纪要入库\s+关 · /);
   assert.deepEqual(refused.manifest().agents, [before]);
   assert.deepEqual(refused.calls, []);
 
@@ -1982,19 +1982,19 @@ test('meeting notes are read as the owner, so a bot-only Feishu/Lark bot never s
 
 test('会议纪要入库 is one instance\'s: refused while another has it, switched on like any other setting', async (t) => {
   //                    change asd  other  notes  done  discard
-  const h = harness(t, ['2',        '10',  '4',   '6',  '12']);
+  const h = harness(t, ['2',        '10',  '1',   '3',  '12']);
   const asd = existing(h, {});
   const bee = { ...asd, id: 'bee', displayName: 'BEE', profile: 'superagent-bee', port: 3739, dataDir: path.join(h.home, '.ov-superagent', 'data', 'bee'),
     workspace: path.join(h.home, 'ws-bee'), ovConfig: path.join(h.home, '.ov-superagent', 'ov', 'bee.json'), meetingNotes: true };
   const two = { version: 1, defaultInstance: 'asd', env: {}, agents: [asd, bee] };
   fs.writeFileSync(path.join(h.home, '.ov-superagent', 'config.json'), JSON.stringify(two));
   assert.equal(await setupCommand(h.options), 0);
-  assert.match(h.written(), /会议纪要已经由 BEE（bee）入库：一台机器上只有一个实例能开，先修改 bee 把它关掉\n[\s\S]*4\) 会议纪要入库\s+关 · /);
+  assert.match(h.written(), /会议纪要已经由 BEE（bee）入库：一台机器上只有一个实例能开，先修改 bee 把它关掉\n[\s\S]*1\) 会议纪要入库\s+关 · /);
   assert.deepEqual(h.manifest(), two);
   assert.deepEqual(h.calls, []);
 
   //                     change asd  other  notes  done  save
-  const on = harness(t, ['2',        '10',  '4',   '6',  '11']);
+  const on = harness(t, ['2',        '10',  '1',   '3',  '11']);
   const before = existing(on, {});
   assert.equal(await setupCommand(on.options), 0);
   assert.deepEqual(on.manifest().agents, [{ ...before, meetingNotes: true }]);
