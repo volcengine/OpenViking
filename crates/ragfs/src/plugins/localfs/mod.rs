@@ -384,8 +384,10 @@ impl LocalFileSystem {
 
     fn read_file_range(path: &Path, offset: u64, size: u64) -> io::Result<Vec<u8>> {
         let mut file = fs::File::open(path)?;
-        if offset != 0 {
-            if let Err(error) = file.seek(SeekFrom::Start(offset)) {
+        let is_stream = match file.seek(SeekFrom::Start(offset)) {
+            Ok(_) => false,
+            Err(error) if offset == 0 || error.kind() == ErrorKind::NotSeekable => true,
+            Err(error) => {
                 // A filesystem may reject positions beyond its maximum file offset.
                 let invalid_offset =
                     offset > i64::MAX as u64 || error.kind() == ErrorKind::InvalidInput;
@@ -396,6 +398,13 @@ impl LocalFileSystem {
                     }
                 }
                 return Err(error);
+            }
+        };
+        if is_stream && offset != 0 {
+            // Discard the prefix of the stream without storing it in memory.
+            let skipped = io::copy(&mut (&mut file).take(offset), &mut io::sink())?;
+            if skipped < offset {
+                return Ok(Vec::new());
             }
         }
 
