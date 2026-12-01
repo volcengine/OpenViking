@@ -32,8 +32,8 @@ export function AclPrincipalPicker({
   hasKeyword: boolean;
   canAdd: boolean;
   text: AclText;
-  onTypeChange: (type: PrincipalType) => void;
-  onLevelChange: (principal: string, level?: FileBrowserAclLevel) => void;
+  onTypeChange: (_type: PrincipalType) => void;
+  onLevelChange: (_principal: string, _level?: FileBrowserAclLevel) => void;
   onCancel: () => void;
   onAdd: () => void;
 }) {
@@ -58,6 +58,22 @@ export function AclPrincipalPicker({
             onChange={(level) => onLevelChange(principal, level)}
           />
         ))}
+        {directory.loading && !candidates.length ? (
+          <div role="status" aria-label={text.loading}>
+            {[0, 1, 2].map((row) => (
+              <div
+                key={row}
+                className="ov-file-browser-acl__placeholder"
+                aria-hidden="true"
+              >
+                <span />
+                <span />
+                <span />
+                <span />
+              </div>
+            ))}
+          </div>
+        ) : null}
         {!directory.loading && !candidates.length && !directory.error ? (
           <Empty
             size="compact"
@@ -80,9 +96,6 @@ export function AclPrincipalPicker({
           </Button>
         </div>
       ) : null}
-      {directory.loading ? (
-        <p className="ov-file-browser-acl__hint">{text.loading}</p>
-      ) : null}
       {directory.hasMore ? (
         <Button
           size="small"
@@ -90,7 +103,7 @@ export function AclPrincipalPicker({
           htmlType="button"
           className="ov-file-browser-acl__more"
           long
-          disabled={directory.loading}
+          loading={directory.loading}
           onClick={directory.more}
         >
           {text.loadMore}

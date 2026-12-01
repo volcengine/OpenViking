@@ -11,6 +11,10 @@ import type { ReadDashboardHint } from './dashboard-resource.js';
 const EDITABLE_TEXT = /\.(?:md|json|jsonl|txt|yaml|yml)$/i;
 
 export type WikiSaveStatus = 'saving' | 'success';
+export type WikiSaveStatusHandler = (
+  status?: WikiSaveStatus,
+  indexingTaskId?: string,
+) => void;
 
 /** Load the full file before editing; the preview can contain only its first page. */
 export function createFileEditing(
@@ -20,7 +24,7 @@ export function createFileEditing(
   options: OvRequestOptions,
   onSave?: () => void,
   isWiki = false,
-  onWikiSaveStatus?: (status?: WikiSaveStatus) => void,
+  onWikiSaveStatus?: WikiSaveStatusHandler,
   readHint?: ReadDashboardHint,
 ): FilePreviewEditing | undefined {
   if (
@@ -60,19 +64,19 @@ export function createFileEditing(
                 reason,
               }))
           : undefined;
-      return {
-        content,
-        annotations,
-        // The full Wiki read keeps the projected body as an exact prefix.
-        readOnlySuffix: wikiSource?.slice(content.length) || undefined,
-      };
+      return { content, annotations };
     },
     save: async (content) => {
       options.signal?.throwIfAborted();
       const notify = wiki ? onWikiSaveStatus : undefined;
       notify?.('saving');
+      let indexingTaskId: string | undefined;
       try {
-        await client.request({
+        const result = await client.request<{
+          task_id?: string;
+          semantic_status?: string;
+          vector_status?: string;
+        }>({
           method: 'POST',
           path: OV_PATHS.contentWrite,
           body: {
@@ -85,11 +89,18 @@ export function createFileEditing(
           options,
         });
         options.signal?.throwIfAborted();
+        if (
+          wiki &&
+          (result?.semantic_status === 'queued' ||
+            result?.vector_status === 'queued') &&
+          typeof result.task_id === 'string'
+        )
+          indexingTaskId = result.task_id;
       } catch (error) {
         notify?.();
         throw error;
       }
-      notify?.('success');
+      notify?.('success', indexingTaskId);
     },
     onSave,
   };

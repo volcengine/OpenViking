@@ -1246,12 +1246,12 @@
         // way: lookup the oid of agent/skills/unrelated.py in both source and
         // new — they must DIFFER (source had v1, new still has v2).
         let new_tree =
-            load_commit_meta(object_store.as_ref() as &dyn ObjectStore, "acct", &new_oid)
+            load_commit_meta(object_store.as_ref() as &dyn ObjectStore, &OverlayView::empty(), "acct", &new_oid)
                 .await
                 .unwrap()
                 .tree;
         let source_tree = load_commit_meta(
-            object_store.as_ref() as &dyn ObjectStore,
+            object_store.as_ref() as &dyn ObjectStore, &OverlayView::empty(),
             "acct",
             &source_oid,
         )
@@ -1475,15 +1475,10 @@ mod validate_tests {
         for ok in ["acct", "a", "user-1", "u_2", "name.tag", "a@b", "ABC123"] {
             assert!(validate_account_id(ok).is_ok(), "{ok:?} should be valid");
         }
-        assert!(validate_account_id(&"a".repeat(64)).is_ok());
     }
 
     #[test]
     fn validate_account_id_rejects_malicious() {
-        assert!(matches!(
-            validate_account_id(&"a".repeat(65)),
-            Err(GitError::InvalidAccountId(_)),
-        ));
         for bad in [
             "",        // empty
             ".",       // dot

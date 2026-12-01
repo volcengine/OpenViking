@@ -49,13 +49,10 @@ Optional sections use their defaults when omitted. Unknown fields in `ov.conf` a
 
 ## Top-Level Settings
 
-Service names, account IDs, and user IDs must not exceed 64 characters.
-
 | Setting | Type / values | Default | Purpose |
 |---|---|---|---|
 | `default_account` | string | `"default"` | Default account for the service context |
 | `default_user` | string | `"default"` | Default user for the service context |
-| `service_name` | string | `"openviking-server"` | Deployment name shared by cache namespaces and OTel defaults |
 | `enable_default_resources` | boolean | `true` | Supply omitted local Embedding/VectorDB and preset default Account directories; see [resource configuration](../guides/01-configuration.md) |
 | `embedding` | object | built-in local dense model | Dense, sparse, and hybrid embedding; defaults to `local` / `bge-small-zh-v1.5-f16` |
 | `vlm` | object | empty config | Content understanding, summaries, and memory extraction; configure a working model before using these capabilities |

@@ -8,7 +8,6 @@ use super::*;
 ///
 /// Rules (mirroring `openviking/core/identifiers.py`):
 /// - non-empty
-/// - at most 64 ASCII characters
 /// - not `.` or `..`
 /// - only `[A-Za-z0-9_.@-]` (rejects `/`, `\`, whitespace, control chars, …)
 /// - at most one `@`
@@ -16,11 +15,6 @@ use super::*;
 pub(super) fn validate_account_id(account: &str) -> Result<(), GitError> {
     if account.is_empty() {
         return Err(GitError::InvalidAccountId("account_id is empty".into()));
-    }
-    if account.len() > 64 {
-        return Err(GitError::InvalidAccountId(
-            "account_id must not exceed 64 characters.".into(),
-        ));
     }
     if account == "." || account == ".." {
         return Err(GitError::InvalidAccountId(

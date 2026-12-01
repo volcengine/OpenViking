@@ -7,7 +7,7 @@ from time import monotonic
 from typing import TypedDict
 
 from openviking.core.global_policy import GlobalPolicyError, validate_global_policy_path
-from openviking.core.identifiers import validate_identifier_part, validate_user_id
+from openviking.core.identifiers import validate_user_id
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking_cli.exceptions import InvalidArgumentError
 
@@ -45,14 +45,9 @@ class EmptyFrozenFileCache:
             self._deadlines.clear()
 
 
-def frozen_file_uri(user_id: str, path: str, *, check_length: bool = True) -> str:
-    """Return a validated user/path URI; disable check_length only for persisted metadata."""
-    error = (
-        validate_user_id(user_id)
-        if check_length
-        else validate_identifier_part(user_id, "user_id")
-    )
-    if error:
+def frozen_file_uri(user_id: str, path: str) -> str:
+    """Validate one literal user-relative file path without inspecting user data."""
+    if error := validate_user_id(user_id):
         raise InvalidArgumentError(error)
     try:
         validate_global_policy_path(path)
@@ -75,7 +70,7 @@ def validate_frozen_files(value: object) -> tuple[str, ...]:
         if not isinstance(uri, str) or not uri.startswith("viking://user/"):
             raise InvalidArgumentError("Account frozen files require canonical user file URIs")
         user_id, separator, path = uri[len("viking://user/") :].partition("/")
-        if not separator or frozen_file_uri(user_id, path, check_length=False) != uri:
+        if not separator or frozen_file_uri(user_id, path) != uri:
             raise InvalidArgumentError("Account frozen files require canonical user file URIs")
     return tuple(sorted(set(value)))
 

@@ -117,15 +117,10 @@ async def _build_request_context(
     actor_peer_id: Optional[str] = None,
     api_key: Optional[str] = None,
 ) -> RequestContext:
-    """Return context for request/identity with optional peer/key, or raise a business error."""
     plugin = _get_plugin(request)
     plugin.get_request_context_checks(request.url.path, identity)
     account_id = identity.account_id or "default"
     user_id = identity.user_id or "default"
-    try:
-        user = UserIdentifier(account_id, user_id)
-    except ValueError as exc:
-        raise InvalidArgumentError(str(exc)) from exc
     has_auth_groups = (
         plugin.auth_mode == AuthMode.API_KEY.value
         and not identity.from_oauth
@@ -140,7 +135,7 @@ async def _build_request_context(
     ):
         group_ids = await resolve_group_ids(request, account_id, user_id)
     ctx = RequestContext(
-        user=user,
+        user=UserIdentifier(account_id, user_id),
         role=identity.role,
         group_ids=group_ids,
         actor_peer_id=actor_peer_id,

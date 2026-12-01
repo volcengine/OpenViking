@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from openviking.core.identifiers import MAX_IDENTIFIER_LENGTH
+from openviking.observability.reporting.facts import report_registry_change
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
     AccountSummary,
@@ -82,23 +83,19 @@ _RETAINED_REVOKED_CREDENTIALS = 10
 _DEFAULT_ACCOUNT_ID = "default"
 
 
-def _validate_length(
-    value: str, name: str, max_length: int = _SQL_IDENTIFIER_MAX_LENGTH
-) -> None:
-    """Check value against max_length; raise InvalidArgumentError using name or return None."""
-    if len(value) > max_length:
+def _validate_length(value: str, name: str) -> None:
+    if len(value) > _SQL_IDENTIFIER_MAX_LENGTH:
         raise InvalidArgumentError(
-            f"{name} must not exceed {max_length} characters."
+            f"{name} must not exceed {_SQL_IDENTIFIER_MAX_LENGTH} characters."
         )
 
 
-def _validate(
-    value: str, validator, name: str, max_length: int = _SQL_IDENTIFIER_MAX_LENGTH
-) -> None:
-    """Validate value syntax and named length limit; raise InvalidArgumentError or return None."""
+def _validate(value: str, validator, name: str, max_length: int = 64) -> None:
+    """Validate named value with validator and max_length; return None or raise."""
     if error := validator(value):
         raise InvalidArgumentError(error)
-    _validate_length(value, name, max_length)
+    if len(value) > max_length:
+        raise InvalidArgumentError(f"{name} must not exceed {max_length} characters.")
 
 
 def _validate_role(role: str) -> Role:
@@ -834,14 +831,15 @@ class SQLAccountStore(AccountStore):
 
     async def ensure_trusted_identities(self, identities: dict[str, set[str]]) -> dict[str, int]:
         for account_id, user_ids in identities.items():
-            _validate(account_id, validate_account_id, "account_id")
+            _validate(account_id, validate_account_id, "account_id", _SQL_IDENTIFIER_MAX_LENGTH)
             for user_id in user_ids:
-                _validate(user_id, validate_user_id, "user_id")
+                _validate(user_id, validate_user_id, "user_id", _SQL_IDENTIFIER_MAX_LENGTH)
         created_accounts = 0
         created_users = 0
         for account_id, user_ids in identities.items():
             if not user_ids:
                 continue
+            created_account = False
             async with self._transaction() as session:
                 account = await session.scalar(
                     select(Account)
@@ -852,6 +850,7 @@ class SQLAccountStore(AccountStore):
                     .with_for_update()
                 )
                 if account is None:
+                    _validate(account_id, validate_account_id, "account_id")
                     try:
                         async with session.begin_nested():
                             account = Account(
@@ -860,7 +859,7 @@ class SQLAccountStore(AccountStore):
                             )
                             session.add(account)
                             await session.flush()
-                        created_accounts += 1
+                        created_account = True
                     except IntegrityError:
                         account = await self._lock_account(session, account_id)
                 if account.deletion_task_id:
@@ -876,7 +875,9 @@ class SQLAccountStore(AccountStore):
                         )
                     ).all()
                 )
-                for user_id in sorted(user_ids - existing):
+                new_users = sorted(user_ids - existing)
+                for user_id in new_users:
+                    _validate(user_id, validate_user_id, "user_id")
                     session.add(
                         User(
                             service_name=self._service_name,
@@ -885,7 +886,23 @@ class SQLAccountStore(AccountStore):
                             role=Role.USER,
                         )
                     )
-                    created_users += 1
+            # The transaction has committed. A later account failure must not
+            # suppress these facts, and a retried batch will find these rows.
+            if created_account:
+                created_accounts += 1
+                report_registry_change(
+                    "space_change", account_id, "", "created", registration_source="trusted_auto"
+                )
+            created_users += len(new_users)
+            for user_id in new_users:
+                report_registry_change(
+                    "membership_change",
+                    account_id,
+                    user_id,
+                    "created",
+                    role="user",
+                    registration_source="trusted_auto",
+                )
         return {"created_accounts": created_accounts, "created_users": created_users}
 
     async def begin_deletion(
@@ -1041,7 +1058,7 @@ class SQLAccountStore(AccountStore):
             group_id,
             lambda value: validate_identifier_part(value, "group_id"),
             "group_id",
-            max_length=255,
+            _SQL_IDENTIFIER_MAX_LENGTH,
         )
         try:
             async with self._transaction() as session:

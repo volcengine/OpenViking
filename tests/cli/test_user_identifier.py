@@ -23,11 +23,3 @@ class TestUserIdentifier:
     def test_user_id_rejects_unsafe_path_segments(self, user_id):
         with pytest.raises(ValueError):
             UserIdentifier("acct", user_id)
-
-    @pytest.mark.parametrize("field", ["account_id", "user_id"])
-    def test_identifier_length_limit(self, field):
-        """Verify field accepts 64 characters and rejects 65; return no value."""
-        identity = UserIdentifier(**{"account_id": "acct", "user_id": "alice", field: "a" * 64})
-        assert getattr(identity, field) == "a" * 64
-        with pytest.raises(ValueError, match=f"{field}.*64"):
-            UserIdentifier(**{"account_id": "acct", "user_id": "alice", field: "a" * 65})

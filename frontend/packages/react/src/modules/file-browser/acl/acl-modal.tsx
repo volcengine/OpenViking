@@ -4,19 +4,12 @@ import {
   errorMessage,
 } from '../../../shared/feedback/error-notification.js';
 import { Button } from '../../../shared/primitives/button/button.js';
-import { useEffect, useId, useRef, type RefObject } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { Modal } from '../../../shared/primitives/modal/modal.js';
-import type { Locale } from '../../../shared/locale.js';
-import type { OvIdentityValue } from '../../../client/types.js';
-import type {
-  FileBrowserAclContext,
-  FileBrowserAclOptions,
-  FileBrowserAclReport,
-} from '../acl-types.js';
+import type { AclModalProps } from './acl-modal-props.js';
 import { AclAddPrincipal } from './acl-add-principal.js';
 import { AclConfirmation } from './acl-confirmation.js';
 import { AclEntryList } from './acl-entry-list.js';
-import type { AclText } from './acl-labels.js';
 import { useAclReport } from './use-acl-report.js';
 
 export function AclModal({
@@ -32,20 +25,7 @@ export function AclModal({
   onClose,
   onUpdated,
   onPermissionDenied,
-}: {
-  uri: string;
-  open: boolean;
-  text: AclText;
-  locale: Locale;
-  context: FileBrowserAclContext;
-  triggerRef: RefObject<HTMLButtonElement | null>;
-  accountId?: OvIdentityValue;
-  userId?: OvIdentityValue;
-  options?: FileBrowserAclOptions;
-  onClose: () => void;
-  onPermissionDenied: () => void;
-  onUpdated: (report: FileBrowserAclReport) => void;
-}) {
+}: AclModalProps) {
   const exposure = useExposure(
     'file_browser_acl_dialog_show',
     open,
@@ -72,7 +52,9 @@ export function AclModal({
   // useEffect 必要性：确认区卸载后将浏览器焦点放回仍存在的标题，
   // DOM 节点需提交后才可聚焦；每次确认切换重新判断，无订阅需要清理。
   useEffect(() => {
-    if (wasConfirming.current && !model.confirmation) heading.current?.focus();
+    if (wasConfirming.current && !model.confirmation) {
+      heading.current?.focus();
+    }
     wasConfirming.current = Boolean(model.confirmation);
   }, [model.confirmation]);
   return (
@@ -86,9 +68,14 @@ export function AclModal({
       locale={locale}
       maskClosable={false}
       onClose={() => {
-        if (model.phase === 'saving') return;
-        if (model.confirmation) model.cancel();
-        else onClose();
+        if (model.phase === 'saving') {
+          return;
+        }
+        if (model.confirmation) {
+          model.cancel();
+        } else {
+          onClose();
+        }
       }}
     >
       <h2
@@ -145,16 +132,24 @@ export function AclModal({
         <>
           {model.report.acl_mode === 'restricted' ? (
             <div className="ov-file-browser-acl__restricted">
-              <p>{text.restricted}</p>
-              <Button
-                size="small"
-                type="default"
-                htmlType="button"
-                disabled={disabled}
-                onClick={model.restore}
+              <span
+                className="ov-file-browser-acl__info-icon"
+                aria-hidden="true"
               >
-                {text.restore}
-              </Button>
+                i
+              </span>
+              <p>
+                {text.restricted}{' '}
+                <Button
+                  className="ov-file-browser-acl__restore"
+                  size="mini"
+                  type="text"
+                  disabled={disabled}
+                  onClick={model.restore}
+                >
+                  {text.restore}
+                </Button>
+              </p>
             </div>
           ) : null}
           {options?.readOnly ? (

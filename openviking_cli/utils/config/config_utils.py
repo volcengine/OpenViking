@@ -9,8 +9,6 @@ from typing import Any, Optional, get_args, get_origin
 
 from pydantic import BaseModel, ValidationError
 
-from openviking.core.identifiers import validate_identifier_length
-
 DEFAULT_SERVICE_NAME = "openviking-server"
 
 
@@ -148,7 +146,7 @@ def warn_unknown_config_fields(
 
 
 def normalize_service_name(value: Any, field_name: str = "service_name") -> str:
-    """Normalize value and validate field_name; return the service name or raise ValueError."""
+    """Return a validated service name for cache namespaces and OTel defaults."""
     if not isinstance(value, str):
         raise ValueError(f"{field_name} must be a string")
     normalized = value.strip()
@@ -156,8 +154,8 @@ def normalize_service_name(value: Any, field_name: str = "service_name") -> str:
         raise ValueError(f"{field_name} must not be empty")
     if any(not (char.isascii() and (char.isalnum() or char in "._-")) for char in normalized):
         raise ValueError(f"{field_name} must contain only ASCII letters, digits, '.', '_' or '-'")
-    if error := validate_identifier_length(normalized, field_name):
-        raise ValueError(error)
+    if len(normalized) > 64:
+        raise ValueError(f"{field_name} must not exceed 64 characters.")
     return normalized
 
 

@@ -189,7 +189,9 @@ async def test_close_stops_queue_manager_before_ragfs_binding(monkeypatch) -> No
     service._queue_manager = QueueManager()
     service._vikingdb_manager = None
     service._agfs_client = RagfsClient()
-    service._viking_fs = SimpleNamespace(set_post_write_hook=Mock())
+    service._viking_fs = SimpleNamespace(
+        set_post_write_hook=Mock(), set_snapshot_gc_reporter=Mock()
+    )
     service._resource_processor = object()
     service._skill_processor = object()
     service._session_compressor = object()

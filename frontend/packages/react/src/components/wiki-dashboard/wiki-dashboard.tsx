@@ -6,14 +6,17 @@ import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 /* eslint-disable jsx-a11y/no-noninteractive-tabindex -- Labelled conflict region must support keyboard horizontal scrolling. */
 import { useState } from 'react';
 import { useLocale } from '../../shared/locale-context.js';
-import { WikiWarningIcon } from '../../icons/index.js';
+import { Button } from '../../shared/primitives/button/button.js';
 import { DashboardState } from '../../shared/dashboard/dashboard-state.js';
 import { wikiLabels } from './labels.js';
 import { WikiConflictCard } from './wiki-conflict-card.js';
 import { WikiActionButton } from './wiki-action-button.js';
 import { WikiFileIcon } from './wiki-file-icon.js';
 import { WikiSeverityFilter } from './wiki-severity-filter.js';
+import { WikiDashboardStatistics } from './wiki-dashboard-statistics.js';
 import type { WikiDashboardProps, WikiConflict } from './types.js';
+
+const conflictFilters = ['all', 'pendingLabel'] as const;
 
 function WikiDashboardContent(props: WikiDashboardProps) {
   const {
@@ -41,12 +44,17 @@ function WikiDashboardContent(props: WikiDashboardProps) {
   const [severity, setSeverity] = useState<WikiConflict['severity'] | 'all'>(
     'all',
   );
+  const [status, setStatus] = useState<(typeof conflictFilters)[number]>('all');
   const conflicts =
     kind === 'file'
       ? (data?.conflicts.filter(
-          (item) => severity === 'all' || item.severity === severity,
+          (item) =>
+            (severity === 'all' || item.severity === severity) &&
+            (status === 'all' || item.state === 'unfixed'),
         ) ?? [])
       : [];
+  const showConflictType =
+    kind === 'file' && data?.conflicts.some((item) => item.conflictType);
   const count = data
     ? kind === 'file'
       ? data.conflicts.filter((item) => item.state === 'unfixed').length
@@ -55,37 +63,52 @@ function WikiDashboardContent(props: WikiDashboardProps) {
   return (
     <div
       ref={exposure}
+      role="region"
+      aria-label={t.title.trim() ? t.title : wikiLabels(locale).title}
       {...rest}
       className={['ov-wiki-dashboard', className].filter(Boolean).join(' ')}
     >
-      <header className="ov-wiki-dashboard__header">
-        <h2>{t.title}</h2>
-      </header>
       <div className="ov-wiki-dashboard__body">
-        <dl className="ov-wiki-dashboard__statistics">
-          <div>
-            <WikiWarningIcon width={14} height={14} />
-            <dd>
-              {count === undefined
-                ? '—'
-                : kind === 'directory' && count >= 100
-                  ? '99+'
-                  : `${count}${kind === 'directory' && data?.limited ? '+' : ''}`}
-            </dd>
-            <dt>{kind === 'file' ? t.pending : t.conflictFiles}</dt>
-          </div>
-        </dl>
+        <WikiDashboardStatistics
+          kind={kind}
+          count={count}
+          currentVersion={kind === 'file' ? data?.currentVersion : undefined}
+          limited={kind === 'directory' && data?.limited}
+          labels={t}
+        />
         <div className="ov-wiki-dashboard__toolbar">
-          <h3>{t.conflicts}</h3>
+          <h2>{t.conflicts}</h2>
           {kind === 'file' ? (
-            <WikiSeverityFilter
-              value={severity}
-              onChange={(value) => {
-                track('wiki_dashboard_filter_change');
-                setSeverity(value);
-              }}
-              labels={t}
-            />
+            <div className="ov-wiki-dashboard__filters">
+              <div
+                role="group"
+                aria-label={t.conflictStatusFilter}
+                className="ov-wiki-dashboard__status-filter"
+              >
+                {conflictFilters.map((filter) => (
+                  <Button
+                    key={filter}
+                    type="text"
+                    size="mini"
+                    aria-pressed={status === filter}
+                    onClick={() => {
+                      track('wiki_dashboard_filter_change');
+                      setStatus(filter);
+                    }}
+                  >
+                    {t[filter]}
+                  </Button>
+                ))}
+              </div>
+              <WikiSeverityFilter
+                value={severity}
+                onChange={(value) => {
+                  track('wiki_dashboard_filter_change');
+                  setSeverity(value);
+                }}
+                labels={t}
+              />
+            </div>
           ) : null}
         </div>
         {kind === 'file' && conflicts.length ? (
@@ -101,6 +124,7 @@ function WikiDashboardContent(props: WikiDashboardProps) {
                 conflict={conflict}
                 path={data?.path}
                 labels={t}
+                showConflictType={showConflictType}
                 onEditConflict={onEditConflict}
                 onOpenUri={
                   onOpenUri

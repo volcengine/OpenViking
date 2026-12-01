@@ -29,11 +29,6 @@ impl RAGFSBindingClient {
             ),
             None => None,
         };
-        if service_name.as_ref().is_some_and(|name| name.len() > 64) {
-            return Err(PyValueError::new_err(
-                "service_name must not exceed 64 characters.",
-            ));
-        }
         let coordination_value = config
             .as_ref()
             .and_then(|cfg| cfg.get("coordination"))

@@ -51,11 +51,11 @@ export function ErrorNotification({
   const buttons = useMemo(
     () => (
       <>
-        <CopyError error={error} locale={locale} />
+        <CopyError error={error} identity={identity} locale={locale} />
         {actions}
       </>
     ),
-    [error, locale, actions],
+    [error, identity, locale, actions],
   );
   const notices: NotificationItem[] = hidden
     ? []

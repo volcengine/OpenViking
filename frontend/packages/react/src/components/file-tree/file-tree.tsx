@@ -90,6 +90,7 @@ const FileTreeView: FileTreeComponent = forwardRef<
     renderRowTrailing,
     renderRowTooltip,
     renderRowIcon,
+    expandOnUnselectableClick,
     onSelect,
     onToggleExpand,
     onLoadMore,
@@ -127,7 +128,9 @@ const FileTreeView: FileTreeComponent = forwardRef<
       getRowElement: (id) => findRow(rootRef.current, id),
       scrollToRow: (id, options) => {
         const element = findRow(rootRef.current, id);
-        if (!element) return false;
+        if (!element) {
+          return false;
+        }
         element.scrollIntoView({ block: 'nearest', ...options });
         return true;
       },
@@ -142,6 +145,7 @@ const FileTreeView: FileTreeComponent = forwardRef<
     selectedIds,
     renderRowLeading,
     rowTrailingPosition,
+    expandOnUnselectableClick,
     getRowAttributes,
     renderRowTrailing,
     renderRowTooltip,

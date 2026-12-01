@@ -90,8 +90,8 @@ def test_mysql_account_summary_formats_naive_datetimes_as_utc():
     "account_id,user_id",
     [
         pytest.param("acme", "alice", id="normal"),
-        pytest.param("a" * 64, "alice", id="max-length-existing-account"),
-        pytest.param("acme", "u" * 64, id="max-length-existing-user"),
+        pytest.param("a" * 1024, "alice", id="long-existing-account"),
+        pytest.param("acme", "u" * 1024, id="long-existing-user"),
     ],
 )
 async def test_user_without_role_defaults_to_user_during_authentication(account_id, user_id):
@@ -118,24 +118,6 @@ async def test_user_without_role_defaults_to_user_during_authentication(account_
             user_id,
             Role.USER,
         )
-    finally:
-        await manager.close()
-
-
-async def test_file_store_load_preserves_legacy_frozen_user_path():
-    """Load a stored long user URI and preserve its freeze; return no value."""
-    agfs = InMemoryAGFS()
-    uri = f"viking://user/{'u' * 65}/skills/example/SKILL.md"
-    agfs.write(
-        "/local/_system/accounts.json",
-        json.dumps({"accounts": {"acme": {"frozen_files": [uri]}}}).encode(),
-    )
-    manager = build_api_key_manager("root", SimpleNamespace(agfs=agfs))
-    try:
-        await manager.load()
-        assert await manager.get_frozen_files("acme") == (uri,)
-        with pytest.raises(InvalidArgumentError, match="user_id.*64"):
-            await manager.set_frozen_file("acme", "u" * 65, "skills/new.md", True)
     finally:
         await manager.close()
 
@@ -243,7 +225,7 @@ async def test_file_account_creation_respects_path_component_limit(issue_user_ke
                 assert key is None
         else:
             before = dict(agfs._files)
-            with pytest.raises(InvalidArgumentError, match="account_id.*64"):
+            with pytest.raises(InvalidArgumentError, match="account_id.*64.*UTF-8 bytes"):
                 await manager.create_account(account_id, admin_user_id)
             assert agfs._files == before
             assert await manager.get_account(account_id) is None
@@ -317,7 +299,7 @@ async def test_file_trusted_batch_rejects_oversized_account_before_any_write():
     oversized_account_id = "a" * 65
     before = dict(agfs._files)
     try:
-        with pytest.raises(InvalidArgumentError, match="account_id.*64"):
+        with pytest.raises(InvalidArgumentError, match="account_id.*64.*UTF-8 bytes"):
             await manager.ensure_trusted_identities(
                 {
                     "valid-account": {"alice"},
