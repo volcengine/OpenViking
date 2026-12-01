@@ -189,6 +189,9 @@ describe('conversation policy assemble', () => {
     const docs = assembleConversationPolicy({ connectors: ['lark'], privacyConsent: ['ownerDocs', 'ownerMessages'] });
     assert.match(docs, /not allowed their identity for calendar and contacts:/);
     assert.match(docs, /take `as: "user"` to read chats the bot has not joined/);
+    assert.match(assembleWorkerPolicy({ connectors: ['lark'], privacyConsent: [] }), /## Lark\n\n- The owner has not allowed their identity for documents/,
+      'workers, who run lark-cli too, get the same rule');
+    assert.doesNotMatch(assembleWorkerPolicy({ connectors: ['lark'] }), /## Lark/);
   });
 
   it('adds the mail rules only when a mailbox is connected', () => {
@@ -629,7 +632,9 @@ describe('what a worker shares with the router', () => {
   const configs = [{ ...base, connectors: ['lark'] }, { ...base, connectors: ['lark', 'email', 'weixin', 'slack'] },
     { ...base, connectors: ['qq', 'telegram', 'onebot', 'email'] }];
   const marked = (name, marker) => read(name).split('\n').filter((line) => line.endsWith(` <!-- ${marker} -->`))
-    .map((line) => line.slice(0, -` <!-- ${marker} -->`.length));
+    .map((line) => line.slice(0, -` <!-- ${marker} -->`.length))
+    // A line that is only a placeholder stands for a rule some configs get (privacy consent).
+    .filter((line) => !/^\{\{[A-Z_]+\}\}$/.test(line));
 
   it('reads the marked lines of the Core, OpenViking and connector sections, and the router reads them without the marker', () => {
     for (const config of configs) {

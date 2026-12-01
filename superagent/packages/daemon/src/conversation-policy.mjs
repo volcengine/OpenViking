@@ -103,17 +103,19 @@ const READ_IDENTITY = {
   },
 };
 
-// What the owner did not consent to at setup (agents[].privacyConsent), said
-// where {{LARK_CLI}} is offered; nothing when all of it is allowed.
+// What the owner did not consent to at setup (agents[].privacyConsent), as
+// one rule line in the Lark section, for the router and workers alike; the
+// line is dropped when all of it is allowed.
 const OWNER_CONSENT_LIMITS = [
   ['ownerDocs', 'documents, wiki, Base and Drive'],
   ['ownerCalendar', 'calendar and contacts'],
 ];
 
 function ownerConsentLimits(config) {
+  if (config.larkMessageAccess === 'bot') return '';
   const denied = OWNER_CONSENT_LIMITS.filter(([capability]) => !ownerAllows(config, capability)).map(([, what]) => what);
-  if (!denied.length || config.larkMessageAccess === 'bot') return '';
-  return ` The owner has not allowed their identity for ${denied.join(', or ')}: for those, run {{LARK_CLI}} only with \`--as bot\`, which reaches what is shared with the bot, and never with \`--as user\`. When that is not enough, say what the owner would have to share with the bot.`;
+  if (!denied.length) return '';
+  return `- The owner has not allowed their identity for ${denied.join(', or ')}: for those, run {{LARK_CLI}} only with \`--as bot\`, which reaches what is shared with the bot, and never with \`--as user\`. When that is not enough, say what the owner would have to share with the bot.`;
 }
 
 export function substitutePromptPlaceholders(text, config = {}) {
@@ -124,7 +126,10 @@ export function substitutePromptPlaceholders(text, config = {}) {
     ?? ''
   ).trim();
   return String(text ?? '')
-    .replaceAll('{{LARK_OWNER_CONSENT}}', () => ownerConsentLimits(config))
+    .replace(/^\{\{LARK_OWNER_CONSENT\}\}.*(?:\n|$)/gm, (line) => {
+      const rule = ownerConsentLimits(config);
+      return rule ? line.replace('{{LARK_OWNER_CONSENT}}', () => rule) : '';
+    })
     .replaceAll('{{AGENT_NAME}}', agentName(config))
     .replaceAll('{{OV_SUPERAGENT_UPGRADE_TARGET}}', upgradeTarget || '(configured target)')
     .replaceAll('{{LARK_CLI}}', () => cliCommandCode(config.larkCliBin || 'lark-cli'))
