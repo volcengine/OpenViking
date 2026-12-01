@@ -455,7 +455,7 @@ export class AgentRuntime {
   }
 
   // Says the input is done only when the ledger has its decision (a repeated
-  // timer, or an instance without explicitSilence, records none).
+  // timer, or a runtime without the Core tools, records none).
   _loopNotice(stop) {
     let row = null;
     let decided = false;

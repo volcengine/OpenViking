@@ -24,9 +24,16 @@ const NOTE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MEETING_ID = /^\d{1,32}$/;
 const SCAN_EVERY_MS = 15 * 60_000;
 const FIRST_SCAN_MS = 30 * 86_400_000;
-// A scan starts this long before the last one ended: the search lists ended
-// meetings by when they began, and one still running then has ended since.
-const SCAN_OVERLAP_MS = 6 * 3_600_000;
+// A scan starts this long before the last one ended. The search lists a
+// meeting by when it began, and only once it has ended, so one that began
+// before the window is never listed, however long it ran. A day reaches back
+// past a meeting that was still running when the last scan looked, so it is
+// found once it ends. One that runs longer than about a day is missed: no
+// later window reaches its beginning (the 30-day first scan reaches that far,
+// but lists only meetings already over). The time the daemon was stopped adds
+// to the window, up to FIRST_SCAN_MS in all, so a meeting begun during a stop
+// is found unless the stop ran longer than that.
+const SCAN_OVERLAP_MS = 24 * 3_600_000;
 // A meeting still without a note this long after it ended has none.
 const NOTE_WAIT_MS = 2 * 3_600_000;
 // The same for one whose end its record does not give, or that cannot be read.

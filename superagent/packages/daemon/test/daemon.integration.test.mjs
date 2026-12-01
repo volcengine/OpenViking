@@ -143,7 +143,8 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('persists a raw event and steers the formatted line into the codex app-server', async () => {
-    const env = await startMockEnv();
+    // The model decides on the input, so no reminder shows it again.
+    const env = await startMockEnv({ codex: { behavior: 'silent' } });
     try {
       env.receive(textMessage({ messageId: 'om-e2e', text: '请回复我' }));
       await env.waitForCodexInput(/om-e2e/);
@@ -214,7 +215,8 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('deduplicates a redelivered event instead of waking the model twice', async () => {
-    const env = await startMockEnv();
+    // The model decides on each input, so no reminder shows it again.
+    const env = await startMockEnv({ codex: { behavior: 'silent' } });
     try {
       const message = textMessage({ messageId: 'om-dup', text: '只处理一次' });
       env.receive(message);
@@ -252,7 +254,8 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('batches an idle group burst into a single model turn', async () => {
-    const env = await startMockEnv();
+    // The model decides on the burst, so no reminder shows it again.
+    const env = await startMockEnv({ codex: { behavior: 'silent' } });
     try {
       env.receive(textMessage({
         messageId: 'om-burst-1', chatId: 'oc-group', chatType: 'group', text: '第一条',
@@ -319,7 +322,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('records an explicit stay_silent from the runtime, with no reply and no reminder turn', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'silent' }, config: { explicitSilence: true } });
+    const env = await startMockEnv({ codex: { behavior: 'silent' } });
     try {
       env.receive(textMessage({ messageId: 'om-silent', text: '谢谢' }));
       await env.waitFor(() => env.daemon.store.db.prepare('SELECT COUNT(*) AS n FROM decisions').get().n === 1);
@@ -338,7 +341,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('reminds three times about a direct message the turns did not decide on, then stops', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'complete' }, config: { explicitSilence: true } });
+    const env = await startMockEnv({ codex: { behavior: 'complete' } });
     try {
       env.receive(textMessage({ messageId: 'om-undecided', text: '在吗' }));
       await env.waitFor(() => env.codexInput().length === 4);
@@ -359,7 +362,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('reminds once about an ordinary group message the turn did not decide on', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'complete' }, config: { explicitSilence: true } });
+    const env = await startMockEnv({ codex: { behavior: 'complete' } });
     try {
       env.receive(textMessage({ messageId: 'om-group-undecided', chatId: 'oc-group', chatType: 'group', text: '大家早' }));
       await env.waitFor(() => env.codexInput().length === 2);
@@ -372,7 +375,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('stops a turn that keeps redoing a settled decision and goes on in the same session with what arrived meanwhile', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'loop' }, config: { explicitSilence: true } });
+    const env = await startMockEnv({ codex: { behavior: 'loop' } });
     const decided = () => env.daemon.store.db.prepare('SELECT event_id, outcome FROM decisions ORDER BY event_id').all()
       .map((row) => `${row.event_id}:${row.outcome}`);
     try {
@@ -411,7 +414,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('moves a session stopped twice within the window to a new one that keeps the history', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'loop' }, config: { explicitSilence: true } });
+    const env = await startMockEnv({ codex: { behavior: 'loop' } });
     try {
       env.receive(textMessage({ messageId: 'om-loop-1', chatId: 'oc-group', chatType: 'group', text: 'LOOP 第一次' }));
       await env.waitFor(() => env.activities('agent.loop_stopped').length === 1, 6_000);
@@ -435,7 +438,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     }
   });
 
-  it('gets a line steered into a stopped turn handled on an instance without explicitSilence', async () => {
+  it('stops a turn that keeps resending one reply, and hands the line steered into it back undecided', async () => {
     const env = await startMockEnv({ codex: { behavior: 'reply-loop' } });
     const repliesTo = (id) => env.replies().filter((args) => args.join(' ').includes(id)).length;
     try {
@@ -448,8 +451,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
 
       const next = env.codexInput().filter((entry) => entry.method === 'turn/start').at(-1).text;
       assert.match(next, /^\[daemon notice\] The daemon stopped your previous turn: it called reply_message for event=evt-om-loop 3 times[^\n]*That input already has its decision/);
-      assert.match(next, /msg=om-waiting event=evt-om-waiting [^\]]*\] 在吗/);
-      assert.doesNotMatch(next, /undecided=1/, 'the tag means nothing without explicitSilence');
+      assert.match(next, /msg=om-waiting event=evt-om-waiting [^\]]* undecided=1\] 在吗/);
       assert.equal(repliesTo('om-loop'), 1, 'the repeated reply went out once');
       assert.deepEqual(env.activities('agent.failure_notice'), []);
     } finally {
@@ -458,7 +460,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('still stops a loop in the session that replaced a session stopped twice', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'loop' }, config: { explicitSilence: true } });
+    const env = await startMockEnv({ codex: { behavior: 'loop' } });
     try {
       env.receive(textMessage({ messageId: 'om-loop-a', chatId: 'oc-group', chatType: 'group', text: 'LOOP a' }));
       await env.waitFor(() => env.daemon.store.db.prepare('SELECT COUNT(*) AS n FROM decisions').get().n === 1);
@@ -491,25 +493,6 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       const outbox = () => env.daemon.store.db.prepare("SELECT status, remote_message_id FROM outbox WHERE action = 'message.reply'").get();
       await env.waitFor(() => outbox()?.status === 'SENT');
       assert.equal(outbox().remote_message_id, 'comment:docx:doxE2eToken:c-e2e:r-e2e-out');
-    } finally {
-      await env.stop();
-    }
-  });
-
-  it('without explicit silence (the default) checks no decisions and offers no stay_silent', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'complete' }, });
-    try {
-      // Kept only to recover what a loop-stopped turn left behind.
-      assert.equal(env.daemon.decisionPolicy.explicitSilence, false);
-      assert.equal(env.daemon.actions.tools().some((tool) => tool.name === 'stay_silent'), false);
-      env.receive(textMessage({ messageId: 'om-plain', text: '在吗' }));
-      await env.waitFor(() => env.codexInput().length === 1);
-      await env.daemon.agentRuntime.whenIdle();
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      assert.equal(env.codexInput().length, 1, 'no reminder turn');
-      assert.doesNotMatch(env.codexInput()[0].text, /undecided=/);
-      assert.equal(env.daemon.store.db.prepare('SELECT COUNT(*) AS n FROM decisions').get().n, 0);
-      assert.deepEqual(env.activities('agent.decision_missing'), []);
     } finally {
       await env.stop();
     }

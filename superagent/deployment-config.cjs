@@ -92,6 +92,10 @@ const DAEMON_SECRET_ENV_FIELDS = Object.freeze([
   'OPENAI_API_KEY',
   'OPENROUTER_API_KEY',
   'XAI_API_KEY',
+  // Claude Code on an Anthropic-compatible endpoint (a gateway, Ollama,
+  // OpenRouter) instead of the Anthropic login: the URL travels with its token.
+  'ANTHROPIC_BASE_URL',
+  'ANTHROPIC_AUTH_TOKEN',
 ]);
 const DAEMON_PROCESS_ENV_FIELDS = Object.freeze([
   ...DAEMON_ENV_FIELDS,
@@ -116,11 +120,8 @@ const AGENT_FIELDS = Object.freeze([
   'ovConfig',
   'ovAutoRecall',
   'soulUri',
-  'explicitSilence',
   'groupAddressedOnly',
-  'stagedReplies',
   'scheduler',
-  'naturalWriting',
   'model',
   'primaryRuntime',
   'fallbackRuntime',
@@ -134,7 +135,7 @@ const AGENT_FIELDS = Object.freeze([
 ]);
 // The roles shipped with the release (packages/daemon/agent/roles/<name>.md),
 // which setup can seed the instance's soul in OpenViking with.
-const ROLE_PRESETS = Object.freeze(['colleague', 'assistant', 'qa']);
+const ROLE_PRESETS = Object.freeze(['colleague', 'qa']);
 // agents[].larkMessageAccess: `owner` adds the owner's user access to the
 // bot's; `bot` has no user access, only what is shared with the app and the
 // chats the bot has joined.
@@ -149,7 +150,9 @@ const SOUL_URI = /^viking:\/\/[^\s%\\?#]+$/;
 // into the running turn as soon as it arrives. inbox: while the model works,
 // inputs wait and it gets a notice; it reads them, oldest first, at a
 // checkpoint (message_check), or they start the next turn. workers: the inbox,
-// and the main session hands longer work to worker sessions (tasks).
+// and the main session hands longer work to worker sessions (tasks). An
+// instance without the field runs workers; Ark, which has no Core tools to
+// read the inbox with, runs legacy.
 const SCHEDULERS = Object.freeze(['legacy', 'inbox', 'workers']);
 // Each mailbox is its own email Connector instance; the id is how the model
 // and the logs tell them apart.
@@ -452,17 +455,8 @@ function parseAgent(value, index, ignored) {
     || !(SOUL_URI.test(value.soulUri) || path.isAbsolute(value.soulUri)))) {
     throw new Error(`${label}.soulUri must be a viking:// address or an absolute file path`);
   }
-  if (value.explicitSilence !== undefined && typeof value.explicitSilence !== 'boolean') {
-    throw new Error(`${label}.explicitSilence must be a boolean`);
-  }
-  if (value.naturalWriting !== undefined && typeof value.naturalWriting !== 'boolean') {
-    throw new Error(`${label}.naturalWriting must be a boolean`);
-  }
   if (value.groupAddressedOnly !== undefined && typeof value.groupAddressedOnly !== 'boolean') {
     throw new Error(`${label}.groupAddressedOnly must be a boolean`);
-  }
-  if (value.stagedReplies !== undefined && typeof value.stagedReplies !== 'boolean') {
-    throw new Error(`${label}.stagedReplies must be a boolean`);
   }
   if (value.scheduler !== undefined && !SCHEDULERS.includes(value.scheduler)) {
     throw new Error(`${label}.scheduler must be ${SCHEDULERS.join(' or ')}`);
@@ -514,12 +508,7 @@ function parseAgent(value, index, ignored) {
     ovConfig: manifestAbsolutePath(value.ovConfig, `${label}.ovConfig`),
     ovAutoRecall: value.ovAutoRecall ?? false,
     soulUri: value.soulUri ?? null,
-    // On by default, except on Ark (no Core tools, so no stay_silent); an
-    // explicit false opts out.
-    explicitSilence: value.explicitSilence ?? model !== 'ark',
-    stagedReplies: value.stagedReplies ?? false,
-    scheduler: value.scheduler ?? 'legacy',
-    naturalWriting: value.naturalWriting ?? true,
+    scheduler: value.scheduler ?? (model === 'ark' ? 'legacy' : 'workers'),
     // In groups, speak only when addressed, whatever the Role says. Setup turns
     // it on for a new instance; a manifest without it keeps the Role's rules.
     groupAddressedOnly: value.groupAddressedOnly ?? false,
@@ -789,10 +778,7 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   Object.assign(env, openVikingAgentEnv(agent));
   // Always set, so neither the shell nor another instance's value leaks in.
   env.OV_SUPERAGENT_OV_AUTO_RECALL = agent.ovAutoRecall ? 'true' : 'false';
-  env.OV_SUPERAGENT_EXPLICIT_SILENCE = agent.explicitSilence ? 'true' : 'false';
-  env.OV_SUPERAGENT_NATURAL_WRITING = agent.naturalWriting ? 'true' : 'false';
   env.OV_SUPERAGENT_GROUP_ADDRESSED_ONLY = agent.groupAddressedOnly ? 'true' : 'false';
-  env.OV_SUPERAGENT_STAGED_REPLIES = agent.stagedReplies ? 'true' : 'false';
   env.OV_SUPERAGENT_SCHEDULER = agent.scheduler;
   env.OV_SUPERAGENT_MEETING_NOTES = agent.meetingNotes ? 'true' : 'false';
   env.OV_SUPERAGENT_DSH_HOME_MODE = agent.dshHomeMode;

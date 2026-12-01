@@ -299,9 +299,8 @@ export async function loadSoul(config, client, {
   return text.trim() !== '';
 }
 
-// On unless the instance turns it off (agents[].naturalWriting).
 function naturalWritingSection(config) {
-  return config.naturalWriting === false ? '' : renderPrompt(config, 'natural-writing.md');
+  return renderPrompt(config, 'natural-writing.md');
 }
 
 // Only with agents[].groupAddressedOnly on, after the Role it overrides and
@@ -311,11 +310,10 @@ function groupAddressedOnlySection(config = {}) {
   return config.groupAddressedOnly ? renderPrompt(config, 'group-addressed-only.md') : '';
 }
 
-// Appended last, and only with OV_SUPERAGENT_EXPLICIT_SILENCE on, so an instance with it
-// off assembles exactly the policy (and policyHash) it had without the feature.
-// Only the Core-tool runtimes assemble this policy; Volc never sees it. It
-// overrides the Core's and the Role's "stay silent" / "end the turn" wording
-// instead of editing it.
+// Every input gets a decision: a delivery, or stay_silent. Only the Core-tool
+// runtimes assemble this policy; Volc never sees it. It comes after the Role
+// and overrides the Core's and the Role's "stay silent" / "end the turn"
+// wording, which a soul written for the Core may still use.
 const EXPLICIT_SILENCE_PROMPT = [
   '## Explicit silence',
   '',
@@ -327,10 +325,6 @@ const EXPLICIT_SILENCE_PROMPT = [
   '- If `stay_silent` reports newer input, decide on that input from its own line. If you set a temporary `OnIt` and then decide not to answer, `stay_silent` removes it.',
   '- Daemon notes such as `[mail reply sent]` lines need no decision.',
 ].join('\n');
-
-function explicitSilencePromptSection(config = {}) {
-  return config.explicitSilence ? EXPLICIT_SILENCE_PROMPT : '';
-}
 
 // The inbox scheduler (agents[].scheduler inbox): how waiting inputs and
 // their notices work. Appended last, and only then, so the legacy scheduler
@@ -433,13 +427,6 @@ function shellSection(config, { runtime = null, worker = false } = {}) {
   return ['## Shell', '', ...lines].join('\n');
 }
 
-// How a decision is delivered: one final delivery, or (agents[].stagedReplies)
-// the OnIt acknowledgement and interim findings of a longer task before it.
-// Each instance gets one of the two, in the Core's own place for it.
-function deliveryRules(config) {
-  return renderPrompt(config, path.join('delivery', config.stagedReplies ? 'staged.md' : 'single.md'));
-}
-
 function bundledCliSection(config) {
   return [
     '## Bundled command-line tools',
@@ -455,7 +442,7 @@ function bundledCliSection(config) {
 // of its own (Pi).
 export function assembleConversationPolicy(config = {}, { runtime = null, logger = null } = {}) {
   return joinSections([
-    renderPrompt(config, 'core.md').replace('{{DELIVERY_RULES}}', () => deliveryRules(config)),
+    renderPrompt(config, 'core.md'),
     renderPrompt(config, 'events.md'),
     ...connectorSections(config),
     ...externalSections(config, logger),
@@ -466,7 +453,7 @@ export function assembleConversationPolicy(config = {}, { runtime = null, logger
     roleSection(config),
     naturalWritingSection(config),
     groupAddressedOnlySection(config),
-    explicitSilencePromptSection(config),
+    EXPLICIT_SILENCE_PROMPT,
     inboxSection(config),
     workersSection(config),
     runtimeCompletionSection(runtime),

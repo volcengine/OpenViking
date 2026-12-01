@@ -16,7 +16,7 @@ import { recentTranscript, TRANSCRIPT_FORMATS } from './worker-transcript.mjs';
 // longer work to a task with task_create. Each task gets a worker: its own
 // session, run one turn at a time (worker-executor.mjs), on the runtime,
 // model and effort the workers' settings name when the task starts, or
-// reopens with no session to go on in (worker-settings.mjs, /workers). A task
+// reopens with no session to go on in (worker-settings.mjs, /runtime card). A task
 // keeps them while it works, and in every round its session goes on in.
 // It moves to another runtime only when it must: its runtime's quota ran out,
 // or its turns keep failing there. The move is a handover (task_handovers):
@@ -1122,7 +1122,7 @@ export class TaskManager {
 
   // Slots in force now: `slots` turns at once, plus up to `reservedSlots`
   // more that only a follow-up may take. The instance's counts, overridden by
-  // what the owner set (/workers slots). Read on every pump and in the
+  // the persisted slot overrides. Read on every pump and in the
   // overview, so a raised limit starts waiting tasks at once and a lowered
   // one drains: no running turn is stopped.
   limits() {
@@ -1859,17 +1859,25 @@ export class TaskManager {
     };
   }
 
-  overview({ recent = 5 } = {}) {
-    const live = this.db.prepare(`SELECT * FROM tasks WHERE status NOT IN ${ENDED_SQL}
-      ORDER BY created_at_ms`).all();
-    const ended = this.db.prepare(`SELECT * FROM tasks WHERE status IN ${ENDED_SQL}
-      ORDER BY ended_at_ms DESC LIMIT ?`).all(recent);
+  // chatId scopes the view to the tasks asked in one conversation, as a group
+  // may only see its own; without it the view is the whole instance (owner).
+  // Each task carries when its round was asked, so a round that reopened a
+  // task is measured from its own start.
+  overview({ recent = 5, chatId = null } = {}) {
+    const scope = chatId ? ' AND t.origin_chat = ?' : '';
+    const scopeArgs = chatId ? [chatId] : [];
+    const live = this.db.prepare(`SELECT t.*, r.opened_at_ms AS round_opened_at_ms FROM tasks t
+      LEFT JOIN task_rounds r ON r.task_id = t.id AND r.round = t.round
+      WHERE t.status NOT IN ${ENDED_SQL}${scope} ORDER BY t.created_at_ms`).all(...scopeArgs);
+    const ended = this.db.prepare(`SELECT t.*, r.opened_at_ms AS round_opened_at_ms FROM tasks t
+      LEFT JOIN task_rounds r ON r.task_id = t.id AND r.round = t.round
+      WHERE t.status IN ${ENDED_SQL}${scope} ORDER BY t.ended_at_ms DESC LIMIT ?`).all(...scopeArgs, recent);
     const reserved = [...this.running.values()].filter((slot) => slot.reserved).length;
     const { slots, reservedSlots } = this.limits();
     return {
       live: live.map((task) => this.facts(task)),
       ended: ended.map((task) => this.facts(task)),
-      total: Number(this.db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n),
+      total: Number(this.db.prepare(`SELECT COUNT(*) AS n FROM tasks${chatId ? ' WHERE origin_chat = ?' : ''}`).get(...scopeArgs).n),
       slots: { used: this.running.size - reserved, of: slots, reserved, reservedOf: reservedSlots },
       disk: this.disk,
       dormantDays: this.dormantDays(),
