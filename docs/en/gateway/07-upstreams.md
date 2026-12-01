@@ -182,21 +182,21 @@ With the switch on, the gateway can send the original client request to another 
 
 | Failure | Triggers failover |
 | --- | --- |
-| Cannot connect, or the upstream disconnects | Yes: `upstream_unreachable` or `upstream_disconnected`, before the client response starts |
+| Cannot connect, or the connection drops before the response arrives | Yes: `upstream_unreachable` or `upstream_disconnected` |
 | HTTP 402, 429 or 5xx | Yes: includes insufficient balance, exhausted quota, rate limits and provider errors |
 | HTTP 403 | Only with error code `AccountOverdueError`, `OperationDenied.ServiceOverdue` or `InvalidSubscription` |
 | Timeout (`upstream_timeout`) | Never: the upstream may still be generating |
 | Other errors, including other 4xx responses | No |
 
-HTTP 402, 429 and 5xx trigger the switch as soon as response headers arrive; the gateway does not wait for the error body to finish. A 403 requires reading the error code from its body. For a streamed reply, a disconnect before the first chunk can trigger failover; once the client response has started, the gateway never switches upstreams. A disconnect may happen after the original upstream has already accepted the request, so both attempts can consume provider quota.
+The gateway decides before relaying any response, from the HTTP status (plus the error code in a 403 body) or a connection failure. Once it relays a response, it never switches upstreams. A dropped connection may already have reached the original upstream, so both attempts can consume provider quota.
 
 Targets must be enabled, match the API and model, be available to the client's key, and hold their own stored API key. **Each client sends its own key** upstreams and blocked Coding Plan upstreams cannot be targets. The gateway never sends the client's passthrough key to another upstream. Any `X-OpenViking-Upstream-URL` restriction still applies. Other endpoints, such as embeddings, keep their existing routing across upstreams that append the endpoint path.
 
 The gateway chooses among remaining candidates in routing order: highest `priority` first, then upstream ID for ties. Each target uses its own aliases, provider fields, context window and OpenViking tool settings. Each switch depends on the upstream being left: A → B requires A's switch; B → C also requires B's switch. An upstream is not tried twice within the same chain. With no eligible target, an upstream's HTTP error response is passed to the client unchanged; a connection failure returns the usual gateway error.
 
-The conversation stays pinned to its original upstream. A later turn tries that upstream first again, so a continuing outage adds a failed call on each turn. A switched turn is flagged **Upstream switched** (`upstream_changed`), costs a provider cache miss and drops earlier Claude thinking. Completed recall and compaction results are reused; failover does not repeat a successful memory search, including on a first request without a session header.
+The conversation stays pinned to its original upstream. A later turn tries that upstream first again, so a continuing outage adds a failed call on each turn. A switched turn is flagged **Upstream switched** (`upstream_changed`), costs a provider cache miss and drops earlier Claude thinking. Completed recall and compaction results are reused, so failover does not repeat a successful memory search. A first request without a session header is the exception: it starts a new session pinned to the target and searches again.
 
-Compaction summary calls follow the same conditions and per-upstream switches. If a summary moves from A to B, the main request is rebuilt for B immediately, so A receives only the failed summary call on that turn. The conversation still stays pinned to A for later turns. A summary rejected with 400 keeps its existing retry on the upstream that rejected it; signed thinking from another provider can cause this rejection.
+Compaction summary calls follow the same conditions and per-upstream switches. The summary and the main request fail over separately: after a summary moves from A to B, the main request still tries A first. A summary rejected with 400 keeps its existing retry on the upstream that rejected it; signed thinking from another provider can cause this rejection.
 
 Later calls inside an OpenViking tool loop, `/v1/responses/{id}` operations and errors the gateway returns before calling an upstream do not fail over. A response created after failover is mapped to the upstream that created it for later `/v1/responses/{id}` operations. A `previous_response_id` from another provider may be rejected by the target; the gateway returns that rejection.
 

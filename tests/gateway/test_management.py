@@ -743,6 +743,18 @@ async def test_upstream_save_preserves_omitted_priority(running_gateway):
     assert response.status_code == 200 and response.json()["priority"] == 0
 
 
+async def test_upstream_failover_defaults_off_and_round_trips(running_gateway):
+    app, client, admin, _, _, _ = running_gateway
+    path = P + "/upstreams/chat"
+    original = (await client.get(path, headers=admin)).json()
+    assert original["failover"] is False
+    payload = {"name": "chat", "protocol": "chat", "base_url": original["base_url"]}
+    response = await client.put(path, headers=admin, json={**payload, "failover": True})
+    assert response.status_code == 200 and response.json()["failover"] is True
+    assert (await client.get(path, headers=admin)).json()["failover"] is True
+    assert (await app.state.management.get("tenant", "upstreams", "chat"))["failover"] is True
+
+
 async def test_safe_validation_detail_and_typed_request_reason(running_gateway):
     _, client, admin, key, _, _ = running_gateway
     response = await client.put(
@@ -940,7 +952,14 @@ async def test_vlm_reimport_refreshes_source_fields_and_keeps_edits(running_gate
     result = (await client.post(P + "/upstreams/import-vlm", headers=root)).json()
     assert result["skipped"] == [{"id": "vlm-bad", "reason": "invalid_configuration"}]
     previous = await app.state.management.get("tenant", "upstreams", "vlm-main")
-    edited = {**previous, "name": "renamed", "enabled": False, "priority": 5, "aliases": {"a": "b"}}
+    edited = {
+        **previous,
+        "name": "renamed",
+        "enabled": False,
+        "priority": 5,
+        "aliases": {"a": "b"},
+        "failover": True,
+    }
     await app.state.management.save("tenant", "upstreams", "vlm-main", edited)
     candidate.update(api_key="second", base_url="https://model.example/v2", models=["model-b"])
     await client.post(P + "/upstreams/import-vlm", headers=root)
@@ -948,6 +967,7 @@ async def test_vlm_reimport_refreshes_source_fields_and_keeps_edits(running_gate
     assert value["api_key"] == "second" and value["base_url"] == "https://model.example/v2"
     assert value["name"] == "renamed" and value["enabled"] is False and value["priority"] == 5
     assert value["models"] == ["model-a"] and value["aliases"] == {"a": "b"}
+    assert value["failover"] is True
 
 
 async def test_seed_defaults_is_idempotent(running_gateway):
