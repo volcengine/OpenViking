@@ -1188,9 +1188,14 @@ class SemanticProcessor(DequeueHandlerBase):
         )
         if live_context is not None:
             tool_uri = live_context["tool_uri"]
-            user_tools_prefix = f"viking://user/{active_ctx.user.user_id}/tools/"
-            if tool_uri.startswith(user_tools_prefix):
-                tool_uri = "viking://~/tools/" + tool_uri[len(user_tools_prefix) :]
+            for tools_prefix in (
+                "viking://agent/tools/",
+                f"viking://user/{active_ctx.user.user_id}/tools/",
+                "viking://~/tools/",
+            ):
+                if tool_uri.startswith(tools_prefix):
+                    tool_uri = tool_uri[len(tools_prefix) :]
+                    break
             prompt_variables = {
                 "file_name": file_name,
                 "title": live_context["title"],

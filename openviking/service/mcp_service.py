@@ -63,6 +63,10 @@ _TOOL_URI_RE = re.compile(
     r"(?P<server>[A-Za-z0-9_-]{1,64})/"
     r"(?P<tool>[A-Za-z0-9_.-]{1,128})\.json$"
 )
+_TOOL_REFERENCE_RE = re.compile(
+    r"^(?P<server>[A-Za-z0-9_-]{1,64})/"
+    r"(?P<tool>[A-Za-z0-9_.-]{1,128})\.json$"
+)
 _AGENT_TOOLS_ROOT = "viking://agent/tools"
 _REGISTRY_VERSION = 1
 _DEFAULT_TIMEOUT_SECONDS = 30.0
@@ -1832,6 +1836,31 @@ class MCPService:
             source=tool_uri,
         )
 
+    async def _resolve_invocation_uri(self, uri: str, ctx: RequestContext) -> str:
+        """Resolve an exact short reference without choosing between ambiguous tools."""
+        if uri.startswith("viking://"):
+            return uri
+        if _TOOL_REFERENCE_RE.fullmatch(uri) is None:
+            raise InvalidArgumentError(
+                "Tool reference must match <server>/<tool>.json or be a full Tool URI"
+            )
+        candidates: list[str] = []
+        for tools_root in self._tools_roots(ctx):
+            candidate = f"{tools_root}/{uri}"
+            try:
+                await self._tool(candidate, ctx)
+            except NotFoundError:
+                continue
+            candidates.append(candidate)
+        if not candidates:
+            raise NotFoundError(uri, "MCP tool")
+        if len(candidates) > 1:
+            raise ConflictError(
+                f"Ambiguous MCP tool reference; use a full Tool URI: {', '.join(candidates)}",
+                resource=uri,
+            )
+        return candidates[0]
+
     async def invoke(
         self,
         uri: str,
@@ -1841,6 +1870,7 @@ class MCPService:
         *,
         require_read_only: bool = False,
     ) -> dict[str, Any]:
+        uri = await self._resolve_invocation_uri(uri, ctx)
         uri, tools_root, server_name, tool_name = self._parse_tool_uri(uri, ctx)
         timeout_seconds = (
             _DEFAULT_TOOL_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds
