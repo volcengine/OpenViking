@@ -88,6 +88,14 @@ class FakeRerankClient:
         return list(self.scores[start:end])
 
 
+class RecordingStatsCollector:
+    def __init__(self) -> None:
+        self.calls = []
+
+    def record_query(self, **kwargs) -> None:
+        self.calls.append(kwargs)
+
+
 def _ctx() -> RequestContext:
     return RequestContext(user=UserIdentifier("acc1", "user1"), role=Role.USER)
 
@@ -251,6 +259,68 @@ async def test_retrieve_falls_back_to_vector_scores_when_rerank_fails(monkeypatc
     assert [(hit.uri, hit.score) for hit in explicit.matched_contexts] == [
         ("viking://resources/b/deep-b.md", 0.8),
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "response, expected_fallback",
+    [
+        (None, True),
+        ([0.9], True),
+        (RuntimeError("provider unavailable"), True),
+        ([0.9, 0.1], False),
+    ],
+)
+async def test_retrieve_reports_rerank_fallback_to_retrieval_stats(
+    monkeypatch, response, expected_fallback
+):
+    class RespondingRerankClient(FakeRerankClient):
+        def rerank_batch(self, query, documents):
+            self.calls.append((query, list(documents)))
+            if isinstance(response, Exception):
+                raise response
+            return response
+
+    fake_client = RespondingRerankClient([])
+    monkeypatch.setattr(
+        "openviking.retrieve.hierarchical_retriever.RerankClient.from_config",
+        lambda config: fake_client,
+    )
+    stats = RecordingStatsCollector()
+    monkeypatch.setattr(
+        "openviking.retrieve.hierarchical_retriever.get_stats_collector",
+        lambda: stats,
+    )
+    storage = DummyStorage(
+        [
+            _result("viking://resources/a.md", 0.9, abstract="deep A"),
+            _result("viking://resources/b.md", 0.4, abstract="deep B"),
+        ]
+    )
+    retriever = HierarchicalRetriever(storage, DummyEmbedder(), rerank_config=_config())
+
+    await retriever.retrieve(_query(), ctx=_ctx(), limit=2, events_time_decay_protection="0")
+
+    (recorded,) = stats.calls
+    assert recorded["rerank_used"] is True
+    assert recorded["rerank_fallback"] is expected_fallback
+
+
+@pytest.mark.asyncio
+async def test_retrieve_without_rerank_reports_no_fallback(monkeypatch):
+    stats = RecordingStatsCollector()
+    monkeypatch.setattr(
+        "openviking.retrieve.hierarchical_retriever.get_stats_collector",
+        lambda: stats,
+    )
+    storage = DummyStorage([_result("viking://resources/a.md", 0.9, abstract="deep A")])
+    retriever = HierarchicalRetriever(storage, DummyEmbedder(), rerank_config=None)
+
+    await retriever.retrieve(_query(), ctx=_ctx(), limit=1)
+
+    (recorded,) = stats.calls
+    assert recorded["rerank_used"] is False
+    assert recorded["rerank_fallback"] is False
 
 
 @pytest.mark.asyncio
