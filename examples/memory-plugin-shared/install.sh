@@ -614,7 +614,8 @@ refresh_available_harnesses() {
   { command -v zcode >/dev/null 2>&1 || [ -d "$HOME/.zcode" ]; } && HAVE_ZCODE=1
   { command -v kimi >/dev/null 2>&1 || [ -d "$HOME/.kimi-code" ]; } && HAVE_KIMICODE=1
   { command -v codebuddy >/dev/null 2>&1 || [ -d "$HOME/.codebuddy" ]; } && HAVE_CODEBUDDY=1
-  { command -v qodercli >/dev/null 2>&1 || command -v qoderclicn >/dev/null 2>&1 || [ -d "$(qoder_home qodercli)" ] || [ -d "$(qoder_home qoderclicn)" ]; } && HAVE_QODER=1
+  # Not ~/.qoder: the Qoder IDE creates it too, and the plugin installs only through the CLI.
+  { command -v qodercli >/dev/null 2>&1 || command -v qoderclicn >/dev/null 2>&1; } && HAVE_QODER=1
   # Both the app and agy create the shared configuration directory on first run.
   { command -v agy >/dev/null 2>&1 || [ -d "$(antigravity_config_dir)" ]; } && HAVE_ANTIGRAVITY=1
   return 0
@@ -3284,14 +3285,20 @@ validate_marketplace_host() { # validate_marketplace_host <host> "<cli>..." <sub
       warn "$host: $(t 'installed Hook runtime failed its smoke test' '已安装的 Hook 运行时 smoke test 失败')"
       ok=0; agent_fatal=1
     fi
+    local registered=0
     for cli in $clis; do
-      if command -v "$cli" >/dev/null 2>&1 \
-        && ! "$cli" "$sub" list 2>/dev/null | grep -qF "$listed"; then
-        warn "$host: $(t "plugin is assembled but not installed through $cli" "插件已组装但未通过 $cli 安装")"
+      command -v "$cli" >/dev/null 2>&1 || continue
+      registered=1
+      if ! "$cli" "$sub" list 2>/dev/null | grep -qF "$listed"; then
+        warn "$host: $(t "plugin is assembled but not installed through $cli" "插件已组装但未通过 ${cli} 安装")"
         ok=0; agent_fatal=1
       fi
     done
-    info "$host: $(t 'plugin assembled (Hooks + MCP + skills)' '插件已组装（Hooks + MCP + skills）')"
+    if [ "$registered" -eq 1 ]; then
+      info "$host: $(t 'plugin assembled (Hooks + MCP + skills)' '插件已组装（Hooks + MCP + skills）')"
+    else
+      warn "$host: $(t "plugin assembled but not installed: $clis is not on PATH" "插件已组装但未安装：PATH 中没有 ${clis}")"
+    fi
   else
     warn "$host: $(t 'plugin assembly is incomplete' '插件组装不完整')"
     ok=0; agent_fatal=1
@@ -3376,10 +3383,10 @@ NODE
       if "$cli" "$sub" install openviking-memory@openviking -s user >/dev/null 2>&1; then
         info "$(t "$label plugin installed through $cli:" "$label 插件已通过 $cli 安装：") openviking-memory"
       else
-        warn "$(t "Could not install the $label plugin through $cli.$note Install it with:" "未能通过 $cli 安装 $label 插件。$note用这些命令安装：") $cli $sub marketplace add $marketplace; $cli $sub install openviking-memory@openviking"
+        warn "$(t "Could not install the $label plugin through $cli.$note Install it with:" "未能通过 ${cli} 安装 ${label} 插件。${note}用这些命令安装：") $cli $sub marketplace add $marketplace; $cli $sub install openviking-memory@openviking"
       fi
     else
-      warn "$(t "$cli not found in PATH. Register the marketplace and install the plugin with:" "PATH 中未找到 $cli。用这些命令注册 marketplace 并安装插件：") $cli $sub marketplace add $marketplace; $cli $sub install openviking-memory@openviking"
+      warn "$(t "$cli not found in PATH. Register the marketplace and install the plugin with:" "PATH 中未找到 ${cli}。用这些命令注册 marketplace 并安装插件：") $cli $sub marketplace add $marketplace; $cli $sub install openviking-memory@openviking"
     fi
   done
 }
