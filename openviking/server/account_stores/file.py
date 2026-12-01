@@ -8,8 +8,8 @@ import fnmatch
 import hashlib
 import hmac
 import json
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from datetime import datetime, timezone
-from time import monotonic
 from typing import Dict, Optional
 
 from argon2 import PasswordHasher
@@ -25,7 +25,6 @@ from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
     AccountSummary,
     DeletionRecord,
-    EmptyFrozenFileCache,
     GroupSummary,
     UsersPage,
     UserSummary,
@@ -148,11 +147,10 @@ class FileStore(AccountStore):
         self._user_group_ids: Dict[tuple[str, str], tuple[str, ...]] = {}
         # Serializes internal refreshes so overlapping reloads can't interleave.
         self._reload_lock = AsyncSemaphore(1)
-        # Serializes all mutations made by the unified manager in this process.
+        # Serializes registry mutations made by the unified manager in this process.
         # File locks remain responsible for inter-instance coordination.
         self._mutation_lock = AsyncSemaphore(1)
         self._deletion_lock = AsyncSemaphore(1)
-        self._empty_frozen_files = EmptyFrozenFileCache()
 
     @property
     def read_only(self) -> bool:
@@ -231,7 +229,6 @@ class FileStore(AccountStore):
         )
 
     async def close(self) -> None:
-        self._empty_frozen_files.clear()
         if self._watch_task is None:
             return
         self._watch_task.cancel()
@@ -324,12 +321,10 @@ class FileStore(AccountStore):
                     created_at=created_at,
                     groups_loaded=False,
                     deletion=info.get("deletion"),
-                    frozen_files=validate_frozen_files(info.get("frozen_files", [])),
                 )
             else:
                 account.created_at = created_at
                 account.deletion = info.get("deletion")
-                account.frozen_files = validate_frozen_files(info.get("frozen_files", []))
 
     async def _refresh_account_users_from_store_unlocked(self, account_id: str) -> None:
         users_path = USERS_PATH_TEMPLATE.format(account_id=account_id)
@@ -374,7 +369,6 @@ class FileStore(AccountStore):
                 users=users,
                 groups=groups,
                 deletion=info.get("deletion"),
-                frozen_files=validate_frozen_files(info.get("frozen_files", [])),
             )
             user_group_ids.update(
                 {
@@ -1352,7 +1346,6 @@ class FileStore(AccountStore):
         updated_account_ids: set[str] | None = None,
         delete_account_ids: set[str] | None = None,
         reject_existing_account_ids: set[str] | None = None,
-        frozen_file_update: tuple[str, str, bool] | None = None,
     ) -> set[str]:
         """Merge local account changes into the latest locked registry snapshot."""
         try:
@@ -1363,12 +1356,28 @@ class FileStore(AccountStore):
                 uri=ACCOUNTS_PATH,
                 conflict_type="account_registry_busy",
             ) from exc
+        user_guards = AsyncExitStack()
         try:
             data = await self._read_accounts_for_update()
             accounts = data.setdefault("accounts", {})
             for account_id in reject_existing_account_ids or set():
                 if account_id in accounts:
                     raise AlreadyExistsError(account_id, "account")
+            user_leases = {}
+            guarded_accounts = set(delete_account_ids or set())
+            guarded_accounts.update(
+                account_id
+                for account_id in updated_account_ids or set()
+                if account_id in accounts
+                and account_id in self._accounts
+                and accounts[account_id].get("deletion") != self._accounts[account_id].deletion
+            )
+            for account_id in sorted(guarded_accounts):
+                path = USERS_PATH_TEMPLATE.format(account_id=account_id)
+                if await self._read_json(path) is not None:
+                    user_leases[account_id] = await user_guards.enter_async_context(
+                        self._users_registry_lock(account_id)
+                    )
             created_account_ids = set()
             for account_id in updated_account_ids or set():
                 info = self._accounts.get(account_id)
@@ -1381,38 +1390,22 @@ class FileStore(AccountStore):
                     accounts[account_id]["deletion"] = dict(info.deletion)
                 else:
                     accounts[account_id].pop("deletion", None)
-            frozen_files = None
-            if frozen_file_update is not None:
-                account_id, uri, frozen = frozen_file_update
-                account_data = accounts.get(account_id)
-                if account_data is None:
-                    raise NotFoundError(account_id, "account")
-                if account_data.get("deletion"):
-                    raise FailedPreconditionError("Account deletion is in progress")
-                user_id = uri[len("viking://user/") :].split("/", 1)[0]
-                if frozen:
-                    users_data = await self._read_json(
-                        USERS_PATH_TEMPLATE.format(account_id=account_id)
-                    )
-                    user = (users_data or {}).get("users", {}).get(user_id)
-                    if user is None:
-                        raise NotFoundError(user_id, "user")
-                    if user.get("deletion"):
-                        raise FailedPreconditionError("User deletion is in progress")
-                    if user.get("role", "user") != Role.USER:
-                        raise PermissionDeniedError("Frozen files require a USER target")
-                frozen_files = update_frozen_files(
-                    account_data.get("frozen_files", []), uri, frozen
-                )
-                account_data["frozen_files"] = list(frozen_files)
             for account_id in delete_account_ids or set():
                 accounts.pop(account_id, None)
+            for account_id in delete_account_ids or set():
+                if account_id in user_leases:
+                    path, user_lease = user_leases[account_id]
+                    with suppress(AGFSNotFoundError):
+                        await self._async_agfs.rm(
+                            path, fs_ctx=self._fs_ctx_with_lease(path, user_lease)
+                        )
             await self._write_json(ACCOUNTS_PATH, data, lease_ref=lease)
-            if frozen_file_update is not None and frozen_files is not None:
-                self._accounts[account_id].frozen_files = frozen_files
             return created_account_ids
         finally:
-            await self._async_agfs.pathlock_release(lease)
+            try:
+                await user_guards.aclose()
+            finally:
+                await self._async_agfs.pathlock_release(lease)
 
     async def _save_users_json(
         self,
@@ -1424,7 +1417,8 @@ class FileStore(AccountStore):
         replace_existing: bool = False,
         expected_api_keys: dict[str, str] | None = None,
         lease_ref: object | None = None,
-    ) -> None:
+        frozen_change: tuple[str, str, bool] | None = None,
+    ) -> tuple[str, ...] | None:
         """Merge targeted user mutations, or initialize a newly created account."""
         path = USERS_PATH_TEMPLATE.format(account_id=account_id)
         lease = lease_ref
@@ -1452,19 +1446,43 @@ class FileStore(AccountStore):
                     current_user.get("key", ""), expected_key
                 ):
                     raise UnauthenticatedError("API key is no longer active")
-            if updated_users is None:
+            if updated_users is None and frozen_change is None:
                 account = self._accounts.get(account_id)
                 if account is None:
-                    return
+                    return None
                 users = copy.deepcopy(account.users)
                 data["users"] = users
             elif not replace_existing:
-                for user_id, user_info in updated_users.items():
+                for user_id, user_info in (updated_users or {}).items():
                     if user_id in (reject_existing_user_ids or set()) and user_id in users:
                         raise AlreadyExistsError(user_id, "user")
-                    users[user_id] = copy.deepcopy(user_info)
+                    replacement = copy.deepcopy(user_info)
+                    if user_id in users and "frozen_files" in users[user_id]:
+                        replacement["frozen_files"] = users[user_id]["frozen_files"]
+                    users[user_id] = replacement
             for user_id in deleted_user_ids or set():
                 users.pop(user_id, None)
+            paths = None
+            if frozen_change is not None:
+                user_id, uri, frozen = frozen_change
+                accounts = (await self._read_accounts_for_update()).get("accounts", {})
+                account_info = accounts.get(account_id)
+                if account_info is None:
+                    raise NotFoundError(account_id, "account")
+                if account_info.get("deletion"):
+                    raise FailedPreconditionError("Account deletion is in progress")
+                target_user = users.get(user_id)
+                if target_user is None:
+                    raise NotFoundError(user_id, "user")
+                if frozen:
+                    if target_user.get("deletion"):
+                        raise FailedPreconditionError("User deletion is in progress")
+                    if target_user.get("role", "user") != Role.USER:
+                        raise PermissionDeniedError("Frozen files require a USER target")
+                paths = update_frozen_files(
+                    target_user.get("frozen_files", []), user_id, uri, frozen
+                )
+                target_user["frozen_files"] = list(paths)
             await self._write_json(path, data, lease_ref=lease)
 
             account = self._accounts.get(account_id)
@@ -1472,6 +1490,7 @@ class FileStore(AccountStore):
                 key_index = self._build_account_key_index(account_id, users)
                 account.users = users
                 self._account_key_indexes[account_id] = key_index
+            return paths
         finally:
             if lease_ref is None:
                 await self._async_agfs.pathlock_release(lease)
@@ -1516,33 +1535,50 @@ class FileStore(AccountStore):
             return None
         return self._account_summary(account_id, info)
 
-    async def get_frozen_files(self, account_id: str) -> tuple[str, ...]:
-        if self._watcher_running():
-            info = self._accounts.get(account_id)
-            return info.frozen_files if info is not None else ()
-        if self._empty_frozen_files.contains(account_id):
-            return ()
-        started_at, revision = monotonic(), self._empty_frozen_files.revision
-        await self._refresh_accounts_for_management_read()
-        info = self._accounts.get(account_id)
-        paths = info.frozen_files if info is not None else ()
-        if not paths:
-            self._empty_frozen_files.remember(account_id, started_at, revision)
-        return paths
+    @asynccontextmanager
+    async def _users_registry_lock(self, account_id: str):
+        path = USERS_PATH_TEMPLATE.format(account_id=account_id)
+        try:
+            lease = await self._async_agfs.pathlock_acquire_exact(path, timeout_secs=10.0)
+        except LockAcquisitionError as exc:
+            raise ResourceBusyError(
+                "Another user operation is in progress for this account. Please retry.",
+                uri=path,
+                conflict_type="user_registry_busy",
+            ) from exc
+        try:
+            yield path, lease
+        finally:
+            await self._async_agfs.pathlock_release(lease)
+
+    async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
+        if error := validate_user_id(user_id):
+            raise InvalidArgumentError(error)
+        if error := validate_account_id(account_id):
+            raise InvalidArgumentError(error)
+        data = await self._read_json(USERS_PATH_TEMPLATE.format(account_id=account_id))
+        user = (data or {}).get("users", {}).get(user_id, {})
+        return validate_frozen_files(user.get("frozen_files", []), user_id)
+
+    async def list_frozen_files(self, account_id: str) -> dict[str, tuple[str, ...]]:
+        if error := validate_account_id(account_id):
+            raise InvalidArgumentError(error)
+        data = await self._read_json(USERS_PATH_TEMPLATE.format(account_id=account_id))
+        return {
+            user_id: validate_frozen_files(user.get("frozen_files", []), user_id)
+            for user_id, user in (data or {}).get("users", {}).items()
+        }
 
     async def set_frozen_file(
         self, account_id: str, user_id: str, path: str, frozen: bool
     ) -> tuple[str, ...]:
         self._require_writable()
         uri = frozen_file_uri(user_id, path)
-        self._empty_frozen_files.invalidate(account_id)
-        try:
-            async with self._mutation_lock:
-                await self._refresh_accounts_for_management_read_unlocked()
-                await self._save_accounts_json(frozen_file_update=(account_id, uri, frozen))
-                return self._accounts[account_id].frozen_files
-        finally:
-            self._empty_frozen_files.invalidate(account_id)
+        if error := validate_account_id(account_id):
+            raise InvalidArgumentError(error)
+        paths = await self._save_users_json(account_id, frozen_change=(user_id, uri, frozen))
+        assert paths is not None
+        return paths
 
     def _account_summary(self, account_id: str, info: AccountInfo) -> AccountSummary:
         """Credential-free metadata for one in-memory account (O(1))."""
