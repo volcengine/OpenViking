@@ -5,6 +5,7 @@
 
 import asyncio
 import hashlib
+import json
 import threading
 import uuid
 from types import SimpleNamespace
@@ -63,12 +64,10 @@ async def _list_users(manager, account_id, **filters):
 # ---- Root key tests ----
 
 
-async def test_frozen_files_persist_merge_and_enforce_limit(manager, manager_service):
-    """Peer writers merge under the registry guard; failed changes preserve rules."""
-    from openviking_cli.exceptions import InvalidArgumentError
-
+async def test_frozen_files_persist_merge_and_enforce_per_user_limit(manager, manager_service):
     await manager.create_account("frozen-files", "admin")
-    await manager.register_user("frozen-files", "agent")
+    for user_id in ("agent", "bob"):
+        await manager.register_user("frozen-files", user_id)
     peer = build_api_key_manager(root_key=ROOT_KEY, viking_fs=manager_service.viking_fs)
     await peer.load()
     try:
@@ -76,17 +75,263 @@ async def test_frozen_files_persist_merge_and_enforce_limit(manager, manager_ser
             manager.set_frozen_file("frozen-files", "agent", "skills/a.md", True),
             peer.set_frozen_file("frozen-files", "agent", "skills/A.md", True),
         )
-        assert await manager.get_frozen_files("frozen-files") == (
+        assert await manager.get_frozen_files("frozen-files", "agent") == (
             "viking://user/agent/skills/A.md",
             "viking://user/agent/skills/a.md",
         )
         for i in range(8):
             await manager.set_frozen_file("frozen-files", "agent", f"memories/{i}.md", True)
-        with pytest.raises(InvalidArgumentError):
-            await manager.set_frozen_file("frozen-files", "agent", "skills/overflow.md", True)
-        assert len(await peer.get_frozen_files("frozen-files")) == 10
+        for i in range(10):
+            await peer.set_frozen_file("frozen-files", "bob", f"memories/{i}.md", True)
+        snapshots = await manager.list_frozen_files("frozen-files")
+        assert set(snapshots) == {"agent", "bob"}
+        for user_id in snapshots:
+            paths = snapshots[user_id]
+            assert len(paths) == 10
+            assert (
+                await manager.set_frozen_file("frozen-files", user_id, "memories/0.md", True)
+                == paths
+            )
+            with pytest.raises(InvalidArgumentError):
+                await peer.set_frozen_file("frozen-files", user_id, "skills/overflow.md", True)
+            assert await manager.get_frozen_files("frozen-files", user_id) == paths
+        await peer.close()
+        await peer.load()
+        assert await peer.list_frozen_files("frozen-files") == snapshots
+        remaining = await peer.set_frozen_file("frozen-files", "bob", "memories/0.md", False)
+        assert remaining == tuple(uri for uri in snapshots["bob"] if not uri.endswith("/0.md"))
+        assert (
+            await manager.set_frozen_file("frozen-files", "bob", "memories/0.md", True)
+            == snapshots["bob"]
+        )
+        assert await manager.get_frozen_files("frozen-files", "agent") == snapshots["agent"]
     finally:
         await peer.close()
+
+
+async def test_frozen_file_writers_cannot_exceed_one_user_quota(manager, manager_service):
+    await manager.create_account("freeze-race", "admin")
+    await manager.register_user("freeze-race", "alice")
+    for i in range(9):
+        await manager.set_frozen_file("freeze-race", "alice", f"resources/{i}.md", True)
+    peer = build_api_key_manager(root_key=ROOT_KEY, viking_fs=manager_service.viking_fs)
+    await peer.load()
+    try:
+        results = await asyncio.gather(
+            manager.set_frozen_file("freeze-race", "alice", "resources/a.md", True),
+            peer.set_frozen_file("freeze-race", "alice", "resources/b.md", True),
+            return_exceptions=True,
+        )
+        assert sum(isinstance(result, InvalidArgumentError) for result in results) == 1
+        assert sum(isinstance(result, tuple) for result in results) == 1
+        assert len(await peer.get_frozen_files("freeze-race", "alice")) == 10
+    finally:
+        await peer.close()
+
+
+async def test_frozen_file_reads_use_user_registry_without_account_refresh(
+    manager, manager_service, monkeypatch
+):
+    from openviking.server.account_stores.file import USERS_PATH_TEMPLATE
+
+    await manager.create_account("freeze-read", "admin")
+    for user_id in ("alice", "bob"):
+        await manager.register_user("freeze-read", user_id)
+        await manager.set_frozen_file("freeze-read", user_id, "resources/a.md", True)
+    agfs = manager_service.viking_fs.agfs
+    reads = []
+    original_read = agfs.read
+
+    def record_read(path, **kwargs):
+        reads.append(path)
+        return original_read(path, **kwargs)
+
+    monkeypatch.setattr(agfs, "read", record_read)
+    assert await manager.get_frozen_files("freeze-read", "alice") == (
+        "viking://user/alice/resources/a.md",
+    )
+    assert reads == [USERS_PATH_TEMPLATE.format(account_id="freeze-read")]
+    assert "frozen_files" not in original_read("/local/_system/accounts.json").decode()
+    reads.clear()
+    assert set(await manager.list_frozen_files("freeze-read")) == {"alice", "bob"}
+
+
+@pytest.mark.parametrize("transition", ["role", "user_deletion", "account_deletion"])
+async def test_frozen_file_updates_coordinate_with_lifecycle(
+    manager, manager_service, monkeypatch, transition
+):
+    from openviking.server.account_stores.file import (
+        USERS_PATH_TEMPLATE,
+    )
+
+    account_id = "freeze-lifecycle"
+    await manager.create_account(account_id, "admin")
+    for user_id in ("alice", "bob"):
+        await manager.register_user(account_id, user_id)
+    peer = build_api_key_manager(root_key=ROOT_KEY, viking_fs=manager_service.viking_fs)
+    await peer.load()
+    entered, release, attempting = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    alice_path = USERS_PATH_TEMPLATE.format(account_id=account_id)
+    original_write = manager._store._write_json
+
+    async def pause_alice(path, data, **kwargs):
+        if path == alice_path:
+            entered.set()
+            await release.wait()
+        return await original_write(path, data, **kwargs)
+
+    monkeypatch.setattr(manager._store, "_write_json", pause_alice)
+    locks = peer._store._async_agfs
+    method = "pathlock_acquire_exact"
+    watched_path = alice_path
+    original_acquire = getattr(locks, method)
+
+    async def record_attempt(path, *args, **kwargs):
+        if path == watched_path:
+            attempting.set()
+        return await original_acquire(path, *args, **kwargs)
+
+    monkeypatch.setattr(locks, method, record_attempt)
+    writer = asyncio.create_task(
+        manager.set_frozen_file(account_id, "alice", "resources/a.md", True)
+    )
+    lifecycle = None
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        if transition == "role":
+            operation = peer.set_role(account_id, "alice", "admin")
+        else:
+            operation = peer.begin_deletion(
+                account_id,
+                None if transition == "account_deletion" else "alice",
+                task_id="cleanup",
+                owner_account_id=account_id,
+                owner_user_id="admin",
+            )
+        lifecycle = asyncio.create_task(operation)
+        await asyncio.wait_for(attempting.wait(), 5)
+        assert not lifecycle.done()
+        release.set()
+        await asyncio.wait_for(asyncio.gather(writer, lifecycle), 5)
+        error = PermissionDeniedError if transition == "role" else FailedPreconditionError
+        with pytest.raises(error):
+            await manager.set_frozen_file(account_id, "alice", "resources/blocked.md", True)
+        assert await peer.get_frozen_files(account_id, "alice") == (
+            "viking://user/alice/resources/a.md",
+        )
+    finally:
+        release.set()
+        await asyncio.gather(
+            writer, *([lifecycle] if lifecycle is not None else []), return_exceptions=True
+        )
+        await peer.close()
+
+
+async def test_user_deletion_removes_frozen_metadata_before_recreation(manager):
+    await manager.create_account("freeze-recreate", "admin")
+    await manager.register_user("freeze-recreate", "alice")
+    await manager.set_frozen_file("freeze-recreate", "alice", "resources/a.md", True)
+    await manager.begin_deletion(
+        "freeze-recreate",
+        "alice",
+        task_id="cleanup",
+        owner_account_id="freeze-recreate",
+        owner_user_id="admin",
+    )
+    assert await manager.finish_deletion("freeze-recreate", "alice", "cleanup")
+    await manager.register_user("freeze-recreate", "alice")
+    assert await manager.get_frozen_files("freeze-recreate", "alice") == ()
+    assert await manager.list_frozen_files("freeze-recreate") == {}
+    await manager.set_frozen_file("freeze-recreate", "alice", "resources/a.md", True)
+    await manager.delete_account("freeze-recreate")
+    await manager.create_account("freeze-recreate", "admin")
+    await manager.register_user("freeze-recreate", "alice")
+    assert await manager.get_frozen_files("freeze-recreate", "alice") == ()
+
+
+@pytest.mark.parametrize("scope", ["user", "account", "account_users"])
+async def test_frozen_metadata_cleanup_failures_keep_deletion_retryable(
+    manager, manager_service, monkeypatch, scope
+):
+    from openviking.server.account_stores.file import (
+        ACCOUNTS_PATH,
+        USERS_PATH_TEMPLATE,
+    )
+
+    account_id = "freeze-retry"
+    await manager.create_account(account_id, "admin")
+    await manager.register_user(account_id, "alice")
+    await manager.set_frozen_file(account_id, "alice", "resources/a.md", True)
+    user_id = "alice" if scope == "user" else None
+    await manager.begin_deletion(
+        account_id,
+        user_id,
+        task_id="cleanup",
+        owner_account_id=account_id,
+        owner_user_id="admin",
+    )
+    store = manager._store
+    registry_path = (
+        USERS_PATH_TEMPLATE.format(account_id=account_id) if scope == "user" else ACCOUNTS_PATH
+    )
+    if scope == "account_users":
+        target, method = store._async_agfs, "rm"
+        failed_path = USERS_PATH_TEMPLATE.format(account_id=account_id)
+    else:
+        target, method, failed_path = store, "_write_json", registry_path
+    original = getattr(target, method)
+
+    async def fail_cleanup(path, *args, **kwargs):
+        if path == failed_path:
+            raise OSError("injected cleanup failure")
+        return await original(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(target, method, fail_cleanup)
+        with pytest.raises(OSError, match="injected cleanup failure"):
+            await manager.finish_deletion(account_id, user_id, "cleanup")
+
+    peer = build_api_key_manager(root_key=ROOT_KEY, viking_fs=manager_service.viking_fs)
+    await peer.load()
+    try:
+        assert (await peer.get_deletion(account_id, user_id))["task_id"] == "cleanup"
+        assert await peer.finish_deletion(account_id, user_id, "cleanup")
+        if scope != "user":
+            await peer.create_account(account_id, "admin")
+        await peer.register_user(account_id, "alice")
+        assert await peer.get_frozen_files(account_id, "alice") == ()
+    finally:
+        await peer.close()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        ["viking://user/bob/resources/a.md"],
+        ["viking://user/alice/resources/../a.md"],
+        ["viking://user/alice/resources/a.md"] * 11,
+        {"viking://user/alice/resources/a.md": True},
+    ],
+)
+def test_user_frozen_metadata_rejects_corrupt_or_foreign_paths(value):
+    from openviking.server.account_stores.models import validate_frozen_files
+
+    with pytest.raises(InvalidArgumentError):
+        validate_frozen_files(value, "alice")
+
+
+@pytest.mark.parametrize("content", [None, {}, ["viking://user/bob/resources/a.md"]])
+async def test_file_frozen_reads_reject_invalid_metadata(manager, manager_service, content):
+    from openviking.server.account_stores.file import USERS_PATH_TEMPLATE
+
+    await manager.create_account("freeze-invalid", "admin")
+    await manager.register_user("freeze-invalid", "alice")
+    path = USERS_PATH_TEMPLATE.format(account_id="freeze-invalid")
+    data = json.loads(manager_service.viking_fs.agfs.read(path))
+    data["users"]["alice"]["frozen_files"] = content
+    manager_service.viking_fs.agfs.write(path, json.dumps(data).encode())
+    with pytest.raises(InvalidArgumentError):
+        await manager.get_frozen_files("freeze-invalid", "alice")
 
 
 async def test_resolve_root_key(manager: APIKeyManager):

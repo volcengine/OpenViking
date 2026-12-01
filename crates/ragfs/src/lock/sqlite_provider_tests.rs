@@ -713,7 +713,6 @@ async fn stale_conflicting_descendants_cannot_be_revived_after_tree_takeover() {
                 None,
             )
             .await
-            .unwrap()
             .unwrap();
         let paths: Vec<_> = requests
             .iter()
@@ -775,7 +774,6 @@ async fn stale_target_and_ancestor_trees_are_cleaned_beyond_unrelated_budget() {
             None,
         )
         .await
-        .unwrap()
         .unwrap();
     assert_eq!(result.stale_tokens_removed, 260);
     let paths: Vec<_> = conflicting
