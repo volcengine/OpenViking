@@ -45,6 +45,7 @@ from openviking.storage.acl import (
     AclUpdate,
     acl_filter,
     is_acl_uri,
+    may_contain_acl_uris,
 )
 from openviking.storage.expr import And, Eq, FilterExpr, In, Or, PathScope, Range, RawDSL
 from openviking.storage.scope_filter import build_scope_filter, merge_filters
@@ -3715,8 +3716,8 @@ class VikingVectorIndexBackend:
         elif request_filter is not None:
             scope = self._required_uri_scope(request_filter)
             if scope is not None and self._targets_within_visible_roots(ctx, [scope]):
-                # The request itself enforces the visible root. Resources still need READ ACL.
-                if acl_enabled and is_acl_uri(scope) and ctx.role != Role.ADMIN:
+                # The request itself enforces the visible root. Shared ACL scopes still need READ ACL.
+                if acl_enabled and may_contain_acl_uris(scope) and ctx.role != Role.ADMIN:
                     return And([account_filter, acl_filter(ctx, AclAction.READ)])
                 return account_filter
         if not acl_enabled:
@@ -3727,9 +3728,10 @@ class VikingVectorIndexBackend:
                 ]
             )
 
+        shared_acl_roots = ("viking://resources", "viking://agent")
         shared_acl_filter = And(
             [
-                PathScope("uri", "viking://resources", depth=-1),
+                Or([PathScope("uri", root, depth=-1) for root in shared_acl_roots]),
                 acl_filter(ctx, AclAction.READ),
             ]
         )
@@ -3737,12 +3739,12 @@ class VikingVectorIndexBackend:
             *(
                 PathScope("uri", root, depth=-1)
                 for root in visible_roots(ctx)
-                if not is_acl_uri(root)
+                if root not in shared_acl_roots and not is_acl_uri(root)
             ),
             shared_acl_filter,
         ]
         if ctx.role == Role.ADMIN:
-            access_filters.append(PathScope("uri", "viking://resources", depth=-1))
+            access_filters.extend(PathScope("uri", root, depth=-1) for root in shared_acl_roots)
         return And([account_filter, Or(access_filters)])
 
     async def _acl_enabled(self, ctx: RequestContext) -> bool:
