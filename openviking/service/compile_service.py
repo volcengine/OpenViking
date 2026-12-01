@@ -55,6 +55,7 @@ from openviking_cli.exceptions import (
     UnauthenticatedError,
     UnavailableError,
 )
+from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.open_viking_config import CompileApiConfig
 from openviking_cli.utils.logger import get_logger
 
@@ -164,7 +165,7 @@ class CompileRequest(BaseModel):
     instruction: str | None = None
     args: dict[str, Any] | None = Field(
         default=None,
-        description="Named runs use only owner_user_id; other args are ignored.",
+        description="Ordinary runs accept owner_user_id as the task owner. Named runs use only this argument.",
     )
 
     @property
@@ -191,27 +192,29 @@ class CompileRequest(BaseModel):
             if args is not None:
                 if not isinstance(args, Mapping):
                     raise ValueError("Named Compile args must be a JSON object")
-                if "owner_user_id" in args:
-                    error = validate_user_id(args["owner_user_id"])
-                    if error:
-                        raise ValueError(f"Invalid args.owner_user_id: {error}")
                 data = {**data, "args": {k: args[k] for k in ("owner_user_id",) if k in args}}
-            return data
-        inputs = CompileInputs.model_validate(data)
-        if "owner_user_id" in (inputs.args or {}):
-            raise ValueError("args.owner_user_id requires compile_name")
-        scheduling = {"auto_update", "update_schedule"}.intersection(inputs.args or {})
-        if scheduling:
-            raise ValueError(
-                f"ov compile (POST /api/v1/compile) does not accept scheduling options "
-                f"{', '.join(sorted(scheduling))}. Remove them from args for a one-off run. "
-                "To schedule a new configuration, use 'ov compile create --compile-name <name>' "
-                "or POST /api/v1/compile/create with these options in args. "
-                "For an existing configuration, send them as top-level fields "
-                "to POST /api/v1/compile/config/update. "
-                "See https://docs.openviking.ai/en/api/23-agent-runtime"
-            )
-        return inputs.model_dump(by_alias=True)
+        else:
+            inputs = CompileInputs.model_validate(data)
+            args = inputs.args
+            if inputs.is_memory_mode and "owner_user_id" in (args or {}):
+                raise ValueError("args.owner_user_id requires compile_name")
+            scheduling = {"auto_update", "update_schedule"}.intersection(args or {})
+            if scheduling:
+                raise ValueError(
+                    f"ov compile (POST /api/v1/compile) does not accept scheduling options "
+                    f"{', '.join(sorted(scheduling))}. Remove them from args for a one-off run. "
+                    "To schedule a new configuration, use 'ov compile create --compile-name <name>' "
+                    "or POST /api/v1/compile/create with these options in args. "
+                    "For an existing configuration, send them as top-level fields "
+                    "to POST /api/v1/compile/config/update. "
+                    "See https://docs.openviking.ai/en/api/23-agent-runtime"
+                )
+            data = inputs.model_dump(by_alias=True)
+        if args is not None and "owner_user_id" in args:
+            error = validate_user_id(args["owner_user_id"])
+            if error:
+                raise ValueError(f"Invalid args.owner_user_id: {error}")
+        return data
 
 
 class CompileConfigUpdate(CompileCreateRequest):
@@ -733,21 +736,35 @@ class CompileService:
                 {key: record[key] for key in ("from", "to", "skill", "instruction", "args")}
             )
             submitted, submitted_private = {"compile_name": compile_name}, {}
-            # Omitted and explicit self owners share a retry identity.
-            if owner_user_id != ctx.user.user_id:
-                submitted["args"] = {"owner_user_id": owner_user_id}
         else:
             record = None
             inputs = self._normalize_request_uris(request, ctx)
+            if inputs.args and "owner_user_id" in inputs.args:
+                args = dict(inputs.args)
+                args.pop("owner_user_id")
+                inputs = inputs.model_copy(update={"args": args or None})
             submitted, submitted_private = self._split_payload(inputs)
+
+        # Task storage and retries are owner-scoped. Filesystem admission uses the caller below.
+        task_ctx = ctx
+        task_connection = {**connection, "role": str(ctx.role), "group_ids": list(ctx.group_ids)}
+        if owner_user_id != ctx.user.user_id:
+            task_ctx = RequestContext(
+                user=UserIdentifier(ctx.account_id, owner_user_id), role=Role.USER
+            )
+            task_connection.update(
+                executor_user_id=ctx.user.user_id, task_owner_user_id=owner_user_id
+            )
         if idempotency_key:
+            if task_ctx is not ctx:
+                submitted["executor_user_id"] = ctx.user.user_id
             existing = await self._tasks.recover_submission(
-                self.task_type, submitted, submitted_private, ctx, idempotency_key
+                self.task_type, submitted, submitted_private, task_ctx, idempotency_key
             )
             if existing is not None:
                 if compile_name:
                     await self._require_lifecycle().record_queued(
-                        existing, locked_record=locked_record
+                        existing, locked_record=locked_record, executor_user_id=ctx.user.user_id
                     )
                 return existing
         endpoint = self._endpoint()
@@ -773,7 +790,9 @@ class CompileService:
             )
 
         async def record_created(task: TaskRecord) -> None:
-            await self._require_lifecycle().record_queued(task, locked_record=locked_record)
+            await self._require_lifecycle().record_queued(
+                task, locked_record=locked_record, executor_user_id=ctx.user.user_id
+            )
 
         await self._fs.ensure_compile_target(normalized.to, ctx)
         # Private task state retains the authenticated executor for asynchronous filesystem access.
@@ -782,8 +801,8 @@ class CompileService:
             resource_id=", ".join(normalized.from_),
             payload=payload,
             private_payload=private_payload,
-            connection={**connection, "role": str(ctx.role), "group_ids": list(ctx.group_ids)},
-            ctx=ctx,
+            connection=task_connection,
+            ctx=task_ctx,
             idempotency_key=idempotency_key,
             submission_payload=submitted if idempotency_key else None,
             submission_private_payload=submitted_private
@@ -851,7 +870,9 @@ class CompileService:
                 payload,
                 str(connection.get("account_id") or ""),
                 ov_task_id,
-                user_id=str(connection.get("user_id") or ""),
+                user_id=str(
+                    connection.get("task_owner_user_id") or connection.get("user_id") or ""
+                ),
             )
             if changes is not None:
                 args = {**(args or {}), "changes": changes}

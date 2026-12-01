@@ -145,10 +145,10 @@ async def test_compile_runtime_424_is_non_retryable(service, monkeypatch, body):
             id="server-owned-controls",
         ),
         pytest.param(
-            {**INPUTS, "args": {"owner_user_id": "alice"}},
+            {"to": "viking://~/memories", "skill": "memory", "args": {"owner_user_id": "alice"}},
             {(): "value_error"},
             "args.owner_user_id requires compile_name",
-            id="owner-without-name",
+            id="memory-owner",
         ),
     ],
 )
@@ -168,9 +168,10 @@ def test_named_execution_guides_mixed_requests_before_validating_inputs():
 
 
 @pytest.mark.parametrize("owner", [None, "", "../alice", 1])
-def test_named_execution_rejects_invalid_owner(owner):
+@pytest.mark.parametrize("payload", [INPUTS, {"compile_name": "wiki"}])
+def test_execution_rejects_invalid_owner(owner, payload):
     with pytest.raises(ValidationError, match="args.owner_user_id"):
-        CompileRequest.model_validate({"compile_name": "wiki", "args": {"owner_user_id": owner}})
+        CompileRequest.model_validate({**payload, "args": {"owner_user_id": owner}})
 
 
 @pytest.mark.parametrize("owner", [{}, {"owner_user_id": "alice"}])
@@ -450,69 +451,83 @@ async def test_same_name_configuration_and_runs_are_user_scoped(service, app, cl
     assert (await service.compile.get_config(name, other))["instruction"] == "updated"
 
 
-async def test_delegated_execution_owner_actor_and_retries(service, app, client, monkeypatch):
+@pytest.mark.parametrize("saved", [False, True])
+async def test_delegated_execution_owner_actor_and_retries(
+    service, app, client, monkeypatch, saved
+):
     ctx, runtime = await prepare(service, app, monkeypatch)
     actor = RequestContext(
-        user=UserIdentifier(ctx.account_id, "executor"), role=Role.USER, api_key="executor-key"
+        user=UserIdentifier(ctx.account_id, "executor"), role=Role.GLOBAL, api_key="global-key"
     )
     app.dependency_overrides[get_request_context] = lambda: actor
-    store = service.compile.lifecycle.store
     name = SAVED_INPUTS["compile_name"]
-    for owner in ("alice", "bob", "executor"):
-        created = await client.post(
-            "/api/v1/compile/create",
-            json={
-                **SAVED_INPUTS,
-                "instruction": owner,
-                "args": {"owner_user_id": owner, "model_name": "saved"},
-            },
-        )
-        assert created.status_code == 200, created.text
-    payload = {"compile_name": name, "args": {"owner_user_id": "alice"}}
+    if saved:
+        for user in ("alice", "bob", "executor"):
+            created = await client.post(
+                "/api/v1/compile/create",
+                json={**SAVED_INPUTS, "instruction": user, "args": {"owner_user_id": user}},
+            )
+            assert created.status_code == 200, created.text
+    inputs = {"compile_name": name} if saved else INPUTS
+    payload = {**inputs, "args": {"owner_user_id": "alice"}}
+    runtime.create = AsyncMock(wraps=runtime.create)
+    commit = AsyncMock(wraps=service.viking_fs.commit)
+    monkeypatch.setattr(service.viking_fs, "commit", commit)
     headers = {"Idempotency-Key": "compile-delegated-owner"}
-    response = await client.post(
-        "/api/v1/compile",
-        json={**payload, "args": {**payload["args"], "model_name": "ignored", "auto_update": True}},
-        headers=headers,
-    )
+
+    response = await client.post("/api/v1/compile", json=payload, headers=headers)
     assert response.status_code == 202, response.text
     task_id = response.json()["result"]["task_id"]
-    await service.compile._tasks.execute(task_id, account_id=ctx.account_id, user_id="executor")
-    run = await store.get_run(ctx.account_id, "alice", name, task_id)
-    assert run["status"] == "completed", run["error"]
-    assert run["actor"] == "executor" and run["params"]["instruction"] == "alice"
-    owner = RequestContext(user=UserIdentifier(ctx.account_id, "alice"), role=Role.USER)
-    assert await service.compile.get_run(name, task_id, owner) == run
-    assert (await service.compile.list_runs(name, owner, limit=20, cursor=None))["runs"] == [run]
-    assert await service.compile.lifecycle.get_run(ctx.account_id, "bob", name, task_id) is None
-    assert (
-        await service.compile.lifecycle.get_run(ctx.account_id, "executor", name, task_id) is None
-    )
-    assert runtime.calls[0]["args"]["model_name"] == "saved"
+    task_path = f"/api/v1/tasks/{task_id}"
+    # The task is owner-scoped: the executor cannot see it.
+    assert (await client.get(task_path)).status_code == 404
+
+    # Execution keeps the executor identity for runtime and filesystem access.
+    await service.compile._tasks.execute(task_id, account_id=ctx.account_id, user_id="alice")
     assert "owner_user_id" not in runtime.calls[0]["args"]
+    connection = runtime.create.await_args.kwargs["connection"]
+    assert (connection["user_id"], connection["api_key"]) == ("executor", "global-key")
+    filesystem_ctx = commit.await_args.kwargs["ctx"]
+    assert (filesystem_ctx.user, filesystem_ctx.role) == (actor.user, actor.role)
+
+    owner = RequestContext(user=UserIdentifier(ctx.account_id, "alice"), role=Role.USER)
+    app.dependency_overrides[get_request_context] = lambda: owner
+    status = await client.get(task_path)
+    assert status.status_code == 200 and status.json()["result"]["status"] == "completed"
+    submission = await client.get(f"/api/v1/compile/submissions/{headers['Idempotency-Key']}")
+    assert submission.json()["result"]["task_id"] == task_id
+    if saved:
+        run = await service.compile.lifecycle.store.get_run(
+            ctx.account_id, "alice", name, task_id
+        )
+        assert (run["actor"], run["params"]["instruction"]) == ("executor", "alice")
+
+    # Retries are owner-scoped: same owner replays, another owner gets a new task.
+    app.dependency_overrides[get_request_context] = lambda: actor
     repeated = await client.post("/api/v1/compile", json=payload, headers=headers)
-    assert repeated.status_code == 202, repeated.text
     assert repeated.json()["result"]["task_id"] == task_id
-    conflict = await client.post(
+    other = await client.post(
         "/api/v1/compile",
-        json={"compile_name": name, "args": {"owner_user_id": "bob"}},
+        json={**inputs, "args": {"owner_user_id": "bob"}},
         headers=headers,
     )
-    assert conflict.status_code == 409, conflict.text
+    assert other.status_code == 202 and other.json()["result"]["task_id"] != task_id
 
+    # Omitted and explicit self owners share one retry identity.
     own_ids = set()
     for args in ({}, {"owner_user_id": "executor"}):
         response = await client.post(
             "/api/v1/compile",
-            json={"compile_name": name, "args": args},
+            json={**inputs, "args": args},
             headers={"Idempotency-Key": "compile-default-owner"},
         )
         assert response.status_code == 202, response.text
         own_ids.add(response.json()["result"]["task_id"])
     assert len(own_ids) == 1 and task_id not in own_ids
+
     foreign = RequestContext(user=UserIdentifier("another-account", "executor"), role=Role.USER)
     app.dependency_overrides[get_request_context] = lambda: foreign
-    assert (await client.post("/api/v1/compile", json=payload)).status_code == 404
+    assert (await client.get(task_path)).status_code == 404
 
 
 async def test_case_distinct_names_paginate(service, app, client, monkeypatch):

@@ -759,11 +759,17 @@ def _params(request: Mapping[str, Any]) -> dict:
     }
 
 
-def new_run(task: Any) -> dict:
+def _executor_user_id(task: Any) -> str:
+    """Read the filesystem executor saved in the private connection for an assigned task."""
+    connection = (task.auth or {}).get("openviking_connection") or {}
+    return connection.get("executor_user_id") or task.user_id
+
+
+def new_run(task: Any, executor_user_id: str | None = None) -> dict:
     """Freeze public inputs and execution identity; private checkpoints stay on the Task."""
     return {
         "task_id": task.task_id,
-        "actor": task.user_id,
+        "actor": executor_user_id or _executor_user_id(task),
         "status": "queued",
         "created_at": task.created_at,
         "started_at": None,
@@ -971,9 +977,14 @@ class CompileLifecycle:
                         or finished >= cutoff
                     ):
                         continue
-                    task = await get_task_tracker().get_durable_task(
-                        scope[3], account_id=scope[0], user_id=run["actor"]
+                    tracker = get_task_tracker()
+                    task = await tracker.get_durable_task(
+                        scope[3], account_id=scope[0], user_id=scope[1]
                     )
+                    if task is None and run["actor"] != scope[1]:
+                        task = await tracker.get_durable_task(
+                            scope[3], account_id=scope[0], user_id=run["actor"]
+                        )
                     if task is not None and task.task_type == "compile" and not task.is_terminal():
                         continue
                     if await self._store.delete_run(
@@ -991,13 +1002,14 @@ class CompileLifecycle:
         so authorization cannot silently reuse stale group membership.
         """
         connection = (task.auth or {}).get("openviking_connection") or {}
+        user_id = _executor_user_id(task)
         groups = (
-            await self.resolve_groups(task.account_id, task.user_id)
+            await self.resolve_groups(task.account_id, user_id)
             if self.resolve_groups is not None
             else connection.get("group_ids", ())
         )
         return RequestContext(
-            user=UserIdentifier(account_id=task.account_id, user_id=task.user_id),
+            user=UserIdentifier(account_id=task.account_id, user_id=user_id),
             role=Role.parse(connection.get("role", Role.USER)),
             group_ids=tuple(groups),
             bypass_acl=False,
@@ -1109,8 +1121,10 @@ class CompileLifecycle:
                 },
             )
 
-    async def record_queued(self, task: Any, locked_record: Optional[dict] = None) -> None:
-        """Record acceptance idempotently before dispatch, marking the first run as initial."""
+    async def record_queued(
+        self, task: Any, locked_record: Optional[dict] = None, executor_user_id: str | None = None
+    ) -> None:
+        """Record acceptance; pass the executor explicitly when the Task has no private auth."""
         compile_name = self._compile_name(task)
         if not compile_name:
             return
@@ -1118,11 +1132,13 @@ class CompileLifecycle:
             async with self.edit_config(
                 task.account_id, self._owner_user_id(task), compile_name
             ) as record:
-                await self._ensure_queued_run(task, compile_name, record)
+                await self._ensure_queued_run(task, compile_name, record, executor_user_id)
             return
-        await self._ensure_queued_run(task, compile_name, locked_record)
+        await self._ensure_queued_run(task, compile_name, locked_record, executor_user_id)
 
-    async def _ensure_queued_run(self, task: Any, compile_name: str, locked_record: dict) -> dict:
+    async def _ensure_queued_run(
+        self, task: Any, compile_name: str, locked_record: dict, executor_user_id: str | None = None
+    ) -> dict:
         """Return the persisted run, repairing missing registration under the caller's config lock."""
         run = await self.get_run(
             task.account_id, self._owner_user_id(task), compile_name, task.task_id
@@ -1139,7 +1155,7 @@ class CompileLifecycle:
             if initial is not None:
                 locked_record["last_run_time"] = initial["created_at"]
         if run is None:
-            run = new_run(task)
+            run = new_run(task, executor_user_id)
             if locked_record["last_run_time"] is None:
                 run["meta"]["trigger"] = "initial"
             if not await self._store.create_run(
