@@ -1,0 +1,267 @@
+/* ── 计数行与模式切换 ─────────────────────────────────────────────── */
+
+/* 计数行比结果行再缩进 12，与行内文字左对齐（行自身左右各留 12）。 */
+.ov-file-browser-search__summary {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding-left: 12px;
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.ov-file-browser-search__mode-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border: 0.5px solid var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
+  border-radius: 4px;
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.ov-file-browser-search__switch {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+  font: inherit;
+  font-size: 13px;
+  line-height: 22px;
+  cursor: pointer;
+}
+
+.ov-file-browser-search__switch:hover {
+  text-decoration: underline;
+}
+
+.ov-file-browser-search__switch:focus-visible {
+  outline: 2px solid var(--ov-ui-color-focus, var(--ov-ui-focus-default));
+  outline-offset: 2px;
+}
+
+/* ── 模式下拉 ─────────────────────────────────────────────────────── */
+
+/*
+ * 浮层由 `Popover` 渲染到 `document.body` 并用视口坐标定位，因此这里不能再给
+ * 绝对定位——那会把 `Popover` 写好的 `top`/`left` 顶掉。只把外观改成设计稿的
+ * Popover：0.5 描边、6 圆角、4 内边距、卡片悬浮投影；宽度 259 由内容决定，
+ * 窄屏时 `max-width` 收住。
+ *
+ * The surface is rendered by `Popover` into `document.body` with viewport
+ * coordinates, so this must not set absolute positioning — that would override the
+ * `top`/`left` the popover writes. It only re-skins the surface to the design's
+ * popover: a 0.5px border, 6px radius, 4px padding and the card shadow. The 259px
+ * width comes from the content; `max-width` caps it on narrow viewports.
+ */
+.ov-dropdown.ov-popover.ov-select__popover.ov-file-browser-search__menu {
+  /* 菜单从弹窗里弹出，必须压在弹窗之上：`Popover` 默认 1000，弹窗是 1001，
+     不改这一条时菜单会渲染在弹窗背后。 */
+  z-index: calc(var(--ov-ui-modal-z-index, 1001) + 1);
+  width: 259px;
+  max-width: min(259px, calc(100vw - 16px));
+  padding: 4px;
+  border: 0.5px solid var(--ov-ui-color-border-3, var(--ov-ui-border-3-default));
+  border-radius: 6px;
+  box-shadow: var(--ov-ui-tour-shadow-default);
+}
+
+.ov-file-browser-search__menu {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-sizing: border-box;
+}
+
+.ov-file-browser-search__menu .ov-file-browser-search__menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 4px 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ov-file-browser-search__menu .ov-file-browser-search__menu-item:hover,
+.ov-file-browser-search__menu .ov-file-browser-search__menu-item:focus-visible {
+  background: var(--ov-ui-color-bg-3, var(--ov-ui-file-search-active-default));
+}
+
+.ov-file-browser-search__menu
+  .ov-file-browser-search__menu-item[aria-selected='true'] {
+  background: var(--ov-ui-color-bg-3, var(--ov-ui-file-search-active-default));
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+}
+
+.ov-file-browser-search__menu
+  .ov-file-browser-search__menu-item[aria-selected='true']
+  .ov-file-browser-search__menu-name {
+  font-weight: 500;
+}
+
+.ov-file-browser-search__menu .ov-select__check {
+  width: 16px;
+  height: 16px;
+  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+}
+
+.ov-file-browser-search__menu .ov-file-browser-search__menu-item:focus-visible {
+  outline: 2px solid var(--ov-ui-color-focus, var(--ov-ui-focus-default));
+  outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+  .ov-file-browser-search__menu
+    .ov-file-browser-search__menu-item:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+.ov-file-browser-search__menu-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ov-file-browser-search__menu-name {
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.ov-file-browser-search__menu-hint {
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+  font-size: 12px;
+  line-height: 20px;
+}
+
+/* ── 结果行 ───────────────────────────────────────────────────────── */
+
+.ov-file-browser-search__list {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.ov-file-browser-search__item {
+  margin: 0;
+}
+
+/* 整行是按钮：图标、名称与 URI、摘要三段。分隔线落在行内，左右各留 12。 */
+.ov-file-browser-search__result {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: 20px 12px;
+  border: 0;
+  border-bottom: 1px solid
+    var(--ov-ui-color-border-1, var(--ov-ui-border-1-default));
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ov-file-browser-search__result:hover,
+.ov-file-browser-search__result[aria-selected='true'],
+.ov-file-browser-search__result:focus-visible {
+  border-bottom-color: transparent;
+  background: var(--ov-ui-color-bg-3, var(--ov-ui-file-search-active-default));
+  outline: none;
+}
+
+.ov-file-browser-search__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0.5px solid var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
+  border-radius: 6px;
+  background: var(--ov-ui-color-bg-4, var(--ov-ui-bg-4-default));
+}
+
+.ov-file-browser-search__icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+.ov-file-browser-search__body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ov-file-browser-search__line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ov-file-browser-search__name {
+  overflow: hidden;
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+  font-size: 14px;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 悬停或选中的行把名称加重一档，与设计稿的列表行一致。 */
+.ov-file-browser-search__result:hover .ov-file-browser-search__name,
+.ov-file-browser-search__result[aria-selected='true']
+  .ov-file-browser-search__name {
+  font-weight: 500;
+}
+
+.ov-file-browser-search__name mark {
+  background: transparent;
+  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+}
+
+.ov-file-browser-search__uri {
+  flex: none;
+  overflow: hidden;
+  max-width: 50%;
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+  font-size: 12px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ov-file-browser-search__abstract {
+  overflow: hidden;
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+  font-size: 13px;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

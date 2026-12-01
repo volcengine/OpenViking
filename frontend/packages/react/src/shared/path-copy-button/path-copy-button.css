@@ -1,0 +1,118 @@
+.ov-path-copy-button {
+  appearance: none;
+  display: inline-flex;
+  flex: none;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+  cursor: pointer;
+}
+
+.ov-path-copy-button:hover:not(:disabled),
+.ov-path-copy-button[data-copied] {
+  background: var(--ov-ui-color-bg-4, var(--ov-ui-plain-button-hover-default));
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+}
+
+.ov-path-copy-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.ov-path-copy-button:focus-visible {
+  outline: 2px solid var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+  outline-offset: 2px;
+}
+
+.ov-copy-button-label {
+  display: inline-grid;
+}
+
+.ov-copy-button-label > span,
+.ov-copy-button-label::before,
+.ov-copy-button-label::after {
+  grid-area: 1 / 1;
+}
+
+.ov-copy-button-label::before,
+.ov-copy-button-label::after {
+  visibility: hidden;
+}
+
+.ov-copy-button-label::before {
+  content: attr(data-idle-label);
+}
+
+.ov-copy-button-label::after {
+  content: attr(data-success-label);
+}
+
+.ov-path-copy-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ov-popover.ov-path-copy-popover {
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.ov-path-copy-popover__text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  overflow: clip;
+  text-align: center;
+  transition: inline-size 140ms ease-out;
+}
+
+.ov-path-copy-popover__text > span {
+  inline-size: max-content;
+  max-inline-size: calc(100vw - 50px);
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ov-path-copy-popover__text {
+    transition: none;
+  }
+}
+
+.ov-path-copy-popover::after {
+  position: absolute;
+  left: calc(var(--ov-ui-path-copy-arrow-x, 50%) - 4px);
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--ov-ui-popover-border);
+  background: var(--ov-ui-popover-bg);
+  content: '';
+}
+
+.ov-path-copy-popover[data-placement='top']::after {
+  bottom: -5px;
+  border-top: 0;
+  border-left: 0;
+  transform: rotate(45deg);
+}
+
+.ov-path-copy-popover[data-placement='bottom']::after {
+  top: -5px;
+  border-right: 0;
+  border-bottom: 0;
+  transform: rotate(45deg);
+}
