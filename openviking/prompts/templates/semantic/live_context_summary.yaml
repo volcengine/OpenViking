@@ -51,7 +51,7 @@ template: |
 
   Output requirements:
   - Output a single plain-text sentence in this exact order: title, tool_uri, args, desc. Introduce the title with "Live context node" rather than a title label. Use commas to connect the fields, not vertical bars. Do not repeat the file name.
-  - Use this format: Live context: <title>,tool_uri:<tool_uri>,args:<compact JSON>,desc:<short description>. Translate "Live context node" into {{ output_language }} while keeping the field labels tool_uri, args, and desc unchanged.
+  - Use this format: Live context:<title>,tool_uri:<tool_uri>,args:<compact JSON>,desc:<short description>. Translate "Live context node" into {{ output_language }} while keeping the field labels tool_uri, args, and desc unchanged.
   - Preserve the title and exact Tool reference as supplied, including a short <server>/<tool>.json reference. Do not expand it into a full URI. Render arguments as compact JSON, preserving every argument name and value, including an empty object.
   - Summarize only the description in {{ output_language }} and place it last, so directory-listing truncation preserves the preceding fields first.
   - If the supplied description is empty, whitespace-only, or a placeholder such as "No description provided", omit the entire desc field and its preceding comma. Do not generate fallback text or infer a description from other fields.

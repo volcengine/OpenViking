@@ -11,20 +11,9 @@ import hashlib
 import time
 from collections.abc import Coroutine, Hashable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from functools import partial
-from typing import (
-    TYPE_CHECKING,
-    Any,
-    AsyncIterator,
-    Awaitable,
-    Callable,
-    Dict,
-    List,
-    Literal,
-    Optional,
-    Sequence,
-)
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Literal, Optional, Sequence
 
 from openviking.concurrency import bounded_map
 from openviking.core.context import ContextLevel
@@ -144,25 +133,6 @@ def _visible_grep_content(content: str, uri: str) -> str:
 if TYPE_CHECKING:
     from openviking.resource.watch_manager import WatchManager
     from openviking.storage import VikingDBManager
-    from openviking.storage.live_context_mount_store import LiveContextMountStore
-
-
-@dataclass(slots=True)
-class FileRemoval:
-    """One deletion in an active FSService.removal scope."""
-
-    service: "FSService"
-    uri: str
-    ctx: RequestContext
-    recursive: bool
-    _active: bool = field(default=True, init=False, repr=False)
-    _executed: bool = field(default=False, init=False, repr=False)
-
-    async def execute(self, *, wait: bool = False) -> Optional[Dict[str, Any]]:
-        if not self._active or self._executed:
-            raise RuntimeError("File removal must execute once within its removal scope")
-        self._executed = True
-        return await self.service._execute_removal(self.uri, self.ctx, self.recursive, wait)
 
 
 class FSService:
@@ -175,7 +145,6 @@ class FSService:
         privacy_config_service: Optional[UserPrivacyConfigService] = None,
         privacy_sanitizer: Optional[PrivacySanitizer] = None,
         watch_manager: Optional["WatchManager"] = None,
-        live_context_mount_store: Optional["LiveContextMountStore"] = None,
     ):
         self._viking_fs = viking_fs
         self._vikingdb = vikingdb
@@ -184,7 +153,6 @@ class FSService:
             PrivacySanitizer(privacy_config_service) if privacy_config_service is not None else None
         )
         self._watch_manager = watch_manager
-        self._live_context_mount_store = live_context_mount_store
 
     def set_dependencies(
         self,
@@ -193,7 +161,6 @@ class FSService:
         privacy_config_service: Optional[UserPrivacyConfigService] = None,
         privacy_sanitizer: Optional[PrivacySanitizer] = None,
         watch_manager: Optional["WatchManager"] = None,
-        live_context_mount_store: Optional["LiveContextMountStore"] = None,
     ) -> None:
         """Set service dependencies (for deferred initialization)."""
         self._viking_fs = viking_fs
@@ -203,7 +170,6 @@ class FSService:
             PrivacySanitizer(privacy_config_service) if privacy_config_service is not None else None
         )
         self._watch_manager = watch_manager
-        self._live_context_mount_store = live_context_mount_store
 
     def _ensure_initialized(self) -> VikingFS:
         """Ensure VikingFS is initialized."""
@@ -467,7 +433,7 @@ class FSService:
             simple: Return only relative path list
             output: str = "original" or "agent"
             abs_limit: Maximum returned abstract length
-            include_abstract: Include file and directory abstracts; defaults to the output format
+            include_abstract: Include directory L0 abstracts; defaults to the output format
             include_overview: Include directory L1 overviews
             overview_limit: Maximum returned overview length
             show_all_hidden: bool = False (list all hidden files, like -a)
@@ -720,28 +686,11 @@ class FSService:
         recursive: bool = False,
         wait: bool = False,
     ) -> Optional[Dict[str, Any]]:
-        async with self.removal(uri, ctx, recursive=recursive) as removal:
-            return await removal.execute(wait=wait)
-
-    @asynccontextmanager
-    async def removal(
-        self, uri: str, ctx: RequestContext, *, recursive: bool = False
-    ) -> AsyncIterator[FileRemoval]:
-        """Keep deletion preconditions and execution in one metadata critical section."""
-        async with self._live_context_mount_lock(ctx):
-            await self.ensure_remove_access(uri, ctx)
-            removal = FileRemoval(self, uri, ctx, recursive)
-            try:
-                yield removal
-            finally:
-                removal._active = False
-
-    async def _execute_removal(
-        self, uri: str, ctx: RequestContext, recursive: bool, wait: bool
-    ) -> Optional[Dict[str, Any]]:
         async def execute() -> Optional[Dict[str, Any]]:
-            return await self._finish_transfer_after_caller_cancel(
-                self._rm_content(uri, ctx, recursive=recursive), operation="remove"
+            return await self._rm(
+                uri,
+                ctx,
+                recursive=recursive,
             )
 
         result, _task_id = await run_tracked_operation(
@@ -760,40 +709,13 @@ class FSService:
         ctx: RequestContext,
         recursive: bool = False,
     ) -> Optional[Dict[str, Any]]:
-        """Serialize content deletion and live context mount cleanup."""
-        async with self.removal(uri, ctx, recursive=recursive):
-            return await self._finish_transfer_after_caller_cancel(
-                self._rm_content(uri, ctx, recursive=recursive), operation="remove"
-            )
-
-    async def _rm_content(
-        self,
-        uri: str,
-        ctx: RequestContext,
-        *,
-        recursive: bool,
-    ) -> Optional[Dict[str, Any]]:
         """Remove content and refresh derived data without changing Compile metadata."""
         viking_fs = self._ensure_initialized()
+        await viking_fs._ensure_access(uri, ctx, action=AclAction.MANAGE)
         delete_ctx = replace(ctx, bypass_acl=True)
         namespace_policy = namespace_policy_for_uri(uri)
         if namespace_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY:
-            if self._live_context_mount_store is not None:
-                async with self._hold_watch_scope(
-                    [self._tree_lock_request(uri, ctx)], [uri], ctx
-                ) as watch_lease:
-                    result = await viking_fs.rm(
-                        uri,
-                        recursive=recursive,
-                        ctx=delete_ctx,
-                        no_vector=True,
-                        lease_ref=watch_lease,
-                    )
-                    await self._live_context_mount_store.remove(uri, ctx, recursive=recursive)
-            else:
-                result = await viking_fs.rm(
-                    uri, recursive=recursive, ctx=delete_ctx, no_vector=True
-                )
+            result = await viking_fs.rm(uri, recursive=recursive, ctx=delete_ctx, no_vector=True)
             if isinstance(result, dict):
                 result["semantic_status"] = "skipped"
                 result["vector_status"] = "skipped"
@@ -809,15 +731,11 @@ class FSService:
                 result = await viking_fs.rm(
                     uri, recursive=recursive, ctx=delete_ctx, lease_ref=watch_lease
                 )
-                if self._live_context_mount_store is not None:
-                    await self._live_context_mount_store.remove(uri, ctx, recursive=recursive)
                 await self._sync_watch_after_rm(
                     uri, account_id=ctx.account_id, context_type=context_type
                 )
         else:
             result = await viking_fs.rm(uri, recursive=recursive, ctx=delete_ctx)
-            if self._live_context_mount_store is not None:
-                await self._live_context_mount_store.remove(uri, ctx, recursive=recursive)
             await self._sync_watch_after_rm(
                 uri, account_id=ctx.account_id, context_type=context_type
             )
@@ -963,26 +881,16 @@ class FSService:
         source_indexed = source_policy.processing_mode is NamespaceProcessingMode.INDEXED
         target_indexed = target_policy.processing_mode is NamespaceProcessingMode.INDEXED
 
-        async with self._live_context_mount_lock(ctx):
-            async with self._transfer_scope(from_uri, to_uri, ctx, recursive=recursive) as lease:
-                live_context_mounts = (
-                    await self._live_context_mount_store.prepare_transfer(
-                        from_uri, to_uri, ctx, recursive=recursive
-                    )
-                    if self._live_context_mount_store is not None
-                    else None
+        async with self._transfer_scope(from_uri, to_uri, ctx, recursive=recursive) as lease:
+            options: Dict[str, Any] = {"lease_ref": lease}
+            if not (source_indexed and target_indexed):
+                options.update(
+                    maintain_vectors=False,
+                    copy_semantic_sidecars=False,
                 )
-                options: Dict[str, Any] = {"lease_ref": lease}
-                if not (source_indexed and target_indexed):
-                    options.update(
-                        maintain_vectors=False,
-                        copy_semantic_sidecars=False,
-                    )
-                transfer_result = await viking_fs.cp(
-                    from_uri, to_uri, recursive=recursive, ctx=ctx, **options
-                )
-                if self._live_context_mount_store is not None and live_context_mounts is not None:
-                    await self._live_context_mount_store.apply_transfer(live_context_mounts, ctx)
+            transfer_result = await viking_fs.cp(
+                from_uri, to_uri, recursive=recursive, ctx=ctx, **options
+            )
 
         result = dict(transfer_result or {})
         result.setdefault("from", from_uri)
@@ -1086,15 +994,8 @@ class FSService:
         else:
             vector_mode = "none"
 
-        async with self._live_context_mount_lock(ctx):
+        async def move() -> None:
             async with self._transfer_scope(from_uri, to_uri, ctx, move=True) as lease:
-                live_context_mounts = (
-                    await self._live_context_mount_store.prepare_transfer(
-                        from_uri, to_uri, ctx, recursive=True, move=True
-                    )
-                    if self._live_context_mount_store is not None
-                    else None
-                )
                 watch_move_result = None
                 if use_watch_transaction:
                     watch_move_result = await watch_manager.move(
@@ -1145,8 +1046,8 @@ class FSService:
                         )
                         raise rollback_error from move_error
                     raise
-                if self._live_context_mount_store is not None and live_context_mounts is not None:
-                    await self._live_context_mount_store.apply_transfer(live_context_mounts, ctx)
+
+        await move()
         rebuild_target = not source_indexed and target_indexed
         if rebuild_target:
             await self._refresh_move_parents(
@@ -1181,15 +1082,6 @@ class FSService:
                     )
         else:
             await self._refresh_move_parents(from_uri=from_uri, to_uri=to_uri, ctx=ctx)
-
-    @asynccontextmanager
-    async def _live_context_mount_lock(self, ctx: RequestContext) -> AsyncIterator[None]:
-        """Acquire the account mount lock before acquiring filesystem path locks."""
-        if self._live_context_mount_store is None:
-            yield
-        else:
-            async with self._live_context_mount_store.lock(ctx):
-                yield
 
     @asynccontextmanager
     async def _transfer_scope(

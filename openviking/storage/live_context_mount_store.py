@@ -66,6 +66,7 @@ class LiveContextMountTransferPlan:
     target_uri: str
     removed_uris: tuple[str, ...]
     mounts: tuple[LiveContextMountRecord, ...]
+    original_mounts: tuple[LiveContextMountRecord, ...]
 
 
 class LiveContextMountStore:
@@ -252,8 +253,12 @@ class LiveContextMountStore:
                     removed_uris.append(node_uri)
             elif await self._fs().exists(from_uri + node_uri[len(to_uri) :], ctx=ctx):
                 removed_uris.append(node_uri)
+        affected_uris = set(removed_uris) | {record.node_uri for record in mounts}
+        original_mounts = tuple(
+            LiveContextMountRecord(**dict(row)) for row in rows if row["node_uri"] in affected_uris
+        )
         return LiveContextMountTransferPlan(
-            ctx.account_id, to_uri, tuple(removed_uris), tuple(mounts)
+            ctx.account_id, to_uri, tuple(removed_uris), tuple(mounts), original_mounts
         )
 
     async def apply_transfer(self, plan: LiveContextMountTransferPlan, ctx: RequestContext) -> None:
@@ -268,4 +273,23 @@ class LiveContextMountStore:
                     [(uri,) for uri in plan.removed_uris],
                 )
                 connection.executemany(_UPSERT, [astuple(record) for record in plan.mounts])
+                await self._persist(connection, ctx)
+
+    async def rollback_transfer(
+        self, plan: LiveContextMountTransferPlan, ctx: RequestContext
+    ) -> None:
+        """Restore affected records while the caller still holds the transfer locks."""
+        if plan.account_id != ctx.account_id:
+            raise InvalidArgumentError("Mount transfer plan belongs to a different account")
+        if not plan.mounts and not plan.removed_uris:
+            return
+        async with self._after_content_change(plan.target_uri):
+            async with self._database(ctx) as connection:
+                connection.executemany(
+                    "DELETE FROM live_context_nodes WHERE node_uri = ?",
+                    [(record.node_uri,) for record in plan.mounts],
+                )
+                connection.executemany(
+                    _UPSERT, [astuple(record) for record in plan.original_mounts]
+                )
                 await self._persist(connection, ctx)
