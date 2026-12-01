@@ -242,12 +242,12 @@ class TestJinaDenseEmbedder:
             api_key="test-api-key",
         )
 
-        with pytest.raises(ModelError, match="Jina API error") as raised:
+        with pytest.raises(ModelError, match="Test API error") as raised:
             embedder.embed("Hello world")
 
         assert raised.value.kind is ModelErrorKind.UNKNOWN
         assert raised.value.provider == "jina"
-        assert raised.value.__cause__.__cause__ is error
+        assert raised.value.__cause__ is error
 
     def test_build_extra_body_none(self):
         """Test _build_extra_body returns None when no params set"""
