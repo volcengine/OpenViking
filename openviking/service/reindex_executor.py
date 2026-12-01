@@ -42,7 +42,7 @@ from openviking.storage.abstract_overview import (
     body_for_preview,
     embedding_text_for_body,
 )
-from openviking.storage.errors import LockError
+from openviking.storage.errors import LockAcquisitionError, LockError
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.embedding_msg_converter import EmbeddingMsgConverter
@@ -228,42 +228,43 @@ class ReindexExecutor:
         )
 
         tracker = get_task_tracker()
-        task = await tracker.create_if_no_running(
-            REINDEX_TASK_TYPE,
-            uri,
-            account_id=ctx.account_id,
-            user_id=ctx.user.user_id,
-            **({"task_id": task_id} if task_id is not None else {}),
-        )
-        if task is None:
-            raise OpenVikingError(
-                f"URI {uri} already has a reindex in progress",
-                code="CONFLICT",
-                details={"uri": uri},
-            )
 
-        if task_id is not None and task.error == REINDEX_ENQUEUE_ERROR:
-            raise OpenVikingError(REINDEX_ENQUEUE_ERROR, code="UNAVAILABLE")
-        if task_id is not None and (
-            task.stage == "queued"
-            or task.status != "pending"
-            or await tracker.has_work(
-                task.task_id, account_id=ctx.account_id, user_id=ctx.user.user_id
+        async def replay_result(record):
+            if record.task_type != REINDEX_TASK_TYPE or record.resource_id != uri:
+                raise ValueError("Task ID belongs to another operation")
+            if record.error == REINDEX_ENQUEUE_ERROR:
+                raise OpenVikingError(REINDEX_ENQUEUE_ERROR, code="UNAVAILABLE")
+            if (
+                record.stage == "queued"
+                or record.status != "pending"
+                or await tracker.has_work(
+                    record.task_id, account_id=ctx.account_id, user_id=ctx.user.user_id
+                )
+            ):
+                return {
+                    "task_id": record.task_id,
+                    "status": "accepted",
+                    "uri": uri,
+                    "object_type": object_type,
+                    "mode": mode,
+                }
+            return None
+
+        if task_id is not None:
+            existing = await tracker.get(
+                task_id, account_id=ctx.account_id, user_id=ctx.user.user_id
             )
-        ):
-            return {
-                "task_id": task.task_id,
-                "status": "accepted",
-                "uri": uri,
-                "object_type": object_type,
-                "mode": mode,
-            }
+            if existing is not None:
+                replay = await replay_result(existing)
+                if replay is not None:
+                    return replay
 
         from openviking.storage.queuefs import get_queue_manager
         from openviking.storage.queuefs.reindex_msg import ReindexMsg
 
         service = None
         lock_guard = None
+        task = None
         enqueued = False
         try:
             service = get_service()
@@ -274,8 +275,31 @@ class ReindexExecutor:
                 if stat.get("isDir", stat.get("is_dir"))
                 else service.viking_fs._async_agfs.pathlock_acquire_exact
             )
-            lease = await acquire(path)
+            try:
+                lease = await acquire(path)
+            except LockAcquisitionError as exc:
+                if not exc.conflicting_owner:
+                    raise
+                raise OpenVikingError(
+                    f"URI {uri} already has a conflicting operation in progress",
+                    code="CONFLICT",
+                    details={"uri": uri},
+                ) from exc
             lock_guard = PathLockGuard(service.viking_fs._async_agfs, lease)
+            # Path ownership covers admission and queued work; avoid listing task history.
+            created = await tracker.create(
+                REINDEX_TASK_TYPE,
+                uri,
+                account_id=ctx.account_id,
+                user_id=ctx.user.user_id,
+                **({"task_id": task_id} if task_id is not None else {}),
+            )
+            if task_id is not None:
+                replay = await replay_result(created)
+                if replay is not None:
+                    await lock_guard.close()
+                    return replay
+            task = created
             handoff = await lock_guard.to_handoff()
             msg = ReindexMsg(
                 task_id=task.task_id,
@@ -314,8 +338,12 @@ class ReindexExecutor:
         except BaseException:
             if lock_guard is not None:
                 await lock_guard.close()
-            if not enqueued and not await tracker.has_work(
-                task.task_id, account_id=ctx.account_id, user_id=ctx.user.user_id
+            if (
+                task is not None
+                and not enqueued
+                and not await tracker.has_work(
+                    task.task_id, account_id=ctx.account_id, user_id=ctx.user.user_id
+                )
             ):
                 await tracker.fail(
                     task.task_id,
@@ -766,10 +794,7 @@ class ReindexExecutor:
 
         for record in inventory.values():
             root, depth = scope_root(record)
-            if (
-                root
-                and (depth > 1 or int(record.get("level", -1)) in {0, 1})
-            ):
+            if root and (depth > 1 or int(record.get("level", -1)) in {0, 1}):
                 directory_roots.add(root)
         groups: dict[str, dict[str, Mapping[str, Any]]] = {}
         root_inventory = {}
