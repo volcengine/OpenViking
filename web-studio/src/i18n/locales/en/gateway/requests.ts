@@ -60,7 +60,6 @@ const requests = {
     reasons: {
       upstream_unreachable: 'Connection failed',
       upstream_disconnected: 'Connection closed',
-      upstream_error: 'Upstream error',
     },
   },
   details: {

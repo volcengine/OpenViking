@@ -57,7 +57,6 @@ const requests = {
     reasons: {
       upstream_unreachable: '连接失败',
       upstream_disconnected: '连接断开',
-      upstream_error: '上游错误',
     },
   },
   details: {
