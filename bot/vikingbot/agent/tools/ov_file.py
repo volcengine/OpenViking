@@ -787,7 +787,7 @@ class VikingAddSkillTool(OVFileTool):
         }
 
     async def execute(
-        self, tool_context: ToolContext, path: str, to: str | None = None, **kwargs: Any
+        self, tool_context: ToolContext, path: str = "", to: str | None = None, **kwargs: Any
     ) -> str:
         """Upload the package at path to the selected Skills root and return the receipt or error."""
         client = None

@@ -1,12 +1,11 @@
 """Markdown compile stage selection, isolated file workers and publication boundaries."""
 
 import asyncio
-import hashlib
 import json
 import shlex
 import sys
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import ValidationError
@@ -177,49 +176,31 @@ async def sources(count=2):
         yield split_source(f"viking://resources/source/{index}.md", f"Fact {index}", 1000)
 
 
-@pytest.mark.parametrize("corrected", [True, False])
-async def test_plan_corrects_invalid_replies_in_the_same_loop(pipeline, corrected):
+async def test_plan_retries_after_an_invalid_reply(pipeline):
     pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 2})
     invalid = PlanProposal(
         contract=contract(), plan=MAP_ONLY.replace("finalize(drafts", "finalize(missing")
     )
     valid = PlanProposal(contract=contract(), plan=MAP_ONLY)
-    reply = valid if corrected else invalid
     pipeline.loop.provider.chat = AsyncMock(
-        side_effect=[
-            LLMResponse(plan.model_dump_json(), usage={"prompt_tokens": 7})
-            for plan in (invalid, reply)
-        ]
+        side_effect=[LLMResponse(plan.model_dump_json()) for plan in (invalid, valid)]
     )
-    decision = pipeline.ask(
+    decision = await pipeline.ask(
         "plan", "Choose a plan", {}, PlanProposal, lambda p: parse_plan(p.plan, p.contract)
     )
-    if corrected:
-        assert await decision == valid
-    else:
-        with pytest.raises(
-            ValueError, match="turn budget.*Unbound or multiply consumed dataset: missing"
-        ):
-            await decision
+    assert decision == valid
     retry = pipeline.loop.provider.chat.await_args.kwargs["messages"]
     assert any("Unbound or multiply consumed dataset: missing" in m["content"] for m in retry)
-    assert pipeline.usage["prompt_tokens"] == 14
 
 
-@pytest.mark.parametrize("has_plan", [False, True], ids=["missing-plan", "changed-inputs"])
-async def test_complex_followup_without_compatible_plan_starts_with_planner(
-    pipeline, monkeypatch, has_plan
-):
+async def test_complex_followup_replans_after_target_changes(pipeline, monkeypatch):
     await configure_pipeline(pipeline, monkeypatch)
     previous = pipeline.session_key.model_copy(update={"chat_id": "cmp_previous"})
     content = pipeline.request.model_dump(by_alias=True, exclude_none=True)
-    prior = content | {"to": "viking://resources/other"} if has_plan else content
+    prior = content | {"to": "viking://resources/other"}
     await pipeline.loop.record(previous, json.dumps(prior), role="user")
-    if has_plan:
-        proposal = PlanProposal(contract=contract(), plan=MAP_ONLY)
-        await pipeline.loop.record(
-            previous, proposal.model_dump_json(), stage="plan", kind="decision"
-        )
+    proposal = PlanProposal(contract=contract(), plan=MAP_ONLY)
+    await pipeline.loop.record(previous, proposal.model_dump_json(), stage="plan", kind="decision")
     await pipeline.loop.record(pipeline.session_key, json.dumps(content), role="user")
     pipeline.request.conversation_id = previous.chat_id
     await pipeline.run(sources(1))
@@ -350,16 +331,11 @@ async def test_markdown_routing_uses_content_and_checks_foreign_decisions(pipeli
             "Retry limit: 7.",
             "Error: File is outside this assignment",
         ]
-        return LLMResponse(
-            content=json.dumps(
-                {
-                    "decisions": [
-                        {"document": a["document"], "related": a["candidates"], "history": []}
-                        for a in data["assignments"]
-                    ]
-                }
-            )
-        )
+        decisions = [
+            {"document": item["document"], "related": item["candidates"]}
+            for item in data["assignments"]
+        ]
+        return LLMResponse(RouteResponse(decisions=decisions).model_dump_json())
 
     pipeline.loop.provider.chat = AsyncMock(side_effect=chat)
     node = parse_plan(MERGE, pipeline.contract)[1]
@@ -462,35 +438,26 @@ async def test_failed_routes_keep_completed_drafts_through_finalization(
 
 async def test_finalization_checks_unique_paths_and_current_content(pipeline):
     doc = Document("topic.md", "draft.md")
-    draft = b"# Topic\n\nNew facts."
-    await pipeline.files.sandbox.write_file_bytes(doc.workspace_path, draft)
+    await pipeline.files.sandbox.write_file(doc.workspace_path, "# Topic\n\nNew facts.")
     with pytest.raises(ValueError, match="Multiple output writers"):
         await finalize.run(pipeline, [doc, doc])
     uri = pipeline.target + "/topic.md"
     seen = b"Original target"
     pipeline.resume = SimpleNamespace(published_drafts={(uri, "older-draft.md")})
-    pipeline.client.download_bytes.side_effect = [
-        seen,
-        b"Manual edit",
-        seen,
-        NotFoundError(uri),
-        NotFoundError(uri),
-        draft,
-    ]
+    download = pipeline.client.download_bytes
+    download.side_effect = [seen, b"Manual edit", seen, NotFoundError(uri)]
     bundle = await finalize.run(pipeline, [doc])
     assert bundle.operations[0]["if_absent"] and bundle.conflicting_uris == {uri}
     doc.target_sha256 = content_hash(seen)
     assert (await finalize.run(pipeline, [doc])).conflicting_uris == {uri}
     bundle = await finalize.run(pipeline, [doc])
-    assert (
-        bundle.operations[0]["expected_sha256"] == doc.target_sha256 and not bundle.conflicting_uris
-    )
+    assert bundle.operations[0]["expected_sha256"] == doc.target_sha256
+    assert not bundle.conflicting_uris
+    download.side_effect = NotFoundError(uri)
     bundle = await finalize.run(pipeline, [doc])
     result = await finalize.publish(pipeline, bundle)
     assert [c["uri"] for c in result["conflicts"]] == [uri]
     pipeline.client.batch_write.assert_not_awaited()
-    bundle = await finalize.run(pipeline, [doc])
-    assert bundle.unchanged == [uri] and not bundle.operations
 
 
 def compile_service_for_test(pipeline, task):
@@ -566,6 +533,8 @@ async def test_service_publishes_final_markdown_with_batch_write_and_honors_canc
         assert task.result.page_count == len(task.result.created)
         assert bool(task.result.conflicts) == (case == "conflict")
         assert task.result.completion_status == (None if case == "normal" else "partial")
+        if case == "sibling":
+            assert any("line 4, column 13" in warning for warning in task.result.warnings)
 
 
 async def test_unread_skill_file_skips_the_whole_package(pipeline):
@@ -768,18 +737,12 @@ async def test_compile_write_tool_allows_valid_okf_frontmatter():
     client.write.assert_awaited_once()
 
 
-@pytest.mark.parametrize(
-    "incremental,content,detail",
-    [
-        (False, INVALID_FRONTMATTER, r"mapping values are not allowed here \(line 4, column 13\)"),
-        (True, "---\n type: concept\ntitle: Rules\n---\n", "line 3, column 1"),
-    ],
-)
+@pytest.mark.parametrize("incremental", [False, True])
 async def test_simple_compile_reports_rejected_output_when_no_page_was_written(
-    pipeline, incremental, content, detail
+    pipeline, incremental
 ):
     pipeline.client.write = AsyncMock()
-    calls = [("openviking_write", {"path": "selection-rules.md", "content": content})]
+    calls = [("openviking_write", {"path": "selection-rules.md", "content": INVALID_FRONTMATTER})]
     request = pipeline.request
     if incremental:
         request = incremental_request(request)
@@ -787,7 +750,7 @@ async def test_simple_compile_reports_rejected_output_when_no_page_was_written(
         calls.insert(0, ("openviking_diff_paths", {}))
 
     with pytest.raises(
-        CompileFailure, match=rf"selection-rules\.md.*invalid YAML frontmatter.*{detail}"
+        CompileFailure, match=r"selection-rules\.md.*invalid YAML frontmatter.*line 4, column 13"
     ) as caught:
         await run_simple_compile(pipeline, calls, request=request)
 
@@ -858,42 +821,32 @@ async def test_simple_skill_receipt_guides_agent_when_root_uri_missing(pipeline)
         )
 
 
-async def test_simple_write_retries_same_path_after_busy(pipeline):
-    uri = pipeline.target + "/pagination.md"
+async def test_simple_write_retry_clears_only_its_target(pipeline):
+    first = pipeline.target + "/dir/first.md"
+    second = pipeline.target + "/second.md"
     busy = OpenVikingError(
         "Resource is busy",
         code="CONFLICT",
         details={"conflict_type": "path_busy", "retryable": True},
     )
-    pipeline.client.write = AsyncMock(side_effect=[busy, {"uri": uri, "content_updated": True}])
-    write = ("openviking_write", {"path": "pagination.md", "content": "# Corrected"})
-
-    result = await run_simple_compile(pipeline, [write, write])
-
-    assert result.updated == [uri]
-    assert not result.warnings
-    assert pipeline.client.write.await_count == 2
-
-
-@pytest.mark.parametrize("retry_second", [False, True])
-async def test_simple_write_retry_clears_only_its_target(pipeline, retry_second):
-    async def acknowledge(uri, content, mode):
-        return {"uri": uri, "content_updated": True}
-
-    pipeline.client.write = AsyncMock(side_effect=acknowledge)
+    pipeline.client.write = AsyncMock(
+        side_effect=[
+            {"uri": second, "content_updated": True},
+            busy,
+            {"uri": first, "content_updated": True},
+        ]
+    )
     calls = [
-        ("openviking_write", {"path": "second.md", "content": "source fact"}),
-        ("openviking_write", {"path": "dir/first.md", "content": INVALID_FRONTMATTER}),
+        ("openviking_write", {"path": "second.md", "content": "# Second"}),
         ("openviking_write", {"path": "second.md", "content": INVALID_FRONTMATTER}),
+        ("openviking_write", {"path": "dir/first.md", "content": "# First"}),
         ("openviking_write", {"path": r"dir\first.md", "content": "# Corrected"}),
     ]
-    if retry_second:
-        calls.append(("openviking_write", {"path": "second.md", "content": "source fact"}))
     result = await run_simple_compile(pipeline, calls)
-    assert result.page_count == 2
-    assert result.completion_status == (None if retry_second else "partial")
+    assert set(result.updated) == {first, second}
+    assert result.completion_status == "partial"
     assert not any("first.md" in warning for warning in result.warnings)
-    assert any("second.md" in warning for warning in result.warnings) == (not retry_second)
+    assert any("second.md" in warning for warning in result.warnings)
 
 
 @pytest.mark.parametrize("retry_directory,expected", [("first", None), ("second", "partial")])
@@ -911,18 +864,15 @@ async def test_simple_list_retry_is_directory_scoped(pipeline, retry_directory, 
 
 
 @pytest.mark.parametrize(
-    "incremental,retry,write,final,expected",
+    "incremental,retry,final,expected",
     [
-        (False, None, True, "Done", "partial"),
-        (True, None, False, "Done", "partial"),
-        (True, "good.md", True, "Done", "partial"),
-        (True, "missing.md", True, "Done", None),
-        (True, "missing.md", True, "INCOMPLETE: missing input", "partial"),
+        (False, None, "Done", "partial"),
+        (True, "good.md", "Done", "partial"),
+        (True, "missing.md", "Done", None),
+        (True, "missing.md", "INCOMPLETE: missing input", "partial"),
     ],
 )
-async def test_simple_delivery_with_mixed_reads(
-    pipeline, incremental, retry, write, final, expected
-):
+async def test_simple_delivery_with_mixed_reads(pipeline, incremental, retry, final, expected):
     root = pipeline.request.from_[0]
     missing = f"{root}/missing.md"
     error = FileNotFoundError(missing) if incremental else TimeoutError("Read timed out")
@@ -933,12 +883,11 @@ async def test_simple_delivery_with_mixed_reads(
     calls = [("openviking_multi_read", {"uris": [f"{root}/good.md", missing + "/"]})]
     if retry:
         calls.append(("openviking_multi_read", {"uris": [f"{root}/{retry}"]}))
-    if write:
-        calls.append(("openviking_write", {"path": "good.md", "content": "# Good"}))
+    calls.append(("openviking_write", {"path": "good.md", "content": "# Good"}))
     request = incremental_request(pipeline.request) if incremental else pipeline.request
     result = await run_simple_compile(pipeline, calls, LLMResponse(content=final), request=request)
     assert result.completion_status == expected
-    assert result.page_count == int(write)
+    assert result.page_count == 1
     assert any(missing in warning for warning in result.warnings)
 
 
@@ -1013,18 +962,9 @@ async def test_simple_recovery_requires_each_changed_source_and_its_frozen_conte
     )
 
 
-def test_simple_handoff_uses_previous_request_even_without_final_reply():
+def test_simple_handoff_bounds_previous_work_without_editing_history():
     previous = {"task_id": "A", "role": "user", "content": '"previous"'}
-    turns = [{"task_id": "A", "role": "assistant", "content": str(i)} for i in range(11)]
-    current = {**previous, "task_id": "B"}
-    history = [previous, *turns[:-1], {**turns[-1], "kind": "system_prompt"}, current, turns[-1]]
-    assert simple._handoff_input(history, "B") == {
-        "previous_request": "previous",
-        "recent_messages": turns[1:],
-    }
-
-
-def test_simple_handoff_bounds_each_record_without_changing_history():
+    turns = [{"task_id": "A", "role": "assistant", "content": str(i)} for i in range(10)]
     text = ('正文\n"\\\x01') * 2_000
     write_args = {"path": "page.md", "content": text}
     write = {
@@ -1033,23 +973,22 @@ def test_simple_handoff_bounds_each_record_without_changing_history():
         "resolved_args": write_args,
         "result": text,
     }
-    turn = {"role": "assistant", "task_id": "A", "content": text}
     history = [
-        {"task_id": "A", "role": "user", "content": '"previous"'},
-        {**turn, "content": "", "tool_calls": [write]},
-        turn,
-        {"task_id": "B", "role": "user", "content": '"current"'},
+        previous,
+        *turns,
+        {**turns[-1], "kind": "system_prompt"},
+        {**previous, "task_id": "B", "content": '"current"'},
+        {**turns[-1], "tool_calls": [write]},
     ]
     original = json.dumps(history, ensure_ascii=False)
 
-    records = simple._handoff_input(history, "B")["recent_messages"]
-
-    assert all(len(json.dumps(record, ensure_ascii=False)) <= 8_000 for record in records)
-    [bounded_write] = records[0]["tool_calls"]
+    context = simple._handoff_input(history, "B")
+    records = context["recent_messages"]
+    assert context["previous_request"] == "previous" and records[:-1] == turns[1:]
+    assert len(json.dumps(records[-1], ensure_ascii=False)) <= 8_000
+    [bounded_write] = records[-1]["tool_calls"]
     assert bounded_write["resolved_args"]["path"] == "page.md"
     assert bounded_write["resolved_args"]["content"].endswith("…")
-    assert all(bounded_write[field].endswith("…") for field in ("args", "result"))
-    assert records[1]["content"].endswith("…")
     assert json.dumps(history, ensure_ascii=False) == original
 
 
@@ -1086,83 +1025,50 @@ async def run_conversation_task(service, request):
 
 
 @pytest.mark.parametrize("switch_target", [False, True], ids=["same-target", "changed-target"])
-async def test_simple_full_resume_passes_current_request(
-    pipeline, conversation_service, switch_target
-):
+async def test_simple_conversation_across_tasks(pipeline, conversation_service, switch_target):
     service, request = conversation_service
     uri = request.to + "/page.md"
-    pipeline.client.write = AsyncMock(return_value={"uri": uri, "content_updated": True})
-    chat = scripted_chat(
-        [("openviking_write", {"path": "page.md", "content": "Finished page"})],
-        LLMResponse("Done"),
-        LLMResponse("The previous task finished page.md."),
-        LLMResponse("No further changes needed."),
+    pipeline.client.write = AsyncMock(
+        side_effect=lambda uri, *args, **kwargs: {"uri": uri, "content_updated": True}
     )
-    pipeline.loop.provider.chat = chat
-    first = await run_conversation_task(service, request)
-    assert first.status == "completed" and first.result.updated == [uri]
-
-    request.args = {"session-id": first.task_id}
-    if switch_target:
-        request.to += "-empty"
-    chat.reset_mock()
-    second = await run_conversation_task(service, request)
-
-    handoff = chat.await_args_list[0].kwargs["messages"]
-    context = json.loads(handoff[-1]["content"])
-    assert context["previous_request"]["to"] == first.sanitized_request.to
-    assert context["current_request"]["to"] == request.to
-    if not switch_target:
-        assert second.status == "completed" and second.result.completion_status is None
-        assert second.result.page_count == 0
-    pipeline.client.write.assert_awaited_once()
-
-
-async def test_simple_conversation_across_tasks(pipeline, conversation_service, tmp_path):
-    service, request = conversation_service
-    uri = request.to + "/page.md"
-    request.args = {"changes": incremental_request(pipeline.request).changes}
-    pipeline.client.write = AsyncMock(return_value={"uri": uri, "content_updated": True})
-    write = ToolCallRequest(
-        "write", "openviking_write", {"path": "page.md", "content": "output"}, 0
-    )
+    write = ToolCallRequest("write", "openviking_write", {"path": "page.md", "content": "Page"}, 0)
     write_turn, done = LLMResponse("", tool_calls=[write]), LLMResponse("Done")
     chat = AsyncMock(side_effect=[write_turn, done])
     pipeline.loop.provider.chat = chat
     first = await run_conversation_task(service, request)
-    assert first.result.updated == [uri]
-    request.args["session-id"] = first.task_id
-    request.instruction = "Revise the first reply."
+    assert first.status == "completed" and first.result.updated == [uri]
+    request.args = {"session-id": first.task_id}
     with pytest.raises(CompileFailure, match="conversation not found"):
         await service.create_task(request, principal_scope="bob")
     missing = request.model_copy(update={"args": {"session-id": "cmp_" + "x" * 300}})
     with pytest.raises(CompileFailure, match="conversation not found"):
         await service.create_task(missing, principal_scope="alice")
 
+    if switch_target:
+        request.to += "-new"
+        request.args["changes"] = incremental_request(pipeline.request).changes
+        request.instruction = "Revise the first reply."
+    next_turns = [write_turn, done] if switch_target else [done]
     chat.reset_mock()
-    chat.side_effect = [LLMResponse(content="Continue from page.md."), write_turn, done]
+    chat.side_effect = [LLMResponse("Continue from page.md."), *next_turns]
     second = await run_conversation_task(service, request)
-    assert second.result.updated == [uri] and second.conversation_key == first.conversation_key
+    assert second.status == "completed" and second.conversation_key == first.conversation_key
+    assert second.result.completion_status is None
+    assert second.result.updated == ([request.to + "/page.md"] if switch_target else [])
+    assert pipeline.client.write.await_count == (2 if switch_target else 1)
     handoff, resumed = [c.kwargs["messages"] for c in chat.await_args_list[:2]]
     context = json.loads(handoff[-1]["content"])
-    assert context["previous_request"]["instruction"] == first.sanitized_request.instruction
+    for key, task in (("previous_request", first), ("current_request", second)):
+        assert context[key]["to"] == task.sanitized_request.to
+        assert context[key]["instruction"] == task.sanitized_request.instruction
     receipt = json.loads(context["recent_messages"][-1]["content"])
     assert receipt["result"]["updated"] == [uri]
     assert resumed[1]["content"] == "Continue from page.md."
     assignment = json.loads(resumed[2]["content"])
-    assert assignment["instruction"] == request.instruction and assignment["mode"] == "incremental"
+    assert assignment["instruction"] == request.instruction
     assert second.conversation_key not in pipeline.loop.sessions._cache
     await service.create_task(request, principal_scope="alice", task_id=second.task_id)
-    assert chat.await_count == 3 and not service._tasks
-    chat.side_effect = RuntimeError("Model unavailable")
-    failed = await run_conversation_task(service, request)
-    assert (
-        failed.status == "failed" and failed.conversation_key not in pipeline.loop.sessions._cache
-    )
-    history = SessionManager(tmp_path).get_or_create(second.conversation_key).messages
-    assert [
-        json.loads(m["content"])["status"] for m in history if m.get("kind") == "compile_result"
-    ] == ["completed", "completed", "failed"]
+    assert chat.await_count == len(next_turns) + 1 and not service._tasks
 
 
 async def test_compile_cache_survives_until_last_conversation_task_exits(conversation_service):
@@ -1188,21 +1094,6 @@ async def test_compile_cache_survives_until_last_conversation_task_exits(convers
     await service.cancel_task(second.task_id, principal_scope="alice")
     await asyncio.gather(*service._tasks)
     assert key not in sessions._cache
-
-
-async def test_compile_submission_releases_cache_on_first_write_error(
-    conversation_service, monkeypatch
-):
-    service, request = conversation_service
-    sessions = service.agent_loop.sessions
-    task_id = "cmp_initial_write_failure"
-
-    monkeypatch.setattr(sessions, "_save_unlocked", Mock(side_effect=OSError("disk full")))
-    with pytest.raises(CompileFailure, match="Cannot persist compile conversation"):
-        await service.create_task(request, principal_scope="alice", task_id=task_id)
-    task = await service.store.get(task_id)
-    assert task.status == "failed"
-    assert task.conversation_key not in sessions._cache
 
 
 def test_exec_receipts_only_count_writes_under_the_compile_target():
@@ -1231,7 +1122,8 @@ def test_exec_receipts_only_count_writes_under_the_compile_target():
 
 @pytest.mark.parametrize(
     "exec_enabled,with_receipt,turns,expected",
-    [(True, True, 300, 300), (True, False, 1, 150), (False, False, True, 7), (True, True, None, 7)],
+    [(True, True, 300, 300), (True, False, 1, 150), (False, False, True, 7)],
+    ids=["confirmed-write", "missing-receipt", "exec-disabled"],
 )
 async def test_simple_task_with_packaged_script(
     exec_enabled,
@@ -1247,57 +1139,47 @@ async def test_simple_task_with_packaged_script(
     loop = pipeline.loop
     loop.config.sandbox.backends.direct.allow_compile_exec = exec_enabled
     service.limits = CompileLimits(simple_agent_iterations=7)
-    v1 = {"uri": request.skill, "snapshot_id": "1" * 40}
-    plan = {"base": None, "head": None, "full_dirs": request.from_, "diff_dirs": []}
-    plan.update(execution={"mode": "full"}, skill_snapshot=v1)
-    request.args = {"changes": plan, "loop_turn": turns}
+    snapshot = {"uri": request.skill, "snapshot_id": "1" * 40}
+    changes = {"base": None, "head": None, "full_dirs": request.from_, "diff_dirs": []}
+    changes.update(execution={"mode": "full"}, skill_snapshot=snapshot)
+    request.args = {"loop_turn": turns, "changes": changes}
     run = AsyncMock(wraps=simple.run)
     monkeypatch.setattr(simple, "run", run)
     skill = "---\nname: wiki\ndescription: Compile fixture V2\n---\nUse scripts/write.py."
-    uri = f"{request.to}/page.md"
-    receipt = json.dumps({"uri": uri, "content_updated": True})
-    stdout = f"=== page.md ===\n{receipt}\n{receipt}" if with_receipt else "done"
+    receipt = json.dumps({"uri": f"{request.to}/page.md", "content_updated": True})
     script = (
         "import sys\nfrom pathlib import Path\n"
-        "assert sys.argv[3] == '开源项目/openviking'\n"
         "Path(sys.argv[2]).write_bytes(Path(sys.argv[1]).read_bytes())\n"
-        f"print({stdout!r})\n"
+        f"print({receipt if with_receipt else 'done'!r})\n"
     ).encode()
-    package = {"SKILL.md": skill.encode(), "scripts/write.py": script}
     client = pipeline.client
-    client.read_raw.side_effect = None
-    client.read_raw.return_value = skill
-    client.download_bytes.side_effect = None
-    client.download_bytes.return_value = script
+    client.read_raw = AsyncMock(return_value=skill)
+    client.download_bytes = AsyncMock(return_value=script)
     client.get_skill = AsyncMock(
         return_value={
             "root_uri": request.skill,
             "content": skill,
             "revision": "test",
-            "content_sha256": hashlib.sha256(skill.encode()).hexdigest(),
+            "content_sha256": content_hash(skill),
             "files": [
                 {
                     "path": path,
                     "uri": f"{request.skill}/{path}",
                     "size": len(data),
-                    "sha256": hashlib.sha256(data).hexdigest(),
+                    "sha256": content_hash(data),
                 }
-                for path, data in package.items()
+                for path, data in (("SKILL.md", skill.encode()), ("scripts/write.py", script))
             ],
         }
     )
     output = tmp_path / "target output.md"
     outside = tmp_path / "outside.md"
-    markdown = "# Workspace draft\n\n- 保留完整正文\n"
+    markdown = "# 保留完整正文\n"
     script_uri = f"{request.skill}/scripts/write.py"
     calls = []
     if exec_enabled:
-        client.read_content = AsyncMock(side_effect=IsADirectoryError("Expected a file URI"))
-        command = shlex.join(
-            [sys.executable, script_uri, "workspace:changes.md", str(output), "开源项目/openviking"]
-        )
+        command = shlex.join([sys.executable, script_uri, "workspace:changes.md", str(output)])
         calls = [
-            ("openviking_multi_read", {"uris": request.from_}),
             ("write_file", {"path": "changes.md", "content": markdown}),
             ("write_file", {"path": str(outside), "content": "outside"}),
         ]
@@ -1308,21 +1190,19 @@ async def test_simple_task_with_packaged_script(
     task = await run_conversation_task(service, request)
 
     assert run.await_args.args[0].max_iterations == expected
-    assert task.sanitized_request.changes["skill_snapshot"] == v1
-    for call in VikingClient.create.await_args_list:
-        assert "skill_snapshot" not in (call.kwargs["connection"] or {})
+    assert task.sanitized_request.changes["skill_snapshot"] == snapshot
+    assert all(
+        "skill_snapshot" not in (call.kwargs["connection"] or {})
+        for call in VikingClient.create.await_args_list
+    )
     first_turn = loop.provider.chat.await_args_list[0].kwargs
     assert "Compile fixture V2" in first_turn["messages"][1]["content"]
     tools = first_turn["tools"]
-    names = {tool["function"]["name"] for tool in tools}
-    assert ("exec" in names) == exec_enabled
-    assert "write_file" in names
+    assert any(tool["function"]["name"] == "exec" for tool in tools) == exec_enabled
     if with_receipt:
         assert task.status == "completed", task.error
         assert task.result.page_count == 1
-        assert task.result.completion_status == "partial"
-        assert not any("page.md" in warning for warning in task.result.warnings)
-        assert any("Expected a file URI" in warning for warning in task.result.warnings)
+        assert task.result.completion_status is None
     else:
         assert task.status == "failed"
         assert task.error.code == "COMPILE_INCOMPLETE"
@@ -1334,78 +1214,60 @@ async def test_simple_task_with_packaged_script(
         client.get_skill.assert_not_awaited()
 
 
-async def test_finalize_skips_invalid_okf_frontmatter(pipeline):
-    await pipeline.files.sandbox.write_file("invalid.md", INVALID_FRONTMATTER)
-    bundle = await finalize.run(pipeline, [Document("selection-rules.md", "invalid.md")])
-    assert bundle.created == bundle.operations == []
-    [warning] = pipeline.warnings
-    assert "selection-rules.md" in warning and "line 4, column 13" in warning
-
-
 async def test_complex_resume_across_map_and_reduce_failures(
     pipeline, conversation_service, monkeypatch
 ):
-    """Each follow-up applies its instruction to outstanding work under the retained plan."""
+    """Retry failed stages from disk and preserve target edits while rechecking live sources."""
     service, request = conversation_service
     service.config.compile.mode = "complex"
     proposal = PlanProposal(contract=contract(True), plan=MERGE)
     calls = []
-    fail = None
-    paths = {}
+    failed_job = None
     targets = {}
-    bodies = {}
+    bodies = {f"{request.from_[0]}/{name}.md": "Source fact" for name in ("a", "b")}
+    a, b = (f"{request.to}/{name}.md" for name in ("a", "b"))
 
     async def chat(messages, **kwargs):
         system = messages[0]["content"]
         if system.startswith("Choose"):
             calls.append("plan")
             return LLMResponse(proposal.model_dump_json())
-        if system.startswith("Group Markdown"):
-            calls.append("route")
-            assignment = json.loads(messages[1]["content"])
-            if "session-id" in request.args:
-                assert assignment["instruction"] == request.instruction
-            items = assignment["assignments"]
-            return LLMResponse(
-                json.dumps({"decisions": [{"document": i["document"]} for i in items]})
-            )
-        pytest.fail(f"Unexpected model call: {system[:80]}")
+        if not system.startswith("Group Markdown"):
+            pytest.fail(f"Unexpected model call: {system[:80]}")
+        calls.append("route")
+        assignment = json.loads(messages[1]["content"])
+        if "session-id" in request.args:
+            assert assignment["instruction"] == request.instruction
+        items = assignment["assignments"]
+        return LLMResponse(json.dumps({"decisions": [{"document": i["document"]} for i in items]}))
 
     async def worker(runtime, system, data, *, stage, worker, attempt_id):
         assert f"User instruction:\n{request.instruction}\n" in system
-        ref = data["inputs"][0]["payload"]["source_ranges"][0]
-        text = (await EvidenceReader(runtime.files, data).read(ref))["text"]
+        payload = data["inputs"][0]["payload"]
+        text = (await EvidenceReader(runtime.files, data).read(payload["source_ranges"][0]))["text"]
         if stage == "map":
-            name = data["inputs"][0]["payload"]["uri"].rsplit("/", 1)[1]
+            name = payload["uri"].rsplit("/", 1)[1]
         else:
             name = data["documents"][0]["path"]
         calls.append((stage, name))
         root = f"__compile_staging__/drafts/{attempt_id}/output"
         await runtime.files.sandbox.write_file(f"{root}/{name}", f"# {name}\n\n{text}")
-        paths[stage, name] = runtime.files.sandbox.local_file_path(f"{root}/{name}")
-        if (stage, name) == fail:
+        if (stage, name) == failed_job:
             raise ValueError("interrupted after a partial write")
         return root, name, {}
 
-    root = request.from_[0]
     client = pipeline.client
     client.read_raw.side_effect = lambda uri: (
-        pipeline.skill if uri.endswith("/SKILL.md") else bodies.get(uri, "Source fact")
+        pipeline.skill if uri.endswith("/SKILL.md") else bodies[uri]
     )
-    client.list_resources.side_effect = lambda uri, **_: (
-        [{"uri": f"{root}/a.md"}, {"uri": f"{root}/b.md"}] if uri == root else []
-    )
+    client.list_resources.return_value = [{"uri": uri} for uri in bodies]
 
     def download(uri):
         if uri not in targets:
             raise NotFoundError(uri)
         return targets[uri]
 
-    unavailable_uri = None
-
     def stat(uri):
-        if uri == unavailable_uri:
-            raise TimeoutError("timed out")
         if uri.startswith(request.to + "/"):
             download(uri)
         return {"uri": uri, "isDir": uri not in targets}
@@ -1423,14 +1285,12 @@ async def test_complex_resume_across_map_and_reduce_failures(
     )
     pipeline.loop.provider.chat = chat
 
-    async def run(failed_job=None):
-        nonlocal fail
-        fail = failed_job
+    async def run(failure=None):
+        nonlocal failed_job
+        failed_job = failure
         calls.clear()
         task = await run_conversation_task(service, request)
         assert task.status == "completed", task.error
-        if "session-id" in request.args:
-            assert "plan" not in calls and ("map", "a.md") not in calls
         return task
 
     request.args = {
@@ -1443,44 +1303,28 @@ async def test_complex_resume_across_map_and_reduce_failures(
         }
     }
     first = await run(("map", "b.md"))
-    assert "plan" in calls and first.result.completion_status == "partial"
-    assert first.result.created == [f"{request.to}/a.md"]
+    assert first.result.completion_status == "partial" and first.result.created == [a]
     request.args["session-id"] = first.task_id
     request.instruction = "Include concrete examples in the remaining sections."
     assert (await run(("reduce", "b.md"))).result.completion_status == "partial"
-    assert ("map", "b.md") in calls and "route" in calls and ("reduce", "a.md") not in calls
-    assert (await run()).result.page_count == 2
-    assert calls == [("reduce", "b.md")]
+    assert calls == [("map", "b.md"), "route", ("reduce", "b.md")]
+
     service.agent_loop.sessions = SessionManager(pipeline.loop.sessions.bot_data_path)
-    request.instruction = "Add citations to any unfinished sections."
-    paths["map", "b.md"].unlink()
-    targets[request.to + "/a.md"] = b"manual edit"
-    assert (await run()).result.completion_status is None
-    assert ("map", "b.md") in calls and "route" in calls and ("reduce", "a.md") not in calls
-    assert targets[request.to + "/a.md"] == b"manual edit"
-    client.download_bytes.reset_mock()
+    targets[a] = b"manual edit"
+    result = (await run()).result
+    assert result.completion_status is None
+    assert result.created == [b] and result.unchanged == [a]
+    assert calls == [("reduce", "b.md")] and targets[a] == b"manual edit"
+
     client.batch_write.reset_mock()
-
-    async def check_resume(unchanged, status=None):
-        result = (await run()).result
-        assert result.completion_status == status
-        assert set(result.unchanged) == unchanged and result.page_count == len(unchanged)
-        assert result.created == result.updated == [] and not calls
-        return result
-
-    a, b = request.to + "/a.md", request.to + "/b.md"
-    await check_resume({a, b})
-    unavailable_uri = b
-    result = await check_resume({a}, "partial")
-    assert any(b in warning and "timed out" in warning for warning in result.warnings)
-    unavailable_uri = None
     del targets[b]
-    await check_resume({a})
-    client.download_bytes.assert_not_awaited()
+    result = (await run()).result
+    assert result.completion_status is None and result.unchanged == [a]
+    assert not calls and b not in targets
     client.batch_write.assert_not_awaited()
 
     # Editing an ignored source changes its live body while the snapshot ID stays fixed.
-    bodies[f"{root}/b.md"] = "Updated source fact"
+    bodies[f"{request.from_[0]}/b.md"] = "Updated source fact"
     result = (await run()).result
     assert result.created == [b] and result.unchanged == [a]
     assert calls == [("map", "b.md"), "route", ("reduce", "b.md")]

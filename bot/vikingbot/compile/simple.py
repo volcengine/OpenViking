@@ -323,7 +323,7 @@ class CompileAddSkillTool(VikingAddSkillTool):
         self.target = target
         self.published_uris = published_uris
 
-    async def execute(self, tool_context, path: str, to: str | None = None, **kwargs) -> str:
+    async def execute(self, tool_context, path: str = "", to: str | None = None, **kwargs) -> str:
         """Publish path to the bound target and count the package URI after a successful receipt."""
         if to is not None and to.rstrip("/") != self.target:
             raise ValueError(f"Skill destination must match the Compile target: {self.target}")
