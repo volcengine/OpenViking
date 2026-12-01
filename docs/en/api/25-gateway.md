@@ -213,7 +213,7 @@ The result contains `{ok, reason, url, kind: "models", models, status?, truncate
 | Other 2xx: invalid JSON, no `data` list, or a body larger than 1 MiB | `invalid_response` | `false` |
 | Network error, timeout, redirect, or any other HTTP status | `upstream_unavailable` | `false` |
 
-Failures return an empty `models` list. A valid response with `has_more: true` returns the first page's IDs with `ok: true` and `truncated: true`. A 2xx body larger than 1,048,576 bytes returns `ok: false`, `reason: "invalid_response"`, `models: []` and `truncated: true`; partial JSON is not imported. Oversized error responses keep the reason for their HTTP status and also set `truncated: true`. A missing upstream returns HTTP 404, and read-only callers receive HTTP 403 before any provider request.
+Failures return an empty `models` list. A valid response with `has_more: true` returns the first page's IDs with `ok: true` and `truncated: true`. A 2xx body larger than 1,048,576 bytes returns `ok: false`, `reason: "invalid_response"`, `models: []` and `truncated: true`; partial JSON is not imported. A missing upstream returns HTTP 404, and read-only callers receive HTTP 403 before any provider request.
 
 Coding Plan approval does not block fetching model IDs, just as it does not block a connection test. Fetching does not approve plan use or verify that a listed model can generate a response. Model-list availability depends on the provider endpoint, including Ark, ModelArk and Coding Plan endpoints. Unlike the connection test, this route returns `ok: false` for `models_unavailable` and `rate_limited` because it could not retrieve a model list.
 

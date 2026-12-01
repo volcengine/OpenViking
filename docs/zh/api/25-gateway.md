@@ -213,7 +213,7 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 | 其他 2xx：不是合法 JSON、没有 `data` 列表，或响应体超过 1 MiB | `invalid_response` | `false` |
 | 网络错误、超时、重定向或其他 HTTP 状态码 | `upstream_unavailable` | `false` |
 
-失败时 `models` 为空列表。合法响应带 `has_more: true` 时，返回首页 ID，并标记 `ok: true`、`truncated: true`。2xx 响应体超过 1,048,576 字节时，返回 `ok: false`、`reason: "invalid_response"`、`models: []` 和 `truncated: true`，不会导入不完整的 JSON。错误响应超限时，保留该 HTTP 状态对应的原因，并标记 `truncated: true`。上游不存在时返回 HTTP 404；只读调用方在发出任何服务商请求之前收到 HTTP 403。
+失败时 `models` 为空列表。合法响应带 `has_more: true` 时，返回首页 ID，并标记 `ok: true`、`truncated: true`。2xx 响应体超过 1,048,576 字节时，返回 `ok: false`、`reason: "invalid_response"`、`models: []` 和 `truncated: true`，不会导入不完整的 JSON。上游不存在时返回 HTTP 404；只读调用方在发出任何服务商请求之前收到 HTTP 403。
 
 与连接测试一样，拉取模型 ID 不受 Coding Plan 授权开关限制，但不会授权套餐使用，也不验证列表中的模型能否生成回复。模型列表是否可用取决于服务商接口，方舟、BytePlus 方舟和 Coding Plan 上游也一样。这个路由无法取回模型列表时，`models_unavailable` 和 `rate_limited` 都返回 `ok: false`，与连接测试的判断不同。
 

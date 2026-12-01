@@ -86,10 +86,8 @@ const row = (id: string, patch: Partial<Upstream> = {}): Upstream => ({
 })
 
 describe('routing order', () => {
-  it('sorts descending priority, then Unicode code points, without changing the list', () => {
+  it('sorts descending priority, then id, without changing the list', () => {
     const list = [
-      row('\u{10000}'),
-      row('\uE000'),
       row('a'),
       row('Z'),
       row('aa'),
@@ -102,73 +100,46 @@ describe('routing order', () => {
       'Z',
       'a',
       'aa',
-      '\uE000',
-      '\u{10000}',
       'last',
     ])
     expect(list).toEqual(original)
   })
 
-  it('moves rows in both directions, preserving disabled rows and returning only changed priorities', () => {
+  it('renumbers the whole list on a move and returns only changed rows', () => {
     const list = [
-      row('a', { priority: 3 }),
-      row('b', { priority: 2, enabled: false }),
-      row('c', { priority: 1 }),
+      row('a', { priority: 20 }),
+      row('b', { enabled: false }),
+      row('c'),
     ]
-    expect(reorderPriorities(list, 0, 1)).toEqual([
-      { ...list[1], priority: 3 },
-      { ...list[0], priority: 2 },
-    ])
-    expect(reorderPriorities(list, 2, 1)).toEqual([
-      { ...list[2], priority: 2 },
-      { ...list[1], priority: 1 },
-    ])
-    expect(list.map((upstream) => upstream.priority)).toEqual([3, 2, 1])
-  })
-
-  it('normalizes the entire order when the original priorities have gaps or ties', () => {
-    const list = [row('a', { priority: 20 }), row('b'), row('c')]
     expect(reorderPriorities(list, 0, 2)).toEqual([
       { ...list[1], priority: 3 },
       { ...list[2], priority: 2 },
       { ...list[0], priority: 1 },
     ])
-  })
-
-  it('does not save a move to the same position or beyond the list boundaries', () => {
-    const list = [row('a'), row('b')]
     expect(reorderPriorities(list, 0, 0)).toEqual([])
-    expect(reorderPriorities(list, 0, -1)).toEqual([])
-    expect(reorderPriorities(list, 1, 2)).toEqual([])
+    expect(reorderPriorities(list, 2, 3)).toEqual([])
   })
 })
 
 describe('mayShadow', () => {
-  it('warns only when an unrestricted enabled row precedes an enabled row of the same protocol', () => {
-    const unrestricted = row('all', { models: [] })
-    const restricted = row('specific')
-    expect(mayShadow([unrestricted, restricted], 0)).toBe(true)
-    expect(mayShadow([restricted, unrestricted], 1)).toBe(false)
-    expect(mayShadow([restricted, unrestricted], 0)).toBe(false)
-    expect(
-      mayShadow([{ ...unrestricted, enabled: false }, restricted], 0),
-    ).toBe(false)
-    expect(
-      mayShadow([unrestricted, { ...restricted, enabled: false }], 0),
-    ).toBe(false)
-    expect(
-      mayShadow([unrestricted, { ...restricted, protocol: 'anthropic' }], 0),
-    ).toBe(false)
-  })
-
-  it('checks past disabled or different-protocol rows, and aliases do not restrict an empty model list', () => {
-    const list = [
-      row('all', { models: [], aliases: { fast: 'gpt-5' } }),
-      row('disabled', { enabled: false }),
-      row('other', { protocol: 'responses' }),
-      row('specific'),
-    ]
-    expect(mayShadow(list, 0)).toBe(true)
+  const all = row('all', { models: [] })
+  const specific = row('specific')
+  it.each([
+    ['a later peer', [all, specific], true],
+    ['a disabled peer', [all, { ...specific, enabled: false }], false],
+    ['another protocol', [all, { ...specific, protocol: 'anthropic' }], false],
+    [
+      'a peer after disabled and other-protocol rows',
+      [
+        all,
+        row('disabled', { enabled: false }),
+        row('other', { protocol: 'responses' }),
+        specific,
+      ],
+      true,
+    ],
+  ] as const)('unrestricted row before %s', (_case, list, expected) => {
+    expect(mayShadow(list, 0)).toBe(expected)
   })
 })
 

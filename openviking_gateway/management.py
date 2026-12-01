@@ -649,13 +649,13 @@ def register_management(app):
         upstream = await management.get(who.account_id, "upstreams", identifier)
         if not upstream:
             fail(404, "not_found")
-        exact = not upstream.get("append_endpoint_path", True)
-        path = UPSTREAM_TEST_PATHS[upstream["protocol"]] if exact else "/v1/models"
-        query = "limit=1000" if upstream["protocol"] == "anthropic" and not exact else ""
-        url = upstream_url(upstream, path, query)
+        if not upstream.get("append_endpoint_path", True):
+            url = upstream_url(upstream, UPSTREAM_TEST_PATHS[upstream["protocol"]])
+            reason = "exact_endpoint_untestable"
+            return {"ok": False, "reason": reason, "url": url, "kind": "models", "models": []}
+        query = "limit=1000" if upstream["protocol"] == "anthropic" else ""
+        url = upstream_url(upstream, "/v1/models", query)
         result = {"ok": False, "url": url, "kind": "models", "models": []}
-        if exact:
-            return {**result, "reason": "exact_endpoint_untestable"}
         try:
             target, headers = stored_upstream_request(upstream, url)
         except HTTPException as error:
@@ -673,32 +673,32 @@ def register_management(app):
             ) as response:
                 status = response.status
                 result["status"] = status
+                if not 200 <= status < 300:
+                    reason = {
+                        404: "models_unavailable",
+                        405: "models_unavailable",
+                        429: "rate_limited",
+                        401: "upstream_key_rejected",
+                        403: "upstream_key_rejected",
+                    }.get(status, "upstream_unavailable")
+                    return {**result, "reason": reason}
                 raw, truncated = await read_limited(response, UPSTREAM_MODELS_RESPONSE_LIMIT)
                 if truncated:
                     result["truncated"] = True
-                if 200 <= status < 300:
-                    try:
-                        body = json.loads(raw) if not truncated else None
-                    except (TypeError, ValueError):
-                        body = None
-                    if not isinstance(body, dict) or not isinstance(body.get("data"), list):
-                        return {**result, "reason": "invalid_response"}
-                    models = dict.fromkeys(
-                        model["id"]
-                        for model in body["data"]
-                        if isinstance(model, dict) and isinstance(model.get("id"), str)
-                    )
-                    if body.get("has_more"):
-                        result["truncated"] = True
-                    return {**result, "ok": True, "reason": "passed", "models": list(models)}
-                reason = {
-                    404: "models_unavailable",
-                    405: "models_unavailable",
-                    429: "rate_limited",
-                    401: "upstream_key_rejected",
-                    403: "upstream_key_rejected",
-                }.get(status, "upstream_unavailable")
-                return {**result, "reason": reason}
+                try:
+                    body = json.loads(raw) if not truncated else None
+                except (TypeError, ValueError):
+                    body = None
+                if not isinstance(body, dict) or not isinstance(body.get("data"), list):
+                    return {**result, "reason": "invalid_response"}
+                models = dict.fromkeys(
+                    model["id"]
+                    for model in body["data"]
+                    if isinstance(model, dict) and isinstance(model.get("id"), str)
+                )
+                if body.get("has_more"):
+                    result["truncated"] = True
+                return {**result, "ok": True, "reason": "passed", "models": list(models)}
         except (aiohttp.ClientError, asyncio.TimeoutError):
             return {**result, "reason": "upstream_unavailable"}
 

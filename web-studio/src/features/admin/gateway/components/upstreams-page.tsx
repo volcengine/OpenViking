@@ -235,10 +235,8 @@ export function UpstreamsPage() {
     () => routingOrder(upstreams.data ?? []),
     [upstreams.data],
   )
-  const refreshing =
-    upstreams.isFetching || keys.isFetching || reorder.isPending
-  const orderingDisabled =
-    readOnly || reorder.isPending || toggling.size > 0 || importer.isPending
+  const refreshing = upstreams.isFetching || keys.isFetching
+  const orderingDisabled = readOnly || reorder.isPending
   const move = (from: number, to: number) => {
     if (orderingDisabled) return
     const changed = reorderPriorities(rows, from, to)
@@ -266,7 +264,7 @@ export function UpstreamsPage() {
         type="button"
         size="sm"
         variant="outline"
-        disabled={importer.isPending || reorder.isPending}
+        disabled={importer.isPending}
         title={t('upstreams.import.hint')}
         onClick={() => importer.mutate()}
       >
@@ -344,7 +342,7 @@ export function UpstreamsPage() {
               upstream={upstream}
               readOnly={readOnly}
               usedBy={keysUsing(keys.data, { upstreamId: upstream.id })}
-              toggling={toggling.has(upstream.id) || reorder.isPending}
+              toggling={toggling.has(upstream.id)}
               shadowing={mayShadow(rows, index)}
               canMoveUp={!orderingDisabled && index > 0}
               canMoveDown={!orderingDisabled && index < rows.length - 1}
@@ -365,10 +363,6 @@ export function UpstreamsPage() {
                     })}
                     title={t('upstreams.order.handle', { name: upstream.name })}
                     onDragStart={(event) => {
-                      if (orderingDisabled) {
-                        event.preventDefault()
-                        return
-                      }
                       event.dataTransfer.effectAllowed = 'move'
                       event.dataTransfer.setData('text/plain', upstream.id)
                       const row = event.currentTarget.closest('tr')!
@@ -396,13 +390,13 @@ export function UpstreamsPage() {
                 !readOnly
                   ? {
                       onDragOver: (event) => {
-                        if (orderingDisabled || !drag) return
+                        if (!drag) return
                         event.preventDefault()
                         event.dataTransfer.dropEffect = 'move'
                         if (drag.to !== index) setDrag({ ...drag, to: index })
                       },
                       onDrop: (event) => {
-                        if (orderingDisabled || !drag) return
+                        if (!drag) return
                         event.preventDefault()
                         move(drag.from, index)
                         setDrag(null)

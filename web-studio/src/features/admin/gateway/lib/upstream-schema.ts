@@ -221,27 +221,12 @@ export function toUpstreamInput(upstream: Upstream): UpstreamInput {
   return input as UpstreamInput
 }
 
-/** Python compares strings by Unicode code point, not JavaScript's UTF-16 units. */
-function compareIds(left: string, right: string): number {
-  const leftPoints = Array.from(left)
-  const rightPoints = Array.from(right)
-  for (
-    let index = 0;
-    index < Math.min(leftPoints.length, rightPoints.length);
-    index++
-  ) {
-    const difference =
-      leftPoints[index].codePointAt(0)! - rightPoints[index].codePointAt(0)!
-    if (difference) return difference
-  }
-  return leftPoints.length - rightPoints.length
-}
-
 /** The gateway's routing order, including disabled upstreams in their positions. */
 export function routingOrder(list: readonly Upstream[]): Upstream[] {
   return [...list].sort(
     (left, right) =>
-      right.priority - left.priority || compareIds(left.id, right.id),
+      right.priority - left.priority ||
+      (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
   )
 }
 

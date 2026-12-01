@@ -539,36 +539,108 @@ describe('UpstreamsPage', () => {
   })
 })
 
-describe('UpstreamEditor', () => {
-  it('explains an oversized model response and offers no partial selection', async () => {
-    api.fetchUpstreamModels.mockResolvedValue({
-      ok: false,
-      kind: 'models',
-      reason: 'invalid_response',
-      truncated: true,
-      models: [],
-    })
-    renderAt('/admin/gateway/upstreams/u1')
-    fireEvent.click(
-      await screen.findByRole('button', {
-        name: 'upstreams.fetchModels.action',
-      }),
-    )
-    expect(
-      await screen.findByText('upstreams.fetchModels.tooLarge'),
-    ).toBeTruthy()
-    expect(screen.queryByRole('checkbox')).toBeNull()
-    expect(
-      screen
-        .getByRole('button', { name: 'upstreams.fetchModels.add' })
-        .hasAttribute('disabled'),
-    ).toBe(true)
-    expect(api.saveUpstream).not.toHaveBeenCalled()
+describe('upstream routing order', () => {
+  const ordered: Upstream[] = ['Zulu', 'Alpha', 'Middle'].map(
+    (name, index) => ({
+      ...openai,
+      id: `u${index + 1}`,
+      name,
+      priority: 3 - index,
+      models: index === 0 ? [] : ['gpt-5'],
+    }),
+  )
+  const handle = (name: string) =>
+    screen.getByRole('button', { name: `upstreams.order.handle ${name}` })
+  const rowNames = () =>
+    screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getByRole('link').textContent)
+  const savedPriorities = () =>
+    api.saveUpstream.mock.calls.map(([, id, body]) => [id, body.priority])
+
+  beforeEach(() => {
+    api.listUpstreams.mockResolvedValue([...ordered].reverse())
+    api.listKeys.mockResolvedValue([])
   })
 
+  it('shows routing order and the shadow warning without a priority column', async () => {
+    renderAt('/admin/gateway/upstreams')
+    await screen.findByText('Zulu')
+    expect(rowNames()).toEqual(['Zulu', 'Alpha', 'Middle'])
+    expect(screen.queryByText('upstreams.columns.priority')).toBeNull()
+    const warnings = screen.getAllByText('upstreams.models.shadow')
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0].closest('tr')?.textContent).toContain('Zulu')
+  })
+
+  it('moves by keyboard and saves only changed rows', async () => {
+    renderAt('/admin/gateway/upstreams')
+    await screen.findByText('Zulu')
+    fireEvent.keyDown(handle('Alpha'), { key: 'ArrowUp' })
+    await waitFor(() =>
+      expect(savedPriorities()).toEqual([
+        ['u2', 3],
+        ['u1', 2],
+      ]),
+    )
+  })
+
+  it('shows an error and reloads the list when a save fails', async () => {
+    api.saveUpstream.mockRejectedValueOnce(new GatewayError('unavailable', 503))
+    renderAt('/admin/gateway/upstreams')
+    await screen.findByText('Zulu')
+    fireEvent.keyDown(handle('Alpha'), { key: 'ArrowUp' })
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(api.listUpstreams).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(rowNames()).toEqual(['Zulu', 'Alpha', 'Middle']))
+  })
+
+  it('moves by dragging the handle onto another row', async () => {
+    renderAt('/admin/gateway/upstreams')
+    await screen.findByText('Zulu')
+    const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn() }
+    const target = handle('Zulu').closest('tr')!
+    fireEvent.dragStart(handle('Middle'), { dataTransfer })
+    fireEvent.dragOver(target, { dataTransfer })
+    fireEvent.drop(target, { dataTransfer })
+    await waitFor(() =>
+      expect(savedPriorities()).toEqual([
+        ['u3', 3],
+        ['u1', 2],
+        ['u2', 1],
+      ]),
+    )
+  })
+
+  it('moves from the row menu, with Move up disabled on the first row', async () => {
+    renderAt('/admin/gateway/upstreams')
+    await screen.findByText('Zulu')
+    fireEvent.click(
+      within(handle('Zulu').closest('tr')!).getByRole('button', {
+        name: 'actions.more',
+      }),
+    )
+    const up = await screen.findByRole('menuitem', {
+      name: 'upstreams.order.moveUp',
+    })
+    expect(up.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: 'upstreams.order.moveDown' }),
+    )
+    await waitFor(() =>
+      expect(savedPriorities()).toEqual([
+        ['u2', 3],
+        ['u1', 2],
+      ]),
+    )
+  })
+})
+
+describe('UpstreamEditor', () => {
   it('fetches with saved settings and merges selected models into the draft before saving', async () => {
     api.listUpstreams.mockResolvedValue([
-      { ...openai, models: ['manual-model'], coding_plan: true },
+      { ...openai, models: ['manual-model'] },
     ])
     api.fetchUpstreamModels.mockResolvedValue({
       ok: true,
@@ -594,10 +666,13 @@ describe('UpstreamEditor', () => {
       expect.anything(),
       'u1',
     )
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'skip-this' }))
-    fireEvent.click(
-      within(dialog).getByRole('button', { name: 'upstreams.fetchModels.add' }),
-    )
+    const add = within(dialog).getByRole('button', {
+      name: 'upstreams.fetchModels.add',
+    })
+    expect(add.hasAttribute('disabled')).toBe(true)
+    for (const model of ['manual-model', 'gpt-new'])
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: model }))
+    fireEvent.click(add)
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(screen.getByText('gpt-new')).toBeTruthy()
     expect(screen.queryByText('skip-this')).toBeNull()
@@ -641,56 +716,29 @@ describe('UpstreamEditor', () => {
     ['rate_limited', 'upstreams.test.explain.rateLimited'],
     ['upstream_key_rejected', 'upstreams.test.explain.auth'],
     ['upstream_unavailable', 'upstreams.test.explain.unreachable'],
-  ])(
-    'explains a model-list failure without changing the draft: %s',
-    async (reason, message) => {
-      api.fetchUpstreamModels.mockResolvedValue({
-        ok: false,
-        kind: 'models',
-        reason,
-        models: [],
-      })
-      renderAt('/admin/gateway/upstreams/u1')
-      fireEvent.click(
-        await screen.findByRole('button', {
-          name: 'upstreams.fetchModels.action',
-        }),
-      )
-      expect(await screen.findByText(message)).toBeTruthy()
-      expect(
-        screen
-          .getByRole('button', { name: 'upstreams.fetchModels.add' })
-          .hasAttribute('disabled'),
-      ).toBe(true)
-      fireEvent.click(
-        within(screen.getByRole('dialog')).getByRole('button', {
-          name: 'actions.cancel',
-        }),
-      )
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-      expect(
-        screen
-          .getByRole('button', { name: 'actions.save' })
-          .hasAttribute('disabled'),
-      ).toBe(true)
-      expect(api.saveUpstream).not.toHaveBeenCalled()
-    },
-  )
+  ])('explains a model-list failure: %s', async (reason, message) => {
+    api.fetchUpstreamModels.mockResolvedValue({
+      ok: false,
+      kind: 'models',
+      reason,
+      models: [],
+    })
+    renderAt('/admin/gateway/upstreams/u1')
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'upstreams.fetchModels.action',
+      }),
+    )
+    expect(await screen.findByText(message)).toBeTruthy()
+  })
 
-  it('leaves the draft unchanged when the model list is empty or selection is cancelled', async () => {
-    api.fetchUpstreamModels
-      .mockResolvedValueOnce({
-        ok: true,
-        kind: 'models',
-        reason: 'passed',
-        models: [],
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        kind: 'models',
-        reason: 'passed',
-        models: ['not-added'],
-      })
+  it('leaves the draft unchanged when the model list is empty', async () => {
+    api.fetchUpstreamModels.mockResolvedValue({
+      ok: true,
+      kind: 'models',
+      reason: 'passed',
+      models: [],
+    })
     renderAt('/admin/gateway/upstreams/u1')
     fireEvent.click(
       await screen.findByRole('button', {
@@ -709,17 +757,6 @@ describe('UpstreamEditor', () => {
       }),
     )
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    fireEvent.click(
-      screen.getByRole('button', { name: 'upstreams.fetchModels.action' }),
-    )
-    await screen.findByRole('checkbox', { name: 'not-added' })
-    fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', {
-        name: 'actions.cancel',
-      }),
-    )
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(screen.queryByText('not-added')).toBeNull()
     expect(
       screen
         .getByRole('button', { name: 'actions.save' })

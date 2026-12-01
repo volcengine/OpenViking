@@ -58,9 +58,6 @@ function describeModelsFailure(
   t: Translate,
   result: UpstreamModelsResult,
 ): string {
-  if (result.truncated && result.reason === 'invalid_response') {
-    return t('upstreams.fetchModels.tooLarge')
-  }
   const messages: Record<string, string> = {
     models_unavailable: 'upstreams.fetchModels.unavailable',
     rate_limited: 'upstreams.test.explain.rateLimited',
@@ -94,7 +91,6 @@ export function FetchModels({
   const [selected, setSelected] = React.useState<string[]>([])
   const fetcher = useMutation({
     mutationFn: () => fetchUpstreamModels(connection, upstream!.id),
-    onSuccess: (result) => setSelected(result.ok ? result.models : []),
   })
   const blocked = upstream ? testBlockedReason(upstream) : undefined
   const explanation = !upstream

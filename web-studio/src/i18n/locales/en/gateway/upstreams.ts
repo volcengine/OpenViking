@@ -98,8 +98,6 @@ const upstreams = {
     unavailable:
       'This upstream does not offer a model list. Enter model names manually.',
     invalidResponse: 'The provider did not return a valid model list.',
-    tooLarge:
-      'The model list is too large to read. Enter model names manually.',
     truncated:
       'This is a partial model list. You can enter other model names manually.',
   },

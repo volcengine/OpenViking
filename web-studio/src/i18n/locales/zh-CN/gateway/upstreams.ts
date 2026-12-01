@@ -93,7 +93,6 @@ const upstreams = {
     empty: '服务商没有返回模型，现有列表未变。',
     unavailable: '该上游不提供模型列表，请手动填写。',
     invalidResponse: '服务商没有返回有效的模型列表。',
-    tooLarge: '模型列表太大，无法读取，请手动填写模型名。',
     truncated: '这里只显示部分模型，其他模型名可手动填写。',
   },
   test: {
