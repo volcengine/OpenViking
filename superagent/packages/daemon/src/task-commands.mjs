@@ -306,7 +306,7 @@ function detailCard(task, parts, now, { live, publicView = false }) {
     ...(parts.children ? [['后续任务', parts.children]] : []),
     ...(parts.runtime ? [['Runtime', parts.runtime]] : []),
     ...(task.note ? [['router 备注', oneLine(task.note, 400)]] : []),
-    ...(parts.artifacts.length ? [['产出', parts.artifacts.join('、')]] : []),
+    ...(publicView && parts.artifacts.length ? [['产出', parts.artifacts.join('、')]] : []),
     ...(task.lastError ? [['最近一次失败', `${clock(task.lastError.occurred_at_ms)} ${oneLine(task.lastError.summary, 400)}`]] : []),
     ['worker 运行次数', String(task.turns)],
     ['目录', parts.dir],
@@ -325,6 +325,10 @@ function detailCard(task, parts, now, { live, publicView = false }) {
       rounds.map((round) => ({ ...round, requester: cardText(round.requester), text: cardText(oneLine(round.text, 600)) }))),
   ];
   const note = (text) => ({ tag: 'div', text: plain(text, { text_size: 'notation', text_color: 'grey' }) });
+  if (!publicView && parts.artifacts.length) {
+    elements.push(detailTable([['reference', '产出']],
+      parts.artifacts.map((reference) => ({ reference: cardText(oneLine(reference, 300)) }))));
+  }
   if (parts.followUps.length) {
     elements.push({ tag: 'markdown', content: `**${FOLLOW_UPS}（${parts.followUps.length}）**` }, note(FOLLOW_UPS_NOTE),
       detailTable([['round', '轮次', '80px'], ['at', '时间', '110px'], ['tag', '类型', '100px', 'options'], ['text', '内容', '320px'], ['read', 'worker']],
@@ -408,7 +412,7 @@ function detailParts(task, now, firstRound) {
     })),
     children: task.children.map((child) => `${child.id}（${STATUS[child.status] ?? child.status}）`).join('、'),
     runtime: task.runtime ? `${task.runtime}${task.model ? ` · 模型 ${task.model}` : ''}${task.effort ? ` · 档位 ${task.effort}` : ''}` : '',
-    artifacts: JSON.parse(task.artifacts_json || '[]').slice(0, 5),
+    artifacts: task.references ?? JSON.parse(task.artifacts_json || '[]').slice(0, 5),
     dir: `${task.workdir}${task.dir?.removed_at_ms ? '（已清理）' : task.dir?.pruned_at_ms ? '（依赖目录已清理）' : ''}`,
   };
 }
@@ -452,7 +456,7 @@ function detailText(task, parts) {
 
 function detail(tasks, taskId, now, { chatId = null } = {}) {
   if (chatId && tasks.get(taskId)?.origin_chat !== chatId) return { ok: false, text: `本群没有任务 ${taskId}。` };
-  const task = tasks.detail(taskId);
+  const task = tasks.detail(taskId, { historicalReferences: chatId === null });
   if (!task) return { ok: false, text: `没有任务 ${taskId}。\n${USAGE}` };
   // A group can see the current work, while the owner keeps the detailed history.
   const parts = detailParts(task, now, chatId === null ? 1 : task.worker_round_start);

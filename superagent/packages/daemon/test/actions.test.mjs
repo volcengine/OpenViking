@@ -2062,8 +2062,10 @@ describe('workers scheduler', () => {
         }
       }
       const retiredFile = path.join(task.workdir, editedPath);
+      const oldUrl = 'https://example.com/reports/retired';
+      const oldBranch = 'feature/retired-report';
       await restarted.call('task_report', { state: 'done', draft: `Continued from the first version. ${editedPath}`,
-        artifacts: [editedPath, retiredFile] }, authority);
+        artifacts: [editedPath, retiredFile, oldUrl, oldBranch] }, authority);
       finish({ text: '' });
       await tick();
       assert.ok(tasks.detail(task.id).reports.at(-1).inbox_id);
@@ -2121,6 +2123,25 @@ describe('workers scheduler', () => {
       assert.equal(shared.ok, true);
       assert.ok(!shared.text.includes(editedPath));
       assert.ok(!JSON.stringify(shared.card).includes(editedPath));
+      assert.ok(!shared.text.includes(oldUrl));
+      const owner = executeTasksCommand({ name: 'tasks', arg: task.id }, {
+        event: { chatType: 'p2p', senderType: 'user' }, connectors: { isOwner: () => true }, tasks: next.tasks,
+      });
+      assert.ok(owner.text.includes(oldUrl));
+      assert.ok(owner.text.includes(oldBranch));
+      assert.ok(JSON.stringify(owner.card).includes(oldUrl));
+      assert.ok(JSON.stringify(owner.card).includes(oldBranch));
+      const authorized = await reopened.call('task_list', {
+        task_id: task.id, for_event: event(reopened, 'om_originalArtifactHistory'),
+      });
+      assert.ok(authorized.text.includes(oldUrl));
+      assert.ok(authorized.text.includes(oldBranch));
+      const unauthorized = await reopened.call('task_list', { task_id: task.id, for_event: other.eventId });
+      assert.ok(!unauthorized.text.includes(oldUrl));
+      assert.ok(!unauthorized.text.includes(editedPath));
+      const otherThread = reopened.inbound({ messageId: 'om_wrongThreadArtifactHistory', threadId: 'omt_different' });
+      const unrelated = await reopened.call('task_list', { task_id: task.id, for_event: otherThread.eventId });
+      assert.ok(!unrelated.text.includes(oldUrl));
       await reopened.call('task_report', { state: 'done', artifacts: ['feature/new-round'] }, worker.authority);
       worker.finish({ text: '' });
       await tick();
@@ -2132,8 +2153,13 @@ describe('workers scheduler', () => {
       assert.match(next.turns[1].prompt, /Its artifacts: feature\/new-round/);
       assert.doesNotMatch(next.turns[1].prompt, /artifact-[^/]+\/report\.pdf/);
       assert.ok(!next.turns[1].prompt.includes(retiredFile));
+      assert.ok(!next.turns[1].prompt.includes(oldUrl));
       await reopened.call('task_create', { trigger_ids: [event(reopened, 'om_originalFollow')], title: 'Restore the original', follows: task.id });
       const original = next.turns[2];
+      const ownHistory = await reopened.call('task_list', { task_id: task.id }, original.authority);
+      assert.ok(ownHistory.text.includes(oldUrl));
+      assert.ok(ownHistory.text.includes(oldBranch));
+      assert.ok(!ownHistory.text.includes('feature/new-round'));
       const { data: restored } = await reopened.call('task_artifact_restore', { artifact_id: ids[0] }, original.authority);
       assert.equal(hash(fs.readFileSync(path.join(original.task.workdir, restored.path))), hash(versions[0]));
       if (cleanup === 'age') time += 14 * day;
@@ -2143,8 +2169,63 @@ describe('workers scheduler', () => {
       assert.equal(fs.existsSync(worker.task.workdir), true);
       assert.equal(fs.existsSync(nextSessionDir), true);
       assert.equal(fs.existsSync(sessionDir), false);
+      next.tasks.shutdown();
+      await tick();
+      const withHistory = initial.restart();
+      attachTasks(withHistory.service, withHistory.store, withHistory.workspace, 'pi', config);
+      const afterCleanup = await withHistory.call('task_list', {
+        task_id: task.id, for_event: event(withHistory, 'om_historyAfterCleanup'),
+      });
+      assert.ok(afterCleanup.text.includes(oldUrl));
+      assert.ok(afterCleanup.text.includes(oldBranch));
     });
   }
+
+  it('holds a retired parent directory until the follows worker using it has ended, including across restart', async (t) => {
+    const initial = setup(t, { scheduler: 'workers' });
+    const limits = { taskDirBudgetGb: 1 / 1024 ** 3 };
+    const first = attachTasks(initial.service, initial.store, initial.workspace, 'pi', limits);
+    const start = (messageId, senderId, follows) => initial.call('task_create', {
+      title: messageId, trigger_ids: [initial.inbound({ messageId, senderId }).eventId], ...(follows ? { follows } : {}),
+    });
+    const { data: { task_id: parentId } } = await start('om_heldParent', 'ou_alice');
+    const parent = first.turns[0];
+    fs.writeFileSync(path.join(parent.task.workdir, 'report.txt'), 'retained bytes');
+    const { data: { artifact_ids: [id] } } = await initial.call('task_report', {
+      state: 'done', retain_files: ['report.txt'],
+    }, parent.authority);
+    const { data: restored } = await initial.call('task_artifact_restore', { artifact_id: id }, parent.authority);
+    const filename = path.join(parent.task.workdir, restored.path);
+    parent.finish({ text: '' });
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+    await settle();
+
+    const { data: { task_id: childId } } = await start('om_heldChild', 'ou_alice', parentId);
+    assert.ok(first.turns[1].prompt.includes(parent.task.workdir));
+    const next = initial.inbound({ messageId: 'om_reopenHeldParent', senderId: 'ou_bob' });
+    await initial.call('task_route', { task_id: parentId, role: 'owner', trigger_ids: [next.eventId] });
+    assert.notEqual(first.tasks.get(parentId).workdir, parent.task.workdir);
+    assert.deepEqual((await first.tasks.sweepDirs()).removed, []);
+    assert.equal(fs.readFileSync(filename, 'utf8'), 'retained bytes');
+    first.tasks.shutdown();
+    await settle();
+
+    const restarted = initial.restart();
+    const again = attachTasks(restarted.service, restarted.store, restarted.workspace, 'pi', limits);
+    again.tasks.restore();
+    assert.deepEqual((await again.tasks.sweepDirs()).removed, []);
+    assert.equal(fs.readFileSync(filename, 'utf8'), 'retained bytes');
+    const child = again.turns.find(({ task }) => task.id === childId);
+    assert.match(child.prompt, /earlier workspace/);
+    assert.ok(child.prompt.includes(parent.task.workdir));
+    assert.ok(!child.prompt.includes(again.tasks.get(parentId).workdir));
+    await restarted.call('task_report', { state: 'done' }, child.authority);
+    child.finish({ text: '' });
+    await settle();
+    assert.deepEqual((await again.tasks.sweepDirs()).removed, [parentId]);
+    assert.equal(fs.existsSync(parent.task.workdir), false);
+    assert.equal(fs.existsSync(again.tasks.get(parentId).workdir), true);
+  });
 
   it('passes a restored parent directory and forkable session only to follows in the same scope', async (t) => {
     const { call, service, store, workspace, directory, inbound } = setup(t, { scheduler: 'workers' });
@@ -2312,10 +2393,13 @@ describe('workers scheduler', () => {
     const { authority } = turns[0];
     const retained = path.join(directory, 'task-artifacts');
     for (const name of ['first.txt', 'second.txt']) fs.writeFileSync(path.join(task.workdir, name), name);
-    const submit = (retain_files, state = 'done') => call('task_report', { state, draft: 'new draft', retain_files }, authority);
+    const submit = (retain_files, state = 'done') => call('task_report', {
+      state, draft: 'new draft', retain_files, artifacts: ['feature/report'],
+    }, authority);
     const nothingPublished = async () => {
       assert.equal(tasks.detail(task.id).reports.length, 0);
       assert.equal(tasks.get(task.id).draft, '');
+      assert.deepEqual(tasks.artifactReferences(task.id), []);
       assert.deepEqual((await call('task_artifact_list', { task_id: task.id }, authority)).data.artifacts, []);
       assert.deepEqual(fs.existsSync(retained) ? fs.readdirSync(retained) : [], []);
     };
@@ -2351,6 +2435,7 @@ describe('workers scheduler', () => {
     store.db.exec('DROP TRIGGER fail_artifact_commit');
     assert.equal((await submit(['first.txt', 'second.txt'])).data.artifact_ids.length, 2);
     assert.equal(tasks.detail(task.id).reports.length, 1);
+    assert.deepEqual(tasks.artifactReferences(task.id), ['feature/report']);
   });
 
   for (const threadId of [null, 'omt_artifactThread']) {

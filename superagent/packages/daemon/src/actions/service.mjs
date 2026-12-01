@@ -318,6 +318,7 @@ export class ActionService {
       return { text: lines.length ? lines.join('\n') : 'No such task asked for by your requester here.', data: { count: lines.length } };
     }
     let requester = null;
+    let scope = null;
     if (input.for_event) {
       const found = this.inputEvents(input.for_event);
       if (found.length !== 1) {
@@ -326,9 +327,11 @@ export class ActionService {
       }
       // In a group, only what was asked there: tasks from other chats are not
       // that group's to hear about.
-      requester = { id: found[0].sender_id, chatId: found[0].chat_id, direct: found[0].chat_type === 'p2p' };
+      [scope] = found;
+      requester = { id: scope.sender_id, chatId: scope.chat_id, direct: scope.chat_type === 'p2p' };
     }
-    const lines = tasks.list({ taskId: input.task_id ?? null, query: input.query ?? '', includeEnded: Boolean(input.include_ended), requester });
+    const lines = tasks.list({ taskId: input.task_id ?? null, query: input.query ?? '',
+      includeEnded: Boolean(input.include_ended), requester, scope });
     if (!lines.length && requester) {
       return { text: `No tasks asked for by that person${requester.direct ? '' : ' in this chat'}.`, data: { count: 0 } };
     }

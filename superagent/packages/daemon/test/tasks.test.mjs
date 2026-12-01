@@ -69,18 +69,22 @@ function setup(t, options = {}) {
 function escapeRegExp(value) { return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
 describe('TaskManager', () => {
-  it('clears legacy references carried across a workspace isolation when loading old task state', (t) => {
+  it('imports old string references and keeps ambiguous mixed references owner-only', (t) => {
     const { db, tasks, inbox, executor } = setup(t);
-    const ordinary = tasks.create({ rows: [row()], title: 'Ordinary task', runtime: 'pi' });
+    const scope = row();
+    const ordinary = tasks.create({ rows: [scope], title: 'Ordinary task', runtime: 'pi' });
     tasks.report(ordinary.id, { state: 'done', artifacts: ['feature/report'] });
     const isolated = tasks.create({ rows: [row()], title: 'Previously isolated task', runtime: 'pi' });
     db.prepare('UPDATE tasks SET worker_round_start = 2, artifacts_json = ? WHERE id = ?')
       .run(JSON.stringify(['artifact-retired/report.txt']), isolated.id);
-    db.exec('ALTER TABLE tasks DROP COLUMN artifact_refs_start');
+    db.exec('DROP TABLE task_artifact_references; ALTER TABLE tasks DROP COLUMN artifact_refs_start');
     const restart = () => new TaskManager({ db, config: tasks.config, inbox, executor, lineFor: () => '' });
     const restarted = restart();
     assert.deepEqual(JSON.parse(restarted.detail(ordinary.id).artifacts_json), ['feature/report']);
+    assert.deepEqual(restarted.artifactReferences(ordinary.id, scope), ['feature/report']);
     assert.deepEqual(JSON.parse(restarted.detail(isolated.id).artifacts_json), []);
+    assert.deepEqual(restarted.artifactReferences(isolated.id), ['artifact-retired/report.txt']);
+    assert.deepEqual(restarted.artifactReferences(isolated.id, scope), []);
     restarted.report(isolated.id, { state: 'done', artifacts: ['feature/current'] });
     assert.deepEqual(JSON.parse(restart().detail(isolated.id).artifacts_json), ['feature/current']);
   });

@@ -570,9 +570,16 @@ subdirectory of the current task. A later round in the same request scope
 can continue editing it, and a task that follows it in that scope can use
 its directory and fork an eligible session. If a task with restored data
 reopens in a different scope, the worker starts in a fresh workspace and
-session. Previous workspace references retire with that workspace, which
-remains eligible for ordinary cleanup. The list shows indexed versions
-until expiry. An expired or missing copy is unavailable for delivery or restore.
+session. The old workspace remains held for any live task whose worker
+received its path, even across a restart, and becomes eligible for ordinary
+cleanup when those tasks end.
+
+String references from reports stay in task history. A requester can look up
+references from their own scope with `task_list({task_id, for_event})`, and
+the instance owner can view the complete reference history in the private
+`/tasks <id>` detail. A worker's follow-up brief uses the current workspace's
+references. The retained file list shows indexed versions until expiry. An
+expired or missing copy is unavailable for delivery or restore.
 
 ### What the router sees
 
