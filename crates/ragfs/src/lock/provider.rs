@@ -1,7 +1,7 @@
 //! PathLockProvider trait and built-in implementations.
 //!
-//! The provider owns token storage. Backends with transactional storage may also
-//! implement the optional atomic capabilities used by `PathLockManager`.
+//! The provider owns token storage and atomically acquires holder batches for
+//! `PathLockManager`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -119,18 +119,15 @@ pub trait PathLockProvider: Send + Sync {
 
     /// Atomic conflict check plus holder insertion/replacement. A supplied source
     /// must exist, be live and match the requested kind before any mutation.
-    /// None selects the filesystem CAS protocol; transactional backends override.
     async fn try_acquire_holders_atomic(
         &self,
-        _requests: &[PathLockRequest],
-        _owner: &str,
-        _holder: &str,
-        _now: u128,
-        _stale_before: u128,
-        _source: Option<&str>,
-    ) -> PathLockResult<Option<AtomicAcquisitionResult>> {
-        Ok(None)
-    }
+        requests: &[PathLockRequest],
+        owner: &str,
+        holder: &str,
+        now: u128,
+        stale_before: u128,
+        source: Option<&str>,
+    ) -> PathLockResult<AtomicAcquisitionResult>;
 
     /// Delete precisely the observed token, including its holder set.
     async fn compare_and_remove_token(
@@ -577,7 +574,7 @@ impl PathLockProvider for MemoryPathLockProvider {
         now: u128,
         stale_before: u128,
         source: Option<&str>,
-    ) -> PathLockResult<Option<AtomicAcquisitionResult>> {
+    ) -> PathLockResult<AtomicAcquisitionResult> {
         let mut tokens = self.tokens.write().await;
         acquire_holder_records(
             &mut *tokens,
@@ -588,7 +585,6 @@ impl PathLockProvider for MemoryPathLockProvider {
             stale_before,
             source,
         )
-        .map(Some)
     }
 
     async fn is_path_locked_atomic(
@@ -1309,7 +1305,7 @@ impl PathLockProvider for FilesystemPathLockProvider {
         now: u128,
         stale_before: u128,
         source: Option<&str>,
-    ) -> PathLockResult<Option<AtomicAcquisitionResult>> {
+    ) -> PathLockResult<AtomicAcquisitionResult> {
         if !LockTokenCodec::valid_id(owner) || !LockTokenCodec::valid_id(holder) {
             return Err(PathLockError::InvalidRequest(
                 "invalid holder acquisition".into(),
@@ -1411,10 +1407,10 @@ impl PathLockProvider for FilesystemPathLockProvider {
             return Err(error);
         }
 
-        Ok(Some(AtomicAcquisitionResult {
+        Ok(AtomicAcquisitionResult {
             acquisitions,
             stale_tokens_removed: 0,
-        }))
+        })
     }
 
     async fn refresh_holders(

@@ -1,5 +1,98 @@
 use super::*;
 
+struct FailTokenWriteFs {
+    inner: Arc<MemFileSystem>,
+    fail_path: String,
+    failed: AtomicBool,
+}
+
+impl FailTokenWriteFs {
+    /// Build a filesystem wrapper that fails one token CAS write.
+    fn new(inner: Arc<MemFileSystem>, fail_path: String) -> Self {
+        Self {
+            inner,
+            fail_path,
+            failed: AtomicBool::new(false),
+        }
+    }
+}
+
+#[async_trait]
+impl FileSystem for FailTokenWriteFs {
+    async fn create(&self, path: &str) -> FsResult<()> {
+        self.inner.create(path).await
+    }
+
+    async fn mkdir(&self, path: &str, mode: u32) -> FsResult<()> {
+        self.inner.mkdir(path, mode).await
+    }
+
+    async fn remove(&self, path: &str) -> FsResult<()> {
+        self.inner.remove(path).await
+    }
+
+    async fn remove_all(&self, path: &str) -> FsResult<()> {
+        self.inner.remove_all(path).await
+    }
+
+    async fn read(&self, path: &str, offset: u64, size: u64) -> FsResult<Vec<u8>> {
+        self.inner.read(path, offset, size).await
+    }
+
+    async fn write(
+        &self,
+        path: &str,
+        data: &[u8],
+        offset: u64,
+        flags: WriteFlag,
+    ) -> FsResult<u64> {
+        self.inner.write(path, data, offset, flags).await
+    }
+
+    async fn compare_and_write(
+        &self,
+        path: &str,
+        expected: &[u8],
+        replacement: &[u8],
+    ) -> FsResult<bool> {
+        if path == self.fail_path && !self.failed.swap(true, Ordering::SeqCst) {
+            return Err(Error::Internal("injected token write failure".into()));
+        }
+        self.inner
+            .compare_and_write(path, expected, replacement)
+            .await
+    }
+
+    async fn compare_and_remove(&self, path: &str, expected: &[u8]) -> FsResult<bool> {
+        self.inner.compare_and_remove(path, expected).await
+    }
+
+    async fn read_dir(
+        &self,
+        path: &str,
+        offset: Option<usize>,
+        limit: Option<usize>,
+        sort_by: Option<crate::core::ListSortBy>,
+        sort_order: Option<crate::core::SortOrder>,
+    ) -> FsResult<Vec<FileInfo>> {
+        self.inner
+            .read_dir(path, offset, limit, sort_by, sort_order)
+            .await
+    }
+
+    async fn stat(&self, path: &str) -> FsResult<FileInfo> {
+        self.inner.stat(path).await
+    }
+
+    async fn rename(&self, old_path: &str, new_path: &str) -> FsResult<()> {
+        self.inner.rename(old_path, new_path).await
+    }
+
+    async fn chmod(&self, path: &str, mode: u32) -> FsResult<()> {
+        self.inner.chmod(path, mode).await
+    }
+}
+
     #[tokio::test]
     async fn handoff_and_adopt() {
         let mgr = make_manager().await;
@@ -425,47 +518,31 @@ async fn expired_source_requires_explicit_recovery_with_a_new_holder() {
 }
 
 #[tokio::test]
-async fn filesystem_adopt_retries_a_concurrent_same_owner_heartbeat() {
-    let (_, provider, manager) = filesystem_fixture().await;
-    let outer = manager
-        .acquire_tree("/data", Duration::ZERO, None)
-        .await
-        .unwrap();
-    let inner = manager
-        .acquire_tree("/data", Duration::ZERO, capability(&outer))
-        .await
-        .unwrap();
-    let handoff = manager.to_handoff(&inner);
-    manager.handoff(&inner).await.unwrap();
-    provider.race_write.store(true, Ordering::SeqCst);
-    let adopted = manager.adopt(&handoff).await.unwrap();
-    let path = &outer.lease.lock_paths[0];
-    let token = provider.read_token(path).await.unwrap().unwrap();
-    let mut expected = vec![
-        outer.lease.lease_ref.as_str(),
-        adopted.lease.lease_ref.as_str(),
-    ];
-    expected.sort();
-    assert_eq!(holder_ids(&token), expected);
-    manager.release(&adopted).await.unwrap();
-    manager.release(&outer).await.unwrap();
-    assert!(provider.read_token(path).await.unwrap().is_none());
-}
-
-#[tokio::test]
 async fn failed_filesystem_adoption_restores_the_parked_source() {
-    let (_, provider, manager) = filesystem_fixture().await;
+    let inner = Arc::new(MemFileSystem::new());
+    inner.mkdir("/data", 0o755).await.unwrap();
+    inner.mkdir("/data/a", 0o755).await.unwrap();
+    inner.mkdir("/data/b", 0o755).await.unwrap();
+    let resolver = LockPathResolver::new(inner.clone());
+    let fail_path = resolver.resolve_exact_lock_path("/data/b").await.unwrap();
+    let fs = Arc::new(FailTokenWriteFs::new(inner, fail_path));
+    let config = PathLockConfig::default();
+    let provider = Arc::new(FilesystemPathLockProvider::new(
+        fs.clone(),
+        config.lock_expire_secs,
+    ));
+    let manager = PathLockManager::new(fs.clone(), provider.clone(), config);
     let lease = manager
         .acquire_exact_batch(&["/data/a".into(), "/data/b".into()], Duration::ZERO, None)
         .await
         .unwrap();
     let handoff = manager.to_handoff(&lease);
     manager.handoff(&lease).await.unwrap();
-    *provider.fail_write.lock().unwrap() = Some(lease.lease.lock_paths[1].clone());
     assert!(matches!(
         manager.adopt(&handoff).await,
         Err(PathLockError::Io(_))
     ));
+    assert!(fs.failed.load(Ordering::SeqCst));
     for path in &lease.lease.lock_paths {
         let token = provider.read_token(path).await.unwrap().unwrap();
         assert_eq!(holder_ids(&token), [lease.lease.lease_ref.as_str()]);
@@ -478,7 +555,7 @@ async fn failed_filesystem_adoption_restores_the_parked_source() {
 }
 
 #[tokio::test]
-async fn source_loss_during_cas_rolls_back_the_transferred_batch() {
+async fn atomic_handoff_failure_keeps_the_source_batch_unchanged() {
     let (_, provider, manager) = filesystem_fixture().await;
     let lease = manager
         .acquire_exact_batch(&["/data/a".into(), "/data/b".into()], Duration::ZERO, None)
@@ -486,24 +563,17 @@ async fn source_loss_during_cas_rolls_back_the_transferred_batch() {
         .unwrap();
     let handoff = manager.to_handoff(&lease);
     manager.handoff(&lease).await.unwrap();
-    *provider.lose_source_on_write.lock().unwrap() = Some(lease.lease.lock_paths[1].clone());
+    *provider.reject_source.lock().unwrap() = Some(lease.lease.lock_paths[1].clone());
     assert!(matches!(
         manager.adopt(&handoff).await,
         Err(PathLockError::HandoffRecoveryRequired {
             reason: HandoffRecoveryReason::TokenUnavailable,
         })
     ));
-    let first = provider
-        .read_token(&lease.lease.lock_paths[0])
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(holder_ids(&first), [lease.lease.lease_ref.as_str()]);
-    assert!(provider
-        .read_token(&lease.lease.lock_paths[1])
-        .await
-        .unwrap()
-        .is_none());
+    for path in &lease.lease.lock_paths {
+        let token = provider.read_token(path).await.unwrap().unwrap();
+        assert_eq!(holder_ids(&token), [lease.lease.lease_ref.as_str()]);
+    }
     assert_eq!(manager.observe().await.active_locks, 1);
 }
 
