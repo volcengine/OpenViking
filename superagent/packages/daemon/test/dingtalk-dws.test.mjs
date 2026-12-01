@@ -277,6 +277,33 @@ test('DWS reports an uncertain send without resubmitting it', async () => {
   assert.equal(calls, 1);
 });
 
+test('DWS file replies deliver the Core snapshot as an attachment to the same group', async () => {
+  const dws = { ...config, sendAs: 'user', userOpenId: 'test-user' };
+  const calls = [];
+  const client = new DingTalkClient({}, { async run(bin, args, options) {
+    calls.push({ bin, args, options });
+    const payload = args[3] === '+messages-send' ? { sendReceipt: { openTaskId: 'file-task' } }
+      : { readyForMessageActions: true, messageRef: { openMessageId: 'file-receipt', openConversationId: group } };
+    return { code: 0, stdout: JSON.stringify(payload) };
+  } });
+  client.policy = parsePolicy({ dws, groups: { [group]: { channel: 'dws', strategy: 'ambient' } } });
+  const file = path.join(os.tmpdir(), 'core-snapshot', 'report.html');
+  const original = normalizeDwsMessage(fixture, { group, tenantId: config.tenantId });
+  const content = { type: 'file', path: file, name: 'report.html' };
+  const result = await client.replyMessage({ message_id: original.message.id, content, idempotency_key: 'file-key' });
+  assert.equal(parseMessageTarget(result.message_id).message, 'file-receipt');
+  assert.deepEqual(calls[0].args.slice(2, 10),
+    ['chat', '+messages-send', '--as', 'user', '--group', group, '--file', 'report.html']);
+  assert.equal(calls[0].options.cwd, path.dirname(file));
+  assert.equal(calls[0].options.input, undefined);
+  assert.ok(!calls[0].args.includes('--message-id'));
+  assert.ok(!calls[0].args.includes('--wait-delivery'));
+  assert.deepEqual(calls[1].args.slice(3, 6), ['+messages-query-send-status', '--open-task-id', 'file-task']);
+  await assert.rejects(client.sendMessage({ chat_id: chatId('stream'), content, idempotency_key: 'file-key' }),
+    /requires a DWS group with sendAs=user/);
+  assert.equal(calls.length, 2);
+});
+
 test('DWS proactive Markdown drops local images while a quoted reply stays literal', async () => {
   const bodies = [];
   const registry = { run: async (_bin, args, options) => {

@@ -672,6 +672,9 @@ describes the scope of opt-in `allGroups`.
 `message.send` and `message.reply` accept Markdown from Core. Robot sends and
 replies create new group messages. Opt-in DWS user delivery sends Markdown on
 `message.send` and uses a plain-text quoted reply on `message.reply`.
+With DWS CLI 1.0.70, DWS groups with `sendAs: "user"` also accept Core
+file attachments. Both actions deliver a separate file message to the
+target group and require a confirmed DWS delivery receipt.
 `msg=dtm_<group>.<message>` carries both base64url DingTalk IDs. Owner notices and
 email approvals go to the primary IM.
 

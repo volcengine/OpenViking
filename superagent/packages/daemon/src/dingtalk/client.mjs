@@ -57,8 +57,15 @@ export class DingTalkClient {
 
   async describeManifest(manifest) {
     const policy = await loadPolicy(this.config.dataDir);
-    if (policy.dws) return manifest;
-    return { ...manifest, capabilities: manifest.capabilities.filter(capability => capability !== 'search'), queries: [] };
+    if (!policy.dws) {
+      return { ...manifest, capabilities: manifest.capabilities.filter(capability => capability !== 'search'), queries: [] };
+    }
+    if (policy.dws.sendAs !== 'user') return manifest;
+    return { ...manifest, actions: {
+      ...manifest.actions,
+      'message.send': { ...manifest.actions['message.send'], content: ['markdown', 'file'] },
+      'message.reply': { ...manifest.actions['message.reply'], content: ['markdown', 'file'] },
+    } };
   }
 
   async preflight() {
@@ -257,12 +264,12 @@ export class DingTalkClient {
   }
 
   sendMessage({ chat_id: chat, content, idempotency_key: key }) {
-    return this.#sendToGroup(chat, parseChatId(chat), content.text, key);
+    return this.#sendToGroup(chat, parseChatId(chat), content, key);
   }
 
   replyMessage({ message_id: id, content, idempotency_key: key }) {
     const { group, message } = parseMessageTarget(id);
-    return this.#sendToGroup(chatId(group), group, content.text, key, message);
+    return this.#sendToGroup(chatId(group), group, content, key, message);
   }
 
   receiveDws(raw, group) {
@@ -324,18 +331,22 @@ export class DingTalkClient {
     }
   }
 
-  async #sendToGroup(chat, group, text, key, message) {
+  async #sendToGroup(chat, group, content, key, message) {
     const route = this.policy.route(group);
     if (route.channel === 'off') throw new Error('DingTalk group is disabled');
+    const useDwsUser = route.channel === 'dws' && this.policy.dws.sendAs === 'user';
+    const file = content.type === 'file' ? content.path : null;
+    if (file && !useDwsUser) throw new Error('DingTalk file delivery requires a DWS group with sendAs=user');
     if (this.config.dryRun) return { dry_run: true, chat_id: chat };
     // The action's start identifies which release the reply answers.
     const startedAt = performance.now();
     const gate = this.gate;
     let result;
-    if (route.channel === 'dws' && this.policy.dws.sendAs === 'user') {
+    if (useDwsUser) {
       const state = this.state;
       const sending = sendDws(this.registry, this.policy.dws, {
-        group, message, text, key, cwd: this.config.projectDir, timeoutMs: this.config.sendTimeoutMs ?? 30_000,
+        group, message: file ? undefined : message, text: content.text, file, key,
+        cwd: this.config.projectDir, timeoutMs: this.config.sendTimeoutMs ?? 30_000,
       }).then((id) => {
         const encoded = messageId(group, id);
         if (state && this.state === state) {
@@ -355,7 +366,7 @@ export class DingTalkClient {
       }
     } else {
       const processQueryKey = await sendGroup({ group, robotCode: this.#credentials.robotCode,
-        text, timeoutMs: this.timeoutMs, token: await this.#accessToken() });
+        text: content.text, timeoutMs: this.timeoutMs, token: await this.#accessToken() });
       result = { chat_id: chat, process_query_key: processQueryKey };
     }
     if (route.channel === 'dws' && this.gate === gate) {

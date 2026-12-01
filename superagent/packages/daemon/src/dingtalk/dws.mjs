@@ -3,6 +3,8 @@
 
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
+import path from 'node:path';
 import { spawn } from '../platform/index.mjs';
 import { sanitizeNonArkChildEnv, terminateProcessTree } from '../process-utils.mjs';
 import { safeError } from '../logger.mjs';
@@ -191,13 +193,17 @@ export function markdownForDws(text) {
 
 // Reuse the Core action's idempotency key and the CLI's delivery receipt.
 // A failed or uncertain send is handed back to the existing Core Outbox.
-export async function sendDws(registry, { cliBin, profile, configDir }, { group, message, text, key, cwd, timeoutMs }) {
+export async function sendDws(registry, { cliBin, profile, configDir }, { group, message, text, file, key, cwd, timeoutMs }) {
   const command = message ? '+messages-reply' : '+messages-send';
-  const body = message ? text : markdownForDws(text);
+  const bodyArgs = message ? ['--message-id', message, '--content', '-', '--body-stdin']
+    : file ? ['--file', path.basename(file)] : ['--markdown', '-', '--body-stdin'];
+  const body = file ? undefined : message ? text : markdownForDws(text);
   const args = ['--profile', profile, 'chat', command, '--as', 'user', '--group', group,
-    ...(message ? ['--message-id', message, '--content', '-'] : ['--markdown', '-']),
-    '--body-stdin', '--idempotency-key', key, '--wait-delivery', '--yes', '--format', 'json'];
-  const result = await registry.run(cliBin, args, { cwd, timeoutMs, input: body, env: dwsEnv({ configDir }) });
+    ...bodyArgs, ...(file ? [] : ['--idempotency-key', key, '--wait-delivery']), '--yes', '--format', 'json'];
+  const deadline = Date.now() + timeoutMs;
+  const result = await registry.run(cliBin, args, {
+    cwd: file ? path.dirname(file) : cwd, timeoutMs, input: body, env: dwsEnv({ configDir }),
+  });
   if (result.timedOut) throw new Error('DingTalk DWS send timed out before confirming delivery');
   if (result.code !== 0) {
     const detail = safeError(result.stderr.trim());
@@ -209,8 +215,30 @@ export async function sendDws(registry, { cliBin, profile, configDir }, { group,
   } catch {
     throw new Error('DingTalk DWS send returned invalid receipt JSON');
   }
+  if (file) {
+    return confirmFileDelivery(registry, { cliBin, profile, configDir }, group, output.sendReceipt, deadline);
+  }
   const response = output?.data ?? output;
   const id = response?.openMessageId ?? response?.messageId;
   if (response?.deliveryStatus !== 'delivered' || !id) throw new Error('DingTalk DWS did not confirm delivery');
   return id;
+}
+
+// DWS wait-delivery supports text only. Poll the existing file send task
+// without repeating the upload or sending a second message.
+async function confirmFileDelivery(registry, config, group, receipt, deadline) {
+  const taskId = receipt?.openTaskId;
+  for (;;) {
+    const reference = receipt?.messageRef;
+    if (receipt?.readyForMessageActions === true) {
+      if (reference?.openConversationId === group && reference.openMessageId) return reference.openMessageId;
+      break;
+    }
+    if (!taskId || !receipt || Date.now() >= deadline) break;
+    receipt = await queryDws(registry, config,
+      ['+messages-query-send-status', '--open-task-id', taskId], deadline - Date.now());
+    if (receipt.result?.status !== 'PENDING' && !receipt.readyForMessageActions) break;
+    if (!receipt.readyForMessageActions) await delay(Math.min(1_000, Math.max(0, deadline - Date.now())));
+  }
+  throw new Error('DingTalk DWS did not confirm file delivery');
 }
