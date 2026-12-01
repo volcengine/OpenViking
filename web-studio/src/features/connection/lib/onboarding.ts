@@ -339,7 +339,9 @@ export async function completeStudioSetup(
           )
         : [...saved, { id, name, connection }],
     }),
-    mergeConnectionProfiles,
+    // Only the selected profile changes here; the rest of `saved` is what this
+    // page just read, so another window's newer records must win for them.
+    (stored, incoming) => mergeConnectionProfiles(stored, incoming, [id]),
   )
   writeCredentialStorage('ov_console_connection', JSON.stringify(connection))
   await flushCredentialStorage()

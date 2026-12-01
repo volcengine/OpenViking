@@ -2,6 +2,7 @@ import {
   CREDENTIAL_SLOTS,
   CredentialStorage,
 } from '#/features/connection/lib/credential-storage'
+import { mergeConnectionProfiles } from '#/features/connection/lib/profiles'
 import { describe, expect, it, vi } from 'vitest'
 
 const [connectionSlot, profilesSlot] = CREDENTIAL_SLOTS
@@ -194,6 +195,67 @@ describe('automatic credential encryption', () => {
       'other-window',
       'this-window',
     ])
+  })
+  it('keeps another window edit when this window only switches profile', async () => {
+    const f = await fixture()
+    const connection = {
+      serviceSelection: 'opensource',
+      baseUrl: 'http://studio.test',
+      accountId: 'default',
+      userId: 'alice',
+      apiKey: 'old-key',
+      adminApiKey: '',
+    }
+    const first = { id: 'first', name: 'default/alice', connection }
+    const second = {
+      id: 'second',
+      name: 'team/bob',
+      connection: { ...connection, userId: 'bob', apiKey: 'bob-key' },
+    }
+    const record = (activeId: string, profiles: unknown[]) =>
+      JSON.stringify({ activeId, profiles })
+    const merge =
+      (changed: string[]) => (stored: string | null, incoming: string) =>
+        mergeConnectionProfiles(stored, incoming, changed)
+    f.disk.setItem(profilesSlot, record('first', [first, second]))
+    const windowA = f.open()
+    const windowB = f.open()
+    await windowA.initialize()
+    await windowB.initialize()
+    windowA.write(
+      profilesSlot,
+      record('first', [
+        { ...first, connection: { ...connection, apiKey: 'rotated-key' } },
+        second,
+      ]),
+      merge(['first']),
+    )
+    await windowA.flush()
+    // Window B still holds the old first profile; it only switched to second.
+    windowB.write(profilesSlot, record('second', [first, second]), merge([]))
+    await windowB.flush()
+    const reloaded = f.open()
+    await reloaded.initialize()
+    const stored = JSON.parse(reloaded.read(profilesSlot)!)
+    expect(stored.profiles[0].connection.apiKey).toBe('rotated-key')
+    expect(stored.activeId).toBe('second')
+  })
+  it('applies a merger only to the write that passed one', async () => {
+    const f = await fixture()
+    const store = f.open()
+    await store.initialize()
+    const merge = (stored: string | null) => stored ?? '[]'
+    store.write(profilesSlot, '["merged"]', merge)
+    await store.flush()
+    const merged = f.open()
+    await merged.initialize()
+    expect(JSON.parse(merged.read(profilesSlot)!)).toEqual([])
+    // No merger on this write: the record must be stored as it is.
+    store.write(profilesSlot, '["plain"]')
+    await store.flush()
+    const reloaded = f.open()
+    await reloaded.initialize()
+    expect(JSON.parse(reloaded.read(profilesSlot)!)).toEqual(['plain'])
   })
   it('reports a quota failure separately and saves it on retry', async () => {
     const f = await fixture()

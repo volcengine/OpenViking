@@ -67,13 +67,19 @@ async function start() {
         id: 'credential-storage',
         duration: Infinity,
         closeButton: true,
-        action: {
-          label: i18n.t('studio:credentialStorage.retrySave'),
-          onClick: () => {
-            toast.dismiss('credential-storage')
-            void retryCredentialStorage()
-          },
-        },
+        // Retrying a plaintext save cannot succeed until the page reloads into
+        // encrypted storage, so that message only offers the reload hint.
+        ...(reason === 'encrypted'
+          ? {}
+          : {
+              action: {
+                label: i18n.t('studio:credentialStorage.retrySave'),
+                onClick: () => {
+                  toast.dismiss('credential-storage')
+                  void retryCredentialStorage()
+                },
+              },
+            }),
       },
     )
   })

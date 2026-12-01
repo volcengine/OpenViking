@@ -248,16 +248,58 @@ export function readConnectionProfiles(
   }
 }
 
-export function persistConnectionProfiles(value: ConnectionProfiles): void {
+export function persistConnectionProfiles(
+  value: ConnectionProfiles,
+  changedIds?: Iterable<string>,
+): void {
   try {
     writeCredentialStorage(
       PROFILES_STORAGE_KEY,
       JSON.stringify(value),
-      mergeConnectionProfiles,
+      changedIds
+        ? (stored, incoming) =>
+            mergeConnectionProfiles(stored, incoming, changedIds)
+        : mergeConnectionProfiles,
     )
   } catch {
     // Match the existing connection persistence in restricted browsers.
   }
+}
+
+/** Only credential-relevant fields: surface or mode changes are not edits. */
+function profileContentKey(profile: ConnectionProfile): string {
+  return JSON.stringify([
+    profile.name,
+    connectionProfileFingerprint(profile.connection),
+    (profile.identities ?? []).map((identity) => [
+      identity.serviceSelection,
+      identity.baseUrl.trim().replace(/\/+$/, ''),
+      identity.accountId,
+      identity.userId,
+      identity.apiKey,
+    ]),
+  ])
+}
+
+/**
+ * The profiles this window actually edited or added, computed from the catalogue
+ * it had in memory before the change. Saving is a whole-slot write, so without
+ * this a window would report every profile it holds as its own edit.
+ */
+export function changedProfileIds(
+  previous: ConnectionProfiles,
+  next: ConnectionProfiles,
+): string[] {
+  const before = new Map(
+    previous.profiles.map((profile) => [profile.id, profile]),
+  )
+  return next.profiles.flatMap((profile) => {
+    const saved = before.get(profile.id)
+    if (!saved) return [profile.id]
+    return profileContentKey(saved) === profileContentKey(profile)
+      ? []
+      : [profile.id]
+  })
 }
 
 function parseProfilesRecord(raw: string | null): ConnectionProfiles | null {
@@ -285,36 +327,64 @@ function parseProfilesRecord(raw: string | null): ConnectionProfiles | null {
 /**
  * The profile slot holds the whole catalogue, so a window that loaded it before
  * another window saved would replace that window's profile with its own stale
- * copy. Saving unions the newest stored record in: this window's own profiles
- * and active id win, unknown profiles are kept, deleted ones stay deleted.
+ * copy. Saving unions the newest stored record in: profiles this window edited
+ * (its `changedIds`) and its active id win, every other id keeps the stored
+ * record, unknown profiles are kept, and deleted ones stay deleted.
  */
 export function mergeConnectionProfiles(
   stored: string | null,
   incoming: string,
+  changedIds?: Iterable<string>,
 ): string {
   const next = parseProfilesRecord(incoming)
   if (!next) return incoming
   const current = parseProfilesRecord(stored)
   if (!current) return incoming
+  // Without an edit list the whole incoming snapshot is this window's own save.
+  const edited = changedIds ? new Set(changedIds) : null
   const deleted = new Set([
     ...(current.deletedIds ?? []),
     ...(next.deletedIds ?? []),
   ])
-  const profiles = next.profiles.filter((profile) => !deleted.has(profile.id))
-  const ids = new Set(profiles.map((profile) => profile.id))
-  const fingerprints = new Set(
-    profiles.map((profile) => connectionProfileFingerprint(profile.connection)),
+  const storedById = new Map(
+    current.profiles.map((profile) => [profile.id, profile]),
   )
-  for (const profile of current.profiles) {
+  const profiles: ConnectionProfile[] = []
+  const ids = new Set<string>()
+  const fingerprints = new Set<string>()
+  const add = (profile: ConnectionProfile) => {
     const fingerprint = connectionProfileFingerprint(profile.connection)
-    if (deleted.has(profile.id) || ids.has(profile.id)) continue
-    if (fingerprints.has(fingerprint)) continue
+    if (ids.has(profile.id) || fingerprints.has(fingerprint)) return
     profiles.push(profile)
     ids.add(profile.id)
     fingerprints.add(fingerprint)
   }
+  for (const profile of next.profiles) {
+    if (deleted.has(profile.id)) continue
+    const storedProfile = storedById.get(profile.id)
+    // An untouched profile keeps whatever another window saved for it.
+    add(
+      storedProfile && edited && !edited.has(profile.id)
+        ? storedProfile
+        : profile,
+    )
+  }
+  for (const profile of current.profiles)
+    if (!deleted.has(profile.id)) add(profile)
+  // Concurrent deletions in two windows must not erase the catalogue: when they
+  // would, the deletions cancel out and both windows' profiles survive instead
+  // of every saved account disappearing.
+  if (!profiles.length) {
+    for (const profile of [...current.profiles, ...next.profiles]) {
+      deleted.delete(profile.id)
+      add(profile)
+    }
+  }
+  const activeId =
+    [next.activeId, current.activeId].find((id) => ids.has(id)) ??
+    (profiles.length ? profiles[0].id : next.activeId)
   return JSON.stringify({
-    activeId: next.activeId,
+    activeId,
     profiles,
     ...(deleted.size
       ? { deletedIds: [...deleted].slice(-MAX_DELETED_PROFILE_IDS) }

@@ -201,12 +201,14 @@ export class CredentialStorage {
   write(slot: Slot, value: string, merge?: SlotMerger): void {
     if (!this.key) throw new Error('Credential storage not initialized')
     if (merge) this.mergers.set(slot, merge)
+    else this.mergers.delete(slot)
     this.values.set(slot, value)
     // Serialize writes, including rapid User switches, so old ciphertext cannot win.
     this.pending = this.pending
       .catch(() => {})
       .then(async () => {
-        await this.encryptAndStore(slot, value)
+        // The merger belongs to this write, not to whatever the slot holds next.
+        await this.encryptAndStore(slot, value, merge)
         this.failures.delete(slot)
       })
     void this.pending.catch((error: unknown) => {
@@ -229,7 +231,7 @@ export class CredentialStorage {
             continue
           }
           try {
-            await this.encryptAndStore(slot, value)
+            await this.encryptAndStore(slot, value, this.mergers.get(slot))
             this.failures.delete(slot)
           } catch (error) {
             this.failures.set(slot, error)
@@ -272,8 +274,7 @@ export class CredentialStorage {
     }
   }
 
-  private async encryptAndStore(slot: Slot, value: string) {
-    const merge = this.mergers.get(slot)
+  private async encryptAndStore(slot: Slot, value: string, merge?: SlotMerger) {
     const next = merge ? merge(await this.readStored(slot), value) : value
     this.storage.setItem(slot, await this.encrypt(slot, next))
   }
@@ -302,6 +303,7 @@ class SessionCredentialStorage {
   }
   write(slot: Slot, value: string, merge?: SlotMerger) {
     if (merge) this.mergers.set(slot, merge)
+    else this.mergers.delete(slot)
     this.values.set(slot, value)
   }
   async retry() {}
@@ -322,7 +324,7 @@ class PlaintextCredentialStorage extends SessionCredentialStorage {
   override write(slot: Slot, value: string, merge?: SlotMerger) {
     super.write(slot, value, merge)
     try {
-      this.persist(slot, value)
+      this.persist(slot, value, merge)
       this.failures.delete(slot)
     } catch (error) {
       this.failures.set(slot, error)
@@ -331,7 +333,7 @@ class PlaintextCredentialStorage extends SessionCredentialStorage {
     }
   }
 
-  private persist(slot: Slot, value: string) {
+  private persist(slot: Slot, value: string, merge?: SlotMerger) {
     const stored = this.disk.getItem(slot)
     // A window that already saved ciphertext keeps it: writing plaintext here
     // would downgrade the record this origin stores.
@@ -339,7 +341,6 @@ class PlaintextCredentialStorage extends SessionCredentialStorage {
       throw new CredentialPlaintextDowngrade(
         'Encrypted credentials already stored for this slot',
       )
-    const merge = this.mergers.get(slot)
     this.disk.setItem(slot, merge ? merge(stored, value) : value)
   }
 
@@ -351,7 +352,7 @@ class PlaintextCredentialStorage extends SessionCredentialStorage {
         continue
       }
       try {
-        this.persist(slot, value)
+        this.persist(slot, value, this.mergers.get(slot))
         this.failures.delete(slot)
       } catch (error) {
         this.failures.set(slot, error)

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {
   activateIdentityProfile,
+  changedProfileIds,
   groupProfilesByService,
   isValidConnectionUrl,
   mergeConnectionProfiles,
@@ -284,6 +285,130 @@ it('records a deletion so a window opened earlier cannot resurrect it', () => {
   const value = readConnectionProfiles(fallback)
   expect(removeConnectionProfile(value, value.activeId)).toBe(value)
   expect(removeConnectionProfile(value, 'other').deletedIds).toEqual(['other'])
+})
+
+it('keeps another window edit to a profile this window never touched', () => {
+  const saved = { serviceSelection: 'opensource' as const, ...fallback }
+  const rotated = { ...saved, apiKey: 'rotated-key' }
+  const bob = { ...saved, userId: 'bob', apiKey: 'bob-key' }
+  const stored = JSON.stringify({
+    activeId: 'second',
+    profiles: [
+      { id: 'first', name: 'default/alice', connection: rotated },
+      { id: 'second', name: 'team/bob', connection: bob },
+    ],
+  })
+  const incoming = JSON.stringify({
+    activeId: 'second',
+    profiles: [
+      { id: 'first', name: 'default/alice', connection: saved },
+      { id: 'second', name: 'team/bob', connection: bob },
+    ],
+  })
+  // This window only switched profiles, so it edited nothing.
+  const merged = JSON.parse(mergeConnectionProfiles(stored, incoming, []))
+  expect(merged.profiles[0].connection.apiKey).toBe('rotated-key')
+  expect(merged.activeId).toBe('second')
+})
+
+it('still lets a profile this window edited replace the stored one', () => {
+  const saved = { serviceSelection: 'opensource' as const, ...fallback }
+  const renamed = { ...saved, apiKey: 'renamed-key' }
+  const stored = JSON.stringify({
+    activeId: 'first',
+    profiles: [{ id: 'first', name: 'default/alice', connection: saved }],
+  })
+  const incoming = JSON.stringify({
+    activeId: 'first',
+    profiles: [{ id: 'first', name: 'renamed', connection: renamed }],
+  })
+  const merged = JSON.parse(
+    mergeConnectionProfiles(stored, incoming, ['first']),
+  )
+  expect(merged.profiles).toEqual([
+    { id: 'first', name: 'renamed', connection: renamed },
+  ])
+})
+
+it('does not empty the catalogue when two windows delete each other profile', () => {
+  const saved = { serviceSelection: 'opensource' as const, ...fallback }
+  const first = { id: 'first', name: 'default/alice', connection: saved }
+  const second = {
+    id: 'second',
+    name: 'team/bob',
+    connection: { ...saved, userId: 'bob', apiKey: 'bob-key' },
+  }
+  const stored = JSON.stringify({
+    activeId: 'first',
+    profiles: [first],
+    deletedIds: ['second'],
+  })
+  const incoming = JSON.stringify({
+    activeId: 'second',
+    profiles: [second],
+    deletedIds: ['first'],
+  })
+  // The two deletions cancel out: nothing is lost and no active id dangles.
+  const merged = JSON.parse(mergeConnectionProfiles(stored, incoming, []))
+  expect(merged.profiles.map((profile: { id: string }) => profile.id)).toEqual([
+    'first',
+    'second',
+  ])
+  expect(merged.activeId).toBe('second')
+  expect(merged.deletedIds).toBeUndefined()
+})
+
+it('points activeId at a profile that survives the merge', () => {
+  const saved = { serviceSelection: 'opensource' as const, ...fallback }
+  const first = { id: 'first', name: 'default/alice', connection: saved }
+  const second = {
+    id: 'second',
+    name: 'team/bob',
+    connection: { ...saved, userId: 'bob', apiKey: 'bob-key' },
+  }
+  const stored = JSON.stringify({
+    activeId: 'first',
+    profiles: [first],
+    deletedIds: ['second'],
+  })
+  // This window still sits on the profile another window deleted.
+  const incoming = JSON.stringify({
+    activeId: 'second',
+    profiles: [first, second],
+  })
+  const merged = JSON.parse(mergeConnectionProfiles(stored, incoming, []))
+  expect(merged.profiles.map((profile: { id: string }) => profile.id)).toEqual([
+    'first',
+  ])
+  expect(merged.activeId).toBe('first')
+})
+
+it('reports only the profiles this window changed', () => {
+  const saved = { serviceSelection: 'opensource' as const, ...fallback }
+  const previous = {
+    activeId: 'first',
+    profiles: [
+      { id: 'first', name: 'default/alice', connection: saved },
+      {
+        id: 'second',
+        name: 'team/bob',
+        connection: { ...saved, userId: 'bob' },
+      },
+    ],
+  }
+  expect(
+    changedProfileIds(previous, { ...previous, activeId: 'second' }),
+  ).toEqual([])
+  expect(
+    changedProfileIds(previous, {
+      ...previous,
+      profiles: [
+        previous.profiles[0],
+        { ...previous.profiles[1], connection: { ...saved, userId: 'carol' } },
+        { id: 'third', name: 'new', connection: saved },
+      ],
+    }),
+  ).toEqual(['second', 'third'])
 })
 
 it('saves this window snapshot unchanged when nothing else was stored', () => {
