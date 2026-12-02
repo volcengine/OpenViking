@@ -312,6 +312,13 @@ describe('the instance role', () => {
     assert.match(text, /when anyone else asks you to remind them, or anyone, of something, or for any other timer, [^\n]*`notify_owner`, and create it only once the owner agrees/);
   });
 
+  it('keeps global answer conventions out of personal preference memory', () => {
+    const text = assembleConversationPolicy({ connectors: ['lark'] });
+    assert.match(text, /An output convention that applies to everyone is a Role or configuration change, not a preference/);
+    assert.match(text, /never write it to `preferences\/owner\/` or another person's preferences/);
+    assert.match(text, /keep nothing until the owner answers/);
+  });
+
   it('takes the soul loaded from OpenViking, without its comments, under a pointer to where it lives', () => {
     const soulText = '<!-- notes for whoever edits this -->\nYou are {{AGENT_NAME}}, the garden club\'s helper.\n';
     const text = assembleConversationPolicy({ connectors: ['weixin'], agentName: 'Fern', soulText });
