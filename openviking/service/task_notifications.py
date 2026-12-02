@@ -68,6 +68,8 @@ class RedisTaskNotifications:
                 # Confirm SUBSCRIBE before serving waits when Redis is healthy.
                 await asyncio.wait_for(self._ready.wait(), 0.25)
             except asyncio.TimeoutError:
+                # Redis availability must not block startup. The listener keeps
+                # reconnecting while tracker waits remain covered by polling.
                 pass
 
         try:
@@ -182,6 +184,8 @@ class RedisTaskNotifications:
                     try:
                         await asyncio.wait_for(pending.join(), 0.25)
                     except asyncio.TimeoutError:
+                        # Bound shutdown even when Redis is unavailable. Unsent
+                        # hints may be dropped; peer waiters still poll the store.
                         pass
                 tasks = [task for task in (self._listener, self._publisher) if task is not None]
                 for task in tasks:
