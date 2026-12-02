@@ -537,6 +537,7 @@ def _main(recovery):
                     host=config.host,
                     port=config.port,
                     workers=workers,
+                    http=config.http_protocol,
                     timeout_keep_alive=config.timeout_keep_alive,
                     log_config=None,
                     access_log=False,
@@ -562,6 +563,7 @@ def _main(recovery):
                 restart_requested = _run_restartable_server(
                     app,
                     recovery=recovery,
+                    http=config.http_protocol,
                     host=config.host,
                     port=config.port,
                     timeout_keep_alive=config.timeout_keep_alive,

@@ -30,7 +30,9 @@ def test_main_resolves_cli_host_and_preserves_config_port(
 
     from openviking.server.config import validate_server_config
 
-    config = ServerConfig(host="127.0.0.1", port=1933, root_api_key="configured-test-key")
+    config = ServerConfig(
+        host="127.0.0.1", port=1933, root_api_key="configured-test-key", http_protocol="httptools"
+    )
     captured: dict[str, object] = {}
 
     def create_validated_app(config, **_kwargs):
@@ -49,12 +51,14 @@ def test_main_resolves_cli_host_and_preserves_config_port(
     monkeypatch.setattr(
         bootstrap,
         "_run_restartable_server",
-        lambda app, *, host, port, **_kwargs: captured.update({"host": host, "port": port}),
+        lambda app, *, host, port, **kwargs: captured.update(
+            {"host": host, "port": port, "http": kwargs["http"]}
+        ),
     )
 
     bootstrap.main()
 
-    assert captured == {"host": expected_host, "port": 1933}
+    assert captured == {"host": expected_host, "port": 1933, "http": "httptools"}
     assert f"OpenViking HTTP Server is running on {expected_host}:1933" in capsys.readouterr().out
 
 
@@ -112,7 +116,7 @@ def test_main_enables_bot_logging_when_with_bot_comes_from_config(monkeypatch):
 
 
 def test_bot_alias_propagates_resolved_config_to_workers(monkeypatch):
-    config = ServerConfig(host="127.0.0.1", port=1933)
+    config = ServerConfig(host="127.0.0.1", port=1933, http_protocol="httptools")
     captured = {}
     original_parse_args = bootstrap.argparse.ArgumentParser.parse_args
 
@@ -152,6 +156,7 @@ def test_bot_alias_propagates_resolved_config_to_workers(monkeypatch):
 
         bootstrap.main()
 
+        assert captured["http"] == "httptools"
         assert captured["with_bot"] is True
         assert captured["app"] == "openviking.server.app:create_worker_app"
         assert os.environ[app_module.WORKER_HOST_ENV] == config.host
