@@ -68,43 +68,29 @@ function runDoctor(pluginRoot, home) {
 const activityFindings = (run) => JSON.parse(run.stdout).sections.find((s) => s.title === "Recent activity").findings;
 const neverCaptured = (run) => activityFindings(run).some((f) => f.title.includes("no session has ever captured a turn"));
 
-test("Antigravity sessions that only advance lastStep are not reported as never capturing", () => {
-  const home = mkdtempSync(join(tmpdir(), "ov-doctor-ag-laststep-"));
-  try {
+const settledCursor = { lastTurnId: "0", capturedTurnIds: ["turn-0"] };
+const idleState = { lastStep: -1 };
+const activityCases = [
+  { name: "a legacy Antigravity session that captured step zero", state: { lastStep: 0 }, warn: false },
+  { name: "legacy Antigravity sessions that never reached a step", state: idleState, warn: true },
+  { name: "a current session with a sent or queued message", state: { cursor: settledCursor, capturedSinceCommit: 1 }, warn: false },
+  { name: "a current session that installed its remote policy after sending", state: { cursor: settledCursor, capturedSinceCommit: 0, commitPolicy: JSON.stringify({ keep_recent_count: 0 }) }, warn: false },
+  { name: "a current session whose keyword filter skipped every turn", state: { cursor: settledCursor }, warn: true },
+];
+
+for (const { name, state, warn } of activityCases) {
+  test(`Antigravity capture diagnostic for ${name}`, (t) => {
+    const home = mkdtempSync(join(tmpdir(), "ov-doctor-ag-activity-"));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
     const { pluginRoot } = installAntigravity(home);
     const stateDir = join(home, ".openviking", "hook-state", "antigravity");
     mkdirSync(stateDir, { recursive: true });
-    // Antigravity's adapter returns `{ ...state, lastStep }` and writes no
-    // capturedHashes / capturedTurnIds; more than three such files used to
-    // trip the "never captured" warning on every healthy install.
-    for (const [i, lastStep] of [0, -1, -1, -1].entries()) {
-      writeFileSync(join(stateDir, `conv-${i}.json`), JSON.stringify({ version: 1, lastStep }));
+    // Four sessions reach the warning threshold. Only the first can show activity.
+    for (const [index, session] of [state, idleState, idleState, idleState].entries()) {
+      writeFileSync(join(stateDir, `conv-${index}.json`), JSON.stringify({ version: 1, ...session }));
     }
-
     const run = runDoctor(pluginRoot, home);
     assert.equal(run.status, 0, run.stdout + run.stderr);
-    assert.equal(neverCaptured(run), false, "a session with lastStep >= 0 has captured");
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
-});
-
-test("Antigravity sessions that never reached a step still report never capturing", () => {
-  const home = mkdtempSync(join(tmpdir(), "ov-doctor-ag-laststep-minus-"));
-  try {
-    const { pluginRoot } = installAntigravity(home);
-    const stateDir = join(home, ".openviking", "hook-state", "antigravity");
-    mkdirSync(stateDir, { recursive: true });
-    // -1 is the cursor the adapter starts from: the Stop hook ran, but no
-    // step after it was ever capturable. The warning is the point here.
-    for (let i = 0; i < 4; i++) {
-      writeFileSync(join(stateDir, `conv-${i}.json`), JSON.stringify({ version: 1, lastStep: -1 }));
-    }
-
-    const run = runDoctor(pluginRoot, home);
-    assert.equal(run.status, 0, run.stdout + run.stderr);
-    assert.equal(neverCaptured(run), true);
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
-});
+    assert.equal(neverCaptured(run), warn);
+  });
+}

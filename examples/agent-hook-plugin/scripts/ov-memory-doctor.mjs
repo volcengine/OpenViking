@@ -297,16 +297,16 @@ function checkConfig(report, cfg, host) {
   return { keyInfo, peer, ovConf };
 }
 
-/**
- * Whether a session state file shows a captured turn. Cursor, TRAE and the
- * incremental-turn hosts remember the turns they sent by hash or by id;
- * Antigravity's adapter instead advances a `lastStep` cursor over the
- * transcript, so a session that captured without one of the two lists is not
- * idle. A cursor still at -1 has run but not reached a capturable step yet.
- */
-function hasCapturedTurn(state) {
-  return (state.data?.capturedHashes?.length || state.data?.capturedTurnIds?.length || 0) > 0
-    || (Number.isInteger(state.data?.lastStep) && state.data.lastStep >= 0);
+// Earlier adapters kept their capture history at the top level. Antigravity's
+// legacy lastStep starts at -1 and advances to zero on the first captured step.
+function hasCapturedTurn({ data }) {
+  if (data?.capturedHashes?.length || data?.capturedTurnIds?.length) return true;
+  if (Number.isInteger(data?.lastStep) && data.lastStep >= 0) return true;
+  // The unified flow can advance its cursor over a filtered turn. It increments
+  // this count only for sent or queued messages and installs a policy only after
+  // a send. The policy survives the counter being cleared by a commit.
+  return (Number.isInteger(data?.capturedSinceCommit) && data.capturedSinceCommit > 0)
+    || (typeof data?.commitPolicy === "string" && data.commitPolicy.length > 0);
 }
 
 function checkActivity(report, cfg, connection) {
