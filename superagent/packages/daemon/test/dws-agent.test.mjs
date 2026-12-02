@@ -57,6 +57,10 @@ test('DingTalk policy preserves explicit executable and allows a separate absolu
   const dws = { allGroups: true, profile: 'corp:user', tenantId: 'corp', robotOpenId: 'bot' };
   const fallback = path.resolve('release', 'libexec', 'dws');
   assert.equal(parsePolicy({ dws }, fallback).dws.cliBin, fallback);
+  const instanceDir = path.resolve('instance-data', 'dws-cli');
+  assert.equal(parsePolicy({ dws }, fallback, instanceDir).dws.configDir, instanceDir);
+  assert.equal(parsePolicy({ dws: { ...dws, configDir } }, fallback, instanceDir).dws.configDir, configDir);
+  assert.equal(parsePolicy({ dws }, fallback).dws.configDir, undefined);
   assert.equal(parsePolicy({ dws: { ...dws, cliBin: 'installed-dws', configDir } }, fallback).dws.cliBin, 'installed-dws');
   assert.throws(() => parsePolicy({ dws: { ...dws, configDir: 'relative' } }), /absolute path/);
 });
@@ -80,6 +84,10 @@ test('DWS history identity is available without relaxing bot-only Lark access', 
   assert.deepEqual(definition(tool).inputSchema.properties.as.enum, ['bot']);
   manifests.push(['dingtalk', { name: 'dingtalk', queries: ['chat.messages'] }]);
   assert.deepEqual(definition(tool).inputSchema.properties.as.enum, ['bot', 'user']);
+  assert.equal(Object.hasOwn(definition(tool).inputSchema.properties.as, 'default'), false);
+  service.config.larkMessageAccess = 'owner';
+  service.config.privacyConsent = [];
+  assert.equal(Object.hasOwn(definition(tool).inputSchema.properties.as, 'default'), false);
   assert.deepEqual(definition(thread).inputSchema.properties.as.enum, ['bot']);
   const caller = { trace: {} };
   service.route = () => 'lark';

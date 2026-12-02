@@ -8,7 +8,7 @@ const DEFAULT = Object.freeze({ channel: 'stream', strategy: 'mention' });
 const strategies = new Map([['stream', ['mention']], ['dws', ['ambient', 'reply-only']]]);
 const id = (value) => typeof value === 'string' && value.length > 0 && value === value.trim();
 
-export async function loadPolicy(dataDir, cliBin) {
+export async function loadPolicy(dataDir, cliBin, configDir) {
   let data;
   try {
     data = JSON.parse(await readFile(path.join(dataDir, 'dingtalk-policy.json'), 'utf8'));
@@ -16,10 +16,10 @@ export async function loadPolicy(dataDir, cliBin) {
     if (error.code !== 'ENOENT') throw new Error('Invalid dingtalk-policy.json');
     data = {};
   }
-  return parsePolicy(data, cliBin);
+  return parsePolicy(data, cliBin, configDir);
 }
 
-export function parsePolicy(value, cliBin = 'dws') {
+export function parsePolicy(value, cliBin = 'dws', configDir) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected a DingTalk policy object');
   const { groups = {}, dws, defaultChannel } = value;
   if (defaultChannel != null && !['stream', 'off'].includes(defaultChannel)) {
@@ -41,7 +41,7 @@ export function parsePolicy(value, cliBin = 'dws') {
   const dwsGroups = [...routes].filter(([, route]) => route.channel === 'dws').map(([group]) => group);
   const allGroups = dws?.allGroups === true;
   const enabled = allGroups || dwsGroups.length > 0;
-  if (enabled && dws.configDir != null && (!id(dws.configDir) || !path.isAbsolute(dws.configDir))) {
+  if (enabled && dws?.configDir != null && (!id(dws.configDir) || !path.isAbsolute(dws.configDir))) {
     throw new Error('DingTalk DWS configDir must be an absolute path');
   }
   const sendAs = dws?.sendAs ?? 'robot';
@@ -58,7 +58,8 @@ export function parsePolicy(value, cliBin = 'dws') {
     route: (group) => routes.get(group) ?? fallback,
     dwsGroups,
     stream,
-    dws: enabled ? { ...dws, allGroups, sendAs, selfOpenId, cliBin: dws.cliBin ?? cliBin } : null,
+    dws: enabled ? { ...dws, allGroups, sendAs, selfOpenId, cliBin: dws.cliBin ?? cliBin,
+      configDir: dws.configDir ?? configDir } : null,
   };
 }
 

@@ -192,8 +192,9 @@ Use this to change the address or token, or to rebind the owner. A failed or can
 
 ### DWS business operations from an Agent shell
 
-SuperAgent bundles DWS 1.0.70 on Linux and macOS. Source installs, including
-Windows preview, can run `node scripts/install-dws-cli.mjs`. The installer
+Packaged SuperAgent releases bundle DWS 1.0.70 on Linux and macOS. Source
+checkouts do not install DWS via `npm run setup`; run
+`node scripts/install-dws-cli.mjs` explicitly (including on Windows preview). The installer
 verifies the official archive digest and installs the binary, license and
 notice. `DWS_CLI_BIN` overrides the Agent's binary. A Connector can use a
 separate binary through the existing `dws.cliBin` policy field. Its precedence
@@ -204,8 +205,9 @@ To reuse a verified existing DWS login for the daemon's OS account, set
 `OV_SUPERAGENT_DWS_AUTH_MODE=shared` for a standalone daemon. The shell uses
 the account's default DWS profile and credential store. Check
 `dws auth status --format json` as that OS account before enabling shared mode.
-Audit goes to the instance's directory in both modes. Connector profile
-selection continues to follow its own policy.
+Agent audit goes to the instance's directory in both modes. The Connector
+uses its explicit policy profile in the selected credential store; an explicit
+`dws.configDir` overrides the instance's default.
 
 The default `isolated` mode gives each instance a separate login. To create
 one, sign in using the same DWS binary and these variables. Set the directory to that instance's configured
@@ -222,9 +224,14 @@ dws auth status --format json
 On PowerShell set `$env:DWS_CONFIG_DIR` and `$env:DWS_KEYCHAIN_DIR` to the
 corresponding absolute paths. If several profiles are authorized in that
 directory, select the intended default with `dws profile use <corpId:userId>`
-as the administrator. A Connector continues using its explicit policy
-profile and existing credential state. A separate Agent authorization lets
-the instance use different office scopes without changing Connector login.
+as the administrator. In isolated mode a Connector without an explicit
+`dws.configDir` also uses that instance's `dataDir/dws-cli` and `keychain`
+subdirectory, but selects its explicit policy profile. To use a separate
+Connector authorization, set `dws.configDir` to its absolute directory and
+log in with `DWS_CONFIG_DIR` and `DWS_KEYCHAIN_DIR` (the `keychain` subdirectory)
+set accordingly. Existing deployments relying on the OS account's default
+store must explicitly select `shared` or authorize the instance-local store
+before restarting; no credentials are migrated automatically.
 
 The Agent shell uses the instance's config, credential and audit directories.
 On Windows the credential root also namespaces the user's registry-backed
@@ -255,7 +262,8 @@ Setup prompts for the app's AppKey, AppSecret (hidden input) and optional RobotC
 
 For a DWS pilot, use the bundled DingTalk Workspace CLI or configure a
 verified CLI binary. Authorize the dedicated Connector profile with
-`dws auth login --device`. Put the group policy in
+`dws auth login --device` using the instance's selected config and keychain
+directories described above. Put the group policy in
 `<dataDir>/dingtalk-policy.json`. This file contains routes and identity
 identifiers. DWS retains the user credential in its own profile store.
 

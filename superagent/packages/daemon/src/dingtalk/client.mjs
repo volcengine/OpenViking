@@ -55,13 +55,19 @@ export class DingTalkClient {
     this.allGroupsWarned = false;
   }
 
+  #loadPolicy() {
+    return loadPolicy(this.config.dataDir, this.config.dwsCliBin,
+      this.config.dwsAuthMode === 'shared' ? undefined : this.config.dwsConfigDir);
+  }
+
   async describeManifest(manifest) {
-    const policy = await loadPolicy(this.config.dataDir);
+    const policy = await this.#loadPolicy();
     if (!policy.dws) {
       return { ...manifest, capabilities: manifest.capabilities.filter(capability => capability !== 'search'), queries: [] };
     }
-    if (policy.dws.sendAs !== 'user') return manifest;
-    return { ...manifest, actions: {
+    const dwsManifest = { ...manifest, version: 'stream-dws-v1' };
+    if (policy.dws.sendAs !== 'user') return dwsManifest;
+    return { ...dwsManifest, actions: {
       ...manifest.actions,
       'message.send': { ...manifest.actions['message.send'], content: ['markdown', 'file'] },
       'message.reply': { ...manifest.actions['message.reply'], content: ['markdown', 'file'] },
@@ -69,7 +75,7 @@ export class DingTalkClient {
   }
 
   async preflight() {
-    this.policy = await loadPolicy(this.config.dataDir, this.config.dwsCliBin);
+    this.policy = await this.#loadPolicy();
     const mixed = this.policy.stream && this.policy.dws;
     if (this.policy.stream || this.policy.dws?.sendAs === 'robot') {
       let credentials;

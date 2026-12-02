@@ -588,11 +588,13 @@ export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = fa
   const botOnly = larkMessageAccess === 'bot';
   // The Lark access setting must not hide the identity of a DWS history read.
   // ActionService.query still enforces bot-only access for Lark itself.
-  const mixedHistory = botOnly && dingTalkHistory && tool.name === 'list_chat_messages';
+  const mixedHistory = dingTalkHistory && tool.name === 'list_chat_messages';
   const extra = {
     ...(workers ? tool.workersInput : {}),
     ...(botOnly && tool.identityInput && !mixedHistory ? { as: BOT_IDENTITY } : {}),
-    ...(mixedHistory ? { as: { ...IDENTITY, description: 'Lark and Slack: bot. DingTalk: user. Lark owner access remains disabled.' } } : {}),
+    ...(mixedHistory ? { as: { type: 'string', enum: ['bot', 'user'],
+      description: botOnly ? 'Lark and Slack: bot. DingTalk: user. Lark owner access remains disabled.'
+        : 'Lark: bot or authorized user. Slack: bot. DingTalk: configured DWS user (omit as or use user).' } } : {}),
   };
   const description = (botOnly && tool.botOnlyDescription) || tool.description;
   if (Object.keys(extra).length === 0 && description === tool.description) return tool;

@@ -118,6 +118,8 @@ test('DingTalk read queries use the configured profile and DWS group policy', as
 
   pages['+search-msg'].messages = [{ ...row, conversationId: 'disabled' }];
   await assert.rejects(invoke('message.search', { chat_id: id, query: 'history' }), /outside the requested group/);
+  pages['+search-msg'] = {};
+  await assert.rejects(invoke('message.search', { chat_id: id, query: 'history' }), /invalid messages array/);
   pages['+chat-members-list'].conversationId = 'disabled';
   await assert.rejects(invoke('chat.members.list', { chat_id: id }), /outside the requested group/);
 });
@@ -339,7 +341,8 @@ test('DWS file replies deliver the Core snapshot as an attachment to the same gr
   const client = new DingTalkClient({}, { async run(bin, args, options) {
     calls.push({ bin, args, options });
     const payload = args[3] === '+messages-send' ? { sendReceipt: { openTaskId: 'file-task' } }
-      : { readyForMessageActions: true, messageRef: { openMessageId: 'file-receipt', openConversationId: group } };
+      : calls.length === 2 ? { result: { sendStatus: 'PENDING' }, readyForMessageActions: false }
+        : { readyForMessageActions: true, messageRef: { openMessageId: 'file-receipt', openConversationId: group } };
     return { code: 0, stdout: JSON.stringify(payload) };
   } });
   client.policy = parsePolicy({ dws, groups: { [group]: { channel: 'dws', strategy: 'ambient' } } });
@@ -357,7 +360,8 @@ test('DWS file replies deliver the Core snapshot as an attachment to the same gr
   assert.deepEqual(calls[1].args.slice(3, 6), ['+messages-query-send-status', '--open-task-id', 'file-task']);
   await assert.rejects(client.sendMessage({ chat_id: chatId('stream'), content, idempotency_key: 'file-key' }),
     /requires a DWS group with sendAs=user/);
-  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[2].args.slice(3, 6), ['+messages-query-send-status', '--open-task-id', 'file-task']);
+  assert.equal(calls.length, 3);
 });
 
 test('DWS proactive Markdown drops local images while a quoted reply stays literal', async () => {

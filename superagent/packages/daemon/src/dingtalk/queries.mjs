@@ -12,9 +12,14 @@ export function dwsQueryGroup(policy, id) {
   return group;
 }
 
+function rows(page, key) {
+  if (!Array.isArray(page?.[key])) throw new Error(`DingTalk DWS query returned invalid ${key} array`);
+  return page[key];
+}
+
 export function dwsChatPage(page, policy, query, limit) {
   const needle = query.toLowerCase();
-  const chats = page.groups.filter(group => policy.route(group.conversationId).channel === 'dws'
+  const chats = rows(page, 'groups').filter(group => policy.route(group.conversationId).channel === 'dws'
     && (group.name ?? '').toLowerCase().includes(needle))
     .map(group => ({
       chat_id: chatId(group.conversationId), name: group.name ?? null, chat_status: 'normal',
@@ -25,7 +30,7 @@ export function dwsChatPage(page, policy, query, limit) {
 
 export function dwsHistoryPage(page, group, tenantId) {
   const id = chatId(group);
-  const messages = page.messages.flatMap(message => {
+  const messages = rows(page, 'messages').flatMap(message => {
     if (message.conversationId !== group) throw new Error('DingTalk DWS returned a message outside the requested group');
     const fallback = dwsFileAttachment(message.text);
     const listed = (message.resourceRefs ?? []).filter(ref => ref.resourceIdType === 'fileId')
@@ -51,8 +56,8 @@ export function dwsHistoryPage(page, group, tenantId) {
 
 export function dwsMemberPage(page, group, userId, limit) {
   if (page.conversationId !== group) throw new Error('DingTalk DWS returned members outside the requested group');
-  const members = [...page.users.map(member => dwsMember(member, false, userId)),
-    ...page.bots.map(member => dwsMember(member, true, userId))];
+  const members = [...rows(page, 'users').map(member => dwsMember(member, false, userId)),
+    ...rows(page, 'bots').map(member => dwsMember(member, true, userId))];
   return { members: members.slice(0, limit), has_more: members.length > limit || incomplete(page) };
 }
 
@@ -62,5 +67,6 @@ function dwsMember(member, isBot, userId) {
 }
 
 function incomplete(page) {
-  return page.hasMore === true || page.partial === true || page.complete === false;
+  return page.hasMore === true || page.partial === true || page.complete === false
+    || (Array.isArray(page.failures) && page.failures.length > 0);
 }

@@ -21,7 +21,14 @@ const STOP_TIMEOUT_MS = 4_500;
 
 function dwsEnv({ configDir }) {
   const env = sanitizeNonArkChildEnv(process.env);
-  if (configDir) env.DWS_CONFIG_DIR = configDir;
+  // Do not inherit a different instance's DWS credential directories.
+  for (const key of Object.keys(env)) {
+    if (/^DWS_(CONFIG|KEYCHAIN)_DIR$/i.test(key)) delete env[key];
+  }
+  if (configDir) {
+    env.DWS_CONFIG_DIR = configDir;
+    env.DWS_KEYCHAIN_DIR = path.join(configDir, 'keychain');
+  }
   env.DWS_NO_UPDATE_CHECK = '1';
   return env;
 }
@@ -284,15 +291,17 @@ async function confirmFileDelivery(registry, config, group, receipt, deadline) {
   const taskId = receipt?.openTaskId;
   for (;;) {
     const reference = receipt?.messageRef;
-    if (receipt?.readyForMessageActions === true) {
-      if (reference?.openConversationId === group && reference.openMessageId) return reference.openMessageId;
-      break;
+    if (reference?.openConversationId && reference.openConversationId !== group) {
+      throw new Error('DingTalk DWS file receipt belongs to another group; delivery is uncertain');
     }
-    if (!taskId || !receipt || Date.now() >= deadline) break;
+    if (reference?.openConversationId === group && reference.openMessageId) return reference.openMessageId;
+    const remaining = deadline - Date.now();
+    if (!taskId || remaining <= 0) break;
     receipt = await queryDws(registry, config,
-      ['+messages-query-send-status', '--open-task-id', taskId], deadline - Date.now());
-    if (receipt.result?.status !== 'PENDING' && !receipt.readyForMessageActions) break;
-    if (!receipt.readyForMessageActions) await delay(Math.min(1_000, Math.max(0, deadline - Date.now())));
+      ['+messages-query-send-status', '--open-task-id', taskId], remaining);
+    // The shortcut exposes sendStatus in the underlying result, not a stable
+    // status === PENDING contract. Poll the same task until we have its ID.
+    if (!receipt?.messageRef?.openMessageId) await delay(Math.min(1_000, Math.max(0, deadline - Date.now())));
   }
-  throw new Error('DingTalk DWS did not confirm file delivery');
+  throw new Error('DingTalk DWS did not confirm file delivery; outcome is uncertain, do not resend');
 }
