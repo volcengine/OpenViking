@@ -11,17 +11,17 @@ const PART_KEYS = ['agent', 'channels', 'ov', 'runtime', 'sa'];
 // Two layouts of the same graph: wide (desktop) and tall (phone).
 const WIDE = {
   w: 760, h: 452,
-  runtimes: [0, 1, 2].map((i) => ({ x: 110, y: 28 + i * 128, w: 196, h: 104 })),
-  ov: (r) => ({ cx: 54, cy: r.y + r.h / 2 }),
+  runtimes: [0, 1, 2].map((i) => ({ x: 118, y: 28 + i * 128, w: 188, h: 104 })),
+  sharedOv: { cx: 52, top: 44, h: 196, w: 72, ry: 9, vertical: true },
+  ownOv: { cx: 52, cy: 28 + 2 * 128 + 52, w: 72, h: 56, ry: 8 },
   sa: { x: 360, y: 20, w: 60, h: 372, vertical: true },
   ch: { x: 476, y: 20, w: 270, h: 372 },
   chip: (i) => ({ x: 496, y: 64 + i * 64, w: 230, h: 48 }),
   links(L) {
     const s = L.runtimes.map((r) => `M${r.x + r.w} ${r.y + r.h / 2} H${L.sa.x}`);
     s.push(`M${L.sa.x + L.sa.w} ${L.sa.y + L.sa.h / 2} H${L.ch.x}`);
-    const ovs = L.runtimes.map((r) => L.ov(r));
-    const raw = [`M${L.ch.x + L.ch.w / 2} ${L.ch.y + L.ch.h} V428 H54 V${ovs[0].cy}`];
-    const own = L.runtimes.map((r, i) => `M${ovs[i].cx + 30} ${ovs[i].cy} H${r.x}`);
+    const raw = [`M${L.ch.x + L.ch.w / 2} ${L.ch.y + L.ch.h} V428 H52 V${L.sharedOv.top + L.sharedOv.h}`];
+    const own = L.runtimes.map((r) => `M${52 + 36} ${r.y + r.h / 2} H${r.x}`);
     return { s, raw, own, rawLabel: { x: 330, y: 444 }, sLabel: { x: 448, y: 196, vertical: false } };
   },
 };
@@ -29,7 +29,8 @@ const WIDE = {
 const TALL = {
   w: 360, h: 566,
   runtimes: [0, 1, 2].map((i) => ({ x: 12 + i * 114, y: 252, w: 108, h: 110 })),
-  ov: (r) => ({ cx: r.x + r.w / 2, cy: r.y + r.h + 58 }),
+  sharedOv: { cx: 123, top: 392, h: 66, w: 184, ry: 8, vertical: false },
+  ownOv: { cx: 294, cy: 425, w: 78, h: 66, ry: 8 },
   sa: { x: 12, y: 168, w: 336, h: 44, vertical: false },
   ch: { x: 12, y: 8, w: 336, h: 124 },
   chip: (i) => (i < 3
@@ -38,21 +39,48 @@ const TALL = {
   links(L) {
     const s = L.runtimes.map((r) => `M${r.x + r.w / 2} ${L.sa.y + L.sa.h} V${r.y}`);
     s.push(`M${L.ch.x + L.ch.w / 2} ${L.ch.y + L.ch.h} V${L.sa.y}`);
-    const ovs = L.runtimes.map((r) => L.ov(r));
-    const raw = [`M${L.ch.x} ${L.ch.y + 62} H4 V532 H${ovs[2].cx}`, ...ovs.map((o) => `M${o.cx} 532 V${o.cy}`)];
-    const own = L.runtimes.map((r, i) => `M${ovs[i].cx} ${r.y + r.h} V${ovs[i].cy - 28}`);
+    const raw = [
+      `M${L.ch.x} ${L.ch.y + 62} H4 V532 H${L.ownOv.cx}`,
+      `M${L.sharedOv.cx} 532 V${L.sharedOv.top + L.sharedOv.h}`,
+      `M${L.ownOv.cx} 532 V${L.ownOv.cy + L.ownOv.h / 2}`,
+    ];
+    const own = L.runtimes.map((r, i) => `M${r.x + r.w / 2} ${r.y + r.h} V${i < 2 ? L.sharedOv.top : L.ownOv.cy - L.ownOv.h / 2}`);
     return { s, raw, own, rawLabel: { x: 180, y: 552 }, sLabel: null };
   },
 };
 
-function Cylinder({ cx, cy, label }) {
-  const w = 60; const h = 56; const ry = 8;
+function Cylinder({ cx, cy, label, w = 72, h = 56, ry = 8 }) {
   const x = cx - w / 2; const top = cy - h / 2;
   return (
     <g>
       <path d={`M${x} ${top} v${h} a${w / 2} ${ry} 0 0 0 ${w} 0 v${-h}`} className="osp-a__cyl" />
       <ellipse cx={cx} cy={top} rx={w / 2} ry={ry} className="osp-a__cyl osp-a__cyl-top" />
-      <text x={cx} y={cy + 8} className="osp-a__t osp-a__t--strong" textAnchor="middle">{label}</text>
+      <text x={cx} y={cy + 6} className="osp-a__t osp-a__t--strong" textAnchor="middle" fontSize="11">{label}</text>
+    </g>
+  );
+}
+
+function SharedCylinder({ cx, top, h, w, ry, vertical, label, users }) {
+  const x = cx - w / 2;
+  return (
+    <g>
+      <path d={`M${x} ${top} v${h} a${w / 2} ${ry} 0 0 0 ${w} 0 v${-h}`} className="osp-a__cyl" />
+      <ellipse cx={cx} cy={top} rx={w / 2} ry={ry} className="osp-a__cyl osp-a__cyl-top" />
+      {vertical ? (
+        <>
+          <text x={cx} y={top + 28} className="osp-a__t osp-a__t--strong" textAnchor="middle" fontSize="11">{label}</text>
+          <text x={cx} y={top + 52} className="osp-a__t osp-a__t--mute" textAnchor="middle" fontSize="10">{users[0]}</text>
+          <line x1={x + 10} y1={top + h / 2} x2={x + w - 10} y2={top + h / 2} stroke="currentColor" strokeOpacity="0.18" strokeDasharray="3 3" />
+          <text x={cx} y={top + h - 28} className="osp-a__t osp-a__t--mute" textAnchor="middle" fontSize="10">{users[1]}</text>
+        </>
+      ) : (
+        <>
+          <text x={cx} y={top + 24} className="osp-a__t osp-a__t--strong" textAnchor="middle" fontSize="11">{label}</text>
+          <text x={cx - w / 4} y={top + 48} className="osp-a__t osp-a__t--mute" textAnchor="middle" fontSize="10">{users[0]}</text>
+          <line x1={cx} y1={top + 32} x2={cx} y2={top + h - 8} stroke="currentColor" strokeOpacity="0.18" strokeDasharray="3 3" />
+          <text x={cx + w / 4} y={top + 48} className="osp-a__t osp-a__t--mute" textAnchor="middle" fontSize="10">{users[1]}</text>
+        </>
+      )}
     </g>
   );
 }
@@ -98,9 +126,12 @@ function ArchSvg({ L, c, active, set, className }) {
             <rect x={r.x + 10} y={r.y + 38} width={r.w - 20} height={r.h - 50} rx="8" className="osp-a__box osp-a__box--agent" />
             <text x={r.x + r.w / 2} y={r.y + 38 + (r.h - 50) / 2 + 5} textAnchor="middle" className="osp-a__t osp-a__t--strong">{c.runtimes[i].agent}</text>
           </g>
-          <g {...hit('ov')}><Cylinder {...L.ov(r)} label={c.ov} /></g>
         </g>
       ))}
+      <g {...hit('ov')}>
+        <SharedCylinder {...L.sharedOv} label={c.ovShared} users={c.ovUsers} />
+        <Cylinder {...L.ownOv} label={c.ovOwn} />
+      </g>
 
       {/* SuperAgent band */}
       <g {...hit('sa')}>

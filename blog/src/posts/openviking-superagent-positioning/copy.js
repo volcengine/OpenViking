@@ -239,6 +239,9 @@ export const ARCH = {
     legendSummary: '摘要 · 实时',
     sa: 'SuperAgent',
     ov: 'OV',
+    ovShared: '共享 OV',
+    ovOwn: '独立 OV',
+    ovUsers: ['user A', 'user B'],
     channelsTitle: '信息渠道',
     channels: ['飞书', 'Slack', '邮件', 'Orca', '内部渠道'],
     runtimes: [
@@ -249,7 +252,7 @@ export const ARCH = {
     parts: {
       agent: { label: 'Agent', title: 'Agent 本身', role: 'Harness 加模型，真正做判断和干活的那一方。', props: [] },
       channels: { label: '信息渠道', title: '信息渠道', role: '飞书、Slack、邮件、Orca，以及 Agent 之间的内部渠道。同一个渠道同时接给 OpenViking 和 SuperAgent。', props: [] },
-      ov: { label: '上下文存储', title: 'OpenViking · 上下文存储', role: '每个 Agent 自己的持久上下文。渠道的原始内容原样写进来，换 Harness、换模型都还在。', props: ['持久', '准实时', '精确'] },
+      ov: { label: '上下文存储', title: 'OpenViking · 上下文存储', role: '可以是团队共享的一个 OpenViking（按不同 user 隔离与共享），也可以是某个 Agent 自己的独立 OpenViking。渠道原文原样写进来，换 Harness、换模型都还在。', props: ['持久', '准实时', '精确'] },
       runtime: { label: '运行环境', title: '运行环境', role: 'Agent 执行命令、读写文件的机器。由用户选，权限由用户在外部定义。', props: [] },
       sa: { label: 'SuperAgent', title: 'SuperAgent · Agent 的 IM', role: '把 Agent 接到渠道上的事件收集器。决定现在要不要说、说给谁，用完即弃。', props: ['即时', '实时', '有损'] },
     },
@@ -262,6 +265,9 @@ export const ARCH = {
     legendSummary: 'summary · real-time',
     sa: 'SuperAgent',
     ov: 'OV',
+    ovShared: 'Shared OV',
+    ovOwn: 'Own OV',
+    ovUsers: ['user A', 'user B'],
     channelsTitle: 'Channels',
     channels: ['Feishu/Lark', 'Slack', 'Email', 'Orca', 'Internal'],
     runtimes: [
@@ -272,7 +278,7 @@ export const ARCH = {
     parts: {
       agent: { label: 'Agent', title: 'The agent', role: 'A harness plus a model: the part that actually judges and does the work.', props: [] },
       channels: { label: 'Channels', title: 'Information channels', role: 'Feishu/Lark, Slack, email, Orca, and the internal channel agents use among themselves. Each channel feeds both OpenViking and SuperAgent.', props: [] },
-      ov: { label: 'Context store', title: 'OpenViking · context store', role: 'Each agent\'s own persistent context. Raw channel content lands here verbatim and survives a change of harness or model.', props: ['persistent', 'near-real-time', 'exact'] },
+      ov: { label: 'Context store', title: 'OpenViking · context store', role: 'Can be a shared OpenViking instance with separate users, or a standalone OpenViking for one agent. Raw channel content lands here verbatim and survives a change of harness or model.', props: ['persistent', 'near-real-time', 'exact'] },
       runtime: { label: 'Runtime', title: 'Runtime environment', role: 'The machine where the agent runs commands and touches files. The user picks it and defines its permissions from outside.', props: [] },
       sa: { label: 'SuperAgent', title: 'SuperAgent · an IM for agents', role: 'The event collector that connects agents to channels. It decides what to say now and to whom, then lets the decision go.', props: ['ephemeral', 'real-time', 'lossy'] },
     },
