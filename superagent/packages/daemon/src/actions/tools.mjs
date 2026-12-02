@@ -593,8 +593,8 @@ export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = fa
     ...(workers ? tool.workersInput : {}),
     ...(botOnly && tool.identityInput && !mixedHistory ? { as: BOT_IDENTITY } : {}),
     ...(mixedHistory ? { as: { type: 'string', enum: ['bot', 'user'],
-      description: botOnly ? 'Lark and Slack: bot. DingTalk: user. Lark owner access remains disabled.'
-        : 'Lark: bot or authorized user. Slack: bot. DingTalk: configured DWS user (omit as or use user).' } } : {}),
+      description: botOnly ? 'Lark and Slack: bot. DingTalk: configured DWS user (omit as or use user); Lark owner access remains disabled.'
+        : 'Lark: bot or authorized user. Slack: bot. DingTalk: configured DWS user (omit as or use user). User identity reads the user\'s own visibility; use private data only to serve that user.' } } : {}),
   };
   const description = (botOnly && tool.botOnlyDescription) || tool.description;
   if (Object.keys(extra).length === 0 && description === tool.description) return tool;

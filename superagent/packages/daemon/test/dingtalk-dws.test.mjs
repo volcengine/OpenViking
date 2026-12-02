@@ -105,7 +105,8 @@ test('DingTalk read queries use the configured profile and DWS group policy', as
   assert.equal(parseMessageTarget(history.messages[0].message_id).message, row.messageId);
   assert.equal((await invoke('message.search', { chat_id: id, query: 'history' })).messages.length, 1);
   assert.equal((await invoke('chat.members.list', { chat_id: id })).members[0].user_id, row.senderId);
-  assert.ok(!calls[3].args.includes('--single-page'));
+  assert.ok(calls[3].args.includes('--single-page'));
+  assert.ok(!calls[0].args.includes('--page-all'));
   assert.equal(calls.length, 4);
   for (const call of calls) {
     assert.equal(call.bin, config.cliBin);
@@ -595,4 +596,38 @@ test('DingTalk policy rejects duplicate JSON keys and unknown route fields', asy
   await writeFile(path.join(dataDir, 'dingtalk-policy.json'), '{"groups":{"g":{"channel":"off","channel":"stream","strategy":"mention"}}}');
   await assert.rejects(loadPolicy(dataDir), /duplicate JSON key: channel/);
   assert.throws(() => parsePolicy({ groups: { g: { channel: 'off', typo: true } } }), /unknown route field/);
+});
+
+test('DWS group pagination applies policy and name filters before stopping at the limit', async () => {
+  const calls = [];
+  const client = new DingTalkClient({}, { async run(_bin, args) {
+    calls.push(args);
+    const groups = args.includes('--cursor') ? [{ conversationId: group, name: 'Team' }]
+      : [{ conversationId: 'disabled', name: 'Team' }, { conversationId: 'other', name: 'Unrelated' }];
+    return { code: 0, stdout: JSON.stringify({ groups, hasMore: true, nextCursor: args.includes('--cursor') ? '2' : '1' }) };
+  } });
+  client.policy = parsePolicy({ dws: { ...config, allGroups: true }, groups: { disabled: { channel: 'off' } } });
+  const result = await client.listChats({ query: 'Team', limit: 1 });
+  assert.deepEqual(result.chats.map(chat => chat.chat_id), [chatId(group)]);
+  assert.equal(result.has_more, true);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1][calls[1].indexOf('--cursor') + 1], '1');
+});
+
+test('DWS member pagination continues past one user page without fetching bots twice', async () => {
+  const calls = [];
+  const client = new DingTalkClient({}, { async run(_bin, args) {
+    calls.push(args);
+    const next = args.includes('--cursor');
+    const users = [{ openDingtalkId: next ? 'user-2' : 'user-1', name: next ? 'Second' : 'First' }];
+    return { code: 0, stdout: JSON.stringify({ conversationId: group, users,
+      ...(next ? {} : { bots: [{ openDingtalkId: 'bot-1', name: 'Bot' }] }),
+      hasMore: !next, complete: next, nextCursor: next ? undefined : '1' }) };
+  } });
+  client.policy = parsePolicy({ dws: config, groups: { [group]: { channel: 'dws', strategy: 'ambient' } } });
+  const result = await client.listChatMembers(chatId(group), { limit: 3 });
+  assert.deepEqual(result.members.map(member => member.user_id), ['user-1', 'user-2', 'bot-1']);
+  assert.equal(result.has_more, false);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1][calls[1].indexOf('--member-types') + 1], 'user');
 });

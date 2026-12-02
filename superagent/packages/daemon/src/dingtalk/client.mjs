@@ -22,6 +22,7 @@ const DOWN_LIMIT_MS = 60_000;
 const WATCH_MS = 5_000;
 const DWS_RETRY_MS = 60_000;
 const DWS_NOTICE_AFTER_FAILURES = 3;
+const DWS_QUERY_PAGE_LIMIT = 50;
 
 // The SDK reports through console, and stdout carries the Connector protocol.
 function quietConsole(logger) {
@@ -117,15 +118,45 @@ export class DingTalkClient {
     return this.#tokenRequest;
   }
 
-  #queryDws(args) {
+  #queryDws(args, timeoutMs = this.timeoutMs) {
     const config = this.policy.dws;
     if (!config) throw new Error('DingTalk read queries require a configured DWS profile');
-    return queryDws(this.registry, config, args, this.timeoutMs);
+    return queryDws(this.registry, config, args, timeoutMs);
+  }
+
+  // Read only enough pages to satisfy the filtered tool result, within one
+  // query budget. Missing/stalled cursors leave the last page partial.
+  async *#queryDwsPages(args, nextArgs = []) {
+    const deadline = Date.now() + this.timeoutMs;
+    const seen = new Set();
+    let cursor;
+    for (let n = 0; n < DWS_QUERY_PAGE_LIMIT; n++) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        if (n === 0) throw new Error('DingTalk DWS query timed out');
+        return;
+      }
+      const page = await this.#queryDws([...args, ...(cursor === undefined ? [] : [...nextArgs, '--cursor', cursor])], remaining);
+      yield page;
+      if (page.hasMore !== true) return;
+      const next = page.nextCursor;
+      if (!['number', 'string'].includes(typeof next) || !String(next).trim() || String(next) === '0' || seen.has(String(next))) return;
+      cursor = String(next);
+      seen.add(cursor);
+    }
   }
 
   async listChats({ query = '', limit = 100 }) {
-    const page = await this.#queryDws(['+my-groups', '--page-all']);
-    return dwsChatPage(page, this.policy, query, limit);
+    const chats = new Map();
+    let hasMore = false;
+    // The CLI's max-items cannot see our group policy or name filter.
+    for await (const page of this.#queryDwsPages(['+my-groups', '--limit', '200'])) {
+      const result = dwsChatPage(page, this.policy, query, Infinity);
+      for (const chat of result.chats) chats.set(chat.chat_id, chat);
+      hasMore = result.has_more;
+      if (chats.size >= limit) break;
+    }
+    return { chats: [...chats.values()].slice(0, limit), has_more: chats.size > limit || hasMore };
   }
 
   async listChatMessages({ chat_id: id, limit = 20, as }) {
@@ -149,8 +180,24 @@ export class DingTalkClient {
 
   async listChatMembers(id, { limit = 100 } = {}) {
     const group = dwsQueryGroup(this.policy, id);
-    const page = await this.#queryDws(['+chat-members-list', '--conversation-id', group]);
-    return dwsMemberPage(page, group, this.policy.dws.userOpenId, limit);
+    const users = new Map();
+    const bots = new Map();
+    let hasMore = false;
+    let partial = false;
+    let first = true;
+    // Fetch the complete bot bucket once; continue the user cursor only
+    // until enough users are collected or the actual source is exhausted.
+    for await (const page of this.#queryDwsPages(
+      ['+chat-members-list', '--conversation-id', group, '--single-page'], ['--member-types', 'user'])) {
+      const result = dwsMemberPage(first ? page : { ...page, bots: [] }, group, this.policy.dws.userOpenId, Infinity);
+      for (const member of result.members) (member.is_bot ? bots : users).set(member.user_id, member);
+      first = false;
+      partial ||= page.partial === true || (Array.isArray(page.failures) && page.failures.length > 0);
+      hasMore = result.has_more;
+      if (users.size >= limit) break;
+    }
+    const members = [...users.values(), ...bots.values()];
+    return { members: members.slice(0, limit), has_more: members.length > limit || hasMore || partial };
   }
 
   async getMedia({ message_id: id }) {
