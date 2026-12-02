@@ -12,7 +12,7 @@ from openviking.core.context import ResourceContentType
 from openviking.core.namespace import is_session_uri, uri_parts
 from openviking.core.namespace_policy import NamespaceProcessingMode, namespace_policy_for_uri
 from openviking.observability.log_safety import safe_uri_for_log
-from openviking.privacy.global_policy import is_user_global_policy_uri
+from openviking.privacy.data_policy import is_user_global_policy_uri
 from openviking.server.identity import RequestContext
 from openviking.server.skill_history import is_skill_history_uri
 from openviking.session.memory.agent_file import SOUL_FILENAME

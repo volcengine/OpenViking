@@ -7,13 +7,8 @@ import {
   useOvIdentity,
   useOvSignal,
 } from '../../client/provider.js';
-import type { OvRequestOptions } from '../../client/types.js';
-import type { Locale } from '../../shared/locale.js';
-import type {
-  FileBrowserAclLabels,
-  FileBrowserAclLevel,
-  FileBrowserAclOptions,
-} from './acl-types.js';
+import type { FileBrowserAclProps } from './acl/acl-hook-props.js';
+import type { FileBrowserAclLevel } from './acl-types.js';
 import { AclModal } from './acl/acl-modal.js';
 import { AclTag } from './acl/acl-tag.js';
 import { aclLabels } from './acl/acl-labels.js';
@@ -30,16 +25,7 @@ export function useFileBrowserAcl({
   requestOptions,
   refreshGeneration: revision,
   refresh,
-}: {
-  uri: string | null;
-  acl?: boolean | FileBrowserAclOptions;
-  readOnly?: boolean;
-  locale: Locale;
-  labels?: FileBrowserAclLabels;
-  requestOptions?: OvRequestOptions;
-  refreshGeneration: number;
-  refresh: () => Promise<void>;
-}) {
+}: FileBrowserAclProps) {
   const client = useOvClient();
   const permissionClient = useOvClient('local');
   const identity = useOvIdentity(requestOptions);
@@ -158,6 +144,7 @@ export function useFileBrowserAcl({
   }
   return {
     checkWrite,
+    pending: Boolean(enabled && uri && access?.key !== key),
     canDelete: !enabled || level === 'manage',
     canEdit: !enabled || level === 'write' || level === 'manage',
     titleExtra:

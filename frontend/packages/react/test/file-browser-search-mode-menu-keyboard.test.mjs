@@ -11,9 +11,7 @@ globalThis.getComputedStyle = window.getComputedStyle.bind(window);
 const find = '/api/v1/search/find';
 const uri = 'viking://resources/profile.md';
 const modeSwitch = () =>
-  document.querySelector(
-    '.ov-file-browser-search__summary button[role="combobox"]',
-  );
+  document.querySelector('.ov-file-browser-search__switch');
 const items = () => [
   ...document.querySelectorAll('.ov-file-browser-search__menu-item'),
 ];
@@ -83,7 +81,13 @@ test('the mode menu takes focus on open and returns it on close', async () => {
       items().find((item) => item.getAttribute('aria-selected') === 'true'),
     );
 
-    await act(async () => items()[2].click());
+    await key(document.activeElement, 'ArrowDown');
+    assert.equal(document.activeElement, items()[1]);
+    assert.equal(items()[1].getAttribute('aria-selected'), 'false');
+    assert.equal(items()[0].getAttribute('aria-selected'), 'true');
+
+    await key(document.activeElement, 'ArrowDown');
+    await key(document.activeElement, 'Enter');
     await settle();
     assert.equal(items().length, 0);
     assert.equal(document.activeElement, modeSwitch());

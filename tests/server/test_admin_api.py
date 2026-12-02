@@ -231,32 +231,33 @@ async def lightweight_admin_client(lightweight_admin_app):
         yield c
 
 
+@pytest.mark.parametrize("user_id", ["agent", ".sync_log.json"])
 async def test_admin_frozen_files_reach_native_fs_and_background(
-    admin_app, admin_service, admin_client, monkeypatch
+    admin_app, admin_service, admin_client, monkeypatch, user_id
 ):
-    import openviking.server.account_stores.models as account_models
+    import openviking.privacy.data_policy as data_policy
     from openviking_cli.exceptions import PermissionDeniedError
 
     account_id = _uid()
     manager = admin_app.state.api_key_manager
     admin_key = await manager.create_account(account_id, "admin")
-    user_key = await manager.register_user(account_id, "agent")
+    user_key = await manager.register_user(account_id, user_id)
     other_key = await manager.create_account(_uid(), "admin")
     fs = admin_service.viking_fs
-    fs.set_frozen_file_reader(manager.get_frozen_files)
-    user = UserIdentifier(account_id, "agent")
-    uri = "viking://user/agent/skills/example/SKILL.md"
+    manager.bind_data_policy_service(admin_service.privacy_configs.data_policies)
+    user = UserIdentifier(account_id, user_id)
+    uri = f"viking://user/{user_id}/skills/example/SKILL.md"
     await fs.write_file(uri, "original", ctx=RequestContext(user, Role.USER))
     with monkeypatch.context() as patch:
         refresh = AsyncMock(side_effect=OSError("account metadata unavailable"))
-        patch.setattr(manager._store, "_refresh_accounts_for_management_read", refresh)
+        patch.setattr(manager._store, "get_frozen_files", refresh)
         await fs.write_file(uri, "original", ctx=RequestContext(user, Role.USER))
         refresh.assert_not_awaited()
-        patch.setattr(account_models, "monotonic", lambda: float("inf"))
+        patch.setattr(data_policy, "monotonic", lambda: float("inf"))
         with pytest.raises(OSError, match="account metadata unavailable"):
             await fs.write_file(uri, "replacement", ctx=RequestContext(user, Role.USER))
         assert await fs.read_file(uri, ctx=RequestContext(user, Role.USER)) == "original"
-    url = f"/api/v1/admin/accounts/{account_id}/users/agent/frozen-file"
+    url = f"/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file"
     result = await admin_client.put(
         url,
         headers={"X-API-Key": admin_key},
@@ -268,6 +269,12 @@ async def test_admin_frozen_files_reach_native_fs_and_background(
     )
     assert status.json()["result"]["frozen"] is True
     assert set(status.json()["result"]) == {"account_id", "user_id", "path", "frozen"}
+    assert await manager.list_frozen_files(account_id) == {user_id: (uri,)}
+    admin_ctx = RequestContext(UserIdentifier(account_id, "admin"), Role.ROOT)
+    with pytest.raises(PermissionDeniedError):
+        await fs.write_file(uri, "replacement", ctx=admin_ctx)
+    with pytest.raises(PermissionDeniedError):
+        await fs._ensure_file_changes_allowed(["viking://user"], admin_ctx, recursive=True)
     status = await admin_client.get(
         url, headers={"X-API-Key": admin_key}, params={"path": "skills/example/skill.md"}
     )
@@ -284,12 +291,12 @@ async def test_admin_frozen_files_reach_native_fs_and_background(
             await fs.write_file(uri, "replacement", ctx=RequestContext(user, role))
     with pytest.raises(PermissionDeniedError):
         await fs.rm(
-            "viking://user/agent/skills", recursive=True, ctx=RequestContext(user, Role.USER)
+            f"viking://user/{user_id}/skills", recursive=True, ctx=RequestContext(user, Role.USER)
         )
     with pytest.raises(PermissionDeniedError):
         await fs.mv(
-            "viking://user/agent/skills/example",
-            "viking://user/agent/skills/moved",
+            f"viking://user/{user_id}/skills/example",
+            f"viking://user/{user_id}/skills/moved",
             ctx=RequestContext(user, Role.USER),
         )
     assert await fs.read_file(uri, ctx=RequestContext(user, Role.USER)) == "original"
@@ -322,6 +329,7 @@ async def admin_app(admin_service):
 
     manager = build_api_key_manager(root_key=ROOT_KEY, viking_fs=admin_service.viking_fs)
     await manager.load()
+    manager.bind_data_policy_service(admin_service.privacy_configs.data_policies)
     app.state.api_key_manager = manager
     app.state.deletion_service = await setup_deletion(
         service=admin_service,
@@ -2773,7 +2781,9 @@ async def test_delete_account_retries_cleanup_and_retires_ttl_callbacks(
     await cache_runtime.redis.set(prefix + "backfill:initial:done", "1")
     await cache_runtime.redis.zadd(other, {"viking://user/alice/sessions/kept": 1})
     unlink = cache_runtime.unlink
-    monkeypatch.setattr(cache_runtime, "unlink", AsyncMock(side_effect=OSError("Redis unavailable")))
+    monkeypatch.setattr(
+        cache_runtime, "unlink", AsyncMock(side_effect=OSError("Redis unavailable"))
+    )
     delete_config = AsyncMock(side_effect=OSError("provider unavailable"))
     monkeypatch.setattr(admin_service.runtime_config_manager, "delete_account", delete_config)
     try:
@@ -3637,7 +3647,9 @@ async def test_remove_user(
     bob_ctx = RequestContext(user=UserIdentifier(acct, "bob"), role=Role.USER)
     private_uri = "viking://user/bob/memories/private.md"
     await admin_service.viking_fs.write_file(private_uri, "private", ctx=bob_ctx)
-    admin_service.viking_fs.set_frozen_file_reader(admin_app.state.api_key_manager.get_frozen_files)
+    admin_app.state.api_key_manager.bind_data_policy_service(
+        admin_service.privacy_configs.data_policies
+    )
     await admin_app.state.api_key_manager.set_frozen_file(acct, "bob", "memories/private.md", True)
     alice_upload_uri = "viking://upload/1800000000000-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     bob_upload_uri = "viking://upload/1800000000000-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"

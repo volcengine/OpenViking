@@ -34,6 +34,7 @@ from openviking.service.fs_service import FSService
 from openviking.service.mcp_service import MCPService
 from openviking.service.mineru_preflight import wait_for_mineru_ready
 from openviking.service.pack_service import PackService
+from openviking.service.pack_tasks import PackTasks
 from openviking.service.resource_memory_link_service import ResourceMemoryLinkService
 from openviking.service.resource_service import ResourceService
 from openviking.service.rule_cleanup import RuleCleanupScheduler
@@ -158,6 +159,7 @@ class OpenVikingService:
         # Sub-services
         self._fs_service = FSService()
         self._pack_service = PackService()
+        self._pack_tasks = PackTasks(self._pack_service)
         self._search_service = SearchService()
         self._resource_memory_link_service = ResourceMemoryLinkService()
         self._resource_service = ResourceService()
@@ -535,6 +537,11 @@ class OpenVikingService:
         return self._pack_service
 
     @property
+    def pack_tasks(self) -> PackTasks:
+        """Get the OVPack task handler."""
+        return self._pack_tasks
+
+    @property
     def search(self) -> SearchService:
         """Get SearchService instance."""
         return self._search_service
@@ -611,7 +618,9 @@ class OpenVikingService:
         """Bind account capabilities without taking ownership of the auth plugin."""
         from openviking.ttl.wiring import build_ttl_adapter, install_ttl_hook, set_ttl_adapter
 
-        self._viking_fs.set_frozen_file_reader(getattr(manager, "get_frozen_files", None))
+        if manager is not None:
+            assert self._privacy_config_service is not None
+            manager.bind_data_policy_service(self._privacy_config_service.data_policies)
         self._compile_service.lifecycle.resolve_groups = (
             manager.get_user_group_ids if manager is not None else None
         )
@@ -621,6 +630,9 @@ class OpenVikingService:
                 manager.get_user_group_ids if manager is not None else None,
             )
         if self._server_config is not None:
+            if manager is not None and self._server_config.get_effective_auth_mode() == "api_key":
+                self._pack_tasks.resolve_role = manager.get_registered_user_role
+                self._pack_tasks.resolve_groups = manager.get_user_group_ids
             ttl_config = self._server_config.ttl_adapter
             cache_runtime = (
                 self.cache_runtime(ttl_config.cache.instance)
@@ -635,6 +647,9 @@ class OpenVikingService:
 
     def detach_runtime(self) -> None:
         """Remove host callbacks after draining, before their owners close."""
+        self._pack_tasks.upload_store = None
+        self._pack_tasks.resolve_role = None
+        self._pack_tasks.resolve_groups = None
         if self._compile_service.lifecycle is not None:
             self._compile_service.lifecycle.resolve_groups = None
             self._compile_service.lifecycle.creation_guard = None
@@ -642,7 +657,8 @@ class OpenVikingService:
             self._compile_scheduler.set_identity_resolver(None, None)
         if self._viking_fs is not None:
             self._viking_fs.set_deletion_guard(None)
-            self._viking_fs.set_frozen_file_reader(None)
+            if self._privacy_config_service is not None:
+                self._privacy_config_service.data_policies.bind_account_store(None)
         get_task_tracker().set_deletion_guard(None)
         if self._watch_manager is not None:
             self._watch_manager.set_deletion_guard(None)
@@ -757,7 +773,7 @@ class OpenVikingService:
                 user_count,
             )
         self._privacy_config_service = UserPrivacyConfigService(self._viking_fs)
-        self._viking_fs.set_global_policy_service(self._privacy_config_service.global_policies)
+        self._viking_fs.set_data_policy_service(self._privacy_config_service.data_policies)
         self._privacy_sanitizer = PrivacySanitizer(self._privacy_config_service)
         self._viking_fs.set_privacy_sanitizer(self._privacy_sanitizer)
         self._resource_processor.set_privacy_sanitizer(self._privacy_sanitizer)
@@ -803,6 +819,7 @@ class OpenVikingService:
             vector_store=self._vikingdb_manager,
             vector_config_resolver=self._vector_config_resolver,
         )
+        get_task_tracker().pack_artifact_cleanup = self._pack_tasks.cleanup_expired
         self._search_service.set_viking_fs(self._viking_fs)
         self._resource_service.set_dependencies(
             vikingdb=self._vikingdb_manager,
@@ -919,6 +936,11 @@ class OpenVikingService:
                 allow_create=True,
             )
             self._queue_manager.get_queue(
+                self._queue_manager.PACK,
+                dequeue_handler=self._pack_tasks,
+                allow_create=True,
+            )
+            self._queue_manager.get_queue(
                 self._queue_manager.CONTENT_WRITE,
                 dequeue_handler=ContentWriteProcessor(self._viking_fs, self._vikingdb_manager),
                 allow_create=True,
@@ -970,11 +992,16 @@ class OpenVikingService:
             raise RuntimeError("Shared services must be initialized before roles")
         config = get_openviking_config()
         expiry_config = config.expiry
-        idle = config.memory.session_auto_commit
-        session_expiry_enabled = idle.enabled and idle.idle_backend == "redis"
+        session_expiry_enabled = config.uses_redis_session_expiry()
+        snapshot_expiry_enabled = config.uses_snapshot_gc_expiry()
         compile_expiry_enabled = self._compile_scheduler is not None
         ttl_expiry_enabled = self._ttl_adapter is not None and self._ttl_adapter.supports_config()
-        if session_expiry_enabled or compile_expiry_enabled or ttl_expiry_enabled:
+        if (
+            session_expiry_enabled
+            or compile_expiry_enabled
+            or ttl_expiry_enabled
+            or snapshot_expiry_enabled
+        ):
             from openviking.scheduling.expiry.runtime import ExpiryRuntime, ExpiryRuntimeRoles
 
             expiry_config.validate_for_runtime()
@@ -999,6 +1026,11 @@ class OpenVikingService:
                     self._compile_scheduler.install_expiry(self._expiry_runtime.scheduler)
                 if ttl_expiry_enabled:
                     self._ttl_adapter.install_expiry(self._expiry_runtime.scheduler)
+                if snapshot_expiry_enabled:
+                    if self._viking_fs is None:
+                        raise RuntimeError("Snapshot GC requires an initialized VikingFS")
+                    reporter = self._expiry_runtime.install_snapshot_gc(self._viking_fs._async_agfs)
+                    self._viking_fs.set_snapshot_gc_reporter(reporter)
                 await self._expiry_runtime.start_storage()
             except Exception:
                 await self._stop_expiry()
@@ -1112,6 +1144,8 @@ class OpenVikingService:
                 raise
         else:
             self._session_service.set_session_expiry_adapter(None)
+            if self._viking_fs is not None:
+                self._viking_fs.set_snapshot_gc_reporter(None)
             self._expiry_runtime = None
             logger.info("Expiry stopped")
 

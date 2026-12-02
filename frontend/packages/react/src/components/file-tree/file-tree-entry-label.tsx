@@ -9,16 +9,21 @@ export function FileTreeEntryLabel({
   row,
   infoLabels,
   sharedLabel,
+  systemLabel,
 }: {
   row: FileTreeEntryRow;
   infoLabels?: FileTreeInfoLabels;
   sharedLabel: string;
+  systemLabel: string;
 }) {
   const infoKey = resolveFileTreeInfoKey(row.uri);
-  const shared =
-    row.type === 'directory' &&
-    row.depth === 0 &&
-    infoKey === 'sharedResources';
+  let rootLabel: string | undefined;
+  if (row.type === 'directory' && row.depth === 0) {
+    if (infoKey === 'systemRoot') rootLabel = systemLabel;
+    if (infoKey === 'agentRoot' || infoKey === 'sharedResources') {
+      rootLabel = sharedLabel;
+    }
+  }
   // Keep explicit host descriptions, including empty strings.
   const description =
     row.description ??
@@ -32,8 +37,8 @@ export function FileTreeEntryLabel({
       data-description={Boolean(description) || undefined}
     >
       <span className="ov-file-tree__label">{row.name}</span>
-      {shared && sharedLabel ? (
-        <span className="ov-file-tree__shared">{sharedLabel}</span>
+      {rootLabel ? (
+        <span className="ov-file-tree__shared">{rootLabel}</span>
       ) : null}
       {description ? (
         <span className="ov-file-tree__description">{description}</span>

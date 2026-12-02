@@ -62,6 +62,8 @@ export interface ContextPickerProps extends Pick<
   error?: ReactNode;
   /** 首次打开时自动展开、翻页并定位已选条目。Reveals the opening selection. */
   autoReveal?: boolean;
+  /** 没有已选条目时，打开后展开并定位到这个目录。Reveals this directory instead. */
+  revealUri?: string;
   /** 单选默认展示顶部已选条目。Defaults to true for single selection. */
   showSelection?: boolean;
   title?: string;

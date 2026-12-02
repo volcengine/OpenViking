@@ -96,7 +96,11 @@ test('a command override leaves conversation mode on the Console callback', asyn
     command: { onOpenUri: (value) => commands.push(value) },
   });
   try {
-    await host.press('Locate session in the file browser');
+    const link = host.container.querySelector(
+      'a[aria-label="Locate session in the file browser"]',
+    );
+    assert.equal(link.getAttribute('href'), sessionUri);
+    await click(link);
     assert.deepEqual(shared, [sessionUri]);
     assert.deepEqual(commands, []);
   } finally {

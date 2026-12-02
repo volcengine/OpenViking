@@ -14,7 +14,7 @@ const upstreams = {
     confirm: 'Review',
     dismiss: 'Dismiss',
     repeat:
-      "Importing again updates addresses and credentials from OpenViking's settings without creating duplicates. Your changes to the enabled state, priority and models are kept.",
+      "Importing again updates addresses and credentials from OpenViking's settings without creating duplicates. Your changes to the enabled state, position and models are kept.",
     reasons: {
       invalid_configuration:
         'The model configuration is invalid. Check the server settings and import again.',
@@ -50,13 +50,13 @@ const upstreams = {
     provider: 'Provider',
     models: 'Models',
     credentials: 'Credentials',
-    priority: 'Priority',
     usedBy: 'Used by',
     enabled: 'Enabled',
     actions: 'Actions',
   },
   models: {
     any: 'Any model',
+    shadow: 'May take requests intended for upstreams below',
     more: '+{{count}}',
     aliases_one: '{{count}} alias',
     aliases_other: '{{count}} aliases',
@@ -75,6 +75,31 @@ const upstreams = {
   toggle: {
     enable: 'Turn on {{name}}',
     disable: 'Turn off {{name}}',
+  },
+  order: {
+    description:
+      'The gateway uses the first matching upstream. Order applies within the same protocol and only affects new conversations; ongoing conversations stay on their upstream. Other paths, such as embeddings, use the first enabled upstream in the whole list that appends endpoint paths and serves the model.',
+    handle: 'Reorder {{name}}',
+    moveUp: 'Move up',
+    moveDown: 'Move down',
+  },
+  fetchModels: {
+    action: 'Fetch models',
+    unsaved: 'Save this upstream before fetching models.',
+    exactEndpoint:
+      'An exact endpoint has no model list. Enter model names manually.',
+    savedOnly: 'Uses the saved settings. Save first to use your changes.',
+    title: 'Models from “{{name}}”',
+    description:
+      'Select models to add to your list. Existing entries are kept; save the upstream to apply your changes.',
+    loading: 'Fetching models…',
+    add: 'Add selected models',
+    empty: 'The provider returned no models. Your list is unchanged.',
+    unavailable:
+      'This upstream does not offer a model list. Enter model names manually.',
+    invalidResponse: 'The provider did not return a valid model list.',
+    truncated:
+      'This is a partial model list. You can enter other model names manually.',
   },
   test: {
     action: 'Test',
@@ -101,8 +126,7 @@ const upstreams = {
         'The address is reachable, but the provider does not offer a model list, so the key is not verified. You can still test a model.',
       ok: 'The selected model generated a reply.',
       auth: 'The provider rejected the API key or one of the headers.',
-      rateLimited:
-        'The provider rate limited the request, so model generation did not complete.',
+      rateLimited: 'The provider rate limited the request. Try again later.',
       requestRejected:
         'The provider rejected the generation request (HTTP {{status}}). Check the model name, protocol and complete endpoint URL.',
       invalidResponse:
@@ -154,7 +178,7 @@ const upstreams = {
     newDescription:
       'Connect one model provider endpoint. When you issue a gateway key, you choose which upstreams it may use.',
     editDescription:
-      'Changes apply as soon as you save. Priority only affects conversations that start afterwards.',
+      'Changes apply as soon as you save. Position only affects conversations that start afterwards.',
     notFound: {
       title: 'This upstream no longer exists',
       description:
@@ -300,11 +324,6 @@ const upstreams = {
       model: 'Upstream model',
       tokens: 'Tokens',
       add: 'Add window',
-    },
-    priority: {
-      label: 'Priority',
-      description:
-        'When several upstreams serve the same model, the highest priority wins for new conversations.',
     },
     enabled: {
       label: 'Enabled',

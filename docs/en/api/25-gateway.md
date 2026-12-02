@@ -143,13 +143,14 @@ With `snapshot_interval_seconds` above zero, each gateway process writes one JSO
 | PUT | `/gateway/admin/upstreams/{identifier}` | Create or replace an upstream |
 | DELETE | `/gateway/admin/upstreams/{identifier}` | Delete an upstream no key uses |
 | POST | `/gateway/admin/upstreams/{identifier}/test` | Test the upstream connection or a model |
+| POST | `/gateway/admin/upstreams/{identifier}/models` | Fetch model IDs from a saved upstream |
 | POST | `/gateway/admin/upstreams/import-vlm` | Import OpenViking's model settings |
 | GET | `/gateway/admin/policies` | List context profiles |
 | GET | `/gateway/admin/policies/{identifier}` | Read one context profile |
 | PUT | `/gateway/admin/policies/{identifier}` | Create or replace a context profile |
 | DELETE | `/gateway/admin/policies/{identifier}` | Delete a context profile no key uses |
 
-The caller chooses the IDs. `PUT` takes the complete object, and unknown fields fail validation. The meaning, default and range of every field are in the [Configuration reference](../gateway/13-configuration.md#configuration-reference).
+The caller chooses the IDs. `PUT` takes the complete object, and unknown fields fail validation. When an upstream `PUT` omits `priority`, it preserves the stored value, or uses `0` for a new upstream. Sending `priority` explicitly changes it. This lets other edits preserve the [routing order](../gateway/07-upstreams.md#routing) set in Studio. The meaning, default and range of every field are in the [Configuration reference](../gateway/13-configuration.md#configuration-reference).
 
 An upstream's `api_key` and `headers` are write-only:
 
@@ -194,6 +195,27 @@ The two tests read the provider's response differently:
 | Both | Network error, timeout, redirect, 5xx or any other status | `upstream_unavailable` | `false` |
 
 A connection test that returns `passed` confirms reachability and the stored credentials. `models_unavailable` and `rate_limited` confirm only that the address is reachable; Studio shows them as **Connected** with a neutral badge. Run a model test to check the key. Coding Plan approval applies only to model tests, so a connection test of an unapproved Coding Plan upstream is still sent. A passed model test confirms that the selected model completed this request. It does not verify other models or authorize Coding Plan use.
+
+### Fetch upstream models {#fetch-upstream-models}
+
+`POST /gateway/admin/upstreams/{identifier}/models` requires write access and an existing upstream; no request body is needed. It uses the saved URL, credentials and headers to send one `GET /v1/models`, joined to the Base URL using the [usual path rules](../gateway/07-upstreams.md#base-url). For Chat Completions and Responses upstreams this appends `/models`; for Anthropic upstreams it appends `/v1/models`. Anthropic requests also add `limit=1000` and default `anthropic-version` to `2023-06-01` if the saved headers do not set it. Saved Base URL query values take precedence. The timeout is the smaller of the configured upstream timeout and 60 seconds. No pagination requests are made. For example, `https://api.openai.com/v1` becomes `https://api.openai.com/v1/models`, and the Anthropic Base URL `https://api.anthropic.com` becomes `https://api.anthropic.com/v1/models?limit=1000`.
+
+The result contains `{ok, reason, url, kind: "models", models, status?, truncated?}`. `models` is a list of string IDs from `data[].id`, deduplicated in response order; entries without a string ID are ignored. `status` is the provider's HTTP status and is omitted when no response arrived. `url` keeps any `{api_key}` placeholder. Fetching does not change the stored upstream; save the selected IDs with `PUT` to apply them. Studio merges selections with the form's existing model names before saving.
+
+| Provider response or restriction | `reason` | `ok` |
+| --- | --- | --- |
+| 2xx with a JSON object containing a `data` list, including an empty list | `passed` | `true` |
+| Exact endpoint (`append_endpoint_path: false`); no request is sent and `url` is the configured generation URL | `exact_endpoint_untestable` | `false` |
+| No stored API key, or client-supplied authentication; no request is sent | `upstream_key_missing` | `false` |
+| 404 or 405; enter model names manually | `models_unavailable` | `false` |
+| 401 or 403 | `upstream_key_rejected` | `false` |
+| 429 | `rate_limited` | `false` |
+| Other 2xx: invalid JSON, no `data` list, or a body larger than 1 MiB | `invalid_response` | `false` |
+| Network error, timeout, redirect, or any other HTTP status | `upstream_unavailable` | `false` |
+
+Failures return an empty `models` list. A valid response with `has_more: true` returns the first page's IDs with `ok: true` and `truncated: true`. A 2xx body larger than 1,048,576 bytes returns `ok: false`, `reason: "invalid_response"`, `models: []` and `truncated: true`; partial JSON is not imported. A missing upstream returns HTTP 404, and read-only callers receive HTTP 403 before any provider request.
+
+Coding Plan approval does not block fetching model IDs, just as it does not block a connection test. Fetching does not approve plan use or verify that a listed model can generate a response. Model-list availability depends on the provider endpoint, including Ark, ModelArk and Coding Plan endpoints. Unlike the connection test, this route returns `ok: false` for `models_unavailable` and `rate_limited` because it could not retrieve a model list.
 
 ### Import VLM settings {#import-vlm-settings}
 

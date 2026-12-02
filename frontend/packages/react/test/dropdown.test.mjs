@@ -103,12 +103,11 @@ test('conditional children participate in navigation without flattening their co
 test('collapsed parent commands close after selection and retain disabled state', async () => {
   const opened = [];
   const props = {
-    hiddenPathLabel: 'Hidden parents',
-    segments: [
+    label: 'Hidden parents',
+    items: [
       { uri: 'viking://resources/team', label: 'Team' },
       { uri: 'viking://resources/team/docs', label: 'Docs' },
     ],
-    canOpen: true,
     disabled: false,
     onOpen: (uri) => opened.push(uri),
   };
