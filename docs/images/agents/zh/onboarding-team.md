@@ -16,7 +16,7 @@
 |---|---|---|
 | 1 | 连上了 + 能为他和团队做什么 + 以后会自动发生什么 + 协作约定原文和他在团队目录里的文件夹名 | 确认约定，或说要改哪里 |
 | 2 | 写入约定；给出「带入哪些已有工作」的范围（已经预先查好） | 选范围 |
-| 3 | 同时导入会话和记忆、存个人资料、按约定同步团队目录；量小就在这里读回，量大转到后台 | 信任 hooks（需要的宿主）→ 重启 → 回到这段对话发「已重启」 |
+| 3 | 同时导入会话和记忆、存个人资料、按约定同步团队目录；量小就在这里读回，量大转到后台 | 信任 hooks（需要的宿主）→ 重启 → 回来接着做：回到这段对话发「已重启」，或在新会话里发续接消息（按附录 A） |
 | 重启之后 | 读回带入的工作和团队内容，给出继续工作的方向 | 选方向 |
 
 不要在这之外另加确认轮次。宿主自己的命令批准（例如 Codex 联网命令的审批）不算决定，照常请他批准。
@@ -134,9 +134,9 @@
    - `git config --global user.name`；
    - 都没有时，用 `<user_id>` 本身作常用名，在问题里请他告诉你怎么称呼。
 
-   `viking://resources/` 下已经有包含他 `<user_id>` 的文件夹时（例如之前接入时建的 `viking://resources/<user_id>/`），沿用那个，不另建。不用担心和别人重名，带上 `user_id` 就不会冲突。只读查找，不要把找到的记忆内容复述给他。
+   `viking://resources/` 下已经有包含他 `<user_id>` 的文件夹时（例如之前接入时建的 `viking://resources/<user_id>/`），沿用那个，不另建。不用担心和别人重名，带上 `user_id` 就不会冲突。这里只是找称呼：消息里说出定下的文件夹名就够了，不用复述记忆内容。
 2. 找当前宿主实际读取的用户级规则文件（[附录 A](#附录-a各宿主说明)「用户级规则文件」一列），看里面有没有 `<!-- openviking:start -->` 标记块。
-   - 已有，内容和下面相同（含文件夹名）：不用问，带一句「之前已经约定过」，直接进入步骤 3 的范围问题。
+   - 已有，内容和下面相同（含文件夹名）：他之前已经确认过，不用再问；带一句「之前已经约定过」，直接进入步骤 3 的范围问题。
    - 已有但不同：准备一句话说清新版差在哪。
    - 没有：准备下面的原文。
 3. 准备原文：把 `<我的文件夹>` 换成第 1 项定下的文件夹名，`<user_id>` 换成用户名；`<项目名>` 保持原样，它在每个项目里各自确定。
@@ -155,7 +155,7 @@
 - 开始需要背景的工作前，先用 OpenViking 里的上下文：我自己的记忆和资料，加上团队共享目录 `viking://resources/` 里同事贡献的资料、`viking://agent/skills/` 里的共享技能。查到的是参考，和我现在说的冲突时以我为准。
 - 出现重要决定（连同理由）、阶段进展和下一步，以及方案、报告、交付物等成果（不管写在对话里还是本地文件里）时，主动存进 OpenViking，以后能原样找回；新决定推翻了旧的，就更新原来那份。日常对话插件会自动保存，不用另存。
 - 方案、报告、结论、调研、交付物和每个项目的进展，存进团队目录下我的文件夹 `viking://resources/<我的文件夹>/<项目名>/`，团队成员都能看到，进展和决定记在其中的 `notes/`；这些内容在我的个人空间 `viking://user/<user_id>/resources/<项目名>/` 也存一份，更新时两处一起更新。过程文档（会议记录、讨论稿、分析过程、中间版本）、草稿、笔记、参考资料，以及我说不共享的，只存在我的个人空间。存完读回确认。
-- 团队目录只写我自己的文件夹，不改、不删别人的内容和技能，写入被拒时告诉我，不要换位置写；共享技能前先问我。密钥、账号和个人隐私不进团队目录；压缩包和大文件原样上传、放到后台处理，视频、音频和超过 100 MB 的文件先问我。
+- 团队目录只写我自己的文件夹，不改、不删别人的内容和技能，写入被拒时告诉我，不要换位置写；共享技能前先问我。密钥、账号和个人隐私不进团队目录；压缩包和大文件原样上传、放到后台处理，视频、音频和超过 20 MB 的文件先问我。
 - 继续一个项目时，先看它之前存下的进展、决定和产物，以及团队目录里相关的内容。
 - 只在这一轮的关键判断或重要上下文来自 OpenViking，或者往 OpenViking 存了东西时，在回复末尾用引用格式加最多两行简短说明，例如 `> 来自 OpenViking：<用了什么>（<我的记忆 / 我的资料 / 团队共享 · 目录名>）`、`> 已存进 OpenViking：<存了什么> → <团队目录或个人空间 › 项目名>`。只是顺带检索到、没影响回答的不写；我问在哪时再给完整路径。
 <!-- openviking:end -->
@@ -192,24 +192,24 @@
    curl -fsSL https://docs.openviking.net/dl/memory-plugin-shared/import-history.mjs -o "${TMPDIR:-/tmp}/ov-import-history.mjs" && node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --dry-run --json
    ```
 
-   按 `sessions[].cwd` 把会话归到项目。`state` 为 `imported` 或 `live` 的已经在 OpenViking 里，不用再传。没有 `cwd` 的会话、当前这段对话（会因「仍在活动」被跳过）不算项目。主目录、下载目录这类不是项目的 `cwd` 不列。
+   按 `sessions[].cwd` 把会话归到项目，同一个仓库里的子目录算一个项目。`state` 为 `imported` 或 `live` 的已经在 OpenViking 里，不用再传。没有 `cwd` 的会话、当前这段对话（会因「仍在活动」被跳过）不算项目。主目录、下载目录这类不是项目的 `cwd` 不列。当前宿主不是 Claude Code 或 Codex 时，先按[其他宿主：把会话转成 JSONL](https://docs.openviking.net/agents/zh/onboarding-other-hosts.md)转换，再用 `--input` 试运行；那一页说的「3b 请用户确认」和「3c 读回」，在本指南里对应 3a 的范围问题和 3c。
 2. 在每个项目目录里找最近 14 天改过的文档，只列出、不上传，按约定原文分两类，粗分即可：
    - **团队目录和个人空间各一份**：方案、报告、结论、调研、交付物；
    - **只放个人空间**：过程文档（会议记录、讨论稿、分析过程、中间版本）、草稿、笔记、参考资料，以及看不出该放哪的。
-   - **压缩包和大文件照常列入**：`.zip` 会被解开，按里面的文件建成一个同名文件夹，适合素材包、资料包；超过 10 MB 的文档也能导入。它们处理得慢（实测 15 MB、约 200 个文件的素材 zip 要 9 分钟左右，24 MB 的 PDF 约 1 分钟），所以有这类文件时整体放到后台（见第 4 项）。
-   - **跳过**：视频、音频、超过 100 MB 的文件、程序代码和软件项目自带的说明文件（例如 README、CHANGELOG）、模板、文件名或内容看起来含密钥、账号和个人隐私的文件。
+   - **压缩包和大文件照常列入**：`.zip` 会被解开，按目录导入，适合素材包、资料包；10 MB 以上（不超过 20 MB）的文档也能导入。它们处理得慢（测试服务上实测：约 15 MB、解开后约 200 个文件的素材 zip 用了 9 分钟左右，24 MB 的 PDF 约 1 分钟），所以有这类文件时整体放到后台（见第 4 项）。
+   - **跳过**：视频、音频、超过 20 MB 的文件（每个文件一次请求上传，托管服务对请求大小的上限还没确认；把它们列在结果里，他要传时再单独试）、程序代码和软件项目自带的说明文件（例如 README、CHANGELOG）、模板、文件名或内容看起来含密钥、账号和个人隐私的文件。
 
    ```bash
-   find "<项目目录>" -type f \( -name '*.md' -o -name '*.pdf' -o -name '*.docx' -o -name '*.pptx' -o -name '*.xlsx' -o -name '*.html' -o -name '*.txt' -o -name '*.zip' \) -mtime -14 -size -100M -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/dist/*' -not -path '*/build/*' | head -200
+   find "<项目目录>" -type f \( -name '*.md' -o -name '*.pdf' -o -name '*.docx' -o -name '*.pptx' -o -name '*.xlsx' -o -name '*.html' -o -name '*.txt' -o -name '*.zip' \) -mtime -14 -size -20M -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/dist/*' -not -path '*/build/*' | head -200
    ```
 
-3. 找本机 Agent 里关于他本人的记忆（只看在不在、多大，不读给他听）：
+3. 找本机 Agent 里关于他本人的记忆（这一步只看有没有、有多大）：
    - Codex：`~/.codex/memories/memory_summary.md`；`~/.codex/memories/MEMORY.md` 里每个任务组的 `## User preferences` 一节；用户级规则文件 `~/.codex/AGENTS.md`（同目录有 `AGENTS.override.md` 时用它）。
    - Claude Code：`~/.claude/projects/*/memory/` 里 frontmatter 为 `type: user` 或 `type: feedback` 的条目；用户级规则文件 `~/.claude/CLAUDE.md`。
    - 其他宿主：只有附录 A 列出的用户级规则文件。
    - 规则文件里的 `<!-- openviking:start -->` 标记块不算，导入时去掉。
-   - 本机没有这类文件（文件不存在，或去掉标记块后是空的）就跳过，不用问、也不用在消息里提；都没有时，范围问题里不提「关于你的偏好」。
-4. 估一下量，决定稍后是**当场做完**还是**放到后台**：要新上传的会话不超过 10 个、文档不超过 20 份，并且没有压缩包和超过 10 MB 的文件，当场做完；否则放到后台。
+   - 某个宿主没有这类文件（文件不存在，或去掉标记块后是空的）就跳过它；一个都没有时，范围问题里不提「关于你的偏好」。
+4. 估一下量，决定稍后是**当场做完**还是**放到后台**：要新上传的会话不超过 10 个、文档不超过 10 份（进团队目录的文档要传两份），并且没有压缩包和 10 MB 以上的文件，当场做完；否则放到后台。
 
 **对用户说**：一句价值，说成他的项目：「把最近的工作带进来，以后问 <项目> 上次做到哪、当时为什么这么定，就有依据；你的习惯和偏好也不用再跟每个 Agent 重讲。」然后是问题。
 
@@ -219,17 +219,17 @@
 - 指定一个主题，描述写「例如『和年度预算有关的讨论和文档』」
 - 先不导入，从现在开始积累
 
-推荐的永远是第一项；「先不导入」不能标推荐。他想去掉某个项目、某类文件或者不同步团队，在自由输入里说，按他说的调整后直接做，不再问一次。
+推荐的永远是第一项；「先不导入」不能标推荐。他想去掉某个项目、某类文件或者不同步团队，会在自由输入里说；这就是他的选择，按他说的调整后开始，不用再确认一次。去掉项目时，用 `--session` 列出要保留的会话 id（试运行 JSON 里的 `nativeId`）。
 
 没有任何项目和文档时，只有关于他的记忆可带时，问题改成「要把 Codex 和 Claude Code 里关于你的偏好整理进你的个人记忆吗？」选项：整理（推荐）／先不导入。什么都没有时不问，说一句以后从真实工作开始积累，直接进入 3c。
 
-选了指定主题：用 `--list`（同样的 `--all-projects --since`，时间按他说的，没说用 30 天）列出会话，按摘要挑出相符的；文档按文件名和标题挑。挑好后直接做，在 3c 的消息里说你挑了哪些。
+选了指定主题：用 `--list`（同样的 `--all-projects --since`，时间按他说的，没说用 30 天）列出会话，按摘要挑出相符的；文档按文件名和标题挑。挑好后开始导入，在 3c 的消息里说你挑了哪些。
 
 ### 3b 一起做
 
 **你来做**
 
-以下几件互不依赖，一起启动。
+以下几件互不依赖，一起启动。当场做完时，这些命令合起来可能要几分钟；宿主的命令有超时设置时（例如 Claude Code 的 Bash 默认两分钟），设到 10 分钟。
 
 1. **会话导入**：用 3a 相同的范围参数，把 `--dry-run` 换成 `--yes`。当场做完时加 `--wait`（最多等两分钟的记忆提取）。选了主题时用 `--session <id>,<id>`。会话会按项目归到各自的项目下。
 
@@ -237,24 +237,24 @@
    node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --yes --wait --json
    ```
 
-2. **关于他的记忆 → 他的个人记忆**：把 3a 第 3 项找到的内容写成一个 JSONL 文件，每个来源宿主一行（一个会话），用同一个脚本的 `--input` 导入。不带 `cwd`、加 `--peer none`，记忆就会提取到他自己的记忆里，而不是某个项目下：
+2. **关于他的记忆 → 他的个人记忆**：把 3a 第 3 项找到的内容写成一个 JSONL 文件，每个来源文件一行（一个会话），每个会话只有一条用户消息，用同一个脚本的 `--input` 导入。不带 `cwd`、加 `--peer none`，记忆就会提取到他自己的记忆里，而不是某个项目下：
 
    ```json
-   {"id": "agent-memory-<harness>-<YYYYMMDD>", "messages": [{"role": "user", "text": "以下是我在 <Codex> 里积累的关于我的记忆、偏好和个人规则，请作为关于我的长期背景记住：\n\n<各来源原文，每段前加一行来源说明>", "created_at": "<这些文件里最新的修改时间，ISO 8601>"}]}
+   {"id": "agent-memory-<harness>-<来源>-<YYYYMMDD>", "messages": [{"role": "user", "text": "以下是我在 <Codex> 里积累的关于我的记忆、偏好和个人规则（来源：<文件路径>），请作为关于我的长期背景记住：\n\n<原文>", "created_at": "<这个文件的修改时间，ISO 8601>"}]}
    ```
 
    ```bash
    node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --input "${TMPDIR:-/tmp}/ov-agent-memory.jsonl" --all-projects --peer none --since all --skip-active 0 --yes --wait --json
    ```
 
-   - 一条消息不超过 20,000 字；超过时按来源拆成同一会话里的多条消息，每条都带 `created_at`。
+   - 每条消息不超过 20,000 字。脚本会把同一会话里相邻的用户消息合成一条，再截到 20,000 字（`--max-message-chars` 的默认值），所以更长的来源要拆成几个会话（`id` 末尾加 `-1`、`-2`），不要拆成同一会话里的多条消息。
    - 只放 3a 第 3 项列出的内容；去掉 OpenViking 标记块。脚本会替换已知格式的密钥。
    - 提取会按规则整理成画像、偏好、实体、事件等，不会保留原文原样。用户问起时照实说。
    - 写完删掉临时 JSONL。
 3. **个人空间**：列入的文档（两类都有）逐个添加到 `viking://user/<user_id>/resources/<项目名>/`。当场做完时加 `--wait`。
 
    ```bash
-   ov add-resource <文档路径> --parent-auto-create viking://user/<user_id>/resources/<项目名> --wait
+   ov add-resource <文档路径> --parent-auto-create "viking://user/<user_id>/resources/<项目名>" --wait
    ```
 
 4. **团队目录**：方案、报告、结论、调研、交付物再逐个添加到 `viking://resources/<我的文件夹>/<项目名>/`（团队目录读不到，或他说不同步团队时跳过）。返回 `PERMISSION_DENIED` 时停止团队同步，不要换位置写。
@@ -267,11 +267,23 @@
 
 每个文件（包括压缩包）用一条 `ov add-resource` 原样上传，CLI 会自己处理上传和解压。不要拆包、重新打包、分块 `ov write` 或改后缀再传。某个文件失败了，按故障排查重试一次，仍失败就记下来，在结果里告诉他，其他文件照常继续。
 
-**放到后台时**：把上面四件写进一个脚本，用 `nohup` 在后台运行，去掉所有 `--wait`，输出写到 `${TMPDIR:-/tmp}/ov-onboarding-import.log`，最后一行写 `ov-onboarding-import done`。启动后确认进程在跑，就进入 3c，不要等它完成。
+**放到后台时**：把上面四件写进 `${TMPDIR:-/tmp}/ov-onboarding-import.sh`，去掉所有 `--wait`。每条命令后面记下退出码和它处理的是什么；会话和记忆放在前面，压缩包和大文件放在最后；最后一行输出 `ov-onboarding-import done`：
+
+```sh
+node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --yes --json; echo "[exit $?] <claude|codex> 会话"
+node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --input "${TMPDIR:-/tmp}/ov-agent-memory.jsonl" --all-projects --peer none --since all --skip-active 0 --yes --json; echo "[exit $?] 关于他的记忆"; rm -f "${TMPDIR:-/tmp}/ov-agent-memory.jsonl"
+ov add-resource "<文档路径>" --parent-auto-create "viking://user/<user_id>/resources/<项目名>"; echo "[exit $?] <文档路径> → 个人空间"
+ov add-resource "<文档路径>" --parent-auto-create "viking://resources/<我的文件夹>/<项目名>"; echo "[exit $?] <文档路径> → 团队目录"
+echo "ov-onboarding-import done"
+```
+
+然后用下面这条启动它。它用 Node 把脚本作为独立进程启动（`detached`：脱离宿主的进程组和终端），宿主退出、重启时它会继续运行；`nohup … &` 启动的进程仍在宿主的进程组里，宿主结束整组进程时会被一起结束。Codex 上，这条命令要像其他联网命令一样经批准后运行，留在沙箱里启动的话，后台任务连不上服务。
 
 ```bash
-nohup sh "${TMPDIR:-/tmp}/ov-onboarding-import.sh" > "${TMPDIR:-/tmp}/ov-onboarding-import.log" 2>&1 &
+node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a"); require("child_process").spawn("sh", [process.argv[1]], { detached: true, stdio: ["ignore", log, log] }).unref()' "${TMPDIR:-/tmp}/ov-onboarding-import.sh" "${TMPDIR:-/tmp}/ov-onboarding-import.log"
 ```
+
+过 15 秒左右看一眼日志：第一条命令已经连上服务（没有 `could not reach the server`、`timed out` 这类报错），就进入 3c，不用等它完成；有报错时按故障排查处理，再重新启动。
 
 ### 3c 结果和重启
 
@@ -296,11 +308,11 @@ nohup sh "${TMPDIR:-/tmp}/ov-onboarding-import.sh" > "${TMPDIR:-/tmp}/ov-onboard
 - 准备重启：
   - 当前宿主已经生效、本次也没有新装插件时，跳过重启，直接进入[重启之后](#重启之后)。本次新装了插件时，即使 hooks 已经起作用也要重启：OpenViking 的工具要重启后才会加载。
   - 查[附录 A](#附录-a各宿主说明)当前宿主的「信任 hooks」「重启」「重启后」三列，以及安装器输出里其他工具的 `下一步：`。写这条消息前，重新读一遍这一节和附录 A 当前宿主那一行，照着写。
-  - Codex：只读查看 `~/.codex/config.toml`，`[hooks.state]` 里有以 `openviking-memory@openviking:` 开头的条目，说明 hooks 已信任。不要修改这个文件。
-  - 准备续接消息（回不到这段对话时备用）。网址用你实际打开成功的那个，尖括号换成实际结果：
+  - Codex：只读查看 `~/.codex/config.toml`，以 `[hooks.state."openviking-memory@openviking:` 开头的小节里有 `trusted_hash`，说明 hooks 已信任。不要修改这个文件。
+  - 准备续接消息：开新会话的宿主靠它接上，回到原对话的宿主拿它备用。网址用你实际打开成功的那个，尖括号换成实际结果：
 
 ```text
-已重启。从 https://docs.openviking.net/agents/zh/onboarding-team.md 的「重启之后」继续 OpenViking 团队版接入。协作约定：<已写入 / 未写>，团队文件夹：<文件夹名>；导入：<例如「3 个项目，当场完成」「3 个项目，后台进行，日志在 /tmp/ov-onboarding-import.log」「未导入」>；接下来想做：<他说过的目标，没说就写「未说」>。
+已重启。从 https://docs.openviking.net/agents/zh/onboarding-team.md 的「重启之后」继续 OpenViking 团队版接入。协作约定：<已写入 / 未写>，团队文件夹：<文件夹名>；导入：<例如「3 个项目，当场完成」「3 个项目，后台进行，日志在 <日志的完整路径>」「未导入」>；接下来想做：<他说过的目标，没说就写「未说」>。
 ```
 
 **对用户说**
@@ -310,9 +322,9 @@ nohup sh "${TMPDIR:-/tmp}/ov-onboarding-import.sh" > "${TMPDIR:-/tmp}/ov-onboard
    - 放到后台：一句「已经开始在后台导入 <N> 个项目的讨论和 <M> 份文档，你重启回来时我再告诉你结果，重启不会打断它」。
    - 一句价值（V2 + V3）：「以后在任何接入的 Agent 里问『<工作> 做到哪了』，都能从这里接上。」
 2. **最后一步**，按顺序写成要他做的操作：
-   1. 需要信任 hooks 的宿主（Codex、TraeCode CLI 2.0）且还没信任时：先信任 OpenViking 的全部 hooks（做法见附录 A），一句好处：信任之后每次提问才会自动带上背景、对话才会自动积累。
+   1. 需要信任 hooks 的宿主（Codex、TraeCode CLI 2.0）且还没信任时：先信任 OpenViking 的全部 hooks（做法见附录 A），一句好处：信任之后每次提问才会自动带上背景、对话才会自动积累。Codex 上再说一句：信任之后，这段接入对话也会存进他自己的 OpenViking 空间，其中包括安装命令里的 API key；介意的话，之后在工作台换一个新 key。
    2. 当前宿主怎么重启。
-   3. 回来后用表里的方式回到**这段对话**，发一句「已重启」；续接消息给他作备用：回到的不是这段对话时，在新会话里发它。
+   3. 回来后怎么接着做，按附录 A「重启后」一列：回到原对话的宿主，回到**这段对话**发一句「已重启」，续接消息给他作备用（回到的不是这段对话时，在新会话里发它）；开新会话的宿主，开一个新会话，把续接消息发给它，不要回到这段对话。
    4. 安装器还装进了其他 Agent 时，加一行点出名字：各自重启后生效，具体看安装器输出里的「下一步」。
 
 说完就停下，等用户操作。
@@ -323,9 +335,9 @@ nohup sh "${TMPDIR:-/tmp}/ov-onboarding-import.sh" > "${TMPDIR:-/tmp}/ov-onboard
 
 **你来做**
 
-1. **确认插件在运行。** 当前对话里有 `<openviking-context>` 块，或者 OpenViking 工具可用。调用 `health` 工具（名字可能带前缀，例如 `mcp__openviking__health`、`openviking_health`）。都没有时，见故障排查的「重启后没有召回」。Codex：再只读查看一次 `~/.codex/config.toml`，`[hooks.state]` 里没有以 `openviking-memory@openviking:` 开头的条目时，提醒他再信任一次。
+1. **确认插件在运行。** 当前对话里有 `<openviking-context>` 块，或者 OpenViking 工具可用。调用 `health` 工具（名字可能带前缀，例如 `mcp__openviking__health`、`openviking_health`）。都没有时，见故障排查的「重启后没有召回」。Codex：再只读查看一次 `~/.codex/config.toml`，OpenViking 的 `[hooks.state]` 小节里没有 `trusted_hash` 时，提醒他再信任一次。
 2. **补上缺的。** 从这段对话或续接消息里确认约定和导入是否已经做完，缺了就补做，做过的不要重问。
-3. **后台导入**：看 `${TMPDIR:-/tmp}/ov-onboarding-import.log`。最后一行是 `ov-onboarding-import done` 时，按 3c「当场做完的」读回、写进展摘要；还在跑时，先用已经整理好的内容，说一句其余还在后台进行；有失败时，说哪些没成、可以重试，不要全部重传。
+3. **后台导入**：看 `${TMPDIR:-/tmp}/ov-onboarding-import.log`。最后一行是 `ov-onboarding-import done` 时，按 3c「当场做完的」读回、写进展摘要；还在跑时，先用已经整理好的内容，说一句其余还在后台进行。日志里有 `[exit` 后面不是 `0` 的文件时，先用 `ov ls` 看目标目录里是否已经有它（大文件可能在命令超时后仍在服务端处理完），没有的再重试那一个，不要全部重传；重试仍失败的告诉他。
 4. **取回背景。** 先用注入的上下文；不够再用 `search`（`mode="context"`）查，必要时 `read` 原文。只查团队内容时用 `find` 并设 `target_uri="viking://resources"`；列团队目录用 `list`；找团队技能用 `find` 并设 `context_type="skill"`。
 
 **对用户说**
@@ -351,8 +363,8 @@ nohup sh "${TMPDIR:-/tmp}/ov-onboarding-import.sh" > "${TMPDIR:-/tmp}/ov-onboard
 
 | 宿主 | `--harness` | 信任 hooks | 重启 | 重启后 | 在哪里能看到 | 历史导入 | 用户级规则文件 |
 |---|---|---|---|---|---|---|---|
-| Claude Code | `claude` | 不需要 | 退出后运行 `claude --continue`；不要用 `/reload-plugins` | 回到原对话，发「已重启」 | 用到 OpenViking 的回答下方有来源卡片（Claude Code 2.1.286 及以上）；`/openviking-memory:ov` 查看状态 | 支持 | `~/.claude/CLAUDE.md` |
-| Codex | `codex` | 桌面版：设置 → Hooks（或输入框下方的 hooks 图标），在 OpenViking Memory 那里点 **Trust all**，立即生效、不用重启；CLI：会话里输入 `/hooks`。信任记录在 `~/.codex/config.toml` 的 `[hooks.state]`，只读不改 | CLI：退出后运行 `codex resume --last`；桌面版：退出后重新打开，回到这段对话 | 回到原对话，发「已重启」 | 回答后有一行 OV-Usage，例如 `OpenViking · 3 sources · 1 past event · 2 team docs · 1 read` | 支持 | `~/.codex/AGENTS.md`；同目录有 `AGENTS.override.md` 时 Codex 读的是它 |
+| Claude Code | `claude` | 不需要 | 退出后重新运行 `claude`；不要用 `/reload-plugins` | 开新会话，发续接消息。不要用 `claude --continue` / `--resume` 回到这段对话 | 用到 OpenViking 的回答下方有来源卡片（Claude Code 2.1.286 及以上）；`/openviking-memory:ov` 查看状态 | 支持 | `~/.claude/CLAUDE.md` |
+| Codex | `codex` | 桌面版：设置 → Hooks（或输入框下方的 hooks 图标），在 OpenViking 那一项（OpenViking Context，旧版本叫 OpenViking Memory）点 **Trust all**，立即生效、不用重启；CLI：会话里输入 `/hooks`。信任记录在 `~/.codex/config.toml` 的 `[hooks.state]`，只读不改 | CLI：退出后运行 `codex resume --last`；桌面版：退出后重新打开，回到这段对话 | 回到原对话，发「已重启」 | 回答后有一行 OV-Usage，例如 `OpenViking · 3 sources · 1 past event · 2 team docs · 1 read` | 支持 | `~/.codex/AGENTS.md`；同目录有 `AGENTS.override.md` 时 Codex 读的是它 |
 | TraeCode CLI 2.0 | `trae-cli` | 会话里输入 `/hooks`，信任 OpenViking 的全部 hooks；重启后仍出现「Hooks need review」时选 **Trust all and continue** | 退出，重新运行 `trae-cli`（或 `traecli`） | 开新会话 | 回答后有一行 OV-Usage，与 Codex 相同 | 转成 JSONL；会话在 `~/.trae/cli/sessions/`，和 Codex 相同的 rollout 格式 | 未确认 |
 | Cursor | `cursor` | 不需要 | 完全退出 Cursor 后重新打开 | 开新会话（**+**） | 设置 → Hooks 里的 OpenViking hook；设置 → Tools & MCPs 里 `openviking` 显示已连接 | 转成 JSONL；会话位置未确认 | Cursor 设置里的 User Rules，请用户粘贴 |
 | TRAE / TRAE CN | `trae` / `trae-cn` | 不需要 | 完全退出应用后重新打开 | 开新会话 | MCP 设置里 `openviking` 显示已连接 | 转成 JSONL；会话位置未确认 | 应用设置里的个人规则，请用户粘贴 |
@@ -362,8 +374,8 @@ nohup sh "${TMPDIR:-/tmp}/ov-onboarding-import.sh" > "${TMPDIR:-/tmp}/ov-onboard
 | pi | `pi` | 不需要 | 重启 pi | 开新会话 | 底栏显示 `OV ✓`；`/viking` 查看状态 | 转成 JSONL；会话在 `~/.pi/agent/sessions/*/*.jsonl` | `~/.pi/agent/AGENTS.md` |
 | DeepSeek Harness | `dsh` | 不需要 | 用安装器输出中 `DeepSeek Harness profile：` 那一行的 profile 新开会话：`dsh --profile <profile>` | 开新会话 | 会话顶部显示「上下文注入 · openviking-memory」 | 转成 JSONL；会话在 `~/.dsh/sessions/` | 未确认 |
 
-- **回到原对话的宿主**：重启后插件会把这段接入对话也存进他的空间；记忆提取会去掉密钥、凭据和 token，不会记住它们。
-- **Codex 的审批。** Codex 运行需要联网的命令前会请求批准，包括 `ov ls`、`ov find`、`ov read`、`ov add-resource`、`ov write` 和导入脚本。运行带 key 的安装命令时选 **Yes, proceed**，不要选「以后以这个前缀开头的命令不再询问」，那条规则会把 key 存下来。OpenViking 的 `search` 工具第一次运行时选 **Always allow**。Hooks 信任和命令批准是两件事。
+- **为什么有的回原对话、有的开新会话。** 插件生效后，会把当前对话从头补存进他自己的空间，包括安装命令里的 API key。导入脚本会替换已知格式的密钥；插件自动保存不做这种替换，服务端的隐私脱敏默认关闭，记忆提取也不保证去掉密钥。Claude Code 的插件重启后才加载，开新会话就不会存这段对话，所以用续接消息接上。Codex 信任 hooks 后就开始保存当前对话，回不回原对话都一样，所以回原对话，并按 3c 告诉他 key 的事。
+- **Codex 的审批。** Codex 运行需要联网的命令前会请求批准，包括 `ov ls`、`ov find`、`ov read`、`ov add-resource`、`ov write`、导入脚本和启动后台导入的那条命令。运行带 key 的安装命令时选 **Yes, proceed**，不要选「以后以这个前缀开头的命令不再询问」，那条规则会把 key 存下来。OpenViking 的 `search` 工具第一次运行时选 **Always allow**。Hooks 信任和命令批准是两件事。
 - **选项工具。**
   - Claude Code：`AskUserQuestion`。
   - Codex：不用选项工具。`request_user_input_async` 发出的卡片在这一轮结束时就会关闭，用户来不及选；`request_user_input` 只能在 Plan 模式用。两处决定都用文字问。

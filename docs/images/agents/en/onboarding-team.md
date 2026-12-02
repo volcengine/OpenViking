@@ -16,7 +16,7 @@ The user makes **two decisions**, then restarts once:
 |---|---|---|
 | 1 | Connected + what it does for them and the team + what happens automatically + the collaboration rule text and the name of their folder in the team folder | Confirm the rule, or say what to change |
 | 2 | Write the rule; offer the scope of earlier work to bring in (already looked up) | Pick the scope |
-| 3 | Import sessions and memories, save personal material and sync the team folder per the rule, all at once; read back here if it's small, move to the background if it's large | Trust the hooks (on hosts that need it) → restart → come back to this conversation and send "restarted" |
+| 3 | Import sessions and memories, save personal material and sync the team folder per the rule, all at once; read back here if it's small, move to the background if it's large | Trust the hooks (on hosts that need it) → restart → carry on: come back to this conversation and send "restarted", or send the continuation message in a new session (per Appendix A) |
 | After the restart | Read back the work brought in and the team content, and offer directions to continue | Pick a direction |
 
 Don't add confirmation turns beyond these. The host's own command approvals (for example Codex asking before network commands) are not decisions; ask for them as usual.
@@ -134,9 +134,9 @@ Don't mention the account name, role, server URL or command names; don't go into
    - `git config --global user.name`;
    - If none, use `<user_id>` itself as the name, and ask in the question what they'd like to be called.
 
-   If `viking://resources/` already has a folder containing their `<user_id>` (for example `viking://resources/<user_id>/` from an earlier onboarding), keep using it instead of creating another. Name clashes are not a concern: the `user_id` in the name keeps it unique. Only look; don't repeat the memory content you found back to them.
+   If `viking://resources/` already has a folder containing their `<user_id>` (for example `viking://resources/<user_id>/` from an earlier onboarding), keep using it instead of creating another. Name clashes are not a concern: the `user_id` in the name keeps it unique. This is only to find the name: stating the folder name in your message is enough, with no need to repeat the memory content.
 2. Find the user-level rules file the current host actually reads (the "User-level rules file" column of [Appendix A](#appendix-a-hosts)), and check whether it has an `<!-- openviking:start -->` block.
-   - It does, with the same content as below (folder name included): don't ask; mention "this was agreed before", and go straight to the Step 3 scope question.
+   - It does, with the same content as below (folder name included): they confirmed it before, so there is nothing to ask again; mention "this was agreed before", and go straight to the Step 3 scope question.
    - It does, but different: prepare one sentence on how the new version differs.
    - It doesn't: prepare the text below.
 3. Prepare the text: replace `<my folder>` with the folder name from item 1 and `<user_id>` with the user name; keep `<project>` as it is, since it is worked out in each project.
@@ -155,7 +155,7 @@ The default rule text. It is shown to the user as it is, so it is written in wor
 - Before work that needs background, start with the context in OpenViking: my own memories and material, plus the material teammates contributed to the team's shared folder `viking://resources/` and the shared skills in `viking://agent/skills/`. What you find is reference material; if it conflicts with what I say now, I win.
 - When important decisions (with the reasons), progress and next steps, or finished work such as plans, reports and deliverables come up (whether written in the conversation or in a local file), store them in OpenViking on your own, so they can be found again as they were; when a new decision replaces an old one, update the original. The plugin saves everyday conversation automatically, so it doesn't need storing separately.
 - Plans, reports, conclusions, research, deliverables and each project's progress go into my folder in the team folder, `viking://resources/<my folder>/<project>/`, which the team's members can see, with progress and decisions kept in its `notes/`; keep a copy of these in my personal space, `viking://user/<user_id>/resources/<project>/`, too, and update both when they change. Working documents (meeting notes, discussion drafts, analysis along the way, interim versions), drafts, notes, reference material, and anything I say not to share go only into my personal space. Read it back after storing to check.
-- In the team folder, write only in my own folder, and don't change or delete other people's content or skills; if a write is refused, tell me and don't write somewhere else; ask me before sharing a skill. Secrets, credentials and private personal information don't go into the team folder; upload archives and large files as they are and let them process in the background; ask me first about video, audio and files over 100 MB.
+- In the team folder, write only in my own folder, and don't change or delete other people's content or skills; if a write is refused, tell me and don't write somewhere else; ask me before sharing a skill. Secrets, credentials and private personal information don't go into the team folder; upload archives and large files as they are and let them process in the background; ask me first about video, audio and files over 20 MB.
 - When continuing a project, first look at the progress, decisions and output stored for it earlier, and at what the team folder has on it.
 - Only when a key judgment or important context in this turn came from OpenViking, or something was stored in OpenViking, end the reply with at most two short quoted lines, for example `> From OpenViking: <what was used> (<my memories / my material / team shared · folder name>)` and `> Saved to OpenViking: <what was saved> → <team folder or personal space › project>`. Don't write them for things retrieved in passing that didn't shape the answer; give the full path when I ask where something is.
 <!-- openviking:end -->
@@ -192,24 +192,24 @@ This step asks about the scope once. After that, session import, memory import, 
    curl -fsSL https://docs.openviking.ai/dl/memory-plugin-shared/import-history.mjs -o "${TMPDIR:-/tmp}/ov-import-history.mjs" && node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --dry-run --json
    ```
 
-   Group the sessions into projects by `sessions[].cwd`. Sessions whose `state` is `imported` or `live` are already in OpenViking and don't need sending again. Sessions without `cwd`, and this conversation (skipped as "still active"), are not projects. Don't list `cwd`s that aren't projects, such as the home or Downloads folder.
+   Group the sessions into projects by `sessions[].cwd`; subfolders of one repository are one project. Sessions whose `state` is `imported` or `live` are already in OpenViking and don't need sending again. Sessions without `cwd`, and this conversation (skipped as "still active"), are not projects. Don't list `cwd`s that aren't projects, such as the home or Downloads folder. If the current host is not Claude Code or Codex, first convert its sessions per [Other hosts: convert sessions to JSONL](https://docs.openviking.ai/agents/en/onboarding-other-hosts.md), then dry-run with `--input`; what that page calls "ask the user to confirm as in 3b" and "read back as in 3c" correspond in this guide to the scope question in 3a and to 3c.
 2. In each project directory, find documents changed in the last 14 days; list them only, don't upload, and sort them roughly into two groups per the rule:
    - **Team folder and personal space, one copy each**: plans, reports, conclusions, research, deliverables;
    - **Personal space only**: working documents (meeting notes, discussion drafts, analysis along the way, interim versions), drafts, notes, reference material, and anything whose place isn't clear.
-   - **Archives and large files are listed as usual**: a `.zip` is unpacked into a folder of the same name with its files, which suits asset and material bundles; documents over 10 MB can be imported too. They process slowly (measured: a 15 MB asset zip with about 200 files took about 9 minutes; a 24 MB PDF about 1 minute), so when there are any, the whole import goes to the background (see item 4).
-   - **Skip**: video, audio, files over 100 MB, program code and the docs that come with software projects (such as READMEs and changelogs), templates, and files whose name or content looks like it holds secrets, credentials or private personal information.
+   - **Archives and large files are listed as usual**: a `.zip` is unpacked and imported as a folder, which suits asset and material bundles; documents of 10 MB and more (up to 20 MB) can be imported too. They process slowly (measured on the test service: an asset zip of about 15 MB that unpacks to about 200 files took about 9 minutes; a 24 MB PDF about 1 minute), so when there are any, the whole import goes to the background (see item 4).
+   - **Skip**: video, audio, files over 20 MB (each file is uploaded in one request, and the hosted service's request size limit is not confirmed yet; list them in the result, and try them one by one if they want them), program code and the docs that come with software projects (such as READMEs and changelogs), templates, and files whose name or content looks like it holds secrets, credentials or private personal information.
 
    ```bash
-   find "<project directory>" -type f \( -name '*.md' -o -name '*.pdf' -o -name '*.docx' -o -name '*.pptx' -o -name '*.xlsx' -o -name '*.html' -o -name '*.txt' -o -name '*.zip' \) -mtime -14 -size -100M -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/dist/*' -not -path '*/build/*' | head -200
+   find "<project directory>" -type f \( -name '*.md' -o -name '*.pdf' -o -name '*.docx' -o -name '*.pptx' -o -name '*.xlsx' -o -name '*.html' -o -name '*.txt' -o -name '*.zip' \) -mtime -14 -size -20M -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/dist/*' -not -path '*/build/*' | head -200
    ```
 
-3. Find the memories about the user in local agents (check only whether they exist and how big; don't read them out):
+3. Find the memories about the user in local agents (this step only checks whether they exist and how big they are):
    - Codex: `~/.codex/memories/memory_summary.md`; the `## User preferences` section of each task group in `~/.codex/memories/MEMORY.md`; the user-level rules file `~/.codex/AGENTS.md` (`AGENTS.override.md` instead if it exists in the same folder).
    - Claude Code: entries in `~/.claude/projects/*/memory/` whose frontmatter is `type: user` or `type: feedback`; the user-level rules file `~/.claude/CLAUDE.md`.
    - Other hosts: only the user-level rules file listed in Appendix A.
    - The `<!-- openviking:start -->` block in a rules file doesn't count; remove it when importing.
-   - If a host has no such file (it doesn't exist, or it is empty once the block is removed), skip it without asking or mentioning it; if there is none at all, leave "your preferences" out of the scope question.
-4. Estimate the size to decide whether it will **finish here** or **run in the background**: at most 10 new sessions to upload, at most 20 documents, and no archives or files over 10 MB means it finishes here; otherwise it runs in the background.
+   - If a host has no such file (it doesn't exist, or it is empty once the block is removed), skip that host; if there is none at all, leave "your preferences" out of the scope question.
+4. Estimate the size to decide whether it will **finish here** or **run in the background**: at most 10 new sessions to upload, at most 10 documents (those going to the team folder are uploaded twice), and no archives or files of 10 MB and more means it finishes here; otherwise it runs in the background.
 
 **Tell the user**: one sentence of value, in terms of their project: "Bring in your recent work, and next time you ask where <project> left off or why something was decided, there will be something to go on; you won't have to explain your habits and preferences to each agent again either." Then the question.
 
@@ -219,17 +219,17 @@ This step asks about the scope once. After that, session import, memory import, 
 - A topic I name, with the description "for example, 'the discussions and docs about the annual budget'"
 - Nothing for now; build up from here
 
-The recommended one is always the first; "Nothing for now" must never be marked recommended. If they want to drop a project or a kind of file, or not sync to the team, they say so in the free-text input; adjust and go ahead without asking again.
+The recommended one is always the first; "Nothing for now" must never be marked recommended. If they want to drop a project or a kind of file, or not sync to the team, they say so in the free-text input; that is their choice, so adjust and start, with no need to confirm again. To drop a project, list the session ids to keep with `--session` (`nativeId` in the dry-run JSON).
 
 If there are no projects or documents and only memories about them, the question becomes "Bring your preferences from Codex and Claude Code into your personal memory?" Options: Bring them in (recommended) / Nothing for now. If there is nothing at all, don't ask; say in one sentence that it builds up from their real work from now on, and go to 3c.
 
-If they named a topic: list the sessions with `--list` (same `--all-projects --since`, time as they said, 30 days if not), pick the ones whose previews match; pick documents by file name and title. Then go ahead, and say in the 3c message which ones you picked.
+If they named a topic: list the sessions with `--list` (same `--all-projects --since`, time as they said, 30 days if not), pick the ones whose previews match; pick documents by file name and title. Then start the import, and say in the 3c message which ones you picked.
 
 ### 3b Do it all at once
 
 **What you do**
 
-These are independent of each other; start them together.
+These are independent of each other; start them together. When finishing here, these commands can take a few minutes together; if the host has a command timeout (Claude Code's Bash defaults to two minutes, for example), set it to 10 minutes.
 
 1. **Session import**: same scope options as in 3a, replacing `--dry-run` with `--yes`. Add `--wait` when finishing here (it waits up to two minutes for memory extraction). For a named topic use `--session <id>,<id>`. Sessions are filed under their own projects.
 
@@ -237,24 +237,24 @@ These are independent of each other; start them together.
    node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --yes --wait --json
    ```
 
-2. **Memories about the user → their personal memory**: write what item 3 of 3a found into a JSONL file, one line (one session) per source host, and import it with the same script's `--input`. Without `cwd` and with `--peer none`, the memories are extracted into their own memory rather than under a project:
+2. **Memories about the user → their personal memory**: write what item 3 of 3a found into a JSONL file, one line (one session) per source file, each session holding a single user message, and import it with the same script's `--input`. Without `cwd` and with `--peer none`, the memories are extracted into their own memory rather than under a project:
 
    ```json
-   {"id": "agent-memory-<harness>-<YYYYMMDD>", "messages": [{"role": "user", "text": "Below are the memories, preferences and personal rules about me from <Codex>; please keep them as long-term background about me:\n\n<the original text of each source, each preceded by a line naming the source>", "created_at": "<the latest modification time of these files, ISO 8601>"}]}
+   {"id": "agent-memory-<harness>-<source>-<YYYYMMDD>", "messages": [{"role": "user", "text": "Below are the memories, preferences and personal rules about me from <Codex> (source: <file path>); please keep them as long-term background about me:\n\n<the original text>", "created_at": "<this file's modification time, ISO 8601>"}]}
    ```
 
    ```bash
    node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --input "${TMPDIR:-/tmp}/ov-agent-memory.jsonl" --all-projects --peer none --since all --skip-active 0 --yes --wait --json
    ```
 
-   - Keep each message to 20,000 characters; above that, split by source into several messages in the same session, each with its own `created_at`.
+   - Keep each message to 20,000 characters. The script joins adjacent user messages in a session into one and then cuts it at 20,000 characters (the `--max-message-chars` default), so split a longer source into several sessions (`-1`, `-2` at the end of the `id`), not into several messages in one session.
    - Include only what item 3 of 3a lists; remove the OpenViking block. The script replaces known secret formats.
    - Extraction organizes it by its rules into profile, preferences, entities, events and so on; the original text is not kept as is. Say so plainly if the user asks.
    - Delete the temporary JSONL afterwards.
 3. **Personal space**: add every listed document (both groups) one at a time to `viking://user/<user_id>/resources/<project>/`. Add `--wait` when finishing here.
 
    ```bash
-   ov add-resource <document path> --parent-auto-create viking://user/<user_id>/resources/<project> --wait
+   ov add-resource <document path> --parent-auto-create "viking://user/<user_id>/resources/<project>" --wait
    ```
 
 4. **Team folder**: also add the plans, reports, conclusions, research and deliverables one at a time to `viking://resources/<my folder>/<project>/` (skip if the team folder can't be read or they said not to sync to the team). On `PERMISSION_DENIED`, stop the team sync and don't write somewhere else.
@@ -267,11 +267,23 @@ These are independent of each other; start them together.
 
 Upload each file (archives included) as it is, with one `ov add-resource`; the CLI handles the upload and unpacking. Don't unpack, repack, write in chunks with `ov write`, or change the extension before uploading. If a file fails, retry once per Troubleshooting; if it still fails, note it, tell them in the result, and carry on with the other files.
 
-**When it runs in the background**: put the four tasks above into a script, run it with `nohup` in the background without any `--wait`, write the output to `${TMPDIR:-/tmp}/ov-onboarding-import.log`, and make its last line `ov-onboarding-import done`. Once the process is confirmed running, go on to 3c without waiting for it.
+**When it runs in the background**: put the four tasks above into `${TMPDIR:-/tmp}/ov-onboarding-import.sh`, without any `--wait`. After each command, record its exit code and what it handled; sessions and memories go first, archives and large files last; the last line prints `ov-onboarding-import done`:
+
+```sh
+node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --yes --json; echo "[exit $?] <claude|codex> sessions"
+node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --input "${TMPDIR:-/tmp}/ov-agent-memory.jsonl" --all-projects --peer none --since all --skip-active 0 --yes --json; echo "[exit $?] memories about the user"; rm -f "${TMPDIR:-/tmp}/ov-agent-memory.jsonl"
+ov add-resource "<document path>" --parent-auto-create "viking://user/<user_id>/resources/<project>"; echo "[exit $?] <document path> → personal space"
+ov add-resource "<document path>" --parent-auto-create "viking://resources/<my folder>/<project>"; echo "[exit $?] <document path> → team folder"
+echo "ov-onboarding-import done"
+```
+
+Then start it with the command below. It uses Node to start the script as a process of its own (`detached`: out of the host's process group and terminal), so it keeps running when the host quits or restarts; a process started with `nohup … &` stays in the host's process group and ends with it when the host ends the whole group. On Codex, run this command with approval like the other network commands; started inside the sandbox, the background job can't reach the server.
 
 ```bash
-nohup sh "${TMPDIR:-/tmp}/ov-onboarding-import.sh" > "${TMPDIR:-/tmp}/ov-onboarding-import.log" 2>&1 &
+node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a"); require("child_process").spawn("sh", [process.argv[1]], { detached: true, stdio: ["ignore", log, log] }).unref()' "${TMPDIR:-/tmp}/ov-onboarding-import.sh" "${TMPDIR:-/tmp}/ov-onboarding-import.log"
 ```
+
+After about 15 seconds, look at the log once: if the first command has reached the server (no error such as `could not reach the server` or `timed out`), go on to 3c without waiting for it to finish; if there is an error, handle it per Troubleshooting and start it again.
 
 ### 3c Result and restart
 
@@ -296,11 +308,11 @@ nohup sh "${TMPDIR:-/tmp}/ov-onboarding-import.sh" > "${TMPDIR:-/tmp}/ov-onboard
 - Prepare the restart:
   - If it is already active on the current host and nothing was newly installed, skip the restart and go straight to [After the restart](#after-the-restart). If the plugin was newly installed, restart even if the hooks already work: OpenViking's tools load only after a restart.
   - Look up the "Trust hooks", "Restart" and "After restart" columns for the current host in [Appendix A](#appendix-a-hosts), and the installer's `Next:` lines for the other tools. Before writing this message, reread this section and the current host's row in Appendix A, and follow them.
-  - Codex: read `~/.codex/config.toml` without changing it; entries in `[hooks.state]` starting with `openviking-memory@openviking:` mean the hooks are trusted.
-  - Prepare the continuation message (a fallback if they can't get back to this conversation). Use the URL you actually opened successfully, and fill in the angle brackets with the real results:
+  - Codex: read `~/.codex/config.toml` without changing it; a `trusted_hash` in the sections starting with `[hooks.state."openviking-memory@openviking:` means the hooks are trusted.
+  - Prepare the continuation message: hosts that open a new session carry on with it, and hosts that go back to the original conversation keep it as a fallback. Use the URL you actually opened successfully, and fill in the angle brackets with the real results:
 
 ```text
-Restarted. Continue the OpenViking team onboarding from "After the restart" in https://docs.openviking.ai/agents/en/onboarding-team.md. Collaboration rule: <added / not added>, team folder: <folder name>; import: <for example "3 projects, finished", "3 projects, running in the background, log at /tmp/ov-onboarding-import.log", "not imported">; what I want to do next: <the goal they mentioned, or "not said">.
+Restarted. Continue the OpenViking team onboarding from "After the restart" in https://docs.openviking.ai/agents/en/onboarding-team.md. Collaboration rule: <added / not added>, team folder: <folder name>; import: <for example "3 projects, finished", "3 projects, running in the background, log at <full path of the log>", "not imported">; what I want to do next: <the goal they mentioned, or "not said">.
 ```
 
 **Tell the user**
@@ -310,9 +322,9 @@ Restarted. Continue the OpenViking team onboarding from "After the restart" in h
    - If it runs in the background: one sentence, "<N> projects' discussions and <M> documents are importing in the background; I'll tell you the result when you're back, and restarting won't interrupt it."
    - One sentence of value (V2 + V3): "From now on, in any connected agent, ask where <work> stands and it picks up from here."
 2. **The last step**, written as what they need to do, in order:
-   1. On hosts that need the hooks trusted (Codex, TraeCode CLI 2.0), if they aren't trusted yet: trust all of OpenViking's hooks first (see Appendix A), with one sentence on the benefit: only once they are trusted is background brought in with every prompt and the conversation built up automatically.
+   1. On hosts that need the hooks trusted (Codex, TraeCode CLI 2.0), if they aren't trusted yet: trust all of OpenViking's hooks first (see Appendix A), with one sentence on the benefit: only once they are trusted is background brought in with every prompt and the conversation built up automatically. On Codex, add one sentence: once the hooks are trusted, this onboarding conversation is also saved to their own OpenViking space, including the API key in the install command; if that bothers them, they can switch to a new key in the workbench later.
    2. How to restart the current host.
-   3. When they're back, return to **this conversation** as the table says and send "restarted"; give them the continuation message as a fallback, to send in a new session if they land somewhere else.
+   3. How to carry on when they're back, per the "After restart" column of Appendix A: on hosts that go back to the original conversation, return to **this conversation** and send "restarted", with the continuation message as a fallback (to send in a new session if they land somewhere else); on hosts that open a new session, open one and send it the continuation message, without going back to this conversation.
    4. If the installer also set up other agents, add one line naming them: each takes effect after its own restart; see the "Next" lines in the installer output.
 
 Then stop and wait for the user.
@@ -323,9 +335,9 @@ Then stop and wait for the user.
 
 **What you do**
 
-1. **Check the plugin is running.** There is an `<openviking-context>` block in this conversation, or OpenViking tools are available. Call the `health` tool (its name may carry a prefix, such as `mcp__openviking__health` or `openviking_health`). If neither is there, see "No recall after the restart" in Troubleshooting. Codex: read `~/.codex/config.toml` once more without changing it; if `[hooks.state]` has no entry starting with `openviking-memory@openviking:`, remind them to trust the hooks again.
+1. **Check the plugin is running.** There is an `<openviking-context>` block in this conversation, or OpenViking tools are available. Call the `health` tool (its name may carry a prefix, such as `mcp__openviking__health` or `openviking_health`). If neither is there, see "No recall after the restart" in Troubleshooting. Codex: read `~/.codex/config.toml` once more without changing it; if OpenViking's `[hooks.state]` sections have no `trusted_hash`, remind them to trust the hooks again.
 2. **Fill in what's missing.** From this conversation or the continuation message, check whether the rule and the import were done; do whatever is missing, and don't re-ask what was settled.
-3. **Background import**: check `${TMPDIR:-/tmp}/ov-onboarding-import.log`. If the last line is `ov-onboarding-import done`, read back and write the progress summaries as in "If it finished here" in 3c; if it's still running, use what is already processed and say the rest is still running; if anything failed, say which and that it can be retried, without re-sending everything.
+3. **Background import**: check `${TMPDIR:-/tmp}/ov-onboarding-import.log`. If the last line is `ov-onboarding-import done`, read back and write the progress summaries as in "If it finished here" in 3c; if it's still running, use what is already processed and say the rest is still running. For a file whose `[exit` is followed by something other than `0` in the log, first check with `ov ls` whether it is already in the target folder (a large file can still finish on the server after the command timed out), and retry only the ones that aren't, without re-sending everything; tell them about any that still fail.
 4. **Bring back the background.** Use the injected context first; if it isn't enough, use `search` (`mode="context"`), and `read` the original when needed. For team content only, use `find` with `target_uri="viking://resources"`; list the team folder with `list`; find team skills with `find` and `context_type="skill"`.
 
 **Tell the user**
@@ -351,8 +363,8 @@ After the summary and directions, wait for them to choose; don't start pushing t
 
 | Host | `--harness` | Trust hooks | Restart | After restart | Where to see it | History import | User-level rules file |
 |---|---|---|---|---|---|---|---|
-| Claude Code | `claude` | Not needed | Quit and run `claude --continue`; don't use `/reload-plugins` | Back to the original conversation; send "restarted" | A source card under answers that used OpenViking (Claude Code 2.1.286 and later); `/openviking-memory:ov` for status | Supported | `~/.claude/CLAUDE.md` |
-| Codex | `codex` | Desktop app: Settings → Hooks (or the hooks icon below the input box), click **Trust all** for OpenViking Memory; it takes effect at once, no restart needed. CLI: type `/hooks` in the session. The trust is recorded in `[hooks.state]` of `~/.codex/config.toml`; read it, don't change it | CLI: quit and run `codex resume --last`; desktop app: quit, reopen it and go back to this conversation | Back to the original conversation; send "restarted" | An OV-Usage line after each answer, for example `OpenViking · 3 sources · 1 past event · 2 team docs · 1 read` | Supported | `~/.codex/AGENTS.md`; if `AGENTS.override.md` exists in the same folder, Codex reads that instead |
+| Claude Code | `claude` | Not needed | Quit and run `claude` again; don't use `/reload-plugins` | New session; send the continuation message. Don't use `claude --continue` / `--resume` to come back to this conversation | A source card under answers that used OpenViking (Claude Code 2.1.286 and later); `/openviking-memory:ov` for status | Supported | `~/.claude/CLAUDE.md` |
+| Codex | `codex` | Desktop app: Settings → Hooks (or the hooks icon below the input box), click **Trust all** for OpenViking (OpenViking Context; OpenViking Memory in older versions); it takes effect at once, no restart needed. CLI: type `/hooks` in the session. The trust is recorded in `[hooks.state]` of `~/.codex/config.toml`; read it, don't change it | CLI: quit and run `codex resume --last`; desktop app: quit, reopen it and go back to this conversation | Back to the original conversation; send "restarted" | An OV-Usage line after each answer, for example `OpenViking · 3 sources · 1 past event · 2 team docs · 1 read` | Supported | `~/.codex/AGENTS.md`; if `AGENTS.override.md` exists in the same folder, Codex reads that instead |
 | TraeCode CLI 2.0 | `trae-cli` | Type `/hooks` in the session and trust all of OpenViking's hooks; if "Hooks need review" still appears after the restart, choose **Trust all and continue** | Quit and run `trae-cli` (or `traecli`) again | New session | An OV-Usage line, as in Codex | Convert to JSONL; sessions are in `~/.trae/cli/sessions/`, the same rollout format as Codex | Not confirmed |
 | Cursor | `cursor` | Not needed | Quit Cursor completely and reopen it | New Agent session (**+**) | The OpenViking hook under Settings → Hooks; `openviking` connected under Settings → Tools & MCPs | Convert to JSONL; session location not confirmed | User Rules in Cursor settings; ask the user to paste |
 | TRAE / TRAE CN | `trae` / `trae-cn` | Not needed | Quit the app completely and reopen it | New session | `openviking` connected in the MCP settings | Convert to JSONL; session location not confirmed | Personal rules in the app settings; ask the user to paste |
@@ -362,8 +374,8 @@ After the summary and directions, wait for them to choose; don't start pushing t
 | pi | `pi` | Not needed | Restart pi | New session | `OV ✓` in the footer; `/viking` for status | Convert to JSONL; sessions are in `~/.pi/agent/sessions/*/*.jsonl` | `~/.pi/agent/AGENTS.md` |
 | DeepSeek Harness | `dsh` | Not needed | Start a new session with the profile from the installer's `DeepSeek Harness profile:` line: `dsh --profile <profile>` | New session | "Context injection · openviking-memory" at the top of the session | Convert to JSONL; sessions are in `~/.dsh/sessions/` | Not confirmed |
 
-- **Hosts that go back to the original conversation**: after the restart the plugin also saves this onboarding conversation to their space; memory extraction removes keys, credentials and tokens and doesn't remember them.
-- **Codex approvals.** Codex asks before running commands that need the network, including `ov ls`, `ov find`, `ov read`, `ov add-resource`, `ov write` and the import script. For the install command, which carries the key, choose **Yes, proceed**, not "don't ask again for commands that start with …": that rule would store the key. The first time the OpenViking `search` tool runs, choose **Always allow**. Trusting hooks and approving commands are separate things.
+- **Why some hosts go back and others open a new session.** Once the plugin is active, it saves the current conversation to their own space from the start, including the API key in the install command. The import script replaces known secret formats; the plugin's automatic saving doesn't, the server's privacy masking is off by default, and memory extraction doesn't promise to leave keys out. Claude Code loads the plugin only after a restart, so a new session keeps this conversation from being saved, and the continuation message carries on. Codex starts saving the current conversation once the hooks are trusted, whether or not they come back to it, so it goes back to the original conversation, and you tell them about the key as in 3c.
+- **Codex approvals.** Codex asks before running commands that need the network, including `ov ls`, `ov find`, `ov read`, `ov add-resource`, `ov write`, the import script and the command that starts the background import. For the install command, which carries the key, choose **Yes, proceed**, not "don't ask again for commands that start with …": that rule would store the key. The first time the OpenViking `search` tool runs, choose **Always allow**. Trusting hooks and approving commands are separate things.
 - **Choice tool.**
   - Claude Code: `AskUserQuestion`.
   - Codex: don't use a choice tool. The card from `request_user_input_async` closes when the turn ends, before the user can pick; `request_user_input` works only in Plan mode. Ask both decisions in text.
