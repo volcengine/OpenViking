@@ -223,6 +223,17 @@ function fixtureZod(onEnum = () => {}) {
       if (optional && value === undefined) return undefined;
       return parse(value);
     },
+    safeParse: (value) => {
+      try { return { success: true, data: schema(parse, optional).parse(value) }; }
+      catch (error) { return { success: false, error: { issues: [{ path: [], message: error.message }] } }; }
+    },
+    superRefine: (refine) => schema((value) => {
+      const parsed = parse(value);
+      const issues = [];
+      refine(parsed, { addIssue: (issue) => issues.push(issue.path?.length ? `${issue.path.join('.')}: ${issue.message}` : issue.message) });
+      assert.deepEqual(issues, [], issues.map((issue) => issue.message).join('; '));
+      return parsed;
+    }, optional),
     optional: () => schema(parse, true),
   });
   const z = {
@@ -268,7 +279,13 @@ function fixtureZod(onEnum = () => {}) {
         }
         return parsed;
       });
-      node.passthrough = () => schema((value) => ({ ...node.parse(value), ...value }));
+      node.passthrough = () => schema((value) => {
+        const parsed = node.parse(value);
+        for (const [key, item] of Object.entries(value)) {
+          if (!Object.hasOwn(shape, key)) parsed[key] = item;
+        }
+        return parsed;
+      });
       node.strict = () => schema((value) => {
         const unknown = Object.keys(value).filter((key) => !Object.hasOwn(shape, key));
         assert.deepEqual(unknown, [], `unknown keys rejected: ${unknown.join(', ')}`);
@@ -622,6 +639,74 @@ describe('OMP Vika bridge', () => {
         assert.deepEqual(core.received.at(-1), { tool: tools[index].name, input });
       }
       assert.deepEqual(core.received, tools.map((tool, index) => ({ tool: tool.name, input: inputs[index] })));
+    } finally {
+      process.env = original;
+    }
+  });
+
+  it('fails registration instead of widening unsupported JSON Schema constructs', async (t) => {
+    const f = fixture();
+    const h = harness();
+    const supported = [
+      {
+        name: 'schema_supported_control', description: 'fixture',
+        inputSchema: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false },
+      },
+      {
+        name: 'schema_additional_values', description: 'fixture',
+        inputSchema: {
+          type: 'object', required: ['known'], properties: { known: { type: 'string' } },
+          additionalProperties: { type: 'string' },
+        },
+      },
+      {
+        name: 'schema_additional_record', description: 'fixture',
+        inputSchema: { type: 'object', additionalProperties: { type: 'string' } },
+      },
+    ];
+    const unsupported = [
+      { name: 'schema_any_of', inputSchema: { anyOf: [{ type: 'string' }, { type: 'number' }] } },
+      { name: 'schema_one_of', inputSchema: { oneOf: [{ type: 'string' }, { type: 'number' }] } },
+      { name: 'schema_all_of', inputSchema: { allOf: [{ type: 'object' }, { type: 'object' }] } },
+      { name: 'schema_ref', inputSchema: { type: 'object', $ref: '#/$defs/Input' } },
+      {
+        name: 'schema_additional_any_of',
+        inputSchema: { type: 'object', additionalProperties: { anyOf: [{ type: 'string' }, { type: 'number' }] } },
+      },
+      {
+        name: 'schema_nested_additional_ref',
+        inputSchema: {
+          type: 'object', properties: {
+            nested: { type: 'object', additionalProperties: { $ref: '#/$defs/Value' } },
+          },
+        },
+      },
+    ].map((tool) => ({ description: 'fixture', ...tool }));
+    const core = await coreFixture(t, [...supported, ...unsupported]);
+    const original = process.env;
+    process.env = {
+      ...process.env,
+      HOME: f.home,
+      PERSONAL_AGENT_TASK_INPUTS: '0',
+      PERSONAL_AGENT_MCP_CONFIG: coreConfig(core.socketPath),
+    };
+    try {
+      const result = await vikaBridge(h.pi);
+      assert.deepEqual(result, { registered: 3, total: 9, isWorker: false });
+      assert.deepEqual(
+        h.tools.filter(({ name }) => name.startsWith('schema_')).map(({ name }) => name),
+        supported.map(({ name }) => name),
+      );
+      assert.throws(() => h.tools.find(({ name }) => name === supported[0].name).parameters.parse({ value: 42 }));
+      const additional = h.tools.find(({ name }) => name === supported[1].name).parameters;
+      assert.deepEqual(additional.parse({ known: 'declared', extra: 'retained' }), { known: 'declared', extra: 'retained' });
+      assert.throws(() => additional.parse({ known: 'declared', extra: 42 }), /extra/);
+      const record = h.tools.find(({ name }) => name === supported[2].name).parameters;
+      assert.deepEqual(record.parse({ alias: 'image.png' }), { alias: 'image.png' });
+      assert.throws(() => record.parse({ alias: 42 }));
+      const notifications = [];
+      await emit(h, 'session_start', {}, { ui: { notify: (text) => notifications.push(text) } });
+      assert.deepEqual(notifications, ['personal-agent-mcp:failed'], 'a partial tool surface must not report ready');
     } finally {
       process.env = original;
     }

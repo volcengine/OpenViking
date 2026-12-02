@@ -45,7 +45,9 @@ Worker shell commands receive a 300-second default timeout and a 3600-second max
 
 ## Extension isolation
 
-OMP workers pass `-ne` and a path-only discovery probe before extension loading. The probe uses OMP 19.1.1's settings, path-discovery and package-root APIs without importing or evaluating extensions. It preserves configured extensions, ambient user/project extensions and installed plugins while filtering OpenViking-owned extension/plugin names from the OMP tree. The daemon's own bridge and Pi compatibility extension remain explicit `--extension` arguments. Discovery failures stop the launch rather than silently running with every owner extension disabled.
+OMP workers pass `-ne` and a path-only discovery probe before extension loading. The probe uses OMP 19.1.1's settings, path-discovery and package-root APIs without importing or evaluating extensions. It preserves configured extensions, ambient user/project extensions and installed plugins while filtering OpenViking-owned extension/plugin names from the OMP tree. The daemon's own bridge and Pi compatibility extension remain explicit `--extension` arguments. Discovery failures stop the launch rather than silently running with every owner extension disabled. Discovery results are cached for the two most recently used workspace/environment keys, with concurrent callers sharing one probe.
+
+Core tool schemas are registered with OMP's native validators. Unsupported `anyOf`, `oneOf`, `allOf` and `$ref` constructs fail tool registration instead of being widened to an unconstrained schema; a partial tool surface prevents bridge readiness. Schema-valued `additionalProperties` retain their value validation for both propertyless records and mixed objects.
 
 ## Version compatibility
 

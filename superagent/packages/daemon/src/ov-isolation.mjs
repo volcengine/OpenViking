@@ -230,6 +230,9 @@ function ompResolveBinary(env) {
 }
 
 const execFileAsync = promisify(execFile);
+// The router and its active worker can discover extensions in the same turn.
+// Keep both, not every workspace the daemon has ever used; Map order is recency.
+const OMP_ISOLATION_CACHE_SIZE = 2;
 const ompIsolationCache = new Map();
 
 function ompIsolationCacheKey(env, cwd) {
@@ -246,13 +249,20 @@ export async function ompIsolationArgs(env = process.env, workspace = process.cw
   const cwd = path.resolve(workspace);
   const key = ompIsolationCacheKey(env, cwd);
   let pending = ompIsolationCache.get(key);
-  if (!pending) {
+  if (pending) {
+    ompIsolationCache.delete(key);
+    ompIsolationCache.set(key, pending);
+  } else {
     pending = Promise.resolve().then(() => discoverOmpIsolationArgs(env, cwd));
     ompIsolationCache.set(key, pending);
+    if (ompIsolationCache.size > OMP_ISOLATION_CACHE_SIZE) {
+      ompIsolationCache.delete(ompIsolationCache.keys().next().value);
+    }
   }
   try {
     const args = await pending;
-    ompIsolationCache.set(key, Promise.resolve(args));
+    // A different workspace may have evicted this request while it was running.
+    if (ompIsolationCache.get(key) === pending) ompIsolationCache.set(key, Promise.resolve(args));
     return args;
   } catch (error) {
     // A transient launcher failure must not poison later turns.

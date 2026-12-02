@@ -208,6 +208,38 @@ describe('OMP 19.1.1 extension isolation (real runtime, no model)', { skip: runt
     assert.deepEqual(args.filter((arg) => arg !== '-ne' && arg !== '--extension').sort(), paths.sort());
   });
 
+  test('shares in-flight discovery and retains only the two most recent workspace/environment keys', async () => {
+    const root = path.join(temporary, 'cache');
+    const cached = fixture(root);
+    for (const name of ['other-workspace', 'third-workspace']) {
+      fs.mkdirSync(path.join(root, name), { recursive: true });
+    }
+    const bin = path.join(root, 'bin');
+    const log = path.join(root, 'probes.log');
+    fs.mkdirSync(bin, { recursive: true });
+    fs.writeFileSync(path.join(bin, 'bun'), `#!/bin/sh\nprintf 'probe\\n' >> "$OMP_ISOLATION_TEST_LOG"\nexec ${JSON.stringify(runtime.bun)} "$@"\n`, { mode: 0o755 });
+    const env = {
+      ...cached.env,
+      PATH: `${bin}${path.delimiter}${cached.env.PATH}`,
+      OMP_ISOLATION_TEST_LOG: log,
+    };
+    const probes = () => fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').length : 0;
+    const [first, shared] = await Promise.all([
+      ompIsolationArgs(env, cached.workspace),
+      ompIsolationArgs(env, cached.workspace),
+    ]);
+    assert.strictEqual(first, shared, 'concurrent callers share one discovery result');
+    assert.equal(probes(), 1);
+    assert.strictEqual(await ompIsolationArgs(env, cached.workspace), first, 'the active workspace stays cached');
+    assert.equal(probes(), 1);
+    await ompIsolationArgs(env, path.join(root, 'other-workspace'));
+    assert.equal(probes(), 2);
+    await ompIsolationArgs(env, path.join(root, 'third-workspace'));
+    assert.equal(probes(), 3);
+    await ompIsolationArgs(env, cached.workspace);
+    assert.equal(probes(), 4, 'returning to an evicted workspace discovers it again');
+  });
+
   test('fails explicitly when a generic root would rediscover a filtered OpenViking child', async () => {
     await assert.rejects(
       ompIsolationArgs(mixed.env, mixed.workspace),

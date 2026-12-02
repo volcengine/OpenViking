@@ -35,6 +35,10 @@ function callTool(ep, tool, input, signal) {
 function schemaToZod(z, schema, required = true) {
   const wrap = (node) => (required ? node : node.optional());
   if (!schema || typeof schema !== 'object') return wrap(z.any());
+  // Type.Unsafe and z.any both drop these constraints. Do not register a tool
+  // whose schema would become more permissive before OMP validates its calls.
+  const unsupported = ['anyOf', 'oneOf', 'allOf', '$ref'].find((key) => Object.hasOwn(schema, key));
+  if (unsupported) throw new Error(`unsupported JSON Schema construct: ${unsupported}`);
   if (Array.isArray(schema.enum) && schema.enum.length) {
     return wrap(schema.enum.every((v) => typeof v === 'string') ? z.enum(schema.enum) : z.any());
   }
@@ -48,10 +52,12 @@ function schemaToZod(z, schema, required = true) {
       const props = schema.properties || {};
       const req = new Set(schema.required || []);
       const keys = Object.keys(props);
-      if (!keys.length && schema.additionalProperties !== false) {
+      const additional = schema.additionalProperties;
+      const additionalSchema = additional && typeof additional === 'object' ? schemaToZod(z, additional, true) : null;
+      if (!keys.length && additional !== false) {
         // OMP validates and strips unknown keys before execute. A closed empty
         // object would erase schedules, cards and delivery inputs here.
-        node = z.record(z.string(), z.any());
+        node = additionalSchema ? z.record(z.string(), additionalSchema) : z.record(z.string(), z.any());
         break;
       }
       const shape = {};
@@ -60,8 +66,19 @@ function schemaToZod(z, schema, required = true) {
       // JSON Schema allows undeclared keys unless additionalProperties is
       // false. OMP's default object validator strips them, so preserve open
       // objects and reject unknown fields on closed ones before Core sees them.
-      if (schema.additionalProperties === false) node = node.strict();
-      else node = node.passthrough();
+      if (additional === false) node = node.strict();
+      else if (additionalSchema) {
+        const valueSchema = additionalSchema;
+        node = node.passthrough().superRefine((value, ctx) => {
+          for (const [key, item] of Object.entries(value)) {
+            if (Object.hasOwn(shape, key)) continue;
+            const result = valueSchema.safeParse(item);
+            if (!result.success) {
+              for (const issue of result.error.issues) ctx.addIssue({ path: [key, ...issue.path], message: issue.message });
+            }
+          }
+        });
+      } else node = node.passthrough();
       break;
     }
     default: node = z.any();
