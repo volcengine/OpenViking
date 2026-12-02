@@ -17,7 +17,6 @@ from argon2.exceptions import VerificationError
 from typing_extensions import deprecated
 
 from openviking.concurrency import AsyncSemaphore
-from openviking.core.identifiers import validate_identifier_length
 from openviking.observability.reporting.facts import report_registry_change
 from openviking.pyagfs import AGFSAlreadyExistsError, AGFSNotFoundError, AsyncAGFSClient
 from openviking.pyagfs.async_client import fs_ctx_from_agfs_path
@@ -61,7 +60,7 @@ logger = get_logger(__name__)
 ACCOUNTS_PATH = "/local/_system/accounts.json"
 USERS_PATH_TEMPLATE = "/local/{account_id}/_system/users.json"
 GROUPS_PATH_TEMPLATE = "/local/{account_id}/_system/groups.json"
-_MAX_FILE_ACCOUNT_ID_BYTES = 255
+_MAX_FILE_ACCOUNT_ID_BYTES = 64
 
 
 # Argon2id parameters shared with API key hashing.
@@ -452,8 +451,8 @@ class FileStore(AccountStore):
         validate_file_account_id(account_id)
         if error := validate_user_id(admin_user_id):
             raise InvalidArgumentError(error)
-        if error := validate_identifier_length(admin_user_id, "admin_user_id"):
-            raise InvalidArgumentError(error)
+        if len(admin_user_id) > 64:
+            raise InvalidArgumentError("admin_user_id must not exceed 64 characters.")
         if account_id in self._accounts:
             raise AlreadyExistsError(account_id, "account")
 
@@ -508,8 +507,8 @@ class FileStore(AccountStore):
         resolved_role = validate_account_user_creation_role(role)
         if error := validate_user_id(user_id):
             raise InvalidArgumentError(error)
-        if error := validate_identifier_length(user_id, "user_id"):
-            raise InvalidArgumentError(error)
+        if len(user_id) > 64:
+            raise InvalidArgumentError("user_id must not exceed 64 characters.")
         self._ensure_account_active(account_id)
         account = self._accounts.get(account_id)
         if account is None:
@@ -631,9 +630,8 @@ class FileStore(AccountStore):
                     raise InvalidArgumentError(error)
                 account = self._accounts.get(account_id)
                 if account is None or user_id not in account.users:
-                    error = validate_identifier_length(user_id, "user_id")
-                    if error:
-                        raise InvalidArgumentError(error)
+                    if len(user_id) > 64:
+                        raise InvalidArgumentError("user_id must not exceed 64 characters.")
 
         created_accounts = 0
         created_users = 0

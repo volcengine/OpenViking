@@ -88,10 +88,12 @@ def _validate_length(value: str, name: str) -> None:
         )
 
 
-def _validate(value: str, validator, name: str) -> None:
+def _validate(value: str, validator, name: str, max_length: int = 64) -> None:
+    """Validate named value with validator and max_length; return None or raise."""
     if error := validator(value):
         raise InvalidArgumentError(error)
-    _validate_length(value, name)
+    if len(value) > max_length:
+        raise InvalidArgumentError(f"{name} must not exceed {max_length} characters.")
 
 
 def _validate_role(role: str) -> Role:
@@ -856,9 +858,9 @@ class SQLAccountStore(AccountStore):
 
     async def ensure_trusted_identities(self, identities: dict[str, set[str]]) -> dict[str, int]:
         for account_id, user_ids in identities.items():
-            _validate(account_id, validate_account_id, "account_id")
+            _validate(account_id, validate_account_id, "account_id", _SQL_IDENTIFIER_MAX_LENGTH)
             for user_id in user_ids:
-                _validate(user_id, validate_user_id, "user_id")
+                _validate(user_id, validate_user_id, "user_id", _SQL_IDENTIFIER_MAX_LENGTH)
         created_accounts = 0
         created_users = 0
         for account_id, user_ids in identities.items():
@@ -875,6 +877,7 @@ class SQLAccountStore(AccountStore):
                     .with_for_update()
                 )
                 if account is None:
+                    _validate(account_id, validate_account_id, "account_id")
                     try:
                         async with session.begin_nested():
                             account = Account(
@@ -901,6 +904,7 @@ class SQLAccountStore(AccountStore):
                 )
                 new_users = sorted(user_ids - existing)
                 for user_id in new_users:
+                    _validate(user_id, validate_user_id, "user_id")
                     session.add(
                         User(
                             service_name=self._service_name,
@@ -1081,6 +1085,7 @@ class SQLAccountStore(AccountStore):
             group_id,
             lambda value: validate_identifier_part(value, "group_id"),
             "group_id",
+            _SQL_IDENTIFIER_MAX_LENGTH,
         )
         try:
             async with self._transaction() as session:
