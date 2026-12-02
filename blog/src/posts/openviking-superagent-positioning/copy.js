@@ -252,7 +252,7 @@ export const ARCH = {
     parts: {
       agent: { label: 'Agent', title: 'Agent 本身', role: 'Harness 加模型，真正做判断和干活的那一方。', props: [] },
       channels: { label: '信息渠道', title: '信息渠道', role: '飞书、Slack、邮件、Orca，以及 Agent 之间的内部渠道。同一个渠道同时接给 OpenViking 和 SuperAgent。', props: [] },
-      ov: { label: '上下文存储', title: 'OpenViking · 上下文存储', role: '可以是团队共享的一个 OpenViking（按不同 `user` 隔离并共享 `resources`），也可以是某个 Agent 自己的独立 OpenViking。渠道原文原样写进来，换 Harness、换模型都还在。', props: ['持久', '准实时', '精确'] },
+      ov: { label: '上下文存储', title: 'OpenViking · 上下文存储', role: '可以是团队共享的一个 OpenViking（按不同 `user` 隔离并共享 `resources`），也可以是某个 Agent 自己的独立 OpenViking。渠道原文原样写进来，换 Harness、换模型都还在 OpenViking 里保存着。', props: ['持久', '准实时', '精确'] },
       runtime: { label: '运行环境', title: '运行环境', role: 'Agent 执行命令、读写文件的机器。由用户选，权限由用户在外部定义。', props: [] },
       sa: { label: 'SuperAgent', title: 'SuperAgent · Agent 的 IM', role: '把 Agent 接到渠道上的事件收集器。决定现在要不要说、说给谁，用完即弃。', props: ['即时', '实时', '有损'] },
     },
