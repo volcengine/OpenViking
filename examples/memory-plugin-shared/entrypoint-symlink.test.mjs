@@ -9,7 +9,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -62,6 +62,23 @@ test("jsonc-edit runs its CLI through a symlinked directory", () => {
     assert.equal(result.status, 0, output(result));
     const written = JSON.parse(stripJsonc(readFileSync(config, "utf8")));
     assert.deepEqual(written.mcp.openviking.command, ["node", "/opt/openviking/servers/mcp-proxy.mjs"]);
+  });
+});
+
+test("owned-skill runs its CLI through a symlinked directory", () => {
+  withTemp((tmp) => {
+    const source = join(tmp, "source");
+    mkdirSync(source);
+    writeFileSync(join(source, "SKILL.md"), "skill");
+    const destination = join(tmp, "skills", "openviking-memory");
+    const result = runThroughLink(
+      tmp,
+      join(ROOT, "examples/memory-plugin-shared/lib/install"),
+      "owned-skill.mjs",
+      ["install", source, destination, join(tmp, "ownership", "openviking-memory.json")],
+    );
+    assert.equal(result.status, 0, output(result));
+    assert.equal(readFileSync(join(destination, "SKILL.md"), "utf8"), "skill");
   });
 });
 
