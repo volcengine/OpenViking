@@ -16,7 +16,7 @@ from openviking.core.namespace import relative_uri_path
 from openviking_cli.exceptions import OpenVikingError
 from vikingbot.compile.file_ops import DocumentReader
 from vikingbot.compile.hashing import digest
-from vikingbot.compile.pipeline_io import bounded_jobs
+from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS, bounded_jobs
 from vikingbot.compile.results import Group, RouteResponse
 
 
@@ -165,8 +165,11 @@ class Shuffle:
             texts, target_uri=self.r.target, expected_model=expected_model
         )
 
-    async def vectors(self, texts: list[str]) -> list[array]:
-        """Return compact vectors in document order using bounded, model-scoped cached batches."""
+    async def vectors(self, texts: list[str]) -> list[array | None]:
+        """Return compact vectors in document order using bounded, model-scoped cached batches.
+
+        Failed batches retry within a finite budget; texts still without a vector are None.
+        """
         r = self.r
         metadata = await self.embeddings([])
         self.model_id = metadata["model"]
@@ -181,18 +184,9 @@ class Shuffle:
             else:
                 missing.append(text)
 
-        unavailable = None
-
         async def embed(batch):
             """Use the shared provider limits and retain compact float32 routing vectors."""
-            nonlocal unavailable
-            if unavailable is not None:
-                return
-            try:
-                result = await self.embeddings(batch, expected_model=self.model_id)
-            except Exception as exc:
-                unavailable = exc
-                return
+            result = await self.embeddings(batch, expected_model=self.model_id)
             if result["model"] != self.model_id or len(result["vectors"]) != len(batch):
                 raise ValueError("Embedding batch/model mismatch")
             r.metrics["embedding_batches"] += 1
@@ -200,15 +194,29 @@ class Shuffle:
                 vectors[text] = array("f", vector)
                 await r.files.put(f"embeddings/{digest([self.model_id, text])}", vector)
 
-        await bounded_jobs(
-            (missing[start : start + 32] for start in range(0, len(missing), 32)),
-            embed,
-            concurrency=r.limits.shuffle_concurrency,
-            metrics=r.metrics,
-        )
-        if unavailable is not None:
-            raise unavailable
-        return [vectors[text] for text in texts]
+        pending = [missing[start : start + 32] for start in range(0, len(missing), 32)]
+        errors: list[str] = []
+        for attempt in range(1, MAX_JOB_ATTEMPTS + 1):
+            if not pending:
+                break
+            if attempt > 1:
+                r.metrics["embedding_batch_retries"] += len(pending)
+            errors = []
+            await bounded_jobs(
+                pending,
+                embed,
+                concurrency=r.limits.shuffle_concurrency,
+                metrics=r.metrics,
+                failures=errors,
+            )
+            pending = [batch for batch in pending if any(text not in vectors for text in batch)]
+        if pending:
+            lost = sum(text not in vectors for text in texts)
+            r.failures.append(
+                f"{lost} drafts have no routing vector after {len(pending)} embedding "
+                f"batches failed: {errors[0]}"
+            )
+        return [vectors.get(text) for text in texts]
 
     async def candidates(self, text: str, stable_uri=None) -> list[dict]:
         """Recall only inside to; coalesce section/derived hits to visible parent files.
@@ -324,6 +332,10 @@ class Shuffle:
         try:
             try:
                 vectors = await self.vectors(texts)
+                # A draft that lost its routing vector cannot supply semantic candidates,
+                # so rank every draft by Markdown overlap instead of failing the stage.
+                if any(vector is None for vector in vectors):
+                    raise ValueError("Some drafts have no routing vector")
                 neighbours = await asyncio.to_thread(top_candidates, vectors, 5, stop)
             except Exception:
                 if asyncio.current_task().cancelling():
