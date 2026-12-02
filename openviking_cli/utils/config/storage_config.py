@@ -22,6 +22,12 @@ class TaskNotificationsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     provider: Literal["local", "redis"] = "local"
     cache_instance: str = "default"
+    publish_timeout_ms: int = Field(
+        default=10000, gt=0, description="Total time limit for one background Redis publish attempt"
+    )
+    hint_ttl_ms: int = Field(
+        default=30000, gt=0, description="Maximum hint age including queueing and retries"
+    )
 
     @field_validator("cache_instance")
     @classmethod
@@ -261,7 +267,10 @@ class StorageConfig(BaseModel):
             from openviking_cli.utils.config.config_utils import DEFAULT_SERVICE_NAME
 
             notifications = RedisTaskNotifications(
-                self.task_notifications.redis_params(cache), service_name or DEFAULT_SERVICE_NAME
+                self.task_notifications.redis_params(cache),
+                service_name or DEFAULT_SERVICE_NAME,
+                publish_timeout_ms=self.task_notifications.publish_timeout_ms,
+                hint_ttl_ms=self.task_notifications.hint_ttl_ms,
             )
         return TaskTracker(store=store, notifications=notifications)
 

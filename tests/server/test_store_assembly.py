@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -11,6 +12,34 @@ from openviking.server.config import AccountStoreConfig
 from openviking.server.identity import Role
 from openviking.server.store_assembly import build_api_key_manager
 from tests.server.account_store_fakes import InMemoryAGFS
+
+
+@pytest.mark.parametrize("mode", ["standalone", "cluster", "sentinel"])
+@pytest.mark.parametrize("command_timeout_ms", [0, 800])
+def test_redis_factory_preserves_socket_timeout_semantics(monkeypatch, mode, command_timeout_ms):
+    redis = pytest.importorskip("redis.asyncio")
+    sentinel = pytest.importorskip("redis.asyncio.sentinel")
+    constructor = Mock()
+    master = Mock()
+    constructor.return_value = SimpleNamespace(master_for=master, sentinels=())
+    monkeypatch.setattr(redis.Redis, "from_url", constructor)
+    monkeypatch.setattr("openviking.scheduling.redis_cluster.SeededRedisCluster", constructor)
+    monkeypatch.setattr(sentinel, "Sentinel", constructor)
+    create_redis_client(
+        {
+            "mode": mode,
+            "master_name": "main",
+            "connect_timeout_ms": 2700,
+            "command_timeout_ms": command_timeout_ms,
+        }
+    )
+    kwargs = constructor.call_args.kwargs
+    assert kwargs["socket_connect_timeout"] == 2.7
+    assert kwargs["socket_timeout"] == (0.8 if command_timeout_ms else None)
+    if mode == "sentinel":
+        for params in (kwargs["sentinel_kwargs"], master.call_args.kwargs):
+            assert params["socket_connect_timeout"] == 2.7
+            assert params["socket_timeout"] == kwargs["socket_timeout"]
 
 
 async def test_account_store_cluster_client_recovers_after_an_outage(monkeypatch):

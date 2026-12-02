@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 from contextlib import ExitStack, asynccontextmanager
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
@@ -198,6 +199,9 @@ def test_notification_config_reuses_named_redis_only():
         TaskNotificationsConfig(cache_instance="bad:name")
     with pytest.raises(ValueError):
         TaskNotificationsConfig(provider="redis", redis_url="redis://localhost")
+    for field in ("publish_timeout_ms", "hint_ttl_ms"):
+        with pytest.raises(ValueError):
+            TaskNotificationsConfig(**{field: 0})
 
 
 def test_global_config_validates_transport_and_retains_local_default():
@@ -214,6 +218,12 @@ def test_global_config_validates_transport_and_retains_local_default():
     assert (
         OpenVikingConfig.from_dict(config.to_dict()).storage.task_notifications.provider == "redis"
     )
+    config.storage.task_notifications.publish_timeout_ms = 1700
+    config.storage.task_notifications.hint_ttl_ms = 4200
+    config.storage.task_store.provider = "sqlite"
+    tracker = config.storage.build_task_tracker(None, cache=config.cache)
+    assert tracker._notifications._publish_timeout == 1.7
+    assert tracker._notifications._hint_ttl == 4.2
 
 
 def test_malformed_messages_and_loopback_are_ignored():
@@ -243,6 +253,118 @@ def test_malformed_messages_and_loopback_are_ignored():
         )
     )
     callback.assert_called_once_with("a" * 64, "b" * 64, "c" * 64, True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("work", [False, True])
+async def test_notifications_use_task_owner_index_without_rehashing(monkeypatch, work):
+    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()), RedisTaskNotifications({}, "test"))
+
+    class TaskIndex(dict):
+        def items(self):
+            raise AssertionError("scanned unrelated Tasks")
+
+    tracker._waiters, tracker._work_waiters = TaskIndex(), TaskIndex()
+    tracker._remote_waiters = {False: TaskIndex(), True: TaskIndex()}
+    token = RedisTaskNotifications.token
+    ids = [token(value) for value in ("target", "acme", "alice")]
+    with ExitStack() as stack:
+        unrelated = [
+            stack.enter_context(tracker._wait_notification(str(i), **OWNER, work=work))
+            for i in range(100)
+        ]
+        matched = [
+            stack.enter_context(tracker._wait_notification("target", *owner, work=work))
+            for owner in (
+                ("acme", "alice"),
+                ("acme", "alice"),
+                ("acme", None),
+                (None, "alice"),
+                (None, None),
+            )
+        ]
+        wrong = stack.enter_context(
+            tracker._wait_notification("target", "other", "alice", work=work)
+        )
+        # Neither notification path may hash registered identifiers again.
+        monkeypatch.setattr(
+            RedisTaskNotifications, "token", Mock(side_effect=AssertionError("rehash"))
+        )
+        tracker._receive_notification(*ids, work)
+        await asyncio.sleep(0)
+        assert all(future.done() for future in matched)
+        assert not wrong.done() and not any(future.done() for future in unrelated)
+        tracker._wake_waiters(
+            tracker._work_waiters if work else tracker._waiters, "target", None, "alice"
+        )
+        await asyncio.sleep(0)
+        assert wrong.done() and not any(future.done() for future in unrelated)
+    assert not tracker._waiters and not tracker._work_waiters
+    assert tracker._remote_waiters == {False: {}, True: {}}
+
+
+@asynccontextmanager
+async def publishing_transport(monkeypatch, publish, **settings):
+    notifier = RedisTaskNotifications(
+        {"connect_timeout_ms": 2700, "command_timeout_ms": 800}, "test", **settings
+    )
+    factory = Mock(
+        return_value=SimpleNamespace(client=SimpleNamespace(publish=publish), close=AsyncMock())
+    )
+    monkeypatch.setattr("openviking.service.task_notifications.create_redis_client", factory)
+
+    async def listen():
+        notifier._ready.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(notifier, "_listen", listen)
+    await notifier.start(lambda *args: None)
+    try:
+        factory.assert_called_once_with(notifier._params, max_connections=2)
+        yield notifier
+    finally:
+        await notifier.close()
+
+
+@pytest.mark.asyncio
+async def test_publish_allows_slow_connection_and_retains_hints_after_timeout(monkeypatch):
+    delivered = []
+    attempts = 0
+
+    async def publish(channel, message):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            # Exceed the old 200 ms limit without exceeding the configured one.
+            await asyncio.sleep(0.25)
+        elif attempts == 2:
+            raise asyncio.TimeoutError("transient connection failure")
+        delivered.append(json.loads(message)["task"])
+
+    async with publishing_transport(monkeypatch, publish) as notifier:
+        for name in ("first", "second", "third"):
+            await notifier.publish(name, **OWNER)
+        await asyncio.wait_for(notifier._runtime.run(notifier._pending.join), 2)
+        assert delivered == [notifier.token(name) for name in ("first", "second", "third")]
+
+
+@pytest.mark.asyncio
+async def test_publish_attempt_timeout_and_hint_expiry_bound_retry(monkeypatch):
+    cancelled = asyncio.Event()
+
+    async def hang(channel, message):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    async with publishing_transport(
+        monkeypatch, hang, publish_timeout_ms=10, hint_ttl_ms=50
+    ) as notifier:
+        await notifier.publish("expires", **OWNER)
+        await asyncio.wait_for(notifier._runtime.run(notifier._pending.join), 1)
+        assert cancelled.is_set()
+        assert notifier._pending.empty()
 
 
 @pytest.fixture
@@ -394,10 +516,8 @@ async def test_real_redis_disconnect_falls_back_then_reconnects(redis_server, tm
         await asyncio.wait_for(reader._notifications._runtime.run(ready), 3)
         task = await writer.create("add_resource", **OWNER)
         with reader._wait_notification(task.task_id, **OWNER) as changed:
-            # The publish circuit has a bounded one-second cooldown.
-            await asyncio.sleep(1.05)
             await writer.complete(task.task_id, {}, **OWNER)
-            await asyncio.wait_for(changed, 1)
+            await asyncio.wait_for(changed, 3)
     finally:
         await reader.close()
         await writer.close()

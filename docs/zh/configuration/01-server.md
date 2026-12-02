@@ -315,6 +315,8 @@ Search 和 Find 请求的默认 `limit` 为 `10`，可以在每次 API 或 SDK �
 | `watch_store.provider` | `file`、`mysql`、`postgres` | `file` | Watch 元数据和运行占用；关系型 provider 共享持久化记录 |
 | `task_notifications.provider` | `local`、`redis` | `local` | Task/Work 等待唤醒通道；完成状态始终以持久化记录为准 |
 | `task_notifications.cache_instance` | 实例名 | `"default"` | Redis 通道使用的顶层 `cache.instances` 中已有的 Redis 实例 |
+| `task_notifications.publish_timeout_ms` | 正整数 | `10000` | 单次后台发布总时限，包含建连和服务发现，单位毫秒 |
+| `task_notifications.hint_ttl_ms` | 正整数 | `30000` | 提示从入队到重试的最大有效时间，单位毫秒 |
 
 跨进程唤醒 Task/Work 等待者时，在 `storage` 中加入
 `"task_notifications": {"provider": "redis", "cache_instance": "default"}`。
@@ -326,6 +328,11 @@ Redis Pub/Sub 频道不按 Redis DB 编号隔离，独立部署应使用不同�
 收到提示后重新查询存储；Redis 不可用或消息丢失时仍由轮询兜底。
 该通道不提供调度、锁、领导者选举或可靠消息投递，也不会让进程本地的
 存储后端自动获得安全共享能力。
+
+Socket 建连和命令超时保留所选 Redis 实例的配置。单次发布总时限独立于
+Socket 超时和启动/关闭时的 250 ms 等待预算。发布失败后按 100 ms 到 1 s
+退避，保留当前提示和有界队列；提示过期、队列满或关闭时允许丢弃。
+接收提示时直接查找 Task 和 owner 索引，不重新计算哈希或遍历其他 Task。
 
 PostgreSQL Watch 存储需要安装 `openviking[postgres]`，并执行
 `openviking/service/sql/001_watch_tasks_postgres.sql` 建表。在

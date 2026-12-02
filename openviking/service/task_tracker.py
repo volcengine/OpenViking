@@ -359,44 +359,78 @@ class TaskTracker:
         self._deletion_guard: Optional[Callable[[str, str], Any]] = None
         self._waiters_lock = threading.Lock()
         self._waiters: dict[
-            tuple[str, Optional[str], Optional[str]], set[asyncio.Future[None]]
+            str, dict[tuple[Optional[str], Optional[str]], set[asyncio.Future[None]]]
         ] = {}
         self._work_waiters: dict[
-            tuple[str, Optional[str], Optional[str]], set[asyncio.Future[None]]
+            str, dict[tuple[Optional[str], Optional[str]], set[asyncio.Future[None]]]
         ] = {}
+        # Token indexes share Future sets with the local indexes. Only Redis
+        # waits need tokens, and receiving a hint never hashes registered IDs.
+        self._remote_waiters: dict[bool, dict] = {False: {}, True: {}}
 
     @contextmanager
     def _wait_notification(self, task_id, account_id, user_id, *, work=False):
         """Subscribe before reading durable state so a concurrent finish is not lost."""
-        key = (task_id, account_id, user_id)
+        owner = (account_id, user_id)
         future = asyncio.get_running_loop().create_future()
         registry = self._work_waiters if work else self._waiters
+        remote = self._remote_waiters[work]
+        token = RedisTaskNotifications.token
+        remote_key = (
+            (token(task_id), (token(account_id), token(user_id)))
+            if self._notifications is not None
+            else None
+        )
         with self._waiters_lock:
-            registry.setdefault(key, set()).add(future)
+            waiters = registry.setdefault(task_id, {}).setdefault(owner, set())
+            waiters.add(future)
+            if remote_key is not None:
+                tid, scope = remote_key
+                remote.setdefault(tid, {})[scope] = waiters
         try:
             yield future
         finally:
             with self._waiters_lock:
-                waiters = registry[key]
                 waiters.remove(future)
                 if not waiters:
-                    del registry[key]
+                    del registry[task_id][owner]
+                    if not registry[task_id]:
+                        del registry[task_id]
+                    if remote_key is not None:
+                        tid, scope = remote_key
+                        del remote[tid][scope]
+                        if not remote[tid]:
+                            del remote[tid]
             future.cancel()
 
     def _notify_waiters(self, task_id, account_id, user_id):
         self._wake_waiters(self._waiters, task_id, account_id, user_id)
 
-    def _wake_waiters(self, registry, task_id, account_id, user_id, *, hashed=False):
-        token = RedisTaskNotifications.token if hashed else lambda value: value
+    def _wake_waiters(self, registry, task_id, account_id, user_id):
         with self._waiters_lock:
-            futures = [
-                future
-                for (tid, aid, uid), waiters in registry.items()
-                if token(tid) == task_id
-                and (account_id is None or aid is None or token(aid) == account_id)
-                and (user_id is None or uid is None or token(uid) == user_id)
-                for future in waiters
-            ]
+            owners = registry.get(task_id, {})
+            if account_id is not None and user_id is not None:
+                # Concrete owners match themselves and explicitly unscoped
+                # waiters without scanning even the other owners of this Task.
+                groups = [
+                    owners.get(scope, ())
+                    for scope in (
+                        (account_id, user_id),
+                        (account_id, None),
+                        (None, user_id),
+                        (None, None),
+                    )
+                ]
+            else:
+                # Unscoped internal notifications retain wildcard semantics,
+                # but only inspect owners of the addressed Task.
+                groups = [
+                    waiters
+                    for (aid, uid), waiters in owners.items()
+                    if (account_id is None or aid is None or aid == account_id)
+                    and (user_id is None or uid is None or uid == user_id)
+                ]
+            futures = [future for waiters in groups for future in waiters]
 
         def wake(future):
             if not future.done():
@@ -410,8 +444,7 @@ class TaskTracker:
                 pass
 
     def _receive_notification(self, task_id, account_id, user_id, work):
-        registry = self._work_waiters if work else self._waiters
-        self._wake_waiters(registry, task_id, account_id, user_id, hashed=True)
+        self._wake_waiters(self._remote_waiters[work], task_id, account_id, user_id)
 
     async def _emit_work_change(self, task_id, account_id, user_id, mutation):
         if not mutation.is_applied:

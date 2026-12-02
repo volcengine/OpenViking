@@ -321,6 +321,8 @@ Search and Find requests default to `limit: 10`; override the limit on each API 
 | `watch_store.provider` | `file`, `mysql`, `postgres` | `file` | Watch metadata and run occupancy; relational providers share persistent rows |
 | `task_notifications.provider` | `local`, `redis` | `local` | Task/Work wakeup transport; persisted Task/Work state remains authoritative |
 | `task_notifications.cache_instance` | instance name | `"default"` | Existing Redis entry in top-level `cache.instances` used by the Redis transport |
+| `task_notifications.publish_timeout_ms` | positive integer | `10000` | Total time limit for one background publish attempt, including connection/discovery |
+| `task_notifications.hint_ttl_ms` | positive integer | `30000` | Maximum hint age including queueing and retries |
 
 To wake Task/Work waiters across processes, merge
 `"task_notifications": {"provider": "redis", "cache_instance": "default"}`
@@ -334,6 +336,13 @@ Waiters subscribe before reading state and recheck the store when notified.
 Polling remains active if Redis is unavailable or messages are lost. The transport
 does not provide scheduling, locks, leader election or reliable message delivery,
 and does not make a process-local storage backend safe to share.
+
+Socket connection and command timeouts retain the selected Redis instance's
+settings. The publish attempt limit is independent of those socket timeouts and
+of the 250 ms startup/shutdown wait budgets. Failed publishing backs off from
+100 ms to 1 s while retaining the current hint and the bounded queue; hints may
+be dropped when expired, when the queue is full, or at shutdown. Receiving a
+hint looks up the Task and owner indexes without hashing or scanning other Tasks.
 
 PostgreSQL Watch storage requires `openviking[postgres]` and the provisioned
 `openviking/service/sql/001_watch_tasks_postgres.sql` schema. Configure

@@ -27,18 +27,28 @@ class RedisTaskNotifications:
     polling. Receiving a hint never republishes it.
     """
 
-    def __init__(self, params: dict[str, Any], service_name: str) -> None:
+    def __init__(
+        self,
+        params: dict[str, Any],
+        service_name: str,
+        *,
+        publish_timeout_ms: int = 10000,
+        hint_ttl_ms: int = 30000,
+    ) -> None:
+        if publish_timeout_ms <= 0 or hint_ttl_ms <= 0:
+            raise ValueError("Notification publish timeout and hint TTL must be positive")
         self._params = dict(params)
+        self._publish_timeout = publish_timeout_ms / 1000
+        self._hint_ttl = hint_ttl_ms / 1000
         self._channel = f"openviking:task-notifications:{self.token(service_name)}"
         self._origin = uuid4().hex
         self._runtime = RedisRuntime()
         self._handle: RedisClientHandle | None = None
         self._listener: asyncio.Task[None] | None = None
         self._publisher: asyncio.Task[None] | None = None
-        self._pending: asyncio.Queue[str] | None = None
+        self._pending: asyncio.Queue[tuple[float, str]] | None = None
         self._ready: asyncio.Event | None = None
         self._callback: NotificationCallback | None = None
-        self._publish_retry_at = 0.0
 
     @staticmethod
     def token(value: str | None) -> str | None:
@@ -51,8 +61,6 @@ class RedisTaskNotifications:
             # Validate configuration before acquiring a runtime lease.
             handle = create_redis_client(
                 self._params,
-                socket_connect_timeout=0.2,
-                socket_timeout=0.2,
                 # This dedicated pool needs one subscription and one publisher,
                 # independently of the named cache's command concurrency limit.
                 max_connections=2,
@@ -145,7 +153,9 @@ class RedisTaskNotifications:
                 }
             )
             try:
-                self._pending.put_nowait(message)
+                self._pending.put_nowait(
+                    (asyncio.get_running_loop().time() + self._hint_ttl, message)
+                )
             except asyncio.QueueFull:
                 # Dropped hints are covered by polling; never add Redis network
                 # latency to writes or accumulate an unbounded queue.
@@ -159,17 +169,31 @@ class RedisTaskNotifications:
     async def _publish_pending(self) -> None:
         assert self._pending is not None and self._handle is not None
         handle, pending = self._handle, self._pending
+        loop = asyncio.get_running_loop()
+        retry = 0.1
+        unavailable = False
         while True:
-            message = await pending.get()
+            expires_at, message = await pending.get()
             try:
-                loop = asyncio.get_running_loop()
-                if loop.time() < self._publish_retry_at:
-                    continue
-                await asyncio.wait_for(handle.client.publish(self._channel, message), 0.2)
-            except Exception:
-                # A committed mutation must not become a failed API operation
-                # just because its optional wakeup transport is unavailable.
-                self._publish_retry_at = loop.time() + 1.0
+                while (remaining := expires_at - loop.time()) > 0:
+                    try:
+                        await asyncio.wait_for(
+                            handle.client.publish(self._channel, message),
+                            min(self._publish_timeout, remaining),
+                        )
+                        retry = 0.1
+                        unavailable = False
+                        break
+                    except Exception:
+                        if not unavailable:
+                            logger.warning(
+                                "Task Redis publish unavailable; retrying while polling remains active"
+                            )
+                            unavailable = True
+                        # Keep the current hint and bounded queue through a
+                        # transient outage. Expired hints are safely discarded.
+                        await asyncio.sleep(min(retry, max(0, expires_at - loop.time())))
+                        retry = min(1.0, retry * 2)
             finally:
                 pending.task_done()
 
