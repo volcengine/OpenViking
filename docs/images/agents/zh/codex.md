@@ -42,7 +42,7 @@
        OpenViking memory digest:
    ```
 
-   新账号可能还没有 profile 或相关记忆可注入。会话提交时机和完整验证步骤见下方文档。
+   新账号可能还没有 profile 或相关上下文可注入。会话提交时机和完整验证步骤见下方文档。
 
 ## 步骤3：开始使用
 
@@ -67,4 +67,4 @@ Agent 会检查连接，并带你完成首次使用。
 
 - 手动配置文档：[Codex](https://docs.openviking.net/zh/agent-integrations/04-codex)
 - 原理博客：[OpenViking for coding agents](https://blog.openviking.ai/post/openviking-coding-agent/)
-- 源码：[examples/codex-memory-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/codex-memory-plugin)
+- 源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)
