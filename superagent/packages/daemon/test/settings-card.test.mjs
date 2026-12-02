@@ -3,7 +3,8 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { applySettings, currentSettings, settingsCard } from '../src/settings-card.mjs';
+import { applySettings, currentSettings, redrawn, settingsCard, settledCard } from '../src/settings-card.mjs';
+import { settingsModels } from '../src/settings-models.mjs';
 import { WorkerSettings } from '../src/worker-settings.mjs';
 
 const CATALOG = [{ id: 'ollama/deepseek-v4.1-flash:1017', efforts: ['off', 'low', 'medium', 'high', 'max'] }];
@@ -112,6 +113,160 @@ describe('runtime settings card', () => {
     assert.deepEqual(workerModelOptions(card).options.map((option) => option.label),
       ['ollama/deepseek-v4.1-flash:1017', 'ollama/deepseek-v4.1-flash:1017']);
     assert.equal(workerModelOptions(card).initial, 'default');
+  });
+
+  it('leaves an unmatched saved worker model out of the frozen catalogue options', () => {
+    const models = Object.freeze(Array.from({ length: 14 }, (_, i) => ({ id: `model-${i}`, efforts: [] })));
+    const snapshot = snapshotFor({ runtime: 'traex', model: 'traex', resolvedModel: '', models, catalogs: { traex: models } });
+    const settings = settingsOn(snapshot);
+    settings.setModel('traex', 'saved-model');
+    const card = settingsCard({ snapshot, settings });
+
+    assert.equal(workerModelOptions(card).initial, undefined);
+    assert.deepEqual(workerModelOptions(card).options.map(({ value }) => value),
+      ['default', ...models.map(({ id }) => id)]);
+    assert.deepEqual(routerModelOptions(card).options.map(({ value }) => value),
+      ['default', ...models.map(({ id }) => id)]);
+  });
+
+  it('shows the saved TraeX model and its live ID as one option for each role', async () => {
+    const saved = 'GPT-5.6-Sol';
+    const models = Object.freeze([
+      Object.freeze({ id: 'gpt-5.6-sol', resolvedModel: saved, efforts: ['medium'] }),
+      Object.freeze({ id: 'gpt-5.6-terra', resolvedModel: 'GPT-5.6-Terra', efforts: ['medium'] }),
+    ]);
+    const snapshot = await settingsModels(snapshotFor({
+      runtime: 'traex', model: saved, resolvedModel: saved, effort: 'medium', models,
+    }), ['traex']);
+    const settings = settingsOn(snapshot);
+    settings.setModel('traex', saved);
+    const card = settingsCard({ snapshot, settings });
+    const router = routerModelOptions(card);
+    const worker = workerModelOptions(card);
+
+    assert.equal(router.initial, saved);
+    assert.equal(worker.initial, saved);
+    assert.deepEqual(router.options.map(({ value }) => value), [saved, 'gpt-5.6-terra']);
+    assert.deepEqual(worker.options.map(({ value }) => value), ['default', saved, 'gpt-5.6-terra']);
+    assert.equal(router.options[0].label, 'gpt-5.6-sol');
+    assert.equal(worker.options[1].label, 'gpt-5.6-sol');
+    assert.equal(models[0].id, 'gpt-5.6-sol');
+
+    const failIfCalled = () => assert.fail('applying the selected values should leave settings alone');
+    const result = await applySettings({
+      snapshot, settings, run: failIfCalled, runWorkers: failIfCalled,
+      interaction: {
+        value: { draft: { router: 'traex', worker: 'router' }, seen: JSON.stringify(currentSettings(snapshot, settings)) },
+        form: { router_model: router.initial, worker_model: worker.initial },
+      },
+    });
+    assert.deepEqual(result, { stale: false, steps: [] });
+  });
+
+  it('keeps distinct routes when the saved name matches more than one resolved model', () => {
+    const model = 'shared';
+    const models = ['first/shared', 'second/shared'].map((id) => ({ id, resolvedModel: model }));
+    const snapshot = snapshotFor({ runtime: 'traex', model, models, catalogs: {} });
+    const card = settingsCard({ snapshot });
+
+    assert.deepEqual(routerModelOptions(card).options.map(({ value }) => value),
+      ['first/shared', 'second/shared']);
+    assert.equal(routerModelOptions(card).initial, undefined);
+  });
+
+  it('uses only the target runtime catalogue when previewing a switch with an unmatched saved model', async () => {
+    const model = 'gpt-5.6-sol';
+    const snapshot = snapshotFor({
+      runtime: 'codex', model, effort: 'low',
+      catalogs: { codex: [{ id: model }], traex: [{ id: 'Seed-Evolving' }, { id: 'GPT-5.6-Sol' }] },
+    });
+    const settings = settingsOn(snapshot);
+    settings.setModel('traex', model);
+    const seen = JSON.stringify(currentSettings(snapshot, settings));
+    const card = redrawn({
+      snapshot, settings, saved: () => ({ model, effort: 'low' }),
+      interaction: { option: 'traex', value: { side: 'router', draft: { router: 'codex', worker: 'router' }, seen } },
+    });
+    const router = routerModelOptions(card);
+    const worker = workerModelOptions(card);
+    assert.deepEqual(router.options.map(({ value }) => value), ['Seed-Evolving', 'GPT-5.6-Sol']);
+    assert.deepEqual(worker.options.map(({ value }) => value), ['default', 'Seed-Evolving', 'GPT-5.6-Sol']);
+    assert.equal(router.initial, undefined);
+    assert.equal(worker.initial, undefined);
+
+    const applied = await applySettings({
+      snapshot, settings,
+      interaction: { value: { draft: { router: 'traex', worker: 'router' }, seen }, form: {} },
+      run: (name, arg) => {
+        assert.deepEqual([name, arg], ['runtime', 'traex']);
+        return { ok: true };
+      },
+      runWorkers: () => assert.fail('the form has no worker selection'),
+    });
+    assert.deepEqual(applied.steps.map(({ label }) => label), ['router Runtime']);
+  });
+
+  it('leaves router and following worker settings alone when the router runtime fails to start', async () => {
+    const snapshot = snapshotFor({ runtime: 'traex', model: 'GPT-5.6-Sol', effort: 'medium' });
+    const settings = settingsOn(snapshot);
+    settings.setModel('traex', 'GPT-5.6-Sol');
+    const interaction = {
+      value: { draft: { router: 'codex', worker: 'router' }, seen: JSON.stringify(currentSettings(snapshot, settings)) },
+      form: { router_model: 'gpt-5.6-sol', router_effort: 'low', worker_model: 'gpt-5.6-sol', worker_effort: 'default' },
+    };
+    const result = await applySettings({
+      snapshot, settings, interaction,
+      run: (name, value) => {
+        assert.deepEqual([name, value], ['runtime', 'codex']);
+        return { ok: false, text: 'spawn codex ENOENT' };
+      },
+      runWorkers: () => assert.fail('the following worker has not reached the requested runtime'),
+    });
+
+    assert.deepEqual(result, { stale: false, steps: [{ label: 'router Runtime', ok: false, text: 'spawn codex ENOENT' }] });
+    assert.equal(settledCard({ ...result, snapshot, settings }).header.title.content, '未应用');
+  });
+
+  it('keeps applying to a separately selected worker runtime after a router switch fails', async () => {
+    const snapshot = snapshotFor();
+    const settings = settingsOn(snapshot);
+    settings.setRuntime('traex');
+    const interaction = {
+      value: { draft: { router: 'codex', worker: 'traex' }, seen: JSON.stringify(currentSettings(snapshot, settings)) },
+      form: { worker_effort: 'medium' },
+    };
+    const result = await applySettings({
+      snapshot, settings, interaction,
+      run: () => ({ ok: false, text: 'spawn codex ENOENT' }),
+      runWorkers: (name, value) => {
+        assert.deepEqual([name, value], ['effort', 'medium']);
+        settings.setEffort('traex', value);
+        return { ok: true };
+      },
+    });
+
+    assert.deepEqual(result.steps.map(({ ok }) => ok), [false, true]);
+    assert.equal(settings.own('traex').effort, 'medium');
+  });
+
+  it('skips worker model and effort when its runtime change fails', async () => {
+    const snapshot = snapshotFor();
+    const settings = settingsOn(snapshot);
+    const interaction = {
+      value: { draft: { router: 'pi', worker: 'traex' }, seen: JSON.stringify(currentSettings(snapshot, settings)) },
+      form: { worker_model: 'gpt-5.6-sol', worker_effort: 'medium' },
+    };
+    const result = await applySettings({
+      snapshot, settings, interaction,
+      run: () => assert.fail('router settings should not change'),
+      runWorkers: (name, value) => {
+        assert.deepEqual([name, value], ['runtime', 'traex']);
+        return { ok: false, text: 'runtime is unavailable' };
+      },
+    });
+
+    assert.deepEqual(result.steps.map(({ ok }) => ok), [false]);
+    assert.equal(settings.preferred(), 'pi');
   });
 
   it('offers only the runtimes this machine can start', () => {
