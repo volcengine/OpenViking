@@ -344,7 +344,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 基于共享插件代码的每个集成遵循相同的规则：
 
 - **轮次结束**时捕获宿主 transcript 中位于会话游标之后的轮次。游标只越过服务端已接受或离线队列已接收的消息。
-- **会话中**由服务端提交。会话第一次写入后，插件为会话设置一次自动提交策略：`commitTokenThreshold` 个待提交 token（默认 100,000）和 `commitIdleSeconds` 秒空闲（默认 1,800；0 表示不设，低于 300 的值按 300 计）。插件自己从不检查阈值。服务端早于 0.4.13 时没有阈值提交，会话只在压缩或会话结束时提交。空闲提交需要服务端开启 `memory.session_auto_commit.enabled`。
+- **会话中**由服务端提交。会话第一次写入后，插件为会话设置一次自动提交策略：`commitTokenThreshold` 个待提交 token（默认 100,000）和 `commitIdleSeconds` 秒空闲（默认 1,800；0 表示不设，低于 300 的值按 300 计）。插件自己从不检查阈值。服务端早于 0.4.13 时没有阈值提交，会话只在压缩或会话结束时提交。空闲提交需要服务端开启 `memory.session_auto_commit.enabled`；火山引擎托管的 OpenViking 服务默认已开启。
 - **压缩前**插件捕获并提交，除非 `autoCommitOnCompact` 为 `false`。宿主可能还在写最后一条助手消息时，这条消息留给下一次捕获。
 - **会话结束时**插件捕获并提交。
 - **会话开始时**插件重放离线队列。
@@ -368,7 +368,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 ### 退出时会发生什么
 
-在有会话结束事件的宿主上，正常退出会捕获剩余内容并提交。在没有该事件的宿主上（Cursor、TRAE、TRAE CN、ZCode、Antigravity，以及 0.145 之前的 Codex），插件不提交会话的最后一段：已捕获的消息留在服务端会话中，直到服务端的空闲提交或同一会话之后的某次提交。在服务端开启 `memory.session_auto_commit.enabled`，让空闲提交覆盖它们；不需要客户端设置，因为插件已经随策略发送了空闲时间。
+在有会话结束事件的宿主上，正常退出会捕获剩余内容并提交。在没有该事件的宿主上（Cursor、TRAE、TRAE CN、ZCode、Antigravity，以及 0.145 之前的 Codex），插件不提交会话的最后一段：已捕获的消息留在服务端会话中，直到服务端的空闲提交或同一会话之后的某次提交。在服务端开启 `memory.session_auto_commit.enabled`，让空闲提交覆盖它们；不需要客户端设置，因为插件已经随策略发送了空闲时间。火山引擎托管的 OpenViking 服务默认已开启该项。
 
 `kill -9` 或崩溃之后没有任何集成会提交，空闲提交是唯一的兜底。各宿主特有的退出行为：
 
@@ -815,7 +815,7 @@ CLI 提供而插件没有的能力：多个 `ovcli.conf` profile、账户与用�
 
 1. 使用带会话 ID 和 `dedup_turns` 的 context 模式召回，让服务端能扩写查询并跨轮去重。
 2. 不要让适配器自己的超时截断共享代码计算出的截止时间。
-3. 在关闭时提交，或给会话设置带空闲超时的服务端自动提交策略并开启 `memory.session_auto_commit.enabled`。否则对话尾部会一直未提交，直到其他事件触发提交。完成后，在真实宿主中检查退出事件和写入是否完成。
+3. 在关闭时提交，或给会话设置带空闲超时的服务端自动提交策略并开启 `memory.session_auto_commit.enabled`（火山引擎托管的 OpenViking 服务默认已开启）。否则对话尾部会一直未提交，直到其他事件触发提交。完成后，在真实宿主中检查退出事件和写入是否完成。
 
 <a id="_7-appendix-non-coding-integrations-at-a-glance"></a>
 

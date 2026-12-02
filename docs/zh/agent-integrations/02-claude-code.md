@@ -56,7 +56,7 @@ Claude Code 低于 2.0 时安装脚本会跳过并提示升级。
 
 Claude Code 具备插件用到的全部事件：会话开始、提交提示、轮次结束、压缩前、会话结束、子 agent 结束和工具调用。捕获、提交、召回和离线队列按[能力参考](./16-capability-reference.md)所述工作。
 
-- **子 agent**：每个子 agent 结束时捕获到它自己的会话 `cc-<id>__subagent-<agent_id>`。见[子 agent](./16-capability-reference.md#subagents)。
+- **子 agent**：每个子 agent 结束时捕获到它自己的会话 `cc-<id>__subagent-<agent_id>`。见[子 agent](./16-capability-reference.md#子代理)。
 - **状态命令**：`/openviking-memory:ov` 显示插件状态。
 - **状态行**：输入框下方的 OpenViking 指示器显示连接、召回、捕获和会话状态。见 [STATUSLINE.md](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/claude-code/STATUSLINE.md)。
 - **来源卡片**和**封存密钥**，见下文。

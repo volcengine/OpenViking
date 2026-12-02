@@ -35,7 +35,7 @@ curl -fsSL https://openviking.ai/install | bash
 
 ## Cursor 上的不同之处
 
-- **没有可用的会话结束事件。** Cursor 注册了 `sessionEnd`，但它只在关闭窗口时触发，那时 Cursor 已不再运行 hook 命令，所以实际上不会提交。插件不会提交会话的最后一段。请在服务端开启 `memory.session_auto_commit.enabled`，由空闲提交兜底。见[退出时会发生什么](./16-capability-reference.md#what-happens-at-exit)。
+- **没有可用的会话结束事件。** Cursor 注册了 `sessionEnd`，但它只在关闭窗口时触发，那时 Cursor 已不再运行 hook 命令，所以实际上不会提交。插件不会提交会话的最后一段。请在服务端开启 `memory.session_auto_commit.enabled`，由空闲提交兜底；火山引擎托管的 OpenViking 服务默认已开启。见[退出时会发生什么](./16-capability-reference.md#退出时会发生什么)。
 - **工具结果随轮次一起捕获。** Cursor 自身的工具通过 `postToolUse` / `postToolUseFailure` 上报，MCP 调用通过 `afterMCPExecution` 上报；每个结果以 tool part 捕获，带调用 ID、输入、输出和成功或失败状态。缺少调用 ID 或工具名的结果会被跳过。
 - **`viking://` 防护**：`beforeReadFile` 拒绝把 `viking://` 路径当作本地文件读取，并引导 Agent 使用 OpenViking MCP 工具。
 - **`session_history`**：`preToolUse` 只匹配 `MCP:session_history`，Agent 未传 `session` 时补上当前对话。

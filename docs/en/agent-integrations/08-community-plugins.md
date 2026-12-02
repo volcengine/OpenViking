@@ -37,7 +37,7 @@ After restarting ZCode, verify that:
 ### Host-specific behaviour
 
 - ZCode registers `SessionStart`, `UserPromptSubmit`, `Stop`, and a `PreToolUse` URI guard on `Read|Glob|Grep`. It has no compaction, session-end, or subagent hooks; subagents are not captured.
-- ZCode has no session-end event, so the plugin does not commit the last stretch of a session. Enable `memory.session_auto_commit.enabled` on the server so the idle commit covers it; the plugin already sends the idle time with the session policy.
+- ZCode has no session-end event, so the plugin does not commit the last stretch of a session. Enable `memory.session_auto_commit.enabled` on the server so the idle commit covers it; the plugin already sends the idle time with the session policy. The OpenViking managed service on Volcengine has it on by default.
 - Capture reads the rollout file `~/.zcode/cli/rollout/model-io-<session id>.jsonl`. When that file is missing, it falls back to the prompt and reply carried by the hook payloads.
 
 | Symptom | Cause | Fix |
@@ -129,7 +129,7 @@ Restart the Antigravity app or start a new `agy` session, then verify that:
 - Antigravity registers `SessionStart`, `PreInvocation`, `Stop`, and a `PreToolUse` URI guard. Its `hooks.json` has its own format (each top-level key names a hook, context goes back as `injectSteps` system messages), so a Claude Code `hooks.json` cannot be reused.
 - Antigravity runs `PreInvocation` before every model call, including each call in a tool loop and each background wakeup. Recall runs once per turn, on the first model call.
 - The URI guard denies file tool calls whose location argument is a `viking://` URI. Shell commands (`run_command`) are not checked.
-- Antigravity has no session-end or compaction hook, so the plugin does not commit the last stretch of a session. Enable `memory.session_auto_commit.enabled` on the server so the idle commit covers it; the plugin already sends the idle time with the session policy.
+- Antigravity has no session-end or compaction hook, so the plugin does not commit the last stretch of a session. Enable `memory.session_auto_commit.enabled` on the server so the idle commit covers it; the plugin already sends the idle time with the session policy. The OpenViking managed service on Volcengine has it on by default.
 - Subagents are not captured.
 
 ## AstrBot plugin

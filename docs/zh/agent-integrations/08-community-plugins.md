@@ -37,7 +37,7 @@ curl -fsSL https://openviking.ai/install | bash
 ### 宿主特有的行为
 
 - ZCode 注册 `SessionStart`、`UserPromptSubmit`、`Stop`，以及作用于 `Read|Glob|Grep` 的 `PreToolUse` URI 保护。它没有压缩、会话结束和子代理 Hook；不采集子代理。
-- ZCode 没有会话结束事件，因此插件不会提交会话的最后一段。请在服务端开启 `memory.session_auto_commit.enabled`，由空闲提交兜底；插件已随会话策略发送空闲时长。
+- ZCode 没有会话结束事件，因此插件不会提交会话的最后一段。请在服务端开启 `memory.session_auto_commit.enabled`，由空闲提交兜底；插件已随会话策略发送空闲时长。火山引擎托管的 OpenViking 服务默认已开启该项。
 - 捕获读取 rollout 文件 `~/.zcode/cli/rollout/model-io-<session id>.jsonl`；该文件不存在时，回退到 Hook payload 中携带的提问和回复。
 
 | 现象 | 原因 | 处理方式 |
@@ -129,7 +129,7 @@ curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harnes
 - Antigravity 注册 `SessionStart`、`PreInvocation`、`Stop` 和 `PreToolUse` URI 保护。它的 `hooks.json` 格式自成一套（顶层 key 是 Hook 名，上下文以 `injectSteps` 系统消息返回），不能直接复用 Claude Code 的 `hooks.json`。
 - Antigravity 在每次模型调用前都运行 `PreInvocation`，包括工具循环中的每次调用和每次后台唤醒。召回每轮只在第一次模型调用时运行一次。
 - URI 保护拒绝位置参数为 `viking://` URI 的文件工具调用。Shell 命令（`run_command`）不检查。
-- Antigravity 没有会话结束和压缩 Hook，因此插件不会提交会话的最后一段。请在服务端开启 `memory.session_auto_commit.enabled`，由空闲提交兜底；插件已随会话策略发送空闲时长。
+- Antigravity 没有会话结束和压缩 Hook，因此插件不会提交会话的最后一段。请在服务端开启 `memory.session_auto_commit.enabled`，由空闲提交兜底；插件已随会话策略发送空闲时长。火山引擎托管的 OpenViking 服务默认已开启该项。
 - 不采集子代理。
 
 ## AstrBot 插件

@@ -39,7 +39,7 @@ curl -fsSL https://openviking.ai/install | bash
 
 ## TRAE 和 TRAE CN 上的不同之处
 
-- **没有会话结束事件，也没有压缩前事件。** 插件不会提交会话的最后一段，也不会在压缩前提交。请在服务端开启 `memory.session_auto_commit.enabled`，由空闲提交兜底。见[退出时会发生什么](./16-capability-reference.md#what-happens-at-exit)。
+- **没有会话结束事件，也没有压缩前事件。** 插件不会提交会话的最后一段，也不会在压缩前提交。请在服务端开启 `memory.session_auto_commit.enabled`，由空闲提交兜底；火山引擎托管的 OpenViking 服务默认已开启。见[退出时会发生什么](./16-capability-reference.md#退出时会发生什么)。
 - **压缩之后**，`PostCompact` 让下一次提问带上一条简短提示，写明该会话的 OpenViking id 和 `session_history` MCP 工具；Agent 把这个 id 作为工具的 `session` 参数传入。
 - **捕获读取 Stop 事件**（提示和最后一条助手消息），不解析对话记录文件。
 - **`viking://` 防护**：`PreToolUse` 拒绝路径为 `viking://` 的 `Read`、`Glob`、`Grep` 调用并引导使用 OpenViking MCP 工具；携带 `viking://` URI 的 `Bash` 或 `RunCommand` 命令仍会执行，并附带提示。

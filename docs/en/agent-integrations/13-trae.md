@@ -39,7 +39,7 @@ For hook diagnostics, start the client with `OPENVIKING_DEBUG=1` and inspect `~/
 
 ## What is different on TRAE and TRAE CN
 
-- **No session end and no pre-compaction event.** The plugin does not commit the last stretch of a session, and does not commit before a compaction. Enable `memory.session_auto_commit.enabled` on the server so the idle commit covers it. See [What happens at exit](./16-capability-reference.md#what-happens-at-exit).
+- **No session end and no pre-compaction event.** The plugin does not commit the last stretch of a session, and does not commit before a compaction. Enable `memory.session_auto_commit.enabled` on the server so the idle commit covers it. The OpenViking managed service on Volcengine has it on by default. See [What happens at exit](./16-capability-reference.md#what-happens-at-exit).
 - **After a compaction**, `PostCompact` makes the next prompt carry a short note naming the session's OpenViking id and the `session_history` MCP tool; the Agent passes that id as the tool's `session`.
 - **Capture reads the Stop event** (prompt and last assistant message), not a transcript.
 - **`viking://` guard:** `PreToolUse` denies `Read`, `Glob`, and `Grep` calls on a `viking://` path and points to the OpenViking MCP tools; a `Bash` or `RunCommand` command that carries a `viking://` URI still runs, with a notice.

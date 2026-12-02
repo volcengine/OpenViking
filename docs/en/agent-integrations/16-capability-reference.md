@@ -344,7 +344,7 @@ Injected context is wrapped in fixed tags such as `<openviking-context>`, and ca
 Every integration built on the shared plugin code follows the same rules:
 
 - **Turn end** captures the turns the host's transcript holds past the session's cursor. The cursor moves only past messages the server accepted or the offline queue took.
-- **During a session** the server commits. After the session's first write, the plugin sets the session's auto-commit policy once: `commitTokenThreshold` pending tokens (default 100,000) and `commitIdleSeconds` idle seconds (default 1,800; 0 for none, and values under 300 count as 300). The plugin never checks a threshold itself. On a server older than 0.4.13 there is no threshold commit, and the session is committed only at a compaction or a session end. The idle commit needs `memory.session_auto_commit.enabled` on the server.
+- **During a session** the server commits. After the session's first write, the plugin sets the session's auto-commit policy once: `commitTokenThreshold` pending tokens (default 100,000) and `commitIdleSeconds` idle seconds (default 1,800; 0 for none, and values under 300 count as 300). The plugin never checks a threshold itself. On a server older than 0.4.13 there is no threshold commit, and the session is committed only at a compaction or a session end. The idle commit needs `memory.session_auto_commit.enabled` on the server. The OpenViking managed service on Volcengine has it on by default.
 - **Before a compaction** the plugin captures and commits, unless `autoCommitOnCompact` is `false`. When the host may still be writing the last assistant message, that message waits for the next capture.
 - **At session end** the plugin captures and commits.
 - **At session start** the plugin replays the offline queue.
@@ -368,7 +368,7 @@ The host's events for each stage are in [Host events](#host-events). Differences
 
 ### What happens at exit
 
-On a host with a session-end event, a normal exit captures what is left and commits. On a host without one (Cursor, TRAE, TRAE CN, ZCode, Antigravity, and Codex before 0.145), the plugin does not commit the last stretch of a session: messages already captured stay in the server session until the server's idle commit or a later commit of the same session. Turn on `memory.session_auto_commit.enabled` on the server so the idle commit covers them; no client setting is needed, because the plugin already sends the idle time with the policy.
+On a host with a session-end event, a normal exit captures what is left and commits. On a host without one (Cursor, TRAE, TRAE CN, ZCode, Antigravity, and Codex before 0.145), the plugin does not commit the last stretch of a session: messages already captured stay in the server session until the server's idle commit or a later commit of the same session. Turn on `memory.session_auto_commit.enabled` on the server so the idle commit covers them; no client setting is needed, because the plugin already sends the idle time with the policy. The OpenViking managed service on Volcengine has it on by default.
 
 No integration commits after `kill -9` or a crash; the idle commit is the only fallback. Host-specific exit behavior:
 
@@ -815,7 +815,7 @@ The [plugin development guide](./18-plugin-development.md) covers module ownersh
 
 1. Use context-mode recall with a session ID and `dedup_turns`, so the server can expand queries and deduplicate across turns.
 2. Do not let the adapter's own timeout cut the deadline the shared code computes.
-3. Commit at shutdown, or give sessions a server auto-commit policy with an idle timeout and turn on `memory.session_auto_commit.enabled`. Otherwise a conversation tail stays uncommitted until something else triggers a commit. Then check exit events and completed writes in the real host.
+3. Commit at shutdown, or give sessions a server auto-commit policy with an idle timeout and turn on `memory.session_auto_commit.enabled` (on by default in the OpenViking managed service on Volcengine). Otherwise a conversation tail stays uncommitted until something else triggers a commit. Then check exit events and completed writes in the real host.
 
 <a id="_7-appendix-non-coding-integrations-at-a-glance"></a>
 
