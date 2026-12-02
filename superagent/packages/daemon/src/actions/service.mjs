@@ -449,8 +449,6 @@ export class ActionService {
   definition(tool) {
     return toolDefinition(tool, {
       larkMessageAccess: larkMessageReads(this.config), workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
-      dingTalkHistory: tool.name === 'list_chat_messages' && this.connectors.manifests().some(([, manifest]) =>
-        manifest.name === 'dingtalk' && manifest.queries.includes('chat.messages')),
     });
   }
 
@@ -1561,6 +1559,7 @@ export class ActionService {
   async listChatMembers(input, caller) {
     const data = await this.query(caller, 'chat.members.list', input, { chatId: input.chat_id });
     const lines = data.members.map((member) => `- user_id=${member.user_id} | name=${JSON.stringify(member.name)} | is_bot=${member.is_bot} | is_self=${member.is_self} | deleted=${member.deleted}`);
+    // Some connectors report a partial result without a continuation cursor.
     const more = data.next_cursor && data.has_more
       ? `\nMore members exist; call list_chat_members with the same chat_id and cursor=${JSON.stringify(data.next_cursor)}.`
       : data.has_more ? '\nMember list is partial. A higher limit may show more members.' : '\nEnd of member list.';

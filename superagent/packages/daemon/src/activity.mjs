@@ -48,8 +48,6 @@ const DEFINITIONS = Object.freeze({
   'system.persist_failed': { category: 'system', severity: 'error', priority: 100, title: '事件落库失败' },
   'system.connector_failed': { category: 'system', severity: 'error', priority: 100, title: 'Connector 不可用' },
   'system.connector_recovered': { category: 'system', severity: 'success', priority: 30, title: 'Connector 已恢复' },
-  'system.connector_transport_degraded': { category: 'system', severity: 'warn', priority: 85, title: 'Connector 接收通道降级' },
-  'system.connector_transport_recovered': { category: 'system', severity: 'success', priority: 30, title: 'Connector 接收通道已恢复' },
   'system.startup_failed': { category: 'system', severity: 'error', priority: 100, title: '守护进程启动失败' },
   'system.maintenance': { category: 'system', severity: 'info', priority: 10, title: '状态清理完成' },
   'system.stopping': { category: 'system', severity: 'info', priority: 15, title: '守护进程停止中' },

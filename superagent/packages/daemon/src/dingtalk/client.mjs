@@ -10,6 +10,7 @@ import { chatId, normalizeDwsMessage, messageId, normalizeMessage, parseChatId, 
 import { requestDingTalk, sendGroup } from './api.mjs';
 import { checkDws, downloadDwsMedia, DwsSubscription, queryDws, sendDws } from './dws.mjs';
 import { DWS_MEDIA_TIMEOUT_MS } from './limits.mjs';
+import { pruneDwsMedia } from './media.mjs';
 import { DingTalkGate } from './gate.mjs';
 import { classifyDws, loadPolicy, parsePolicy } from './policy.mjs';
 import { DingTalkState } from './state.mjs';
@@ -162,8 +163,8 @@ export class DingTalkClient {
     return { chats: [...chats.values()].slice(0, limit), has_more: chats.size > limit || hasMore || partial };
   }
 
-  async listChatMessages({ chat_id: id, limit = 20, as }) {
-    if (as === 'bot') throw new Error('DingTalk history uses the DWS user profile; pass as=user');
+  // The configured DWS user is the only history identity, regardless of as.
+  async listChatMessages({ chat_id: id, limit = 20 }) {
     const group = dwsQueryGroup(this.policy, id);
     const page = await this.#queryDws(['+messages-list', '--group', group,
       '--time', new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
@@ -208,22 +209,31 @@ export class DingTalkClient {
     if (this.policy.route(group).channel !== 'dws') {
       throw new Error('DingTalk attachment downloads require a group enabled for DWS');
     }
+    this.pruneMedia();
     return downloadDwsMedia(this.registry, this.policy.dws,
       { group, message, tempDir: this.config.tempDir, timeoutMs: Math.max(DWS_MEDIA_TIMEOUT_MS, this.config.sendTimeoutMs ?? 30_000) });
   }
 
-  startSubscription(onLine, onUnexpectedExit, onTransportStatus = () => {}) {
+  pruneMedia() {
+    try {
+      pruneDwsMedia(this.config.tempDir, this.config.retentionMs);
+    } catch (error) {
+      this.logger.warn('dingtalk_media_prune_failed', { error: safeError(error) });
+    }
+  }
+
+  startSubscription(onLine, onUnexpectedExit) {
     this.stopping = null;
     this.state = new DingTalkState(this.config.dataDir, this.policy.dws?.profile);
     this.onLine = onLine;
     this.onUnexpectedExit = onUnexpectedExit;
-    this.onTransportStatus = onTransportStatus;
     this.dwsFailures = 0;
     this.dwsDegraded = false;
     this.streamDown = !this.policy.stream;
     const pendingGroups = new Set(this.state.pendingKinds().map(({ group_id: group }) => group));
     for (const group of pendingGroups) this.state.reconcileGroup(group, this.policy.route(group));
     if (this.policy.dws) {
+      this.pruneMedia();
       if (this.policy.dws.allGroups && !this.allGroupsWarned) {
         this.allGroupsWarned = true;
         this.logger.warn('dingtalk_dws_all_groups_enabled', {
@@ -274,7 +284,7 @@ export class DingTalkClient {
     this.dwsFailures += 1;
     if (this.dwsDegraded || this.dwsFailures < DWS_NOTICE_AFTER_FAILURES) return;
     this.dwsDegraded = true;
-    this.onTransportStatus?.('transport_degraded', { transport: 'dws', failures: this.dwsFailures });
+    this.logger.warn('dingtalk_dws_transport_degraded', { failures: this.dwsFailures });
   }
 
   noteDwsHealthy() {
@@ -282,7 +292,7 @@ export class DingTalkClient {
     this.dwsFailures = 0;
     if (!this.dwsDegraded) return;
     this.dwsDegraded = false;
-    this.onTransportStatus?.('transport_recovered', { transport: 'dws', failures });
+    this.logger.info('dingtalk_dws_transport_recovered', { failures });
   }
 
   startStream() {

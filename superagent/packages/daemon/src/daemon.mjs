@@ -30,7 +30,6 @@ import { DecisionPolicy } from './decisions.mjs';
 import { startHttpApi } from './http-api.mjs';
 import { InstanceLock } from './lock.mjs';
 import { pruneLarkMedia } from './lark-media.mjs';
-import { pruneDwsMedia } from './dingtalk/media.mjs';
 import { safeChatLookupError, safeError } from './logger.mjs';
 import { approvalNote } from './actions/approval.mjs';
 import { CARD_BUSY, CARD_TOO_OLD, editCard, resolveCardAction, settledChoiceCard } from './card-messages.mjs';
@@ -706,11 +705,6 @@ export class PersonalAgentDaemon {
     } catch (error) {
       this.logger.warn('lark_media_prune_failed', { error: safeError(error) });
     }
-    try {
-      removed.dwsMedia = pruneDwsMedia(this.config.tempDir, this.config.retentionMs);
-    } catch (error) {
-      this.logger.warn('dingtalk_media_prune_failed', { error: safeError(error) });
-    }
     if (Object.values(removed).some((count) => count > 0)) {
       this.logger.info('state_maintenance_completed', { removed });
       this.recordSystemActivity('system.maintenance', {
@@ -748,16 +742,6 @@ export class PersonalAgentDaemon {
   handleConnectorStatus(status) {
     if (this.shuttingDown) return;
     const { connector, failures } = status;
-    if (status.transport === 'dws' && ['transport_degraded', 'transport_recovered'].includes(status.status)) {
-      const recovered = status.status === 'transport_recovered';
-      this.recordSystemActivity(recovered ? 'system.connector_transport_recovered' : 'system.connector_transport_degraded', {
-        summary: recovered ? `${connector} DWS 群消息接收已恢复`
-          : `${connector} DWS 群消息接收连续失败，Stream 仍运行；请检查 DWS 授权和连接`,
-        status: recovered ? 'RUNNING' : 'DEGRADED',
-        metadata: { connector, transport: 'dws', failures },
-      });
-      return;
-    }
     if (status.status === 'recovered') {
       this.logger.info('connector_recovered', { connector, failures });
       this.recordSystemActivity('system.connector_recovered', {

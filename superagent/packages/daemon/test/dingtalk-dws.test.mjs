@@ -114,8 +114,8 @@ test('DingTalk read queries use the configured profile and DWS group policy', as
   }
   await assert.rejects(invoke('message.search', { query: 'private' }), /require chat_id/);
   await assert.rejects(invoke('chat.messages', { chat_id: chatId('disabled') }), /group enabled for DWS/);
-  await assert.rejects(invoke('chat.messages', { chat_id: id, as: 'bot' }), /pass as=user/);
-  assert.equal(calls.length, 4);
+  assert.deepEqual(await invoke('chat.messages', { chat_id: id, as: 'bot' }), history);
+  assert.equal(calls.length, 5);
 
   pages['+search-msg'].messages = [{ ...row, conversationId: 'disabled' }];
   await assert.rejects(invoke('message.search', { chat_id: id, query: 'history' }), /outside the requested group/);
@@ -553,19 +553,21 @@ test('DWS pruning removes expired context from inactive groups and preserves pen
     ['pending-work', 'recent-context']);
 });
 
-test('DWS mixed-mode failures surface one activity and recover after a healthy check', () => {
-  const client = new DingTalkClient({}, {}, {});
+test('DWS mixed-mode failures log one degradation and recovery', () => {
   const statuses = [];
-  client.onTransportStatus = (status, detail) => statuses.push({ status, ...detail });
+  const client = new DingTalkClient({}, {}, {
+    warn: (status, detail) => statuses.push({ status, ...detail }),
+    info: (status, detail) => statuses.push({ status, ...detail }),
+  });
   client.noteDwsFailure();
   client.noteDwsFailure();
   assert.equal(statuses.length, 0);
   client.noteDwsFailure();
   client.noteDwsFailure();
-  assert.deepEqual(statuses, [{ status: 'transport_degraded', transport: 'dws', failures: 3 }]);
+  assert.deepEqual(statuses, [{ status: 'dingtalk_dws_transport_degraded', failures: 3 }]);
   client.noteDwsHealthy();
   client.noteDwsHealthy();
-  assert.deepEqual(statuses[1], { status: 'transport_recovered', transport: 'dws', failures: 4 });
+  assert.deepEqual(statuses[1], { status: 'dingtalk_dws_transport_recovered', failures: 4 });
   assert.equal(statuses.length, 2);
   client.noteDwsFailure();
   assert.equal(statuses.length, 2);

@@ -17,9 +17,10 @@ try {
   fs.mkdirSync(workspace);
   const env = sanitizeAgentChildEnv({ HOME: home, PATH: '/usr/bin:/bin', SLACK_DISABLE_TELEMETRY: 'true' }, {
     actions: { socketPath: path.join(home, 'actions.sock'), dws: { configDir: path.join(home, 'dws-cli') } },
+    cliBins: agentCliCommands({ connectors: ['dingtalk'] }).map(({ bin }) => bin),
   });
   for (const shell of ['/bin/sh', '/bin/bash']) {
-    for (const { name, bin, versionArgs } of agentCliCommands()) {
+    for (const { name, bin, versionArgs } of agentCliCommands({ connectors: ['dingtalk'] })) {
       assert.ok(path.isAbsolute(bin), `${name} must be bundled`);
       const output = execFileSync(shell, ['-c', 'command -v "$1" && "$@"', 'superagent-cli-smoke', name, ...versionArgs], {
         cwd: workspace, env, encoding: 'utf8', timeout: 15_000,

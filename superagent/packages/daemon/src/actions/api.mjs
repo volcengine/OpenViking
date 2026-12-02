@@ -109,7 +109,7 @@ export function agentToolServer(config, authority) {
 }
 
 export function agentToolEnv(config, authority) {
-  const dwsEnabled = config.connectors?.includes('dingtalk') && agentCliCommands(config).some(({ name }) => name === 'dws');
+  const dwsEnabled = agentCliCommands(config).some(({ name }) => name === 'dws');
   return {
     socketPath: config.actionSocketPath, authority,
     // The native CLI uses the same instance as the agent's tool endpoint.
