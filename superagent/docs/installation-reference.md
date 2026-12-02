@@ -299,6 +299,10 @@ opens one targeted group subscription. Change that group's route to
 `{"channel":"stream","strategy":"mention"}` and restart the instance to roll
 it back. `{"channel":"off"}` blocks both inbound processing and robot sends for
 that group. The route is checked again before forwarding persisted messages.
+Before switching an existing group from Stream to DWS, let the Stream
+backlog drain under its old route. Legacy pending rows are classified as
+Stream; changing the route discards pending rows for that transport rather
+than replaying them under the new receiver.
 
 DWS `ambient` lets ordinary group text trigger model processing through
 ReleaseGate batches. DWS `reply-only` stages ordinary text as context and

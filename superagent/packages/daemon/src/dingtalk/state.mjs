@@ -39,6 +39,7 @@ export class DingTalkState {
     this.db.exec(`
       CREATE INDEX IF NOT EXISTS pending_age ON pending(kind, created_at);
       CREATE INDEX IF NOT EXISTS pending_group ON pending(group_id, kind, seq);
+      CREATE INDEX IF NOT EXISTS dws_sent_age ON dws_sent(sent_at);
     `);
     // Old DWS rows without a Profile cannot be attributed to the new receiver.
     this.db.prepare("DELETE FROM pending WHERE kind <> 'stream' AND (profile IS NULL OR profile IS NOT ?)").run(profile);

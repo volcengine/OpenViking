@@ -141,12 +141,15 @@ test('DingTalk policy keeps default Stream and validates each explicit group rou
 });
 
 test('DWS auth uses the selected profile and the CLI authenticated status', async () => {
-  const registry = { run: async (bin, args) => {
+  const configDir = path.resolve('instance-data', 'dws-cli');
+  const registry = { run: async (bin, args, options) => {
     assert.equal(bin, config.cliBin);
+    assert.equal(options.env.DWS_CONFIG_DIR, configDir);
+    assert.equal(options.env.DWS_KEYCHAIN_DIR, path.join(configDir, 'keychain'));
     assert.deepEqual(args, ['--profile', config.profile, 'auth', 'status', '--format', 'json']);
     return { code: 0, stdout: '{"authenticated":true}' };
   } };
-  await checkDws(registry, config);
+  await checkDws(registry, { ...config, configDir });
   await assert.rejects(checkDws({ run: async () => ({ code: 0, stdout: '{"authenticated":false}' }) }, config), /unauthorized/);
 });
 

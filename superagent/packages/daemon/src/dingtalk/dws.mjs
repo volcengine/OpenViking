@@ -45,6 +45,9 @@ export async function queryDws(registry, { cliBin, profile, configDir }, args, t
   } catch {
     throw new Error('DingTalk DWS query returned invalid JSON');
   }
+  if (!page || typeof page !== 'object' || Array.isArray(page)) {
+    throw new Error('DingTalk DWS query returned an invalid response object');
+  }
   if (page.error || page.success === false) throw new Error('DingTalk DWS query failed');
   return page;
 }
@@ -301,7 +304,9 @@ async function confirmFileDelivery(registry, config, group, receipt, deadline) {
       ['+messages-query-send-status', '--open-task-id', taskId], remaining);
     // The shortcut exposes sendStatus in the underlying result, not a stable
     // status === PENDING contract. Poll the same task until we have its ID.
-    if (!receipt?.messageRef?.openMessageId) await delay(Math.min(1_000, Math.max(0, deadline - Date.now())));
+    if (!receipt?.messageRef?.openConversationId || !receipt.messageRef.openMessageId) {
+      await delay(Math.min(1_000, Math.max(0, deadline - Date.now())));
+    }
   }
   throw new Error('DingTalk DWS did not confirm file delivery; outcome is uncertain, do not resend');
 }
