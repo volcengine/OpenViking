@@ -201,60 +201,6 @@ async def test_pg_startup_on_simulated_windows_private_loop(pg_database, monkeyp
         await manager.close()
 
 
-async def test_pg_trusted_snapshot_uses_one_select_and_preserves_deletion_fences(
-    pg_manager, pg_database
-):
-    await pg_manager.create_account("acme", "admin")
-    await pg_manager.register_user("acme", "alice")
-    for group in ("beta", "alpha"):
-        await pg_manager.create_group("acme", group)
-        await pg_manager.add_group_members("acme", group, ["alice"])
-    queries = []
-
-    def count_query(conn, cursor, statement, parameters, context, executemany):
-        queries.append(statement)
-
-    engine = pg_manager._store._engine.sync_engine
-    event.listen(engine, "before_cursor_execute", count_query)
-    try:
-        snapshot = await pg_manager.get_trusted_auth_snapshot("acme", "alice")
-        assert len(queries) == 1
-        assert snapshot["user"]["role"] == Role.USER
-        assert snapshot["group_ids"] == ("alpha", "beta")
-        assert snapshot["deletion"] is None
-        queries.clear()
-        missing = await pg_manager.get_trusted_auth_snapshot("acme", "missing")
-        assert len(queries) == 1
-        assert missing["user"] is None and missing["group_ids"] == ()
-    finally:
-        event.remove(engine, "before_cursor_execute", count_query)
-
-    owner = {"owner_account_id": "acme", "owner_user_id": "admin"}
-    await pg_manager.begin_deletion("acme", "alice", task_id="delete-user", **owner)
-    assert (await pg_manager.get_trusted_auth_snapshot("acme", "alice"))["deletion"][
-        "task_id"
-    ] == "delete-user"
-    await pg_manager.begin_deletion("acme", None, task_id="delete-account", **owner)
-    assert (await pg_manager.get_trusted_auth_snapshot("acme", "missing"))["deletion"][
-        "task_id"
-    ] == "delete-account"
-
-    params, _, _, _ = pg_database
-    other = build_api_key_manager(
-        "root",
-        None,
-        service_name="other-" + uuid4().hex,
-        account_store_provider="postgres",
-        account_store_params=params,
-    )
-    try:
-        await other.load()
-        isolated = await other.get_trusted_auth_snapshot("acme", "alice")
-        assert isolated["user"] is None and isolated["deletion"] is None
-    finally:
-        await other.close()
-
-
 async def test_pg_low_privilege_startup_reload_and_concurrent_default(pg_manager, pg_database):
     params, admin, schema, role = pg_database
     assert not admin.execute(
@@ -339,6 +285,29 @@ async def test_pg_credentials_groups_rotation_and_service_isolation(pg_database,
             {"account_id_hint": "missing", "user_id_hint": "alice"},
         ):
             assert await peer._store.get_auth_snapshot(user_key, **hints) is None
+
+        queries = []
+
+        def count_query(conn, cursor, statement, parameters, context, executemany):
+            queries.append(statement)
+
+        engine = peer._store._engine.sync_engine
+        event.listen(engine, "before_cursor_execute", count_query)
+        try:
+            trusted = await peer.get_trusted_auth_snapshot("acme", "alice")
+            assert len(queries) == 1
+            assert trusted["user"]["role"] == Role.ADMIN
+            assert trusted["group_ids"] == ("engineering",)
+            assert trusted["deletion"] is None
+            queries.clear()
+            missing = await peer.get_trusted_auth_snapshot("acme", "missing")
+            assert len(queries) == 1
+            assert missing["user"] is None and missing["group_ids"] == ()
+        finally:
+            event.remove(engine, "before_cursor_execute", count_query)
+        isolated = await other.get_trusted_auth_snapshot("acme", "alice")
+        assert isolated["user"] is None and isolated["deletion"] is None
+
         page = await peer.list_users_page("acme", name_filter="ali*", limit=1)
         assert page["total"] == 1 and page["account_total"] == 2
         assert page["manager_count"] == 2 and page["key_count"] == 2
@@ -366,6 +335,15 @@ async def test_pg_credentials_groups_rotation_and_service_isolation(pg_database,
         await writer._store.revoke_active_api_keys("acme", "alice")
         with pytest.raises(UnauthenticatedError):
             await peer.resolve_identity(new_key)
+        owner = {"owner_account_id": "acme", "owner_user_id": "admin"}
+        await writer.begin_deletion("acme", "alice", task_id="delete-user", **owner)
+        assert (await peer.get_trusted_auth_snapshot("acme", "alice"))["deletion"][
+            "task_id"
+        ] == "delete-user"
+        await writer.begin_deletion("acme", None, task_id="delete-account", **owner)
+        assert (await peer.get_trusted_auth_snapshot("acme", "missing"))["deletion"][
+            "task_id"
+        ] == "delete-account"
     finally:
         await asyncio.gather(writer.close(), peer.close(), other.close())
 
