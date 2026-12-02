@@ -599,6 +599,8 @@ class OpenVikingConfig(BaseModel):
         configured_backend = self.expiry.storage_backend()
         backend = next(iter(backends)) if backends else configured_backend
         if backend is None:
+            if self.uses_expiry():
+                self.expiry.validate_for_runtime()
             return
         if configured_backend is not None and configured_backend != backend:
             field = "cache" if backend == "redis" else "sqlite"

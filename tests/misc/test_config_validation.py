@@ -1983,6 +1983,26 @@ def test_snapshot_gc_can_use_sqlite_expiry_defaults(tmp_path):
     )
 
 
+def test_snapshot_gc_expiry_requires_storage_backend(tmp_path):
+    with pytest.raises(
+        ValueError,
+        match="expiry.cache or expiry.sqlite is required when expiry scheduling is enabled",
+    ):
+        OpenVikingConfig.from_dict(
+            {
+                "storage": {"workspace": str(tmp_path)},
+                "git": {
+                    "snapshot": {
+                        "gc": {
+                            "scheduler": "expiry",
+                        }
+                    }
+                },
+                "expiry": {"service_name": "snapshot"},
+            }
+        )
+
+
 def test_expiry_sqlite_optional_overrides(tmp_path):
     config = OpenVikingConfig.from_dict(
         {
