@@ -258,7 +258,11 @@ class OpenVikingService:
         self._vikingdb_manager.acl_manager = AclManager(self._vikingdb_manager)
 
         # PathLock has been moved to Rust ragfs; Python-layer LockManager is no longer needed.
-        set_task_tracker(config.build_task_tracker(self._agfs_client, service_name=service_name))
+        set_task_tracker(
+            config.build_task_tracker(
+                self._agfs_client, service_name=service_name, cache=self._config.cache
+            )
+        )
         set_external_task_service(self._external_task_service)
 
     def _build_ragfs_binding_config(self) -> Any:

@@ -313,6 +313,19 @@ Search 和 Find 请求的默认 `limit` 为 `10`，可以在每次 API 或 SDK �
 | `parse_output.local_root` | 路径或 `null` | 系统临时目录 | local parser artifact 的根目录 |
 | `skip_process_lock` | boolean | `false` | 是否跳过 workspace 进程锁；仅在明确接受并发写风险时启用 |
 | `watch_store.provider` | `file`、`mysql`、`postgres` | `file` | Watch 元数据和运行占用；关系型 provider 共享持久化记录 |
+| `task_notifications.provider` | `local`、`redis` | `local` | Task/Work 等待唤醒通道；完成状态始终以持久化记录为准 |
+| `task_notifications.cache_instance` | 实例名 | `"default"` | Redis 通道使用的顶层 `cache.instances` 中已有的 Redis 实例 |
+
+跨进程唤醒 Task/Work 等待者时，在 `storage` 中加入
+`"task_notifications": {"provider": "redis", "cache_instance": "default"}`。
+连接、认证和 TLS 参数复用所选 Redis cache 实例。参与进程应使用相同的
+`service_name`、同一 Redis 服务和共享的持久化 Task/Work 存储。
+Redis Pub/Sub 频道不按 Redis DB 编号隔离，独立部署应使用不同的服务名。
+
+通知是持久化成功后发送的尽力投递提示。等待者先登记通知，再读取状态，
+收到提示后重新查询存储；Redis 不可用或消息丢失时仍由轮询兜底。
+该通道不提供调度、锁、领导者选举或可靠消息投递，也不会让进程本地的
+存储后端自动获得安全共享能力。
 
 PostgreSQL Watch 存储需要安装 `openviking[postgres]`，并执行
 `openviking/service/sql/001_watch_tasks_postgres.sql` 建表。在

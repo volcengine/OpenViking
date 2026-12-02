@@ -496,6 +496,8 @@ class OpenVikingConfig(BaseModel):
         )
         if uses_canonical_cache and self.cache is None:
             raise ValueError("top-level cache config is required when an AGFS backend uses cache")
+        if self.storage.task_notifications.provider == "redis":
+            self.storage.task_notifications.redis_params(self.cache)
         return self
 
     @model_validator(mode="before")

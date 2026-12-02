@@ -319,6 +319,21 @@ Search and Find requests default to `limit: 10`; override the limit on each API 
 | `parse_output.local_root` | path or `null` | system temp directory | Root directory used by local parser artifacts |
 | `skip_process_lock` | boolean | `false` | Skip the workspace process lock; use only when accepting concurrent-write risk |
 | `watch_store.provider` | `file`, `mysql`, `postgres` | `file` | Watch metadata and run occupancy; relational providers share persistent rows |
+| `task_notifications.provider` | `local`, `redis` | `local` | Task/Work wakeup transport; persisted Task/Work state remains authoritative |
+| `task_notifications.cache_instance` | instance name | `"default"` | Existing Redis entry in top-level `cache.instances` used by the Redis transport |
+
+To wake Task/Work waiters across processes, merge
+`"task_notifications": {"provider": "redis", "cache_instance": "default"}`
+into `storage`. Connection, authentication and TLS settings come from the selected
+Redis cache instance. Participating processes must share the same `service_name`,
+Redis service and durable Task/Work store. Redis Pub/Sub channels are not isolated
+by Redis database number; use different service names for independent deployments.
+
+Notifications are best-effort hints published after successful persistence.
+Waiters subscribe before reading state and recheck the store when notified.
+Polling remains active if Redis is unavailable or messages are lost. The transport
+does not provide scheduling, locks, leader election or reliable message delivery,
+and does not make a process-local storage backend safe to share.
 
 PostgreSQL Watch storage requires `openviking[postgres]` and the provisioned
 `openviking/service/sql/001_watch_tasks_postgres.sql` schema. Configure

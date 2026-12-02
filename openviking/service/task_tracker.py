@@ -50,6 +50,7 @@ from openviking.service.task_domain import (
     sanitize_task_result,
 )
 from openviking.service.task_events import PROCESS_EVENT_KINDS
+from openviking.service.task_notifications import RedisTaskNotifications
 from openviking.service.task_store import (
     SYSTEM_TASK_ACCOUNT_ID,
     SYSTEM_TASK_USER_ID,
@@ -181,7 +182,13 @@ async def wait_for_enqueued_work(
     context = get_task_context()
     work_ids = get_enqueued_work_ids(queue_name)
     if context is not None and work_ids:
-        await get_task_tracker().wait_for_work(context.task_id, work_ids, stop_waiting=stop_waiting)
+        await get_task_tracker().wait_for_work(
+            context.task_id,
+            work_ids,
+            account_id=context.account_id,
+            user_id=context.user_id,
+            stop_waiting=stop_waiting,
+        )
 
 
 async def run_tracked_operation(
@@ -335,8 +342,11 @@ class TaskTracker:
     CLEANUP_INTERVAL = 300
     CLEANUP_BATCH = 256
 
-    def __init__(self, store: TaskWorkStore) -> None:
+    def __init__(
+        self, store: TaskWorkStore, notifications: RedisTaskNotifications | None = None
+    ) -> None:
         self._store = store
+        self._notifications = notifications
         self._cleanup_task: Optional[asyncio.Task[Any]] = None
         # Bound after Compile storage initialization; shares the cleanup clock and batch size.
         self.compile_history_cleanup: Optional[Callable[..., Awaitable[int]]] = None
@@ -351,32 +361,40 @@ class TaskTracker:
         self._waiters: dict[
             tuple[str, Optional[str], Optional[str]], set[asyncio.Future[None]]
         ] = {}
+        self._work_waiters: dict[
+            tuple[str, Optional[str], Optional[str]], set[asyncio.Future[None]]
+        ] = {}
 
     @contextmanager
-    def _wait_notification(self, task_id, account_id, user_id):
+    def _wait_notification(self, task_id, account_id, user_id, *, work=False):
         """Subscribe before reading durable state so a concurrent finish is not lost."""
         key = (task_id, account_id, user_id)
         future = asyncio.get_running_loop().create_future()
+        registry = self._work_waiters if work else self._waiters
         with self._waiters_lock:
-            self._waiters.setdefault(key, set()).add(future)
+            registry.setdefault(key, set()).add(future)
         try:
             yield future
         finally:
             with self._waiters_lock:
-                waiters = self._waiters[key]
+                waiters = registry[key]
                 waiters.remove(future)
                 if not waiters:
-                    del self._waiters[key]
+                    del registry[key]
             future.cancel()
 
     def _notify_waiters(self, task_id, account_id, user_id):
+        self._wake_waiters(self._waiters, task_id, account_id, user_id)
+
+    def _wake_waiters(self, registry, task_id, account_id, user_id, *, hashed=False):
+        token = RedisTaskNotifications.token if hashed else lambda value: value
         with self._waiters_lock:
             futures = [
                 future
-                for (tid, aid, uid), waiters in self._waiters.items()
-                if tid == task_id
-                and (account_id is None or aid is None or aid == account_id)
-                and (user_id is None or uid is None or uid == user_id)
+                for (tid, aid, uid), waiters in registry.items()
+                if token(tid) == task_id
+                and (account_id is None or aid is None or token(aid) == account_id)
+                and (user_id is None or uid is None or token(uid) == user_id)
                 for future in waiters
             ]
 
@@ -390,6 +408,17 @@ class TaskTracker:
             except RuntimeError:
                 # A caller's loop may have closed after it cancelled its wait.
                 pass
+
+    def _receive_notification(self, task_id, account_id, user_id, work):
+        registry = self._work_waiters if work else self._waiters
+        self._wake_waiters(registry, task_id, account_id, user_id, hashed=True)
+
+    async def _emit_work_change(self, task_id, account_id, user_id, mutation):
+        if not mutation.is_applied:
+            return
+        self._wake_waiters(self._work_waiters, task_id, account_id, user_id)
+        if self._notifications is not None:
+            await self._notifications.publish(task_id, account_id, user_id, work=True)
 
     async def _wait_for_change(self, changed, delay):
         try:
@@ -458,9 +487,13 @@ class TaskTracker:
             result = loader()
             if inspect.isawaitable(result):
                 await result
+        if self._notifications is not None:
+            await self._notifications.start(self._receive_notification)
 
     async def close(self) -> None:
         """Release backend resources owned by the tracker."""
+        if self._notifications is not None:
+            await self._notifications.close()
         closer = getattr(self._store, "close", None)
         if closer is not None:
             result = closer()
@@ -773,6 +806,8 @@ class TaskTracker:
                 user_id=user_id,
             )
         )
+        if cancelled:
+            await self._emit_work_change(task_id, account_id, user_id, mutation)
         await self._emit_terminal(task_id, account_id, user_id, mutation)
 
     async def _emit_terminal(self, task_id, account_id, user_id, mutation):
@@ -781,6 +816,8 @@ class TaskTracker:
         if mutation.task_terminal_status not in TERMINAL_TASK_STATUSES:
             return
         self._notify_waiters(task_id, account_id, user_id)
+        if self._notifications is not None:
+            await self._notifications.publish(task_id, account_id, user_id)
         from openviking.observability.reporting.runtime import is_reporting_enabled
 
         if not is_reporting_enabled():
@@ -850,6 +887,7 @@ class TaskTracker:
             )
         )
         if result.is_applied:
+            await self._emit_work_change(task_id, account_id, user_id, result)
             await self._emit_terminal(task_id, account_id, user_id, result)
         return result
 
@@ -1176,6 +1214,7 @@ class TaskTracker:
                 task_id, work_id, account_id=account_id, user_id=user_id
             )
         )
+        await self._emit_work_change(task_id, account_id, user_id, mutation)
         await self._emit_terminal(task_id, account_id, user_id, mutation)
 
     async def reconcile_delivery(
@@ -1273,6 +1312,7 @@ class TaskTracker:
             account_id=account_id,
             user_id=user_id,
         )
+        await self._emit_work_change(task_id, account_id, user_id, mutation)
         await self._emit_terminal(task_id, account_id, user_id, mutation)
 
     async def _finish_work(
@@ -1299,6 +1339,7 @@ class TaskTracker:
                 user_id=user_id,
             )
         )
+        await self._emit_work_change(task_id, account_id, user_id, mutation)
         await self._emit_terminal(task_id, account_id, user_id, mutation)
 
     async def record_work_error(
@@ -1326,6 +1367,7 @@ class TaskTracker:
                 task_id, work_id, account_id=account_id, user_id=user_id
             )
         )
+        await self._emit_work_change(task_id, account_id, user_id, mutation)
         await self._emit_terminal(task_id, account_id, user_id, mutation)
 
     async def is_cancelling(
@@ -1364,25 +1406,26 @@ class TaskTracker:
             deadline = None if remaining is None else time.monotonic() + remaining
             next_poll_interval = _WAIT_INITIAL_POLL_INTERVAL
             while True:
-                works = await self._store.get_works(
-                    task_id,
-                    wanted,
-                    account_id=account_id,
-                    user_id=user_id,
-                )
-                missing = wanted.difference(works)
-                if missing:
-                    raise KeyError(f"Work not found for Task {task_id}: {sorted(missing)}")
-                if all(work.state in TERMINAL_WORK_STATES for work in works.values()):
-                    return
-                if stop_waiting is not None and stop_waiting():
-                    raise asyncio.CancelledError("Worker stopped with queued Work")
-                remaining = None if deadline is None else deadline - time.monotonic()
-                if remaining is not None and remaining <= 0:
-                    raise TimeoutError(f"Timed out waiting for Work in Task {task_id}")
-                await asyncio.sleep(
-                    next_poll_interval if remaining is None else min(next_poll_interval, remaining)
-                )
+                with self._wait_notification(task_id, account_id, user_id, work=True) as changed:
+                    works = await self._store.get_works(
+                        task_id, wanted, account_id=account_id, user_id=user_id
+                    )
+                    missing = wanted.difference(works)
+                    if missing:
+                        raise KeyError(f"Work not found for Task {task_id}: {sorted(missing)}")
+                    if all(work.state in TERMINAL_WORK_STATES for work in works.values()):
+                        return
+                    if stop_waiting is not None and stop_waiting():
+                        raise asyncio.CancelledError("Worker stopped with queued Work")
+                    remaining = None if deadline is None else deadline - time.monotonic()
+                    if remaining is not None and remaining <= 0:
+                        raise TimeoutError(f"Timed out waiting for Work in Task {task_id}")
+                    await self._wait_for_change(
+                        changed,
+                        next_poll_interval
+                        if remaining is None
+                        else min(next_poll_interval, remaining),
+                    )
                 next_poll_interval = min(_WAIT_MAX_POLL_INTERVAL, next_poll_interval * 2)
 
     async def wait_for_task_work(
@@ -1397,18 +1440,24 @@ class TaskTracker:
         with _consume_wait_budget(task_id, timeout) as remaining:
             deadline = None if remaining is None else time.monotonic() + remaining
             next_poll_interval = _WAIT_INITIAL_POLL_INTERVAL
-            while await self._store.has_open_work(
-                task_id,
-                exclude_work_id=exclude_work_id,
-                account_id=account_id,
-                user_id=user_id,
-            ):
-                remaining = None if deadline is None else deadline - time.monotonic()
-                if remaining is not None and remaining <= 0:
-                    raise TimeoutError(f"Timed out waiting for Work in Task {task_id}")
-                await asyncio.sleep(
-                    next_poll_interval if remaining is None else min(next_poll_interval, remaining)
-                )
+            while True:
+                with self._wait_notification(task_id, account_id, user_id, work=True) as changed:
+                    if not await self._store.has_open_work(
+                        task_id,
+                        exclude_work_id=exclude_work_id,
+                        account_id=account_id,
+                        user_id=user_id,
+                    ):
+                        return
+                    remaining = None if deadline is None else deadline - time.monotonic()
+                    if remaining is not None and remaining <= 0:
+                        raise TimeoutError(f"Timed out waiting for Work in Task {task_id}")
+                    await self._wait_for_change(
+                        changed,
+                        next_poll_interval
+                        if remaining is None
+                        else min(next_poll_interval, remaining),
+                    )
                 next_poll_interval = min(_WAIT_MAX_POLL_INTERVAL, next_poll_interval * 2)
 
     async def is_enqueue_complete(

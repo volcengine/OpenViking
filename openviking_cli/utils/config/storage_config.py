@@ -1,18 +1,41 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from openviking_cli.utils.logger import get_logger
 
 from .agfs_config import AGFSConfig
+from .cache_config import CacheConfig, validate_cache_instance_name
 from .parse_output_config import ParseOutputConfig
 from .transaction_config import TransactionConfig
 from .vectordb_config import VectorDBBackendConfig
 
 logger = get_logger(__name__)
+
+
+class TaskNotificationsConfig(BaseModel):
+    """Select only the wakeup transport, independently of durable storage."""
+
+    model_config = ConfigDict(extra="forbid")
+    provider: Literal["local", "redis"] = "local"
+    cache_instance: str = "default"
+
+    @field_validator("cache_instance")
+    @classmethod
+    def validate_instance(cls, value: str) -> str:
+        return validate_cache_instance_name(value, "task_notifications.cache_instance")
+
+    def redis_params(self, cache: CacheConfig | None) -> dict[str, Any]:
+        instance = None if cache is None else cache.instances.get(self.cache_instance)
+        if instance is None or instance.provider != "redis":
+            raise ValueError(
+                "Redis task notifications require a Redis entry at "
+                f"cache.instances.{self.cache_instance}"
+            )
+        return dict(instance.params)
 
 
 class TaskStoreConfig(BaseModel):
@@ -126,6 +149,10 @@ class StorageConfig(BaseModel):
         default_factory=TaskStoreConfig,
         description="Persistent Task/Work storage backend",
     )
+    task_notifications: TaskNotificationsConfig = Field(
+        default_factory=TaskNotificationsConfig,
+        description="Task/Work wakeup transport; durable state is always read from task_store",
+    )
 
     watch_store: WatchStoreConfig = Field(
         default_factory=WatchStoreConfig,
@@ -200,7 +227,9 @@ class StorageConfig(BaseModel):
         upload_temp_dir.mkdir(parents=True, exist_ok=True)
         return upload_temp_dir
 
-    def build_task_tracker(self, agfs: Any, *, service_name: str | None = None):
+    def build_task_tracker(
+        self, agfs: Any, *, service_name: str | None = None, cache: CacheConfig | None = None
+    ):
         """Build the persistent TaskTracker from storage config."""
         from openviking.service.task_store import PersistentTaskStore, TaskWorkStore
         from openviking.service.task_tracker import TaskTracker
@@ -226,7 +255,15 @@ class StorageConfig(BaseModel):
             store = SQLiteTaskWorkStore(params=params, service_name=service_name)
         else:
             store = PersistentTaskStore(agfs)
-        return TaskTracker(store=store)
+        notifications = None
+        if self.task_notifications.provider == "redis":
+            from openviking.service.task_notifications import RedisTaskNotifications
+            from openviking_cli.utils.config.config_utils import DEFAULT_SERVICE_NAME
+
+            notifications = RedisTaskNotifications(
+                self.task_notifications.redis_params(cache), service_name or DEFAULT_SERVICE_NAME
+            )
+        return TaskTracker(store=store, notifications=notifications)
 
     def build_watch_store(self, *, service_name: str, viking_fs: Any):
         """Build the configured Watch store."""

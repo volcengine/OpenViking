@@ -1,0 +1,198 @@
+# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+# SPDX-License-Identifier: AGPL-3.0
+"""Best-effort Redis hints; Task/Work stores remain the source of truth."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+from typing import Any, Callable
+from uuid import uuid4
+
+from openviking.server.account_stores.redis_client import RedisClientHandle, create_redis_client
+from openviking.server.account_stores.redis_runtime import RedisRuntime, wait_redis_cleanup
+from openviking_cli.utils.logger import get_logger
+
+logger = get_logger(__name__)
+NotificationCallback = Callable[[str, str | None, str | None, bool], None]
+
+
+class RedisTaskNotifications:
+    """Own Pub/Sub connections on a private loop, usable by queue worker loops.
+
+    One service channel keeps subscription count bounded. Messages contain only
+    hashed identifiers and a hint kind, never results, errors or credentials.
+    Lost messages, failed publishes and reconnect gaps are covered by tracker
+    polling. Receiving a hint never republishes it.
+    """
+
+    def __init__(self, params: dict[str, Any], service_name: str) -> None:
+        self._params = dict(params)
+        self._channel = f"openviking:task-notifications:{self.token(service_name)}"
+        self._origin = uuid4().hex
+        self._runtime = RedisRuntime()
+        self._handle: RedisClientHandle | None = None
+        self._listener: asyncio.Task[None] | None = None
+        self._publisher: asyncio.Task[None] | None = None
+        self._pending: asyncio.Queue[str] | None = None
+        self._ready: asyncio.Event | None = None
+        self._callback: NotificationCallback | None = None
+        self._publish_retry_at = 0.0
+
+    @staticmethod
+    def token(value: str | None) -> str | None:
+        return None if value is None else hashlib.sha256(value.encode()).hexdigest()
+
+    async def start(self, callback: NotificationCallback) -> None:
+        async def start_on_loop():
+            if self._handle is not None:
+                return
+            # Validate configuration before acquiring a runtime lease.
+            handle = create_redis_client(
+                self._params,
+                socket_connect_timeout=0.2,
+                socket_timeout=0.2,
+                # This dedicated pool needs one subscription and one publisher,
+                # independently of the named cache's command concurrency limit.
+                max_connections=2,
+            )
+            await self._runtime.acquire()
+            self._handle = handle
+            self._callback = callback
+            self._ready = asyncio.Event()
+            self._pending = asyncio.Queue(maxsize=1024)
+            self._listener = asyncio.create_task(self._listen())
+            self._publisher = asyncio.create_task(self._publish_pending())
+            try:
+                # Confirm SUBSCRIBE before serving waits when Redis is healthy.
+                await asyncio.wait_for(self._ready.wait(), 0.25)
+            except asyncio.TimeoutError:
+                pass
+
+        try:
+            await self._runtime.run(start_on_loop)
+        except BaseException:
+            await wait_redis_cleanup(self.close())
+            raise
+
+    async def _listen(self) -> None:
+        assert self._handle is not None and self._ready is not None
+        handle = self._handle
+        retry = 0.1
+        unavailable = False
+        while True:
+            try:
+                async with handle.client.pubsub() as subscription:
+                    await subscription.subscribe(self._channel)
+                    while True:
+                        message = await subscription.get_message(
+                            ignore_subscribe_messages=False, timeout=0.1
+                        )
+                        if message is None:
+                            continue
+                        if message["type"] == "subscribe":
+                            self._ready.set()
+                            retry = 0.1
+                            unavailable = False
+                        elif message["type"] == "message":
+                            self._receive(message["data"])
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                self._ready.clear()
+                if not unavailable:
+                    logger.warning("Task Redis notifications unavailable; polling remains active")
+                    unavailable = True
+                await asyncio.sleep(retry)
+                retry = min(1.0, retry * 2)
+
+    def _receive(self, data: Any) -> None:
+        try:
+            if not isinstance(data, (str, bytes)) or len(data) > 1024:
+                return
+            message = json.loads(data)
+            if not isinstance(message, dict) or message.get("origin") == self._origin:
+                return
+            if message.get("kind") not in ("task", "work"):
+                return
+            task, account, user = (message.get(key) for key in ("task", "account", "user"))
+            if not isinstance(task, str) or len(task) != 64:
+                return
+            if any(
+                value is not None and (not isinstance(value, str) or len(value) != 64)
+                for value in (account, user)
+            ):
+                return
+            if self._callback is not None:
+                self._callback(task, account, user, message["kind"] == "work")
+        except (ValueError, TypeError):
+            return
+
+    async def publish(self, task_id, account_id, user_id, *, work: bool = False) -> None:
+        async def enqueue_on_loop():
+            if self._pending is None:
+                return
+            message = json.dumps(
+                {
+                    "origin": self._origin,
+                    "kind": "work" if work else "task",
+                    "task": self.token(task_id),
+                    "account": self.token(account_id),
+                    "user": self.token(user_id),
+                }
+            )
+            try:
+                self._pending.put_nowait(message)
+            except asyncio.QueueFull:
+                # Dropped hints are covered by polling; never add Redis network
+                # latency to writes or accumulate an unbounded queue.
+                pass
+
+        try:
+            await self._runtime.run(enqueue_on_loop)
+        except Exception:
+            logger.warning("Task notification could not be queued; polling remains active")
+
+    async def _publish_pending(self) -> None:
+        assert self._pending is not None and self._handle is not None
+        handle, pending = self._handle, self._pending
+        while True:
+            message = await pending.get()
+            try:
+                loop = asyncio.get_running_loop()
+                if loop.time() < self._publish_retry_at:
+                    continue
+                await asyncio.wait_for(handle.client.publish(self._channel, message), 0.2)
+            except Exception:
+                # A committed mutation must not become a failed API operation
+                # just because its optional wakeup transport is unavailable.
+                self._publish_retry_at = loop.time() + 1.0
+            finally:
+                pending.task_done()
+
+    async def close(self) -> None:
+        async def close_on_loop():
+            if self._handle is None:
+                return
+            handle, self._handle = self._handle, None
+            pending, self._pending = self._pending, None
+            try:
+                if pending is not None:
+                    try:
+                        await asyncio.wait_for(pending.join(), 0.25)
+                    except asyncio.TimeoutError:
+                        pass
+                tasks = [task for task in (self._listener, self._publisher) if task is not None]
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                await handle.close()
+            finally:
+                self._listener = None
+                self._publisher = None
+                self._pending = None
+                self._callback = None
+                await self._runtime.release()
+
+        await wait_redis_cleanup(self._runtime.run(close_on_loop))
