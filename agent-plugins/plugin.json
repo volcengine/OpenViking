@@ -9,7 +9,7 @@
   },
   "homepage": "https://github.com/volcengine/OpenViking",
   "repository": "https://github.com/volcengine/OpenViking",
-  "license": "AGPL-3.0",
+  "license": "Apache-2.0",
   "keywords": [
     "memory",
     "long-term-memory",
