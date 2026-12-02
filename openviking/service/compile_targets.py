@@ -322,6 +322,9 @@ class CompileStore(Protocol):
     ) -> bool:
         """Delete a run only if expected fields match."""
 
+    async def delete_config(self, account_id: str, owner_user_id: Optional[str] = None) -> None:
+        """Delete one owner's configurations and runs, or all in an account."""
+
 
 class CompileStateStore:
     """Persist creator-scoped names and run records under AGFS path locks."""
@@ -453,6 +456,19 @@ class CompileStateStore:
             if run is None or any(run.get(k) != v for k, v in expected.items()):
                 return False
             return await self._delete_file(path, lease)
+
+    async def delete_config(self, account_id: str, owner_user_id: Optional[str] = None) -> None:
+        """Delete one owner's configs and runs, or all configs in an account."""
+        root = self.root(account_id, owner_user_id)
+        try:
+            await self._agfs.rm(root, recursive=True, auto_pathlock=False)
+        except (AGFSNotFoundError, FileNotFoundError):
+            return
+        try:
+            await self._agfs.stat(root)
+        except (AGFSNotFoundError, FileNotFoundError):
+            return
+        raise RuntimeError("Compile state directory still exists after deletion")
 
     @staticmethod
     def root(account_id: str, owner_user_id: Optional[str] = None) -> str:
@@ -839,6 +855,10 @@ class CompileLifecycle:
     ) -> None:
         if isinstance(self._store, CompileStateStore):
             # Hold the legacy state.json lease through preparation and publication.
+            if self.creation_guard is not None and await self.creation_guard(
+                account_id, owner_user_id
+            ):
+                raise FailedPreconditionError("Compile configuration owner is unavailable")
             await self._store.create(
                 account_id,
                 owner_user_id,

@@ -1528,7 +1528,9 @@ Compile configurations and their run history; Task/Work storage is configured se
 The file provider retains the original configuration and Run paths. Named
 executions persist their snapshots and outcomes in the selected Compile store;
 one-off executions retain private recovery checkpoints in Task. Switching
-providers does not migrate existing configurations or runs.
+providers does not migrate existing configurations or runs. Deleting a user or
+account removes that identity's Compile configurations and run history from
+every provider.
 
 | `provider` | Setup |
 |------------|-------|
