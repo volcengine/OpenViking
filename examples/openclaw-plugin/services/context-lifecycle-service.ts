@@ -12,6 +12,7 @@ import {
 } from "../routing/identity-routing.js";
 import { extractNewTurnMessages } from "../text-utils.js";
 import { estimateAgentMessageTokens, estimateTextTokens } from "../token-estimator.js";
+import { estimateContextTokens, fitContextBlocks } from "../shared/context-budget.mjs";
 import {
   convertToAgentMessages,
   mergeConsecutiveAssistants,
@@ -486,6 +487,7 @@ async function recallForAssemble(
   client: OpenVikingClient,
   routing: ReturnType<typeof resolveAssembleRouting>,
   dedupTurns?: number,
+  availableTokens?: number,
 ) {
   const { sessionId, sessionKey, cfg, queryConfigStore, logger, traceRecorder } = params;
   const { ovSessionId, agentId, actorPeerId } = routing;
@@ -511,11 +513,13 @@ async function recallForAssemble(
     queryTruncated: recallQuery.truncated,
     rawUserTextPreview: recallQuery.query,
     dedupTurns,
+    availableTokens,
   });
 }
 
 export type PromptHookRecallParams = RecallParams & {
   prompt: string;
+  availableTokens?: number;
   getClient: () => Promise<OpenVikingClient>;
 };
 
@@ -524,7 +528,8 @@ export type PromptHookRecallParams = RecallParams & {
 export async function recallForPromptHook(params: PromptHookRecallParams): Promise<string> {
   const query = prepareRecallQuery(params.prompt);
   if (query.query.length < 5) return "";
-  const recall = await recallForAssemble(params, query, await params.getClient(), resolveAssembleRouting(params));
+  if (params.availableTokens !== undefined && params.availableTokens < 64) return "";
+  const recall = await recallForAssemble(params, query, await params.getClient(), resolveAssembleRouting(params), undefined, params.availableTokens);
   return recall.block ?? "";
 }
 
@@ -542,21 +547,21 @@ export async function assembleOpenVikingSession(
   try {
     const routing = resolveAssembleRouting(params);
     const client = await params.getClient();
-    const [profileBlock, recallBlock] = await Promise.all([
-      readProfileBlock(
-        client,
-        routing.actorPeerId,
-        Math.min(params.cfg.autoRecallTimeoutMs ?? PROFILE_READ_TIMEOUT_MS, PROFILE_READ_TIMEOUT_MS),
-        params.logger,
-      ),
-      // System additions are transient; the next turn must be able to recall the same URI.
-      query.query.length < 5 ? "" : recallForAssemble(params, query, client, routing, 0)
-        .then((recall) => recall.block)
-        .catch((err) => {
-          params.logger.warn?.(`openviking: auto-recall failed: ${String(err)}`);
-          return "";
-        }),
-    ]);
+    const availableTokens = Math.max(0, params.tokenBudget - assembled.estimatedTokens - estimateContextTokens(params.prompt ?? ""));
+    const profileBlock = fitContextBlocks([await readProfileBlock(
+      client,
+      routing.actorPeerId,
+      Math.min(params.cfg.autoRecallTimeoutMs ?? PROFILE_READ_TIMEOUT_MS, PROFILE_READ_TIMEOUT_MS),
+      params.logger,
+    )], availableTokens)[0];
+    const recallBudget = Math.max(0, availableTokens - estimateContextTokens(profileBlock ? profileBlock + "\n\n" : ""));
+    // System additions are transient; the next turn must be able to recall the same URI.
+    const recallBlock = query.query.length < 5 ? "" : await recallForAssemble(params, query, client, routing, 0, recallBudget)
+      .then((recall) => recall.block)
+      .catch((err) => {
+        params.logger.warn?.(`openviking: auto-recall failed: ${String(err)}`);
+        return "";
+      });
     const baseTokens = estimateTextTokens(assembled.systemPromptAddition ?? "");
     for (const blocks of [[profileBlock, recallBlock], [profileBlock], [recallBlock]]) {
       if (!blocks.some(Boolean)) continue;

@@ -326,7 +326,8 @@ describe("context-engine assemble()", () => {
       mockProfile(client);
       const profileOnly = await engine.assemble({ sessionId: "session", messages: [], prompt });
       mockRecall(client, "long recalled memory ".repeat(200));
-      const tight = await engine.assemble({ sessionId: "session", messages: [], prompt, tokenBudget: profileOnly.estimatedTokens });
+      const budget = profileOnly.estimatedTokens + Math.ceil(prompt.length / 4) + 1;
+      const tight = await engine.assemble({ sessionId: "session", messages: [], prompt, tokenBudget: budget });
       expect(tight.systemPromptAddition).toBe(profileOnly.systemPromptAddition);
       const tighter = await engine.assemble({ sessionId: "session", messages: [], prompt, tokenBudget: profileOnly.estimatedTokens - 1 });
       expect(tighter.systemPromptAddition).toBeUndefined();
@@ -338,7 +339,7 @@ describe("context-engine assemble()", () => {
       mockRecall(client);
       const recallOnly = await engine.assemble({ sessionId: "session", messages: [], prompt });
       mockProfile(client, { [userProfileUri]: "画像".repeat(3950) });
-      const result = await engine.assemble({ sessionId: "session", messages: [], prompt, tokenBudget: recallOnly.estimatedTokens });
+      const result = await engine.assemble({ sessionId: "session", messages: [], prompt, tokenBudget: 128 });
       expect(result.systemPromptAddition).toBe(recallOnly.systemPromptAddition);
       expect(result.systemPromptAddition).not.toContain("<user-profile");
     });

@@ -1,5 +1,8 @@
 # OpenViking Context Extension for Pi Coding Agent
 
+Opening context, automatic recall and ledger replay use request-local context
+headroom. See [dynamic memory budgets](../memory-plugin-shared/dynamic-context-budget.md) for model limits and final provider-view checks.
+
 > **Working memory is now opt-in.** Update installed plugins separately from the OV server, then restart the host. Existing explicit settings still take precedence. See the [default-off upgrade guide](../../docs/en/guides/working-memory-default-off.md) for native history, re-enabling WM, and old-conversation handoffs.
 
 OpenViking context for [pi](https://github.com/earendil-works/pi) sessions: automatic recall of memories and skills, session capture and commit, and optional context takeover, powered by [OpenViking](https://github.com/volcengine/OpenViking). Recall happens automatically before every prompt, capture happens after every turn, and, when takeover is turned on (it is off by default), OpenViking can own long-term context by replacing committed history with an archive overview in pi's `context` hook.

@@ -4,6 +4,8 @@ import { createOpencodeHost } from "../host.mjs"
 import { loadConfig, resolveDataDir } from "./config.mjs"
 import { createOpenVikingV2McpConfig, openVikingSkillsDir } from "./mcp-config.mjs"
 import { createRepoContext } from "./repo-context.mjs"
+import { resolveV2MemoryBudget } from "./context-budget.mjs"
+import { estimateContextTokens, fitContextBlocks } from "./shared/context-budget.mjs"
 import { runStage, toolCall } from "./shared/flow/index.mjs"
 import { initLogger, log } from "./utils.mjs"
 
@@ -125,11 +127,9 @@ export async function startV2Plugin(ctx, { pluginRoot }) {
     await ctx.session.hook("prompt", async (event) => {
       try {
         if (!event?.sessionID || !event?.messageID) return
-        const payload = await payloadFor(event.sessionID, { messageID: event.messageID, prompt: event.prompt?.text })
-        const { context } = await runStage(host, "prompt", payload, { cfg: config })
-        if (!context) return
         event.metadata = event.metadata && typeof event.metadata === "object" ? event.metadata : {}
-        event.metadata[METADATA_KEY] = { context: [context] }
+        // Capacity and selected model are only known in the provider context hook.
+        event.metadata[METADATA_KEY] = { query: event.prompt?.text || "", messageID: event.messageID }
       } catch (error) {
         logHookError("session.prompt", error)
       }
@@ -137,7 +137,23 @@ export async function startV2Plugin(ctx, { pluginRoot }) {
 
     await ctx.session.hook("context", async (event) => {
       try {
-        injectV2Context(event, repoContext)
+        // Rebuild only plugin-owned parts when retries change the selected model.
+        for (const message of event.messages ?? []) {
+          if (Array.isArray(message.content)) message.content = message.content.filter(part => part?.metadata?.[METADATA_KEY] !== true)
+        }
+        const repoPrompt = repoContext.getRepoSystemPrompt()
+        if (repoPrompt) pushSystem(event, repoPrompt)
+        let availableTokens = await resolveV2MemoryBudget(ctx, event)
+        const latest = (event.messages ?? []).findLast(message => message?.role === "user" && message?.metadata?.[METADATA_KEY])
+        const metadata = latest?.metadata?.[METADATA_KEY]
+        if (metadata?.query) {
+          const { context } = await runStage(host, "prompt", await payloadFor(event.sessionID, {
+            prompt: metadata.query, messageID: metadata.messageID, availableTokens,
+          }), { cfg: config })
+          // Provider-view metadata only: preserve the stored query and frozen context.
+          latest.metadata = { ...latest.metadata, [METADATA_KEY]: { ...metadata, context: context ? [context] : metadata.context ?? [] } }
+        }
+        injectV2Context(event, repoContext, availableTokens)
       } catch (error) {
         logHookError("session.context", error)
       }
@@ -257,19 +273,24 @@ export function keepNewestStartContext(partLists) {
   }
 }
 
-export function injectV2Context(event, repoContext) {
+export function injectV2Context(event, repoContext, availableTokens) {
   const repoPrompt = repoContext.getRepoSystemPrompt()
   if (repoPrompt) pushSystem(event, repoPrompt)
   if (!Array.isArray(event?.messages)) return
 
+  let remaining = availableTokens
   for (const message of event.messages) {
     const blocks = message?.metadata?.[METADATA_KEY]?.context
     if (message?.role !== "user" || !Array.isArray(blocks) || blocks.length === 0) continue
     if (!Array.isArray(message.content)) message.content = []
     if (message.content.some((part) => part?.metadata?.[METADATA_KEY] === true)) continue
+    const overhead = estimateContextTokens({ type: "text", text: "", metadata: { [METADATA_KEY]: true } }) + 1
+    const text = fitContextBlocks(blocks, remaining === undefined ? undefined : Math.max(0, remaining - overhead)).filter(Boolean).join("\n\n")
+    if (!text) continue
+    if (remaining !== undefined) remaining = Math.max(0, remaining - estimateContextTokens(text + "\n\n") - overhead)
     message.content.unshift({
       type: "text",
-      text: blocks.filter((block) => typeof block === "string" && block).join("\n\n"),
+      text,
       metadata: { [METADATA_KEY]: true },
     })
   }

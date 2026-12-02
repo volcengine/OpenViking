@@ -49,6 +49,7 @@ test("read keeps the Windows-safe session id and marks subagents and busy agents
     sessionId: "im:a",
     session: deriveDshSessionId("im:a"),
     cwd: "/w",
+    availableTokens: undefined,
     child: undefined,
     prompt: undefined,
     resumed: "resume",

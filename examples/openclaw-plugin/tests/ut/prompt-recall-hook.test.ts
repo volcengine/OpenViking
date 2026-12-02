@@ -72,6 +72,24 @@ describe("prompt recall hook grant", () => {
 });
 
 describe("before_prompt_build auto-recall", () => {
+  it("passes remaining headroom and rechecks cached recall after model fallback", async () => {
+    const { handler, recall } = registerHook();
+    const event = { currentUserMessage: prompt, currentUserMessageId: "budget-turn", messages: [] };
+    expect(await handler(event, { sessionId: "s1", contextTokenBudget: 1000 })).toBeDefined();
+    expect(recall.mock.calls[0][0].availableTokens).toBeLessThan(900);
+    expect(await handler(event, { sessionId: "s1", contextTokenBudget: 1 })).toBeUndefined();
+    expect(recall).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips a prompt-hook search below the server minimum", async () => {
+    const client = makeClient();
+    await recallForPromptHook({
+      cfg, logger: makeLogger(), getClient: async () => client as never,
+      resolveAgentId: () => "main", sessionId: "s1", prompt, availableTokens: 63,
+    });
+    expect(client.searchContext).not.toHaveBeenCalled();
+  });
+
   it("bounds the hook by the configured recall timeout instead of the host default", () => {
     const on = vi.fn();
     registerOpenVikingPromptRecallHook({

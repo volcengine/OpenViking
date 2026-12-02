@@ -19,6 +19,7 @@ import { OVClient } from "./client.js";
 import piHost, { ovSessionIdFor } from "./host.mjs";
 import { RecallManager } from "./recall.js";
 import { RecallLedger } from "./lib/recall-ledger.mjs";
+import { estimateContextTokens, fitContextBlocks, limitTaggedContext, remainingContextTokens } from "./shared/context-budget.mjs";
 import { isBypassed } from "./shared/session-model.mjs";
 import { guardVikingUriToolCall, noticeVikingUriToolResult } from "./lib/uri-guard-adapter.mjs";
 import { createMcpBridge, DEFAULT_HANDSHAKE_BUDGET_MS } from "./lib/mcp-bridge.mjs";
@@ -322,7 +323,15 @@ export default async function (pi: ExtensionAPI) {
     if (toolNames.length) {
       parts.push(`OpenViking tools (use these for viking:// URIs): ${toolNames.join(", ")}.`);
     }
-    const additions = parts.join("\n\n");
+    const usage = ctx.getContextUsage?.();
+    const available = remainingContextTokens({
+      contextWindow: usage?.contextWindow ?? ctx.model?.contextWindow,
+      usedTokens: Math.max(usage?.tokens ?? 0, estimateContextTokens(
+        branchOf(ctx).filter(entry => entry.type === "message").map(entry => entry.message),
+      ) + estimateContextTokens("prompt" in event ? event.prompt : "") + estimateContextTokens(event.systemPrompt)),
+      outputTokens: ctx.model?.maxTokens,
+    });
+    const additions = fitContextBlocks(parts, available).filter(Boolean).join("\n\n");
     if (!additions) return;
 
     return {
@@ -340,13 +349,19 @@ export default async function (pi: ExtensionAPI) {
   // --- context ---
   pi.on("context", async (event, ctx) => {
     if (!started || bypassed) return;
+    const usage = ctx.getContextUsage?.();
+    const availableTokens = remainingContextTokens({
+      contextWindow: usage?.contextWindow ?? ctx.model?.contextWindow,
+      usedTokens: Math.max(usage?.tokens ?? 0, estimateContextTokens(event.messages) + estimateContextTokens(ctx.getSystemPrompt?.())),
+      outputTokens: ctx.model?.maxTokens,
+    });
 
     // Recall stays synchronous with the provider request so the current prompt
     // still receives current-query memory; later requests of the run reuse it.
     if (pendingPrompt !== null) {
       const prompt = pendingPrompt;
       pendingPrompt = null;
-      const output = await run(ctx, "context", { prompt });
+      const output = await run(ctx, "context", { prompt, availableTokens });
       recall.setBlock(output.context || null);
     }
 
@@ -378,6 +393,7 @@ export default async function (pi: ExtensionAPI) {
     const messages = recall.injectRecall(
       afterTakeover,
       (message) => messageIds.get(message) ?? null,
+      availableTokens,
     );
     // A compaction inside a run keeps that run's system prompt, so the rest of
     // the run gets the session-history note right after the summary.
@@ -387,6 +403,16 @@ export default async function (pi: ExtensionAPI) {
       messages.splice(at, 0, { role: "user", content: [{ type: "text", text: note }], timestamp: Date.now() });
     }
     return { messages };
+  });
+
+  // New hosts expose the final provider view, including system and tools.
+  // Old hosts still gate recall and ledger replay in the context hook above.
+  pi.on("context_with_system", async (event, ctx) => {
+    if (!started || bypassed) return;
+    return { messages: limitTaggedContext(event.messages, {
+      contextWindow: ctx.model?.contextWindow,
+      outputTokens: ctx.model?.maxTokens,
+    }) };
   });
 
   // --- tool_call ---

@@ -1,5 +1,9 @@
 # OpenViking OpenCode Plugin
 
+Automatic recall runs in the provider context hook, where the selected model
+is known. Current and historical injections share its remaining capacity.
+See [dynamic memory budgets](../memory-plugin-shared/dynamic-context-budget.md).
+
 > **Working memory is now opt-in.** Update installed plugins separately from the OV server, then restart the host. Existing explicit settings still take precedence. See the [default-off upgrade guide](../../docs/en/guides/working-memory-default-off.md) for native history, re-enabling WM, and old-conversation handoffs.
 
 A unified OpenCode plugin for OpenViking repository retrieval and persistent context. It runs the same capture, recall and commit flow as the other OpenViking plugins, in-process through OpenCode's plugin hooks, and registers OpenViking's standard stdio MCP proxy for model tools. Agents do not need to run `ov` shell commands.

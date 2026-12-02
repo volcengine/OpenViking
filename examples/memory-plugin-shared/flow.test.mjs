@@ -31,6 +31,8 @@ const host = {
   read: (event, payload) => ({
     sessionId: payload.session_id,
     prompt: payload.prompt,
+    availableTokens: payload.availableTokens,
+    replayContext: payload.replayContext,
     transcript: payload.transcript_path,
     resumed: payload.source === "resume" ? "resume" : "",
   }),
@@ -469,6 +471,21 @@ test("capture off, the plugin off and a bypassed session send nothing", async (t
       }, { env });
     });
   }
+});
+
+test("provider retries reuse context and respect changed headroom", async (t) => {
+  const recall = { rendered: "what OpenViking remembers", entries: [], stats: {} };
+  await withFlow(t, { "/search/search": recall, "/search/recall": recall }, async ({ run, calls }) => {
+    const extra = { prompt: "how did we set up the build?", replayContext: true };
+    assert.deepEqual(await run("prompt", { ...extra, availableTokens: 0 }), {});
+    const first = await run("prompt", { ...extra, availableTokens: 500 });
+    assert.match(first.context, /what OpenViking remembers/);
+    const count = calls("/search/recall").length + calls("/search/search").length;
+    assert.ok(count > 0);
+    assert.deepEqual(await run("prompt", extra), first);
+    assert.deepEqual(await run("prompt", { ...extra, availableTokens: 0 }), {});
+    assert.equal(calls("/search/recall").length + calls("/search/search").length, count);
+  });
 });
 
 test("a prompt is recalled once, and a short or filtered one is not searched", async (t) => {

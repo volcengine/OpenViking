@@ -13,6 +13,7 @@ import {
   resolveAgentCwd,
 } from "../agent-hook-runtime.mjs";
 import { isCaptureEnabled } from "../capture-utils.mjs";
+import { fitContextBlocks, tokenCount } from "../context-budget.mjs";
 import { isBypassed } from "../session-model.mjs";
 import { capture } from "./capture.mjs";
 import { deliverPointer } from "./pointer.mjs";
@@ -101,6 +102,7 @@ export async function runStage(host, event, payload = {}, { detached = false, cf
     event,
     stage,
     read,
+    availableTokens: tokenCount(read.availableTokens),
     payload,
     cfg,
     cwd,
@@ -137,6 +139,7 @@ export async function runStage(host, event, payload = {}, { detached = false, cf
   } else output = await capture(ctx);
 
   if (output.context && host.present) output = { ...output, context: host.present(ctx, output.context) };
+  if (output.context) output = { ...output, context: fitContextBlocks([output.context], ctx.availableTokens)[0] };
   if (host.observe) {
     if (output.context) ctx.outcome.context = output.context;
     await Promise.resolve(host.observe(ctx, ctx.outcome)).catch((error) => logError("observe", error));

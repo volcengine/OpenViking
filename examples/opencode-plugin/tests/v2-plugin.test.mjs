@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { injectV2Context, startV2Plugin } from "../lib/v2-plugin.mjs"
+import { resolveV2MemoryBudget } from "../lib/context-budget.mjs"
 import { readRequestBody, scrubOpenVikingEnv, withMockOpenViking, writeJson } from "../../memory-plugin-shared/testing/support.mjs"
 
 const pluginRoot = fileURLToPath(new URL("..", import.meta.url))
@@ -70,6 +71,20 @@ function contextFixture({ messages = [], events = [] } = {}) {
 
 const unreachable = "http://127.0.0.1:9"
 
+test("v2 budgets the resolved model, system, tools and historical injections", async () => {
+  const ctx = { model: { list: async () => ({ data: [{ providerID: "p", id: "small", limit: { context: 1000, input: 600, output: 100 } }] }) } }
+  const event = { model: { providerID: "p", modelID: "small" }, system: [], messages: [], tools: [] }
+  const budget = await resolveV2MemoryBudget(ctx, event)
+  assert.ok(budget > 500 && budget <= 600)
+  assert.equal(await resolveV2MemoryBudget({}, event), undefined)
+  const metadata = { openviking: { context: ["old memory", "oversized ".repeat(100)] } }
+  const messages = [{ role: "user", content: [{ type: "text", text: "question" }], metadata }]
+  injectV2Context({ messages }, { getRepoSystemPrompt: () => "" }, 40)
+  assert.match(messages[0].content[0].text, /old memory/)
+  assert.doesNotMatch(messages[0].content[0].text, /oversized/)
+  assert.equal(metadata.openviking.context.length, 2)
+});
+
 test("startV2Plugin registers the MCP server, the bundled skills and the v2 hooks", async () => {
   await withPluginEnv(unreachable, async () => {
     const { ctx, hooks, registered, skillSources } = contextFixture()
@@ -83,6 +98,48 @@ test("startV2Plugin registers the MCP server, the bundled skills and the v2 hook
     assert.equal(registered[0][1].codemode, false)
     assert.deepEqual(Object.keys(hooks).sort(), ["compaction", "context", "execute.after", "execute.before", "prompt"])
     await cleanup()
+  })
+})
+
+test("v2 defers recall until the model is resolved and rechecks retries without mutating stored metadata", async () => {
+  let searches = 0
+  await withMockOpenViking(async (req, res) => {
+    if (req.url.includes("/search/")) {
+      searches++
+      await readRequestBody(req)
+      writeJson(res, { status: "ok", result: { rendered: "remember the build command", entries: [], stats: {} } })
+    } else writeJson(res, { status: "ok", result: {} })
+  }, async url => {
+    await withPluginEnv(url, async () => {
+      const { ctx, hooks } = contextFixture()
+      ctx.model = { list: async () => ({ data: [
+        { providerID: "p", id: "large", limit: { context: 5000, output: 100 } },
+        { providerID: "p", id: "small", limit: { context: 1, output: 0 } },
+      ] }) }
+      const cleanup = await startV2Plugin(ctx, { pluginRoot })
+      const prompt = { sessionID: "s1", messageID: "m1", prompt: { text: "how do we build the project?" } }
+      await hooks.prompt(prompt)
+      assert.equal(searches, 0)
+      const stored = structuredClone(prompt.metadata)
+      const event = { sessionID: "s1", model: { providerID: "p", modelID: "large" }, system: [], messages: [
+        { role: "user", content: [{ type: "text", text: prompt.prompt.text }], metadata: prompt.metadata },
+      ] }
+      await hooks.context(event)
+      assert.ok(searches > 0)
+      assert.match(event.messages[0].content[0].text, /remember the build command/)
+      assert.deepEqual(prompt.metadata, stored)
+      const count = searches
+      event.model.modelID = "small"
+      await hooks.context(event)
+      assert.equal(event.messages[0].content.length, 1)
+      assert.equal(event.messages[0].content[0].text, prompt.prompt.text)
+      assert.equal(searches, count)
+      event.model.modelID = "large"
+      await hooks.context(event)
+      assert.match(event.messages[0].content[0].text, /remember the build command/)
+      assert.equal(searches, count)
+      await cleanup()
+    })
   })
 })
 

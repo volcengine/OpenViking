@@ -1,4 +1,5 @@
 import { RecallLedger, ledgerKey } from "./lib/recall-ledger.mjs";
+import { estimateContextTokens, fitContextBlocks } from "./shared/context-budget.mjs";
 
 /**
  * Where recalled context goes in pi's request. What to recall is the flow's
@@ -36,6 +37,7 @@ export class RecallManager {
   injectRecall(
     messages: any[],
     messageIdFor: (message: any) => string | null = () => null,
+    availableTokens?: number,
   ): any[] {
     const ledger = this.ledger?.isOpen ? this.ledger : null;
     if (!this.block && !ledger) return messages;
@@ -49,6 +51,12 @@ export class RecallManager {
       }
     }
     if (lastUserIndex === -1) return messages;
+    let remaining = availableTokens;
+    const fit = (block: string | null) => {
+      const fitted = fitContextBlocks([block ?? ""], remaining)[0];
+      if (remaining !== undefined && fitted) remaining = Math.max(0, remaining - estimateContextTokens(fitted + "\n\n"));
+      return fitted;
+    };
 
     for (let i = 0; i <= lastUserIndex; i++) {
       const msg = messages[i];
@@ -67,7 +75,7 @@ export class RecallManager {
       }
 
       if (isNewest) {
-        const block = this.block;
+        const block = fit(this.block);
         if (block) {
           prependBlock(msg, block);
           // Key by the ORIGINAL content: that is what the next turn's deep
@@ -75,7 +83,7 @@ export class RecallManager {
           if (key) ledger?.record(key, block);
         }
       } else if (ledger && key) {
-        const block = ledger.get(key);
+        const block = fit(ledger.get(key));
         if (block) prependBlock(msg, block);
       }
     }

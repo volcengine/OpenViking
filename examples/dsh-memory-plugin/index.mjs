@@ -1,4 +1,5 @@
 import { resolveConfig } from "./config.mjs";
+import { fitPluginMessages, stepMemoryBudget } from "./budget.mjs";
 import { promptText } from "./decode.mjs";
 import host from "./host.mjs";
 import { fillHistorySession, mountOpenVikingMcp } from "./mcp.mjs";
@@ -57,9 +58,10 @@ export function apply(ctx, input = {}) {
     open.set(agent.session.id, agent.session);
     agent.ctx.effect(() => () => end(agent.session), "openvikingMemory.endSession()");
     await untilAborted((async () => {
-      const output = await run("agent/created", agent.session, { resumed: source, idle: agent.status === "idle" });
+      const availableTokens = await stepMemoryBudget(ctx, agent, [], undefined, signal);
+      const output = await run("agent/created", agent.session, { resumed: source, idle: agent.status === "idle", availableTokens });
       const message = host.emit("agent/created", output);
-      if (message && !signal?.aborted && agent.status === "idle") agent.inject(message);
+      if (fitPluginMessages([message], availableTokens).length && !signal?.aborted && agent.status === "idle") agent.inject(message);
     })(), signal);
     return undefined;
   });
@@ -71,11 +73,13 @@ export function apply(ctx, input = {}) {
     if (unsupported || decision.kind !== "enter" || signal.aborted) return decision;
     const prompt = promptText(decision.messages);
     if (!prompt) return decision;
-    const output = await run("agent/pre-step", agent.session, { prompt, agent, signal });
+    const availableTokens = await stepMemoryBudget(ctx, agent, decision.messages, undefined, signal);
+    const output = await run("agent/pre-step", agent.session, { prompt, agent, signal, availableTokens });
     const message = host.emit("agent/pre-step", output);
     // Keep the rest of the decision: goal-round-driver marks its entries with
     // `startsRequestSeries`, and rebuilding the object would drop that flag.
-    return message && !signal.aborted ? { ...decision, messages: [...decision.messages, message] } : decision;
+    return fitPluginMessages([message], availableTokens).length && !signal.aborted
+      ? { ...decision, messages: [...decision.messages, message] } : decision;
   }, { prepend: true });
 
   ctx.on("session/event", (session, event) => {
