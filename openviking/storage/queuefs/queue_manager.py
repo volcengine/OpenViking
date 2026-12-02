@@ -140,7 +140,7 @@ class QueueManager:
         self._queue_stop_events: Dict[str, threading.Event] = {}
         self._embedding_worker_stopped = threading.Event()
         self._poll_interval = 0.2
-        self.semantic_processor: Optional["SemanticProcessor"] = None
+        self.semantic_processor: Optional[SemanticProcessor] = None
         self._vlm_resolver: Optional["VLMResolver"] = None
         self._runtime_config_manager: Any = None
         # Import at composition time to avoid a service <-> queue package cycle.
