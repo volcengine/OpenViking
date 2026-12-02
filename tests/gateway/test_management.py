@@ -6,6 +6,7 @@ import json
 import httpx
 import pytest
 from aiohttp import web
+from test_costs import row
 
 from openviking_gateway.app import create_app, health_loop, seed_defaults
 from openviking_gateway.config import StandaloneGatewayConfig
@@ -963,6 +964,8 @@ async def test_vlm_reimport_refreshes_source_fields_and_keeps_edits(running_gate
         "priority": 5,
         "aliases": {"a": "b"},
         "failover": True,
+        "prices": {"model-a": {"input": 2, "output": 8}},
+        "currency": "USD",
     }
     await app.state.management.save("tenant", "upstreams", "vlm-main", edited)
     candidate.update(api_key="second", base_url="https://model.example/v2", models=["model-b"])
@@ -972,6 +975,7 @@ async def test_vlm_reimport_refreshes_source_fields_and_keeps_edits(running_gate
     assert value["name"] == "renamed" and value["enabled"] is False and value["priority"] == 5
     assert value["models"] == ["model-a"] and value["aliases"] == {"a": "b"}
     assert value["failover"] is True
+    assert value["prices"]["model-a"]["input"] == 2 and value["currency"] == "USD"
 
 
 async def test_seed_defaults_is_idempotent(running_gateway):
@@ -1087,3 +1091,96 @@ async def test_upstream_test_fills_url_key_and_reaches_exact_endpoints(running_g
     assert sent_headers["x-test-header"] == "stored-value"
     assert sent_headers["content-type"] == "application/vnd.test+json"
     assert "tools" not in json.loads(captured[-1][1])
+
+
+async def test_costs_follow_current_prices_and_user_log_visibility(running_gateway):
+    app, client, admin, _, _, _ = running_gateway
+    original = await app.state.management.get("tenant", "upstreams", "chat")
+    for user in ("alice", "bob"):
+        await app.state.management.log(
+            "tenant",
+            row(
+                upstream_id="chat",
+                upstream_calls=[
+                    {
+                        "upstream_id": "chat",
+                        "kind": "model",
+                        "model": "model",
+                        "auth_mode": "api_key",
+                        "usage": {"prompt_tokens": 1000, "completion_tokens": 100},
+                    }
+                ],
+            ),
+            user_id=user,
+        )
+    assert "estimated_cost" not in (await client.get(P + "/logs", headers=admin)).json()[0]
+    assert (await client.get(P + "/overview", headers=admin)).json()["cost"] is None
+
+    async def price(value):
+        prices = {"model": {"input": value, "output": 8}}
+        await app.state.management.save(
+            "tenant", "upstreams", "chat", {**original, "prices": prices, "currency": "USD"}
+        )
+
+    await price(2)
+    headers = {"X-API-Key": "user-key"}
+    [visible] = (await client.get(P + "/logs", headers=headers)).json()
+    assert visible["estimated_cost"]["totals"] == [{"currency": "USD", "amount": 0.0028}]
+    overview = (await client.get(P + "/overview?today_start=900", headers=headers)).json()
+    assert overview["cost"]["scope"] == "recent"
+    assert overview["cost"]["request_count"] == 1
+    assert overview["cost"]["totals"][0]["amount"] == 0.0028
+    assert overview["cost"]["usage_reported"] == overview["cost"]["usage_eligible"] == 1
+    overview = (await client.get(P + "/overview?today_start=1000", headers=headers)).json()
+    assert overview["cost"]["scope"] == "today"
+    await price(4)
+    [visible] = (await client.get(P + "/logs", headers=headers)).json()
+    assert visible["estimated_cost"]["totals"] == [{"currency": "USD", "amount": 0.0048}]
+    app.state.config.request_log_limit = 1
+    overview = (await client.get(P + "/overview", headers=admin)).json()
+    assert (overview["sample_limit"], overview["requests"]) == (1, 1)
+    assert len((await client.get(P + "/logs", headers=admin)).json()) == 2
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"prices": {"model": {"input": -1, "output": 1}}},
+        {"prices": {"model": {"input": float("nan"), "output": 1}}},
+        {"prices": {"model": {"input": float("inf"), "output": 1}}},
+        {"prices": {"model": {"input": 1, "output": 2, "unknown": 3}}},
+        {"prices": {"model": {"input": 1}}},
+        {"prices": {" ": {"input": 1, "output": 2}}},
+        {"currency": "x" * 17},
+    ],
+)
+async def test_price_validation_rejects_invalid_values(running_gateway, extra):
+    _, client, admin, _, _, _ = running_gateway
+    value = {"name": "priced", "protocol": "chat", "base_url": "https://model.example/v1", **extra}
+    response = await client.put(
+        P + "/upstreams/priced",
+        headers={**admin, "Content-Type": "application/json"},
+        content=json.dumps(value),
+    )
+    assert response.status_code == 422, response.text
+
+
+async def test_costs_fall_back_to_default_upstreams_only_without_stored_ones(running_gateway):
+    from openviking_gateway.models import Upstream
+
+    app, client, admin, _, _, _ = running_gateway
+    app.state.config.default_upstreams = {
+        "a": Upstream(
+            name="default",
+            protocol="chat",
+            base_url="https://model.example/v1",
+            prices={"model": {"input": 2, "output": 8}},
+            currency="USD",
+        )
+    }
+    await app.state.management.log("tenant", row(), user_id="alice")
+    assert (await client.get(P + "/overview", headers=admin)).json()["cost"] is None
+    for identifier in ("chat", "anthropic", "responses"):
+        await app.state.management.delete("tenant", "upstreams", identifier)
+    [visible] = (await client.get(P + "/logs", headers=admin)).json()
+    assert visible["estimated_cost"]["totals"] == [{"currency": "USD", "amount": 0.0028}]

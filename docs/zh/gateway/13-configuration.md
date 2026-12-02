@@ -48,6 +48,7 @@ description: 查询 OpenViking 网关的配置字段、环境变量、上下文�
 | `request_log_path` | 两者 | 空 | 文件路径 | `file` 输出写入的文件；使用 `file` 时必填 |
 | `request_log_rotation_interval_hours` | 两者 | `1` | 1 及以上 | `file` 输出每隔这么多小时轮转一次文件，与服务端的[用量日志](../guides/01-configuration.md#usage-reporter)相同；旧文件以开始时的 UTC 小时命名，如 `requests.jsonl.2026-01-31_13`。父目录不存在时自动创建 |
 | `request_log_backup_count` | 两者 | `168` | 0 及以上 | `file` 输出保留的旧文件数；`0` 表示全部保留 |
+| `request_log_limit` | 两者 | `10000` | 1 及以上 | 概览读取的记录上限，也是 Redis 每个账号保留的请求日志条数；SQLite 写入不按此条数裁剪。每次读取概览都会扫描已加载记录。容量规划可先按 Redis 每 10,000 条约 10 MB 估计，实际大小取决于逐次调用元数据。不负责 stdout/file 日志的保留 |
 | `snapshot_interval_seconds` | 两者 | `0` | 0 及以上 | 写一行本进程计数的[状态行](../guides/22-gateway-operations.md#status-line)的间隔秒数。`0` 表示不写 |
 | `trusted_host_headers` | 两者 | `false` | `true`, `false` | 把网关前置服务发来的 `X-OpenViking-Resource-Id` 和 `X-OpenViking-Request-Source` 记为 `resource_id` 和 `request_source`；见[宿主集成约定](../guides/22-gateway-operations.md#host-integration-contract)。只有客户端无法直接访问网关时才打开，见[来自宿主的请求头](11-security-and-data.md#headers-from-a-host) |
 | `log_retention_days` | 两者 | `30` | 1 及以上 | 存储中的请求日志保留天数；stdout 和文件的保留期限由日志采集系统管理 |
@@ -292,6 +293,26 @@ API 请求省略 `disabled_tools` 时使用空列表，`gateway_tools` 开启时
 | 模型 | `models` | `[]` | 模型名 | 提供的模型名；留空表示接受任何名称。 |
 | 模型别名 | `aliases` | `{}` | 客户端使用的名称 → 发给上游的模型 | |
 | 上下文窗口 | `context_windows` | `{}` | 模型 → token 数，每项至少 1,024 | 各模型的上下文窗口，见[设置模型的上下文窗口](05-long-conversations.md#context-window)。 |
+
+### 价格 {#upstream-prices}
+
+上游 API 和 `default_upstreams` 都接受这些字段。模型名查找、鉴权排除规则和升级顺序见[价格](07-upstreams.md#prices)。
+
+| Studio 名称 | API 字段 | 默认值 | 接受值 | 含义 |
+| --- | --- | --- | --- | --- |
+| 价格 | `prices` | `{}` | 非空模型名 → 价格对象 | 单位均为每百万 token，读取日志时使用当前价格估算。 |
+| 币种 | `currency` | `""` | 自由标签，最多 16 个字符 | 例如 `USD`、`CNY`，不同标签不换算、不相加。 |
+
+每个价格对象必须填写 `input`、`output`。`cache_read`、`cache_write` 可选，默认 `null`，表示使用 `input`。所有填写的数值必须有限且不小于零，未知字段会被拒绝。例如，上游对象可以包含：
+
+```json
+{
+  "prices": {
+    "example-model": {"input": 2, "output": 8, "cache_read": 0.2}
+  },
+  "currency": "USD"
+}
+```
 
 ### 路由 {#upstream-routing}
 

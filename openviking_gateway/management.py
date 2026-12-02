@@ -14,12 +14,13 @@ from urllib.parse import quote
 
 import aiohttp
 import orjson
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import ValidationError
 
 from .capture import reset_capture
 from .client import VikingError
 from .config import MOUNT_PATH
+from .costs import cost_summary, has_prices, row_cost
 from .models import (
     CaptureReset,
     KeyRequest,
@@ -303,6 +304,13 @@ def register_management(app):
     router = APIRouter(prefix=PREFIX, tags=["gateway"])
     management, store = app.state.management, app.state.store
 
+    async def prices(account):
+        upstreams = await management.list(account, "upstreams") or [
+            {**upstream.model_dump(), "id": identifier}
+            for identifier, upstream in app.state.config.default_upstreams.items()
+        ]
+        return {upstream["id"]: upstream for upstream in upstreams}
+
     @router.get("/access")
     async def access(request: Request):
         who = await caller(request, require_identity=False)
@@ -319,19 +327,27 @@ def register_management(app):
         }
 
     @router.get("/overview")
-    async def overview(request: Request):
+    async def overview(
+        request: Request, today_start: float | None = Query(None, allow_inf_nan=False)
+    ):
         who = await caller(request)
-        logs = await management.logs(who.account_id, 10000, user_id=who.log_user)
+        limit = app.state.config.request_log_limit
+        logs = await management.logs(who.account_id, limit, user_id=who.log_user)
         return {
-            **overview_summary(logs, time.time()),
+            **overview_summary(logs, time.time(), sample_limit=limit),
             "openviking": app.state.health,
             "log_retention_days": app.state.config.log_retention_days,
+            "cost": cost_summary(logs, await prices(who.account_id), today_start),
         }
 
     @router.get("/logs")
     async def logs(request: Request, limit: int = 200):
         who = await caller(request)
-        return await management.logs(who.account_id, max(1, min(limit, 1000)), user_id=who.log_user)
+        rows = await management.logs(who.account_id, max(1, min(limit, 1000)), user_id=who.log_user)
+        index = await prices(who.account_id)
+        if has_prices(index):
+            return [{**row, "estimated_cost": row_cost(row, index)} for row in rows]
+        return rows
 
     @router.get("/guides")
     async def guides(request: Request):

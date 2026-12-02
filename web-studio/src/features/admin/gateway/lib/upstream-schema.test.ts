@@ -477,3 +477,37 @@ describe('URL corrections and changed secrets', () => {
     ).toEqual({})
   })
 })
+
+describe('model prices', () => {
+  it('accepts legacy upstreams without pricing and fills editor defaults', () => {
+    const { prices: _prices, currency: _currency, ...legacy } = stored
+    expect(toUpstreamInput(legacy)).toMatchObject({ prices: {}, currency: '' })
+    expect(
+      validateUpstream(input({ prices: undefined, currency: undefined })),
+    ).toEqual({})
+  })
+
+  it('accepts zero rates and optional cache rates without changing them', () => {
+    const prices = { model: { input: 0, output: 1.5, cache_read: null } }
+    expect(validateUpstream(input({ prices, currency: 'credits' }))).toEqual({})
+    expect(
+      toUpstreamInput({ ...stored, prices, currency: 'CNY' }),
+    ).toMatchObject({ prices, currency: 'CNY' })
+  })
+
+  it('rejects invalid rates and blank model names', () => {
+    const errorFor = (prices: unknown) =>
+      validateUpstream(input({ prices: prices as UpstreamInput['prices'] }))
+        .prices?.key
+    expect(errorFor({ model: { input: -1, output: 2 } })).toBe(
+      'validation.priceValue',
+    )
+    expect(
+      errorFor({ model: { input: 1, output: 2, cache_read: Infinity } }),
+    ).toBe('validation.priceValue')
+    expect(errorFor({ model: { input: 1 } })).toBe('validation.priceValue')
+    expect(errorFor({ '  ': { input: 1, output: 2 } })).toBe(
+      'validation.priceModel',
+    )
+  })
+})
