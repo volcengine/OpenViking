@@ -4,32 +4,20 @@ Give [OpenCode](https://opencode.ai/) cross-project and cross-session long-term 
 
 Source: [examples/opencode-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/opencode-plugin)
 
-Tool calls and results are captured as dedicated `tool` parts, and `tool_output` is reported verbatim. Truncation is the server's job: output larger than `tool_output_externalization.threshold_chars` (default `20000`) is written to the session's tool-result store, and the part keeps a synopsis stub plus `tool_output_ref`, so the original stays readable through [`/api/v1/sessions/{id}/tool-results`](../api/05-sessions.md#read-tool-result).
-
-## Prerequisites
-
-- [OpenCode](https://opencode.ai/) 1.15.7+ or 2.0.15+
-- Node.js 18+
-- An OpenViking HTTP server
-- An OpenViking API key when your server requires authentication
-
-Start your OpenViking server first:
-
-```bash
-openviking-server --config ~/.openviking/ov.conf
-```
-
-In another terminal, check the service:
-
-```bash
-curl http://localhost:1933/health
-```
-
 ## Install
+
+Requirements: [OpenCode](https://opencode.ai/) 1.15.7+ or 2.0.15+, Node.js 18+, and an OpenViking server (managed or self-hosted). For a local server, verify with `curl http://localhost:1933/health`. You also need an OpenViking API key when the server requires authentication.
 
 ### One-line installer (recommended)
 
 OpenCode shares the unified installer with Claude Code and Codex. It asks which harnesses to install and for your OpenViking credentials; every step is idempotent—re-running it is entirely safe.
+
+For a managed connection, select **OpenViking Managed Service**, then:
+
+- **Volcengine:** enter your service API key. The installer supplies the URL.
+- **BytePlus:** enter your API key. See [BytePlus setup](../guides/27-byteplus-setup.md).
+
+Older installers use **Custom URL** for BytePlus.
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
@@ -37,6 +25,8 @@ curl -fsSL https://openviking.ai/install | bash
 ```
 
 The installer copies the plugin into `~/.config/opencode/plugins/` as a local file plugin, writes the `openviking` MCP server entry into `~/.config/opencode/opencode.json`, and configures `~/.openviking/ovcli.conf`.
+
+Once installed, start a new OpenCode session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](../getting-started/07-agent-onboarding.md).
 
 ### Manual npm install
 
@@ -57,7 +47,7 @@ If `~/.config/opencode/opencode.json` already exists, do not overwrite it; only 
 
 OpenCode 2 uses the same package. It calls `setup()`, while OpenCode 1 calls `server()`. OpenCode 2 normalizes `"plugin"` to `"plugins"`, so the installer continues to write the v1/v2-compatible `"plugin"` key; do not rewrite an existing config just for v2.
 
-The plugin also brings its own skills, so there is nothing extra to install: `openviking-memory`, `openviking-skills`, and `ov-experience-memory`, which tell the model when to use which OpenViking tool. OpenCode 1 gets them through the plugin's `config` hook, which adds the plugin's `skills/` directory to `skills.paths`; OpenCode 2 registers that directory with `skill.transform`. The skills come only with the plugin's OpenViking MCP server: they are left out in hook-only mode and when you disable `mcp.openviking`.
+The plugin also brings its own skills, so there is nothing extra to install: `openviking-memory`, `openviking-skills`, `ov-experience-memory`, and `openviking-rule-search`, which tell the model when to use which OpenViking tool, and `ov-memory-doctor`, which diagnoses the plugin install, the client configuration, and the server connection. OpenCode 1 gets them through the plugin's `config` hook, which adds the plugin's `skills/` directory to `skills.paths`; OpenCode 2 registers that directory with `skill.transform`. The skills come only with the plugin's OpenViking MCP server: they are left out in hook-only mode and when you disable `mcp.openviking`.
 
 On OpenCode 2, the plugin sets its MCP server to `codemode: false`, so tools remain directly available as `openviking_*` instead of being folded into Code Mode. OpenCode 2 has no plugin toast API, so service availability notices are written to the plugin log only.
 
@@ -144,14 +134,16 @@ API keys are sent as `Authorization: Bearer ...` by both hooks and the MCP proxy
 
 ## Verify
 
-Restart OpenCode after installation. In an OpenCode session, the plugin should expose the `openviking` MCP server with the full server MCP tool set (16 tools). OpenCode namespaces MCP tools as `openviking_*`:
+Restart OpenCode after installation. In an OpenCode session, the plugin should expose the `openviking` MCP server with the full server MCP tool set (17 tools). OpenCode namespaces MCP tools as `openviking_*`:
 
 - `openviking_find`, `openviking_search` (`openviking_search` with `mode="context"` replaces the former recall tool)
-- `openviking_read`, `openviking_list`, `openviking_tree`, `openviking_grep`, `openviking_glob`
+- `openviking_read`, `openviking_download`, `openviking_list`, `openviking_tree`, `openviking_grep`, `openviking_glob`
 - `openviking_remember`, `openviking_write`, `openviking_edit`, `openviking_add_resource`, `openviking_add_skill`
 - `openviking_list_watches`, `openviking_cancel_watch`, `openviking_forget`, `openviking_health`
 
 OpenCode 2 captures the current turn's user message, assistant response, and tool results when each execution ends, and captures the transcript before compaction discards it. It commits at the token threshold, and forces a commit on compaction, session deletion, and plugin cleanup. OpenCode 2 runs cleanup after 60 minutes of inactivity, when the service stops, and when a local plugin is hot-reloaded.
+
+Tool calls and results are captured as dedicated `tool` parts, and `tool_output` is reported verbatim. Truncation is the server's job: output larger than `tool_output_externalization.threshold_chars` (default `20000`) is written to the session's tool-result store, and the part keeps a synopsis stub plus `tool_output_ref`, so the original stays readable through [`/api/v1/sessions/{id}/tool-results`](../api/05-sessions.md#read-tool-result).
 
 OpenCode 1.15.7 does not call plugin disposal hooks. A short-lived v1 CLI run can also exit before asynchronous capture finishes; this behavior predates v2 support. Keep the v1 service running to let idle capture finish. OpenCode 1.18.32 calls the disposal hook when its instance is disposed.
 
@@ -163,6 +155,8 @@ Ask OpenCode to search or browse OpenViking memory. Runtime state and errors are
 ```
 
 ## Troubleshooting
+
+Run the doctor first: `node ~/.config/opencode/plugins/openviking/scripts/ov-memory-doctor.mjs` checks the plugin install, the client configuration, and the server connection, and lists a fix for every problem it finds (`--json`, `--offline`, `--timeout <ms>`, `--no-color`). The npm package ships the same script under `scripts/`, and the `ov-memory-doctor` skill runs it from inside a session.
 
 | Issue | What to check |
 |-------|---------------|

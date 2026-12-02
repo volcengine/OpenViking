@@ -41,6 +41,35 @@ Run from a repository checkout, the installer uses that checkout's plugins (`--s
 
 `--uninstall --harness <list>` removes the Cursor, TRAE, TRAE CN, ZCode and Kimi Code integrations. Claude Code, Codex, OpenCode, pi and dsh are removed with their own commands, which the installer prints at the end of an install.
 
+Cursor skill upgrades and removal require a matching installer ownership record
+under `$OPENVIKING_HOME/cursor-skill-ownership` (default `~/.openviking`).
+Existing unmanaged skills, symlinks, and skills modified after installation are
+preserved with a warning. Copies installed before ownership tracking are also
+preserved; move them aside yourself if you want the installer to manage a fresh copy.
+
+The install ends with a "Not done" list, when something that was asked for did not happen (a selected harness whose CLI was not found, a server that could not be reached or rejected the key, a CLI that npm could not install), and then a line linking the agent onboarding guide, `https://docs.openviking.<host>/agents/<en|zh>/onboarding.md`, on the docs host the downloads came from and in the installer's language. Run from inside a dsh session (`DSH_SHELL=1`), the dsh plugin goes into that session's profile (`DSH_PROFILE`) unless `--dsh-profile` names another.
+
+## Importing earlier sessions
+
+`import-history.mjs` replays recent Claude Code or Codex sessions from this machine into OpenViking, so work done before the plugin was installed is remembered too. It is one file with no dependencies (Node.js 18+), published next to the installer:
+
+```bash
+curl -fsSLO https://docs.openviking.ai/dl/memory-plugin-shared/import-history.mjs   # or docs.openviking.net
+node import-history.mjs --harness claude            # report what would be imported
+node import-history.mjs --harness claude --yes      # import it
+```
+
+By default it takes the sessions of the current project (the repository the current directory belongs to) active in the last 14 days, at most 20, and skips sessions active in the last 2 hours. To import only some of them, `--list` prints the sessions in scope with their ids and the first and last request of each (up to 200 unless `--max-sessions` is given, with a line naming the option that widens the scope when it left sessions out), and `--session <id>[,<id>...]` imports just those, whatever their project or age. An exact id always wins over a prefix; an id that matches nothing importable, or more than one session, refuses the run. `--help` lists the options. It uses the plugins' connection (`~/.openviking/ovcli.conf`, or `OPENVIKING_URL` / `OPENVIKING_API_KEY`) and writes each session the way the plugins would see it:
+
+- session id `import__<claude_code|codex>__<native id>`, the id `openviking-server ingest` uses, so the two never import a session twice;
+- the peer the plugins derive for the session's working directory (see [Workspace Peers](#workspace-peers)), so imported and live sessions of one repository share their memories;
+- user and assistant text only, with the original timestamps; tool calls and their output are dropped, and API keys, tokens and `--api-key` arguments are redacted;
+- auto-commit off and one commit per session, so each session is extracted once.
+
+A session that was already imported, or that the plugin already captured, is skipped, so a second run imports nothing. A run that stopped half way picks up where it left off.
+
+Other agents (Cursor, TRAE, TRAE CN, TRAE CLI, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, Antigravity, OpenCode, pi, dsh, OpenClaw, Hermes) have no built-in reader. A small converter writes their sessions to a JSONL file, one session per line (`{"id", "cwd", "messages": [{"role", "text", "created_at"}], "updated_at", "subagent"}`, documented in `--help`), and `node import-history.mjs --harness opencode --input sessions.jsonl` imports it with everything above: the same filters, redaction and single commit, the ingest source name in the session id where `openviking-server ingest` has one, and the host plugin's own live session id and peer, so nothing is imported twice. A malformed line refuses the whole file, with its line number. OpenClaw and Hermes name their peers after the agent, so no peer is derived for them unless `--peer` gives one.
+
 ## Workspace Peers
 
 `lib/workspace-peer.mjs` decides which peer a workspace writes its memories under; `lib/workspace-identity.mjs` derives the values it substitutes.
@@ -91,6 +120,24 @@ removes `peer_scope` and retries once.
 For deployments where one bot serves multiple real people, such as zouk,
 vikingbot, or AstrBot, configure an explicit actor peer and use the isolation
 mode so one person's memories are not recalled into another person's session.
+
+## Server Feature Table
+
+`lib/server-features.json` names each OpenViking server capability a client depends on, with the first server version that has it. The gateway and the plugins answer "does this server have X" from this one table: `lib/server-features.mjs` reads it for the plugins (`supports(feature, version)`, `featureStatus`, `healthVersion`), and `openviking_gateway/client.py` reads a copy the sync writes into the gateway package (`openviking_gateway/server-features.json`; `supports(feature, version)`, `VikingClient.supports(key, feature)`). The copy is committed, and CI fails a pull request whose copy differs from the source; a plugin gets the table only with a module that reads it.
+
+Adding a row:
+
+1. Add `"name": "X.Y.Z"` to `lib/server-features.json`.
+2. Add `"name"` to the `ServerFeature` union in `lib/server-features.d.mts`, so TypeScript callers can name it.
+3. Run `node examples/memory-plugin-shared/sync.mjs` and commit the regenerated `openviking_gateway/server-features.json` with the source.
+4. Add boundary cases for the row (the version itself, the release before it, a development build of it) to `tests/fixtures/server_feature_versions.json`.
+
+Rules for a row:
+
+- The version is the next unreleased release at the time the server change merges, the release its users will first see it in.
+- Only the release part of a version is compared, so a development build such as `0.5.7.dev44` counts as 0.5.7.
+- A version that cannot be read, or none at all, counts as not supporting. Both readers accept the PEP 440 grammar and nothing else; `tests/fixtures/server_feature_versions.json` holds the cases both test suites check.
+- Callers ask the table before they use a capability. They do not infer support from a 404 or another error from the server.
 
 ## Skill Catalog
 

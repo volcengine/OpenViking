@@ -18,12 +18,14 @@ Regular `export/import` handles one package root:
 
 - `viking://resources/...`
 - `viking://user/...`
+- `viking://agent/...`
 
 Full migration uses the separate `backup/restore` flow. It packages public
 scope roots together (these are namespace roots, not a statement that their content is publicly readable):
 
 - `viking://resources`
 - all `viking://user/{user_id}` content in the current account
+- `viking://agent`
 
 Only ROOT or ADMIN can call `backup/restore`, and these operations traverse all
 user content within the current account. Backup packages do not contain user
@@ -38,26 +40,13 @@ control files, and `.relations.json` are outside the OVPack migration scope.
 
 ## Working with Multi-Write Storage
 
-Multi-write storage only replicates writes that happen after it is enabled. It
-does not automatically copy historical files that already existed before
-`storage.agfs.backups` was turned on.
+V2 startup imports current V1 primary files into partitioned metadata and
+removes V1 sidecars. It does not remove extra old files from backups. Pause
+all instances and take a complete backup before the first V2 startup.
 
-To seed the primary and replicas together, enable multi-write on the **empty target environment before restoring** the package:
-
-1. Pause application writes and export or back up each source account.
-2. Configure the target primary and backup backends, including their write policies, then start the target server and provision its restore identity.
-3. Restore or import through that server so historical content passes through the configured write fanout.
-4. Check synchronization status for every restored scope and verify the expected files in each replica before switching traffic. Asynchronous replication can still be pending after restore returns.
-5. Resume writes after validating content and index integrity. Keep the source and backup until verification is complete.
-
-For example, using the target account's admin key:
-
-```bash
-ov system backend sync-status viking://resources
-ov system backend sync-status viking://user
-```
-
-Restoring first and enabling backups afterwards only replicates subsequent writes; it does not seed historical content into replicas.
+Once import starts, in-place rollback is unsupported. Restore the complete
+pre-import backup to return to V1. After startup, verify primary content with
+normal file APIs and monitor backup lag through Prometheus metrics.
 
 For more details, see the [Multi-Write Storage Guide](./13-multi-write-storage.md).
 
@@ -226,7 +215,7 @@ def migrate_project():
             vector_mode="auto",
         )
         print(imported_uri)
-        print(client.wait_processed(timeout=120))
+        print(client.wait_processed())
         print(client.check_consistency(uri=imported_uri))
     finally:
         client.close()
@@ -361,7 +350,7 @@ curl -f -X POST http://localhost:1933/api/v1/pack/backup \
 The table above describes regular `import`. For full `restore`, `overwrite`
 performs a merge-upsert: missing target paths are created, matching paths are
 overwritten, and target-only paths absent from the backup are normally preserved. If a package file replaces an existing directory (or vice versa), restore removes the conflicting target first; existing descendants of that directory are also removed. Restore
-does not delete the full `viking://resources` or `viking://user` tree, and it
+does not delete the full `viking://resources`, `viking://user`, or `viking://agent` tree, and it
 does not create or write the aggregate `viking://user` container itself.
 Vectors are restored or recomputed only for package content that is added or
 overwritten; vectors for target-only content remain unchanged.
@@ -525,7 +514,7 @@ Result:
 viking://resources/imported/a
 ```
 
-Top-level scope packages can only be imported to `viking://`:
+Top-level scope packages can only be imported to `viking://`. Overwriting an existing `resources` or `agent` root requires the ROOT role.
 
 ```bash
 ov export viking://resources ./exports/resources.ovpack

@@ -1,16 +1,114 @@
 """Native wire contracts: hidden calls, exact replay and one visible stream."""
 
 import copy
+from types import SimpleNamespace
 
 import orjson
 import pytest
 from aiohttp import web
 from test_app import enable_tools
 
-from openviking_gateway.protocols import SSEDecoder
-from openviking_gateway.tool_protocols.common import sse
+from openviking_gateway.protocols import SSEDecoder, heartbeat
+from openviking_gateway.tool_loop import HiddenToolLoop
+from openviking_gateway.tool_protocols import ResponseCapture
+from openviking_gateway.tool_protocols.common import ToolLoopError, ToolRound, sse
+from openviking_gateway.tool_protocols.responses import ResponsesProtocol, response_error_code
 
 PATHS = {"responses": "/v1/responses", "anthropic": "/v1/messages"}
+
+
+@pytest.mark.parametrize(
+    ("detail", "expected"),
+    [
+        ({"code": "invalid_prompt"}, "invalid_prompt"),
+        ({"code": "upstream_rate_limit"}, "rate_limit_exceeded"),
+        ({"type": "rate_limit_error"}, "rate_limit_exceeded"),
+        ({"code": "provider_capacity"}, "server_error"),
+    ],
+)
+def test_responses_upstream_error_code_is_schema_compatible(detail, expected):
+    assert response_error_code(detail) == expected
+
+
+def test_responses_stream_uses_closed_items_when_terminal_output_is_empty():
+    protocol = ResponsesProtocol({"stream": True})
+    protocol.begin()
+    items = [
+        {
+            "type": "reasoning",
+            "id": "rs_1",
+            "summary": [],
+            "encrypted_content": "opaque-signature",
+        },
+        {
+            "type": "message",
+            "id": "msg_1",
+            "role": "assistant",
+            "status": "completed",
+            "content": [{"type": "output_text", "text": "Found blue", "annotations": []}],
+        },
+        {
+            "type": "function_call",
+            "id": "fc_1",
+            "call_id": "call_1",
+            "name": "lookup",
+            "arguments": '{"query":"blue"}',
+            "status": "completed",
+        },
+    ]
+
+    for index, item in enumerate(items):
+        initial = copy.deepcopy(item)
+        if item["type"] == "message":
+            initial["content"] = []
+        if item["type"] == "function_call":
+            initial["arguments"] = ""
+        protocol.accumulate(
+            {"type": "response.output_item.added", "output_index": index, "item": initial}
+        )
+        protocol.accumulate(
+            {"type": "response.output_item.done", "output_index": index, "item": item}
+        )
+
+    protocol.accumulate(
+        {
+            "type": "response.completed",
+            "response": {"status": "completed", "output": [], "usage": {"input_tokens": 10}},
+        }
+    )
+
+    result = protocol.end()
+
+    assert result.output == items
+    assert result.calls == [
+        {
+            "id": "call_1",
+            "type": "function",
+            "function": {"name": "lookup", "arguments": '{"query":"blue"}'},
+        }
+    ]
+    assert result.usage == {"input_tokens": 10}
+
+
+@pytest.mark.parametrize(("index", "closed"), [(0, False), (1, True)])
+def test_responses_stream_still_rejects_incomplete_or_gapped_sparse_output(index, closed):
+    protocol = ResponsesProtocol({"stream": True})
+    protocol.begin()
+    item = {"type": "message", "id": "msg_1", "role": "assistant", "content": []}
+    protocol.accumulate({"type": "response.output_item.added", "output_index": index, "item": item})
+    if closed:
+        protocol.accumulate(
+            {"type": "response.output_item.done", "output_index": index, "item": item}
+        )
+    protocol.accumulate(
+        {
+            "type": "response.completed",
+            "response": {"status": "completed", "output": [], "usage": {}},
+        }
+    )
+
+    with pytest.raises(ToolLoopError, match="Responses output items are missing"):
+        protocol.end()
 
 
 def native_response(protocol, number, *, owned=False, mixed=False, custom=False):
@@ -400,7 +498,7 @@ def check_notice_events(protocol, response, notices):
 @pytest.mark.parametrize("mixed", [False, True])
 @pytest.mark.parametrize("show", [True, False])
 async def test_native_hidden_rounds_exact_replay(running_gateway, protocol, streaming, mixed, show):
-    app, client, admin, key, _, _ = running_gateway
+    app, client, admin, key, _, writes = running_gateway
     await enable_tools(client, admin, show_tool_calls=show)
     requests, calls, upstream = [], [], []
 
@@ -436,6 +534,10 @@ async def test_native_hidden_rounds_exact_replay(running_gateway, protocol, stre
     response = await client.post(PATHS[protocol], headers=headers, json=body)
     assert response.status_code == 200, response.text
     assert "openviking_search" not in response.text and "gateway-" not in response.text
+    if mixed:
+        assert not writes
+    else:
+        assert len(writes) == 1 and "answer-3" in str(writes[0]["messages"])
     visible = visible_response(protocol, response, streaming)
     rounds = 1 if mixed else 3
     assert len(requests) == rounds and len(calls) == (1 if mixed else 2)
@@ -540,9 +642,10 @@ async def test_native_budget_keeps_client_tools_and_output_limit(
     assert logs[0]["tool_stop_reason"] == "token_budget"
 
 
+@pytest.mark.parametrize("own_session", [False, True])
 @pytest.mark.parametrize("protocol", ["responses", "anthropic"])
 async def test_subagent_resending_tool_history_replays_it_but_cannot_call(
-    running_gateway, protocol
+    running_gateway, protocol, own_session
 ):
     app, client, admin, key, _, _ = running_gateway
     await enable_tools(client, admin)
@@ -572,10 +675,12 @@ async def test_subagent_resending_tool_history_replays_it_but_cannot_call(
         else [{"role": "assistant", "content": visible["content"]}]
     )
     body[field].append({"role": "user", "content": "Explore"})
-    # A forked sub-agent resends the main history, including the hidden tool round.
-    response = await client.post(
-        PATHS[protocol], headers={**headers, "X-Claude-Code-Agent-Id": "child"}, json=body
-    )
+    # A forked sub-agent resends the main history, including the hidden tool round,
+    # possibly under a session of its own that never had a request owning tools.
+    child = {**headers, "X-Claude-Code-Agent-Id": "child"}
+    if own_session:
+        child.update({"X-OpenViking-Session": "child-thread", "X-Codex-Parent-Thread-Id": "fork"})
+    response = await client.post(PATHS[protocol], headers=child, json=body)
     assert response.status_code == 200, response.text
     replay = requests[2]
     assert replay["tools"] == requests[0]["tools"]
@@ -589,61 +694,110 @@ async def test_subagent_resending_tool_history_replays_it_but_cannot_call(
     assert "gateway-3" not in response.text
 
 
-@pytest.mark.parametrize("protocol", ["responses", "anthropic"])
-@pytest.mark.parametrize("failure", ["truncated", "error", "incomplete_call", "continuation"])
+@pytest.mark.parametrize(
+    ("failure", "protocol"),
+    [
+        (failure, protocol)
+        for failure in ("truncated", "error", "incomplete_call", "continuation")
+        for protocol in ("responses", "anthropic")
+    ]
+    + [("early_error", protocol) for protocol in ("chat", "responses", "anthropic")],
+)
 async def test_native_stream_failure_uses_protocol_terminal(running_gateway, protocol, failure):
     app, client, admin, key, _, _ = running_gateway
     await enable_tools(client, admin)
+    path = "/v1/chat/completions" if protocol == "chat" else PATHS[protocol]
     calls = []
+    error_event = {
+        "type": "error",
+        "error": {
+            "type": "upstream_overloaded",
+            "code": "upstream_rate_limit",
+            "message": "upstream failure",
+            "request_id": "private-request-id",
+        },
+        "provider_metadata": {"endpoint": "http://internal.example"},
+    }
 
     async def backend(request):
         if request.path == "/mcp":
-            calls.append(await request.json())
+            payload = await request.json()
+            if payload["method"] == "tools/list":
+                return None
+            calls.append(payload)
             return web.json_response({"id": 1, "result": {"content": []}})
-        if request.path != PATHS[protocol]:
+        if request.path != path:
             return None
         if failure == "continuation" and calls:
             return web.json_response({"error": "unavailable"}, status=503)
-        value = native_response(protocol, 1, owned=True)
-        events = native_events(protocol, value)
-        if failure == "truncated":
-            events.pop()
-        elif failure == "error":
-            events[-1] = {"type": "error", "error": {"message": "upstream failure"}}
-        elif failure == "incomplete_call" and protocol == "responses":
-            events[-1]["type"] = "response.incomplete"
-            events[-1]["response"]["status"] = "incomplete"
-        elif failure == "incomplete_call":
-            events[-2]["delta"]["stop_reason"] = "max_tokens"
+        if failure == "early_error":
+            events = [error_event]
+        else:
+            events = native_events(protocol, native_response(protocol, 1, owned=True))
+            if failure == "truncated":
+                events.pop()
+            elif failure == "error":
+                events[-1] = error_event
+            elif failure == "incomplete_call" and protocol == "responses":
+                events[-1]["type"] = "response.incomplete"
+                events[-1]["response"]["status"] = "incomplete"
+            elif failure == "incomplete_call":
+                events[-2]["delta"]["stop_reason"] = "max_tokens"
         return web.Response(body=b"".join(sse(e) for e in events), content_type="text/event-stream")
 
     app.state.test_backend["handler"] = backend
     response = await client.post(
-        PATHS[protocol],
+        path,
         headers={"Authorization": "Bearer " + key["key"]},
         json=request_body(protocol, True),
     )
     assert response.status_code == 200
-    events = [SSEDecoder.data(f) for f in SSEDecoder().feed(response.content)]
-    if protocol == "responses":
+    events = []
+    for frame in SSEDecoder().feed(response.content):
+        if b"[DONE]" not in frame:
+            event = SSEDecoder.data(frame)
+            assert event is not None
+            events.append(event)
+    assert len(calls) == (1 if failure == "continuation" else 0)
+    assert not any(e.get("type") in ("response.completed", "message_stop") for e in events)
+    if protocol == "chat":
+        assert response.content.endswith(b"data: [DONE]\n\n")
+    else:
+        assert b"[DONE]" not in response.content
+    if failure in {"error", "early_error"} and protocol != "responses":
+        assert events[-1] == {
+            "type": "error",
+            "error": {
+                "type": "upstream_overloaded",
+                "code": "upstream_rate_limit",
+                "message": "upstream failure",
+            },
+        }
+    elif protocol == "responses":
         assert events[-1]["type"] == "response.failed"
         failed = events[-1]["response"]
         assert failed["status"] == "failed"
-        assert failed["error"]["code"] == "server_error"
-        assert failed["id"] == events[0]["response"]["id"]
+        if failure in {"error", "early_error"}:
+            assert failed["error"] == {"code": "rate_limit_exceeded", "message": "upstream failure"}
+        else:
+            assert failed["error"]["code"] == "server_error"
+            assert failed["error"]["message"]
+        if failure == "early_error":
+            assert len(events) == 1 and failed["id"]
+            assert failed["object"] == "response" and failed["model"] == "model"
+            assert failed["incomplete_details"] is None and failed["output"] == []
+        else:
+            assert failed["id"] == events[0]["response"]["id"]
+            assert not any(item["type"] == "function_call" for item in failed["output"])
         assert [e["sequence_number"] for e in events] == list(range(len(events)))
-        assert not any(item["type"] == "function_call" for item in failed["output"])
     else:
         assert events[-1]["type"] == "error"
         assert events[-1]["error"]["type"] == "gateway_tool_error"
-    assert len(calls) == (1 if failure == "continuation" else 0)
-    assert not any(e["type"] in {"response.completed", "message_stop"} for e in events)
-    assert b"[DONE]" not in response.content
 
 
 @pytest.mark.parametrize("streaming", [False, True])
 async def test_responses_custom_tool_mixed_handoff(running_gateway, streaming):
-    app, client, admin, key, _, _ = running_gateway
+    app, client, admin, key, _, writes = running_gateway
     await enable_tools(client, admin)
     requests = []
 
@@ -653,24 +807,68 @@ async def test_responses_custom_tool_mixed_handoff(running_gateway, streaming):
         if request.path != "/v1/responses":
             return None
         requests.append(await request.json())
-        return await wire_response(
-            request,
-            "responses",
-            native_response("responses", len(requests), owned=True, mixed=True, custom=True),
-            streaming,
-        )
+        first = len(requests) == 1
+        value = native_response("responses", len(requests), owned=first, mixed=first, custom=True)
+        return await wire_response(request, "responses", value, streaming)
 
     app.state.test_backend["handler"] = backend
     body = request_body("responses", streaming)
     body["tools"] = [{"type": "custom", "name": "shell", "format": {"type": "text"}}]
-    response = await client.post(
-        "/v1/responses", headers={"Authorization": "Bearer " + key["key"]}, json=body
-    )
+    headers = {"Authorization": "Bearer " + key["key"]}
+    response = await client.post("/v1/responses", headers=headers, json=body)
+    assert response.status_code == 200
     value = visible_response("responses", response, streaming)
     assert len(requests) == 1
     assert value["output"][-1]["type"] == "custom_tool_call"
     assert value["output"][-1]["input"] == "pwd"
     assert "openviking_search" not in response.text
+
+    assert not writes
+    call_id = value["output"][-1]["call_id"]
+    body["input"].extend(
+        [
+            *value["output"],
+            {"type": "custom_tool_call_output", "call_id": call_id, "output": "/work/project"},
+        ]
+    )
+    response = await client.post("/v1/responses", headers=headers, json=body)
+    assert response.status_code == 200
+    (batch,) = writes
+    (part,) = [
+        part
+        for message in batch["messages"]
+        for part in message["parts"]
+        if part["type"] == "tool" and part["tool_id"] == call_id
+    ]
+    assert part == {
+        "type": "tool",
+        "tool_id": call_id,
+        "tool_name": "shell",
+        "tool_input": {"raw": "pwd"},
+        "tool_status": "completed",
+        "tool_output": "/work/project",
+    }
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_responses_relays_null_tools(running_gateway, streaming):
+    app, client, admin, key, _, _ = running_gateway
+    await enable_tools(client, admin)
+
+    async def backend(request):
+        if request.path != "/v1/responses":
+            return None
+        value = {**native_response("responses", 1), "tools": None}
+        return await wire_response(request, "responses", value, streaming)
+
+    app.state.test_backend["handler"] = backend
+    response = await client.post(
+        "/v1/responses",
+        headers={"Authorization": "Bearer " + key["key"]},
+        json=request_body("responses", streaming),
+    )
+    assert response.status_code == 200, response.text
+    assert visible_response("responses", response, streaming)["tools"] is None
 
 
 @pytest.mark.parametrize("protocol", ["responses", "anthropic"])
@@ -759,18 +957,17 @@ async def test_hosted_responses_history_remains_passthrough(running_gateway, ext
 @pytest.mark.parametrize("protocol", ["responses", "anthropic"])
 async def test_native_text_streams_before_round_finishes_and_cancel_closes(protocol):
     import asyncio
-    from types import SimpleNamespace
-
-    from openviking_gateway.tool_loop import HiddenToolLoop
-    from openviking_gateway.tool_protocols import ResponseCapture
 
     value = native_response(protocol, 1, owned=True)
     events = native_events(protocol, value)
-    closed = []
+    closed, tasks = [], []
     pending = asyncio.Event()
 
     class Content:
         async def iter_any(self):
+            task = asyncio.current_task()
+            assert task is not None
+            tasks.append(task)
             for event in events:
                 yield sse(event)
                 if event["type"] in {"response.output_text.delta", "content_block_delta"}:
@@ -786,7 +983,7 @@ async def test_native_text_streams_before_round_finishes_and_cancel_closes(proto
     prepared = SimpleNamespace(
         body=request_body(protocol, True),
         protocol=protocol,
-        root={"policy": {}},
+        root={"policy": {"tool_total_seconds": 1}},
         metrics={},
         tools_active=True,
         reply_lead="",
@@ -794,13 +991,88 @@ async def test_native_text_streams_before_round_finishes_and_cancel_closes(proto
     loop = HiddenToolLoop(
         prepared, SimpleNamespace(allowed={"openviking_search"}), None, ResponseCapture(protocol)
     )
-    stream = loop.run(response, None)
+    stream = heartbeat(loop.run(response, None), 0.01)
     while True:
         chunk = await asyncio.wait_for(stream.__anext__(), 0.5)
-        if b'"delta"' in chunk:
+        if chunk is not None and b'"delta"' in chunk:
             break
     await stream.aclose()
-    assert closed and not loop.capture.complete
+    assert closed and tasks[0].done() and not loop.capture.complete
+
+
+@pytest.mark.parametrize("protocol", ["responses", "anthropic"])
+async def test_native_events_arriving_together_leave_together(protocol):
+    """One write per upstream chunk, the same bytes as event by event, failures included."""
+    from types import SimpleNamespace
+
+    from openviking_gateway.tool_loop import HiddenToolLoop, ToolLoopError
+    from openviking_gateway.tool_protocols import ResponseCapture
+
+    events = native_events(protocol, native_response(protocol, 1, owned=True))[:-3]
+    error = {"type": "error", "error": {"type": "overloaded_error"}}
+
+    async def relay(chunks):
+        class Content:
+            async def iter_any(self):
+                for chunk in chunks:
+                    yield chunk
+
+        response = SimpleNamespace(
+            status=200,
+            headers={"content-type": "text/event-stream"},
+            content=Content(),
+            close=lambda: None,
+        )
+        prepared = SimpleNamespace(
+            body=request_body(protocol, True),
+            protocol=protocol,
+            root={"policy": {}},
+            metrics={},
+            tools_active=True,
+            reply_lead="",
+        )
+        loop = HiddenToolLoop(
+            prepared,
+            SimpleNamespace(allowed={"openviking_search"}),
+            None,
+            ResponseCapture(protocol),
+        )
+        loop.adapter.identifier = "fixed"
+        writes = []
+        with pytest.raises(ToolLoopError, match="Model stream failed") as caught:
+            async for write in loop.run(response, None):
+                writes.append(write)
+        writes.append(loop.error(caught.value))
+        return writes
+
+    one_by_one = await relay([sse(event) for event in [*events, error]])
+    together = await relay([b"".join(sse(event) for event in [*events, error])])
+    assert len(together) == 2 < len(one_by_one)
+    assert b"".join(together) == b"".join(one_by_one)
+    terminal = SSEDecoder.data(SSEDecoder().feed(together[-1])[0])
+    if protocol == "responses":
+        assert terminal["type"] == "response.failed"
+        assert terminal["response"]["error"] == {
+            "code": "server_error",
+            "message": "Model stream failed",
+        }
+    else:
+        assert terminal["error"] == {
+            "type": "overloaded_error",
+            "message": "Model stream failed",
+        }
+
+
+def test_streamed_text_append_keeps_the_text_on_a_bad_delta():
+    from openviking_gateway.tool_protocols.common import append
+
+    block = {"type": "text", "text": None}
+    for piece in ("ab", "c", "d"):
+        append(block, "text", piece)
+    assert block == {"type": "text", "text": "abcd"}
+    with pytest.raises(TypeError):
+        append(block, "text", None)
+    assert block == {"type": "text", "text": "abcd"}
 
 
 @pytest.mark.parametrize("protocol", ["responses", "anthropic"])
@@ -861,32 +1133,24 @@ async def test_native_replay_survives_restart_edits_and_archive_boundary(
         kernel.store = store
 
 
-def test_custom_responses_tools_are_captured_as_complete_pairs():
-    from openviking_gateway.capture import capture_messages
-    from openviking_gateway.protocols import prefix_chain
+@pytest.mark.parametrize("protocol", ["chat", "responses", "anthropic"])
+def test_hidden_chain_continues_from_the_chain_before(protocol):
+    """A reply's anchors continue the request's chain: hashing only the reply gives the same."""
+    from openviking_gateway.tool_protocols import hidden_chain
 
     messages = [
-        {"role": "user", "content": "check the directory"},
-        {
-            "type": "custom_tool_call",
-            "id": "ct-1",
-            "call_id": "c-1",
-            "name": "shell",
-            "input": "pwd",
-        },
-        {"type": "custom_tool_call_output", "call_id": "c-1", "output": "/work/project"},
+        {"role": "system", "content": "Be brief."},
+        {"role": "user", "content": [{"type": "text", "text": "héllo 🙂", "cache_control": {}}]},
+        {"role": "assistant", "content": [{"type": "thinking", "thinking": "hm"}]},
+        {"role": "assistant", "content": "Hi", "reasoning_content": "hm"},
+        {"role": "user", "content": "<context>docs</context><user_query> why? </user_query>"},
+        {"type": "function_call", "call_id": "c-1", "name": "f", "arguments": "{}"},
     ]
-    captured = capture_messages(messages, prefix_chain(messages))
-    assert captured[1]["parts"] == [
-        {
-            "type": "tool",
-            "tool_id": "c-1",
-            "tool_name": "shell",
-            "tool_input": {"raw": "pwd"},
-            "tool_status": "completed",
-            "tool_output": "/work/project",
-        }
-    ]
+    chain = hidden_chain(messages, protocol)
+    assert chain[0] == chain[2] == "" and all(chain[3:])
+    for index in range(len(messages) + 1):
+        head = hidden_chain(messages[:index], protocol)
+        assert [*head, *hidden_chain(messages[index:], protocol, head)] == chain
 
 
 @pytest.mark.parametrize("archive", [False, True])
@@ -978,34 +1242,6 @@ async def test_hidden_round_with_no_visible_anchor_does_not_write_a_root_record(
     assert prepared.metrics["degradation"] == "hidden_reply_without_anchor"
 
 
-@pytest.mark.parametrize("mixed", [False, True])
-@pytest.mark.parametrize("protocol", ["chat", "responses", "anthropic"])
-async def test_tool_loop_reply_reads_like_a_relayed_one(
-    setup_kernel, credential, policy, protocol, mixed
-):
-    """Calls left for the client hand the turn off; only a final answer completes it."""
-    from types import SimpleNamespace
-
-    from openviking_gateway.tool_loop import HiddenToolLoop
-    from openviking_gateway.tool_protocols import ResponseCapture
-
-    kernel, store, _, _ = setup_kernel
-    policy.update(gateway_tools=True, recall=False)
-    prepared = await kernel.prepare(
-        request_body(protocol, False), protocol, {}, credential, {"id": "u"}, policy
-    )
-    loop = HiddenToolLoop(
-        prepared, SimpleNamespace(allowed={"openviking_search"}), store, ResponseCapture(protocol)
-    )
-    loop.adapter.begin()
-    loop.adapter.load(native_response(protocol, 1, mixed=mixed))
-    loop.round = loop.adapter.end()
-    loop.adapter.publish_calls(loop.round.calls)
-    await loop.persist()
-    assert loop.capture.finished
-    assert (loop.capture.handoff, loop.capture.complete) == (mixed, not mixed)
-
-
 @pytest.mark.parametrize("protocol", ["responses", "anthropic"])
 def test_native_file_attachments_preserve_bytes(protocol):
     from openviking_gateway.tool_executor import attachment_bytes, attachments
@@ -1065,8 +1301,128 @@ async def test_anthropic_blocked_tools_preserve_client_thinking(
         assert result.metrics.get("degradation") != "hidden_tool_history_unavailable"
 
 
-@pytest.mark.parametrize("arguments", [None, "", "{}", "{broken"])
-async def test_anthropic_stream_no_argument_tool(running_gateway, arguments):
+def test_exact_tool_name_clash_skips_replayed_gateway_tools():
+    from types import SimpleNamespace
+
+    from openviking_gateway.kernel import MemoryKernel
+    from openviking_gateway.models import Policy
+    from openviking_gateway.records import RecordKind as K
+
+    tool = {"type": "function", "function": {"name": "openviking_search", "parameters": {}}}
+    body = {"model": "m", "messages": [], "tools": [{"name": "openviking_search"}]}
+    request = SimpleNamespace(
+        root={"tools": [tool]},
+        metrics={},
+        protocol="anthropic",
+        disabled=True,
+        strip_replayed_thinking=False,
+        thinking_as_text=False,
+        original=body,
+        body=copy.deepcopy(body),
+        upstream={},
+        records={(K.HIDDEN, "a"): {}},
+        body_chain=["a"],
+        tools_active=False,
+        hidden_history_unavailable=False,
+    )
+    MemoryKernel.configure_tools(request, Policy(), owner=False)
+    assert request.metrics["tool_skip_reason"] == "tool_name_collision"
+    assert request.body["tools"] == body["tools"]
+
+
+async def test_title_request_first_does_not_decide_tools(setup_kernel, credential, policy):
+    kernel, _, _, _ = setup_kernel
+    policy.update(gateway_tools=True, recall=False, capture=False)
+    header, upstream = {"x-openviking-session": "title-first"}, {"id": "u"}
+    # Claude Code sends the title request, with structured output and no tools, first.
+    title = {
+        "model": "small",
+        "max_tokens": 64,
+        "messages": [{"role": "user", "content": "Find blue"}],
+        "output_config": {"format": {"type": "json_schema", "schema": {"type": "object"}}},
+    }
+    result = await kernel.prepare(title, "anthropic", header, credential, upstream, policy)
+    assert not result.tools_active
+    body = request_body("anthropic", False)
+    result = await kernel.prepare(body, "anthropic", header, credential, upstream, policy)
+    assert result.tools_active
+
+
+async def test_client_openviking_tools_turn_gateway_tools_off(setup_kernel, credential, policy):
+    kernel, store, _, _ = setup_kernel
+    policy.update(gateway_tools=True, recall=False, capture=False)
+    upstream = {"id": "u"}
+    mcp = {"name": "mcp__ov__read", "description": "Read viking:// URIs", "input_schema": {}}
+    body = request_body("anthropic", False)
+    body["tools"].append(mcp)
+    header = {"x-openviking-session": "client-ov"}
+    result = await kernel.prepare(body, "anthropic", header, credential, upstream, policy)
+    assert not result.tools_active
+    assert result.metrics["tool_skip_reason"] == "tool_name_collision"
+
+    # An MCP server that connects after the first turn turns them off for good.
+    body = request_body("anthropic", False)
+    header = {"x-openviking-session": "late-mcp"}
+    first = await kernel.prepare(body, "anthropic", header, credential, upstream, policy)
+    assert first.tools_active
+    body["messages"] += [
+        {"role": "assistant", "content": "Done"},
+        {"role": "user", "content": "Why does mcp__openviking__search fail?"},
+    ]
+    assert (
+        await kernel.prepare(body, "anthropic", header, credential, upstream, policy)
+    ).tools_active
+    body["tools"].append(mcp)
+    later = await kernel.prepare(body, "anthropic", header, credential, upstream, policy)
+    assert not later.tools_active
+    body["tools"].pop()
+    assert not (
+        await kernel.prepare(body, "anthropic", header, credential, upstream, policy)
+    ).tools_active
+
+    # Once the model called a gateway tool, its history keeps the tools.
+    body = request_body("anthropic", False)
+    header = {"x-openviking-session": "used"}
+    first = await kernel.prepare(body, "anthropic", header, credential, upstream, policy)
+    await store.replay.put(
+        first.scope,
+        first.session,
+        "hidden",
+        first.body_chain[0],
+        {"messages": [], "visible_count": 1},
+    )
+    body["tools"].append(mcp)
+    kept = await kernel.prepare(body, "anthropic", header, credential, upstream, policy)
+    assert kept.tools_active
+    # Another branch turns them off, and the branch that used them still keeps them.
+    other = request_body("anthropic", False)
+    other["messages"][0]["content"] = "Find green"
+    other["tools"].append(mcp)
+    assert not (
+        await kernel.prepare(other, "anthropic", header, credential, upstream, policy)
+    ).tools_active
+    kept = await kernel.prepare(body, "anthropic", header, credential, upstream, policy)
+    assert kept.tools_active
+
+    # A token count may cover only some of the client's tools and never turns them off.
+    body = request_body("anthropic", False)
+    header = {"x-openviking-session": "count"}
+    assert (
+        await kernel.prepare(body, "anthropic", header, credential, upstream, policy)
+    ).tools_active
+    counted = {**body, "tools": [mcp]}
+    await kernel.prepare(counted, "anthropic", header, credential, upstream, policy, counting=True)
+    assert (
+        await kernel.prepare(body, "anthropic", header, credential, upstream, policy)
+    ).tools_active
+
+
+@pytest.mark.parametrize(
+    ("arguments", "owned"),
+    [(None, True), ("", True), ("{}", True), ("{broken", True), ("{broken", False)],
+    ids=["no-delta", "empty-delta", "empty-object", "malformed-gateway", "malformed-client"],
+)
+async def test_anthropic_stream_no_argument_tool(running_gateway, arguments, owned):
     app, client, admin, key, _, _ = running_gateway
     await enable_tools(client, admin)
     requests, calls = [], []
@@ -1078,10 +1434,17 @@ async def test_anthropic_stream_no_argument_tool(running_gateway, arguments):
         if request.path != "/v1/messages":
             return None
         requests.append(await request.json())
-        value = native_response("anthropic", len(requests), owned=len(requests) == 1)
+        value = native_response(
+            "anthropic",
+            len(requests),
+            owned=len(requests) == 1 and owned,
+            mixed=len(requests) == 1 and not owned,
+        )
         if len(requests) > 1:
             return await wire_response(request, "anthropic", value, True)
-        value["content"][-1].update(name="openviking_health", input={})
+        value["content"][-1].update(input={})
+        if owned:
+            value["content"][-1]["name"] = "openviking_health"
         events = native_events("anthropic", value)
         events = [e for e in events if e.get("delta", {}).get("type") != "input_json_delta"]
         if arguments is not None:
@@ -1107,12 +1470,74 @@ async def test_anthropic_stream_no_argument_tool(running_gateway, arguments):
         headers={"Authorization": "Bearer " + key["key"]},
         json=request_body("anthropic", True),
     )
-    if arguments == "{broken":
+    if not owned:
         assert "gateway_tool_error" in response.text and not calls
+        assert len(requests) == 1
+        return
+    assert "gateway_tool_error" not in response.text
+    visible = visible_response("anthropic", response, True)
+    assert visible["stop_reason"] == "end_turn"
+    assert len(requests) == 2
+    assistant, result = requests[1]["messages"][-2:]
+    assert assistant["content"][-1]["input"] == {}
+    if arguments == "{broken":
+        assert not calls
+        assert result["role"] == "user"
+        [block] = result["content"]
+        assert block["type"] == "tool_result"
+        assert block["tool_use_id"] == "gateway-1"
+        assert block["is_error"] is True
+        assert "Invalid tool arguments" in block["content"]
     else:
-        visible_response("anthropic", response, True)
-        assert len(requests) == 2 and len(calls) == 1
-        assert requests[1]["messages"][-2]["content"][-1]["input"] == {}
+        assert len(calls) == 1
+        assert not result["content"][0].get("is_error")
+
+
+@pytest.mark.parametrize("strict", [True, False], ids=["strict", "regex-escapes"])
+async def test_anthropic_stream_grep_arguments(running_gateway, strict):
+    app, client, admin, key, _, _ = running_gateway
+    await enable_tools(client, admin)
+    requests, calls = [], []
+    expected = {"uri": "viking://user/memories", "pattern": r'"aliases"\s*:\s*\{\d+\\a'}
+    arguments = (
+        r'{"uri":"viking://user/memories","pattern":"\"aliases\"\\s*:\\s*\\{\\d+\\\\\u0061"}'
+    )
+    if not strict:
+        for escape in ("s", "{", "d"):
+            arguments = arguments.replace("\\\\" + escape, "\\" + escape)
+
+    async def backend(request):
+        if request.path == "/mcp":
+            calls.append(await request.json())
+            return web.json_response({"id": 1, "result": {"content": []}})
+        if request.path != "/v1/messages":
+            return None
+        requests.append(await request.json())
+        value = native_response("anthropic", len(requests), owned=len(requests) == 1)
+        if len(requests) > 1:
+            return await wire_response(request, "anthropic", value, True)
+        value["content"][-1].update(name="openviking_grep", input=expected)
+        events = native_events("anthropic", value)
+        split = arguments.index(r"\s") + 1
+        deltas = [
+            e["delta"] for e in events if e.get("delta", {}).get("type") == "input_json_delta"
+        ]
+        for delta, fragment in zip(deltas, (arguments[:split], arguments[split:]), strict=True):
+            delta["partial_json"] = fragment
+        return web.Response(body=b"".join(sse(e) for e in events), content_type="text/event-stream")
+
+    app.state.test_backend["handler"] = backend
+    response = await client.post(
+        "/v1/messages",
+        headers={"Authorization": "Bearer " + key["key"]},
+        json=request_body("anthropic", True),
+    )
+    assert "gateway_tool_error" not in response.text
+    assert visible_response("anthropic", response, True)["stop_reason"] == "end_turn"
+    [call] = calls
+    assert call["params"] == {"name": "grep", "arguments": expected}
+    assert requests[1]["messages"][-2]["content"][-1]["input"] == expected
+    assert not requests[1]["messages"][-1]["content"][0].get("is_error")
 
 
 @pytest.mark.parametrize("used_gateway_tool", [False, True])
@@ -1191,3 +1616,78 @@ async def test_admin_disabling_anthropic_tools_preserves_history_and_logs(
     else:
         assert not logs[0].get("degradation")
         assert requests[-1]["messages"] == [requests[0]["messages"][0], *body["messages"][1:]]
+
+
+async def test_tool_loop_logs_rounds_read_one_by_one(setup_kernel, credential, policy):
+    """Rounds in different usage forms still add up, and nulls never break the sum."""
+    kernel, store, _, _ = setup_kernel
+    policy.update(gateway_tools=True, recall=False)
+    prepared = await kernel.prepare(
+        request_body("chat", False), "chat", {}, credential, {"id": "u"}, policy
+    )
+    loop = HiddenToolLoop(
+        prepared, SimpleNamespace(allowed={"openviking_search"}), store, ResponseCapture("chat")
+    )
+    usages = [
+        {"prompt_tokens": 1000, "prompt_cache_hit_tokens": 800, "prompt_tokens_details": None},
+        {"prompt_tokens": 1100, "prompt_tokens_details": {"cached_tokens": 900}},
+    ]
+    for number, usage in enumerate(usages):
+        loop.round = ToolRound([], [], usage, False)
+        loop.observe()
+        loop.rounds = number + 1
+    loop.adapter.begin()
+    loop.adapter.load(native_response("chat", 1))
+    loop.round = loop.adapter.end()
+    await loop.persist()
+    assert loop.capture.usage["input_tokens"] == 2100
+    assert loop.capture.usage["cached_tokens"] == 1700
+    assert prepared.metrics["first_upstream_cached_tokens"] == 800
+    assert prepared.metrics["hidden_upstream_cached_tokens"] == 900
+
+
+@pytest.mark.parametrize(
+    ("protocol", "streaming"),
+    [("responses", False), ("responses", True), ("chat", True), ("anthropic", True)],
+)
+async def test_tool_continuation_transport_failure_has_fixed_detail(
+    running_gateway, protocol, streaming
+):
+    from test_recall_notice import reply
+    from test_upstream_timeout import CHAT, stream_failure
+
+    app, client, admin, key, _, _ = running_gateway
+    await enable_tools(client, admin, show_tool_calls=False)
+    path, calls = {**PATHS, "chat": CHAT}[protocol], []
+
+    async def backend(request):
+        if request.path == "/mcp":
+            return web.json_response({"id": 1, "result": {"content": []}})
+        if request.path != path:
+            return None
+        calls.append(await request.json())
+        if len(calls) > 1:
+            # The provider drops the continuation without answering.
+            request.transport.close()
+            return web.Response()
+        value = native_response(protocol, 1, owned=True)
+        return await reply(request, protocol, value, streaming)
+
+    app.state.test_backend["handler"] = backend
+    response = await client.post(
+        path,
+        headers={"Authorization": "Bearer " + key["key"]},
+        json=request_body(protocol, streaming),
+    )
+    assert len(calls) == 2
+    detail = "Model upstream closed the connection"
+    # aiohttp's own text names the peer; the client sees only the fixed detail.
+    assert b"Server disconnected" not in response.content
+    if not streaming:
+        assert response.status_code == 502
+        assert response.json()["reason"] == "upstream_disconnected"
+        assert response.json()["detail"] == detail
+        return
+    assert response.status_code == 200
+    kind = "server_error" if protocol == "responses" else "upstream_disconnected"
+    assert stream_failure(protocol, response.content) == (kind, detail)

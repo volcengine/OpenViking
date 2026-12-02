@@ -15,11 +15,13 @@ checksum，保证包内容没有偏离 manifest；如果攻击者能同时篡改
 
 - `viking://resources/...`
 - `viking://user/...`
+- `viking://agent/...`
 
 全量迁移使用单独的 `backup/restore`，它会把支持的 scope root 一起打进备份包。这里指命名空间根，不表示内容对所有人公开：
 
 - `viking://resources`
 - 当前账号下所有 `viking://user/{user_id}` 内容
+- `viking://agent`
 
 `backup/restore` 仅允许 ROOT 或 ADMIN 调用，并以账号为边界访问所有用户内容。备份包不包含
 用户账号和服务端 API Key 注册表。用户文件仍属于内容树，包括可能存放外部凭证的 privacy 配置，因此需要保护归档。
@@ -33,22 +35,12 @@ Session 通过 user 命名空间一起迁移，路径为
 
 ## 与主备存储配合
 
-主备存储只复制启用之后的新写入，不会自动同步启用之前已经存在的历史文件。如需同时为 primary 和副本写入存量，应在**空目标环境恢复之前**启用主备存储：
+V2 启动会把当前 V1 primary 文件导入分区 metadata，并删除 V1 sidecar。
+导入不会删除 backup 中多余的旧文件。首次 V2 启动前，应停服所有实例并创建
+完整备份。
 
-1. 暂停业务写入，按源 account 分别导出或备份。
-2. 配置目标 primary、backup backend 及其写策略，启动目标服务并创建恢复身份。
-3. 通过该服务恢复或导入，使存量内容经过已配置的主备复制分发。
-4. 对每个恢复的 scope 检查同步状态，并在切流前验证各副本中的文件。恢复返回时，异步复制仍可能未完成。
-5. 验证内容和索引完整性后再恢复业务写入；验证完成前保留源数据和备份。
-
-例如，使用目标 account 的 admin key 检查：
-
-```bash
-ov system backend sync-status viking://resources
-ov system backend sync-status viking://user
-```
-
-先恢复再启用 backups 只会复制后续写入，不能把历史内容补到副本。
+导入开始后不支持原地回滚。要恢复 V1，必须恢复导入前的完整备份。启动后使用
+普通文件 API 验证 primary 内容，并通过 Prometheus 指标观察 backup lag。
 
 更多说明见 [主备存储指南](./13-multi-write-storage.md)。
 
@@ -206,7 +198,7 @@ def migrate_project():
             vector_mode="auto",
         )
         print(imported_uri)
-        print(client.wait_processed(timeout=120))
+        print(client.wait_processed())
         print(client.check_consistency(uri=imported_uri))
     finally:
         client.close()
@@ -342,7 +334,7 @@ curl -f -X POST http://localhost:1933/api/v1/pack/backup \
 
 上表描述普通 `import`。全量 `restore` 的 `overwrite` 使用合并覆盖：包内不存在的目标路径会
 创建，同路径内容会覆盖，目标环境中仅有而备份中没有的路径会保留。恢复不会删除整个
-`viking://resources` 或 `viking://user`，也不会创建或写入 `viking://user` 聚合目录本身。
+`viking://resources`、`viking://user` 或 `viking://agent`，也不会创建或写入 `viking://user` 聚合目录本身。
 向量只恢复或重建包内新增、覆盖的内容，目标环境独有内容的向量保持不变。
 
 无论使用哪种冲突策略，都会先完整校验 manifest、文件、checksum 和向量元数据。损坏的包
@@ -494,7 +486,7 @@ ov import ./exports/a.ovpack viking://resources/imported/
 viking://resources/imported/a
 ```
 
-顶级 scope 包只能导入到 `viking://`：
+顶级目录包只能导入到 `viking://`。覆盖已存在的 `resources` 或 `agent` 根需要 ROOT 权限。
 
 ```bash
 ov export viking://resources ./exports/resources.ovpack

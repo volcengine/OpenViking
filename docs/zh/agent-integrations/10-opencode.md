@@ -4,32 +4,20 @@
 
 源码：[examples/opencode-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/opencode-plugin)
 
-工具调用和结果会作为独立的 `tool` part 捕获，`tool_output` 原样上报。截断由服务端负责：超过 `tool_output_externalization.threshold_chars`（默认 `20000`）的输出会写入 session 的 tool-result 存储，part 中只保留 synopsis stub 和 `tool_output_ref`，原文仍可通过 [`/api/v1/sessions/{id}/tool-results`](../api/05-sessions.md#read-tool-result) 读回。
-
-## 前置条件
-
-- [OpenCode](https://opencode.ai/) 1.15.7+ 或 2.0.15+
-- Node.js 18+
-- OpenViking HTTP server
-- 如果服务端启用了鉴权，需要一个可用的 OpenViking API key
-
-先启动 OpenViking server：
-
-```bash
-openviking-server --config ~/.openviking/ov.conf
-```
-
-在另一个终端检查服务：
-
-```bash
-curl http://localhost:1933/health
-```
-
 ## 安装
+
+前置条件：[OpenCode](https://opencode.ai/) 1.15.7+ 或 2.0.15+、Node.js 18+，以及一个可访问的 OpenViking 服务（托管或自建；仅本地服务使用 `curl http://localhost:1933/health` 检查）；服务端启用了鉴权时，还需要一个可用的 OpenViking API key。
 
 ### 一键安装（推荐）
 
 OpenCode 与 Claude Code、Codex 共用同一个安装器。它会询问要安装的 harness 和 OpenViking 凭据；每一步都是幂等的，重复运行完全安全。
+
+连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
+
+- **Volcengine**：输入服务 API Key，安装器会提供服务地址。
+- **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](../guides/27-byteplus-setup.md)。
+
+旧版安装器连接 BytePlus 时使用**自定义 URL**。
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
@@ -37,6 +25,8 @@ curl -fsSL https://openviking.ai/install | bash
 ```
 
 安装器会把插件作为本地文件插件复制到 `~/.config/opencode/plugins/`，把 `openviking` MCP server 条目写进 `~/.config/opencode/opencode.json`，并配置 `~/.openviking/ovcli.conf`。
+
+安装完成后，在 OpenCode 中新开一个会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 执行。它会检查连接，并带你完成首次使用，详见[一键接入](../getting-started/07-agent-onboarding.md)。
 
 ### 手动 npm 安装
 
@@ -57,7 +47,7 @@ opencode
 
 OpenCode 2 使用同一个包：v2 调用 `setup()`，OpenCode 1 调用 `server()`。OpenCode 2 会把 `"plugin"` 规范化为 `"plugins"`，因此安装器继续写兼容 v1/v2 的 `"plugin"`；不要为了 v2 手工改写现有配置。
 
-插件自带 skill，不需要另外安装：`openviking-memory`、`openviking-skills` 和 `ov-experience-memory`，告诉模型什么时候该用哪个 OpenViking 工具。OpenCode 1 由插件的 `config` hook 把插件的 `skills/` 目录加进 `skills.paths`；OpenCode 2 则通过 `skill.transform` 注册这个目录。这些 skill 只随插件的 OpenViking MCP server 一起提供：hook-only 模式下、或你关闭了 `mcp.openviking` 时不会加入。
+插件自带 skill，不需要另外安装：`openviking-memory`、`openviking-skills`、`ov-experience-memory` 和 `openviking-rule-search` 告诉模型什么时候该用哪个 OpenViking 工具，`ov-memory-doctor` 诊断插件安装、客户端配置和服务端连接。OpenCode 1 由插件的 `config` hook 把插件的 `skills/` 目录加进 `skills.paths`；OpenCode 2 则通过 `skill.transform` 注册这个目录。这些 skill 只随插件的 OpenViking MCP server 一起提供：hook-only 模式下、或你关闭了 `mcp.openviking` 时不会加入。
 
 在 OpenCode 2 中，插件把 MCP server 设为 `codemode: false`，所以工具仍以 `openviking_*` 直接暴露，不会收进 Code Mode。OpenCode 2 没有插件 toast API，服务不可用等信息只写入插件日志。
 
@@ -144,14 +134,16 @@ API key 会由 hooks 和 MCP proxy 作为 `Authorization: Bearer ...` 发送；`
 
 ## 验证
 
-安装后重启 OpenCode。进入 OpenCode session 后，插件应暴露 `openviking` MCP server，透传服务端完整 MCP 工具集（16 个工具）。OpenCode 会给 MCP 工具加 `openviking_` 前缀：
+安装后重启 OpenCode。进入 OpenCode session 后，插件应暴露 `openviking` MCP server，透传服务端完整 MCP 工具集（17 个工具）。OpenCode 会给 MCP 工具加 `openviking_` 前缀：
 
 - `openviking_find`、`openviking_search`（`openviking_search` 的 `mode="context"` 替代原 recall 工具）
-- `openviking_read`、`openviking_list`、`openviking_tree`、`openviking_grep`、`openviking_glob`
+- `openviking_read`、`openviking_download`、`openviking_list`、`openviking_tree`、`openviking_grep`、`openviking_glob`
 - `openviking_remember`、`openviking_write`、`openviking_edit`、`openviking_add_resource`、`openviking_add_skill`
 - `openviking_list_watches`、`openviking_cancel_watch`、`openviking_forget`、`openviking_health`
 
 OpenCode 2 在每次 execution 结束时抓取本轮用户消息、助手回复和工具结果，并在压缩前补齐即将移出上下文的对话；达到 token 阈值时提交，compaction、session 删除和插件 cleanup 会强制提交。OpenCode 2 会在无活动 60 分钟、服务停止或本地插件热重载时执行 cleanup。
+
+工具调用和结果会作为独立的 `tool` part 捕获，`tool_output` 原样上报。截断由服务端负责：超过 `tool_output_externalization.threshold_chars`（默认 `20000`）的输出会写入 session 的 tool-result 存储，part 中只保留 synopsis stub 和 `tool_output_ref`，原文仍可通过 [`/api/v1/sessions/{id}/tool-results`](../api/05-sessions.md#read-tool-result) 读回。
 
 OpenCode 1.15.7 不会调用插件 dispose。v1 的短时 CLI 运行也可能在异步捕获完成前退出，这一行为在 v2 适配前已存在。使用常驻 v1 服务可以让 idle 捕获完成；OpenCode 1.18.32 会在 instance dispose 时调用插件的 dispose。
 
@@ -163,6 +155,8 @@ OpenCode 1.15.7 不会调用插件 dispose。v1 的短时 CLI 运行也可能在
 ```
 
 ## 故障排查
+
+先运行诊断：`node ~/.config/opencode/plugins/openviking/scripts/ov-memory-doctor.mjs` 检查插件安装、客户端配置和服务端连接，并为发现的每个问题给出修复方法（支持 `--json`、`--offline`、`--timeout <ms>`、`--no-color`）。npm 包在 `scripts/` 下带有同一个脚本，会话中也可以用 `ov-memory-doctor` skill 运行它。
 
 | 问题 | 排查方向 |
 |------|----------|

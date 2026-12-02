@@ -13,11 +13,15 @@ from .tool_protocols.common import PREFIX
 from .windows import native_definitions
 
 # Only what the gateway adds to MCP: the arguments a notice names, in order of
-# preference, and the attachment upload hook with its usage note.
+# preference, the attachment upload hook, and usage notes.
 TOOL_OVERRIDES = {
     "find": {"notice": ("query",)},
     "search": {"notice": ("query",)},
-    "read": {"notice": ("uris",)},
+    "read": {"notice": ("uri", "uris")},
+    "download": {
+        "notice": ("uri",),
+        "description": " Run the returned curl command with the client's shell tool.",
+    },
     "list": {"notice": ("uri",)},
     "write": {"notice": ("uri",)},
     "add_resource": {
@@ -36,6 +40,13 @@ TOOL_OVERRIDES = {
             " For a file attached to this conversation, set attachment_index (zero-based). "
             "Local directories must be zipped and uploaded using the client's shell tool "
             "and the returned signed instructions. The gateway cannot read local paths."
+        ),
+    },
+    "session_history": {
+        "notice": ("query", "id"),
+        "description": (
+            " session defaults to this conversation's saved sessions; leave it out unless you "
+            "need another session."
         ),
     },
 }
@@ -86,7 +97,8 @@ def select_tools(catalog, policy):
     selected = []
     for tool in catalog:
         name = tool["name"]
-        if name in disabled:
+        # Without capture there is no saved session for session_history to default to.
+        if name in disabled or (name == "session_history" and not policy.get("capture", True)):
             continue
         override = TOOL_OVERRIDES.get(name, {})
         schema = copy.deepcopy(tool["inputSchema"])

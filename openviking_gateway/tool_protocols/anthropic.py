@@ -3,21 +3,45 @@
 """Messages content blocks, preserving thinking/signatures in native history."""
 
 import copy
+import re
 
 import orjson
 
-from ..protocols import strip_thinking, text_content
+from openviking_cli.utils import get_logger
+from openviking_cli.utils.logger import bind_log_request_id
+
+from ..client import CALL
+from ..protocols import string_type, strip_thinking, text_content
 from .common import (
     SUMMARY_HEADROOM,
     SummaryError,
     ToolLoopError,
     ToolProtocol,
     ToolRound,
+    append,
     call,
+    merge_usage,
     strip_notices,
 )
 
 THINKING = {"thinking", "redacted_thinking"}
+logger = get_logger(__name__)
+
+
+def escape_invalid_backslashes(arguments):
+    """Double backslashes with unknown escapes inside JSON strings."""
+    in_string = False
+
+    def replace(match):
+        nonlocal in_string
+        token = match[0]
+        if token == '"':
+            in_string = not in_string
+        elif in_string and token[1] not in '"\\/bfnrtu':
+            return "\\" + token
+        return token
+
+    return re.sub(r'\\.|"', replace, arguments)
 
 
 class AnthropicProtocol(ToolProtocol):
@@ -25,10 +49,7 @@ class AnthropicProtocol(ToolProtocol):
     summary_drops = ("stop_sequences", "output_config.format")
     reply_ends = frozenset({"end_turn", "stop_sequence", "tool_use"})
     signed_thinking = True
-
-    @staticmethod
-    def auth_header(key):
-        return {"x-api-key": key}
+    usage_excludes_cache = True
 
     @staticmethod
     def thinking_as_text(message):
@@ -95,7 +116,7 @@ class AnthropicProtocol(ToolProtocol):
             blocks = [
                 [position, block]
                 for position, block in enumerate(content if isinstance(content, list) else [])
-                if isinstance(block, dict) and block.get("type") in THINKING
+                if string_type(block) in THINKING
             ]
             if blocks:
                 reasoning[index] = {"blocks": blocks}
@@ -109,7 +130,7 @@ class AnthropicProtocol(ToolProtocol):
         if (
             message.get("role") != "assistant"
             or not isinstance(content, list)
-            or any(isinstance(b, dict) and b.get("type") in THINKING for b in content)
+            or any(string_type(b) in THINKING for b in content)
         ):
             return [message]
         # Blocks go back where the reply had them, so the client's form must equal it without them.
@@ -147,13 +168,35 @@ class AnthropicProtocol(ToolProtocol):
     def begin(self):
         super().begin()
         self.blocks, self.arguments, self.indices = {}, {}, {}
+        self.invalid_arguments = set()
         self.opened, self.stopped, self.closed = False, False, set()
+
+    def parse_arguments(self, index, arguments):
+        block = self.blocks[index]
+        try:
+            return orjson.loads(arguments)
+        except orjson.JSONDecodeError as error:
+            if block["type"] != "tool_use" or block["name"] not in self.gateway_tools:
+                raise
+            try:
+                return orjson.loads(escape_invalid_backslashes(arguments))
+            except orjson.JSONDecodeError:
+                context = CALL.get()
+                with bind_log_request_id(context.request_id if context else ""):
+                    logger.info(
+                        "invalid streamed tool arguments; returning a tool error length=%d offset=%d",
+                        len(arguments),
+                        error.pos,
+                        extra={"error_type": type(error).__name__},
+                    )
+                self.invalid_arguments.add(index)
+                return {}
 
     def accumulate(self, value):
         kind = value.get("type")
         if kind == "message_start":
             self.envelope = copy.deepcopy(value["message"])
-            self.usage.update(self.envelope.get("usage") or {})
+            merge_usage(self.usage, self.envelope.get("usage") or {})
             self.opened = True
         elif kind == "content_block_start":
             self.blocks[value["index"]] = copy.deepcopy(value["content_block"])
@@ -161,11 +204,11 @@ class AnthropicProtocol(ToolProtocol):
             index, delta = value["index"], value["delta"]
             block = self.blocks[index]
             if "partial_json" in delta:
-                self.arguments[index] = self.arguments.get(index, "") + delta["partial_json"]
+                append(self.arguments, index, delta["partial_json"])
             else:
                 for key in ("text", "thinking", "signature"):
                     if key in delta:
-                        block[key] = block.get(key, "") + delta[key]
+                        append(block, key, delta[key])
                 if delta.get("type") == "citations_delta":
                     block.setdefault("citations", []).append(copy.deepcopy(delta["citation"]))
         elif kind == "content_block_stop":
@@ -173,11 +216,11 @@ class AnthropicProtocol(ToolProtocol):
             self.closed.add(index)
             arguments = self.arguments.get(index, "")
             if arguments:
-                self.blocks[index]["input"] = orjson.loads(arguments)
+                self.blocks[index]["input"] = self.parse_arguments(index, arguments)
         elif kind == "message_delta":
             self.finish = value.get("delta", {}).get("stop_reason") or self.finish
             self.envelope.update(value.get("delta", {}))
-            self.usage.update(value.get("usage") or {})
+            merge_usage(self.usage, value.get("usage") or {})
         elif kind == "message_stop":
             self.stopped = True
 
@@ -233,12 +276,15 @@ class AnthropicProtocol(ToolProtocol):
 
     def end(self):
         if not self.stopped or not self.finish or self.closed != set(self.blocks):
-            raise ToolLoopError("Incomplete Anthropic message")
-        blocks = [self.blocks[i] for i in sorted(self.blocks)]
-        self.output = [{"role": "assistant", "content": blocks}]
+            raise ToolLoopError("Incomplete Anthropic message", code="tool_upstream_incomplete")
+        blocks = sorted(self.blocks.items())
+        self.output = [{"role": "assistant", "content": [block for _, block in blocks]}]
         self.calls = [
-            call(b["id"], b["name"], orjson.dumps(b["input"]).decode())
-            for b in blocks
+            {
+                **call(b["id"], b["name"], orjson.dumps(b["input"]).decode()),
+                **({"invalid_arguments": True} if index in self.invalid_arguments else {}),
+            }
+            for index, b in blocks
             if b["type"] == "tool_use"
         ]
 

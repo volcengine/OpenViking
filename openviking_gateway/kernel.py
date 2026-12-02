@@ -6,14 +6,16 @@ import asyncio
 import logging
 import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 
+import async_timeout
 import orjson
 
-from .blocks import block, gateway_note, history_hint, token_estimate
+from .blocks import RECALL_PROVENANCE_NOTE, block, gateway_note, history_hint, token_estimate
 from .capture import CapturePipeline, lineage
 from .capture_store import Document
-from .client import VikingError
+from .client import VikingError, peer_argument
 from .compaction import (
     BACKOFF_SECONDS,
     active_cut,
@@ -28,10 +30,14 @@ from .compaction import (
 )
 from .models import Policy
 from .notices import recall_notice
+from .observe import degrade
 from .profile import build_profile
 from .protocols import (
+    appended_request,
     classify,
     clean_text,
+    client_openviking_tools,
+    codex_turn,
     is_user,
     plugin_present,
     prefix_chain,
@@ -42,11 +48,12 @@ from .protocols import (
     unwrap_client,
 )
 from .records import RecordKind as K
+from .sealing import SESSION_NOTE, secret_note
 from .state_store import get_state
 from .storage import KernelStore, digest
 from .tool_catalog import reply_block_reason, select_tools, tool_block_reason
-from .tool_protocols import hidden_chain, replay_hidden, tool_protocol
-from .tool_protocols.common import SummaryError
+from .tool_protocols import hidden_chain, replay_hidden, reply_chain, tool_protocol
+from .tool_protocols.common import PREFIX, SummaryError
 from .vendors import parameter_fingerprint
 from .windows import remind, status_line
 
@@ -76,7 +83,6 @@ class Prepared:
     anonymous: bool = False
     capture: Document = field(default_factory=Document)
     observation: Document = field(default_factory=Document)
-    capture_target: str = ""
     tools_active: bool = False
     # Definitions and hidden history replay, but the tool loop refuses every gateway call.
     tools_closed: bool = False
@@ -95,11 +101,51 @@ class Prepared:
     reply_anchor: str = ""
     # What the reply starts with for the user: the recall notice of this turn's injection.
     reply_lead: str = ""
+    # The OpenViking peer this conversation is with; None leaves OpenViking unscoped.
+    peer: str | None = None
+    # The current profile seals secrets, and the temporary references in this turn's user
+    # text, which the turn's injection notes.
+    sealed: bool = False
+    temporary: list[str] = field(default_factory=list)
+
+
+class Budget:
+    """A time limit for memory preparation that a compaction summary call does not use up."""
+
+    def __init__(self, seconds):
+        self.deadline = asyncio.get_running_loop().time() + seconds if seconds else None
+        self.timeout = None
+
+    def limit(self):
+        self.timeout = async_timeout.timeout_at(self.deadline)
+        return self.timeout
+
+    @property
+    def expired(self):
+        return self.timeout is not None and self.timeout.expired
+
+    @contextmanager
+    def paused(self):
+        """Lift the limit inside; on exit, push the deadline back by the time spent there."""
+        if self.deadline is None or self.timeout is None:
+            yield
+            return
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        # reject() and update() exist on async_timeout's Timeout on every Python;
+        # reschedule() only on 3.11+.
+        self.timeout.reject()
+        try:
+            yield
+        finally:
+            self.deadline += loop.time() - started
+            self.timeout.update(self.deadline)
 
 
 class MemoryKernel:
-    def __init__(self, store: KernelStore, viking):
+    def __init__(self, store: KernelStore, viking, auto_commit=False, management=None):
         self.store, self.viking = store, viking
+        self.capture = CapturePipeline(store.capture, viking, auto_commit, management)
 
     @staticmethod
     def degraded_body(body, protocol):
@@ -108,13 +154,25 @@ class MemoryKernel:
             return {**body, adapter.field: strip_thinking(body.get(adapter.field, []))}
         return body
 
-    async def enhance(self, body, protocol, *args):
+    async def enhance(self, body, protocol, *args, budget=None, **kwargs):
+        budget = budget or Budget(0)
         try:
-            prepared = await self.prepare(body, protocol, *args)
+            async with budget.limit():
+                prepared = await self.prepare(body, protocol, *args, budget=budget, **kwargs)
             return prepared.body, prepared, prepared.metrics
-        except Exception:
-            logger.exception("OpenViking Gateway preparation failed")
-            return self.degraded_body(body, protocol), None, {"degradation": "memory_store_failure"}
+        except Exception as error:
+            metrics = {}
+            if isinstance(error, asyncio.TimeoutError) and budget.expired:
+                logger.info("gateway preparation timed out; forwarding without memory")
+                degrade(metrics, "prepare_timeout")
+            else:
+                logger.info(
+                    "gateway preparation failed; forwarding without memory error_type=%s",
+                    type(error).__name__,
+                    extra={"degraded": True, "error_type": type(error).__name__},
+                )
+                degrade(metrics, "memory_store_failure")
+            return self.degraded_body(body, protocol), None, metrics
 
     async def sent_history(self, scope, messages, protocol):
         """The history as the gateway relayed it: thinking a client resent as text is dropped.
@@ -166,12 +224,14 @@ class MemoryKernel:
         ]
         owners = await self.store.replay.replies(scope, endpoints) if endpoints else {}
         anonymous = sid is None
+        source = "header"
         if anonymous:
             latest = next((owners[a] for a in reversed(endpoints) if a in owners), set())
             sid = next(iter(latest)) if len(latest) == 1 else "anonymous-" + uuid.uuid4().hex
+            source = "reply_match" if len(latest) == 1 else "new"
         # A reply two sessions produced, such as a greeting, proves no inheritance.
         ancestors = sorted({next(iter(o)) for o in owners.values() if len(o) == 1} - {sid})
-        return sid, anonymous, chain, body_chain, ancestors
+        return sid, anonymous, chain, body_chain, ancestors, source
 
     async def prepare(
         self,
@@ -184,8 +244,15 @@ class MemoryKernel:
         counting=False,
         upstreams=(),
         summarize=None,
+        peer=None,
+        budget=None,
+        sealed=False,
+        temporary=(),
     ):
-        """Build the upstream body; ``summarize(prepared, body)`` sends a summary request."""
+        """Build the upstream body; ``summarize(prepared, body)`` sends a summary request.
+
+        ``budget`` is the caller's preparation limit; a compaction does not count against it.
+        """
         adapter = tool_protocol(protocol)
         sent = adapter.messages(body)
         if not isinstance(sent, list) or not all(isinstance(m, dict) for m in sent):
@@ -197,7 +264,7 @@ class MemoryKernel:
         # Anchors, capture and recall read the history as the gateway relayed it;
         # the upstream still gets exactly what the client sent.
         messages, thinking = await self.sent_history(scope, sent, protocol)
-        sid, anonymous, chain, body_chain, ancestors = await self.identity(
+        sid, anonymous, chain, body_chain, ancestors, source = await self.identity(
             scope, messages, protocol, headers
         )
         as_text = (
@@ -209,18 +276,42 @@ class MemoryKernel:
             scope, sid, list(dict.fromkeys(["", *chain, *body_chain])), ancestors
         )
         plugin = plugin_present(body, headers)
-        root = await self.session_root(
-            records, scope, sid, body, protocol, upstream, policy, credential, plugin
-        )
+        root = await self.session_root(records, scope, sid, body, upstream, policy, credential)
         upstream = next((u for u in upstreams if u["id"] == root["upstream_id"]), upstream)
         policy = Policy.model_validate(root["policy"])
         kind, anchor = classify(body, headers, messages)
+        if body.get("tools"):
+            if (K.CLIENT_TOOLS, "") not in records:
+                await self.store.replay.put(scope, sid, K.CLIENT_TOOLS, "", {})
+        elif (
+            kind == "user"
+            and (K.CLIENT_TOOLS, "") in records
+            and not any(adapter.is_reply(m) for m in messages)
+        ):
+            # Clients such as Claude Code send side requests, like summarizing a fetched
+            # page, under the conversation's session header: a fresh exchange without
+            # tools. A turn of the conversation itself resends its replies.
+            kind = "auxiliary"
         disabled = (K.DISABLED, "") in records
         if plugin and not disabled:
             await self.store.replay.put(scope, sid, K.DISABLED, "", {"reason": "plugin_present"})
             disabled = True
         # A token count gets gateway tools exactly when the request it measures would.
         owner = not disabled and kind in {"user", "continuation"}
+        root = await self.session_tools(
+            records,
+            scope,
+            sid,
+            root,
+            body,
+            protocol,
+            upstream,
+            credential,
+            owner,
+            body_chain,
+            counting,
+            sealed,
+        )
         kind = "count" if counting else kind
         result = {**body, adapter.field: [dict(m) for m in sent]}
         prepared = Prepared(
@@ -241,17 +332,20 @@ class MemoryKernel:
             capture_chain=body_chain,
             capture=capture,
             observation=observations.get(sid, Document()),
-            capture_target=capture.value.get("ov_session", ""),
             upstream=upstream,
             ancestors=ancestors,
             thinking=thinking,
             thinking_as_text=as_text,
+            peer=peer,
+            sealed=sealed,
+            temporary=list(temporary),
             metrics={
                 "kind": kind,
                 "replay_hits": 0,
                 "recall_count": 0,
                 "recall_ms": 0,
                 "session": sid,
+                "session_source": source,
                 "protocol": protocol,
                 "credential_id": credential["id"],
             },
@@ -261,7 +355,19 @@ class MemoryKernel:
         self.replay(prepared)
         self.configure_tools(prepared, policy, owner)
         if not disabled and policy.capture and kind == "user" and anchor >= 0:
-            await CapturePipeline(self.store.capture).confirm(prepared, credential, policy)
+            await self.capture.open(prepared)
+        if kind == "auxiliary" and messages and appended_request(messages[-1]):
+            # Claude Code compacts by appending its request to a tool result: the history
+            # before it is saved as at a cut, and neither the request nor its reply is.
+            *before, last = messages
+            last = {**last, "content": last["content"][:-1]}
+            kept = [*body_chain[:-1], *hidden_chain([last], protocol, body_chain[:-1])]
+            await self.capture.save_cut(prepared, credential, kept[-1], [*before, last], kept)
+        elif (codex_turn(headers).get("compaction") or {}).get("phase") == "mid_turn":
+            # Codex sends its request as a user message of its own, after the turn so far.
+            turn = next((i for i in range(anchor - 1, -1, -1) if is_user(messages[i])), -1)
+            cut = next((a for a in reversed(body_chain[: max(anchor, 0)]) if a), "")
+            await self.capture.save_cut(replace(prepared, anchor=turn), credential, cut)
         if kind in {"user", "continuation"}:
             prepared.context_window = window_size(prepared, policy)
             prepared.context_tokens = await self.measure(prepared)
@@ -274,7 +380,8 @@ class MemoryKernel:
                 and not disabled
                 and prepared.context_tokens >= policy.compaction_threshold * prepared.context_window
             ):
-                await self.compact(prepared, credential, policy, summarize)
+                with (budget or Budget(0)).paused():
+                    await self.compact(prepared, credential, policy, summarize)
         # Recall and window signals come after any new cut, so they describe the
         # context the model actually gets.
         if not disabled:
@@ -296,23 +403,9 @@ class MemoryKernel:
             result["input"] = body["input"]
         return prepared
 
-    async def session_root(
-        self, records, scope, sid, body, protocol, upstream, policy, credential, plugin
-    ):
+    async def session_root(self, records, scope, sid, body, upstream, policy, credential):
         root = records.get((K.ROOT, ""))
         if root is None:
-            # The tool list is frozen here, so a failed load leaves the session without tools.
-            tools, reason = [], ""
-            if (
-                not plugin
-                and policy.get("gateway_tools")
-                and not tool_block_reason(body, protocol, upstream)
-            ):
-                try:
-                    catalog = await self.viking.tools(credential["openviking_key"])
-                    tools = select_tools(catalog, policy)
-                except VikingError:
-                    reason = "tools_unavailable"
             root = await self.store.replay.put(
                 scope,
                 sid,
@@ -320,8 +413,6 @@ class MemoryKernel:
                 "",
                 {
                     "upstream_id": upstream["id"],
-                    "tools": tools,
-                    "tool_skip_reason": reason,
                     "policy": policy,
                     "credential_id": credential["id"],
                     "vendor": {
@@ -332,6 +423,67 @@ class MemoryKernel:
                 },
             )
         return root
+
+    async def session_tools(
+        self,
+        records,
+        scope,
+        sid,
+        root,
+        body,
+        protocol,
+        upstream,
+        credential,
+        owner,
+        body_chain,
+        counting=False,
+        sealed=False,
+    ):
+        """The root with the session's gateway tools and why there are none."""
+        policy = root["policy"]
+        # A branch where the model called a gateway tool keeps the tools, so its
+        # history still replays.
+        used = any((K.HIDDEN, anchor) in records for anchor in body_chain)
+        # Sessions created before tools had their own record keep them in the root.
+        decision = records.get((K.TOOLS, "")) or (root if "tools" in root else None)
+        if decision is None:
+            # Helper requests, such as a title with structured output, often come first;
+            # the first request that could use tools decides for the session. So does
+            # one resending tool rounds, as a sub-agent in a session of its own does.
+            if not (owner or used) or not policy.get("gateway_tools"):
+                return {**root, "tools": [], "tool_skip_reason": ""}
+            if tool_block_reason(body, protocol, upstream):
+                return {**root, "tools": [], "tool_skip_reason": ""}
+            try:
+                tools = select_tools(await self.viking.tools(credential["openviking_key"]), policy)
+            except VikingError:
+                # Nothing is stored, so the conversation's next request loads again.
+                return {**root, "tools": [], "tool_skip_reason": "tools_unavailable"}
+            value = {"tools": tools, "tool_skip_reason": ""}
+            # Tools that arrive after the first injection are announced on the next one.
+            if any(kind == K.INJECTION for kind, _ in records):
+                value["late"] = True
+            decision = await self.store.replay.put(scope, sid, K.TOOLS, "", value)
+            records[K.TOOLS, ""] = decision
+        tools, reason = decision["tools"], decision.get("tool_skip_reason", "")
+        if sealed:
+            # Sealed sessions never offer the value behind a reference, even ones whose
+            # tools were chosen before sealing was on.
+            tools = [t for t in tools if t["function"]["name"] != PREFIX + "privacy_resolve"]
+        closed = records.get((K.TOOLS_CLOSED, ""))
+        # Client OpenViking tools may appear late, as when MCP servers connect after the
+        # first turn. Until the model has called a gateway tool, they turn gateway tools
+        # off for good; the client changed its tool list then, so caches miss anyway.
+        # A token count may cover only part of the client's tools, so it never decides.
+        if tools and closed is None and owner and not counting and not used:
+            names = [t["function"]["name"].removeprefix(PREFIX) for t in tools]
+            if client_openviking_tools(body, names):
+                closed = await self.store.replay.put(
+                    scope, sid, K.TOOLS_CLOSED, "", {"reason": "tool_name_collision"}
+                )
+        if closed is not None and not used:
+            tools, reason = [], closed["reason"]
+        return {**root, "tools": tools, "tool_skip_reason": reason}
 
     @staticmethod
     def configure_tools(request, policy, owner):
@@ -346,9 +498,13 @@ class MemoryKernel:
             reason = tool_block_reason(
                 request.original, request.protocol, request.upstream, restores
             )
+            # Upstreams reject duplicate tool names, so an exact clash always skips.
             names = {t["function"]["name"] for t in tools}
             collision = any(
-                t.get("function", t).get("name") in names for t in request.original.get("tools", [])
+                isinstance(t, dict)
+                and isinstance(t.get("function", t), dict)
+                and t.get("function", t).get("name") in names
+                for t in request.original.get("tools") or []
             )
             hidden = any((K.HIDDEN, anchor) in request.records for anchor in request.body_chain)
             if reason or collision:
@@ -363,7 +519,7 @@ class MemoryKernel:
                 request.metrics["tools_tokens"] = token_estimate(
                     orjson.dumps(adapter.wire_tools(tools)).decode()
                 )
-        elif policy.gateway_tools:
+        elif policy.gateway_tools and owner:
             request.metrics["tool_skip_reason"] = (
                 tool_block_reason(request.original, request.protocol, request.upstream)
                 or request.root["tool_skip_reason"]
@@ -394,9 +550,9 @@ class MemoryKernel:
         if reason:
             request.body[adapter.field] = strip_thinking(messages)
             request.strip_replayed_thinking = True
-            request.metrics["degradation"] = reason
+            degrade(request.metrics, reason)
         if request.disabled:
-            request.metrics["degradation"] = "plugin_present"
+            degrade(request.metrics, "plugin_present")
 
     async def recall(self, request, credential, policy):
         started = time.monotonic()
@@ -409,7 +565,24 @@ class MemoryKernel:
         cut = active_cut(request)
         current = [value for index, value in existing if index > cut]
         used = sum(v.get("tokens", 0) for v in current)
-        exclude = list(dict.fromkeys(u for v in current for u in v.get("uris", [])))
+        # ponytail: exclude_uris matches a whole subtree since #5627, so echoing a
+        # served directory would hide every file written under it later. A URI
+        # without a dot in its last segment is treated as a directory and echoed
+        # as its own level files, which excludes the node but not its children;
+        # an extensionless file may be served again and a dotted directory still
+        # hides its subtree. Upgrade path: a server-reported is_directory flag.
+        exclude = list(
+            dict.fromkeys(
+                x
+                for v in current
+                for u in v.get("uris", [])
+                for x in (
+                    [u]
+                    if "." in u.rsplit("/", 1)[-1]
+                    else [f"{u}/.abstract.md", f"{u}/.overview.md"]
+                )
+            )
+        )
         budget = min(policy.max_tokens, policy.session_max_tokens - used)
         query = clean_text(unwrap_client(text_content(request.messages[request.anchor])))[
             : policy.query_max_chars
@@ -429,12 +602,16 @@ class MemoryKernel:
             budget = await self.reserve_recall(request, policy, used, window)
             reserved = budget > 0
         tools = request.root["tools"]
-        lead = "Relevant memory from OpenViking."
+        lead = f"Relevant memory from OpenViking. {RECALL_PROVENANCE_NOTE}"
         if any(tool["function"]["name"] == "openviking_read" for tool in tools):
             lead += " Use the openviking_read tool to expand URIs."
         overhead = token_estimate(block("gateway-recall", lead + "\n"))
         # The search entries a recall returned, for the notice.
         entries = []
+        # Whether this turn's opening tells the model about the gateway tools, and about
+        # secret references.
+        noted = False
+        seal_noted = False
 
         async def retrieve():
             if not reserved:
@@ -443,7 +620,12 @@ class MemoryKernel:
                 return {**decision, "reason": "budget"}
             try:
                 response = await self.viking.recall(
-                    credential["openviking_key"], query, policy, exclude, budget - overhead
+                    credential["openviking_key"],
+                    query,
+                    policy,
+                    exclude,
+                    budget - overhead,
+                    **peer_argument(request.peer),
                 )
                 rendered = response.get("rendered") or ""
                 text = lead + "\n" + rendered if rendered else ""
@@ -463,28 +645,50 @@ class MemoryKernel:
                 return {**decision, "reason": getattr(error, "reason", "recall_timeout")}
 
         async def opening():
+            nonlocal noted, seal_noted
             if existing:
-                return "", []
+                late = request.records.get((K.TOOLS, ""), {}).get("late")
+                noted = bool(late and tools) and not any(v.get("tools_noted") for _, v in existing)
+                # Sealing turned on for a session that started without it.
+                seal_noted = request.sealed and not any(v.get("seal_noted") for _, v in existing)
+                if not (noted or seal_noted):
+                    return "", []
+                note = gateway_note(
+                    policy, tools if noted else [], sealed=SESSION_NOTE if seal_noted else ""
+                )
+                return block("gateway-session-start", note), []
+            noted = bool(tools)
+            seal_noted = request.sealed
             profile = await build_profile(self.viking, credential["openviking_key"], policy, tools)
             request.metrics["profile_reason"] = profile["reason"]
             # After client-side compaction, the capture document still names the earlier sessions.
             hint = history_hint(
                 credential["user_id"], lineage(request.capture.value), tools, policy.capture
             )
+            note = gateway_note(
+                policy, tools, "soul" in profile["parts"], SESSION_NOTE if request.sealed else ""
+            )
             text = block(
                 "gateway-session-start",
-                "\n\n".join(
-                    part for part in (gateway_note(policy, tools), hint, profile["text"]) if part
-                ),
+                "\n\n".join(part for part in (note, hint, profile["text"]) if part),
             )
             return text, [*profile["parts"], *(["history"] if hint else [])]
 
         decision, (start, parts) = await asyncio.gather(retrieve(), opening())
+        if decision["reason"].startswith("openviking_") or decision["reason"] == "recall_timeout":
+            # Recall went on without OpenViking's answer; ``degradation`` keeps its meaning.
+            degrade(request.metrics, "recall_failed", primary=False)
         status, reminder = status_line(request, policy)
         recalled = block("gateway-recall", "\n\n".join(p for p in (decision["text"], status) if p))
+        # Recorded with the turn, so later turns replay the note byte for byte.
+        temporary = block("gateway-secrets", secret_note(request.temporary))
         # The opening block is immutable with recall but has its own budget, and
         # the window status line costs nothing.
-        decision["text"] = "\n\n".join(part for part in (start, recalled) if part)
+        decision["text"] = "\n\n".join(part for part in (start, recalled, temporary) if part)
+        if noted:
+            decision["tools_noted"] = True
+        if seal_noted:
+            decision["seal_noted"] = True
         if reminder:
             decision["reminder"] = reminder
         if policy.show_recall:
@@ -565,9 +769,7 @@ class MemoryKernel:
         for text in tool_protocol(request.protocol).unsigned_thinking(output):
             await self.store.state.swap(request.scope, THINKING + digest(text), Document(), {})
         if output and request.kind in {"user", "continuation"}:
-            chain = await asyncio.to_thread(
-                hidden_chain, [*request.messages, *output], request.protocol
-            )
+            chain = reply_chain(request, output)
             request.reply_anchor = chain[-1]
             if response.finished and not request.disabled and replays_reasoning(request.upstream):
                 await self.record_reasoning(request, output, chain)
@@ -585,9 +787,7 @@ class MemoryKernel:
         if not reasoning:
             return
         if visible is not output:
-            chain = await asyncio.to_thread(
-                hidden_chain, [*request.messages, *visible], request.protocol
-            )
+            chain = reply_chain(request, visible)
             # Without its reasoning items the reply ends at another anchor; forks find it there.
             if chain[-1]:
                 await self.store.replay.put(request.scope, request.session, K.REPLY, chain[-1], {})
@@ -631,17 +831,25 @@ class MemoryKernel:
         await self.update_observation(request, observe)
         if request.ancestors or request.thinking:
             await self.store.keep(request.scope, request.ancestors, request.thinking)
+
+    async def save(self, request, credential, response):
+        """Write the turn this reply ends to OpenViking; returns how many messages went.
+
+        A reply that hands the turn to client tools ends nothing: the continuation
+        that answers saves the whole turn.
+        """
         if (
             request.disabled
             or request.kind not in {"user", "continuation"}
             or not response.complete
             or not response.message
             or request.anchor < 0
+            or not Policy.model_validate(request.root["policy"]).capture
         ):
-            return
-        policy = Policy.model_validate(request.root["policy"])
-        if policy.capture:
-            await CapturePipeline(self.store.capture).stage(request, response, policy)
+            return 0
+        messages = [*request.messages, *response.output]
+        chain = reply_chain(request, response.output)
+        return await self.capture.save(request, credential, messages, chain)
 
     @staticmethod
     def assemble(request):
@@ -666,7 +874,7 @@ class MemoryKernel:
             cleaned = adapter.omit_hidden_history(messages)
             if cleaned != messages:
                 messages = cleaned
-                request.metrics.setdefault("degradation", "hidden_tool_history_unavailable")
+                degrade(request.metrics, "hidden_tool_history_unavailable", keep=True)
         request.body[adapter.field] = messages
 
     @staticmethod
@@ -742,7 +950,10 @@ class MemoryKernel:
             # Messages after the cut are new client input that hidden history never expands.
             if messages[len(span) :] != kept:
                 raise SummaryError("cut_not_found")
-            instruction = summary_instruction(policy.summary_max_tokens, in_progress)
+            lookup = policy.capture and any(
+                t["function"]["name"] == "openviking_session_history" for t in request.root["tools"]
+            )
+            instruction = summary_instruction(policy.summary_max_tokens, in_progress, lookup)
             limit = policy.summary_max_tokens
             try:
                 response = await summarize(
@@ -759,16 +970,20 @@ class MemoryKernel:
             if not summary:
                 raise SummaryError("summary_empty")
         except SummaryError as error:
+            request.metrics["compaction_ms"] = round((time.monotonic() - started) * 1000, 2)
             await self.compaction_failed(request, error.reason)
             return
         except Exception:
-            logger.exception("OpenViking Gateway summary failed")
+            logger.info(
+                "gateway summary failed; using compaction fallback", extra={"degraded": True}
+            )
+            request.metrics["compaction_ms"] = round((time.monotonic() - started) * 1000, 2)
             await self.compaction_failed(request, "summary_failed")
             return
         anchor = request.capture_chain[cut]
-        if policy.capture and in_progress:
+        if in_progress:
             # First, so the hint names the session that receives the part being cut.
-            await CapturePipeline(self.store.capture).confirm_cut(request, anchor)
+            await self.capture.save_cut(request, credential, anchor)
         hint = cut_hint(request, credential["user_id"], policy)
         opening = opening_block(request.records, request.chain)
         text = replacement_text(summary, hint, opening, in_progress)
