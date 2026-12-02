@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 const supervisor = fileURLToPath(new URL('./worker-group-entry.mjs', import.meta.url));
 const run = promisify(execFile);
 const TERM_GRACE_MS = 2_000;
+const PROBE_RETRY_MS = 1_000;
 const POLL_MS = 50;
 
 async function hasLiveMembers(pgid) {
@@ -20,7 +21,7 @@ async function hasLiveMembers(pgid) {
       if (!/^\d+$/.test(pid) || Number(pid) === pgid) continue;
       let stat;
       try { stat = await fs.readFile(`/proc/${pid}/stat`, 'utf8'); } catch (error) {
-        if (['ENOENT', 'ESRCH', 'EACCES', 'EPERM'].includes(error.code)) continue;
+        if (error.code === 'ENOENT' || error.code === 'ESRCH') continue;
         throw error;
       }
       const [state, , group] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
@@ -28,11 +29,28 @@ async function hasLiveMembers(pgid) {
     }
     return false;
   }
-  const { stdout } = await run('ps', ['-A', '-o', 'pid=', '-o', 'pgid=', '-o', 'stat='], { timeout: 1_000 });
+  const { stdout } = await run('ps', ['-A', '-o', 'pid=', '-o', 'pgid=', '-o', 'stat='],
+    { timeout: 1_000, killSignal: 'SIGKILL' });
   return stdout.trim().split('\n').some((line) => {
     const [pid, group, state] = line.trim().split(/\s+/);
     return Number(group) === pgid && Number(pid) !== pgid && !/^[ZX]/.test(state);
   });
+}
+
+async function waitForGroupExit(pgid) {
+  let failureDeadline;
+  for (;;) {
+    try {
+      if (!await hasLiveMembers(pgid)) return;
+      failureDeadline = undefined;
+    } catch (error) {
+      failureDeadline ??= performance.now() + PROBE_RETRY_MS;
+      if (performance.now() >= failureDeadline) {
+        throw new Error(`Could not verify worker process group exit: ${error.message}`, { cause: error });
+      }
+    }
+    await delay(POLL_MS);
+  }
 }
 
 // Keep a process in the original session until both the CLI and its output
@@ -47,7 +65,7 @@ export function spawnWorkerGroup(spawn, command, args, { cwd, env }, logger) {
   const exited = new Promise((resolve) => child.once('exit', (code, signal) => {
     outcome.resolve({ code, signal });
     term.resolve(false);
-    resolve();
+    resolve(signal);
   }));
   child.once('error', (error) => {
     term.resolve(false);
@@ -65,9 +83,11 @@ export function spawnWorkerGroup(spawn, command, args, { cwd, env }, logger) {
   let cancellation;
   const done = (async () => {
     const [result] = await Promise.all([outcome.promise, streamClosed(child.stdout), streamClosed(child.stderr)]);
-    if (cancellation) await cancellation;
+    if (cancellation) {
+      const cleanupError = await cancellation;
+      if (cleanupError) throw cleanupError;
+    }
     send('release');
-    if (cancellation) await exited;
     if (result.error) throw new Error(result.error);
     return result;
   })();
@@ -75,30 +95,25 @@ export function spawnWorkerGroup(spawn, command, args, { cwd, env }, logger) {
     send('cancel');
     const termSent = await term.promise;
     if (!child.pid) return;
-    let logged = false;
-    const stillRunning = async () => {
-      try { return await hasLiveMembers(child.pid); } catch (error) {
-        if (!logged) logger?.warn?.('worker_group_check_failed', { error: error.message });
-        logged = true;
-        return true;
-      }
-    };
-    const deadline = performance.now() + (termSent ? TERM_GRACE_MS : 0);
-    while (await stillRunning()) {
-      if (performance.now() >= deadline) {
-        send('kill');
-        await exited;
-        while (await stillRunning()) await delay(POLL_MS);
-        return;
-      }
-      await delay(POLL_MS);
+    if (termSent) await delay(TERM_GRACE_MS);
+    // A TERM handler can hand work off to another group member between reads
+    // of the process table. Check membership only after the supervisor has
+    // delivered SIGKILL to its own group.
+    send('kill');
+    if (await exited !== 'SIGKILL') {
+      throw new Error('Could not verify worker process group exit: supervisor exited before SIGKILL');
     }
+    await waitForGroupExit(child.pid);
   }
   return {
     child, done,
     stop(explicit) {
-      if (explicit) cancellation ??= cancel();
-      else if (!cancellation) send('shutdown');
+      if (explicit) {
+        cancellation ??= cancel().catch((error) => {
+          logger?.warn?.('worker_group_cleanup_failed', { pgid: child.pid, error: error.message });
+          return error;
+        });
+      } else if (!cancellation) send('shutdown');
     },
   };
 }
