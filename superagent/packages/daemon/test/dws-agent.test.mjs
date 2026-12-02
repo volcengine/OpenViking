@@ -53,7 +53,7 @@ test('DWS uses the native CLI and the selected instance owns config, credentials
 test('DingTalk policy preserves explicit executable and allows a separate absolute DWS state directory', () => {
   const configDir = path.resolve('ding-auth');
   const dws = { allGroups: true, profile: 'corp:user', tenantId: 'corp', robotOpenId: 'bot' };
-  const fallback = path.resolve('release', 'libexec', 'dws');
+  const fallback = path.resolve('release', 'bin', 'dws-cli', 'dws');
   assert.equal(parsePolicy({ dws }, fallback).dws.cliBin, fallback);
   const instanceDir = path.resolve('instance-data', 'dws-cli');
   assert.equal(parsePolicy({ dws }, fallback, instanceDir).dws.configDir, instanceDir);

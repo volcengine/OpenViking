@@ -9,6 +9,7 @@ import path from 'node:path';
 import { spawn } from '../platform/index.mjs';
 import { sanitizeNonArkChildEnv, terminateProcessTree } from '../process-utils.mjs';
 import { safeError } from '../logger.mjs';
+import { applyDwsEnv } from '../dws-env.mjs';
 import { preparePrivateDirectory } from '../private-temp.mjs';
 
 export const DWS_EVENT = 'user_im_message_receive_group';
@@ -19,33 +20,29 @@ const DOWN_LIMIT_MS = 60_000;
 // The shared ConnectorProcess gives pause/stop requests five seconds.
 const STOP_TIMEOUT_MS = 3_800;
 const STOP_COMMAND_TIMEOUT_MS = 1_200;
+const STOP_TERM_MS = 1_500;
+const STOP_KILL_MS = 3_200;
 
-function dwsEnv({ configDir }) {
-  const env = sanitizeNonArkChildEnv(process.env);
-  // Do not inherit a different instance's DWS credential directories.
-  for (const key of Object.keys(env)) {
-    if (/^DWS_(CONFIG|KEYCHAIN)_DIR$/i.test(key)) delete env[key];
-  }
-  if (configDir) {
-    env.DWS_CONFIG_DIR = configDir;
-    env.DWS_KEYCHAIN_DIR = path.join(configDir, 'keychain');
-  }
-  env.DWS_NO_UPDATE_CHECK = '1';
-  return env;
+function dwsEnv(config) {
+  return applyDwsEnv(sanitizeNonArkChildEnv(process.env), {
+    configDir: config.configDir, auditDir: config.auditDir,
+  });
 }
 
-export async function queryDws(registry, { cliBin, profile, configDir }, args, timeoutMs, cwd) {
-  const { code, stdout, timedOut } = await registry.run(cliBin,
-    ['--profile', profile, 'chat', ...args, '--format', 'json'],
-    { timeoutMs, cwd, env: dwsEnv({ configDir }) });
-  if (timedOut) throw new Error('DingTalk DWS query timed out');
-  if (code !== 0) throw new Error(`DingTalk DWS query failed (exit ${code})`);
-  let page;
+async function runDwsJson(registry, config, args, { timeoutMs, cwd, input, operation }) {
+  const result = await registry.run(config.cliBin, ['--profile', config.profile, ...args, '--format', 'json'],
+    { timeoutMs, cwd, input, env: dwsEnv(config) });
+  if (result.timedOut) throw new Error(`DingTalk DWS ${operation} timed out`);
+  if (result.code !== 0) throw new Error(`DingTalk DWS ${operation} failed (exit ${result.code})`);
   try {
-    page = JSON.parse(stdout);
+    return JSON.parse(result.stdout);
   } catch {
-    throw new Error('DingTalk DWS query returned invalid JSON');
+    throw new Error(`DingTalk DWS ${operation} returned invalid JSON`);
   }
+}
+
+export async function queryDws(registry, config, args, timeoutMs, cwd) {
+  const page = await runDwsJson(registry, config, ['chat', ...args], { timeoutMs, cwd, operation: 'query' });
   if (!page || typeof page !== 'object' || Array.isArray(page)) {
     throw new Error('DingTalk DWS query returned an invalid response object');
   }
@@ -107,17 +104,9 @@ export async function downloadDwsMedia(registry, config, { group, message, tempD
   }
 }
 
-export async function checkDws(registry, { cliBin, profile, configDir }) {
-  const { code, stdout, stderr, timedOut } = await registry.run(cliBin,
-    ['--profile', profile, 'auth', 'status', '--format', 'json'], { timeoutMs: 15_000, env: dwsEnv({ configDir }) });
-  if (timedOut) throw new Error('DingTalk DWS authorization check timed out');
-  if (code !== 0) throw new Error(`DingTalk DWS authorization check failed (exit ${code}): ${safeError(stderr.trim())}`);
-  let status;
-  try {
-    status = JSON.parse(stdout);
-  } catch {
-    throw new Error('DingTalk DWS authorization check returned invalid JSON');
-  }
+export async function checkDws(registry, config) {
+  const status = await runDwsJson(registry, config, ['auth', 'status'],
+    { timeoutMs: 15_000, operation: 'authorization check' });
   if (status?.authenticated !== true) throw new Error('DingTalk DWS profile is unauthorized');
 }
 
@@ -142,17 +131,13 @@ export class DwsSubscription {
   async checkTransport() {
     const ready = [...this.children.values()].flatMap(({ subscription }) => subscription ? [subscription] : []);
     if (!ready.length) return;
-    const { cliBin, profile, allGroups } = this.config;
+    const { allGroups } = this.config;
     const event = allGroups ? DWS_ALL_GROUPS : DWS_EVENT;
     let healthy = false;
     try {
-      const result = await this.registry.run(cliBin, [
-        '--profile', profile, 'event', 'status', '--event', event, '--format', 'json',
-      ], { timeoutMs: 12_000, env: dwsEnv(this.config) });
-      if (result.code !== 0 || result.timedOut) {
-        throw new Error(result.timedOut ? 'DWS status timed out' : `DWS status exited ${result.code}`);
-      }
-      const live = JSON.parse(result.stdout)?.bus?.live;
+      const status = await runDwsJson(this.registry, this.config,
+        ['event', 'status', '--event', event], { timeoutMs: 12_000, operation: 'event status' });
+      const live = status?.bus?.live;
       // Connected and idle both indicate a live source with no traffic requirement.
       if (live && (!live.bus || !Array.isArray(live.consumers) || typeof live.source_state?.state !== 'string')) {
         throw new Error('DWS status returned an invalid live transport shape');
@@ -230,9 +215,9 @@ export class DwsSubscription {
     const results = await Promise.allSettled([...this.children].map(async ([child, entry]) => {
       clearTimeout(entry.timer);
       const deadline = AbortSignal.timeout(STOP_TIMEOUT_MS);
-      const terminate = setTimeout(() => terminateProcessTree(child, 'SIGTERM'), 1_500);
+      const terminate = setTimeout(() => terminateProcessTree(child, 'SIGTERM'), STOP_TERM_MS);
       // Last-resort only for a stuck local process, after targeted stop/EOF/TERM.
-      const kill = setTimeout(() => terminateProcessTree(child, 'SIGKILL'), 3_200);
+      const kill = setTimeout(() => terminateProcessTree(child, 'SIGKILL'), STOP_KILL_MS);
       try {
         const closed = once(child, 'close', { signal: deadline });
         const graceful = (async () => {
@@ -281,30 +266,19 @@ export function markdownForDws(text) {
 
 // Reuse the Core action's idempotency key and the CLI's delivery receipt.
 // A failed or uncertain send is handed back to the existing Core Outbox.
-export async function sendDws(registry, { cliBin, profile, configDir }, { group, message, text, file, key, cwd, timeoutMs }) {
+export async function sendDws(registry, config, { group, message, text, file, key, cwd, timeoutMs }) {
   const command = message ? '+messages-reply' : '+messages-send';
   const bodyArgs = message ? ['--message-id', message, '--content', '-', '--body-stdin']
     : file ? ['--file', path.basename(file)] : ['--markdown', '-', '--body-stdin'];
   const body = file ? undefined : message ? text : markdownForDws(text);
-  const args = ['--profile', profile, 'chat', command, '--as', 'user', '--group', group,
-    ...bodyArgs, ...(file ? [] : ['--idempotency-key', key, '--wait-delivery']), '--yes', '--format', 'json'];
+  const args = ['chat', command, '--as', 'user', '--group', group,
+    ...bodyArgs, ...(file ? [] : ['--idempotency-key', key, '--wait-delivery']), '--yes'];
   const deadline = Date.now() + timeoutMs;
-  const result = await registry.run(cliBin, args, {
-    cwd: file ? path.dirname(file) : cwd, timeoutMs, input: body, env: dwsEnv({ configDir }),
+  const output = await runDwsJson(registry, config, args, {
+    cwd: file ? path.dirname(file) : cwd, timeoutMs, input: body, operation: 'send (delivery unconfirmed)',
   });
-  if (result.timedOut) throw new Error('DingTalk DWS send timed out before confirming delivery');
-  if (result.code !== 0) {
-    const detail = safeError(result.stderr.trim());
-    throw new Error(`DingTalk DWS did not confirm delivery (exit ${result.code})${detail ? `: ${detail}` : ''}`);
-  }
-  let output;
-  try {
-    output = JSON.parse(result.stdout);
-  } catch {
-    throw new Error('DingTalk DWS send returned invalid receipt JSON');
-  }
   if (file) {
-    return confirmFileDelivery(registry, { cliBin, profile, configDir }, group, output.sendReceipt, deadline);
+    return confirmFileDelivery(registry, config, group, output?.sendReceipt, deadline);
   }
   const response = output?.data ?? output;
   const id = response?.openMessageId ?? response?.messageId;

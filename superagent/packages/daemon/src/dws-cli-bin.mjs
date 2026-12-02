@@ -8,6 +8,6 @@ import { binName } from './platform/index.mjs';
 export const DWS_CLI_VERSION = '1.0.70';
 
 export function bundledDwsCli() {
-  const bin = fileURLToPath(new URL(`../../../libexec/${binName('dws')}`, import.meta.url));
-  return existsSync(bin) ? bin : 'dws';
+  const bin = fileURLToPath(new URL(`../../../bin/dws-cli/${binName('dws')}`, import.meta.url));
+  return existsSync(bin) ? bin : null;
 }

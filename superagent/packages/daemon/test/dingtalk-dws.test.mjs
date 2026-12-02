@@ -147,6 +147,7 @@ test('DWS auth uses the selected profile and the CLI authenticated status', asyn
     assert.equal(bin, config.cliBin);
     assert.equal(options.env.DWS_CONFIG_DIR, configDir);
     assert.equal(options.env.DWS_KEYCHAIN_DIR, path.join(configDir, 'keychain'));
+    assert.equal(options.env.DWS_AUDIT_DIR, path.join(configDir, 'audit'));
     assert.deepEqual(args, ['--profile', config.profile, 'auth', 'status', '--format', 'json']);
     return { code: 0, stdout: '{"authenticated":true}' };
   } };

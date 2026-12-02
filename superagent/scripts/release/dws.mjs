@@ -33,11 +33,14 @@ export async function installDwsCliBinary({ root, platformId, fetchImpl = global
     const entries = [executable, 'LICENSE', 'NOTICE'];
     const source = windows ? entries : entries.map(entry => `./${entry}`);
     execFileSync('tar', ['-xf', archive, '-C', work, ...source]);
-    const directory = path.join(root, 'libexec');
+    // Keep DWS off the shared bin PATH of non-DingTalk instances.
+    const directory = path.join(root, 'bin', 'dws-cli');
     fs.mkdirSync(directory, { recursive: true });
     const bin = path.join(directory, executable);
-    fs.copyFileSync(path.join(work, executable), bin);
-    fs.chmodSync(bin, 0o755);
+    // Replace by rename, as ripgrep does: an existing consumer may be running.
+    fs.copyFileSync(path.join(work, executable), `${bin}.tmp`);
+    fs.chmodSync(`${bin}.tmp`, 0o755);
+    fs.renameSync(`${bin}.tmp`, bin);
     for (const file of ['LICENSE', 'NOTICE']) fs.copyFileSync(path.join(work, file), path.join(directory, `dws.${file}`));
     return { bin, version: DWS_CLI_VERSION };
   } finally {

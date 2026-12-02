@@ -204,6 +204,8 @@ checkouts do not install DWS via `npm run setup`; run
 verifies the official archive digest and installs the binary, license and
 notice. Bundling adds approximately 20 MB per platform (review estimate) and
 requires downloading the pinned upstream GitHub Release asset during builds.
+DWS is installed under `bin/dws-cli/`, separate from the shared `bin/` PATH;
+only instances configured with DingTalk advertise it in their CLI catalog.
 `DWS_CLI_BIN` overrides the Agent's binary. A Connector can use a
 separate binary through the existing `dws.cliBin` policy field. Its precedence
 is policy override, `DWS_CLI_BIN`, bundled DWS, then system PATH.
@@ -263,8 +265,8 @@ shell commands.
 ### DingTalk group setup
 
 In mixed Stream/DWS mode, three consecutive DWS transport failures produce a
-single degradation activity in the daemon's activity feed; a subsequent
-healthy transport check records recovery. Stream continues receiving while
+single degradation warning in the Connector log; a subsequent
+healthy transport check logs recovery. Stream continues receiving while
 DWS retries. Shutdown first attempts a targeted `dws event stop` for the known
 subscription, then uses bounded local process cleanup if needed. DingTalk
 attachment lookups and downloads have a minimum two-minute Connector-side
@@ -362,8 +364,7 @@ in both modes. DWS reconnect does not establish missed-event replay.
 
 Install DWS CLI 1.0.70 for DingTalk group discovery, recent text history,
 keyword search, and member lookup. These Core tools read with the configured
-DWS profile and follow the same group routes as the subscription. Pass
-`as: "user"` for history and a group `chat_id` for history, search, and
+DWS profile and follow the same group routes as the subscription. History always uses the configured DWS user; pass a group `chat_id` for history, search, and
 members. Search defaults to the CLI's seven-day look-back unless a time
 range is supplied. Use `has_more` to identify partial results.
 

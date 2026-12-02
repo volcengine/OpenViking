@@ -6,6 +6,7 @@ import { spawnDetached as defaultDetached } from './platform/index.mjs';
 import { spawn, normalizeEnvironment } from './platform/index.mjs';
 import path from 'node:path';
 import { agentCliCommands } from './agent-clis.mjs';
+import { applyDwsEnv } from './dws-env.mjs';
 import { applyOpenVikingChildEnv } from './openviking.mjs';
 import { isAgentWorkspaceEnvKey } from './agent-workspace-env.mjs';
 
@@ -41,15 +42,7 @@ export function sanitizeAgentChildEnv(environment, {
       || (stripClaudeCode && key === 'CLAUDECODE')) delete safeEnv[key];
   }
   if (profile) safeEnv.LARKSUITE_CLI_PROFILE = profile;
-  if (actions?.dws?.configDir) {
-    const { configDir, authMode } = actions.dws;
-    if (authMode !== 'shared') {
-      safeEnv.DWS_CONFIG_DIR = configDir;
-      safeEnv.DWS_KEYCHAIN_DIR = path.join(configDir, 'keychain');
-    }
-    safeEnv.DWS_AUDIT_DIR = path.join(configDir, 'audit');
-    safeEnv.DWS_NO_UPDATE_CHECK = '1';
-  }
+  if (actions?.dws) applyDwsEnv(safeEnv, actions.dws);
   if (actions) {
     safeEnv.PERSONAL_AGENT_SOCKET = actions.socketPath;
     safeEnv.PERSONAL_AGENT_AUTHORITY = actions.authority ?? '';

@@ -61,9 +61,13 @@ export class DingTalkClient {
     this.dwsDegraded = false;
   }
 
-  #loadPolicy() {
-    return loadPolicy(this.config.dataDir, this.config.dwsCliBin,
+  async #loadPolicy() {
+    const policy = await loadPolicy(this.config.dataDir, this.config.dwsCliBin ?? undefined,
       this.config.dwsAuthMode === 'shared' ? undefined : this.config.dwsConfigDir);
+    if (policy.dws && this.config.dwsConfigDir) {
+      policy.dws.auditDir = path.join(this.config.dwsConfigDir, 'audit');
+    }
+    return policy;
   }
 
   async describeManifest(manifest) {

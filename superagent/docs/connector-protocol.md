@@ -20,7 +20,9 @@ contains:
 
 The Core starts a Connector and calls these operations in order:
 
-1. `spec`: return the versioned manifest.
+1. `spec`: return the versioned manifest. A built-in Connector may implement
+   `describeManifest(manifest)` to narrow capabilities to its configured policy;
+   `check` validates the same policy snapshot.
 2. `check`: validate credentials, configuration, and provider availability. The
    result may name the owner, the person this agent works for, as seen on this
    Connector: `owner: { id, target }`, where `id` is how the owner appears as an
@@ -696,7 +698,7 @@ With DWS CLI 1.0.70, the Connector also exposes `chat.list`,
 `chat.messages`, `message.search`, `chat.members.list`, and `message.media`. Reads use the
 configured DWS user and the DWS group policy, including its `allGroups`
 fallback and explicit group overrides. Message and member reads require a
-specific group ID. History accepts `as: "user"`. History and search show file
+specific group ID. History always uses the configured DWS user, independent of `as`. History and search show file
 descriptors alongside text and report partial pages without a Core cursor.
 For `message.media`, pass the full message ID. The configured DWS user
 downloads files on demand after the Connector confirms the message's group.
