@@ -69,8 +69,8 @@ test('DSH pins its binary like every other runtime and probes with the manifest 
   // into the manifest exactly like CODEX_BIN, so a restart does not depend on the
   // operator still exporting it.
   const DSH = { id: 'dsh', label: 'DeepSeek Harness', model: 'dsh', bin: '/opt/dsh/bin/dsh', binEnv: 'DSH_BIN', installed: true, available: true, route: 'deepseek/deepseek-chat', note: 'SDK bridge 兼容（0.2.2-rc.1）' };
-  //         name  role  workspace  runtime  DSH mode skills IMs  channel reads-as-you confirm
-  const h = harness(t, ['小V', '',   '',        '1',    '1',      '',     '1',  '',     '',          'y'], { runtimes: [DSH] });
+  //         name  role  workspace  runtime  DSH mode skills IMs  channel reads-as-you privacy agree   confirm
+  const h = harness(t, ['小V', '',   '',        '1',    '1',      '',     '1',  '',     '',          '',     '同意', 'y'], { runtimes: [DSH] });
   let probeEnv = null;
   h.options.detect.runtimes = async ({ env }) => { probeEnv = env; return [DSH]; };
   assert.equal(await setupCommand(h.options), 0);
@@ -85,4 +85,6 @@ test('DSH pins its binary like every other runtime and probes with the manifest 
   ], 'the two host skill roots stay unchecked in isolated mode');
   assert.equal(manifest.agents[0].displayName, '小V');
   assert.equal(probeEnv.DSH_BIN, undefined, 'nothing is pinned yet on the first run');
+  assert.deepEqual(manifest.agents[0].privacyConsent.capabilities, ['ownerDocs', 'ownerCalendar'],
+    'Enter keeps the conservative defaults: no reads of chat history as the owner, no group grants');
 });

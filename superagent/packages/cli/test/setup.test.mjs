@@ -21,6 +21,9 @@ import { detectOpenViking, savedOVConfigPath } from '../src/ov.mjs';
 import { updateManifest } from '../../daemon/src/deployment-manifest.mjs';
 import { LEGACY_OV_SOUL_URI, OV_SOUL_URI, rolePresetText } from '../../daemon/src/conversation-policy.mjs';
 import { capabilities } from '../../daemon/src/capabilities.mjs';
+import { PRIVACY_CONSENT_VERSION, askPrivacyConsent } from '../src/privacy-consent.mjs';
+
+const CONSENT = { version: PRIVACY_CONSENT_VERSION, acceptedAt: '2026-12-01T00:00:00.000Z', capabilities: ['ownerDocs', 'ownerCalendar'] };
 
 const RUNTIMES = [
   { id: 'codex', label: 'Codex', model: 'codex:', bin: '/opt/codex/bin/codex', binEnv: 'CODEX_BIN', available: true, note: '已登录' },
@@ -162,6 +165,9 @@ function harness(t, answers, { ov = { configPath: null, url: 'http://127.0.0.1:1
     // On a terminal setup waits for the owner's message; here it has arrived.
     listen: async ({ port }) => { calls.push(['listen', port]); return { wait: async () => true }; },
     allocate: async () => 3738,
+    // The privacy consent has tests of its own (privacy-consent.test.mjs);
+    // here the owner agrees to what was there, or to CONSENT.
+    consent: async (prompter, { current }) => current ?? CONSENT,
   };
   return { home, options, calls, souls, written: () => written, manifest: () => JSON.parse(fs.readFileSync(path.join(home, '.ov-superagent', 'config.json'), 'utf8')) };
 }
@@ -206,6 +212,7 @@ test('a first setup: Feishu + Weixin, Codex, OpenViking; scans run only after ev
     // A new instance on a runtime workers run on hands longer work to them.
     scheduler: 'workers',
     model: 'codex:',
+    privacyConsent: CONSENT,
   }]);
   // Under an API key the key is the instance's identity; the copy names no peer.
   assert.deepEqual(JSON.parse(fs.readFileSync(manifest.agents[0].ovConfig, 'utf8')), { url: 'https://ov.example', api_key: 'k' });
@@ -667,7 +674,7 @@ function existing(h, agent) {
   const full = { id: 'asd', displayName: 'ASD', channel: 'lark', connectors: ['lark'], profile: 'superagent-asd', port: 3738,
     dataDir: path.join(h.home, '.ov-superagent', 'data', 'asd'), workspace: path.join(h.home, 'ws'), ovConfig: path.join(h.home, '.ov-superagent', 'ov', 'asd.json'), ovAutoRecall: false,
     soulUri: LEGACY_OV_SOUL_URI, groupAddressedOnly: false, meetingNotes: false,
-    model: 'codex:', ...agent };
+    model: 'codex:', ...((agent?.connectors ?? ['lark']).includes('lark') ? { privacyConsent: CONSENT } : {}), ...agent };
   fs.writeFileSync(path.join(h.home, '.ov-superagent', 'config.json'),
     JSON.stringify({ version: 1, defaultInstance: full.id, env: {}, agents: [full] }));
   return full;
@@ -794,12 +801,12 @@ test('changing an instance runtime saves the setup selector before restarting it
 
 test('其他设置 switches each setting where it is, says what changes, and saves it in the manifest', async (t) => {
   //                    change  other  meeting  group  meeting  done  save
-  const h = harness(t, ['2',    '10',  '1',     '2',   '1',     '3',  '11']);
+  const h = harness(t, ['2',    '10',  '1',     '2',   '1',     '4',  '11']);
   const before = existing(h, {});
   assert.equal(await setupCommand(h.options), 0);
   assert.deepEqual(h.manifest().agents, [{ ...before, groupAddressedOnly: true }]);
   const text = h.written();
-  assert.match(text, /1\) 会议纪要入库\s+关 · [^\n]+\n  2\) 群里被找才回\s+关 · 群聊里只在被 @、被引用回复或被叫到名字时回应；@所有人和一般讨论不接话，但照样读\n  3\) 完成/);
+  assert.match(text, /1\) 会议纪要入库\s+关 · [^\n]+\n  2\) 群里被找才回\s+关 · 群聊里只在被 @、被引用回复或被叫到名字时回应；@所有人和一般讨论不接话，但照样读\n  3\) 隐私授权\s+以你的身份读文档、以你的身份看日历和通讯录\n  4\) 完成/);
   assert.match(text, /1\) 会议纪要入库\s+开 · /, 'a switch shows its new value at once');
   assert.match(text, /10\) 其他设置\s+开着：群里被找才回（已改）/);
   assert.match(text, /将修改 ASD（asd）：\n  群里被找才回：关 → 开（模型会开一次新的会话）\n/);
@@ -810,7 +817,7 @@ test('其他设置 switches each setting where it is, says what changes, and sav
   // OpenViking memory has no switch: a manifest's own ovAutoRecall stays as
   // written, and the retired peer-scope and remember options are dropped on
   // save, as are the switches for what is now always on.
-  const recall = harness(t, ['2', '10', '2', '3', '11']);
+  const recall = harness(t, ['2', '10', '2', '4', '11']);
   const old = existing(recall, { ovAutoRecall: true, ovRemember: true, ovRecallScope: 'actor',
     stagedReplies: false, naturalWriting: false, explicitSilence: false });
   assert.equal(await setupCommand(recall.options), 0);
@@ -821,7 +828,7 @@ test('其他设置 switches each setting where it is, says what changes, and sav
 
 test('an instance saved before 群里被找才回 keeps replying as its Role says until it is switched on', async (t) => {
   //                    change  other  group  done  save
-  const h = harness(t, ['2',    '10',  '2',   '3',  '11']);
+  const h = harness(t, ['2',    '10',  '2',   '4',  '11']);
   const before = existing(h, { groupAddressedOnly: undefined });
   assert.equal(await setupCommand(h.options), 0);
   assert.match(h.written(), /2\) 群里被找才回\s+关 · /);
@@ -834,6 +841,31 @@ test('an instance saved before 群里被找才回 keeps replying as its Role say
   assert.equal(await setupCommand(kept.options), 0);
   assert.deepEqual(kept.manifest().agents, [{ ...old, displayName: 'New name', groupAddressedOnly: false }]);
   assert.doesNotMatch(kept.written(), /群里被找才回：/);
+});
+
+test('a Feishu instance without consent to the current notice is asked first; 其他设置 can change it later', async (t) => {
+  //                    change  consent: all  agree   save
+  const h = harness(t, ['2',    '1,2,3,4',    '同意', '11']);
+  const before = existing(h, { privacyConsent: undefined });
+  h.options.consent = askPrivacyConsent;
+  assert.equal(await setupCommand(h.options), 0);
+  const [saved] = h.manifest().agents;
+  assert.equal(saved.privacyConsent.version, PRIVACY_CONSENT_VERSION);
+  assert.ok(!Number.isNaN(Date.parse(saved.privacyConsent.acceptedAt)), 'when it was agreed to is kept');
+  assert.deepEqual(saved.privacyConsent.capabilities, ['ownerMessages', 'ownerDocs', 'ownerCalendar', 'linkAutoGrant']);
+  assert.deepEqual({ ...saved, privacyConsent: undefined }, { ...before, privacyConsent: undefined });
+  assert.match(h.written(), /── 隐私授权 ──/);
+  assert.match(h.written(), /隐私授权：以你的身份读文档、以你的身份看日历和通讯录、以你的身份读聊天记录、发文档链接时给群开权限\n/,
+    'the change list says what was agreed to');
+
+  // Confirmed for this notice, it is not asked again; 其他设置 opens it.
+  //                       change  other  privacy  none  agree   done  save
+  const later = harness(t, ['2',    '10',  '3',     '0',  '同意', '4',  '11']);
+  existing(later, {});
+  later.options.consent = askPrivacyConsent;
+  assert.equal(await setupCommand(later.options), 0);
+  assert.equal(later.written().match(/允许机器人做哪些事/g).length, 1);
+  assert.deepEqual(later.manifest().agents[0].privacyConsent.capabilities, []);
 });
 
 test('a new instance takes a shipped role by what it is for', async (t) => {
@@ -1963,7 +1995,7 @@ test('meeting notes are read as the owner, so a bot-only Feishu/Lark bot never s
 
   // Switching them on is refused, and nothing changes.
   //                          change asd  other  notes  done  discard
-  const refused = harness(t, ['2',        '10',  '1',   '3',  '12']);
+  const refused = harness(t, ['2',        '10',  '1',   '4',  '12']);
   const before = existing(refused, { larkMessageAccess: 'bot' });
   assert.equal(await setupCommand(refused.options), 0);
   assert.match(refused.written(), /会议纪要要以你的身份读取：仅机器人权限下不能开\n[\s\S]*1\) 会议纪要入库\s+关 · /);
@@ -1982,7 +2014,7 @@ test('meeting notes are read as the owner, so a bot-only Feishu/Lark bot never s
 
 test('会议纪要入库 is one instance\'s: refused while another has it, switched on like any other setting', async (t) => {
   //                    change asd  other  notes  done  discard
-  const h = harness(t, ['2',        '10',  '1',   '3',  '12']);
+  const h = harness(t, ['2',        '10',  '1',   '4',  '12']);
   const asd = existing(h, {});
   const bee = { ...asd, id: 'bee', displayName: 'BEE', profile: 'superagent-bee', port: 3739, dataDir: path.join(h.home, '.ov-superagent', 'data', 'bee'),
     workspace: path.join(h.home, 'ws-bee'), ovConfig: path.join(h.home, '.ov-superagent', 'ov', 'bee.json'), meetingNotes: true };
@@ -1994,7 +2026,7 @@ test('会议纪要入库 is one instance\'s: refused while another has it, switc
   assert.deepEqual(h.calls, []);
 
   //                     change asd  other  notes  done  save
-  const on = harness(t, ['2',        '10',  '1',   '3',  '11']);
+  const on = harness(t, ['2',        '10',  '1',   '4',  '11']);
   const before = existing(on, {});
   assert.equal(await setupCommand(on.options), 0);
   assert.deepEqual(on.manifest().agents, [{ ...before, meetingNotes: true }]);
