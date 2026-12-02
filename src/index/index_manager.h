@@ -19,6 +19,8 @@ class IndexManager {
   virtual void visit_filtered_labels(
       const std::string& dsl,
       const std::function<void(uint64_t)>& visitor) = 0;
+  virtual std::vector<bool> match_filtered_labels(
+      const std::string& dsl, const std::vector<uint64_t>& labels) = 0;
 
   virtual int search_with_filter_token(const SearchRequest& req,
                                        uint64_t filter_token,

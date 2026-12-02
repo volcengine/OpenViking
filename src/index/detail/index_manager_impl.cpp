@@ -464,12 +464,17 @@ BitmapPtr IndexManagerImpl::calculate_filter_bitmap(const SearchContext& ctx,
   return bitmap;
 }
 
-void IndexManagerImpl::visit_filtered_labels(
-    const std::string& dsl, const std::function<void(uint64_t)>& visitor) {
+static SearchContext parse_item_filter(const std::string& dsl) {
   SearchContext ctx;
   if (parse_dsl_query(dsl, ctx) != 0 || !ctx.filter_op || ctx.sorter_op) {
     throw std::invalid_argument("Item filter scan requires a valid scalar filter");
   }
+  return ctx;
+}
+
+void IndexManagerImpl::visit_filtered_labels(
+    const std::string& dsl, const std::function<void(uint64_t)>& visitor) {
+  const auto ctx = parse_item_filter(dsl);
   std::shared_lock<std::shared_mutex> lock(rw_mutex_);
   const auto bitmap = calculate_filter_bitmap(ctx, dsl);
   // A scalar value with no posting contributes no members to this Item scan.
@@ -481,6 +486,20 @@ void IndexManagerImpl::visit_filtered_labels(
       visitor(label);
     }
   });
+}
+
+std::vector<bool> IndexManagerImpl::match_filtered_labels(
+    const std::string& dsl, const std::vector<uint64_t>& labels) {
+  std::vector<bool> matches(labels.size(), false);
+  const auto ctx = parse_item_filter(dsl);
+  std::shared_lock<std::shared_mutex> lock(rw_mutex_);
+  const auto bitmap = calculate_filter_bitmap(ctx, dsl);
+  if (!bitmap) return matches;
+  for (size_t i = 0; i < labels.size(); ++i) {
+    const int offset = vector_index_->get_offset_by_label(labels[i]);
+    matches[i] = offset >= 0 && bitmap->Isset(offset);
+  }
+  return matches;
 }
 
 int IndexManagerImpl::handle_sorter_query(const SearchContext& ctx,

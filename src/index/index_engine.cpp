@@ -23,6 +23,11 @@ void IndexEngine::visit_filtered_labels(
   impl_->visit_filtered_labels(dsl, visitor);
 }
 
+std::vector<bool> IndexEngine::match_filtered_labels(
+    const std::string& dsl, const std::vector<uint64_t>& labels) {
+  return impl_->match_filtered_labels(dsl, labels);
+}
+
 std::optional<SearchResult> IndexEngine::search_with_filter_token(
     const SearchRequest& req, uint64_t filter_token) {
   SearchResult result;

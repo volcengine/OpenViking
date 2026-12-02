@@ -380,10 +380,10 @@ JsonValue CatalogEngine::compile_item_filter(
 }
 
 CatalogEngine::GroupFilter CatalogEngine::compile_group_filter(
-    IndexEngine& index, const std::string& scope, const JsonValue& filter,
-    bool prefiltered) const {
+    const std::string& scope, const JsonValue& filter, bool prefiltered,
+    const MatchMembers& match_members) const {
   if (filter.IsObject() && filter.HasMember("filter")) {
-    return compile_group_filter(index, scope, filter["filter"], prefiltered);
+    return compile_group_filter(scope, filter["filter"], prefiltered, match_members);
   }
   if (!contains_item_attrs(filter)) {
     if (prefiltered) return {};
@@ -398,10 +398,8 @@ CatalogEngine::GroupFilter CatalogEngine::compile_group_filter(
     JsonValue clauses(rapidjson::kArrayType);
     clauses.PushBack(account, allocator).PushBack(JsonValue(filter, allocator), allocator);
     dsl.AddMember("filter", logical("and", std::move(clauses), allocator), allocator);
-    std::unordered_set<uint64_t> matches;
-    index.visit_filtered_labels(json_stringify(dsl), [&](uint64_t label) { matches.insert(label); });
-    return [matches = std::move(matches)](const Declaration&, uint64_t label) {
-      return matches.count(label) != 0;
+    return [matches = match_members(json_stringify(dsl))](const Declaration&, size_t position) {
+      return matches[position];
     };
   }
 
@@ -410,11 +408,11 @@ CatalogEngine::GroupFilter CatalogEngine::compile_group_filter(
     const bool conjunction = op == "and";
     std::vector<GroupFilter> children;
     for (const auto& child : filter["conds"].GetArray()) {
-      auto predicate = compile_group_filter(index, scope, child, prefiltered && conjunction);
+      auto predicate = compile_group_filter(scope, child, prefiltered && conjunction, match_members);
       if (predicate) children.push_back(std::move(predicate));
     }
-    return [children = std::move(children), conjunction](const Declaration& item, uint64_t label) {
-      const auto matches = [&](const GroupFilter& child) { return child(item, label); };
+    return [children = std::move(children), conjunction](const Declaration& item, size_t position) {
+      const auto matches = [&](const GroupFilter& child) { return child(item, position); };
       return conjunction ? std::all_of(children.begin(), children.end(), matches)
                          : std::any_of(children.begin(), children.end(), matches);
     };
@@ -422,7 +420,7 @@ CatalogEngine::GroupFilter CatalogEngine::compile_group_filter(
 
   auto matches = matching_attribute_roots(scope, filter);
   return [matches = std::move(matches), required = op == "must"](
-             const Declaration& item, uint64_t) {
+             const Declaration& item, size_t) {
     return (matches.count(&item) != 0) == required;
   };
 }
@@ -463,10 +461,10 @@ bool CatalogEngine::group_candidates(
   const double initial_score = aggregation == "max"
                                    ? -std::numeric_limits<double>::infinity() : 0.0;
   std::unordered_map<const Declaration*, Group> grouped;
-  const auto consume = [&](uint64_t label, const Candidate& candidate) {
+  const auto consume = [&](size_t position, const Candidate& candidate) {
     for (auto* item = resolve_item(scope, candidate.uri); item;
          item = resolve_item(scope, parent(item->root_uri))) {
-      if (filter && !filter(*item, label)) continue;
+      if (filter && !filter(*item, position)) continue;
       auto& group = grouped.try_emplace(item, Group{item, initial_score}).first->second;
       group.score = aggregation == "max" ? std::max(group.score, candidate.score)
                                          : group.score + candidate.score;
@@ -599,28 +597,39 @@ std::optional<std::string> CatalogEngine::aggregate_filter(
     scores = &recalled.scores;
   }
 
+  std::vector<uint64_t> filtered_labels;
+  if (!labels) {
+    if (!req.HasMember("filter")) throw std::invalid_argument("Catalog requires filter");
+    JsonDoc dsl(rapidjson::kObjectType);
+    auto filter = compile_item_filter(scope, req, dsl.GetAllocator());
+    if (!filter.HasMember("filter")) {
+      dsl.AddMember("filter", filter, dsl.GetAllocator());
+    }
+    guard.unlock();
+    index.visit_filtered_labels(json_stringify(dsl.ObjectEmpty() ? filter : dsl),
+                                [&](uint64_t label) { filtered_labels.push_back(label); });
+    guard.lock();
+    if (identity_revision(scope) != revision) return std::nullopt;
+  } else if (!scores || labels->size() != scores->size()) {
+    throw std::invalid_argument("Item candidate labels and scores differ in size");
+  }
+
+  const auto& item_labels = labels ? *labels : filtered_labels;
+  const auto match_members = [&](const std::string& dsl) {
+    guard.unlock();
+    auto matches = index.match_filtered_labels(dsl, item_labels);
+    guard.lock();
+    return matches;
+  };
+  const auto group_filter = req.HasMember("filter")
+                                ? compile_group_filter(scope, req["filter"], true, match_members)
+                                : GroupFilter{};
+  // A member lookup can release the lock after a sibling captured declaration pointers.
+  if (identity_revision(scope) != revision) return std::nullopt;
+
   JsonDoc result(rapidjson::kObjectType);
   auto& allocator = result.GetAllocator();
-  const auto group_filter = req.HasMember("filter")
-                                ? compile_group_filter(index, scope, req["filter"], true)
-                                : GroupFilter{};
   const auto stream_candidates = [&](const CandidateConsumer& consume) {
-    std::vector<uint64_t> filtered_labels;
-    if (!labels) {
-      if (!req.HasMember("filter")) throw std::invalid_argument("Catalog requires filter");
-      JsonDoc dsl(rapidjson::kObjectType);
-      auto filter = compile_item_filter(scope, req, dsl.GetAllocator());
-      if (!filter.HasMember("filter")) {
-        dsl.AddMember("filter", filter, dsl.GetAllocator());
-      }
-      index.visit_filtered_labels(
-          json_stringify(dsl.ObjectEmpty() ? filter : dsl),
-          [&](uint64_t label) { filtered_labels.push_back(label); });
-    } else if (!scores || labels->size() != scores->size()) {
-      throw std::invalid_argument("Item candidate labels and scores differ in size");
-    }
-
-    const auto& item_labels = labels ? *labels : filtered_labels;
     std::vector<std::string> keys;
     keys.reserve(kItemCandidateBatchSize);
     for (size_t start = 0; start < item_labels.size(); start += kItemCandidateBatchSize) {
@@ -628,13 +637,10 @@ std::optional<std::string> CatalogEngine::aggregate_filter(
       const auto end = std::min(start + kItemCandidateBatchSize, item_labels.size());
       for (size_t i = start; i < end; ++i) keys.push_back(table + std::to_string(item_labels[i]));
 
-      // Vector recall checks the Catalog revision and Store snapshot on return.
-      if (labels) guard.unlock();
+      guard.unlock();
       const auto records = candidates.get_data(keys);
-      if (labels) {
-        guard.lock();
-        if (identity_revision(scope) != revision) return false;
-      }
+      guard.lock();
+      if (identity_revision(scope) != revision) return false;
       if (records.size() != keys.size()) {
         throw std::runtime_error("Incomplete Item candidate batch");
       }
@@ -658,7 +664,7 @@ std::optional<std::string> CatalogEngine::aggregate_filter(
         }
         const auto score = labels ? (*scores)[start + i] : 0.0;
         if (auto candidate = project_candidate(fields, primary_key, score)) {
-          consume(item_labels[start + i], *candidate);
+          consume(start + i, *candidate);
         }
       }
     }

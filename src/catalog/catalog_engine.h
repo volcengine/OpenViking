@@ -43,7 +43,7 @@ class CatalogEngine {
     std::string uri;
     double score;
   };
-  using CandidateConsumer = std::function<void(uint64_t, const Candidate&)>;
+  using CandidateConsumer = std::function<void(size_t, const Candidate&)>;
   using CandidateSource = std::function<bool(const CandidateConsumer&)>;
   static std::optional<Candidate> project_candidate(const JsonValue& fields,
                                                       const std::string& primary_key,
@@ -55,7 +55,8 @@ class CatalogEngine {
     // Use the original declaration when building a move/undo snapshot.
     std::string payload;
   };
-  using GroupFilter = std::function<bool(const Declaration&, uint64_t)>;
+  using GroupFilter = std::function<bool(const Declaration&, size_t)>;
+  using MatchMembers = std::function<std::vector<bool>(const std::string&)>;
 
   bool group_candidates(const JsonValue& request, const std::string& scope,
                         const GroupFilter& filter, JsonDoc& result,
@@ -81,8 +82,8 @@ class CatalogEngine {
                                JsonAllocator& allocator) const;
   JsonValue compile_item_filter(const std::string& scope, const JsonValue& request,
                                 JsonAllocator& allocator) const;
-  GroupFilter compile_group_filter(IndexEngine& index, const std::string& scope,
-                                   const JsonValue& filter, bool prefiltered) const;
+  GroupFilter compile_group_filter(const std::string& scope, const JsonValue& filter,
+                                   bool prefiltered, const MatchMembers& match_members) const;
   using Changes = std::map<std::string, std::optional<std::string>>;
   void commit(const std::string& scope, const Changes& changes);
 };

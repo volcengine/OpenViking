@@ -1,6 +1,8 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+from contextlib import closing
+
 import pytest
 
 from openviking.storage.collection_schemas import CollectionSchemas
@@ -65,8 +67,7 @@ def test_native_catalog_subtree_lifecycle_after_reopen(tmp_path):
     assert not execute("capabilities")["enabled"]
 
 
-@pytest.mark.parametrize("filter_only", [False, True])
-def test_item_query_validates_writes_in_its_target_scope(tmp_path, monkeypatch, filter_only):
+def _context_adapter(tmp_path):
     adapter = LocalCollectionAdapter("context", str(tmp_path), "default")
     adapter.create_collection(
         "context",
@@ -75,6 +76,48 @@ def test_item_query_validates_writes_in_its_target_scope(tmp_path, monkeypatch, 
         sparse_weight=0,
         index_name="default",
     )
+    return adapter
+
+
+def test_item_tag_matches_the_right_member_across_store_batches(tmp_path):
+    with closing(_context_adapter(tmp_path)) as adapter:
+        root = "viking://resources/video"
+        for uri, uuid, attrs in [(root, "video", ["kind=video"]), (f"{root}/scenes", "scenes", [])]:
+            adapter.catalog_execute(
+                {
+                    "op": "declare_item",
+                    "scope": "a",
+                    "uri": uri,
+                    "item_uuids": [uuid],
+                    "item_attrs": attrs,
+                }
+            )
+        adapter.upsert(
+            [
+                {
+                    "id": str(i),
+                    "uri": f"{root}/scenes/{i}",
+                    "account_id": "a",
+                    "vector": [1.0, 0.0, 0.0, 0.0],
+                    "search_tags": ["kind=video"] if i == 511 else [],
+                }
+                for i in range(512)
+            ]
+        )
+        groups = adapter.search_item_groups(
+            filter=Eq("account_id", "a"),
+            filter_only=True,
+            item_tags=["kind=video"],
+            max_groups=2,
+        )["groups"]
+        by_id = {g["entity_id"]: g for g in groups}
+        assert by_id["video"]["candidate_members_count"] == 512
+        assert by_id["scenes"]["candidate_members_uri"] == [f"{root}/scenes/511"]
+
+
+@pytest.mark.parametrize("filter_only", [False, True])
+def test_item_query_validates_writes_in_its_target_scope(tmp_path, monkeypatch, filter_only):
+    adapter = _context_adapter(tmp_path)
     root = "viking://resources/A"
     vector = [1.0, 0.0, 0.0, 0.0]
 

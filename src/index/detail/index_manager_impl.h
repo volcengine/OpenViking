@@ -35,6 +35,8 @@ class IndexManagerImpl : public IndexManager {
   void visit_filtered_labels(
       const std::string& dsl,
       const std::function<void(uint64_t)>& visitor) override;
+  std::vector<bool> match_filtered_labels(
+      const std::string& dsl, const std::vector<uint64_t>& labels) override;
 
   int search_with_filter_token(const SearchRequest& req,
                                uint64_t filter_token,
