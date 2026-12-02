@@ -10,6 +10,8 @@ import { parsePolicy } from '../src/dingtalk/policy.mjs';
 import { sanitizeAgentChildEnv } from '../src/process-utils.mjs';
 import { agentToolEnv } from '../src/actions/api.mjs';
 import { ActionService } from '../src/actions/service.mjs';
+import { PersonalAgentDaemon } from '../src/daemon.mjs';
+import { activityDefinition } from '../src/activity.mjs';
 import { ConnectorProcess } from '../src/connectors/process.mjs';
 import { statusMessage } from '../src/connectors/protocol.mjs';
 import { TOOLS } from '../src/actions/tools.mjs';
@@ -47,7 +49,7 @@ test('DWS uses the native CLI and the selected instance owns config, credentials
   assert.equal(envs[0].DWS_KEYCHAIN_DIR, path.resolve('alpha', 'dws-cli', 'keychain'));
   const dwsConfigDir = path.resolve('shared-login', 'dws-cli');
   const shared = sanitizeAgentChildEnv(inherited, {
-    actions: agentToolEnv({ dwsCliBin, dwsConfigDir, dwsAuthMode: 'shared', actionSocketPath: '/socket' }, 'authority'),
+    actions: agentToolEnv({ dwsCliBin, dwsConfigDir, dwsAuthMode: 'shared', actionSocketPath: '/socket', connectors: ['dingtalk'] }, 'authority'),
   });
   assert.ok(!Object.hasOwn(shared, 'DWS_CONFIG_DIR'));
   assert.ok(!Object.hasOwn(shared, 'DWS_KEYCHAIN_DIR'));
@@ -125,4 +127,21 @@ test('DingTalk transport degradation is forwarded without marking the Connector 
     'transport_degraded', { transport: 'dws', failures: 3 })));
   assert.deepEqual(calls, [{ status: 'transport_degraded', connector: 'dingtalk', transport: 'dws', failures: 3 }]);
   assert.equal(connector.started, true);
+});
+
+test('non-DingTalk agents do not receive DWS credential environment', () => {
+  const config = { connectors: ['lark'], dwsCliBin: path.resolve('dws'), dwsConfigDir: path.resolve('dws-cli') };
+  assert.equal(Object.hasOwn(agentToolEnv(config, 'authority'), 'dws'), false);
+});
+
+test('daemon maps DingTalk degradation and recovery to visible activity definitions', () => {
+  const events = [];
+  const daemon = { shuttingDown: false, recordSystemActivity: (kind, fields) => events.push({ kind, fields }) };
+  for (const status of ['transport_degraded', 'transport_recovered']) {
+    PersonalAgentDaemon.prototype.handleConnectorStatus.call(daemon, { status, connector: 'dingtalk', transport: 'dws', failures: 3 });
+  }
+  assert.deepEqual(events.map(({ kind, fields }) => [kind, fields.status, activityDefinition(kind).severity]), [
+    ['system.connector_transport_degraded', 'DEGRADED', 'warn'],
+    ['system.connector_transport_recovered', 'RUNNING', 'success'],
+  ]);
 });

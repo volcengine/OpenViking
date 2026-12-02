@@ -163,7 +163,7 @@ test('DWS transport accepts idle groups and reports a sustained source failure',
     assert.deepEqual(args, ['--profile', config.profile, 'event', 'status', '--event', DWS_EVENT, '--format', 'json']);
     return { code: 0, stdout: JSON.stringify({ bus: { live } }) };
   } };
-  const dws = new DwsSubscription(registry, config, { debug() {} }, () => {}, () => {});
+  const dws = new DwsSubscription(registry, config, { warn() {} }, () => {}, () => {});
   dws.children.set({ pid: 10 }, { subscription: { busPID: 42, id: 'expected' } });
   const failed = t.mock.method(dws, 'fail', () => {});
   await dws.checkTransport();

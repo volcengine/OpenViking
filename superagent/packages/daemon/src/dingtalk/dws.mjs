@@ -75,6 +75,8 @@ export async function downloadDwsMedia(registry, config, { group, message, tempD
     if (remaining <= 0) throw new Error('DingTalk DWS download timed out before download started');
     const page = await queryDws(registry, config, [...args, '--download-resources', '--output-dir', './files'],
       remaining, directory);
+    // Assert that the second lookup still identifies the requested group/message.
+    // Ledger entries may omit messageId for fileId, so the checks are independent.
     dwsMediaMessage(page, group, message);
     const ledger = page.resourceDownloads;
     if (!ledger?.ok || ledger.failedCount || ledger.partial) throw new Error('DingTalk DWS attachment download failed');
@@ -147,14 +149,18 @@ export class DwsSubscription {
       const result = await this.registry.run(cliBin, [
         '--profile', profile, 'event', 'status', '--event', event, '--format', 'json',
       ], { timeoutMs: 12_000, env: dwsEnv(this.config) });
-      if (result.code === 0 && !result.timedOut) {
-        const live = JSON.parse(result.stdout).bus?.live;
-        // Connected and idle both indicate a live source with no traffic requirement.
-        healthy = ['connected', 'idle'].includes(live?.source_state?.state) && ready.every(({ busPID, id }) =>
-          live.bus.pid === busPID && live.consumers?.some((consumer) => consumer.subscribe_id === id));
+      if (result.code !== 0 || result.timedOut) {
+        throw new Error(result.timedOut ? 'DWS status timed out' : `DWS status exited ${result.code}`);
       }
-    } catch {
-      this.logger.debug('dingtalk_dws_status_unavailable');
+      const live = JSON.parse(result.stdout)?.bus?.live;
+      // Connected and idle both indicate a live source with no traffic requirement.
+      if (live && (!live.bus || !Array.isArray(live.consumers) || typeof live.source_state?.state !== 'string')) {
+        throw new Error('DWS status returned an invalid live transport shape');
+      }
+      healthy = ['connected', 'idle'].includes(live?.source_state?.state) && ready.every(({ busPID, id }) =>
+        live.bus.pid === busPID && live.consumers.some((consumer) => consumer.subscribe_id === id));
+    } catch (error) {
+      this.logger.warn('dingtalk_dws_status_unavailable', { error: safeError(error) });
     }
     if (this.ended) return;
     if (healthy) {
@@ -239,7 +245,7 @@ export class DwsSubscription {
               // stop command itself keep the subscription close pending.
               await Promise.race([stopping, delay(STOP_COMMAND_TIMEOUT_MS)]);
             } catch (error) {
-              this.logger.warn?.('dingtalk_dws_stop_command_failed', { error: safeError(error) });
+              this.logger.warn('dingtalk_dws_stop_command_failed', { error: safeError(error) });
             }
           }
           child.stdin.end();

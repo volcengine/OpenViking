@@ -7,6 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { redactSensitive, safeError } from '../logger.mjs';
 import { parseUniqueJson } from '../unique-json.mjs';
+import { agentCliCommands } from '../agent-clis.mjs';
 
 const MAX_BODY_BYTES = 300_000;
 export const AUTHORITY_HEADER = 'x-agent-authority';
@@ -108,9 +109,10 @@ export function agentToolServer(config, authority) {
 }
 
 export function agentToolEnv(config, authority) {
+  const dwsEnabled = config.connectors?.includes('dingtalk') && agentCliCommands(config).some(({ name }) => name === 'dws');
   return {
     socketPath: config.actionSocketPath, authority,
     // The native CLI uses the same instance as the agent's tool endpoint.
-    ...(config.dwsConfigDir ? { dws: { configDir: config.dwsConfigDir, authMode: config.dwsAuthMode } } : {}),
+    ...(dwsEnabled ? { dws: { configDir: config.dwsConfigDir, authMode: config.dwsAuthMode } } : {}),
   };
 }
