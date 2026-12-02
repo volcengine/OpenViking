@@ -136,6 +136,31 @@ def test_agfs_s3_normalize_encoding_chars_is_forwarded_to_ragfs_plugin_config():
     assert plugins["s3fs"]["config"]["normalize_encoding_chars"] == "?#"
 
 
+@pytest.mark.parametrize("cache_enabled", [None, True, False])
+def test_s3_cache_setting_reaches_primary_and_backup_plugins(tmp_path, cache_enabled):
+    s3 = {
+        "bucket": "test-bucket",
+        "region": "cn-beijing",
+        "access_key": "test-access",
+        "secret_key": "test-secret",
+        "endpoint": "https://s3.example.com",
+    }
+    if cache_enabled is not None:
+        s3["cache_enabled"] = cache_enabled
+    config = AGFSConfig.model_validate(
+        {
+            "backend": "s3",
+            "s3": s3,
+            "backups": {"items": [{"name": "backup", "backend": "s3", "s3": s3}]},
+        }
+    )
+    plugins = _generate_plugin_config(config, tmp_path)
+    primary = plugins["s3fs"]["config"]
+    expected = True if cache_enabled is None else cache_enabled
+    assert primary["cache_enabled"] is expected
+    assert primary["backups"]["items"][0]["params"]["cache_enabled"] is expected
+
+
 def test_agfs_s3_auto_detect_content_type_defaults_to_false():
     config = AGFSConfig(
         backend="s3",
@@ -874,6 +899,7 @@ def test_generate_plugin_config_strips_legacy_multiwrite_fields(tmp_path):
         "disable_batch_delete": False,
         "normalize_encoding_chars": "#?",
         "auto_detect_content_type": False,
+        "cache_enabled": True,
     }
 
 
