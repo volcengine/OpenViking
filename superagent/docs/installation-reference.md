@@ -125,7 +125,9 @@ The installer and every release build start the bundled runtimes once before the
 
 `OV_SUPERAGENT_DURABLE_CHECK_MS` raises the durable check's deadline, in milliseconds. The default is 60000 (60 seconds). `OV_SUPERAGENT_DURABLE_CHECK_MS=180000` gives a cold machine three minutes. A value that is not a positive number is ignored, so the default applies.
 
-Set it for the install command, for example `OV_SUPERAGENT_DURABLE_CHECK_MS=180000 ./install.sh`, or export it before running `install-preview.ps1` on Windows. It only affects the check, never the daemon: the runtime's own startup timeout is separate.
+`OV_SUPERAGENT_PI_CHECK_MS` raises the Pi check's deadline the same way, in milliseconds. The default is 30000 (30 seconds) and covers both probes the check runs (`--version` and `-ne --help`, the second of which loads every extension Pi discovers). `OV_SUPERAGENT_PI_CHECK_MS=120000` gives a cold machine two minutes. A value that is not a positive number is ignored.
+
+Set either for the install command, for example `OV_SUPERAGENT_PI_CHECK_MS=120000 ./install.sh`, or export it before running `install-preview.ps1` on Windows. They only affect the checks, never the daemon: each runtime's own startup timeout is separate. Keep both below 60000 when installing through the updater, which allows each check script 60 seconds in total.
 
 ### Attachment temporary directories
 

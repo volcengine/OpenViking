@@ -138,6 +138,13 @@ as a `fatal` event.
 - `@earendil-works/pi-durable` is pinned exactly in `packages/daemon/package.json`.
   The host reports the version it loaded in `ready`, and the daemon stops a host
   whose version differs.
+- `packages/daemon/scripts/check-pi.mjs` (`npm run check:pi`) runs the same two
+  probes the daemon's preflight runs, in the same order: `pi --version`, then
+  `pi -ne --help` with the nine core flags and `rpc` asserted. The second is the
+  one that loads every extension Pi discovers, OpenViking's own included, so a
+  broken extension fails at install time rather than on the first message. Both
+  probes share one deadline: 30 seconds by default, because a cold first start
+  can be far slower than a warm one; `OV_SUPERAGENT_PI_CHECK_MS` raises it.
 - `packages/daemon/scripts/check-durable.mjs` (`npm run check:durable`) starts
   the host the way the daemon does, with a fake provider and no network, and
   waits for `ready`. The release build runs it. The wait is 60 seconds by
