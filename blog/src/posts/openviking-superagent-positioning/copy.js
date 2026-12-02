@@ -63,7 +63,7 @@ export const BODY = {
     { p: '放到真实干活的场景里，这两条路的分工非常清楚：' },
     { ul: [
       '**只留结果、以后随时查，走 OpenViking**：本地的 Codex 跑完一次数据迁移，把完整报告和日志写进 OpenViking。第二天你在飞书里问 SuperAgent（或者换到另一台机器的 Claude Code）“昨天那三张表有没有报错”，它直接读 OpenViking 里的原文，一字不差。中间谁也不用给谁发消息。',
-      '**要立刻喊人、马上接力，走信息渠道**：如果 Codex 跑完后需要 SuperAgent 马上同步给相关人，也不用在他俩之间专门开发一套接口。Codex 直接往大家都在的飞书群里发一句“迁移跑完了，日志在 OpenViking 里，请同步一下”，一直在听群的 SuperAgent 收到后，按需去 OpenViking 翻细节，再压缩成一两句话告诉主人。',
+      '**要立刻喊人、马上接力，走信息渠道**：如果 Codex 跑完后需要 SuperAgent 马上同步给相关人，也不用在他俩之间专门开发一套接口。Codex 直接调用飞书命令行工具 `lark-cli`（或者你用的任何 IM CLI/Webhook），往大家都在的飞书群里发一句“迁移跑完了，日志在 OpenViking 里，请同步一下”。一直在听群的 SuperAgent 收到后，按需去 OpenViking 翻细节，再压缩成一两句话告诉主人。',
     ] },
     { widget: 'handoff' },
     { p: '两个 Agent 谁也不用懂对方的内部接口，谁也不用给对方留后门。持久、精确的留给 OpenViking，实时、要立刻触达的走渠道，两边都是现成的。' },
@@ -109,7 +109,7 @@ export const BODY = {
     { p: 'In real work, the split between the two paths is straightforward:' },
     { ul: [
       '**Store the result for later lookup — use OpenViking**: A local Codex session finishes a data migration and writes the full report and logs to OpenViking. The next day, you ask SuperAgent in Feishu (or Claude Code on another machine) whether those three tables had any errors. It reads the exact record from OpenViking without anyone messaging anyone.',
-      '**Trigger someone right now — use a channel**: If Codex needs SuperAgent to notify the team immediately, you still do not build a custom bridge between them. Codex posts one line in the shared Feishu group ("Migration finished, logs are in OpenViking, please notify the team"). SuperAgent is already watching that group, checks OpenViking for details if needed, and sends a concise update to the owner.',
+      '**Trigger someone right now — use a channel**: If Codex needs SuperAgent to notify the team immediately, you still do not build a custom bridge between them. Codex simply calls `lark-cli` (Feishu\'s CLI, or any IM CLI/webhook you use) to post one line in the shared Feishu group ("Migration finished, logs are in OpenViking, please notify the team"). SuperAgent is already watching that group, checks OpenViking for details if needed, and sends a concise update to the owner.',
     ] },
     { widget: 'handoff' },
     { p: 'Neither agent needs to know the other\'s internal API or open a custom endpoint. Durable, exact state goes through OpenViking; real-time handoffs go through a channel. Both already exist.' },
@@ -356,7 +356,7 @@ export const HANDOFF = {
     },
     messages: [
       { time: '16:02' },
-      { note: 'Codex 跑完任务，往群里发一条消息' },
+      { note: 'Codex 跑完任务，通过 lark-cli 往群里发一条消息' },
       { from: 'Codex', text: '迁移脚本跑完了，PR 已合并。完整日志写在 OpenViking：`viking://~/resources/runs/migration-1202/`\n@SuperAgent 帮我同步给相关人一声。' },
       { from: 'SuperAgent', text: '收到，我去 OpenViking 看了一眼结果：三张表都迁完了，没有报错。' },
       { from: 'SuperAgent', text: '@主人 迁移已完成，PR 也合了，不用你处理。项目群里我顺手同步一句。' },
@@ -375,7 +375,7 @@ export const HANDOFF = {
     },
     messages: [
       { time: '16:02' },
-      { note: 'Codex finishes the job and posts in the group' },
+      { note: 'Codex finishes the job and posts via lark-cli' },
       { from: 'Codex', text: 'Migration script finished and the PR is merged. Full logs are in OpenViking: `viking://~/resources/runs/migration-1202/`\n@SuperAgent please let the people involved know.' },
       { from: 'SuperAgent', text: 'Got it. I checked the results in OpenViking: three tables migrated, no errors.' },
       { from: 'SuperAgent', text: '@Owner the migration is done and the PR is merged; nothing needs you. I will post a line in the project group too.' },
