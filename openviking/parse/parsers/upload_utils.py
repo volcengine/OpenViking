@@ -184,6 +184,7 @@ async def upload_directory(
                 sub_dir_path,
                 local_dir,
                 parsed_ignore_dirs,
+                include_patterns=include_patterns,
             )
             if should_skip:
                 continue
@@ -209,7 +210,7 @@ async def upload_directory(
                 continue
 
             rel_path_str = str(file_path.relative_to(local_dir)).replace(os.sep, "/")
-            if include_patterns and not _matches_include(file_name, include_patterns):
+            if include_patterns and not _matches_include(rel_path_str, file_name, include_patterns):
                 continue
             if exclude_patterns and _matches_exclude(
                 rel_path_str,

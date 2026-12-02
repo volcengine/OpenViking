@@ -604,6 +604,7 @@ class DirectoryParser(BaseParser):
         gitignore: Optional[GitignoreMatcher] = None,
     ) -> bool:
         from openviking.parse.directory_scan import (
+            _include_allows_dot_entry,
             _matches_exclude,
             _matches_include,
             _parse_patterns,
@@ -614,23 +615,25 @@ class DirectoryParser(BaseParser):
         ignored = options.get("ignore_dirs") or set()
         if isinstance(ignored, str):
             ignored = set(_parse_patterns(ignored))
+        includes = _parse_patterns(options.get("include"))
+        excludes = _parse_patterns(options.get("exclude"))
         for parent in path.parents:
             if parent == root:
                 break
-            if _should_skip_directory(parent, root, ignored)[0]:
+            if _should_skip_directory(parent, root, ignored, include_patterns=includes)[0]:
                 return False
             if gitignore and gitignore.is_ignored_dir(
                 parent, gitignore.spec_for_dir(parent.parent)
             ):
                 return False
-        if path.name.startswith("."):
+        if path.name.startswith(".") and not _include_allows_dot_entry(
+            relative, path.name, includes, is_dir=False
+        ):
             return False
         if gitignore and gitignore.is_ignored_file(path, gitignore.spec_for_dir(path.parent)):
             return False
-        includes = _parse_patterns(options.get("include"))
-        excludes = _parse_patterns(options.get("exclude"))
-        return (not includes or _matches_include(path.name, includes)) and not _matches_exclude(
-            relative, path.name, excludes
+        return (not includes or _matches_include(relative, path.name, includes)) and (
+            not _matches_exclude(relative, path.name, excludes)
         )
 
     # ------------------------------------------------------------------
