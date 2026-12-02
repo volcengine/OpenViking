@@ -841,3 +841,9 @@ Provider-, parser-, storage-, and encryption-specific fields are documented in [
   }
 }
 ```
+
+## Startup GC freeze
+
+`server.gc_freeze_on_startup` defaults to `true`. The server collects and freezes surviving initialization objects immediately before the application lifespan begins serving requests. Automatic GC and its thresholds are unchanged; new allocations still participate in collection. The server unfreezes on lifespan exit, including exceptional exit, before closing runtime resources. Set this option to `false` to disable startup freezing.
+
+GC freezing is process-global. If another enabled lifespan owns the freeze or frozen objects already exist, the server logs a warning and skips startup freezing while continuing startup. A skipped lifespan does not unfreeze the existing generation on exit. Do not combine it with external code that freezes or unfreezes GC while the owning lifespan is active. Frozen cycles, including transient startup objects, can retain objects until shutdown; their retained memory has not been quantified. Five-minute read-only measurements do not establish long-term memory safety or write/background-work behavior. Validate those workloads and restart with this option disabled to roll back.
