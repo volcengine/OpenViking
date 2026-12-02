@@ -12,7 +12,7 @@ import { Store } from '../src/store.mjs';
 import { TaskManager } from '../src/tasks.mjs';
 import { chatEvent } from './event-fixture.mjs';
 
-it('routes an edited Lark request and subsequent versions to the same worker', async (t) => {
+it('routes Lark edits to the same worker and extends the watch after each new version', async (t) => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-task-edits-'));
   const logger = { info() {}, warn() {}, debug() {}, error() {} };
   const store = new Store(':memory:', logger);
@@ -42,6 +42,7 @@ it('routes an edited Lark request and subsequent versions to the same worker', a
   let version = { id: message.messageId, chatId: 'oc_wrong_chat', updatedAt: now,
     text: 'Check whether the skill is generic. Also explain the score changes.' };
   let reads = 0;
+  let lookupDelayMs = 0;
   const edits = new LarkTaskEdits({
     store, tasks, logger, maxEventBytes: 10_000, now: () => now,
     connectors: {
@@ -49,6 +50,7 @@ it('routes an edited Lark request and subsequent versions to the same worker', a
       async invoke(connector, operation, input) {
         assert.deepEqual([connector, operation, input], ['lark', 'message.versions', { message_ids: [message.messageId] }]);
         reads += 1;
+        now += lookupDelayMs;
         return [version];
       },
     },
@@ -71,8 +73,13 @@ it('routes an edited Lark request and subsequent versions to the same worker', a
 
   await edits.check();
   assert.deepEqual(tasks.check(task.id), []);
-  version = { ...version, updatedAt: ++now, text: message.content };
+  // The original window ended at 120 seconds. The first edit moved it to 150.
+  // Start this lookup before the deadline and finish after it.
+  now = since + 149_000;
+  version = { ...version, updatedAt: since + 130_000, text: message.content };
+  lookupDelayMs = 2_000;
   await edits.check();
+  lookupDelayMs = 0;
   assert.deepEqual(tasks.check(task.id).map(({ text }) => text), [message.content]);
 
   finishTurn({ text: 'First report' });
@@ -83,9 +90,16 @@ it('routes an edited Lark request and subsequent versions to the same worker', a
   assert.equal(tasks.get(task.id).round, 2);
   assert.equal(tasks.roundOf(tasks.get(task.id)).origin_message, message.messageId);
 
-  now = since + 2 * 60_000 + 1;
+  const latestAcceptedAt = now;
+  now = latestAcceptedAt + 119_000;
+  version = { ...version, updatedAt: now };
+  await edits.check();
+  assert.deepEqual(tasks.check(task.id), []);
+
+  // A newer timestamp with unchanged text did not extend the window.
+  now = latestAcceptedAt + 120_001;
   version = { ...version, updatedAt: now, text: 'Outside the observation window.' };
   await edits.check();
-  assert.equal(reads, 5);
+  assert.equal(reads, 6);
   assert.deepEqual(tasks.check(task.id), []);
 });

@@ -15,7 +15,7 @@ export class LarkTaskEdits {
     Object.assign(this, { store, tasks, connectors, logger, maxEventBytes, now });
     this.inputs = store.db.prepare(`
       SELECT task_id, seq FROM (
-        SELECT i.task_id, e.seq, original.seq AS original_seq,
+        SELECT i.task_id, e.seq, e.received_at_ms,
           ROW_NUMBER() OVER (
             PARTITION BY i.task_id, e.message_id ORDER BY e.create_time_ms DESC, e.seq DESC
           ) AS version_rank
@@ -27,10 +27,11 @@ export class LarkTaskEdits {
         WHERE original.connector_instance = 'lark' AND original.source = 'lark'
           AND original.kind = 'message.created' AND original.status = 'DONE'
           AND original.message_type = 'text' AND original.sender_type = 'user'
-          AND original.chat_type IN ('p2p', 'group') AND original.received_at_ms >= ?
+          AND original.chat_type IN ('p2p', 'group')
+          AND e.received_at_ms >= ?
           AND i.role = 'owner' AND i.handed_back_at_ms IS NULL AND t.status NOT IN ('stopped', 'dropped')
       ) WHERE version_rank = 1
-      ORDER BY original_seq DESC, task_id LIMIT ?
+      ORDER BY received_at_ms DESC, seq DESC, task_id LIMIT ?
     `);
   }
 
@@ -44,8 +45,8 @@ export class LarkTaskEdits {
     clearInterval(this.timer);
   }
 
-  recentInputs() {
-    return this.inputs.all(this.now() - EDIT_WINDOW_MS, BATCH_SIZE)
+  recentInputs(since) {
+    return this.inputs.all(since, BATCH_SIZE)
       .map(({ task_id, seq }) => ({ taskId: task_id, event: this.store.inboundBySeq(seq) }));
   }
 
@@ -53,12 +54,15 @@ export class LarkTaskEdits {
     if (this.stopped || this.checking || !this.connectors.available('lark')) return;
     this.checking = true;
     try {
-      const messageIds = [...new Set(this.recentInputs().map(({ event }) => event.messageId))].filter((id) => /^om_[A-Za-z0-9_-]+$/.test(id));
+      // A new routed revision has its own receive time, so it renews this
+      // message's window. Use the same cutoff across the lookup and recheck.
+      const since = this.now() - EDIT_WINDOW_MS;
+      const messageIds = [...new Set(this.recentInputs(since).map(({ event }) => event.messageId))].filter((id) => /^om_[A-Za-z0-9_-]+$/.test(id));
       if (!messageIds.length) return;
       const result = await this.connectors.invoke('lark', 'message.versions', { message_ids: messageIds }, 10_000);
       if (this.stopped) return;
       const versions = new Map(result.map((version) => [version.id, version]));
-      for (const { taskId, event } of this.recentInputs()) {
+      for (const { taskId, event } of this.recentInputs(since)) {
         const version = versions.get(event.messageId);
         if (version) this.routeEdit(taskId, event, version);
       }
@@ -83,7 +87,7 @@ export class LarkTaskEdits {
       data: { supported: true, message_updated_at: updatedAt },
     });
     if (Buffer.byteLength(JSON.stringify(event.envelope)) > this.maxEventBytes) return;
-    this.store.ingest(event);
+    this.store.ingest(event, null, this.now());
     const [row] = this.store.acceptedEvents(event.eventId, event.connectorInstance);
     // Route even after a replay of the ledger event: a previous process may
     // have persisted it just before it could add the worker input.
