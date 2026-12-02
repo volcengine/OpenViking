@@ -1180,8 +1180,6 @@ class OpenVikingService:
         """Drain execution and reporting, retaining borrowed storage resources."""
         self._initialized = False
         await self.stop_scheduler()
-        if self._queue_manager and self._queue_manager.semantic_processor:
-            await self._queue_manager.semantic_processor.wait_directory_refreshes()
         await self._resource_service.close_background_tasks()
         await self.stop_queue_worker()
 

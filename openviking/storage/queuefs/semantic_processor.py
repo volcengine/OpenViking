@@ -11,7 +11,6 @@ import threading
 import time
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
-from weakref import WeakValueDictionary
 
 import yaml
 
@@ -75,10 +74,8 @@ from openviking.storage.queuefs.semantic_executor import SemanticTreeExecutor, S
 from openviking.storage.queuefs.semantic_lock import SemanticLockScope
 from openviking.storage.queuefs.semantic_msg import SemanticMsg
 from openviking.storage.queuefs.semantic_ops.directory_refresh import (
-    directory_refresh_action,
     enqueue_directory_refresh,
 )
-from openviking.storage.queuefs.semantic_ops.freshness_policy import FreshnessAction
 from openviking.storage.queuefs.semantic_queue import is_semantic_msg_stale
 from openviking.storage.queuefs.semantic_work import SemanticMessageWork, SkillSemanticMessageWork
 from openviking.storage.viking_fs import SyncDiff, get_viking_fs
@@ -192,10 +189,6 @@ class SemanticProcessor(DequeueHandlerBase):
         self._breaker_lock = threading.Lock()
         self._embedding_worker_stopped = embedding_worker_stopped
         self._vlm_resolver = vlm_resolver
-        self._directory_locks: WeakValueDictionary[tuple[str, str], asyncio.Lock] = (
-            WeakValueDictionary()
-        )
-        self._directory_refreshes: dict[asyncio.Task, str] = {}
         self._write_embedding = write_embedding
         self._runtime_config_manager = runtime_config_manager
 
@@ -208,42 +201,6 @@ class SemanticProcessor(DequeueHandlerBase):
             raise RuntimeError("Inline embedding writer is not initialized")
         return self._write_embedding
 
-    async def _run_inline_index(
-        self, directory: str, ctx: RequestContext, *, file_uri: str | None = None, **options
-    ) -> AbstractOverviewWriteResult:
-        executor = SemanticTreeExecutor(
-            processor=self,
-            context_type=context_type_for_uri(directory),
-            max_concurrent_llm=self.max_concurrent_llm,
-            ctx=ctx,
-            recursive=False,
-            incremental_update=True,
-            write_embedding=self.inline_embedding_writer,
-            **options,
-        )
-        uses_model = (
-            context_type_for_uri(directory) != "memory"
-            or options.get("generation_trigger") != "directory_refresh"
-        )
-        breaker = self._account_breaker(ctx.account_id) if uses_model else None
-        if breaker is not None:
-            try:
-                breaker.check()
-            except CircuitBreakerOpen as exc:
-                raise UnavailableError("semantic model", "circuit breaker is open") from exc
-        try:
-            if file_uri is None:
-                await executor.run(directory)
-            else:
-                await executor.run_file(directory, file_uri)
-        except Exception as exc:
-            if breaker is not None and model_error_kind(exc) is not None:
-                breaker.record_failure(exc)
-            raise
-        if breaker is not None:
-            breaker.record_success()
-        return executor.root_write_result
-
     async def refresh_file(
         self,
         parent: str,
@@ -255,10 +212,14 @@ class SemanticProcessor(DequeueHandlerBase):
         lease: dict,
     ) -> None:
         uri = refresh.file_uri
-        await self._run_inline_index(
-            parent,
-            ctx,
-            file_uri=uri,
+        executor = SemanticTreeExecutor(
+            processor=self,
+            context_type=context_type_for_uri(uri),
+            max_concurrent_llm=self.max_concurrent_llm,
+            ctx=ctx,
+            recursive=False,
+            incremental_update=True,
+            write_embedding=self.inline_embedding_writer,
             target_uri=parent,
             lock=lease,
             aggregate_directory=False,
@@ -270,48 +231,18 @@ class SemanticProcessor(DequeueHandlerBase):
             file_ingest_options={uri: options},
         )
 
-    def schedule_directory_refresh(self, directory: str, *, ctx: RequestContext) -> None:
-        task = asyncio.create_task(self._refresh_directory(directory, ctx=ctx))
-        self._directory_refreshes[task] = ctx.account_id
-        task.add_done_callback(self._directory_refreshes.pop)
-
-    async def wait_directory_refreshes(self, account_id: str | None = None) -> None:
-        tasks = [
-            task
-            for task, owner in self._directory_refreshes.items()
-            if account_id is None or owner == account_id
-        ]
-        if tasks:
-            await asyncio.gather(*(asyncio.shield(task) for task in tasks))
-
-    async def _refresh_directory(self, directory: str, *, ctx: RequestContext) -> None:
-        """Apply the ordinary freshness threshold before regenerating each ancestor."""
-        current = directory
-        while current:
-            try:
-                # Serialize overlapping refreshes so an older summary cannot overwrite a newer one.
-                lock = self._directory_locks.setdefault((ctx.account_id, current), asyncio.Lock())
-                async with lock:
-                    action = await directory_refresh_action(current, 1, ctx=ctx)
-                    if action is not FreshnessAction.REFRESH_NOW:
-                        break
-                    outcome = await self._run_inline_index(
-                        current, ctx, target_uri=current, generation_trigger="directory_refresh"
-                    )
-            except Exception as exc:
-                logger.info(
-                    "Directory refresh failed uri=%s error_type=%s",
-                    safe_uri_for_log(current),
-                    type(exc).__name__,
-                    extra={"degraded": True},
-                )
-                break
-            if not outcome.abstract_body_changed:
-                break
-            parent = self.parent_refresh_uri(current, context_type_for_uri(current))
-            if parent is None:
-                break
-            current = parent
+        breaker = self._account_breaker(ctx.account_id)
+        try:
+            breaker.check()
+        except CircuitBreakerOpen as exc:
+            raise UnavailableError("semantic model", "circuit breaker is open") from exc
+        try:
+            await executor.run_file(parent, uri)
+        except Exception as exc:
+            if model_error_kind(exc) is not None:
+                breaker.record_failure(exc)
+            raise
+        breaker.record_success()
 
     def _account_breaker(self, account_id: str) -> CircuitBreaker:
         with self._breaker_lock:
@@ -529,11 +460,28 @@ class SemanticProcessor(DequeueHandlerBase):
     ) -> None:
         if msg.generation_trigger == "content_copy" or not l0_body_changed:
             return
+        if msg.context_type not in {"resource", "skill", "memory"}:
+            return
         if not msg.propagate_to_parent:
             return
-        parent_uri = self.parent_refresh_uri(uri, msg.context_type)
-        if parent_uri is None:
+        parent = VikingURI(uri).parent
+        if parent is None:
             return
+        parent_uri = parent.uri
+        if parent_uri in {"viking://", "viking://user", "viking://agent"}:
+            return
+        classification = classify_uri(parent_uri)
+        if msg.context_type == "memory" and (
+            not classification.is_memory or classification.is_memory_root
+        ):
+            return
+        if msg.context_type == "skill":
+            if (
+                not classification.is_skill
+                or classification.is_skill_namespace
+                or classification.is_skill_root
+            ):
+                return
         await enqueue_directory_refresh(
             parent_uri,
             1,
@@ -544,30 +492,6 @@ class SemanticProcessor(DequeueHandlerBase):
             or "",
             required=msg.generation_trigger in _REQUIRED_DIRECTORY_REFRESH_TRIGGERS,
         )
-
-    @staticmethod
-    def parent_refresh_uri(uri: str, context_type: str) -> str | None:
-        if context_type not in {"resource", "skill", "memory"}:
-            return None
-        parent = VikingURI(uri).parent
-        if parent is None:
-            return None
-        parent_uri = parent.uri
-        if parent_uri in {"viking://", "viking://user", "viking://agent"}:
-            return None
-        classification = classify_uri(parent_uri)
-        if context_type == "memory" and (
-            not classification.is_memory or classification.is_memory_root
-        ):
-            return None
-        if context_type == "skill":
-            if (
-                not classification.is_skill
-                or classification.is_skill_namespace
-                or classification.is_skill_root
-            ):
-                return None
-        return parent_uri
 
     def _message_work(
         self, msg: SemanticMsg, lock: Optional[Dict[str, Any]] = None

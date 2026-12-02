@@ -1990,7 +1990,7 @@ class ContentWriteCoordinator:
                             lease=lease,
                         )
                         await lock_guard.close()
-                        index.schedule_directory_refresh(parent.uri, ctx=ctx)
+                        await enqueue_directory_refresh(parent.uri, 1, ctx=ctx)
                 return result
             refresh = (
                 {
@@ -2569,12 +2569,15 @@ class ContentWriteCoordinator:
         overview_status = "skipped"
         if refresh_directory:
             await wait_for_enqueued_work("Embedding")
-            action, error = await enqueue_directory_refresh(root_uri, 1, ctx=ctx)
-            if error:
-                overview_status = "failed"
-            elif action is FreshnessAction.REFRESH_NOW:
-                overview_status = "queued"
+            overview_status = await self._enqueue_memory_overview(root_uri, ctx)
         return overview_status, embedding_requested
+
+    @staticmethod
+    async def _enqueue_memory_overview(root_uri: str, ctx: RequestContext) -> str:
+        action, error = await enqueue_directory_refresh(root_uri, 1, ctx=ctx)
+        if error:
+            return "failed"
+        return "queued" if action is FreshnessAction.REFRESH_NOW else "skipped"
 
     async def _write_memory_with_refresh(
         self,
@@ -2646,7 +2649,7 @@ class ContentWriteCoordinator:
                 result["vector_status"] = "complete" if written else "skipped"
                 if refresh_directory:
                     await lock_guard.close()
-                    index.schedule_directory_refresh(root_uri, ctx=ctx)
+                    result["overview_status"] = await self._enqueue_memory_overview(root_uri, ctx)
                 return result
 
             await root_task_factory()

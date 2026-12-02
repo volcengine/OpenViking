@@ -43,6 +43,7 @@ async def test_write_updates_memory_file_and_parent_overview(
     service, monkeypatch, overview_failure
 ):
     import asyncio
+    import threading
 
     from openviking.observability.events import get_event_bus
     from openviking.observability.reporting import runtime
@@ -72,12 +73,12 @@ async def test_write_updates_memory_file_and_parent_overview(
     overview_uri = f"{memory_dir}/.overview.md"
     memory_id = vector_record_id(ctx.account_id, memory_uri, level=2)
     write_file = service.viking_fs.write_file
-    release_overview = asyncio.Event()
+    release_overview = threading.Event()
     indexed_before_overview = []
 
     async def observe_overview_write(uri, *args, **kwargs):
         if uri == overview_uri:
-            await asyncio.wait_for(release_overview.wait(), timeout=5)
+            assert await asyncio.to_thread(release_overview.wait, 5)
             indexed_before_overview.append(
                 await service.vikingdb_manager.exists(memory_id, ctx=ctx)
             )

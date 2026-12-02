@@ -31,14 +31,25 @@ async def test_write_rejects_directory_uri(client_with_resource):
     assert body["error"]["code"] == "INVALID_ARGUMENT"
 
 
-async def test_write_allows_existing_semantic_sidecar_but_rejects_relations(client_with_resource):
+async def test_write_allows_existing_semantic_sidecar_but_rejects_relations(
+    client_with_resource, service
+):
+    from openviking.server.identity import RequestContext, Role
+    from openviking.storage.vector_ids import vector_record_id
+
     client, uri = client_with_resource
 
     overview_resp = await client.post(
         "/api/v1/content/write",
-        json={"uri": f"{uri}/.overview.md", "content": "new content"},
+        json={"uri": f"{uri}/.overview.md", "content": "new content", "wait": True},
     )
     assert overview_resp.status_code == 200
+    assert overview_resp.json()["result"]["vector_status"] == "complete"
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    records = await service.vikingdb_manager.get_strict(
+        [vector_record_id(ctx.account_id, uri, level=1)], ctx=ctx
+    )
+    assert "new content" in records[0]["abstract"]
 
     malformed_resp = await client.post(
         "/api/v1/content/write",
@@ -144,12 +155,15 @@ async def test_single_write_bypasses_tasks_and_queues(
     from openviking.server.identity import RequestContext, Role
     from openviking.service.task_tracker import TaskTracker
     from openviking.storage.queuefs.queue_manager import QueueManager
-    from openviking.storage.vector_ids import vector_record_id
 
     create_task = AsyncMock(side_effect=AssertionError("unexpected task registration"))
     get_queue = Mock(side_effect=AssertionError("unexpected queue access"))
     monkeypatch.setattr(TaskTracker, "create", create_task)
     monkeypatch.setattr(QueueManager, "get_queue", get_queue)
+    parent_refresh = AsyncMock()
+    monkeypatch.setattr(
+        "openviking.storage.content_write.enqueue_directory_refresh", parent_refresh
+    )
     uri = "viking://resources/inline/example.md"
     content = "An inline write about a blue telescope."
     response = await client.post(
@@ -175,25 +189,12 @@ async def test_single_write_bypasses_tasks_and_queues(
     record = await service.vikingdb_manager.fetch_by_uri(uri, ctx=ctx)
     if defer_processing:
         assert not record
+        parent_refresh.assert_not_awaited()
     else:
         assert record["abstract"]
         parent = uri.rsplit("/", 1)[0]
-        await service._queue_manager.semantic_processor.wait_directory_refreshes()
-        sidecar = f"{parent}/.overview.md"
-        edit = await client.post(
-            "/api/v1/content/write",
-            json={
-                "uri": sidecar,
-                "content": "Manual directory overview.",
-                "wait": True,
-            },
-        )
-        assert edit.status_code == 200, edit.text
-        assert edit.json()["result"]["vector_status"] == "complete"
-        records = await service.vikingdb_manager.get_strict(
-            [vector_record_id(ctx.account_id, parent, level=1)], ctx=ctx
-        )
-        assert "Manual directory overview." in records[0]["abstract"]
+        parent_refresh.assert_awaited_once()
+        assert parent_refresh.await_args.args == (parent, 1)
     create_task.assert_not_awaited()
     get_queue.assert_not_called()
 

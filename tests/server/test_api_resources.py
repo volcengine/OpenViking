@@ -595,7 +595,6 @@ async def test_wait_processed_separates_account_work_from_runtime(client, monkey
         )
     }
     manager = SimpleNamespace(
-        semantic_processor=SimpleNamespace(wait_directory_refreshes=AsyncMock()),
         check_status=AsyncMock(return_value=queue_status),
         wait_complete=AsyncMock(return_value={}),
     )
