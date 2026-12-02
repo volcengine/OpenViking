@@ -855,6 +855,8 @@ class LocalCollection(ICollection):
             "candidate_table": StoreManager.CandsTable,
             "primary_key": self.meta.primary_key,
         }
+        if prefixes and self.meta.fields_dict.get("uri", {}).get("FieldType") == "path":
+            request["required_uri_prefixes"] = prefixes
         if score_threshold is not None:
             request["score_threshold"] = score_threshold
         with self._catalog_lock:

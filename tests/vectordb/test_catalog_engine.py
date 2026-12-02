@@ -9,6 +9,28 @@ from openviking.storage.vectordb.engine import CatalogEngine
 from openviking.storage.vectordb_adapters.local_adapter import LocalCollectionAdapter
 
 
+def test_item_filter_skips_membership_only_if_every_target_is_under_an_item():
+    catalog = CatalogEngine("")
+    for root in ("/A", "/B"):
+        catalog.execute({"op": "declare_item", "scope": "a", "uri": root, "item_uuids": [root]})
+
+    for target in ("/B/sub", "/B-other"):
+        paths = ["/A/child", target]
+        predicate = {"op": "must", "field": "uri", "conds": paths, "para": "-d=-1"}
+        compiled = catalog.execute(
+            {
+                "op": "compile_item_filter",
+                "scope": "a",
+                "filter": predicate,
+                "required_uri_prefixes": [p + "/" for p in paths],
+            }
+        )["filter"]
+        if target == "/B/sub":
+            assert compiled == predicate
+        else:
+            assert "/B" in compiled["conds"][1]["conds"]
+
+
 def test_native_catalog_subtree_lifecycle_after_reopen(tmp_path):
     directory = str(tmp_path / "catalog")
     engine = CatalogEngine(directory)

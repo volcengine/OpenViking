@@ -337,10 +337,20 @@ CatalogEngine::matching_attribute_roots(
 }
 
 JsonValue CatalogEngine::compile_item_filter(
-    const std::string& scope, const JsonValue& filter,
+    const std::string& scope, const JsonValue& request,
     JsonAllocator& allocator) const {
-  JsonValue compiled(filter, allocator);
+  JsonValue compiled(request["filter"], allocator);
   expand_attribute_filter(scope, compiled, allocator);
+  const auto prefixes = request.FindMember("required_uri_prefixes");
+  if (prefixes != request.MemberEnd() && prefixes->value.IsArray() && !prefixes->value.Empty()) {
+    const auto paths = prefixes->value.GetArray();
+    const auto covered = [&](const JsonValue& path) {
+      return path.IsString() && path.GetString()[0] == '/' &&
+             resolve_item(scope, std::string(path.GetString(), path.GetStringLength()));
+    };
+    // The original predicate already restricts every candidate to an Item subtree.
+    if (std::all_of(paths.begin(), paths.end(), covered)) return compiled;
+  }
   JsonValue roots(rapidjson::kArrayType);
   const auto prefix = key(scope, "/");
   for (auto it = declarations_.lower_bound(prefix);
@@ -478,20 +488,23 @@ bool CatalogEngine::group_candidates(
   for (auto& pair : grouped) {
     auto& group = pair.second;
     if (!has_threshold || group.score >= threshold) {
-      std::sort(group.members.begin(), group.members.end(), better_member);
       groups.push_back(std::move(group));
     }
   }
   // Break ties by UUID so filter-only Items with zero scores have stable order.
-  std::sort(groups.begin(), groups.end(),
-            [](const Group& left, const Group& right) {
-              if (left.score != right.score) return left.score > right.score;
-              return left.root->item_uuid < right.root->item_uuid;
-            });
-  if (groups.size() > static_cast<size_t>(max_groups)) groups.resize(max_groups);
+  const auto better_group = [](const Group& left, const Group& right) {
+    if (left.score != right.score) return left.score > right.score;
+    return left.root->item_uuid < right.root->item_uuid;
+  };
+  if (groups.size() > static_cast<size_t>(max_groups)) {
+    std::nth_element(groups.begin(), groups.begin() + max_groups, groups.end(), better_group);
+    groups.resize(max_groups);
+  }
+  std::sort(groups.begin(), groups.end(), better_group);
 
   JsonValue output_groups(rapidjson::kArrayType);
-  for (const auto& group : groups) {
+  for (auto& group : groups) {
+    std::sort(group.members.begin(), group.members.end(), better_member);
     JsonValue output(rapidjson::kObjectType);
     const auto& item = *group.root;
     put_string(output, "entity_id", item.item_uuid, allocator);
@@ -557,7 +570,7 @@ std::optional<std::string> CatalogEngine::aggregate_filter(
     }
     JsonDoc count_dsl(rapidjson::kObjectType);
     auto& allocator = count_dsl.GetAllocator();
-    const auto compiled = compile_item_filter(scope, req["filter"], allocator);
+    const auto compiled = compile_item_filter(scope, req, allocator);
     guard.unlock();
     JsonValue predicate(compiled.HasMember("filter") ? compiled["filter"] : compiled, allocator);
     JsonValue sorter(rapidjson::kObjectType);
@@ -596,7 +609,7 @@ std::optional<std::string> CatalogEngine::aggregate_filter(
     if (!labels) {
       if (!req.HasMember("filter")) throw std::invalid_argument("Catalog requires filter");
       JsonDoc dsl(rapidjson::kObjectType);
-      auto filter = compile_item_filter(scope, req["filter"], dsl.GetAllocator());
+      auto filter = compile_item_filter(scope, req, dsl.GetAllocator());
       if (!filter.HasMember("filter")) {
         dsl.AddMember("filter", filter, dsl.GetAllocator());
       }
@@ -728,7 +741,7 @@ std::string CatalogEngine::execute(const std::string& request_json) {
     if (!req.HasMember("filter")) {
       throw std::invalid_argument("Catalog requires filter");
     }
-    auto filter = compile_item_filter(scope, req["filter"], allocator);
+    auto filter = compile_item_filter(scope, req, allocator);
     result.AddMember("filter", filter, allocator);
   } else if (op == "move_subtree") {
     const auto from_uri = canonical(required_string(req, "from_uri"));

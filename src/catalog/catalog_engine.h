@@ -79,7 +79,7 @@ class CatalogEngine {
       const std::string& scope, const JsonValue& filter) const;
   void expand_attribute_filter(const std::string& scope, JsonValue& filter,
                                JsonAllocator& allocator) const;
-  JsonValue compile_item_filter(const std::string& scope, const JsonValue& filter,
+  JsonValue compile_item_filter(const std::string& scope, const JsonValue& request,
                                 JsonAllocator& allocator) const;
   GroupFilter compile_group_filter(IndexEngine& index, const std::string& scope,
                                    const JsonValue& filter, bool prefiltered) const;
