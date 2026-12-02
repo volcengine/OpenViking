@@ -536,7 +536,7 @@ test('DWS pruning bounds context while preserving pending work', async t => {
     const state = new DingTalkState(directory, config.profile);
     t.after(async () => { state.close(); await rm(directory, { recursive: true, force: true }); });
     fixture.stage(state, t);
-    state.pruneContext(group, fixture.cutoff(), 30);
+    state.pruneContext(fixture.target, fixture.cutoff(), 30);
     assert.deepEqual(state.pendingGroup(fixture.target).map(({ envelope }) => JSON.parse(envelope).id), fixture.expected);
   });
 });
