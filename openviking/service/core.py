@@ -807,12 +807,20 @@ class OpenVikingService:
         )
 
         # Wire up sub-services
+        from openviking.storage.inline_content_index import InlineContentIndex
+
         self._fs_service.set_dependencies(
             viking_fs=self._viking_fs,
             vikingdb=self._vikingdb_manager,
             privacy_config_service=self._privacy_config_service,
             privacy_sanitizer=self._privacy_sanitizer,
             watch_manager=self._watch_manager,
+            inline_index=InlineContentIndex(
+                self._vikingdb_manager,
+                self._embedding_provider,
+                self._vlm_resolver,
+                self._runtime_config_manager,
+            ),
         )
         self._pack_service.set_dependencies(
             viking_fs=self._viking_fs,

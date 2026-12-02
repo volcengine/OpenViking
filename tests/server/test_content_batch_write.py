@@ -132,8 +132,11 @@ class _VFS:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("wait", "defer_processing"), [(True, False), (False, True), (True, True)])
 async def test_system_write_is_file_only_without_queue_work(
     _coordinator_queue_for_unit_tests,
+    wait,
+    defer_processing,
 ):
     root = "viking://system/memory/memory_templates/custom/demo"
     uri = f"{root}/template.md"
@@ -145,8 +148,8 @@ async def test_system_write_is_file_only_without_queue_work(
         uri=uri,
         content="template",
         ctx=ctx,
-        wait=False,
-        defer_processing=True,
+        wait=wait,
+        defer_processing=defer_processing,
     )
 
     assert vfs.files[uri] == "template"
@@ -156,8 +159,8 @@ async def test_system_write_is_file_only_without_queue_work(
     assert result["semantic_status"] == "skipped"
     assert result["vector_status"] == "skipped"
     assert result["queue_status"] is None
-    assert _last_content_write_refresh(_coordinator_queue_for_unit_tests) == {"kind": "none"}
-    _coordinator_queue_for_unit_tests.content_write.enqueue.assert_awaited_once()
+    assert "task_id" not in result
+    _coordinator_queue_for_unit_tests.content_write.enqueue.assert_not_awaited()
     _coordinator_queue_for_unit_tests.semantic.enqueue.assert_not_awaited()
 
 
@@ -372,10 +375,7 @@ async def test_deferred_writes_commit_snapshots_and_complete_tasks_without_queue
         use_snapshot=True,
     )
 
-    task = await get_task_tracker().get(
-        result["task_id"], account_id=ctx.account_id, user_id=ctx.user.user_id
-    )
-    assert task is not None and task.status is TaskStatus.COMPLETED
+    assert "task_id" not in result
     assert result["semantic_status"] == result["vector_status"] == "deferred"
     vfs.commit.assert_awaited_once_with(
         message="content write", paths=[uri], ctx=ctx, lease_ref={"lease_ref": "lock-1"}

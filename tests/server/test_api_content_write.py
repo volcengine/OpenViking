@@ -135,6 +135,91 @@ async def test_write_replaces_resource_and_preserves_manual_conflict_resolution(
     }
 
 
+@pytest.mark.parametrize(("wait", "defer_processing"), [(True, False), (False, True), (True, True)])
+async def test_single_write_bypasses_tasks_and_queues(
+    client, service, monkeypatch, wait, defer_processing
+):
+    from unittest.mock import AsyncMock, Mock
+
+    from openviking.server.identity import RequestContext, Role
+    from openviking.service.task_tracker import TaskTracker
+    from openviking.storage.queuefs.queue_manager import QueueManager
+    from openviking.storage.vector_ids import vector_record_id
+
+    create_task = AsyncMock(side_effect=AssertionError("unexpected task registration"))
+    get_queue = Mock(side_effect=AssertionError("unexpected queue access"))
+    monkeypatch.setattr(TaskTracker, "create", create_task)
+    monkeypatch.setattr(QueueManager, "get_queue", get_queue)
+    uri = "viking://resources/inline/example.md"
+    content = "An inline write about a blue telescope."
+    response = await client.post(
+        "/api/v1/content/write",
+        json={
+            "uri": uri,
+            "content": content,
+            "wait": wait,
+            "defer_processing": defer_processing,
+        },
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert "task_id" not in result
+    assert result.get("queue_status") is None
+    assert (
+        result["semantic_status"]
+        == result["vector_status"]
+        == ("deferred" if defer_processing else "complete")
+    )
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == content
+    record = await service.vikingdb_manager.fetch_by_uri(uri, ctx=ctx)
+    if defer_processing:
+        assert not record
+    else:
+        assert record["abstract"]
+        parent = uri.rsplit("/", 1)[0]
+        sidecar = f"{parent}/.overview.md"
+        edit = await client.post(
+            "/api/v1/content/write",
+            json={
+                "uri": sidecar,
+                "content": "Manual directory overview.",
+                "wait": True,
+            },
+        )
+        assert edit.status_code == 200, edit.text
+        assert edit.json()["result"]["vector_status"] == "complete"
+        records = await service.vikingdb_manager.get_strict(
+            [vector_record_id(ctx.account_id, parent, level=1)], ctx=ctx
+        )
+        assert "Manual directory overview." in records[0]["abstract"]
+    create_task.assert_not_awaited()
+    get_queue.assert_not_called()
+
+
+async def test_inline_index_failure_preserves_content_and_allows_retry(
+    client, service, monkeypatch
+):
+    from openviking.server.identity import RequestContext, Role
+    from openviking.storage.queuefs.semantic_processor import SemanticProcessor
+
+    async def fail_index(*args, **kwargs):
+        raise OSError("index unavailable")
+
+    uri = "viking://resources/inline/retry.md"
+    request = {"uri": uri, "content": "An entry about telescopes.", "wait": True}
+    with monkeypatch.context() as patch:
+        patch.setattr(SemanticProcessor, "_vectorize_single_file", fail_index)
+        response = await client.post("/api/v1/content/write", json=request)
+    assert response.status_code >= 400
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == request["content"]
+    response = await client.post("/api/v1/content/write", json=request)
+    assert response.status_code == 200, response.text
+    record = await service.vikingdb_manager.fetch_by_uri(uri, ctx=ctx)
+    assert record and record["abstract"]
+
+
 async def test_write_without_wait_is_immediately_readable(client_with_resource):
     client, uri = client_with_resource
     file_uri = await _first_file_uri(client, uri)

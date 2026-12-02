@@ -19,6 +19,31 @@ from openviking_cli.utils.logger import get_logger
 logger = get_logger(__name__)
 
 
+async def directory_refresh_action(
+    directory_uri: str, changed_entries: int, *, ctx: RequestContext
+) -> FreshnessAction:
+    from openviking.storage.viking_fs import get_viking_fs
+
+    config = get_openviking_config().semantic
+    try:
+        decision = await plan_abstract_overview_refresh(
+            viking_fs=get_viking_fs(),
+            dir_uri=directory_uri,
+            changed_entries=changed_entries,
+            ctx=ctx,
+            overview_sample_limit=config.overview_sample_limit,
+            refresh_ratio=config.freshness_refresh_ratio,
+        )
+    except LockAcquisitionError:
+        logger.info(
+            "Skipping directory freshness update because sidecars are busy uri=%s",
+            safe_uri_for_log(directory_uri),
+            extra={"degraded": True},
+        )
+        return FreshnessAction.NOOP
+    return decision.action
+
+
 async def enqueue_directory_refresh(
     directory_uri: str,
     changed_entries: int,
@@ -31,7 +56,6 @@ async def enqueue_directory_refresh(
 ) -> tuple[FreshnessAction, str | None]:
     """Record directory changes and schedule a refresh when they reach the threshold."""
     from openviking.storage.queuefs import get_queue_manager
-    from openviking.storage.viking_fs import get_viking_fs
 
     directory_uri = directory_uri.rstrip("/")
     context_type = context_type_for_uri(directory_uri)
@@ -80,25 +104,9 @@ async def enqueue_directory_refresh(
     # The tracker records inline work in the current coroutine's context.
     # Scheduling must leave the producer's inline work intact on return.
     try:
-        config = get_openviking_config().semantic
-        try:
-            decision = await plan_abstract_overview_refresh(
-                viking_fs=get_viking_fs(),
-                dir_uri=directory_uri,
-                changed_entries=changed_entries,
-                ctx=ctx,
-                overview_sample_limit=config.overview_sample_limit,
-                refresh_ratio=config.freshness_refresh_ratio,
-            )
-        except LockAcquisitionError:
-            logger.info(
-                "Skipping directory freshness update because sidecars are busy uri=%s",
-                safe_uri_for_log(directory_uri),
-                extra={"degraded": True},
-            )
-            return FreshnessAction.NOOP, None
-        if decision.action is not FreshnessAction.REFRESH_NOW:
-            return decision.action, None
+        action = await directory_refresh_action(directory_uri, changed_entries, ctx=ctx)
+        if action is not FreshnessAction.REFRESH_NOW:
+            return action, None
         await run_to_completion(dispatch)
     except Exception as exc:
         if required:

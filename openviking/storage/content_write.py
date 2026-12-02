@@ -14,7 +14,7 @@ from collections import defaultdict
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from functools import partial
-from typing import Any, Awaitable, Callable, Dict, Optional
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional
 from uuid import uuid4
 
 from openviking.core.context import ContextLevel
@@ -134,6 +134,11 @@ _CREATE_ALLOWED_EXTENSIONS = frozenset(
     }
 )
 
+if TYPE_CHECKING:
+    from openviking.storage.inline_content_index import InlineContentIndex
+    from openviking.utils.embedding_utils import EmbeddingWriter
+
+
 # Subtrees directly under a user root that OpenViking manages itself; only
 # memories/, resources/, and plain files may be written under a user root.
 _USER_MANAGED_SUBTREES = frozenset({"skills", "peers", "privacy", "sessions"})
@@ -233,12 +238,19 @@ class ContentWriteCoordinator:
         privacy_sanitizer: PrivacySanitizer | None = None,
         commit_content: Callable[..., Awaitable[Any]] | None = None,
         commit_batch: Callable[..., Awaitable[None]] | None = None,
+        inline_index: InlineContentIndex | None = None,
     ):
         self._viking_fs = viking_fs
         self._vikingdb = vikingdb
         self._privacy_sanitizer = privacy_sanitizer
         self._content_commit = commit_content
         self._batch_commit = commit_batch
+        self._inline_index = inline_index
+
+    def _require_inline_index(self) -> InlineContentIndex:
+        if self._inline_index is None:
+            raise RuntimeError("Synchronous content indexing is not initialized")
+        return self._inline_index
 
     async def _commit_content(self, uris: list[str], lease: Any, write) -> Any:
         """Write bytes and managed versions under the lease before refresh."""
@@ -300,6 +312,23 @@ class ContentWriteCoordinator:
         resolve_conflicts: bool = False,
         defer_processing: bool = False,
     ) -> Dict[str, Any]:
+        write = partial(
+            self._write,
+            uri=uri,
+            content=content,
+            ctx=ctx,
+            mode=mode,
+            wait=wait,
+            processing_mode=processing_mode,
+            tags=tags,
+            tag_mode=tag_mode,
+            acl=acl,
+            resolve_conflicts=resolve_conflicts,
+            defer_processing=defer_processing,
+        )
+        if wait or defer_processing:
+            return await write()
+
         task = None
         task_id = None
 
@@ -323,21 +352,7 @@ class ContentWriteCoordinator:
 
         with defer_file_changes() as pending_file_changes:
             try:
-                result = await self._write(
-                    uri=uri,
-                    content=content,
-                    ctx=ctx,
-                    mode=mode,
-                    wait=wait,
-                    processing_mode=processing_mode,
-                    tags=tags,
-                    tag_mode=tag_mode,
-                    acl=acl,
-                    resolve_conflicts=resolve_conflicts,
-                    defer_processing=defer_processing,
-                    root_operation="content_write",
-                    root_task_factory=create_root_task,
-                )
+                result = await write(root_task_factory=create_root_task)
             except BaseException as exc:
                 if task_id is not None and not _root_owns_failure(exc):
                     await self._fail_content_write_task(
@@ -1854,15 +1869,15 @@ class ContentWriteCoordinator:
             )
 
         lock_path = self._viking_fs._uri_to_path(uri, ctx=ctx)
-        acquire_lock = self._viking_fs._async_agfs.pathlock_acquire_exact
         try:
-            lease = await acquire_lock(lock_path)
+            lease = await self._viking_fs._async_agfs.pathlock_acquire_exact(lock_path)
         except LockAcquisitionError as exc:
             raise ResourceBusyError(
                 f"resource is busy and cannot be written now: {uri}",
                 uri=uri,
             ) from exc
 
+        ingest_options = ingest_options or IngestOptions()
         lock_settled = False
         lock_guard = PathLockGuard(self._viking_fs._async_agfs, lease)
         try:
@@ -1926,88 +1941,111 @@ class ContentWriteCoordinator:
             if resolve_conflicts and not final_bytes.strip() and conflict_tags is not None:
                 # Empty bodies can skip vector upserts, leaving stale tags.
                 await self._upsert_uri_tags(uri=uri, tags=conflict_tags, mode="append", ctx=ctx)
-            has_async_work = bool(
+            has_index_work = bool(
                 prepared.plan.direct_index_actions or prepared.plan.file_refresh is not None
             )
-            if root_task_factory is not None:
-                if ingest_options.acl_update:
-                    await self._viking_fs.acl_manager.apply_indexed_update(
-                        ingest_options.acl_update, ctx
-                    )
-
-                written_bytes = len(final_bytes)
-                semantic_status = "queued" if prepared.plan.file_refresh is not None else "skipped"
-                vector_status = (
-                    "queued"
-                    if prepared.plan.direct_index_actions or prepared.plan.file_refresh is not None
-                    else "skipped"
+            if ingest_options.acl_update:
+                await self._viking_fs.acl_manager.apply_indexed_update(
+                    ingest_options.acl_update, ctx
                 )
-                result = self._build_write_result(
-                    uri=uri,
-                    root_uri=root_uri,
-                    context_type=context_type,
-                    mode=response_mode,
-                    written_bytes=written_bytes,
-                    queue_status=None,
-                    semantic_status=semantic_status,
-                    vector_status=vector_status,
-                )
-                refresh = (
-                    {
-                        "kind": "plan",
-                        "plan": prepared.plan.after_content_commit().to_dict(),
-                        "file_created": not target_preexisting,
-                        "ingest_options": ingest_options.to_dict()
-                        if ingest_options is not None
-                        else IngestOptions().to_dict(),
-                    }
-                    if has_async_work
-                    else {"kind": "none"}
-                )
-                # Skill semantic processing owns the package tree lock. Keep the
-                # synchronous write lock scoped to this target file and release
-                # it after durable root dispatch, so Semantic can acquire its
-                # own package lock without inheriting a conflicting lease.
-                lock_scope = "dispatch" if context_type == "skill" else "descendants"
-                if has_async_work and lock_scope != "dispatch":
-                    lock_handoff = await lock_guard.to_handoff()
-                else:
-                    lock_handoff = None
-                await root_task_factory()
-                root_dispatched = False
 
-                async def dispatch() -> str:
-                    nonlocal root_dispatched
-                    await self._enqueue_content_write_root(
-                        operation=root_operation,
-                        resource_id=uri,
-                        result=result,
-                        refresh=refresh,
-                        ctx=ctx,
-                        telemetry_id=telemetry_id,
-                        lock_handoff=lock_handoff,
-                        lock_scope=lock_scope,
-                        root_task_factory=root_task_factory,
-                    )
-                    root_dispatched = True
-                    return "enqueued"
-
-                try:
-                    if lock_handoff is not None:
-                        await lock_guard.handoff_and_dispatch(lock_handoff, dispatch)
-                    else:
-                        await lock_guard.dispatch_and_close(dispatch)
-                except BaseException as exc:
-                    if root_dispatched:
-                        _mark_root_owns_failure(exc)
-                    raise
-                lock_settled = True
+            written_bytes = len(final_bytes)
+            work_status = "complete" if root_task_factory is None else "queued"
+            semantic_status = work_status if prepared.plan.file_refresh is not None else "skipped"
+            vector_status = (
+                work_status
+                if prepared.plan.direct_index_actions or prepared.plan.file_refresh is not None
+                else "skipped"
+            )
+            result = self._build_write_result(
+                uri=uri,
+                root_uri=root_uri,
+                context_type=context_type,
+                mode=response_mode,
+                written_bytes=written_bytes,
+                queue_status=None,
+                semantic_status=semantic_status,
+                vector_status=vector_status,
+            )
+            if root_task_factory is None:
+                if has_index_work:
+                    index = self._require_inline_index()
+                    if prepared.plan.direct_index_actions:
+                        await enqueue_direct_index_actions(
+                            prepared.plan.direct_index_actions,
+                            ctx=ctx,
+                            acl_update=ingest_options.acl_update,
+                            write_embedding=index.write_embedding,
+                        )
+                    if refresh_file := prepared.plan.file_refresh:
+                        parent = VikingURI(uri).parent
+                        if parent is None:
+                            raise ValueError(f"File has no parent: {uri}")
+                        await index.refresh_file(
+                            parent.uri,
+                            refresh_file,
+                            created=is_new_file,
+                            options=ingest_options,
+                            ctx=ctx,
+                            lease=lease,
+                        )
+                        await lock_guard.close()
+                        await index.refresh_directory(parent.uri, ctx=ctx)
                 return result
+            refresh = (
+                {
+                    "kind": "plan",
+                    "plan": prepared.plan.after_content_commit().to_dict(),
+                    "file_created": not target_preexisting,
+                    "ingest_options": ingest_options.to_dict()
+                    if ingest_options is not None
+                    else IngestOptions().to_dict(),
+                }
+                if has_index_work
+                else {"kind": "none"}
+            )
+            # Skill semantic processing owns the package tree lock. Keep the
+            # synchronous write lock scoped to this target file and release
+            # it after durable root dispatch, so Semantic can acquire its
+            # own package lock without inheriting a conflicting lease.
+            lock_scope = "dispatch" if context_type == "skill" else "descendants"
+            if has_index_work and lock_scope != "dispatch":
+                lock_handoff = await lock_guard.to_handoff()
+            else:
+                lock_handoff = None
+            await root_task_factory()
+            root_dispatched = False
+
+            async def dispatch() -> str:
+                nonlocal root_dispatched
+                await self._enqueue_content_write_root(
+                    operation=root_operation,
+                    resource_id=uri,
+                    result=result,
+                    refresh=refresh,
+                    ctx=ctx,
+                    telemetry_id=telemetry_id,
+                    lock_handoff=lock_handoff,
+                    lock_scope=lock_scope,
+                    root_task_factory=root_task_factory,
+                )
+                root_dispatched = True
+                return "enqueued"
+
+            try:
+                if lock_handoff is not None:
+                    await lock_guard.handoff_and_dispatch(lock_handoff, dispatch)
+                else:
+                    await lock_guard.dispatch_and_close(dispatch)
+            except BaseException as exc:
+                if root_dispatched:
+                    _mark_root_owns_failure(exc)
+                raise
+            lock_settled = True
+            return result
         finally:
             if not lock_settled:
                 await lock_guard.close()
-
-        raise RuntimeError("Content write root Task was not created")
 
     @staticmethod
     def _ensure_explicit_write_content_action(
@@ -2115,39 +2153,47 @@ class ContentWriteCoordinator:
                 semantic_status="skipped",
                 vector_status="queued",
             )
-            if root_task_factory is not None:
-                await root_task_factory()
-                root_dispatched = False
-
-                async def dispatch() -> str:
-                    nonlocal root_dispatched
-                    work_id = await self._enqueue_content_write_root(
-                        operation=root_operation,
-                        resource_id=uri,
-                        result=result,
-                        refresh={
-                            "kind": "abstract_overview",
-                            "uri": uri,
-                            "ingest_options": ingest_options.to_dict()
-                            if ingest_options is not None
-                            else IngestOptions().to_dict(),
-                        },
-                        ctx=ctx,
-                        telemetry_id=telemetry_id,
-                        lock_scope="dispatch",
-                        root_task_factory=root_task_factory,
-                    )
-                    root_dispatched = True
-                    return work_id
-
-                try:
-                    await lock_guard.dispatch_and_close(dispatch)
-                except BaseException as exc:
-                    if root_dispatched:
-                        _mark_root_owns_failure(exc)
-                    raise
+            if root_task_factory is None:
+                indexed = await self._vectorize_abstract_overview(
+                    uri=uri,
+                    ctx=ctx,
+                    ingest_options=ingest_options,
+                    write_embedding=self._require_inline_index().write_embedding,
+                )
+                result["vector_status"] = "complete" if indexed else "skipped"
                 return result
-            raise RuntimeError("Content write root Task was not created")
+
+            await root_task_factory()
+            root_dispatched = False
+
+            async def dispatch() -> str:
+                nonlocal root_dispatched
+                work_id = await self._enqueue_content_write_root(
+                    operation=root_operation,
+                    resource_id=uri,
+                    result=result,
+                    refresh={
+                        "kind": "abstract_overview",
+                        "uri": uri,
+                        "ingest_options": ingest_options.to_dict()
+                        if ingest_options is not None
+                        else IngestOptions().to_dict(),
+                    },
+                    ctx=ctx,
+                    telemetry_id=telemetry_id,
+                    lock_scope="dispatch",
+                    root_task_factory=root_task_factory,
+                )
+                root_dispatched = True
+                return work_id
+
+            try:
+                await lock_guard.dispatch_and_close(dispatch)
+            except BaseException as exc:
+                if root_dispatched:
+                    _mark_root_owns_failure(exc)
+                raise
+            return result
         finally:
             if lock_guard.lease is not None:
                 await lock_guard.close()
@@ -2158,6 +2204,7 @@ class ContentWriteCoordinator:
         uri: str,
         ctx: RequestContext,
         ingest_options: IngestOptions | None = None,
+        write_embedding: EmbeddingWriter | None = None,
     ) -> bool:
         """Re-index a manually edited L0/L1 body without regenerating it."""
 
@@ -2165,7 +2212,10 @@ class ContentWriteCoordinator:
         if parent is None:
             return False
         await self._vectorize_semantic_directory(
-            directory_uri=parent.uri, ctx=ctx, ingest_options=ingest_options
+            directory_uri=parent.uri,
+            ctx=ctx,
+            ingest_options=ingest_options,
+            write_embedding=write_embedding,
         )
         return True
 
@@ -2175,6 +2225,7 @@ class ContentWriteCoordinator:
         directory_uri: str,
         ctx: RequestContext,
         ingest_options: IngestOptions | None = None,
+        write_embedding: EmbeddingWriter | None = None,
     ) -> bool:
         """Re-index the semantic levels that exist for one directory."""
 
@@ -2197,6 +2248,7 @@ class ContentWriteCoordinator:
             context_type=context_type_for_uri(directory_uri),
             ctx=ctx,
             include_abstract=abstract is not None,
+            write_embedding=write_embedding,
             include_overview=overview is not None,
             ingest_options=ingest_options,
         )
@@ -2289,42 +2341,34 @@ class ContentWriteCoordinator:
                 semantic_status=processing_status,
                 vector_status=processing_status,
             )
-            if root_task_factory is not None:
-                if defer_processing:
-                    await self._complete_content_write_task_directly(
-                        task_factory=root_task_factory,
-                        result=result,
-                        ctx=ctx,
-                        resource_id=uri,
-                    )
-                    await lock_guard.close()
-                    return result
-                await root_task_factory()
-                root_dispatched = False
-
-                async def dispatch() -> str:
-                    nonlocal root_dispatched
-                    work_id = await self._enqueue_content_write_root(
-                        operation=root_operation,
-                        resource_id=uri,
-                        result=result,
-                        refresh={"kind": "none"},
-                        ctx=ctx,
-                        telemetry_id=get_current_telemetry().telemetry_id,
-                        lock_scope="dispatch",
-                        root_task_factory=root_task_factory,
-                    )
-                    root_dispatched = True
-                    return work_id
-
-                try:
-                    await lock_guard.dispatch_and_close(dispatch)
-                except BaseException as exc:
-                    if root_dispatched:
-                        _mark_root_owns_failure(exc)
-                    raise
+            if root_task_factory is None:
                 return result
-            raise RuntimeError("Content write root Task was not created")
+
+            await root_task_factory()
+            root_dispatched = False
+
+            async def dispatch() -> str:
+                nonlocal root_dispatched
+                work_id = await self._enqueue_content_write_root(
+                    operation=root_operation,
+                    resource_id=uri,
+                    result=result,
+                    refresh={"kind": "none"},
+                    ctx=ctx,
+                    telemetry_id=get_current_telemetry().telemetry_id,
+                    lock_scope="dispatch",
+                    root_task_factory=root_task_factory,
+                )
+                root_dispatched = True
+                return work_id
+
+            try:
+                await lock_guard.dispatch_and_close(dispatch)
+            except BaseException as exc:
+                if root_dispatched:
+                    _mark_root_owns_failure(exc)
+                raise
+            return result
         finally:
             if lock_guard.lease is not None:
                 await lock_guard.close()
@@ -2576,52 +2620,68 @@ class ContentWriteCoordinator:
                 [uri], lease, lambda: self._write_in_place(uri, content, **write_kwargs)
             )
             written_bytes = len(final_bytes)
-            if root_task_factory is not None:
-                result = self._build_write_result(
+            result = self._build_write_result(
+                uri=uri,
+                root_uri=root_uri,
+                context_type="memory",
+                mode=response_mode,
+                written_bytes=written_bytes,
+                queue_status=None,
+                semantic_status="skipped",
+                vector_status="queued",
+                overview_status="queued" if refresh_directory else "skipped",
+            )
+            if root_task_factory is None:
+                index = self._require_inline_index()
+                written = await MemoryUpdater.refresh_file_embedding(
+                    viking_fs=self._viking_fs,
+                    vikingdb=self._vikingdb,
                     uri=uri,
-                    root_uri=root_uri,
-                    context_type="memory",
-                    mode=response_mode,
-                    written_bytes=written_bytes,
-                    queue_status=None,
-                    semantic_status="skipped",
-                    vector_status="queued",
-                    overview_status="queued" if refresh_directory else "skipped",
+                    memory_type=MemoryUpdater.memory_type_from_uri(root_uri),
+                    ctx=ctx,
+                    strict=True,
+                    ingest_options=ingest_options,
+                    write_embedding=index.write_embedding,
                 )
-                await root_task_factory()
-                root_dispatched = False
-
-                async def dispatch() -> str:
-                    nonlocal root_dispatched
-                    work_id = await self._enqueue_content_write_root(
-                        operation=root_operation,
-                        resource_id=uri,
-                        result=result,
-                        refresh={
-                            "kind": "memory",
-                            "refresh_directory": refresh_directory,
-                            "root_uri": root_uri,
-                            "uri": uri,
-                            "ingest_options": ingest_options.to_dict()
-                            if ingest_options is not None
-                            else IngestOptions().to_dict(),
-                        },
-                        ctx=ctx,
-                        telemetry_id=telemetry_id,
-                        lock_scope="dispatch",
-                        root_task_factory=root_task_factory,
-                    )
-                    root_dispatched = True
-                    return work_id
-
-                try:
-                    await lock_guard.dispatch_and_close(dispatch)
-                except BaseException as exc:
-                    if root_dispatched:
-                        _mark_root_owns_failure(exc)
-                    raise
+                result["vector_status"] = "complete" if written else "skipped"
+                if refresh_directory:
+                    await lock_guard.close()
+                    result["overview_status"] = await index.refresh_directory(root_uri, ctx=ctx)
                 return result
-            raise RuntimeError("Content write root Task was not created")
+
+            await root_task_factory()
+            root_dispatched = False
+
+            async def dispatch() -> str:
+                nonlocal root_dispatched
+                work_id = await self._enqueue_content_write_root(
+                    operation=root_operation,
+                    resource_id=uri,
+                    result=result,
+                    refresh={
+                        "kind": "memory",
+                        "refresh_directory": refresh_directory,
+                        "root_uri": root_uri,
+                        "uri": uri,
+                        "ingest_options": ingest_options.to_dict()
+                        if ingest_options is not None
+                        else IngestOptions().to_dict(),
+                    },
+                    ctx=ctx,
+                    telemetry_id=telemetry_id,
+                    lock_scope="dispatch",
+                    root_task_factory=root_task_factory,
+                )
+                root_dispatched = True
+                return work_id
+
+            try:
+                await lock_guard.dispatch_and_close(dispatch)
+            except BaseException as exc:
+                if root_dispatched:
+                    _mark_root_owns_failure(exc)
+                raise
+            return result
         finally:
             if lock_guard.lease is not None:
                 await lock_guard.close()

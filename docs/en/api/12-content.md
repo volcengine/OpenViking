@@ -217,9 +217,9 @@ Write a file and automatically refresh related semantics and vectors.
 | uri | str | Yes | - | File URI to write |
 | content | str | Yes | - | New content to write |
 | mode | str | No | `replace` | `replace` overwrites an existing file or creates a missing file; `append` appends to an existing file or creates a missing file; `create` is a compatibility alias for `replace` |
-| wait | bool | No | `false` | Wait for background semantic/vector refresh |
+| wait | bool | No | `false` | Complete the requested summaries and search index updates before returning |
 | use_snapshot | bool | No | `false` | Save the written file as a snapshot under the content lock|
-| defer_processing | bool | No | `false` | For indexed namespaces, save content without scheduling semantic or vector processing; FILE_ONLY processing is unchanged |
+| defer_processing | bool | No | `false` | Save the file and optional snapshot only, for either value of `wait` |
 | timeout | float | No | None | Deprecated: accepted for compatibility and ignored; configure HTTP timeouts on the client |
 | tags | string[] | No | Unset | Explicit retrieval tags for the written file, for example `["team=search", "env=prod"]` |
 | tag_mode | string | No | `replace` | Tag update mode: `replace` overwrites tags, `append` merges by key, and `clear` removes existing tags without requiring `tags` |
@@ -230,12 +230,12 @@ Write a file and automatically refresh related semantics and vectors.
 - `replace`, `append`, and the `create` compatibility alias create a missing target file. `append` uses the supplied content as the initial file content in that case; `create` otherwise behaves exactly like `replace`. Directories are always rejected.
 - Creating a missing file with any mode only accepts text-writable extensions: `.md`, `.txt`, `.json`, `.yaml`, `.yml`, `.toml`, `.py`, `.js`, `.ts`. Parent directories are created automatically for every write mode.
 - Existing `.abstract.md` and `.overview.md` bodies may be updated, but public APIs cannot create them. A body-only request preserves stored OKF metadata; a full-OKF request must match the stored metadata. Unknown metadata fields are silently dropped. A sidecar body write rebuilds only the directory's existing L0/L1 vectors and does not regenerate semantics.
-- File content is updated before the API returns. `wait` only controls whether the call waits for semantic/vector refresh to finish.
-- For indexed namespaces, `defer_processing=true` saves the content and, with `use_snapshot=true`, records a snapshot under the same write lock. It reports `semantic_status` and `vector_status` as `deferred`, and schedules no `ContentWrite`, `Semantic`, or `Embedding` QueueFS work. The persistent Task is completed directly: `wait=false` returns its already-terminal `task_id`, while `wait=true` reads the terminal result and omits `task_id`. Run `reindex()` for the URI before relying on search. Deferral cannot be combined with an effective tags/ACL update or `resolve_conflicts=true`.
-- FILE_ONLY namespaces such as `viking://system/` retain their existing processing behavior with either value of `defer_processing`: semantic/vector statuses are `skipped`, and a `ContentWrite` root message completes the Task without indexing. `wait=false` returns after enqueue; `wait=true` waits for that Task. FILE_ONLY namespaces do not support reindex. Existing namespace and parameter validation still applies.
-- Once file content is committed, a failure to enqueue the file's own semantic or vector work returns an error and preserves the saved content. Explicit writes always recommit their final bytes, so retries remain safe while the vector index lags the file.
-- The public API no longer accepts `regenerate_semantics` or `revectorize`; write automatically schedules related semantic and vector processing.
-- `wait=true` waits for the file's own semantic and vector work. Parent L0/L1 refreshes run in independent, best-effort background tasks. The write result reflects the file's own processing. First refreshes and small directories run immediately. Larger directories use the existing change threshold.
+- A single write creates a persistent task and uses the background queues only when both flags are false. In that case it returns a `task_id` after saving the file.
+- With `wait=true`, the request saves the file and completes its summaries and search index updates before returning. Directory summaries follow the existing change threshold. Any directory refresh due now runs inline on a best-effort basis.
+- `defer_processing=true` takes precedence over `wait`. It saves the file and, if requested, its snapshot under the same lock. Indexed namespaces report `deferred` for the semantic and vector statuses. Run `reindex()` when the new content should be searchable. Deferral cannot be combined with an effective tags or ACL update or with `resolve_conflicts=true`.
+- Both direct modes omit `task_id`. File-only namespaces such as `viking://system/` report `skipped` for both indexing statuses and do not support reindexing.
+- Use `processing_mode` to select the indexing work. The public API rejects the removed `regenerate_semantics` and `revectorize` flags.
+- If indexing the file fails after the content is committed, the API returns an error and the saved content remains readable.
 - When non-empty `tags` are supplied, tags are included in the file's first vector upsert rather than updated after processing. Omitting `tags`, or using `tags: []` with `tag_mode: "replace"`, preserves existing tags. Use `tag_mode: "clear"` to remove all existing tags; `clear` ignores any supplied tag values.
 - `resolve_conflicts=true` indicates that the edit is intended to resolve conflicts.
 
@@ -323,18 +323,7 @@ ov write viking://resources/docs/api.md \
     "content_updated": true,
     "semantic_status": "complete",
     "vector_status": "complete",
-    "queue_status": {
-      "Semantic": {
-        "processed": 1,
-        "error_count": 0,
-        "errors": []
-      },
-      "Embedding": {
-        "processed": 2,
-        "error_count": 0,
-        "errors": []
-      }
-    }
+    "queue_status": null
   }
 }
 ```

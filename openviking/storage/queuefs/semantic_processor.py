@@ -89,6 +89,7 @@ from openviking_cli.utils.logger import get_logger
 
 if TYPE_CHECKING:
     from openviking.config.vlm import VLMHandle, VLMResolver
+    from openviking.utils.embedding_utils import EmbeddingWriter
 
 logger = get_logger(__name__)
 
@@ -168,6 +169,7 @@ class SemanticProcessor(DequeueHandlerBase):
         embedding_worker_stopped: Optional[Callable[[], bool]] = None,
         vlm_resolver: Optional["VLMResolver"] = None,
         runtime_config_manager: Any = None,
+        write_embedding: "EmbeddingWriter | None" = None,
     ):
         """
         Initialize SemanticProcessor.
@@ -181,6 +183,7 @@ class SemanticProcessor(DequeueHandlerBase):
         self._breaker_lock = threading.Lock()
         self._embedding_worker_stopped = embedding_worker_stopped
         self._vlm_resolver = vlm_resolver
+        self._write_embedding = write_embedding
         self._runtime_config_manager = runtime_config_manager
 
     def _account_breaker(self, account_id: str) -> CircuitBreaker:
@@ -399,28 +402,11 @@ class SemanticProcessor(DequeueHandlerBase):
     ) -> None:
         if msg.generation_trigger == "content_copy" or not l0_body_changed:
             return
-        if msg.context_type not in {"resource", "skill", "memory"}:
-            return
         if not msg.propagate_to_parent:
             return
-        parent = VikingURI(uri).parent
-        if parent is None:
+        parent_uri = self.parent_refresh_uri(uri, msg.context_type)
+        if parent_uri is None:
             return
-        parent_uri = parent.uri
-        if parent_uri in {"viking://", "viking://user", "viking://agent"}:
-            return
-        classification = classify_uri(parent_uri)
-        if msg.context_type == "memory" and (
-            not classification.is_memory or classification.is_memory_root
-        ):
-            return
-        if msg.context_type == "skill":
-            if (
-                not classification.is_skill
-                or classification.is_skill_namespace
-                or classification.is_skill_root
-            ):
-                return
         await enqueue_directory_refresh(
             parent_uri,
             1,
@@ -431,6 +417,30 @@ class SemanticProcessor(DequeueHandlerBase):
             or "",
             required=msg.generation_trigger in _REQUIRED_DIRECTORY_REFRESH_TRIGGERS,
         )
+
+    @staticmethod
+    def parent_refresh_uri(uri: str, context_type: str) -> str | None:
+        if context_type not in {"resource", "skill", "memory"}:
+            return None
+        parent = VikingURI(uri).parent
+        if parent is None:
+            return None
+        parent_uri = parent.uri
+        if parent_uri in {"viking://", "viking://user", "viking://agent"}:
+            return None
+        classification = classify_uri(parent_uri)
+        if context_type == "memory" and (
+            not classification.is_memory or classification.is_memory_root
+        ):
+            return None
+        if context_type == "skill":
+            if (
+                not classification.is_skill
+                or classification.is_skill_namespace
+                or classification.is_skill_root
+            ):
+                return None
+        return parent_uri
 
     def _message_work(
         self, msg: SemanticMsg, lock: Optional[Dict[str, Any]] = None
@@ -1514,6 +1524,7 @@ class SemanticProcessor(DequeueHandlerBase):
             include_overview=include_overview,
             telemetry_id=telemetry_id,
             md5s=md5s,
+            write_embedding=self._write_embedding,
         )
 
     async def _load_indexed_file_summaries(
@@ -1559,6 +1570,8 @@ class SemanticProcessor(DequeueHandlerBase):
                 get_current_telemetry().telemetry_id if telemetry_id is None else telemetry_id
             ),
         )
+        if self._write_embedding is not None:
+            return await self._write_embedding(embedding_msg)
         queue_manager = get_queue_manager()
         embedding_queue = queue_manager.get_queue(queue_manager.EMBEDDING, allow_create=True)
         return await _enqueue_embedding_message(
@@ -1603,5 +1616,6 @@ class SemanticProcessor(DequeueHandlerBase):
             scalar_override=scalar_override,
             field_patch=field_patch,
             action=action,
+            write_embedding=self._write_embedding,
             telemetry_id=telemetry_id,
         )
