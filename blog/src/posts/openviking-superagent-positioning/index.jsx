@@ -58,6 +58,6 @@ export default {
     tags: ['openviking', 'superagent', 'agents', 'context'],
     languages: ['en', 'zh'],
     llmPath: LLM_PATH,
-    authors: [{ name: 'Zhiheng Liu', github: 'ZaynJarvis', role: { en: 'Engineer', zh: '工程师' } }],
+    authors: [{ name: 'Zayn', github: 'ZaynJarvis', role: { en: 'Engineer', zh: '工程师' } }],
   },
 };
