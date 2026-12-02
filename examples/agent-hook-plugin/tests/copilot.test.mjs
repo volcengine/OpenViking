@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -206,6 +206,78 @@ test("sessionEnd reads the harness transcript path when the payload has none", a
       cwd: root,
       reason: "complete",
     }, baseEnv(root, base));
+    assert.equal(batches.length, 1);
+    assert.equal(batches[0].messages.at(-1).parts[0].text, "The last word.");
+    assert.equal(commits, 1);
+  });
+});
+
+test("sessionEnd commits what earlier events captured even when the transcript is gone", async () => {
+  const root = mkdtempSync(join(tmpdir(), "openviking-copilot-unreadable-"));
+  const previous = process.env.OPENVIKING_PENDING_DIR;
+  process.env.OPENVIKING_PENDING_DIR = join(root, "pending");
+  try {
+    const calls = [];
+    const ctx = {
+      cfg: {},
+      input: {},
+      nativeSessionId: "11111111-2222-3333-4444-555555555555",
+      sessionId: "cp-11111111-2222-3333-4444-555555555555",
+      log: () => {},
+      fetchJSON: async (url) => {
+        calls.push(url);
+        return { ok: true, result: { status: "ok" } };
+      },
+    };
+    const gone = join(root, "session-state", "missing", "events.jsonl");
+
+    // Nothing captured yet: a commit would only archive an empty session.
+    const empty = await copilot.capture(ctx, { transcriptPath: gone, capturedSinceCommit: 0 }, "sessionEnd");
+    assert.deepEqual(calls, []);
+    assert.equal(empty.capturedSinceCommit, 0);
+
+    // Turns from agentStop are already on the server and must still be committed.
+    const pending = await copilot.capture(ctx, { transcriptPath: gone, capturedSinceCommit: 2 }, "sessionEnd");
+    assert.equal(calls.length, 1);
+    assert.match(calls[0], /\/api\/v1\/sessions\/.+\/commit$/);
+    assert.equal(pending.capturedSinceCommit, 0);
+  } finally {
+    if (previous === undefined) delete process.env.OPENVIKING_PENDING_DIR;
+    else process.env.OPENVIKING_PENDING_DIR = previous;
+  }
+});
+
+test("sessionEnd keeps trying a lock held past one attempt instead of dropping the final commit", async () => {
+  const root = mkdtempSync(join(tmpdir(), "openviking-copilot-end-lock-"));
+  const sid = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff";
+  const transcript = join(root, "copilot", "session-state", sid, "events.jsonl");
+  mkdirSync(dirname(transcript), { recursive: true });
+  writeFileSync(transcript, sessionEvents({ sid, final: "The last word." }));
+  const batches = [];
+  let commits = 0;
+  await withMockOpenViking(async (req, res) => {
+    const body = await readRequestBody(req);
+    if (req.url.endsWith("/messages/batch")) batches.push(body);
+    else if (req.url.endsWith("/commit")) commits += 1;
+    writeJson(res, { result: { status: "ok" } });
+  }, async (base) => {
+    const env = baseEnv(root, base);
+    const lock = join(root, "state", "copilot", `${sid}.json.lock`);
+    mkdirSync(lock, { recursive: true });
+    const ending = runHook("sessionEnd", {
+      sessionId: sid,
+      timestamp: Date.now(),
+      cwd: root,
+      reason: "complete",
+    }, env);
+    try {
+      // A single attempt gives up after 5 s; sessionEnd has to outlast it.
+      await new Promise((resolve) => setTimeout(resolve, 6000));
+      assert.equal(commits, 0);
+    } finally {
+      rmSync(lock, { recursive: true, force: true });
+      await ending;
+    }
     assert.equal(batches.length, 1);
     assert.equal(batches[0].messages.at(-1).parts[0].text, "The last word.");
     assert.equal(commits, 1);

@@ -40,7 +40,7 @@
       {
         "type": "command",
         "command": "node __OPENVIKING_PLUGIN_ROOT__/scripts/hook.mjs sessionEnd __OPENVIKING_CLIENT_ID__",
-        "timeoutSec": 20
+        "timeoutSec": 30
       }
     ]
   }

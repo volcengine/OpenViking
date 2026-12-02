@@ -100,6 +100,12 @@ shell 是 `bash` / `powershell`。本集成只拒绝把 `viking://` 当本地路
 - `agentStop` 不等待，捕获已经落盘的部分；下一轮 `agentStop` 会补上上一轮的最后一条。
 - `sessionEnd` 在读取前等待文件大小稳定（最多 600 ms，连续两次相同即返回），
   以拿到最后一条回答；仍可能遇到宿主 flush 更慢的情况，此时该条留到下次恢复时补。
+- `sessionEnd` 在 `agentStop` 之后约 30 ms 触发，常常要去抢 `agentStop` 还握着的
+  会话锁。它是终态事件（`terminalCaptureEvents`），一次等锁失败后会继续重试，
+  直到拿到锁或宿主按 `timeoutSec`（30 s）终止 hook；不会一次 `capture_lock_timeout`
+  就丢掉尾轮和 `commit`。
+- 读不到 `events.jsonl` 时，`sessionEnd` 只看之前事件已捕获但尚未提交的轮次：
+  有就提交，没有就不发空的 `commit`。
 
 ## 未支持
 

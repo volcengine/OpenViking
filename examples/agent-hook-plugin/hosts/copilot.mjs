@@ -151,12 +151,18 @@ async function commitIfDue(ctx, state, event, complete) {
 export const copilot = {
   prefix: "cp-",
   capturesOnlyWhenEnabled: true,
+  // sessionEnd runs about 30 ms after agentStop and cannot wait out a lock that
+  // agentStop still holds within one attempt, so it is retried like the other
+  // hosts' terminal captures.
+  terminalCaptureEvents: ["preCompact", "sessionEnd"],
   requestBudgets: {
     sessionStart: 25_000,
     userPromptSubmitted: 17_000,
     agentStop: 25_000,
     preCompact: 25_000,
-    sessionEnd: 10_000,
+    // Retries can spend several attempts waiting for the lock, so the budget has
+    // to leave room for the capture and commit that follow it.
+    sessionEnd: 20_000,
   },
   stages: {
     sessionStart: "start",
@@ -199,7 +205,9 @@ export const copilot = {
     // an unsent tail look archived.
     if (event === "sessionEnd") {
       if (!complete && readable) return next;
-      if (!complete && !readable && Number(next.capturedSinceCommit || 0) > 0) return next;
+      // An unreadable transcript says nothing about what earlier events already
+      // captured: commit those turns, and do not commit an empty session.
+      if (!complete && Number(next.capturedSinceCommit || 0) === 0) return next;
       const result = await commitAgentSession(ctx.fetchJSON, ctx.sessionId, ctx.log);
       return result.ok || result.pendingQueued ? { ...next, capturedSinceCommit: 0 } : next;
     }
