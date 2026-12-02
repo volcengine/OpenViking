@@ -522,6 +522,9 @@ Hybrid 是否支持图片取决于 dense 通道。图文完整输入进入 dense
 
 **vikingdb provider 配置示例:**
 
+使用临时 VikingDB 凭证时，还需设置 `session_token`。BytePlus 的端点与已验证的模型配置见
+[BytePlus VikingDB 配置指南](28-byteplus-vikingdb.md)。
+
 ```json
 {
   "embedding": {
@@ -1411,6 +1414,7 @@ Glob 引擎配置，用于路径模式匹配。这些设置为服务端配置，
 | `vectordb` | object | 向量库存储配置 | {} |
 | `task_store` | object | 持久化 Task/Work 后端配置 | `{"provider":"file"}` |
 | `watch_store` | object | Watch 存储：`file`（单进程）、`sqlite`（同机）或 `mysql` / `postgres`（多节点共享） | `{"provider":"file"}` |
+| `compile_store` | object | Compile 配置和运行历史的存储后端 | `{"provider":"file"}` |
 
 
 ```json
@@ -1433,7 +1437,7 @@ Glob 引擎配置，用于路径模式匹配。这些设置为服务端配置，
 Task 记录默认使用本地 FileStore。需要多个 OpenViking 进程共享
 Task/Work 状态时，先在 MySQL 中执行
 `openviking/service/sql/task_store_init.sql`，再按顺序执行
-`openviking/service/sql/changes/` 下的变更脚本，配置稳定的顶层
+`openviking/service/sql/changes/` 下适用于 MySQL 的变更脚本，配置稳定的顶层
 `service_name` 后选择关系型后端：
 
 ```json
@@ -1508,6 +1512,36 @@ Task/Work/Event 更新使用 READ COMMITTED 事务，先锁 Task 行，再修改
 持久化恢复、事件历史、活跃任务去重、服务与用户隔离语义与 MySQL 一致。
 共享任务的进程应使用稳定且相同的 `service_name`。切换 provider 不会自动迁移
 已有任务；生产部署切换前需安排数据迁移。
+
+Task 表结构变更通过 `openviking/service/sql/changes/` 下的独立文件维护，
+已发布的 init 文件保持不变。运维根据后端和当前表结构选择增量脚本，在升级前执行。
+自定义表名前缀需替换脚本中的 `ov_tasks`。SQLite 在启动时自动建表。
+
+#### Compile store
+
+在 `ov.conf` 中设置 `storage.compile_store`。这项配置只影响已保存的 Compile
+配置和运行历史；Task/Work 存储独立配置。
+
+File 后端沿用原有配置和 Run 路径。命名执行的快照和结果保存在选定的
+Compile 存储中，一次性执行在 Task 中保留私有恢复检查点。
+切换 provider 不会自动迁移已有配置或运行记录。
+删除用户或账号时，所有 provider 都会清理对应身份的 Compile 配置和运行历史。
+
+| `provider` | 部署方式 |
+|------------|----------|
+| `file`（默认） | 无需额外配置。 |
+| `mysql` | 安装 `openviking[mysql]`，启动前执行 `openviking/service/sql/compile_store_init.sql`。MySQL 5.7.44 使用 InnoDB，需配置 16 KiB 页、`DYNAMIC` 行格式并启用大索引前缀。 |
+| `postgres` | 安装 `openviking[postgres]`，启动前执行 `openviking/service/sql/compile_store_postgres_init.sql`。 |
+| `sqlite` | 安装 `openviking[sqlite]`，服务启动时自动建表。可通过 `params.path` 指定本地数据库路径，默认是 `<workspace>/compile_store/compile.db`。 |
+
+MySQL 和 PostgreSQL 按需配置 `params.host`、`params.port`、`params.user`、
+`params.password` 和 `params.database`，默认端口分别为 `3306` 和 `5432`。
+`params.table` 设置表前缀（默认 `ov_compile`），建表时使用相同前缀。前缀须以
+ASCII 字母开头，只含 ASCII 字母、数字或下划线；MySQL 最多 51 个字符，
+PostgreSQL 最多 47 个字符。共享 Compile 数据的实例须使用相同的数据库、表前缀和 `service_name`。
+
+切换后端不会自动迁移已有配置或历史。已有部署切换前应先停止 Compile 写入并迁移数据。
+初始化脚本和 SQLite 自动建表均不会升级已有 SQL 表。
 
 #### watch_store
 
@@ -1971,6 +2005,7 @@ Python 的 `cache_runtime()` 仅能取得由这些消费者创建的 Runtime；
 | `use_ssl` | bool | 为 S3 连接启用/禁用 SSL（HTTPS）。也用于决定 `endpoint` 仅填主机名时自动补的协议前缀 | true |
 | `use_path_style` | bool | true 表示对 MinIO 和某些 S3 兼容服务使用 PathStyle；false 表示对 TOS 和某些 S3 兼容服务使用 VirtualHostStyle | true |
 | `auto_detect_content_type` | bool | 上传时根据 object key / 文件名后缀自动推断 MIME 类型，并写入 S3 对象的 `Content-Type` | false |
+| `cache_enabled` | bool | 启用原生 S3 目录和 stat 缓存；多个进程共享可写对象且要求即时可见时设为 false | true |
 | `directory_marker_mode` | str | 目录 marker 的持久化方式，可选 `none`、`empty`、`nonempty` | `"empty"` |
 | `normalize_encoding_chars` | str | 需要在 S3 object key 中转义为 `!HH` 十六进制字节的字符集合；空字符串表示关闭编码 | `"?#%+@"` |
 
@@ -2101,6 +2136,9 @@ Python 的 `cache_runtime()` 仅能取得由这些消费者创建的 Runtime；
 <details>
 <summary><b>volcengine vikingDB</b></summary>
 支持火山引擎云上部署的 VikingDB
+
+连接 BytePlus 时，使用 `console_host` 和 `data_host` 分别指定 AK/SK 管理面与数据面端点。
+完整配置见 [BytePlus VikingDB 配置指南](28-byteplus-vikingdb.md)。
 
 ```json
 {
@@ -2497,7 +2535,7 @@ PostgreSQL Account Store 使用 `postgres` provider，安装 `pip install 'openv
 它直接通过 psycopg 3 和 SQLAlchemy 连接 PostgreSQL，无需 Redis 或 pgvector。
 先由迁移账号执行
 `openviking/server/account_stores/sql/postgres/init.sql`，再执行
-`openviking/server/account_stores/sql/changes/0002_account_frozen_files.sql`。
+`openviking/server/account_stores/sql/changes/0002_user_frozen_files.sql`。
 已有数据库只需执行一次该迁移，启动不会创建或迁移表。
 运行账号需要目标 schema 的 `USAGE`、五张 `ov_accounts*` 表的
 `SELECT, INSERT, UPDATE, DELETE` 和三个主键序列的 `USAGE, SELECT`，

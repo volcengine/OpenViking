@@ -4,10 +4,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any, Dict, Optional
 
 from openviking.service.external_task_service import ExternalTaskService
+from openviking.service.task_domain import sanitize_error
 from openviking.service.task_tracker import get_task_tracker
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase
 from openviking.storage.queuefs.process_result import ProcessResult
@@ -41,9 +43,18 @@ class ExternalTaskProcessor(DequeueHandlerBase):
             task_id, account_id, user_id = self._parse(data)
         except (json.JSONDecodeError, TypeError, ValueError) as exc:
             return ProcessResult.failed(str(exc))
-        # Escaped execution/persistence errors leave this delivery open for recovery.
-        if not await self._service.execute(task_id, account_id, user_id):
-            return ProcessResult.retry()
+        # Keep recoverable deliveries open; settle permanent compile failures so they cannot hang.
+        try:
+            if not await self._service.execute(task_id, account_id, user_id):
+                return ProcessResult.retry()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            if self._service.is_recoverable_delivery_error(exc):
+                raise
+            if await self._service.settle_failed(task_id, account_id, user_id, exc):
+                return ProcessResult.failed(sanitize_error(str(exc) or type(exc).__name__))
+            raise
         task = await get_task_tracker().get(task_id, account_id=account_id, user_id=user_id)
         if task is not None and task.error:
             return ProcessResult.failed(task.error)

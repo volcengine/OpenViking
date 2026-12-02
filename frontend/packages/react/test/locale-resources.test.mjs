@@ -52,6 +52,11 @@ function compare(english, chinese, key) {
       `${key}: formatter parameters`,
     );
   } else if (typeof english === 'string') {
+    if (key === 'modules/file-browser/locales.previewModelNotice') {
+      assert.equal(english, '', key);
+      assert.equal(chinese, '', key);
+      return;
+    }
     assert.ok(english.trim(), key);
     assert.ok(chinese.trim(), key);
     assert.deepEqual(
@@ -97,7 +102,7 @@ test('regional UI locales preserve installer language flags and guide URLs', asy
   const { getInstallerInstructions } = await load('installer');
   for (const [locale, flag, heading] of [
     ['zh-CN', 'zh', '帮我为 Codex 安装'],
-    ['en-US', 'en', 'Install the OpenViking memory plugin'],
+    ['en-US', 'en', 'Install the OpenViking context plugin'],
   ]) {
     const text = getInstallerInstructions(
       'Codex',

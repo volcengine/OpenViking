@@ -33,6 +33,7 @@
     "install-manifest.json",
     "openclaw.plugin.json",
     "package.json",
+    "LICENSE",
     "README.md",
     "INSTALL.md",
     "INSTALL-ZH.md",
@@ -62,7 +63,7 @@
     "axios": "^1.16.1"
   },
   "homepage": "https://github.com/volcengine/OpenViking/tree/main/examples/openclaw-plugin",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "OpenViking Contributors",
   "openclaw": {
     "extensions": [

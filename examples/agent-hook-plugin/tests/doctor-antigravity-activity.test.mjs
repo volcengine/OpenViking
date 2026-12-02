@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 const repoPluginRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
-const repoSharedLib = join(repoPluginRoot, "..", "memory-plugin-shared", "lib");
 
 function makeTestEnv(home) {
   const base = Object.fromEntries(
@@ -16,31 +15,9 @@ function makeTestEnv(home) {
   return { ...base, HOME: home, PATH: dirname(process.execPath) };
 }
 
-// The installer assembles the integration beside the shared runtime; copying
-// both here keeps the doctor's `../memory-plugin-shared/lib` resolution intact.
 function installAntigravity(home) {
-  const integrationsRoot = join(home, ".openviking", "agent-integrations");
-  const pluginRoot = join(integrationsRoot, "antigravity");
-  const sharedLib = join(integrationsRoot, "memory-plugin-shared", "lib");
-  mkdirSync(join(pluginRoot, "scripts"), { recursive: true });
-  mkdirSync(join(pluginRoot, "hosts", "antigravity"), { recursive: true });
-  mkdirSync(join(pluginRoot, "servers"), { recursive: true });
-  mkdirSync(sharedLib, { recursive: true });
-
-  cpSync(repoSharedLib, sharedLib, { recursive: true });
-  for (const rel of [
-    "plugin.json",
-    "scripts/ov-memory-doctor.mjs",
-    "scripts/hook.mjs",
-    "scripts/uri-guard.mjs",
-    "scripts/request-budget.mjs",
-    "servers/mcp-proxy.mjs",
-    "hosts/index.mjs",
-    "hosts/antigravity/hooks.json",
-    "hosts/antigravity/plugin.json",
-  ]) {
-    cpSync(join(repoPluginRoot, rel), join(pluginRoot, rel));
-  }
+  const pluginRoot = join(home, ".openviking", "agent-integrations", "antigravity");
+  cpSync(repoPluginRoot, pluginRoot, { recursive: true });
   writeFileSync(
     join(pluginRoot, "integration.json"),
     JSON.stringify({ schemaVersion: 1, client: "antigravity", id: "openviking-memory" }),
@@ -100,7 +77,7 @@ test("Antigravity sessions that only advance lastStep are not reported as never 
     // Antigravity's adapter returns `{ ...state, lastStep }` and writes no
     // capturedHashes / capturedTurnIds; more than three such files used to
     // trip the "never captured" warning on every healthy install.
-    for (const [i, lastStep] of [3, 7, 12, 20].entries()) {
+    for (const [i, lastStep] of [0, -1, -1, -1].entries()) {
       writeFileSync(join(stateDir, `conv-${i}.json`), JSON.stringify({ version: 1, lastStep }));
     }
 

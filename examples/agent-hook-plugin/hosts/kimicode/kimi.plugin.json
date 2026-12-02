@@ -1,17 +1,17 @@
 {
   "name": "openviking-memory",
-  "version": "0.5.41",
-  "description": "Long-term semantic memory for Kimi Code CLI, powered by OpenViking.",
+  "version": "1.0.1",
+  "description": "Persistent context for Kimi Code CLI, powered by OpenViking.",
   "author": {
     "name": "OpenViking",
     "url": "https://github.com/volcengine/OpenViking"
   },
   "homepage": "https://github.com/volcengine/OpenViking",
   "license": "Apache-2.0",
-  "keywords": ["memory", "openviking", "kimi-code", "long-term-memory"],
+  "keywords": ["context", "memory", "openviking", "kimi-code", "long-term-memory"],
   "interface": {
-    "displayName": "OpenViking Memory",
-    "shortDescription": "Recall and capture long-term memory through OpenViking"
+    "displayName": "OpenViking Context",
+    "shortDescription": "Recall and capture context through OpenViking"
   },
   "skills": "./skills/",
   "mcpServers": {

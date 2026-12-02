@@ -148,7 +148,7 @@ sidecar and no extra Service port: clients use `/gateway` on the server port, an
 forwards every path to OpenViking.
 
 Model requests stream, so the Ingress must turn off response buffering and allow request
-bodies of at least 32 MiB and timeouts of 600 seconds. The chart does not set these
+bodies of at least 256 MiB and timeouts of 600 seconds. The chart does not set these
 annotations for you. With NGINX:
 
 ```yaml
@@ -166,7 +166,7 @@ ingress:
   annotations:
     nginx.ingress.kubernetes.io/proxy-buffering: "off"
     nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
-    nginx.ingress.kubernetes.io/proxy-body-size: 32m
+    nginx.ingress.kubernetes.io/proxy-body-size: 256m
     nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
   hosts:

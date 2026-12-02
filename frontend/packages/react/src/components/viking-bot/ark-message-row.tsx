@@ -60,6 +60,7 @@ export function VikingBotMessageRow({
   renderMessage,
   showTime,
   debugText,
+  debugSource,
   locale,
 }: {
   message: VikingBotMessage;
@@ -70,6 +71,7 @@ export function VikingBotMessageRow({
   renderMessage?: (message: VikingBotMessage) => React.ReactNode;
   showTime?: boolean;
   debugText?: () => string;
+  debugSource?: string;
   locale?: string;
 }) {
   if (renderMessage) {
@@ -98,6 +100,7 @@ export function VikingBotMessageRow({
     <MessageFooter
       message={message}
       debugText={debugText}
+      debugSource={debugSource}
       showTime={showTime || message.role === 'user'}
       labels={labels}
       locale={locale}

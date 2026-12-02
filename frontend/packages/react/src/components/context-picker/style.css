@@ -2,4 +2,5 @@
 @import '../../shared/primitives/modal/modal.css';
 @import '../../shared/primitives/input/input.css';
 @import '../../shared/primitives/checkbox/checkbox.css';
+@import '../../shared/resource-link/resource-link.css';
 @import './context-picker.css';

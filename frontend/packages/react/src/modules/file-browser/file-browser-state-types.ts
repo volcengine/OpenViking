@@ -18,6 +18,7 @@ import type { WikiSaveFeedback } from './use-wiki-save-feedback.js';
 
 /** View data and operations for the composed FileBrowser. */
 export interface FileBrowserApi {
+  confirmNavigation: (uri: string) => boolean | Promise<boolean>;
   treeMonitoring: readonly Workflow<'file_browser_directory_load'>[];
   previewMonitoring?: Workflow<'file_browser_preview_load'>;
   wikiSaveFeedback?: WikiSaveFeedback;
@@ -67,6 +68,12 @@ export interface FileBrowserApi {
   previewTabs: readonly FilePreviewTab[] | null;
   /** 当前预览页签 key。Active preview tab key. */
   previewKey: string | null;
+  /** 跨文档链接的片段，目标正文渲染后定位。 Fragment of a cross-document link. */
+  previewAnchor?: string;
+  /** 片段已定位，丢弃它以免重新进入同一文件时重放。 Drop a located fragment. */
+  consumeAnchor?: (uri: string) => void;
+  /** 当前摘要层级；切换层级要重新定位片段。 Current summary level. */
+  previewLevelKey?: string;
   /** 树与预览的操作。Operations of the tree and the preview. */
   actions: FileBrowserActions;
 }
@@ -144,5 +151,6 @@ export interface UseFileBrowserOptions {
   currentUri: string | null;
   requestOptions?: OvRequestOptions;
   onUriChange: (uri: string | null) => void;
+  confirmLeave?: () => boolean | Promise<boolean>;
   onSelect?: (row: FileTreeEntryRow) => void;
 }

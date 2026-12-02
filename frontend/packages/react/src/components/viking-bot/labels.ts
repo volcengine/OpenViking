@@ -14,7 +14,14 @@ export function resolveVikingBotLabels(
   locale: Locale,
   labels?: VikingBotLabels,
 ): Required<VikingBotLabels> {
-  return resolveLocale<Required<VikingBotLabels>>(LOCALES, locale, labels);
+  const overrides = labels && {
+    ...labels,
+    copyMessage: labels.copyMessage ?? labels.copy,
+    messageCopied: labels.messageCopied ?? labels.copied,
+    copySessionId: labels.copySessionId ?? labels.copy,
+    sessionIdCopied: labels.sessionIdCopied ?? labels.copied,
+  };
+  return resolveLocale<Required<VikingBotLabels>>(LOCALES, locale, overrides);
 }
 
 /** Private render-failure copy; independent of request errors and public label overrides. */
