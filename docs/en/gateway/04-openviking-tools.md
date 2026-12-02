@@ -146,7 +146,7 @@ A false match also lasts for the whole conversation; start a new one.
 
 ## Import files and skills {#import-files-and-skills}
 
-The model can import material when your OpenViking service provides the import tools (`add_resource`, `add_skill`) and the profile has them checked. Importing by URL needs nothing more. Importing a local file needs either a client shell tool or an attachment on the user message. Uploads are limited by `max_body_bytes`, the gateway's request size limit (32 GiB by default; see [Side effects](05-long-conversations.md#side-effects)).
+The model can import material when your OpenViking service provides the import tools (`add_resource`, `add_skill`) and the profile has them checked. Importing by URL needs nothing more. Importing a local file needs either a client shell tool or an attachment on the user message. Uploads are limited by `max_body_bytes`, the gateway's request size limit (256 MiB by default; see [Side effects](05-long-conversations.md#side-effects)).
 
 ### With a client shell tool {#import-with-a-shell-tool}
 
