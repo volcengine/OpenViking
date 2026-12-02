@@ -33,7 +33,10 @@ async function runDwsJson(registry, config, args, { timeoutMs, cwd, input, opera
   const result = await registry.run(config.cliBin, ['--profile', config.profile, ...args, '--format', 'json'],
     { timeoutMs, cwd, input, env: dwsEnv(config) });
   if (result.timedOut) throw new Error(`DingTalk DWS ${operation} timed out`);
-  if (result.code !== 0) throw new Error(`DingTalk DWS ${operation} failed (exit ${result.code})`);
+  if (result.code !== 0) {
+    const detail = operation === 'query' ? '' : safeError(result.stderr?.trim() ?? '');
+    throw new Error(`DingTalk DWS ${operation} failed (exit ${result.code})${detail ? `: ${detail}` : ''}`);
+  }
   try {
     return JSON.parse(result.stdout);
   } catch {

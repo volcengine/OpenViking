@@ -394,7 +394,7 @@ test('DWS proactive Markdown drops local images while a quoted reply stays liter
   assert.equal(bodies[1].body, '![x](./a.png)');
 });
 
-test('DWS reports the allGroups scope once and keeps its event name', async (t) => {
+test('DWS logs the allGroups scope and unsupported content once', async (t) => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-scope-'));
   const logged = [];
   const logger = {
@@ -417,25 +417,6 @@ test('DWS reports the allGroups scope once and keeps its event name', async (t) 
   assert.equal(notices.length, 1);
   assert.match(notices[0].fields.detail, /Unlisted visible groups/);
   assert.equal(Object.hasOwn(notices[0].fields, 'message'), false);
-});
-
-test('DWS notes unsupported content once per group and type', async (t) => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-content-'));
-  const logged = [];
-  const logger = {
-    warn: (message, fields) => logged.push({ message, fields }),
-    info: (message, fields) => logged.push({ message, fields }),
-    debug: () => {},
-  };
-  await writeFile(path.join(directory, 'dingtalk-policy.json'), JSON.stringify({
-    dws: { ...config, allGroups: true, sendAs: 'user', userOpenId: 'personal-open-id' },
-  }));
-  const registry = { run: async () => ({ code: 0, stdout: '{"authenticated":true}' }) };
-  t.mock.method(DwsSubscription.prototype, 'start', () => {});
-  const client = new DingTalkClient({ dataDir: directory }, registry, logger);
-  t.after(async () => { await client.stop(); await rm(directory, { recursive: true, force: true }); });
-  await client.preflight();
-  client.startSubscription(() => {}, () => {});
   const picture = { ...fixture, message_id: 'img-1', content: { media: 'picture' } };
   await client.receiveDws(picture, group);
   await client.receiveDws({ ...picture, message_id: 'img-2' }, group);
@@ -525,33 +506,39 @@ test('DWS reports a post-stage pruning failure and resumes the unchanged journal
   }
 });
 
-test('DWS pruning keeps the newest context lines of a group', async (t) => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-cap-'));
-  const state = new DingTalkState(directory, config.profile);
-  t.after(async () => { state.close(); await rm(directory, { recursive: true, force: true }); });
-  const ids = [];
-  for (let i = 0; i < 32; i++) {
-    ids.push('keep-' + i);
-    state.stage({ id: ids.at(-1) }, group, 'context');
-  }
-  state.pruneContext(group, Date.now() - 6 * 60 * 60 * 1000, 30);
-  assert.deepEqual(state.pendingGroup(group).map(({ envelope }) => JSON.parse(envelope).id), ids.slice(2));
-});
-
-test('DWS pruning removes expired context from inactive groups and preserves pending work', async (t) => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-prune-'));
-  const state = new DingTalkState(directory, config.profile);
-  t.after(async () => { state.close(); await rm(directory, { recursive: true, force: true }); });
-  const inactive = 'inactive-group';
-  const now = t.mock.timers;
-  now.enable({ apis: ['Date'], now: 10 });
-  state.stage({ id: 'expired-context' }, inactive, 'context');
-  state.stage({ id: 'pending-work' }, inactive, 'ambient');
-  now.tick(100);
-  state.stage({ id: 'recent-context' }, inactive, 'context');
-  state.pruneContext(group, 50, 30);
-  assert.deepEqual(state.pendingGroup(inactive).map(({ envelope }) => JSON.parse(envelope).id),
-    ['pending-work', 'recent-context']);
+test('DWS pruning bounds context while preserving pending work', async t => {
+  const cases = [
+    {
+      name: 'keeps newest 30 lines',
+      stage(state) {
+        for (let i = 0; i < 32; i++) state.stage({ id: 'keep-' + i }, group, 'context');
+      },
+      cutoff: () => Date.now() - 6 * 60 * 60 * 1000,
+      target: group,
+      expected: Array.from({ length: 30 }, (_, i) => 'keep-' + (i + 2)),
+    },
+    {
+      name: 'expires inactive context but preserves pending work',
+      stage(state, t) {
+        t.mock.timers.enable({ apis: ['Date'], now: 10 });
+        state.stage({ id: 'expired-context' }, 'inactive-group', 'context');
+        state.stage({ id: 'pending-work' }, 'inactive-group', 'ambient');
+        t.mock.timers.tick(100);
+        state.stage({ id: 'recent-context' }, 'inactive-group', 'context');
+      },
+      cutoff: () => 50,
+      target: 'inactive-group',
+      expected: ['pending-work', 'recent-context'],
+    },
+  ];
+  for (const fixture of cases) await t.test(fixture.name, async t => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-prune-'));
+    const state = new DingTalkState(directory, config.profile);
+    t.after(async () => { state.close(); await rm(directory, { recursive: true, force: true }); });
+    fixture.stage(state, t);
+    state.pruneContext(group, fixture.cutoff(), 30);
+    assert.deepEqual(state.pendingGroup(fixture.target).map(({ envelope }) => JSON.parse(envelope).id), fixture.expected);
+  });
 });
 
 test('DWS mixed-mode failures log one degradation and recovery', () => {

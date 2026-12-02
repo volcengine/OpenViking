@@ -43,6 +43,7 @@ export class DingTalkClient {
   #credentials;
   #token;
   #tokenRequest;
+  #policyForCheck;
 
   constructor(config, registry, logger) {
     this.config = config;
@@ -71,7 +72,7 @@ export class DingTalkClient {
   }
 
   async describeManifest(manifest) {
-    const policy = this.policyForCheck = await this.#loadPolicy();
+    const policy = this.#policyForCheck = await this.#loadPolicy();
     if (!policy.dws) {
       return { ...manifest, capabilities: manifest.capabilities.filter(capability => capability !== 'search'), queries: [] };
     }
@@ -87,8 +88,8 @@ export class DingTalkClient {
 
   async preflight() {
     // Spec and check must describe the same policy snapshot.
-    this.policy = this.policyForCheck ?? await this.#loadPolicy();
-    this.policyForCheck = null;
+    this.policy = this.#policyForCheck ?? await this.#loadPolicy();
+    this.#policyForCheck = null;
     const mixed = this.policy.stream && this.policy.dws;
     if (this.policy.stream || this.policy.dws?.sendAs === 'robot') {
       let credentials;
