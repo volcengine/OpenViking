@@ -182,14 +182,37 @@ async def _copy_local_tree(
     for directory_uri in sorted(directories):
         await viking_fs.mkdir(directory_uri, exist_ok=True, ctx=ctx)
 
-    semaphore = asyncio.Semaphore(_COPY_CONCURRENCY)
+    pending_files = iter(files)
+    failure: BaseException | None = None
+    cancellation: asyncio.CancelledError | None = None
 
-    async def copy_file(local_path: Path, target_file_uri: str) -> None:
-        async with semaphore:
-            content = await asyncio.to_thread(local_path.read_bytes)
-            await viking_fs.write_file_bytes(target_file_uri, content, ctx=ctx)
+    async def copy_files() -> None:
+        nonlocal failure
+        for local_path, target_file_uri in pending_files:
+            if failure is not None or cancellation is not None:
+                return
+            try:
+                content = await asyncio.to_thread(local_path.read_bytes)
+                await viking_fs.write_file_bytes(target_file_uri, content, ctx=ctx)
+            except BaseException as exc:
+                if failure is None:
+                    failure = exc
+                return
 
-    await asyncio.gather(*(copy_file(path, uri) for path, uri in files))
+    copies = asyncio.gather(*(copy_files() for _ in range(min(len(files), _COPY_CONCURRENCY))))
+    # A storage write may outlive cancellation of its awaiter. Drain the workers
+    # before stage_source can delete the tree.
+    while not copies.done():
+        try:
+            await asyncio.shield(copies)
+        except asyncio.CancelledError as exc:
+            if cancellation is None:
+                cancellation = exc
+
+    if cancellation is not None:
+        raise cancellation
+    if failure is not None:
+        raise failure
 
 
 def _local_target(root: Path, rel_path: Any) -> Path:
