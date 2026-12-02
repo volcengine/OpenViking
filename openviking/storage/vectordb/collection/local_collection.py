@@ -1,6 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-import datetime
 import json
 import os
 import random
@@ -250,8 +249,7 @@ class LocalCollection(ICollection):
             self.meta.fields_dict, collection_name=self.meta.collection_name
         )
 
-        self.ttl_cleanup_job_id: Optional[str] = None
-        self.index_manage_job_id: Optional[str] = None
+        self._scheduler_shutdown_lock = threading.Lock()
         self.scheduler = BackgroundScheduler(
             executors={"default": {"type": "threadpool", "max_workers": 1}}
         )
@@ -275,12 +273,14 @@ class LocalCollection(ICollection):
         return self.meta.get_meta_data()
 
     def close(self):
+        # Scheduled jobs can take the mutation barrier and use the index engine.
+        # Drain them before taking the barrier for the final flush and teardown.
+        with self._scheduler_shutdown_lock:
+            if self.scheduler is not None:
+                self.scheduler.shutdown(wait=True)
+                self.scheduler = None
         with self._index_mutation_barrier.exclusive_mutation():
             self._persist_all_indexes()
-            self._delete_scheduler_job()
-            if self.scheduler:
-                self.scheduler.shutdown(wait=False)
-                self.scheduler = None
             for name, index in self.indexes.get_all().items():
                 index.close()
                 self.indexes.remove(name)
@@ -1060,56 +1060,24 @@ class LocalCollection(ICollection):
 
     def _register_scheduler_job(self):
         if self.ttl_cleanup_seconds > 0:
-            self.ttl_cleanup_job_id = str(time.time_ns())
             self.scheduler.add_job(
                 self._expire_timeout_data,
                 "interval",
                 seconds=self.ttl_cleanup_seconds,
-                id=self.ttl_cleanup_job_id,
             )
-        self._register_index_manage_job()
-
-    def _delete_scheduler_job(self):
-        if self.ttl_cleanup_job_id and self.scheduler:
-            try:
-                self.scheduler.remove_job(self.ttl_cleanup_job_id)
-            except Exception as e:
-                logger.info(
-                    "Failed to remove timeout scheduler job %s: %s",
-                    short_hash(str(self.ttl_cleanup_job_id)),
-                    type(e).__name__,
-                )
-            self.ttl_cleanup_job_id = None
-
-        if self.index_manage_job_id and self.scheduler:
-            try:
-                self.scheduler.remove_job(self.index_manage_job_id)
-                self.index_manage_job_id = None
-            except Exception as e:
-                logger.info(
-                    "Failed to remove index_manage scheduler job %s: %s",
-                    short_hash(str(self.index_manage_job_id)),
-                    type(e).__name__,
-                )
-
-    def _register_index_manage_job(self):
-        """Register scheduled task for index maintenance."""
-        if not self.index_manage_job_id:
-            self.index_manage_job_id = f"{time.time_ns()}_{self.collection_name}_index_manage"
-        next_run_time = datetime.datetime.now() + datetime.timedelta(
-            seconds=self.index_maintenance_seconds
-        )
-        self._rebuild_indexes_if_needed()
-        self._persist_all_indexes()
+        self._maintain_indexes()
         try:
             self.scheduler.add_job(
-                self._register_index_manage_job,
-                trigger="date",
-                run_date=next_run_time,
-                id=self.index_manage_job_id,
+                self._maintain_indexes,
+                "interval",
+                seconds=self.index_maintenance_seconds,
             )
         except Exception as e:
             logger.error("Failed to register rebuild scheduler job: %s", type(e).__name__)
+
+    def _maintain_indexes(self):
+        self._rebuild_indexes_if_needed()
+        self._persist_all_indexes()
 
     def _rebuild_indexes_if_needed(self):
         """Check and rebuild indexes that need rebuilding.
