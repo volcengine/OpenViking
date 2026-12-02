@@ -78,7 +78,8 @@ def connect(settings):
     # answering would otherwise queue a command behind every other connect attempt.
     # The client's own view of the settings, defaults filled in.
     config = RedisCacheConfig.model_validate(settings)
-    limit = (config.connect_timeout_ms + config.command_timeout_ms) / 1000
+    command = config.command_timeout_ms / 1000
+    limit = config.connect_timeout_ms / 1000 + command if command > 0 else None
 
     async def execute_command(*args, **kwargs):
         acquired = False

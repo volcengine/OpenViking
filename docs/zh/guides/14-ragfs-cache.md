@@ -189,13 +189,13 @@ Redis 配置：
 | `password_env` | `""` | 存放 Redis 密码的环境变量名 |
 | `pool_size` | `32` | 命令并发数 |
 | `connect_timeout_ms` | `10000` | 连接超时，单位为毫秒 |
-| `command_timeout_ms` | `5000` | 命令超时，单位为毫秒；必须大于 `0` |
+| `command_timeout_ms` | `0` | 命令超时，单位为毫秒；`0` 表示不设置命令超时 |
 | `default_ttl_seconds` | `300` | CacheFS query bucket 使用的 runtime 默认 TTL；`0` 表示不设置 TTL |
 | `tls_insecure_skip_verify` | `false` | 跳过 `rediss://` 证书校验，仅用于受控测试环境 |
 
 所有 Redis 读命令均发送到主节点，避免 QueueFS 读取到延迟的队列状态。需要传输加密时使用 Redis TLS，CacheRuntime 不额外增加应用层数据加密格式。
 
-慢 Redis 命令受 `command_timeout_ms` 限制；超时不代表自动回源。Task 通知使用独立 Pub/Sub 连接，无空闲读取超时，也不定时轮询。建连及 SUBSCRIBE 确认的总超时为 `connect_timeout_ms` 与 `command_timeout_ms` 之和；断线后重连，关闭时取消等待中的读取。发布仍受命令超时限制，丢失通知由 Task/Work store 轮询兜底。原先使用 `command_timeout_ms=0` 的配置必须改为正数。
+当 `command_timeout_ms=0` 时，CacheRuntime 不会主动中断慢 Redis 命令。它也不会在固定时长后自动回源。
 
 DynamicProvider 配置：
 

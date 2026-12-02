@@ -337,8 +337,13 @@ Polling remains active if Redis is unavailable or messages are lost. The transpo
 does not provide scheduling, locks, leader election or reliable message delivery,
 and does not make a process-local storage backend safe to share.
 
-Socket connection and command timeouts retain the selected Redis instance's
-settings. The publish attempt limit is independent of those socket timeouts and
+Publishing retains the selected Redis instance's connection and command
+timeouts; `command_timeout_ms=0` remains supported and disables the command
+socket deadline. A separate subscription connection waits indefinitely for
+messages without periodic idle reads. Connecting and confirming SUBSCRIBE have
+a total deadline of `connect_timeout_ms + command_timeout_ms`; disconnects
+trigger reconnection, and shutdown cancels the waiting read.
+The publish attempt limit is independent of those socket timeouts and
 of the 250 ms startup/shutdown wait budgets. Failed publishing backs off from
 100 ms to 1 s while retaining the current hint and the bounded queue; hints may
 be dropped when expired, when the queue is full, or at shutdown. Receiving a

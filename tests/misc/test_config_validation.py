@@ -18,7 +18,7 @@ from openviking.utils.agfs_utils import (
     create_agfs_client,
     mount_agfs_backend,
 )
-from openviking_cli.utils.config.agfs_config import AGFSConfig, RedisCacheConfig, S3Config
+from openviking_cli.utils.config.agfs_config import AGFSConfig, S3Config
 from openviking_cli.utils.config.cache_config import CacheConfig
 from openviking_cli.utils.config.consts import OPENVIKING_CONFIG_ENV
 from openviking_cli.utils.config.embedding_config import EmbeddingConfig, EmbeddingModelConfig
@@ -29,20 +29,6 @@ from openviking_cli.utils.config.open_viking_config import (
 from openviking_cli.utils.config.storage_config import StorageConfig
 from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig, VolcengineConfig
 from openviking_cli.utils.config.vlm_config import VLMConfig
-
-
-@pytest.mark.parametrize("timeout", [None, 1, 800, 5000, 0, -1])
-def test_redis_command_timeout_is_positive(timeout):
-    from pydantic import ValidationError
-
-    params = {} if timeout is None else {"command_timeout_ms": timeout}
-    if timeout is not None and timeout <= 0:
-        with pytest.raises(ValidationError, match="command_timeout_ms"):
-            RedisCacheConfig.model_validate(params)
-    else:
-        assert RedisCacheConfig.model_validate(params).command_timeout_ms == (
-            5000 if timeout is None else timeout
-        )
 
 
 def test_postgres_pathlock_binding_without_redis(tmp_path):

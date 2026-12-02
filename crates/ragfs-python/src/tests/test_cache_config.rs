@@ -117,21 +117,6 @@ fn canonical_cache_instances_accept_omitted_params() {
         instances["default"].redis.endpoints,
         RedisCacheConfig::default().endpoints
     );
-    assert_eq!(instances["default"].redis.command_timeout_ms, 5_000);
-}
-
-#[test]
-fn canonical_cache_rejects_nonpositive_command_timeout() {
-    for timeout in [0, -1] {
-        let cache = serde_json::json!({
-            "instances": {"default": {"provider": "redis",
-                "params": {"command_timeout_ms": timeout}}}
-        });
-        let error = parse_canonical_cache_instances(cache.as_object().unwrap())
-            .err()
-            .expect("nonpositive command timeout must fail");
-        assert!(error.contains("command_timeout_ms"), "{error}");
-    }
 }
 
 /// Accept canonical provider values normalized by the Python config layer.

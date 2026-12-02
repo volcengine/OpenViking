@@ -88,7 +88,7 @@ class StorageConfig(BaseModel):
 
         if unknown := set(value) - set(RedisCacheConfig.model_fields):
             raise ValueError(f"unknown redis settings: {', '.join(sorted(unknown))}")
-        return RedisCacheConfig.model_validate(value).model_dump()
+        return RedisCacheConfig.model_validate({"command_timeout_ms": 5000, **value}).model_dump()
 
 
 class GatewayConfig(BaseModel):

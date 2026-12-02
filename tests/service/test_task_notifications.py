@@ -569,8 +569,9 @@ async def test_real_redis_wakes_peer_and_preserves_owner_boundaries(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("command_timeout_ms", [0, 100])
 async def test_real_redis_subscription_survives_idle_command_timeout(
-    redis_server, tmp_path, monkeypatch
+    redis_server, tmp_path, monkeypatch, command_timeout_ms
 ):
     from openviking.service import task_notifications
 
@@ -597,11 +598,14 @@ async def test_real_redis_subscription_survives_idle_command_timeout(
         return handle
 
     monkeypatch.setattr(task_notifications, "create_redis_client", tracked_factory)
-    reader, writer = await make_pair(tmp_path, redis_server[0])
+    reader, writer = await make_pair(
+        tmp_path, {**redis_server[0], "command_timeout_ms": command_timeout_ms}
+    )
     try:
         task = await writer.create("add_resource", **OWNER)
-        # Longer than the shared default socket timeout, with no publications.
-        await asyncio.sleep(6)
+        # Exceed the positive command deadline and several former 100 ms polls.
+        # Zero remains a supported setting that disables command timeouts.
+        await asyncio.sleep(0.35)
         assert len(subscriptions) == 4
         assert [subscribe.call_count for subscribe in subscriptions] == [0, 1, 0, 1]
         assert len(reads) == 2
@@ -614,7 +618,7 @@ async def test_real_redis_subscription_survives_idle_command_timeout(
         )
         assert [
             handle.client.connection_pool.connection_kwargs["socket_timeout"] for handle in handles
-        ] == [5.0, None, 5.0, None]
+        ] == [command_timeout_ms / 1000 or None, None] * 2
         with reader._wait_notification(task.task_id, **OWNER) as changed:
             await writer.complete(task.task_id, {}, **OWNER)
             await asyncio.wait_for(changed, 1)

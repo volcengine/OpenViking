@@ -385,17 +385,10 @@ def test_storage_configuration_fails_while_loading(settings, tmp_path, monkeypat
         load_config()
 
 
-@pytest.mark.parametrize("settings", [{}, {"command_timeout_ms": 0}, {"command_timeout_ms": -1}])
-def test_storage_redis_defaults(settings):
-    from pydantic import ValidationError
-
+def test_storage_redis_defaults():
     from openviking_gateway.config import GatewayConfig
 
-    if settings:
-        with pytest.raises(ValidationError):
-            GatewayConfig(storage={"redis": settings})
-    else:
-        assert GatewayConfig().storage.redis["command_timeout_ms"] == 5000
+    assert GatewayConfig().storage.redis["command_timeout_ms"] == 5000
 
 
 @pytest.mark.parametrize("provider", ["redis", "redis-cluster"])
@@ -474,7 +467,7 @@ async def test_one_deadline_covers_the_whole_store_command(monkeypatch):
     assert await asyncio.wait_for(handle.client.execute_command("GET", "fast"), 1) is True
 
 
-async def test_default_command_timeout_sets_store_deadline(monkeypatch):
+async def test_no_command_timeout_sets_no_store_deadline(monkeypatch):
     pytest.importorskip("redis")
     from openviking_gateway import redis_store
 
@@ -487,9 +480,11 @@ async def test_default_command_timeout_sets_store_deadline(monkeypatch):
     async def execute_command(*args, **kwargs):
         return True
 
-    handle = fake_redis_handle(monkeypatch, execute_command, connect_timeout_ms=100)
+    handle = fake_redis_handle(
+        monkeypatch, execute_command, connect_timeout_ms=100, command_timeout_ms=0
+    )
     assert await handle.client.execute_command("GET", "key") is True
-    assert limits == [5.1]
+    assert limits == [None]
 
 
 async def test_async_codec_reads_sqlite_ciphertext_and_plaintext(tmp_path):
