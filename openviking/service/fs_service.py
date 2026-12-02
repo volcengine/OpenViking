@@ -133,7 +133,7 @@ def _visible_grep_content(content: str, uri: str) -> str:
 if TYPE_CHECKING:
     from openviking.resource.watch_manager import WatchManager
     from openviking.storage import VikingDBManager
-    from openviking.storage.inline_content_index import InlineContentIndex
+    from openviking.storage.context_update_execution import InlineContentIndex
 
 
 class FSService:

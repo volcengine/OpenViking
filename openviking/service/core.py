@@ -807,7 +807,7 @@ class OpenVikingService:
         )
 
         # Wire up sub-services
-        from openviking.storage.inline_content_index import InlineContentIndex
+        from openviking.storage.context_update_execution import InlineContentIndex
 
         self._fs_service.set_dependencies(
             viking_fs=self._viking_fs,

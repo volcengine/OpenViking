@@ -135,7 +135,7 @@ _CREATE_ALLOWED_EXTENSIONS = frozenset(
 )
 
 if TYPE_CHECKING:
-    from openviking.storage.inline_content_index import InlineContentIndex
+    from openviking.storage.context_update_execution import InlineContentIndex
     from openviking.utils.embedding_utils import EmbeddingWriter
 
 
