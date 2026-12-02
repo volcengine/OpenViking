@@ -314,8 +314,10 @@ Local compression receives bounded full leaf content before injection truncation
 Without local compression, `recallPreferAbstract` and the shared token budget
 control the fallback (including URI and wrapper overhead).
 
-Each request the hook sends is capped at `OPENVIKING_TIMEOUT_MS`, and all the
-requests of one prompt share a 125s budget. The nested compressor runs on top of
+Each request the hook sends is capped at `OPENVIKING_TIMEOUT_MS`, except the
+context search, which uses `OPENVIKING_RECALL_CONTEXT_TIMEOUT_MS` when set and
+otherwise at least 15s (45s with server rewrite). All the requests of one prompt
+share a 125s budget. The nested compressor runs on top of
 that and is killed after `OPENVIKING_RECALL_COMPRESS_TIMEOUT_MS` (default:
 `OPENVIKING_RECALL_TIMEOUT_MS` minus 10s, so 110s). The bundled hook allows 130s;
 if search and compression together run past it, Codex drops the hook and the
@@ -387,7 +389,7 @@ The `SessionEnd` hook catches up whatever turns the last `Stop` never sent, then
 
 `SessionEnd` does not fire on `SIGTERM`, `SIGHUP`, a closed terminal, `kill -9`, or a crash. When the TUI is attached to a `codex app-server` daemon, it is deferred to thread unload (30 min) or daemon shutdown. Those cases, and Codex older than 0.145 (and any TraeCode CLI build without it), are committed by the server's auto-commit policy.
 
-> **Upgrading from 0.7.x**: the hooks file moved to `hosts/codex/hooks.json`, so after the update Codex has no trust record for any OpenViking hook and asks to review them all. Trust them at the startup prompt or in `/hooks`; until then recall and capture do not run, though the MCP tools still work.
+> **Upgrading to 1.0 (from any 0.x release)**: the hooks file moved to `hosts/codex/hooks.json`, so after the update Codex has no trust record for any OpenViking hook and asks to review them all. Trust them at the startup prompt or in `/hooks`; until then recall and capture do not run, though the MCP tools still work.
 
 ## Codex hook output schema
 

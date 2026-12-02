@@ -406,7 +406,7 @@ Env var overrides for tuning without rebuilding:
 | `OPENVIKING_CODEX_IDLE_TTL_MS` | `1800000` (30 min) | idle sweep TTL |
 | `OPENVIKING_CODEX_LOCK_WAIT_MS` | `120000` (`SessionEnd` worker), `40000` (`PreCompact`) | how long a writer waits for the session lock |
 | `OPENVIKING_CODEX_COMMITTED_TTL_MS` | `2592000000` (30 days) | how long a committed cursor is kept for resume |
-| `OPENVIKING_RECALL_TIMEOUT_MS` | `120000` (2 min) | derives the default `OPENVIKING_RECALL_COMPRESS_TIMEOUT_MS` (this minus 10 s); not a hook deadline: each request is capped at `OPENVIKING_TIMEOUT_MS` and a prompt's requests share a fixed 125 s budget |
+| `OPENVIKING_RECALL_TIMEOUT_MS` | `120000` (2 min) | derives the default `OPENVIKING_RECALL_COMPRESS_TIMEOUT_MS` (this minus 10 s); not a hook deadline: each request is capped at `OPENVIKING_TIMEOUT_MS` (the context search instead uses `OPENVIKING_RECALL_CONTEXT_TIMEOUT_MS` when set, otherwise at least 15 s, 45 s with server rewrite) and a prompt's requests share a fixed 125 s budget |
 | `OPENVIKING_RECALL_COMPRESS_TIMEOUT_MS` | `OPENVIKING_RECALL_TIMEOUT_MS` − 10 s (110 s) | kill timer for the nested `codex exec` compressor, which runs on top of the request budget |
 | `OPENVIKING_RECALL_COMPRESS` | `1` | set `0` / `off` to skip `codex exec` compression |
 | `OPENVIKING_RECALL_COMPRESS_MODEL` | unset | custom first-choice compressor model; `off` disables compression |
