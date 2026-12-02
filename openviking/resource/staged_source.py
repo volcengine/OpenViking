@@ -183,13 +183,23 @@ async def _copy_local_tree(
         await viking_fs.mkdir(directory_uri, exist_ok=True, ctx=ctx)
 
     semaphore = asyncio.Semaphore(_COPY_CONCURRENCY)
+    copy_failed = False
 
     async def copy_file(local_path: Path, target_file_uri: str) -> None:
         async with semaphore:
+            if copy_failed:
+                return
             content = await asyncio.to_thread(local_path.read_bytes)
             await viking_fs.write_file_bytes(target_file_uri, content, ctx=ctx)
 
-    await asyncio.gather(*(copy_file(path, uri) for path, uri in files))
+    copies = [asyncio.create_task(copy_file(path, uri)) for path, uri in files]
+    try:
+        await asyncio.gather(*copies)
+    except BaseException:
+        copy_failed = True
+        # Let active writes finish before stage_source deletes the temp tree.
+        await asyncio.gather(*copies, return_exceptions=True)
+        raise
 
 
 def _local_target(root: Path, rel_path: Any) -> Path:
