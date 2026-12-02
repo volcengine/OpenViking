@@ -119,13 +119,9 @@ async def test_commit_extraction_propagates_template_conflict():
 
 
 def test_extract_long_term_memories_preserves_legacy_positional_parameter_order():
-    parameter_names = [
-        parameter.name
-        for parameter in inspect.signature(
-            SessionCompressorV3.extract_long_term_memories
-        ).parameters.values()
-        if parameter.kind == inspect.Parameter.POSITIONAL_OR_KEYWORD
-    ]
+    parameter_names = list(
+        inspect.signature(SessionCompressorV3.extract_long_term_memories).parameters
+    )
 
     assert parameter_names[-4:] == [
         "allow_self_memory",

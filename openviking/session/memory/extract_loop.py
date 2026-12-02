@@ -29,9 +29,6 @@ from openviking.session.memory.dataclass import (
     StoredLink,
     WikiLink,
 )
-from openviking.session.memory.entity_directory_context_provider import (
-    EntityDirectoryContextProvider,
-)
 from openviking.session.memory.extraction_output_protocol import (
     ExtractionOutputContext,
     ExtractionOutputProtocol,
@@ -227,7 +224,6 @@ class ExtractLoop:
         patch_repair_count = 0
         resolution_repair_count = 0
         directory_inspection_retried = False
-        directory_collision_retried = False
         pending_resolution_repair: Optional[Tuple[ResolvedOperations, List]] = None
         resolution_repair_ranges_only = True
 
@@ -271,11 +267,9 @@ class ExtractLoop:
         self._operations_model = self.schema_model_generator.create_structured_operations_model(
             role_scope
         )
-        directory_maintenance = isinstance(self.context_provider, EntityDirectoryContextProvider)
-        if directory_maintenance:
-            self._operations_model = self.context_provider.extend_operations_model(
-                self._operations_model
-            )
+        extend_model = getattr(type(self.context_provider), "extend_operations_model", None)
+        if extend_model is not None:
+            self._operations_model = extend_model(self.context_provider, self._operations_model)
 
         output_format = getattr(config.memory, "extraction_output_format", "python")
         self._output_protocol = create_extraction_output_protocol(output_format)
@@ -286,7 +280,6 @@ class ExtractLoop:
             read_file_contents=self.context_provider.read_file_contents,
             link_enabled=self._link_enabled,
             consolidation=getattr(self.context_provider, "is_consolidation", False),
-            directory_maintenance=directory_maintenance,
             role_scope=role_scope,
             available_tools=tuple(allowed_tools),
             template_context={"language": output_language},
@@ -367,7 +360,7 @@ class ExtractLoop:
                     )
                 directory_merges = []
                 requests = getattr(operations, "directory_merges", ())
-                if directory_maintenance and requests:
+                if requests and self._output_context.supports_directory_merges:
                     directory_merges, unlisted = self.context_provider.resolve_directory_merges(
                         requests
                     )
@@ -387,27 +380,6 @@ class ExtractLoop:
                                     "only colliding cards as needed, then regenerate "
                                     "the complete result. Omit directory operations with failed "
                                     "or incomplete listings and any card changes that depend on them."
-                                ),
-                            }
-                        )
-                        continue
-                    reversed_pairs = self.context_provider.reversed_collision_replacements(
-                        directory_merges, operations.delete_ids
-                    )
-                    if reversed_pairs and not directory_collision_retried:
-                        directory_collision_retried = True
-                        max_iterations = max(max_iterations, iteration + 1)
-                        messages.append(
-                            {
-                                "role": "user",
-                                "content": (
-                                    "Your collision edits kept source cards. Keep and edit the "
-                                    "existing destination card for each pair below. Delete the "
-                                    "source card with the destination as its replacement. Check "
-                                    "each bound object's category before writing. Regenerate "
-                                    "the complete result, including the directory operations. "
-                                    "Source card to destination card: "
-                                    + json.dumps(reversed_pairs, ensure_ascii=False)
                                 ),
                             }
                         )
@@ -1069,6 +1041,8 @@ class ExtractLoop:
                 upsert_operations.append(resolved_op)
 
         directory_merges = directory_merges or []
+        if directory_merges:
+            self._stage_directory_rename_writes(upsert_operations, directory_merges)
 
         delete_replacements: dict[str, str] = {}
         delete_ids = self._normalize_delete_ids(getattr(operations, "delete_ids", []) or [])
@@ -1170,13 +1144,10 @@ class ExtractLoop:
                     op.old_memory_file_content = old_content
                     break
 
-        if isinstance(self.context_provider, EntityDirectoryContextProvider):
-            self.context_provider.filter_card_operations(resolved)
-            raw_links = []
-            if directory_merges:
-                await self._expand_directory_operations(
-                    resolved, {schema.memory_type: schema for schema in schemas}
-                )
+        if directory_merges:
+            await self._expand_directory_operations(
+                resolved, {schema.memory_type: schema for schema in schemas}
+            )
 
         return resolved, raw_links
 
@@ -1330,6 +1301,36 @@ class ExtractLoop:
             while target in uri_changes:
                 target = uri_changes[target]
             operations.delete_replacements[source] = target
+
+    @staticmethod
+    def _stage_directory_rename_writes(
+        operations: list[ResolvedOperation], plans: list[DirectoryOperation]
+    ) -> None:
+        # Keep card writes in the source until the directory rename can move them together.
+        renames = {plan.target_uri: plan for plan in plans if plan.operation == "rename"}
+        if not renames:
+            return
+        merge_targets = {
+            plan.source_uri: plan.target_uri for plan in plans if plan.operation == "merge"
+        }
+        for operation in operations:
+            if len(operation.uris) != 1:
+                continue
+            target, _, filename = operation.uris[0].rpartition("/")
+            plan = renames.get(target)
+            if plan is None or plan.memory_type != operation.memory_type:
+                continue
+            old_card = operation.old_memory_file_content
+            source = plan.source_uri
+            if old_card:
+                source = (old_card.uri or "").rpartition("/")[0]
+                if source != plan.source_uri and merge_targets.get(source) != plan.source_uri:
+                    continue
+            operation.uris = [f"{source}/{filename}"]
+            if old_card:
+                operation.memory_fields.pop("category", None)
+            else:
+                operation.memory_fields["category"] = source.rsplit("/", 1)[1]
 
     async def _updated_uri_for_existing_operation(
         self,
@@ -1656,10 +1657,19 @@ class ExtractLoop:
     async def _check_unread_existing_files(self, operations: ResolvedOperations) -> Dict:
         refetch_uris = {}
         for operation in operations.upsert_operations:
-            # Directory moves have already read the card at its original URI.
-            if operation.directory_migration:
+            # Backend-generated moves already have the source card and no model page ID.
+            if operation.directory_migration and operation.page_id is None:
                 continue
-            for uri in operation.uris:
+            uris = operation.uris
+            if operations.directory_merges:
+                uris = list(uris)
+                for uri in operation.uris:
+                    source_uri = self.context_provider.directory_merge_source_for_target(
+                        uri, operations.directory_merges
+                    )
+                    if source_uri and source_uri not in uris:
+                        uris.append(source_uri)
+            for uri in uris:
                 if uri in self.context_provider.read_file_contents:
                     continue
                 try:
