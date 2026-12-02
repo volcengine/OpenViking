@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
-import { terminateProcessTree, terminateProcessTreeWithEscalation } from './process-utils.mjs';
+import { spawnWorkerGroup } from './platform/worker-group.mjs';
+import { terminateProcessTree } from './process-utils.mjs';
 import { agentToolEnv, agentToolServer } from './actions/api.mjs';
 import { assembleWorkerPolicy } from './conversation-policy.mjs';
 import { sanitizePiEnv } from './pi.mjs';
@@ -50,6 +51,15 @@ const TRANSIENT = /\b(429|5\d\d)\b|rate.?limit|overloaded|ECONNRESET|ETIMEDOUT|E
 // (`claude --resume`, `codex exec resume`, `agy --conversation`): the task
 // starts a new session from its record instead of failing.
 const SESSION_LOST = /No conversation found with session ID|no rollout found for thread id|conversation "[^"]*" not found/i;
+
+function spawnWindowsWorker(spawn, command, args, { cwd, env }) {
+  const child = spawn(command, args, { cwd, env, shell: false, detached: false, stdio: ['ignore', 'pipe', 'pipe'] });
+  const done = new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', (code, signal) => resolve({ code, signal }));
+  });
+  return { child, done, stop: () => terminateProcessTree(child, 'SIGTERM') };
+}
 
 function tail(text, chars = 1_500) {
   const value = String(text ?? '').trim();
@@ -427,9 +437,8 @@ export class WorkerExecutor {
   start({ task, prompt, authority, fork = null }) {
     const definition = RUNTIMES[task.runtime];
     if (!definition) throw new Error(`workers do not run on ${task.runtime}; they need ${WORKER_RUNTIMES.join(', ')}`);
-    let child = null;
+    let worker = null;
     let stopped = false;
-    let killTimer;
     const done = (async () => {
       const scratch = path.join(this.config.dataDir, 'workers', task.id);
       fs.mkdirSync(scratch, { recursive: true, mode: 0o700 });
@@ -444,36 +453,28 @@ export class WorkerExecutor {
       if (stopped) return { text: '', error: 'stopped' };
       const reader = definition.reader();
       let stderr = '';
-      return await new Promise((resolve) => {
-        const finish = (result) => {
-          clearTimeout(killTimer);
-          child = null;
-          resolve(result);
-        };
-        child = this.spawn(command, args, {
-          cwd: task.workdir, env, shell: false, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'],
-        });
+      const launch = spawnDetached ? spawnWorkerGroup : spawnWindowsWorker;
+      worker = launch(this.spawn, command, args, { cwd: task.workdir, env }, this.logger);
+      try {
+        const { child } = worker;
         jsonLines(child.stdout, (event) => reader.line(event));
         child.stderr.setEncoding('utf8');
         child.stderr.on('data', (chunk) => { stderr = tail(stderr + chunk, 4_000); });
-        child.once('error', (error) => finish({ ...reader.state, error: safeError(error), transient: false }));
-        // exit can precede the last stdout/stderr data. Wait for both pipes
-        // to close so the final result or model error is included.
-        child.once('close', (code, signal) => {
-          const failed = stopped ? 'stopped' : reader.state.error ?? (code === 0 ? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
-          const sessionLost = Boolean(failed && !stopped && task.native_session && SESSION_LOST.test(`${failed}\n${stderr}`));
-          finish({ ...reader.state, error: failed, transient: Boolean(failed && !stopped && TRANSIENT.test(failed)), ...(sessionLost ? { sessionLost } : {}) });
-        });
-      });
+        const { code, signal } = await worker.done;
+        const failed = stopped ? 'stopped' : reader.state.error ?? (code === 0 ? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
+        const sessionLost = Boolean(failed && !stopped && task.native_session && SESSION_LOST.test(`${failed}\n${stderr}`));
+        return { ...reader.state, error: failed, transient: Boolean(failed && !stopped && TRANSIENT.test(failed)), ...(sessionLost ? { sessionLost } : {}) };
+      } catch (error) {
+        return { ...reader.state, error: safeError(error), transient: false };
+      } finally {
+        worker = null;
+      }
     })();
     return {
       done,
       stop: ({ cancelTask = false } = {}) => {
         stopped = true;
-        if (!child?.pid || killTimer) return;
-        // On POSIX the detached group can still hold the pipes after its CLI exits.
-        if (cancelTask && spawnDetached) killTimer = terminateProcessTreeWithEscalation(child);
-        else if (child.exitCode === null) terminateProcessTree(child, 'SIGTERM');
+        worker?.stop(cancelTask);
       },
     };
   }

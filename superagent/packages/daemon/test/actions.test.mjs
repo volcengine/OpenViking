@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { EDITABLE_CHARS, approvalCard, approvalNote, approvedText } from '../src/actions/approval.mjs';
 import { ActionService } from '../src/actions/service.mjs';
@@ -24,8 +25,10 @@ import { personDirectory, personId } from '../src/ov-person.mjs';
 import { localSocketPath, supportsFileModes } from '../src/platform/index.mjs';
 import { Store } from '../src/store.mjs';
 import { LarkClient } from '../src/lark.mjs';
+import { WorkerExecutor } from '../src/worker-executor.mjs';
 import { chatEvent, mailEvent, subjectEvent } from './event-fixture.mjs';
 import { fakeConnectors, larkConnectors } from './action-fixture.mjs';
+import { installNodeCommand } from './fake-executable.mjs';
 
 const TOKEN = 'runtime-token';
 const OWNER = { id: 'ou_owner12345678', target: { user_id: 'ou_owner12345678' } };
@@ -2091,6 +2094,113 @@ describe('workers scheduler', () => {
     turn.finish({ text: '', error: 'stopped' });
     await turn.done;
   });
+
+  it('launches the next task only after the stopped worker group exits and its output drains',
+    { skip: process.platform !== 'linux', timeout: 10_000 }, async (t) => {
+      const { directory, service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+      const ready = path.join(directory, 'ready');
+      const term = path.join(directory, 'term');
+      const releaseOutput = path.join(directory, 'release-output');
+      const stubborn = `
+const fs = require('node:fs');
+process.on('SIGTERM', () => {
+  fs.closeSync(1);
+  fs.closeSync(2);
+  fs.writeFileSync(${JSON.stringify(term)}, '');
+});
+process.send(process.pid);
+setTimeout(() => {}, 8_000);
+`;
+      const detached = `
+const fs = require('node:fs');
+process.send(process.pid);
+const timer = setInterval(() => {
+  if (!fs.existsSync(${JSON.stringify(releaseOutput)})) return;
+  clearInterval(timer);
+  process.stdout.write(JSON.stringify({ type: 'message_end', message: { role: 'assistant',
+    content: [{ type: 'text', text: 'final output' }], stopReason: 'stop' } }) + '\\n');
+}, 10);
+setTimeout(() => process.exit(1), 8_000).unref();
+`;
+      const piBin = installNodeCommand(directory, 'pi-cancel-test', { commonjs: true, body: `#!/usr/bin/env node
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const fs = require('node:fs');
+if (require('node:path').basename(process.cwd()) === 't2') process.exit(0);
+const run = (source, detached) => spawn(process.execPath, ['-e', source],
+  { detached, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+Promise.all([once(run(${JSON.stringify(stubborn)}, false), 'message'),
+  once(run(${JSON.stringify(detached)}, true), 'message')]).then(([[sameGroup], [outsideGroup]]) => {
+  fs.writeFileSync(${JSON.stringify(ready)}, JSON.stringify({ cli: process.pid, sameGroup, outsideGroup }));
+  process.exit(0);
+});
+` });
+      const worker = new WorkerExecutor({ config: { piBin, dataDir: directory, workspace, actionMcpPath: mcpPath,
+        actionSocketPath: localSocketPath(directory) } });
+      const turns = new Map();
+      const executor = {
+        start(args) {
+          const handle = worker.start(args);
+          turns.set(args.task.id, { ...handle, authority: args.authority });
+          return handle;
+        },
+      };
+      const inbox = new MessageInbox({ db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
+      const tasks = new TaskManager({ db: store.db, config: { workspace }, executor, inbox, slots: 1, reservedSlots: 0,
+        lineFor: (row) => `line ${row.seq}` });
+      service.attachTasks(tasks, { runtime: () => 'pi', supports: (runtime) => worker.supports(runtime) });
+      const until = async (check) => {
+        while (!check()) await delay(10, undefined, { signal: t.signal });
+      };
+      const isLive = (pid) => {
+        try {
+          const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+          return !/^[ZX]/.test(stat.slice(stat.lastIndexOf(')') + 2));
+        } catch (error) {
+          if (error.code === 'ENOENT' || error.code === 'ESRCH') return false;
+          throw error;
+        }
+      };
+      let children;
+      try {
+        for (const messageId of ['om_cancelGroup12345', 'om_afterCleanup12345']) {
+          inbound({ messageId });
+          await call('task_create', { trigger_ids: [`message:${messageId}`], title: messageId });
+        }
+        await until(() => fs.existsSync(ready) && fs.statSync(ready).size > 0);
+        children = JSON.parse(fs.readFileSync(ready, 'utf8'));
+        await until(() => !isLive(children.cli));
+
+        const first = turns.get('t1');
+        const stoppedAt = performance.now();
+        assert.deepEqual((await call('task_stop', { task_id: 't1' })).data, { task_id: 't1', status: 'stopped' });
+        assert.equal(tasks.detail('t1').rounds[0].outcome, 'stopped');
+        await assert.rejects(call('task_report', { state: 'progress', summary: 'late' }, first.authority),
+          { code: 'unknown_tool' });
+        await until(() => fs.existsSync(term));
+        assert.equal(isLive(children.sameGroup), true);
+        assert.equal(tasks.get('t2').status, 'queued');
+
+        await until(() => !isLive(children.sameGroup));
+        assert.ok(performance.now() - stoppedAt >= 1_950);
+        assert.equal(isLive(children.outsideGroup), true);
+        assert.equal(tasks.get('t2').status, 'queued');
+        fs.writeFileSync(releaseOutput, '');
+        const result = await first.done;
+        assert.equal(result.error, 'stopped');
+        assert.equal(result.text, 'final output');
+        assert.ok(turns.has('t2'));
+        await turns.get('t2').done;
+      } finally {
+        tasks.shutdown();
+        inbox.stop();
+        for (const pid of [children?.sameGroup, children?.outsideGroup]) {
+          if (pid && isLive(pid)) {
+            try { process.kill(pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+          }
+        }
+      }
+    });
 
   it('task_create hands the named inputs to a worker and counts as the decision on them', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });

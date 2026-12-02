@@ -11,7 +11,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { FORK_MAX_BYTES, WorkerExecutor } from '../src/worker-executor.mjs';
 import { PI_MCP_EXTENSION } from '../src/pi-runtime.mjs';
-import { localSocketPath } from '../src/platform/index.mjs';
+import { localSocketPath, spawn as platformSpawn } from '../src/platform/index.mjs';
 import { installNodeCommand } from './fake-executable.mjs';
 
 // A CLI stand-in: records its argv, cwd and the agent env, then prints the
@@ -91,51 +91,68 @@ describe('WorkerExecutor', () => {
     assert.equal(result.transient, true);
   });
 
-  for (const { scenario, ignoreTerm, shutdownFirst } of [
+  for (const { scenario, ignoreTerm, closeOnTerm, escaped, shutdownFirst, shutdownOnly } of [
     { scenario: 'a descendant handles TERM' },
     { scenario: 'a descendant ignores TERM', ignoreTerm: true },
+    { scenario: 'a descendant closes both pipes but keeps running', ignoreTerm: true, closeOnTerm: true },
+    { scenario: 'a detached descendant still has the pipes', escaped: true },
     { scenario: 'shutdown already requested a default stop', shutdownFirst: true },
+    { scenario: 'daemon shutdown only', shutdownOnly: true },
   ]) {
-    it(`cancels a process group after the CLI exits when ${scenario}`,
+    const title = shutdownOnly ? 'leaves the exited CLI group alone during daemon shutdown'
+      : `cancels a process group after the CLI exits when ${scenario}`;
+    it(title,
       { skip: process.platform === 'win32', timeout: 8_000 }, async (t) => {
         const { dir, config, task } = setup(t);
         const termFile = path.join(dir, 'term');
+        const descendantFile = path.join(dir, 'descendant');
         const descendant = `
+const fs = require('node:fs');
+fs.writeFileSync(${JSON.stringify(descendantFile)}, String(process.pid));
 process.on('SIGTERM', () => {
-  require('node:fs').writeFileSync(${JSON.stringify(termFile)}, 'TERM');
+  fs.writeFileSync(${JSON.stringify(termFile)}, 'TERM');
+  ${closeOnTerm ? 'for (const fd of [1, 2]) fs.closeSync(fd);' : ''}
   ${ignoreTerm ? '' : 'process.exit(0);'}
 });
 process.send('ready');
-setInterval(() => {}, 60_000);
+setTimeout(() => {}, ${escaped || shutdownOnly ? 500 : 60_000});
 `;
         config.piBin = installNodeCommand(dir, 'pi-with-descendant', { commonjs: true, body: `#!/usr/bin/env node
 const child = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(descendant)}],
-  { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+  { detached: ${Boolean(escaped)}, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
 child.once('message', () => process.exit(0));
 ` });
         const exited = Promise.withResolvers();
+        const signal = process.kill.bind(process);
+        const daemonKill = t.mock.method(process, 'kill');
         let pgid;
         t.after(() => {
           if (!pgid) return;
-          try { process.kill(-pgid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+          const group = escaped && fs.existsSync(descendantFile) ? Number(fs.readFileSync(descendantFile, 'utf8')) : pgid;
+          try { signal(-group, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
         });
         const executor = new WorkerExecutor({ config, spawn: (...args) => {
           const child = spawn(...args);
           pgid = child.pid;
+          child.on('message', (message) => {
+            if (message?.code != null) exited.resolve(message);
+          });
           child.once('exit', (code, signal) => exited.resolve({ code, signal }));
           child.once('error', exited.reject);
           return child;
         } });
         const handle = executor.start({ task: task(), prompt: 'p', authority: 'x' });
         assert.deepEqual(await exited.promise, { code: 0, signal: null });
-        if (shutdownFirst) handle.stop();
+        if (shutdownFirst || shutdownOnly) handle.stop();
         const stoppedAt = performance.now();
-        handle.stop({ cancelTask: true });
+        if (!shutdownOnly) handle.stop({ cancelTask: true });
         const result = await handle.done;
-        pgid = null;
         assert.equal(result.error, 'stopped');
-        assert.equal(fs.readFileSync(termFile, 'utf8'), 'TERM');
+        if (escaped || shutdownOnly) assert.equal(fs.existsSync(termFile), false, 'the descendant did not receive TERM');
+        else assert.equal(fs.readFileSync(termFile, 'utf8'), 'TERM');
         if (ignoreTerm) assert.ok(performance.now() - stoppedAt >= 1_950, 'waited for the TERM grace period');
+        assert.deepEqual(daemonKill.mock.calls.map(({ arguments: args }) => args), [], 'the daemon never signals a numeric group ID');
+        pgid = null;
       });
   }
 
@@ -574,5 +591,29 @@ child.once('message', () => process.exit(0));
     const handle = executor.start({ task: task(), prompt: 'p', authority: 'x' });
     setTimeout(() => handle.stop(), 300);
     assert.equal((await handle.done).error, 'stopped');
+  });
+
+  it('stops an explicitly cancelled worker on Windows', { skip: process.platform !== 'win32', timeout: 8_000 }, async (t) => {
+    const { dir, config, task } = setup(t);
+    config.piBin = installNodeCommand(dir, 'cancel-pi', {
+      commonjs: true,
+      body: 'process.stdout.write("ready"); setTimeout(() => {}, 60_000);',
+    });
+    const ready = Promise.withResolvers();
+    const worker = new WorkerExecutor({ config, spawn: (command, args, options) => {
+      const child = platformSpawn(command, args, options);
+      t.after(() => {
+        if (child.exitCode === null && child.signalCode === null) child.kill();
+      });
+      child.stdout.once('data', ready.resolve);
+      child.once('error', ready.reject);
+      return child;
+    } });
+    const handle = worker.start({ task: task(), prompt: 'p', authority: 'x' });
+    await ready.promise;
+    const stoppedAt = performance.now();
+    handle.stop({ cancelTask: true });
+    assert.equal((await handle.done).error, 'stopped');
+    assert.ok(performance.now() - stoppedAt < 5_000);
   });
 });
