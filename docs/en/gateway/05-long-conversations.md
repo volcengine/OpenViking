@@ -123,8 +123,6 @@ Each reason and its fix are listed under [Long conversations hit the context lim
 
 **The client still sends the full history.** After the gateway compacts, the client keeps sending its full history, and the gateway replaces the part before the cut on every request. The client sees small usage numbers, so clients that compact by usage rarely compact on their own.
 
-**Request size is checked before compaction.** By default the gateway accepts the full client history for model requests, including requests larger than 32 MiB. It buffers each request in memory. To bound that memory use per request, set [`max_body_bytes`](13-configuration.md#gateway-fields). A reverse proxy can also set its own [request size limit](../guides/22-gateway-operations.md#reverse-proxy-and-https).
-
 **A client's own compaction keeps the session.** When the client compacts or edits its history, the gateway goes on saving to the same OpenViking session from the turn's latest user message. What was saved before stays in the session.
 
 ## Experimental: agent-managed context windows {#experimental-agent-managed-context-windows}

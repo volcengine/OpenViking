@@ -96,7 +96,7 @@ Studio 无法为你加载网关时，会用一张设置卡片代替网关标签�
 | 403 `coding_plan_disabled` | 上游被标记为 [Coding Plan 密钥](07-upstreams.md#coding-plan-keys)。改用模型 API Key，或者有意勾选**允许通过网关使用这个套餐**。 |
 | 403 `policy_unavailable` | 密钥绑定的上下文配置已不存在。用现有的上下文配置重新签发密钥。 |
 | 404 `response_unknown`、403 `response_upstream_disallowed` | 查询的 Responses 响应不是这把密钥创建的，或者创建它的上游已停用、不再绑定到这把密钥。 |
-| 413 `body_too_large` | 检查 [`max_body_bytes`](13-configuration.md#gateway-fields)。模型请求和词元计数请求仅在显式配置后受网关大小上限约束，其他转发接口默认上限为 32 MiB。反向代理也可能返回 413。 |
+| 413 `body_too_large` | 检查 [`max_body_bytes`](13-configuration.md#gateway-fields)。反向代理也可能返回 413。 |
 | 426 | 对 Responses API 发起了 WebSocket 连接。这是预期行为，Codex 会改用 HTTP。 |
 | 503 `gateway_overloaded` | 网关进程正在处理的模型请求已达 `max_inflight_requests`。请求没有发给服务商；按 `Retry-After` 稍后重试，或增加副本。见[扩展](../guides/22-gateway-operations.md#scaling)。 |
 | 503 `store_unavailable` | 网关在鉴权或路由时状态存储出错。请求没有发给服务商；按 `Retry-After` 稍后重试。见 [Redis 不可用](#redis-unavailable)。 |

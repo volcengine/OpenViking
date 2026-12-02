@@ -96,7 +96,7 @@ The gateway checks each client request before forwarding it: the gateway key, th
 | 403 `coding_plan_disabled` | The upstream is marked as a [Coding Plan key](07-upstreams.md#coding-plan-keys). Use a model API key, or deliberately check **Allow this plan through the gateway**. |
 | 403 `policy_unavailable` | The key's context profile no longer exists. Issue a new key with an existing context profile. |
 | 404 `response_unknown`, 403 `response_upstream_disallowed` | The Responses response being looked up was not created with this key, or the upstream that created it is now turned off or no longer bound to the key. |
-| 413 `body_too_large` | Check [`max_body_bytes`](13-configuration.md#gateway-fields). Model requests and token counting have a gateway limit only when a value is configured. Other proxied routes default to 32 MiB. A reverse proxy may also return its own 413. |
+| 413 `body_too_large` | Check [`max_body_bytes`](13-configuration.md#gateway-fields). A reverse proxy may also return its own 413. |
 | 426 | A WebSocket connection to the Responses API. Expected: Codex falls back to HTTP. |
 | 503 `gateway_overloaded` | The gateway process already serves `max_inflight_requests` model requests. Nothing was sent to the provider; retry after `Retry-After`, or add replicas. See [Scaling](../guides/22-gateway-operations.md#scaling). |
 | 503 `store_unavailable` | The gateway's state store failed while it authenticated or routed the request. Nothing was sent to the provider; retry after `Retry-After`. See [Redis unavailable](#redis-unavailable). |
