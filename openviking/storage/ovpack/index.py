@@ -6,8 +6,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from openviking.core.namespace import context_type_for_uri, is_session_uri
+from openviking.core.namespace import context_type_for_uri, is_session_uri, owner_fields_for_uri
+from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.identity import RequestContext
+from openviking.server.skill_history import is_skill_history_uri
 from openviking.storage.expr import Eq
 from openviking.storage.ovpack.format import (
     OVPACK_FORMAT_VERSION,
@@ -28,6 +30,7 @@ PORTABLE_VECTOR_SCALAR_FIELDS = [
     "description",
     "tags",
     "abstract",
+    "md5",
 ]
 EXPORT_VECTOR_FIELDS = [*PORTABLE_VECTOR_SCALAR_FIELDS, "vector"]
 
@@ -79,9 +82,17 @@ async def call_vector_filter(
         try:
             return await vector_store.filter(**kwargs)
         except Exception as exc:
-            logger.warning(f"Failed to export vector scalars for {uri}: {exc}")
+            logger.info(
+                "Failed to export vector scalars for %s: %s",
+                safe_uri_for_log(str(uri)),
+                type(exc).__name__,
+            )
     except Exception as exc:
-        logger.warning(f"Failed to export vector scalars for {uri}: {exc}")
+        logger.info(
+            "Failed to export vector scalars for %s: %s",
+            safe_uri_for_log(str(uri)),
+            type(exc).__name__,
+        )
     return []
 
 
@@ -110,6 +121,8 @@ async def index_records_for_uri(
     *,
     include_vectors: bool = False,
 ) -> list[dict[str, Any]]:
+    if is_skill_history_uri(uri):
+        return []
     records = await call_vector_filter(vector_store, uri, ctx, include_vectors=include_vectors)
     records_by_level = {record_level(record): record for record in records}
     texts = await directory_vector_texts(viking_fs, uri, ctx) if is_dir else {}
@@ -155,6 +168,7 @@ def append_index_records(
     rel_path: str,
     kind: str,
     records: list[dict[str, Any]],
+    user_id: str | None = None,
 ) -> None:
     for record in records:
         item = {
@@ -163,6 +177,8 @@ def append_index_records(
             "kind": kind,
             "level": int(record.get("level", 2)),
         }
+        if user_id:
+            item["user_id"] = user_id
         text = record.get("text")
         if isinstance(text, str) and text:
             item["text"] = text
@@ -193,7 +209,11 @@ async def build_manifest(
     scopes: list[str] | None = None,
     include_vectors: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[float]]:
-    manifest_entries = [{"path": "", "kind": "directory"}]
+    root_user_id = owner_fields_for_uri(root_uri).get("owner_user_id")
+    root_entry: dict[str, Any] = {"path": "", "kind": "directory"}
+    if root_user_id:
+        root_entry["user_id"] = root_user_id
+    manifest_entries = [root_entry]
     index_records: list[dict[str, Any]] = []
     dense_values: list[float] = []
 
@@ -206,19 +226,28 @@ async def build_manifest(
             ctx=ctx,
             include_vectors=include_vectors,
         )
-        append_index_records(index_records, dense_values, "", "directory", root_records)
+        append_index_records(
+            index_records,
+            dense_values,
+            "",
+            "directory",
+            root_records,
+            user_id=root_user_id,
+        )
 
     for entry in entries:
         rel_path = entry["rel_path"]
         is_dir = bool(entry.get("isDir"))
         entry_uri = join_uri(root_uri, rel_path)
-        manifest_entries.append(
-            {
-                "path": rel_path,
-                "kind": "directory" if is_dir else "file",
-                "size": entry.get("size", 0) if not is_dir else 0,
-            }
-        )
+        entry_user_id = owner_fields_for_uri(entry_uri).get("owner_user_id")
+        manifest_entry = {
+            "path": rel_path,
+            "kind": "directory" if is_dir else "file",
+            "size": entry.get("size", 0) if not is_dir else 0,
+        }
+        if entry_user_id:
+            manifest_entry["user_id"] = entry_user_id
+        manifest_entries.append(manifest_entry)
         if is_session_uri(entry_uri):
             continue
         records = await index_records_for_uri(
@@ -235,6 +264,7 @@ async def build_manifest(
             rel_path,
             "directory" if is_dir else "file",
             records,
+            user_id=entry_user_id,
         )
 
     root = {
@@ -250,6 +280,8 @@ async def build_manifest(
     }
     if package_type:
         root["package_type"] = package_type
+    if root_user_id:
+        root["user_id"] = root_user_id
     if scopes is not None:
         manifest["scopes"] = scopes
     return manifest, index_records, dense_values

@@ -5,16 +5,11 @@
 
 import pytest
 
-from openviking.core.peer_id import normalize_peer_id
 from openviking.core.retrieval_targets import default_target_directories, resolve_retrieval_targets
 from openviking.server.identity import RequestContext, Role
 from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.retrieve import ContextType
 from openviking_cli.session.user_id import UserIdentifier
-
-
-def test_normalize_peer_id_accepts_peer_id():
-    assert normalize_peer_id("web-visitor-alice") == "web-visitor-alice"
 
 
 def _ctx(
@@ -66,7 +61,7 @@ def test_actor_search_keeps_explicit_resource_target():
 
 
 def test_actor_search_user_root_keeps_user_content_and_filters_peer_collection():
-    targets = _target_dirs("viking://user", actor_peer_id="web-visitor-alice")
+    targets = _target_dirs("viking://user/support_bot", actor_peer_id="web-visitor-alice")
 
     assert targets == [
         "viking://user/support_bot/memories",
@@ -84,6 +79,20 @@ def test_actor_default_memory_targets_actor_peer_memory():
         "viking://user/support_bot/memories",
         "viking://user/support_bot/peers/web-visitor-alice/memories",
     ]
+
+
+def test_encoded_actor_cannot_read_colliding_ascii_peer():
+    encoded_peer = "ext-5byg5LiJIEFsaWNl"
+
+    assert default_target_directories(_ctx(encoded_peer), context_type=ContextType.MEMORY) == [
+        "viking://user/support_bot/memories",
+        f"viking://user/support_bot/peers/{encoded_peer}/memories",
+    ]
+    with pytest.raises(PermissionDeniedError, match="another peer"):
+        _target_dirs(
+            "viking://user/support_bot/peers/Alice/memories",
+            actor_peer_id=encoded_peer,
+        )
 
 
 def test_actor_skill_defaults_include_user_and_shared_agent_skills():
@@ -106,7 +115,7 @@ def test_actor_default_resource_targets_global_and_actor_peer_resources():
 
 
 def test_explicit_user_memory_target_stays_self_memory_only():
-    targets = _target_dirs("viking://user/memories")
+    targets = _target_dirs("viking://user/support_bot/memories")
 
     assert targets == ["viking://user/support_bot/memories"]
 
@@ -126,16 +135,10 @@ def test_owner_explicit_peer_memory_target_allows_any_peer():
     assert targets == ["viking://user/support_bot/peers/web-visitor-bob/memories"]
 
 
-def test_actor_explicit_own_peer_memory_target_is_allowed():
-    targets = _target_dirs(
-        "viking://user/support_bot/peers/web-visitor-alice/memories",
-        actor_peer_id="web-visitor-alice",
-    )
-
-    assert targets == ["viking://user/support_bot/peers/web-visitor-alice/memories"]
-
-
 def test_actor_explicit_other_peer_memory_target_is_denied():
+    own_target = "viking://user/support_bot/peers/web-visitor-alice/memories"
+    assert _target_dirs(own_target, actor_peer_id="web-visitor-alice") == [own_target]
+
     with pytest.raises(PermissionDeniedError, match="another peer"):
         _target_dirs(
             "viking://user/support_bot/peers/web-visitor-bob/memories",

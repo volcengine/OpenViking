@@ -24,9 +24,7 @@ class UserIdentifier(object):
 
         verr = self._validate_error()
         if verr:
-            logger.error(
-                f"Invalid user identifier: {verr}. account_id={self._account_id} user_id={self._user_id}"
-            )
+            logger.info("user identifier rejected error_code=INVALID_ARGUMENT")
             raise ValueError(verr)
 
     @classmethod
@@ -54,9 +52,6 @@ class UserIdentifier(object):
     def user_space_name(self) -> str:
         """User-level space name."""
         return self._user_id
-
-    def memory_space_uri(self) -> str:
-        return f"viking://user/{self.user_space_name()}/memories"
 
     def to_dict(self):
         return {

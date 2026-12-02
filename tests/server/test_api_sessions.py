@@ -9,17 +9,21 @@ from unittest.mock import patch
 
 import httpx
 import pytest
-from fastapi import FastAPI
-from starlette.requests import Request
 
 from openviking.message import ImagePart, Message, TextPart
 from openviking.server.app import create_app
-from openviking.server.config import ServerConfig, ToolOutputExternalizationConfig
+from openviking.server.config import (
+    ServerConfig,
+    ToolOutputExternalizationConfig,
+)
 from openviking.server.dependencies import set_service
 from openviking.server.identity import RequestContext, Role
 from openviking.server.routers import sessions as sessions_router
+from openviking.session.auto_commit_policy import MAX_PENDING_TOKEN_THRESHOLD, AutoCommitPolicy
+from openviking.session.session import Session
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config import OPENVIKING_CONFIG_ENV
+from openviking_cli.utils.config.memory_config import SessionAutoCommitConfig
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfigSingleton
 from tests.utils.mock_agfs import MockLocalAGFS
 
@@ -51,11 +55,14 @@ def _configure_test_env(monkeypatch, tmp_path):
     config_path.write_text(
         json.dumps(
             {
+                # Session endpoint tests use an AGFS mock without leader leases.
+                "enable_watch_scheduler": False,
                 "storage": {
                     "workspace": str(tmp_path / "workspace"),
                     "agfs": {"backend": "local"},
                     "vectordb": {"backend": "local"},
                 },
+                "vlm": {"provider": "openai", "model": "test-vlm", "api_key": "unused"},
                 "embedding": {
                     "dense": {
                         "provider": "openai",
@@ -93,92 +100,143 @@ async def _wait_for_task(client: httpx.AsyncClient, task_id: str, timeout: float
 
 
 async def _archive_marker_exists(session, archive_uri: str, name: str) -> bool:
-    try:
-        await session._viking_fs.read_file(f"{archive_uri}/{name}", ctx=session.ctx)
-        return True
-    except Exception:
-        return False
+    return await session._viking_fs.exists(f"{archive_uri}/{name}", ctx=session.ctx)
 
 
-def _session_route_request(
-    *,
-    auth_mode: str = "api_key",
-    api_key_manager=None,
-) -> Request:
-    app = FastAPI()
-    app.state.config = ServerConfig(auth_mode=auth_mode)
-    app.state.api_key_manager = api_key_manager
-    scope = {
-        "type": "http",
-        "path": "/api/v1/sessions/test-session/messages",
-        "headers": [],
-        "app": app,
-    }
-    return Request(scope)
-
-
-async def _call_add_message_route(
-    service,
-    monkeypatch,
-    *,
-    ctx: RequestContext,
-    payload: dict,
-    session_id: str = "test-session",
-):
-    monkeypatch.setattr(sessions_router, "get_service", lambda: service)
-    return await sessions_router.add_message(
-        request=sessions_router.AddMessageRequest.model_validate(payload),
-        session_id=session_id,
-        _ctx=ctx,
-    )
-
-
-async def test_create_session(client: httpx.AsyncClient):
-    resp = await client.post("/api/v1/sessions", json={})
+async def test_create_session(client: httpx.AsyncClient, service):
+    headers = {"X-OpenViking-Account": "session-only", "X-OpenViking-User": "alice"}
+    ctx = RequestContext(user=UserIdentifier("session-only", "alice"), role=Role.ROOT)
+    resp = await client.post("/api/v1/sessions", json={}, headers=headers)
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "ok"
     assert "session_id" in body["result"]
+    assert {
+        entry["name"] for entry in await service.viking_fs.ls("viking://user/alice", ctx=ctx)
+    } == {"sessions"}
+    session_id = body["result"]["session_id"]
+    assert (
+        await service.viking_fs.read_file(
+            f"viking://user/alice/sessions/{session_id}/messages.jsonl", ctx=ctx
+        )
+        == ""
+    )
+    retrieved = await client.get(f"/api/v1/sessions/{session_id}", headers=headers)
+    assert retrieved.status_code == 200
+    assert retrieved.json()["result"]["session_id"] == session_id
+    expected_uri = f"viking://user/alice/sessions/{session_id}"
+    assert retrieved.json()["result"]["uri"] == body["result"]["uri"] == expected_uri
+    listed = await client.get("/api/v1/sessions", headers=headers)
+    assert listed.status_code == 200, listed.text
+    assert [(item["session_id"], item["uri"]) for item in listed.json()["result"]] == [
+        (session_id, expected_uri)
+    ]
 
 
-async def test_list_sessions(client: httpx.AsyncClient):
-    # Create a session first
-    await client.post("/api/v1/sessions", json={})
-    resp = await client.get("/api/v1/sessions")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["status"] == "ok"
-    assert isinstance(body["result"], list)
+@pytest.mark.parametrize("artifact", ["empty", "recall_ledger", "meta"])
+async def test_add_message_repairs_session_directory_without_live_messages(
+    client: httpx.AsyncClient,
+    service,
+    artifact: str,
+):
+    session_id = f"{artifact}-only-session"
+    ctx = RequestContext(user=DEFAULT_USER, role=Role.ROOT)
+    ledger_uri = f"viking://user/default/sessions/{session_id}/.recall_log.json"
+    meta_uri = f"viking://user/default/sessions/{session_id}/.meta.json"
+    await service.viking_fs.mkdir(
+        f"viking://user/default/sessions/{session_id}",
+        exist_ok=True,
+        ctx=ctx,
+    )
+    if artifact == "recall_ledger":
+        await service.viking_fs.write_file(
+            uri=ledger_uri,
+            content=json.dumps({"version": 1, "updated_turn": 0, "entries": {}}),
+            ctx=ctx,
+        )
+    elif artifact == "meta":
+        meta = service.sessions.session(ctx, session_id).meta.to_dict()
+        meta["last_commit_at"] = "preserve-existing-meta"
+        await service.viking_fs.write_file(
+            uri=meta_uri,
+            content=json.dumps(meta),
+            ctx=ctx,
+        )
 
-
-async def test_get_session(client: httpx.AsyncClient):
-    create_resp = await client.post("/api/v1/sessions", json={})
-    session_id = create_resp.json()["result"]["session_id"]
-    session_uri = create_resp.json()["result"]["uri"]
-
-    resp = await client.get(f"/api/v1/sessions/{session_id}")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["status"] == "ok"
-    assert body["result"]["session_id"] == session_id
-    assert body["result"]["uri"] == session_uri
-
-
-async def test_legacy_session_uri_alias_reads_current_user_session(client: httpx.AsyncClient):
-    session_id = "legacy-alias-read"
-    await client.post("/api/v1/sessions", json={"session_id": session_id})
-    await client.post(
+    resp = await client.post(
         f"/api/v1/sessions/{session_id}/messages",
-        json=_message_request("user", content="legacy alias message"),
-    )
-
-    resp = await client.get(
-        "/api/v1/content/read",
-        params={"uri": f"viking://session/{session_id}/messages.jsonl"},
+        json=_message_request("user", content="first captured message"),
     )
 
     assert resp.status_code == 200
-    assert "legacy alias message" in resp.json()["result"]
+    assert resp.json()["result"]["message_count"] == 1
+    messages = await service.viking_fs.read_file(
+        f"viking://user/default/sessions/{session_id}/messages.jsonl",
+        ctx=ctx,
+    )
+    assert "first captured message" in messages
+    assert await service.viking_fs.exists(ledger_uri, ctx=ctx) is (artifact == "recall_ledger")
+    persisted_meta = json.loads(await service.viking_fs.read_file(meta_uri, ctx=ctx))
+    if artifact == "meta":
+        assert persisted_meta["last_commit_at"] == "preserve-existing-meta"
+
+
+async def test_partial_session_remains_visible_and_deletable(
+    client: httpx.AsyncClient,
+    service,
+):
+    session_id = "partial-session-lifecycle"
+    ctx = RequestContext(user=DEFAULT_USER, role=Role.ROOT)
+    session_uri = f"viking://user/default/sessions/{session_id}"
+    await service.viking_fs.mkdir(session_uri, exist_ok=True, ctx=ctx)
+
+    get_resp = await client.get(f"/api/v1/sessions/{session_id}")
+    assert get_resp.status_code == 200
+    assert get_resp.json()["result"]["message_count"] == 0
+
+    duplicate = await client.post("/api/v1/sessions", json={"session_id": session_id})
+    assert duplicate.status_code == 409
+
+    delete_resp = await client.delete(f"/api/v1/sessions/{session_id}")
+    assert delete_resp.status_code == 200
+    assert not await service.viking_fs.exists(session_uri, ctx=ctx)
+
+
+async def test_add_message_recovers_after_interrupted_session_initialization(
+    client: httpx.AsyncClient,
+    service,
+    monkeypatch,
+):
+    session_id = "interrupted-initialization"
+    ctx = RequestContext(user=DEFAULT_USER, role=Role.ROOT)
+    session_uri = f"viking://user/default/sessions/{session_id}"
+    original_write_file = service.viking_fs.write_file
+    failed_once = False
+
+    async def fail_first_message_file(uri, content, **kwargs):
+        nonlocal failed_once
+        if uri == f"{session_uri}/messages.jsonl" and not failed_once:
+            failed_once = True
+            raise OSError("simulated initialization interruption")
+        return await original_write_file(uri, content, **kwargs)
+
+    monkeypatch.setattr(service.viking_fs, "write_file", fail_first_message_file)
+    first = await client.post(
+        f"/api/v1/sessions/{session_id}/messages",
+        json=_message_request("user", content="first attempt"),
+    )
+    assert first.status_code == 500
+    assert await service.viking_fs.exists(session_uri, ctx=ctx)
+    assert not await service.viking_fs.exists(f"{session_uri}/messages.jsonl", ctx=ctx)
+
+    second = await client.post(
+        f"/api/v1/sessions/{session_id}/messages",
+        json=_message_request("user", content="second attempt"),
+    )
+    assert second.status_code == 200
+    assert second.json()["result"]["message_count"] == 1
+    messages = await service.viking_fs.read_file(f"{session_uri}/messages.jsonl", ctx=ctx)
+    assert "second attempt" in messages
 
 
 async def test_get_session_context(client: httpx.AsyncClient):
@@ -209,7 +267,7 @@ async def test_get_session_context_rejects_negative_token_budget(client: httpx.A
     assert body["error"]["details"] == {"field": "token_budget", "value": -1}
 
 
-async def test_tool_result_externalization_read_and_search(client: httpx.AsyncClient):
+async def test_tool_result_externalization_read_and_search(client: httpx.AsyncClient, service):
     session_id = "tool-result-api-session"
     raw = "alpha\n" + ("needle-" * 4000) + "\nomega"
 
@@ -240,6 +298,9 @@ async def test_tool_result_externalization_read_and_search(client: httpx.AsyncCl
     assert raw not in part["tool_output"]
     assert "kind: text" in part["tool_output"]
     assert "openviking_tool_result_search" in part["tool_output"]
+
+    ctx = RequestContext(user=DEFAULT_USER, role=Role.ROOT)
+    await service.viking_fs.write_file(f"{session_uri}/messages.jsonl", "invalid JSONL", ctx=ctx)
 
     tool_result_id = part["tool_output_ref"].rsplit("/", 1)[-1]
     read_resp = await client.get(
@@ -272,6 +333,8 @@ async def test_tool_result_externalization_read_and_search(client: httpx.AsyncCl
 
 
 async def test_tool_result_externalization_respects_server_config_disabled(service):
+    from openviking.server.auth.plugins import DevAuthPlugin
+
     app = create_app(
         config=ServerConfig(
             tool_output_externalization=ToolOutputExternalizationConfig(enabled=False)
@@ -279,6 +342,9 @@ async def test_tool_result_externalization_respects_server_config_disabled(servi
         service=service,
     )
     set_service(service)
+    # ASGITransport does not run the application lifespan that normally
+    # initializes the configured auth plugin.
+    app.state.auth_plugin = DevAuthPlugin()
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
@@ -316,16 +382,25 @@ async def test_get_session_context_includes_incomplete_archive_messages(
     create_resp = await client.post("/api/v1/sessions", json={})
     session_id = create_resp.json()["result"]["session_id"]
 
-    await client.post(
-        f"/api/v1/sessions/{session_id}/messages",
-        json=_message_request("user", content="Archived seed"),
-    )
-    commit_resp = await client.post(f"/api/v1/sessions/{session_id}/commit")
-    assert commit_resp.status_code == 200
-
-    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
+    ctx = RequestContext(user=DEFAULT_USER, role=Role.ROOT)
     session = service.sessions.session(ctx, session_id)
-    await session.load()
+    archived = Message(
+        id="archived-user",
+        role="user",
+        parts=[TextPart("Archived seed")],
+        peer_id=DEFAULT_USER.user_id,
+    )
+    archive_uri = f"{session.uri}/history/archive_001"
+    await session._viking_fs.write_file(
+        uri=f"{archive_uri}/messages.jsonl",
+        content=archived.to_jsonl() + "\n",
+        ctx=ctx,
+    )
+    await session._viking_fs.write_file(
+        uri=f"{archive_uri}/.done",
+        content=json.dumps({"enable_working_memory": False}),
+        ctx=ctx,
+    )
     pending_messages = [
         Message(
             id="pending-user",
@@ -361,9 +436,17 @@ async def test_get_session_context_includes_incomplete_archive_messages(
     ]
 
 
-async def test_get_session_context_skips_failed_archive_messages(
+async def test_get_session_context_stops_at_newest_failed_archive(
     client: httpx.AsyncClient, service
 ):
+    """The read path stops at the newest terminal archive.
+
+    Archive history grows without bound, so ``get_session_context`` no longer
+    walks it. A newest ``.failed.json`` therefore contributes no overview and no
+    replayed raw messages; the raw file stays durable and Phase 2 roll-forward
+    still absorbs it. This is a deliberate deviation from the RFC #3330
+    ``logical live`` formula.
+    """
     create_resp = await client.post("/api/v1/sessions", json={})
     session_id = create_resp.json()["result"]["session_id"]
 
@@ -408,58 +491,416 @@ async def test_get_session_context_skips_failed_archive_messages(
     assert [m["parts"][0]["text"] for m in body["result"]["messages"]] == [
         "Current live message",
     ]
+    assert body["result"]["stats"]["failedArchives"] == 1
+
+    # The failed archive's raw messages are still durable on disk.
+    raw = await session._archives.read_messages(failed_archive_uri)
+    assert [message.content for message in raw] == ["Failed archive message"]
 
 
-async def test_add_message(client: httpx.AsyncClient):
+async def test_direct_session_add_message_records_last_message_at(service):
+    session = await service.sessions.get(
+        "direct-last-message-at-session",
+        RequestContext(user=DEFAULT_USER, role=Role.ROOT),
+        auto_create=True,
+    )
+    assert session.meta.last_message_at == ""
+
+    session.add_message("user", [TextPart("Hello, world!")])
+
+    assert session.meta.last_message_at
+
+
+async def test_session_initialization_preserves_concurrent_message(
+    client: httpx.AsyncClient,
+    service,
+    monkeypatch,
+):
+    session_id = "concurrent-initialization"
+    ctx = RequestContext(user=DEFAULT_USER, role=Role(Role.ROOT))
+    session_uri = f"viking://user/default/sessions/{session_id}"
+    initial_meta_ready = asyncio.Event()
+    finish_initialization = asyncio.Event()
+    append_started = asyncio.Event()
+    original_write = service.viking_fs.write_file
+    original_append = Session._append_messages_authoritatively
+
+    async def pause_initial_meta(uri, content, **kwargs):
+        if uri == f"{session_uri}/.meta.json" and not json.loads(content)["message_count"]:
+            initial_meta_ready.set()
+            await finish_initialization.wait()
+        return await original_write(uri, content, **kwargs)
+
+    async def append(self, messages):
+        if self.session_id == session_id:
+            append_started.set()
+        return await original_append(self, messages)
+
+    monkeypatch.setattr(service.viking_fs, "write_file", pause_initial_meta)
+    monkeypatch.setattr(Session, "_append_messages_authoritatively", append)
+    create_task = asyncio.create_task(
+        client.post("/api/v1/sessions", json={"session_id": session_id})
+    )
+    message_task = None
+    try:
+        await asyncio.wait_for(initial_meta_ready.wait(), timeout=5)
+        message_task = asyncio.create_task(
+            client.post(
+                f"/api/v1/sessions/{session_id}/messages",
+                json={"role": "user", "content": "message during initialization"},
+            )
+        )
+        await asyncio.wait_for(append_started.wait(), timeout=5)
+        # Without the session lock the append finishes before the initial meta
+        # overwrites it. With the lock it waits for initialization to finish.
+        await asyncio.wait({message_task}, timeout=1)
+    finally:
+        finish_initialization.set()
+        tasks = [task for task in (create_task, message_task) if task is not None]
+        responses = await asyncio.wait_for(asyncio.gather(*tasks), timeout=5)
+
+    assert all(response.status_code == 200 for response in responses)
+    meta = json.loads(await service.viking_fs.read_file(f"{session_uri}/.meta.json", ctx=ctx))
+    messages = await service.viking_fs.read_file(f"{session_uri}/messages.jsonl", ctx=ctx)
+    assert [json.loads(line)["parts"][0]["text"] for line in messages.splitlines()] == [
+        "message during initialization"
+    ]
+    assert meta["message_count"] == 1
+    assert meta["pending_tokens"] > 0
+    assert meta["last_message_at"]
+
+
+async def test_concurrent_create_with_explicit_id_has_single_winner(
+    client: httpx.AsyncClient,
+    monkeypatch,
+):
+    session_id = "concurrent-explicit-create"
+    request_count = 8
+    ready_count = 0
+    ready_lock = asyncio.Lock()
+    all_ready = asyncio.Event()
+    original_ensure_exists = Session.ensure_exists
+
+    async def synchronize_before_create(session):
+        nonlocal ready_count
+        if session.session_id == session_id:
+            async with ready_lock:
+                ready_count += 1
+                if ready_count == request_count:
+                    all_ready.set()
+            await asyncio.wait_for(all_ready.wait(), timeout=5)
+        return await original_ensure_exists(session)
+
+    monkeypatch.setattr(Session, "ensure_exists", synchronize_before_create)
+    requests = [
+        {
+            "session_id": session_id,
+            "auto_commit_policy": {"message_count_threshold": threshold},
+        }
+        for threshold in range(10, 10 + request_count)
+    ]
+
+    responses = await asyncio.wait_for(
+        asyncio.gather(*(client.post("/api/v1/sessions", json=request) for request in requests)),
+        timeout=10,
+    )
+
+    winners = [response for response in responses if response.status_code == 200]
+    conflicts = [response for response in responses if response.status_code == 409]
+    assert len(winners) == 1
+    assert len(conflicts) == request_count - 1
+    assert all(response.json()["error"]["code"] == "ALREADY_EXISTS" for response in conflicts)
+
+    persisted = await client.get(f"/api/v1/sessions/{session_id}")
+    assert persisted.status_code == 200
+    assert (
+        persisted.json()["result"]["auto_commit_policy"]
+        == winners[0].json()["result"]["auto_commit_policy"]
+    )
+
+
+async def test_add_message_ignores_extra_metadata_fields(client: httpx.AsyncClient):
     create_resp = await client.post("/api/v1/sessions", json={})
     session_id = create_resp.json()["result"]["session_id"]
 
     resp = await client.post(
+        f"/api/v1/sessions/{session_id}/messages",
+        json={
+            "role": "user",
+            "content": "Hello, world!",
+            "metadata": {"source": "test"},
+            "auto_commit_policy": {"pending_token_threshold": 123},
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["result"]["message_count"] == 1
+    session = await client.get(f"/api/v1/sessions/{session_id}")
+    assert session.json()["result"]["auto_commit_policy"] is None
+    context = await client.get(f"/api/v1/sessions/{session_id}/context")
+    [message] = context.json()["result"]["messages"]
+    assert message["parts"] == [{"type": "text", "text": "Hello, world!"}]
+    assert "metadata" not in message
+
+
+async def test_create_session_defaults_auto_commit_policy_to_disabled(
+    client: httpx.AsyncClient,
+):
+    resp = await client.post("/api/v1/sessions", json={})
+    assert resp.status_code == 200
+    assert resp.json()["result"]["auto_commit_policy"] is None
+
+
+async def test_create_session_uses_default_policy_when_server_default_enabled(
+    client: httpx.AsyncClient,
+    service,
+):
+    service.sessions.set_session_auto_commit_config(SessionAutoCommitConfig(enabled=True))
+
+    resp = await client.post("/api/v1/sessions", json={})
+    assert resp.status_code == 200
+    assert resp.json()["result"]["auto_commit_policy"] == AutoCommitPolicy.default().to_dict()
+
+
+async def test_create_session_can_disable_server_default_auto_commit(
+    client: httpx.AsyncClient,
+    service,
+):
+    service.sessions.set_session_auto_commit_config(SessionAutoCommitConfig(enabled=True))
+
+    resp = await client.post(
+        "/api/v1/sessions",
+        json={"auto_commit_policy": None},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["result"]["auto_commit_policy"] is None
+
+
+async def test_auto_commit_policy_rejects_null_fields(client: httpx.AsyncClient):
+    resp = await client.post(
+        "/api/v1/sessions",
+        json={"auto_commit_policy": {"message_count_threshold": None}},
+    )
+
+    assert resp.status_code == 400
+    assert "auto_commit_policy=null" in resp.json()["error"]["message"]
+
+
+async def test_auto_created_session_uses_default_policy_when_server_default_enabled(
+    client: httpx.AsyncClient,
+    service,
+):
+    service.sessions.set_session_auto_commit_config(SessionAutoCommitConfig(enabled=True))
+    session_id = "auto-created-default-policy"
+
+    add_resp = await client.post(
+        f"/api/v1/sessions/{session_id}/messages",
+        json={"role": "user", "content": "create this session by writing first"},
+    )
+    assert add_resp.status_code == 200
+
+    session_resp = await client.get(f"/api/v1/sessions/{session_id}")
+    assert session_resp.status_code == 200
+    assert (
+        session_resp.json()["result"]["auto_commit_policy"] == AutoCommitPolicy.default().to_dict()
+    )
+
+
+async def test_create_session_applies_config_and_fills_defaults(client: httpx.AsyncClient):
+    resp = await client.post(
+        "/api/v1/sessions",
+        json={
+            "auto_commit_policy": {
+                "pending_token_threshold": 8000,
+                "keep_recent_count": 10,
+            }
+        },
+    )
+    assert resp.status_code == 200
+    result = resp.json()["result"]
+    expected_policy = AutoCommitPolicy.default().to_dict()
+    expected_policy.update({"pending_token_threshold": 8000, "keep_recent_count": 10})
+    assert result["auto_commit_policy"] == expected_policy
+
+    session_resp = await client.get(f"/api/v1/sessions/{result['session_id']}")
+    session_result = session_resp.json()["result"]
+    assert session_result["auto_commit_policy"]["pending_token_threshold"] == 8000
+    assert session_result["auto_commit_policy"]["keep_recent_count"] == 10
+
+
+async def test_create_session_clamps_config_above_bounds(client: httpx.AsyncClient):
+    resp = await client.post(
+        "/api/v1/sessions",
+        json={"auto_commit_policy": {"pending_token_threshold": 10_000_000}},
+    )
+    assert resp.status_code == 200
+    policy = resp.json()["result"]["auto_commit_policy"]
+    assert policy["pending_token_threshold"] == MAX_PENDING_TOKEN_THRESHOLD
+
+
+async def test_session_idle_policy_validates_writes_and_preserves_stored_values(
+    client: httpx.AsyncClient, service
+):
+    rejected = await client.post(
+        "/api/v1/sessions",
+        json={"auto_commit_policy": {"idle_timeout_seconds": 299}},
+    )
+    assert rejected.status_code == 400
+    assert "must be 0 or at least 300" in rejected.json()["error"]["message"]
+
+    create_resp = await client.post("/api/v1/sessions", json={})
+    session_id = create_resp.json()["result"]["session_id"]
+
+    resp = await client.get(f"/api/v1/sessions/{session_id}")
+    assert resp.status_code == 200
+    assert resp.json()["result"]["auto_commit_policy"] is None
+
+    # Emulate a stored policy from before the HTTP write-time minimum existed.
+    ctx = RequestContext(user=DEFAULT_USER, role=Role.ROOT)
+    session = await service.sessions.get(session_id, ctx)
+    await session.update_config(
+        auto_commit_policy={"idle_timeout_seconds": 60},
+        update_auto_commit_policy=True,
+    )
+    config_url = f"/api/v1/sessions/{session_id}/config"
+    updated = await client.patch(
+        config_url, json={"auto_commit_policy": {"message_count_threshold": 25}}
+    )
+    assert updated.status_code == 200
+    policy = updated.json()["result"]["auto_commit_policy"]
+    assert policy["idle_timeout_seconds"] == 60
+    assert policy["message_count_threshold"] == 25
+
+    rejected = await client.patch(
+        config_url, json={"auto_commit_policy": {"idle_timeout_seconds": 299}}
+    )
+    assert rejected.status_code == 400
+    persisted = await client.get(f"/api/v1/sessions/{session_id}")
+    assert persisted.json()["result"]["auto_commit_policy"] == policy
+
+    updated = await client.patch(
+        config_url, json={"auto_commit_policy": {"idle_timeout_seconds": 300}}
+    )
+    assert updated.status_code == 200
+    assert updated.json()["result"]["auto_commit_policy"]["idle_timeout_seconds"] == 300
+    disabled = await client.patch(
+        config_url, json={"auto_commit_policy": {"idle_timeout_seconds": 0}}
+    )
+    assert disabled.status_code == 200
+    assert disabled.json()["result"]["auto_commit_policy"]["idle_timeout_seconds"] == 0
+
+
+async def test_patch_session_config_is_not_supported(client: httpx.AsyncClient):
+    create_resp = await client.post(
+        "/api/v1/sessions",
+        json={
+            "auto_commit_policy": {
+                "pending_token_threshold": 8000,
+                "message_count_threshold": 40,
+                "keep_recent_count": 10,
+            }
+        },
+    )
+    session_id = create_resp.json()["result"]["session_id"]
+
+    patch_resp = await client.patch(
+        f"/api/v1/sessions/{session_id}",
+        json={"auto_commit_policy": {"message_count_threshold": 25}},
+    )
+    assert patch_resp.status_code == 405
+
+    session_resp = await client.get(f"/api/v1/sessions/{session_id}")
+    session_config = session_resp.json()["result"]["auto_commit_policy"]
+    assert session_config["message_count_threshold"] == 40
+    assert session_config["pending_token_threshold"] == 8000
+
+
+async def test_session_load_recovers_message_count_from_live_messages(service):
+    ctx = RequestContext(user=UserIdentifier("acct_a", "user_b"), role=Role.ADMIN)
+    await service.initialize_account_directories(ctx)
+    await service.initialize_user_directories(ctx)
+
+    session = await service.sessions.create(ctx)
+    session.add_message("user", [TextPart("我爱吃西瓜")])
+
+    session = await service.sessions.get(session.session_id, ctx, auto_create=False)
+    session.meta.message_count = 0
+    session.meta.pending_tokens = 0
+    await session._save_meta()
+
+    reloaded = service.sessions.session(ctx, session.session_id)
+    await reloaded.load()
+
+    assert len(reloaded.messages) == 1
+    assert reloaded.meta.message_count == 1
+
+
+async def test_write_responses_return_pending_tokens_for_commit_policy(
+    client: httpx.AsyncClient,
+    service,
+    monkeypatch,
+):
+    """A commit policy must be able to decide from the write response alone.
+
+    Exercises the real REST endpoints rather than a test double, so the
+    ``pending_tokens`` contract is verified where LangChain actually reads it.
+    """
+    create_resp = await client.post("/api/v1/sessions", json={})
+    session_id = create_resp.json()["result"]["session_id"]
+
+    session_uri = create_resp.json()["result"]["uri"]
+    reads = []
+    original_read = service.viking_fs._async_agfs.read
+
+    async def read(path, *args, **kwargs):
+        reads.append(path.rsplit("/", 1)[-1])
+        return await original_read(path, *args, **kwargs)
+
+    monkeypatch.setattr(service.viking_fs._async_agfs, "read", read)
+
+    add_resp = await client.post(
         f"/api/v1/sessions/{session_id}/messages",
         json=_message_request("user", content="Hello, world!"),
     )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["status"] == "ok"
-    assert body["result"]["message_count"] == 1
+    assert add_resp.status_code == 200
+    after_add = add_resp.json()["result"]["pending_tokens"]
+    assert after_add > 0
+    assert reads.count("messages.jsonl") == reads.count(".meta.json") == 1
 
+    ctx = RequestContext(user=DEFAULT_USER, role=Role.ROOT)
+    meta = json.loads(await service.viking_fs.read_file(f"{session_uri}/.meta.json", ctx=ctx))
+    meta["pending_tokens"] = 0
+    await service.viking_fs.write_file(f"{session_uri}/.meta.json", json.dumps(meta), ctx=ctx)
+    reads.clear()
 
-async def test_add_message_accepts_image_part(client: httpx.AsyncClient, service):
-    create_resp = await client.post("/api/v1/sessions", json={})
-    session_id = create_resp.json()["result"]["session_id"]
-
-    resp = await client.post(
-        f"/api/v1/sessions/{session_id}/messages",
-        json=_message_request(
-            "user",
-            parts=[
-                {
-                    "type": "image_url",
-                    "image_url": {
-                        "url": "https://example.com/image.png",
-                        "detail": "auto",
-                    },
-                }
-            ],
-        ),
-    )
-
-    assert resp.status_code == 200
-    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
-    session = service.sessions.session(ctx, session_id)
-    await session.load()
-    assert isinstance(session.messages[0].parts[0], ImagePart)
-    assert session.messages[0].parts[0].url == "https://example.com/image.png"
-    assert session.messages[0].parts[0].detail == "auto"
-
-    context_resp = await client.get(f"/api/v1/sessions/{session_id}/context")
-    assert context_resp.status_code == 200
-    assert context_resp.json()["result"]["messages"][0]["parts"][0] == {
-        "type": "image_url",
-        "image_url": {
-            "url": "https://example.com/image.png",
-            "detail": "auto",
+    batch_resp = await client.post(
+        f"/api/v1/sessions/{session_id}/messages/batch",
+        json={
+            "messages": [
+                _message_request("assistant", content="First reply"),
+                _message_request("user", content="Follow-up question"),
+            ]
         },
+    )
+    assert batch_resp.status_code == 200
+    after_batch = batch_resp.json()["result"]["pending_tokens"]
+    assert after_batch > after_add
+    assert reads.count("messages.jsonl") == reads.count(".meta.json") == 1
+
+    # The write-returned value must match what get_session would have reported,
+    # which is exactly the extra round trip this field removes.
+    get_resp = await client.get(f"/api/v1/sessions/{session_id}")
+    assert get_resp.json()["result"]["pending_tokens"] == after_batch
+
+    empty_resp = await client.post(
+        f"/api/v1/sessions/{session_id}/messages/batch", json={"messages": []}
+    )
+    assert empty_resp.status_code == 200
+    assert empty_resp.json()["result"] == {
+        "session_id": session_id,
+        "message_count": 3,
+        "pending_tokens": after_batch,
+        "added": 0,
     }
 
 
@@ -508,7 +949,7 @@ async def test_add_message_accepts_mixed_parts(client: httpx.AsyncClient, servic
                 {"type": "text", "text": "Look at this"},
                 {
                     "type": "image_url",
-                    "image_url": {"url": "https://example.com/image.png"},
+                    "image_url": {"url": "https://example.com/image.png", "detail": "auto"},
                 },
             ],
         ),
@@ -522,6 +963,16 @@ async def test_add_message_accepts_mixed_parts(client: httpx.AsyncClient, servic
     assert session.messages[0].parts[0].text == "Look at this"
     assert isinstance(session.messages[0].parts[1], ImagePart)
     assert session.messages[0].parts[1].url == "https://example.com/image.png"
+    assert session.messages[0].parts[1].detail == "auto"
+    context = await client.get(f"/api/v1/sessions/{session_id}/context")
+    assert context.status_code == 200, context.text
+    assert context.json()["result"]["messages"][0]["parts"] == [
+        {"type": "text", "text": "Look at this"},
+        {
+            "type": "image_url",
+            "image_url": {"url": "https://example.com/image.png", "detail": "auto"},
+        },
+    ]
 
 
 async def test_add_message_rejects_image_part_without_url(client: httpx.AsyncClient):
@@ -618,88 +1069,101 @@ async def test_add_message_splits_tool_result_aggregate(client: httpx.AsyncClien
     body = resp.json()
     assert body["status"] == "ok"
     assert body["result"]["message_count"] == 2
+    context = await client.get(f"/api/v1/sessions/{session_id}/context")
+    assert context.status_code == 200, context.text
+    assert [
+        [part["tool_id"] for part in message["parts"]]
+        for message in context.json()["result"]["messages"]
+    ] == [["call_a"], ["call_b"]]
 
 
-async def test_add_message_request_persists_peer_id(service, monkeypatch):
+async def test_add_message_request_persists_peer_id(app, client, monkeypatch):
+    from openviking.server.auth.plugins import TrustedAuthPlugin
+
+    monkeypatch.setattr(app.state, "auth_plugin", TrustedAuthPlugin())
+    monkeypatch.setattr(
+        app.state, "config", ServerConfig(auth_mode="trusted", root_api_key=TEST_ROOT_KEY)
+    )
+    headers = {
+        "X-API-Key": TEST_ROOT_KEY,
+        "X-OpenViking-Account": "acct_trusted",
+        "X-OpenViking-User": "caller",
+    }
     session_id = "trusted-peer-id"
-    ctx = RequestContext(
-        user=UserIdentifier("acct_trusted", "caller"),
-        role=Role.USER,
-    )
-
-    response = await _call_add_message_route(
-        service,
-        monkeypatch,
-        ctx=ctx,
-        payload=_message_request("assistant", content="hello trusted", peer_id="assistant-b"),
-        session_id=session_id,
-    )
-
-    assert response.result["message_count"] == 1
-    session = await service.sessions.get(session_id, ctx, auto_create=False)
-    await session.load()
-    assert session.messages[-1].peer_id == "assistant-b"
-
-
-async def test_add_multiple_messages(client: httpx.AsyncClient):
-    create_resp = await client.post("/api/v1/sessions", json={})
-    session_id = create_resp.json()["result"]["session_id"]
-
-    # Add messages one by one; each add_message call should see
-    # the accumulated count (messages are loaded from storage each time)
-    resp1 = await client.post(
+    response = await client.post(
         f"/api/v1/sessions/{session_id}/messages",
-        json=_message_request("user", content="Message 0"),
+        headers=headers,
+        json=_message_request("assistant", content="hello trusted", peer_id="assistant-b"),
     )
-    assert resp1.json()["result"]["message_count"] >= 1
-
-    resp2 = await client.post(
-        f"/api/v1/sessions/{session_id}/messages",
-        json=_message_request("user", content="Message 1"),
-    )
-    count2 = resp2.json()["result"]["message_count"]
-
-    resp3 = await client.post(
-        f"/api/v1/sessions/{session_id}/messages",
-        json=_message_request("user", content="Message 2"),
-    )
-    count3 = resp3.json()["result"]["message_count"]
-
-    # Each add should increase the count
-    assert count3 >= count2
+    assert response.status_code == 200, response.text
+    assert response.json()["result"]["message_count"] == 1
+    got = await client.get(f"/api/v1/sessions/{session_id}/context", headers=headers)
+    assert got.status_code == 200, got.text
+    [message] = got.json()["result"]["messages"]
+    assert message["peer_id"] == "assistant-b"
+    assert message["parts"] == [{"type": "text", "text": "hello trusted"}]
 
 
 async def test_add_message_persistence_regression(client: httpx.AsyncClient, service):
     """Regression: message payload must persist as valid parts across loads."""
-    create_resp = await client.post("/api/v1/sessions", json={"user": "test"})
+    create_resp = await client.post("/api/v1/sessions", json={})
+    assert create_resp.status_code == 200, create_resp.text
     session_id = create_resp.json()["result"]["session_id"]
+    before = await client.get(f"/api/v1/sessions/{session_id}")
+    assert before.status_code == 200, before.text
+    assert before.json()["result"]["last_message_at"] == ""
 
-    resp1 = await client.post(
-        f"/api/v1/sessions/{session_id}/messages",
-        json=_message_request("user", content="Message A"),
-    )
-    assert resp1.status_code == 200
-    assert resp1.json()["result"]["message_count"] == 1
-
-    resp2 = await client.post(
-        f"/api/v1/sessions/{session_id}/messages",
-        json=_message_request("user", content="Message B"),
-    )
-    assert resp2.status_code == 200
-    assert resp2.json()["result"]["message_count"] == 2
+    expected = ["Message A", "Message B", "Message C"]
+    for index, message in enumerate(expected, start=1):
+        added = await client.post(
+            f"/api/v1/sessions/{session_id}/messages",
+            json=_message_request("user", content=message),
+        )
+        assert added.status_code == 200, added.text
+        assert added.json()["result"]["message_count"] == index
 
     # Re-load through API path to ensure session file can be parsed back.
     get_resp = await client.get(f"/api/v1/sessions/{session_id}")
     assert get_resp.status_code == 200
-    assert get_resp.json()["result"]["message_count"] == 2
+    assert get_resp.json()["result"]["message_count"] == 3
+    assert get_resp.json()["result"]["last_message_at"]
 
     # Verify stored message content survives load/decode.
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
     session = service.sessions.session(ctx, session_id)
     await session.load()
-    assert len(session.messages) == 2
-    assert session.messages[0].content == "Message A"
-    assert session.messages[1].content == "Message B"
+    assert [message.content for message in session.messages] == expected
+
+
+@pytest.mark.parametrize("batch", [False, True])
+async def test_interrupted_assistant_reply_survives_session_history_reload(
+    client: httpx.AsyncClient, service, batch: bool
+):
+    created = await client.post("/api/v1/sessions", json={})
+    assert created.status_code == 200
+    session_id = created.json()["result"]["session_id"]
+    endpoint = f"/api/v1/sessions/{session_id}/messages"
+    replies = [
+        {"role": "assistant", "content": "Partial reply", "interrupted": True},
+        {"role": "assistant", "content": "Completed reply"},
+    ]
+
+    if batch:
+        result = await client.post(f"{endpoint}/batch", json={"messages": replies})
+        assert result.status_code == 200
+    else:
+        for reply in replies:
+            result = await client.post(endpoint, json=reply)
+            assert result.status_code == 200
+
+    ctx = RequestContext(user=DEFAULT_USER, role=Role.ROOT)
+    history = service.sessions.session(ctx, session_id)
+    await history.load()
+    partial, completed = history.messages
+    assert partial.content == "Partial reply"
+    assert partial.to_dict()["interrupted"] is True
+    assert completed.content == "Completed reply"
+    assert "interrupted" not in completed.to_dict()
 
 
 async def test_get_session_pending_tokens_counts_tool_only_messages(
@@ -748,35 +1212,29 @@ async def test_delete_session(client: httpx.AsyncClient):
         json=_message_request("user", content="ensure persisted"),
     )
     # Compress to persist
-    await client.post(f"/api/v1/sessions/{session_id}/commit")
+    commit_resp = await client.post(f"/api/v1/sessions/{session_id}/commit")
+    await _wait_for_task(client, commit_resp.json()["result"]["task_id"])
 
     resp = await client.delete(f"/api/v1/sessions/{session_id}")
     assert resp.status_code == 200
     assert resp.json()["status"] == "ok"
+    fetched = await client.get(f"/api/v1/sessions/{session_id}")
+    assert fetched.status_code == 404, fetched.text
+    archive = await client.get(f"/api/v1/sessions/{session_id}/archives/archive_001")
+    assert archive.status_code == 404, archive.text
 
 
-async def test_compress_session(client: httpx.AsyncClient):
-    create_resp = await client.post("/api/v1/sessions", json={})
-    session_id = create_resp.json()["result"]["session_id"]
+async def test_commit_updates_archive_metadata_before_background_task(
+    client: httpx.AsyncClient, service, monkeypatch
+):
+    extraction_started, release_extraction = asyncio.Event(), asyncio.Event()
 
-    # Add some messages before committing
-    await client.post(
-        f"/api/v1/sessions/{session_id}/messages",
-        json=_message_request("user", content="Hello"),
-    )
+    async def extract(*_args, **_kwargs):
+        extraction_started.set()
+        await release_extraction.wait()
+        return []
 
-    # Default wait=False: returns accepted with task_id
-    resp = await client.post(f"/api/v1/sessions/{session_id}/commit")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["status"] == "ok"
-    assert body["result"]["status"] == "accepted"
-    assert "memory_diff_uri" not in body["result"]
-    assert "usage" not in body
-    assert "telemetry" not in body
-
-
-async def test_commit_updates_archive_metadata_before_background_task(client: httpx.AsyncClient):
+    monkeypatch.setattr(service.sessions._session_compressor, "extract_long_term_memories", extract)
     create_resp = await client.post("/api/v1/sessions", json={})
     session_id = create_resp.json()["result"]["session_id"]
 
@@ -797,18 +1255,28 @@ async def test_commit_updates_archive_metadata_before_background_task(client: ht
 
     commit_resp = await client.post(f"/api/v1/sessions/{session_id}/commit")
     assert commit_resp.status_code == 200
-    commit_result = commit_resp.json()["result"]
+    committed = commit_resp.json()
+    assert committed["status"] == "ok"
+    assert "usage" not in committed and "telemetry" not in committed
+    commit_result = committed["result"]
+    assert "memory_diff_uri" not in commit_result
+    assert commit_result["status"] == "accepted"
     assert commit_result["archived"] is True
 
-    immediate_get = await client.get(f"/api/v1/sessions/{session_id}")
-    assert immediate_get.status_code == 200
-    immediate_result = immediate_get.json()["result"]
-    assert immediate_result["message_count"] == 0
-    assert immediate_result["total_message_count"] == 3
-    assert immediate_result["commit_count"] == 1
-    assert immediate_result["last_commit_at"] != ""
-
-    await _wait_for_task(client, commit_result["task_id"])
+    try:
+        await asyncio.wait_for(extraction_started.wait(), 3)
+        task = await client.get(f"/api/v1/tasks/{commit_result['task_id']}")
+        assert task.json()["result"]["status"] == "running"
+        immediate_get = await client.get(f"/api/v1/sessions/{session_id}")
+        assert immediate_get.status_code == 200
+        immediate_result = immediate_get.json()["result"]
+        assert immediate_result["message_count"] == 0
+        assert immediate_result["total_message_count"] == 3
+        assert immediate_result["commit_count"] == 1
+        assert immediate_result["last_commit_at"] != ""
+    finally:
+        release_extraction.set()
+    assert (await _wait_for_task(client, commit_result["task_id"]))["status"] == "completed"
 
     resp = await client.post(
         f"/api/v1/sessions/{session_id}/messages",
@@ -824,33 +1292,6 @@ async def test_commit_updates_archive_metadata_before_background_task(client: ht
     assert after_result["commit_count"] == 1
 
 
-async def test_extract_session_jsonable_regression(client: httpx.AsyncClient, service, monkeypatch):
-    """Regression: extract endpoint should serialize internal objects."""
-
-    class FakeMemory:
-        __slots__ = ("uri",)
-
-        def __init__(self, uri: str):
-            self.uri = uri
-
-        def to_dict(self):
-            return {"uri": self.uri}
-
-    async def fake_extract(_session_id: str, _ctx):
-        return [FakeMemory("viking://user/memories/mock.md")]
-
-    monkeypatch.setattr(service.sessions, "extract", fake_extract)
-
-    create_resp = await client.post("/api/v1/sessions", json={"user": "test"})
-    session_id = create_resp.json()["result"]["session_id"]
-
-    resp = await client.post(f"/api/v1/sessions/{session_id}/extract")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["status"] == "ok"
-    assert body["result"] == [{"uri": "viking://user/memories/mock.md"}]
-
-
 async def test_get_session_context_endpoint_returns_trimmed_latest_archive_and_messages(
     client: httpx.AsyncClient,
     service,
@@ -863,7 +1304,6 @@ async def test_get_session_context_endpoint_returns_trimmed_latest_archive_and_m
         return []
 
     service.sessions._session_compressor.extract_long_term_memories = _no_memories
-    service.sessions._session_compressor.extract_execution_memories = _no_memories
 
     create_resp = await client.post("/api/v1/sessions", json={})
     session_id = create_resp.json()["result"]["session_id"]
@@ -903,21 +1343,30 @@ async def test_get_session_context_endpoint_returns_trimmed_latest_archive_and_m
     result = body["result"]
     assert result["latest_archive_overview"] == ""
     assert result["pre_archive_abstracts"] == []
-    assert len(result["messages"]) == 1
-    assert result["messages"][0]["role"] == "assistant"
-    assert any(
-        part["type"] == "tool" and part["tool_id"] == "tool_123"
-        for part in result["messages"][0]["parts"]
-    )
+    assert result["messages"] == []
+    assert result["estimatedTokens"] <= 1
+    assert result["stats"]["activeTokens"] <= 1
     assert result["stats"]["totalArchives"] == 1
     assert result["stats"]["includedArchives"] == 0
     assert result["stats"]["droppedArchives"] == 1
     assert result["stats"]["failedArchives"] == 0
 
+    # Budget fitting is a virtual view and must not mutate the durable live row.
+    full_resp = await client.get(f"/api/v1/sessions/{session_id}/context?token_budget=128000")
+    full_result = full_resp.json()["result"]
+    assert len(full_result["messages"]) == 1
+    assert full_result["messages"][0]["role"] == "assistant"
+    assert any(
+        part["type"] == "tool" and part["tool_id"] == "tool_123"
+        for part in full_result["messages"][0]["parts"]
+    )
 
+
+@pytest.mark.parametrize("wm_enabled", [False, True])
 async def test_get_session_archive_endpoint_returns_archive_details(
     client: httpx.AsyncClient,
     service,
+    wm_enabled,
 ):
     # See test_get_session_context_*: stub memory extraction (not covered by the
     # server fake VLM) so the archive completes; this test checks the archive
@@ -927,7 +1376,6 @@ async def test_get_session_archive_endpoint_returns_archive_details(
         return []
 
     service.sessions._session_compressor.extract_long_term_memories = _no_memories
-    service.sessions._session_compressor.extract_execution_memories = _no_memories
 
     create_resp = await client.post("/api/v1/sessions", json={})
     session_id = create_resp.json()["result"]["session_id"]
@@ -940,17 +1388,20 @@ async def test_get_session_archive_endpoint_returns_archive_details(
         f"/api/v1/sessions/{session_id}/messages",
         json=_message_request("assistant", content="archived answer"),
     )
-    commit_resp = await client.post(f"/api/v1/sessions/{session_id}/commit")
+    commit_resp = await client.post(
+        f"/api/v1/sessions/{session_id}/commit", json={"enable_working_memory": wm_enabled}
+    )
+    assert commit_resp.json()["result"]["effective_enable_working_memory"] is wm_enabled
     task_id = commit_resp.json()["result"]["task_id"]
-    await _wait_for_task(client, task_id)
+    assert (await _wait_for_task(client, task_id))["status"] == "completed"
 
     resp = await client.get(f"/api/v1/sessions/{session_id}/archives/archive_001")
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "ok"
     assert body["result"]["archive_id"] == "archive_001"
-    assert body["result"]["overview"]
-    assert body["result"]["abstract"]
+    assert bool(body["result"]["overview"]) is wm_enabled
+    assert bool(body["result"]["abstract"]) is wm_enabled
     assert [m["parts"][0]["text"] for m in body["result"]["messages"]] == [
         "archived question",
         "archived answer",
@@ -968,9 +1419,10 @@ async def test_commit_failed_when_long_term_extraction_fails_does_not_block_next
     create_resp = await client.post("/api/v1/sessions", json={})
     session_id = create_resp.json()["result"]["session_id"]
 
-    async def failing_extract(*args, **kwargs):
-        del args, kwargs
-        raise RuntimeError("synthetic extraction failure")
+    async def failing_extract(*, archive_uri, **_kwargs):
+        if archive_uri.endswith("/archive_001"):
+            raise RuntimeError("synthetic extraction failure")
+        return []
 
     service.sessions._session_compressor.extract_long_term_memories = failing_extract
 
@@ -992,11 +1444,12 @@ async def test_commit_failed_when_long_term_extraction_fails_does_not_block_next
     assert not await _archive_marker_exists(session, archive_uri, ".done")
     assert not await _archive_marker_exists(session, archive_uri, ".partial.json")
 
-    # The failed archive is skipped, not retrievable as a completed archive.
+    # The failed archive is inspectable but has no Working Memory overview.
     archive_resp = await client.get(f"/api/v1/sessions/{session_id}/archives/archive_001")
-    archive_body = archive_resp.json()
-    assert archive_body["status"] == "error"
-    assert archive_body["error"]["code"] == "NOT_FOUND"
+    archive_result = archive_resp.json()["result"]
+    assert archive_result["status"] == "failed"
+    assert archive_result["overview"] == ""
+    assert archive_result["failure"]
 
     # A failed archive is a skippable terminal state; the next commit proceeds.
     await client.post(
@@ -1008,77 +1461,58 @@ async def test_commit_failed_when_long_term_extraction_fails_does_not_block_next
     body = resp.json()
     assert body["status"] == "ok"
     assert body["result"]["archived"] is True
+    assert (await _wait_for_task(client, body["result"]["task_id"]))["status"] == "completed"
+    assert await _archive_marker_exists(session, body["result"]["archive_uri"], ".done")
 
 
-async def test_commit_failed_when_execution_extraction_fails_does_not_block_next_commit(
+async def test_retry_failed_archive_with_hash_from_archive_inspection(
     client: httpx.AsyncClient,
     service,
 ):
-    """Binary archive outcome: if execution memory extraction fails (after
-    retries), the whole archive is marked .failed.json and skipped — there is
-    no partial state — but a failed archive must not block the next commit.
-    """
-    create_resp = await client.post("/api/v1/sessions", json={})
-    session_id = create_resp.json()["result"]["session_id"]
+    """API-only recovery: the retry hash comes from GET archive, not the filesystem."""
+    import hashlib
 
-    # Stub long-term extraction to succeed so the only failing Phase 2 step is
-    # execution memory extraction, isolating the execution failure path.
+    session_id = (await client.post("/api/v1/sessions", json={})).json()["result"]["session_id"]
+
+    async def failing_extract(*args, **kwargs):
+        del args, kwargs
+        raise RuntimeError("synthetic extraction failure")
+
+    service.sessions._session_compressor.extract_long_term_memories = failing_extract
+    await client.post(
+        f"/api/v1/sessions/{session_id}/messages",
+        json=_message_request("user", content="retry me"),
+    )
+    commit_resp = await client.post(f"/api/v1/sessions/{session_id}/commit")
+    assert (await _wait_for_task(client, commit_resp.json()["result"]["task_id"]))[
+        "status"
+    ] == "failed"
+
+    archive_url = f"/api/v1/sessions/{session_id}/archives/archive_001"
+    archive = (await client.get(archive_url)).json()["result"]
+    assert archive["status"] == "failed"
+    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
+    session = service.sessions.session(ctx, session_id)
+    raw = await session._viking_fs.read_file(
+        f"{session.uri}/history/archive_001/messages.jsonl", ctx=ctx
+    )
+    assert archive["messages_sha256"] == hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
     async def _no_memories(*args, **kwargs):
         del args, kwargs
         return []
 
-    async def failing_extract(*args, **kwargs):
-        del args, kwargs
-        raise RuntimeError("synthetic execution failure")
-
     service.sessions._session_compressor.extract_long_term_memories = _no_memories
-    service.sessions._session_compressor.extract_execution_memories = failing_extract
-
-    await client.post(
-        f"/api/v1/sessions/{session_id}/messages",
-        json=_message_request("user", content="first round"),
+    retry_resp = await client.post(
+        f"/api/v1/sessions/{session_id}/archives/archive_001/retry",
+        json={"expected_messages_sha256": archive["messages_sha256"]},
     )
-    commit_resp = await client.post(f"/api/v1/sessions/{session_id}/commit")
-    task_id = commit_resp.json()["result"]["task_id"]
-    task = await _wait_for_task(client, task_id)
-    # Any Phase 2 step failing fails the whole archive (no partial state).
-    assert task["status"] == "failed"
-
-    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
-    session = service.sessions.session(ctx, session_id)
-    await session.load()
-    archive_uri = f"{session.uri}/history/archive_001"
-    assert await _archive_marker_exists(session, archive_uri, ".failed.json")
-    assert not await _archive_marker_exists(session, archive_uri, ".done")
-    assert not await _archive_marker_exists(session, archive_uri, ".partial.json")
-
-    # The marker carries the execution-step error, proving execution extraction
-    # (not some other step) is what failed the archive.
-    failed_payload = json.loads(
-        await session._viking_fs.read_file(
-            f"{archive_uri}/.failed.json",
-            ctx=session.ctx,
-        )
-    )
-    assert failed_payload.get("skipped") is True
-    assert "synthetic execution failure" in failed_payload["error"]
-
-    # The failed archive is skipped, not retrievable as a completed archive.
-    archive_resp = await client.get(f"/api/v1/sessions/{session_id}/archives/archive_001")
-    archive_body = archive_resp.json()
-    assert archive_body["status"] == "error"
-    assert archive_body["error"]["code"] == "NOT_FOUND"
-
-    # A failed archive is a skippable terminal state; the next commit proceeds.
-    await client.post(
-        f"/api/v1/sessions/{session_id}/messages",
-        json=_message_request("user", content="second round"),
-    )
-    resp = await client.post(f"/api/v1/sessions/{session_id}/commit")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["status"] == "ok"
-    assert body["result"]["archived"] is True
+    assert retry_resp.status_code == 200, retry_resp.text
+    retry = retry_resp.json()["result"]
+    assert retry["status"] == "accepted"
+    assert (await _wait_for_task(client, retry["task_id"]))["status"] == "completed"
+    archive = (await client.get(archive_url)).json()["result"]
+    assert archive["status"] == "completed"
 
 
 async def test_commit_failed_when_summary_fails_does_not_block_next_commit(
@@ -1088,7 +1522,10 @@ async def test_commit_failed_when_summary_fails_does_not_block_next_commit(
     """If the core Working Memory summary fails, the archive is .failed.json (no
     .done) and the task fails — but a failed archive must not block later commits.
     """
-    create_resp = await client.post("/api/v1/sessions", json={})
+    create_resp = await client.post(
+        "/api/v1/sessions",
+        json={"memory_policy": {"memory_types": [], "working_memory": {"enabled": True}}},
+    )
     session_id = create_resp.json()["result"]["session_id"]
 
     async def failing_summary(*args, **kwargs):
@@ -1125,3 +1562,26 @@ async def test_commit_failed_when_summary_fails_does_not_block_next_commit(
     body = resp.json()
     assert body["status"] == "ok"
     assert body["result"]["archived"] is True
+    assert (await _wait_for_task(client, body["result"]["task_id"]))["status"] == "completed"
+    assert await _archive_marker_exists(session, body["result"]["archive_uri"], ".done")
+
+
+@pytest.mark.parametrize("invalid", ["false", "true", 0, 1, {}, []])
+def test_commit_working_memory_override_requires_boolean(invalid):
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        sessions_router.CommitRequest.model_validate({"enable_working_memory": invalid})
+
+
+async def test_retry_archive_validates_request_and_missing_archive(client: httpx.AsyncClient):
+    session_id = (await client.post("/api/v1/sessions", json={})).json()["result"]["session_id"]
+    url = f"/api/v1/sessions/{session_id}/archives/archive_001/retry"
+
+    bad_hash = await client.post(url, json={"expected_messages_sha256": "not-a-digest"})
+    assert bad_hash.status_code == 400
+    assert bad_hash.json()["error"]["code"] == "INVALID_ARGUMENT"
+
+    missing = await client.post(url, json={"expected_messages_sha256": "0" * 64})
+    assert missing.status_code == 404
+    assert missing.json()["error"]["details"] == {"type": "archive", "resource": "archive_001"}

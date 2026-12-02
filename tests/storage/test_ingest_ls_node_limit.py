@@ -1,121 +1,63 @@
-"""Regression: internal directory enumeration during ingest must not be capped
-at ``viking_fs.ls``'s default ``node_limit=1000``.
-
-When a resource namespace already exists, re-ingesting a directory takes the
-incremental sync path (``_sync_topdown_recursive`` -> ``sync_dir`` ->
-``list_children``), which lists the temp root's children via ``viking_fs.ls``.
-``ls`` defaults ``node_limit=1000``, so an import of >1000 docs silently
-materialized only the first 1000 subdirectories into the target; the rest were
-dropped when temp was deleted.
-
-Observed in the wild: a 6,221-doc WixQA re-ingest (the namespace already held an
-earlier 209-doc import, so the atomic-move fast path was skipped) produced
-exactly 1000 directories under ``resources/wixqa``.
-"""
-
-from __future__ import annotations
+# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+# SPDX-License-Identifier: AGPL-3.0
 
 import pytest
 
-from openviking.storage.queuefs.semantic_processor import SemanticProcessor
-from openviking.storage.transaction import NO_LOCK
+from openviking.storage.queuefs.semantic_executor import SemanticTreeExecutor
+from openviking.storage.viking_fs import VikingFS
 
 
-class _TruncatingVikingFS:
-    """Fake whose ``ls`` truncates at ``node_limit``, exactly like the real one.
+@pytest.fixture
+def wide_import(monkeypatch):
+    fs = VikingFS(agfs=object())
+    source = "viking://temp/import"
+    target = "viking://resources/wixqa"
+    names = [f"doc-{i:04d}" for i in range(1001)]
+    source_children = set(names)
+    target_children = set()
 
-    The temp root holds ``n_children`` doc subdirectories; the target namespace
-    pre-exists but is empty (forcing the incremental ``sync_dir`` path instead of
-    the atomic whole-directory move).
-    """
+    async def ls(uri, *, node_limit=1000, **kwargs):
+        names_at_uri = source_children if uri == source else target_children
+        return [{"name": name, "isDir": True} for name in sorted(names_at_uri)[:node_limit]]
 
-    TEMP = "viking://temp/import"
-    TARGET = "viking://resources/wixqa"
+    async def exists(uri, **kwargs):
+        return uri in (source, target)
 
-    def __init__(self, n_children: int):
-        self._children = [{"name": f"doc{i:05d}", "isDir": True} for i in range(n_children)]
-        self.moved: list[tuple[str, str]] = []
+    async def mv(old_uri, new_uri, **kwargs):
+        name = old_uri.removeprefix(source + "/")
+        assert new_uri == f"{target}/{name}"
+        source_children.remove(name)
+        target_children.add(name)
 
-    async def exists(self, uri, ctx=None):
-        return uri in (self.TEMP, self.TARGET)
-
-    async def ls(self, uri, show_all_hidden=False, node_limit=1000, ctx=None):
-        entries = self._children if uri == self.TEMP else []
-        return entries[:node_limit]  # the real ls truncates here
-
-    async def mv(self, src, dst, ctx=None, lock_handle=None):
-        self.moved.append((src, dst))
-
-    async def rm(self, uri, recursive=False, ctx=None, lock_handle=None):
-        pass
-
-    async def mkdir(self, uri, exist_ok=False, ctx=None):
-        pass
-
-    async def delete_temp(self, uri, ctx=None):
-        pass
+    monkeypatch.setattr(fs, "ls", ls)
+    monkeypatch.setattr(fs, "exists", exists)
+    monkeypatch.setattr(fs, "mv", mv)
+    return fs, source, target, names, source_children, target_children
 
 
 @pytest.mark.asyncio
-async def test_sync_materializes_all_children_above_default_node_limit(monkeypatch):
-    n_children = 1500  # > the default node_limit of 1000
-    fake = _TruncatingVikingFS(n_children)
-    monkeypatch.setattr(
-        "openviking.storage.queuefs.semantic_processor.get_viking_fs",
-        lambda: fake,
-    )
+async def test_sync_materializes_all_children_above_default_node_limit(wide_import):
+    fs, source, target, names, source_children, target_children = wide_import
 
-    diff = await SemanticProcessor()._sync_topdown_recursive(
-        _TruncatingVikingFS.TEMP,
-        _TruncatingVikingFS.TARGET,
-        lock=NO_LOCK,
-    )
+    diff = await fs.sync_tree(source, target)
 
-    assert len(fake.moved) == n_children, (
-        f"only {len(fake.moved)}/{n_children} doc dirs materialized — internal "
-        "sync was truncated at ls node_limit"
-    )
-    assert len(diff.added_dirs) == n_children
-
-
-class _TruncatingLsFS:
-    """Minimal fake exposing only a node_limit-truncating ``ls`` over a fixed
-    set of child directories."""
-
-    def __init__(self, dir_uri: str, n_children: int):
-        self._dir_uri = dir_uri
-        self._children = [{"name": f"doc{i:05d}", "isDir": True} for i in range(n_children)]
-
-    async def ls(self, uri, node_limit=1000, ctx=None):
-        entries = self._children if uri == self._dir_uri else []
-        return entries[:node_limit]  # the real ls truncates here
+    assert diff.added_dirs == [f"{target}/{name}" for name in names]
+    assert not source_children
+    assert target_children == set(names)
 
 
 @pytest.mark.asyncio
-async def test_semantic_dag_list_dir_enumerates_all_children(monkeypatch):
-    """The summary DAG dispatches one summary/recursion task per child it lists.
-    If ``_list_dir`` is capped at node_limit, children beyond 1000 never get an
-    ``.abstract.md``/``.overview.md`` (and are never recursed into), so a large
-    namespace silently loses its L0/L1 layers."""
-    from openviking.storage.queuefs.semantic_dag import SemanticDagExecutor
-
-    dir_uri = "viking://resources/wixqa"
-    n_children = 1500  # > the default node_limit of 1000
-    fake = _TruncatingLsFS(dir_uri, n_children)
-    monkeypatch.setattr(
-        "openviking.storage.queuefs.semantic_dag.get_viking_fs",
-        lambda: fake,
-    )
-
-    executor = SemanticDagExecutor(
+async def test_semantic_executor_list_dir_enumerates_all_children(monkeypatch, wide_import):
+    fs, source, _, names, _, _ = wide_import
+    monkeypatch.setattr("openviking.storage.queuefs.semantic_executor.get_viking_fs", lambda: fs)
+    executor = SemanticTreeExecutor(
         processor=None,
         context_type="resource",
         max_concurrent_llm=1,
         ctx=None,
     )
-    children_dirs, file_paths = await executor._list_dir(dir_uri, from_hint="test")
 
-    assert len(children_dirs) == n_children, (
-        f"only {len(children_dirs)}/{n_children} children listed — summary DAG "
-        "was truncated at ls node_limit"
-    )
+    directories, files = await executor._list_dir(source, from_hint="ingest")
+
+    assert directories == [f"{source}/{name}" for name in names]
+    assert files == []

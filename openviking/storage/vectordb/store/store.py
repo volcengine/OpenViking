@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 from abc import ABC, abstractmethod
 from enum import Enum
-from typing import Any, List, Tuple, Union
+from typing import Any, Iterator, List, Tuple, Union
 
 
 class IKVStore(ABC):
@@ -61,25 +61,6 @@ class OpType(Enum):
 
     PUT = 0  # Insert or update operation
     DEL = 1  # Delete operation
-
-
-class Op:
-    """Represents a single storage operation.
-
-    Used for batch processing of storage operations.
-    """
-
-    def __init__(self, op_type: OpType, key: str, data: Any):
-        """Initialize a storage operation.
-
-        Args:
-            op_type (OpType): Type of operation (PUT or DEL).
-            key: The key for this operation.
-            data: The data for this operation (relevant for PUT operations).
-        """
-        self.op_type = op_type
-        self.key = key
-        self.data = data
 
 
 class BatchOp:
@@ -189,6 +170,28 @@ class IMutiTableStore(ABC):
         """
         pass
 
+    def iter_all(self, table_name: str) -> Iterator[Tuple[str, bytes]]:
+        """Iterate over a table, with a materializing compatibility fallback.
+
+        Store implementations with a cursor or paged range API should override
+        this method.  Keeping the default in terms of ``read_all`` preserves
+        existing third-party and test-store behavior.
+        """
+        yield from self.read_all(table_name)
+
+    def iter_seek_to_end(
+        self, start_key: str, table_name: str
+    ) -> Iterator[Tuple[str, bytes]]:
+        """Lazily iterate a table from ``start_key`` to the end, with a
+        materializing compatibility fallback.
+
+        Store implementations with a cursor or paged range API should override
+        this method.  Keeping the default in terms of ``seek_to_end`` preserves
+        existing third-party and test-store behavior while still exposing the
+        materialization-free contract to callers.
+        """
+        yield from self.seek_to_end(start_key, table_name)
+
     @abstractmethod
     def seek_to_end(self, key: str, table_name: str) -> List[Tuple[str, bytes]]:
         """Retrieve all entries from a starting key to the end of the table.
@@ -215,19 +218,6 @@ class IMutiTableStore(ABC):
 
         Returns:
             List[Tuple[str, bytes]]: List of (key, value) tuples from the beginning to the ending key.
-
-        Raises:
-            NotImplementedError: If not implemented by subclass.
-        """
-        pass
-
-    @abstractmethod
-    def exec_sequence(self, op: List[Op], table_name: str):
-        """Execute a sequence of operations on a specific table.
-
-        Args:
-            op (List[Op]): List of operations to execute in order.
-            table_name (str): Name of the table to operate on.
 
         Raises:
             NotImplementedError: If not implemented by subclass.

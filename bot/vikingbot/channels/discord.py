@@ -13,7 +13,6 @@ from vikingbot.bus.events import OutboundMessage
 from vikingbot.bus.queue import MessageBus
 from vikingbot.channels.base import BaseChannel
 from vikingbot.config.schema import DiscordChannelConfig
-from vikingbot.channels.utils import extract_image_paths, read_image_file
 
 
 DISCORD_API_BASE = "https://discord.com/api/v10"
@@ -240,6 +239,7 @@ class DiscordChannel(BaseChannel):
 
         await self._handle_message(
             sender_id=sender_id,
+            sender_name=author.get("global_name") or author.get("username") or sender_id,
             chat_id=channel_id,
             content="\n".join(p for p in content_parts if p) or "[empty message]",
             media=media_paths,

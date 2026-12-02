@@ -1,0 +1,106 @@
+import { useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
+import { withSessionDebugContext } from '../../components/viking-bot/message-debug.js';
+import type { VikingBotMessage } from '../../components/viking-bot/model.js';
+import type { Locale } from '../../shared/locale.js';
+import type {
+  UseVikingBotChatOptions,
+  UseVikingBotSessionsOptions,
+  VikingBotChatResult,
+} from './chat/types.js';
+import { useMemoryCommit } from './chat/use-memory-commit.js';
+import { useVikingBotSessions } from './chat/use-viking-bot-sessions.js';
+import {
+  conversationSessions,
+  useSessionActionScope,
+  useSessionSelection,
+} from './conversation-sessions.js';
+import { useDraftRequestOwner } from './use-conversation-draft.js';
+import type { ConsoleChatOptions, ConsoleProps } from './types.js';
+
+/**
+ * The conversation's session lifecycle: the session list, which session is active,
+ * the draft that belongs to it and the memory commit that follows it. Split from
+ * `useConversation` so the two stay readable; the caller owns the draft text and
+ * the reference selection these steps reset.
+ */
+export function useConversationSessions({
+  chat,
+  options,
+  conversation,
+  chatOptions,
+  enabled,
+  locale,
+  messages,
+  clearUploads,
+  clearReferences,
+  setDraft,
+}: {
+  chat: VikingBotChatResult;
+  /** The conversation's own options: the chat hook and the session list each read a part. */
+  options: UseVikingBotChatOptions & UseVikingBotSessionsOptions;
+  conversation: ConsoleProps['conversation'];
+  chatOptions?: ConsoleChatOptions;
+  enabled: boolean;
+  locale: Locale;
+  messages: readonly VikingBotMessage[];
+  clearUploads: () => void;
+  clearReferences: () => void;
+  setDraft: Dispatch<SetStateAction<string>>;
+}) {
+  const hostSessions = conversation?.sessions;
+  const sessions = useVikingBotSessions({
+    ...options,
+    enabled: enabled && !hostSessions,
+  });
+  const sessionScope = useSessionActionScope(sessions.refresh, hostSessions);
+  const submission = useRef(0);
+  const resetInput = useCallback(() => {
+    submission.current++;
+    clearUploads();
+    clearReferences();
+    setDraft('');
+  }, [clearUploads, clearReferences, setDraft]);
+  const owner = useDraftRequestOwner(chat.send);
+  const { activeId, select, switching } = useSessionSelection({
+    chat,
+    host: hostSessions,
+    enabled,
+    resetInput,
+  });
+  const memoryCommit = useMemoryCommit({
+    chat,
+    messages,
+    enabled: enabled && chatOptions?.memoryCommit !== false,
+    switching,
+    locale,
+    options,
+  });
+  const debugContext = withSessionDebugContext(
+    conversation?.debugContext,
+    enabled ? chat.sessionId : hostSessions?.currentId,
+  );
+  return {
+    submission,
+    owner,
+    switching,
+    memoryCommit,
+    debugContext,
+    /** The list's own refresh, used when a follow-up turn ends. */
+    refreshSessions: sessions.refresh,
+    /** The session controls, assembled for the caller's props. */
+    sessionProps: conversationSessions({
+      host: hostSessions,
+      sessions,
+      scopeKey: sessionScope,
+      activeId,
+      select,
+      reset: chat.reset,
+      resetInput,
+    }),
+    /** What a disabled conversation reports: the host's sessions, scoped. */
+    hostOnlyProps: hostSessions && {
+      ...hostSessions,
+      scopeKey: sessionScope,
+    },
+  };
+}

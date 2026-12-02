@@ -6,20 +6,18 @@ import pytest
 from openviking.core.skill_loader import SkillLoader
 from openviking.message import Message, TextPart
 from openviking.server.identity import RequestContext, Role
-from openviking.session.compressor_v2 import SessionCompressorV2
+from openviking.session.compressor_v3 import _v3_extraction_response
 from openviking.session.memory.agent_trajectory_context_provider import (
     AgentTrajectoryContextProvider,
 )
 from openviking.session.memory.dataclass import ResolvedOperation, ResolvedOperations
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
+from openviking.session.skill.dedup import dedup_session_skill_operations
 from openviking.session.skill.session_skill_context_provider import (
     SessionSkillContextProvider,
     resolve_skill_extract_templates_dir,
 )
-from openviking.session.skill.skill_operation_updater import (
-    SkillOperationUpdater,
-    SkillOperationUpdateResult,
-)
+from openviking.session.skill.skill_operation_updater import SkillOperationUpdater
 from openviking.utils.skill_processor import SkillProcessor
 from openviking_cli.session.user_id import UserIdentifier
 
@@ -61,129 +59,29 @@ def _build_duplicate_session_skill_operations() -> ResolvedOperations:
     )
 
 
-@pytest.mark.asyncio
-async def test_session_compressor_v2_extract_execution_memories_returns_session_skills(
-    monkeypatch,
-):
-    config = MagicMock()
-    config.memory.session_skill_extraction_enabled = True
-
-    async def _fake_run_extract_phase(
-        self,
-        provider,
-        messages,
-        ctx,
-        strict_extract_errors,
-        phase_label,
-        post_apply=None,
-        **kwargs,
-    ):
-        del self, messages, ctx, strict_extract_errors, post_apply
-        assert phase_label == "trajectory"
-        assert kwargs["allowed_memory_types"] == {"trajectories"}
-        assert provider._include_trajectories is True
-        assert provider._include_session_skills is True
-        return (
-            [],
-            [],
-            [],
-            {},
-            [
-                {
-                    "status": "success",
-                    "action": "create",
-                    "uri": "viking://user/default/skills/code-review",
-                    "root_uri": "viking://user/default/skills/code-review",
-                    "skill_md_uri": "viking://user/default/skills/code-review/SKILL.md",
-                }
-            ],
-        )
-
-    monkeypatch.setattr("openviking.session.compressor_v2.get_openviking_config", lambda: config)
-    monkeypatch.setattr(SessionCompressorV2, "_run_extract_phase", _fake_run_extract_phase)
-
-    compressor = SessionCompressorV2(vikingdb=MagicMock(), skill_processor=MagicMock())
-    result = await compressor.extract_execution_memories(
-        messages=[Message(id="m1", role="assistant", parts=[TextPart("Summarize a review flow")])],
-        ctx=RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT),
-        latest_archive_overview="",
+def test_v3_extraction_response_returns_session_skills():
+    result = _v3_extraction_response(
+        contexts=[],
+        train_result={"skill_uris": ["viking://user/default/skills/code-review"]},
         archive_uri="viking://sessions/s1/history/archive_001",
-        allowed_memory_types={"trajectories"},
-        include_session_skills=True,
     )
 
     assert result == {
         "contexts": [],
         "session_skills": [
             {
-                "status": "success",
-                "action": "create",
                 "uri": "viking://user/default/skills/code-review",
-                "root_uri": "viking://user/default/skills/code-review",
-                "skill_md_uri": "viking://user/default/skills/code-review/SKILL.md",
                 "archive_uri": "viking://sessions/s1/history/archive_001",
             }
         ],
     }
 
 
-@pytest.mark.asyncio
-async def test_session_compressor_v2_run_extract_phase_dedups_duplicate_session_skill_creates(
-    monkeypatch,
-):
-    config = MagicMock()
-    config.vlm.get_vlm_instance.return_value = MagicMock(model="dummy-model")
-    config.memory.v2_lock_retry_interval_seconds = 0
-    config.memory.v2_lock_max_retries = 0
-    viking_fs = MagicMock()
-    viking_fs.agfs = None
+def test_session_skill_operations_dedup_duplicate_creates():
+    result = dedup_session_skill_operations(_build_duplicate_session_skill_operations())
 
-    async def _fake_run(self):
-        return _build_duplicate_session_skill_operations(), []
-
-    async def _fake_apply(self, operations, ctx):
-        del ctx
-        assert len(operations.upsert_operations) == 1
-        kept = operations.upsert_operations[0]
-        assert kept.memory_fields["skill_name"] == "常识题分析流程"
-        result = SkillOperationUpdateResult()
-        result.add_result(
-            {
-                "status": "success",
-                "action": "create",
-                "uri": kept.uris[0].rsplit("/SKILL.md", 1)[0],
-                "root_uri": kept.uris[0].rsplit("/SKILL.md", 1)[0],
-                "skill_md_uri": kept.uris[0],
-            }
-        )
-        return result
-
-    monkeypatch.setattr("openviking.session.compressor_v2.get_openviking_config", lambda: config)
-    monkeypatch.setattr("openviking.session.compressor_v2.get_viking_fs", lambda: viking_fs)
-    monkeypatch.setattr("openviking.session.compressor_v2.ExtractLoop.run", _fake_run)
-    monkeypatch.setattr(
-        "openviking.session.skill.skill_operation_updater.SkillOperationUpdater.apply_operations",
-        _fake_apply,
-    )
-
-    compressor = SessionCompressorV2(vikingdb=MagicMock(), skill_processor=MagicMock())
-    messages = [Message(id="m1", role="assistant", parts=[TextPart("Summarize a workflow")])]
-    provider = AgentTrajectoryContextProvider(
-        messages=messages,
-        latest_archive_overview="",
-        include_trajectories=False,
-        include_session_skills=True,
-    )
-    result = await compressor._run_extract_phase(
-        provider=provider,
-        messages=messages,
-        ctx=RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT),
-        strict_extract_errors=True,
-        phase_label="trajectory",
-    )
-
-    assert result is not None
-    assert result[4][0]["uri"] == "viking://user/default/skills/general-knowledge-flow"
+    assert len(result.upsert_operations) == 1
+    assert result.upsert_operations[0].memory_fields["skill_name"] == "常识题分析流程"
 
 
 @pytest.mark.asyncio
@@ -349,10 +247,55 @@ async def test_skill_operation_updater_creates_skill_with_session_defaults():
     assert result.written_uris == [uri]
     assert result.edited_uris == []
     assert result.operation_results[0]["action"] == "create"
+    assert call["target_uri"] == "viking://user/default/skills"
 
 
 @pytest.mark.asyncio
-async def test_skill_operation_updater_updates_existing_skill(monkeypatch):
+async def test_skill_operation_updater_keeps_a_shared_skill_in_the_shared_root():
+    processor = MagicMock()
+    processor.process_skill = AsyncMock(
+        return_value={
+            "status": "success",
+            "uri": "viking://agent/skills/code-review",
+            "root_uri": "viking://agent/skills/code-review",
+        }
+    )
+    viking_fs = MagicMock()
+    viking_fs.read_file = AsyncMock(side_effect=FileNotFoundError())
+    updater = SkillOperationUpdater(
+        registry=_build_skill_registry(),
+        skill_processor=processor,
+        viking_fs=viking_fs,
+    )
+    uri = "viking://agent/skills/code-review/SKILL.md"
+    operations = ResolvedOperations(
+        upsert_operations=[
+            ResolvedOperation(
+                old_memory_file_content=None,
+                memory_fields={
+                    "skill_name": "code-review",
+                    "description": "Review code from evidence",
+                    "content": {"blocks": [{"search": "", "replace": "## 核心规范\n- 先读文件"}]},
+                },
+                memory_type="session_skills",
+                uris=[uri],
+            )
+        ],
+        delete_file_contents=[],
+        errors=[],
+    )
+
+    result = await updater.apply_operations(
+        operations,
+        RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT),
+    )
+
+    assert processor.process_skill.await_args.kwargs["target_uri"] == "viking://agent/skills"
+    assert result.written_uris == [uri]
+
+
+@pytest.mark.asyncio
+async def test_skill_operation_updater_updates_existing_skill():
     existing_skill_md = """---
 name: code-review
 description: Review code carefully
@@ -367,26 +310,11 @@ tags:
 """
     viking_fs = MagicMock()
     viking_fs.read_file = AsyncMock(return_value=existing_skill_md)
-    write_calls = {}
-
-    class _FakeContentWriter:
-        def __init__(self, _viking_fs):
-            self._viking_fs = _viking_fs
-
-        async def write(self, **kwargs):
-            write_calls.update(kwargs)
-            return {
-                "uri": kwargs["uri"],
-                "root_uri": kwargs["uri"].rsplit("/SKILL.md", 1)[0],
-            }
-
-    monkeypatch.setattr(
-        "openviking.session.skill.skill_operation_updater.ContentWriteCoordinator",
-        _FakeContentWriter,
-    )
 
     processor = MagicMock()
-    processor.sanitize_skill_privacy = AsyncMock(side_effect=lambda skill_dict, _ctx: skill_dict)
+    processor.process_skill = AsyncMock(
+        return_value={"root_uri": "viking://user/default/skills/code-review"}
+    )
     updater = SkillOperationUpdater(
         registry=_build_skill_registry(),
         skill_processor=processor,
@@ -425,16 +353,16 @@ tags:
     assert result.written_uris == []
     assert result.edited_uris == [uri]
     assert result.operation_results[0]["action"] == "update"
-    assert write_calls["uri"] == uri
-    assert write_calls["mode"] == "replace"
-    assert "allowed-tools:" in write_calls["content"]
-    assert "tags:" in write_calls["content"]
-    assert "Review code from evidence" in write_calls["content"]
-    assert "- 基于证据总结问题" in write_calls["content"]
+    call = processor.process_skill.await_args.kwargs
+    assert call["target_uri"] == "viking://user/default/skills"
+    assert call["data"]["allowed_tools"] == ["Read"]
+    assert call["data"]["tags"] == ["session-derived"]
+    assert call["data"]["description"] == "Review code from evidence"
+    assert "- 基于证据总结问题" in call["data"]["content"]
 
 
 @pytest.mark.asyncio
-async def test_skill_operation_updater_sanitizes_existing_skill_updates(monkeypatch):
+async def test_skill_operation_updater_sanitizes_existing_skill_updates(monkeypatch, watch_vfs):
     existing_skill_md = """---
 name: code-review
 description: Review code carefully
@@ -447,49 +375,27 @@ tags:
 ## 核心规范
 - 先读文件
 """
-    viking_fs = MagicMock()
-    viking_fs.read_file = AsyncMock(return_value=existing_skill_md)
-    write_calls = {}
+    viking_fs = watch_vfs
+    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
+    uri = "viking://user/default/skills/code-review/SKILL.md"
+    await viking_fs.write_file(uri, existing_skill_md, ctx=ctx)
 
-    class _FakeContentWriter:
-        def __init__(self, _viking_fs):
-            self._viking_fs = _viking_fs
+    from openviking.privacy.service import UserPrivacyConfigService
+    from openviking.server.user_config import ResolvedPrivacyConfig
+    from tests.server.test_privacy_config_service import _MemoryPrivacyStorage
 
-        async def write(self, **kwargs):
-            write_calls.update(kwargs)
-            return {
-                "uri": kwargs["uri"],
-                "root_uri": kwargs["uri"].rsplit("/SKILL.md", 1)[0],
-            }
-
+    secret = "ghp_" + "aB3dE5gH7jK9mN2pQ4sT6vW8yZ0cF1rU"
+    privacy_config_service = UserPrivacyConfigService(_MemoryPrivacyStorage())
     monkeypatch.setattr(
-        "openviking.session.skill.skill_operation_updater.ContentWriteCoordinator",
-        _FakeContentWriter,
+        privacy_config_service,
+        "get_settings",
+        AsyncMock(return_value=ResolvedPrivacyConfig(mode="auto")),
     )
-
-    async def _fake_extract_skill_privacy_values(*, skill_name, skill_description, content):
-        assert skill_name == "code-review"
-        assert skill_description == "Review code from evidence"
-        assert "api_key=secret-xyz" in content
-        return SimpleNamespace(
-            values={"api_key": "secret-xyz"},
-            sanitized_content=content.replace(
-                "api_key=secret-xyz",
-                "api_key={{ov_privacy:skill:code-review:api_key}}",
-            ),
-        )
-
-    monkeypatch.setattr(
-        "openviking.utils.skill_processor.extract_skill_privacy_values",
-        _fake_extract_skill_privacy_values,
-    )
-
-    privacy_config_service = MagicMock()
-    privacy_config_service.upsert = AsyncMock()
-    processor = SkillProcessor(
-        vikingdb=MagicMock(),
-        privacy_config_service=privacy_config_service,
-    )
+    vikingdb = MagicMock()
+    vikingdb.enqueue_embedding_msg = AsyncMock(return_value=True)
+    processor = SkillProcessor(vikingdb=vikingdb, privacy_config_service=privacy_config_service)
+    enqueue = AsyncMock()
+    monkeypatch.setattr(processor, "_enqueue_skill_package", enqueue)
     updater = SkillOperationUpdater(
         registry=_build_skill_registry(),
         skill_processor=processor,
@@ -507,7 +413,7 @@ tags:
                         "blocks": [
                             {
                                 "search": "- 先读文件",
-                                "replace": "- 先读文件\napi_key=secret-xyz",
+                                "replace": "- 先读文件\napi_key=" + secret,
                             }
                         ]
                     },
@@ -526,16 +432,12 @@ tags:
     assert result.written_uris == []
     assert result.edited_uris == [uri]
     assert result.operation_results[0]["action"] == "update"
-    assert "secret-xyz" not in write_calls["content"]
-    assert "{{ov_privacy:skill:code-review:api_key}}" in write_calls["content"]
-    privacy_config_service.upsert.assert_awaited_once_with(
-        ctx=ctx,
-        category="skill",
-        target_key="code-review",
-        values={"api_key": "secret-xyz"},
-        updated_by=ctx.user.user_id,
-        change_reason="auto-extracted from add_skill",
-    )
+    assert not result.errors
+    written = await viking_fs.read_file(uri, ctx=ctx)
+    current = await privacy_config_service.get_current(ctx, "skill", "code-review")
+    assert list(current.values.values()) == [secret]
+    assert secret not in written
+    assert "{{ov_privacy:skill:code-review:" in written
 
 
 def test_skill_loader_to_skill_md_round_trip_with_lists():
@@ -557,5 +459,21 @@ def test_skill_loader_to_skill_md_round_trip_with_lists():
         "content": "## 核心规范\n- 先读文件",
         "source_path": "",
         "allowed_tools": ["Read"],
+        "allowed_tools_declared": True,
         "tags": ["session-derived"],
+    }
+
+
+def test_skill_loader_preserves_metadata():
+    skill_md = SkillLoader.to_skill_md(
+        {
+            "name": "lark-ov-compile-progress",
+            "description": "Track OV Compile progress",
+            "content": "Use lark-cli.",
+            "metadata": {"vikingbot": {"requires": {"bins": ["lark-cli"]}}},
+        }
+    )
+
+    assert SkillLoader.parse(skill_md)["metadata"] == {
+        "vikingbot": {"requires": {"bins": ["lark-cli"]}}
     }

@@ -5,17 +5,23 @@
 import os
 import tempfile
 from typing import Literal, Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict
 from starlette.background import BackgroundTask
 
 from openviking.core.path_variables import resolve_path_variables
-from openviking.server.auth import get_request_context, require_auth_root_or_admin
+from openviking.core.uri_validation import validate_request_viking_uri
+from openviking.server.auth import (
+    get_request_context,
+    require_auth_role,
+    require_auth_root_or_admin,
+)
 from openviking.server.dependencies import get_service
 from openviking.server.error_mapping import map_exception
-from openviking.server.identity import RequestContext
+from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
 from openviking.server.temp_upload_store import TempUploadStore
 
@@ -29,6 +35,7 @@ class ExportRequest(BaseModel):
 
     uri: str
     include_vectors: bool = False
+    wait: bool = True
 
 
 class BackupRequest(BaseModel):
@@ -37,6 +44,7 @@ class BackupRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     include_vectors: bool = False
+    wait: bool = True
 
 
 class ImportRequest(BaseModel):
@@ -54,6 +62,7 @@ class ImportRequest(BaseModel):
     parent: str
     on_conflict: Optional[Literal["fail", "overwrite", "skip"]] = None
     vector_mode: Optional[Literal["auto", "recompute", "require"]] = None
+    wait: bool = True
 
 
 class RestoreRequest(BaseModel):
@@ -64,10 +73,11 @@ class RestoreRequest(BaseModel):
     temp_file_id: str
     on_conflict: Optional[Literal["fail", "overwrite", "skip"]] = None
     vector_mode: Optional[Literal["auto", "recompute", "require"]] = None
+    wait: bool = True
 
 
 @router.post("/export")
-@require_auth_root_or_admin
+@require_auth_role(Role.ROOT, Role.ADMIN, Role.USER)
 async def export_ovpack(
     request: Request,
     body: ExportRequest,
@@ -77,7 +87,12 @@ async def export_ovpack(
     service = get_service()
 
     # Resolve path variables
-    uri = resolve_path_variables(body.uri)
+    uri = validate_request_viking_uri(resolve_path_variables(body.uri), ctx)
+    if not body.wait:
+        result = await service.pack_tasks.submit(
+            "export", {"uri": uri, "include_vectors": body.include_vectors}, ctx
+        )
+        return Response(status="ok", result=result)
 
     # Create temp file for export
     temp_dir = tempfile.gettempdir()
@@ -127,8 +142,13 @@ async def backup_ovpack(
     body: BackupRequest | None = None,
     ctx: RequestContext = Depends(get_request_context),
 ):
-    """Back up all public OpenViking scopes as a restore-only .ovpack file."""
+    """Back up the current account as a restore-only .ovpack file."""
     service = get_service()
+    if body is not None and not body.wait:
+        result = await service.pack_tasks.submit(
+            "backup", {"include_vectors": body.include_vectors}, ctx
+        )
+        return Response(status="ok", result=result)
     temp_dir = tempfile.gettempdir()
     temp_file = os.path.join(temp_dir, f"backup_{os.urandom(16).hex()}.ovpack")
 
@@ -159,7 +179,7 @@ async def backup_ovpack(
 
 
 @router.post("/import")
-@require_auth_root_or_admin
+@require_auth_role(Role.ROOT, Role.ADMIN, Role.USER)
 async def import_ovpack(
     request: Request,
     body: ImportRequest,
@@ -168,11 +188,20 @@ async def import_ovpack(
     """Import .ovpack file."""
     service = get_service()
     store = TempUploadStore.build(request.app.state.config)
+
+    # Validate the target before materializing the upload. A shared upload is
+    # copied into the server's temp directory by resolve_for_consume(); if the
+    # parent URI is rejected afterwards, that copy would never be cleaned up.
+    parent = validate_request_viking_uri(
+        resolve_path_variables(body.parent), ctx, field_name="parent"
+    )
+    if not body.wait:
+        args = body.model_dump(exclude={"wait"})
+        args["parent"] = parent
+        result = await service.pack_tasks.submit("import", args, ctx)
+        return Response(status="ok", result=result)
+
     resolved = await store.resolve_for_consume(body.temp_file_id, ctx)
-
-    # Resolve path variables
-    parent = resolve_path_variables(body.parent)
-
     try:
         result = await service.pack.import_ovpack(
             resolved.local_path,
@@ -181,11 +210,6 @@ async def import_ovpack(
             on_conflict=body.on_conflict,
             vector_mode=body.vector_mode,
         )
-    except Exception:
-        await store.mark_failed(resolved, ctx)
-        raise
-    else:
-        await store.mark_consumed(resolved, ctx)
     finally:
         await resolved.cleanup()
 
@@ -201,6 +225,9 @@ async def restore_ovpack(
 ):
     """Restore a backup .ovpack file."""
     service = get_service()
+    if not body.wait:
+        result = await service.pack_tasks.submit("restore", body.model_dump(exclude={"wait"}), ctx)
+        return Response(status="ok", result=result)
     store = TempUploadStore.build(request.app.state.config)
     resolved = await store.resolve_for_consume(body.temp_file_id, ctx)
 
@@ -212,11 +239,24 @@ async def restore_ovpack(
             vector_mode=body.vector_mode,
         )
     except Exception:
-        await store.mark_failed(resolved, ctx)
         raise
-    else:
-        await store.mark_consumed(resolved, ctx)
     finally:
         await resolved.cleanup()
 
     return Response(status="ok", result={"uri": result})
+
+
+@router.get("/download/{task_id}")
+@require_auth_role(Role.ROOT, Role.ADMIN, Role.USER)
+async def download_ovpack(
+    request: Request, task_id: str, ctx: RequestContext = Depends(get_request_context)
+):
+    filename, size, stream = await get_service().pack_tasks.download(task_id, ctx)
+    return StreamingResponse(
+        stream,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
+            "Content-Length": str(size),
+        },
+    )

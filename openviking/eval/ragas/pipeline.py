@@ -4,7 +4,6 @@
 RAG Query Pipeline for OpenViking evaluation.
 """
 
-import json
 from pathlib import Path
 from typing import Any, Dict, List, Union
 
@@ -26,31 +25,26 @@ class RAGQueryPipeline:
     def __init__(
         self,
         config_path: str = "./ov.conf",
-        data_path: str = "./data",
+        server_url: str = "http://127.0.0.1:1933",
     ):
         """
         Initialize the RAG pipeline.
 
         Args:
             config_path: Path to OpenViking config file
-            data_path: Path to OpenViking data directory
+            server_url: OpenViking HTTP server URL
         """
         self.config_path = config_path
-        self.data_path = data_path
+        self.server_url = server_url
         self._client = None
         self._llm = None
 
     def _get_client(self):
         """Lazy initialization of OpenViking client."""
         if self._client is None:
-            import openviking as ov
-            from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
+            from openviking_sdk import SyncHTTPClient
 
-            with open(self.config_path, "r") as f:
-                config_dict = json.load(f)
-
-            config = OpenVikingConfig.from_dict(config_dict)
-            self._client = ov.SyncOpenViking(path=self.data_path, config=config)
+            self._client = SyncHTTPClient(url=self.server_url)
             self._client.initialize()
             logger.info("OpenViking client initialized")
         return self._client
@@ -58,17 +52,22 @@ class RAGQueryPipeline:
     def _get_llm(self):
         """Lazy initialization of LLM for answer generation."""
         if self._llm is None:
-            from openviking_cli.utils.config import get_openviking_config
+            from openviking.config.vlm import ClusterVLMResolver
+            from openviking_cli.utils.config.open_viking_config import (
+                OpenVikingConfigSingleton,
+            )
 
-            config = get_openviking_config()
-            self._llm = config.vlm
+            config_path = Path(self.config_path).expanduser()
+            if not config_path.is_file():
+                raise FileNotFoundError(f"VLM config file does not exist: {config_path}")
+            config = OpenVikingConfigSingleton.initialize(config_path=str(config_path))
+            self._llm = ClusterVLMResolver(lambda: config).get_vlm_sync()
         return self._llm
 
     def add_documents(
         self,
         docs_dirs: List[Union[str, Path]],
         wait: bool = True,
-        timeout: float = 300,
     ) -> List[str]:
         """
         Add document directories/files to OpenViking.
@@ -76,41 +75,16 @@ class RAGQueryPipeline:
         Args:
             docs_dirs: List of document directory or file paths
             wait: Whether to wait for processing
-            timeout: Timeout for waiting
 
         Returns:
             List of root URIs for added resources
         """
-        client = self._get_client()
-        root_uris = []
-
-        for doc_path in docs_dirs:
-            path = Path(doc_path).expanduser()
-            if not path.exists():
-                logger.warning(f"Path does not exist: {path}")
-                continue
-
-            logger.info(f"Adding document: {path}")
-            result = client.add_resource(
-                path=str(path),
-                wait=wait,
-                timeout=timeout,
-            )
-
-            if result and "root_uri" in result:
-                root_uris.append(result["root_uri"])
-                logger.info(f"Added: {result['root_uri']}")
-            elif result and result.get("status") == "error":
-                errors = result.get("errors", [])
-                logger.error(f"Failed to add {path}: {errors}")
-
-        return root_uris
+        return self._add_resources(docs_dirs, wait=wait, allow_git_urls=False)
 
     def add_code_repos(
         self,
         code_dirs: List[Union[str, Path]],
         wait: bool = True,
-        timeout: float = 300,
     ) -> List[str]:
         """
         Add code repositories to OpenViking.
@@ -118,12 +92,47 @@ class RAGQueryPipeline:
         Args:
             code_dirs: List of code repository paths (local or git URLs)
             wait: Whether to wait for processing
-            timeout: Timeout for waiting
 
         Returns:
             List of root URIs for added resources
         """
-        return self.add_documents(code_dirs, wait=wait, timeout=timeout)
+        return self._add_resources(code_dirs, wait=wait, allow_git_urls=True)
+
+    def _add_resources(
+        self, sources: List[Union[str, Path]], *, wait: bool, allow_git_urls: bool
+    ) -> List[str]:
+        client = self._get_client()
+        root_uris = []
+
+        for source in sources:
+            if (
+                allow_git_urls
+                and isinstance(source, str)
+                and (
+                    source.startswith(("https://", "http://", "git://", "ssh://"))
+                    or (source.startswith("git@") and ":" in source)
+                )
+            ):
+                resource = source
+                label = "Git repository"
+            else:
+                path = Path(source).expanduser()
+                if not path.exists():
+                    logger.warning(f"Path does not exist: {path}")
+                    continue
+                resource = str(path)
+                label = resource
+
+            logger.info(f"Adding document: {label}")
+            result = client.add_resource(resource, wait=wait)
+            if result and "root_uri" in result:
+                root_uris.append(result["root_uri"])
+                logger.info(f"Added: {result['root_uri']}")
+            elif result and result.get("status") == "error":
+                errors = result.get("errors", [])
+                logger.error(f"Failed to add {label}: {errors}")
+
+        return root_uris
 
     def query(
         self,
@@ -147,22 +156,30 @@ class RAGQueryPipeline:
         # Retrieve contexts
         logger.debug(f"Searching for: {question}")
         search_result = client.search(
-            query=question,
+            question,
             limit=top_k,
         )
 
         contexts = []
         retrieved_uris = []
 
-        if search_result and "results" in search_result:
-            for item in search_result["results"]:
+        items = (
+            search_result.get("memories", [])
+            + search_result.get("resources", [])
+            + search_result.get("skills", [])
+        )
+        for item in items or []:
+            if isinstance(item, dict):
                 uri = item.get("uri", "")
                 content = (
                     item.get("content", "") or item.get("overview", "") or item.get("abstract", "")
                 )
-                if content:
-                    contexts.append(content)
-                    retrieved_uris.append(uri)
+            else:
+                uri = getattr(item, "uri", "")
+                content = getattr(item, "overview", None) or getattr(item, "abstract", "")
+            if content:
+                contexts.append(content)
+                retrieved_uris.append(uri)
 
         result = {
             "question": question,

@@ -13,13 +13,22 @@ to the MarkdownParser after conversion.
 """
 
 import asyncio
+import base64
+import hashlib
 import io
 import re
+import threading
 import time
+import zipfile
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
+from pdfminer.pdfparser import PDFSyntaxError
+from pdfminer.pdftypes import resolve1
+from pdfminer.psparser import LIT, PSEOF
+
+from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
 from openviking.parse.base import (
     NodeType,
     ParseResult,
@@ -27,11 +36,18 @@ from openviking.parse.base import (
     create_parse_result,
     lazy_import,
 )
+from openviking.parse.image_rewrite import rewrite_image_targets, unwrap_link_destination
 from openviking.parse.parsers.base_parser import BaseParser
+from openviking.utils.time_utils import parse_iso_datetime
+from openviking.utils.zip_safe import iter_safe_zip_members
+from openviking_cli.exceptions import InvalidArgumentError, OpenVikingError
 from openviking_cli.utils import get_logger
 from openviking_cli.utils.config.parser_config import PDFConfig
 
 logger = get_logger(__name__)
+
+# PDFium is not thread-safe, even when rendering different documents.
+_PDFIUM_LOCK = threading.Lock()
 
 
 class PDFParser(BaseParser):
@@ -46,7 +62,7 @@ class PDFParser(BaseParser):
     Strategies:
     - "local": Use pdfplumber for text and table extraction
     - "mineru": Use MinerU API for advanced PDF processing
-    - "auto": Try local first, fallback to MinerU if configured
+    - "auto": Try MinerU if configured, then fall back to local
 
     Examples:
         >>> # Local parsing
@@ -56,8 +72,7 @@ class PDFParser(BaseParser):
         >>> # Remote API parsing
         >>> config = PDFConfig(
         ...     strategy="mineru",
-        ...     mineru_endpoint="https://api.example.com/convert",
-        ...     mineru_api_key="key"
+        ...     mineru_endpoint="http://127.0.0.1:8000"
         ... )
         >>> parser = PDFParser(config)
         >>> result = await parser.parse("document.pdf")
@@ -102,7 +117,7 @@ class PDFParser(BaseParser):
 
         Raises:
             FileNotFoundError: If PDF file doesn't exist
-            ValueError: If conversion fails with all strategies
+            InvalidArgumentError: If the PDF structure is invalid
         """
         start_time = time.time()
         pdf_path = Path(source)
@@ -139,6 +154,8 @@ class PDFParser(BaseParser):
                 source_name=resource_name,
                 base_dir=pdf_path.parent,
                 allowed_media_dirs=[storage.media_dir],
+                split_content=kwargs.get("split_content", True),
+                parse_output_store=kwargs.get("parse_output_store"),
             )
 
             # Step 3: Update metadata for PDF origin
@@ -148,19 +165,27 @@ class PDFParser(BaseParser):
             result.parse_time = time.time() - start_time
             result.meta.update(conversion_meta)
             result.meta["pdf_strategy"] = self.config.strategy
+            result.meta["pdf_strategy_effective"] = conversion_meta["strategy"]
             result.meta["intermediate_markdown_length"] = len(markdown_content)
             result.meta["intermediate_markdown_preview"] = markdown_content[:500]
 
-            logger.info(
-                f"PDF parsed successfully: {pdf_path.name} "
-                f"({len(markdown_content)} chars markdown, "
-                f"{result.parse_time:.2f}s)"
+            logger.debug(
+                "PDF parsed path=%s markdown_chars=%d duration=%.2fs",
+                safe_path_for_log(str(pdf_path)),
+                len(markdown_content),
+                result.parse_time,
             )
 
             return result
 
+        except OpenVikingError:
+            raise
         except Exception as e:
-            logger.error(f"Failed to parse PDF {pdf_path}: {e}")
+            logger.info(
+                "PDF parsing failed; returning empty result path=%s error_type=%s degraded=true",
+                safe_path_for_log(str(pdf_path)),
+                type(e).__name__,
+            )
             return create_parse_result(
                 root=ResourceNode(type=NodeType.ROOT),
                 source_path=str(pdf_path),
@@ -186,32 +211,24 @@ class PDFParser(BaseParser):
             Tuple of (markdown_content, metadata_dict)
 
         Raises:
-            ValueError: If all conversion strategies fail
+            ValueError: If the configured strategy is unknown
         """
-        if self.config.strategy == "local":
-            return await self._convert_local(pdf_path, resource_name=resource_name)
-
-        elif self.config.strategy == "mineru":
+        strategy = self.config.strategy
+        if strategy == "mineru":
             return await self._convert_mineru(pdf_path, resource_name=resource_name)
 
-        elif self.config.strategy == "auto":
-            # Try local first
+        if strategy == "auto" and self.config.mineru_endpoint:
             try:
-                return await self._convert_local(pdf_path, resource_name=resource_name)
-            except Exception as e:
-                logger.warning(f"Local conversion failed: {e}")
+                return await self._convert_mineru(pdf_path, resource_name=resource_name)
+            except Exception as exc:
+                logger.info(
+                    "MinerU conversion failed; using local error_type=%s degraded=true",
+                    type(exc).__name__,
+                )
 
-                # Fallback to MinerU if configured
-                if self.config.mineru_endpoint:
-                    logger.info("Falling back to MinerU API")
-                    return await self._convert_mineru(pdf_path, resource_name=resource_name)
-                else:
-                    raise ValueError(
-                        f"Local conversion failed and no MinerU endpoint configured: {e}"
-                    )
-
-        else:
-            raise ValueError(f"Unknown strategy: {self.config.strategy}")
+        if strategy in ("local", "auto"):
+            return await self._convert_local(pdf_path, resource_name=resource_name)
+        raise ValueError(f"Unknown strategy: {strategy}")
 
     async def _convert_local(
         self, pdf_path: Path, storage=None, resource_name: Optional[str] = None
@@ -228,6 +245,7 @@ class PDFParser(BaseParser):
         该方法会在 :meth:`_convert_local` 中通过 asyncio.to_thread 调用。
         """
         pdfplumber = lazy_import("pdfplumber")
+        from pdfplumber.utils.exceptions import PdfminerException
 
         # Import storage utilities
         if storage is None:
@@ -239,11 +257,13 @@ class PDFParser(BaseParser):
             resource_name = pdf_path.stem
 
         parts = []
+        failed_images = 0
         meta = {
             "strategy": "local",
             "library": "pdfplumber",
             "pages_processed": 0,
             "images_extracted": 0,
+            "images_deduplicated": 0,
             "tables_extracted": 0,
             "bookmarks_found": 0,
             "bookmarks_resolved": 0,
@@ -285,9 +305,8 @@ class PDFParser(BaseParser):
 
                 meta["headings_found"] = len(bookmarks)
                 meta["heading_source"] = heading_source
-                logger.info(
-                    "Heading detection: source=%s, headings=%d, bookmarks=%d, resolved=%d, "
-                    "unresolved=%d",
+                logger.debug(
+                    "PDF headings detected source=%s headings=%d bookmarks=%d resolved=%d unresolved=%d",
                     heading_source,
                     len(bookmarks),
                     meta["bookmarks_found"],
@@ -329,13 +348,44 @@ class PDFParser(BaseParser):
                                     )
                                     meta["tables_extracted"] += 1
 
-                        # Extract images
+                        # Extract images.
+                        #
+                        # A page can stack several image XObjects on the exact same
+                        # spot — print-to-PDF producers routinely emit a background
+                        # layer plus a content layer. Since extraction rasterises the
+                        # page *region* rather than the XObject itself, every one of
+                        # them renders to identical bytes. Skip the repeats: bbox
+                        # first, which avoids the (expensive) render entirely, then a
+                        # content hash as a backstop. Both sets are per-page, so a
+                        # header logo repeated across pages is still kept once per
+                        # page.
                         images = page.images
+                        seen_boxes = set()
+                        seen_digests = set()
                         for img_idx, img in enumerate(images or []):
                             try:
+                                bbox_key = (
+                                    round(img["x0"], 1),
+                                    round(img["top"], 1),
+                                    round(img["x1"], 1),
+                                    round(img["bottom"], 1),
+                                )
+                                if bbox_key in seen_boxes:
+                                    meta["images_deduplicated"] += 1
+                                    continue
+                                seen_boxes.add(bbox_key)
+
                                 # Extract image using underlying PDF object
                                 image_obj = self._extract_image_from_page(page, img)
                                 if image_obj:
+                                    # Dedup only — md5 keeps this cheap, and the
+                                    # flag keeps it working on FIPS-locked hosts.
+                                    digest = hashlib.md5(image_obj, usedforsecurity=False).digest()
+                                    if digest in seen_digests:
+                                        meta["images_deduplicated"] += 1
+                                        continue
+                                    seen_digests.add(digest)
+
                                     # Save image
                                     filename = f"page{page_num}_img{img_idx + 1}"
                                     image_path = storage.save_image(
@@ -350,30 +400,49 @@ class PDFParser(BaseParser):
                                     )
                                     meta["images_extracted"] += 1
                             except Exception as img_err:
-                                logger.warning(
-                                    f"Failed to extract image {img_idx + 1} on page {page_num}: {img_err}"
+                                failed_images += 1
+                                logger.debug(
+                                    "PDF image extraction failed page=%d image=%d error_type=%s",
+                                    page_num,
+                                    img_idx + 1,
+                                    type(img_err).__name__,
                                 )
                     finally:
                         self._release_page_cache(page)
 
+            if failed_images:
+                logger.info(
+                    "PDF image extraction incomplete failed=%d degraded=true", failed_images
+                )
             if not parts:
-                logger.warning(f"No content extracted from {pdf_path}")
+                logger.info(
+                    "PDF content empty; returning empty result path=%s degraded=true",
+                    safe_path_for_log(str(pdf_path)),
+                )
                 return "", meta
 
             markdown_content = "\n\n".join(parts)
-            logger.info(
-                f"Local conversion: {meta['pages_processed']}/{meta['total_pages']} pages, "
-                f"{meta['headings_found']} headings ({meta['heading_source']}, "
-                f"bookmarks={meta['bookmarks_found']}, "
-                f"resolved={meta['bookmarks_resolved']}), "
-                f"{meta['images_extracted']} images, {meta['tables_extracted']} tables → "
-                f"{len(markdown_content)} chars"
+            logger.debug(
+                "Local PDF conversion completed pages=%d total_pages=%d headings=%d images=%d deduplicated=%d tables=%d markdown_chars=%d",
+                meta["pages_processed"],
+                meta["total_pages"],
+                meta["headings_found"],
+                meta["images_extracted"],
+                meta["images_deduplicated"],
+                meta["tables_extracted"],
+                len(markdown_content),
             )
 
             return markdown_content, meta
 
         except Exception as e:
-            logger.error(f"pdfplumber conversion failed: {e}")
+            # pdfplumber wraps the original pdfminer error as its first argument.
+            error = e.args[0] if isinstance(e, PdfminerException) else e
+            if isinstance(error, (PDFSyntaxError, PSEOF)):
+                raise InvalidArgumentError(
+                    f"Invalid PDF file: {pdf_path.name}. Error: {error}"
+                ) from e
+            logger.debug("Local PDF conversion failed error_type=%s", type(e).__name__)
             raise
 
     @staticmethod
@@ -410,13 +479,19 @@ class PDFParser(BaseParser):
             page_ref_to_num = self._build_page_number_map(pdf)
 
             bookmarks = []
-            for level, title, dest, _action, _se in outlines:
+            for level, title, dest, action, _se in outlines:
                 if not title or not title.strip():
                     continue
 
                 page_num = None
                 try:
-                    if dest and len(dest) > 0:
+                    if not dest and action:
+                        resolved_action = resolve1(action)
+                        if isinstance(resolved_action, dict) and resolved_action.get("S") == LIT(
+                            "GoTo"
+                        ):
+                            dest = resolve1(resolved_action.get("D"))
+                    if isinstance(dest, (list, tuple)) and dest:
                         page_num = self._resolve_bookmark_page(
                             dest[0], page_ref_to_num, len(pdf.pages)
                         )
@@ -434,7 +509,10 @@ class PDFParser(BaseParser):
             return bookmarks
 
         except Exception as e:
-            logger.warning(f"Failed to extract bookmarks: {e}")
+            logger.info(
+                "PDF bookmark extraction failed; using alternate headings error_type=%s degraded=true",
+                type(e).__name__,
+            )
             return []
 
     def _build_page_number_map(self, pdf) -> Dict[int, int]:
@@ -519,13 +597,14 @@ class PDFParser(BaseParser):
             heading_sizes = heading_sizes[:max_levels]
 
             if not heading_sizes:
-                logger.debug(f"Font analysis: body_size={body_size}pt, no heading sizes found")
+                logger.debug("Font analysis completed body_size=%s heading_count=0", body_size)
                 return []
 
             size_to_level = {s: i + 1 for i, s in enumerate(heading_sizes)}
             logger.debug(
-                f"Font analysis: body_size={body_size}pt, "
-                f"heading_sizes={heading_sizes}, size_to_level={size_to_level}"
+                "Font analysis completed body_size=%s heading_count=%d",
+                body_size,
+                len(heading_sizes),
             )
 
             # Step 3: Extract heading text page by page
@@ -595,13 +674,15 @@ class PDFParser(BaseParser):
             headings = [h for h in headings if h["title"] not in header_titles]
 
             logger.debug(
-                f"Font heading detection: {len(headings)} headings found "
-                f"(filtered {len(header_titles)} header titles)"
+                "Font headings detected total=%d filtered=%d", len(headings), len(header_titles)
             )
             return headings
 
         except Exception as e:
-            logger.warning(f"Failed to detect headings by font: {e}")
+            logger.info(
+                "Font heading detection failed; omitting headings error_type=%s degraded=true",
+                type(e).__name__,
+            )
             return []
 
     def _extract_image_from_page(self, page, img_info: dict) -> Optional[bytes]:
@@ -633,92 +714,214 @@ class PDFParser(BaseParser):
                 return None
 
             cropped = page.crop(bbox)
-            page_image = cropped.to_image(resolution=self.config.image_resolution)
+            with _PDFIUM_LOCK:
+                page_image = cropped.to_image(resolution=self.config.image_resolution)
 
             buffer = io.BytesIO()
             page_image.save(buffer, format="PNG")
             return buffer.getvalue()
 
         except Exception as e:
-            logger.debug(f"Image extraction error: {e}")
+            logger.debug("PDF image extraction failed error_type=%s", type(e).__name__)
             return None
 
     async def _convert_mineru(
         self,
         pdf_path: Path,
+        storage=None,
         resource_name: Optional[str] = None,
     ) -> tuple[str, Dict[str, Any]]:
-        """
-        Convert PDF to Markdown using MinerU API.
-
-        Args:
-            pdf_path: Path to PDF file
-            resource_name: Optional resource name (unused in MinerU conversion)
-
-        Returns:
-            Tuple of (markdown_content, metadata)
-
-        Raises:
-            ImportError: If httpx not installed
-            Exception: If API call fails
-        """
+        """Convert a PDF with MinerU and persist images referenced by its Markdown."""
         httpx = lazy_import("httpx")
-
         if not self.config.mineru_endpoint:
             raise ValueError("MinerU endpoint not configured")
 
+        base = self.config.mineru_endpoint.rstrip("/")
         meta = {
             "strategy": "mineru",
             "endpoint": self.config.mineru_endpoint,
             "api_version": None,
         }
-
-        try:
-            async with httpx.AsyncClient(timeout=self.config.mineru_timeout) as client:
-                # Prepare file upload
-                with open(pdf_path, "rb") as f:
-                    files = {"file": (pdf_path.name, f, "application/pdf")}
-
-                    # Prepare headers
-                    headers = {}
-                    if self.config.mineru_api_key:
-                        headers["Authorization"] = f"Bearer {self.config.mineru_api_key}"
-
-                    # Prepare request params
-                    params = self.config.mineru_params or {}
-
-                    # Make API request
-                    logger.info(f"Calling MinerU API: {self.config.mineru_endpoint}")
+        token = self.config.mineru_token
+        async with httpx.AsyncClient(timeout=self.config.mineru_timeout) as client:
+            if token:
+                headers = {"Authorization": f"Bearer {token}"}
+                batch_id = await self._mineru_upload_batch(client, base, headers, pdf_path)
+                markdown, images = await self._mineru_batch_result(client, base, headers, batch_id)
+                meta.update(api_version="v4", task_id=batch_id)
+            else:
+                url = base if base.endswith("/file_parse") else f"{base}/file_parse"
+                data = dict(self.config.mineru_bodys or {}, return_images=True)
+                logger.debug("Calling MinerU API endpoint=%s", safe_uri_for_log(url))
+                with pdf_path.open("rb") as pdf:
                     response = await client.post(
-                        self.config.mineru_endpoint,
-                        files=files,
-                        headers=headers,
-                        params=params,
+                        url,
+                        files={"files": (pdf_path.name, pdf, "application/pdf")},
+                        data=data,
                     )
-                    response.raise_for_status()
-
-                # Parse response
+                response.raise_for_status()
                 result = response.json()
-                markdown_content = result.get("markdown", "")
-
-                # Extract metadata from response
-                meta["api_version"] = result.get("version")
-                meta["processing_time"] = result.get("processing_time")
-                meta["total_pages"] = result.get("total_pages")
-
-                if not markdown_content:
-                    logger.warning(f"MinerU returned empty content for {pdf_path}")
-
-                logger.info(
-                    f"MinerU conversion: {meta.get('total_pages', '?')} pages → "
-                    f"{len(markdown_content)} chars"
+                if result.get("status") != "completed":
+                    raise ValueError(f"MinerU task not completed: {result.get('status')}")
+                results = result.get("results") or {}
+                file_result = results.get(pdf_path.name) or next(iter(results.values()), {})
+                status = (file_result.get("status") or file_result.get("state") or "").lower()
+                error = (
+                    file_result.get("err_msg")
+                    or file_result.get("err_no")
+                    or file_result.get("error")
                 )
+                if error or status in (
+                    "failed",
+                    "failure",
+                    "error",
+                    "aborted",
+                    "cancelled",
+                    "canceled",
+                    "timeout",
+                    "rejected",
+                ):
+                    raise ValueError(f"MinerU failed to convert {pdf_path.name}: {error or status}")
+                markdown = file_result.get("md_content") or ""
+                images = file_result.get("images") or {}
+                meta.update(
+                    api_version=result.get("version"),
+                    backend=result.get("backend"),
+                    task_id=result.get("task_id"),
+                )
+                started_at, completed_at = result.get("started_at"), result.get("completed_at")
+                if started_at and completed_at:
+                    meta["processing_time"] = (
+                        parse_iso_datetime(completed_at) - parse_iso_datetime(started_at)
+                    ).total_seconds()
 
-                return markdown_content, meta
+        if not markdown:
+            logger.info(
+                "MinerU returned empty content path=%s degraded=true",
+                safe_path_for_log(str(pdf_path)),
+            )
+        elif images:
+            markdown, images_saved = self._store_mineru_images(
+                markdown, images, storage, resource_name or pdf_path.stem
+            )
+            if images_saved:
+                meta["images_saved"] = images_saved
+        logger.debug("MinerU conversion completed markdown_chars=%d", len(markdown))
+        return markdown, meta
 
-        except Exception as e:
-            logger.error(f"MinerU API call failed: {e}")
-            raise
+    async def _mineru_upload_batch(
+        self, client, base: str, headers: dict[str, str], pdf_path: Path
+    ) -> str:
+        payload = {"model_version": "vlm", **(self.config.mineru_bodys or {})}
+        payload["files"] = [{"name": pdf_path.name}]
+        response = await client.post(f"{base}/file-urls/batch", json=payload, headers=headers)
+        data = self._mineru_batch_data(response)
+        batch_id = data.get("batch_id")
+        file_urls = data.get("file_urls")
+        if not batch_id or not file_urls:
+            raise ValueError("MinerU did not return a batch ID and upload URL")
+        # Signed storage URLs are independent of the MinerU bearer credential.
+        upload = await client.put(
+            file_urls[0], content=await asyncio.to_thread(pdf_path.read_bytes)
+        )
+        upload.raise_for_status()
+        return batch_id
+
+    async def _mineru_batch_result(
+        self, client, base: str, headers: dict[str, str], batch_id: str
+    ) -> tuple[str, dict[str, bytes]]:
+        url = f"{base}/extract-results/batch/{batch_id}"
+        deadline = time.monotonic() + self.config.mineru_timeout
+        while (remaining := deadline - time.monotonic()) > 0:
+            response = await client.get(url, headers=headers, timeout=remaining)
+            result = self._mineru_batch_data(response)["extract_result"][0]
+            state = result["state"]
+            if state == "done":
+                archive = await client.get(result["full_zip_url"], follow_redirects=True)
+                archive.raise_for_status()
+                return await asyncio.to_thread(self._read_mineru_archive, archive.content)
+            if state not in ("waiting-file", "pending", "running", "converting"):
+                raise ValueError(
+                    f"MinerU batch {batch_id} failed: {result.get('err_msg') or state}"
+                )
+            await asyncio.sleep(min(5.0, max(0.0, deadline - time.monotonic())))
+        raise TimeoutError(f"MinerU batch {batch_id} did not finish in time")
+
+    @staticmethod
+    def _mineru_batch_data(response) -> dict[str, Any]:
+        response.raise_for_status()
+        payload = response.json()
+        if payload["code"] != 0:
+            raise ValueError(f"MinerU returned code {payload['code']}: {payload.get('msg')}")
+        return payload["data"]
+
+    @staticmethod
+    def _read_mineru_archive(content: bytes) -> tuple[str, dict[str, bytes]]:
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            members = {
+                path: member
+                for path, member in iter_safe_zip_members(archive)
+                if not member.filename.endswith(("/", "\\"))
+            }
+            markdown = next((path for path in members if path.name == "full.md"), None)
+            if markdown is None:
+                raise ValueError("MinerU result archive has no Markdown file")
+            images_dir = markdown.parent / "images"
+            images = {
+                path.name: archive.read(member)
+                for path, member in members.items()
+                if path.parent == images_dir
+            }
+            return archive.read(members[markdown]).decode("utf-8", errors="replace"), images
+
+    @staticmethod
+    def _store_mineru_images(
+        markdown: str, images: dict[str, str | bytes], storage, resource_name: str
+    ) -> tuple[str, int]:
+        if storage is None:
+            from openviking_cli.utils.storage import get_storage
+
+            storage = get_storage()
+
+        refs = {}
+        failed = 0
+        for name, image in images.items():
+            try:
+                # /file_parse embeds base64 data URLs, while v4 returns raw image files.
+                data = (
+                    base64.b64decode(image.split(",", 1)[-1]) if isinstance(image, str) else image
+                )
+                path = Path(name.replace("\\", "/"))
+                if not path.name:
+                    raise ValueError("MinerU image has no file name")
+                target = storage.save_image(
+                    resource_name, data, filename=path.stem, extension=path.suffix or ".png"
+                )
+                relative_target = target.relative_to(storage.media_dir).as_posix()
+                refs[path.as_posix()] = relative_target
+                if path.parent == Path("."):
+                    # MinerU can key the image by basename while linking under images/.
+                    refs.setdefault(f"images/{path.name}", relative_target)
+            except Exception as exc:
+                failed += 1
+                logger.debug(
+                    "MinerU image save failed path=%s error_type=%s",
+                    safe_path_for_log(name),
+                    type(exc).__name__,
+                )
+        if failed:
+            logger.info("MinerU image extraction incomplete failed=%d degraded=true", failed)
+        if refs:
+
+            def resolve_target(reference: str) -> str | None:
+                path = unwrap_link_destination(reference)
+                target = refs.get(Path(path).as_posix())
+                if target is not None and path != reference.strip():
+                    return f"<{target}>"
+                return target
+
+            markdown, _ = rewrite_image_targets(markdown, resolve_target)
+        return markdown, len(set(refs.values()))
 
     def _format_table_markdown(self, table: List[List[Optional[str]]]) -> str:
         """
@@ -745,7 +948,7 @@ class PDFParser(BaseParser):
         def clean_cell(cell):
             if cell is None:
                 return ""
-            return str(cell).strip().replace("|", "\\|")  # Escape pipe characters
+            return "<br>".join(str(cell).strip().replace("|", "\\|").splitlines())
 
         lines = []
 

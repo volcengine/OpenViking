@@ -14,7 +14,6 @@ from vikingbot.bus.events import OutboundMessage
 from vikingbot.bus.queue import MessageBus
 from vikingbot.channels.base import BaseChannel
 from vikingbot.config.schema import SlackChannelConfig
-from vikingbot.channels.utils import extract_image_paths, read_image_file
 
 
 class SlackChannel(BaseChannel):
@@ -167,6 +166,7 @@ class SlackChannel(BaseChannel):
 
         await self._handle_message(
             sender_id=sender_id,
+            sender_name=sender_id,
             chat_id=chat_id,
             content=text,
             metadata={

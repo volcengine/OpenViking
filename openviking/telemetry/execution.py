@@ -60,26 +60,6 @@ def _log_telemetry_summary(snapshot: Optional[TelemetrySnapshot]) -> None:
     )
 
 
-def attach_telemetry_payload(
-    result: Any,
-    telemetry_payload: Optional[dict[str, Any]],
-) -> Any:
-    """Attach a telemetry payload to a dict result."""
-    if telemetry_payload is None:
-        return result
-
-    if result is None:
-        payload: dict[str, Any] = {}
-        payload["telemetry"] = telemetry_payload
-        return payload
-
-    if isinstance(result, dict):
-        result["telemetry"] = telemetry_payload
-        return result
-
-    return result
-
-
 # Try to import opentelemetry - will be None if not installed
 try:
     from opentelemetry import trace as otel_trace
@@ -117,39 +97,6 @@ def _fill_telemetry_summary_to_span(snapshot, span):
             span.add_event("telemetry_summary", attributes={"summary": str(snapshot.summary)})
     except Exception:
         logger.debug("failed to fill telemetry summary into span", exc_info=True)
-
-
-def _fill_operation_context_from_snapshot(
-    operation_attrs: OperationSpanAttributes,
-    snapshot: Optional[TelemetrySnapshot],
-) -> OperationSpanAttributes:
-    """
-    Update the bound operation context from a finished telemetry snapshot.
-
-    Returns a new OperationSpanAttributes instance with the updated fields,
-    rather than modifying the input object in place. This avoids unintended
-    side effects when the same object is referenced elsewhere.
-
-    Args:
-        operation_attrs: The original operation attributes.
-        snapshot: The telemetry snapshot (optional).
-
-    Returns:
-        A new OperationSpanAttributes instance with updated fields, or the original
-        instance if snapshot is None.
-    """
-    if snapshot is None:
-        return operation_attrs
-
-    # Create a new instance from the snapshot
-    updated = OperationSpanAttributes.from_telemetry_snapshot(
-        operation=operation_attrs.operation,
-        telemetry_id=snapshot.telemetry_id,
-        status=snapshot.summary.get("status"),
-        summary=snapshot.summary,
-    )
-
-    return updated
 
 
 async def run_with_telemetry(
@@ -256,7 +203,6 @@ async def run_with_telemetry(
 
 __all__ = [
     "TelemetryExecutionResult",
-    "attach_telemetry_payload",
     "build_telemetry_payload",
     "parse_telemetry_selection",
     "run_with_telemetry",

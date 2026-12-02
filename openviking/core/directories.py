@@ -7,8 +7,9 @@ OpenViking uses a virtual filesystem where all directories are data records.
 This module defines the preset directory structure that is created on initialization.
 """
 
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Dict, List, Optional
+import asyncio
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence
 
 from openviking.core.context import Context, Vectorize
 from openviking.core.namespace import (
@@ -17,12 +18,21 @@ from openviking.core.namespace import (
     is_session_uri,
     user_space_fragment,
 )
+from openviking.observability.log_safety import safe_uri_for_log
+from openviking.privacy.data_policy import ensure_global_policy_file
+from openviking.server.config import UserConfigDefaults
 from openviking.server.identity import RequestContext
+from openviking.session.memory.agent_file import ensure_agent_file
+from openviking.storage.abstract_overview import AbstractOverviewFormatError, body_for_preview
 from openviking.storage.queuefs.embedding_msg_converter import EmbeddingMsgConverter
+from openviking.storage.vector_ids import vector_record_id
 
 if TYPE_CHECKING:
     from openviking.storage import VikingDBManager
     from openviking.storage.viking_fs import VikingFS
+    from openviking.system_assets.sync import SystemAssetSynchronizer
+
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 
 
 @dataclass
@@ -35,7 +45,16 @@ class DirectoryDefinition:
     children: List["DirectoryDefinition"] = field(default_factory=list)
 
 
-# Preset directory tree - each scope has a root DirectoryDefinition
+@dataclass(frozen=True)
+class _DirectoryTarget:
+    uri: str
+    parent_uri: Optional[str]
+    definition: DirectoryDefinition
+    scope: str
+    ctx: RequestContext
+
+
+# Preset directory trees, keyed by their namespace path.
 PRESET_DIRECTORIES: Dict[str, DirectoryDefinition] = {
     "user": DirectoryDefinition(
         path="",
@@ -78,21 +97,6 @@ PRESET_DIRECTORIES: Dict[str, DirectoryDefinition] = {
                         overview="Access when handling similar future problems. Cases are specific examples, separate from reusable patterns.",
                     ),
                     DirectoryDefinition(
-                        path="patterns",
-                        abstract="User's pattern memories. Stores reusable methods, workflows, and SOP-like lessons.",
-                        overview="Access when applying accumulated methods to new tasks. Patterns are generalized from cases and interactions.",
-                    ),
-                    DirectoryDefinition(
-                        path="tools",
-                        abstract="User's tool usage memories. Stores tool behavior, parameter experience, and failure modes.",
-                        overview="Access when deciding how to call tools or diagnosing tool failures.",
-                    ),
-                    DirectoryDefinition(
-                        path="skills",
-                        abstract="User's skill execution memories. Stores experience about using configured skills.",
-                        overview="Access when choosing or executing skills. This is memory about skill usage, not the skill definition itself.",
-                    ),
-                    DirectoryDefinition(
                         path="trajectories",
                         abstract="User's execution trajectory records. Stores end-to-end task execution traces when trajectory memory is enabled.",
                         overview="Access when reviewing how a previous task was executed.",
@@ -126,6 +130,13 @@ PRESET_DIRECTORIES: Dict[str, DirectoryDefinition] = {
                 "should retrieve relevant skills before executing tasks, select most appropriate skill to execute.",
             ),
             DirectoryDefinition(
+                path="tools",
+                abstract="User-private tool configuration for agent capabilities.",
+                overview="Stores tool integration definitions owned by the current User, "
+                "such as MCP server tool catalogs. Shared tools remain under "
+                "viking://agent/tools.",
+            ),
+            DirectoryDefinition(
                 path="sessions",
                 abstract="User session registry. Stores conversation state, live messages, tool outputs, and session history owned by the current User.",
                 overview="Use this directory to inspect or migrate user-owned session records. Session entries are created lazily when sessions are started.",
@@ -138,6 +149,26 @@ PRESET_DIRECTORIES: Dict[str, DirectoryDefinition] = {
         overview="Globally shared resource storage, organized by project/topic. "
         "No preset subdirectory structure, users create project directories as needed.",
     ),
+    "agent": DirectoryDefinition(
+        path="",
+        abstract="Shared agent capabilities and configuration available across the account.",
+        overview="Stores account-wide skill and tool definitions in the skills and tools directories.",
+        children=[
+            DirectoryDefinition(
+                path="skills",
+                abstract="Shared skill registry. Stores callable skill definitions available across the account.",
+                overview="Use this directory for skills shared by users in the same account. "
+                "Each skill is stored in its own directory using the SKILL.md format. "
+                "User-private skills remain under viking://user/{user_id}/skills.",
+            ),
+            DirectoryDefinition(
+                path="tools",
+                abstract="Shared tool configuration for agent capabilities.",
+                overview="Stores tool integration definitions, organized by protocol or "
+                "provider, such as MCP server configurations.",
+            ),
+        ],
+    ),
 }
 
 
@@ -148,9 +179,15 @@ class DirectoryInitializer:
         self,
         vikingdb: "VikingDBManager",
         viking_fs: Optional["VikingFS"] = None,
+        system_asset_synchronizer: Optional["SystemAssetSynchronizer"] = None,
+        user_config_defaults: Optional[UserConfigDefaults] = None,
     ):
         self.vikingdb = vikingdb
         self._viking_fs = viking_fs
+        self._system_asset_synchronizer = system_asset_synchronizer
+        self.user_config_defaults = (
+            user_config_defaults if user_config_defaults is not None else UserConfigDefaults()
+        )
 
     def _get_viking_fs(self) -> "VikingFS":
         if self._viking_fs is not None:
@@ -159,152 +196,294 @@ class DirectoryInitializer:
 
         return get_viking_fs()
 
+    async def initialize_account_workspace(
+        self,
+        ctx: RequestContext,
+        *,
+        sync_system_assets: bool = True,
+        lease_ref: Any = None,
+    ) -> tuple[int, int]:
+        """Initialize account and first-user preset directories as one batch."""
+        if sync_system_assets and self._system_asset_synchronizer is not None:
+            await self._system_asset_synchronizer.sync(ctx, lease_ref=lease_ref)
+        account_roots, account_children = self._account_directory_targets(ctx)
+        user_root, user_children = self._user_directory_targets(ctx)
+        created = await self._initialize_directory_trees(
+            (*account_roots, user_root),
+            (*account_children, *user_children),
+            lease_ref=lease_ref,
+        )
+        memory_count = await self._initialize_user_contents(user_root, lease_ref=lease_ref)
+        user_count = sum(target.scope == "user" for target in created)
+        return len(created) - user_count, user_count + memory_count
+
     async def initialize_account_directories(self, ctx: RequestContext) -> int:
-        """Initialize account-shared scope roots.
+        """Initialize account-shared roots and their preset first-level directories.
 
-        ``viking://user`` is a current-user shorthand at API boundaries. Its
-        concrete metadata belongs to ``viking://user/{user_id}`` and is created
-        by ``initialize_user_directories``.
+        ``viking://user`` is the container of user spaces, not a space itself.
+        Its concrete metadata belongs to ``viking://user/{user_id}`` and is
+        created by ``initialize_user_directories``.
         """
-        count = 0
-        scope_roots = {
-            "resources": PRESET_DIRECTORIES["resources"],
-        }
-        for scope, defn in scope_roots.items():
-            root_uri = f"viking://{scope}"
-            created = await self._ensure_directory(
-                uri=root_uri,
-                parent_uri=None,
-                defn=defn,
-                scope=scope,
-                ctx=ctx,
-            )
-            if created:
-                count += 1
-        return count
+        if self._system_asset_synchronizer is not None:
+            await self._system_asset_synchronizer.sync(ctx)
+        roots, children = self._account_directory_targets(ctx)
+        return len(await self._initialize_directory_trees(roots, children))
 
-    async def initialize_user_directories(self, ctx: RequestContext) -> int:
-        """Initialize the current user's root and first-level entry directories.
-
-        Concrete leaf namespaces under entries such as ``memories`` or ``sessions``
-        are still created lazily when content is written. This keeps a new user
-        root discoverable without materializing the full empty taxonomy.
-        """
+    async def initialize_user_directories(
+        self, ctx: RequestContext, *, lease_ref: Any = None
+    ) -> int:
+        """Provision the user workspace and return the number of directories initialized."""
         if "user" not in PRESET_DIRECTORIES:
             return 0
-        user_space_root = canonical_user_root(ctx)
+        user_root, user_children = self._user_directory_targets(ctx)
+        created = await self._initialize_directory_trees(
+            (user_root,), user_children, lease_ref=lease_ref
+        )
+        memory_count = await self._initialize_user_contents(user_root, lease_ref=lease_ref)
+        return len(created) + memory_count
+
+    async def _initialize_user_contents(
+        self, user_root: _DirectoryTarget, *, lease_ref: Any = None
+    ) -> int:
+        ctx = user_root.ctx
+        viking_fs = self._get_viking_fs()
+
+        async def create_directory(uri: str) -> bool:
+            try:
+                existing = await viking_fs.stat(uri, ctx=ctx, skip_count=True)
+            except (FileNotFoundError, NotFoundError):
+                await viking_fs.mkdir(uri, exist_ok=True, ctx=ctx, lease_ref=lease_ref)
+                return True
+            if not existing["isDir"]:
+                raise InvalidArgumentError(f"Expected a preset directory at {uri}")
+            return False
+
+        # Memory updates generate and index directory summaries after content is written.
+        results = await asyncio.gather(
+            *(
+                create_directory(f"{user_root.uri}/{parent.path}/{child.path}")
+                for parent in user_root.definition.children
+                for child in parent.children
+            ),
+            return_exceptions=True,
+        )
+        created = 0
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
+            created += result
+
+        await ensure_agent_file(viking_fs, ctx, lease_ref=lease_ref)
+        if self.user_config_defaults.preset_global_policy:
+            await ensure_global_policy_file(viking_fs, ctx, lease_ref=lease_ref)
+        return created
+
+    async def _initialize_directory_trees(
+        self,
+        roots: Sequence[_DirectoryTarget],
+        children: Sequence[_DirectoryTarget],
+        *,
+        lease_ref: Any = None,
+    ) -> list[_DirectoryTarget]:
+        """Initialize roots before children and index successful writes as one batch."""
+        results = await asyncio.gather(
+            *(self._ensure_agfs_directory(target, lease_ref=lease_ref) for target in roots),
+            return_exceptions=True,
+        )
+        created, error = self._partition_directory_results(results)
+        if error is None:
+            results = await asyncio.gather(
+                *(self._ensure_agfs_directory(target, lease_ref=lease_ref) for target in children),
+                return_exceptions=True,
+            )
+            created_children, error = self._partition_directory_results(results)
+            created.extend(created_children)
+        await self._ensure_directory_l0_l1_vectors(created)
+        if error is not None:
+            raise error
+        return created
+
+    @staticmethod
+    def _account_directory_targets(
+        ctx: RequestContext,
+    ) -> tuple[list[_DirectoryTarget], list[_DirectoryTarget]]:
+        roots = []
+        children = []
+        for scope in ("resources", "agent"):
+            uri = f"viking://{scope}"
+            tree = PRESET_DIRECTORIES[scope]
+            roots.append(
+                _DirectoryTarget(
+                    uri=uri,
+                    parent_uri=None,
+                    definition=tree,
+                    scope=scope,
+                    ctx=ctx,
+                )
+            )
+            children.extend(
+                _DirectoryTarget(
+                    uri=f"{uri}/{child.path}",
+                    parent_uri=uri,
+                    definition=child,
+                    scope=scope,
+                    ctx=ctx,
+                )
+                for child in tree.children
+            )
+        return roots, children
+
+    @staticmethod
+    def _user_directory_targets(
+        ctx: RequestContext,
+    ) -> tuple[_DirectoryTarget, list[_DirectoryTarget]]:
+        # Preset initialization is a server-controlled write to the current
+        # user's own root and first-level directories. Actor-peer view must
+        # still protect peer subtrees during normal filesystem mutations, but
+        # it must not prevent a fresh user from creating the container that
+        # owns those subtrees in the first place.
+        initialization_ctx = replace(ctx, actor_peer_id=None)
         user_tree = PRESET_DIRECTORIES["user"]
-        parent_uri = "viking://user"
-        count = 0
-        if await self._ensure_directory(
-            uri=user_space_root,
-            parent_uri=parent_uri,
-            defn=user_tree,
+        user_root_uri = canonical_user_root(initialization_ctx)
+        root = _DirectoryTarget(
+            uri=user_root_uri,
+            parent_uri="viking://user",
+            definition=user_tree,
             scope="user",
-            ctx=ctx,
-        ):
-            count += 1
-
-        for child in user_tree.children:
-            child_uri = f"{user_space_root}/{child.path}"
-            if await self._ensure_directory(
-                uri=child_uri,
-                parent_uri=user_space_root,
-                defn=child,
+            ctx=initialization_ctx,
+        )
+        children = [
+            _DirectoryTarget(
+                uri=f"{user_root_uri}/{child.path}",
+                parent_uri=user_root_uri,
+                definition=child,
                 scope="user",
-                ctx=ctx,
-            ):
-                count += 1
+                ctx=initialization_ctx,
+            )
+            for child in user_tree.children
+        ]
+        return root, children
 
-        return count
+    @staticmethod
+    def _partition_directory_results(
+        results: Sequence[_DirectoryTarget | None | BaseException],
+    ) -> tuple[list[_DirectoryTarget], Optional[BaseException]]:
+        """Keep successful concurrent writes while preserving the first failure."""
+        created_targets = []
+        first_error = None
+        for result in results:
+            if isinstance(result, asyncio.CancelledError):
+                raise result
+            if isinstance(result, BaseException):
+                if first_error is None:
+                    first_error = result
+            elif result is not None:
+                created_targets.append(result)
+        return created_targets, first_error
 
-    async def initialize_agent_directories(self, ctx: RequestContext) -> int:
-        """Deprecated compatibility hook; agent directories are no longer initialized."""
-        return 0
-
-    async def _ensure_container_directory(
-        self,
-        uri: str,
-        parent_uri: Optional[str],
-        ctx: RequestContext,
-    ) -> None:
-        """Ensure an intermediate namespace container exists without seeding vectors."""
-        try:
-            await self._get_viking_fs().mkdir(uri, exist_ok=True, ctx=ctx)
-        except Exception:
-            pass
-
-    async def _ensure_directory(
-        self,
-        uri: str,
-        parent_uri: Optional[str],
-        defn: DirectoryDefinition,
-        scope: str,
-        ctx: RequestContext,
-    ) -> bool:
-        """Ensure directory exists, return whether newly created."""
+    async def _ensure_agfs_directory(
+        self, target: _DirectoryTarget, *, lease_ref: Any = None
+    ) -> _DirectoryTarget | None:
+        """Fill missing L0/L1 files, preserving stored text for vector initialization."""
         from openviking_cli.utils.logger import get_logger
 
         logger = get_logger(__name__)
-        created = False
-        agfs_created = False
-        # 1. Ensure files exist in AGFS
-        if not await self._check_agfs_files_exist(uri, ctx=ctx):
-            logger.debug(f"[VikingFS] Creating directory: {uri} for scope {scope}")
-            await self._create_agfs_structure(uri, defn.abstract, defn.overview, ctx=ctx)
-            created = True
-            agfs_created = True
-        else:
-            logger.debug(f"[VikingFS] Directory {uri} already exists")
-
-        # 2. Seed directory L0/L1 vectors only during fresh initialization.
-        owner_space = self._owner_space_for_scope(scope=scope, ctx=ctx)
-        if agfs_created and not is_session_uri(uri):
-            await self._ensure_directory_l0_l1_vectors(
-                uri=uri,
-                parent_uri=parent_uri,
-                defn=defn,
-                owner_space=owner_space,
-                ctx=ctx,
+        viking_fs = self._get_viking_fs()
+        contents = {}
+        missing = {}
+        defaults = (
+            ("abstract", target.definition.abstract),
+            ("overview", target.definition.overview),
+        )
+        results = await asyncio.gather(
+            *(
+                viking_fs.read_file(f"{target.uri}/.{name}.md", ctx=target.ctx)
+                for name, _ in defaults
+            ),
+            return_exceptions=True,
+        )
+        try:
+            for (name, default), raw in zip(defaults, results, strict=True):
+                if isinstance(raw, (FileNotFoundError, NotFoundError)):
+                    contents[name] = default
+                    missing[name] = contents[name]
+                elif isinstance(raw, BaseException):
+                    raise raw
+                else:
+                    contents[name] = body_for_preview(raw)
+        except AbstractOverviewFormatError as exc:
+            logger.info(
+                "directory metadata invalid; preserving existing contents uri=%s account_id=%s error_type=%s",
+                safe_uri_for_log(target.uri),
+                target.ctx.account_id,
+                type(exc).__name__,
+                extra={
+                    "degraded": True,
+                    "account_id": target.ctx.account_id,
+                    "error_type": type(exc).__name__,
+                },
             )
-        return created
+            return None
+        if not missing:
+            logger.debug("directory metadata already exists uri=%s", safe_uri_for_log(target.uri))
+            return None
+        logger.debug(
+            "creating directory metadata uri=%s scope=%s",
+            safe_uri_for_log(target.uri),
+            target.scope,
+        )
+        await viking_fs.write_context(
+            uri=target.uri,
+            **missing,
+            is_leaf=False,
+            ctx=target.ctx,
+            lease_ref=lease_ref,
+        )
+        return replace(target, definition=replace(target.definition, **contents))
 
-    async def _ensure_directory_l0_l1_vectors(
-        self,
-        uri: str,
-        parent_uri: Optional[str],
-        defn: DirectoryDefinition,
-        owner_space: str,
-        ctx: RequestContext,
-    ) -> None:
-        """Ensure L0/L1 vector records exist for a preset directory."""
-        for level, vector_text in (
-            (0, defn.abstract),
-            (1, defn.overview),
-        ):
-            existing = await self.vikingdb.get_context_by_uri(
-                uri=uri,
-                level=level,
-                limit=1,
-                ctx=ctx,
+    async def _ensure_directory_l0_l1_vectors(self, targets: list[_DirectoryTarget]) -> None:
+        """Seed missing L0/L1 records after one batch existence read."""
+        vector_targets = [
+            (target, level, vector_text)
+            for target in targets
+            if not is_session_uri(target.uri)
+            for level, vector_text in (
+                (0, target.definition.abstract),
+                (1, target.definition.overview),
             )
-            if existing:
+        ]
+        if not vector_targets:
+            return
+
+        record_ids = [
+            vector_record_id(target.ctx.account_id, target.uri, level)
+            for target, level, _vector_text in vector_targets
+        ]
+        existing = await self.vikingdb.get(record_ids, ctx=vector_targets[0][0].ctx)
+        existing_ids = {record.get("id") for record in existing if record.get("id")}
+
+        messages = []
+        for record_id, (target, level, vector_text) in zip(record_ids, vector_targets, strict=True):
+            if record_id in existing_ids:
                 continue
             context = Context(
-                uri=uri,
-                parent_uri=parent_uri,
+                uri=target.uri,
+                parent_uri=target.parent_uri,
                 is_leaf=False,
-                context_type=context_type_for_uri(uri),
-                abstract=defn.abstract,
+                context_type=context_type_for_uri(target.uri),
+                abstract=target.definition.abstract,
                 level=level,
-                user=ctx.user,
-                account_id=ctx.account_id,
-                owner_space=owner_space,
+                user=target.ctx.user,
+                account_id=target.ctx.account_id,
+                owner_space=self._owner_space_for_scope(scope=target.scope, ctx=target.ctx),
             )
             context.set_vectorize(Vectorize(text=vector_text))
             emb_msg = EmbeddingMsgConverter.from_context(context)
             if emb_msg:
-                await self.vikingdb.enqueue_embedding_msg(emb_msg)
+                messages.append(emb_msg)
+        await asyncio.gather(
+            *(self.vikingdb.enqueue_embedding_msg(message) for message in messages)
+        )
 
     @staticmethod
     def _owner_space_for_scope(scope: str, ctx: RequestContext) -> str:
@@ -312,51 +491,10 @@ class DirectoryInitializer:
             return user_space_fragment(ctx)
         return ""
 
-    async def _check_agfs_files_exist(self, uri: str, ctx: RequestContext) -> bool:
-        """Check if L0/L1 files exist in AGFS."""
-        try:
-            viking_fs = self._get_viking_fs()
-            await viking_fs.abstract(uri, ctx=ctx)
-            return True
-        except Exception:
-            return False
 
-    async def _initialize_children(
-        self,
-        scope: str,
-        children: List[DirectoryDefinition],
-        parent_uri: str,
-        ctx: RequestContext,
-    ) -> int:
-        """Recursively initialize subdirectories."""
-        count = 0
-
-        for defn in children:
-            uri = f"{parent_uri}/{defn.path}"
-
-            created = await self._ensure_directory(
-                uri=uri,
-                parent_uri=parent_uri,
-                defn=defn,
-                scope=scope,
-                ctx=ctx,
-            )
-            if created:
-                count += 1
-
-            if defn.children:
-                count += await self._initialize_children(scope, defn.children, uri, ctx=ctx)
-
-        return count
-
-    async def _create_agfs_structure(
-        self, uri: str, abstract: str, overview: str, ctx: RequestContext
-    ) -> None:
-        """Create L0/L1 file structure for directory in AGFS."""
-        await self._get_viking_fs().write_context(
-            uri=uri,
-            abstract=abstract,
-            overview=overview,
-            is_leaf=False,  # Preset directories can continue traversing downward
-            ctx=ctx,
-        )
+def preset_directory_uris(ctx: RequestContext) -> frozenset[str]:
+    """URIs of the preset directories whose boilerplate L0/L1 is vectorized for ``ctx``."""
+    account_roots, account_children = DirectoryInitializer._account_directory_targets(ctx)
+    user_root, user_children = DirectoryInitializer._user_directory_targets(ctx)
+    targets = (*account_roots, *account_children, user_root, *user_children)
+    return frozenset(target.uri for target in targets)

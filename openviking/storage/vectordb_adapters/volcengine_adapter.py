@@ -15,14 +15,21 @@ from openviking.storage.vectordb.collection.volcengine_collection import (
     get_or_create_volcengine_collection,
 )
 
-from .base import VIKINGDB_TEXT_FIELD_BYTE_LIMIT, CollectionAdapter
+from .base import (
+    VIKINGDB_STRING_FIELD_BYTE_LIMIT,
+    VIKINGDB_TEXT_FIELD_BYTE_LIMIT,
+    CollectionAdapter,
+)
 
 
 class VolcengineCollectionAdapter(CollectionAdapter):
     """Adapter for Volcengine-hosted VikingDB."""
 
     _DATA_BATCH_SIZE = 100
+    _STRING_FIELD_BYTE_LIMIT = VIKINGDB_STRING_FIELD_BYTE_LIMIT
     _TEXT_FIELD_BYTE_LIMIT = VIKINGDB_TEXT_FIELD_BYTE_LIMIT
+    USE_CONTENT_FIELD = True
+    enable_path_glob = True
 
     def __init__(
         self,
@@ -36,6 +43,8 @@ class VolcengineCollectionAdapter(CollectionAdapter):
         project_name: str,
         collection_name: str,
         index_name: str,
+        console_host: str | None = None,
+        data_host: str | None = None,
     ):
         super().__init__(collection_name=collection_name, index_name=index_name)
         self._collection: Collection | None = None
@@ -46,6 +55,8 @@ class VolcengineCollectionAdapter(CollectionAdapter):
         self._session_token = session_token
         self._api_key = api_key
         self._host = host
+        self._console_host = console_host
+        self._data_host = data_host
         self._project_name = project_name
 
     @classmethod
@@ -70,6 +81,8 @@ class VolcengineCollectionAdapter(CollectionAdapter):
             project_name=config.project_name or "default",
             collection_name=config.name or "context",
             index_name=config.index_name or "default",
+            console_host=cfg.console_host,
+            data_host=cfg.data_host,
         )
 
     def _meta(self) -> Dict[str, Any]:
@@ -91,6 +104,8 @@ class VolcengineCollectionAdapter(CollectionAdapter):
             "SessionToken": self._session_token,
             "ApiKey": self._api_key,
             "Host": self._host,
+            "ConsoleHost": self._console_host,
+            "DataHost": self._data_host,
         }
 
     def _uses_api_key_auth(self) -> bool:
@@ -115,6 +130,8 @@ class VolcengineCollectionAdapter(CollectionAdapter):
                 region=self._region,
                 session_token=self._session_token,
                 meta_data=self._meta(),
+                console_host=self._console_host,
+                data_host=self._data_host,
             )
         )
 
@@ -180,6 +197,7 @@ class VolcengineCollectionAdapter(CollectionAdapter):
         return super()._normalize_record_for_read(record)
 
     def update_data(self, data_list: List[Dict[str, Any]]):
+        data_list = [self._normalize_record_for_write(item) for item in data_list]
         collection = self.get_collection()
         result = collection.update_data(data_list)
         if isinstance(result, dict):

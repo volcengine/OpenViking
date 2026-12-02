@@ -2,6 +2,21 @@
 
 <!-- Provide a brief description of the changes in this PR -->
 
+## Changes Made
+
+<!-- List the main changes made in this PR -->
+
+-
+-
+-
+
+## Human Involvement
+
+<!-- Select exactly one option -->
+
+- [ ] A human participated in the implementation or review loop
+- [ ] This PR was generated entirely by AI agents without human participation in the loop
+
 ## Related Issue
 
 <!-- Link to the related issue (if applicable) -->
@@ -18,14 +33,6 @@
 - [ ] Refactoring (no functional changes)
 - [ ] Performance improvement
 - [ ] Test update
-
-## Changes Made
-
-<!-- List the main changes made in this PR -->
-
--
--
--
 
 ## Testing
 

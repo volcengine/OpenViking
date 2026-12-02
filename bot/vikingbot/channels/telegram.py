@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import re
+from io import BytesIO
+from pathlib import Path
+
 from loguru import logger
 from telegram import BotCommand, Update
-from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
+from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 from telegram.request import HTTPXRequest
 
 from vikingbot.bus.events import OutboundMessage
 from vikingbot.bus.queue import MessageBus
 from vikingbot.channels.base import BaseChannel
+from vikingbot.channels.utils import extract_image_filenames, read_image_file
 from vikingbot.config.schema import TelegramChannelConfig
-from vikingbot.channels.utils import extract_image_paths, read_image_file
 
 
 def _markdown_to_telegram_html(text: str) -> str:
@@ -81,6 +84,23 @@ def _markdown_to_telegram_html(text: str) -> str:
     return text
 
 
+def _build_telegram_application(token: str, proxy: str | None) -> Application:
+    """Build the polling application with a larger connection pool.
+
+    The proxy goes on the HTTPXRequest: python-telegram-bot rejects
+    Application.Builder.proxy() once a request instance is set, which made
+    every proxy-configured channel crash on startup.
+    """
+    request = HTTPXRequest(
+        connection_pool_size=16,
+        pool_timeout=5.0,
+        connect_timeout=30.0,
+        read_timeout=30.0,
+        proxy=proxy or None,
+    )
+    return Application.builder().token(token).request(request).get_updates_request(request).build()
+
+
 class TelegramChannel(BaseChannel):
     """
     Telegram channel using long polling.
@@ -101,13 +121,13 @@ class TelegramChannel(BaseChannel):
         self,
         config: TelegramChannelConfig,
         bus: MessageBus,
-        groq_api_key: str = "",
+        groq_api_key: str | None = None,
         workspace_path: Path | None = None,
         **kwargs,
     ):
         super().__init__(config, bus, workspace_path=workspace_path, **kwargs)
         self.config: TelegramChannelConfig = config
-        self.groq_api_key = groq_api_key
+        self.groq_api_key = config.groq_api_key if groq_api_key is None else groq_api_key
         self._app: Application | None = None
         self._chat_ids: dict[str, int] = {}  # Map sender_id to chat_id for replies
         self._typing_tasks: dict[str, asyncio.Task] = {}  # chat_id -> typing loop task
@@ -120,16 +140,7 @@ class TelegramChannel(BaseChannel):
 
         self._running = True
 
-        # Build the application with larger connection pool to avoid pool-timeout on long runs
-        req = HTTPXRequest(
-            connection_pool_size=16, pool_timeout=5.0, connect_timeout=30.0, read_timeout=30.0
-        )
-        builder = (
-            Application.builder().token(self.config.token).request(req).get_updates_request(req)
-        )
-        if self.config.proxy:
-            builder = builder.proxy(self.config.proxy).get_updates_proxy(self.config.proxy)
-        self._app = builder.build()
+        self._app = _build_telegram_application(self.config.token, self.config.proxy)
         self._app.add_error_handler(self._on_error)
 
         # Add command handlers
@@ -210,26 +221,17 @@ class TelegramChannel(BaseChannel):
             # chat_id should be the Telegram chat ID (integer)
             chat_id = int(msg.session_key.chat_id)
 
-            # First extract local image file paths
-            local_image_paths, content_no_paths = extract_image_paths(msg.content)
+            for filename in extract_image_filenames(msg.content):
+                try:
+                    image_bytes = read_image_file(filename)
+                    await self._app.bot.send_photo(chat_id=chat_id, photo=BytesIO(image_bytes))
+                    logger.debug(f"Sent local image to {chat_id}: {filename}")
+                except Exception as e:
+                    logger.warning(f"Failed to process local image {filename}: {e}")
 
-            # Send local images first
-            if local_image_paths:
-                for img_path in local_image_paths:
-                    try:
-                        logger.debug(f"Processing local image file: {img_path}")
-                        image_bytes = read_image_file(img_path)
-                        from io import BytesIO
-
-                        await self._app.bot.send_photo(chat_id=chat_id, photo=BytesIO(image_bytes))
-                        logger.debug(f"Sent local image to {chat_id}: {img_path}")
-                    except Exception as e:
-                        logger.warning(f"Failed to process local image {img_path}: {e}")
-
-            # Send remaining text content
-            if content_no_paths.strip():
+            if msg.content.strip():
                 # Convert markdown to Telegram HTML
-                html_content = _markdown_to_telegram_html(content_no_paths)
+                html_content = _markdown_to_telegram_html(msg.content)
                 await self._app.bot.send_message(
                     chat_id=chat_id, text=html_content, parse_mode="HTML"
                 )
@@ -263,6 +265,7 @@ class TelegramChannel(BaseChannel):
             return
         await self._handle_message(
             sender_id=str(update.effective_user.id),
+            sender_name=update.effective_user.full_name or str(update.effective_user.id),
             chat_id=str(update.message.chat_id),
             content=update.message.text,
         )
@@ -318,7 +321,6 @@ class TelegramChannel(BaseChannel):
                 ext = self._get_extension(media_type, getattr(media_file, "mime_type", None))
 
                 # Save to workspace/media/
-                from pathlib import Path
                 from vikingbot.utils.helpers import get_media_path
 
                 if self.workspace_path:
@@ -363,6 +365,7 @@ class TelegramChannel(BaseChannel):
         # Forward to the message bus
         await self._handle_message(
             sender_id=sender_id,
+            sender_name=user.full_name or sender_id,
             chat_id=str_chat_id,
             content=content,
             media=media_paths,

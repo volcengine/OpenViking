@@ -4,10 +4,41 @@
 
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import quote
 
+import pytest
+
+from openviking.parse.output import LocalParseOutputStore
 from openviking.parse.parsers.base_parser import BaseParser
 from openviking.parse.parsers.directory import DirectoryParser
-from openviking.parse.parsers.markdown import MarkdownParser
+from openviking.parse.parsers.markdown import MarkdownParser, _RewriteContext
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "other_content",
+    ["", "[example](./linked.md#section\ncontinued)", "[example](./linked.md?query\ncontinued)"],
+)
+async def test_parse_rewrites_rendered_links_and_preserves_examples(tmp_path, other_content):
+    (tmp_path / "linked.md").write_text("# Linked\n", encoding="utf-8")
+    code = f"```markdown\n[example](./linked.md)\n```\n\n`[inline](./linked.md)`\n\n{other_content}"
+    source = tmp_path / "guide.md"
+    source.write_text(f"# Guide\n\n{code}\n\n[Open `linked.md`](./linked.md)", encoding="utf-8")
+    output = tmp_path / "parsed"
+
+    await MarkdownParser().parse(
+        source,
+        split_content=False,
+        enable_link_rewrite=True,
+        link_rewrite_root=str(tmp_path),
+        parse_output_store=LocalParseOutputStore(str(output)),
+    )
+
+    [document] = list(output.rglob("*.md"))
+    assert (
+        document.read_text(encoding="utf-8")
+        == f"# Guide\n\n{code}\n\n[Open `linked.md`](../linked/)"
+    )
 
 
 class TestRewriteRelativeLinks:
@@ -26,12 +57,21 @@ class TestRewriteRelativeLinks:
         return kb
 
     async def _rewrite(self, parser, kb, content, section_subpath=""):
-        return await parser._rewrite_relative_links(
-            content,
+        rewrite_ctx = _RewriteContext(
             source_path=str(kb / "文档.md"),
             doc_name="文档",
-            section_subpath=section_subpath,
+            root_dir="viking://temp/test/文档",
             import_root=str(kb),
+            base_dir=kb,
+            allowed_media_dirs=None,
+            split_content=True,
+            adaptive_flatten_requested=False,
+            flatten_single_output=False,
+        )
+        return await parser._rewrite_relative_links(
+            content,
+            section_subpath=section_subpath,
+            rewrite_ctx=rewrite_ctx,
         )
 
     async def test_md_target_becomes_directory(self, tmp_path: Path):
@@ -121,35 +161,79 @@ class TestRewriteRelativeLinks:
         )
         assert out == "[x](../目录甲/目录乙/目录丙/文档/文档.md?v=1)"
 
-    async def test_large_file_anchor_located(self, tmp_path: Path):
-        # Large target is split into section files; the anchor is located via an
-        # in-memory parse → link points at the specific section file + keeps anchor.
+    async def test_split_target_keeps_raw_and_encoded_fragments(self, tmp_path: Path):
         kb = self._make_tree(tmp_path)
-        big = kb / "目录甲" / "目录乙" / "目录丙" / "big.md"
-        body = "".join(
-            f"## 第{i}章 {name}\n\n" + ("正文内容。" * 400) + "\n\n"
-            for i, name in [(1, "部署"), (2, "监控"), (3, "排查")]
+        target = kb / "目录甲" / "目录乙" / "目录丙" / "big.md"
+        target.write_text(
+            "\n\n".join(
+                f"## {title}\n\n" + "正文内容。" * 240
+                for title in ("第1章 部署", "第2章 监控", "第3章 排查", "Logs & Metrics")
+            ),
+            encoding="utf-8",
         )
-        big.write_text(body, encoding="utf-8")
-        out = await self._rewrite(
-            self._parser(),
-            kb,
-            "[x](./目录甲/目录乙/目录丙/big.md#第3章-排查)",
+        fragment = "第3章-排查"
+        encoded_fragment = quote(fragment)
+        source = kb / "文档.md"
+        source.write_text(
+            f"[raw](./目录甲/目录乙/目录丙/big.md#{fragment})\n"
+            f"[encoded](./目录甲/目录乙/目录丙/big.md#{encoded_fragment})\n"
+            "[Logs](./目录甲/目录乙/目录丙/big.md#logs--metrics)",
+            encoding="utf-8",
         )
-        assert out.startswith("[x](../目录甲/目录乙/目录丙/big/")
-        assert out.endswith(".md#第3章-排查)")  # points at a file, anchor kept
 
-    async def test_large_file_unlocatable_anchor_falls_back_to_dir(self, tmp_path: Path):
-        # Anchor matches no heading in the (large) target → drop suffix, point at dir.
+        parser = MarkdownParser()
+        output = tmp_path / "out"
+        store = LocalParseOutputStore(str(output))
+        result = await parser.parse(
+            source,
+            enable_link_rewrite=True,
+            link_rewrite_root=str(kb),
+            parse_output_store=store,
+        )
+
+        assert result.artifact_ref is not None
+        assert list(output.iterdir()) == [Path(result.artifact_ref.root)]
+        content = await store.read_bytes(result.artifact_ref, "文档/文档.md")
+        raw, encoded, logs = content.decode().splitlines()
+        directory = "../目录甲/目录乙/目录丙/"
+        section = "big/第3章_排查.md"
+        assert raw == f"[raw]({directory}{section}#{fragment})"
+        assert encoded == f"[encoded]({directory}{section}#{encoded_fragment})"
+        logs_prefix = f"[Logs]({directory}big/"
+        assert logs.startswith(logs_prefix)
+        logs_file, logs_fragment = logs.removeprefix(logs_prefix).removesuffix(")").split("#")
+        assert logs_fragment == "logs--metrics"
+
+        parsed_target = await parser.parse(target, parse_output_store=store)
+        assert parsed_target.artifact_ref is not None
+        assert (
+            "## 第3章 排查"
+            in (await store.read_bytes(parsed_target.artifact_ref, section)).decode()
+        )
+        assert (
+            "## Logs & Metrics"
+            in (await store.read_bytes(parsed_target.artifact_ref, f"big/{logs_file}")).decode()
+        )
+
+    async def test_split_target_resolves_closing_hashes_and_falls_back_for_missing_anchor(
+        self, tmp_path: Path
+    ):
         kb = self._make_tree(tmp_path)
         big = kb / "目录甲" / "目录乙" / "目录丙" / "big.md"
-        big.write_text("# 大文档\n\n" + ("这是一段较长的正文内容。" * 1200), encoding="utf-8")
+        big.write_text(
+            "# Target ##\n\n" + "A" * 1200 + "\n\n# Other\n\n" + "B" * 1200,
+            encoding="utf-8",
+        )
         out = await self._rewrite(
             self._parser(),
             kb,
-            "[x](./目录甲/目录乙/目录丙/big.md#不存在的章节)",
+            "[found](./目录甲/目录乙/目录丙/big.md#target) "
+            "[missing](./目录甲/目录乙/目录丙/big.md#不存在的章节)",
         )
-        assert out == "[x](../目录甲/目录乙/目录丙/big/)"
+        assert out == (
+            "[found](../目录甲/目录乙/目录丙/big/Target.md#target) "
+            "[missing](../目录甲/目录乙/目录丙/big/)"
+        )
 
     async def test_multiple_links_on_one_line(self, tmp_path: Path):
         kb = self._make_tree(tmp_path)
@@ -170,7 +254,8 @@ class TestRewriteRelativeLinks:
         kb = self._make_tree(tmp_path)
         p = self._parser()
 
-        async def fake_bare_layout(_path):  # 模拟未来：目标入库为单个裸文件，无 <dir>/ 包裹
+        async def fake_bare_layout(_path, _context):
+            # 模拟未来：目标入库为单个裸文件，无 <dir>/ 包裹
             return {"文档.md": "# 目标\n\n内容"}
 
         p._target_split_files = fake_bare_layout  # type: ignore[method-assign]
@@ -245,8 +330,8 @@ class FakeVikingFS:
 
     async def glob(self, pattern, uri="", **kw):
         # Mirror VikingFS.glob enough for _ingest_local_images, which only ever asks
-        # for "*.md" under a root: list stored files matching the pattern's suffix.
-        suffix = pattern.lstrip("*")
+        # for recursive Markdown files under a root: list files matching the suffix.
+        suffix = pattern.rsplit("*", 1)[-1]
         prefix = uri.rstrip("/") + "/"
         matches = [u for u in self.files if u.startswith(prefix) and u.endswith(suffix)]
         return {"matches": matches}
@@ -308,33 +393,33 @@ def _decode(v):
     return v.decode("utf-8") if isinstance(v, bytes) else v
 
 
-class TestComputeLayoutPurity:
-    """parse/write split: _compute_layout plans the VikingFS layout but writes nothing,
-    so the link-rewrite in-memory probe can reuse it without a fake FS or any side effect."""
-
-    async def test_compute_layout_plans_sections_without_touching_vikingfs(self, tmp_path: Path):
-        # A multi-section document large enough to split into several section files.
-        src = tmp_path / "big.md"
-        body = "".join(f"## 第{i}章\n\n" + ("正文内容。" * 400) + "\n\n" for i in range(1, 4))
-        src.write_text(body, encoding="utf-8")
+class TestParseContentRewiring:
+    async def test_no_split_probe_rewrites_anchor_to_actual_single_file(
+        self,
+        tmp_path: Path,
+    ):
+        kb = tmp_path / "knowledge"
+        kb.mkdir()
+        manual = kb / "manual.md"
+        manual.write_text(
+            "# 安装\n\n" + ("这是一段足够长的安装说明。" * 1200),
+            encoding="utf-8",
+        )
+        index = kb / "index.md"
+        index.write_text("[安装说明](manual.md#安装)", encoding="utf-8")
 
         fake = FakeVikingFS()
         with patch.object(BaseParser, "_get_viking_fs", return_value=fake):
-            parser = MarkdownParser()
-            layout = await parser._compute_layout(
-                parser._read_file(src), temp_uri="viking://temp/probe", source_path=str(src)
+            await MarkdownParser().parse(
+                str(index),
+                enable_link_rewrite=True,
+                link_rewrite_root=str(kb),
+                split_content=False,
             )
 
-        # The plan enumerates the section writes (raw content, before any rewrite)...
-        writes = [op for op in layout.ops if op.kind == "write"]
-        assert len(writes) >= 2, layout.ops
-        assert all(op.content for op in writes)
-        # ...yet nothing was ever written to VikingFS: planning is side-effect free.
-        assert fake.files == {}
-        assert fake.dirs == []
+        written = [_decode(value) for uri, value in fake.files.items() if uri.endswith(".md")]
+        assert written == ["[安装说明](../manual/manual.md#安装)"]
 
-
-class TestParseContentRewiring:
     async def test_parse_content_rewrites_link_when_enabled(self, tmp_path: Path):
         kb = tmp_path / "knowledge"
         tgt = kb / "目录甲" / "目录乙" / "目录丙"
@@ -389,6 +474,64 @@ class TestParseContentRewiring:
 
 
 class TestDirectoryEndToEnd:
+    async def test_no_split_flat_markdown_keeps_cross_file_link_valid(self, tmp_path: Path):
+        kb = tmp_path / "knowledge"
+        kb.mkdir()
+        (kb / "target.md").write_text("# 目标\n\n内容", encoding="utf-8")
+        (kb / "source.md").write_text(
+            "见 [目标](target.md#目标)",
+            encoding="utf-8",
+        )
+
+        fake = FakeVikingFS()
+        with patch.object(BaseParser, "_get_viking_fs", return_value=fake):
+            result = await DirectoryParser().parse(str(kb), split_content=False)
+
+        root = f"{result.temp_dir_path}/{kb.name}"
+        assert _decode(fake.files[f"{root}/source.md"]) == "见 [目标](target.md#目标)"
+        assert _decode(fake.files[f"{root}/target.md"]) == "# 目标\n\n内容"
+
+    async def test_no_split_wrapped_source_links_to_flat_target(self, tmp_path: Path):
+        kb = tmp_path / "knowledge"
+        kb.mkdir()
+        _write_valid_png(kb / "cover.png")
+        (kb / "target.md").write_text("# 目标\n\n内容", encoding="utf-8")
+        (kb / "source.md").write_text(
+            "![封面](cover.png)\n\n见 [目标](target.md#目标)",
+            encoding="utf-8",
+        )
+
+        fake = FakeVikingFS()
+        with patch.object(BaseParser, "_get_viking_fs", return_value=fake):
+            result = await DirectoryParser().parse(str(kb), split_content=False)
+
+        root = f"{result.temp_dir_path}/{kb.name}"
+        source = _decode(fake.files[f"{root}/source/source.md"])
+        assert "见 [目标](../target.md#目标)" in source
+        assert f"{root}/target.md" in fake.files
+
+    async def test_no_split_flat_source_links_to_wrapped_target(self, tmp_path: Path):
+        kb = tmp_path / "knowledge"
+        kb.mkdir()
+        _write_valid_png(kb / "cover.png")
+        (kb / "target.md").write_text(
+            "# 目标\n\n![封面](cover.png)",
+            encoding="utf-8",
+        )
+        (kb / "source.md").write_text(
+            "见 [目标](target.md#目标)",
+            encoding="utf-8",
+        )
+
+        fake = FakeVikingFS()
+        with patch.object(BaseParser, "_get_viking_fs", return_value=fake):
+            result = await DirectoryParser().parse(str(kb), split_content=False)
+
+        root = f"{result.temp_dir_path}/{kb.name}"
+        source = _decode(fake.files[f"{root}/source.md"])
+        assert source == "见 [目标](target/target.md#目标)"
+        assert f"{root}/target/cover.png" in fake.files
+
     async def test_directory_ingest_rewrites_cross_file_link(self, tmp_path: Path):
         kb = tmp_path / "knowledge"
         tgt = kb / "目录甲" / "目录乙" / "目录丙"
@@ -444,7 +587,9 @@ class TestImageLinkSplit:
         (kb / "img").mkdir(parents=True)
         _write_valid_png(kb / "img" / "photo.png")
         src = kb / "page.md"
-        src.write_text("![p](./img/photo.png)", encoding="utf-8")
+        src.write_text(
+            "![p](./img/photo.png)\n\n![remote](https://example.com/a.png)", encoding="utf-8"
+        )
 
         fake = FakeVikingFS()
         with patch.object(BaseParser, "_get_viking_fs", return_value=fake):
@@ -454,8 +599,31 @@ class TestImageLinkSplit:
 
         md = [_decode(c) for u, c in fake.files.items() if u.endswith(".md")]
         assert md and "![p](./img/photo.png)" in md[0], fake.files
+        assert "![remote](https://example.com/a.png)" in md[0]
+        assert not any(u.endswith("/a.png") for u in fake.files)
         assert any(u.endswith("/photo.png") for u in fake.files), fake.files
         assert any(u.endswith(".image_mappings.json") for u in fake.files), fake.files
+
+    async def test_angle_bracket_image_destination_with_spaces_is_ingested(self, tmp_path: Path):
+        kb = tmp_path / "kb"
+        image_dir = kb / "resource name" / "images"
+        image_dir.mkdir(parents=True)
+        _write_valid_png(image_dir / "photo.png")
+        src = kb / "page.md"
+        image_ref = "<resource name/images/photo.png>"
+        src.write_text(f"![p]({image_ref})", encoding="utf-8")
+
+        fake = FakeVikingFS()
+        with patch.object(BaseParser, "_get_viking_fs", return_value=fake):
+            await MarkdownParser().parse(
+                str(src), enable_link_rewrite=True, link_rewrite_root=str(kb)
+            )
+
+        md = [_decode(c) for u, c in fake.files.items() if u.endswith(".md")]
+        assert md and f"![p]({image_ref})" in md[0], fake.files
+        assert any(u.endswith("/photo.png") for u in fake.files), fake.files
+        mapping = [_decode(c) for u, c in fake.files.items() if u.endswith(".image_mappings.json")]
+        assert mapping and image_ref in mapping[0], fake.files
 
     async def test_image_outside_base_dir_depth_adjusted(self, tmp_path: Path):
         # The md lives in kb/sub; the image lives in kb/img — outside base_dir
@@ -551,7 +719,7 @@ class TestImageLinkSplit:
             import openviking.parse.image_rewrite as image_rewrite_mod
 
             with patch.object(image_rewrite_mod, "get_viking_fs", return_value=fake):
-                stats = await rewrite_image_uris(root, lock_handle=None)
+                stats = await rewrite_image_uris(root, lease_ref=None)
 
         assert stats["references_rewritten"] == 2, stats
         page = _decode(fake.files[f"{root}/guides/page/page.md"])
@@ -601,7 +769,7 @@ class TestRewriteImageUris:
         }
 
         with self._patched(fake):
-            stats = await rewrite_image_uris(root, lock_handle=None)
+            stats = await rewrite_image_uris(root, lease_ref=None)
 
         assert stats == {"files_processed": 1, "references_rewritten": 1}
         assert _decode(fake.files[f"{root}/index/index.md"]) == (f"![p]({root}/index/logo.png)")
@@ -623,7 +791,7 @@ class TestRewriteImageUris:
         }
 
         with self._patched(fake):
-            stats = await rewrite_image_uris(root, lock_handle=None)
+            stats = await rewrite_image_uris(root, lease_ref=None)
 
         assert stats == {"files_processed": 1, "references_rewritten": 1}
         assert _decode(fake.files[f"{root}/big/标题/章一/部分_1.md"]) == (
@@ -647,7 +815,7 @@ class TestRewriteImageUris:
         }
 
         with self._patched(fake):
-            stats = await rewrite_image_uris(root, lock_handle=None)
+            stats = await rewrite_image_uris(root, lease_ref=None)
 
         assert stats == {"files_processed": 1, "references_rewritten": 1}
         assert _decode(fake.files[f"{root}/doc.md"]) == f"![p]({root}/logo.png)"
@@ -672,6 +840,51 @@ class TestRewriteImageUris:
         assert f"{dest}/doc/.image_mappings.json" in fake.files, fake.files
         assert f"{dest}/doc/doc.md" in fake.files
         assert not any(u.endswith(".stray_hidden") for u in fake.files), fake.files
+
+    async def test_flatten_single_output_does_not_overwrite_existing_destination(self):
+        fake = FakeVikingFS()
+        src = "viking://temp/source"
+        wrapper = f"{src}/report"
+        dest = "viking://resources/import"
+        await fake.mkdir(src)
+        await fake.mkdir(wrapper)
+        await fake.mkdir(dest)
+        await fake.write_file(f"{wrapper}/report.md", b"new")
+        await fake.write_file(f"{dest}/report.md", b"existing")
+
+        await DirectoryParser._merge_temp(
+            fake,
+            src,
+            dest,
+            flatten_single_output=True,
+        )
+
+        assert fake.files[f"{dest}/report.md"] == b"existing"
+        assert fake.files[f"{dest}/report/report.md"] == b"new"
+
+    async def test_flatten_single_output_keeps_wrapper_with_mapping_sidecar(self):
+        fake = FakeVikingFS()
+        src = "viking://temp/source"
+        wrapper = f"{src}/report"
+        dest = "viking://resources/import"
+        await fake.mkdir(src)
+        await fake.mkdir(wrapper)
+        await fake.mkdir(dest)
+        await fake.write_file(f"{wrapper}/report.md", b"body")
+        await fake.write_file(
+            f"{wrapper}/.image_mappings.json",
+            b'{"report.md": {}}',
+        )
+
+        await DirectoryParser._merge_temp(
+            fake,
+            src,
+            dest,
+            flatten_single_output=True,
+        )
+
+        assert fake.files[f"{dest}/report/report.md"] == b"body"
+        assert f"{dest}/report/.image_mappings.json" in fake.files
 
     async def test_sync_path_carries_nested_mappings_to_target(self):
         # Re-ingest of an existing resource goes through SemanticProcessor's
@@ -708,7 +921,12 @@ class TestRewriteImageUris:
 
         assert _decode(fake.files[f"{target}/index/index.md"]) == (f"![p]({target}/index/logo.png)")
 
-    async def test_directory_ingest_images_become_viking_uris(self, tmp_path: Path):
+    @pytest.mark.parametrize("split_content", [True, False])
+    async def test_directory_ingest_images_become_viking_uris(
+        self,
+        tmp_path: Path,
+        split_content: bool,
+    ):
         # End to end: directory ingest -> persist -> rewrite. Every md referencing
         # an ingestable image must end up with a viking:// URI.
         from openviking.parse.image_rewrite import rewrite_image_uris
@@ -721,7 +939,10 @@ class TestRewriteImageUris:
 
         fake = FakeVikingFS()
         with patch.object(BaseParser, "_get_viking_fs", return_value=fake):
-            result = await DirectoryParser().parse(str(kb))
+            result = await DirectoryParser().parse(
+                str(kb),
+                split_content=split_content,
+            )
 
             # Simulate finalize_from_temp + persist_temp_tree: the single doc dir
             # under the temp root is mirrored onto the final resource root.
@@ -736,7 +957,7 @@ class TestRewriteImageUris:
                     fake.files[f"{root}/{u[len(src_prefix) :]}"] = fake.files[u]
 
             with self._patched(fake):
-                stats = await rewrite_image_uris(root, lock_handle=None)
+                stats = await rewrite_image_uris(root, lease_ref=None)
 
         assert stats["files_processed"] == 2, stats
         index_md = _decode(fake.files[f"{root}/index/index.md"])

@@ -6,9 +6,9 @@ RerankBase: Base class for all rerank clients.
 Provides common token usage tracking functionality.
 """
 
-import logging
 from typing import Any, Dict
 
+from openviking.utils.token_estimation import estimate_text_tokens
 from openviking_cli.utils import get_logger
 
 _token_tracker_instance = None
@@ -48,8 +48,8 @@ class RerankBase:
         self._token_tracker = _get_token_tracker()
 
     def _estimate_tokens(self, text: str) -> int:
-        """Estimate token count for text (rough approximation: 1 token ≈ 4 characters)."""
-        return max(1, len(text) // 4)
+        """Estimate token count with the shared mixed-language fallback."""
+        return max(1, estimate_text_tokens(text))
 
     def update_token_usage(
         self,
@@ -85,14 +85,11 @@ class RerankBase:
             )
         except Exception as e:
             # Telemetry must never break rerank execution.
-            if logger.isEnabledFor(logging.DEBUG):
-                logger.debug(
-                    "rerank.update_token_usage telemetry emit failed provider=%s model_name=%s err=%s: %s",
-                    provider,
-                    model_name,
-                    type(e).__name__,
-                    e,
-                )
+            logger.info(
+                "rerank telemetry unavailable; continuing without observation error_type=%s degraded=true",
+                type(e).__name__,
+                extra={"error_type": type(e).__name__, "degraded": True},
+            )
         try:
             from openviking.metrics.datasources import RerankEventDataSource
             from openviking.observability.context import get_root_observability_context
@@ -109,14 +106,11 @@ class RerankBase:
             )
         except Exception as e:
             # Metrics must never break rerank execution.
-            if logger.isEnabledFor(logging.DEBUG):
-                logger.debug(
-                    "rerank.update_token_usage metrics emit failed provider=%s model_name=%s err=%s: %s",
-                    provider,
-                    model_name,
-                    type(e).__name__,
-                    e,
-                )
+            logger.info(
+                "rerank metrics unavailable; continuing without observation error_type=%s degraded=true",
+                type(e).__name__,
+                extra={"error_type": type(e).__name__, "degraded": True},
+            )
 
     def _extract_and_update_token_usage(
         self,

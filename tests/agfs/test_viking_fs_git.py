@@ -8,17 +8,13 @@ double-encryption invariant called out in the design doc.
 from __future__ import annotations
 
 import asyncio
-import os
-import secrets
-import tempfile
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Tuple
+from unittest.mock import AsyncMock, Mock
 
 import pytest
-
-
-ragfs_python = pytest.importorskip("ragfs_python")
 
 from openviking.pyagfs.exceptions import (
     AGFSInvalidOperationError,
@@ -26,9 +22,12 @@ from openviking.pyagfs.exceptions import (
     AGFSNotSupportedError,
 )
 from openviking.server.identity import RequestContext, Role
+from openviking.service.task_store import PersistentTaskStore
+from openviking.service.task_work_index import get_task_context
 from openviking.storage.viking_fs import VikingFS
+from openviking_cli.exceptions import NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
-
+from tests.test_task_tracker import _FakeAgfs
 
 # ----------------------------- helpers -----------------------------
 
@@ -56,15 +55,12 @@ author_email = "test@example.com"
 
 [git.local]
 base_dir = "{git_root}"
+
+[git.snapshot.log.sqlite]
+path = "{tmp_root / "snapshot-log.db"}"
 """
     )
     return cfg, fs_root
-
-
-def _build_client(config_path: Path, fs_root: Path):
-    c = ragfs_python.RAGFSBindingClient(git_config_path=str(config_path))
-    c.mount("localfs", "/local", {"local_dir": str(fs_root)})
-    return c
 
 
 # ----------------------------- fixtures -----------------------------
@@ -80,22 +76,18 @@ def workspace():
 
 
 @pytest.fixture
-def vfs(workspace):
-    from openviking.storage.transaction import init_lock_manager, reset_lock_manager
-
+def vfs(workspace, ragfs_client_type):
     cfg, fs_root = _write_workspace(workspace)
-    client = _build_client(cfg, fs_root)
-    init_lock_manager(client)
+    client = ragfs_client_type(git_config_path=str(cfg))
     try:
+        client.mount("localfs", "/local", {"local_dir": str(fs_root)})
         yield VikingFS(agfs=client)
     finally:
-        reset_lock_manager()
+        client.close()
 
 
 @pytest.fixture
-def vfs_disabled(workspace):
-    from openviking.storage.transaction import init_lock_manager, reset_lock_manager
-
+def vfs_disabled(workspace, ragfs_client_type):
     cfg = workspace / "ragfs.toml"
     cfg.write_text(
         """
@@ -105,79 +97,22 @@ enabled = false
     )
     fs_root = workspace / "fs"
     fs_root.mkdir()
-    client = ragfs_python.RAGFSBindingClient(git_config_path=str(cfg))
-    client.mount("localfs", "/local", {"local_dir": str(fs_root)})
-    init_lock_manager(client)
+    client = ragfs_client_type(git_config_path=str(cfg))
     try:
+        client.mount("localfs", "/local", {"local_dir": str(fs_root)})
         yield VikingFS(agfs=client)
     finally:
-        reset_lock_manager()
-
-
-# =========================================================================
-# 1. URI <-> tree path
-# =========================================================================
-
-
-class TestUriToTreePath:
-    def test_resources_uri(self, vfs):
-        ctx = _make_ctx()
-        assert vfs._uri_to_tree_path("viking://resources/a.md", ctx=ctx) == "resources/a.md"
-        assert (
-            vfs._uri_to_tree_path("viking://resources/proj_a/docs/a.md", ctx=ctx)
-            == "resources/proj_a/docs/a.md"
-        )
-
-    def test_session_uri(self, vfs):
-        # ``session`` is a virtual scope: it canonicalizes into the owning
-        # user's sessions subtree, and the git tree path mirrors that real
-        # storage layout (so commit/restore target the actual stored bytes).
-        ctx = _make_ctx()
-        assert vfs._uri_to_tree_path("viking://session", ctx=ctx) == "user/user1/sessions"
-
-    def test_trailing_slash_kept_as_directory(self, vfs):
-        # Normalization may strip trailing slash; this is acceptable
-        ctx = _make_ctx()
-        out = vfs._uri_to_tree_path("viking://resources/proj_a/", ctx=ctx)
-        assert out.rstrip("/") == "resources/proj_a"
-
-    def test_internal_scope_rejected(self, vfs):
-        ctx = _make_ctx()
-        for uri in (
-            "viking://temp/x",
-            "viking://queue/y",
-            "viking://upload/z",
-        ):
-            with pytest.raises(ValueError):
-                vfs._uri_to_tree_path(uri, ctx=ctx)
-
-    def test_root_uri_rejected(self, vfs):
-        ctx = _make_ctx()
-        with pytest.raises(ValueError):
-            vfs._uri_to_tree_path("viking://", ctx=ctx)
-
-    def test_tree_path_to_uri_inverse(self, vfs):
-        assert vfs._tree_path_to_uri("resources/a.md") == "viking://resources/a.md"
-        assert vfs._tree_path_to_uri("/resources/a.md/") == "viking://resources/a.md"
-
-    def test_tree_path_empty_rejected(self, vfs):
-        with pytest.raises(ValueError):
-            vfs._tree_path_to_uri("")
-
-
-# =========================================================================
-# 2. commit / show / log
-# =========================================================================
+        client.close()
 
 
 @pytest.mark.asyncio
 class TestCommitShowLog:
     async def test_commit_then_show_roundtrip(self, vfs):
         ctx = _make_ctx()
-        await vfs.write_file("viking://resources/a.md", b"hello", ctx=ctx)
+        await vfs.write_file("viking://resources/proj/docs/a.md", b"hello", ctx=ctx)
         resp = await vfs.commit(
             message="initial",
-            paths=["viking://resources/a.md"],
+            paths=["viking://resources/proj/"],
             ctx=ctx,
         )
         assert resp["result"] == "created"
@@ -185,8 +120,14 @@ class TestCommitShowLog:
         assert len(resp["commit_oid"]) == 40
 
         # show with path -> bytes
-        body = await vfs.show("main", path="viking://resources/a.md", ctx=ctx)
+        body = await vfs.show("main", path="viking://resources/proj/docs/a.md", ctx=ctx)
         assert body == b"hello"
+        raw = await vfs.show_blob_raw(
+            resp["commit_oid"], path="viking://resources/proj/docs/a.md", ctx=ctx
+        )
+        assert raw["bytes"] == body
+        assert raw["size"] == len(body)
+        assert len(raw["oid"]) == 40
 
         # show without path -> commit metadata
         meta = await vfs.show("main", ctx=ctx)
@@ -218,6 +159,60 @@ class TestCommitShowLog:
 
         limited = await vfs.log(limit=2, ctx=ctx)
         assert [h["oid"] for h in limited] == [c3["commit_oid"], c2["commit_oid"]]
+
+    async def test_log_filters_files_directories_and_deletions(self, vfs):
+        ctx = _make_ctx(account="acct_log_paths")
+        target = "viking://resources/proj/a.md"
+        project = "viking://resources/proj"
+
+        await vfs.write_file(target, b"v1", ctx=ctx)
+        added = await vfs.commit(message="add target", paths=[target], ctx=ctx)
+
+        unrelated_path = "viking://resources/other.md"
+        await vfs.write_file(unrelated_path, b"other", ctx=ctx)
+        await vfs.commit(
+            message="unrelated",
+            paths=[unrelated_path],
+            ctx=ctx,
+        )
+
+        sibling = "viking://resources/proj/nested/b.md"
+        await vfs.write_file(sibling, b"sibling", ctx=ctx)
+        directory_changed = await vfs.commit(
+            message="change project directory",
+            paths=[sibling],
+            ctx=ctx,
+        )
+
+        await vfs.rm(target, ctx=ctx)
+        deleted = await vfs.commit(message="delete target", paths=[target], ctx=ctx)
+
+        file_history = await vfs.log(paths=[target], limit=2, ctx=ctx)
+        assert [entry["oid"] for entry in file_history] == [
+            deleted["commit_oid"],
+            added["commit_oid"],
+        ]
+
+        directory_history = await vfs.log(paths=[project], limit=10, ctx=ctx)
+        assert [entry["oid"] for entry in directory_history] == [
+            deleted["commit_oid"],
+            directory_changed["commit_oid"],
+            added["commit_oid"],
+        ]
+
+    async def test_log_rejects_too_many_unique_paths(self, vfs):
+        ctx = _make_ctx(account="acct_log_path_budget")
+        paths = [f"viking://resources/path-{index}.md" for index in range(33)]
+
+        with pytest.raises(AGFSInvalidOperationError, match="too many log filter paths"):
+            await vfs.log(paths=paths, limit=1, ctx=ctx)
+
+    async def test_log_rejects_path_deeper_than_64_components(self, vfs):
+        ctx = _make_ctx(account="acct_log_depth_budget")
+        path = "viking://" + "/".join(["resources", *(["nested"] * 64)])
+
+        with pytest.raises(AGFSInvalidOperationError, match="has depth 65"):
+            await vfs.log(paths=[path], limit=1, ctx=ctx)
 
     async def test_show_missing_branch_raises(self, vfs):
         ctx = _make_ctx(account="acct_missing")
@@ -279,14 +274,21 @@ class TestRestore:
         body = await vfs.read("viking://resources/proj/a.md", ctx=ctx)
         assert body == b"v2"
 
-    async def test_restore_internal_scope_rejected(self, vfs):
+    async def test_snapshot_rejects_internal_scopes_and_explicit_account_root(self, vfs):
         ctx = _make_ctx(account="acct_inv")
-        with pytest.raises(ValueError):
-            await vfs.restore(
-                project_dir="viking://temp/xx",
-                source_commit="main",
-                ctx=ctx,
-            )
+        for scope in ("temp", "queue", "upload"):
+            uri = f"viking://{scope}/untracked"
+            with pytest.raises(ValueError, match=f"rejects internal scope/segment '{scope}'"):
+                await vfs.commit(message="internal data", paths=[uri], ctx=ctx)
+
+        with pytest.raises(ValueError, match="cannot be the account root"):
+            await vfs.commit(message="root", paths=["viking://"], ctx=ctx)
+
+        with pytest.raises(ValueError, match="rejects internal scope/segment 'temp'"):
+            await vfs.restore(project_dir="viking://temp/xx", source_commit="main", ctx=ctx)
+
+        with pytest.raises(AGFSNotFoundError):
+            await vfs.show("main", ctx=ctx)
 
 
 # =========================================================================
@@ -338,34 +340,31 @@ async def test_cross_scope_atomic_commit_and_restore(vfs):
 
 
 # =========================================================================
-# 5. Derived files (.abstract.md etc.) versioned with source
+# 5. Derived summaries are excluded from snapshots
 # =========================================================================
 
 
 @pytest.mark.asyncio
-async def test_derived_files_versioned_with_source(vfs):
+async def test_derived_files_excluded_from_snapshot(vfs):
     ctx = _make_ctx(account="acct_derived")
-    await vfs.write_file("viking://resources/x.md", b"x-body", ctx=ctx)
-    await vfs.write_file("viking://resources/x.md.abstract.md", b"abstract-v1", ctx=ctx)
+    uri = "viking://resources/x.md"
+    summary = "viking://resources/x.md.abstract.md"
+    await vfs.write_file(uri, b"source-v1", ctx=ctx)
+    await vfs.write_file(summary, b"abstract-v1", ctx=ctx)
     c1 = await vfs.commit(message="v1", ctx=ctx)
     assert c1["result"] == "created"
-    assert c1["changed"] == 2
+    assert c1["changed"] == 1
+    with pytest.raises(AGFSNotFoundError):
+        await vfs.show("main", path=summary, ctx=ctx)
 
-    # show finds both
-    assert await vfs.show("main", path="viking://resources/x.md.abstract.md", ctx=ctx) == b"abstract-v1"
+    await vfs.write_file(summary, b"abstract-v2", ctx=ctx)
+    assert (await vfs.commit(message="derived only", paths=[summary], ctx=ctx))["result"] == "noop"
+    await vfs.write_file(uri, b"source-v2", ctx=ctx)
+    await vfs.commit(message="v2", ctx=ctx)
 
-    # Update derived file
-    await vfs.write_file("viking://resources/x.md.abstract.md", b"abstract-v2", ctx=ctx)
-    await vfs.commit(message="v2", paths=["viking://resources/x.md.abstract.md"], ctx=ctx)
-
-    # Restore to c1 -> derived file reverts too
-    await vfs.restore(
-        project_dir="viking://resources",
-        source_commit=c1["commit_oid"],
-        ctx=ctx,
-    )
-    body = await vfs.read("viking://resources/x.md.abstract.md", ctx=ctx)
-    assert body == b"abstract-v1"
+    await vfs.restore(project_dir="viking://resources", source_commit=c1["commit_oid"], ctx=ctx)
+    assert await vfs.read(uri, ctx=ctx) == b"source-v1"
+    assert await vfs.read(summary, ctx=ctx) == b"abstract-v2"
 
 
 # =========================================================================
@@ -390,37 +389,26 @@ async def test_account_isolation_show_misses_other_account(vfs):
 
 
 @pytest.fixture
-def encryptor(workspace):
-    from openviking.crypto.encryptor import FileEncryptor
-    from openviking.crypto.providers import LocalFileProvider
-
-    key_file = workspace / "master.key"
-    key_file.write_text(secrets.token_bytes(32).hex())
-    os.chmod(key_file, 0o600)
-    provider = LocalFileProvider(key_file=str(key_file))
-    return FileEncryptor(provider)
-
-
-@pytest.fixture
-def vfs_encrypted(workspace, encryptor):
-    from openviking.storage.transaction import init_lock_manager, reset_lock_manager
-
+def vfs_encrypted(workspace, ragfs_client_type):
     cfg, fs_root = _write_workspace(workspace)
-    client = _build_client(cfg, fs_root)
-    init_lock_manager(client)
+    client = ragfs_client_type(
+        git_config_path=str(cfg),
+        config={
+            "service_name": "snapshot-test",
+            "encryption": {"root_key": b"k" * 32, "provider_type": 1},
+        },
+    )
+    client.mount("localfs", "/local", {"local_dir": str(fs_root)})
     try:
-        yield VikingFS(agfs=client, encryptor=encryptor)
+        yield VikingFS(agfs=client)
     finally:
-        reset_lock_manager()
+        client.close()
 
 
 @pytest.mark.asyncio
 async def test_double_encryption_restore_preserves_plaintext(vfs_encrypted):
-    """Write plaintext via encrypted VikingFS, commit (ciphertext stored in
-    git), modify, restore. After restore, VikingFS.read MUST return the
-    original plaintext — proving the Rust restore path bypasses the
-    VikingFS encryption layer (writes ciphertext back through MountableFS,
-    which then decrypts correctly on read).
+    """Restore through the encrypted backend under the outer tree lock;
+    reads must return the original plaintext without double encryption.
     """
     ctx = _make_ctx(account="acct_enc")
     plaintext_v1 = b"top-secret-v1"
@@ -428,19 +416,20 @@ async def test_double_encryption_restore_preserves_plaintext(vfs_encrypted):
 
     await vfs_encrypted.write_file("viking://resources/secret.md", plaintext_v1, ctx=ctx)
     c1 = await vfs_encrypted.commit(
-        message="v1", paths=["viking://resources/secret.md"], ctx=ctx,
+        message="v1",
+        paths=["viking://resources/secret.md"],
+        ctx=ctx,
     )
     assert c1["result"] == "created"
 
     # Modify
     await vfs_encrypted.write_file("viking://resources/secret.md", plaintext_v2, ctx=ctx)
     await vfs_encrypted.commit(
-        message="v2", paths=["viking://resources/secret.md"], ctx=ctx,
+        message="v2",
+        paths=["viking://resources/secret.md"],
+        ctx=ctx,
     )
-    assert (
-        await vfs_encrypted.read("viking://resources/secret.md", ctx=ctx)
-        == plaintext_v2
-    )
+    assert await vfs_encrypted.read("viking://resources/secret.md", ctx=ctx) == plaintext_v2
 
     # Restore
     result = await vfs_encrypted.restore(
@@ -455,6 +444,24 @@ async def test_double_encryption_restore_preserves_plaintext(vfs_encrypted):
     # double-encrypted bytes.
     restored = await vfs_encrypted.read("viking://resources/secret.md", ctx=ctx)
     assert restored == plaintext_v1
+
+
+@pytest.mark.asyncio
+async def test_encrypted_mv_file_reuses_outer_lock_handle(vfs_encrypted):
+    ctx = _make_ctx(account="acct_enc")
+    src_uri = "viking://resources/src.md"
+    dst_uri = "viking://resources/dst.md"
+    plaintext = b"top-secret-mv"
+
+    await vfs_encrypted.write_file(src_uri, plaintext, ctx=ctx)
+
+    await vfs_encrypted.mv(src_uri, dst_uri, ctx=ctx)
+
+    with pytest.raises(NotFoundError):
+        await vfs_encrypted.read(src_uri, ctx=ctx)
+
+    moved = await vfs_encrypted.read(dst_uri, ctx=ctx)
+    assert moved == plaintext
 
 
 # =========================================================================
@@ -486,42 +493,54 @@ def test_classify_restore_path(vfs):
     from openviking.core.context import ContextLevel
 
     # Directory-level markers -> (op, dir_uri, level)
-    assert vfs._classify_restore_path(
-        "resources/proj/.abstract.md", deleted=False
-    ) == ("reindex_marker", "viking://resources/proj", ContextLevel.ABSTRACT)
-    assert vfs._classify_restore_path(
-        "resources/proj/.overview.md", deleted=False
-    ) == ("reindex_marker", "viking://resources/proj", ContextLevel.OVERVIEW)
-    assert vfs._classify_restore_path(
-        "resources/proj/.abstract.md", deleted=True
-    ) == ("delete", "viking://resources/proj", ContextLevel.ABSTRACT)
-    assert vfs._classify_restore_path(
-        "resources/proj/.overview.md", deleted=True
-    ) == ("delete", "viking://resources/proj", ContextLevel.OVERVIEW)
+    assert vfs._classify_restore_path("resources/proj/.abstract.md", deleted=False) == (
+        "reindex_marker",
+        "viking://resources/proj",
+        ContextLevel.ABSTRACT,
+    )
+    assert vfs._classify_restore_path("resources/proj/.overview.md", deleted=False) == (
+        "reindex_marker",
+        "viking://resources/proj",
+        ContextLevel.OVERVIEW,
+    )
+    assert vfs._classify_restore_path("resources/proj/.abstract.md", deleted=True) == (
+        "delete",
+        "viking://resources/proj",
+        ContextLevel.ABSTRACT,
+    )
+    assert vfs._classify_restore_path("resources/proj/.overview.md", deleted=True) == (
+        "delete",
+        "viking://resources/proj",
+        ContextLevel.OVERVIEW,
+    )
 
-    # .relations.json has no vector side-effect
-    assert vfs._classify_restore_path(
-        "resources/proj/.relations.json", deleted=False
-    ) is None
-    assert vfs._classify_restore_path(
-        "resources/proj/.relations.json", deleted=True
-    ) is None
+    # .relations.json is an obsolete sidecar with no vector side-effect.
+    assert vfs._classify_restore_path("resources/proj/.relations.json", deleted=False) is None
+    assert vfs._classify_restore_path("resources/proj/.relations.json", deleted=True) is None
 
     # Per-file sidecars do NOT exist in production -> treated as ordinary source files
-    assert vfs._classify_restore_path(
-        "resources/proj/x.md.abstract.md", deleted=False
-    ) == ("reindex_file", "viking://resources/proj/x.md.abstract.md", ContextLevel.DETAIL)
-    assert vfs._classify_restore_path(
-        "resources/proj/x.md.overview.md", deleted=True
-    ) == ("delete", "viking://resources/proj/x.md.overview.md", ContextLevel.DETAIL)
+    assert vfs._classify_restore_path("resources/proj/x.md.abstract.md", deleted=False) == (
+        "reindex_file",
+        "viking://resources/proj/x.md.abstract.md",
+        ContextLevel.DETAIL,
+    )
+    assert vfs._classify_restore_path("resources/proj/x.md.overview.md", deleted=True) == (
+        "delete",
+        "viking://resources/proj/x.md.overview.md",
+        ContextLevel.DETAIL,
+    )
 
     # Source files -> DETAIL reindex/delete
-    assert vfs._classify_restore_path(
-        "resources/proj/x.md", deleted=False
-    ) == ("reindex_file", "viking://resources/proj/x.md", ContextLevel.DETAIL)
-    assert vfs._classify_restore_path(
-        "resources/proj/x.md", deleted=True
-    ) == ("delete", "viking://resources/proj/x.md", ContextLevel.DETAIL)
+    assert vfs._classify_restore_path("resources/proj/x.md", deleted=False) == (
+        "reindex_file",
+        "viking://resources/proj/x.md",
+        ContextLevel.DETAIL,
+    )
+    assert vfs._classify_restore_path("resources/proj/x.md", deleted=True) == (
+        "delete",
+        "viking://resources/proj/x.md",
+        ContextLevel.DETAIL,
+    )
 
     # Directory marker at the account root -> None (no parent dir to scope)
     assert vfs._classify_restore_path(".abstract.md", deleted=False) is None
@@ -541,6 +560,10 @@ class _SpyExecutor:
         self.calls.append(("reindex_file", uri))
         return {"ok": True}
 
+    async def execute_in_current_task(self, *, uri, mode, ctx):
+        self.calls.append(("reindex_file", uri))
+        return {"ok": True}
+
     async def reindex_directory_marker(self, *, dir_uri, level, ctx):
         self.calls.append(("reindex_marker", dir_uri, int(level)))
 
@@ -549,118 +572,63 @@ class _SpyExecutor:
         return 0
 
 
-@pytest.mark.asyncio
-async def test_restore_schedules_reindex_for_derived_only_change(vfs, monkeypatch):
-    """When a restore only changes a directory `.abstract.md` (source file
-    unchanged), exactly that directory's L0 vector must be recomputed via
-    reindex_directory_marker — and nothing else (no whole-tree rebuild).
-    """
-    spy = _SpyExecutor()
-
-    import openviking.service.reindex_executor as reindex_mod
-    monkeypatch.setattr(reindex_mod, "get_reindex_executor", lambda: spy)
-
-    ctx = _make_ctx(account="acct_derived_only")
-    await vfs.write_file("viking://resources/proj/x.md", b"body", ctx=ctx)
-    await vfs.write_file(
-        "viking://resources/proj/.abstract.md", b"abs-v1", ctx=ctx
-    )
-    c1 = await vfs.commit(message="v1", ctx=ctx)
-    assert c1["result"] == "created"
-
-    # Modify ONLY the directory marker; source file untouched
-    await vfs.write_file(
-        "viking://resources/proj/.abstract.md", b"abs-v2", ctx=ctx
-    )
-    c2 = await vfs.commit(
-        message="v2",
-        paths=["viking://resources/proj/.abstract.md"],
-        ctx=ctx,
-    )
-    assert c2["result"] == "created"
-    assert c2["changed"] == 1
-
-    result = await vfs.restore(
-        project_dir="viking://resources/proj",
-        source_commit=c1["commit_oid"],
-        ctx=ctx,
-    )
-    assert result["result"] == "applied"
-    assert "resources/proj/.abstract.md" in result["written_paths"]
-
-    # Let the fire-and-forget tasks run
-    await asyncio.sleep(0)
-    await asyncio.sleep(0)
-
-    assert spy.calls == [("reindex_marker", "viking://resources/proj", 0)]
+def _patch_reindex_executor(monkeypatch, spy):
+    monkeypatch.setattr("openviking.service.reindex_executor.ReindexExecutor", lambda: spy)
 
 
-@pytest.mark.asyncio
-async def test_restore_schedules_marker_and_files_independently(vfs, monkeypatch):
-    """Ancestor subsumption is gone: a changed directory marker recomputes the
-    directory's L0/L1, while each changed source file independently reindexes
-    its own DETAIL vector — neither subsumes the other.
-    """
-    spy = _SpyExecutor()
+class _MemTaskStore(PersistentTaskStore):
+    def __init__(self, *, fail_creates: int = 0):
+        super().__init__(_FakeAgfs())
+        self.fail_creates = fail_creates
 
-    import openviking.service.reindex_executor as reindex_mod
-    monkeypatch.setattr(reindex_mod, "get_reindex_executor", lambda: spy)
+    async def create(self, task, *, reject_if_active=False):
+        if self.fail_creates:
+            self.fail_creates -= 1
+            raise OSError("task store temporarily unavailable")
+        return await super().create(task, reject_if_active=reject_if_active)
 
-    ctx = _make_ctx(account="acct_dedup")
-    await vfs.write_file("viking://resources/proj/x.md", b"v1", ctx=ctx)
-    await vfs.write_file("viking://resources/proj/y.md", b"yv1", ctx=ctx)
-    await vfs.write_file(
-        "viking://resources/proj/.abstract.md", b"a-v1", ctx=ctx
-    )
-    c1 = await vfs.commit(message="v1", ctx=ctx)
 
-    await vfs.write_file("viking://resources/proj/x.md", b"v2", ctx=ctx)
-    await vfs.write_file("viking://resources/proj/y.md", b"yv2", ctx=ctx)
-    await vfs.write_file(
-        "viking://resources/proj/.abstract.md", b"a-v2", ctx=ctx
-    )
-    await vfs.commit(message="v2", ctx=ctx)
+@pytest.fixture
+async def restore_reindex_queue(vfs, monkeypatch):
+    from types import SimpleNamespace
 
-    await vfs.restore(
-        project_dir="viking://resources/proj",
-        source_commit=c1["commit_oid"],
-        ctx=ctx,
-    )
-    await asyncio.sleep(0)
-    await asyncio.sleep(0)
+    from openviking.storage.queuefs.queue_manager import QueueManager
+    from openviking.storage.queuefs.reindex_processor import ReindexProcessor
 
-    # Directory marker recompute + each source file's DETAIL, all independent.
-    assert sorted(spy.calls) == sorted([
-        ("reindex_marker", "viking://resources/proj", 0),
-        ("reindex_file", "viking://resources/proj/x.md"),
-        ("reindex_file", "viking://resources/proj/y.md"),
-    ])
+    vfs.agfs.mount("queuefs", "/queue", {"backend": "memory"})
+    manager = QueueManager(agfs=vfs.agfs)
+    queue = manager.get_queue("Reindex", ReindexProcessor(vfs), allow_create=True)
+    service = SimpleNamespace(viking_fs=vfs, _vlm_resolver=None, _vector_config_resolver=None)
+    monkeypatch.setattr("openviking.service.reindex_executor.get_service", lambda: service)
+    monkeypatch.setattr("openviking.server.dependencies.get_service", lambda: service)
+    monkeypatch.setattr("openviking.storage.queuefs.get_queue_manager", lambda: manager)
+
+    async def consume():
+        while True:
+            await queue.dequeue()
+            await asyncio.sleep(0.001)
+
+    worker = asyncio.create_task(consume())
+    try:
+        yield
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
 
 
 @pytest.mark.asyncio
 async def test_restore_schedules_siblings_independently(vfs, monkeypatch):
-    """Source files in sibling directories are each scheduled independently;
-    a directory marker change only affects its own directory.
-    """
+    """Restore schedules each changed source file in sibling directories."""
     spy = _SpyExecutor()
 
-    import openviking.service.reindex_executor as reindex_mod
-    monkeypatch.setattr(reindex_mod, "get_reindex_executor", lambda: spy)
+    _patch_reindex_executor(monkeypatch, spy)
 
     ctx = _make_ctx(account="acct_subsume_sibling")
-    # proj_a: source file + directory marker
     await vfs.write_file("viking://resources/proj_a/x.md", b"v1", ctx=ctx)
-    await vfs.write_file(
-        "viking://resources/proj_a/.abstract.md", b"a-v1", ctx=ctx
-    )
-    # proj_b: source file only — sibling directory
     await vfs.write_file("viking://resources/proj_b/y.md", b"v1", ctx=ctx)
     c1 = await vfs.commit(message="v1", ctx=ctx)
 
     await vfs.write_file("viking://resources/proj_a/x.md", b"v2", ctx=ctx)
-    await vfs.write_file(
-        "viking://resources/proj_a/.abstract.md", b"a-v2", ctx=ctx
-    )
     await vfs.write_file("viking://resources/proj_b/y.md", b"v2", ctx=ctx)
     await vfs.commit(message="v2", ctx=ctx)
 
@@ -673,49 +641,12 @@ async def test_restore_schedules_siblings_independently(vfs, monkeypatch):
     await asyncio.sleep(0)
     await asyncio.sleep(0)
 
-    assert sorted(spy.calls) == sorted([
-        ("reindex_marker", "viking://resources/proj_a", 0),
-        ("reindex_file", "viking://resources/proj_a/x.md"),
-        ("reindex_file", "viking://resources/proj_b/y.md"),
-    ])
-
-
-@pytest.mark.asyncio
-async def test_restore_deletes_marker_and_source_vectors(vfs, monkeypatch):
-    """Bug 1 regression: restoring to a revision that predates a whole
-    directory must delete BOTH the directory's L0/L1 marker vectors and the
-    deleted source file's DETAIL vector — no orphaned vectors left behind.
-    """
-    spy = _SpyExecutor()
-
-    import openviking.service.reindex_executor as reindex_mod
-    monkeypatch.setattr(reindex_mod, "get_reindex_executor", lambda: spy)
-
-    ctx = _make_ctx(account="acct_del_marker")
-    await vfs.write_file("viking://resources/keep/k.md", b"keep", ctx=ctx)
-    c1 = await vfs.commit(message="v1", ctx=ctx)
-
-    # v2 adds a whole new directory with a source file + directory markers.
-    await vfs.write_file("viking://resources/gone/g.md", b"gone", ctx=ctx)
-    await vfs.write_file("viking://resources/gone/.abstract.md", b"abs", ctx=ctx)
-    await vfs.write_file("viking://resources/gone/.overview.md", b"ovr", ctx=ctx)
-    await vfs.commit(message="v2", ctx=ctx)
-
-    # Restore back to v1: everything under gone/ must be removed.
-    result = await vfs.restore(
-        project_dir="viking://resources",
-        source_commit=c1["commit_oid"],
-        ctx=ctx,
+    assert sorted(spy.calls) == sorted(
+        [
+            ("reindex_file", "viking://resources/proj_a/x.md"),
+            ("reindex_file", "viking://resources/proj_b/y.md"),
+        ]
     )
-    assert result["result"] == "applied"
-    await asyncio.sleep(0)
-    await asyncio.sleep(0)
-
-    assert ("delete", "viking://resources/gone", 0) in spy.calls
-    assert ("delete", "viking://resources/gone", 1) in spy.calls
-    assert ("delete", "viking://resources/gone/g.md", 2) in spy.calls
-    # No whole-tree reindex of the deleted dir.
-    assert all(c[0] != "reindex_marker" or c[1] != "viking://resources/gone" for c in spy.calls)
 
 
 @pytest.mark.asyncio
@@ -725,18 +656,13 @@ async def test_restore_relations_json_has_no_vector_side_effect(vfs, monkeypatch
     """
     spy = _SpyExecutor()
 
-    import openviking.service.reindex_executor as reindex_mod
-    monkeypatch.setattr(reindex_mod, "get_reindex_executor", lambda: spy)
+    _patch_reindex_executor(monkeypatch, spy)
 
     ctx = _make_ctx(account="acct_relations")
-    await vfs.write_file(
-        "viking://resources/proj/.relations.json", b"{\"v\":1}", ctx=ctx
-    )
+    await vfs.write_file("viking://resources/proj/.relations.json", b'{"v":1}', ctx=ctx)
     c1 = await vfs.commit(message="v1", ctx=ctx)
 
-    await vfs.write_file(
-        "viking://resources/proj/.relations.json", b"{\"v\":2}", ctx=ctx
-    )
+    await vfs.write_file("viking://resources/proj/.relations.json", b'{"v":2}', ctx=ctx)
     c2 = await vfs.commit(
         message="v2",
         paths=["viking://resources/proj/.relations.json"],
@@ -759,36 +685,37 @@ async def test_restore_relations_json_has_no_vector_side_effect(vfs, monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_restore_returns_pollable_task_id(vfs, monkeypatch):
+async def test_restore_returns_pollable_task_id(vfs, monkeypatch, restore_reindex_queue):
     """An applied restore with vector side-effects returns a ``task_id`` that
-    can be polled via the TaskTracker and reaches ``completed``.
+    can be polled without leaving an orphaned admin reindex task.
     """
-    spy = _SpyExecutor()
-
-    import openviking.service.reindex_executor as reindex_mod
-    monkeypatch.setattr(reindex_mod, "get_reindex_executor", lambda: spy)
-
+    from openviking.service.reindex_executor import ReindexExecutor
     from openviking.service.task_tracker import (
         TaskTracker,
-        reset_task_tracker,
+        get_task_tracker,
         set_task_tracker,
     )
 
-    class _MemTaskStore:
-        async def create(self, task):
-            return None
+    reindexed = []
 
-        async def update(self, task):
-            return None
+    async def run_reindex(_executor, **kwargs):
+        context = get_task_context()
+        await get_task_tracker().wait_for_task_work(
+            context.task_id,
+            exclude_work_id=context.work_id,
+            timeout=0,
+            account_id=context.account_id,
+            user_id=context.user_id,
+        )
+        reindexed.append(kwargs["uri"])
+        return {
+            "status": "completed",
+            "uri": kwargs["uri"],
+            "object_type": kwargs["object_type"],
+            "mode": kwargs["mode"],
+        }
 
-        async def get(self, task_id, *, account_id=None, user_id=None):
-            return None
-
-        async def list(self, account_id, *, user_id=None):
-            return []
-
-        async def delete(self, task_id, *, account_id, user_id=None):
-            return None
+    monkeypatch.setattr(ReindexExecutor, "_run", run_reindex)
 
     set_task_tracker(TaskTracker(store=_MemTaskStore()))
     try:
@@ -807,22 +734,90 @@ async def test_restore_returns_pollable_task_id(vfs, monkeypatch):
         task_id = result.get("task_id")
         assert task_id
 
-        # Let the tracked background worker run to completion.
-        for _ in range(5):
-            await asyncio.sleep(0)
-
-        from openviking.service.task_tracker import get_task_tracker
-
         tracker = get_task_tracker()
-        task = await tracker.get(
-            task_id, account_id=ctx.account_id, user_id=ctx.user.user_id
+        task = await tracker.wait(
+            task_id,
+            account_id=ctx.account_id,
+            user_id=ctx.user.user_id,
+            timeout=1,
         )
-        assert task is not None
         assert task.task_type == "snapshot_restore_reindex"
         assert task.status.value == "completed"
-        assert ("reindex_file", "viking://resources/proj/x.md") in spy.calls
+        assert reindexed == ["viking://resources/proj/x.md"]
+
+        tasks = await tracker.list_tasks(
+            account_id=ctx.account_id,
+            user_id=ctx.user.user_id,
+        )
+        assert [item.task_type for item in tasks] == ["snapshot_restore_reindex"]
+
+        follow_up = await ReindexExecutor().execute(
+            uri="viking://resources/proj/x.md",
+            mode="vectors_only",
+            wait=True,
+            ctx=ctx,
+        )
+        assert follow_up["status"] == "completed"
     finally:
-        reset_task_tracker()
+        set_task_tracker(None)
+
+
+@pytest.mark.asyncio
+async def test_restore_task_registration_failure_falls_back_to_file_reindex(
+    vfs,
+    monkeypatch,
+    restore_reindex_queue,
+):
+    from openviking.service.reindex_executor import ReindexExecutor
+    from openviking.service.task_tracker import TaskStatus, TaskTracker, set_task_tracker
+
+    ctx = _make_ctx(account="acct_task_fallback")
+    restored_contents = []
+    rebuilt = asyncio.Event()
+
+    async def run_reindex(_executor, **kwargs):
+        restored_contents.append(await vfs.read(kwargs["uri"], ctx=kwargs["ctx"]))
+        rebuilt.set()
+        return {
+            "status": "completed",
+            "uri": kwargs["uri"],
+            "object_type": kwargs["object_type"],
+            "mode": kwargs["mode"],
+        }
+
+    monkeypatch.setattr(ReindexExecutor, "_run", run_reindex)
+    tracker = TaskTracker(store=_MemTaskStore(fail_creates=1))
+    set_task_tracker(tracker)
+    try:
+        uri = "viking://resources/proj/a.md"
+        await vfs.write_file(uri, b"first version", ctx=ctx)
+        first = await vfs.commit(message="v1", ctx=ctx)
+        await vfs.write_file(uri, b"second version", ctx=ctx)
+        await vfs.commit(message="v2", ctx=ctx)
+
+        result = await vfs.restore(
+            project_dir="viking://resources/proj",
+            source_commit=first["commit_oid"],
+            ctx=ctx,
+        )
+
+        assert result["result"] == "applied"
+        assert "task_id" not in result
+        await asyncio.wait_for(rebuilt.wait(), 1)
+        assert restored_contents == [b"first version"]
+
+        tasks = await tracker.list_tasks(account_id=ctx.account_id, user_id=ctx.user.user_id)
+        assert len(tasks) == 1
+        assert tasks[0].task_type == "admin_reindex"
+        task = await tracker.wait(
+            tasks[0].task_id,
+            account_id=ctx.account_id,
+            user_id=ctx.user.user_id,
+            timeout=1,
+        )
+        assert task.status is TaskStatus.COMPLETED
+    finally:
+        set_task_tracker(None)
 
 
 # =========================================================================
@@ -839,8 +834,8 @@ async def test_restore_concurrent_same_dir_is_rejected(vfs, monkeypatch):
     from openviking.storage.errors import ResourceBusyError
 
     spy = _SpyExecutor()
-    import openviking.service.reindex_executor as reindex_mod
-    monkeypatch.setattr(reindex_mod, "get_reindex_executor", lambda: spy)
+
+    _patch_reindex_executor(monkeypatch, spy)
 
     ctx = _make_ctx(account="acct_lock_same")
     await vfs.write_file("viking://resources/proj/a.md", b"v1", ctx=ctx)
@@ -899,8 +894,8 @@ async def test_restore_concurrent_sibling_dirs_do_not_block(vfs, monkeypatch):
     concurrently — neither blocks the other.
     """
     spy = _SpyExecutor()
-    import openviking.service.reindex_executor as reindex_mod
-    monkeypatch.setattr(reindex_mod, "get_reindex_executor", lambda: spy)
+
+    _patch_reindex_executor(monkeypatch, spy)
 
     ctx = _make_ctx(account="acct_lock_sibling")
     await vfs.write_file("viking://resources/proj_a/x.md", b"v1", ctx=ctx)
@@ -927,7 +922,9 @@ async def test_restore_concurrent_sibling_dirs_do_not_block(vfs, monkeypatch):
             if entered == 2:
                 both_in.set()
             # proj_a is released first; proj_b waits on its own gate.
-            await (release_a if kwargs.get("project_dir", "").endswith("proj_a") else release_b).wait()
+            await (
+                release_a if kwargs.get("project_dir", "").endswith("proj_a") else release_b
+            ).wait()
         return await orig_run(method_name, *args, **kwargs)
 
     monkeypatch.setattr(vfs._async_agfs, "run", gated_run)
@@ -1021,7 +1018,6 @@ async def test_vikingfs_set_gitignore_rejects_oversized_content(vfs):
     assert result["ignored"] == 0
 
 
-
 @pytest.mark.asyncio
 async def test_vikingfs_get_gitignore_maps_non_utf8_to_invalid_operation(vfs):
     ctx = _make_ctx(account="acct_gitignore_bad_utf8")
@@ -1036,3 +1032,128 @@ async def test_vikingfs_get_gitignore_maps_non_utf8_to_invalid_operation(vfs):
         await vfs.get_gitignore(ctx=ctx)
     assert "utf-8" in str(excinfo.value).lower()
 
+
+@pytest.mark.asyncio
+async def test_restore_dry_run_for_user_does_not_take_tree_lock(vfs, monkeypatch):
+    """A dry run only plans; locking would recreate a deleted project_dir."""
+    from openviking.server.identity import Role
+
+    root = _make_ctx(account="acct_dry_user")
+    user = RequestContext(user=UserIdentifier("acct_dry_user", "user1"), role=Role.USER)
+    await vfs.write_file("viking://resources/proj/a.md", b"v1", ctx=root)
+    c1 = await vfs.commit(message="v1", paths=["viking://resources/proj/a.md"], ctx=root)
+    await vfs.write_file("viking://resources/proj/a.md", b"v2", ctx=root)
+    await vfs.commit(message="v2", paths=["viking://resources/proj/a.md"], ctx=root)
+
+    tree_locks = []
+    orig_tree = vfs._async_agfs.pathlock_acquire_tree
+
+    async def spy_tree(path, *args, **kwargs):
+        tree_locks.append(path)
+        return await orig_tree(path, *args, **kwargs)
+
+    monkeypatch.setattr(vfs._async_agfs, "pathlock_acquire_tree", spy_tree)
+
+    result = await vfs.restore(
+        project_dir="viking://resources/proj",
+        source_commit=c1["commit_oid"],
+        dry_run=True,
+        ctx=user,
+    )
+    assert result["result"] == "dry_run"
+    assert any(item["path"] == "a.md" for item in result["diff"]["to_write"])
+    assert tree_locks == []
+
+    applied = await vfs.restore(
+        project_dir="viking://resources/proj",
+        source_commit=c1["commit_oid"],
+        ctx=user,
+    )
+    assert applied["result"] == "applied"
+    assert tree_locks == ["/local/acct_dry_user/resources/proj"]
+
+
+@pytest.fixture
+def delete_vfs():
+    return VikingFS(agfs=Mock())
+
+
+@pytest.fixture
+def delete_plan(monkeypatch, delete_vfs):
+    def install(paths):
+        oid = "1" * 40
+        response = {
+            "result": "dry_run",
+            "plan": [{"commit": oid, "changed_paths": paths}],
+            "overlay_root": None,
+            "reparented": [],
+            "deleted": [oid],
+            "reclaim_after": 3610,
+        }
+        binding = AsyncMock(side_effect=[response, {**response, "result": "deleted"}])
+        monkeypatch.setattr(delete_vfs._async_agfs, "run", binding)
+        return oid, response, binding
+
+    return install
+
+
+@pytest.mark.parametrize("path", ["user/other/a", "user/other/skills/private/SKILL.md"])
+async def test_delete_snapshots_user_rejects_other_user_space(delete_vfs, delete_plan, path):
+    from openviking_cli.exceptions import PermissionDeniedError
+
+    oid, _, binding = delete_plan([path])
+    ctx = RequestContext(user=_make_ctx().user, role=Role.USER)
+    with pytest.raises(PermissionDeniedError) as error:
+        await delete_vfs.delete_snapshots(commit_ids=[oid], ctx=ctx, dry_run=True)
+    assert "other" not in (str(error.value) + str(error.value.details))
+    assert binding.await_count == 1
+
+
+async def test_delete_snapshots_reauthorizes_changed_plan(delete_vfs, delete_plan):
+    from openviking.pyagfs.exceptions import GitConcurrentCommitError
+    from openviking_cli.exceptions import InvalidArgumentError
+
+    oid, response, binding = delete_plan(["resources/a"])
+    changed = {**response, "plan": [{"commit": oid, "changed_paths": ["agent/skills/s1/SKILL.md"]}]}
+    binding.side_effect = [response, GitConcurrentCommitError("CAS conflict"), changed]
+    with pytest.raises(InvalidArgumentError):
+        await delete_vfs.delete_snapshots(commit_ids=[oid], ctx=_make_ctx())
+    assert binding.await_count == 3
+
+
+@pytest.mark.parametrize("ancestor_is_file", [False, True])
+async def test_delete_checks_write_on_nearest_directory(
+    delete_vfs, delete_plan, monkeypatch, ancestor_is_file
+):
+    from openviking.pyagfs.exceptions import AGFSNotADirectoryError
+    from openviking.storage.acl import AclAction
+    from openviking_cli.exceptions import PermissionDeniedError
+
+    oid, _, binding = delete_plan(["resources/old/file"])
+    missing = AGFSNotFoundError("absent")
+    responses = (
+        [AGFSNotADirectoryError(), {"isDir": False}] if ancestor_is_file else [missing, missing]
+    )
+    monkeypatch.setattr(
+        delete_vfs._async_agfs, "stat", AsyncMock(side_effect=[*responses, {"isDir": True}])
+    )
+    check = AsyncMock(side_effect=PermissionDeniedError("write denied"))
+    monkeypatch.setattr(delete_vfs, "_ensure_access_many", check)
+    ctx = RequestContext(user=_make_ctx().user, role=Role.USER)
+    with pytest.raises(PermissionDeniedError):
+        await delete_vfs.delete_snapshots(commit_ids=[oid], ctx=ctx)
+    check.assert_awaited_once_with(["viking://resources"], ctx, action=AclAction.WRITE)
+    assert binding.await_count == 1
+
+
+async def test_delete_delegates_gc_to_expiry(delete_vfs, delete_plan):
+    oid, preview, binding = delete_plan([])
+    binding.side_effect = [preview, {**preview, "result": "deleted", "gc_enabled": True}]
+    reporter = AsyncMock()
+    delete_vfs.set_snapshot_gc_reporter(reporter)
+    ctx = _make_ctx()
+
+    await delete_vfs.delete_snapshots(commit_ids=[oid], ctx=ctx)
+
+    assert binding.await_args.kwargs["external_gc"] is True
+    reporter.assert_awaited_once_with(ctx.account_id, preview["reclaim_after"])

@@ -1,9 +1,7 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""CLI skills endpoint tests (add-skill, list skills, skill CRUD)."""
+"""CLI Skill import and retrieval contract."""
 
-import os
-import tempfile
 import uuid
 
 import pytest
@@ -13,73 +11,25 @@ pytestmark = pytest.mark.cli_remote
 
 
 class TestSkillAdd:
-    def test_add_skill_from_file(self):
-        skill_name = f"cli_test_skill_{uuid.uuid4().hex[:6]}"
-        with tempfile.NamedTemporaryFile(suffix=".md", delete=False, mode="w") as f:
-            f.write(
-                f"---\nname: {skill_name}\ndescription: A test skill for CLI automation\n---\n"
-                f"# {skill_name}\n\nThis is a test skill for CLI automation."
-            )
-            temp_path = f.name
-        try:
-            r = ov_add_skill(temp_path)
-            assert r["exit_code"] == 0, (
-                f"add-skill from file should exit 0, got {r['exit_code']}: {r['stderr'][:300]}"
-            )
-            data = r["json"]
-            assert data is not None, "add-skill should return JSON"
-            assert data.get("ok") is True, f"Expected ok=true, got {data.get('ok')}"
-            assert "result" in data, "'result' field should exist"
-            result = data["result"]
-            assert "root_uri" in result, (
-                f"add-skill result should contain root_uri, got keys: {sorted(result.keys())}"
-            )
-        finally:
-            os.unlink(temp_path)
+    def test_add_skill_from_file(self, tmp_path):
+        name = f"cli_test_skill_{uuid.uuid4().hex[:6]}"
+        description = "A test skill for CLI automation"
+        content = "Keep this instruction in the installed skill."
+        source = tmp_path / "local-instructions.md"
+        source.write_text(f"---\nname: {name}\ndescription: {description}\n---\n\n{content}\n")
 
+        imported = ov_add_skill(str(source))
+        assert imported["exit_code"] == 0, imported["stderr"]
+        assert imported["json"]["ok"] is True, imported["stdout"]
+        assert imported["json"]["result"]["root_uri"].endswith(f"/skills/{name}")
 
-class TestSkillList:
-    def test_list_skills(self, ensure_user_skills_dir):
-        r = ov(["ls", "viking://user/skills/", "-o", "json"])
-        assert r["exit_code"] == 0, (
-            f"ov ls skills should exit 0, got {r['exit_code']}: {r['stderr'][:300]}"
-        )
-        data = r["json"]
-        assert data is not None and data.get("ok") is True, "Expected ok=true"
-        assert "result" in data, "'result' field should exist"
-        assert isinstance(data["result"], list), "'result' should be a list"
+        listed = ov(["skills", "list", "-o", "json"])
+        assert listed["exit_code"] == 0, listed["stderr"]
+        assert listed["json"]["ok"] is True, listed["stdout"]
+        assert any(skill["name"] == name for skill in listed["json"]["result"]["skills"])
 
-
-class TestSkillRead:
-    def test_read_skill(self, ensure_user_skills_dir):
-        ls_r = ov(["ls", "viking://user/skills/", "-o", "json"])
-        if ls_r["exit_code"] != 0 or not ls_r["json"] or not ls_r["json"].get("result"):
-            pytest.skip("No skills available to test read")
-            return
-        skills = ls_r["json"]["result"]
-        if not isinstance(skills, list) or len(skills) == 0:
-            pytest.skip("No skills available to test read")
-            return
-        for skill_entry in skills:
-            if not isinstance(skill_entry, dict):
-                continue
-            skill_uri = skill_entry.get("uri", "")
-            if not skill_uri:
-                continue
-            ls_skill_r = ov(["ls", skill_uri, "-o", "json"])
-            if (
-                ls_skill_r["exit_code"] != 0
-                or not ls_skill_r["json"]
-                or not ls_skill_r["json"].get("result")
-            ):
-                continue
-            items = ls_skill_r["json"]["result"]
-            for item in items:
-                if isinstance(item, dict) and item.get("isDir") is False:
-                    file_uri = item.get("uri", "")
-                    if file_uri:
-                        r = ov(["read", file_uri, "-o", "json"])
-                        assert r["exit_code"] == 0, (
-                            f"ov read skill file should exit 0, got {r['exit_code']}: {r['stderr'][:300]}"
-                        )
-                        return
+        shown = ov(["skills", "show", name, "--level", "2", "-o", "json"])
+        assert shown["exit_code"] == 0, shown["stderr"]
+        assert shown["json"]["ok"] is True, shown["stdout"]
+        assert shown["json"]["result"]["name"] == name
+        assert content in shown["json"]["result"]["content"]
