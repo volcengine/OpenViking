@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Opt-in startup GC freezing for one long-lived server per process."""
+"""Startup GC freezing for one long-lived server per process."""
 
 import gc
 from contextlib import contextmanager

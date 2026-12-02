@@ -5,6 +5,27 @@
 import subprocess
 import sys
 
+import pytest
+from pydantic import ValidationError
+
+from openviking.server.config import ServerConfig
+
+
+def test_freeze_defaults_enabled_and_allows_explicit_disable():
+    assert ServerConfig().gc_freeze_on_startup is True
+    assert ServerConfig(gc_freeze_on_startup=False).gc_freeze_on_startup is False
+    assert ServerConfig.model_validate_json("{}").gc_freeze_on_startup is True
+    assert (
+        ServerConfig.model_validate_json('{"gc_freeze_on_startup":false}').gc_freeze_on_startup
+        is False
+    )
+
+
+@pytest.mark.parametrize("value", ["false", "true", 0, 1, None])
+def test_freeze_option_requires_boolean(value):
+    with pytest.raises(ValidationError):
+        ServerConfig(gc_freeze_on_startup=value)
+
 
 def test_freeze_lifespan_preserves_gc_and_releases_after_error():
     subprocess.run(
@@ -100,8 +121,11 @@ async def verify(failure, enabled):
             }},
             "vlm": {"provider": "openai", "model": "offline", "api_key": "unused"},
         })
+        config = ServerConfig(executor_threads=0) if enabled is None else ServerConfig(
+            gc_freeze_on_startup=enabled, executor_threads=0,
+        )
         app = app_module.create_app(
-            config=ServerConfig(gc_freeze_on_startup=enabled, executor_threads=0),
+            config=config,
             service=SimpleNamespace(_initialized=False),
         )
         # Imported libraries may freeze GC themselves. This subprocess owns its
@@ -109,7 +133,7 @@ async def verify(failure, enabled):
         gc.unfreeze()
         try:
             async with app.router.lifespan_context(app):
-                assert (gc.get_freeze_count() > 0) == enabled
+                assert (gc.get_freeze_count() > 0) == (enabled is not False)
                 events.append("serving")
                 if failure == "serving":
                     raise ValueError("request failed")
@@ -124,7 +148,7 @@ async def verify(failure, enabled):
         )
 
 async def main():
-    for enabled in (False, True):
+    for enabled in (None, False, True):
         for failure in (None, "start", "serving"):
             await verify(failure, enabled)
 asyncio.run(main())
