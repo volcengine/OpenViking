@@ -90,6 +90,12 @@ class S3Config(BaseModel):
         "during uploads. Disabled by default for backward compatibility.",
     )
 
+    cache_enabled: bool = Field(
+        default=True,
+        description="Enable the native S3 directory and stat caches. Disable when independent "
+        "processes share a writable S3 namespace and require immediate visibility.",
+    )
+
     def validate_config(self):
         """Validate S3 configuration completeness"""
         missing = []
