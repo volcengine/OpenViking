@@ -9,7 +9,7 @@ import { bundledSlackCli } from './slack/cli.mjs';
 // One catalog for every local runtime's PATH and command discovery prompt.
 // Add future bundled CLIs here after wiring their installation and config.
 export function agentCliCommands(config = {}) {
-  const dws = config.dwsCliBin || bundledDwsCli();
+  const dws = config.dwsCliBin === undefined ? bundledDwsCli() : config.dwsCliBin;
   return [
     { name: 'lark-cli', bin: config.larkCliBin || bundledLarkCli(), versionArgs: ['--version'] },
     { name: 'slack', bin: config.slackCliBin || bundledSlackCli(), versionArgs: ['version', '--skip-update', '--no-color'] },

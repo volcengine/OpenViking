@@ -66,9 +66,10 @@ test('DingTalk policy preserves explicit executable and allows a separate absolu
 test('DWS CLI catalog, environment and prompt are scoped to DingTalk instances', () => {
   const dwsCliBin = path.resolve('dws-tools', 'dws');
   const dwsConfigDir = path.resolve('instance', 'dws-cli');
-  for (const connectors of [['lark'], ['slack'], ['dingtalk'], ['lark', 'dingtalk']]) {
-    const enabled = connectors.includes('dingtalk');
-    const config = { connectors, dwsCliBin, dwsConfigDir, actionSocketPath: '/socket' };
+  for (const [connectors, bin] of [[['lark'], dwsCliBin], [['slack'], dwsCliBin], [['dingtalk'], dwsCliBin],
+    [['lark', 'dingtalk'], dwsCliBin], [['dingtalk'], null]]) {
+    const enabled = connectors.includes('dingtalk') && Boolean(bin);
+    const config = { connectors, dwsCliBin: bin, dwsConfigDir, actionSocketPath: '/socket' };
     const commands = agentCliCommands(config);
     const actions = agentToolEnv(config, 'authority');
     const env = sanitizeAgentChildEnv({ PATH: 'system', DWS_CONFIG_DIR: '/wrong' },
@@ -77,10 +78,15 @@ test('DWS CLI catalog, environment and prompt are scoped to DingTalk instances',
     assert.equal(Object.hasOwn(actions, 'dws'), enabled);
     assert.equal(env.PATH.split(path.delimiter).includes(path.dirname(dwsCliBin)), enabled);
     assert.equal(Object.hasOwn(env, 'DWS_CONFIG_DIR'), enabled);
+    assert.equal(Object.hasOwn(env, 'DWS_KEYCHAIN_DIR'), enabled);
+    assert.equal(Object.hasOwn(env, 'DWS_AUDIT_DIR'), enabled);
+    assert.equal(Object.hasOwn(env, 'DWS_NO_UPDATE_CHECK'), enabled);
     for (const assemble of [assembleConversationPolicy, assembleWorkerPolicy]) {
       const prompt = assemble(config);
       assert.equal(prompt.includes(dwsCliBin), enabled);
-      assert.equal(prompt.includes('schema --cli-path'), enabled);
+      assert.equal(prompt.includes('schema --cli-path'), connectors.includes('dingtalk'));
+      assert.match(prompt, /## Bundled command-line tools/);
+      assert.equal(prompt.includes('- dws: '), enabled);
     }
   }
 });

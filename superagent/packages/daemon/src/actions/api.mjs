@@ -113,6 +113,9 @@ export function agentToolEnv(config, authority) {
   return {
     socketPath: config.actionSocketPath, authority,
     // The native CLI uses the same instance as the agent's tool endpoint.
-    ...(dwsEnabled ? { dws: { configDir: config.dwsConfigDir, authMode: config.dwsAuthMode } } : {}),
+    ...(dwsEnabled ? { dws: {
+      configDir: config.dwsAuthMode === 'shared' ? undefined : config.dwsConfigDir,
+      auditDir: config.dwsConfigDir && path.join(config.dwsConfigDir, 'audit'),
+    } } : {}),
   };
 }

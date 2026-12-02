@@ -17,6 +17,7 @@ import { pruneDwsMedia } from '../src/dingtalk/media.mjs';
 import { ProcessRegistry } from '../src/process-utils.mjs';
 import { spawn } from '../src/platform/index.mjs';
 import { invokeOperation } from '../src/connectors/operations.mjs';
+import { getConnectorManifest } from '../src/connectors/catalog.mjs';
 
 const config = { cliBin: 'dws', profile: 'corp:user', tenantId: 'corp', robotOpenId: 'robot-open-id', selfOpenId: 'robot-open-id' };
 const group = 'cidFixture/+=';
@@ -116,6 +117,7 @@ test('DingTalk read queries use the configured profile and DWS group policy', as
   await assert.rejects(invoke('chat.messages', { chat_id: chatId('disabled') }), /group enabled for DWS/);
   assert.deepEqual(await invoke('chat.messages', { chat_id: id, as: 'bot' }), history);
   assert.equal(calls.length, 5);
+  assert.deepEqual(calls[4].args.slice(0, 3), ['--profile', config.profile, 'chat']);
 
   pages['+search-msg'].messages = [{ ...row, conversationId: 'disabled' }];
   await assert.rejects(invoke('message.search', { chat_id: id, query: 'history' }), /outside the requested group/);
@@ -139,6 +141,30 @@ test('DingTalk policy keeps default Stream and validates each explicit group rou
     /Invalid DingTalk group channel or strategy/);
   assert.throws(() => parsePolicy({ defaultChannel: 'off' }), /requires an enabled/);
   assert.throws(() => parsePolicy({ groups: { invalid: { channel: ['stream'], strategy: 'mention' } } }), /Invalid DingTalk group/);
+});
+
+test('DingTalk spec and check retain one policy until the worker is replaced', async t => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-policy-'));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  const policyFile = path.join(dataDir, 'dingtalk-policy.json');
+  const dws = { ...config, allGroups: true, sendAs: 'user', userOpenId: 'personal-open-id' };
+  await writeFile(policyFile, JSON.stringify({ dws }));
+  const registry = { async run(_bin, args) {
+    assert.deepEqual(args, ['--profile', config.profile, 'auth', 'status', '--format', 'json']);
+    return { code: 0, stdout: '{"authenticated":true}' };
+  } };
+  const client = new DingTalkClient({ dataDir }, registry);
+  const manifest = getConnectorManifest('dingtalk');
+  const spec = await client.describeManifest(manifest);
+  assert.ok(spec.queries.includes('message.media'));
+  assert.ok(spec.actions['message.send'].content.includes('file'));
+  await writeFile(policyFile, '{}');
+  assert.deepEqual(await client.preflight(), { self: { id: dws.userOpenId } });
+  assert.deepEqual(await client.describeManifest(manifest), spec);
+  const replacement = new DingTalkClient({ dataDir }, registry);
+  const stream = await replacement.describeManifest(manifest);
+  assert.deepEqual(stream.queries, []);
+  assert.deepEqual(stream.actions['message.send'].content, ['markdown']);
 });
 
 test('DWS auth uses the selected profile and the CLI authenticated status', async () => {

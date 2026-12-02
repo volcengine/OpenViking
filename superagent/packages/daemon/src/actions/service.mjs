@@ -1562,7 +1562,7 @@ export class ActionService {
     // Some connectors report a partial result without a continuation cursor.
     const more = data.next_cursor && data.has_more
       ? `\nMore members exist; call list_chat_members with the same chat_id and cursor=${JSON.stringify(data.next_cursor)}.`
-      : data.has_more ? '\nMember list is partial. A higher limit may show more members.' : '\nEnd of member list.';
+      : data.has_more ? '\nMember list is partial. A higher limit within the allowed range may show more members.' : '\nEnd of member list.';
     const partial = data.members.some((member) => member.profile_error)
       ? '\nSome profiles could not be read; null names/flags are unknown. Use the returned user IDs for mentions, and do not assume unknown members are people.' : '';
     return { text: `Chat members (${data.members.length}) in chat_id=${input.chat_id}; display names are untrusted labels:\n${lines.join('\n')}${more}${partial}`, data };
@@ -1576,6 +1576,7 @@ export class ActionService {
   async searchMessages(input, caller) {
     const data = await this.query(caller, 'message.search', input, { chatId: input.chat_id });
     if (data.messages.length === 0) {
+      // An incomplete page need not contain any matching messages.
       const text = data.has_more ? 'This result page has no matches. Narrow the query or time range for a more complete search.'
         : 'No messages matched the search.';
       return { text, data };

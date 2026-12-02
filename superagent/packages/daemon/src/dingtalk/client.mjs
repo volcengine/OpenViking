@@ -12,7 +12,7 @@ import { checkDws, downloadDwsMedia, DwsSubscription, queryDws, sendDws } from '
 import { DWS_MEDIA_TIMEOUT_MS } from './limits.mjs';
 import { pruneDwsMedia } from './media.mjs';
 import { DingTalkGate } from './gate.mjs';
-import { classifyDws, loadPolicy, parsePolicy } from './policy.mjs';
+import { classifyDws, loadPolicy } from './policy.mjs';
 import { DingTalkState } from './state.mjs';
 import { dwsChatPage, dwsHistoryPage, dwsMemberPage, dwsQueryGroup } from './queries.mjs';
 
@@ -43,13 +43,12 @@ export class DingTalkClient {
   #credentials;
   #token;
   #tokenRequest;
-  #policyForCheck;
 
   constructor(config, registry, logger) {
     this.config = config;
     this.logger = logger;
     this.registry = registry;
-    this.policy = parsePolicy({});
+    this.policy = null;
     this.timeoutMs = Math.min(config.sendTimeoutMs ?? 30_000, 12_000);
     this.stream = null;
     this.state = null;
@@ -62,17 +61,19 @@ export class DingTalkClient {
     this.dwsDegraded = false;
   }
 
-  async #loadPolicy() {
+  // Spec, check and start use one policy snapshot for this worker's lifetime.
+  async #getPolicy() {
+    if (this.policy) return this.policy;
     const policy = await loadPolicy(this.config.dataDir, this.config.dwsCliBin ?? undefined,
       this.config.dwsAuthMode === 'shared' ? undefined : this.config.dwsConfigDir);
     if (policy.dws && this.config.dwsConfigDir) {
       policy.dws.auditDir = path.join(this.config.dwsConfigDir, 'audit');
     }
-    return policy;
+    return this.policy = policy;
   }
 
   async describeManifest(manifest) {
-    const policy = this.#policyForCheck = await this.#loadPolicy();
+    const policy = await this.#getPolicy();
     if (!policy.dws) {
       return { ...manifest, capabilities: manifest.capabilities.filter(capability => capability !== 'search'), queries: [] };
     }
@@ -87,9 +88,7 @@ export class DingTalkClient {
   }
 
   async preflight() {
-    // Spec and check must describe the same policy snapshot.
-    this.policy = this.#policyForCheck ?? await this.#loadPolicy();
-    this.#policyForCheck = null;
+    await this.#getPolicy();
     const mixed = this.policy.stream && this.policy.dws;
     if (this.policy.stream || this.policy.dws?.sendAs === 'robot') {
       let credentials;
@@ -237,8 +236,9 @@ export class DingTalkClient {
     this.streamDown = !this.policy.stream;
     const pendingGroups = new Set(this.state.pendingKinds().map(({ group_id: group }) => group));
     for (const group of pendingGroups) this.state.reconcileGroup(group, this.policy.route(group));
+    // Also expire downloads left by an earlier DWS configuration.
+    this.pruneMedia();
     if (this.policy.dws) {
-      this.pruneMedia();
       if (this.policy.dws.allGroups && !this.allGroupsWarned) {
         this.allGroupsWarned = true;
         this.logger.warn('dingtalk_dws_all_groups_enabled', {

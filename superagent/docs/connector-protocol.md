@@ -22,7 +22,8 @@ The Core starts a Connector and calls these operations in order:
 
 1. `spec`: return the versioned manifest. A built-in Connector may implement
    `describeManifest(manifest)` to narrow capabilities to its configured policy;
-   `check` validates the same policy snapshot.
+   `check` validates the same policy snapshot. DingTalk retains that snapshot
+   for the worker lifetime; policy changes take effect on a worker restart.
 2. `check`: validate credentials, configuration, and provider availability. The
    result may name the owner, the person this agent works for, as seen on this
    Connector: `owner: { id, target }`, where `id` is how the owner appears as an

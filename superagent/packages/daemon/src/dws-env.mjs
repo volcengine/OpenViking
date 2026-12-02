@@ -3,13 +3,13 @@
 
 import path from 'node:path';
 
-// Both Connector commands and agent shells use the selected credential store.
-// The audit directory remains instance-local even in shared-login mode.
-export function applyDwsEnv(env, { configDir, authMode, auditDir = configDir && path.join(configDir, 'audit') }) {
+// Both callers supply their effective credential directory; omission means the
+// DWS default store. Audit can remain instance-local independently of credentials.
+export function applyDwsEnv(env, { configDir, auditDir = configDir && path.join(configDir, 'audit') }) {
   for (const key of Object.keys(env)) {
     if (/^(?:DWS|DINGTALK)_/i.test(key)) delete env[key];
   }
-  if (configDir && authMode !== 'shared') {
+  if (configDir) {
     env.DWS_CONFIG_DIR = configDir;
     env.DWS_KEYCHAIN_DIR = path.join(configDir, 'keychain');
   }
