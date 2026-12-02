@@ -51,11 +51,12 @@ DIRECTORY_INSPECTION_RULES = (
 )
 DIRECTORY_CATEGORY_RULES = (
     "- Merge sibling directories whose names clearly denote the same category, including "
-    "synonyms, translations, and abbreviations. For example, `技术服务工具` and "
-    "`technical_service_tool` denote the same category. Merge a subcategory into an existing "
+    "synonyms, translations, and abbreviations. For example, `deployment_guides` and "
+    "`deployment_instructions` denote the same category. Merge a subcategory into an existing "
     "specific parent when the source name clearly falls within its scope, such as "
-    "`园区无障碍设施` into `园区设施`. Keep categories with distinct lookup purposes, "
-    "partial overlap, or unclear scope separate. For example, keep `错误码` and `服务错误` "
+    "`accessible_campus_facilities` into `campus_facilities`. Keep categories with distinct "
+    "lookup purposes, partial overlap, or unclear scope separate. For example, keep "
+    "`error_codes` and `service_errors` "
     "as separate categories. Use a destination whose existing name fits each source on its "
     "own. Exclude generic catch-all destinations and newly coined umbrella labels. For "
     "several sources, submit one merge per qualifying source.",
