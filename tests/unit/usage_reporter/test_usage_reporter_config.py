@@ -3,12 +3,11 @@
 
 import json
 import sys
-from contextlib import asynccontextmanager
 
 import pytest
 
-from openviking.server.app import create_app
 from openviking.server.config import ServerConfig, UsageReporterConfig
+from openviking.service.core import OpenVikingService
 from openviking.usage_reporter import (
     EventBusUsageSink,
     FileLogUsageSink,
@@ -112,7 +111,7 @@ def test_builtin_file_log_sink_is_built_from_config(tmp_path, monkeypatch):
     reporter.sinks[1].close()
 
 
-async def test_app_reuses_and_closes_usage_reporter(monkeypatch):
+async def test_service_reuses_and_closes_usage_reporter(monkeypatch):
     built_reporters = []
     assigned_reporters = []
     assigned_agent_evolution_configs = []
@@ -140,40 +139,30 @@ async def test_app_reuses_and_closes_usage_reporter(monkeypatch):
         def set_agent_evolution_config(self, config):
             assigned_agent_evolution_configs.append(config)
 
-    class Service:
-        sessions = Sessions()
+        def set_default_user_memory_policy(self, config):
+            del config
 
-    class TaskTracker:
-        def start_cleanup_loop(self):
-            return None
-
-        def stop_cleanup_loop(self):
-            return None
-
-    async def initialize_runtime_state(app, service, config):
-        del app, service, config
-
-    @asynccontextmanager
-    async def mcp_lifespan():
-        yield
+        def set_default_user_auto_commit_policy(self, config):
+            del config
 
     monkeypatch.setattr(
         "openviking.usage_reporter.config.build_usage_reporter",
         build_reporter,
     )
-    monkeypatch.setattr(
-        "openviking.server.app._initialize_runtime_state",
-        initialize_runtime_state,
-    )
-    monkeypatch.setattr("openviking.server.app.get_task_tracker", lambda: TaskTracker())
-    monkeypatch.setattr("openviking.server.mcp_endpoint.mcp_lifespan", mcp_lifespan)
+    service = object.__new__(OpenVikingService)
+    service._background_prepared = False
+    service._initialized = False
+    service._server_config = None
+    service._directory_initializer = None
+    service._session_service = Sessions()
+    service._usage_reporter = None
 
     config = ServerConfig.model_validate({"agent_evolution": {"enabled": True}})
-    app = create_app(config=config, service=Service())
-    async with app.router.lifespan_context(app):
-        pass
+    service.configure_runtime(config)
+    await service.release_runtime()
 
     assert built_reporters == [reporter]
-    assert assigned_reporters == [reporter, reporter]
-    assert [config.enabled for config in assigned_agent_evolution_configs] == [True, True]
+    assert assigned_reporters == [reporter, None]
+    assert [config.enabled for config in assigned_agent_evolution_configs] == [True]
     assert reporter.closed is True
+    assert service._usage_reporter is None

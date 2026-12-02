@@ -112,6 +112,52 @@ curl -X GET "http://localhost:1933/api/v1/agent-evolution/experiences/outcomes?e
 
 结果固定包含 `success`、`failure`、`partial`、`unknown` 和 `unfinished`。旧版创建且尚未重新索引的 Trajectory 没有 outcome 标签，因此不会计入分布。
 
+---
+
+### 查询 Experience 使用次数
+
+统计指定 Experience 的自动召回与 hook 注入事件。使用次数包含未发生显式 `read` 的自动服务行为，与上面的应用 Trajectory 数量相互独立。
+
+**代码入口**：
+
+- `openviking/server/routers/agent_evolution.py:get_experience_usage` - HTTP 路由
+- `openviking/service/agent_evolution_service.py:AgentEvolutionService.get_experience_usage` - 核心实现
+
+**参数**
+
+| 参数 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|--------|------|
+| experience_uri | string | 是 | - | 当前用户空间内的 Experience 文件 URI |
+| start_date | string | 否 | - | 使用事件日期下界（包含），UTC `YYYY-MM-DD` |
+| end_date | string | 否 | - | 使用事件日期上界（包含），UTC `YYYY-MM-DD` |
+
+**HTTP API**
+
+```
+GET /api/v1/agent-evolution/experiences/usage?experience_uri={experience_uri}&start_date=2026-08-01&end_date=2026-08-10
+```
+
+```bash
+curl -X GET "http://localhost:1933/api/v1/agent-evolution/experiences/usage?experience_uri=viking://user/default/memories/experiences/exchange.md&start_date=2026-08-01&end_date=2026-08-10" \
+  -H "X-API-Key: your-key"
+```
+
+**响应示例**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "experience_uri": "viking://user/default/memories/experiences/exchange.md",
+    "available": true,
+    "recall_count": 7,
+    "inject_count": 2
+  }
+}
+```
+
+未配置 Usage/Audit store 时，`available` 为 `false`，两个计数均为零。这表示服务端没有持久化使用事件，并不表示 Experience 从未被使用。
+
 ## 相关文档
 
 - [会话](05-sessions.md) - 提交会话并生成 Agent Evolution 记忆

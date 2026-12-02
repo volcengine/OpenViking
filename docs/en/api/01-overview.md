@@ -460,6 +460,7 @@ This catalog follows the routes actually mounted by the server. Each group headi
 | POST | `/api/v1/rules/search` | Retrieve complete rules applicable to a task |
 | GET | `/api/v1/agent-evolution/experiences/trajectories` | List trajectories that consumed an Experience |
 | GET | `/api/v1/agent-evolution/experiences/outcomes` | Aggregate outcomes of trajectories that consumed an Experience |
+| GET | `/api/v1/agent-evolution/experiences/usage` | Count automatic recall and injection events for an Experience |
 
 ### [Rules (Beta)](26-rules.md)
 

@@ -112,6 +112,52 @@ curl -X GET "http://localhost:1933/api/v1/agent-evolution/experiences/outcomes?e
 
 The response always includes `success`, `failure`, `partial`, `unknown`, and `unfinished`. Trajectories created by older versions and not yet re-indexed do not carry outcome tags and are therefore excluded.
 
+---
+
+### Get Experience usage counts
+
+Count automatic recall and hook injection events for the specified Experience. These usage counts include Experiences served without an explicit `read`; they are separate from the application trajectory counts above.
+
+**Code Entry Points**:
+
+- `openviking/server/routers/agent_evolution.py:get_experience_usage` - HTTP route
+- `openviking/service/agent_evolution_service.py:AgentEvolutionService.get_experience_usage` - Core implementation
+
+**Parameters**
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| experience_uri | string | Yes | - | Experience file URI in the current user space |
+| start_date | string | No | - | Earliest usage event date, inclusive, as a UTC `YYYY-MM-DD` date |
+| end_date | string | No | - | Latest usage event date, inclusive, as a UTC `YYYY-MM-DD` date |
+
+**HTTP API**
+
+```
+GET /api/v1/agent-evolution/experiences/usage?experience_uri={experience_uri}&start_date=2026-08-01&end_date=2026-08-10
+```
+
+```bash
+curl -X GET "http://localhost:1933/api/v1/agent-evolution/experiences/usage?experience_uri=viking://user/default/memories/experiences/exchange.md&start_date=2026-08-01&end_date=2026-08-10" \
+  -H "X-API-Key: your-key"
+```
+
+**Response Example**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "experience_uri": "viking://user/default/memories/experiences/exchange.md",
+    "available": true,
+    "recall_count": 7,
+    "inject_count": 2
+  }
+}
+```
+
+When no Usage/Audit store is configured, `available` is `false` and both counts are zero. This means usage is not persisted on the server; it does not mean the Experience had zero uses.
+
 ## Related Documentation
 
 - [Sessions](05-sessions.md) - Commit sessions and generate Agent Evolution memories

@@ -455,6 +455,7 @@ JSON 输出 - 错误：
 | POST | `/api/v1/rules/search` | 检索适用于当前任务的完整规则 |
 | GET | `/api/v1/agent-evolution/experiences/trajectories` | 分页查询应用过指定 Experience 的 Trajectory |
 | GET | `/api/v1/agent-evolution/experiences/outcomes` | 聚合应用过指定 Experience 的 Trajectory 结果分布 |
+| GET | `/api/v1/agent-evolution/experiences/usage` | 统计指定 Experience 的自动召回与注入次数 |
 
 ### [规则（Beta）](26-rules.md)
 
