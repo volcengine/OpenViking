@@ -1405,8 +1405,11 @@ it('routes long developer instructions through Codex start/resume RPC only when 
     await agent.stop();
   }
   const { agent: traex } = newAgent(makeStore(), { platform: windows, runtimeId: 'traex' });
-  assert.equal(traex._usesRpcInstructions(), false, 'unverified TraeX protocol support is not inferred');
-  assert.equal(traex._threadParams().developerInstructions, undefined);
+  traex.developerInstructionsText = 'traex policy';
+  assert.equal(traex._usesRpcInstructions(), true, 'TraeX on Windows sends the policy in thread/start');
+  assert.equal(traex._threadParams().developerInstructions, 'traex policy');
+  const { agent: traexPosix } = newAgent(makeStore(), { runtimeId: 'traex' });
+  assert.equal(traexPosix._usesRpcInstructions(), false, 'POSIX keeps -c developer_instructions');
 });
 
 for (const scheduler of ['workers', 'legacy']) {
