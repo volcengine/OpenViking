@@ -313,7 +313,7 @@ pub(crate) enum Commands {
         /// List all subdirectories recursively
         #[arg(short, long, help_heading = "Common options")]
         recursive: bool,
-        /// Maximum returned abstract length
+        /// Abstract content limit (only for agent output)
         #[arg(
             long = "abs-limit",
             short = 'l',
@@ -322,7 +322,7 @@ pub(crate) enum Commands {
             help_heading = "Advanced options"
         )]
         abs_limit: i32,
-        /// Include file and directory abstracts (defaults to the selected output mode)
+        /// Include directory L0 abstracts and file abstracts (defaults to the selected output mode)
         #[arg(
             long = "include-abstract",
             default_missing_value = "true",
@@ -427,7 +427,7 @@ pub(crate) enum Commands {
             help_heading = "Advanced options"
         )]
         abs_limit: i32,
-        /// Include file and directory abstracts (defaults to the selected output mode)
+        /// Include directory L0 abstracts and file abstracts (defaults to the selected output mode)
         #[arg(
             long = "include-abstract",
             default_missing_value = "true",

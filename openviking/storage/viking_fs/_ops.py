@@ -1914,7 +1914,7 @@ class _OpsMixin:
         Args:
             uri: Viking URI
             output: str = "original" or "agent"
-            abs_limit: Maximum returned abstract length (default: 256)
+            abs_limit: int = 256 (for agent output abstract truncation)
             show_all_hidden: bool = False (list all hidden files, like -a)
             node_limit: int | None = 1000 (maximum number of nodes to list, None means unlimited)
             level_limit: int | None = 3 (maximum depth level to traverse, None means unlimited)
@@ -2359,7 +2359,7 @@ class _OpsMixin:
             uri: Viking URI
             output: str = "original"
             abs_limit: Maximum returned abstract length
-            include_abstract: Include file and directory abstracts; defaults to the output format
+            include_abstract: Include directory L0 abstracts and file abstracts; defaults to the output format
             include_overview: Include directory L1 overviews
             overview_limit: Maximum returned overview length
             show_all_hidden: bool = False (list all hidden files, like -a)

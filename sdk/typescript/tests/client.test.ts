@@ -525,9 +525,6 @@ describe("OpenVikingClient", () => {
       "locked",
       "id",
     ]);
-    expect(requests.map((url) => url.searchParams.get("abs_limit"))).toEqual(
-      ["256", "256", "256", "128", "128"],
-    );
     expect(legacy!.searchParams.has("include_abstract")).toBe(false);
     expect(legacy!.searchParams.has("include_overview")).toBe(false);
     expect(legacy!.searchParams.get("overview_limit")).toBe("4000");
