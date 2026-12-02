@@ -15,6 +15,8 @@ OpenViking SuperAgent supports runtimes such as Codex, Claude Code, DeepSeek Har
 - **Keep context across sessions.** OpenViking stores session history for new sessions and runtime switches, and provides long-term memory and resource search. See [session context](docs/ov-session-context.md).
 - **Connect multiple channels.** One instance can serve several chat channels; separate instances have their own workspaces, data directories, and OV configuration. See [multiple instances](docs/installation-reference.md#multiple-agents).
 
+How OpenViking (the context store) and SuperAgent (the agent IM) split the work: [Storing Context and Talking Are Different Jobs](https://blog.openviking.ai/post/openviking-superagent-positioning/).
+
 ## Quick start
 
 You need a configured model runtime and **an OpenViking service (required; local or remote)**. Choose the command for your system; both installers open the same `ov-superagent setup` on first interactive installation.
