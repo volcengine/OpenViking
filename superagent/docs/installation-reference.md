@@ -192,11 +192,19 @@ Use this to change the address or token, or to rebind the owner. A failed or can
 
 ### DWS business operations from an Agent shell
 
+**Upgrade note:** Existing DingTalk instances that relied on the OS account's
+DWS login must set `dwsAuthMode: "shared"` or authorize their instance-local
+credential store before upgrading. With the default isolated mode, a missing
+login can prevent a DWS-only Connector from passing preflight; if it is the
+only Connector, the daemon cannot start. No credentials are migrated implicitly.
+
 Packaged SuperAgent releases bundle DWS 1.0.70 on Linux and macOS. Source
 checkouts do not install DWS via `npm run setup`; run
 `node scripts/install-dws-cli.mjs` explicitly (including on Windows preview). The installer
 verifies the official archive digest and installs the binary, license and
-notice. `DWS_CLI_BIN` overrides the Agent's binary. A Connector can use a
+notice. Bundling adds approximately 20 MB per platform (review estimate) and
+requires downloading the pinned upstream GitHub Release asset during builds.
+`DWS_CLI_BIN` overrides the Agent's binary. A Connector can use a
 separate binary through the existing `dws.cliBin` policy field. Its precedence
 is policy override, `DWS_CLI_BIN`, bundled DWS, then system PATH.
 
@@ -253,6 +261,14 @@ and Agent instructions do not enforce command permissions against arbitrary
 shell commands.
 
 ### DingTalk group setup
+
+In mixed Stream/DWS mode, three consecutive DWS transport failures produce a
+single degradation activity in the daemon's activity feed; a subsequent
+healthy transport check records recovery. Stream continues receiving while
+DWS retries. Shutdown first attempts a targeted `dws event stop` for the known
+subscription, then uses bounded local process cleanup if needed. DingTalk
+attachment lookups and downloads have a minimum two-minute Connector-side
+budget, with a separate response margin at the Core boundary.
 
 Enable a Stream-mode bot on an internal DingTalk app, grant it permission to send group messages, and publish it in the organization. Add it to a trusted internal group where members are allowed to send tasks to the agent.
 
