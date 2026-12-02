@@ -8,6 +8,7 @@ import asyncio
 import json
 import os
 import tempfile
+import time
 import uuid
 import zipfile
 from contextlib import asynccontextmanager, suppress
@@ -37,6 +38,7 @@ from openviking.storage.ovpack.format import (
     OVPACK_FORMAT_VERSION,
     OVPACK_INDEX_RECORDS_PATH,
     OVPACK_INTERNAL_DIR,
+    OVPACK_IO_CHUNK_SIZE,
     OVPACK_KIND,
     OVPACK_MANIFEST_FILENAME,
     OVPACK_MANIFEST_ZIP_LEAF,
@@ -323,6 +325,42 @@ async def _collect_bounded_entries(
     return entries
 
 
+def _write_zip_member(zf: zipfile.ZipFile, zip_path: str, data: bytes) -> None:
+    """Write a member into a ZIP archive in bounded chunks to avoid full-file zlib output buffers."""
+    zinfo = zipfile.ZipInfo(zip_path, date_time=time.localtime(time.time())[:6])
+    zinfo.compress_type = zf.compression
+    zinfo.external_attr = 0o600 << 16
+    mv = memoryview(data)
+    try:
+        with zf.open(zinfo, "w", force_zip64=True) as dst:
+            for offset in range(0, len(mv), OVPACK_IO_CHUNK_SIZE):
+                dst.write(mv[offset : offset + OVPACK_IO_CHUNK_SIZE])
+    finally:
+        mv.release()
+
+
+def _read_zip_member(zf: zipfile.ZipFile, zip_path: str) -> bytes:
+    """Read a ZIP member into a pre-sized buffer in bounded chunks to avoid ZipExtFile.read() multi-copy spikes."""
+    info = zf.getinfo(zip_path)
+    if info.file_size <= 0:
+        return zf.read(info)
+    buf = bytearray(info.file_size)
+    mv = memoryview(buf)
+    pos = 0
+    try:
+        with zf.open(info, "r") as src:
+            while pos < info.file_size:
+                n = src.readinto(mv[pos : pos + OVPACK_IO_CHUNK_SIZE])
+                if not n:
+                    break
+                pos += n
+    finally:
+        mv.release()
+    result = bytes(buf) if pos == info.file_size else bytes(buf[:pos])
+    del buf
+    return result
+
+
 class _PartArchiveBuilder:
     """Streaming ZIP builder shared by single-file OVPack and multi-part OVPack parts."""
 
@@ -464,7 +502,7 @@ class _PartArchiveBuilder:
         self.consistency_entries.append(entry)
 
         zip_path = get_ovpack_zip_path(self.base_name, rel_path)
-        self._zf.writestr(zip_path, data)
+        _write_zip_member(self._zf, zip_path, data)
         self.file_count += 1
         self.content_bytes += size
         self.payload_bytes += size
@@ -682,6 +720,7 @@ async def _write_single_archive(
                     if max_single_file_bytes is not None and actual_bytes > max_single_file_bytes:
                         _raise_single_file_limit_exceeded(actual_bytes, max_single_file_bytes)
                     builder.add_file(entry, data, records)
+                    del data
 
             await builder.finalize(vector_config_resolver, ctx)
             return to
@@ -929,6 +968,18 @@ async def _write_bundle_archive(
             entry_uri = entry.get("uri") or join_uri(root_uri, rel_path)
 
             if not is_dir:
+                hint_size = entry.get("size")
+                if (
+                    isinstance(hint_size, int)
+                    and not isinstance(hint_size, bool)
+                    and hint_size > 0
+                    and current_builder.file_count > 0
+                    and current_builder.payload_bytes + hint_size > part_limit
+                ):
+                    await seal_part(part_index, current_temp_dir, current_builder, current_part_path)
+                    part_index += 1
+                    current_temp_dir, current_builder, current_part_path = open_part(part_index)
+
                 try:
                     data = await viking_fs.read_file_bytes(entry_uri, ctx=ctx)
                 except Exception as exc:
@@ -959,6 +1010,7 @@ async def _write_bundle_archive(
                     )
                 )
                 current_builder.add_file(entry, data, records)
+                del data
             else:
                 records = (
                     []
@@ -1101,8 +1153,9 @@ async def _write_import_members(
             continue
 
         target_file_uri = join_uri(root_uri, rel_path)
-        data = zf.read(safe_zip_path)
+        data = _read_zip_member(zf, safe_zip_path)
         await viking_fs.write_file_bytes(target_file_uri, data, ctx=import_ctx)
+        del data
         written_entries.append(
             {
                 "rel_path": rel_path,
@@ -1145,7 +1198,9 @@ async def _write_restore_members(
         if kind == "directory":
             await viking_fs.mkdir(target_uri, exist_ok=True, ctx=ctx)
         else:
-            await viking_fs.write_file_bytes(target_uri, zf.read(safe_zip_path), ctx=ctx)
+            data = _read_zip_member(zf, safe_zip_path)
+            await viking_fs.write_file_bytes(target_uri, data, ctx=ctx)
+            del data
 
         restored_entries.append(
             {
