@@ -35,7 +35,7 @@ A `dsh` installed from npm cannot manage the `desktop` profile. After a command-
 
 ## 3. Check that it works
 
-Open a new conversation. You should see an OpenViking context block near the top, and the model should list `mcp__openviking__*` tools. Ask about something from an earlier conversation to confirm recall.
+Open a new conversation and send a message. You should see an OpenViking context block on the first step, and the model should list `mcp__openviking__*` tools. Ask about something from an earlier conversation to confirm recall.
 
 To check the install from a terminal (with Desktop quit):
 

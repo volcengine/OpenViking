@@ -276,6 +276,7 @@ Common environment variables:
 | `OPENVIKING_PEER_ID` | Explicit actor peer |
 | `OPENVIKING_WORKSPACE_PEER` | Derive a peer from each DSH session workspace's git identity by default; `0` sends no peer |
 | `OPENVIKING_RECALL_PEER_SCOPE` | `all` for cross-workspace recall or `actor` for isolation |
+| `OPENVIKING_NO_AUTO_INJECT` | Disable automatic profile/index/skill-catalog injection without disabling per-prompt recall or capture |
 
 The profile's `cordis.patch.yml` can also carry plugin config:
 
@@ -319,7 +320,7 @@ The older size settings apply to fallback recall, not the primary context reques
 
 ## Behavior
 
-- Agent startup injects the OpenViking profile, the available-memory index, and the `<available-skills>` catalog through `agent.inject()`, and registers the per-session disposal commit. On DSH `0.1.7` and later this runs from the serial `agent/created` event (`{ agent, source, signal? }`), which holds queued input until it settles; DSH `0.1.0-rc.6` and `0.1.5` emit `agent/created` without `source` and start the session through `agent/session-start` instead. Startup runs once per agent, and `agent/pre-step` delivers the profile when startup did not or a compaction dropped it. Whether the profile is still there is read from `session.deriveMessages()`, the history the model keeps, not from the event log, which a compaction never edits.
+- Agent startup warms the OpenViking session (health check, session creation, pending-queue replay, and profile pre-fetch unless `noAutoInject` is set) and registers the per-session disposal commit without writing to `agent.inbox`. On DSH `0.1.7` and later this runs from the serial `agent/created` event (`{ agent, source, signal? }`); DSH `0.1.0-rc.6` and `0.1.5` emit `agent/created` without `source` and start the session through `agent/session-start` instead. Startup runs once per agent, and `agent/pre-step` delivers the OpenViking profile, available-memory index, and `<available-skills>` catalog on the first entering step (and again if a compaction drops it), keeping `agent.inbox` clean while idle for autonomous continuation drivers. Whether the profile is still there is read from `session.deriveMessages()`, the history the model keeps, not from the event log, which a compaction never edits. Set `noAutoInject: true` or `OPENVIKING_NO_AUTO_INJECT=1` to suppress profile delivery while keeping recall and capture active.
 - `agent/pre-step` retrieves with the current step input and appends a durable plugin message to that same step.
 - `session/event` captures user, assistant, and optionally tool-result messages without scraping a transcript.
 - `turn/end` checks the OpenViking pending-token threshold and commits when required.

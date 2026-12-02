@@ -127,6 +127,7 @@ function checkConfig(report, cfg, host) {
   const peer = reportPeer(report, cfg);
   reportTimeouts(report, cfg, host);
   reportToggles(report, cfg, host, [
+    `auto-inject ${cfg.noAutoInject ? "OFF" : "on"}`,
     `auto-recall ${cfg.autoRecall ? "on" : "OFF"}`,
     `auto-capture ${cfg.autoCapture ? "on" : "OFF"}`,
     `MCP tools ${cfg.mcpEnabled === false ? "OFF" : "on"}`,

@@ -58,7 +58,7 @@ Once installed, start a new DSH session and ask it to follow https://docs.openvi
 
 ## Verify
 
-Start `dsh --profile web` and open a conversation. You should see an OpenViking context injection at the top of the session, and the model should have `mcp__openviking__*` tools available. Ask it about something from an earlier session to confirm recall.
+Start `dsh --profile web`, open a conversation, and send a message. You should see an OpenViking context injection on the first step, and the model should have `mcp__openviking__*` tools available. Ask it about something from an earlier session to confirm recall.
 
 For MCP proxy diagnostics, set `OPENVIKING_DEBUG=1` and `OPENVIKING_DEBUG_LOG=/tmp/ov-dsh.log` before starting DSH, then check that file. Automatic memory callbacks use DSH's own logger. The legacy `OV_DEBUG_LOG=/tmp/ov-dsh.log` alias is still supported and takes precedence over both canonical settings.
 
@@ -118,7 +118,7 @@ To remove the bundle, use **Uninstall** on its Plugins page entry, or quit Deskt
 
 ## How it works
 
-The bundle runs inside DSH as a Cordis plugin rather than as external hooks, so it follows the session in-process. At session start it injects your OpenViking profile block, an index of available memories, and an `<available-skills>` catalog of your OpenViking skills; when a compaction summarizes that block away, the next model step sends it again. When a model step takes new user input, it searches OpenViking with the text the user typed and appends what it finds to that step as a durable message, so the injection replays with the session and is visible to compaction. Context that DSH or other plugins inject (for example `time-context` or job notices) and tool results neither trigger recall nor enter the query. It captures user, assistant, and (optionally) tool-result messages straight from DSH's event stream, skipping injected context, and commits to OpenViking once pending tokens cross the threshold or when DSH begins a compaction, archiving every captured message. Writes that fail land in a pending queue and replay at the next session start.
+The bundle runs inside DSH as a Cordis plugin rather than as external hooks, so it follows the session in-process. At session start it warms the OpenViking session without writing to `agent.inbox`, and on the first entering model step it appends your OpenViking profile block, an index of available memories, and an `<available-skills>` catalog of your OpenViking skills (unless `noAutoInject` / `OPENVIKING_NO_AUTO_INJECT` is enabled); when a compaction summarizes that block away, the next model step sends it again. When a model step takes new user input, it searches OpenViking with the text the user typed and appends what it finds to that step as a durable message, so the injection replays with the session and is visible to compaction. Context that DSH or other plugins inject (for example `time-context` or job notices) and tool results neither trigger recall nor enter the query. It captures user, assistant, and (optionally) tool-result messages straight from DSH's event stream, skipping injected context, and commits to OpenViking once pending tokens cross the threshold or when DSH begins a compaction, archiving every captured message. Writes that fail land in a pending queue and replay at the next session start.
 
 Each DSH session maps to `dsh-<session-id>` in OpenViking, and every subagent gets its own session.
 
@@ -171,6 +171,7 @@ Credentials resolve from `OPENVIKING_*` environment variables, then `~/.openviki
 | `OPENVIKING_PEER_ID` | — | Explicit actor peer |
 | `OPENVIKING_WORKSPACE_PEER` | `true` | Derive a peer from each session's workspace; `0` sends no peer |
 | `OPENVIKING_RECALL_PEER_SCOPE` | `all` | `actor` isolates recall to the current workspace |
+| `OPENVIKING_NO_AUTO_INJECT` | `false` | Skip automatic profile/index/skill-catalog injection without disabling per-prompt recall or capture |
 | `OPENVIKING_DEBUG` | `false` | Enable MCP proxy debug logging; also requires a log path |
 | `OPENVIKING_DEBUG_LOG` | `""` | File path for MCP proxy debug logs |
 | `OV_DEBUG_LOG` | — | Legacy alias: enables MCP proxy logging and overrides the canonical debug flag and log path |

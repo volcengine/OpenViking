@@ -109,12 +109,14 @@ export class OpenVikingRuntime {
       await this.replayPendingQueue();
     }
     await this.refreshPendingState(state);
-    const profile = await buildProfileBlock(
-      (path, init, options) => this.client.fetchJSON(path, init, options),
-      state.config.profileTokenBudget,
-      state.config.peerId,
-      state.config,
-    );
+    const profile = state.config.noAutoInject
+      ? null
+      : await buildProfileBlock(
+          (path, init, options) => this.client.fetchJSON(path, init, options),
+          state.config.profileTokenBudget,
+          state.config.peerId,
+          state.config,
+        );
     state.profileBlock = profile?.block
       ? [
           '<openviking-context source="profile">',
@@ -126,12 +128,15 @@ export class OpenVikingRuntime {
     return state;
   }
 
-  // Sent whenever the model would not see it: at session start, and again after
-  // a compaction summarizes it away. `batch` is the step's claimed messages.
+  // Sent whenever the model would not see it: on the first entering step, and
+  // again after a compaction summarizes it away. `batch` is the step's claimed
+  // messages.
   async profileMessage(agent, batch = []) {
-    const state = await this.initialize(agent);
-    if (!state.ready || !state.profileBlock || hasStartupProfile(agent, batch)) return null;
-    return pluginMessage(state.profileBlock, { form: "instructions" });
+    const state = this.stateFor(agent.session);
+    if (state.config.noAutoInject) return null;
+    const ready = await this.ensureState(state);
+    if (!ready.ready || !ready.profileBlock || hasStartupProfile(agent, batch)) return null;
+    return pluginMessage(ready.profileBlock, { form: "instructions" });
   }
 
   async recallMessage(agent, messages, signal) {

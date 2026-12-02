@@ -101,7 +101,7 @@ test("session filtering skips subagents without changing main-session recall", a
   assert.deepEqual(seen, ["downstream replacement"]);
 });
 
-function mountPlugin(tools = { register() {} }, sessions) {
+function mountPlugin(tools = { register() {} }, sessions, input = {}) {
   const handlers = new Map();
   let runtime;
   const ctx = {
@@ -120,14 +120,16 @@ function mountPlugin(tools = { register() {} }, sessions) {
       handlers.set(name, handler);
     },
   };
-  apply(ctx, { endpoint: "http://127.0.0.1:1933", workspacePeer: false });
+  apply(ctx, { endpoint: "http://127.0.0.1:1933", workspacePeer: false, ...input });
   runtime.stopDrainer();
   // Replace only the network-bound part; initialize/profileMessage stay real so
   // the single-flight and delivered-once guarantees are the plugin's own.
   const calls = { initialize: 0 };
   runtime.initializeState = async state => {
     calls.initialize += 1;
-    state.profileBlock = "<openviking-context source=\"profile\">p</openviking-context>";
+    state.profileBlock = state.config.noAutoInject
+      ? ""
+      : "<openviking-context source=\"profile\">p</openviking-context>";
     state.ready = true;
     return state;
   };
@@ -135,9 +137,15 @@ function mountPlugin(tools = { register() {} }, sessions) {
 }
 
 function startupAgent(id = "dsh-startup") {
+  const history = [];
   const agent = {
     status: "idle",
-    session: { id, header: { cwd: "/workspace" } },
+    history,
+    session: {
+      id,
+      header: { cwd: "/workspace" },
+      deriveMessages: () => history,
+    },
     inbox: { nextTurn: [], nextStep: [] },
     injected: [],
     effects: [],
@@ -165,7 +173,7 @@ async function withQuietFetch(run) {
   }
 }
 
-test("agent/created (dsh 0.1.7+) runs startup once and pre-step does not re-inject the profile", async () => {
+test("agent/created (dsh 0.1.7+) warms startup once without mutating inbox, and pre-step delivers the profile once", async () => {
   const { handlers, calls } = mountPlugin();
   const agent = startupAgent();
   await withQuietFetch(async () => {
@@ -177,24 +185,37 @@ test("agent/created (dsh 0.1.7+) runs startup once and pre-step does not re-inje
     // Anything but undefined would bail DSH's serial agent/created dispatch.
     assert.equal(result, undefined);
     assert.equal(calls.initialize, 1);
-    assert.equal(agent.injected.length, 1);
-    assert.match(agent.injected[0].content[0].text, /source="profile"/);
+    assert.deepEqual(agent.injected, []);
+    assert.deepEqual(agent.inbox.nextStep, []);
     assert.deepEqual(agent.effects, ["openvikingMemory.disposeSession()"]);
 
     // A stray session-start on the same agent must not repeat startup.
     await handlers.get("agent/session-start")({ agent, source: "startup" });
     const input = [message("first prompt")];
-    const decision = await handlers.get("agent/pre-step")({
+    const first = await handlers.get("agent/pre-step")({
       agent,
       messages: input,
       signal: new AbortController().signal,
     }, async () => ({ kind: "enter", messages: input }));
 
     assert.equal(calls.initialize, 1);
-    assert.equal(agent.injected.length, 1);
+    assert.deepEqual(agent.injected, []);
     assert.deepEqual(agent.effects, ["openvikingMemory.disposeSession()"]);
     assert.equal(
-      decision.messages.some(m => /source="profile"/.test(m.content?.[0]?.text || "")),
+      first.messages.filter(m => /source="profile"/.test(m.content?.[0]?.text || "")).length,
+      1,
+    );
+
+    // Once the committed step puts the profile in session history, later steps skip it.
+    agent.history.push(...first.messages);
+    const secondInput = [message("second prompt")];
+    const second = await handlers.get("agent/pre-step")({
+      agent,
+      messages: secondInput,
+      signal: new AbortController().signal,
+    }, async () => ({ kind: "enter", messages: secondInput }));
+    assert.equal(
+      second.messages.some(m => /source="profile"/.test(m.content?.[0]?.text || "")),
       false,
     );
   });
@@ -219,6 +240,28 @@ test("agent/pre-step keeps the downstream decision's other fields when it append
   });
 });
 
+test("noAutoInject suppresses profile delivery on pre-step without blocking startup warmup", async () => {
+  const { handlers, calls } = mountPlugin(undefined, undefined, { noAutoInject: true });
+  const agent = startupAgent("dsh-no-auto-inject");
+  await withQuietFetch(async () => {
+    assert.equal(await handlers.get("agent/created")({
+      agent,
+      source: "startup",
+      signal: new AbortController().signal,
+    }), undefined);
+    assert.equal(calls.initialize, 1);
+    assert.deepEqual(agent.injected, []);
+
+    const input = [message("first prompt")];
+    const decision = await handlers.get("agent/pre-step")({
+      agent,
+      messages: input,
+      signal: new AbortController().signal,
+    }, async () => ({ kind: "enter", messages: input }));
+    assert.deepEqual(decision.messages, input);
+  });
+});
+
 test("dsh 0.1.x: source-less agent/created defers startup to agent/session-start", async () => {
   const { handlers, calls } = mountPlugin();
   const agent = startupAgent("dsh-legacy");
@@ -232,7 +275,7 @@ test("dsh 0.1.x: source-less agent/created defers startup to agent/session-start
       true,
     );
     assert.equal(calls.initialize, 1);
-    assert.equal(agent.injected.length, 1);
+    assert.deepEqual(agent.injected, []);
     assert.deepEqual(agent.effects, ["openvikingMemory.disposeSession()"]);
   });
 });

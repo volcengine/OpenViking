@@ -35,7 +35,7 @@ curl -fsSL https://openviking.ai/install | bash
 
 ## 3. 验证
 
-新开一个对话。顶部附近应能看到 OpenViking 上下文块，模型的工具列表里应有 `mcp__openviking__*`。问一件之前对话里的事，确认召回生效。
+新开一个对话并发送首条消息。首个步骤里应能看到 OpenViking 上下文块，模型的工具列表里应有 `mcp__openviking__*`。问一件之前对话里的事，确认召回生效。
 
 在终端里检查安装结果（需先退出 Desktop）：
 

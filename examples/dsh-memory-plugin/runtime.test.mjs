@@ -310,6 +310,35 @@ test("profile delivery follows the history the model keeps", async () => {
   assert.equal((await runtime.profileMessage({ session }))?.source?.form, "instructions");
 });
 
+// shared/config-schema.mjs declared noAutoInject / OPENVIKING_NO_AUTO_INJECT,
+// and doctor-core warns on it, but DSH never checked it in initialization or
+// profile delivery.
+test("noAutoInject skips profile fetch and delivery while keeping session init", async () => {
+  const fetched = [];
+  const runtime = new OpenVikingRuntime({
+    async healthResult() {
+      return { ok: true, status: 200 };
+    },
+    async ensureSessionResult() {
+      return { ok: true, status: 200 };
+    },
+    async fetchJSON(path) {
+      fetched.push(path);
+      return { ok: true, status: 200, result: {} };
+    },
+  }, { ...config(), autoCapture: false, noAutoInject: true }, { debug() {} });
+  const session = { id: "no-auto-inject", header: { cwd: "/workspace" }, deriveMessages: () => [] };
+
+  const state = await runtime.initialize({ session });
+  assert.equal(state.ready, true);
+  assert.equal(state.profileBlock, "");
+  assert.deepEqual(fetched, []);
+
+  // Even if a profile block were cached, profileMessage stays off.
+  state.profileBlock = "profile";
+  assert.equal(await runtime.profileMessage({ session }), null);
+});
+
 test("disposeAll drains every live session", async () => {
   const committed = [];
   const runtime = new OpenVikingRuntime({
