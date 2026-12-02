@@ -200,8 +200,14 @@ class TrustedAuthPlugin(AuthPlugin):
         assert effective_account_id is not None and effective_user_id is not None
         _validate_trusted_identity(effective_account_id, effective_user_id)
 
+        group_ids = _group_ids_from_header(request)
+        auto_register = self.should_auto_register_trusted_identity(request)
         snapshot = None
-        if self._api_key_manager is not None:
+        # Fully asserted identities need only the context's deletion check when
+        # registration is disabled. Empty groups still require the local fallback.
+        if self._api_key_manager is not None and (
+            asserted_role is None or not group_ids or auto_register
+        ):
             snapshot = await self._api_key_manager.get_trusted_auth_snapshot(
                 effective_account_id, effective_user_id
             )
@@ -226,14 +232,9 @@ class TrustedAuthPlugin(AuthPlugin):
             role=trusted_role,
             account_id=effective_account_id,
             user_id=effective_user_id,
-            group_ids=_group_ids_from_header(request),
+            group_ids=group_ids,
         )
-        if (
-            self.should_auto_register_trusted_identity(request)
-            and not is_admin_path
-            and effective_account_id
-            and effective_user_id
-        ):
+        if auto_register and not is_admin_path and effective_account_id and effective_user_id:
             await self._queue_trusted_identity(
                 effective_account_id, effective_user_id, snapshot=snapshot
             )
