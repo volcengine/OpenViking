@@ -128,25 +128,22 @@ function row(columns) {
 
 const label = (text) => ({ tag: 'div', text: plain(text, NOTE) });
 
-function modelsWithSelection(models, selected, fallbackEfforts) {
-  if (!selected || models.some(({ id }) => id === selected)) return models;
-  const matches = models.filter(({ resolvedModel }) => resolvedModel === selected);
-  if (matches.length !== 1) return [{ id: selected, efforts: fallbackEfforts }, ...models];
-
-  // Keep the saved value in the form so applying an unchanged card does not
-  // switch from the resolved model name to the runtime's ID.
-  const [match] = matches;
-  return models.map((entry) => entry === match ? { ...entry, id: selected } : entry);
+function listedModel(models, saved) {
+  if (!saved) return undefined;
+  const exact = models.find(({ id }) => id === saved);
+  if (exact) return exact;
+  const matches = models.filter(({ resolvedModel }) => resolvedModel === saved);
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 // A model dropdown's options, led by "no model chosen" (DEFAULT, labelled
 // `unset`) when given one. Claude's own catalogue lists a model whose id is
 // `default` as well: the same choice under the same value, so it is folded into
 // that leading option instead of appearing twice.
-function modelOptions(models, unset = null) {
-  const ids = models.map(({ id }) => id);
-  return unset === null ? ids.map((id) => [id, id])
-    : [[DEFAULT, unset], ...ids.filter((id) => id !== DEFAULT).map((id) => [id, id])];
+function modelOptions(models, unset, selected, saved) {
+  // A proven alias keeps the saved form value while displaying the catalogue entry.
+  const options = models.map((entry) => [entry === selected ? saved : entry.id, entry.id]);
+  return unset === null ? options : [[DEFAULT, unset], ...options.filter(([id]) => id !== DEFAULT)];
 }
 
 // What a dropdown may offer: the runtimes this machine can start, plus the ones
@@ -172,16 +169,18 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
 
   // The router's model and effort are shown as they will be: what it has on
   // its runtime, or on another what it last had there (else that runtime's
-  // default model, and the model's own default effort). Its model is always
-  // offered, listed or not.
+  // default model, and the model's own default effort). Only models offered by
+  // the chosen runtime's catalogue are selectable.
   const sameRouter = draft.router === snapshot.runtime;
   const kept = sameRouter ? { model: routerModelOf(snapshot), effort: snapshot.effort || '' }
     : { model: saved(draft.router)?.model || '', effort: saved(draft.router)?.effort || '' };
-  const listed = modelsOf(draft.router, snapshot);
-  const routerModels = modelsWithSelection(listed, kept.model, listed[0]?.efforts);
+  const routerModels = modelsOf(draft.router, snapshot);
+  const routerSelection = listedModel(routerModels, kept.model);
   const routerModel = kept.model || DEFAULT;
-  const routerEntry = sameRouter ? currentModelEntry(snapshot) : routerModels.find(({ id }) => id === kept.model) ?? routerModels[0];
-  const routerEfforts = routerEntry?.efforts ?? getRuntimeDefinition(draft.router)?.efforts ?? [];
+  const routerEntry = routerSelection ?? (!kept.model
+    ? (sameRouter ? currentModelEntry(snapshot) : routerModels[0]) : undefined);
+  const routerEfforts = kept.model && !routerSelection
+    ? [] : routerEntry?.efforts ?? getRuntimeDefinition(draft.router)?.efforts ?? [];
   const routerEffort = routerEfforts.includes(kept.effort) ? kept.effort
     : compatibleModelEffort({ efforts: routerEfforts, defaultEffort: routerEntry?.defaultEffort }, kept.effort) ?? '';
 
@@ -197,13 +196,14 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
   // for the router's and the workers' model and effort.
   const routerRuntime = select(routerIds.map((id) => [id, id]), draft.router,
     { name: 'router_runtime', behaviors: [{ type: 'callback', value: value('runtime', { side: 'router' }) }] });
-  const routerModel_ = select(modelOptions(routerModels, kept.model ? null : 'Runtime 默认'), routerModel,
+  const routerModel_ = select(modelOptions(routerModels, kept.model ? null : 'Runtime 默认', routerSelection, kept.model), routerModel,
     { name: 'router_model', placeholder: plain('模型') });
   const routerEffort_ = select(routerEfforts.map((level) => [level, level]), routerEffort,
     { name: 'router_effort', placeholder: plain('推理档位'), ...(routerEfforts.length ? {} : { disabled: true }) });
   const runtimes = [[1, [label('router')]], [3, [routerRuntime]]];
   const rows = [row([[1, []], [4, [label('模型')]], [2, [label('推理档位')]]]), row([[1, [label('router')]], [4, [routerModel_]], [2, [routerEffort_]]])];
   const notes = routerModels.length ? [] : [`${draft.router} 暂未读取到模型目录，可用 /model <名称> 设置`];
+  if (routerModels.length && kept.model && !routerSelection) notes.push(`router 已保存的模型 ${kept.model} 无法匹配当前目录，可重新选择`);
 
   if (now.worker) {
     // The workers run on what they are set to, or on what the router will.
@@ -213,18 +213,19 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
     const efforts = runs ? settings.efforts(runtime) : [];
     // Unset, a worker on the router's runtime takes the router's model and
     // effort (WorkerSettings.modelFor); elsewhere the CLI's own default.
-    const listedWorkerModels = runs ? modelsOf(runtime, snapshot) : [];
-    const workerModels = modelsWithSelection(listedWorkerModels, own.model);
+    const workerModels = runs ? modelsOf(runtime, snapshot) : [];
+    const workerSelection = listedModel(workerModels, own.model);
     const unset = (inherited) => (runtime === draft.router && inherited ? inherited : 'CLI 默认');
     runtimes.push([1, [label('worker')]], [3, [select(workerIds.map((id) => [draft.worker === FOLLOW && id === draft.router ? FOLLOW : id, id]), draft.worker,
       { name: 'worker_runtime', behaviors: [{ type: 'callback', value: value('runtime', { side: 'worker' }) }] })]]);
     rows.push(row([[1, [label('worker')]],
-      [4, [select(modelOptions(workerModels, unset(kept.model)), own.model || DEFAULT,
+      [4, [select(modelOptions(workerModels, unset(kept.model), workerSelection, own.model), own.model || DEFAULT,
         { name: 'worker_model', placeholder: plain('模型'), ...(runs ? {} : { disabled: true }) })]],
       [2, [select([[DEFAULT, unset(routerEffort)], ...efforts.map((level) => [level, level])], own.effort || DEFAULT,
         { name: 'worker_effort', placeholder: plain('推理档位'), ...(runs && efforts.length ? {} : { disabled: true }) })]]]));
     if (!runs) notes.push(`worker 不能运行在 ${runtime} 上：请为 worker 另选一个 Runtime`);
     else if (!workerModels.length) notes.push(`${runtime} 未找到可选模型，请检查该 Runtime 的模型配置后重试`);
+    else if (own.model && !workerSelection) notes.push(`worker 已保存的模型 ${own.model} 无法匹配当前目录，可重新选择`);
   }
 
   const elements = [

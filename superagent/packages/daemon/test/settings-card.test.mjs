@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { applySettings, currentSettings, settingsCard, settledCard } from '../src/settings-card.mjs';
+import { applySettings, currentSettings, redrawn, settingsCard, settledCard } from '../src/settings-card.mjs';
 import { settingsModels } from '../src/settings-models.mjs';
 import { WorkerSettings } from '../src/worker-settings.mjs';
 
@@ -115,16 +115,16 @@ describe('runtime settings card', () => {
     assert.equal(workerModelOptions(card).initial, 'default');
   });
 
-  it('offers a saved worker model without changing the shared runtime catalogue', () => {
+  it('leaves an unmatched saved worker model out of the frozen catalogue options', () => {
     const models = Object.freeze(Array.from({ length: 14 }, (_, i) => ({ id: `model-${i}`, efforts: [] })));
     const snapshot = snapshotFor({ runtime: 'traex', model: 'traex', resolvedModel: '', models, catalogs: { traex: models } });
     const settings = settingsOn(snapshot);
     settings.setModel('traex', 'saved-model');
     const card = settingsCard({ snapshot, settings });
 
-    assert.equal(workerModelOptions(card).initial, 'saved-model');
+    assert.equal(workerModelOptions(card).initial, undefined);
     assert.deepEqual(workerModelOptions(card).options.map(({ value }) => value),
-      ['default', 'saved-model', ...models.map(({ id }) => id)]);
+      ['default', ...models.map(({ id }) => id)]);
     assert.deepEqual(routerModelOptions(card).options.map(({ value }) => value),
       ['default', ...models.map(({ id }) => id)]);
   });
@@ -148,6 +148,8 @@ describe('runtime settings card', () => {
     assert.equal(worker.initial, saved);
     assert.deepEqual(router.options.map(({ value }) => value), [saved, 'gpt-5.6-terra']);
     assert.deepEqual(worker.options.map(({ value }) => value), ['default', saved, 'gpt-5.6-terra']);
+    assert.equal(router.options[0].label, 'gpt-5.6-sol');
+    assert.equal(worker.options[1].label, 'gpt-5.6-sol');
     assert.equal(models[0].id, 'gpt-5.6-sol');
 
     const failIfCalled = () => assert.fail('applying the selected values should leave settings alone');
@@ -168,7 +170,40 @@ describe('runtime settings card', () => {
     const card = settingsCard({ snapshot });
 
     assert.deepEqual(routerModelOptions(card).options.map(({ value }) => value),
-      [model, 'first/shared', 'second/shared']);
+      ['first/shared', 'second/shared']);
+    assert.equal(routerModelOptions(card).initial, undefined);
+  });
+
+  it('uses only the target runtime catalogue when previewing a switch with an unmatched saved model', async () => {
+    const model = 'gpt-5.6-sol';
+    const snapshot = snapshotFor({
+      runtime: 'codex', model, effort: 'low',
+      catalogs: { codex: [{ id: model }], traex: [{ id: 'Seed-Evolving' }, { id: 'GPT-5.6-Sol' }] },
+    });
+    const settings = settingsOn(snapshot);
+    settings.setModel('traex', model);
+    const seen = JSON.stringify(currentSettings(snapshot, settings));
+    const card = redrawn({
+      snapshot, settings, saved: () => ({ model, effort: 'low' }),
+      interaction: { option: 'traex', value: { side: 'router', draft: { router: 'codex', worker: 'router' }, seen } },
+    });
+    const router = routerModelOptions(card);
+    const worker = workerModelOptions(card);
+    assert.deepEqual(router.options.map(({ value }) => value), ['Seed-Evolving', 'GPT-5.6-Sol']);
+    assert.deepEqual(worker.options.map(({ value }) => value), ['default', 'Seed-Evolving', 'GPT-5.6-Sol']);
+    assert.equal(router.initial, undefined);
+    assert.equal(worker.initial, undefined);
+
+    const applied = await applySettings({
+      snapshot, settings,
+      interaction: { value: { draft: { router: 'traex', worker: 'router' }, seen }, form: {} },
+      run: (name, arg) => {
+        assert.deepEqual([name, arg], ['runtime', 'traex']);
+        return { ok: true };
+      },
+      runWorkers: () => assert.fail('the form has no worker selection'),
+    });
+    assert.deepEqual(applied.steps.map(({ label }) => label), ['router Runtime']);
   });
 
   it('leaves router and following worker settings alone when the router runtime fails to start', async () => {
