@@ -401,6 +401,15 @@ describe('loading the soul', () => {
     assert.match(assembleConversationPolicy(config), /## Role\n\nYour soul [^\n]*\n\nRole boundary:/);
   });
 
+  it('keeps the last soul for /new on read failure, but applies a deletion', async () => {
+    const config = { soulText: 'last loaded soul' };
+    const options = { attempts: 1, keepLastOnError: true };
+    await loadSoul(config, { read: async () => { throw failure(503); } }, options);
+    assert.equal(config.soulText, 'last loaded soul');
+    await loadSoul(config, { read: async () => { throw failure(404); } }, options);
+    assert.equal(config.soulText, '');
+  });
+
   it('succeeds on a retry, and does not retry a soul that is missing or refused', async () => {
     let calls = 0;
     const config = {};
