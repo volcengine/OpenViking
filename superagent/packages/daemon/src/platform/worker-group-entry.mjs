@@ -58,8 +58,9 @@ function launchGroup() {
     });
   });
   process.on('disconnect', () => {
-    if (group.connected) group.disconnect();
-    group.unref();
+    // The daemon may give up while the supervisor is stopped and cannot
+    // handle IPC. Keep the direct child referenced until it is reaped.
+    group.kill('SIGKILL');
   });
   process.on('message', (message) => {
     if (!group.connected) return;
