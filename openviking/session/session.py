@@ -2903,26 +2903,6 @@ class Session:
 
                         if self._session_compressor and long_term_has_work:
 
-                            async def _extract_batch(
-                                batch_messages: List[Message],
-                                memory_types: Optional[set[str]],
-                            ) -> Any:
-                                return await self._session_compressor.extract_long_term_memories(
-                                    messages=batch_messages,
-                                    user=self.user,
-                                    session_id=self.session_id,
-                                    ctx=self.ctx,
-                                    strict_extract_errors=True,
-                                    latest_archive_overview=latest_archive_overview,
-                                    archive_uri=archive_uri,
-                                    allowed_memory_types=memory_types,
-                                    agent_evolution_enabled=agent_evolution_enabled,
-                                    allow_self_memory=self_memory_enabled,
-                                    peer_memory_enabled=peer_memory_enabled,
-                                    allowed_peer_ids=allowed_peer_ids,
-                                    event_search_tags=event_search_tags,
-                                )
-
                             async def _run_long_term_memory_extraction() -> Any:
                                 isolation_options = {
                                     "allowed_memory_types": long_term_memory_types,
@@ -2941,6 +2921,36 @@ class Session:
                                         archive_uri=archive_uri,
                                         isolation_options=isolation_options,
                                     )
+                                recalled_memory_uris: set[str] = set()
+
+                                async def _extract_batch(
+                                    batch_messages: List[Message],
+                                    memory_types: Optional[set[str]],
+                                ) -> Any:
+                                    recall_options = (
+                                        {"recalled_memory_uris": recalled_memory_uris}
+                                        if maintenance is not None
+                                        else {}
+                                    )
+                                    return (
+                                        await self._session_compressor.extract_long_term_memories(
+                                            messages=batch_messages,
+                                            user=self.user,
+                                            session_id=self.session_id,
+                                            ctx=self.ctx,
+                                            strict_extract_errors=True,
+                                            latest_archive_overview=latest_archive_overview,
+                                            archive_uri=archive_uri,
+                                            allowed_memory_types=memory_types,
+                                            agent_evolution_enabled=agent_evolution_enabled,
+                                            allow_self_memory=self_memory_enabled,
+                                            peer_memory_enabled=peer_memory_enabled,
+                                            allowed_peer_ids=allowed_peer_ids,
+                                            event_search_tags=event_search_tags,
+                                            **recall_options,
+                                        )
+                                    )
+
                                 if not extraction_batch_limits.enabled:
                                     result = await _run_recorded_memory_step(
                                         "long_term_memory_extraction",
@@ -2965,7 +2975,12 @@ class Session:
                                         record_batch=_run_recorded_memory_step,
                                     )
                                     await _record_memory_step("long_term", long_term_messages)
-                                if maintenance is not None:
+                                if (
+                                    maintenance is not None
+                                    and maintenance.select_recalled_directories(
+                                        recalled_memory_uris
+                                    )
+                                ):
                                     await self._session_compressor.merge_entity_directories(
                                         maintenance,
                                         ctx=self.ctx,

@@ -89,6 +89,7 @@ class SessionExtractContextProvider(ExtractContextProvider):
         self._extract_context = None  # 缓存 ExtractContext 实例
         self._isolation_handler = isolation_handler
         self._read_file_contents: Dict[str, MemoryFile] = {}
+        self.prefetched_search_uris: list[str] = []
         # 读取 eager_prefetch 配置
         config = get_openviking_config()
         self._eager_prefetch = config.memory.eager_prefetch if config.memory else False
@@ -587,6 +588,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                 search_uris=dir_list,
                 limit=max(5, self._prefetch_search_topn),
             )
+            self.prefetched_search_uris = search_uris
             result_value = search_uris
             if self._eager_prefetch:
                 files_to_read_from_search.extend(search_uris)

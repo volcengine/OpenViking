@@ -42,6 +42,7 @@ class EntityDirectoryContextProvider(SessionExtractContextProvider):
             output_language_override=source.get_output_language(),
         )
         self._directory_roots: dict[str, dict[str, Any]] = {}
+        self._recalled_directories: set[str] = set()
         self._candidate_listings: dict[str, dict[str, Any]] = {}
 
     def get_memory_schemas(self, ctx: RequestContext) -> list[MemoryTypeSchema]:
@@ -75,15 +76,38 @@ class EntityDirectoryContextProvider(SessionExtractContextProvider):
                     self._directory_roots[root] = listing
         return bool(self._directory_roots)
 
-    async def prefetch(self) -> list[dict[str, Any]]:
-        inventory = {
-            uri: {
-                "memory_type": "entities",
-                "directories": [entry["name"] for entry in listing["entries"] if entry["isDir"]],
-                "truncated": listing["truncated"],
+    def select_recalled_directories(self, recalled_memory_uris: set[str]) -> bool:
+        """Select old siblings represented by the ordinary extraction's search hits."""
+        parents = set()
+        for uri in recalled_memory_uris:
+            parent, _, name = uri.rpartition("/")
+            if name.endswith(".md") and not name.startswith("."):
+                parents.add(parent)
+        self._recalled_directories.clear()
+        for listing in self._directory_roots.values():
+            siblings = {
+                entry["uri"]
+                for entry in listing["entries"]
+                if entry["isDir"] and entry["uri"] in parents
             }
-            for uri, listing in sorted(self._directory_roots.items())
-        }
+            if len(siblings) >= 2:
+                self._recalled_directories.update(siblings)
+        return bool(self._recalled_directories)
+
+    async def prefetch(self) -> list[dict[str, Any]]:
+        inventory = {}
+        for uri, listing in sorted(self._directory_roots.items()):
+            directories = [
+                entry["name"]
+                for entry in listing["entries"]
+                if entry["uri"] in self._recalled_directories
+            ]
+            if directories:
+                inventory[uri] = {
+                    "memory_type": "entities",
+                    "directories": directories,
+                    "truncated": listing["truncated"],
+                }
         return [
             {
                 "role": "user",
@@ -120,10 +144,8 @@ class EntityDirectoryContextProvider(SessionExtractContextProvider):
             return {"error": "Directory listing unavailable"}
 
     def _visible_directory_root(self, uri: str) -> str | None:
-        root = uri.rpartition("/")[0]
-        entries = self._directory_roots.get(root, {}).get("entries", ())
-        if any(entry["uri"] == uri and entry["isDir"] for entry in entries):
-            return root
+        if uri in self._recalled_directories:
+            return uri.rpartition("/")[0]
         return None
 
     @staticmethod

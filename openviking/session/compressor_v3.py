@@ -496,6 +496,8 @@ class SessionCompressorV3:
         allowed_peer_ids: Optional[set[str]] = None,
         event_search_tags: Optional[List[str]] = None,
         peer_memory_enabled: bool = True,
+        *,
+        recalled_memory_uris: set[str] | None = None,
     ):
         if not agent_evolution_enabled:
             effective_types = (
@@ -536,6 +538,7 @@ class SessionCompressorV3:
                 peer_memory_enabled=peer_memory_enabled,
                 allowed_peer_ids=allowed_peer_ids,
                 event_search_tags=event_search_tags,
+                recalled_memory_uris=recalled_memory_uris,
             )
             agent_memory_types = _allowed_agent_memory_types(allowed_memory_types)
             cases_allowed = (
@@ -740,6 +743,8 @@ class SessionCompressorV3:
         peer_memory_enabled: bool = True,
         allowed_peer_ids: Optional[set[str]] = None,
         event_search_tags: Optional[List[str]] = None,
+        *,
+        recalled_memory_uris: set[str] | None = None,
     ) -> "_V3ExtractionResult":
         del user
         if not messages:
@@ -810,6 +815,8 @@ class SessionCompressorV3:
             vlm_config=vlm_config,
         )
         operations, _tools_used = await orchestrator.run()
+        if recalled_memory_uris is not None:
+            recalled_memory_uris.update(context_provider.prefetched_search_uris)
         if operations is None:
             tracer.info("[v3_patch_merge] No memory operations generated")
             return _V3ExtractionResult()
