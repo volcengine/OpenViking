@@ -30,6 +30,7 @@ import { DecisionPolicy } from './decisions.mjs';
 import { startHttpApi } from './http-api.mjs';
 import { InstanceLock } from './lock.mjs';
 import { pruneLarkMedia } from './lark-media.mjs';
+import { pruneDwsMedia } from './dingtalk/media.mjs';
 import { safeChatLookupError, safeError } from './logger.mjs';
 import { approvalNote } from './actions/approval.mjs';
 import { CARD_BUSY, CARD_TOO_OLD, editCard, resolveCardAction, settledChoiceCard } from './card-messages.mjs';
@@ -704,6 +705,11 @@ export class PersonalAgentDaemon {
       removed.larkMedia = pruneLarkMedia(this.config.tempDir, this.config.retentionMs);
     } catch (error) {
       this.logger.warn('lark_media_prune_failed', { error: safeError(error) });
+    }
+    try {
+      removed.dwsMedia = pruneDwsMedia(this.config.tempDir, this.config.retentionMs);
+    } catch (error) {
+      this.logger.warn('dingtalk_media_prune_failed', { error: safeError(error) });
     }
     if (Object.values(removed).some((count) => count > 0)) {
       this.logger.info('state_maintenance_completed', { removed });

@@ -137,7 +137,7 @@ export class DingTalkClient {
 
   async listChatMembers(id, { limit = 100 } = {}) {
     const group = dwsQueryGroup(this.policy, id);
-    const page = await this.#queryDws(['+chat-members-list', '--conversation-id', group, '--single-page']);
+    const page = await this.#queryDws(['+chat-members-list', '--conversation-id', group]);
     return dwsMemberPage(page, group, this.policy.dws.userOpenId, limit);
   }
 

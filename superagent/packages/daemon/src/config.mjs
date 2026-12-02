@@ -280,6 +280,7 @@ export function getConfig() {
   // of the agent workspace too. Bare command names keep their PATH semantics.
   const cliBin = (value) => (value?.includes('/') || value?.includes(path.sep))
     ? path.resolve(projectDir, value) : value;
+  const bundledDws = bundledDwsCli();
   const volcBaseUrl = (process.env.OV_SUPERAGENT_VOLC_BASE_URL
     || 'https://ark.cn-beijing.volces.com/api/v3').replace(/\/+$/, '');
   let parsedVolcBaseUrl;
@@ -321,7 +322,8 @@ export function getConfig() {
     actionSocketPath: localSocketPath(dataDir),
     actionMcpPath: path.join(sourceDir, 'actions', 'mcp.mjs'),
     larkCliBin: cliBin(process.env.LARK_CLI_BIN || bundledLarkCli()),
-    dwsCliBin: cliBin(process.env.DWS_CLI_BIN || bundledDwsCli()),
+    // Only advertise a bundled or explicitly configured DWS binary.
+    dwsCliBin: cliBin(process.env.DWS_CLI_BIN || (bundledDws === 'dws' ? undefined : bundledDws)),
     dwsConfigDir: path.join(dataDir, 'dws-cli'),
     dwsAuthMode: enumEnv('OV_SUPERAGENT_DWS_AUTH_MODE', 'isolated', ['isolated', 'shared']),
     slackCliBin: cliBin(process.env.SLACK_CLI_BIN || undefined),

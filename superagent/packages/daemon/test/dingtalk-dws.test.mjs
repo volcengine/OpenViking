@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
@@ -13,6 +13,7 @@ import { DingTalkGate } from '../src/dingtalk/gate.mjs';
 import { parsePolicy } from '../src/dingtalk/policy.mjs';
 import { DingTalkClient } from '../src/dingtalk/client.mjs';
 import { DingTalkState } from '../src/dingtalk/state.mjs';
+import { pruneDwsMedia } from '../src/dingtalk/media.mjs';
 import { ProcessRegistry } from '../src/process-utils.mjs';
 import { spawn } from '../src/platform/index.mjs';
 import { invokeOperation } from '../src/connectors/operations.mjs';
@@ -71,6 +72,12 @@ test('DWS downloads same-name attachments by message ID through the media operat
     paths.push(file.path);
   }
   assert.equal(new Set(paths).size, 3);
+  const expired = path.dirname(path.dirname(paths[0]));
+  const old = new Date(Date.now() - 2 * 86_400_000);
+  await utimes(expired, old, old);
+  assert.equal(pruneDwsMedia(tempDir, 86_400_000), 1);
+  await assert.rejects(readFile(paths[0]), { code: 'ENOENT' });
+  assert.equal(await readFile(paths[1], 'utf8'), 'second');
 });
 
 test('DingTalk read queries use the configured profile and DWS group policy', async () => {
@@ -98,6 +105,7 @@ test('DingTalk read queries use the configured profile and DWS group policy', as
   assert.equal(parseMessageTarget(history.messages[0].message_id).message, row.messageId);
   assert.equal((await invoke('message.search', { chat_id: id, query: 'history' })).messages.length, 1);
   assert.equal((await invoke('chat.members.list', { chat_id: id })).members[0].user_id, row.senderId);
+  assert.ok(!calls[3].args.includes('--single-page'));
   assert.equal(calls.length, 4);
   for (const call of calls) {
     assert.equal(call.bin, config.cliBin);
