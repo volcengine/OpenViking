@@ -1,3 +1,4 @@
+import type { FilePreviewBreadcrumbMenuProps } from './file-preview-breadcrumb-menu.js';
 import type { FilePreviewLabels } from './label-types.js';
 export type { FilePreviewLabels } from './label-types.js';
 import type { ErrorFallback } from '../../shared/error-boundary/types.js';
@@ -94,6 +95,8 @@ export interface FilePreviewTabBase {
    * What the tab row shows. It can be plain text or a node with styling or icons.
    */
   title?: ReactNode;
+  /** Positive count shown beside the title, capped at 99+. The label explains its unit. */
+  badge?: { count: number; label: string };
   /**
    * 页签图标，由宿主提供；省略时该页签只显示标题，不占图标位。
    *
@@ -343,9 +346,10 @@ export interface FilePreviewDirectoryTab extends FilePreviewTabBase {
    */
   onActiveLevelChange?: (key: string) => void;
   /**
-   * 目录操作的执行能力，例如沿路径向上打开。省略对应方法时该操作不可用。
-   * Directory operation capabilities, for example opening an ancestor. Omitting a
-   * method makes its operation unavailable.
+   * 目录操作的执行能力，例如打开祖先目录或摘要中的资源链接。
+   * 省略对应方法时该操作不可用。
+   * Directory operation capabilities, such as opening an ancestor or a resource
+   * link in a summary. Omitting a method makes its operation unavailable.
    */
   operations?: FilePreviewOperations;
   /**
@@ -394,15 +398,21 @@ export interface FilePreviewOperations {
    */
   openParent?: (uri: string) => Promise<void>;
   /**
-   * 打开正文里被点击的链接，完成后返回。传入后由宿主接管导航，组件阻止默认
-   * 跳转；相对路径的解析也归宿主，组件给出的是 Markdown 里的原始目标。
+   * 打开 Markdown 链接，参数为原始目标，完成后返回；地址解析由宿主负责。
+   * 文件页签传入后由宿主接管所有链接，包括外链，组件阻止默认跳转。
+   * 目录摘要只将 Viking URI 和相对资源链接交给宿主；HTTP(S)、mailto、tel 和
+   * // 外链保留浏览器原生行为。指向带显式 id 的 HTML 标题的同文档锚点在目录预览内定位，
+   * 无需此回调；普通 Markdown 标题不会自动生成 ID。
    *
    * 目前只有 Markdown 正文会触发：其它格式的渲染器不提供链接点击回调。
    *
-   * Opens a link clicked inside the body and resolves on completion. Supplying it
-   * hands navigation to the host — the component prevents the default jump — and
-   * resolving relative paths is the host's job too; the component passes the raw
-   * target as written in the Markdown.
+   * Opens a Markdown link and resolves on completion. The host receives and resolves
+   * the original target. In file tabs, supplying it takes over all links, including
+   * external links, and prevents default navigation. Directory summaries only pass
+   * Viking URIs and relative resource links to the host; HTTP(S), mailto, tel and //
+   * external links retain native behavior. Same-document anchors targeting HTML
+   * headings with explicit IDs scroll within the directory preview without this callback; plain
+   * Markdown headings do not generate IDs.
    *
    * Only Markdown bodies fire this today: the other renderers expose no link-click
    * callback.
@@ -424,6 +434,8 @@ export interface FilePreviewActions {
   /** Active source/path for host commands; changing levels updates these values. */
   source?: FilePreviewSource;
   path?: string;
+  /** Key of the active preview level, when the tab has levels. */
+  levelKey?: string;
   /** 当前视图模式。The current view mode. */
   viewMode: FilePreviewViewMode;
   /** 切换到指定视图模式。Switches to the given view mode. */
@@ -462,6 +474,10 @@ export interface FilePreviewActions {
  * body is the host's, so there is no component-provided header to fill.
  */
 export interface FilePreviewHeaderSlots {
+  /** Replaces the menu for collapsed URI ancestors with the host's design-system menu. */
+  hiddenPathMenu?: ComponentType<FilePreviewBreadcrumbMenuProps>;
+  /** Delays the path reveal while the host is still resolving adjacent controls. */
+  breadcrumbPending?: boolean;
   /** 替换默认工具栏。Replaces the default toolbar; use null to hide it. */
   actions?: ReactNode | ((actions: FilePreviewActions) => ReactNode);
   /** 追加到默认工具栏的宿主操作。Host actions appended to the default toolbar. */
@@ -544,13 +560,15 @@ export interface FilePreviewFileTabSlots extends FilePreviewHeaderSlots {
  */
 export interface FilePreviewHandle {
   /**
-   * 切到指定 key 的页签。该页签不存在或被禁用时返回 `false`。
+   * 切到指定 key 的页签。等待放弃草稿确认时返回 `false`，确认后继续切换。
    * Switches to the tab with the given key. Returns `false` when the tab does not
-   * exist or is disabled.
+   * exist, is disabled, or awaits discard confirmation. A confirmed discard resumes the switch.
    */
   setActiveTab: (key: string) => boolean;
   /** 取当前激活页签的 key。Returns the key of the active tab. */
   getActiveTab: () => string;
+  /** Ask before leaving a dirty draft. Returns false while a save is pending. */
+  confirmLeave: () => boolean | Promise<boolean>;
   /**
    * 取当前文件页签的底座句柄，用于翻页、搜索、缩放等命令式操作。
    * 当前页签不是文件页签、或底座尚未就绪时返回 `null`。

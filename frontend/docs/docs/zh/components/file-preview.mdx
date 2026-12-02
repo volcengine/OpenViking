@@ -5,7 +5,7 @@
 ## 何时使用
 
 - 需要在应用里预览 Markdown、代码、JSON、表格、PDF、Office 文档、图片和音视频，并保留路径、页签和操作区时。
-- 需要在同一块区域里切换文件、目录摘要（L0 摘要、L1 总览）和宿主自己的内容（看板、图谱）时：三者分别对应 `file`、`directory`、`content` 三种页签。
+- 需要在同一块区域里切换文件、目录摘要（L0 摘要、L1 概览）和宿主自己的内容（看板、图谱）时：三者分别对应 `file`、`directory`、`content` 三种页签。
 - 需要自己决定数据来源、保存方式和导航时：组件不发起请求，也不需要 `OpenVikingProvider`。使用 [FileBrowser](../modules/file-browser) 时预览已经内置，不需要单独接入。
 
 ## 引入
@@ -22,6 +22,15 @@ import '@openviking/react/components/file-preview/style.css';
 ```
 
 `style.css` 已包含 FileViewer 的样式，不需要另外引入。正文的颜色取自 Arco 的主题变量，需要在应用入口再加载一份颜色主题，见下方的「主题变量」。
+
+宿主可使用 `FilePreviewLoading` 和同一份样式表显示文件预览的加载状态。为容器设置可用高度后，加载图标和文案会居中显示。
+
+```tsx
+import { FilePreviewLoading } from '@openviking/react/components/file-preview';
+import '@openviking/react/components/file-preview/style.css';
+
+<FilePreviewLoading label="正在加载内容…" />;
+```
 
 ## 代码演示
 
@@ -44,6 +53,10 @@ import '@openviking/react/components/file-preview/style.css';
 ```
 
 示例使用固定的模拟数据；「空文件」和「图片失败」演示对应的状态。
+
+### 会话记录
+
+完整内容可读、`source.fileName` 为 `messages.jsonl`，且 `source.path` 指向 `viking://user/<user>/sessions/<session>/` 或 `viking://~/sessions/<session>/` 下的原生会话文件（含归档）时，预览模式按角色展示消息气泡、时间和 ID。支持原生 `parts` 中的文本、工具结果、图片和上下文引用，以及旧格式字符串 `content`，保留原文和换行。图片和上下文引用以可读文本展示原始字段，包括 URL、detail、URI、引用类型和摘要，不自动加载图片或打开资源。源码模式仍展示原始 JSONL。大文件或已截断文件保留原有准入行为，其他 JSONL 文件、不支持或内容冲突的记录继续使用普通 JSON 预览，不丢弃其中的 part。
 
 ### 注入操作
 
@@ -104,16 +117,17 @@ import '@openviking/react/components/file-preview/style.css';
 
 三种页签共有的字段。内容页签没有标题行，`toolbar`、`onOpenParent`、`onCopyPath` 和 `labels` 对它无效。
 
-| 参数         | 说明                                                                                          | 类型                         | 默认值                                         |
-| ------------ | --------------------------------------------------------------------------------------------- | ---------------------------- | ---------------------------------------------- |
-| key          | 页签的唯一标识                                                                                | `string`                     | 必填                                           |
-| title        | 页签行显示的内容，可以是文本或带样式的节点                                                    | `ReactNode`                  | 文件页签为 `source.fileName`，目录页签为 `key` |
-| icon         | 页签图标，省略时不占图标位，按文件名取图标可用 `@openviking/react/icons` 的 `getFileTypeIcon` | `ReactNode`                  | -                                              |
-| disabled     | 禁用该页签，禁用后不能选中                                                                    | `boolean`                    | `false`                                        |
-| toolbar      | 隐藏该页签的内置入口，不能重新打开顶层已关闭的入口                                            | `FilePreviewToolbarOptions`  | -                                              |
-| onOpenParent | 文件页签的 `operations.openParent` 完成后触发，参数为被点击层级的完整 URI，目录页签不触发     | `(uri: string) => void`      | -                                              |
-| onCopyPath   | 路径复制成功后触发，参数为已复制的路径                                                        | `(path: string) => void`     | -                                              |
-| labels       | 覆盖该页签的文案，优先于顶层 `labels`                                                         | `Partial<FilePreviewLabels>` | -                                              |
+| 参数         | 说明                                                                                          | 类型                               | 默认值                                         |
+| ------------ | --------------------------------------------------------------------------------------------- | ---------------------------------- | ---------------------------------------------- |
+| key          | 页签的唯一标识                                                                                | `string`                           | 必填                                           |
+| title        | 页签行显示的内容，可以是文本或带样式的节点                                                    | `ReactNode`                        | 文件页签为 `source.fileName`，目录页签为 `key` |
+| badge        | 标题旁的正数角标，超过 99 显示 `99+`；`label` 提供悬浮提示和无障碍说明                        | `{ count: number; label: string }` | -                                              |
+| icon         | 页签图标，省略时不占图标位，按文件名取图标可用 `@openviking/react/icons` 的 `getFileTypeIcon` | `ReactNode`                        | -                                              |
+| disabled     | 禁用该页签，禁用后不能选中                                                                    | `boolean`                          | `false`                                        |
+| toolbar      | 隐藏该页签的内置入口，不能重新打开顶层已关闭的入口                                            | `FilePreviewToolbarOptions`        | -                                              |
+| onOpenParent | 文件页签的 `operations.openParent` 完成后触发，参数为被点击层级的完整 URI，目录页签不触发     | `(uri: string) => void`            | -                                              |
+| onCopyPath   | 路径复制成功后触发，参数与写入剪贴板的格式化路径一致                                          | `(path: string) => void`           | -                                              |
+| labels       | 覆盖该页签的文案，优先于顶层 `labels`                                                         | `Partial<FilePreviewLabels>`       | -                                              |
 
 ### FilePreviewFileTab
 
@@ -171,7 +185,7 @@ import '@openviking/react/components/file-preview/style.css';
 
 ### FilePreviewDirectoryTab
 
-目录的多级摘要，例如 L0 摘要与 L1 总览，包含 `FilePreviewTabBase` 的全部字段。摘要只读，没有 `editing`。
+目录的多级摘要，例如 L0 摘要与 L1 概览，包含 `FilePreviewTabBase` 的全部字段。摘要只读，没有 `editing`。
 
 | 参数                | 说明                                                           | 类型                                                                   | 默认值  |
 | ------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------- | ------- |
@@ -182,7 +196,7 @@ import '@openviking/react/components/file-preview/style.css';
 | defaultLevelKey     | 非受控时的初始层级                                             | `string`                                                               | 第一级  |
 | resources           | 各层级共用的伴随资源，层级自己的 `resources` 优先              | `readonly FileViewerResource[]`                                        | -       |
 | resolveImage        | 解析当前层级 Markdown 里的图片地址，规则同文件页签             | `(src: string, source: FilePreviewSource) => Promise<string>`          | -       |
-| operations          | 异步执行能力，目录页签只使用 `openParent`                      | `FilePreviewOperations`                                                | -       |
+| operations          | 异步执行能力，目录页签支持 `openParent` 和 `openUri`           | `FilePreviewOperations`                                                | -       |
 | actions             | 标题行里的宿主操作，上下文里的 `source` 和 `path` 指向当前层级 | `FilePreviewActionSource`                                              | -       |
 | onActiveLevelChange | 层级变化时触发，参数为新层级的 `key`                           | `(key: string) => void`                                                | -       |
 | slots               | 标题行、页脚与状态插槽，与文件页签相同                         | `FilePreviewFileTabSlots`                                              | -       |
@@ -208,7 +222,7 @@ import '@openviking/react/components/file-preview/style.css';
 | content   | 文本内容，适用于 Markdown、JSON、代码等，只有空字符串显示「文件为空」                     | `string`       | -       |
 | file      | 二进制文件，适用于 PDF、Office 文档、表格和图片等                                         | `File \| Blob` | -       |
 | url       | 可访问的文件地址，组件不做鉴权                                                            | `string`       | -       |
-| path      | 完整路径，显示为面包屑并作为复制路径的内容，省略时面包屑只显示文件名                      | `string`       | -       |
+| path      | 用于面包屑的完整路径。复制时会格式化 Viking URI。省略时面包屑只显示文件名。               | `string`       | -       |
 | fileType  | 显式的格式提示，优先于扩展名与 MIME                                                       | `string`       | -       |
 | truncated | 正文只读取了一部分，为 `true` 时在文件页签的正文下方提示                                  | `boolean`      | `false` |
 
@@ -241,10 +255,10 @@ import '@openviking/react/components/file-preview/style.css';
 
 组件调用这些方法执行操作，Promise 完成后才触发对应的 `onOpenParent`、`onOpenUri`，拒绝时静默，不触发通知。
 
-| 参数       | 说明                                                                                             | 类型                             | 默认值 |
-| ---------- | ------------------------------------------------------------------------------------------------ | -------------------------------- | ------ |
-| openParent | 打开被点击的祖先层级，参数是该层级的完整 URI，省略时面包屑的层级不可点击                         | `(uri: string) => Promise<void>` | -      |
-| openUri    | 打开 Markdown 里被点击的链接，参数是 Markdown 里写的原始地址，传入后由宿主接管导航并解析相对路径 | `(uri: string) => Promise<void>` | -      |
+| 参数       | 说明                                                                                                               | 类型                             | 默认值 |
+| ---------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------- | ------ |
+| openParent | 打开被点击的祖先层级，参数是该层级的完整 URI，省略时面包屑的层级不可点击                                           | `(uri: string) => Promise<void>` | -      |
+| openUri    | 打开 Markdown 链接，参数为原始地址；文件页签交给宿主处理所有链接，目录摘要只交给宿主处理 Viking URI 和相对资源链接 | `(uri: string) => Promise<void>` | -      |
 
 ### FilePreviewEditing
 
@@ -257,7 +271,7 @@ import '@openviking/react/components/file-preview/style.css';
 | onSave               | 保存成功后触发，参数为已保存的文本                                                                                                      | `(value: string) => void`                                                                      | -       |
 | onCancel             | 取消编辑，或切换页签、层级而丢弃草稿后触发，参数为丢弃的文本；保存成功时不触发                                                          | `(value: string) => void`                                                                      | -       |
 
-`FilePreviewEditorDocument` 包含 `content` 和可选的 `annotations`、`readOnlySuffix`。编辑器在草稿末尾以只读方式显示尾段，保存回调接收用户编辑后的 `content`。每条标注包含 `matchText`、`description` 和可选的 `reason`。Markdown 编辑器高亮正文中有唯一匹配的行，并在悬停时显示说明。
+`FilePreviewEditorDocument` 包含 `content` 和可选的 `annotations`、`readOnlySuffix`。编辑器在草稿末尾以只读方式显示尾段，保存回调接收用户编辑后的 `content`。每条标注包含 `matchText`、`description` 和可选的 `reason`。Markdown 编辑器高亮正文中有唯一匹配的行，悬停时显示该行的 `reason`；未提供时显示 `description`。提示最多显示五行，更长的内容在提示内滚动。
 
 ### FilePreviewAction
 
@@ -311,6 +325,7 @@ import '@openviking/react/components/file-preview/style.css';
 | ------------- | ---------------------------------------------------------------- | ------------------------------------- | ------ |
 | source        | 当前正文的来源，启用分级内容后指向当前层级                       | `FilePreviewSource`                   | -      |
 | path          | 当前路径，启用分级内容后指向当前层级                             | `string`                              | -      |
+| levelKey      | 启用分级内容时，当前预览层级的键                                 | `string`                              | -      |
 | viewMode      | 当前视图模式，`'preview'` 或 `'source'`                          | `FilePreviewViewMode`                 | -      |
 | setViewMode   | 切换视图模式                                                     | `(mode: FilePreviewViewMode) => void` | -      |
 | canSwitchView | 当前格式是否同时支持预览与源码，为 `false` 时不要渲染切换控件    | `boolean`                             | -      |
@@ -328,40 +343,44 @@ import '@openviking/react/components/file-preview/style.css';
 
 所有字段都是可选的 `string`，省略的字段使用当前语言的默认文案。
 
-| 参数                   | 说明                                                                   | 类型     | 默认值                         |
-| ---------------------- | ---------------------------------------------------------------------- | -------- | ------------------------------ |
-| previewImage           | 放大图片按钮的无障碍名称，后接文件名                                   | `string` | `'放大图片'`                   |
-| closePreview           | 放大图片弹窗里关闭按钮的文字                                           | `string` | `'关闭预览'`                   |
-| showHiddenPath         | 面包屑里折叠层级的「…」按钮的无障碍名称                                | `string` | `'显示隐藏的路径层级'`         |
-| copyPath               | 复制路径按钮的提示与无障碍名称                                         | `string` | `'复制路径'`                   |
-| copied                 | 路径复制成功的反馈                                                     | `string` | `'已复制'`                     |
-| copyFailed             | 路径复制失败的反馈                                                     | `string` | `'复制失败'`                   |
-| moreActions            | 多个操作收起后的「…」按钮的提示与无障碍名称                            | `string` | `'更多操作'`                   |
-| actionFailed           | 注入的操作失败时的提示，后接错误信息                                   | `string` | `'操作失败'`                   |
-| previewMode            | 视图切换里「预览」的文字                                               | `string` | `'预览'`                       |
-| sourceMode             | 视图切换里「源码」的文字                                               | `string` | `'源码'`                       |
-| viewSwitch             | 视图切换按钮组的无障碍名称                                             | `string` | `'显示模式'`                   |
-| edit                   | 编辑按钮的提示与无障碍名称                                             | `string` | `'编辑'`                       |
-| editFile               | 组件不渲染这条文案，设置它没有效果                                     | `string` | `'编辑文件'`                   |
-| save                   | 编辑时保存按钮的文字                                                   | `string` | `'保存编辑'`                   |
-| editorLoadFailed       | 编辑器加载失败时的提示                                                 | `string` | `'编辑器加载失败'`             |
-| highlightFailed        | 语法高亮加载失败时的提示                                               | `string` | `'语法高亮加载失败'`           |
-| editor                 | 编辑区文本框的无障碍名称                                               | `string` | `'编辑正文'`                   |
-| leaveEditing           | 编辑时取消按钮的文字，读取失败后退出编辑的按钮也使用它                 | `string` | `'取消编辑'`                   |
-| retry                  | 重试按钮的文字                                                         | `string` | `'重试'`                       |
-| loadFailed             | 读取文件失败的提示，进入编辑时读取失败也使用它                         | `string` | `'文件加载失败'`               |
-| saveFailed             | 保存失败的提示                                                         | `string` | `'保存失败'`                   |
-| versionNoteTitle       | 版本备注弹窗标题                                                       | `string` | `'填写版本备注'`               |
-| versionNoteLabel       | 版本备注输入框标签                                                     | `string` | `'描述'`                       |
-| versionNotePlaceholder | 版本备注输入框占位文案                                                 | `string` | `'给当前版本写句说明'`         |
-| versionNoteCancel      | 关闭备注弹窗并保留草稿                                                 | `string` | `'取消'`                       |
-| versionNoteConfirm     | 确认版本备注                                                           | `string` | `'确定'`                       |
-| versionNotCreated      | 正文已保存但未创建版本时的提示                                         | `string` | `'正文已保存，未创建新版本。'` |
-| unsupported            | 没有可用来源时的提示，格式不受支持的提示由 FileViewer 按 `locale` 显示 | `string` | `'不支持预览此格式'`           |
-| loading                | 加载提示                                                               | `string` | `'加载中…'`                    |
-| fileEmpty              | `content` 为空字符串时的提示                                           | `string` | `'该文件为空'`                 |
-| noContent              | 组件不渲染这条文案，设置它没有效果                                     | `string` | `'暂无可显示内容'`             |
-| truncated              | `source.truncated` 为 `true` 时的提示                                  | `string` | `'仅显示部分内容'`             |
+| 参数                   | 说明                                                                   | 类型     | 默认值                                   |
+| ---------------------- | ---------------------------------------------------------------------- | -------- | ---------------------------------------- |
+| previewImage           | 放大图片按钮的无障碍名称，后接文件名                                   | `string` | `'放大图片'`                             |
+| closePreview           | 放大图片弹窗里关闭按钮的文字                                           | `string` | `'关闭预览'`                             |
+| showHiddenPath         | 面包屑里折叠层级的「…」按钮的无障碍名称                                | `string` | `'显示隐藏的路径层级'`                   |
+| copyPath               | 复制路径按钮的提示与无障碍名称                                         | `string` | `'复制路径'`                             |
+| copied                 | 路径复制成功的反馈                                                     | `string` | `'节点路径已复制'`                       |
+| copyFailed             | 路径复制失败的反馈                                                     | `string` | `'复制失败'`                             |
+| moreActions            | 多个操作收起后的「…」按钮的提示与无障碍名称                            | `string` | `'更多操作'`                             |
+| actionFailed           | 注入的操作失败时的提示，后接错误信息                                   | `string` | `'操作失败'`                             |
+| previewMode            | 视图切换里「预览」的文字                                               | `string` | `'预览'`                                 |
+| sourceMode             | 视图切换里「源码」的文字                                               | `string` | `'源码'`                                 |
+| viewSwitch             | 视图切换按钮组的无障碍名称                                             | `string` | `'显示模式'`                             |
+| edit                   | 编辑按钮的提示与无障碍名称                                             | `string` | `'编辑'`                                 |
+| editFile               | 组件不渲染这条文案，设置它没有效果                                     | `string` | `'编辑文件'`                             |
+| save                   | 编辑时保存按钮的文字                                                   | `string` | `'保存'`                                 |
+| editorLoadFailed       | 编辑器加载失败时的提示                                                 | `string` | `'编辑器加载失败'`                       |
+| highlightFailed        | 语法高亮加载失败时的提示                                               | `string` | `'语法高亮加载失败'`                     |
+| editor                 | 编辑区文本框的无障碍名称                                               | `string` | `'编辑正文'`                             |
+| leaveEditing           | 编辑时取消按钮的文字，读取失败后退出编辑的按钮也使用它                 | `string` | `'取消'`                                 |
+| retry                  | 重试按钮的文字                                                         | `string` | `'重试'`                                 |
+| loadFailed             | 读取文件失败的提示，进入编辑时读取失败也使用它                         | `string` | `'文件加载失败'`                         |
+| saveFailed             | 保存失败的提示                                                         | `string` | `'保存失败'`                             |
+| discardTitle           | 放弃改动确认框的标题                                                   | `string` | `'放弃未保存的改动？'`                   |
+| discardDescription     | 说明离开后的结果                                                       | `string` | `'离开后，当前文件的未保存改动将丢失。'` |
+| keepEditing            | 保留当前草稿                                                           | `string` | `'继续编辑'`                             |
+| discardDraft           | 放弃草稿并继续                                                         | `string` | `'放弃并离开'`                           |
+| versionNoteTitle       | 版本备注弹窗标题                                                       | `string` | `'填写版本备注'`                         |
+| versionNoteLabel       | 版本备注输入框标签                                                     | `string` | `'描述'`                                 |
+| versionNotePlaceholder | 版本备注输入框占位文案                                                 | `string` | `'给当前版本写句说明'`                   |
+| versionNoteCancel      | 关闭备注弹窗并保留草稿                                                 | `string` | `'取消'`                                 |
+| versionNoteConfirm     | 确认版本备注                                                           | `string` | `'确定'`                                 |
+| versionNotCreated      | 正文已保存但未创建版本时的提示                                         | `string` | `'正文已保存，未创建新版本。'`           |
+| unsupported            | 没有可用来源时的提示，格式不受支持的提示由 FileViewer 按 `locale` 显示 | `string` | `'不支持预览此格式'`                     |
+| loading                | 加载提示                                                               | `string` | `'加载中…'`                              |
+| fileEmpty              | `content` 为空字符串时的提示                                           | `string` | `'该文件为空'`                           |
+| noContent              | 组件不渲染这条文案，设置它没有效果                                     | `string` | `'暂无可显示内容'`                       |
+| truncated              | `source.truncated` 为 `true` 时的提示                                  | `string` | `'仅显示部分内容'`                       |
 
 #### 视频预览文案
 
@@ -378,11 +397,14 @@ import '@openviking/react/components/file-preview/style.css';
 
 通过 `ref` 取得，用于命令式切换页签和访问 FileViewer。
 
-| 参数            | 说明                                                                                                            | 类型                         | 默认值 |
-| --------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------ |
-| setActiveTab    | 切换到指定页签，页签不存在、被禁用、已是当前页签或正在保存时返回 `false`                                        | `(key: string) => boolean`   | -      |
-| getActiveTab    | 返回当前页签的 `key`                                                                                            | `() => string`               | -      |
-| getViewerHandle | 返回当前文件页签的 FileViewer 句柄，用于翻页、搜索和缩放，当前不是文件页签、是图片或视频、尚未就绪时返回 `null` | `() => ViewerHandle \| null` | -      |
+| 参数            | 说明                                                                                                            | 类型                                | 默认值 |
+| --------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------ |
+| setActiveTab    | 切换到指定页签，页签不存在、被禁用、已是当前页签、正在保存或等待放弃确认时返回 `false`                          | `(key: string) => boolean`          | -      |
+| confirmLeave    | 询问是否放弃已修改的草稿。没有未保存的改动时返回 `true`，正在保存或已有待处理确认时返回 `false`                 | `() => boolean \| Promise<boolean>` | -      |
+| getActiveTab    | 返回当前页签的 `key`                                                                                            | `() => string`                      | -      |
+| getViewerHandle | 返回当前文件页签的 FileViewer 句柄，用于翻页、搜索和缩放，当前不是文件页签、是图片或视频、尚未就绪时返回 `null` | `() => ViewerHandle \| null`        | -      |
+
+用户确认放弃草稿后，`setActiveTab` 继续切换页签。宿主可在改变受控页签或离开页面前调用 `await previewRef.current?.confirmLeave()`，返回 `true` 后继续。
 
 ### 其他类型
 
@@ -415,7 +437,16 @@ import '@openviking/react/components/file-preview/style.css';
 - Markdown 元数据：开头的 YAML 元数据在预览里显示为代码块，源码、编辑、保存和复制仍使用原文。
 - 点阵背景：Markdown 正文及 PDF、Word、PPT 的页面外围显示点阵背景，随宿主主题切换，底色和点色见下方「主题变量」。
 - Markdown 图片：先匹配 `resources`，未命中再调用 `resolveImage`，`resolveImage` 拒绝时使用图片的原始地址；组件不会把 `viking://` 转成 HTTP 地址。
-- Markdown 链接：只有 Markdown 触发 `operations.openUri`，组件传出 Markdown 里写的原始地址，不补全相对路径。
+- 文件正文链接：传入 `operations.openUri` 后，所有 Markdown 链接（包括外链）均由宿主接管，组件阻止默认跳转，并传出原始地址供宿主解析；省略回调时沿用渲染器的默认行为。
+- 目录摘要链接：`operations.openUri` 接收 Viking URI 和相对资源链接的原始地址。HTTP、HTTPS、邮件、电话和协议相对外链保留浏览器原生交互。
+- 目录锚点：同文档链接可定位带显式 `id` 的 HTML 标题（`h1`–`h6`），无需提供 `operations.openUri`。普通 Markdown 标题不会自动生成 ID，需要链接目标时使用 HTML 标题：
+
+  ```md
+  [详情](#details)
+
+  <h2 id="details">详情</h2>
+  ```
+
 - JSON 日志：`.json` 和 `.jsonl` 渲染为 JSON 树，会话日志等需要自己呈现的结构化文件，用内容页签渲染。
 - 大文件：组件不判断文件大小，FileViewer 需要确认时显示确认态，可用 `slots.confirmFallback` 替换；编辑文本的长度上限由宿主在 `editing` 里处理。
 - 增强功能：上一张与下一张和相邻图片预加载不在组件内，在预览区外组合，或通过 `slots.actions`、`slots.footer` 注入。
@@ -423,13 +454,13 @@ import '@openviking/react/components/file-preview/style.css';
 
 ### 路径与面包屑
 
-- 层级：`source.path` 按 `/` 拆成层级，协议前缀（如 `viking://`）显示在首层，最后一级是当前文件名。
-- URI 名称：URI 路径的每一段仅解码一次用于显示，编码的斜杠不会拆出新层级，无效编码保持原样。导航和复制使用原始路径，普通文件路径及显式传入的标题、文件名按原文显示。
+- 层级：`source.path` 按 `/` 拆成层级，协议前缀（如 `viking://`）显示在首层，最后一级是当前文件名。一级目录没有祖先层级，前缀显示在末段，例如 `viking://user` 显示为 `viking://user`。
+- URI 名称：URI 路径的每一段仅解码一次用于显示，编码的斜杠不会拆出新层级，无效编码保持原样。导航使用原始路径，普通文件路径及显式传入的标题、文件名按原文显示。
 - 没有路径：省略 `source.path` 时面包屑只显示文件名，也没有复制路径按钮。
 - 导航：每个祖先层级都是按钮，点击时把该层级的完整 URI（如 `viking://a/b`）传给 `operations.openParent`，不限于直接父级；没有 `operations.openParent` 时按钮禁用。
 - 绝对路径：`/a/b/c.md` 的祖先保留开头的 `/`，相对路径保持原样。
 - 折叠：放不下时，先把首层之后的中间层级收进「…」菜单，仍放不下才连首层一起收起，菜单里的层级同样调用 `operations.openParent`。
-- 复制路径：使用 `navigator.clipboard`，需要安全上下文（HTTPS 或 localhost）；失败时显示 `labels.copyFailed`，不触发 `onCopyPath`。
+- 复制路径：Viking URI 会解码可读文字并保留影响路径含义的转义。成功后按钮变为勾号，并在按钮上方显示带绿色勾号的 `labels.copied` 气泡，1.5 秒后恢复，不在路径行追加文字。使用 `navigator.clipboard`，需要安全上下文（HTTPS 或 localhost）；失败时显示 `labels.copyFailed`，不触发 `onCopyPath`。
 
 ### 操作与编辑
 

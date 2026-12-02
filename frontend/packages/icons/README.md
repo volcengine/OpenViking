@@ -22,14 +22,10 @@ React imports these SVG files directly during its build. This file records where
 - `svg/console/history-empty.svg` is an original geometric tray illustration
   based on a supplied screenshot of the console. It follows this repository's license;
   its outline and background follow theme colors.
-- `svg/empty/` — original empty-state illustrations drawn for this workspace in
-  the style of `svg/file-browser/search-empty.svg`: the same 258 × 140 dashed
-  grid, a `--ov-ui-color-border-3` shape behind and a `currentColor` shape in
-  front. `folder.svg` is an empty folder, `chart.svg` a chart card,
-  `people.svg` two people, `conversation.svg` two message bubbles and
-  `crash.svg` a card split by a jagged crack. They
-  follow the repository license and are bundled inline by the internal `Empty`
-  primitive.
+- `svg/empty/` — `folder.svg`, `chart.svg`, `people.svg`, `conversation.svg` and
+  `crash.svg` use the 258 × 140 dashed grid of `svg/file-browser/search-empty.svg`.
+  They follow the repository license and are bundled inline by the internal
+  `Empty` primitive.
 - `svg/arrow-right.svg` — the static artwork of `IconRightArrow`, which
   CommandConsole's quick commands render as `ArrowRightIcon`. Extracted from
   `@arco-design/iconbox-react-viking` 0.0.121, whose package metadata declares
@@ -114,3 +110,7 @@ React imports these SVG files directly during its build. This file records where
   to the active theme. They follow this repository's license.
 
 `file-preview/history-info.svg` comes from Arco Design IconInfoCircleFill (MIT); see [Arco Design license](../react/LICENSE.arco-design).
+
+- `svg/empty/documents.svg` — transparent 68 × 73 artwork supplied by Wang Ladi
+  on 2026-11-24 for the Wiki conflict empty state. It retains the original
+  geometry, follows host theme tokens and uses this repository's license.

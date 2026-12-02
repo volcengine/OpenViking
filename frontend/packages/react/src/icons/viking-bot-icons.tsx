@@ -3,7 +3,7 @@ import Bulb from '../../../icons/svg/viking-bot/bulb.svg?react';
 import Book from '../../../icons/svg/viking-bot/book.svg?react';
 import Video from '../../../icons/svg/viking-bot/video.svg?react';
 import Report from '../../../icons/svg/viking-bot/report.svg?react';
-import History from '../../../icons/svg/viking-bot/history.svg?react';
+import History from '../../../icons/svg/file-preview/history.svg?react';
 import NewSession from '../../../icons/svg/viking-bot/new-session.svg?react';
 import Remove from '../../../icons/svg/viking-bot/remove.svg?react';
 import Tool from '../../../icons/svg/viking-bot/tool.svg?react';

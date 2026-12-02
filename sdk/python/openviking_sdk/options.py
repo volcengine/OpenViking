@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
+# SPDX-License-Identifier: Apache-2.0
 
 from __future__ import annotations
 
@@ -35,6 +35,7 @@ class FindOptions(_ExtraOptions, total=False):
 
 class SearchOptions(FindOptions, total=False):
     search_type: Literal["semantic", "keywords"]
+    args: Dict[str, Any]
 
 
 class SearchContextOptions(_ExtraOptions, total=False):

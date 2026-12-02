@@ -1,25 +1,21 @@
+import { useLeaveConversation } from './use-leave-conversation.js';
 import { useMonitoringBinding } from '../../shared/monitoring/context.js';
+import { useConsoleHostTasks } from './use-console-host-tasks.js';
 import { readData, tagData } from '../../shared/monitoring/data.js';
 import { consoleLabels, useRenderErrors } from './labels.js';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 import { ConsoleTaskNotifications } from './task-notifications.js';
+import { TaskNoticeCenterPresence } from './task-notice-center.js';
 import { formatConsoleTaskResult } from './task-records.js';
 import { LocaleProvider, useLocale } from '../../shared/locale-context.js';
 import { useOvSignal } from '../../client/provider.js';
-import { useId, useMemo, useRef } from 'react';
-import { CommandConsole } from '../../components/command-console/index.js';
+import { useContext, useId, useMemo, useRef } from 'react';
+import { ConsoleCommandPanel } from './console-command-panel.js';
 import { VikingBotSessionActions } from '../../components/viking-bot/index.js';
 import { useConsole } from './use-console.js';
 import { useConversation } from './use-conversation.js';
-import {
-  consoleCommandGroups,
-  consoleQuickCommands,
-} from './command-catalog.js';
 import { ConsoleToolbar } from './console-toolbar.js';
-import {
-  ConsoleCollectionError,
-  ConsoleConversationPanel,
-} from './console-conversation-panel.js';
+import { ConsoleConversationPanel } from './console-conversation-panel.js';
 import { useBotActivation } from './use-bot-activation.js';
 import { useConversationDraftIdentity } from './use-conversation-draft-identity.js';
 import type { ConsoleMode, ConsoleProps } from './types.js';
@@ -32,6 +28,7 @@ export function ConsoleView(props: ConsoleProps) {
     modes = defaultModes,
     defaultMode: _defaultMode,
     locale: localeProp,
+    hideCommandTaskNotifications,
     quickCommands,
     scopeKey,
     commandHistoryKey: _commandHistoryKey,
@@ -43,6 +40,9 @@ export function ConsoleView(props: ConsoleProps) {
     chatOptions,
     taskService: _taskService,
     commandOptions: _commandOptions,
+    taskNotices,
+    trackedTasks,
+    onTaskTrackingChange,
     slots,
     labels: overrides,
     className,
@@ -63,22 +63,19 @@ export function ConsoleView(props: ConsoleProps) {
   const { status } = activation.state;
   const chatReady = status === 'ready';
   const visibleModes =
-    status === 'disabled' ||
-    status === 'checking' ||
-    status === 'collection-error'
+    status === 'disabled'
       ? modes.filter((item) => item !== 'conversation')
       : modes;
-  const showConversation =
-    visibleModes.includes('conversation') ||
-    (status === 'checking' && !visibleModes.length);
+  const showConversation = visibleModes.includes('conversation');
   const draftIdentity = useConversationDraftIdentity(props);
   const state = useConsole(
     { ...props, modes: visibleModes, locale },
     draftIdentity,
   );
   const commandRecords = useMemo(
-    () => state.records.map(formatConsoleTaskResult),
-    [state.records],
+    () =>
+      state.records.map((record) => formatConsoleTaskResult(record, locale)),
+    [state.records, locale],
   );
   const monitoring = useMonitoringBinding();
   tagData(monitoring, commandRecords, readData(monitoring, [state.records]));
@@ -88,20 +85,27 @@ export function ConsoleView(props: ConsoleProps) {
     state.setConversationDraft,
     state.conversationDraft,
   );
-  const { sessions, headerActions, feedback, ...conversationProps } =
-    managedConversation;
+  const {
+    sessions,
+    headerActions,
+    feedback,
+    leaveConversation,
+    ...conversationProps
+  } = managedConversation;
+  useLeaveConversation(state.mode, leaveConversation);
   const botLocale = conversationProps.locale ?? locale;
   const botLabels = {
     ...consoleLabels(botLocale, overrides).vikingBot,
     ...conversationProps.labels,
   };
+  useConsoleHostTasks(trackedTasks);
+  const hasNoticeCenter = useContext(TaskNoticeCenterPresence);
   const id = useId();
   const commandPanel = useRef<HTMLDivElement>(null);
+  const commandInput = useRef<HTMLTextAreaElement>(null);
   const fillCommand = (command: string) => {
     state.setCommand(command);
-    commandPanel.current
-      ?.querySelector('textarea')
-      ?.focus({ preventScroll: true });
+    commandInput.current?.focus({ preventScroll: true });
   };
   return (
     <LocaleProvider locale={locale}>
@@ -110,23 +114,28 @@ export function ConsoleView(props: ConsoleProps) {
         className={['ov-console', className].filter(Boolean).join(' ')}
       >
         {feedback}
-        <ConsoleCollectionError activation={activation} locale={botLocale} />
-        <ConsoleTaskNotifications
-          locale={locale}
-          onOpenUri={openCommandUri}
-          onOpenMemoryUri={conversationProps.onOpenUri ?? onOpenUri}
-        />
+        {hasNoticeCenter ? null : (
+          <ConsoleTaskNotifications
+            hideCommandTaskNotifications={hideCommandTaskNotifications}
+            locale={locale}
+            onOpenMemoryUri={conversationProps.onOpenUri ?? onOpenUri}
+            {...(taskNotices ? { notices: taskNotices } : {})}
+            {...(onTaskTrackingChange ? { onTaskTrackingChange } : {})}
+          />
+        )}
         {state.mode ? (
           <ErrorBoundary message={renderErrors.toolbar} resetKeys={[scopeKey]}>
             <ConsoleToolbar
               mode={state.mode}
               modes={visibleModes}
               panelId={id}
+              commandPanelRef={commandPanel}
+              commandInputRef={commandInput}
               locale={locale}
               labels={labels}
               history={state.history}
               isExecuting={state.isExecuting}
-              onModeChange={(next) => state.setMode(next)}
+              onModeChange={state.setMode}
               onClear={() => {
                 state.clear();
                 fillCommand('');
@@ -152,9 +161,14 @@ export function ConsoleView(props: ConsoleProps) {
         {showConversation ? (
           <ConsoleConversationPanel
             id={`${id}-conversation`}
+            commandPanelRef={commandPanel}
+            commandInputRef={commandInput}
             active={state.mode === 'conversation' || state.mode === undefined}
             activation={activation}
             media={chatOptions?.activation?.media}
+            activationIntro={slots?.activationIntro}
+            activationTitle={overrides?.activationTitle}
+            activationDescription={overrides?.activationDescription}
             conversation={conversationProps}
             draft={state.conversationDraft}
             onDraftChange={state.setConversationDraft}
@@ -165,34 +179,20 @@ export function ConsoleView(props: ConsoleProps) {
           />
         ) : null}
         {visibleModes.includes('command') ? (
-          <div
-            id={`${id}-command`}
-            ref={commandPanel}
-            className="ov-console__panel"
-            hidden={state.mode !== 'command'}
-          >
-            <ErrorBoundary
-              monitoringRegion="commands"
-              message={renderErrors.command}
-              resetKeys={[scopeKey]}
-            >
-              {slots?.commandHelp}
-              <CommandConsole
-                records={commandRecords}
-                history={state.history}
-                value={state.command}
-                commands={state.commands}
-                commandGroups={consoleCommandGroups(locale)}
-                locale={locale}
-                busy={state.isExecuting}
-                quickCommands={quickCommands ?? consoleQuickCommands(locale)}
-                onValueChange={state.setCommand}
-                onSubmit={(next) => void state.execute(next)}
-                onOpenUri={openCommandUri}
-                labels={labels.commandConsole}
-              />
-            </ErrorBoundary>
-          </div>
+          <ConsoleCommandPanel
+            id={id}
+            commandPanel={commandPanel}
+            commandInput={commandInput}
+            state={state}
+            renderErrors={renderErrors}
+            scopeKey={scopeKey}
+            help={slots?.commandHelp}
+            commandRecords={commandRecords}
+            locale={locale}
+            quickCommands={quickCommands}
+            openCommandUri={openCommandUri}
+            labels={labels}
+          />
         ) : null}
       </div>
     </LocaleProvider>

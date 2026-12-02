@@ -102,12 +102,23 @@
   border-radius: 20px;
   background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
   padding: 4px 12px;
-  color: var(--ov-ui-color-text-3, var(--ov-ui-conversation-meta-default));
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
   font: inherit;
   font-size: 13px;
   line-height: 22px;
   letter-spacing: 0.04px;
   cursor: pointer;
+}
+.ov-viking-bot__quick-input-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.ov-viking-bot__quick-input-label {
+  line-height: 20px;
 }
 .ov-viking-bot__quick-inputs svg {
   display: block;
@@ -124,7 +135,6 @@
 
 .ov-viking-bot__quick-inputs button:not(.ov-button):hover:not(:disabled) {
   background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
-  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
 }
 .ov-viking-bot__header-action.ov-button {
   width: 24px;
@@ -404,15 +414,28 @@
   flex-shrink: 0;
   gap: 2px;
 }
-.ov-viking-bot__session-meta-action.ov-button {
+.ov-viking-bot__session-meta-action {
   width: 22px;
   height: 22px;
   border-radius: 5px;
   padding: 0;
 }
+.ov-viking-bot__session-meta-action.ov-resource-link {
+  display: inline-grid;
+  place-items: center;
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+}
+.ov-viking-bot__session-meta-action.ov-resource-link:hover {
+  background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+}
 .ov-viking-bot__session-meta-action > svg {
   width: 13px;
   height: 13px;
+}
+.ov-viking-bot__session-meta-action.ov-button > svg {
+  width: 14px;
+  height: 14px;
 }
 .ov-viking-bot__session-meta .ov-button:not(:disabled),
 .ov-viking-bot__session-actions

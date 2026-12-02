@@ -150,6 +150,13 @@
   flex-shrink: 0;
   object-fit: cover;
 }
+.ov-directory-tour__artwork--dark,
+html.dark .ov-directory-tour__artwork--light {
+  display: none;
+}
+html.dark .ov-directory-tour__artwork--dark {
+  display: block;
+}
 .ov-directory-tour__actions {
   display: flex;
   align-items: center;
@@ -240,7 +247,15 @@
   border-radius: 4px;
   background: var(
     --ov-ui-color-tour-highlight,
-    var(--ov-ui-tour-highlight-default)
+    color-mix(
+      in srgb,
+      var(
+          --ov-ui-directory-tour-primary,
+          var(--ov-ui-directory-tour-primary-fallback)
+        )
+        8%,
+      transparent
+    )
   );
 }
 .ov-directory-tour__card--custom {

@@ -1,5 +1,6 @@
 import { forwardRef, type ReactNode } from 'react';
 
+import Documents from '../../../../../icons/svg/empty/documents.svg?react';
 import Chart from '../../../../../icons/svg/empty/chart.svg?react';
 import Conversation from '../../../../../icons/svg/empty/conversation.svg?react';
 import Crash from '../../../../../icons/svg/empty/crash.svg?react';
@@ -10,6 +11,7 @@ import Tray from '../../../../../icons/svg/console/history-empty.svg?react';
 
 const illustrations = {
   chart: Chart,
+  documents: Documents,
   conversation: Conversation,
   crash: Crash,
   folder: Folder,
@@ -21,11 +23,9 @@ const illustrations = {
 export type EmptyIllustration = keyof typeof illustrations;
 
 /**
- * 空态：插画在上、文案在下，整体居中。插画与文搜索空态同一套 258 × 140 的
- * 虚线网格线稿，颜色取主题变量。`compact` 用在浮层、树和卡片这类小区域。
+ * 空态：插画在上、文案在下，整体居中。`compact` 用在浮层、树和卡片这类小区域。
  *
- * An empty state: artwork above, copy below, centred. The artwork shares the
- * search empty state's 258 × 140 dashed-grid line style and theme colours.
+ * An empty state with artwork above the copy, centred.
  * `compact` fits popovers, trees and cards. A failure passes `role="alert"` so it is
  * announced at once, and `action` holds its recovery control.
  */
@@ -59,6 +59,7 @@ export const Empty = forwardRef<
       className={['ov-empty', `ov-empty--${size}`, className]
         .filter(Boolean)
         .join(' ')}
+      data-illustration={illustration}
       role={role}
     >
       <Art className="ov-empty__art" aria-hidden="true" focusable="false" />

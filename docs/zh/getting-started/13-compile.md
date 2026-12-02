@@ -23,6 +23,8 @@ ov read viking://agent/skills/llm-wiki/SKILL.md
 
 这个样例包包含项目自带的 LLM Wiki Skill。编译将调用模型并在下面的新目录中写入产物。
 
+对于图片来源，Compile 送给模型的临时图长边最多为 2,048 像素，内联大小最多为 3.75 MiB。符合两项限制的图片原样发送。较大的静态图按需缩放或压缩，引用仍指向原始资源。原图下载前检查 20 MiB 的大小上限，超过 2,400 万像素的图片会在解码前被拒绝。
+
 ## 提交编译
 
 先创建命名配置，保存来源、目标、Skill 和可选的 `--instruction`、`--args`。
@@ -56,6 +58,8 @@ ov task status <cmp_task_id>
 首次运行执行全量编译，后续运行使用上次成功的增量基线。名称必填，由汉字、ASCII 字母、数字、下划线或连字符组成，纯 ASCII 名称最多 64 个字符，含汉字的名称总长最多 32 个字符，首字符不能是连字符，区分大小写，在同一 account 的同一用户内唯一；不同用户可以使用相同名称。定时计划和调用时间说明见[配置与执行接口](../api/23-agent-runtime.md)。
 
 直接传入 `ov compile --from … --to … --skill …` 的写法已弃用，仍可执行一次性全量编译。
+
+如需更换 Compile 的存储后端，参见[服务端配置](../guides/01-configuration.md#compile-store)。
 
 ## 打开正文
 

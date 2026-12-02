@@ -94,6 +94,25 @@
   font-size: 12px;
 }
 
+/* A failed attachment turns the whole tag into a warning: the name and the short status
+   word go red, the border and background stay light so a long list does not read as a
+   wall of red. The tint is mixed from the component's own danger colour, so it follows
+   the theme instead of depending on a token scoped to another component. */
+/* 失败的附件把整条标签变成警告态：文件名和短状态词转红，边框与底色保持浅色，
+   避免多条失败时整片发红。浅色由组件自己的 danger 色混合得出，跟随主题变化，
+   不依赖别的组件作用域里的变量。 */
+.ov-viking-bot__attachments > .ov-viking-bot__attachment-row--error {
+  border-color: var(--ov-viking-bot-danger);
+  background: color-mix(in srgb, var(--ov-viking-bot-danger) 8%, transparent);
+  color: var(--ov-viking-bot-danger);
+}
+
+.ov-viking-bot__attachments
+  > .ov-viking-bot__attachment-row--error
+  .ov-viking-bot__attachment-name {
+  color: var(--ov-viking-bot-danger);
+}
+
 .ov-viking-bot__attachments button:not(.ov-button) {
   border: none;
   background: none;
@@ -135,6 +154,22 @@
 .ov-viking-bot__submit {
   flex-shrink: 0;
 }
+/* Carries the tooltip for a disabled submit button, which dispatches no pointer events of
+   its own. The button keeps `pointer-events: none` so hover lands on this wrapper. */
+/* 为禁用的发送按钮承载提示：按钮自身不派发指针事件，悬停落在这层包装上。 */
+.ov-viking-bot__submit-wrap {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.ov-viking-bot__submit-wrap > .ov-button:disabled {
+  pointer-events: none;
+}
+.ov-viking-bot__attach-trigger {
+  display: inline-flex;
+}
+.ov-viking-bot__attach-trigger > .ov-button:disabled {
+  pointer-events: none;
+}
 .ov-viking-bot__submit.ov-button {
   border-radius: 8px;
 }
@@ -145,8 +180,14 @@
   font-size: 16px;
   font-weight: 400;
 }
-.ov-viking-bot__composer .ov-viking-bot__attach.ov-button:not(:disabled) {
+.ov-viking-bot__composer .ov-viking-bot__attach.ov-button:not(:disabled),
+.ov-viking-bot__composer .ov-viking-bot__attach.ov-button:not(:disabled):hover,
+.ov-viking-bot__composer
+  .ov-viking-bot__attach.ov-button:not(:disabled):active {
   color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+}
+.ov-viking-bot__composer .ov-viking-bot__attach.ov-button:disabled {
+  color: var(--ov-ui-color-text-disabled, var(--ov-ui-text-disabled-default));
 }
 .ov-viking-bot__composer .ov-viking-bot__attach.ov-button:not(:disabled):hover {
   background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));

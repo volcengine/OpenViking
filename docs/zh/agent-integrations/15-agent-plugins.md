@@ -12,7 +12,7 @@ agent-plugins/
 ├── mcp.json                             # 一个 stdio MCP server："openviking"
 ├── servers/
 │   ├── mcp-proxy.mjs                    # stdio -> streamable-HTTP 代理，转发到服务端 /mcp
-│   └── shared/                          # 由 examples/memory-plugin-shared/lib 生成
+│   └── shared/                          # 由 examples/agent-hook-plugin/lib 生成
 ├── skills/openviking-memory/SKILL.md    # 教模型完成「召回 + 沉淀」闭环
 ├── skills/ov-experience-memory/SKILL.md # 检索并应用以往任务的 Experience
 ├── skills/ov-memory-troubleshoot/SKILL.md # 追溯记忆问题的会话依据
@@ -77,6 +77,13 @@ Agent Plugins 1.0 只覆盖 skills 和 MCP servers；hooks、commands、agents �
 
 Claude Code、Codex、Cursor、TRAE / TRAE CN、ZCode、OpenCode、pi 共用同一个安装脚本。它会询问要安装的 harness 和 OpenViking 凭据，所有步骤幂等，重复运行安全：
 
+连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
+
+- **Volcengine**：输入服务 API Key，安装器会提供服务地址。
+- **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](../guides/27-byteplus-setup.md)。
+
+旧版安装器连接 BytePlus 时使用**自定义 URL**。
+
 ```bash
 curl -fsSL https://openviking.ai/install | bash
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
@@ -84,11 +91,11 @@ curl -fsSL https://openviking.ai/install | bash
 
 | Harness | 专属集成 |
 |---------|----------|
-| Claude Code | [Claude Code 记忆插件](./02-claude-code.md) |
-| Codex | [Codex 记忆插件](./04-codex.md) |
+| Claude Code | [Claude Code 插件](./02-claude-code.md) |
+| Codex | [Codex 插件](./04-codex.md) |
 | OpenCode | [OpenCode 插件](./10-opencode.md) |
-| Cursor | [Cursor 记忆集成](./12-cursor.md) |
-| TRAE / TRAE CN | [TRAE 记忆集成](./13-trae.md) |
+| Cursor | [Cursor 集成](./12-cursor.md) |
+| TRAE / TRAE CN | [TRAE 集成](./13-trae.md) |
 | pi | [pi Coding Agent 扩展](./11-pi.md) — 使用官方 MCP 客户端，把服务端工具注册为原生工具 |
 | OpenClaw | [OpenClaw 插件](./03-openclaw.md) — 独立安装流程 |
 | ZCode | [社区集成](./08-community-plugins.md) |
@@ -103,7 +110,7 @@ node --test agent-plugins/plugin.test.mjs
 
 `plugin.test.mjs` 会校验：清单的 schema URL 及两个清单的规范版本一致、插件 name 规则、清单根字段闭集、semver、每个 `skills/*` 子目录都有带 `name` + `description` frontmatter 且 `name` 与目录同名的 `SKILL.md`、`mcp.json` 引用的文件存在且不逃逸插件根目录，以及包内所有 `.mjs` 都能通过 `node --check`。
 
-`servers/shared/*.mjs` 是 `examples/memory-plugin-shared/lib` 的生成副本 —— 请改共享库后重新执行 `node examples/memory-plugin-shared/sync.mjs`；一旦漂移，`examples/memory-plugin-shared/sync.test.mjs` 会失败。两个测试文件都已接入 CI。
+`servers/shared/*.mjs` 是 `examples/agent-hook-plugin/lib` 的生成副本 —— 请改共享库后重新执行 `node examples/memory-plugin-shared/sync.mjs`；一旦漂移，`examples/memory-plugin-shared/sync.test.mjs` 会失败。两个测试文件都已接入 CI。
 
 ## 参见
 

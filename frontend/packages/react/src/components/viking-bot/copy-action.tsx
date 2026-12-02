@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Button } from '../../shared/primitives/button/button.js';
-import { Tooltip } from '../../shared/primitives/tooltip/index.js';
-import Copy from '../../../../icons/svg/viking-bot/copy.svg?react';
-import Check from '../../../../icons/svg/viking-bot/check.svg?react';
+import { CopyFeedbackPopover } from '../../shared/path-copy-button/copy-feedback-popover.js';
+import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';
+import { useLocale } from '../../shared/locale-context.js';
+import { CheckIcon, CopyIcon } from '../../icons/index.js';
 import type { VikingBotLabels } from './model.js';
 
-async function copyToClipboard(text: string) {
+/** 写入剪贴板；异步剪贴板不可用时降级为隐藏输入框。 */
+export async function copyToClipboard(text: string) {
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -36,29 +38,32 @@ export function CopyAction({
   className,
   onCopy,
   icon,
+  failureLabel,
+  source,
 }: {
-  text: string;
+  text: string | (() => string);
   labels: VikingBotLabels;
   className: string;
-  onCopy?: (text: string) => void;
+  onCopy?: (text: string) => void | Promise<void>;
   icon?: (copied: boolean) => ReactNode;
+  failureLabel?: string;
+  source?: string;
 }) {
-  const [copiedText, setCopiedText] = useState<string>();
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  // Effect necessity: release the feedback timer when the row unmounts.
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const copied = copiedText === text;
-  const label = copied ? labels.copied : labels.copy;
-  const Icon = copied ? Check : Copy;
-  const copy = async () => {
-    if (onCopy) onCopy(text);
-    else if (!(await copyToClipboard(text))) return;
-    setCopiedText(text);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setCopiedText(undefined), 1500);
-  };
+  const locale = useLocale();
+  const { status, copy } = useCopyFeedback(source ?? text);
+  const copied = status === 'copied';
+  const failure =
+    failureLabel ??
+    (locale === 'zh-CN' ? '复制失败，请重试' : 'Could not copy. Try again.');
+  const label = labels.copy ?? (locale === 'zh-CN' ? '复制' : 'Copy');
+  const Icon = copied ? CheckIcon : CopyIcon;
   return (
-    <Tooltip content={label}>
+    <CopyFeedbackPopover
+      label={label}
+      feedback={
+        copied ? labels.copied : status === 'failed' ? failure : undefined
+      }
+    >
       <Button
         size="mini"
         type="text"
@@ -67,10 +72,21 @@ export function CopyAction({
         className={className}
         aria-label={label}
         data-copied={copied || undefined}
-        onClick={() => void copy()}
+        onClick={() =>
+          void copy(async () => {
+            const value = typeof text === 'function' ? text() : text;
+            if (!onCopy) return copyToClipboard(value);
+            await onCopy(value);
+            return true;
+          })
+        }
       >
-        {icon ? icon(copied) : <Icon aria-hidden="true" focusable="false" />}
+        {icon ? (
+          icon(copied)
+        ) : (
+          <Icon width={14} height={14} aria-hidden="true" focusable="false" />
+        )}
       </Button>
-    </Tooltip>
+    </CopyFeedbackPopover>
   );
 }
