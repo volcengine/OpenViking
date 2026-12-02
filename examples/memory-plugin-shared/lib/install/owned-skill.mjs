@@ -96,6 +96,7 @@ export function manageSkill(action, source, destination, statePath, adoptUntrack
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Node resolves the entrypoint URL through symlinks; argv[1] keeps the typed path.
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   manageSkill(...process.argv.slice(2));
 }
