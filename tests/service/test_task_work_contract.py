@@ -169,6 +169,145 @@ async def test_wait_notification_confirms_persisted_work_completion(task_stores,
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("terminal", ["completed", "failed", "cancelled"])
+async def test_hundred_works_only_wake_task_waiters_at_terminal(task_stores, monkeypatch, terminal):
+    first, second = task_stores
+    tracker = TaskTracker(first)
+    task = await tracker.create("add_resource", **OWNER)
+    await tracker.start(task.task_id, **OWNER)
+    for index in range(100):
+        await tracker.register_work(task.task_id, str(index), "Semantic", **OWNER)
+        if terminal == "cancelled":
+            await tracker.start_work(task.task_id, str(index), **OWNER)
+    if terminal == "cancelled":
+        await tracker.cancel(task.task_id, **OWNER)
+    elif terminal == "failed":
+        await tracker.fail(task.task_id, "operation failed", **OWNER)
+    else:
+        await tracker.complete(task.task_id, {}, **OWNER)
+
+    # Hold polling timers out of this event-driven test. Any intermediate hint
+    # would trigger a new status read and make these counts fail.
+    entered: asyncio.Queue[None] = asyncio.Queue()
+    status_reads = 0
+    original_status = first.get_task_status
+    original_notify = tracker._notify_waiters
+    notifications = []
+
+    async def read_status(*args, **kwargs):
+        nonlocal status_reads
+        status_reads += 1
+        return await original_status(*args, **kwargs)
+
+    async def wait_for_change(changed, delay):
+        entered.put_nowait(None)
+        await changed
+
+    def notify(*args):
+        notifications.append(args)
+        original_notify(*args)
+
+    monkeypatch.setattr(first, "get_task_status", read_status)
+    monkeypatch.setattr(tracker, "_wait_for_change", wait_for_change)
+    monkeypatch.setattr(tracker, "_notify_waiters", notify)
+    waiters = [asyncio.create_task(tracker.wait(task.task_id, **OWNER)) for _ in range(2)]
+    try:
+        for _ in waiters:
+            await asyncio.wait_for(entered.get(), 2)
+        for index in range(99):
+            if terminal == "cancelled":
+                await tracker.mark_work_requeued(task.task_id, str(index), **OWNER)
+            else:
+                await tracker.mark_work_done(task.task_id, str(index), **OWNER)
+            await asyncio.sleep(0)
+            assert status_reads == 2
+            assert not notifications
+            assert not any(waiter.done() for waiter in waiters)
+        if terminal == "cancelled":
+            await tracker.mark_work_requeued(task.task_id, "99", **OWNER)
+        else:
+            await tracker.mark_work_done(task.task_id, "99", **OWNER)
+        results = await asyncio.wait_for(asyncio.gather(*waiters), 2)
+        assert all(result.status is TaskStatus(terminal) for result in results)
+        assert status_reads == 4
+        assert len(notifications) == 1
+        persisted = await second.get_task(task.task_id, **OWNER)
+        assert persisted.status is TaskStatus(terminal)
+        await tracker.mark_work_done(task.task_id, "99", **OWNER)
+        await tracker.settle_work(task.task_id, "99", **OWNER)
+        assert len(notifications) == 1
+        assert not tracker._waiters
+    finally:
+        for waiter in waiters:
+            waiter.cancel()
+        await asyncio.gather(*waiters, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["finish", "discard", "settle"])
+async def test_store_returns_terminal_transition_only_for_last_work(task_stores, operation):
+    first, _ = task_stores
+    tracker = TaskTracker(first)
+    task = await tracker.create("add_resource", **OWNER)
+    await tracker.register_work(task.task_id, "work", "Semantic", **OWNER)
+    pending = await first.record_outcome(
+        task.task_id, result={}, error=None, resource_id=None, cancelled=False, **OWNER
+    )
+    assert pending.is_applied and pending.task_terminal_status is None
+    if operation == "finish":
+        result = await first.finish_work(
+            task.task_id,
+            "work",
+            WorkState.DONE,
+            error=None,
+            errors=None,
+            context_count_delta=0,
+            **OWNER,
+        )
+    elif operation == "discard":
+        result = await first.discard_work(task.task_id, "work", **OWNER)
+    else:
+        result = await first.settle_work(task.task_id, "work", **OWNER)
+    assert result.is_applied
+    assert result.task_terminal_status is TaskStatus.COMPLETED
+    duplicate = await first.settle_work(task.task_id, "work", **OWNER)
+    assert duplicate.task_terminal_status is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("task_stores", ["postgres", "sqlite"], indirect=True)
+async def test_transaction_commit_failure_does_not_notify(task_stores, monkeypatch):
+    from sqlalchemy import event
+
+    first, second = task_stores
+    tracker = TaskTracker(first)
+    task = await tracker.create("add_resource", **OWNER)
+    await tracker.register_work(task.task_id, "work", "Semantic", **OWNER)
+    await tracker.complete(task.task_id, {}, **OWNER)
+    original = first._transaction
+
+    @asynccontextmanager
+    async def fail_before_commit():
+        async with original() as session:
+
+            def reject_commit(session):
+                raise OSError("commit failed")
+
+            event.listen(session.sync_session, "before_commit", reject_commit)
+            yield session
+
+    monkeypatch.setattr(first, "_transaction", fail_before_commit)
+    with tracker._wait_notification(task.task_id, OWNER["account_id"], OWNER["user_id"]) as hint:
+        with pytest.raises(OSError, match="commit failed"):
+            await tracker.mark_work_done(task.task_id, "work", **OWNER)
+        await asyncio.sleep(0)
+        assert not hint.done()
+    persisted = await second.get_task(task.task_id, **OWNER)
+    assert persisted.status is TaskStatus.PENDING
+    assert (await second.get_work(task.task_id, "work", **OWNER)).state is WorkState.PENDING
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["mysql", "postgres"])
 async def test_relational_load_requires_schema_and_can_retry(provider):
     sqlalchemy, store_class, params, schema_names = _relational_backend(provider)

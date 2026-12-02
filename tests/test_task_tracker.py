@@ -324,6 +324,19 @@ async def test_failed_persistence_does_not_signal_completion(tracker, monkeypatc
     assert (await tracker.get_task_status(task.task_id, **_owner_kwargs())) is TaskStatus.PENDING
 
 
+async def test_file_write_failure_does_not_publish_terminal_hint(tracker, monkeypatch):
+    task = await tracker.create("add_resource", **_owner_kwargs())
+    monkeypatch.setattr(
+        tracker._store, "_write_task", AsyncMock(side_effect=OSError("write failed"))
+    )
+    with tracker._wait_notification(task.task_id, "acme", "alice") as changed:
+        with pytest.raises(OSError, match="write failed"):
+            await tracker.complete(task.task_id, {}, **_owner_kwargs())
+        await asyncio.sleep(0)
+        assert not changed.done()
+    assert (await tracker.get_task_status(task.task_id, **_owner_kwargs())) is TaskStatus.PENDING
+
+
 async def test_wait_treats_notifications_as_hints_and_rereads_state(tracker, monkeypatch):
     task = await tracker.create("add_resource", **_owner_kwargs())
     entered: asyncio.Queue[None] = asyncio.Queue()

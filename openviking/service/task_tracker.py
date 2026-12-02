@@ -762,7 +762,7 @@ class TaskTracker:
         account_id: Optional[str],
         user_id: Optional[str],
     ) -> None:
-        await run_to_completion(
+        mutation = await run_to_completion(
             lambda: self._store.record_outcome(
                 task_id,
                 result=result,
@@ -773,11 +773,13 @@ class TaskTracker:
                 user_id=user_id,
             )
         )
-        await self._emit_terminal(task_id, account_id, user_id)
+        await self._emit_terminal(task_id, account_id, user_id, mutation)
 
-    async def _emit_terminal(self, task_id, account_id, user_id):
-        # All callers reach this hook after the store operation has persisted.
-        # Notifications are hints: wait() must still confirm durable terminal state.
+    async def _emit_terminal(self, task_id, account_id, user_id, mutation):
+        # Store metadata describes a committed aggregate transition, without
+        # another status query. Waiters still confirm durable terminal state.
+        if mutation.task_terminal_status not in TERMINAL_TASK_STATUSES:
+            return
         self._notify_waiters(task_id, account_id, user_id)
         from openviking.observability.reporting.runtime import is_reporting_enabled
 
@@ -786,15 +788,6 @@ class TaskTracker:
         try:
             from openviking.observability.reporting.facts import emit_terminal
 
-            if account_id and user_id:
-                # Work completion is a hot path. MySQL get_task also reads all
-                # started Work intervals to compute processing_seconds, which
-                # telemetry does not need while the Task is still running.
-                status = await self._store.get_task_status(
-                    task_id, account_id=account_id, user_id=user_id
-                )
-                if status not in TERMINAL_TASK_STATUSES:
-                    return
             emit_terminal(await self.get(task_id, account_id=account_id, user_id=user_id))
         except Exception:
             logger.warning("Task terminal telemetry could not be projected")
@@ -857,7 +850,7 @@ class TaskTracker:
             )
         )
         if result.is_applied:
-            await self._emit_terminal(task_id, account_id, user_id)
+            await self._emit_terminal(task_id, account_id, user_id, result)
         return result
 
     async def register_running_task(
@@ -1178,12 +1171,12 @@ class TaskTracker:
     async def discard_work(
         self, task_id: str, work_id: str, *, account_id: str, user_id: str
     ) -> None:
-        await run_to_completion(
+        mutation = await run_to_completion(
             lambda: self._store.discard_work(
                 task_id, work_id, account_id=account_id, user_id=user_id
             )
         )
-        await self._emit_terminal(task_id, account_id, user_id)
+        await self._emit_terminal(task_id, account_id, user_id, mutation)
 
     async def reconcile_delivery(
         self,
@@ -1273,14 +1266,14 @@ class TaskTracker:
         account_id: str,
         user_id: str,
     ) -> None:
-        await self._store.requeue_work(
+        mutation = await self._store.requeue_work(
             task_id,
             work_id,
             delta=delta,
             account_id=account_id,
             user_id=user_id,
         )
-        await self._emit_terminal(task_id, account_id, user_id)
+        await self._emit_terminal(task_id, account_id, user_id, mutation)
 
     async def _finish_work(
         self,
@@ -1294,7 +1287,7 @@ class TaskTracker:
         account_id: str,
         user_id: str,
     ) -> None:
-        await run_to_completion(
+        mutation = await run_to_completion(
             lambda: self._store.finish_work(
                 task_id,
                 work_id,
@@ -1306,7 +1299,7 @@ class TaskTracker:
                 user_id=user_id,
             )
         )
-        await self._emit_terminal(task_id, account_id, user_id)
+        await self._emit_terminal(task_id, account_id, user_id, mutation)
 
     async def record_work_error(
         self,
@@ -1328,12 +1321,12 @@ class TaskTracker:
     async def settle_work(
         self, task_id: str, work_id: str, *, account_id: str, user_id: str
     ) -> None:
-        await run_to_completion(
+        mutation = await run_to_completion(
             lambda: self._store.settle_work(
                 task_id, work_id, account_id=account_id, user_id=user_id
             )
         )
-        await self._emit_terminal(task_id, account_id, user_id)
+        await self._emit_terminal(task_id, account_id, user_id, mutation)
 
     async def is_cancelling(
         self,
