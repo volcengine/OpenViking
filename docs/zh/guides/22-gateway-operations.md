@@ -115,7 +115,7 @@ config:
 
 - 网关和 Server 一样，按 chart 的 `config.encryption` 设置加密数据。
 - `existingSecret` 指定的 Secret 中有 `management-key` 字段时，修改上游和上下文配置需要这把管理密钥。
-- 模型请求是流式的：Ingress 要关闭响应缓冲，允许至少 32 MiB 的请求体和 600 秒超时（见[反向代理和 HTTPS](#reverse-proxy-and-https)）。
+- 模型请求是流式的：Ingress 要关闭响应缓冲，允许至少 256 MiB 的请求体和 600 秒超时（见[反向代理和 HTTPS](#reverse-proxy-and-https)）。
 
 NGINX annotations、创建 Secret 的命令和从 sidecar 版本升级的说明见 [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-gateway)。
 
@@ -241,7 +241,7 @@ ov.example.com {
 | 设置 | 取值 | 原因 |
 | --- | --- | --- |
 | 响应缓冲 | 关闭 | 流式输出才能实时到达 |
-| 请求体大小 | 至少 32 MiB | 这是网关自身对请求和上传的默认上限；长对话每次都发送完整历史（见[副作用](../gateway/05-long-conversations.md#side-effects)） |
+| 请求体大小 | 至少 256 MiB | 这是网关自身对请求和上传的默认上限；长对话每次都发送完整历史（见[副作用](../gateway/05-long-conversations.md#side-effects)） |
 | 读取超时 | 至少 600 秒 | 网关默认最多等待服务商 600 秒 |
 | `/gateway/uploads` 和 `/gateway/downloads` 的日志 | 不记录查询字符串 | 其中带有一次性令牌 |
 
