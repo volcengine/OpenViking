@@ -53,6 +53,8 @@ Incoming emails and Feishu meeting notes are indexed in OpenViking. When somethi
 | **Persistent Context Across Sessions** | OpenViking archives session history for fresh sessions and runtime switches, and provides long-term memory and resource search. See [session context](docs/ov-session-context.md). |
 | **Multi-Channel & Multi-Instance** | One instance can serve multiple chat channels; separate instances keep isolated workspaces, data directories, and OpenViking configurations. See [multiple instances](docs/installation-reference.md#multiple-agents). |
 
+How OpenViking (the context store) and SuperAgent (the agent IM) split the work: [Storing Context and Talking Are Different Jobs](https://blog.openviking.ai/post/openviking-superagent-positioning/).
+
 ---
 
 ## Quick Start

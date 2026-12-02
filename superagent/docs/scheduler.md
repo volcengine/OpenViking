@@ -3,7 +3,7 @@
 How accepted inputs reach the model. Set per instance with `agents[].scheduler`
 in `config.json` (`OV_SUPERAGENT_SCHEDULER` in the daemon env), read once at start.
 `ov-superagent setup` writes it for a new instance: `workers` on Pi, Codex,
-TraeX or Claude Code, `legacy` on other runtimes. An instance without it runs
+TraeX, Claude Code or Antigravity, `legacy` on other runtimes. An instance without it runs
 `workers` (`legacy` on Ark, which cannot read the inbox), and editing an
 instance in setup keeps what it has; to change it, edit `config.json` and
 restart the instance.
@@ -80,7 +80,8 @@ Connector event → Harness (validate, dedupe, ledger) → inbox_pending
   at run time delivers everything waiting at once and routes new inputs the
   legacy way. A runtime that cannot take input mid-turn (OpenCode,
   `activeInput: queue-next-turn`) gets no notices; its waiting inputs start its
-  next turn.
+  next turn. An `agy` older than 1.5.20 is still sent notices, but each one
+  waits for the current turn to end and runs as a turn of its own.
 - **Slash commands, approvals, meeting notes.** Slash commands and approval
   replies are handled by the Core before the inbox. Daemon notes about a chat
   (`[mail reply sent]`) and undecided-line reminders wait in the inbox like
@@ -238,7 +239,7 @@ pull request, a document), and it takes only what is about that result:
   (deleted with the directory, cleaned up by Claude Code, Codex or TraeX themselves,
   or too large) the round starts a fresh session from the task record, round
   by round. A turn whose CLI says the session it resumed is gone ("No
-  conversation found", "no rollout found") runs again the same way instead of
+  conversation found", "no rollout found", `conversation "<id>" not found`) runs again the same way instead of
   failing the task. A round may take the follow-up slot.
 - **A round that is not the task's never happened.** When the worker hands
   back every request line of a round, nothing of that round is relayed (a
@@ -262,7 +263,10 @@ pull request, a document), and it takes only what is about that result:
     `--dangerously-bypass-hook-trust` (worker runs already bypass approvals and
     the sandbox). Nothing is written to `~/.codex`, `~/.trae` or `~/.claude`.
   Both points are where Pi's own `steer` delivers too; a long tool call still
-  finishes first.
+  finishes first. An Antigravity worker has neither: new inputs reach it when
+  it calls `task_check` itself, or on its next turn (lines from the requester's
+  side start a catch-up turn, see Workers; a `context` line waits for the next
+  turn, if there is one).
 - **Workers hand back what is not theirs.** `task_handback` (worker) returns
   routed lines that ask for something else; a task that fails or is stopped
   hands back the follow-ups no turn ever took. Both reach the router as one
@@ -293,6 +297,7 @@ mode, resuming the task's own session (`worker-executor.mjs`):
 | Codex | `codex exec --json ...`, then `codex exec resume <thread>` | `codex exec ... fork <its thread>` |
 | TraeX | `traex exec --json ...`, then `traex exec resume <thread>` | `traex exec ... fork <its thread>` |
 | Claude Code | `claude --print --output-format stream-json --session-id/--resume <task>` | `--resume <its session> --fork-session --session-id <task>` |
+| Antigravity | `agy --gemini_dir=<its config home> --output-format stream-json -p ...`, then `--conversation <id>` | none: the summary in its brief |
 
 A task that follows another starts from a copy of that task's session when the
 session is still there and at most 4 MB, else from the summary in its brief.
@@ -318,6 +323,14 @@ directory, measured:
   tokens). Codex keys the prompt cache by thread (`prompt_cache_key`), which a
   fork changes, and nothing sets it. Resuming a task's own thread, as each
   later turn and round does, is 99% cached.
+
+Antigravity cannot copy a conversation, so a task that follows one there
+starts from the summary in its brief. Its config home is built for each turn
+as the router's is, with the worker's Core tools in `config/mcp_config.json`
+(as `superagent_worker`: agy keeps tool schemas by server name in its own
+shared directory, and the router's are `personal_agent`'s) and its policy as
+always-on rules in `config/rules/`, split between sections to stay under agy's
+24 KB rule limit.
 
 No process runs between turns, so an idle task holds nothing; Durable,
 OpenCode and Ark have no worker mode, and `task_create` tells the router to
@@ -479,7 +492,10 @@ they are long, and the directory holds the real state. The whole file stays
 where it is, for the new worker to read when it needs more; earlier sessions
 of the task are named too. Until a turn on the new runtime completes, every
 brief carries the handover (a failed first turn, or a restart, does not lose
-it); after that the new session carries on as any other.
+it); after that the new session carries on as any other. An Antigravity
+session's last messages are not read: the handover names its transcript
+(`~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/transcript_full.jsonl`)
+and the new worker starts from the task record.
 
 `/tasks t12` shows a task's runtime, model and effort, and its handovers.
 
@@ -531,8 +547,8 @@ being deleted, and the trash is emptied after. A round that reopens a task
 makes it live again in that step's sense: what was already moved away is gone
 (the round is told so), nothing more is. A directory a task used while
 it was being measured waits for the next sweep. `/tasks` shows how much the
-task directories took at the last sweep. Claude Code, Codex and TraeX keep
-their own session files in their homes; those are not swept.
+task directories took at the last sweep. Claude Code, Codex, TraeX and
+Antigravity keep their own session files in their homes; those are not swept.
 
 ### What the router sees
 

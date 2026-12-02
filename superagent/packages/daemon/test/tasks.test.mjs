@@ -757,6 +757,34 @@ describe('TaskManager', () => {
     assert.equal(seen.at(-1), null, 'only the first turn forks');
   });
 
+  it('resumes the conversation agy named, never the daemon\'s own session id', async (t) => {
+    const { tasks, executor } = setup(t);
+    tasks.create({ rows: [row()], title: 'A', runtime: 'agy' });
+    tasks.report('t1', { state: 'done', draft: 'a' });
+    executor.turns[0].finish({ text: '', nativeSession: 'conv-1' });
+    await settle();
+    assert.deepEqual([tasks.get('t1').native_session, tasks.get('t1').last_session], ['conv-1', 'conv-1']);
+    tasks.route('t1', [row({ content: '再看看' })], 'owner');
+    assert.equal(executor.turns[1].task.native_session, 'conv-1', 'the new round goes on in it');
+    // A turn that named no conversation left nothing to resume.
+    executor.turns[1].finish({ text: 'b' });
+    await settle();
+    assert.deepEqual([tasks.get('t1').native_session, tasks.get('t1').last_session], [null, 'conv-1']);
+  });
+
+  it('starts a task that follows an agy task from its brief: agy cannot fork a conversation', async (t) => {
+    const { tasks, executor } = setup(t);
+    const seen = [];
+    const start = executor.start.bind(executor);
+    executor.start = (args) => { seen.push(args.fork); return start(args); };
+    tasks.create({ rows: [row()], title: 'A', runtime: 'agy' });
+    executor.turns[0].finish({ text: 'a', nativeSession: 'conv-1' });
+    await settle();
+    tasks.create({ rows: [row()], title: 'B', runtime: 'agy', parent: 't1' });
+    assert.deepEqual(seen, [null, null]);
+    assert.match(executor.turns[1].prompt, /This task follows t1 "A" \(done\), earlier work it builds on\./);
+  });
+
   it('keeps one slot for follow-ups: a task that ran, or one that follows another', async (t) => {
     const { tasks, executor } = setup(t, { slots: 1, reservedSlots: 1 });
     tasks.create({ rows: [row()], title: 'A', runtime: 'pi' });

@@ -447,6 +447,9 @@ export function getConfig() {
     // agents[].larkMessageAccess: `bot` keeps every Lark read (history and
     // search) inside the chats the bot has joined, read as the bot.
     larkMessageAccess: enumEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', 'owner', ['owner', 'bot']),
+    // agents[].privacyConsent.capabilities: what the owner switched on at
+    // setup (conversation-policy.mjs ownerAllows); null for an instance set up before the question.
+    privacyConsent: jsonStringArrayEnv('OV_SUPERAGENT_PRIVACY_CONSENT_JSON', null),
     // agents[].larkOwnerOpenId: the owner of a bot-only instance, which has no
     // user login to tell them by (setup keeps who confirmed the app's scan).
     larkOwnerOpenId: openIdEnv('OV_SUPERAGENT_LARK_OWNER_OPEN_ID'),

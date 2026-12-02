@@ -35,7 +35,14 @@ describe('classifyWorkerFailure', () => {
     ]) {
       assert.deepEqual(classifyWorkerFailure(message), { exhausted: true, recoverable: true }, message);
     }
-    for (const message of ['429 Too Many Requests', 'upstream overloaded, retry later', 'exit 1: ECONNRESET', '503 Service Unavailable']) {
+    for (const message of [
+      '429 Too Many Requests',
+      'upstream overloaded, retry later',
+      'exit 1: ECONNRESET',
+      '503 Service Unavailable',
+      'Trae API error (code 3003): llm response empty stream',
+      'Model Request failed. Please try again later. (3003)',
+    ]) {
       assert.deepEqual(classifyWorkerFailure(message), { exhausted: false, recoverable: true }, message);
     }
     for (const message of ['stopped', '', 'pi turn aborted', '401 Unauthorized: invalid api key', 'exit 1: SyntaxError: unexpected token']) {
@@ -65,6 +72,14 @@ describe('WorkerSettings', () => {
     state.router = { runtime: 'codex', model: 'codex', effort: '' };
     assert.equal(settings.modelFor('codex').model, null);
     assert.throws(() => settings.setRuntime('dsh'), /workers do not run on dsh/);
+  });
+
+  it('runs workers on agy, whose model id names its effort', () => {
+    const { settings } = settingsWith({ router: { runtime: 'agy', model: 'gemini-4-hydrogen-low', effort: '' } });
+    settings.setRuntime('agy');
+    assert.equal(settings.preferred(), 'agy');
+    assert.equal(settings.modelFor('agy').model, 'gemini-4-hydrogen-low');
+    assert.deepEqual(settings.efforts('agy'), [], 'no effort apart from the model');
   });
 
   it('sends new work and moving tasks past a runtime whose quota ran out, and back once the pause is over', () => {

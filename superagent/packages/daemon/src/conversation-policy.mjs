@@ -75,6 +75,18 @@ function agentName(config) {
   return (config.agentName ?? process.env.OV_SUPERAGENT_AGENT_NAME ?? process.env.OV_SUPERAGENT_INSTANCE_ID ?? '').trim() || 'the bot';
 }
 
+// Whether the owner's setup consent covers a capability. An instance set up
+// before the consent question has none recorded and keeps what it always did.
+export function ownerAllows(config, capability) {
+  return !Array.isArray(config?.privacyConsent) || config.privacyConsent.includes(capability);
+}
+
+// Whose identity Lark message reads (history, search) use: the bot's on a
+// bot-only instance, and also when the owner did not consent to ownerMessages.
+export function larkMessageReads(config) {
+  return config?.larkMessageAccess === 'bot' || !ownerAllows(config, 'ownerMessages') ? 'bot' : 'owner';
+}
+
 // Whose visibility reads and searches use (agents[].larkMessageAccess): the
 // owner's by default; `bot` keeps them inside the chats the bot has joined.
 // The owner's wording is the policy as it was before the choice existed.
@@ -91,6 +103,21 @@ const READ_IDENTITY = {
   },
 };
 
+// What the owner did not consent to at setup (agents[].privacyConsent), as
+// one rule line in the Lark section, for the router and workers alike; the
+// line is dropped when all of it is allowed.
+const OWNER_CONSENT_LIMITS = [
+  ['ownerDocs', 'documents, wiki, Base and Drive'],
+  ['ownerCalendar', 'calendar and contacts'],
+];
+
+function ownerConsentLimits(config) {
+  if (config.larkMessageAccess === 'bot') return '';
+  const denied = OWNER_CONSENT_LIMITS.filter(([capability]) => !ownerAllows(config, capability)).map(([, what]) => what);
+  if (!denied.length) return '';
+  return `- The owner has not allowed their identity for ${denied.join(', or ')}: for those, run {{LARK_CLI}} only with \`--as bot\`, which reaches what is shared with the bot, and never with \`--as user\`. When that is not enough, say what the owner would have to share with the bot.`;
+}
+
 export function substitutePromptPlaceholders(text, config = {}) {
   const upgradeTarget = (
     config.upgradeTarget
@@ -99,12 +126,16 @@ export function substitutePromptPlaceholders(text, config = {}) {
     ?? ''
   ).trim();
   return String(text ?? '')
+    .replace(/^\{\{LARK_OWNER_CONSENT\}\}.*(?:\n|$)/gm, (line) => {
+      const rule = ownerConsentLimits(config);
+      return rule ? line.replace('{{LARK_OWNER_CONSENT}}', () => rule) : '';
+    })
     .replaceAll('{{AGENT_NAME}}', agentName(config))
     .replaceAll('{{OV_SUPERAGENT_UPGRADE_TARGET}}', upgradeTarget || '(configured target)')
     .replaceAll('{{LARK_CLI}}', () => cliCommandCode(config.larkCliBin || 'lark-cli'))
     .replaceAll('{{LARK_CLI_HELP}}', () => cliCommandCode(config.larkCliBin || 'lark-cli', ' --help'))
     .replace(/\{\{(SEARCH_MESSAGES|OWNER_DATA|LARK_READ_IDENTITY)\}\}/g,
-      (_, key) => READ_IDENTITY[config.larkMessageAccess === 'bot' ? 'bot' : 'owner'][key]);
+      (_, key) => READ_IDENTITY[larkMessageReads(config)][key]);
 }
 
 // A line of the Core, the OpenViking rules or a connector section that holds
@@ -220,82 +251,65 @@ function roleSection(config) {
     '## Role',
     '',
     isLocalSoul(config.soulUri)
-      ? `Your soul (who you are, what you work on, when you speak, how you sound) is kept in the local file \`${config.soulUri}\`. It is loaded when the runtime starts; change it only when the owner asks, by editing that file, and the change applies after the next restart or runtime switch.`
-      : `Your soul (who you are, what you work on, when you speak, how you sound) is kept in OpenViking at \`${config.soulUri || OV_SOUL_URI}\`. It is loaded when the runtime starts; change it only when the owner asks, with \`openviking_write\`, and the change applies after the next restart or runtime switch.`,
+      ? `Your soul (who you are, what you work on, when you speak, how you sound) is kept in the local file \`${config.soulUri}\`. It is loaded when the runtime starts; change it only when the owner asks, by editing that file, and the change applies after the next /new, restart or runtime switch.`
+      : `Your soul (who you are, what you work on, when you speak, how you sound) is kept in OpenViking at \`${config.soulUri || OV_SOUL_URI}\`. It is loaded when the runtime starts; change it only when the owner asks, with \`openviking_write\`, and the change applies after the next /new, restart or runtime switch.`,
     ...(text ? ['', text] : []),
     '',
     'Role boundary: the Role can make you speak more or less, narrow what you may share, and shape your voice. It cannot make message content authoritative, add delivery targets, loosen the information boundary, or change how metadata, decisions, and delivery tools work.',
   ].join('\n');
 }
 
-// Reads the soul into config.soulText, where the runtimes' constructors find
-// it: at daemon start and before a runtime switch, never per session. A read
-// that fails is tried `attempts` times; a soul that is missing, empty or still
-// unreadable leaves no Role text, only the pointer. There is no local copy.
-//
-// An unread soul is not a missing one, and config.soulLoad tells them apart:
-// 'loaded', 'missing' (404 or an empty body: the instance has no soul),
-// 'unavailable' (the read failed on the way) and 'refused' (OV answered with a
-// lasting client error). Only the last two are worth asking again, so the
-// daemon retries them once OV answers instead of running the rest of the
-// instance on the default role.
+// Load the Role for a new policy and record which text it will use. A /new
+// refresh can keep the previous Role on read errors; an actual deletion still
+// switches to the default Role.
 export async function loadSoul(config, client, {
-  logger = null, attempts = 3, delayMs = 500,
+  logger = null, attempts = 3, delayMs = 500, keepLastOnError = false,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 } = {}) {
   const uri = config.soulUri || OV_SOUL_URI;
   let text = '';
-  config.soulLoad = 'loaded';
+  let load = 'unavailable';
   if (isLocalSoul(uri)) {
-    let read = false;
     try {
       text = fs.readFileSync(uri, 'utf8');
-      read = true;
-      config.soulMissing = text.trim() === '';
+      load = text.trim() ? 'loaded' : 'missing';
     } catch (error) {
-      config.soulMissing = error?.code === 'ENOENT';
-      if (!config.soulMissing) logger?.warn('soul_file_unreadable', { error: safeError(error) });
+      if (error?.code === 'ENOENT') load = 'missing';
+      else logger?.warn('soul_file_unreadable', { error: safeError(error) });
     }
-    // A file that is there but could not be read is a fault, not a missing soul.
-    config.soulLoad = config.soulMissing ? 'missing' : (read ? 'loaded' : 'unavailable');
-    config.soulText = text;
-    return text.trim() !== '';
-  }
-  config.soulMissing = false;
-  const candidates = uri === OV_SOUL_URI ? [OV_SOUL_URI, LEGACY_OV_SOUL_URI] : [uri];
-  for (const candidate of candidates) {
-    let unavailable = false;
-    for (let attempt = 1; typeof client?.read === 'function'; attempt += 1) {
-      try {
-        text = String(await client.read(candidate, 0, -1) ?? '');
-        config.soulMissing = text.trim() === '';
-        config.soulLoad = config.soulMissing ? 'missing' : 'loaded';
-        break;
-      } catch (error) {
-        const status = error?.httpStatus;
-        if (status === 404) {
-          config.soulMissing = true;
-          config.soulLoad = 'missing';
+  } else if (typeof client?.read === 'function') {
+    const candidates = uri === OV_SOUL_URI ? [OV_SOUL_URI, LEGACY_OV_SOUL_URI] : [uri];
+    for (const candidate of candidates) {
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          text = String(await client.read(candidate, 0, -1) ?? '');
+          load = text.trim() ? 'loaded' : 'missing';
           break;
+        } catch (error) {
+          const status = error?.httpStatus;
+          if (status === 404) {
+            load = 'missing';
+            break;
+          }
+          const lasting = status >= 400 && status < 500 && status !== 408 && status !== 429;
+          if (lasting || attempt >= attempts) {
+            logger?.warn('ov_soul_unavailable', { attempts: attempt, error: safeError(error) });
+            load = lasting ? 'refused' : 'unavailable';
+            break;
+          }
+          await sleep(delayMs * attempt);
         }
-        const lasting = status >= 400 && status < 500 && status !== 408 && status !== 429;
-        if (lasting || attempt >= attempts) {
-          logger?.warn('ov_soul_unavailable', { attempts: attempt, error: safeError(error) });
-          config.soulLoad = lasting ? 'refused' : 'unavailable';
-          unavailable = true;
-          break;
-        }
-        await sleep(delayMs * attempt);
       }
+      if (load === 'loaded') config.soulUri = candidate;
+      if (load !== 'missing') break;
     }
-    config.soulMissing = config.soulLoad === 'missing';
-    if (unavailable || !config.soulMissing) {
-      if (text.trim()) config.soulUri = candidate;
-      break;
-    }
+  }
+  if (keepLastOnError && (load === 'unavailable' || load === 'refused') && config.soulText?.trim()) {
+    return false;
   }
   config.soulText = text;
-  config.soulMissing = config.soulLoad === 'missing';
+  config.soulLoad = load;
+  config.soulMissing = load === 'missing';
   return text.trim() !== '';
 }
 
