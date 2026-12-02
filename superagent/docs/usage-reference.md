@@ -296,7 +296,7 @@ For a Feishu instance, setup shows what the bot may do with your data and asks y
 | `ownerDocs` read docs/wiki/Base as you | on | the prompt tells the agent to run `lark-cli` for these only `--as bot` |
 | `ownerCalendar` calendar and contacts as you | on | same, for calendar and contacts |
 | `ownerMessages` read chat history as you | off | `search_messages` and history run as the bot (enforced by the daemon, like `larkMessageAccess: bot`) |
-| `linkAutoGrant` give a group read access when posting a doc link | off | the router and workers are told to post the link only and never run `drive`/`wiki +member-add --member-type openchat`; the daemon itself never grants access (it sends as the bot), the grants seen came from the model's own `lark-cli` calls |
+| `linkAutoGrant` give a group read access when posting a doc link | off | stored for runtime enforcement |
 
 Saved as `agents[].privacyConsent = { version, acceptedAt, capabilities }`. An instance without it behaves as before; `status` shows each instance's consent, `start` warns when it is missing or for an older notice, and the next `setup` change of that instance asks first. Change it later under **Other settings → Privacy consent**.
 
