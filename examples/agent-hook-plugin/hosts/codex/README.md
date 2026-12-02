@@ -387,7 +387,7 @@ The `SessionEnd` hook catches up whatever turns the last `Stop` never sent, then
 
 `SessionEnd` does not fire on `SIGTERM`, `SIGHUP`, a closed terminal, `kill -9`, or a crash. When the TUI is attached to a `codex app-server` daemon, it is deferred to thread unload (30 min) or daemon shutdown. Those cases, and Codex older than 0.145 (and any TraeCode CLI build without it), are committed by the server's auto-commit policy.
 
-> **Upgrading from 0.7.x**: `SessionEnd` is a newly registered hook event, and Codex has no trust record for it. Run `/hooks` in Codex after updating and approve it, otherwise it silently never runs and every session waits for the server's auto-commit.
+> **Upgrading from 0.7.x**: the hooks file moved to `hosts/codex/hooks.json`, so after the update Codex has no trust record for any OpenViking hook and asks to review them all. Trust them at the startup prompt or in `/hooks`; until then recall and capture do not run, though the MCP tools still work.
 
 ## Codex hook output schema
 

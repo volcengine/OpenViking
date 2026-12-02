@@ -8,7 +8,7 @@
 
 前置条件：DSH 0.1.7-rc.2 或更新版本。
 
-> **从 DSH 0.1.5 或更早版本升级：** 当前 bundle 需要 DSH 0.1.7-rc.2 或更新版本，请升级 DSH。
+> **从 DSH 0.1.5 或更早版本升级：** 当前 bundle 需要 DSH 0.1.7-rc.2 或更新版本，请升级 DSH。继续使用旧版 DSH 的用户可以保留 `@openviking/dsh-memory-plugin@0`，该版本不再获得修复。
 
 连接托管服务时选择 **OpenViking Managed Service**，然后：
 
