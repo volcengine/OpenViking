@@ -217,7 +217,7 @@ Write a file and automatically refresh related semantics and vectors.
 | uri | str | Yes | - | File URI to write |
 | content | str | Yes | - | New content to write |
 | mode | str | No | `replace` | `replace` overwrites an existing file or creates a missing file; `append` appends to an existing file or creates a missing file; `create` is a compatibility alias for `replace` |
-| wait | bool | No | `false` | Complete the requested summaries and search index updates before returning |
+| wait | bool | No | `false` | Wait for background semantic/vector refresh |
 | use_snapshot | bool | No | `false` | Save the written file as a snapshot under the content lock|
 | defer_processing | bool | No | `false` | Save the file and optional snapshot only, for either value of `wait` |
 | timeout | float | No | None | Deprecated: accepted for compatibility and ignored; configure HTTP timeouts on the client |

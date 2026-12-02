@@ -217,7 +217,7 @@ ov read viking://resources/docs/api.md
 | uri | str | 是 | - | 要写入的文件 URI |
 | content | str | 是 | - | 要写入的新内容 |
 | mode | str | 否 | `replace` | `replace` 覆盖已有文件、缺失时创建；`append` 追加已有文件、缺失时创建；`create` 是 `replace` 的兼容别名 |
-| wait | bool | 否 | `false` | 是否在本次请求中完成摘要和搜索索引更新 |
+| wait | bool | 否 | `false` | 是否等待后台语义/向量刷新完成 |
 | use_snapshot | bool | 否 | `false` | 在内容锁内为写入文件保存快照|
 | defer_processing | bool | 否 | `false` | 只保存正文及所请求的快照，对两种 `wait` 取值均生效 |
 | timeout | float | 否 | None | 已废弃：仅为兼容旧请求保留，传入值会被忽略；HTTP 超时使用客户端配置 |
