@@ -82,3 +82,63 @@ test('managed attachments upload, reach chat and discard cancelled uploads', asy
     await act(() => root.unmount());
   }
 });
+
+// The server appends a request identifier to its message. It is a support handle, not
+// something the person uploading a file can act on, and the error object already carries
+// it for logging — so it must not reach the message shown in the composer.
+//
+// 服务端会在消息末尾拼上请求标识。那是排查句柄，上传者用不到，错误对象本身也已带着它供
+// 日志使用，因此不应出现在输入框展示的消息里。
+test('a failed upload keeps the reason but drops the server request identifier', async () => {
+  const requests = [];
+  const service = {
+    attachmentUpload: {
+      accept: '.txt',
+      upload: (file, signal) =>
+        new Promise((resolve, reject) =>
+          requests.push({ file, signal, resolve, reject }),
+        ),
+    },
+    createSession: async () => ({ id: 'created', title: 'Created' }),
+    loadMessages: async () => [],
+    listSessions: async () => [],
+    removeSession: async () => {},
+    async *stream() {
+      yield { type: 'complete', text: 'answer' };
+    },
+  };
+  let view;
+  function Host() {
+    view = useConversation({ chatOptions: { service } }, () => {});
+    return null;
+  }
+  const root = createRoot(document.createElement('div'));
+  try {
+    await act(() =>
+      root.render(createElement(StrictMode, null, createElement(Host))),
+    );
+    await act(async () => {
+      view.onFilesAdded([
+        new File(['text'], 'notes.txt', { type: 'text/plain' }),
+      ]);
+      await tick();
+    });
+    await act(async () => {
+      requests[0].reject(
+        new Error(
+          'file size 48824426 exceeds the limit: archive files up to 200MB, others up to 10MB. Request ID: 0217954344471ABC',
+        ),
+      );
+      await tick();
+    });
+    const message = view.attachments[0].errorMessage;
+    assert.equal(message.includes('Request ID'), false);
+    assert.equal(message.includes('0217954344471ABC'), false);
+    assert.equal(
+      message,
+      'file size 48824426 exceeds the limit: archive files up to 200MB, others up to 10MB.',
+    );
+  } finally {
+    await act(() => root.unmount());
+  }
+});

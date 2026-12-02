@@ -10,6 +10,7 @@ import pytest
 from volcenginesdkarkruntime import AsyncArk
 
 from openviking.models.vlm.backends.volcengine_vlm import VolcEngineVLM
+from openviking.observability.events import register_event_subscriber, unregister_event_subscriber
 
 
 def _response(text: str):
@@ -144,17 +145,29 @@ async def test_video_media_request_uses_configured_fps(tmp_path, monkeypatch):
     path = tmp_path / "clip.mov"
     path.write_bytes(b"video")
     ark = _ark("video result")
+    ark.responses.create.return_value.usage = None
     vlm = _vlm()
     monkeypatch.setattr(vlm, "get_async_client", lambda: ark)
 
-    result = await vlm.get_media_completion_async(
-        prompt="analyze video",
-        media_path=path,
-        filename=path.name,
-        media_type="video",
-    )
+    events = []
+    register_event_subscriber("media-calls", events.append)
+    try:
+        result = await vlm.get_media_completion_async(
+            prompt="analyze video",
+            media_path=path,
+            filename=path.name,
+            media_type="video",
+        )
+    finally:
+        unregister_event_subscriber("media-calls")
 
     assert result == "video result"
+    (call,) = [event.payload for event in events if event.event_name == "vlm.call"]
+    assert (call["error_code"], call["prompt_tokens"], call["completion_tokens"]) == (
+        "OK",
+        None,
+        None,
+    )
     assert ark.files.create.await_args.kwargs["preprocess_configs"] == {"video": {"fps": 0.5}}
     assert ark.responses.create.await_args.kwargs["input"][0]["content"][0] == {
         "type": "input_video",

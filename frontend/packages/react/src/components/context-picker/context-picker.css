@@ -52,7 +52,7 @@
   flex-shrink: 0;
 }
 .ov-context-picker__selected-entry > span,
-.ov-context-picker__selected-entry > .ov-button {
+.ov-context-picker__selected-entry > .ov-resource-link {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

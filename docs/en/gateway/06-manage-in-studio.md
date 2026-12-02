@@ -84,8 +84,8 @@ Saved changes to an upstream or a context profile apply to every gateway key tha
 
 | What you change | When it applies |
 | --- | --- |
-| Any upstream setting except priority, such as the API key, models or **Enabled** | At once, in ongoing conversations too. For what turning an upstream off does to its conversations, see [Routing](07-upstreams.md#routing). |
-| Upstream priority | Only in conversations that start afterwards. An ongoing conversation stays on its upstream as long as that upstream can still serve it. |
+| Any upstream setting except list order, such as the API key, models or **Enabled** | At once, in ongoing conversations too. For what turning an upstream off does to its conversations, see [Routing](07-upstreams.md#routing). |
+| Upstream list order | Only in conversations that start afterwards. An ongoing conversation stays on its upstream as long as that upstream can still serve it. |
 | Any context profile setting | Only in conversations that start afterwards. |
 | A gateway key | Keys cannot be edited. To change a key's context profile, upstreams, allowed models or user, issue a new key and revoke the old one; see [After issuing](09-gateway-keys.md#after-issuing). |
 

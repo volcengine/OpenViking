@@ -76,6 +76,8 @@ The log holds metadata only, never message content, keys or error messages. Ever
 | `upstream_error_code` | The `code` (else `type`) of the provider's error body, or of an error event inside its stream, when it is a short identifier; never its message |
 | `stream_error`, `client_disconnected` | Why a response body that had started did not end normally (`upstream_timeout`, `upstream_disconnected`, `upstream_event` for an error event the provider sent, `client_disconnected`, a `tool_*` reason or `internal_error`), and `true` when the client went away |
 | `upstream_id`, `credential_id`, `openviking_account` | The upstream that served the request, the gateway key that sent it, and the OpenViking account behind that key |
+| `failover` | Present only when an upstream switch occurred: an ordered array of `{upstream_id, status, reason}` for upstreams left behind. `status` is the HTTP status of that attempt, or `null` without a response; `reason` is `upstream_error`, `upstream_unreachable` or `upstream_disconnected`. A switch during a compaction summary also has `kind: "summary"`; main-request switches omit `kind`. The top-level `upstream_id` names the final upstream. |
+| `upstream_calls` | Separate billing-evidence entries for each model and compaction summary attempt, including failed attempts. A failed attempt records its status and error, without usage. |
 | `session`, `protocol` | The conversation and its protocol; use them to [reset saving](#gateway-keys) |
 | `peer` | The request's [peer](../gateway/03-connect-clients.md#peer), from `X-OpenViking-Actor-Peer` or the key's default |
 | `degradation` | Issue code; see [Issues on degraded requests](../gateway/12-troubleshooting.md#issues-on-degraded-requests) |
@@ -143,13 +145,16 @@ With `snapshot_interval_seconds` above zero, each gateway process writes one JSO
 | PUT | `/gateway/admin/upstreams/{identifier}` | Create or replace an upstream |
 | DELETE | `/gateway/admin/upstreams/{identifier}` | Delete an upstream no key uses |
 | POST | `/gateway/admin/upstreams/{identifier}/test` | Test the upstream connection or a model |
+| POST | `/gateway/admin/upstreams/{identifier}/models` | Fetch model IDs from a saved upstream |
 | POST | `/gateway/admin/upstreams/import-vlm` | Import OpenViking's model settings |
 | GET | `/gateway/admin/policies` | List context profiles |
 | GET | `/gateway/admin/policies/{identifier}` | Read one context profile |
 | PUT | `/gateway/admin/policies/{identifier}` | Create or replace a context profile |
 | DELETE | `/gateway/admin/policies/{identifier}` | Delete a context profile no key uses |
 
-The caller chooses the IDs. `PUT` takes the complete object, and unknown fields fail validation. The meaning, default and range of every field are in the [Configuration reference](../gateway/13-configuration.md#configuration-reference).
+The caller chooses the IDs. `PUT` takes the complete object, and unknown fields fail validation. When an upstream `PUT` omits `priority`, it preserves the stored value, or uses `0` for a new upstream. Sending `priority` explicitly changes it. This lets other edits preserve the [routing order](../gateway/07-upstreams.md#routing) set in Studio. The meaning, default and range of every field are in the [Configuration reference](../gateway/13-configuration.md#configuration-reference).
+
+Upstreams accept `failover: true` to enable [failover](../gateway/07-upstreams.md#failover) from that upstream; the default is `false`. It is also supported in `default_upstreams`. Each hop checks the setting on the upstream being left. Upgrade every gateway instance before sending this field, including `false`, because older instances reject it.
 
 An upstream's `api_key` and `headers` are write-only:
 
@@ -195,11 +200,32 @@ The two tests read the provider's response differently:
 
 A connection test that returns `passed` confirms reachability and the stored credentials. `models_unavailable` and `rate_limited` confirm only that the address is reachable; Studio shows them as **Connected** with a neutral badge. Run a model test to check the key. Coding Plan approval applies only to model tests, so a connection test of an unapproved Coding Plan upstream is still sent. A passed model test confirms that the selected model completed this request. It does not verify other models or authorize Coding Plan use.
 
+### Fetch upstream models {#fetch-upstream-models}
+
+`POST /gateway/admin/upstreams/{identifier}/models` requires write access and an existing upstream; no request body is needed. It uses the saved URL, credentials and headers to send one `GET /v1/models`, joined to the Base URL using the [usual path rules](../gateway/07-upstreams.md#base-url). For Chat Completions and Responses upstreams this appends `/models`; for Anthropic upstreams it appends `/v1/models`. Anthropic requests also add `limit=1000` and default `anthropic-version` to `2023-06-01` if the saved headers do not set it. Saved Base URL query values take precedence. The timeout is the smaller of the configured upstream timeout and 60 seconds. No pagination requests are made. For example, `https://api.openai.com/v1` becomes `https://api.openai.com/v1/models`, and the Anthropic Base URL `https://api.anthropic.com` becomes `https://api.anthropic.com/v1/models?limit=1000`.
+
+The result contains `{ok, reason, url, kind: "models", models, status?, truncated?}`. `models` is a list of string IDs from `data[].id`, deduplicated in response order; entries without a string ID are ignored. `status` is the provider's HTTP status and is omitted when no response arrived. `url` keeps any `{api_key}` placeholder. Fetching does not change the stored upstream; save the selected IDs with `PUT` to apply them. Studio merges selections with the form's existing model names before saving.
+
+| Provider response or restriction | `reason` | `ok` |
+| --- | --- | --- |
+| 2xx with a JSON object containing a `data` list, including an empty list | `passed` | `true` |
+| Exact endpoint (`append_endpoint_path: false`); no request is sent and `url` is the configured generation URL | `exact_endpoint_untestable` | `false` |
+| No stored API key, or client-supplied authentication; no request is sent | `upstream_key_missing` | `false` |
+| 404 or 405; enter model names manually | `models_unavailable` | `false` |
+| 401 or 403 | `upstream_key_rejected` | `false` |
+| 429 | `rate_limited` | `false` |
+| Other 2xx: invalid JSON, no `data` list, or a body larger than 1 MiB | `invalid_response` | `false` |
+| Network error, timeout, redirect, or any other HTTP status | `upstream_unavailable` | `false` |
+
+Failures return an empty `models` list. A valid response with `has_more: true` returns the first page's IDs with `ok: true` and `truncated: true`. A 2xx body larger than 1,048,576 bytes returns `ok: false`, `reason: "invalid_response"`, `models: []` and `truncated: true`; partial JSON is not imported. A missing upstream returns HTTP 404, and read-only callers receive HTTP 403 before any provider request.
+
+Coding Plan approval does not block fetching model IDs, just as it does not block a connection test. Fetching does not approve plan use or verify that a listed model can generate a response. Model-list availability depends on the provider endpoint, including Ark, ModelArk and Coding Plan endpoints. Unlike the connection test, this route returns `ok: false` for `models_unavailable` and `rate_limited` because it could not retrieve a model list.
+
 ### Import VLM settings {#import-vlm-settings}
 
 `POST /gateway/admin/upstreams/import-vlm` turns OpenViking Server's VLM credentials into upstreams in the selected account. It is available only in embedded deployments; a standalone gateway returns 404 `vlm_import_unavailable`.
 
-Each imported upstream gets the fixed ID `vlm-<credential id>`, so importing again does not create duplicates. A repeat import refreshes the fields that come from the server (`base_url`, `api_key`, `headers`, `protocol`, `vendor`, `coding_plan`, `append_endpoint_path`, `key_header`) and keeps every other field as it was edited in the gateway, including `name`, `enabled`, `priority`, `models`, `aliases`, `context_windows` and `allow_coding_plan`. Upstreams whose path has a `coding` or `plan` segment are marked as Coding Plan and listed under `needs_confirmation` until `allow_coding_plan` is set.
+Each imported upstream gets the fixed ID `vlm-<credential id>`, so importing again does not create duplicates. A repeat import refreshes the fields that come from the server (`base_url`, `api_key`, `headers`, `protocol`, `vendor`, `coding_plan`, `append_endpoint_path`, `key_header`) and keeps every other field as it was edited in the gateway, including `name`, `enabled`, `priority`, `models`, `aliases`, `context_windows`, `allow_coding_plan` and `failover`. Upstreams whose path has a `coding` or `plan` segment are marked as Coding Plan and listed under `needs_confirmation` until `allow_coding_plan` is set.
 
 ```json
 {

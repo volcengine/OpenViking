@@ -4,6 +4,7 @@ import { useLocale } from '../../shared/locale-context.js';
 import { resolveLocale } from '../../shared/locale.js';
 import { Modal } from '../../shared/primitives/modal/modal.js';
 import { Button } from '../../shared/primitives/button/button.js';
+import { ResourceLink } from '../../shared/resource-link/resource-link.js';
 import { FolderIcon, DocumentIcon } from '../../icons/index.js';
 import { PickerTree } from './picker-tree.js';
 import type { FileTreeHandle, FileTreeEntryRow } from '../file-tree/types.js';
@@ -41,7 +42,9 @@ function Picker(props: ContextPickerProps) {
   const selection = multiple ? value : value.slice(0, 1);
   const selected = new Set(selection.map((entry) => normalizeUri(entry.uri)));
   const select = (row: FileTreeEntryRow) => {
-    if (blocked || row.disabled || row.selectable === false) return;
+    if (blocked || row.disabled || row.selectable === false) {
+      return;
+    }
     stopReveal();
     onChange?.(
       multiple
@@ -115,13 +118,13 @@ function Picker(props: ContextPickerProps) {
                     <DocumentIcon width={14} height={14} />
                   )}
                   {props.onOpenEntry ? (
-                    <Button
-                      type="text"
+                    <ResourceLink
+                      uri={entry.uri}
                       disabled={blocked}
-                      onClick={() => props.onOpenEntry?.(entry)}
+                      onOpenUri={() => props.onOpenEntry?.(entry)}
                     >
                       {entry.uri}
-                    </Button>
+                    </ResourceLink>
                   ) : (
                     <span title={entry.uri}>{entry.uri}</span>
                   )}

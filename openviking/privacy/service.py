@@ -10,7 +10,7 @@ from dataclasses import replace
 from typing import Any, AsyncIterator, Optional
 
 from openviking.core.namespace import canonical_user_root
-from openviking.privacy.global_policy import UserGlobalPolicyService
+from openviking.privacy.data_policy import UserDataPolicyService
 from openviking.privacy.helpers import (
     canonicalize_values,
     config_root_uri,
@@ -65,12 +65,12 @@ class UserPrivacyConfigService:
 
     def __init__(self, viking_fs: VikingFS):
         self._viking_fs = viking_fs
-        self._global_policies = UserGlobalPolicyService(viking_fs)
+        self._data_policies = UserDataPolicyService(viking_fs)
 
     @property
-    def global_policies(self) -> UserGlobalPolicyService:
-        """Owner-scoped GLOBAL access policy cache with TTL and FIFO eviction."""
-        return self._global_policies
+    def data_policies(self) -> UserDataPolicyService:
+        """Owner-scoped GLOBAL and frozen policies with shared TTL and FIFO eviction."""
+        return self._data_policies
 
     def _credential_revision_uri(self, ctx: RequestContext) -> str:
         return f"{self._user_root(ctx)}/settings/{_CREDENTIAL_REVISION_FILE}"

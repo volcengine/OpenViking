@@ -29,6 +29,7 @@
     "locale/",
     "docs/",
     "cordis.patch.yml",
+    "LICENSE",
     "README.md"
   ],
   "dsh": {

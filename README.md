@@ -423,12 +423,13 @@ For vulnerability reporting and supported versions, see [SECURITY.md](SECURITY.m
 
 Copyright © 2026 Volcano Engine (火山引擎) and the OpenViking contributors.
 
-The OpenViking project uses different licenses for different components:
+The OpenViking project uses different licenses for different components (see [LICENSING.md](./LICENSING.md) for the full directory breakdown):
 
-- **Main Project**: AGPLv3 - see the [LICENSE](./LICENSE) file for details
-- **crates/ov\_cli**: Apache 2.0 - see the [LICENSE](./crates/LICENSE) for details
-- **examples**: Apache 2.0 - see the [LICENSE](./examples/LICENSE) for details. The Hermes plugin in `examples/hermes-plugin` retains its [MIT license](./examples/hermes-plugin/LICENSE).
-- **integrations/frameworks**: the LangChain/LangGraph adapter uses AGPLv3 and the Microsoft Agent Framework adapter uses MIT; see each package's `LICENSE`. Their runnable examples retain Apache 2.0; see each package's `examples/LICENSE`.
+- **Main Project (Server, Frontend, VikingBot)**: AGPLv3 - see [LICENSE](./LICENSE) for details
+- **SDKs (`sdk/python`, `sdk/typescript`, `sdk/go`)**: Apache 2.0 - see [sdk/python/LICENSE](./sdk/python/LICENSE), [sdk/typescript/LICENSE](./sdk/typescript/LICENSE), and [sdk/go/LICENSE](./sdk/go/LICENSE)
+- **CLI (`crates/ov\_cli`, `npm/cli`)**: Apache 2.0 - see [crates/LICENSE](./crates/LICENSE) and [npm/cli/LICENSE](./npm/cli/LICENSE)
+- **Plugins & Examples (`agent-plugins`, `examples`)**: Apache 2.0 - see [agent-plugins/LICENSE](./agent-plugins/LICENSE) and [examples/LICENSE](./examples/LICENSE). The Hermes plugin in `examples/hermes-plugin` retains its [MIT license](./examples/hermes-plugin/LICENSE).
+- **Framework Integrations (`integrations/frameworks`)**: the LangChain/LangGraph adapter uses Apache 2.0 and the Microsoft Agent Framework adapter uses MIT; see each package's `LICENSE`. Their runnable examples use Apache 2.0.
 - **third\_party**: Respective original licenses of third-party projects
 
 Please also note: any wholesale rewriting and subsequent re-open-sourcing of this project is prohibited; any request to translate all or a substantial portion of the project code into another coding language requires prior written authorization from Volcano Engine. For permission requests, please contact the Volcano Engine team — see [Community & Contributing](#community--contributing) for contact channels.

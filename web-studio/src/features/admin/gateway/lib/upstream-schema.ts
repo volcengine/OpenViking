@@ -27,8 +27,8 @@ export const UPSTREAM_DEFAULTS: UpstreamInput = {
   headers: {},
   models: [],
   aliases: {},
-  priority: 0,
   enabled: true,
+  failover: false,
   vendor: 'generic',
   allow_gateway_tools: true,
   replay_reasoning: null,
@@ -193,14 +193,13 @@ export const RESERVED_HEADERS = [
 export const UPSTREAM_KEY_HEADER = 'X-OpenViking-Upstream-Key'
 
 export const UPSTREAM_LIMITS = {
-  priority: { integer: true },
   cache_min_tokens: { min: 0, integer: true, unit: 'tokens' },
   context_window: { min: 1024, integer: true, unit: 'tokens' },
 } satisfies Record<string, NumberRule>
 
 /**
- * Save body for an existing upstream: every field as stored, a blank API key
- * and blank header values, which the gateway reads as "keep what is stored".
+ * Save body for an existing upstream: omit priority to preserve its current
+ * routing position, and leave secrets blank to keep their stored values.
  */
 export function toUpstreamInput(upstream: Upstream): UpstreamInput {
   const input: Record<string, unknown> = {
@@ -211,10 +210,53 @@ export function toUpstreamInput(upstream: Upstream): UpstreamInput {
       (upstream.header_names ?? []).map((name) => [name, '']),
     ),
   }
-  for (const field of ['id', 'revision', 'has_api_key', 'header_names']) {
+  for (const field of [
+    'id',
+    'revision',
+    'has_api_key',
+    'header_names',
+    'priority',
+  ]) {
     delete input[field]
   }
   return input as UpstreamInput
+}
+
+/** The gateway's routing order, including disabled upstreams in their positions. */
+export function routingOrder(list: readonly Upstream[]): Upstream[] {
+  return [...list].sort(
+    (left, right) =>
+      right.priority - left.priority ||
+      (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
+  )
+}
+
+/** Move a row, assign the full list priorities n..1, and return only changed rows. */
+export function reorderPriorities(
+  list: readonly Upstream[],
+  from: number,
+  to: number,
+): Upstream[] {
+  if (from === to || !list[from] || !list[to]) return []
+  const reordered = [...list]
+  const [moved] = reordered.splice(from, 1)
+  reordered.splice(to, 0, moved)
+  return reordered.flatMap((upstream, index) => {
+    const priority = reordered.length - index
+    return upstream.priority === priority ? [] : [{ ...upstream, priority }]
+  })
+}
+
+/** An unrestricted enabled row can accept requests intended for a later peer. */
+export function mayShadow(list: readonly Upstream[], index: number): boolean {
+  const upstream = list[index]
+  return (
+    upstream.enabled &&
+    upstream.models.length === 0 &&
+    list
+      .slice(index + 1)
+      .some((later) => later.enabled && later.protocol === upstream.protocol)
+  )
 }
 
 /** Model names clients can request through this upstream: models plus alias names. */
@@ -405,11 +447,6 @@ export function validateUpstream(
       })
     }
   }
-  collect(
-    errors,
-    'priority',
-    checkNumber(input.priority, UPSTREAM_LIMITS.priority),
-  )
   collect(
     errors,
     'cache_min_tokens',

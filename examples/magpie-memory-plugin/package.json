@@ -46,6 +46,7 @@
     "capture-worker.mjs",
     "shared/",
     "marketplace.json",
+    "LICENSE",
     "README.md",
     "README_CN.md",
     "models/"

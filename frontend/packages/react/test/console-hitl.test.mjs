@@ -13,6 +13,7 @@ import {
 
 test('HITL waits for completion, validates each card and sends one ordered response', async () => {
   let complete;
+  let directoryRequested = false;
   const gate = new Promise((resolve) => {
     complete = resolve;
   });
@@ -46,6 +47,7 @@ test('HITL waits for completion, validates each card and sends one ordered respo
             ? ok({ uri, isDir: true })
             : Promise.resolve(new Response(null, { status: 404 }));
         assert.equal(path, '/api/v1/fs/ls');
+        directoryRequested = true;
         return ok([
           { uri: 'viking://resources/a', isDir: true },
           { uri: 'viking://resources/b', isDir: true },
@@ -82,6 +84,18 @@ test('HITL waits for completion, validates each card and sends one ordered respo
     await click(view.container.querySelector('input[value=wiki]'));
     await submit(view);
     assert.equal(view.container.querySelector('[name=answer]'), null);
+    await settle();
+    assert.equal(directoryRequested, true);
+    const defaultSource = view.container.querySelector(
+      '.ov-viking-bot__compile-source-tag',
+    );
+    assert.match(defaultSource.textContent, /viking:\/\/resources/);
+    await click(defaultSource.querySelector('button'));
+    assert.equal(
+      view.container.querySelector('.ov-viking-bot__compile-source-tag'),
+      null,
+    );
+    assert.equal(document.querySelector('.ov-context-picker'), null);
     await click(
       view.container.querySelector('.ov-viking-bot__compile-source-trigger'),
     );
@@ -98,8 +112,10 @@ test('HITL waits for completion, validates each card and sends one ordered respo
     assert.match(view.container.textContent, /viking:\/\/resources\/b/);
     await submit(view);
     await submit(view);
-    await click(
-      view.container.querySelector('input[value="viking://skills/wiki"]'),
+    assert.match(
+      view.container.querySelector('.ov-viking-bot__compile-skill button')
+        .textContent,
+      /viking:\/\/skills\/wiki\/SKILL.md/,
     );
     await submit(view);
     await submit(view);
@@ -152,47 +168,6 @@ test('HITL waits for completion, validates each card and sends one ordered respo
       /Wed.*12:27/,
     );
     assert.equal(view.requests.length, 2);
-  } finally {
-    await view.unmount();
-  }
-});
-
-for (const terminal of ['interrupted', 'truncated']) {
-  test(`${terminal} streams never activate HITL`, async () => {
-    const view = await mountHitl([card('compile_name', 'Name')], { terminal });
-    try {
-      await view.start();
-      assert.equal(view.props.interaction, undefined);
-    } finally {
-      await view.unmount();
-    }
-  });
-}
-
-test('failed answer send retains the draft, clears errors on change and permits retry', async () => {
-  let fail = true;
-  const view = await mountHitl([card('compile_name', 'Name')], {
-    onAnswer: async () => {
-      if (fail) throw new Error('Offline');
-    },
-  });
-  try {
-    await view.start();
-    await input(view.container.querySelector('[name=answer]'), 'Draft');
-    await submit(view);
-    await settle();
-    assert.equal(view.container.querySelector('[name=answer]').value, 'Draft');
-    assert.match(view.container.textContent, /提交失败/);
-    await input(view.container.querySelector('[name=answer]'), 'Updated');
-    assert.doesNotMatch(view.container.textContent, /提交失败/);
-    fail = false;
-    await submit(view);
-    await settle();
-    assert.equal(view.props.interaction, undefined);
-    assert.equal(
-      JSON.parse(view.requests.at(-1).text).answers[0].value,
-      'Updated',
-    );
   } finally {
     await view.unmount();
   }

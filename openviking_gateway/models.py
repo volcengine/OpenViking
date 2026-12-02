@@ -116,6 +116,7 @@ class Upstream(BaseModel):
     aliases: dict[str, str] = Field(default_factory=dict)
     priority: int = 0
     enabled: bool = True
+    failover: bool = False
     vendor: Literal["generic", "anthropic", "openai", "deepseek", "ark", "byteplus"] = "generic"
     allow_gateway_tools: bool = True
     # Send back the reasoning a client dropped from replies the gateway relayed.

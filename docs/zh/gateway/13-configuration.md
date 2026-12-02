@@ -297,7 +297,8 @@ API 请求省略 `disabled_tools` 时使用空列表，`gateway_tools` 开启时
 
 | Studio 名称 | API 名称 | 默认值 | 可选值 | 含义 |
 | --- | --- | --- | --- | --- |
-| 优先级 | `priority` | `0` | 整数 | 数值越大，新对话越优先使用。 |
+| 列表位置 | `priority` | `0` | 整数 | 数值越大，新对话越优先使用；相同时按上游 ID 升序排列。Studio 中通过移动上游列表中的行设置。 |
+| 失败时改用下一个上游 | `failover` | `false` | `true`、`false` | 在客户端响应开始前遇到符合条件的故障时，允许离开这个上游；每次转移分别检查。触发条件、目标限制和滚动升级要求见[故障转移](07-upstreams.md#failover)。 |
 | 启用 | `enabled` | `true` | | 停用的上游不接收请求。 |
 | 允许 OpenViking 工具 | `allow_gateway_tools` | `true` | | 能否通过这个上游提供 OpenViking 工具。 |
 | 补全推理内容回传 | `replay_reasoning` | `null`（跟随服务商） | `null`、`true`、`false` | 把客户端丢掉的推理内容补回之前的回复。`null` 时 `deepseek`、`ark` 和 `byteplus` 开启，其他服务商关闭；`true` 或 `false` 覆盖服务商默认值。Studio 中开关与服务商默认值一致时保存为 `null`。 |

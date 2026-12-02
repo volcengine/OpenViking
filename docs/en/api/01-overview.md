@@ -503,6 +503,7 @@ This catalog follows the routes actually mounted by the server. Each group headi
 | POST | `/api/v1/pack/import` | Import an `.ovpack` |
 | POST | `/api/v1/pack/backup` | Back up public scopes |
 | POST | `/api/v1/pack/restore` | Restore a backup package |
+| GET | `/api/v1/pack/download/{task_id}` | Download the `.ovpack` from an asynchronous export or backup |
 
 ### [Background Tasks](17-tasks.md), [Runtime Observer](18-observer.md), and [Metrics](09-metrics.md)
 
@@ -602,6 +603,7 @@ When the gateway runs inside the server, use the server's port; when it runs sta
 | GET | `/gateway/admin/upstreams` | List the account's upstreams |
 | PUT / DELETE | `/gateway/admin/upstreams/{identifier}` | Create/replace or delete an upstream |
 | POST | `/gateway/admin/upstreams/{identifier}/test` | Test an upstream connection or model |
+| POST | `/gateway/admin/upstreams/{identifier}/models` | Fetch model IDs using saved upstream settings |
 | POST | `/gateway/admin/upstreams/import-vlm` | Import the server's VLM settings as upstreams (embedded only) |
 | GET | `/gateway/admin/policies` | List the account's context profiles |
 | PUT / DELETE | `/gateway/admin/policies/{identifier}` | Create/replace or delete a context profile |
