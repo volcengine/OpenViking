@@ -1,6 +1,6 @@
 {
   "name": "openviking-pi-extension",
-  "version": "0.4.37",
+  "version": "0.4.38",
   "description": "OpenViking context extension for the pi coding agent",
   "license": "Apache-2.0",
   "private": true,
@@ -8,15 +8,7 @@
   "engines": {
     "node": ">=22.19.0"
   },
-  "scripts": {
-    "typecheck": "tsc --noEmit"
-  },
   "dependencies": {
     "@modelcontextprotocol/client": "2.0.0"
-  },
-  "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.7.0",
-    "@types/node": "^22.0.0",
-    "typescript": "5.9.3"
   }
 }
