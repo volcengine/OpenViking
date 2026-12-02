@@ -98,6 +98,8 @@ import {
   writeFilesystemExpandedUris,
 } from '#/features/workbench/filesystem/lib/utils'
 
+import { useTreeSort } from '#/features/workbench/filesystem/lib/tree-sort'
+
 const routeApi = getRouteApi('/filesystem')
 
 export function FilesystemRoute() {
@@ -125,6 +127,7 @@ function FilesystemWorkbench() {
     [search.file, search.uri],
   )
 
+  const { sort, changeSort } = useTreeSort()
   const [currentUri, setCurrentUri] = useState(initialCurrentUri)
   const [selectedFile, setSelectedFile] = useState<VikingFsEntry | null>(() =>
     search.file && !isDirectoryLevelFile(search.file)
@@ -593,6 +596,8 @@ function FilesystemWorkbench() {
       >
         <aside className="flex min-h-[180px] min-w-0 shrink-0 basis-[36%] flex-col border-b bg-muted/20 lg:min-h-0 lg:w-[var(--filesystem-left-width)] lg:min-w-[var(--filesystem-left-width)] lg:basis-auto lg:border-b-0">
           <ContextExplorerHeader
+            sort={sort}
+            onSortChange={changeSort}
             activeTaskCount={activeTaskCount}
             hasActiveTasks={hasActiveTasks}
             hasTasks={canUseLocalTools && tasks.length > 0}
@@ -607,6 +612,7 @@ function FilesystemWorkbench() {
           />
           <div className="min-h-0 flex-1">
             <ContextTree
+              sort={sort}
               currentUri={currentUri}
               selectedFileUri={
                 selectedFile && !selectedFile.isDir ? selectedFile.uri : null

@@ -8,6 +8,7 @@ import {
   PlusIcon,
   RefreshCcwIcon,
   SearchIcon,
+  ArrowDownUpIcon,
 } from 'lucide-react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
@@ -17,12 +18,19 @@ import { useVikingFsList } from '#/features/workbench/resources/hooks/viking-fm'
 import type { VikingFsEntry } from '#/shared/types/viking-fs'
 import { cn } from '#/shared/lib/utils'
 import { Button } from '#/shared/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '#/shared/ui/dropdown-menu'
 
 import { ROOT_URI } from '#/features/workbench/filesystem/lib/constants'
-import {
-  sortTreeEntries,
-  visibleContextEntries,
-} from '#/features/workbench/filesystem/lib/utils'
+import { visibleContextEntries } from '#/features/workbench/filesystem/lib/utils'
+
+import { TREE_SORT_OPTIONS } from '#/features/workbench/filesystem/lib/tree-sort'
+import type { TreeSort } from '#/features/workbench/filesystem/lib/tree-sort'
 
 const TREE_INDENT_WIDTH = 16
 const TREE_ROW_PADDING = 6
@@ -41,6 +49,8 @@ export function ContextExplorerHeader({
   onOpenProcessingTasks,
   onOpenSearch,
   onRefresh,
+  sort,
+  onSortChange,
 }: {
   activeTaskCount: number
   hasActiveTasks: boolean
@@ -50,6 +60,8 @@ export function ContextExplorerHeader({
   onAddResource?: () => void
   onOpenProcessingTasks: () => void
   onOpenSearch: () => void
+  sort: TreeSort
+  onSortChange: (id: unknown) => void
   onRefresh: () => void
 }) {
   const { t } = useTranslation(['filesystem', 'resources'])
@@ -64,6 +76,37 @@ export function ContextExplorerHeader({
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold">{t('explorer.title')}</div>
         </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                aria-label={t('explorer.sort.title')}
+                title={t('explorer.sort.title')}
+              />
+            }
+          >
+            <ArrowDownUpIcon className="size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-auto">
+            <DropdownMenuRadioGroup
+              value={sort.id}
+              onValueChange={onSortChange}
+            >
+              {TREE_SORT_OPTIONS.map((option) => (
+                <DropdownMenuRadioItem
+                  key={option.id}
+                  value={option.id}
+                  closeOnClick
+                >
+                  {t(`explorer.sort.${option.id}`)}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
         {showProcessingTasks ? (
           <Button
             type="button"
@@ -152,6 +195,7 @@ export function ContextTree({
   onSelectFile,
   selectedFileUri,
   rootUri = ROOT_URI,
+  sort = TREE_SORT_OPTIONS[0],
 }: {
   currentUri: string
   expandedKeys: Set<string>
@@ -160,29 +204,27 @@ export function ContextTree({
   onSelectFile: (entry: VikingFsEntry) => void
   selectedFileUri?: string | null
   rootUri?: string
+  sort?: TreeSort
 }) {
   const { t } = useTranslation('filesystem')
   const rootQuery = useVikingFsList(rootUri, {
     output: 'agent',
     showAllHidden: true,
     nodeLimit: 200,
-    sortBy: 'name',
-    sortOrder: 'asc',
+    sortBy: rootUri === ROOT_URI ? 'name' : sort.sortBy,
+    sortOrder: rootUri === ROOT_URI ? 'asc' : sort.sortOrder,
   })
-  const namespaces = useMemo(
-    () =>
-      [...visibleContextEntries(rootQuery.data?.entries ?? [])].sort(
-        (left, right) => {
-          const leftOrder =
-            NAMESPACE_ORDER[left.name.toLowerCase()] ?? Number.POSITIVE_INFINITY
-          const rightOrder =
-            NAMESPACE_ORDER[right.name.toLowerCase()] ??
-            Number.POSITIVE_INFINITY
-          return leftOrder - rightOrder || left.name.localeCompare(right.name)
-        },
-      ),
-    [rootQuery.data?.entries],
-  )
+  const namespaces = useMemo(() => {
+    const entries = visibleContextEntries(rootQuery.data?.entries ?? [])
+    if (rootUri !== ROOT_URI) return entries
+    return entries.sort((left, right) => {
+      const leftOrder =
+        NAMESPACE_ORDER[left.name.toLowerCase()] ?? Number.POSITIVE_INFINITY
+      const rightOrder =
+        NAMESPACE_ORDER[right.name.toLowerCase()] ?? Number.POSITIVE_INFINITY
+      return leftOrder - rightOrder || left.name.localeCompare(right.name)
+    })
+  }, [rootQuery.data?.entries, rootUri])
 
   return (
     <div className="h-full overflow-auto px-2 py-2 font-mono">
@@ -212,6 +254,7 @@ export function ContextTree({
             return (
               <ContextTreeNode
                 key={entry.uri}
+                sort={sort}
                 currentUri={currentUri}
                 entry={{
                   ...entry,
@@ -261,6 +304,7 @@ export function ContextTreeNode({
   entry,
   expandedKeys,
   level,
+  sort,
   onExpandedKeysChange,
   onSelectDirectory,
   onSelectFile,
@@ -270,6 +314,7 @@ export function ContextTreeNode({
   entry: VikingFsEntry
   expandedKeys: Set<string>
   level: number
+  sort: TreeSort
   onExpandedKeysChange: (next: Set<string>) => void
   onSelectDirectory: (entry: VikingFsEntry) => void
   onSelectFile: (entry: VikingFsEntry) => void
@@ -295,11 +340,13 @@ export function ContextTreeNode({
       output: 'agent',
       showAllHidden: true,
       nodeLimit: 200,
+      sortBy: sort.sortBy,
+      sortOrder: sort.sortOrder,
     },
     shouldLoadChildren,
   )
   const children = useMemo(
-    () => sortTreeEntries(visibleContextEntries(listQuery.data?.entries ?? [])),
+    () => visibleContextEntries(listQuery.data?.entries ?? []),
     [listQuery.data?.entries],
   )
 
@@ -429,6 +476,7 @@ export function ContextTreeNode({
             {children.map((child) => (
               <ContextTreeNode
                 key={child.uri}
+                sort={sort}
                 currentUri={currentUri}
                 entry={child}
                 expandedKeys={expandedKeys}

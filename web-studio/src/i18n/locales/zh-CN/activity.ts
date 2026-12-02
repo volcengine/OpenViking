@@ -195,6 +195,13 @@ const activity = {
       submitted: '资源添加任务已提交',
     },
     explorer: {
+      sort: {
+        title: '文件树排序',
+        mtimeDesc: '最近修改优先',
+        mtimeAsc: '最早修改优先',
+        nameAsc: '名称升序',
+        nameDesc: '名称降序',
+      },
       title: '文件系统',
       addResource: '添加资源',
       abstractLevel: 'L0',

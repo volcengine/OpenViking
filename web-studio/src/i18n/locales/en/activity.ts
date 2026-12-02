@@ -205,6 +205,13 @@ const activity = {
       submitted: 'Resource add task submitted',
     },
     explorer: {
+      sort: {
+        title: 'Sort tree',
+        mtimeDesc: 'Newest first',
+        mtimeAsc: 'Oldest first',
+        nameAsc: 'Name (A–Z)',
+        nameDesc: 'Name (Z–A)',
+      },
       title: 'Filesystem',
       addResource: 'Add resource',
       abstractLevel: 'L0',
