@@ -16,7 +16,7 @@
 |---|---|---|
 | 1 | 连上了 + 能为他和团队做什么 + 以后会自动发生什么 + 协作约定原文和他在团队目录里的文件夹名 | 确认约定，或说要改哪里 |
 | 2 | 写入约定；给出「带入哪些已有工作」的范围（已经预先查好） | 选范围 |
-| 3 | 同时导入会话和记忆、存个人资料、按约定同步团队目录；量小就在这里读回，量大转到后台 | 信任 hooks（需要的宿主）→ 重启 → 回来接着做：回到这段对话发「已重启」，或在新会话里发续接消息（按附录 A） |
+| 3 | 同时导入会话和记忆、存个人资料、按约定同步团队目录；量小就在这里读回，量大转到后台 | 信任 hooks（需要的宿主）→ 重启 → 开一个新会话，发续接消息 |
 | 重启之后 | 读回带入的工作和团队内容，给出继续工作的方向 | 选方向 |
 
 不要在这之外另加确认轮次。宿主自己的命令批准（例如 Codex 联网命令的审批）不算决定，照常请他批准。
@@ -54,7 +54,7 @@
   - 宿主有会等用户回答的选项工具时（见[附录 A](#附录-a各宿主说明)「选项工具」），用它问：一个问题，两到三个短选项，推荐的放第一个、标「（推荐）」，补充说明放进选项描述。工具自带自由输入，不要再加「其他」。问题文字要能单独看懂，把做决定要用的要点写进去。
   - Codex 和没有这类工具的宿主：把问题和编号选项写在这一轮最后一条回复的末尾（例如「回复 1 或 2：…」）。这是 Codex Default 模式「不要把多选题写成文字」的例外。
   - 正文最后一句用两种界面都通用的话收尾，例如「选一个，或者直接回复你的选择」。不要写「点下方卡片」。
-- **每条消息都以一个让他往下走的动作结束**：一个问题，或者他要做的操作（信任 hooks、重启、发「已重启」）。
+- **每条消息都以一个让他往下走的动作结束**：一个问题，或者他要做的操作（信任 hooks、重启、在新会话里发续接消息）。
 - 不提本指南的步骤编号，不提当前宿主用不上的步骤。
 
 ## 基本规则
@@ -193,6 +193,8 @@
    ```
 
    按 `sessions[].cwd` 把会话归到项目，同一个仓库里的子目录算一个项目。`state` 为 `imported` 或 `live` 的已经在 OpenViking 里，不用再传。没有 `cwd` 的会话、当前这段对话（会因「仍在活动」被跳过）不算项目。主目录、下载目录这类不是项目的 `cwd` 不列。当前宿主不是 Claude Code 或 Codex 时，先按[其他宿主：把会话转成 JSONL](https://docs.openviking.net/agents/zh/onboarding-other-hosts.md)转换，再用 `--input` 试运行；那一页说的「3b 请用户确认」和「3c 读回」，在本指南里对应 3a 的范围问题和 3c。
+
+   看一眼每个会话的 `firstPrompt`、`lastPrompt`：已知格式的密钥已经替换成 `[REDACTED]`，但明文密码、账号这类脚本认不出的内容会原样上传，提取出的记忆里也会留着。看到这类内容时，把那段会话从推荐范围里去掉，在范围问题里用一句话说明（不复述内容）。
 2. 在每个项目目录里找最近 14 天改过的文档，只列出、不上传，按约定原文分两类，粗分即可：
    - **团队目录和个人空间各一份**：方案、报告、结论、调研、交付物；
    - **只放个人空间**：过程文档（会议记录、讨论稿、分析过程、中间版本）、草稿、笔记、参考资料，以及看不出该放哪的。
@@ -297,11 +299,11 @@ node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a")
   ```
 
   从最相关的两三条记忆里整理四件事：这项工作要做成什么、上次做到哪、定过的一个判断和理由、还没解决的事。找不到的项不写。记忆还在整理时，可以读归档原文 `viking://user/<user_id>/sessions/<会话 id>/history/archive_001/messages.jsonl`，并说明这是原对话。
-  - 有读回、且团队同步没有跳过时，给每个项目写一份进展摘要，团队目录和个人空间各放一份（首行「<项目名> 进展，更新于 <日期>」，内容是那四件事）：
+  - 有读回、且团队同步没有跳过时，给每个项目写一份进展摘要，团队目录和个人空间各放一份（首行「<项目名> 进展，更新于 <日期>」，内容是那四件事）。不加 `--wait`：命令返回时内容已经存好，可以马上用 `ov read` 读回确认；索引在后台建，后台还在处理压缩包时，`--wait` 要排在它后面等，可能超时。
 
     ```bash
-    ov write "viking://resources/<我的文件夹>/<项目名>/notes/progress.md" --from-file "${TMPDIR:-/tmp}/ov-progress.md" --wait
-    ov write "viking://user/<user_id>/resources/<项目名>/notes/progress.md" --from-file "${TMPDIR:-/tmp}/ov-progress.md" --wait
+    ov write "viking://resources/<我的文件夹>/<项目名>/notes/progress.md" --from-file "${TMPDIR:-/tmp}/ov-progress.md"
+    ov write "viking://user/<user_id>/resources/<项目名>/notes/progress.md" --from-file "${TMPDIR:-/tmp}/ov-progress.md"
     ```
 
 - **放到后台的**：不读回，读回和进展摘要放到[重启之后](#重启之后)。
@@ -309,7 +311,7 @@ node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a")
   - 当前宿主已经生效、本次也没有新装插件时，跳过重启，直接进入[重启之后](#重启之后)。本次新装了插件时，即使 hooks 已经起作用也要重启：OpenViking 的工具要重启后才会加载。
   - 查[附录 A](#附录-a各宿主说明)当前宿主的「信任 hooks」「重启」「重启后」三列，以及安装器输出里其他工具的 `下一步：`。写这条消息前，重新读一遍这一节和附录 A 当前宿主那一行，照着写。
   - Codex：只读查看 `~/.codex/config.toml`，以 `[hooks.state."openviking-memory@openviking:` 开头的小节里有 `trusted_hash`，说明 hooks 已信任。不要修改这个文件。
-  - 准备续接消息：开新会话的宿主靠它接上，回到原对话的宿主拿它备用。网址用你实际打开成功的那个，尖括号换成实际结果：
+  - 准备续接消息，他重启后在新会话里发它接上。网址用你实际打开成功的那个，尖括号换成实际结果：
 
 ```text
 已重启。从 https://docs.openviking.net/agents/zh/onboarding-team.md 的「重启之后」继续 OpenViking 团队版接入。协作约定：<已写入 / 未写>，团队文件夹：<文件夹名>；导入：<例如「3 个项目，当场完成」「3 个项目，后台进行，日志在 <日志的完整路径>」「未导入」>；接下来想做：<他说过的目标，没说就写「未说」>。
@@ -322,9 +324,9 @@ node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a")
    - 放到后台：一句「已经开始在后台导入 <N> 个项目的讨论和 <M> 份文档，你重启回来时我再告诉你结果，重启不会打断它」。
    - 一句价值（V2 + V3）：「以后在任何接入的 Agent 里问『<工作> 做到哪了』，都能从这里接上。」
 2. **最后一步**，按顺序写成要他做的操作：
-   1. 需要信任 hooks 的宿主（Codex、TraeCode CLI 2.0）且还没信任时：先信任 OpenViking 的全部 hooks（做法见附录 A），一句好处：信任之后每次提问才会自动带上背景、对话才会自动积累。Codex 上再说一句：信任之后，这段接入对话也会存进他自己的 OpenViking 空间，其中包括安装命令里的 API key；介意的话，之后在工作台换一个新 key。
+   1. 需要信任 hooks 的宿主（Codex、TraeCode CLI 2.0）且还没信任时：先信任 OpenViking 的全部 hooks（做法见附录 A），一句好处：信任之后每次提问才会自动带上背景、对话才会自动积累。
    2. 当前宿主怎么重启。
-   3. 回来后怎么接着做，按附录 A「重启后」一列：回到原对话的宿主，回到**这段对话**发一句「已重启」，续接消息给他作备用（回到的不是这段对话时，在新会话里发它）；开新会话的宿主，开一个新会话，把续接消息发给它，不要回到这段对话。
+   3. 回来后怎么接着做：开一个新会话，把续接消息发给它。不要回到这段对话（例如 `claude --continue`、`codex resume`），也不要再在这段对话里发消息，原因用一句话说：这段对话里有安装命令中的 API key，插件生效后会把它存进他的空间。
    4. 安装器还装进了其他 Agent 时，加一行点出名字：各自重启后生效，具体看安装器输出里的「下一步」。
 
 说完就停下，等用户操作。
@@ -364,7 +366,7 @@ node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a")
 | 宿主 | `--harness` | 信任 hooks | 重启 | 重启后 | 在哪里能看到 | 历史导入 | 用户级规则文件 |
 |---|---|---|---|---|---|---|---|
 | Claude Code | `claude` | 不需要 | 退出后重新运行 `claude`；不要用 `/reload-plugins` | 开新会话，发续接消息。不要用 `claude --continue` / `--resume` 回到这段对话 | 用到 OpenViking 的回答下方有来源卡片（Claude Code 2.1.286 及以上）；`/openviking-memory:ov` 查看状态 | 支持 | `~/.claude/CLAUDE.md` |
-| Codex | `codex` | 桌面版：设置 → Hooks（或输入框下方的 hooks 图标），在 OpenViking 那一项（OpenViking Context，旧版本叫 OpenViking Memory）点 **Trust all**，立即生效、不用重启；CLI：会话里输入 `/hooks`。信任记录在 `~/.codex/config.toml` 的 `[hooks.state]`，只读不改 | CLI：退出后运行 `codex resume --last`；桌面版：退出后重新打开，回到这段对话 | 回到原对话，发「已重启」 | 回答后有一行 OV-Usage，例如 `OpenViking · 3 sources · 1 past event · 2 team docs · 1 read` | 支持 | `~/.codex/AGENTS.md`；同目录有 `AGENTS.override.md` 时 Codex 读的是它 |
+| Codex | `codex` | 桌面版：设置 → Hooks（或输入框下方的 hooks 图标），在 OpenViking 那一项（OpenViking Context，旧版本叫 OpenViking Memory）点 **Trust all**，立即生效、不用重启；CLI：重启时出现「Hooks need review」就选 **Trust all and continue**，或者在会话里输入 `/hooks`。信任记录在 `~/.codex/config.toml` 的 `[hooks.state]`，只读不改 | CLI：退出后重新运行 `codex`；桌面版：退出后重新打开 | 开新会话（桌面版点「新建对话」），发续接消息。不要用 `codex resume` 回到这段对话 | 回答后有一行 OV-Usage，例如 `OpenViking · 3 sources · 1 past event · 2 team docs · 1 read` | 支持 | `~/.codex/AGENTS.md`；同目录有 `AGENTS.override.md` 时 Codex 读的是它 |
 | TraeCode CLI 2.0 | `trae-cli` | 会话里输入 `/hooks`，信任 OpenViking 的全部 hooks；重启后仍出现「Hooks need review」时选 **Trust all and continue** | 退出，重新运行 `trae-cli`（或 `traecli`） | 开新会话 | 回答后有一行 OV-Usage，与 Codex 相同 | 转成 JSONL；会话在 `~/.trae/cli/sessions/`，和 Codex 相同的 rollout 格式 | 未确认 |
 | Cursor | `cursor` | 不需要 | 完全退出 Cursor 后重新打开 | 开新会话（**+**） | 设置 → Hooks 里的 OpenViking hook；设置 → Tools & MCPs 里 `openviking` 显示已连接 | 转成 JSONL；会话位置未确认 | Cursor 设置里的 User Rules，请用户粘贴 |
 | TRAE / TRAE CN | `trae` / `trae-cn` | 不需要 | 完全退出应用后重新打开 | 开新会话 | MCP 设置里 `openviking` 显示已连接 | 转成 JSONL；会话位置未确认 | 应用设置里的个人规则，请用户粘贴 |
@@ -374,7 +376,7 @@ node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a")
 | pi | `pi` | 不需要 | 重启 pi | 开新会话 | 底栏显示 `OV ✓`；`/viking` 查看状态 | 转成 JSONL；会话在 `~/.pi/agent/sessions/*/*.jsonl` | `~/.pi/agent/AGENTS.md` |
 | DeepSeek Harness | `dsh` | 不需要 | 用安装器输出中 `DeepSeek Harness profile：` 那一行的 profile 新开会话：`dsh --profile <profile>` | 开新会话 | 会话顶部显示「上下文注入 · openviking-memory」 | 转成 JSONL；会话在 `~/.dsh/sessions/` | 未确认 |
 
-- **为什么有的回原对话、有的开新会话。** 插件生效后，会把当前对话从头补存进他自己的空间，包括安装命令里的 API key。导入脚本会替换已知格式的密钥；插件自动保存不做这种替换，服务端的隐私脱敏默认关闭，记忆提取也不保证去掉密钥。Claude Code 的插件重启后才加载，开新会话就不会存这段对话，所以用续接消息接上。Codex 信任 hooks 后就开始保存当前对话，回不回原对话都一样，所以回原对话，并按 3c 告诉他 key 的事。
+- **为什么重启后都开新会话。** 插件生效后，在哪段对话里继续，就会把那段对话从头补存进他自己的空间。接入对话里有安装命令中的 API key：导入脚本会替换已知格式的密钥，插件自动保存不做这种替换，服务端的隐私脱敏默认关闭，记忆提取还会把原话写进事件记忆。所以重启后开新会话，用续接消息接上，接入对话就不会被存。Codex 的 hooks 信任后立即生效，所以信任之后也不要再回到这段对话发消息。
 - **Codex 的审批。** Codex 运行需要联网的命令前会请求批准，包括 `ov ls`、`ov find`、`ov read`、`ov add-resource`、`ov write`、导入脚本和启动后台导入的那条命令。运行带 key 的安装命令时选 **Yes, proceed**，不要选「以后以这个前缀开头的命令不再询问」，那条规则会把 key 存下来。OpenViking 的 `search` 工具第一次运行时选 **Always allow**。Hooks 信任和命令批准是两件事。
 - **选项工具。**
   - Claude Code：`AskUserQuestion`。
