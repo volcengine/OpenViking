@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from functools import partial
 from itertools import zip_longest
 from typing import Any, Dict, Iterable, Iterator, List, Optional
-from weakref import WeakValueDictionary
+from weakref import WeakSet
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
@@ -63,17 +63,56 @@ AUTO_ID_KEY = SpecialFields.AUTO_ID.value
 _RECOVERY_BATCH_SIZE = 1024
 
 
-class _AccountMutations:
-    def __init__(self):
-        self.active = 0
-        self.generation = 0
+def _indexed_path_prefix(path: Any) -> str:
+    if not isinstance(path, str) or not path or "\0" in path:
+        return ""
+    # The path index ignores empty segments and an optional leading slash.
+    if path.startswith("/") and "//" not in path:
+        return path if path.endswith("/") else path + "/"
+    segments = "/".join(filter(None, path.split("/")))
+    return f"/{segments}/" if segments else "/"
+
+
+def _required_uri_prefixes(predicate: Any) -> tuple[str, ...]:
+    """A conservative bound on the member URIs selected by a filter."""
+    if not isinstance(predicate, dict) or predicate.get("ignore_empty_condition"):
+        return ()
+    clauses = predicate.get("conds")
+    if not isinstance(clauses, list) or not clauses:
+        return ()
+    op = predicate.get("op")
+    if op == "and":
+        for clause in reversed(clauses):
+            if prefixes := _required_uri_prefixes(clause):
+                return prefixes
+    elif op == "or":
+        branches = [_required_uri_prefixes(clause) for clause in clauses]
+        if all(branches):
+            return tuple(prefix for branch in branches for prefix in branch)
+    elif op == "must" and predicate.get("field") == "uri" and predicate.get("para") == "-d=-1":
+        prefixes = tuple(map(_indexed_path_prefix, clauses))
+        if all(prefixes) and "/" not in prefixes:
+            return prefixes
+    return ()
+
+
+class _ItemRead:
+    def __init__(self, account_id: str, prefixes: tuple[str, ...]):
+        self.account_id = account_id
+        self.prefixes = prefixes
+        self.stale = False
+
+    def overlaps(self, writes: dict[str, set[str]]) -> bool:
+        return "" in writes or any(
+            not self.prefixes or not uri or uri.startswith(self.prefixes)
+            for uri in writes.get(self.account_id, ())
+        )
 
 
 class _MutationMarker:
     def __init__(self):
         self.changed = False
         self.labels: set[str] | None = None
-        self.accounts: tuple[_AccountMutations, ...] = ()
 
     def mark_changed(self) -> None:
         self.changed = True
@@ -95,9 +134,10 @@ class _IndexMutationBarrier:
         self._publisher = False
         self._waiting_publishers = 0
         self._generation = 0
+        self._publication_generation = 0
         self._writing_labels: set[str] = set()
-        self._accounts: WeakValueDictionary[str, _AccountMutations] = WeakValueDictionary()
-        self._all_accounts = _AccountMutations()
+        self._item_writes: dict[_MutationMarker, dict[str, set[str]]] = {}
+        self._item_reads: WeakSet[_ItemRead] = WeakSet()
 
     @contextmanager
     def mutation(self) -> Iterator[_MutationMarker]:
@@ -116,14 +156,11 @@ class _IndexMutationBarrier:
             with self._condition:
                 if marker.changed:
                     self._generation += 1
-                for account in marker.accounts:
-                    if marker.changed:
-                        account.generation += 1
-                    account.active -= 1
+                writes = self._item_writes.pop(marker, None)
                 if marker.labels:
                     self._writing_labels.difference_update(marker.labels)
                 self._active_mutations -= 1
-                if marker.labels or marker.accounts or self._active_mutations == 0:
+                if marker.labels or writes or self._active_mutations == 0:
                     self._condition.notify_all()
 
     def reserve_labels(self, marker: _MutationMarker, labels: Iterable[str]) -> None:
@@ -136,33 +173,26 @@ class _IndexMutationBarrier:
             marker.labels = keys
 
     def before_member_write(self, marker: _MutationMarker, changes: list[DeltaRecord]) -> None:
-        """Register both previous and new owners before any member bytes can change."""
-        account_ids: set[str] = set()
+        """Register both old and new member paths before publishing a write."""
+        writes: dict[str, set[str]] = {}
         for change in changes:
             for fields in (change.old_fields, change.fields):
                 if fields:
                     try:
-                        account_id = json.loads(fields)["account_id"]
-                    except (ValueError, KeyError, TypeError):
-                        account_ids.add("")
-                    else:
-                        account_ids.add(account_id if isinstance(account_id, str) else "")
+                        row = json.loads(fields)
+                        account_id = row.get("account_id")
+                        path = row.get("uri")
+                    except (ValueError, AttributeError, TypeError):
+                        account_id = path = None
+                    account_id = account_id if isinstance(account_id, str) else ""
+                    writes.setdefault(account_id, set()).add(_indexed_path_prefix(path))
+        if not writes:
+            return
         with self._condition:
-            marker.accounts = (
-                (self._all_accounts,)
-                if "" in account_ids
-                else tuple(self._account(account_id) for account_id in account_ids)
-            )
-            for account in marker.accounts:
-                account.active += 1
-
-    def _account(self, account_id: str) -> _AccountMutations:
-        # Only in-flight mutations and readers need to retain account history.
-        account = self._accounts.get(account_id)
-        if account is None:
-            account = _AccountMutations()
-            self._accounts[account_id] = account
-        return account
+            self._item_writes[marker] = writes
+            for read in self._item_reads:
+                if read.overlaps(writes):
+                    read.stale = True
 
     @contextmanager
     def exclusive_mutation(self) -> Iterator[None]:
@@ -172,7 +202,7 @@ class _IndexMutationBarrier:
             finally:
                 with self._condition:
                     self._generation += 1
-                    self._all_accounts.generation += 1
+                    self._publication_generation += 1
 
     def snapshot_generation(self) -> int:
         """Return a boundary ordered after any exclusive collection mutation."""
@@ -193,27 +223,31 @@ class _IndexMutationBarrier:
             )
 
     def item_snapshot(
-        self, scope: str, *, wait_for_writes: bool = False
-    ) -> tuple[int, _AccountMutations, int]:
+        self, scope: str, prefixes: tuple[str, ...], *, wait_for_writes: bool = False
+    ) -> tuple[int, _ItemRead]:
+        read = _ItemRead(scope, prefixes)
+
+        def overlaps_active_write() -> bool:
+            return any(read.overlaps(writes) for writes in self._item_writes.values())
+
         with self._condition:
-            account = self._account(scope)
             while (
                 self._publisher
                 or self._waiting_publishers
-                or (wait_for_writes and (self._all_accounts.active or account.active))
+                or (wait_for_writes and overlaps_active_write())
             ):
                 self._condition.wait()
-            return self._all_accounts.generation, account, account.generation
+            read.stale = not wait_for_writes and overlaps_active_write()
+            self._item_reads.add(read)
+            return self._publication_generation, read
 
-    def is_item_snapshot_current(self, snapshot: tuple[int, _AccountMutations, int]) -> bool:
-        collection_generation, account, account_generation = snapshot
+    def is_item_snapshot_current(self, snapshot: tuple[int, _ItemRead]) -> bool:
+        generation, read = snapshot
         with self._condition:
             return (
                 not self._publisher
-                and self._all_accounts.active == 0
-                and self._all_accounts.generation == collection_generation
-                and account.active == 0
-                and account.generation == account_generation
+                and self._publication_generation == generation
+                and not read.stale
             )
 
     @contextmanager
@@ -228,7 +262,7 @@ class _IndexMutationBarrier:
             finally:
                 if current:
                     with self._condition:
-                        self._all_accounts.generation += 1
+                        self._publication_generation += 1
 
     @contextmanager
     def _exclusive(self) -> Iterator[None]:
@@ -391,13 +425,6 @@ class LocalCollection(ICollection):
 
                 return CatalogEngine().execute(request)
             return self._open_catalog().execute(request)
-
-    @staticmethod
-    def _catalog_scope(filters: Optional[Dict[str, Any]]) -> Optional[str]:
-        if not filters:
-            return None
-        scopes = required_account_ids(filters.get("filter", filters))
-        return scopes.pop() if len(scopes) == 1 else None
 
     def update(self, fields: Optional[Dict[str, Any]] = None, description: Optional[str] = None):
         meta_data: Dict[str, Any] = {}
@@ -804,12 +831,20 @@ class LocalCollection(ICollection):
         if keywords_query is not None and not filter_only:
             # Keep the same keyword capability boundary as ordinary search.
             return self.search_by_keywords(index_name, query=keywords_query, filters=filters)
-        scope = self._catalog_scope(filters)
-        if scope is None:
+        filters = filters or {}
+        predicate = filters.get("filter", filters)
+        scopes = required_account_ids(predicate)
+        if len(scopes) != 1:
             raise ValueError("Item grouping requires a mandatory account scope")
+        scope = scopes.pop()
+        prefixes = (
+            _required_uri_prefixes(predicate)
+            if "sorter" not in filters or predicate is not filters
+            else ()
+        )
         request = {
             "scope": scope,
-            "filter": filters or {},
+            "filter": filters,
             "aggregation": aggregation,
             "max_groups": max_groups,
             "candidate_table": StoreManager.CandsTable,
@@ -821,7 +856,7 @@ class LocalCollection(ICollection):
             catalog = self._open_catalog()
         barrier = self._index_mutation_barrier
         for _ in range(3):
-            snapshot = barrier.item_snapshot(scope, wait_for_writes=filter_only)
+            snapshot = barrier.item_snapshot(scope, prefixes, wait_for_writes=filter_only)
             index = self.indexes.get(index_name)
             if index is None:
                 return {"groups": []}

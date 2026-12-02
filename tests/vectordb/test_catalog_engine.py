@@ -1,7 +1,12 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import pytest
+
+from openviking.storage.collection_schemas import CollectionSchemas
+from openviking.storage.expr import And, Eq, Or, PathScope
 from openviking.storage.vectordb.engine import CatalogEngine
+from openviking.storage.vectordb_adapters.local_adapter import LocalCollectionAdapter
 
 
 def test_native_catalog_subtree_lifecycle_after_reopen(tmp_path):
@@ -36,3 +41,72 @@ def test_native_catalog_subtree_lifecycle_after_reopen(tmp_path):
     del engine
     engine = CatalogEngine(directory)
     assert not execute("capabilities")["enabled"]
+
+
+@pytest.mark.parametrize("filter_only", [False, True])
+def test_item_query_validates_writes_in_its_target_scope(tmp_path, monkeypatch, filter_only):
+    adapter = LocalCollectionAdapter("context", str(tmp_path), "default")
+    adapter.create_collection(
+        "context",
+        CollectionSchemas.context_collection("context", 4),
+        distance="cosine",
+        sparse_weight=0,
+        index_name="default",
+    )
+    root = "viking://resources/A"
+    vector = [1.0, 0.0, 0.0, 0.0]
+
+    def write(record_id, uri):
+        adapter.upsert(
+            {
+                "id": record_id,
+                "account_id": "a",
+                "uri": uri,
+                "level": 2,
+                "context_type": "resource",
+                "vector": vector,
+            }
+        )
+
+    try:
+        adapter.catalog_execute(
+            {"op": "declare_item", "scope": "a", "uri": root, "item_uuids": ["item-a"]}
+        )
+        write("member", f"{root}/doc.md")
+        collection = adapter.get_collection()._Collection__collection
+        index = collection.indexes.get("default")
+        aggregate = index.aggregate_items
+        calls = 0
+        pending = []
+
+        def aggregate_then_write(*args, **kwargs):
+            nonlocal calls
+            groups = aggregate(*args, **kwargs)
+            calls += 1
+            write("outside", f"{root}-other/doc.md")
+            if pending:
+                write("member", pending.pop())
+            return groups
+
+        monkeypatch.setattr(index, "aggregate_items", aggregate_then_write)
+
+        def search():
+            return adapter.search_item_groups(
+                query_vector=None if filter_only else vector,
+                filter=And(
+                    [
+                        Eq("account_id", "a"),
+                        Or([PathScope("uri", root), PathScope("uri", "viking://resources/B")]),
+                    ]
+                ),
+                filter_only=filter_only,
+                max_groups=1,
+            )["groups"]
+
+        assert len(search()) == 1 and calls == 1
+        pending.append(f"{root}-other/member.md")
+        assert search() == [] and calls == 3
+        pending.append(f"{root}/doc.md")
+        assert len(search()) == 1 and calls == 5
+    finally:
+        adapter.close()
