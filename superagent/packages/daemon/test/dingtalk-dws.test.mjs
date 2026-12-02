@@ -338,7 +338,7 @@ test('DWS reports an uncertain send without resubmitting it', async () => {
   assert.equal(calls, 1);
 });
 
-test('DWS file replies deliver the Core snapshot as an attachment to the same group', async () => {
+test('DWS file replies poll pending task without resending and deliver the same group snapshot', async () => {
   const dws = { ...config, sendAs: 'user', userOpenId: 'test-user' };
   const calls = [];
   const client = new DingTalkClient({}, { async run(bin, args, options) {
@@ -365,6 +365,7 @@ test('DWS file replies deliver the Core snapshot as an attachment to the same gr
     /requires a DWS group with sendAs=user/);
   assert.deepEqual(calls[2].args.slice(3, 6), ['+messages-query-send-status', '--open-task-id', 'file-task']);
   assert.equal(calls.length, 3);
+  assert.equal(calls.filter(call => call.args[3] === '+messages-send').length, 1);
 });
 
 test('DWS proactive Markdown drops local images while a quoted reply stays literal', async () => {

@@ -17,7 +17,8 @@ const START_TIMEOUT_MS = 60_000;
 const HEALTH_CHECK_MS = 30_000;
 const DOWN_LIMIT_MS = 60_000;
 // The shared ConnectorProcess gives pause/stop requests five seconds.
-const STOP_TIMEOUT_MS = 4_500;
+const STOP_TIMEOUT_MS = 3_800;
+const STOP_COMMAND_TIMEOUT_MS = 1_200;
 
 function dwsEnv({ configDir }) {
   const env = sanitizeNonArkChildEnv(process.env);
@@ -222,11 +223,24 @@ export class DwsSubscription {
     const results = await Promise.allSettled([...this.children].map(async ([child, entry]) => {
       clearTimeout(entry.timer);
       const deadline = AbortSignal.timeout(STOP_TIMEOUT_MS);
-      const terminate = setTimeout(() => terminateProcessTree(child, 'SIGTERM'), 1_000);
-      const kill = setTimeout(() => terminateProcessTree(child, 'SIGKILL'), 4_000);
+      const terminate = setTimeout(() => terminateProcessTree(child, 'SIGTERM'), 1_500);
+      // Last-resort only for a stuck local process, after targeted stop/EOF/TERM.
+      const kill = setTimeout(() => terminateProcessTree(child, 'SIGKILL'), 3_200);
       try {
-        child.stdin.end();
-        await once(child, 'close', { signal: deadline });
+        const closed = once(child, 'close', { signal: deadline });
+        const graceful = (async () => {
+          if (entry.subscription?.id && child.exitCode === null) {
+            try {
+              const { cliBin, profile } = this.config;
+              await this.registry.run(cliBin, ['--profile', profile, 'event', 'stop', entry.subscription.id, '--yes'],
+                { timeoutMs: STOP_COMMAND_TIMEOUT_MS, env: dwsEnv(this.config) });
+            } catch (error) {
+              this.logger.warn?.('dingtalk_dws_stop_command_failed', { error: safeError(error) });
+            }
+          }
+          child.stdin.end();
+        })();
+        await Promise.all([closed, graceful]);
       } catch (error) {
         if (!deadline.aborted) throw error;
         // A descendant can hold the pipes open after the consumer exits.

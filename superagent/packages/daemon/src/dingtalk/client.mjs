@@ -5,10 +5,11 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DWClient, TOPIC_ROBOT } from 'dingtalk-stream';
 import { safeError, opaqueRef } from '../logger.mjs';
-import { CONTEXT_AGE_MS } from '../onebot/gate.mjs';
+import { CONTEXT_AGE_MS } from '../release-gate.mjs';
 import { chatId, isDwsGroupMessage, normalizeDwsMessage, messageId, normalizeMessage, parseChatId, parseMessageTarget } from './events.mjs';
 import { requestDingTalk, sendGroup } from './api.mjs';
 import { checkDws, downloadDwsMedia, DwsSubscription, queryDws, sendDws } from './dws.mjs';
+import { DWS_MEDIA_TIMEOUT_MS } from './limits.mjs';
 import { DingTalkGate } from './gate.mjs';
 import { classifyDws, loadPolicy, parsePolicy } from './policy.mjs';
 import { DingTalkState } from './state.mjs';
@@ -153,7 +154,7 @@ export class DingTalkClient {
       throw new Error('DingTalk attachment downloads require a group enabled for DWS');
     }
     return downloadDwsMedia(this.registry, this.policy.dws,
-      { group, message, tempDir: this.config.tempDir, timeoutMs: this.config.sendTimeoutMs ?? 30_000 });
+      { group, message, tempDir: this.config.tempDir, timeoutMs: Math.max(DWS_MEDIA_TIMEOUT_MS, this.config.sendTimeoutMs ?? 30_000) });
   }
 
   startSubscription(onLine, onUnexpectedExit) {

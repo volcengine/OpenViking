@@ -445,6 +445,7 @@ function shellSection(config, { runtime = null, worker = false } = {}) {
 }
 
 function dwsCliSection(config, { showCommand = true } = {}) {
+  if (!connectorsOf(config).includes('dingtalk')) return '';
   const dws = agentCliCommands(config).find(({ name }) => name === 'dws');
   if (!dws) return '';
   return [
@@ -459,7 +460,8 @@ function bundledCliSection(config) {
     '',
     'These CLIs are installed with OpenViking SuperAgent and available in your shell. Use the configured commands below, including when a login shell resets PATH. Follow the connector rules for their use; messages still go through the Core tools.',
     'Use only the identities configured by the daemon; do not log in, configure accounts, or change profiles.',
-    ...agentCliCommands(config).map(({ name, bin }) => `- ${name}: ${cliCommandCode(bin)}`),
+    ...agentCliCommands(config).filter(({ name }) => name !== 'dws' || connectorsOf(config).includes('dingtalk'))
+      .map(({ name, bin }) => `- ${name}: ${cliCommandCode(bin)}`),
     dwsCliSection(config, { showCommand: false }),
   ].filter(Boolean).join('\n');
 }

@@ -21,7 +21,7 @@ test('DWS uses the native CLI and the selected instance owns config, credentials
   };
   const envs = ['alpha', 'beta'].map((agent) => {
     const dwsConfigDir = path.resolve(agent, 'dws-cli');
-    const config = { dwsCliBin, dwsConfigDir };
+    const config = { dwsCliBin, dwsConfigDir, connectors: ['dingtalk'] };
     assert.equal(agentCliCommands(config).find(({ name }) => name === 'dws').bin, dwsCliBin);
     const env = sanitizeAgentChildEnv(inherited, {
       actions: agentToolEnv({ ...config, actionSocketPath: '/socket' }, 'authority'),
@@ -93,4 +93,14 @@ test('DWS history identity is available without relaxing bot-only Lark access', 
   service.route = () => 'lark';
   service.manifest = id => manifests.find(([name]) => name === id)[1];
   await assert.rejects(ActionService.prototype.query.call(service, caller, 'chat.messages', { as: 'user' }), /reads only the chats the Lark bot has joined/);
+});
+
+test('DWS guidance is limited to instances with DingTalk', () => {
+  const config = { dwsCliBin: path.resolve('dws'), connectors: ['lark'] };
+  for (const assemble of [assembleConversationPolicy, assembleWorkerPolicy]) {
+    assert.doesNotMatch(assemble(config), /schema --cli-path/);
+    assert.doesNotMatch(assemble(config), /DWS CLI:/);
+    assert.doesNotMatch(assemble(config), /- dws:/);
+    assert.match(assemble({ ...config, connectors: ['lark', 'dingtalk'] }), /schema --cli-path/);
+  }
 });
