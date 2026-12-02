@@ -19,7 +19,8 @@ describe('inbox scheduler end to end', () => {
 
       const input = env.codexInput();
       const steers = input.filter((entry) => entry.method === 'turn/steer');
-      assert.equal(input.filter((entry) => entry.method === 'turn/start').length, 1, 'no second turn');
+      // The long task itself is never answered, so a reminder for it may follow.
+      assert.equal(input.filter((entry) => entry.method === 'turn/start' && !/undecided=1/.test(entry.text)).length, 1, 'no second turn');
       assert.match(steers[0].text, /^\[daemon inbox\] waiting=1 chats=1; new since the last notice:\n- chat=oc-b source=lark type=p2p waiting=1/);
       assert.doesNotMatch(steers[0].text, /quick question|om-quick/);
       assert.match(input.find((entry) => entry.method === 'tool-result').text, /^Delivered 1 waiting input\(s\), oldest first\. They follow as your next input/);

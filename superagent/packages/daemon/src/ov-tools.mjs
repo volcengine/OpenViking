@@ -70,6 +70,13 @@ export function normalizeOVUri(uri) {
   return `viking://${parts.join('/')}`;
 }
 
+// Whether a normalized uri names a file directly under a user root, in either
+// spelling: viking://~/SOUL.md or viking://user/<id>/SOUL.md.
+export function userRootFile(uri) {
+  const parts = String(uri).slice('viking://'.length).split('/');
+  return (parts[0] === '~' && parts.length === 2) || (parts[0] === 'user' && parts.length === 3);
+}
+
 // A target uri add_resource may not write into, or null when it may. A path
 // under the user's own root is checked in both spellings (~ and user/<id>).
 // `replaces` is a `to`: the resource replaces that directory, so its
@@ -332,11 +339,15 @@ export class OVToolClient {
   }
 
   // One text file, written whole or appended to. A release that refuses
-  // `replace` or `append` on a missing file (404) gets `create`.
+  // `replace` or `append` on a missing file (404) gets `create`. It waits for
+  // the file to be indexed, except a file right at the user root (the soul,
+  // viking://~/SOUL.md): OV summarizes the whole root for it, which outlasts
+  // the request timeout, and the file is readable at once anyway.
   async write({ uri, content, mode = 'replace' } = {}) {
     const target = normalizeOVUri(uri);
     if (!['replace', 'append'].includes(mode)) throw ovError('invalid_input', 'mode must be replace or append');
-    const send = (as) => this.conn().json('/api/v1/content/write', { uri: target, content: String(content ?? ''), mode: as, wait: true });
+    const wait = !userRootFile(target);
+    const send = (as) => this.conn().json('/api/v1/content/write', { uri: target, content: String(content ?? ''), mode: as, wait });
     try {
       await send(mode);
     } catch (error) {

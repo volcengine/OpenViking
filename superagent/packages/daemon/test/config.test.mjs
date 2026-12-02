@@ -195,12 +195,6 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_TIMER_OCCURRENCE_CHECK_DELAY_MS', '999');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_TIMER_OCCURRENCE_CHECK_DELAY_MS/);
   });
-  it('keeps explicit silence off unless the instance opts in', () => {
-    setEnv('OV_SUPERAGENT_EXPLICIT_SILENCE', undefined);
-    assert.equal(getConfig().explicitSilence, false);
-    setEnv('OV_SUPERAGENT_EXPLICIT_SILENCE', 'true');
-    assert.equal(getConfig().explicitSilence, true);
-  });
   it('offers an undecided input three times by default, with a bounded override', () => {
     setEnv('OV_SUPERAGENT_DECISION_REMINDER_LIMIT', undefined);
     assert.equal(getConfig().decisionReminderLimit, 3);
@@ -211,17 +205,10 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_DECISION_REMINDER_LIMIT', '-1');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_DECISION_REMINDER_LIMIT/);
   });
-  it('keeps staged replies off unless the instance opts in', () => {
-    setEnv('OV_SUPERAGENT_STAGED_REPLIES', undefined);
-    assert.equal(getConfig().stagedReplies, false);
-    setEnv('OV_SUPERAGENT_STAGED_REPLIES', 'true');
-    assert.equal(getConfig().stagedReplies, true);
-    setEnv('OV_SUPERAGENT_STAGED_REPLIES', 'often');
-    assert.throws(() => getConfig(), /OV_SUPERAGENT_STAGED_REPLIES must be a boolean/);
-    setEnv('OV_SUPERAGENT_STAGED_REPLIES', undefined);
-  });
-  it('keeps the legacy scheduler unless the instance picks the inbox', () => {
+  it('runs the workers scheduler unless the instance picks legacy or the inbox', () => {
     setEnv('OV_SUPERAGENT_SCHEDULER', undefined);
+    assert.equal(getConfig().scheduler, 'workers');
+    setEnv('OV_SUPERAGENT_SCHEDULER', 'legacy');
     assert.equal(getConfig().scheduler, 'legacy');
     setEnv('OV_SUPERAGENT_SCHEDULER', 'inbox');
     assert.equal(getConfig().scheduler, 'inbox');
@@ -268,6 +255,13 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', 'everyone');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_LARK_MESSAGE_ACCESS must be one of: owner, bot/);
     setEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', undefined);
+  });
+  it('reads the owner\'s privacy consent as a capability list, or null when none was recorded', () => {
+    setEnv('OV_SUPERAGENT_PRIVACY_CONSENT_JSON', undefined);
+    assert.equal(getConfig().privacyConsent, null);
+    setEnv('OV_SUPERAGENT_PRIVACY_CONSENT_JSON', '["ownerDocs","linkAutoGrant"]');
+    assert.deepEqual(getConfig().privacyConsent, ['ownerDocs', 'linkAutoGrant']);
+    setEnv('OV_SUPERAGENT_PRIVACY_CONSENT_JSON', undefined);
   });
   it('knows a bot-only owner only by a well-formed open_id', () => {
     setEnv('OV_SUPERAGENT_LARK_OWNER_OPEN_ID', undefined);
@@ -468,9 +462,8 @@ describe('release-owned prompts and the instance role', () => {
   it('reads every prompt from the release and has no mutable kernel paths', () => {
     const config = getConfig();
     assert.equal(config.promptDir, path.join(projectDir, 'packages', 'daemon', 'agent'));
-    assert.equal(config.soulUri, 'viking://~/memories/soul.md');
+    assert.equal(config.soulUri, 'viking://~/SOUL.md');
     assert.equal('rolePromptPath' in config, false);
-    assert.equal(config.naturalWriting, true);
     assert.equal('kernelInnerPath' in config, false);
     assert.equal('kernelOuterPath' in config, false);
     assert.equal('kernelOuterDataPath' in config, false);
@@ -489,10 +482,24 @@ describe('release-owned prompts and the instance role', () => {
     }
   });
 
-  it('turns natural writing off only when asked', () => {
-    setEnv('OV_SUPERAGENT_NATURAL_WRITING', 'false');
-    assert.equal(getConfig().naturalWriting, false);
-    setEnv('OV_SUPERAGENT_NATURAL_WRITING', 'maybe');
-    assert.throws(() => getConfig(), /OV_SUPERAGENT_NATURAL_WRITING must be a boolean/);
+  it('replies in groups only when addressed only when the instance asks', () => {
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', undefined);
+    assert.equal(getConfig().groupAddressedOnly, false);
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', 'true');
+    assert.equal(getConfig().groupAddressedOnly, true);
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', 'maybe');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_GROUP_ADDRESSED_ONLY must be a boolean/);
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', undefined);
+  });
+
+  it('has no switch for natural writing, explicit silence or staged replies: they are always on', () => {
+    for (const name of ['OV_SUPERAGENT_NATURAL_WRITING', 'OV_SUPERAGENT_EXPLICIT_SILENCE', 'OV_SUPERAGENT_STAGED_REPLIES']) {
+      setEnv(name, 'maybe');
+    }
+    const config = getConfig();
+    for (const key of ['naturalWriting', 'explicitSilence', 'stagedReplies']) assert.equal(key in config, false, key);
+    for (const name of ['OV_SUPERAGENT_NATURAL_WRITING', 'OV_SUPERAGENT_EXPLICIT_SILENCE', 'OV_SUPERAGENT_STAGED_REPLIES']) {
+      setEnv(name, undefined);
+    }
   });
 });

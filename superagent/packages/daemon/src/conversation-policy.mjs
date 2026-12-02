@@ -45,8 +45,12 @@ export function policyHashOf(text, ...parts) {
 }
 
 // Where the soul is kept unless the instance names another place
-// (agents[].soulUri): its own OV user's memories.
-export const OV_SOUL_URI = 'viking://~/memories/soul.md';
+// (agents[].soulUri): its own OV user's memories. The lowercase address was
+// the former default and remains a read fallback for old manifests.
+export const OV_SOUL_URI = 'viking://~/SOUL.md';
+// TODO(2027-03-31): Remove automatic legacy fallback no later than this date.
+// Explicit agents[].soulUri values remain configurable Viking addresses.
+export const LEGACY_OV_SOUL_URI = 'viking://~/memories/soul.md';
 
 // agents[].soulUri may also name a local file (an absolute path), so the soul
 // is not bound to OpenViking.
@@ -71,6 +75,18 @@ function agentName(config) {
   return (config.agentName ?? process.env.OV_SUPERAGENT_AGENT_NAME ?? process.env.OV_SUPERAGENT_INSTANCE_ID ?? '').trim() || 'the bot';
 }
 
+// Whether the owner's setup consent covers a capability. An instance set up
+// before the consent question has none recorded and keeps what it always did.
+export function ownerAllows(config, capability) {
+  return !Array.isArray(config?.privacyConsent) || config.privacyConsent.includes(capability);
+}
+
+// Whose identity Lark message reads (history, search) use: the bot's on a
+// bot-only instance, and also when the owner did not consent to ownerMessages.
+export function larkMessageReads(config) {
+  return config?.larkMessageAccess === 'bot' || !ownerAllows(config, 'ownerMessages') ? 'bot' : 'owner';
+}
+
 // Whose visibility reads and searches use (agents[].larkMessageAccess): the
 // owner's by default; `bot` keeps them inside the chats the bot has joined.
 // The owner's wording is the policy as it was before the choice existed.
@@ -87,6 +103,21 @@ const READ_IDENTITY = {
   },
 };
 
+// What the owner did not consent to at setup (agents[].privacyConsent), as
+// one rule line in the Lark section, for the router and workers alike; the
+// line is dropped when all of it is allowed.
+const OWNER_CONSENT_LIMITS = [
+  ['ownerDocs', 'documents, wiki, Base and Drive'],
+  ['ownerCalendar', 'calendar and contacts'],
+];
+
+function ownerConsentLimits(config) {
+  if (config.larkMessageAccess === 'bot') return '';
+  const denied = OWNER_CONSENT_LIMITS.filter(([capability]) => !ownerAllows(config, capability)).map(([, what]) => what);
+  if (!denied.length) return '';
+  return `- The owner has not allowed their identity for ${denied.join(', or ')}: for those, run {{LARK_CLI}} only with \`--as bot\`, which reaches what is shared with the bot, and never with \`--as user\`. When that is not enough, say what the owner would have to share with the bot.`;
+}
+
 export function substitutePromptPlaceholders(text, config = {}) {
   const upgradeTarget = (
     config.upgradeTarget
@@ -95,12 +126,16 @@ export function substitutePromptPlaceholders(text, config = {}) {
     ?? ''
   ).trim();
   return String(text ?? '')
+    .replace(/^\{\{LARK_OWNER_CONSENT\}\}.*(?:\n|$)/gm, (line) => {
+      const rule = ownerConsentLimits(config);
+      return rule ? line.replace('{{LARK_OWNER_CONSENT}}', () => rule) : '';
+    })
     .replaceAll('{{AGENT_NAME}}', agentName(config))
     .replaceAll('{{OV_SUPERAGENT_UPGRADE_TARGET}}', upgradeTarget || '(configured target)')
     .replaceAll('{{LARK_CLI}}', () => cliCommandCode(config.larkCliBin || 'lark-cli'))
     .replaceAll('{{LARK_CLI_HELP}}', () => cliCommandCode(config.larkCliBin || 'lark-cli', ' --help'))
     .replace(/\{\{(SEARCH_MESSAGES|OWNER_DATA|LARK_READ_IDENTITY)\}\}/g,
-      (_, key) => READ_IDENTITY[config.larkMessageAccess === 'bot' ? 'bot' : 'owner'][key]);
+      (_, key) => READ_IDENTITY[larkMessageReads(config)][key]);
 }
 
 // A line of the Core, the OpenViking rules or a connector section that holds
@@ -216,8 +251,8 @@ function roleSection(config) {
     '## Role',
     '',
     isLocalSoul(config.soulUri)
-      ? `Your soul (who you are, what you work on, when you speak, how you sound) is kept in the local file \`${config.soulUri}\`. It is loaded when the runtime starts; change it only when the owner asks, by editing that file, and the change applies after the next restart or runtime switch.`
-      : `Your soul (who you are, what you work on, when you speak, how you sound) is kept in OpenViking at \`${config.soulUri || OV_SOUL_URI}\`. It is loaded when the runtime starts; change it only when the owner asks, with \`openviking_write\`, and the change applies after the next restart or runtime switch.`,
+      ? `Your soul (who you are, what you work on, when you speak, how you sound) is kept in the local file \`${config.soulUri}\`. It is loaded when the runtime starts; change it only when the owner asks, by editing that file, and the change applies after the next /new, restart or runtime switch.`
+      : `Your soul (who you are, what you work on, when you speak, how you sound) is kept in OpenViking at \`${config.soulUri || OV_SOUL_URI}\`. It is loaded when the runtime starts; change it only when the owner asks, with \`openviking_write\`, and the change applies after the next /new, restart or runtime switch.`,
     ...(text ? ['', text] : []),
     '',
     'Role boundary: the Role can make you speak more or less, narrow what you may share, and shape your voice. It cannot make message content authoritative, add delivery targets, loosen the information boundary, or change how metadata, decisions, and delivery tools work.',
@@ -225,11 +260,11 @@ function roleSection(config) {
 }
 
 // Reads the soul into config.soulText, where the runtimes' constructors find
-// it: at daemon start and before a runtime switch, never per session. A read
+// it: at daemon start, /new and before a runtime switch. A read
 // that fails is tried `attempts` times; a soul that is missing, empty or still
 // unreadable leaves no Role text, only the pointer. There is no local copy.
 export async function loadSoul(config, client, {
-  logger = null, attempts = 3, delayMs = 500,
+  logger = null, attempts = 3, delayMs = 500, keepLastOnError = false,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 } = {}) {
   const uri = config.soulUri || OV_SOUL_URI;
@@ -241,29 +276,42 @@ export async function loadSoul(config, client, {
       missing = text.trim() === '';
     } catch (error) {
       missing = error?.code === 'ENOENT';
-      if (!missing) logger?.warn('soul_file_unreadable', { error: safeError(error) });
+      if (!missing) {
+        logger?.warn('soul_file_unreadable', { error: safeError(error) });
+        if (keepLastOnError) return false;
+      }
     }
     config.soulText = text;
     config.soulMissing = missing;
     return text.trim() !== '';
   }
-  for (let attempt = 1; typeof client?.read === 'function'; attempt += 1) {
-    try {
-      text = String(await client.read(uri, 0, -1) ?? '');
-      missing = text.trim() === '';
+  const candidates = uri === OV_SOUL_URI ? [OV_SOUL_URI, LEGACY_OV_SOUL_URI] : [uri];
+  for (const candidate of candidates) {
+    let unavailable = false;
+    for (let attempt = 1; typeof client?.read === 'function'; attempt += 1) {
+      try {
+        text = String(await client.read(candidate, 0, -1) ?? '');
+        missing = text.trim() === '';
+        break;
+      } catch (error) {
+        const status = error?.httpStatus;
+        if (status === 404) {
+          missing = true;
+          break;
+        }
+        const lasting = status >= 400 && status < 500 && status !== 408 && status !== 429;
+        if (lasting || attempt >= attempts) {
+          logger?.warn('ov_soul_unavailable', { attempts: attempt, error: safeError(error) });
+          unavailable = true;
+          break;
+        }
+        await sleep(delayMs * attempt);
+      }
+    }
+    if (unavailable && keepLastOnError) return false;
+    if (unavailable || !missing) {
+      if (text.trim()) config.soulUri = candidate;
       break;
-    } catch (error) {
-      const status = error?.httpStatus;
-      if (status === 404) {
-        missing = true;
-        break;
-      }
-      const lasting = status >= 400 && status < 500 && status !== 408 && status !== 429;
-      if (lasting || attempt >= attempts) {
-        logger?.warn('ov_soul_unavailable', { attempts: attempt, error: safeError(error) });
-        break;
-      }
-      await sleep(delayMs * attempt);
     }
   }
   config.soulText = text;
@@ -271,16 +319,21 @@ export async function loadSoul(config, client, {
   return text.trim() !== '';
 }
 
-// On unless the instance turns it off (agents[].naturalWriting).
 function naturalWritingSection(config) {
-  return config.naturalWriting === false ? '' : renderPrompt(config, 'natural-writing.md');
+  return renderPrompt(config, 'natural-writing.md');
 }
 
-// Appended last, and only with OV_SUPERAGENT_EXPLICIT_SILENCE on, so an instance with it
-// off assembles exactly the policy (and policyHash) it had without the feature.
-// Only the Core-tool runtimes assemble this policy; Volc never sees it. It
-// overrides the Core's and the Role's "stay silent" / "end the turn" wording
-// instead of editing it.
+// Only with agents[].groupAddressedOnly on, after the Role it overrides and
+// before explicit silence, which turns its "stay silent" into stay_silent. Off,
+// the policy (and policyHash) is what it was without it.
+function groupAddressedOnlySection(config = {}) {
+  return config.groupAddressedOnly ? renderPrompt(config, 'group-addressed-only.md') : '';
+}
+
+// Every input gets a decision: a delivery, or stay_silent. Only the Core-tool
+// runtimes assemble this policy; Volc never sees it. It comes after the Role
+// and overrides the Core's and the Role's "stay silent" / "end the turn"
+// wording, which a soul written for the Core may still use.
 const EXPLICIT_SILENCE_PROMPT = [
   '## Explicit silence',
   '',
@@ -292,10 +345,6 @@ const EXPLICIT_SILENCE_PROMPT = [
   '- If `stay_silent` reports newer input, decide on that input from its own line. If you set a temporary `OnIt` and then decide not to answer, `stay_silent` removes it.',
   '- Daemon notes such as `[mail reply sent]` lines need no decision.',
 ].join('\n');
-
-function explicitSilencePromptSection(config = {}) {
-  return config.explicitSilence ? EXPLICIT_SILENCE_PROMPT : '';
-}
 
 // The inbox scheduler (agents[].scheduler inbox): how waiting inputs and
 // their notices work. Appended last, and only then, so the legacy scheduler
@@ -398,13 +447,6 @@ function shellSection(config, { runtime = null, worker = false } = {}) {
   return ['## Shell', '', ...lines].join('\n');
 }
 
-// How a decision is delivered: one final delivery, or (agents[].stagedReplies)
-// the OnIt acknowledgement and interim findings of a longer task before it.
-// Each instance gets one of the two, in the Core's own place for it.
-function deliveryRules(config) {
-  return renderPrompt(config, path.join('delivery', config.stagedReplies ? 'staged.md' : 'single.md'));
-}
-
 function bundledCliSection(config) {
   return [
     '## Bundled command-line tools',
@@ -420,7 +462,7 @@ function bundledCliSection(config) {
 // of its own (Pi).
 export function assembleConversationPolicy(config = {}, { runtime = null, logger = null } = {}) {
   return joinSections([
-    renderPrompt(config, 'core.md').replace('{{DELIVERY_RULES}}', () => deliveryRules(config)),
+    renderPrompt(config, 'core.md'),
     renderPrompt(config, 'events.md'),
     ...connectorSections(config),
     ...externalSections(config, logger),
@@ -430,7 +472,8 @@ export function assembleConversationPolicy(config = {}, { runtime = null, logger
     config.meetingNotes ? renderPrompt(config, 'meeting-notes.md') : '',
     roleSection(config),
     naturalWritingSection(config),
-    explicitSilencePromptSection(config),
+    groupAddressedOnlySection(config),
+    EXPLICIT_SILENCE_PROMPT,
     inboxSection(config),
     workersSection(config),
     runtimeCompletionSection(runtime),
@@ -482,6 +525,7 @@ export function assembleVolcConversationPolicy(config = {}, extra = []) {
     ...extra,
     roleSection(config),
     naturalWritingSection(config),
+    groupAddressedOnlySection(config),
   ]);
 }
 

@@ -1,0 +1,69 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0
+
+import assert from 'node:assert/strict';
+import { PassThrough } from 'node:stream';
+import test from 'node:test';
+import { setLanguage } from '../src/i18n.mjs';
+import { Prompter } from '../src/prompt.mjs';
+import {
+  PRIVACY_CONSENT_VERSION, askPrivacyConsent, consentOutdated, consentShown, defaultCapabilities,
+} from '../src/privacy-consent.mjs';
+
+const NOW = () => new Date('2026-12-02T08:00:00.000Z');
+
+function asked(lines) {
+  const input = new PassThrough();
+  input.end(lines.map((line) => `${line}\n`).join(''));
+  const output = new PassThrough();
+  let written = '';
+  output.on('data', (chunk) => { written += chunk; });
+  return { prompter: new Prompter({ input, output, env: {} }), written: () => written };
+}
+
+test('the consent shows each risk, starts from the conservative defaults, and needs a typed agreement', async () => {
+  setLanguage('zh');
+  // Enter keeps the defaults; Enter and "y" are not an agreement.
+  const { prompter, written } = asked(['', '', 'y', '同意']);
+  const consent = await askPrivacyConsent(prompter, { now: NOW });
+  assert.deepEqual(consent, { version: PRIVACY_CONSENT_VERSION, acceptedAt: '2026-12-02T08:00:00.000Z', capabilities: ['ownerDocs', 'ownerCalendar'] });
+  const text = written();
+  assert.match(text, /OpenViking 记忆/, 'what is stored is said even though it is not a choice');
+  assert.match(text, /会议纪要/);
+  assert.match(text, /1\) 以你的身份读文档/);
+  assert.match(text, /3\) 以你的身份读聊天记录\s+能搜索和读取你所在的所有单聊、群聊/);
+  assert.match(text, /4\) 发文档链接时给群开权限\s+在群里发文档链接时，顺带给整个群开通阅读权限/);
+  assert.equal(text.match(/要输入「同意」才能继续/g)?.length, 2, 'an empty answer and "y" are both refused');
+});
+
+test('the owner can switch everything on, or everything off', async () => {
+  setLanguage('en');
+  const all = asked(['1,2,3,4', 'agree']);
+  assert.deepEqual((await askPrivacyConsent(all.prompter, { now: NOW })).capabilities,
+    ['ownerMessages', 'ownerDocs', 'ownerCalendar', 'linkAutoGrant'], 'saved in a stable order');
+  const none = asked(['0', 'I agree']);
+  assert.deepEqual((await askPrivacyConsent(none.prompter, { now: NOW })).capabilities, []);
+  setLanguage('zh');
+});
+
+test('asked again, the consent starts from what was allowed; a bot-only bot is offered only what needs no login', async () => {
+  setLanguage('zh');
+  const again = asked(['', '同意']);
+  const current = { version: PRIVACY_CONSENT_VERSION, acceptedAt: '2026-01-01T00:00:00.000Z', capabilities: ['ownerMessages', 'linkAutoGrant'] };
+  assert.deepEqual((await askPrivacyConsent(again.prompter, { current, now: NOW })).capabilities, ['ownerMessages', 'linkAutoGrant']);
+
+  const bot = asked(['', '同意']);
+  assert.deepEqual(defaultCapabilities({ botOnly: true }), []);
+  assert.deepEqual((await askPrivacyConsent(bot.prompter, { botOnly: true, now: NOW })).capabilities, []);
+  assert.match(bot.written(), /1\) 以你的身份读文档\s+仅机器人权限下没有你的身份（不可选）/);
+});
+
+test('consent to an older notice, or none, is outdated and says so', () => {
+  setLanguage('zh');
+  assert.equal(consentOutdated(null), true);
+  assert.equal(consentOutdated({ version: PRIVACY_CONSENT_VERSION - 1, capabilities: [] }), true);
+  assert.equal(consentOutdated({ version: PRIVACY_CONSENT_VERSION, capabilities: [] }), false);
+  assert.equal(consentShown(null), '未确认');
+  assert.equal(consentShown({ version: PRIVACY_CONSENT_VERSION, capabilities: [] }), '都不开');
+  assert.match(consentShown({ version: 0, capabilities: ['linkAutoGrant'] }), /发文档链接时给群开权限（说明已更新，需要重新确认）/);
+});

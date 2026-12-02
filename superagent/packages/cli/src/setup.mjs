@@ -13,7 +13,7 @@ import { loginWeixin } from '../../daemon/src/weixin/auth.mjs';
 import { WeixinState } from '../../daemon/src/weixin/state.mjs';
 import { bundledLarkCli } from '../../daemon/src/lark-cli-bin.mjs';
 import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
-import { OV_SOUL_URI, rolePresetText } from '../../daemon/src/conversation-policy.mjs';
+import { LEGACY_OV_SOUL_URI, OV_SOUL_URI, rolePresetText } from '../../daemon/src/conversation-policy.mjs';
 import { LarkCli } from './lark-cli.mjs';
 import {
   COMMENT_EVENT, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, MESSAGE_EVENT, grantedUserScopes, inspectApp, lacksAny, missingConfig, readApp,
@@ -50,6 +50,7 @@ import { connectQQ } from './qq.mjs';
 import { connectSlack } from './slack.mjs';
 import { connectOneBot, groupDefault, policyPath } from './onebot.mjs';
 import { connectDingTalk } from './dingtalk.mjs';
+import { askPrivacyConsent, consentOutdated, consentShown } from './privacy-consent.mjs';
 
 // `ov-superagent setup`: add, change or remove an instance. A new instance is asked
 // question by question; a change is a list of every setting with its current
@@ -312,8 +313,10 @@ function initialState({ id, env, homeDir, current, runtimes, kept }) {
     dshProbedHome: null,
     dshHomeMode: current?.dshHomeMode === DSH_HOME_SHARED ? DSH_HOME_SHARED : 'isolated',
     dshSkillRoots: [...(current?.dshSkillRoots ?? defaultDshSkillRoots(current?.dshHomeMode))],
-    switches: Object.fromEntries(Object.keys(SWITCH_DEFAULTS).map((key) => [key, current?.[key] ?? switchDefault(key, current?.model)])),
+    switches: Object.fromEntries(Object.keys(SWITCH_DEFAULTS).map((key) => [key, current?.[key] ?? switchDefault(key, current)])),
     larkApp: null,
+    // agents[].privacyConsent: what the owner agreed to (privacy-consent.mjs).
+    privacyConsent: current?.privacyConsent ?? null,
     mail: { kept: current ? mailboxesOf(current) : [], added: [], updated: new Map(), removed: [] },
   };
 }
@@ -361,10 +364,6 @@ const ROLE_CHOICES = () => ({
   colleague: {
     label: t('AI 同事', 'AI colleague'),
     hint: t('你的 AI 分身：在工作群里像你一样答疑、跟进，和同事及其他 bot 协作', 'your AI counterpart: answers and follows up in work chats as you would, with colleagues and other bots'),
-  },
-  assistant: {
-    label: t('个人助理', 'Personal assistant'),
-    hint: t('只为你工作：记事、提醒，主动把值得知道的事告诉你', 'works for you alone: remembers, reminds, and tells you what is worth knowing'),
   },
   qa: {
     label: t('答疑助手', 'Q&A assistant'),
@@ -685,24 +684,28 @@ async function askMailboxes(ctx, state) {
 // The instance's on/off settings, under 其他设置, and what each is when the
 // manifest does not say. OpenViking memory has no switch here: OpenViking SuperAgent always
 // owns it (agents[].ovAutoRecall stays a config-file-only option).
-const SWITCH_DEFAULTS = Object.freeze({ stagedReplies: false, naturalWriting: true, explicitSilence: true, meetingNotes: false });
-// Explicit silence is on by default except on Ark, which has no Core tools to
-// offer stay_silent through (as the deployment manifest defaults it).
-const switchDefault = (key, model) => (key === 'explicitSilence' && model === 'ark' ? false : SWITCH_DEFAULTS[key]);
+const SWITCH_DEFAULTS = Object.freeze({ groupAddressedOnly: true, meetingNotes: false });
+// Replying in groups only when addressed is on for a new instance; one saved
+// without the field keeps replying as its Role says (as the manifest defaults
+// it).
+const switchDefault = (key, current) => {
+  if (key === 'groupAddressedOnly' && current) return false;
+  return SWITCH_DEFAULTS[key];
+};
 // Switching one of these changes the model's policy: a new session.
-const POLICY_SWITCHES = new Set(['stagedReplies', 'naturalWriting', 'explicitSilence', 'meetingNotes']);
+const POLICY_SWITCHES = new Set(['groupAddressedOnly', 'meetingNotes']);
 
 // Whether the instance's Feishu/Lark bot has no user access: a new app as
 // chosen for it, the app kept as it is.
 const larkBotOnly = (state, current) => state.connectors.includes('lark')
   && (state.larkApp ? state.larkApp.access : current?.larkMessageAccess) === 'bot';
 
-// A new personal assistant or AI colleague on Feishu/Lark stores the owner's
-// meeting notes, unless another instance here already does; a Q&A bot, which
-// serves other people, does not, and neither does a bot-only one, since the
-// notes are read as the owner.
+// A new AI colleague on Feishu/Lark stores the owner's meeting notes, unless
+// another instance here already does; a Q&A bot, which serves other people,
+// does not, and neither does a bot-only one, since the notes are read as the
+// owner.
 function defaultMeetingNotes(state, agents, current) {
-  return ['colleague', 'assistant'].includes(state.role) && state.connectors.includes('lark')
+  return state.role === 'colleague' && state.connectors.includes('lark')
     && !larkBotOnly(state, current)
     && !agents.some((agent) => agent.id !== state.id && agent.meetingNotes);
 }
@@ -721,15 +724,12 @@ function meetingNotesRefusal(ctx, state) {
 }
 
 const SWITCHES = () => [
-  { key: 'stagedReplies', label: t('分段回复', 'Staged replies'),
-    hint: t('复杂任务先表态，做的过程中发阶段性结论；简单问题仍只回一条', 'on a longer task, shows it is on it and shares findings along the way; a quick question still gets one reply') },
-  { key: 'naturalWriting', label: t('自然写作', 'Natural writing'),
-    hint: t('写得像人，去掉 AI 腔', 'writes like a person, without the AI tone') },
-  { key: 'explicitSilence', label: t('显式不回复', 'Explicit silence'),
-    hint: t('每条消息都要模型表态：回复，或记下不回；漏了最多提醒三次', 'the model decides on every message: a reply, or a note that it stays silent; a miss gets up to three reminders') },
   { key: 'meetingNotes', label: t('会议纪要入库', 'Meeting notes'),
     hint: t('你参加的飞书会议，智能纪要和文字记录存进 OpenViking；一台机器上只有一个实例能开',
       'the Feishu/Lark AI notes and transcripts of your meetings go into OpenViking; one instance per machine') },
+  { key: 'groupAddressedOnly', label: t('群里被找才回', 'Group replies when addressed'),
+    hint: t('群聊里只在被 @、被引用回复或被叫到名字时回应；@所有人和一般讨论不接话，但照样读',
+      'in groups, replies only when @mentioned, quote-replied to or called by name; not to @all or general discussion, which it still reads') },
 ];
 
 const onOff = (value) => (value ? t('开', 'on') : t('关', 'off'));
@@ -744,6 +744,8 @@ function switchesShown(state) {
 async function askSwitches(ctx, state) {
   const { prompter } = ctx;
   const before = { ...state.switches };
+  const consentBefore = state.privacyConsent;
+  const privacy = state.connectors.includes('lark');
   const mark = prompter.mark();
   let cursor = 0;
   let notice = null;
@@ -756,19 +758,37 @@ async function askSwitches(ctx, state) {
       const labelWidth = Math.max(...switches.map(({ label }) => width(label))) + 2;
       const choice = await prompter.select(t('其他设置（选一项就切换开关）', 'Other settings (pick one to switch it)'), [
         ...switches.map(({ key, label, hint }, index) => ({ label: padEnd(label, labelWidth), hint: `${onOff(state.switches[key])} · ${hint}`, value: index })),
+        ...(privacy ? [{ label: padEnd(t('隐私授权', 'Privacy consent'), labelWidth), hint: privacyShown(state, ctx), value: 'privacy' }] : []),
         { label: t('完成', 'Done'), value: 'done' },
       ], { initial: cursor, label: t('其他设置', 'Other settings') });
       if (choice === 'done') return;
+      if (choice === 'privacy') {
+        cursor = switches.length;
+        try { await askConsent(ctx, state); } catch (error) { if (!(error instanceof GoBack)) throw error; }
+        continue;
+      }
       const { key } = switches[choice];
       cursor = choice;
       notice = key === 'meetingNotes' && !state.switches[key] ? meetingNotesRefusal(ctx, state) : null;
       if (!notice) state.switches[key] = !state.switches[key];
     }
   } catch (error) {
-    if (error instanceof GoBack) Object.assign(state.switches, before);
+    if (error instanceof GoBack) {
+      Object.assign(state.switches, before);
+      state.privacyConsent = consentBefore;
+    }
     throw error;
   }
 }
+
+// The privacy consent of a Feishu/Lark instance: the disclaimer, which
+// capabilities to allow, and a typed agreement. Nothing for other IMs.
+async function askConsent({ prompter, current, consent = askPrivacyConsent }, state) {
+  if (!state.connectors.includes('lark')) return;
+  state.privacyConsent = await consent(prompter, { current: state.privacyConsent, botOnly: larkBotOnly(state, current) });
+}
+
+const privacyShown = (state, { current } = {}) => consentShown(state.privacyConsent, { botOnly: larkBotOnly(state, current) });
 
 const SETTINGS = [
   { key: 'displayName', label: () => t('机器人名字', 'Bot name'), ask: askName, shown: (state) => state.displayName },
@@ -1535,9 +1555,12 @@ function greeting({ name, newInstance, primary }) {
 
 const found = (labels) => t(`找到 ${list(labels)}`, `Found ${list(labels)}`);
 
-// What the machine offers, in one line, once the check is done.
+// What the machine offers, in one line, once the check is done. A runtime that
+// is selectable but has nothing to run yet (DSH without a model route: setup
+// asks for one before saving) says so rather than reading as ready.
 function foundLine(runtimes) {
-  const ready = runtimes.filter((runtime) => runtime.available).map((runtime) => runtime.label);
+  const ready = runtimes.filter((runtime) => runtime.available)
+    .map((runtime) => (runtime.needsModel ? `${runtime.label}${t('（需配置模型）', ' (needs model setup)')}` : runtime.label));
   return ready.length ? found(ready) : t('还没有能用的 agent', 'No usable agent yet');
 }
 
@@ -1861,6 +1884,7 @@ async function setupFlow({
   memo = {},
   pendingOV = new Set(),
   registrations,
+  consent = askPrivacyConsent,
 }) {
   const out = (text) => prompter.write(text);
   const cli = displayCommand(env);
@@ -1917,7 +1941,7 @@ async function setupFlow({
   const ctx = {
     prompter, out, env, probeEnv, homeDir, fetchImpl, runtimes, current, connect, kept, detect, dshTools,
     soul: soul ?? { read: (input) => readOVSoul({ ...input, fetchImpl }), write: (input) => writeOVSoul({ ...input, fetchImpl }) },
-    menu: Boolean(current), startOver: others, notes: [],
+    menu: Boolean(current), startOver: others, notes: [], consent,
     agents: manifest?.agents ?? [],
     larkNeeds: (memo.lacking ?? []).find((needs) => needs.agent.id === current?.id) ?? null,
   };
@@ -1995,6 +2019,11 @@ async function setupFlow({
       workspace: state.workspace,
       model: manifestModel(state, current),
     };
+    // Setup pins the address: new instances take the uppercase default, while
+    // an old manifest that omitted it keeps the lowercase address it used.
+    // TODO(2027-03-31): Remove this implicit legacy pin no later than this date;
+    // explicit soulUri values remain untouched as user configuration.
+    agent.soulUri = current?.soulUri ?? (current ? LEGACY_OV_SOUL_URI : OV_SOUL_URI);
     if (state.runtime?.id === 'dsh') {
       agent.dshHomeMode = state.dshHomeMode;
       agent.dshSkillRoots = [...state.dshSkillRoots];
@@ -2018,14 +2047,20 @@ async function setupFlow({
     // Retired OpenViking options: peers are gone, and remember is always on.
     delete agent.ovRecallScope;
     delete agent.ovRemember;
+    // Retired switches: staged replies, natural writing and explicit silence are always on.
+    delete agent.stagedReplies;
+    delete agent.naturalWriting;
+    delete agent.explicitSilence;
     Object.assign(agent, state.switches);
     // How inputs reach the model (agents[].scheduler), chosen once, for a new
     // instance: workers on a runtime workers run on, legacy elsewhere. An edit
-    // keeps what the instance has, set here or by hand. The manifest's own
-    // default stays legacy, so an instance set up before is never switched.
+    // keeps what the instance has, set here or by hand. Without the field the
+    // manifest defaults to workers (legacy on Ark).
     if (!current) agent.scheduler = WORKER_RUNTIMES.includes(state.runtime?.id) ? 'workers' : 'legacy';
     if (emailAccounts.length) agent.emailAccounts = emailAccounts;
     else delete agent.emailAccounts;
+    if (state.connectors.includes('lark') && state.privacyConsent) agent.privacyConsent = state.privacyConsent;
+    else delete agent.privacyConsent;
     return withDefaultTempDir(agent, { OV_SUPERAGENT_TEMP_DIR: env.OV_SUPERAGENT_TEMP_DIR ?? manifest?.env?.OV_SUPERAGENT_TEMP_DIR });
   };
   // The IMs this run connects: the new ones, and Feishu again for another app.
@@ -2080,6 +2115,7 @@ async function setupFlow({
       ...(addresses.length ? [[t('邮箱', 'Email'), list(addresses)]] : []),
       [t('记忆', 'Memory'), 'OpenViking'],
       [t('其他设置', 'Other settings'), t(`${switchesShown(state)}（以后在修改实例里调）`, `${switchesShown(state)} (change them later by changing the instance)`)],
+      ...(state.connectors.includes('lark') ? [[t('隐私授权', 'Privacy consent'), privacyShown(state)]] : []),
       [t('工作目录', 'Workspace'), shortenHome(state.workspace, homeDir)],
       [t('数据目录', 'Data'), shortenHome(state.dataDir, homeDir)],
     ]);
@@ -2099,7 +2135,7 @@ async function setupFlow({
     { section: { title: t('OpenViking 记忆', 'OpenViking memory'), step: 1, total: 4 }, ask: chooseOV },
     { section: { title: t('机器人', 'Bot'), step: 2, total: 4 }, ask: askId }, { ask: askName }, { ask: askRole }, { ask: askWorkspace }, { ask: askRuntime },
     { ask: prepareOV },
-    { section: { title: t('消息渠道', 'Channels'), step: 3, total: 4 }, ask: askIms }, { ask: askChannel }, { ask: askLarkApp }, { ask: askMail },
+    { section: { title: t('消息渠道', 'Channels'), step: 3, total: 4 }, ask: askIms }, { ask: askChannel }, { ask: askLarkApp }, { ask: askMail }, { ask: askConsent },
     { section: { title: t('确认', 'Confirm'), step: 4, total: 4 }, ask: confirmNew },
   ];
   const run = {};
@@ -2116,6 +2152,13 @@ async function setupFlow({
   for (;;) {
     prompter.navigable = prompter.tty;
     if (current) {
+      // A Feishu/Lark instance without consent, or with consent to an older
+      // notice, is asked before anything else is changed.
+      if (state.connectors.includes('lark') && consentOutdated(state.privacyConsent) && !page.consented) {
+        page.consented = true;
+        prompter.section(t('隐私授权', 'Privacy consent'));
+        await askConsent(ctx, state);
+      }
       const describe = () => describeChanges(current, build(), mailPlan(state), homeDir, state);
       if (!await editInstance(ctx, state, { describe, check: () => problem(build()), before: original, page })) return 0;
       out(`\n${t(`将修改 ${current.displayName}（${current.id}）：`, `Changing ${current.displayName} (${current.id}):`)}\n${describe().map((change) => `  ${change}\n`).join('')}`);
@@ -2461,7 +2504,7 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
       `DSH skill roots: ${beforeRoots.length} → ${afterRoots.length}`));
   }
   for (const { key, label } of SWITCHES()) {
-    const was = before[key] ?? switchDefault(key, before.model);
+    const was = before[key] ?? switchDefault(key, before);
     if (was === after[key]) continue;
     const arrow = `${onOff(was)} → ${onOff(after[key])}`;
     const policy = POLICY_SWITCHES.has(key);
@@ -2483,6 +2526,9 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
   }
   if (was.includes('lark') && !['keep', null].includes(larkSource(state, before))) {
     changes.push(t(`换飞书应用：${larkAppShown(state, before)}（需要扫码）`, `Another Feishu/Lark app: ${larkAppShown(state, before)} (needs a scan)`));
+  }
+  if (after.privacyConsent && JSON.stringify(before.privacyConsent ?? null) !== JSON.stringify(after.privacyConsent)) {
+    changes.push(t(`隐私授权：${consentShown(after.privacyConsent)}`, `Privacy consent: ${consentShown(after.privacyConsent)}`));
   }
   if ((before.channel ?? was[0]) !== after.channel) {
     changes.push(`${t('主渠道：', 'Primary channel: ')}${imLabel(before.channel ?? was[0])} → ${imLabel(after.channel)}`);

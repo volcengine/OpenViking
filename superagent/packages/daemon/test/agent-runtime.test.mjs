@@ -1083,6 +1083,57 @@ describe('global Codex/Claude hard switch', () => {
     }
   });
 
+  it('keeps the current soul and session if its /new replacement fails, then can retry', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-soul-new-'));
+    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    const config = { connectors: ['lark'], soulText: 'original soul' };
+    const instances = [];
+    let failStart = true;
+    const runtime = new AgentRuntime(config, store, quietLogger, {
+      refreshPolicy: async (candidate) => { candidate.soulText = 'updated soul'; },
+      codexFactory: (options, candidate) => {
+        const instance = backend('codex', options);
+        const previous = instances.at(-1);
+        instance.threadId = `codex-session-${instances.length}`;
+        instance.soulText = candidate.soulText;
+        instance.queue = [];
+        instance.deliverBatch = (items) => { instance.queue.push(...items); };
+        if (previous && failStart) instance.start = async () => { throw new Error('replacement failed'); };
+        instances.push(instance);
+        return instance;
+      },
+    });
+
+    try {
+      await runtime.start();
+      const original = instances[0];
+      const before = store.getCognitionState();
+      const queued = { text: 'queued input', seq: 123 };
+      original.queue.push(queued);
+
+      await assert.rejects(runtime.transition({ kind: 'new-session' }), /replacement failed/);
+      assert.equal(original.state.connected, true);
+      assert.deepEqual(original.queue, [queued]);
+      assert.equal(config.soulText, 'original soul');
+      assert.deepEqual(store.getCognitionState(), before);
+
+      failStart = false;
+      const result = await runtime.transition({ kind: 'new-session' });
+      const replacement = instances.at(-1);
+      assert.equal(result.threadId, replacement.threadId);
+      assert.equal(replacement.soulText, 'updated soul');
+      assert.equal(config.soulText, 'updated soul');
+      assert.equal(original.state.connected, false);
+      assert.deepEqual(replacement.queue, [queued]);
+      assert.equal(store.getCognitionState().epoch, before.epoch + 1);
+      assert.notEqual(store.getCognitionState().authorityToken, before.authorityToken);
+    } finally {
+      await runtime.stop();
+      store.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it('keeps cognition and the active session unchanged when the prepared-session CAS fails', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-cas-fail-'));
     const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);

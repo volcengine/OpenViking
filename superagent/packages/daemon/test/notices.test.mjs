@@ -153,6 +153,94 @@ describe('automatic claude fallback', () => {
   });
 });
 
+describe('failure after a terminal decision', () => {
+  const emptyStream = 'Trae API error (code 3003): llm response empty stream';
+
+  function fixture({ outcomes = new Map(), runtimeName = 'codex', configurableFallback = false } = {}) {
+    const activities = [];
+    const ownerNotices = [];
+    const transitions = [];
+    const delivered = [];
+    const rows = new Map([1, 2].map((seq) => [seq, chatEvent({
+      seq,
+      messageId: `om_decided_${seq}`,
+      chatId: `oc_decided_${seq}`,
+      conversationKey: `profile:tenant:oc_decided_${seq}:main`,
+    })]));
+    const runtime = {
+      runtime: runtimeName,
+      model: 'main-model',
+      revision: 1,
+      snapshot() { return { revision: this.revision }; },
+      async transition(request) {
+        transitions.push(request);
+        this.runtime = request.runtime;
+        this.revision += 1;
+        return { ok: true };
+      },
+      submit(items) { delivered.push(items); return { accepted: true }; },
+    };
+    const policy = new FailurePolicy({
+      config: configurableFallback
+        ? { initialModel: 'traex', fallbackRuntime: 'pi', fallbackReturnAfterMs: 0 }
+        : { primaryRuntime: runtimeName },
+      store: {
+        getCognitionState: () => ({ runtime: runtime.runtime }),
+        inboundBySeq: (seq) => rows.get(seq) ?? null,
+        coveringDecision: (_scopeKey, seq) => outcomes.get(seq) ?? null,
+      },
+      actions: {
+        async replyToEvent() { return { ok: true }; },
+        async notifyOwnerForEvent(event, text) {
+          ownerNotices.push({ event, text });
+          return { ok: true };
+        },
+      },
+      logger: createLogger('error', { test: 'failure-after-decision' }),
+      runtime,
+      recordActivity(kind, fields) { activities.push({ kind, ...fields }); return true; },
+    });
+    return { policy, activities, ownerNotices, transitions, delivered };
+  }
+
+  it('records only a warning when delivery completed before error 3003', async () => {
+    const f = fixture({ outcomes: new Map([[1, 'delivered']]) });
+    assert.equal(await f.policy.onTurnFailed({ inboundSeqs: [1], error: emptyStream }), false);
+    assert.equal(f.ownerNotices.length, 0);
+    assert.equal(f.transitions.length, 0);
+    assert.deepEqual(f.activities.map(({ kind, status, inboundSeq }) => ({ kind, status, inboundSeq })), [
+      { kind: 'agent.failure_after_decision', status: 'IGNORED', inboundSeq: 1 },
+    ]);
+  });
+
+  it('accepts stay_silent and future terminal decision outcomes without hard-coding them', async () => {
+    for (const outcome of ['silent', 'reacted', 'retracted']) {
+      const f = fixture({ outcomes: new Map([[1, outcome]]) });
+      await f.policy.onTurnFailed({ inboundSeqs: [1], error: emptyStream });
+      assert.equal(f.ownerNotices.length, 0, outcome);
+      assert.equal(f.activities[0].kind, 'agent.failure_after_decision', outcome);
+      assert.deepEqual(f.activities[0].metadata.outcomes, [outcome]);
+    }
+  });
+
+  it('keeps notifying when any input in a multi-input turn is undecided', async () => {
+    const f = fixture({ outcomes: new Map([[1, 'delivered']]) });
+    assert.equal(await f.policy.onTurnFailed({ inboundSeqs: [1, 2], error: emptyStream }), false);
+    assert.equal(f.ownerNotices.length, 1);
+    assert.match(f.ownerNotices[0].text, /empty stream/);
+    assert.equal(f.activities.some((entry) => entry.kind === 'agent.failure_after_decision'), false);
+  });
+
+  it('preserves recoverable fallback before any decision', async () => {
+    const f = fixture({ runtimeName: 'traex', configurableFallback: true });
+    assert.equal(await f.policy.onTurnFailed({ inboundSeqs: [1], error: emptyStream }), true);
+    assert.equal(f.transitions.length, 1);
+    assert.equal(f.transitions[0].runtime, 'pi');
+    assert.equal(f.delivered.length, 1);
+    assert.equal(f.ownerNotices.length, 1);
+  });
+});
+
 describe('configurable runtime fallback', () => {
   function fixture(t, overrides = {}) {
     let now = 1_000_000;
@@ -224,6 +312,15 @@ describe('configurable runtime fallback', () => {
     const f = fixture(t);
     assert.equal(await f.policy.onTurnFailed({ inboundSeqs: [1],
       error: "You've hit your 5-hour limit · resets 10pm (Asia/Shanghai)" }), true);
+    assert.equal(f.calls.length, 1);
+    assert.equal(f.replies.length, 0);
+    assert.equal(f.ownerNotices.length, 1);
+  });
+
+  it('recognizes Trae code 3003 errors as recoverable without exposing them to the chat', async t => {
+    const f = fixture(t);
+    assert.equal(await f.policy.onTurnFailed({ inboundSeqs: [1],
+      error: 'Model Request failed. Please try again later. (3003)' }), true);
     assert.equal(f.calls.length, 1);
     assert.equal(f.replies.length, 0);
     assert.equal(f.ownerNotices.length, 1);

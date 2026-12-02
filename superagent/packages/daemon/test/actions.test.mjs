@@ -12,7 +12,6 @@ import { EDITABLE_CHARS, approvalCard, approvalNote, approvedText } from '../src
 import { ActionService } from '../src/actions/service.mjs';
 import { startActionApi, stopActionApi } from '../src/actions/api.mjs';
 import { createMcpHandler } from '../src/actions/mcp.mjs';
-import { TOOLS, publicTool } from '../src/actions/tools.mjs';
 import { resolveCardAction } from '../src/card-messages.mjs';
 import { formatCognitionJournalLine } from '../src/cognition.mjs';
 import { eventMessage } from '../src/connectors/protocol.mjs';
@@ -35,9 +34,9 @@ const mcpPath = fileURLToPath(new URL('../src/actions/mcp.mjs', import.meta.url)
 
 function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, meetingEnabled = false, ovClient = null,
   ovTools = null, openVikingConfigPath = undefined,
-  owners = { lark: OWNER }, channel = 'lark', profile = undefined, explicitSilence = false, stagedReplies = false,
+  owners = { lark: OWNER }, channel = 'lark', profile = undefined,
   larkMessageAccess = 'owner', onNoProgress = null, connectors: given = null, serverFence = false,
-  scheduler = undefined } = {}) {
+  scheduler = undefined, privacyConsent = undefined } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'actions-'));
   const workspace = path.join(directory, 'workspace');
   fs.mkdirSync(workspace);
@@ -47,8 +46,8 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   const logs = [];
   const record = (level) => (message, fields = {}) => logs.push({ level, message, ...fields });
   const service = new ActionService({
-    config: { workspace, tempDir: path.join(directory, 'tmp'), maxReplyChars: 1_000, channel, profile, explicitSilence, stagedReplies,
-      larkMessageAccess, serverFence, ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
+    config: { workspace, tempDir: path.join(directory, 'tmp'), maxReplyChars: 1_000, channel, profile,
+      larkMessageAccess, serverFence, ...(privacyConsent !== undefined ? { privacyConsent } : {}), ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
       ...(scheduler !== undefined ? { scheduler } : {}) },
     store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, onNoProgress,
     logger: { debug() {}, info: record('info'), warn: record('warn'), error: record('error'), child() { return this; } },
@@ -70,14 +69,10 @@ describe('agent tools', () => {
     assert.ok(names(setup(t, { ids: ['slack'] }).service).includes('list_chat_members'));
     const weixin = setup(t, { ids: ['weixin'] });
     assert.deepEqual(names(weixin.service), [
-      'send_message', 'notify_owner', 'reply_message', 'get_message_media', 'read_openviking_session_context',
-    ]);
-    assert.ok(names(lark.service).includes('read_openviking_session_context'));
-    // stay_silent is opt-in per instance.
-    assert.equal(names(lark.service).includes('stay_silent'), false);
-    assert.deepEqual(names(setup(t, { ids: ['weixin'], explicitSilence: true }).service), [
       'send_message', 'notify_owner', 'reply_message', 'stay_silent', 'get_message_media', 'read_openviking_session_context',
     ]);
+    assert.ok(names(lark.service).includes('read_openviking_session_context'));
+    assert.ok(names(lark.service).includes('stay_silent'));
   });
 
   it('keeps a bot-only Lark instance inside the chats the bot has joined: no owner identity, and search as the bot', async (t) => {
@@ -113,6 +108,24 @@ describe('agent tools', () => {
     await real.call('search_messages', { query: 'release' });
     const args = lark.calls.at(-1).args;
     assert.deepEqual(args.slice(args.indexOf('+messages-search'), args.indexOf('+messages-search') + 3), ['+messages-search', '--as', 'bot']);
+  });
+
+  it('reads Lark messages as the bot when the owner did not consent to reads as them', async (t) => {
+    const empty = async () => ({ messages: [], has_more: false });
+    const { service, call, connectors } = setup(t, { privacyConsent: ['ownerDocs'], run: empty });
+    const tools = new Map(service.tools().map((tool) => [tool.name, tool]));
+    assert.deepEqual(tools.get('list_chat_messages').inputSchema.properties.as.enum, ['bot']);
+    await assert.rejects(call('list_chat_messages', { source: 'lark', chat_id: 'oc_test12345678', as: 'user' }),
+      { code: 'invalid_input', message: /as must be one of bot/ });
+    await call('search_messages', { query: 'release' });
+    assert.deepEqual(connectors.calls, [{ connector: 'lark', action: 'message.search', input: { query: 'release', as: 'bot' } }]);
+
+    // Consent to it keeps the owner's visibility, as does an instance set up before the question.
+    for (const privacyConsent of [['ownerMessages'], undefined]) {
+      const owner = setup(t, { privacyConsent, run: empty });
+      await owner.call('search_messages', { query: 'release' });
+      assert.deepEqual(owner.connectors.calls, [{ connector: 'lark', action: 'message.search', input: { query: 'release' } }]);
+    }
   });
 
   it('validates input against the tool schema before any connector call', async (t) => {
@@ -837,7 +850,7 @@ describe('OpenViking tools', () => {
   it('counts a landed OpenViking write as progress for the loop guard, a read does not', async (t) => {
     const stops = [];
     const { call, inbound, logs } = setup(t, {
-      ids: ['weixin'], explicitSilence: true, ovTools: fakeOvTools(),
+      ids: ['weixin'], ovTools: fakeOvTools(),
       onNoProgress: (info) => stops.push(info),
     });
     const row = inbound({ messageId: 'om_ov123456789', chatId: 'oc_ov123456789' });
@@ -887,6 +900,18 @@ describe('agent tool front-ends', () => {
     if (supportsFileModes) assert.equal(fs.statSync(socketPath).mode & 0o077, 0);
     return { ...state, socketPath };
   }
+
+  it('shows the model the input a stale refusal quotes, and keeps it out of the log', async (t) => {
+    const { socketPath, inbound, logs } = await serve(t);
+    inbound({ messageId: 'om_quoteAsked1234', chatId: 'oc_quote12345678' });
+    inbound({ messageId: 'om_quoteNewer1234', chatId: 'oc_quote12345678', content: '改成 PNG' });
+    const handle = createMcpHandler({ socketPath, authority: TOKEN, client: 'mcp' });
+    const called = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'send_message',
+      arguments: { chat_id: 'oc_quote12345678', markdown: 'x', decision_id: 'message:om_quoteAsked1234' } } });
+    assert.equal(called.result.isError, true);
+    assert.match(called.result.content[0].text, /if the action still fits\.\nevent=message:om_quoteNewer1234 time=\S+ from=\S+: 改成 PNG$/);
+    assert.doesNotMatch(JSON.stringify(logs), /om_quoteNewer|改成 PNG/);
+  });
 
   it('relays tools/list and tools/call from the MCP adapter, with images inline', async (t) => {
     const { directory, socketPath, inbound } = await serve(t, { run: (_connector, action) => {
@@ -1077,8 +1102,10 @@ describe('decision references', () => {
     const stale = await reply('evt-question').catch((error) => error);
     assert.equal(stale.code, 'stale_decision');
     assert.doesNotMatch(stale.message, /msg=/);
+    // It is no longer in the inbox, so the refusal quotes it.
+    assert.match(stale.detail, /^event=evt-follow-up time=\S+Z from=\S+: hello$/);
     // Copy the tag the hint names from the newer input's line, as the model would.
-    const [, tag] = /use its (\w+)= as decision_id/.exec(stale.message);
+    const [, tag] = /use the newest (\w+)= as decision_id/.exec(stale.message);
     const line = formatInboundLine(followUp);
     const wrong = await reply(/ msg=(\S+)/.exec(line)[1]).catch((error) => error);
     assert.equal(wrong.code, 'unknown_decision');
@@ -1087,6 +1114,20 @@ describe('decision references', () => {
     // The reply still answers the question it targets.
     assert.deepEqual(outbox(store), [question.seq]);
     assert.equal(connectors.calls.length, 1);
+  });
+
+  it('quotes what was said there since a stale decision, the last five of more', async (t) => {
+    const { store, call } = setup(t);
+    store.ingest(chatEvent({ messageId: 'om_manyAsked12345', eventId: 'evt-asked', chatId: 'oc_many123456789' }));
+    for (let index = 1; index <= 7; index += 1) {
+      store.ingest(chatEvent({ messageId: `om_manyLater${index}2345`, eventId: `evt-later-${index}`, chatId: 'oc_many123456789',
+        content: `第 ${index} 条` }));
+    }
+    const stale = await call('send_message', { chat_id: 'oc_many123456789', markdown: 'x', decision_id: 'evt-asked' }).catch((error) => error);
+    assert.equal(stale.code, 'stale_decision');
+    assert.match(stale.message, /quoted below oldest first \(the last 5 of 7\), then use the newest event= as decision_id/);
+    assert.deepEqual(stale.detail.split('\n').map((line) => /^event=(\S+) time=\S+ from=\S+: (.*)$/.exec(line).slice(1)),
+      [3, 4, 5, 6, 7].map((index) => [`evt-later-${index}`, `第 ${index} 条`]));
   });
 
   it('keys a delivery by its decision event', async (t) => {
@@ -1448,8 +1489,7 @@ describe('owner notices and owner-only actions', () => {
 });
 
 describe('stay_silent decisions', () => {
-  // The tool and the ledger exist only on an instance that opts in.
-  const setupOn = (t, options = {}) => setup(t, { explicitSilence: true, ...options });
+  const setupOn = setup;
   const decisions = (store) => store.db.prepare('SELECT connector_instance, event_id, seq, outcome FROM decisions ORDER BY seq')
     .all().map((row) => ({ ...row }));
   const activities = (store, kind) => store.db.prepare('SELECT status, summary, inbound_seq, detail_json FROM activities WHERE kind = ? ORDER BY id')
@@ -1529,7 +1569,7 @@ describe('stay_silent decisions', () => {
 
   it('does not count repeats that each follow real progress', async (t) => {
     const stops = [];
-    const { call, inbound } = setupOn(t, { stagedReplies: true, onNoProgress: (info) => stops.push(info) });
+    const { call, inbound } = setupOn(t, { onNoProgress: (info) => stops.push(info) });
     inbound({ messageId: 'om_task123456789', chatId: 'oc_task123456789' });
     const interim = (markdown) => call('send_message', {
       chat_id: 'oc_task123456789', markdown, interim: true, decision_id: 'message:om_task123456789',
@@ -1734,31 +1774,6 @@ describe('stay_silent decisions', () => {
   });
 });
 
-describe('stay_silent switched off (the default)', () => {
-  it('offers no stay_silent and keeps deliveries as they were, only noting in the ledger what they answered', async (t) => {
-    const { store, service, call, inbound } = setup(t, { ids: ['lark', 'weixin', 'email'] });
-    assert.equal(service.tools().some((tool) => tool.name === 'stay_silent'), false);
-    const row = inbound({ messageId: 'om_off123456789', chatId: 'oc_off123456789' });
-    await assert.rejects(call('stay_silent', { decision_id: 'message:om_off123456789' }), (error) => error.code === 'unknown_tool');
-    await call('send_message', { chat_id: 'oc_off123456789', markdown: 'hi', decision_id: 'message:om_off123456789' });
-    // What a loop stop's recovery reads to skip an input already answered.
-    assert.deepEqual(store.db.prepare('SELECT seq, outcome FROM decisions').all().map((entry) => ({ ...entry })),
-      [{ seq: row.seq, outcome: 'delivered' }]);
-    assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM activities WHERE kind IN ('delivery.silent', 'delivery.blocked')").get().n, 0);
-  });
-
-  it('keeps retract_message exactly as it was: no decision_id in its schema or input', async (t) => {
-    const { service, call } = setup(t);
-    const retract = service.tools().find((tool) => tool.name === 'retract_message');
-    const defined = TOOLS.find((tool) => tool.name === 'retract_message');
-    assert.deepEqual(retract, publicTool(defined));
-    assert.deepEqual(Object.keys(retract.inputSchema.properties), ['source', 'message_id']);
-    assert.equal(retract.inputSchema.additionalProperties, false);
-    await assert.rejects(call('retract_message', { message_id: 'om_delivered123456', decision_id: 'message:om_x' }),
-      (error) => error.code === 'invalid_input');
-  });
-});
-
 describe('staged replies', () => {
   const reactions = () => {
     let count = 0;
@@ -1772,30 +1787,20 @@ describe('staged replies', () => {
   const interimRows = (store) => store.db.prepare(`SELECT text FROM cognition_journal
     WHERE kind = 'outbound' AND json_extract(detail_json, '$.interim') = 1 ORDER BY seq`).all().map((row) => row.text);
 
-  it('offers interim only with the switch on; off, the tools are exactly as they were', async (t) => {
-    const off = setup(t);
-    for (const name of ['send_message', 'reply_message', 'react_to_message']) {
-      assert.deepEqual(off.service.tools().find((tool) => tool.name === name), publicTool(TOOLS.find((tool) => tool.name === name)), name);
-    }
-    off.inbound({ messageId: 'om_off123456789', chatId: 'oc_off123456789' });
-    await assert.rejects(off.call('send_message', { chat_id: 'oc_off123456789', markdown: 'x', interim: true,
-      decision_id: 'message:om_off123456789' }), (error) => error.code === 'invalid_input');
-    assert.equal(off.connectors.calls.length, 0);
-
-    const on = setup(t, { stagedReplies: true });
+  it('offers interim on send_message and reply_message, and an OnIt for taking on real work', async (t) => {
+    const { service } = setup(t);
     for (const name of ['send_message', 'reply_message']) {
-      const tool = on.service.tools().find((candidate) => candidate.name === name);
+      const tool = service.tools().find((candidate) => candidate.name === name);
       assert.equal(tool.inputSchema.properties.interim.type, 'boolean', name);
       assert.equal(tool.inputSchema.required.includes('interim'), false, name);
     }
-    const react = on.service.tools().find((tool) => tool.name === 'react_to_message');
+    const react = service.tools().find((tool) => tool.name === 'react_to_message');
     assert.match(react.description, /Set temporary=true \(OnIt\) when you take on a request that needs real work first/);
     assert.doesNotMatch(react.description, /idle=/);
-    assert.equal(on.service.tools().some((tool) => tool.name === 'stay_silent'), false, 'staged replies do not bring explicit silence');
   });
 
   it('an interim finding keeps the OnIt and decides nothing; the final delivery clears it and decides', async (t) => {
-    const { store, service, call, inbound, logs } = setup(t, { stagedReplies: true, explicitSilence: true, run: reactions() });
+    const { store, service, call, inbound, logs } = setup(t, { run: reactions() });
     inbound({ messageId: 'om_task123456789', chatId: 'oc_task123456789' });
     const decision = { decision_id: 'message:om_task123456789' };
     await call('react_to_message', { message_id: 'om_task123456789', emoji_type: 'OnIt', temporary: true, ...decision });
@@ -1813,7 +1818,7 @@ describe('staged replies', () => {
   });
 
   it('an interim message is text, lands where its decision is, inside its thread, and is never a mail draft', async (t) => {
-    const { store, call, connectors, inbound, workspace } = setup(t, { stagedReplies: true, ids: ['lark', 'email'] });
+    const { store, call, connectors, inbound, workspace } = setup(t, { ids: ['lark', 'email'] });
     inbound({ messageId: 'om_here123456789', chatId: 'oc_here123456789' });
     inbound({ messageId: 'om_there12345678', chatId: 'oc_there12345678' });
     inbound({ messageId: 'om_threadA123456', chatId: 'oc_here123456789', threadId: 'omt_threadA12345' });
@@ -1849,7 +1854,7 @@ describe('staged replies', () => {
   });
 
   it('a turn that ends takes every OnIt down, and forgets each before it returns', async (t) => {
-    const { service, call, connectors, inbound } = setup(t, { stagedReplies: true, run: reactions() });
+    const { service, call, connectors, inbound } = setup(t, { run: reactions() });
     for (const id of ['om_turnA12345678', 'om_turnB12345678']) {
       inbound({ messageId: id, chatId: id.replace('om_', 'oc_') });
       await call('react_to_message', { message_id: id, emoji_type: 'OnIt', temporary: true, decision_id: `message:${id}` });
@@ -1869,7 +1874,7 @@ describe('staged replies', () => {
       if (action === 'message.reaction.delete') return new Promise((resolve) => { finish = () => resolve({ deleted: true }); });
       return { message_id: 'om_delivered123456' };
     };
-    const { service, call, inbound } = setup(t, { stagedReplies: true, run });
+    const { service, call, inbound } = setup(t, { run });
     inbound({ messageId: 'om_slow123456789', chatId: 'oc_slow123456789' });
     await call('react_to_message', { message_id: 'om_slow123456789', emoji_type: 'OnIt', temporary: true, decision_id: 'message:om_slow123456789' });
     void service.clearTemporaryReactions('turn_end');
@@ -1931,7 +1936,7 @@ describe('inbox scheduler', () => {
   });
 
   it('a delivery held by newer input that was still waiting delivers that input, and says so', async (t) => {
-    const { store, service, call, connectors } = setup(t, { scheduler: 'inbox', explicitSilence: true });
+    const { store, service, call, connectors } = setup(t, { scheduler: 'inbox' });
     const { runtime, inbox } = attach(store, service);
     const chatId = 'oc_heldChat12345678';
     const older = store.ingest(chatEvent({ messageId: 'om_heldOlder12345', chatId, chatType: 'group' })).inbound;
@@ -1981,7 +1986,7 @@ describe('workers scheduler', () => {
   it('offers the router its task tools only with the workers scheduler; workers see only their own set', (t) => {
     const legacy = setup(t).service.tools().map((tool) => tool.name);
     assert.ok(!legacy.some((name) => name.startsWith('task_')));
-    const { service, store, workspace } = setup(t, { scheduler: 'workers', explicitSilence: true });
+    const { service, store, workspace } = setup(t, { scheduler: 'workers' });
     const router = service.tools().map((tool) => tool.name);
     assert.deepEqual(router.filter((name) => name.startsWith('task_') || name === 'message_check'),
       ['message_check', 'task_create', 'task_route', 'task_stop', 'task_list']);
@@ -2032,12 +2037,14 @@ describe('workers scheduler', () => {
   });
 
   it('task_create hands the named inputs to a worker and counts as the decision on them', async (t) => {
-    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', explicitSilence: true });
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     const { turns } = attachTasks(service, store, workspace);
     const first = store.ingest(chatEvent({ messageId: 'om_taskOrigin1234', chatType: 'group', content: '帮我查下 X' })).inbound;
     const second = store.ingest(chatEvent({ messageId: 'om_taskMore123456', chatType: 'group', content: '只看上周' })).inbound;
-    const created = await call('task_create', { trigger_ids: ['message:om_taskMore123456', 'message:om_taskOrigin1234'], title: '查 X', note: 'Alice asked' });
+    const created = await call('task_create', { trigger_ids: ['message:om_taskMore123456', 'message:om_taskOrigin1234'], title: '查 X', note: 'Alice asked',
+      leads: 'viking://user/x/memories/events/x-slow.md — X 上周因缓存失效变慢' });
     assert.match(created.text, /^Created t1: a worker is on it\./);
+    assert.match(turns[0].prompt, /Leads from the agent's memory lookups\.[^\n]*\n\| viking:\/\/user\/x\/memories\/events\/x-slow\.md — X 上周因缓存失效变慢/);
     assert.match(turns[0].prompt, new RegExp(`line ${first.seq}\nline ${second.seq}`), 'oldest first; the origin answers');
     assert.equal(store.coveringDecision(first.scopeKey, first.seq), 'silent');
     assert.match((await call('task_list', {})).text, /^t1 \[running\] "查 X"/);
@@ -2047,7 +2054,7 @@ describe('workers scheduler', () => {
   });
 
   it('reopens an ended task for a new round of work on its result, answered where that round was asked; separate work follows it', async (t) => {
-    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', explicitSilence: true });
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     const { tasks, turns } = attachTasks(service, store, workspace);
     const reports = () => store.db.prepare('SELECT item_json FROM inbox_pending ORDER BY id').all()
       .map((row) => JSON.parse(row.item_json).text).filter((text) => text.startsWith('[task report]'));
@@ -2089,7 +2096,7 @@ describe('workers scheduler', () => {
   });
 
   it('routes lines from another chat to a task only when the owner wrote them', async (t) => {
-    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', explicitSilence: true });
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     attachTasks(service, store, workspace);
     store.ingest(chatEvent({ messageId: 'om_chatOrigin1234', chatType: 'group', chatId: 'oc_first12345678' }));
     await call('task_create', { trigger_ids: ['message:om_chatOrigin1234'], title: 'X' });
@@ -2101,7 +2108,7 @@ describe('workers scheduler', () => {
   });
 
   it('answers a progress question from what its sender asked for, and where the result went', async (t) => {
-    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', explicitSilence: true });
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     const { tasks, turns } = attachTasks(service, store, workspace);
     store.ingest(chatEvent({ messageId: 'om_progOrigin1234', chatType: 'group', chatId: 'oc_group12345678', content: '查一下 X 为什么慢' }));
     await call('task_create', { trigger_ids: ['message:om_progOrigin1234'], title: '查 X' });
@@ -2128,7 +2135,7 @@ describe('workers scheduler', () => {
   });
 
   it('settles a report on the delivery that names its task, and refuses one whose worker is working again', async (t) => {
-    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', explicitSilence: true });
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     const { tasks, turns } = attachTasks(service, store, workspace);
     store.ingest(chatEvent({ messageId: 'om_settleOrigin12', chatType: 'group', content: '查 X' }));
     await call('task_create', { trigger_ids: ['message:om_settleOrigin12'], title: '查 X' });
@@ -2145,14 +2152,14 @@ describe('workers scheduler', () => {
     assert.equal(tasks.get('t1').status, 'running');
     await assert.rejects(call('reply_message', { message_id: 'om_settleAnswer12', markdown: '旧结论', decision_id: 'message:om_settleAnswer12', task_ids: ['t1'] }),
       (error) => error.code === 'task_working' && /its next \[task report\] replaces this one/.test(error.message));
-    const legacy = setup(t, { explicitSilence: true });
+    const legacy = setup(t);
     legacy.store.ingest(chatEvent({ messageId: 'om_legacyTaskIds1', chatType: 'group' }));
     await assert.rejects(legacy.call('reply_message', { message_id: 'om_legacyTaskIds1', markdown: 'x', decision_id: 'message:om_legacyTaskIds1', task_ids: ['t1'] }),
       (error) => error.code === 'invalid_input', 'task_ids only with the workers scheduler');
   });
 
   it('delivers a report relayed past the catch-up turns although its worker is working again', async (t) => {
-    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', explicitSilence: true });
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     const { tasks, turns } = attachTasks(service, store, workspace);
     store.ingest(chatEvent({ messageId: 'om_capOrigin12345', chatType: 'group', content: '写周报' }));
     await call('task_create', { trigger_ids: ['message:om_capOrigin12345'], title: '周报' });
@@ -2172,7 +2179,7 @@ describe('workers scheduler', () => {
   });
 
   it('lets a worker hand back a routed line that is not its task, never the request it was created with', async (t) => {
-    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', explicitSilence: true });
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     const { tasks, turns } = attachTasks(service, store, workspace);
     store.ingest(chatEvent({ messageId: 'om_handOrigin1234', chatType: 'group', content: '查 X' }));
     await call('task_create', { trigger_ids: ['message:om_handOrigin1234'], title: '查 X' });
@@ -2197,6 +2204,6 @@ describe('workers scheduler', () => {
     attachTasks(service, store, workspace, 'durable');
     store.ingest(chatEvent({ messageId: 'om_durableTask123', chatType: 'group' }));
     await assert.rejects(call('task_create', { trigger_ids: ['message:om_durableTask123'], title: 'x' }),
-      (error) => error.code === 'unsupported' && /Workers run on pi, codex, traex or claude; this runtime is durable/.test(error.message));
+      (error) => error.code === 'unsupported' && /Workers run on pi, codex, traex, claude or agy; this runtime is durable/.test(error.message));
   });
 });

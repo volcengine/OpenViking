@@ -13,19 +13,20 @@ import { WorkerExecutor } from './worker-executor.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget } from './runtime-input.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
+import { runtimeAvailability } from './runtime-availability.mjs';
 import { executeCommand, statusHeadline } from './commands.mjs';
 import { settingsModels } from './settings-models.mjs';
 import { SETTINGS_CARD, applySettings, redrawn, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
 import { executePrimaryCommand } from './primary-channel.mjs';
 import { executeTasksCommand, refreshesCard, taskStatusLine } from './task-commands.mjs';
-import { executeWorkersCommand } from './worker-commands.mjs';
+import { applyWorkerSetting } from './worker-settings-actions.mjs';
 import { ConnectorManager } from './connectors/process.mjs';
 import { ActionService } from './actions/service.mjs';
 import { startActionApi, stopActionApi } from './actions/api.mjs';
 import { ChatRoster, registerNameResolver } from './roster.mjs';
 import { ChatNameTracker } from './chat-names.mjs';
 import { FailurePolicy } from './notices.mjs';
-import { DecisionPolicy, warnIfSilenceInert, warnIfStagedRepliesInert } from './decisions.mjs';
+import { DecisionPolicy } from './decisions.mjs';
 import { startHttpApi } from './http-api.mjs';
 import { InstanceLock } from './lock.mjs';
 import { pruneLarkMedia } from './lark-media.mjs';
@@ -83,8 +84,6 @@ export class PersonalAgentDaemon {
     this.chatNames = null;
     this.failurePolicy = null;
     this.decisionPolicy = null;
-    // The runtime explicit_silence_not_applied last checked, to warn once per switch.
-    this.silenceRuntime = null;
     this.httpServer = null;
     this.startedAt = Date.now();
     this.ready = false;
@@ -306,17 +305,9 @@ export class PersonalAgentDaemon {
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         onAvailable: () => { this.harness?.onAvailable(); },
         onRuntimeSelected: (runtime) => this.failurePolicy?.onRuntimeSelected(runtime),
-        onAuthorityChanged: ({ runtime, authorityToken }) => {
-          // Fires at startup and on a /runtime switch; authority also rotates
-          // within a runtime, so warn only when the runtime changes.
-          if (runtime !== this.silenceRuntime) {
-            this.silenceRuntime = runtime;
-            warnIfSilenceInert(this.config, runtime, this.logger);
-            warnIfStagedRepliesInert(this.config, runtime, this.logger);
-          }
-        },
-        // A runtime switch builds a new policy: with the soul as it is now.
-        refreshPolicy: () => loadSoul(this.config, ovClient, { logger: this.logger }),
+        refreshPolicy: (config, { keepLastOnError = false } = {}) => loadSoul(config, ovClient, {
+          logger: this.logger, keepLastOnError, ...(keepLastOnError ? { attempts: 1 } : {}),
+        }),
         // What a /runtime switch cut off, still undecided, goes on in the runtime that stays.
         resumeInterrupted: (cut) => this.decisionPolicy?.resumeInterrupted(cut) ?? null,
         persistRuntimePreference: this.config.manifestPath && this.config.instanceId
@@ -362,7 +353,7 @@ export class PersonalAgentDaemon {
           settings: router,
           preferences: (task) => this.workerPreferences(task),
         });
-        // What workers run on, apart from the router (/workers).
+        // What workers run on, apart from the router.
         this.workerSettings = new WorkerSettings({
           store: this.store, config: this.config, router, logger: this.logger.child({ component: 'worker-settings' }),
         });
@@ -439,14 +430,13 @@ export class PersonalAgentDaemon {
       });
       // Checks at each successful turn's end that every input it consumed got a
       // decision (a delivery or stay_silent), with up to three reminders by
-      // default if not: only on an instance with explicitSilence on. Recovers
-      // what a loop-stopped turn left undecided on every instance.
+      // default if not, on a runtime with the Core tools. Recovers what a
+      // loop-stopped turn left undecided on every runtime.
       this.decisionPolicy = new DecisionPolicy({
         store: this.store,
         harness: this.harness,
         logger: this.logger.child({ component: 'decisions' }),
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
-        explicitSilence: Boolean(this.config.explicitSilence),
         decisionReminderLimit: this.config.decisionReminderLimit,
         notifyFailure: (info) => this.failurePolicy.notifyTurnFailure(info),
         isStopping: () => this.shuttingDown,
@@ -555,22 +545,22 @@ export class PersonalAgentDaemon {
 
   async runCommand(command, event, inbound, label) {
     let outcome;
+    // Group task cards are scoped to this chat and have no callback controls.
+    const publicView = event.chatType === 'group';
     try {
       outcome = await executeCommand(command, this.agentRuntime, {
+        publicView,
         primary: (parsed) => executePrimaryCommand(parsed, {
           event, config: this.config, connectors: this.connectors,
         }),
-        tasks: (parsed) => executeTasksCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks }),
-        workers: (parsed) => executeWorkersCommand(parsed, {
-          event, connectors: this.connectors, settings: this.workerSettings ?? null, tasks: this.tasks, router: this.agentRuntime,
-        }),
+        tasks: (parsed) => executeTasksCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, publicView }),
         statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks)].filter(Boolean).join('\n'),
-        // On Lark /runtime and /status answer with a card too (settings-card.mjs).
-        // The workers' settings are the owner's to change, as with /workers.
-        runtimeCard: async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime, this.workerSettings?.preferred()], this.config), settings: this.connectors.isOwner(event) ? this.workerSettings ?? null : null,
-          saved: (runtime) => this.routerSaved(runtime) }),
+        // The status card is shared by groups and direct chats; settings stay private.
+        runtimeCard: publicView ? null : async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime, this.workerSettings?.preferred()], this.config), settings: this.connectors.isOwner(event) ? this.workerSettings ?? null : null,
+          saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() }),
         statusCard: (snapshot) => statusCard({ ...statusHeadline(snapshot), snapshot, settings: this.workerSettings ?? null,
           tasksLine: taskStatusLine(this.tasks), slots: this.tasks?.overview({ recent: 0 }).slots ?? null }),
+        availability: this.runtimesAvailableHere(),
       });
     } catch (error) {
       const resumed = error?.resumedInputs > 0 ? `\n被打断的 ${error.resumedInputs} 条消息已交回当前 Runtime` : '';
@@ -662,6 +652,19 @@ export class PersonalAgentDaemon {
     return { model: this.store.getSetting(`${runtime}_model`) || '', effort: this.store.getSetting(`${runtime}_effort`) || '' };
   }
 
+  // Whether each runtime in the catalogue can start here
+  // (runtime-availability.mjs), asked by /runtime and by the settings card. Kept
+  // for a moment like the model catalogues: a drop-down that re-probes every
+  // draw would still be right, but a runtime installed a second ago should
+  // show up on the next command rather than never.
+  runtimesAvailableHere() {
+    const now = Date.now();
+    if (!this._runtimesHere || now - this._runtimesHere.at > 30_000) {
+      this._runtimesHere = { at: now, value: runtimeAvailability(this.config) };
+    }
+    return this._runtimesHere.value;
+  }
+
   // A choice on the Runtime and model card, made in the direct chat it was
   // sent to: a runtime chosen above the form redraws the card; the form
   // submitted applies what changed, as the commands it stands for; cancel
@@ -677,12 +680,12 @@ export class PersonalAgentDaemon {
     else if (action === 'runtime') {
       const draft = { ...interaction.value.draft, [interaction.value.side]: interaction.option };
       snapshot = await settingsModels(snapshot, [draft.router, draft.worker === 'router' ? draft.router : draft.worker], this.config);
-      card = redrawn({ interaction, snapshot, settings, saved: (runtime) => this.routerSaved(runtime) });
+      card = redrawn({ interaction, snapshot, settings, saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() });
     }
     else if (action === 'apply') {
       const run = (name, arg) => executeCommand({ name, arg }, this.agentRuntime).catch((error) => ({ ok: false, text: safeError(error) }));
-      const runWorkers = (arg) => executeWorkersCommand({ name: 'workers', arg }, {
-        event, connectors: this.connectors, settings: this.workerSettings ?? null, tasks: this.tasks, router: this.agentRuntime,
+      const runWorkers = (name, value) => applyWorkerSetting(name, value, {
+        settings, tasks: this.tasks, router: this.agentRuntime,
       });
       const result = await applySettings({ interaction, snapshot, settings, run, runWorkers });
       snapshot = await this.agentRuntime.snapshot({ catalog: 'cached' });

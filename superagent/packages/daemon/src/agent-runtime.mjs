@@ -6,7 +6,7 @@ import { cognitionHistoryPrefix } from './cognition.mjs';
 import { adaptRuntime } from './runtime-adapter.mjs';
 import { createRuntimeFactories } from './runtime-factory.mjs';
 import { metadataTag, receiptIds, withReceiptIds } from './runtime-input.mjs';
-import { docCommentNotice } from './conversation-policy.mjs';
+import { docCommentNotice, rolePrompt } from './conversation-policy.mjs';
 import { DOC_COMMENT_CONVERSATION } from './lark-doc-comments.mjs';
 import {
   DEFAULT_RUNTIME_ID,
@@ -79,8 +79,7 @@ export class AgentRuntime {
     this.onAuthorityChanged = options.onAuthorityChanged ?? null;
     this.onRuntimeSelected = options.onRuntimeSelected ?? null;
     this.persistRuntimePreference = options.persistRuntimePreference ?? null;
-    // Rereads what the policy is assembled from (the soul) before a runtime
-    // switch constructs the new backend.
+    // Rereads the soul before an explicit session reset or runtime switch.
     this.refreshPolicy = options.refreshPolicy ?? null;
     this.recordActivity = options.recordActivity ?? null;
     // Which inputs a /runtime switch cut off go on, as what: ({ inboundSeqs,
@@ -97,6 +96,7 @@ export class AgentRuntime {
     this.cut = null;
     this.factories = createRuntimeFactories(config, store, logger, options);
     this.backend = null;
+    this.backendRoles = new WeakMap();
     this.stagedBackend = null;
     this.runtime = DEFAULT_RUNTIME_ID;
     this.switching = false;
@@ -155,9 +155,9 @@ export class AgentRuntime {
     };
   }
 
-  _instantiate(runtime, overrides = {}) {
+  _instantiate(runtime, overrides = {}, config = this.config) {
     const source = {};
-    const implementation = this.factories[runtime](this._backendOptions(overrides, source));
+    const implementation = this.factories[runtime](this._backendOptions(overrides, source), config);
     // Whether a route the caller did not name may be adopted is the coordinator's
     // decision, and a transport is a plain object at this point: publish it before
     // start so a handshake that cannot start on its configured route knows whether
@@ -175,6 +175,7 @@ export class AgentRuntime {
       }
     }
     source.backend = adaptRuntime(runtime, implementation);
+    this.backendRoles.set(source.backend, { text: rolePrompt(config), uri: config.soulUri });
     return source.backend;
   }
 
@@ -455,7 +456,7 @@ export class AgentRuntime {
   }
 
   // Says the input is done only when the ledger has its decision (a repeated
-  // timer, or an instance without explicitSilence, records none).
+  // timer, or a runtime without the Core tools, records none).
   _loopNotice(stop) {
     let row = null;
     let decided = false;
@@ -577,8 +578,14 @@ export class AgentRuntime {
       }
       if (request.kind === 'new-session') {
         await this._interrupt();
+        const config = { ...this.config };
+        await this.refreshPolicy?.(config, { keepLastOnError: true });
         if (this.stopping) throw new Error('agent runtime stopped during session transition');
-        const threadId = await this._rotateSession({ resume: false });
+        const role = this.backendRoles.get(this.backend);
+        const changed = role && (rolePrompt(config) !== role.text || config.soulUri !== role.uri);
+        const threadId = changed
+          ? await this._rotateWithPolicy(config)
+          : await this._rotateSession({ resume: false });
         return { ok: true, kind: request.kind, runtime: this.runtime, threadId };
       }
       if (request.kind === 'select-model') {
@@ -586,7 +593,7 @@ export class AgentRuntime {
         return { ok: true, kind: request.kind, ...result };
       }
       if (request.kind === 'select-runtime') {
-        if (getRuntimeDefinition(request.runtime)?.id !== this.runtime) await this.refreshPolicy?.();
+        if (getRuntimeDefinition(request.runtime)?.id !== this.runtime) await this.refreshPolicy?.(this.config);
         // Admission is closed synchronously by transition(), before waiting.
         // Unlike manual switches, failback must never interrupt accepted work.
         if (request.whenIdle) await this._waitForIdle();
@@ -1079,6 +1086,65 @@ export class AgentRuntime {
   }
 
   _selectEffort(effort, options) { return this.backend.selectEffort(effort, options); }
+
+  // Some transports set their policy at process startup. Prepare a replacement
+  // only when /new changes the policy, keeping the ordinary reset lightweight.
+  async _rotateWithPolicy(config) {
+    const previous = this.backend;
+    const current = this.store.getCognitionState();
+    const token = randomUUID();
+    const staged = this._instantiate(this.runtime, {
+      authorityToken: token,
+      cognitionEpoch: current.epoch + 1,
+      sessionPersistence: false,
+      allowResume: false,
+      allowModelFallback: false,
+      model: previous.model,
+      effort: previous.effort,
+    }, config);
+    this.stagedBackend = staged;
+    let cognition;
+    let session;
+    try {
+      await staged.start();
+      if (this.stopping || !staged.state?.connected) throw new Error('replacement runtime did not stay connected');
+      staged.discardHistoryPrefix();
+      session = staged.sessionDescriptor;
+      if (!session.sessionId) throw new Error('replacement runtime produced no session id');
+      cognition = this.store.commitCognitionSessionRotation({
+        runtime: this.runtime,
+        authorityToken: current.authorityToken,
+        nextAuthorityToken: token,
+        expectedEpoch: current.epoch,
+        sessionId: session.sessionId,
+        policyHash: session.policyHash,
+        sessionReady: session.sessionReady !== false,
+        nativeSessionId: session.nativeSessionId ?? null,
+      });
+    } catch (error) {
+      try { await staged.stop(); } catch {}
+      throw error;
+    } finally {
+      this.stagedBackend = null;
+    }
+
+    this.config.soulText = config.soulText;
+    this.config.soulUri = config.soulUri;
+    this.config.soulMissing = config.soulMissing;
+    this.loopStops = [];
+    staged.activate();
+    this.backend = staged;
+    this._authorityChanged(cognition);
+    const queued = previous.takeQueued();
+    try { await previous.stop(); } catch (error) {
+      this.logger.warn('retired_runtime_stop_failed', { error: error.message });
+    }
+    if (queued.length) {
+      const batches = this._singleConversation() ? Map.groupBy(queued, scopeOf).values() : [queued];
+      for (const batch of batches) staged.submit(batch);
+    }
+    return session.sessionId;
+  }
 
   async _rotateSession({ resume = false, preserveContext = false, settings = {}, rollback = {} } = {}) {
     if (resume) {

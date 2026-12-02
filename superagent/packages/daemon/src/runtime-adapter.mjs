@@ -82,6 +82,8 @@ export class RuntimeAdapter {
     this.#implementation.effort = effort;
   }
 
+  discardHistoryPrefix() { this.#implementation.needsHistoryPrefix = false; }
+
   async prepareInputContext() {
     const agent = this.#implementation;
     const fresh = agent.needsHistoryPrefix ?? (agent.deliveredThroughSeq === 0);
