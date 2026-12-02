@@ -24,6 +24,7 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'PI_BIN',
   'OMP_BIN',
   'OMP_BINARY',
+  'OMP_SESSION_REGISTRY_DIR',
   'OPENCODE_BIN',
   'AGY_BIN',
   'DSH_BIN',
@@ -136,6 +137,7 @@ const AGENT_FIELDS = Object.freeze([
   'volcEnvironmentId',
   'meetingNotes',
   'emailAccounts',
+  'privacyConsent',
 ]);
 // The roles shipped with the release (packages/daemon/agent/roles/<name>.md),
 // which setup can seed the instance's soul in OpenViking with.
@@ -144,6 +146,24 @@ const ROLE_PRESETS = Object.freeze(['colleague', 'qa']);
 // bot's; `bot` has no user access, only what is shared with the app and the
 // chats the bot has joined.
 const LARK_MESSAGE_ACCESS = Object.freeze(['owner', 'bot']);
+// agents[].privacyConsent: what the owner agreed to at setup, after reading
+// what each capability exposes. `version` is the disclaimer they read; a newer
+// PRIVACY_CONSENT_VERSION makes setup (and start) ask again. `capabilities`
+// are the ones switched on, from PRIVACY_CAPABILITIES. An instance without it
+// predates the question and keeps the behaviour it always had.
+const PRIVACY_CONSENT_VERSION = 1;
+const PRIVACY_CAPABILITIES = Object.freeze([
+  // Search and read chat history with the owner's identity (search_messages,
+  // as: "user"); off, reads stay in the chats the bot has joined.
+  'ownerMessages',
+  // Read and search documents, wiki and Base with the owner's identity.
+  'ownerDocs',
+  // Read the owner's calendar and look people up as the owner.
+  'ownerCalendar',
+  // Give a group read access to a document when posting its link there.
+  'linkAutoGrant',
+]);
+
 // agents[].soulUri: where the instance's soul is kept (a viking:// address or an
 // absolute local file path). Setup pins it for each instance; manifests made
 // from before the uppercase default may omit it and use the former
@@ -479,6 +499,7 @@ function parseAgent(value, index, ignored) {
   if (value.meetingNotes && value.larkMessageAccess === 'bot') {
     throw new Error(`${label}.meetingNotes needs the owner's user access, which larkMessageAccess bot does not have`);
   }
+  const privacyConsent = manifestPrivacyConsent(value.privacyConsent, `${label}.privacyConsent`, ignored);
   const dshHomeMode = value.dshHomeMode ?? 'isolated';
   if (!['isolated', 'shared'].includes(dshHomeMode)) {
     throw new Error(`${label}.dshHomeMode must be isolated or shared`);
@@ -526,7 +547,24 @@ function parseAgent(value, index, ignored) {
     volcEnvironmentId,
     meetingNotes: value.meetingNotes ?? false,
     emailAccounts: Object.freeze(emailAccounts),
+    privacyConsent,
   });
+}
+
+function manifestPrivacyConsent(value, label, ignored) {
+  if (value === undefined || value === null) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label} must be an object`);
+  ignoreUnknownFields(value, ['version', 'acceptedAt', 'capabilities'], `${label}.`, ignored);
+  if (!Number.isInteger(value.version) || value.version < 1) throw new Error(`${label}.version must be a positive integer`);
+  if (typeof value.acceptedAt !== 'string' || Number.isNaN(Date.parse(value.acceptedAt))) {
+    throw new Error(`${label}.acceptedAt must be an ISO date`);
+  }
+  if (!Array.isArray(value.capabilities)
+    || value.capabilities.some((entry) => !PRIVACY_CAPABILITIES.includes(entry))
+    || new Set(value.capabilities).size !== value.capabilities.length) {
+    throw new Error(`${label}.capabilities must contain unique values from ${PRIVACY_CAPABILITIES.join(', ')}`);
+  }
+  return Object.freeze({ version: value.version, acceptedAt: value.acceptedAt, capabilities: Object.freeze([...value.capabilities]) });
 }
 
 
@@ -785,6 +823,9 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   env.OV_SUPERAGENT_GROUP_ADDRESSED_ONLY = agent.groupAddressedOnly ? 'true' : 'false';
   env.OV_SUPERAGENT_SCHEDULER = agent.scheduler;
   env.OV_SUPERAGENT_MEETING_NOTES = agent.meetingNotes ? 'true' : 'false';
+  // Set or removed, so another instance's consent never leaks in.
+  if (agent.privacyConsent) env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON = JSON.stringify(agent.privacyConsent.capabilities);
+  else delete env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON;
   env.OV_SUPERAGENT_DSH_HOME_MODE = agent.dshHomeMode;
   env.OV_SUPERAGENT_DSH_SKILL_ROOTS = JSON.stringify(agent.dshSkillRoots);
   if (agent.soulUri) env.OV_SUPERAGENT_SOUL_URI = agent.soulUri;
@@ -822,6 +863,8 @@ function updaterTargetsFor(deployment) {
 module.exports = {
   AGENT_FIELDS,
   INSTANCE_ID,
+  PRIVACY_CAPABILITIES,
+  PRIVACY_CONSENT_VERSION,
   RESERVED_INSTANCE_IDS,
   ROLE_PRESETS,
   CONTROL_ENV_MAX_BYTES,

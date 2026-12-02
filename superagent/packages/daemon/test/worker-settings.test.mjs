@@ -35,7 +35,14 @@ describe('classifyWorkerFailure', () => {
     ]) {
       assert.deepEqual(classifyWorkerFailure(message), { exhausted: true, recoverable: true }, message);
     }
-    for (const message of ['429 Too Many Requests', 'upstream overloaded, retry later', 'exit 1: ECONNRESET', '503 Service Unavailable']) {
+    for (const message of [
+      '429 Too Many Requests',
+      'upstream overloaded, retry later',
+      'exit 1: ECONNRESET',
+      '503 Service Unavailable',
+      'Trae API error (code 3003): llm response empty stream',
+      'Model Request failed. Please try again later. (3003)',
+    ]) {
       assert.deepEqual(classifyWorkerFailure(message), { exhausted: false, recoverable: true }, message);
     }
     for (const message of ['stopped', '', 'pi turn aborted', '401 Unauthorized: invalid api key', 'exit 1: SyntaxError: unexpected token']) {

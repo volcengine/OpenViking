@@ -500,14 +500,15 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     }
   });
 
-  it('gives codex the soul read from OpenViking after the Core', async () => {
+  it('gives codex the soul read from OpenViking after the Core and refreshes it on /new', async () => {
     const reads = [];
+    let marker = 'zircon-e2e-7742';
     const env = await startMockEnv({
       config: { agentName: 'Alpha', soulUri: 'viking://~/memories/alpha-soul.md' },
       ovClient: {
         async read(...args) {
           reads.push(args);
-          return '<!-- editor note -->\nYou are {{AGENT_NAME}}. Soul fixture marker: zircon-e2e-7742\n';
+          return `<!-- editor note -->\nYou are {{AGENT_NAME}}. Soul fixture marker: ${marker}\n`;
         },
       },
     });
@@ -521,6 +522,22 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       assert.match(instructions, /You are Alpha\. Soul fixture marker: zircon-e2e-7742/);
       assert.doesNotMatch(instructions, /editor note/);
       assert.ok(instructions.indexOf('## Role') > instructions.indexOf('# Operating policy'));
+
+      const initial = env.daemon.store.getCognitionState();
+      await env.daemon.agentRuntime.transition({ kind: 'new-session' });
+      assert.equal(env.codexSpawnArgs().length, 1, 'unchanged soul uses the current app-server');
+
+      marker = 'peridot-e2e-5183';
+      const result = await env.daemon.agentRuntime.transition({ kind: 'new-session' });
+      assert.equal(result.runtime, 'codex');
+      assert.equal(env.codexSpawnArgs().length, 2);
+      const refreshed = process.platform === 'win32' ? env.codexThreadParams().at(-1).developerInstructions
+        : env.codexSpawnArgs().at(-1).find((argument) => argument.startsWith('developer_instructions='));
+      assert.match(refreshed, /You are Alpha\. Soul fixture marker: peridot-e2e-5183/);
+      assert.doesNotMatch(refreshed, /zircon-e2e-7742/);
+      assert.equal(env.daemon.store.getCognitionState().epoch, initial.epoch + 2);
+      assert.equal(env.daemon.store.getGlobalSession().sessionId, result.threadId);
+      assert.equal(reads.length, 3);
     } finally {
       await env.stop();
     }

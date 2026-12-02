@@ -9,6 +9,7 @@
     "PI_BIN": "",
     "OMP_BIN": "",
     "OMP_BINARY": "omp",
+    "OMP_SESSION_REGISTRY_DIR": "",
     "OPENCODE_BIN": "",
     "AGY_BIN": "",
     "DSH_BIN": "dsh",

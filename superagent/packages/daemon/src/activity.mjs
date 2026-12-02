@@ -20,6 +20,7 @@ const DEFINITIONS = Object.freeze({
   'agent.turn_recovered': { category: 'agent', severity: 'warn', priority: 70, title: '恢复一轮' },
   'agent.fallback': { category: 'agent', severity: 'warn', priority: 80, title: '切换运行时' },
   'agent.session_rotated': { category: 'agent', severity: 'info', priority: 12, title: '会话上下文已更新' },
+  'agent.failure_after_decision': { category: 'agent', severity: 'warn', priority: 68, title: '决策后运行异常' },
   'agent.failure_notice': { category: 'agent', severity: 'warn', priority: 88, title: '已通知本轮失败' },
   'agent.interaction_declined': { category: 'agent', severity: 'warn', priority: 72, title: '已拒绝交互请求' },
   'agent.decision_missing': { category: 'agent', severity: 'warn', priority: 78, title: '本轮未表态' },

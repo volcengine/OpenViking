@@ -134,7 +134,7 @@ After restart, reread a previously failed image message and send and reply with 
 
 ### WeChat setup
 
-For a separate WeChat instance, set `"channel": "weixin"`, `"connectors": ["weixin"]`, and a supported model such as Codex, TraeX, Claude, Pi, or DSH, with separate `port`, `dataDir`, `workspace`, and `ovConfig`. To share a session and OV space with Feishu, use `"channel": "lark"` and `"connectors": ["lark", "weixin"]`. WeChat-only instances must omit `profile`; providing it is rejected. See the [WeChat example](usage-reference.md#wechat-direct-messages).
+For a separate WeChat instance, set `"channel": "weixin"`, `"connectors": ["weixin"]`, and a supported model such as Codex, TraeX, Claude, Pi, OMP, or DSH, with separate `port`, `dataDir`, `workspace`, and `ovConfig`. To share a session and OV space with Feishu, use `"channel": "lark"` and `"connectors": ["lark", "weixin"]`. WeChat-only instances must omit `profile`; providing it is rejected. See the [WeChat example](usage-reference.md#wechat-direct-messages).
 
 ```bash
 ov-superagent login weixin weixin
@@ -149,7 +149,7 @@ Only the scanning account can chat with the bot; other senders are ignored. One 
 
 In a release with QQ support, select QQ in `ov-superagent setup`. Register a developer account at the [QQ platform](https://q.qq.com/#/), create a bot through the [QQ bot entry](https://q.qq.com/qqbot/openclaw/), obtain AppID / AppSecret, enable direct messages, and add it with your QQ account. Setup hides the secret and asks you to send a one-time `superagent-bind …` code in a direct chat within three minutes. It saves only after verification. The host needs access to `https://api.bot.qq.com`, Tencent's WebSocket gateway, and attachment CDN; no public listener is required.
 
-Owner direct chats support text, images, files, quoted replies, and slash commands. QQ can be the primary channel for notifications and numbered email approvals, subject to platform permissions and quotas. QQ-only instances omit `profile`; Codex, TraeX, Claude, and Pi are supported, Ark is not. Use a separate bot per instance. Credentials live in `<dataDir>/qq/state.sqlite3`, not `config.json`.
+Owner direct chats support text, images, files, quoted replies, and slash commands. QQ can be the primary channel for notifications and numbered email approvals, subject to platform permissions and quotas. QQ-only instances omit `profile`; Codex, TraeX, Claude, Pi, and OMP are supported, Ark is not. Use a separate bot per instance. Credentials live in `<dataDir>/qq/state.sqlite3`, not `config.json`.
 
 To reauthorize, run `ov-superagent login qq [instance]`. It stops the instance, verifies credentials and your direct chat, then restarts; cancellation or failure preserves the previous account. See [QQ direct messages](usage-reference.md#qq-direct-messages) for file limits, passive replies, and downtime guarantees. This feature appears only in releases that include it; editing a workspace does not update published `latest`.
 
@@ -163,7 +163,7 @@ Only the bound owner's direct messages are processed. Text, images, files, quote
 ov-superagent login telegram [instance]
 ```
 
-Reauthorization stops the instance, validates the new token and Start binding, and restarts it. Failure or cancellation preserves old credentials and attempts to restore the instance. Use a separate bot per instance with no competing poller. Existing webhooks cause refusal; use another bot or remove the webhook in the original service yourself. Codex, TraeX, Claude, and Pi are supported; Ark is not.
+Reauthorization stops the instance, validates the new token and Start binding, and restarts it. Failure or cancellation preserves old credentials and attempts to restore the instance. Use a separate bot per instance with no competing poller. Existing webhooks cause refusal; use another bot or remove the webhook in the original service yourself. Codex, TraeX, Claude, Pi, and OMP are supported; Ark is not.
 
 ### Slack setup
 

@@ -36,7 +36,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   ovTools = null, openVikingConfigPath = undefined,
   owners = { lark: OWNER }, channel = 'lark', profile = undefined,
   larkMessageAccess = 'owner', onNoProgress = null, connectors: given = null, serverFence = false,
-  scheduler = undefined } = {}) {
+  scheduler = undefined, privacyConsent = undefined } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'actions-'));
   const workspace = path.join(directory, 'workspace');
   fs.mkdirSync(workspace);
@@ -47,7 +47,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   const record = (level) => (message, fields = {}) => logs.push({ level, message, ...fields });
   const service = new ActionService({
     config: { workspace, tempDir: path.join(directory, 'tmp'), maxReplyChars: 1_000, channel, profile,
-      larkMessageAccess, serverFence, ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
+      larkMessageAccess, serverFence, ...(privacyConsent !== undefined ? { privacyConsent } : {}), ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
       ...(scheduler !== undefined ? { scheduler } : {}) },
     store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, onNoProgress,
     logger: { debug() {}, info: record('info'), warn: record('warn'), error: record('error'), child() { return this; } },
@@ -108,6 +108,24 @@ describe('agent tools', () => {
     await real.call('search_messages', { query: 'release' });
     const args = lark.calls.at(-1).args;
     assert.deepEqual(args.slice(args.indexOf('+messages-search'), args.indexOf('+messages-search') + 3), ['+messages-search', '--as', 'bot']);
+  });
+
+  it('reads Lark messages as the bot when the owner did not consent to reads as them', async (t) => {
+    const empty = async () => ({ messages: [], has_more: false });
+    const { service, call, connectors } = setup(t, { privacyConsent: ['ownerDocs'], run: empty });
+    const tools = new Map(service.tools().map((tool) => [tool.name, tool]));
+    assert.deepEqual(tools.get('list_chat_messages').inputSchema.properties.as.enum, ['bot']);
+    await assert.rejects(call('list_chat_messages', { source: 'lark', chat_id: 'oc_test12345678', as: 'user' }),
+      { code: 'invalid_input', message: /as must be one of bot/ });
+    await call('search_messages', { query: 'release' });
+    assert.deepEqual(connectors.calls, [{ connector: 'lark', action: 'message.search', input: { query: 'release', as: 'bot' } }]);
+
+    // Consent to it keeps the owner's visibility, as does an instance set up before the question.
+    for (const privacyConsent of [['ownerMessages'], undefined]) {
+      const owner = setup(t, { privacyConsent, run: empty });
+      await owner.call('search_messages', { query: 'release' });
+      assert.deepEqual(owner.connectors.calls, [{ connector: 'lark', action: 'message.search', input: { query: 'release' } }]);
+    }
   });
 
   it('validates input against the tool schema before any connector call', async (t) => {

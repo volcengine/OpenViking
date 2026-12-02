@@ -16,6 +16,7 @@ Install OpenViking SuperAgent and verify that it can receive and answer messages
 | Claude Code | Install version 2.1.259 or later and sign in |
 | TraeX | Install and sign in to a version supporting `app-server` |
 | Pi / Durable | Bundled; reuses model configuration from `~/.pi/agent`. Without existing configuration, run `ov-superagent pi` after installation and use `/login` |
+| OMP | Install Bun first, then `@oh-my-pi/pi-coding-agent@19.1.1`; requires POSIX shell and Python 3. See [OMP runtime](docs/omp-runtime.md) |
 | OpenCode | Install and sign in to **1.x**, version 1.15.7 or later; this release does not support 2.x |
 | Antigravity | Install the `agy` CLI and sign in; tested with 1.5.21. Input sent mid-turn needs 1.5.20 or later; older versions take it when the turn ends |
 | DeepSeek Harness | Install `dsh` **0.2.x**, 0.2.2-rc.1 or later, on Node 24.9+; model routes and credentials are managed with `ov-superagent dsh model` |
@@ -84,6 +85,7 @@ Configuration defaults to `~/.ov-superagent/config.json`. For a custom location,
 | OV validation fails | Address, connectivity, and credentials; private services must be reachable from the machine running OpenViking SuperAgent |
 | No runtime is available | CLI authentication, or configure the bundled model with `ov-superagent pi` |
 | Antigravity is not offered | `agy models` works for this user, and `AGY_BIN` points at the Antigravity CLI |
+| OMP is not offered | Bun and `omp` 19.1.1 are on PATH; `omp --version` and `omp models --json --no-extensions` succeed; `OMP_BIN` points at a compatible launcher if overridden |
 | DeepSeek Harness is not offered, or a route is missing from `/model` | `dsh --version` is 0.2.x on Node 24.9+ and `DSH_BIN` points at it; `ov-superagent dsh model list` names unready routes and why |
 | Feishu receives no messages | Long connection, message events, app publication / approval, and competing bot services |
 | Messages work but tools fail with permission errors | App permissions and user authorization; see [manual Feishu setup](docs/installation-reference.md#manual-feishu-setup) |

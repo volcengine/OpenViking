@@ -1,6 +1,6 @@
 # OMP runtime
 
-OMP (`@oh-my-pi/pi-coding-agent`) runs as a first-class runtime alongside Pi. The daemon still owns prompts, turns, delivery, task accounting and session recovery. A bundled launcher translates OMP's CLI and stream dialect to the Pi contract used by the daemon, and an OMP extension registers the daemon's Core tools directly.
+OMP (`@oh-my-pi/pi-coding-agent`) runs as a first-class runtime alongside Pi. The daemon still owns prompts, turns, delivery, task accounting and session recovery. A bundled launcher translates OMP's CLI and stream dialect to the Pi contract used by the daemon, and an OMP extension registers the daemon's Core tools directly. OMP is verified with `stepfun/step-5`; other providers and models use the same runtime contract but need their own authentication.
 
 ## Requirements
 

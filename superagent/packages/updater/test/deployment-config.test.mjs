@@ -19,6 +19,7 @@ const test = (name, ...rest) => {
 const require = createRequire(import.meta.url);
 const {
   applyDeploymentAgentEnv,
+  PRIVACY_CONSENT_VERSION,
   deploymentDaemonEnvOverrides,
   applyDeploymentDaemonEnv,
   loadDeploymentManifest,
@@ -133,10 +134,11 @@ test('passes timer storage selection from the manifest into the daemon environme
   });
 });
 
-test('passes OMP launcher and binary overrides from the manifest to every daemon', () => {
+test('passes OMP launcher, binary and session registry overrides from the manifest to every daemon', () => {
   const manifest = validManifest();
   manifest.env.OMP_BIN = '/opt/omp/bin/omp-launch';
   manifest.env.OMP_BINARY = '/opt/omp/bin/omp';
+  manifest.env.OMP_SESSION_REGISTRY_DIR = '/srv/omp/registry';
   withManifest(manifest, (manifestPath) => {
     const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
     assert.deepEqual(deployment.ignoredFields, []);
@@ -144,13 +146,18 @@ test('passes OMP launcher and binary overrides from the manifest to every daemon
     applyDeploymentDaemonEnv(env, deployment);
     assert.equal(env.OMP_BIN, '/opt/omp/bin/omp-launch');
     assert.equal(env.OMP_BINARY, '/opt/omp/bin/omp');
+    assert.equal(env.OMP_SESSION_REGISTRY_DIR, '/srv/omp/registry');
+    assert.equal(resolvedDeploymentDaemonEnv(deployment, { OV_SUPERAGENT_SECRETS_FILE: '/no/such/file/secrets.env' }).OMP_SESSION_REGISTRY_DIR,
+      '/srv/omp/registry');
     const overridden = deploymentDaemonEnvOverrides({
       ...env,
       OMP_BIN: '/usr/local/bin/omp-launch',
       OMP_BINARY: '/usr/local/bin/omp',
+      OMP_SESSION_REGISTRY_DIR: '/tmp/omp-registry',
     });
     assert.equal(overridden.OMP_BIN, '/usr/local/bin/omp-launch');
     assert.equal(overridden.OMP_BINARY, '/usr/local/bin/omp');
+    assert.equal(overridden.OMP_SESSION_REGISTRY_DIR, '/tmp/omp-registry');
   });
 });
 
@@ -767,6 +774,31 @@ test('a bot-only instance\'s owner is pinned in its daemon env, and never leaks 
   withManifest(elsewhere, (manifestPath) => {
     assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[2\]\.larkOwnerOpenId is only used by the lark connector/);
   });
+});
+
+test('the owner\'s privacy consent is validated, and pinned in the daemon env only for the instance that has it', () => {
+  const manifest = validManifest();
+  manifest.agents[1].privacyConsent = { version: PRIVACY_CONSENT_VERSION, acceptedAt: '2026-12-02T08:00:00.000Z', capabilities: ['ownerDocs'] };
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_PRIVACY_CONSENT_JSON: '["ownerMessages"]' };
+    const deployment = loadDeploymentManifest(env);
+    assert.deepEqual(selectDeploymentAgent(deployment, 'beta').privacyConsent.capabilities, ['ownerDocs']);
+    applyDeploymentAgentEnv(env, deployment, 'beta');
+    assert.equal(env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON, '["ownerDocs"]');
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON, undefined, 'another instance\'s consent never leaks in');
+  });
+  for (const [consent, error] of [
+    [{ version: 1, acceptedAt: '2026-12-02T08:00:00.000Z', capabilities: ['everything'] }, /privacyConsent\.capabilities must contain unique values/],
+    [{ version: 0, acceptedAt: '2026-12-02T08:00:00.000Z', capabilities: [] }, /privacyConsent\.version must be a positive integer/],
+    [{ version: 1, acceptedAt: 'yesterday', capabilities: [] }, /privacyConsent\.acceptedAt must be an ISO date/],
+  ]) {
+    const wrong = validManifest();
+    wrong.agents[1].privacyConsent = consent;
+    withManifest(wrong, (manifestPath) => {
+      assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), error);
+    });
+  }
 });
 
 test('meeting notes are opt-in for one Feishu/Lark instance at most, and always pinned in the daemon env', () => {

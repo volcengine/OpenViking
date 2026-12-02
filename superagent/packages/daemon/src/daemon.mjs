@@ -326,8 +326,9 @@ export class PersonalAgentDaemon {
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         onAvailable: () => { this.harness?.onAvailable(); },
         onRuntimeSelected: (runtime) => this.failurePolicy?.onRuntimeSelected(runtime),
-        // A runtime switch builds a new policy: with the soul as it is now.
-        refreshPolicy: () => loadSoul(this.config, ovClient, { logger: this.logger }),
+        refreshPolicy: (config, { keepLastOnError = false } = {}) => loadSoul(config, ovClient, {
+          logger: this.logger, keepLastOnError, ...(keepLastOnError ? { attempts: 1 } : {}),
+        }),
         // What a /runtime switch cut off, still undecided, goes on in the runtime that stays.
         resumeInterrupted: (cut) => this.decisionPolicy?.resumeInterrupted(cut) ?? null,
         persistRuntimePreference: this.config.manifestPath && this.config.instanceId

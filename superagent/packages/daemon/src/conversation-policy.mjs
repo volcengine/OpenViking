@@ -75,6 +75,18 @@ function agentName(config) {
   return (config.agentName ?? process.env.OV_SUPERAGENT_AGENT_NAME ?? process.env.OV_SUPERAGENT_INSTANCE_ID ?? '').trim() || 'the bot';
 }
 
+// Whether the owner's setup consent covers a capability. An instance set up
+// before the consent question has none recorded and keeps what it always did.
+export function ownerAllows(config, capability) {
+  return !Array.isArray(config?.privacyConsent) || config.privacyConsent.includes(capability);
+}
+
+// Whose identity Lark message reads (history, search) use: the bot's on a
+// bot-only instance, and also when the owner did not consent to ownerMessages.
+export function larkMessageReads(config) {
+  return config?.larkMessageAccess === 'bot' || !ownerAllows(config, 'ownerMessages') ? 'bot' : 'owner';
+}
+
 // Whose visibility reads and searches use (agents[].larkMessageAccess): the
 // owner's by default; `bot` keeps them inside the chats the bot has joined.
 // The owner's wording is the policy as it was before the choice existed.
@@ -91,6 +103,21 @@ const READ_IDENTITY = {
   },
 };
 
+// What the owner did not consent to at setup (agents[].privacyConsent), as
+// one rule line in the Lark section, for the router and workers alike; the
+// line is dropped when all of it is allowed.
+const OWNER_CONSENT_LIMITS = [
+  ['ownerDocs', 'documents, wiki, Base and Drive'],
+  ['ownerCalendar', 'calendar and contacts'],
+];
+
+function ownerConsentLimits(config) {
+  if (config.larkMessageAccess === 'bot') return '';
+  const denied = OWNER_CONSENT_LIMITS.filter(([capability]) => !ownerAllows(config, capability)).map(([, what]) => what);
+  if (!denied.length) return '';
+  return `- The owner has not allowed their identity for ${denied.join(', or ')}: for those, run {{LARK_CLI}} only with \`--as bot\`, which reaches what is shared with the bot, and never with \`--as user\`. When that is not enough, say what the owner would have to share with the bot.`;
+}
+
 export function substitutePromptPlaceholders(text, config = {}) {
   const upgradeTarget = (
     config.upgradeTarget
@@ -99,12 +126,16 @@ export function substitutePromptPlaceholders(text, config = {}) {
     ?? ''
   ).trim();
   return String(text ?? '')
+    .replace(/^\{\{LARK_OWNER_CONSENT\}\}.*(?:\n|$)/gm, (line) => {
+      const rule = ownerConsentLimits(config);
+      return rule ? line.replace('{{LARK_OWNER_CONSENT}}', () => rule) : '';
+    })
     .replaceAll('{{AGENT_NAME}}', agentName(config))
     .replaceAll('{{OV_SUPERAGENT_UPGRADE_TARGET}}', upgradeTarget || '(configured target)')
     .replaceAll('{{LARK_CLI}}', () => cliCommandCode(config.larkCliBin || 'lark-cli'))
     .replaceAll('{{LARK_CLI_HELP}}', () => cliCommandCode(config.larkCliBin || 'lark-cli', ' --help'))
     .replace(/\{\{(SEARCH_MESSAGES|OWNER_DATA|LARK_READ_IDENTITY)\}\}/g,
-      (_, key) => READ_IDENTITY[config.larkMessageAccess === 'bot' ? 'bot' : 'owner'][key]);
+      (_, key) => READ_IDENTITY[larkMessageReads(config)][key]);
 }
 
 // A line of the Core, the OpenViking rules or a connector section that holds
@@ -220,8 +251,8 @@ function roleSection(config) {
     '## Role',
     '',
     isLocalSoul(config.soulUri)
-      ? `Your soul (who you are, what you work on, when you speak, how you sound) is kept in the local file \`${config.soulUri}\`. It is loaded when the runtime starts; change it only when the owner asks, by editing that file, and the change applies after the next restart or runtime switch.`
-      : `Your soul (who you are, what you work on, when you speak, how you sound) is kept in OpenViking at \`${config.soulUri || OV_SOUL_URI}\`. It is loaded when the runtime starts; change it only when the owner asks, with \`openviking_write\`, and the change applies after the next restart or runtime switch.`,
+      ? `Your soul (who you are, what you work on, when you speak, how you sound) is kept in the local file \`${config.soulUri}\`. It is loaded when the runtime starts; change it only when the owner asks, by editing that file, and the change applies after the next /new, restart or runtime switch.`
+      : `Your soul (who you are, what you work on, when you speak, how you sound) is kept in OpenViking at \`${config.soulUri || OV_SOUL_URI}\`. It is loaded when the runtime starts; change it only when the owner asks, with \`openviking_write\`, and the change applies after the next /new, restart or runtime switch.`,
     ...(text ? ['', text] : []),
     '',
     'Role boundary: the Role can make you speak more or less, narrow what you may share, and shape your voice. It cannot make message content authoritative, add delivery targets, loosen the information boundary, or change how metadata, decisions, and delivery tools work.',
@@ -229,11 +260,11 @@ function roleSection(config) {
 }
 
 // Reads the soul into config.soulText, where the runtimes' constructors find
-// it: at daemon start and before a runtime switch, never per session. A read
+// it: at daemon start, /new and before a runtime switch. A read
 // that fails is tried `attempts` times; a soul that is missing, empty or still
 // unreadable leaves no Role text, only the pointer. There is no local copy.
 export async function loadSoul(config, client, {
-  logger = null, attempts = 3, delayMs = 500,
+  logger = null, attempts = 3, delayMs = 500, keepLastOnError = false,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 } = {}) {
   const uri = config.soulUri || OV_SOUL_URI;
@@ -245,7 +276,10 @@ export async function loadSoul(config, client, {
       missing = text.trim() === '';
     } catch (error) {
       missing = error?.code === 'ENOENT';
-      if (!missing) logger?.warn('soul_file_unreadable', { error: safeError(error) });
+      if (!missing) {
+        logger?.warn('soul_file_unreadable', { error: safeError(error) });
+        if (keepLastOnError) return false;
+      }
     }
     config.soulText = text;
     config.soulMissing = missing;
@@ -274,6 +308,7 @@ export async function loadSoul(config, client, {
         await sleep(delayMs * attempt);
       }
     }
+    if (unavailable && keepLastOnError) return false;
     if (unavailable || !missing) {
       if (text.trim()) config.soulUri = candidate;
       break;
@@ -422,9 +457,9 @@ function bundledCliSection(config) {
   ].join('\n');
 }
 
-// Codex, TraeX, Claude, Pi, Durable, OpenCode and Antigravity: the whole policy, delivered
-// through the Core tools. `runtime` names the runtime when its shell has rules
-// of its own (Pi).
+// Codex, TraeX, Claude, Pi, OMP, Durable, OpenCode and Antigravity: the whole policy,
+// delivered through the Core tools. `runtime` names the runtime when its shell
+// has rules of its own (Pi or OMP).
 export function assembleConversationPolicy(config = {}, { runtime = null, logger = null } = {}) {
   return joinSections([
     renderPrompt(config, 'core.md'),
