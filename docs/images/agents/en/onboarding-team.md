@@ -242,7 +242,7 @@ These are independent of each other; start them together. When finishing here, t
 2. **Memories about the user → their personal memory**: write what item 3 of 3a found into a JSONL file, one line (one session) per source file, each session holding a single user message, and import it with the same script's `--input`. Without `cwd` and with `--peer none`, the memories are extracted into their own memory rather than under a project:
 
    ```json
-   {"id": "agent-memory-<harness>-<source>-<YYYYMMDD>", "messages": [{"role": "user", "text": "Below are the memories, preferences and personal rules about me from <Codex> (source: <file path>); please keep them as long-term background about me:\n\n<the original text>", "created_at": "<this file's modification time, ISO 8601>"}]}
+   {"id": "agent-memory-<harness>-<source>-<YYYYMMDD>", "messages": [{"role": "user", "text": "Below are the memories, preferences and personal rules about me from <Codex> (source: <file path starting with ~>); please keep them as long-term background about me:\n\n<the original text>", "created_at": "<this file's modification time, ISO 8601>"}]}
    ```
 
    ```bash
