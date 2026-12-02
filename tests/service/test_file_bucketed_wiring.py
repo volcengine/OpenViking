@@ -70,6 +70,29 @@ async def test_id_hook_is_used_only_for_automatically_created_tasks(monkeypatch)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("provider, version", [("file", 4), ("file_bucketed", 8)])
+async def test_preallocated_task_ids_follow_provider_and_remain_unchanged(provider, version):
+    from openviking.service.task_store_file_bucketed import BucketedFileTaskStore
+    from tests.service.test_task_store_file_bucketed import VersionedAGFS
+
+    store = (
+        BucketedFileTaskStore(VersionedAGFS())
+        if provider == "file_bucketed"
+        else PersistentTaskStore(_FakeAgfs())
+    )
+    tracker = TaskTracker(store)
+    task_id = tracker.allocate_task_id(created_at=1796083200.123)
+    assert len(task_id) == 36 and UUID(task_id).version == version
+    if version == 8:
+        assert int(task_id[-12:], 16) == 1796083200123
+    task = await tracker.create("session_commit", task_id=task_id, **OWNER)
+    assert task.task_id == task_id
+    assert (await tracker.create("session_commit", task_id="caller-id", **OWNER)).task_id == "caller-id"
+    legacy_id = "123e4567-e89b-42d3-a456-426614174000"
+    assert (await tracker.create("session_commit", task_id=legacy_id, **OWNER)).task_id == legacy_id
+
+
+@pytest.mark.asyncio
 async def test_bucket_maintenance_hook_keeps_compile_history_cleanup():
     store = PersistentTaskStore(_FakeAgfs())
     report = SimpleNamespace(

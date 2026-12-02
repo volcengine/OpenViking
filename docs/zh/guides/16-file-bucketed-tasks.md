@@ -37,6 +37,8 @@ tasks_bucketed/
 
 自动生成的新 ID 是 36 字符 UUIDv8，末尾 48 位存创建时间的 Unix 毫秒，剩余 74 位随机。调用方指定 ID 不改写，不能可靠解码时间的 ID 仍可查询。
 
+Session 提交和恢复通过 TaskTracker 预分配 provider 对应的 Task ID，再在归档标记、队列消息和 Task 记录中复用同一个 ID。原 `file` 等 provider 仍生成 UUIDv4，已有队列消息和外部指定的 ID 保留原值。
+
 详情先读取 running，再按创建时间和保留期推算候选日期；推算未命中时探测整个逻辑保留窗口。不会列举桶内文件来定位单个 Task。列表仍读取候选记录并按 `(created_at, task_id)` 倒序，不能把桶日期当成创建顺序。
 
 公开响应、事件字段、取消限制、wait 和游标格式保持 Core 契约。ROOT 仍查询当前身份、系统任务和本进程已知任务范围，不新增全账号任务查询。旧 store 的 Task ID 不会自动在新 store 中出现。

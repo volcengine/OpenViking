@@ -6,6 +6,7 @@ import hashlib
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
+from uuid import uuid4
 
 import pytest
 
@@ -87,6 +88,7 @@ class _Env:
         )
         self.session = session
         self.tracker = SimpleNamespace(
+            allocate_task_id=lambda: str(uuid4()),
             list_tasks=AsyncMock(return_value=[]),
             get=AsyncMock(return_value=None),
             has_work=AsyncMock(return_value=False),
@@ -215,7 +217,7 @@ async def test_cancelled_failure_requires_explicit_opt_in(env):
         await env.retry(env.state("failed", failure))
     env.assert_nothing_enqueued()
 
-    with patch("openviking.session.session.uuid4", return_value="cancel-recovery"):
+    with patch.object(env.tracker, "allocate_task_id", return_value="cancel-recovery"):
         result = await env.retry(env.state("failed", failure), allow_cancelled_failure=True)
     assert result["status"] == "accepted"
     assert env.fs.files[f"{ARCHIVE_URI}/.failure-before-cancel-recovery.json"] == failed_raw
@@ -239,7 +241,7 @@ async def test_failed_archive_is_enqueued_with_bound_recovery(env):
         {**env.phase1_meta, "completed_memory_steps": {"long_term": ["message-1"]}}
     )
 
-    with patch("openviking.session.session.uuid4", return_value="recovery-task"):
+    with patch.object(env.tracker, "allocate_task_id", return_value="recovery-task"):
         result = await env.retry(env.state("failed", failure))
 
     assert result["status"] == "accepted"

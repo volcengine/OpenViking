@@ -1765,7 +1765,8 @@ class Session:
                 f"{self._session_uri}/history/archive_{self._compression.compression_index:03d}"
             )
             original_messages = list(self._messages)
-            task_id = str(uuid4())
+            tracker = get_task_tracker()
+            task_id = tracker.allocate_task_id()
             queue_msg = SessionCommitMsg(
                 task_id=task_id,
                 session_id=self.session_id,
@@ -1919,7 +1920,6 @@ class Session:
             safe_uri_for_log(archive_uri),
         )  # Registration and enqueue must not hold the session lock or roll back
         # published Phase 1. Task must exist before middleware registers Queue Work.
-        tracker = get_task_tracker()
         try:
             try:
                 await tracker.create(
@@ -2276,7 +2276,7 @@ class Session:
                 )
 
             msg = SessionCommitMsg.from_dict(queue_snapshot)
-            new_task_id = str(uuid4())
+            new_task_id = tracker.allocate_task_id()
             msg.task_id = new_task_id
             msg.session_id = self.session_id
             msg.session_uri = self._session_uri

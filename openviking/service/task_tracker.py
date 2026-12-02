@@ -360,6 +360,13 @@ class TaskTracker:
         result = guard(account_id, user_id)
         return bool(await result if inspect.isawaitable(result) else result)
 
+    def allocate_task_id(self, *, created_at: Optional[float] = None) -> str:
+        """Allocate the provider's ID before publishing queue or archive references."""
+        factory = getattr(self._store, "new_task_id", None)
+        if callable(factory):
+            return factory(time.time() if created_at is None else created_at)
+        return str(uuid4())
+
     async def _withdraw(
         self, task_id: str, *, account_id: str, user_id: str, refusal: Optional[str]
     ) -> None:
@@ -531,10 +538,10 @@ class TaskTracker:
         id_factory = getattr(self._store, "new_task_id", None)
         if not task_id and callable(id_factory):
             created_at = time.time()
-            task_id = id_factory(created_at)
+            task_id = self.allocate_task_id(created_at=created_at)
             timing = {"created_at": created_at, "updated_at": created_at}
         task = TaskRecord(
-            task_id=task_id or str(uuid4()),
+            task_id=task_id or self.allocate_task_id(),
             task_type=task_type,
             resource_id=resource_id,
             account_id=account_id,

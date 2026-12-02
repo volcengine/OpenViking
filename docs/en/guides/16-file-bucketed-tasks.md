@@ -29,6 +29,8 @@ The new provider never reads, migrates or garbage-collects the original `tasks` 
 
 Automatically generated IDs remain 36-character UUIDs, using UUIDv8 with Unix milliseconds in the final 48 bits and 74 random bits. Explicit caller IDs are preserved. Timestamp decoding is only a lookup hint; failed hints fall back to the full retained date window.
 
+Session commit and recovery preallocate the provider's Task ID through TaskTracker and reuse it in archive markers, queue messages and Task records. Existing providers such as `file` continue to generate UUIDv4; IDs already present in queue messages or explicitly supplied by callers remain unchanged.
+
 Details first probe running, then deterministic paths in terminal date buckets. Lists still filter actual record fields and sort by `(created_at, task_id)`, not by expiry directory. Public responses, execution events, cancellation rules, wait and cursor formats retain the Core contract. ROOT retains the current-owner/system/known-task view rather than gaining a global filesystem scan.
 
 | Endpoint or operation | Behavior |
