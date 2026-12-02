@@ -15,7 +15,7 @@ from tests.server.account_store_fakes import InMemoryAGFS
 
 
 @pytest.mark.parametrize("mode", ["standalone", "cluster", "sentinel"])
-@pytest.mark.parametrize("command_timeout_ms", [0, 800])
+@pytest.mark.parametrize("command_timeout_ms", [5000, 800])
 def test_redis_factory_preserves_socket_timeout_semantics(monkeypatch, mode, command_timeout_ms):
     redis = pytest.importorskip("redis.asyncio")
     sentinel = pytest.importorskip("redis.asyncio.sentinel")
@@ -35,7 +35,7 @@ def test_redis_factory_preserves_socket_timeout_semantics(monkeypatch, mode, com
     )
     kwargs = constructor.call_args.kwargs
     assert kwargs["socket_connect_timeout"] == 2.7
-    assert kwargs["socket_timeout"] == (0.8 if command_timeout_ms else None)
+    assert kwargs["socket_timeout"] == command_timeout_ms / 1000
     if mode == "sentinel":
         for params in (kwargs["sentinel_kwargs"], master.call_args.kwargs):
             assert params["socket_connect_timeout"] == 2.7

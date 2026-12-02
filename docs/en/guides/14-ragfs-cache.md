@@ -198,13 +198,13 @@ Redis configuration:
 | `password_env` | `""` | Environment variable that stores the Redis password |
 | `pool_size` | `32` | Command concurrency |
 | `connect_timeout_ms` | `10000` | Connection timeout in milliseconds |
-| `command_timeout_ms` | `0` | Command timeout in milliseconds; `0` disables command timeouts |
+| `command_timeout_ms` | `5000` | Command timeout in milliseconds; must be greater than `0` |
 | `default_ttl_seconds` | `300` | Runtime default TTL used by CacheFS query buckets; `0` means no TTL |
 | `tls_insecure_skip_verify` | `false` | Skip certificate verification for `rediss://`; intended only for controlled test environments |
 
 All Redis reads are sent to the primary node so QueueFS does not observe stale queue state. CacheRuntime relies on Redis transport security when required and does not add a separate application-layer value encryption format.
 
-With `command_timeout_ms=0`, CacheRuntime does not time out slow Redis commands. It also does not automatically fall back after a fixed interval.
+Slow Redis commands are bounded by `command_timeout_ms`; a timeout does not imply automatic fallback. Task notifications use a separate Pub/Sub connection that waits for messages without an idle read timeout or periodic polling. Connecting and confirming SUBSCRIBE are bounded by the sum of `connect_timeout_ms` and `command_timeout_ms`; disconnects trigger reconnection, and shutdown cancels the waiting read. Publishing retains the command timeout, and Task/Work store polling covers lost notifications. Configurations that previously used `command_timeout_ms=0` must specify a positive timeout.
 
 DynamicProvider configuration:
 

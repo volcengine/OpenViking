@@ -309,7 +309,9 @@ async def publishing_transport(monkeypatch, publish, **settings):
         {"connect_timeout_ms": 2700, "command_timeout_ms": 800}, "test", **settings
     )
     factory = Mock(
-        return_value=SimpleNamespace(client=SimpleNamespace(publish=publish), close=AsyncMock())
+        side_effect=lambda *args, **kwargs: SimpleNamespace(
+            client=SimpleNamespace(publish=publish), close=AsyncMock()
+        )
     )
     monkeypatch.setattr("openviking.service.task_notifications.create_redis_client", factory)
 
@@ -320,10 +322,79 @@ async def publishing_transport(monkeypatch, publish, **settings):
     monkeypatch.setattr(notifier, "_listen", listen)
     await notifier.start(lambda *args: None)
     try:
-        factory.assert_called_once_with(notifier._params, max_connections=2)
+        assert factory.call_count == 2
+        assert factory.call_args_list[0].kwargs == {"max_connections": 1}
+        assert factory.call_args_list[1].kwargs["socket_timeout"] is None
         yield notifier
     finally:
         await notifier.close()
+        assert notifier._subscription_handle is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hang_at", ["subscribe", "ack"])
+async def test_subscription_handshake_timeout_reconnects_and_close_cancels(monkeypatch, hang_at):
+    attempts = []
+
+    @asynccontextmanager
+    async def pubsub():
+        async def subscribe(channel):
+            if hang_at == "subscribe":
+                await asyncio.Event().wait()
+
+        async def get_message(**kwargs):
+            await asyncio.Event().wait()
+
+        subscription = SimpleNamespace(
+            subscribe=AsyncMock(side_effect=subscribe),
+            get_message=AsyncMock(side_effect=get_message),
+            closed=False,
+        )
+        attempts.append(subscription)
+        try:
+            yield subscription
+        finally:
+            subscription.closed = True
+
+    handles = []
+
+    def factory(*args, **kwargs):
+        handle = SimpleNamespace(
+            client=SimpleNamespace(pubsub=pubsub, publish=AsyncMock()), close=AsyncMock()
+        )
+        handles.append(handle)
+        return handle
+
+    monkeypatch.setattr("openviking.service.task_notifications.create_redis_client", factory)
+    notifier = RedisTaskNotifications(
+        {"connect_timeout_ms": 10, "command_timeout_ms": 10}, "handshake"
+    )
+    try:
+        await notifier.start(lambda *args: None)
+        assert len(attempts) >= 2 and attempts[0].closed
+        assert not notifier._ready.is_set()
+        if hang_at == "ack":
+            attempts[0].get_message.assert_called_once_with(
+                ignore_subscribe_messages=False, timeout=None
+            )
+    finally:
+        await asyncio.wait_for(notifier.close(), 1)
+    assert all(subscription.closed for subscription in attempts)
+    assert all(handle.close.await_count == 1 for handle in handles)
+    assert notifier._runtime._leases == 0
+
+
+@pytest.mark.asyncio
+async def test_subscription_client_creation_failure_closes_publisher(monkeypatch):
+    handle = SimpleNamespace(client=SimpleNamespace(), close=AsyncMock())
+    factory = Mock(side_effect=[handle, RuntimeError("subscription creation failed")])
+    monkeypatch.setattr("openviking.service.task_notifications.create_redis_client", factory)
+    notifier = RedisTaskNotifications({}, "creation-failure")
+    with pytest.raises(RuntimeError, match="subscription creation failed"):
+        await notifier.start(lambda *args: None)
+    handle.close.assert_awaited_once()
+    assert notifier._handle is None and notifier._subscription_handle is None
+    assert notifier._runtime._leases == 0
 
 
 @pytest.mark.asyncio
@@ -377,8 +448,8 @@ def redis_server(tmp_path):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    # Pub/Sub owns a two-connection pool even if the shared cache command
-    # concurrency is configured as one.
+    # Subscription and publication each own a connection even if the shared
+    # cache command concurrency is configured as one.
     params = {"endpoints": [f"redis://127.0.0.1:{port}"], "pool_size": 1}
     process = None
     log = (tmp_path / "redis.log").open("w")
@@ -498,6 +569,62 @@ async def test_real_redis_wakes_peer_and_preserves_owner_boundaries(
 
 
 @pytest.mark.asyncio
+async def test_real_redis_subscription_survives_idle_command_timeout(
+    redis_server, tmp_path, monkeypatch
+):
+    from openviking.service import task_notifications
+
+    factory = task_notifications.create_redis_client
+    subscriptions = []
+    reads = []
+    handles = []
+
+    def tracked_factory(*args, **kwargs):
+        handle = factory(*args, **kwargs)
+        handles.append(handle)
+        pubsub = handle.client.pubsub
+
+        def tracked_pubsub():
+            subscription = pubsub()
+            read = AsyncMock(wraps=subscription.get_message)
+            monkeypatch.setattr(subscription, "get_message", read)
+            reads.append(read)
+            return subscription
+
+        subscribe = Mock(side_effect=tracked_pubsub)
+        monkeypatch.setattr(handle.client, "pubsub", subscribe)
+        subscriptions.append(subscribe)
+        return handle
+
+    monkeypatch.setattr(task_notifications, "create_redis_client", tracked_factory)
+    reader, writer = await make_pair(tmp_path, redis_server[0])
+    try:
+        task = await writer.create("add_resource", **OWNER)
+        # Longer than the shared default socket timeout, with no publications.
+        await asyncio.sleep(6)
+        assert len(subscriptions) == 4
+        assert [subscribe.call_count for subscribe in subscriptions] == [0, 1, 0, 1]
+        assert len(reads) == 2
+        # One SUBSCRIBE acknowledgement and one still-pending message read.
+        assert all(read.call_count == 2 for read in reads)
+        assert all(
+            call.kwargs == {"ignore_subscribe_messages": False, "timeout": None}
+            for read in reads
+            for call in read.call_args_list
+        )
+        assert [
+            handle.client.connection_pool.connection_kwargs["socket_timeout"] for handle in handles
+        ] == [5.0, None, 5.0, None]
+        with reader._wait_notification(task.task_id, **OWNER) as changed:
+            await writer.complete(task.task_id, {}, **OWNER)
+            await asyncio.wait_for(changed, 1)
+        assert [subscribe.call_count for subscribe in subscriptions] == [0, 1, 0, 1]
+    finally:
+        await reader.close()
+        await writer.close()
+
+
+@pytest.mark.asyncio
 async def test_real_redis_disconnect_falls_back_then_reconnects(redis_server, tmp_path):
     params, start, stop = redis_server
     reader, writer = await make_pair(tmp_path, params)
@@ -565,6 +692,7 @@ async def test_real_redis_cancelled_start_releases_background_resources(redis_se
         with pytest.raises(asyncio.CancelledError):
             await starting
         assert notifier._handle is None
+        assert notifier._subscription_handle is None
         assert notifier._listener is None
         assert notifier._publisher is None
         assert notifier._runtime._leases == 0

@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from openviking.server.account_stores.redis_client import RedisClientHandle, create_redis_client
 from openviking.server.account_stores.redis_runtime import RedisRuntime, wait_redis_cleanup
+from openviking_cli.utils.config.agfs_config import RedisCacheConfig
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -44,6 +45,8 @@ class RedisTaskNotifications:
         self._origin = uuid4().hex
         self._runtime = RedisRuntime()
         self._handle: RedisClientHandle | None = None
+        self._subscription_handle: RedisClientHandle | None = None
+        self._subscribe_timeout = 0.0
         self._listener: asyncio.Task[None] | None = None
         self._publisher: asyncio.Task[None] | None = None
         self._pending: asyncio.Queue[tuple[float, str]] | None = None
@@ -56,17 +59,29 @@ class RedisTaskNotifications:
 
     async def start(self, callback: NotificationCallback) -> None:
         async def start_on_loop():
+            from redis.asyncio.retry import Retry
+            from redis.backoff import NoBackoff
+
             if self._handle is not None:
                 return
             # Validate configuration before acquiring a runtime lease.
             handle = create_redis_client(
                 self._params,
-                # This dedicated pool needs one subscription and one publisher,
-                # independently of the named cache's command concurrency limit.
-                max_connections=2,
+                max_connections=1,
             )
             await self._runtime.acquire()
             self._handle = handle
+            config = RedisCacheConfig.model_validate(self._params)
+            self._subscribe_timeout = (config.connect_timeout_ms + config.command_timeout_ms) / 1000
+            self._subscription_handle = create_redis_client(
+                self._params,
+                max_connections=1,
+                socket_timeout=None,
+                # Let the listener recreate failed subscriptions under its
+                # handshake deadline, including authentication and SUBSCRIBE.
+                retry=Retry(NoBackoff(), 0, supported_errors=()),
+                retry_on_error=[],
+            )
             self._callback = callback
             self._ready = asyncio.Event()
             self._pending = asyncio.Queue(maxsize=1024)
@@ -87,17 +102,32 @@ class RedisTaskNotifications:
             raise
 
     async def _listen(self) -> None:
-        assert self._handle is not None and self._ready is not None
-        handle = self._handle
+        assert self._subscription_handle is not None and self._ready is not None
+        handle = self._subscription_handle
         retry = 0.1
         unavailable = False
         while True:
             try:
                 async with handle.client.pubsub() as subscription:
-                    await subscription.subscribe(self._channel)
+
+                    async def subscribe():
+                        await subscription.subscribe(self._channel)
+                        while True:
+                            message = await subscription.get_message(
+                                ignore_subscribe_messages=False, timeout=None
+                            )
+                            if message is not None and message["type"] == "subscribe":
+                                return
+
+                    await asyncio.wait_for(subscribe(), self._subscribe_timeout)
+                    self._ready.set()
+                    retry = 0.1
+                    unavailable = False
                     while True:
+                        # Suspend until data or disconnect; idle subscriptions
+                        # have no timer-driven reads or command socket deadline.
                         message = await subscription.get_message(
-                            ignore_subscribe_messages=False, timeout=0.1
+                            ignore_subscribe_messages=False, timeout=None
                         )
                         if message is None:
                             continue
@@ -202,6 +232,7 @@ class RedisTaskNotifications:
             if self._handle is None:
                 return
             handle, self._handle = self._handle, None
+            subscription_handle, self._subscription_handle = self._subscription_handle, None
             pending, self._pending = self._pending, None
             try:
                 if pending is not None:
@@ -215,7 +246,11 @@ class RedisTaskNotifications:
                 for task in tasks:
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
-                await handle.close()
+                try:
+                    await handle.close()
+                finally:
+                    if subscription_handle is not None:
+                        await subscription_handle.close()
             finally:
                 self._listener = None
                 self._publisher = None
