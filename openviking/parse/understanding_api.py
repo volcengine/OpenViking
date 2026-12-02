@@ -15,6 +15,7 @@ Workflow:
 import asyncio
 import json
 import mimetypes
+import os
 import tempfile
 import time
 import zipfile
@@ -42,6 +43,7 @@ from openviking.parse.parsers.media.constants import (
     VIDEO_EXTENSIONS,
 )
 from openviking.parse.temp import get_parser_download_temp_dir
+from openviking.server.dependencies import get_server_config
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.utils.zip_safe import normalize_zip_filenames, safe_extract_zip
 from openviking_cli.exceptions import InvalidArgumentError
@@ -413,6 +415,16 @@ class UnderstandingAPI(BaseParser):
             "Authorization": f"Bearer {self._api_key}",
             "x-kb-env": "snake",
         }
+        resource_id = os.environ.get("OV_RESOURCE_ID", "").strip()
+        if not resource_id:
+            # Managed deployments also set the knowledge base ID in the TTL adapter.
+            ttl = getattr(get_server_config(), "ttl_adapter", None)
+            if ttl is not None:
+                value = ttl.config.get("resource_id")
+                if isinstance(value, str):
+                    resource_id = value.strip()
+        if resource_id:
+            headers["X-OpenViking-Resource-Id"] = resource_id
         if extra:
             headers.update(extra)
         return headers
