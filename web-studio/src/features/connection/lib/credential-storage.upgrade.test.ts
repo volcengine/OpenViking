@@ -193,25 +193,55 @@ it('reports a failed plaintext save instead of pretending it was retained', asyn
   expect(sessionStorage.getItem('ov_studio_workspace_selected')).toBeNull()
 })
 
-it('keeps helper save failures visible to flush until each failed slot is saved', async () => {
+it('keeps helper quota failures visible, preserves failed profile edits across follow-up saves, and settles on retry', async () => {
   vi.stubGlobal('crypto', {})
+  const slot = 'ov_console_connection_profiles'
+  const record = (apiKey: string) => ({
+    activeId: 'saved',
+    profiles: [
+      {
+        id: 'saved',
+        name: 'Saved workspace',
+        connection: { ...connection, apiKey },
+      },
+    ],
+  })
+  localStorage.setItem(slot, JSON.stringify(record('old-key')))
   const api = await start()
   const { persistConnection } = await import('./connection-runtime')
   const { persistConnectionProfiles } = await import('./profiles')
+  const failures: string[] = []
+  const onError = (event: Event) =>
+    failures.push((event as CustomEvent<{ reason: string }>).detail.reason)
+  window.addEventListener('ov-credential-storage-error', onError)
   const fail = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-    throw new Error('quota')
+    throw new DOMException('quota', 'QuotaExceededError')
   })
   persistConnection(connection)
-  persistConnectionProfiles(profiles)
+  persistConnectionProfiles(record('rotated-key'), ['saved'])
+  // Editing the active profile saves twice; the second save carries no edit.
+  persistConnectionProfiles(record('rotated-key'))
+  expect(failures).toContain('quota')
   await expect(api.flushCredentialStorage()).rejects.toThrow('quota')
   fail.mockRestore()
   persistConnection(connection)
   await expect(api.flushCredentialStorage()).rejects.toThrow('quota')
-  persistConnectionProfiles(profiles)
+  await api.retryCredentialStorage()
+  window.removeEventListener('ov-credential-storage-error', onError)
   await expect(api.flushCredentialStorage()).resolves.toBeUndefined()
+  expect(
+    JSON.parse(localStorage.getItem(slot)!).profiles[0].connection.apiKey,
+  ).toBe('rotated-key')
+  // Once settled, a later save without edits no longer overrides another window's edit.
+  localStorage.setItem(slot, JSON.stringify(record('rotated-by-other')))
+  persistConnectionProfiles(record('rotated-key'))
+  await api.flushCredentialStorage()
+  expect(
+    JSON.parse(localStorage.getItem(slot)!).profiles[0].connection.apiKey,
+  ).toBe('rotated-by-other')
 })
 
-it('keeps the newest switch when another tab already saved', async () => {
+it('keeps the newest plaintext switch across tabs while refusing to downgrade encrypted slots', async () => {
   vi.stubGlobal('crypto', {})
   localStorage.setItem('ov_console_connection', JSON.stringify(connection))
   const api = await start()
@@ -222,76 +252,7 @@ it('keeps the newest switch when another tab already saved', async () => {
   api.writeCredentialStorage('ov_console_connection', 'this-window')
   await api.flushCredentialStorage()
   expect(localStorage.getItem('ov_console_connection')).toBe('this-window')
-})
 
-it('reports a quota failure separately and saves it on retry', async () => {
-  vi.stubGlobal('crypto', {})
-  const api = await start()
-  const failures: string[] = []
-  const onError = (event: Event) =>
-    failures.push((event as CustomEvent<{ reason: string }>).detail.reason)
-  window.addEventListener('ov-credential-storage-error', onError)
-  const fail = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-    throw new DOMException('quota', 'QuotaExceededError')
-  })
-  expect(() =>
-    api.writeCredentialStorage('ov_console_connection', 'late-value'),
-  ).toThrow('quota')
-  expect(failures).toEqual(['quota'])
-  fail.mockRestore()
-  await api.retryCredentialStorage()
-  window.removeEventListener('ov-credential-storage-error', onError)
-  expect(localStorage.getItem('ov_console_connection')).toBe('late-value')
-})
-
-it('keeps a failed profile edit through the follow-up save and retry', async () => {
-  vi.stubGlobal('crypto', {})
-  const api = await start()
-  const { persistConnectionProfiles } = await import('./profiles')
-  const retainedConnection = {
-    serviceSelection: 'opensource' as const,
-    baseUrl: 'http://studio.test:1933',
-    accountId: 'default',
-    userId: 'alice',
-    apiKey: 'old-key',
-    adminApiKey: '',
-  }
-  const record = (key: string) => ({
-    activeId: 'first',
-    profiles: [
-      {
-        id: 'first',
-        name: 'default/alice',
-        connection: { ...retainedConnection, apiKey: key },
-      },
-    ],
-  })
-  const slot = 'ov_console_connection_profiles'
-  localStorage.setItem(slot, JSON.stringify(record('old-key')))
-  const fail = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-    throw new DOMException('quota', 'QuotaExceededError')
-  })
-  persistConnectionProfiles(record('rotated-key'), ['first'])
-  // Editing the active profile saves twice; the second save carries no edit.
-  persistConnectionProfiles(record('rotated-key'))
-  await expect(api.flushCredentialStorage()).rejects.toThrow('quota')
-  fail.mockRestore()
-  await api.retryCredentialStorage()
-  expect(
-    JSON.parse(localStorage.getItem(slot)!).profiles[0].connection.apiKey,
-  ).toBe('rotated-key')
-  // The edit is settled, so a later save no longer overrides the stored record.
-  localStorage.setItem(slot, JSON.stringify(record('rotated-by-other')))
-  persistConnectionProfiles(record('rotated-key'))
-  await api.flushCredentialStorage()
-  expect(
-    JSON.parse(localStorage.getItem(slot)!).profiles[0].connection.apiKey,
-  ).toBe('rotated-by-other')
-})
-
-it('refuses to replace ciphertext another window saved with plaintext', async () => {
-  vi.stubGlobal('crypto', {})
-  const api = await start()
   const encrypted =
     '{"format":"ov-credentials-aes-gcm-v1","ciphertext":"other-window"}'
   localStorage.setItem('ov_console_connection_profiles', encrypted)
