@@ -8,7 +8,7 @@ import pytest
 from conftest import replay_records
 
 from openviking_gateway import protocols
-from openviking_gateway.blocks import RECALL_PROVENANCE_NOTE, gateway_note, library_line
+from openviking_gateway.blocks import RECALL_PROVENANCE_NOTE, database_line, gateway_note
 from openviking_gateway.capture import capture_messages
 from openviking_gateway.client import VikingError
 from openviking_gateway.config import ClientRules
@@ -132,7 +132,7 @@ NOTE = (
     "A local `ov` CLI has its own configuration and may reach a different server or user. "
     "Use the openviking_ tools for this content. Before using `ov` for this content, run "
     "`ov status` for the server it uses and `ov health` for its account and user. If they are "
-    "not this server, account and user, `ov` reaches a different library: do not use it for "
+    "not this server, account and user, `ov` reaches a different database: do not use it for "
     "this content.\n"
     "- The gateway saves this conversation to the user's OpenViking memory."
 )
@@ -257,9 +257,9 @@ def test_gateway_note_lists_tool_names():
     assert "the tools a and b itself" in gateway_note(Policy(), tools("a", "b"))
     assert "the tools a, b and c itself" in gateway_note(Policy(), tools("a", "b", "c"))
     assert gateway_note(Policy(recall=False), []) == ""
-    # The library line alone opens no note, and names the tools only when there are some.
-    assert gateway_note(Policy(recall=False), [], library="- library") == ""
-    assert "Use the openviking_ tools" not in library_line("http://ov", "a", "u", [])
+    # The database line alone opens no note, and names the tools only when there are some.
+    assert gateway_note(Policy(recall=False), [], database="- database") == ""
+    assert "Use the openviking_ tools" not in database_line("http://ov", "a", "u", [])
     assert "<openviking-context" not in gateway_note(Policy(), tools("a"))
 
 

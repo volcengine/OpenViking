@@ -15,9 +15,9 @@ import orjson
 from .blocks import (
     RECALL_PROVENANCE_NOTE,
     block,
+    database_line,
     gateway_note,
     history_hint,
-    library_line,
     token_estimate,
 )
 from .capture import CapturePipeline, lineage
@@ -677,7 +677,7 @@ class MemoryKernel:
                 tools,
                 "soul" in profile["parts"],
                 sealed=SESSION_NOTE if request.sealed else "",
-                library=library_line(
+                database=database_line(
                     self.viking.base_url,
                     credential.get("openviking_account", credential["account"]),
                     credential["user_id"],

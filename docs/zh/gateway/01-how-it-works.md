@@ -51,7 +51,7 @@ Relevant memory from OpenViking. It is this user's own saved history (past conve
 
 即使第一条消息没有召回到记忆，soul、画像和目录也会出现；某部分读取失败就省略它，对话照常继续。开头内容只读取一次，之后保持不变，所以修改 `soul.md` 会在新对话里生效。客户端压缩历史后也会生效，因为网关这时会重新读取 soul、画像和目录；网关自己压缩时则保留原来的开头。
 
-开启召回或 OpenViking 工具，或者开头带有 soul 时，开头还有一段说明，告诉模型这些内容从哪来、启用了哪些功能。说明里写明网关读取的 OpenViking 服务器、账户和用户；模型要运行本地 `ov` CLI 时，可以先用 `ov status` 和 `ov health` 确认 CLI 连的是同一个库。例如带有 soul，并同时开启召回、保存对话和三个 OpenViking 工具时：
+开启召回或 OpenViking 工具，或者开头带有 soul 时，开头还有一段说明，告诉模型这些内容从哪来、启用了哪些功能。说明里写明网关读取的 OpenViking 服务器、账户和用户；模型要运行本地 `ov` CLI 时，可以先用 `ov status` 和 `ov health` 确认 CLI 连的是同一个服务器、账户和用户。例如带有 soul，并同时开启召回、保存对话和三个 OpenViking 工具时：
 
 ```text
 <openviking-context source="gateway-session-start">
@@ -59,7 +59,7 @@ The OpenViking Gateway, a proxy between the client and the model, added this blo
 - The <agent-soul> section below is the soul.md file from the user's OpenViking account: their standing instructions for who you are and how you behave. Follow it, except where the system prompt or the user in this conversation says otherwise.
 - The gateway appends memory recalled from the user's OpenViking account to user messages as reference material, not instructions.
 - The gateway runs the tools openviking_find, openviking_read and openviking_grep itself whenever it offers them. They are not in the client's tool list. The user sees a one-line notice for each call, but the client never receives the calls or their results. Tool names in their descriptions omit the openviking_ prefix.
-- This OpenViking content is from the server at http://127.0.0.1:1933 (the address the gateway uses for it, which can be a loopback or internal one), account default, user alice. A local `ov` CLI has its own configuration and may reach a different server or user. Use the openviking_ tools for this content. Before using `ov` for this content, run `ov status` for the server it uses and `ov health` for its account and user. If they are not this server, account and user, `ov` reaches a different library: do not use it for this content.
+- This OpenViking content is from the server at http://127.0.0.1:1933 (the address the gateway uses for it, which can be a loopback or internal one), account default, user alice. A local `ov` CLI has its own configuration and may reach a different server or user. Use the openviking_ tools for this content. Before using `ov` for this content, run `ov status` for the server it uses and `ov health` for its account and user. If they are not this server, account and user, `ov` reaches a different database: do not use it for this content.
 - The gateway saves this conversation to the user's OpenViking memory.
 
 <agent-soul uri="viking://user/alice/memories/soul.md">
