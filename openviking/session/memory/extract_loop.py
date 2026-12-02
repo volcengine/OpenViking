@@ -52,7 +52,7 @@ from openviking.session.memory.tools import (
 )
 from openviking.session.memory.utils.json_parser import JsonUtils
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
-from openviking.session.memory.utils.uri import generate_uri
+from openviking.session.memory.utils.uri import generate_uri, preference_matches_uri
 from openviking.storage.acl import AclAction
 from openviking.storage.viking_fs import VikingFS, get_viking_fs
 from openviking.telemetry import bind_telemetry_stage, tracer
@@ -1044,6 +1044,20 @@ class ExtractLoop:
         if directory_merges:
             self._stage_directory_rename_writes(upsert_operations, directory_merges)
 
+        preference_pairs = {
+            (plan.source_uri, plan.target_uri)
+            for plan in directory_merges
+            if plan.is_preference_merge
+        }
+        proposed_preference_sources = {
+            plan.source_uri.rstrip("/")
+            for plan in getattr(operations, "directory_merges", ()) or ()
+            if plan.is_preference_merge
+        }
+        maintains_directories = getattr(
+            getattr(self, "_output_context", None), "supports_directory_merges", False
+        )
+        rejected_preference_targets: set[str] = set()
         delete_replacements: dict[str, str] = {}
         delete_ids = self._normalize_delete_ids(getattr(operations, "delete_ids", []) or [])
         for delete_id in delete_ids:
@@ -1110,11 +1124,39 @@ class ExtractLoop:
                             f"Delete references its own URI without a surviving update: {delete_uri}"
                         )
                     continue
+            if maintains_directories and old_content.memory_type == "preferences":
+                source_dir = delete_uri.rpartition("/")[0]
+                if replacement_uri:
+                    target_dir = replacement_uri.rpartition("/")[0]
+                    if (
+                        source_dir != target_dir
+                        and target_dir.rpartition("/")[0].endswith("/memories/preferences")
+                        and (source_dir, target_dir) not in preference_pairs
+                    ):
+                        rejected_preference_targets.add(replacement_uri)
+                        continue
+                elif source_dir in proposed_preference_sources:
+                    continue
 
             if all(file.uri != old_content.uri for file in delete_file_contents):
                 delete_file_contents.append(old_content)
             if replacement_uri and replacement_uri != delete_uri:
                 delete_replacements[delete_uri] = replacement_uri
+
+        if rejected_preference_targets:
+            upsert_operations = [
+                op for op in upsert_operations if rejected_preference_targets.isdisjoint(op.uris)
+            ]
+            delete_file_contents = [
+                file
+                for file in delete_file_contents
+                if delete_replacements.get(file.uri) not in rejected_preference_targets
+            ]
+            delete_replacements = {
+                source: target
+                for source, target in delete_replacements.items()
+                if target not in rejected_preference_targets
+            }
 
         raw_links = getattr(operations, "links", None) or []
         if invalid_reference_page_ids:
@@ -1174,18 +1216,17 @@ class ExtractLoop:
 
         entries = {uri: dict(physical.get(uri, {})) for uri in directories}
         writes = {}
-        preference_merges = {
-            plan.source_uri: plan for plan in plans if plan.is_preference_case_merge
-        }
+        preference_merges = {plan.source_uri: plan for plan in plans if plan.is_preference_merge}
         retained_deletes = []
         for file in operations.delete_file_contents:
             parent, _, name = file.uri.rpartition("/")
             if plan := preference_merges.get(parent):
                 replacement = operations.delete_replacements.get(file.uri, "")
+                replacement_parent, _, replacement_name = replacement.rpartition("/")
                 if (
-                    replacement.rpartition("/")[0] != plan.target_uri
-                    or replacement.casefold() != file.uri.casefold()
-                    or not plan.owns_preference(file)
+                    replacement_parent != plan.target_uri
+                    or replacement_name.casefold() != name.casefold()
+                    or file.memory_type != "preferences"
                 ):
                     operations.delete_replacements.pop(file.uri, None)
                     continue
@@ -1210,7 +1251,7 @@ class ExtractLoop:
         for plan in plans:
             source, target = plan.source_uri, plan.target_uri
             rename = plan.operation == "rename"
-            preference_merge = plan.is_preference_case_merge
+            preference_merge = plan.is_preference_merge
             if rename and source in incomplete:
                 plan._status = "skipped_incomplete_merge"
                 continue
@@ -1233,6 +1274,15 @@ class ExtractLoop:
             try:
                 await fs._ensure_access(source, ctx, action=AclAction.MANAGE)
                 await fs._ensure_access(target, ctx, action=AclAction.WRITE)
+                if preference_merge and source.lower() != target.lower():
+                    canonical_user = await self._preference_target_user(
+                        target, physical[target], schema, user_space
+                    )
+                    if canonical_user is None:
+                        plan._status = "blocked"
+                        incomplete.add(target)
+                        continue
+                    target_identity = {"user": canonical_user}
 
                 moves = []
                 remaining = False
@@ -1279,8 +1329,9 @@ class ExtractLoop:
                         card = op.old_memory_file_content
                         if (
                             card is None
-                            or not plan.owns_preference(card)
-                            or generate_uri(schema, card.extra_fields, user_space) != destination
+                            or not preference_matches_uri(card, schema, user_space)
+                            or generate_uri(schema, card.extra_fields | target_identity, user_space)
+                            != destination
                         ):
                             remaining = True
                             continue
@@ -1326,6 +1377,28 @@ class ExtractLoop:
             while target in uri_changes:
                 target = uri_changes[target]
             operations.delete_replacements[source] = target
+
+    async def _preference_target_user(
+        self,
+        target: str,
+        entries: dict[str, bool],
+        schema: MemoryTypeSchema,
+        user_space: str,
+    ) -> str | None:
+        cards = sorted(
+            name
+            for name, is_dir in entries.items()
+            if not is_dir and not name.startswith(".") and name.endswith(".md")
+        )
+        if not cards:
+            return target.rsplit("/", 1)[-1]
+        for name in cards:
+            uri = f"{target}/{name}"
+            raw = await self.viking_fs.read_file(uri, ctx=self.ctx)
+            card = MemoryFileUtils.read(raw, uri=uri)
+            if preference_matches_uri(card, schema, user_space):
+                return card.extra_fields["user"]
+        return None
 
     @staticmethod
     def _stage_directory_rename_writes(

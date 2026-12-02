@@ -48,7 +48,11 @@ from openviking.session.memory.utils.resource_refs import (
     sync_memory_resource_refs,
 )
 from openviking.session.memory.utils.template_utils import TemplateUtils
-from openviking.session.memory.utils.uri import generate_uri, render_template
+from openviking.session.memory.utils.uri import (
+    generate_uri,
+    preference_matches_uri,
+    render_template,
+)
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.telemetry import tracer
 from openviking.telemetry.tracer import get_trace_id
@@ -1021,11 +1025,29 @@ class MemoryUpdater:
                 result.add_error(uri, ValueError(f"Automatic updates cannot modify {uri}"))
         if result.errors:
             return result
-        case_replacements = await self._validate_preference_case_replacements(
+        preference_replacements = await self._validate_preference_replacements(
             operations, ctx, extract_context
         )
-        case_targets = {target for _, target in case_replacements}
-        migration_errors = await self._validate_uri_migrations(operations, ctx, case_replacements)
+        preference_sources = {
+            plan.source_uri for plan in operations.directory_merges if plan.is_preference_merge
+        }
+        for file in operations.delete_file_contents:
+            if not file.uri or file.uri.rpartition("/")[0] not in preference_sources:
+                continue
+            target = operations.delete_replacements.get(file.uri)
+            if (file.uri, target) not in preference_replacements:
+                result.add_error(
+                    file.uri,
+                    ConflictError(
+                        "Preference merge replacement could not be verified", resource=file.uri
+                    ),
+                )
+        if result.errors:
+            return result
+        preference_targets = {target for _, target in preference_replacements}
+        migration_errors = await self._validate_uri_migrations(
+            operations, ctx, preference_replacements
+        )
         if migration_errors:
             for source_uri, error in migration_errors:
                 result.add_error(source_uri, error)
@@ -1160,7 +1182,7 @@ class MemoryUpdater:
                             extract_context=extract_context,
                             lease_ref=self._transaction_handle,
                             uri_remap=uri_remap,
-                            strict_content=uri in case_targets,
+                            preference_merge=uri in preference_targets,
                         )
                     add_result(uri)
                     uri_memory_type_map[uri] = resolved_op.memory_type
@@ -1181,7 +1203,7 @@ class MemoryUpdater:
         }
         invalid_replacement_sources = await self._invalid_replacement_sources(
             active_uri_remap,
-            case_replacements=case_replacements,
+            preference_replacements=preference_replacements,
             successful_upsert_uris=set(result.written_uris + result.edited_uris),
             scheduled_delete_uris={
                 file.uri for file in operations.delete_file_contents if file.uri
@@ -1277,7 +1299,7 @@ class MemoryUpdater:
                 continue
             case_conflicts = upserts_by_case_key.get(_same_batch_delete_conflict_key(delete_uri))
             if case_conflicts and (
-                (delete_uri, replacement_uri) not in case_replacements
+                (delete_uri, replacement_uri) not in preference_replacements
                 or case_conflicts != {replacement_uri}
             ):
                 tracer.info(
@@ -1399,7 +1421,7 @@ class MemoryUpdater:
         self,
         uri_remap: Dict[str, str],
         *,
-        case_replacements: set[tuple[str, str]],
+        preference_replacements: set[tuple[str, str]],
         successful_upsert_uris: set[str],
         scheduled_delete_uris: set[str],
         result: MemoryUpdateResult,
@@ -1419,12 +1441,17 @@ class MemoryUpdater:
                 result.add_error(source_uri, error)
                 invalid_sources.add(source_uri)
                 continue
-            if _same_batch_delete_conflict_key(source_uri) == _same_batch_delete_conflict_key(
-                target_uri
-            ) and (
-                (source_uri, target_uri) not in case_replacements
-                or target_uri not in successful_upsert_uris
-            ):
+            preference_merge = (source_uri, target_uri) in preference_replacements
+            if preference_merge and target_uri not in successful_upsert_uris:
+                result.add_error(
+                    source_uri,
+                    ConflictError("Preference replacement was not written", resource=target_uri),
+                )
+                invalid_sources.add(source_uri)
+                continue
+            if not preference_merge and _same_batch_delete_conflict_key(
+                source_uri
+            ) == _same_batch_delete_conflict_key(target_uri):
                 error = ConflictError(
                     "Case-only memory replacement URIs are not portable; choose a distinct "
                     f"target name: {source_uri} -> {target_uri}",
@@ -1468,19 +1495,19 @@ class MemoryUpdater:
             and any(uri != old_file.uri for uri in operation.uris)
         )
 
-    async def _validate_preference_case_replacements(
+    async def _validate_preference_replacements(
         self,
         operations: ResolvedOperations,
         ctx: RequestContext,
         extract_context: ExtractContext | None,
     ) -> set[tuple[str, str]]:
-        """Prove that each scoped case-only replacement refers to separate stored paths."""
+        """Verify writes and replacements scoped to an approved preference directory merge."""
         if self._transaction_handle is None:
             return set()
         plans = {
             (plan.source_uri, plan.target_uri): plan
             for plan in operations.directory_merges
-            if plan.is_preference_case_merge and plan._status == "pending"
+            if plan.is_preference_merge and plan._status == "pending"
         }
         if not plans or not operations.delete_replacements:
             return set()
@@ -1501,8 +1528,6 @@ class MemoryUpdater:
             plan = plans.get((source_dir, target_dir))
             if (
                 plan is None
-                or _same_batch_delete_conflict_key(source)
-                != _same_batch_delete_conflict_key(target)
                 or source not in deletes
                 or source in upserts
                 or target in deletes
@@ -1529,34 +1554,32 @@ class MemoryUpdater:
                     continue
                 source_card = MemoryFileUtils.read(await fs.read_file(source, ctx=ctx), uri=source)
                 if (
-                    not plan.owns_preference(source_card)
-                    or generate_uri(schema, source_card.extra_fields, user_space, extract_context)
-                    != target
+                    not preference_matches_uri(source_card, schema, user_space, extract_context)
+                    or source_card.plain_content() != deletes[source].plain_content()
                 ):
                     continue
-                if not migrating:
+                if migrating:
+                    fields = dict(source_card.extra_fields)
+                    if "user" in op.memory_fields:
+                        fields["user"] = op.memory_fields["user"]
+                    if generate_uri(schema, fields, user_space, extract_context) != target:
+                        continue
+                else:
                     target_card = MemoryFileUtils.read(
                         await fs.read_file(target, ctx=ctx), uri=target
                     )
                     source_topic = source_card.extra_fields.get("topic")
                     target_topic = target_card.extra_fields.get("topic")
                     if (
-                        not plan.owns_preference(target_card)
+                        not preference_matches_uri(target_card, schema, user_space, extract_context)
                         or not isinstance(source_topic, str)
                         or not isinstance(target_topic, str)
                         or source_topic.strip().lower() != target_topic.strip().lower()
-                        or generate_uri(
-                            schema, target_card.extra_fields, user_space, extract_context
-                        )
-                        != target
-                        or source_card.plain_content() != deletes[source].plain_content()
                         or target_card.plain_content() != old.plain_content()
                     ):
                         continue
             except Exception as exc:
-                logger.debug(
-                    "Could not verify case-distinct preference paths: %s", type(exc).__name__
-                )
+                logger.debug("Could not verify preference merge paths: %s", type(exc).__name__)
                 continue
             verified.add((source, target))
         return verified
@@ -1615,7 +1638,7 @@ class MemoryUpdater:
         self,
         operations: ResolvedOperations,
         ctx: RequestContext,
-        case_replacements: set[tuple[str, str]],
+        preference_replacements: set[tuple[str, str]],
     ) -> List[Tuple[str, Exception]]:
         """Reject implicit renames whose destination is already occupied."""
         migrations: List[Tuple[str, str]] = []
@@ -1642,7 +1665,7 @@ class MemoryUpdater:
             if (
                 _same_batch_delete_conflict_key(source_uri)
                 == _same_batch_delete_conflict_key(target_uri)
-                and (source_uri, target_uri) not in case_replacements
+                and (source_uri, target_uri) not in preference_replacements
             ):
                 errors.append(
                     (
@@ -1744,7 +1767,7 @@ class MemoryUpdater:
         extract_context: Any = None,
         lease_ref: Any = None,
         uri_remap: Optional[Dict[str, str]] = None,
-        strict_content: bool = False,
+        preference_merge: bool = False,
     ):
         """Apply upsert operation from a flat model."""
         viking_fs = self._get_viking_fs()
@@ -1835,6 +1858,9 @@ class MemoryUpdater:
                     ):
                         # Directory migration sets category to the verified destination name.
                         continue
+                    if directory_migration and preference_merge and field.name == "user":
+                        # Alias migration uses the verified destination's stored name.
+                        continue
                     # Get current value for this URI
                     if old_content is None:
                         current_value = None
@@ -1848,7 +1874,7 @@ class MemoryUpdater:
                     try:
                         new_value = await merge_op.apply(current_value, patch_value)
                     except Exception as e:
-                        if strict_content and field.name == "content":
+                        if preference_merge and field.name == "content":
                             raise
                         tracer.info(
                             f"[memory_updater] Skipping field update after merge_op failure: uri={uri}, field={field.name}, error={e}"

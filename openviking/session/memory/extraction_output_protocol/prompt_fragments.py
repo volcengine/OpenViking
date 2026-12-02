@@ -38,7 +38,10 @@ PYTHON_COMMIT_RULE = (
 PYTHON_METHODS_HEADER = ("", "Available write methods for this extraction:")
 DIRECTORY_INSPECTION_RULES = (
     "\n- Review the inventory of existing sibling directories even when the "
-    "conversation needs no card changes. Choose merge pairs from directory names alone. "
+    "conversation needs no card changes. Choose entity merge pairs from directory names alone. "
+    "For preferences, confirm the directories refer to the same person using the identity rules. "
+    "For a case-only pair such as Alice and alice, plan Alice as the source and alice as the "
+    "destination. Use the lowercase directory even if the owner's display name is capitalized. "
     "If no directory operation is needed, skip directory-maintenance tools. After choosing "
     "a pair, call native `ls` only on the chosen source and existing destination. Send one "
     "`uri` argument per call, using the inventory root plus the selected directory name. "
@@ -80,21 +83,38 @@ DIRECTORY_CATEGORY_RULES = (
     "output after a read, keep the operations that still apply.",
 )
 DIRECTORY_PREFERENCE_RULES = (
-    "- For `preferences`, merge only existing sibling directories under the same inventory "
-    "root when both usernames are ASCII and differ solely in letter casing, e.g. `Morgan` "
-    "into `morgan`. Always use the existing lowercase directory as the target, and use whole "
-    "directory URIs from the inventory. Keep aliases, nicknames, translations, and similar "
-    "names separate. Do not rename preference directories.",
+    "- For `preferences`, consider spelling variants, nicknames, translated names, and "
+    "transliterations among the existing sibling directories. For distinct spellings, merge only "
+    "when you can quote a contiguous excerpt of the current user's dialogue or an already read "
+    "profile that explicitly identifies both names as the same person. Copy the excerpt verbatim, "
+    "including both names. For example, quote 'My official name is Robert Smith, but I go by Bob "
+    "Smith.' Alice and Alicia must stay separate when they merely have similar names or share "
+    "a coffee preference. Use whole sibling directory URIs from the same inventory root, and "
+    "prefer the existing canonical name for distinct spellings. For case-only variants, the "
+    "destination must be the existing fully lowercase directory. In a pair of Alice and alice, "
+    "merge Alice into alice and apply any colliding card edit at alice's path. Omit evidence "
+    "for these case-only pairs, and keep them separate if the context distinguishes the owners. "
+    "Do not rename preference directories.",
     "- Use `ls` on the chosen pair to find card filename collisions, including filenames that "
     "differ only in case. Read both cards in a collision. Verify each card's `user` against "
-    "its directory and verify both `topic` fields are equal ignoring ASCII case. If confirmed, "
-    "add every distinct valid fact to the existing card in the lowercase directory and delete "
-    "the duplicate with that surviving card as its replacement. Leave uncertain collisions "
-    "untouched. Preserve each surviving or moved card's stored `user` and `topic` fields.",
-    "- Use the directory merge to move cards without collisions. Submit the merge even when "
-    "it is the only change needed.",
+    "its directory and verify both cards have the same `topic` ignoring case and surrounding "
+    "whitespace. If confirmed, add every distinct valid fact to the existing destination card "
+    "and delete the duplicate with that surviving card as its replacement. Leave uncertain collisions "
+    "untouched. Preserve the surviving card's stored `user` and `topic` fields.",
+    "- The directory merge alone transfers cards without collisions. Do not emit card creates or "
+    "deletes to transfer them. For an alias merge, the service sets each moved card's `user` to "
+    "the destination's stored name and preserves its `topic`. Submit the merge even when it is "
+    "the only change needed.",
+)
+JSON_PREFERENCE_EVIDENCE_RULE = (
+    "- For a preference merge between distinct spellings, set `identity_evidence` in that "
+    "`directory_merges` item to the verbatim excerpt."
 )
 PYTHON_DIRECTORY_MERGE_RULE = "- Use sdk.merge_dirs(source_uri='...', target_uri='...') for merges."
+PYTHON_PREFERENCE_EVIDENCE_RULE = (
+    "- For a preference merge between distinct spellings, pass `identity_evidence=` with the "
+    "verbatim excerpt as an additional keyword to `sdk.merge_dirs()`."
+)
 PYTHON_DIRECTORY_RENAME_RULE = (
     "- Use sdk.rename_dir(source_uri='...', target_uri='...') for renames."
 )

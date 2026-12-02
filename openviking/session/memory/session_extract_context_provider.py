@@ -563,23 +563,9 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             listing = await self._directory_listing(uri)
             if "error" in listing:
                 continue
-            memory_type = uri.rsplit("/", 1)[-1]
-            names = [entry["name"] for entry in listing["entries"] if entry["isDir"]]
-            if memory_type == "preferences":
-                existing = set(names)
-                lowercase_targets = {
-                    name.lower()
-                    for name in names
-                    if name.isascii() and name.lower() != name and name.lower() in existing
-                }
-                names = [
-                    name for name in names if name.isascii() and name.lower() in lowercase_targets
-                ]
-                if not names:
-                    continue
             inventory[uri] = {
-                "memory_type": memory_type,
-                "directories": names,
+                "memory_type": uri.rsplit("/", 1)[-1],
+                "directories": [entry["name"] for entry in listing["entries"] if entry["isDir"]],
                 "truncated": listing["truncated"],
             }
         return inventory
@@ -604,6 +590,39 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             return {"error": "List an allowed memory root or one of its visible direct directories"}
         return await self._directory_listing(uri)
 
+    def _has_preference_identity_evidence(self, plan: DirectoryOperation) -> bool:
+        def text(value: str) -> str:
+            return " ".join(value.split())
+
+        def name(value: str) -> str:
+            return text(value.casefold().replace("_", " "))
+
+        evidence = text(plan.identity_evidence or "")
+        normalized = name(evidence)
+        leaves = (
+            re.escape(name(uri.rsplit("/", 1)[-1])) for uri in (plan.source_uri, plan.target_uri)
+        )
+        if not evidence or any(
+            not re.search(rf"(?<![a-z0-9]){leaf}(?![a-z0-9])", normalized) for leaf in leaves
+        ):
+            return False
+
+        memory_root = plan.target_uri.rsplit("/", 2)[0]
+        if any(
+            card.memory_type == "profile"
+            and uri.rpartition("/")[0] == memory_root
+            and evidence in text(card.plain_content())
+            for uri, card in self.read_file_contents.items()
+        ):
+            return True
+        return any(
+            evidence in text(part.text)
+            for message in self.messages
+            if message.role == "user"
+            for part in message.parts
+            if isinstance(part, TextPart)
+        )
+
     def _resolve_directory_merge(self, operation: DirectoryOperation) -> DirectoryOperation | None:
         try:
             source = validate_request_viking_uri(operation.source_uri, self._ctx).rstrip("/")
@@ -616,11 +635,11 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             return None
         plan = operation.model_copy(update={"source_uri": source, "target_uri": target})
         if plan.memory_type == "preferences":
-            return (
-                plan
-                if plan.is_preference_case_merge and root == self._visible_directory_root(target)
-                else None
-            )
+            if not plan.is_preference_merge or root != self._visible_directory_root(target):
+                return None
+            if source.lower() == target.lower():
+                return plan if target_name == target_name.lower() else None
+            return plan if self._has_preference_identity_evidence(plan) else None
         if source.casefold() == target.casefold():
             return None
         if operation.operation == "rename":
@@ -853,7 +872,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                 listed_name = entry["name"]
                 if not entry["isDir"] and (
                     listed_name == name
-                    or (plan.is_preference_case_merge and listed_name.casefold() == name.casefold())
+                    or (plan.is_preference_merge and listed_name.casefold() == name.casefold())
                 ):
                     return entry["uri"]
         return None

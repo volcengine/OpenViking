@@ -10,7 +10,7 @@ import hashlib
 import re
 from typing import Any, Dict
 
-from openviking.session.memory.dataclass import MemoryTypeSchema
+from openviking.session.memory.dataclass import MemoryFile, MemoryTypeSchema
 from openviking.session.memory.utils.model import model_to_dict
 from openviking.session.memory.utils.template_utils import TemplateUtils
 
@@ -204,6 +204,23 @@ def generate_uri(
         if context[var] is None:
             raise ValueError(f"Template variable '{var}' has None value")
     return _render_portable_uri_template(uri_template, context, extract_context)
+
+
+def preference_matches_uri(
+    card: MemoryFile,
+    schema: MemoryTypeSchema,
+    user_space: str,
+    extract_context: Any = None,
+) -> bool:
+    """Match a preference's stored identity to its path, including legacy uppercase paths."""
+    if not card.uri or card.memory_type != "preferences":
+        return False
+    fields = card.extra_fields
+    if any(
+        not isinstance(fields.get(key), str) or not fields[key].strip() for key in ("user", "topic")
+    ):
+        return False
+    return generate_uri(schema, fields, user_space, extract_context).lower() == card.uri.lower()
 
 
 def validate_uri_template(memory_type: MemoryTypeSchema) -> bool:

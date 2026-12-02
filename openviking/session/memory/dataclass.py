@@ -398,6 +398,11 @@ class DirectoryOperation(BaseModel):
     source_uri: StrictStr = Field(min_length=1)
     target_uri: StrictStr = Field(min_length=1)
     operation: Literal["merge", "rename"] = "merge"
+    identity_evidence: StrictStr | None = Field(
+        default=None,
+        exclude=True,
+        description="Exact dialogue or Profile excerpt confirming both preference names identify the same person.",
+    )
 
     # Runtime state for the archive, excluded from the model output schema.
     _status: str = PrivateAttr(default="pending")
@@ -411,25 +416,14 @@ class DirectoryOperation(BaseModel):
         return parent.rsplit("/", 1)[-1]
 
     @property
-    def is_preference_case_merge(self) -> bool:
-        root, _, source = self.source_uri.rpartition("/")
-        target_root, _, target = self.target_uri.rpartition("/")
+    def is_preference_merge(self) -> bool:
+        root = self.source_uri.rpartition("/")[0]
+        target_root = self.target_uri.rpartition("/")[0]
         return (
             self.operation == "merge"
             and root.endswith("/memories/preferences")
             and root == target_root
-            and source.isascii()
-            and source != target
-            and source.lower() == target
-        )
-
-    def owns_preference(self, card: MemoryFile) -> bool:
-        owner = card.extra_fields.get("user")
-        return (
-            card.memory_type == "preferences"
-            and isinstance(owner, str)
-            and owner.isascii()
-            and owner.lower() == self.target_uri.rsplit("/", 1)[-1]
+            and self.source_uri != self.target_uri
         )
 
 
