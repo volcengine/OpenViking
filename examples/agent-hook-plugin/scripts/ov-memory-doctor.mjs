@@ -300,11 +300,12 @@ function checkConfig(report, cfg, host) {
 // Earlier adapters kept their capture history at the top level. Antigravity's
 // legacy lastStep starts at -1 and advances to zero on the first captured step.
 function hasCapturedTurn({ data }) {
+  if (data?.hasCapturedTurn === true) return true;
   if (data?.capturedHashes?.length || data?.capturedTurnIds?.length) return true;
   if (Number.isInteger(data?.lastStep) && data.lastStep >= 0) return true;
-  // The unified flow can advance its cursor over a filtered turn. It increments
-  // this count only for sent or queued messages and installs a policy only after
-  // a send. The policy survives the counter being cleared by a commit.
+  // Older unified-flow states lack the flag. Their replay cursor also advances
+  // over filtered turns, but a positive count means a sent or queued message.
+  // A saved policy proves a send even after a commit clears the count.
   return (Number.isInteger(data?.capturedSinceCommit) && data.capturedSinceCommit > 0)
     || (typeof data?.commitPolicy === "string" && data.commitPolicy.length > 0);
 }

@@ -73,9 +73,23 @@ const idleState = { lastStep: -1 };
 const activityCases = [
   { name: "a legacy Antigravity session that captured step zero", state: { lastStep: 0 }, warn: false },
   { name: "legacy Antigravity sessions that never reached a step", state: idleState, warn: true },
-  { name: "a current session with a sent or queued message", state: { cursor: settledCursor, capturedSinceCommit: 1 }, warn: false },
-  { name: "a current session that installed its remote policy after sending", state: { cursor: settledCursor, capturedSinceCommit: 0, commitPolicy: JSON.stringify({ keep_recent_count: 0 }) }, warn: false },
-  { name: "a current session whose keyword filter skipped every turn", state: { cursor: settledCursor }, warn: true },
+  {
+    name: "a current session with a sent or queued message",
+    state: { cursor: settledCursor, capturedSinceCommit: 1 }, warn: false,
+  },
+  {
+    name: "a current session that installed its remote policy after sending",
+    state: { cursor: settledCursor, capturedSinceCommit: 0, commitPolicy: JSON.stringify({ keep_recent_count: 0 }) },
+    warn: false,
+  },
+  {
+    name: "a session that first captured at a commit boundary",
+    state: { cursor: settledCursor, capturedSinceCommit: 0, hasCapturedTurn: true }, warn: false,
+  },
+  {
+    name: "a current session whose keyword filter skipped every turn",
+    state: { cursor: settledCursor }, warn: true,
+  },
 ];
 
 for (const { name, state, warn } of activityCases) {

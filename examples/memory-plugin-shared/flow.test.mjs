@@ -3,6 +3,7 @@ import { appendFileSync, chmodSync, mkdirSync, readdirSync, readFileSync, rmSync
 import { join } from "node:path";
 import test from "node:test";
 
+import { readHookState } from "../agent-hook-plugin/lib/agent-hook-runtime.mjs";
 import { turnMessages } from "../agent-hook-plugin/lib/flow/capture.mjs";
 import { mayDetach, runStage, toolCall } from "../agent-hook-plugin/lib/flow/index.mjs";
 import { parseJsonl, resumeTurns } from "../agent-hook-plugin/lib/flow/turns.mjs";
@@ -160,6 +161,21 @@ test("a compaction and a session end commit what turn ends left uncommitted, onc
     assert.deepEqual(sentTexts(), ["question", "an answer"]);
   }, { as: { ...host, facts: { compactionDropsTranscript: true } } });
 });
+
+for (const event of ["end", "compact"]) {
+  test(`first capture at ${event} leaves a record after the commit clears its count`, async (t) => {
+    await withFlow(t, {}, async ({ run, say, calls }) => {
+      say("user", "question");
+      await run(event);
+      assert.equal(calls("/messages/batch").length, 1);
+      assert.equal(calls("/commit").length, 1);
+      const state = await readHookState(host.id, "s1");
+      assert.equal(state.capturedSinceCommit, 0);
+      assert.equal(state.commitPolicy, undefined);
+      assert.equal(state.hasCapturedTurn, true);
+    });
+  });
+}
 
 test("events of one session handed over at once are written in the order they came", async (t) => {
   await withFlow(t, {}, async ({ run, say, sentTexts }) => {
@@ -392,6 +408,7 @@ test("keyword mode sends a batch only when the user said something to remember",
     say("assistant", "done");
     await run("stop");
     assert.deepEqual(sentTexts(), []);
+    assert.equal((await readHookState(host.id, "s1")).hasCapturedTurn, undefined);
 
     say("user", "remember that the staging host is green-2");
     await run("stop");

@@ -37,6 +37,9 @@ export function sessionCommitPolicy(cfg) {
 export async function commitWhenDue(ctx, state, { boundary, sent, captured }) {
   const { cfg, fetchJSON, sessionId, log } = ctx;
   const next = { capturedSinceCommit: Number(state.capturedSinceCommit || 0) + captured };
+  // The very first capture can be committed in this event. Keep its evidence
+  // after the pending counter resets, including when the message was queued.
+  if (captured > 0) next.hasCapturedTurn = true;
   if (boundary) {
     if (next.capturedSinceCommit > 0 && (boundary !== "compact" || cfg.autoCommitOnCompact !== false)) {
       const committed = await commitAgentSession(fetchJSON, sessionId, log, COMMIT_BODY);
