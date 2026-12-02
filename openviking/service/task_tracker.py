@@ -395,6 +395,8 @@ class TaskTracker:
         try:
             await asyncio.wait_for(changed, delay)
         except asyncio.TimeoutError:
+            # No notification arrived within this poll interval. Let wait()
+            # re-read durable state and enforce its overall timeout deadline.
             pass
 
     @staticmethod
