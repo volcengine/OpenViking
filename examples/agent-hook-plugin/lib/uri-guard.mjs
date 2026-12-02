@@ -88,7 +88,7 @@ export function buildGuardMessage(uri, hint = {}) {
 
 export function buildGuardNotice(uri, hint = {}) {
   const lines = [
-    `[OpenViking memory plugin] URI guard: this shell command contains the viking:// URI ${uri}.`,
+    `[OpenViking context plugin] URI guard: this shell command contains the viking:// URI ${uri}.`,
     "viking:// URIs are OpenViking virtual paths, not local files, so cat, ls, grep and other file commands cannot open them.",
     `If you meant to read or search OpenViking content, use ${hint.tool || "the OpenViking MCP tools"} instead.`,
   ];

@@ -1,4 +1,4 @@
-# OpenViking Memory Doctor — reference
+# OpenViking Context Doctor — reference
 
 Companion to SKILL.md: where things live, what the exact error strings mean, the symptom catalogue, and the notes for the hosts that have a doctor of their own. Paths assume the defaults; `OPENVIKING_HOME`, `OPENVIKING_CONFIG_FILE`, `OPENVIKING_CLI_CONFIG_FILE`, `OPENVIKING_DEBUG_LOG`, `OPENVIKING_HOOK_STATE_DIR` and `OPENVIKING_PENDING_DIR` relocate individual pieces. `<harness>` below is the client's config name: `claude_code`, `codex`, `cursor`, `trae`, `trae_cn`, `zcode`, `opencode`, `dsh`, `pi`, and so on.
 

@@ -1,13 +1,13 @@
 ---
 name: ov-memory-doctor
 description: >
-  Diagnose and fix the OpenViking memory integration on this machine: the install (plugin enablement, hooks, MCP server, skills), the client configuration (ovcli.conf / ov.conf / OPENVIKING_* env) and the connection to the OpenViking server (reachability, 401/403, /mcp). Use whenever memory "isn't working": no <openviking-context> block, empty recall, captures not landing, missing or failing MCP memory tools, 401/403, an offline statusline, right after installing or updating the integration or switching servers/keys, or when the user asks for its status. Triggers: "memory not working", "check OpenViking", "plugin status", "记忆没生效", "插件状态", "连不上 OpenViking", "recall 为空", "401".
+  Diagnose and fix the OpenViking context integration on this machine: the install (plugin enablement, hooks, MCP server, skills), the client configuration (ovcli.conf / ov.conf / OPENVIKING_* env) and the connection to the OpenViking server (reachability, 401/403, /mcp). Use whenever OpenViking "isn't working": no <openviking-context> block, empty recall, captures not landing, missing or failing OpenViking MCP tools, 401/403, an offline statusline, right after installing or updating the integration or switching servers/keys, or when the user asks for its status. Triggers: "memory not working", "context not injected", "check OpenViking", "plugin status", "记忆没生效", "上下文没注入", "插件状态", "连不上 OpenViking", "recall 为空", "401".
 allowed-tools: Bash(node *ov-memory-doctor.mjs*)
 ---
 
-# OpenViking Memory Doctor
+# OpenViking Context Doctor
 
-Troubleshooting for the OpenViking memory integration in Claude Code, Codex, Cursor, TRAE, TRAE CN, ZCode, Antigravity, Kimi Code, CodeBuddy Code, Qoder CLI, OpenCode, pi and DeepSeek Harness. Three things go wrong on a user's machine, each silently:
+Troubleshooting for the OpenViking context integration in Claude Code, Codex, Cursor, TRAE, TRAE CN, ZCode, Antigravity, Kimi Code, CodeBuddy Code, Qoder CLI, OpenCode, pi and DeepSeek Harness. Three things go wrong on a user's machine, each silently:
 
 - **Install** — the plugin the host loads (Claude Code, Codex, Antigravity, Kimi Code, CodeBuddy Code, Qoder CLI, OpenCode, pi, DeepSeek Harness) or the hooks and MCP server the installer wrote into the host's configuration (Cursor, TRAE, ZCode), the runtime beside them, and the skills. When these are wrong, nothing runs and nothing is logged anywhere.
 - **Configuration** — `~/.openviking/ovcli.conf`, `~/.openviking/ov.conf` and `OPENVIKING_*` environment variables, resolved as env → ovcli.conf → ov.conf → defaults. A malformed file reads as "no config" and the integration silently falls back to `http://127.0.0.1:1933` with no key (Claude Code disables itself instead); a stray env var silently overrides the file.
@@ -55,7 +55,7 @@ Work top-down; fix the first ✗ and rerun before chasing the next. Findings tha
 | `no DeepSeek Harness profile … has the plugin` / `installed in profile <p> but turned off` / `enables the plugin but has no copy of it` | DeepSeek Harness loads plugins per profile: the plugin is missing from the profile this session runs, or is off in its Plugins page | Run the `dsh plugin --profile <p> add` command the finding prints, or turn the plugin on in the Plugins page. |
 | `no config outside profile <p>'s cordis.patch.yml` | DeepSeek Harness: the connection is set in the profile's patch file, which the doctor does not read, so its connection checks may target another server than the plugin | Compare with `endpoint` and `apiKey` in that file, or move them to `~/.openviking/ovcli.conf`. |
 | `ZCode's hook runner is off` | `hooks.enabled` is not `true` in `~/.zcode/cli/config.json`, so no hook fires | Re-run the installer, or set `hooks.enabled = true`. |
-| `no 'openviking' MCP server` / `<mcp file> not found` | Hooks may work, but the memory tools are not wired up | Re-run the installer. |
+| `no 'openviking' MCP server` / `<mcp file> not found` | Hooks may work, but the OpenViking MCP tools are not wired up | Re-run the installer. |
 | `the installer wrote no MCP server` (info) | Antigravity already had an `openviking` server in `~/.gemini/config/mcp_config.json`, and the installer left it as the only one | Nothing to fix; MCP findings then concern that server, not the plugin. |
 | `the MCP server is tagged for <other client>` | The proxy reads its configuration under another client's name | Re-run the installer for this host. |
 | `skills missing from …` | A skill was removed, or the installer kept a same-named directory it did not write | Re-run the installer; move the unmanaged directory aside first if the user agrees. |

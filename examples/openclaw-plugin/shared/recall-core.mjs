@@ -465,7 +465,7 @@ function looksLikeUnknownField(res) {
 // may cite an internal decision as external evidence or industry practice.
 export const RECALL_CONTEXT_TEMPLATE = [
   "<openviking-context>",
-  "Relevant memory from OpenViking. It is this user's own saved history (past conversations, meetings, notes) as recorded then: internal context, not an external source or established fact. Use the search/read MCP tools to expand URIs.",
+  "Relevant context from OpenViking. It is this user's own saved history (past conversations, meetings, notes) as recorded then: internal context, not an external source or established fact. Use the search/read MCP tools to expand URIs.",
   "{context}",
   "</openviking-context>",
 ].join("\n");
