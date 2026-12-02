@@ -338,13 +338,16 @@ async def test_redis_missing_credential_object_does_not_remove_index(redis_manag
 
 
 async def test_redis_logs_are_bounded_and_user_deletion_preserves_ttl(redis_management_store):
+    from openviking_gateway.redis_store import RedisManagementStore
+
     store, backend = redis_management_store, redis_management_store.backend
+    store = RedisManagementStore(backend, log_ttl=store.log_ttl, log_limit=17)
     key = store.account_prefix("account") + "log"
     # Seed old entries in one command; the next production write must enforce the cap.
     await backend.client.lpush(key, *([b"0\0\0{}"] * 10005))
     await store.log("account", {"message": "keep"}, user_id="two")
     await store.log("account", {"message": "remove"}, user_id="one")
-    assert await backend.client.llen(key) == 10000
+    assert await backend.client.llen(key) == 17
     await backend.client.pexpire(key, 2000)
     await store.delete_user("account", "one")
     assert 0 < await backend.client.pttl(key) <= 2000

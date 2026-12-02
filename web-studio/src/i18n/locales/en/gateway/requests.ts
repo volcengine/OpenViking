@@ -1,4 +1,14 @@
 const requests = {
+  cost: {
+    label: 'Estimated cost',
+    estimate: 'Est. {{value}}',
+    partial: 'Partial',
+    partialHint:
+      'Some calls have no price or no usage; the estimate includes only the priced usage.',
+    includesSummary: 'Includes compression summary calls.',
+    unavailable:
+      'No estimate: the price or usage is missing, or the call uses a subscription.',
+  },
   description:
     'Model requests that went through the gateway and what happened to memory in each. Only metadata is kept: no prompts, replies or memory text.',
   filters: {
@@ -52,6 +62,15 @@ const requests = {
     replayed_other:
       'Memory added to {{count}} earlier messages stayed in the history',
     recallFailed: 'Recall failed',
+  },
+  failover: {
+    badge: 'Failed over',
+    from: 'Failover from',
+    transition: 'From {{name}} ({{reason}})',
+    reasons: {
+      upstream_unreachable: 'Connection failed',
+      upstream_disconnected: 'Connection closed',
+    },
   },
   details: {
     show: 'Show details',

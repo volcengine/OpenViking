@@ -253,6 +253,17 @@ def test_agfs_queuefs_validation_rejects_invalid_shapes(queuefs, match):
         AGFSConfig(path="/tmp/ov-test", backend="local", queuefs=queuefs)
 
 
+@pytest.mark.parametrize("length", [64, 65])
+def test_service_name_length_limit(length):
+    """Check a configured service name of length characters; return None."""
+    service_name = "s" * length
+    if length <= 64:
+        assert OpenVikingConfig.from_dict({"service_name": service_name}).service_name == service_name
+    else:
+        with pytest.raises(ValueError, match="service_name.*64"):
+            OpenVikingConfig.from_dict({"service_name": service_name})
+
+
 def test_cache_instances_build_redis_binding_config():
     assert OpenVikingConfig.from_dict({}).service_name == "openviking-server"
 

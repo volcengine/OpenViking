@@ -27,6 +27,28 @@ interface VersionPage {
   next_before_version?: string | null;
 }
 
+/** Hosted kernels may expose a Git commit instead of a numbered version. */
+export async function readCurrentWikiVersion(
+  client: OvClient,
+  uri: string,
+  options: OvRequestOptions,
+): Promise<number | string | undefined> {
+  const page = await client.request<VersionPage>({
+    method: 'GET',
+    path: OV_PATHS.snapshotVersions,
+    query: { uri, limit: 1 },
+    options,
+  });
+  const latest = page?.versions?.[0];
+  if (!latest || typeof latest !== 'object') return undefined;
+  if ('oid' in latest)
+    return typeof latest.oid === 'string' && latest.oid
+      ? latest.oid
+      : undefined;
+  const version = latest.version_number;
+  return Number.isSafeInteger(version) && version > 0 ? version : undefined;
+}
+
 /** A null result is a confirmed deletion. Other missing content stays an error. */
 export async function readHistoricalText(
   client: OvClient,

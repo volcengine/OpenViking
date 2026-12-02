@@ -23,6 +23,23 @@ async function assertProjection(uri, content, expected = content) {
   }
 }
 
+test('an example inside a Wiki list stays in the saved body', async () => {
+  const uri = `${root}/resources/handbook/examples.md`;
+  const body =
+    '# Example\n\n- Marker sample:\n\n  <!-- CONFLICTS_CONTENT\n  {}\n  -->\n\n';
+  await assertProjection(uri, body + '<!-- CONFLICTS_CONTENT\n{}\n-->', body);
+});
+
+test('a top-level trailer after HTML or on a heading line is removed before editing', async () => {
+  const uri = `${root}/resources/handbook/examples.md`;
+  for (const body of ['<div>Policy</div>\n', '# Policy ']) {
+    await assertProjection(uri, body + '<!-- CONFLICTS_CONTENT {} -->', body);
+  }
+  const trailer = '<!-- CONFLICTS_CONTENT\n{}\n-->';
+  await assertProjection(uri, '# Policy ' + trailer, '# Policy ');
+  await assertProjection(uri, '# Policy \\' + trailer);
+});
+
 for (const [uri, marker] of contexts) {
   for (const indent of ['    ', '\t', '  \t']) {
     for (const close of ['', ' -->']) {

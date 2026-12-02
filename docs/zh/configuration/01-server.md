@@ -17,6 +17,8 @@ openviking-server --config /path/to/ov.conf
 
 服务端启动时读取配置。修改模型、检索、存储或 `server` 配置后，需要重启服务；重启后建议运行 `openviking-server doctor`。
 
+文件中的 `${NAME}` 会在读取时替换为环境变量 `NAME` 的值。若引用的环境变量未设置，启动会失败，错误信息列出变量名和对应的配置键，不包含变量值。不带花括号的 `$NAME` 保持原样；`${NAME:-default}` 暂不支持，同样保持原样。
+
 `server.roles` 控制业务接口和后台执行职责，配置、路由边界和停止顺序见[服务角色与启停](03-server-roles.md)。
 
 通过单 worker 的 `openviking-server` 启动时，Studio 的「服务端配置」页面提供「保存并重启」。重启能力和实例标识复用现有 ROOT 配置读取接口（`GET /api/v1/admin/configuration?source=file`）返回；只有 ROOT 可以请求重启（`POST /api/v1/admin/restart`，请求体为 `{"revision":"<已保存文件的版本>"}`）。服务校验当前文件和版本后返回 HTTP 202，等待现有请求结束，停止其管理的 Bot，再使用原解释器、启动参数、环境变量和工作目录替换当前进程。页面确认新的服务实例恢复后才显示成功。单独点击「保存配置」仍只保存文件。
@@ -803,3 +805,9 @@ Parser 或 Understanding API 后端自身的限制和上传行为。
   }
 }
 ```
+
+## 启动 GC 冻结
+
+`server.gc_freeze_on_startup` 默认 `true`。在初始化完成、lifespan 开始处理请求前执行一次 collect 和 freeze；自动 GC 与阈值不变，新对象仍参与回收。lifespan 退出（包括异常退出）时先解冻，再清理运行时资源。设为 `false` 可关闭启动冻结。
+
+GC 冻结作用于整个进程。若另一个启用冻结的 lifespan 已持有冻结所有权，或进程中已有冻结对象，则记录 WARNING 并跳过本次冻结，服务继续启动。跳过的 lifespan 退出时不会解除已有冻结。持有冻结所有权的 lifespan 运行期间不要同时调用其他 freeze/unfreeze 策略。被冻结的循环引用（包括启动阶段的短暂对象）可能保留到关闭，其保留内存尚未量化。五分钟读取数据不能证明长期内存安全，也不覆盖写入与后台任务；需额外验证这些负载。回退时关闭该选项并重启。

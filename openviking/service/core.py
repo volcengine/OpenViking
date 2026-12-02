@@ -618,7 +618,9 @@ class OpenVikingService:
         """Bind account capabilities without taking ownership of the auth plugin."""
         from openviking.ttl.wiring import build_ttl_adapter, install_ttl_hook, set_ttl_adapter
 
-        self._viking_fs.set_frozen_file_reader(getattr(manager, "get_frozen_files", None))
+        if manager is not None:
+            assert self._privacy_config_service is not None
+            manager.bind_data_policy_service(self._privacy_config_service.data_policies)
         self._compile_service.lifecycle.resolve_groups = (
             manager.get_user_group_ids if manager is not None else None
         )
@@ -655,7 +657,8 @@ class OpenVikingService:
             self._compile_scheduler.set_identity_resolver(None, None)
         if self._viking_fs is not None:
             self._viking_fs.set_deletion_guard(None)
-            self._viking_fs.set_frozen_file_reader(None)
+            if self._privacy_config_service is not None:
+                self._privacy_config_service.data_policies.bind_account_store(None)
         get_task_tracker().set_deletion_guard(None)
         if self._watch_manager is not None:
             self._watch_manager.set_deletion_guard(None)
@@ -770,7 +773,7 @@ class OpenVikingService:
                 user_count,
             )
         self._privacy_config_service = UserPrivacyConfigService(self._viking_fs)
-        self._viking_fs.set_global_policy_service(self._privacy_config_service.global_policies)
+        self._viking_fs.set_data_policy_service(self._privacy_config_service.data_policies)
         self._privacy_sanitizer = PrivacySanitizer(self._privacy_config_service)
         self._viking_fs.set_privacy_sanitizer(self._privacy_sanitizer)
         self._resource_processor.set_privacy_sanitizer(self._privacy_sanitizer)
@@ -989,11 +992,16 @@ class OpenVikingService:
             raise RuntimeError("Shared services must be initialized before roles")
         config = get_openviking_config()
         expiry_config = config.expiry
-        idle = config.memory.session_auto_commit
-        session_expiry_enabled = idle.enabled and idle.idle_backend == "redis"
+        session_expiry_enabled = config.uses_redis_session_expiry()
+        snapshot_expiry_enabled = config.uses_snapshot_gc_expiry()
         compile_expiry_enabled = self._compile_scheduler is not None
         ttl_expiry_enabled = self._ttl_adapter is not None and self._ttl_adapter.supports_config()
-        if session_expiry_enabled or compile_expiry_enabled or ttl_expiry_enabled:
+        if (
+            session_expiry_enabled
+            or compile_expiry_enabled
+            or ttl_expiry_enabled
+            or snapshot_expiry_enabled
+        ):
             from openviking.scheduling.expiry.runtime import ExpiryRuntime, ExpiryRuntimeRoles
 
             expiry_config.validate_for_runtime()
@@ -1018,6 +1026,11 @@ class OpenVikingService:
                     self._compile_scheduler.install_expiry(self._expiry_runtime.scheduler)
                 if ttl_expiry_enabled:
                     self._ttl_adapter.install_expiry(self._expiry_runtime.scheduler)
+                if snapshot_expiry_enabled:
+                    if self._viking_fs is None:
+                        raise RuntimeError("Snapshot GC requires an initialized VikingFS")
+                    reporter = self._expiry_runtime.install_snapshot_gc(self._viking_fs._async_agfs)
+                    self._viking_fs.set_snapshot_gc_reporter(reporter)
                 await self._expiry_runtime.start_storage()
             except Exception:
                 await self._stop_expiry()
@@ -1131,6 +1144,8 @@ class OpenVikingService:
                 raise
         else:
             self._session_service.set_session_expiry_adapter(None)
+            if self._viking_fs is not None:
+                self._viking_fs.set_snapshot_gc_reporter(None)
             self._expiry_runtime = None
             logger.info("Expiry stopped")
 

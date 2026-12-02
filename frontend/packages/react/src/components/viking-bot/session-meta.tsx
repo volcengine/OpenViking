@@ -1,6 +1,4 @@
-import { Button } from '../../shared/primitives/button/button.js';
-import SessionCopy from '../../../../icons/svg/viking-bot/session-copy.svg?react';
-import SessionCopied from '../../../../icons/svg/viking-bot/session-copied.svg?react';
+import { ResourceLink } from '../../shared/resource-link/resource-link.js';
 import SessionFile from '../../../../icons/svg/viking-bot/session-file.svg?react';
 import { CopyAction } from './copy-action.js';
 import { Tooltip } from '../../shared/primitives/tooltip/index.js';
@@ -16,8 +14,8 @@ export function SessionMeta({
   id: string;
   uri?: string;
   labels: Required<VikingBotLabels>;
-  onCopy?: (text: string) => void;
-  onOpenUri?: (uri: string) => void;
+  onCopy?: (_text: string) => void;
+  onOpenUri?: (_uri: string) => void;
 }) {
   const compact = id.length > 22 ? id.slice(0, 10) + '...' + id.slice(-6) : id;
   return (
@@ -27,27 +25,24 @@ export function SessionMeta({
       <div className="ov-viking-bot__session-meta-actions">
         <CopyAction
           text={id}
-          labels={labels}
+          labels={{
+            ...labels,
+            copy: labels.copySessionId,
+            copied: labels.sessionIdCopied,
+          }}
           className="ov-viking-bot__session-meta-action"
           onCopy={onCopy}
-          icon={(copied) => {
-            const Icon = copied ? SessionCopied : SessionCopy;
-            return <Icon aria-hidden="true" focusable="false" />;
-          }}
         />
         {uri && onOpenUri ? (
           <Tooltip content={labels.locateSession}>
-            <Button
-              size="mini"
-              type="text"
-              iconOnly
-              htmlType="button"
+            <ResourceLink
               className="ov-viking-bot__session-meta-action"
               aria-label={labels.locateSession}
-              onClick={() => onOpenUri(uri)}
+              uri={uri}
+              onOpenUri={onOpenUri}
             >
               <SessionFile aria-hidden="true" focusable="false" />
-            </Button>
+            </ResourceLink>
           </Tooltip>
         ) : null}
       </div>

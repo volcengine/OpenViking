@@ -62,8 +62,9 @@ test('native snapshot versions use commit IDs and snapshot cursors for preview a
   const view = await mount(tree(fetch, uri));
   try {
     await openAction('Version history');
-    const pages = fetch.calls.filter((call) =>
-      call.path.endsWith('/snapshot/versions'),
+    const pages = fetch.calls.filter(
+      (call) =>
+        call.path.endsWith('/snapshot/versions') && call.query.limit === '100',
     );
     assert.equal(pages.length, 2);
     assert.equal(pages[1].query.before_snapshot, commits[1].oid);

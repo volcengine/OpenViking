@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: Apache-2.0
 
 /** Arbitrary JSON object returned by APIs without a dedicated result type. */
 export type JsonObject = Record<string, unknown>;
@@ -31,6 +31,15 @@ export interface ClientConfig {
   fetch?: typeof globalThis.fetch;
   profile?: boolean;
   uploadMode?: UploadMode;
+}
+
+/** Options applied to a request-scoped client view. */
+export interface ClientOptions {
+  /**
+   * Correlation identifier sent as X-Request-ID. Empty or whitespace-only
+   * values leave the base client's headers unchanged.
+   */
+  requestId?: string;
 }
 
 /** A Node.js local path or remote URL accepted by resource APIs. */

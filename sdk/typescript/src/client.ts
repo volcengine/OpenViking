@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: Apache-2.0
 
 import { OpenVikingError } from "./errors.js";
 import {
@@ -15,6 +15,7 @@ import type {
   BatchAddMessagesOptions,
   BatchWriteOperation,
   BatchWriteOptions,
+  ClientOptions,
   ClientConfig,
   CommitSessionOptions,
   CompileInput,
@@ -97,6 +98,24 @@ export class OpenVikingClient {
   constructor(config: ClientConfig) {
     this.transport = new OpenVikingTransport(config);
     this.baseUrl = this.transport.baseUrl;
+  }
+
+  private static fromTransport(
+    transport: OpenVikingTransport,
+  ): OpenVikingClient {
+    const client = Object.create(
+      OpenVikingClient.prototype,
+    ) as OpenVikingClient;
+    Object.defineProperties(client, {
+      transport: { value: transport },
+      baseUrl: { value: transport.baseUrl, enumerable: true },
+    });
+    return client;
+  }
+
+  /** Return a request-scoped client view sharing the same HTTP transport. */
+  withOptions(options: ClientOptions): OpenVikingClient {
+    return OpenVikingClient.fromTransport(this.transport.withOptions(options));
   }
 
   private request<T>(
@@ -1398,7 +1417,12 @@ export class OpenVikingClient {
     );
   }
   /** Return up to limit commits for branch/paths, newest first, skipping offset matches. */
-  gitLog(branch = "main", limit = 20, paths?: string[], offset = 0): Promise<JsonObject[]> {
+  gitLog(
+    branch = "main",
+    limit = 20,
+    paths?: string[],
+    offset = 0,
+  ): Promise<JsonObject[]> {
     return this.request("GET", "/api/v1/snapshot/log", {
       query: { branch, limit, offset, paths },
     });

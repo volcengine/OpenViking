@@ -25,6 +25,90 @@ async function waitFor(check, message) {
   assert.fail(message);
 }
 
+function assertPathControls(path, name) {
+  assert.equal(path.getAttribute('aria-hidden'), null);
+  assert.equal(path.querySelector('[aria-current="page"]')?.textContent, name);
+  assert.ok(path.querySelector('button[title="viking://resources/deep"]'));
+  assert.ok(path.querySelector('button[aria-label="Copy path"]'));
+}
+
+test('file and directory paths are available when the default toolbar is hidden', () =>
+  withBundledPreview(
+    'file-preview-transition',
+    async ({ window }) => {
+      const paths = () =>
+        window.document.querySelectorAll('.ov-file-preview__path-row');
+      await waitFor(() => paths().length === 2, 'both paths should render');
+      assertPathControls(paths()[0], 'pending.md');
+      assertPathControls(paths()[1], 'pending');
+    },
+    '?case=no-actions',
+    { holdViewer: true },
+  ));
+
+test('the path stays available while editing loads and after its read fails', () =>
+  withBundledPreview(
+    'file-preview-transition',
+    async ({ window }) => {
+      const { document } = window;
+      const edit = () => document.querySelector('button[aria-label="Edit"]');
+      const path = () => document.querySelector('.ov-file-preview__path-row');
+      await waitFor(edit, 'the Edit button should render');
+      assert.equal(path().getAttribute('aria-hidden'), 'true');
+      edit().click();
+      await waitFor(
+        () => window.__rejectEdit && edit().disabled,
+        'editing should wait for the source to load',
+      );
+      assertPathControls(path(), 'pending.md');
+      window.__rejectEdit();
+      await waitFor(
+        () => document.querySelector('[role="alert"]'),
+        'the read failure should render',
+      );
+      assertPathControls(path(), 'pending.md');
+    },
+    '?case=edit-load',
+    { holdViewer: true },
+  ));
+
+test('a large-file confirmation replaces the old preview and reveals its path controls', () =>
+  withBundledPreview(
+    'file-preview-transition',
+    async ({ window }) => {
+      const { document } = window;
+      const button = (label) =>
+        [...document.querySelectorAll('button')].find(
+          (node) => node.textContent === label,
+        );
+      const path = () => document.querySelector('.ov-file-preview__path-row');
+      const confirmation = () => button('Continue preview');
+      await waitFor(
+        () =>
+          level(document, 'L1') && path()?.getAttribute('aria-hidden') === null,
+        'the initial file should show its path',
+      );
+      level(document, 'L1').click();
+      await waitFor(
+        () =>
+          confirmation()
+            ?.closest('.ov-file-preview__layer')
+            ?.getAttribute('aria-hidden') === null,
+        'the confirmation should come to the foreground',
+      );
+      assertPathControls(path(), 'large.md');
+      assert.equal(confirmation().disabled, false);
+      confirmation().click();
+      await waitFor(() => !confirmation(), 'the confirmation should close');
+      await waitFor(
+        () => document.querySelector('h1')?.textContent === 'Large file',
+        'the large file should render',
+      );
+      assertPathControls(path(), 'large.md');
+    },
+    '?case=confirm',
+  ));
+
 test('returning to the visible level cancels the loading transition', () =>
   withBundledPreview(
     'file-preview-transition',

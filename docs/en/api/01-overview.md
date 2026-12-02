@@ -96,6 +96,23 @@ It uses the same identity headers and response envelope as the Python and Go
 HTTP clients. See [`sdk/typescript/README.md`](https://github.com/volcengine/OpenViking/blob/main/sdk/typescript/README.md)
 for package-level examples.
 
+#### Request Correlation
+
+All three SDKs can derive a request-scoped client view from a shared base
+client:
+
+```text
+Python:     client.with_options(request_id=business_request_id)
+Go:         client.WithOptions(openviking.ClientOptions{RequestID: businessRequestID})
+TypeScript: client.withOptions({ requestId: businessRequestId })
+```
+
+Calls through the view send `X-Request-ID` without mutating the base client.
+The view shares the base transport and connection pool, so applications can use
+different IDs concurrently without creating a new network client for every
+business request. An omitted, empty, or whitespace-only request ID adds no
+request-level override and retains the base client's headers.
+
 The Python HTTP client reads connection information from `ovcli.conf`; explicit constructor values override the corresponding settings. `ovcli.conf` is a configuration file shared between the HTTP client and CLI. Default path: `~/.openviking/ovcli.conf`. You can also specify the path via environment variable:
 
 ```bash
@@ -603,6 +620,7 @@ When the gateway runs inside the server, use the server's port; when it runs sta
 | GET | `/gateway/admin/upstreams` | List the account's upstreams |
 | PUT / DELETE | `/gateway/admin/upstreams/{identifier}` | Create/replace or delete an upstream |
 | POST | `/gateway/admin/upstreams/{identifier}/test` | Test an upstream connection or model |
+| POST | `/gateway/admin/upstreams/{identifier}/models` | Fetch model IDs using saved upstream settings |
 | POST | `/gateway/admin/upstreams/import-vlm` | Import the server's VLM settings as upstreams (embedded only) |
 | GET | `/gateway/admin/policies` | List the account's context profiles |
 | PUT / DELETE | `/gateway/admin/policies/{identifier}` | Create/replace or delete a context profile |

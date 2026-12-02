@@ -61,3 +61,19 @@ export async function loadHistory(options: {
       });
   }
 }
+
+export function resetChatSession(
+  sessionId: string | undefined,
+  active: boolean,
+): Partial<VikingBotChatState> {
+  return {
+    sessionId,
+    responseComplete: undefined,
+    messages: [],
+    streaming: undefined,
+    status: active && sessionId ? 'loading' : 'idle',
+    isSubmitting: false,
+    error: undefined,
+    persistenceError: undefined,
+  };
+}

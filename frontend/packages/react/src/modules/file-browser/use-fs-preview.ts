@@ -1,3 +1,4 @@
+import { previewCharacterCount } from './preview-character-count.js';
 import {
   beginWorkflow,
   type Workflow,
@@ -16,7 +17,7 @@ import { readDirectory } from './fs-read-directory.js';
 import { loadingTab } from './fs-preview-loading-tab.js';
 import { toSystemDirectoryTab } from './fs-system-directory-tab.js';
 import { createPreviewImageResolver as previewImages } from './fs-preview-images.js';
-import { readFile } from './fs-read-file.js';
+import { readFile, resolveWikiFileTab } from './fs-read-file.js';
 import { loadVideoDetails } from './fs-video-details.js';
 import { abortError, toPreviewError } from './fs-stat.js';
 import { useWikiSaveFeedback } from './use-wiki-save-feedback.js';
@@ -47,6 +48,7 @@ export function useFsPreview({
   formatCharacterCount = resolveLabels(undefined, 'en-US').formatCharacterCount,
   openParent,
   generation = 0,
+  onWikiIndexingTask,
   requestOptions,
 }: UseFsPreviewOptions) {
   const [monitoring, setMonitoring] =
@@ -67,6 +69,7 @@ export function useFsPreview({
     client,
     uri,
     requestOptions,
+    onWikiIndexingTask,
   );
   const lookup = usePreviewLookup({
     client,
@@ -77,6 +80,7 @@ export function useFsPreview({
     wikiSave,
     listedUpdatedAt,
   });
+  const [resultLookup, setResultLookup] = useState(lookup);
   const [statType, setStatType] = useState<{
     lookup: typeof lookup;
     type: 'directory' | 'file';
@@ -93,6 +97,7 @@ export function useFsPreview({
   // 依赖变化与卸载中止请求并忽略过期结果。
   useEffect(() => {
     const { client, uri, wikiSave } = lookup;
+    setResultLookup(lookup);
     if (resourceType !== 'unknown') setStatType(undefined);
     setDirectory(null);
     setStat(undefined);
@@ -192,15 +197,7 @@ export function useFsPreview({
         }
         const tab = result.tab;
         setTabs([tab]);
-        if ('resolveWikiTab' in result)
-          void result.resolveWikiTab?.().then(
-            (updatedTab) => {
-              if (!signal.aborted && updatedTab) setTabs([updatedTab]);
-            },
-            (cause: unknown) => {
-              if (!signal.aborted) setError(toPreviewError(cause));
-            },
-          );
+        resolveWikiFileTab(result, signal, setTabs, setError);
         void loadVideoDetails(client, tab, options, (updatedTab) =>
           setTabs([updatedTab]),
         ).catch(() => undefined);
@@ -216,28 +213,34 @@ export function useFsPreview({
     return () => controller.abort();
   }, [lookup, resourceType, readDashboardHint, openParent]);
 
+  // The selection can change a render before its loading effect starts. Give
+  // that render the new URI rather than exposing the outgoing tab or error.
+  const switching = resultLookup !== lookup;
+  const pendingTabs =
+    switching && client && uri ? [loadingTab(uri, treeType)] : null;
   const directoryTab =
-    directory?.uri === uri
+    !switching && directory?.uri === uri
       ? toDirectoryTab(directory.uri, directory.summary, labels, openParent, {
           resolveImage: directory.resolveImage,
           activeLevelKey,
           onActiveLevelChange,
         })
       : undefined;
-  const current = tabs?.[0];
+  const current = switching ? undefined : tabs?.[0];
   const level = directoryTab?.levels.find(
     (item) => item.key === activeLevelKey,
   );
-  const count = directoryTab
-    ? (level?.source.content ?? '').length
-    : current?.key === uri && current.kind === 'file' && !current.loading
-      ? current.source.content?.length
-      : undefined;
+  const count = previewCharacterCount(
+    level?.source.content,
+    Boolean(directoryTab),
+    current,
+    uri,
+  );
   return {
     monitoring,
-    tabs: directoryTab ? [directoryTab] : tabs,
-    activeKey,
-    error,
+    tabs: directoryTab ? [directoryTab] : switching ? pendingTabs : tabs,
+    activeKey: switching ? (client ? uri : null) : activeKey,
+    error: switching ? null : error,
     wikiSaveFeedback,
     hasDirectorySummary: Boolean(level?.hasSummary),
     isCompileOutput: current?.key === uri && Boolean(current.compileOutput),

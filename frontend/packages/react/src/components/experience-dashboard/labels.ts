@@ -46,6 +46,8 @@ const en: ExperienceDashboardLabels = {
   trajectoryDetails: 'Trajectory details',
   copy: 'Copy',
   copied: 'Copied',
+  copyTrajectoryUri: 'Copy trajectory URI',
+  trajectoryUriCopied: 'Trajectory URI copied',
   copyFailed: 'Copy failed',
 
   empty: 'No experiences',
@@ -108,6 +110,8 @@ const zh: ExperienceDashboardLabels = {
   trajectoryDetails: '轨迹详情',
   copy: '复制',
   copied: '已复制',
+  copyTrajectoryUri: '复制轨迹 URI',
+  trajectoryUriCopied: '轨迹 URI 已复制',
   copyFailed: '复制失败',
 
   empty: '暂无经验',
@@ -138,8 +142,18 @@ const zh: ExperienceDashboardLabels = {
 export const experienceLabels = (
   locale?: string,
   labels?: Partial<ExperienceDashboardLabels>,
-): ExperienceDashboardLabels =>
-  mergeLabels(locale === 'zh-CN' ? zh : en, labels);
+): ExperienceDashboardLabels => {
+  const merged = mergeLabels(locale === 'zh-CN' ? zh : en, labels);
+  // A host that names only the generic copy action still means the trajectory
+  // URI action. Order: host URI label, host generic label, SDK default.
+  if (labels?.copyTrajectoryUri == null && labels?.copy != null) {
+    merged.copyTrajectoryUri = labels.copy;
+  }
+  if (labels?.trajectoryUriCopied == null && labels?.copied != null) {
+    merged.trajectoryUriCopied = labels.copied;
+  }
+  return merged;
+};
 
 export const trajectoryDetailLabels = (locale: string) =>
   locale === 'zh-CN' ? detailZh : detailEn;

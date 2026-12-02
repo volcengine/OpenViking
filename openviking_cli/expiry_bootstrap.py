@@ -33,7 +33,8 @@ def load_expiry_config(path: Path):
     if not (config.uses_redis_expiry() or ttl.writer_enabled):
         raise ValueError(
             "expiry publisher requires memory.session_auto_commit.idle_backend='redis' "
-            "or compile_api.scheduler_enabled=true or an enabled TTL writer (Redis)"
+            "or compile_api.scheduler_enabled=true or git.snapshot.gc.scheduler='expiry' "
+            "or an enabled TTL writer (Redis)"
         )
     config.expiry.validate_for_runtime()
     if not config.expiry.publisher_separate_process:
