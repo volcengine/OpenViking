@@ -1051,7 +1051,8 @@ class _Line:
 def _matching_lines(item: _Item, patterns: Sequence[re.Pattern]) -> tuple[List[_Line], bool]:
     """Distinct lines holding a counted match of any pattern, and whether one was hidden.
 
-    A long line is printed as a window around a match; a match beyond the window gets its own.
+    A long line is printed as a window around a match. Unprinted parts of later matches
+    get their own windows.
     """
     text = item.text or ""
     lines: List[_Line] = []
@@ -1076,7 +1077,7 @@ def _matching_lines(item: _Item, patterns: Sequence[re.Pattern]) -> tuple[List[_
         stop = bisect.bisect_left(starts, match_end)
         for index in range(first, stop):
             start, end = starts[index], ends[index]
-            if end <= uncovered_start or start <= match_start < covered:
+            if end <= uncovered_start:
                 continue
             if start > match_start:
                 verdict = _allowed(start, item)
