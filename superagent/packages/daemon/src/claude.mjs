@@ -13,6 +13,7 @@ import { cognitionHistoryPrefix, CognitionLimitError } from './cognition.mjs';
 import { safeError as safe } from './logger.mjs';
 import { activityPayload } from './activity.mjs';
 import { sanitizeAgentChildEnv, terminateProcessTree } from './process-utils.mjs';
+import { agentCliCommands } from './agent-clis.mjs';
 import { agentToolEnv, agentToolServer } from './actions/api.mjs';
 import { assembleConversationPolicy, policyHashOf } from './conversation-policy.mjs';
 import { deliveryItem, receiptIds, withReceiptIds, withTurnNotice } from './runtime-input.mjs';
@@ -47,7 +48,7 @@ function appendBounded(current, chunk, label) {
 }
 
 export function sanitizeClaudeEnv(environment, profile = '', actions = null, config = {}) {
-  return sanitizeAgentChildEnv(environment, { profile, stripClaudeCode: true, actions, config });
+  return sanitizeAgentChildEnv(environment, { profile, stripClaudeCode: true, actions, cliBins: agentCliCommands(config).map(({ bin }) => bin) });
 }
 
 // Persistent Anthropic stream-json adapter, adapted from zouk-daemon v0.6.0's

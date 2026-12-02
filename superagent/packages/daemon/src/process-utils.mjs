@@ -29,8 +29,7 @@ export function sanitizeAgentChildEnv(environment, {
   profile = '',
   stripClaudeCode = false,
   actions = null,
-  config = {},
-  cliBins = agentCliCommands(config).map(({ bin }) => bin),
+  cliBins = agentCliCommands().map(({ bin }) => bin),
 } = {}) {
   const safeEnv = {
     ...sanitizeNonArkChildEnv(normalizeEnvironment(environment)),
@@ -42,12 +41,13 @@ export function sanitizeAgentChildEnv(environment, {
       || (stripClaudeCode && key === 'CLAUDECODE')) delete safeEnv[key];
   }
   if (profile) safeEnv.LARKSUITE_CLI_PROFILE = profile;
-  if (config.dwsConfigDir) {
-    if (config.dwsAuthMode !== 'shared') {
-      safeEnv.DWS_CONFIG_DIR = config.dwsConfigDir;
-      safeEnv.DWS_KEYCHAIN_DIR = path.join(config.dwsConfigDir, 'keychain');
+  if (actions?.dws?.configDir) {
+    const { configDir, authMode } = actions.dws;
+    if (authMode !== 'shared') {
+      safeEnv.DWS_CONFIG_DIR = configDir;
+      safeEnv.DWS_KEYCHAIN_DIR = path.join(configDir, 'keychain');
     }
-    safeEnv.DWS_AUDIT_DIR = path.join(config.dwsConfigDir, 'audit');
+    safeEnv.DWS_AUDIT_DIR = path.join(configDir, 'audit');
     safeEnv.DWS_NO_UPDATE_CHECK = '1';
   }
   if (actions) {

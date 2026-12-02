@@ -16,7 +16,7 @@ try {
   const workspace = path.join(home, 'workspace');
   fs.mkdirSync(workspace);
   const env = sanitizeAgentChildEnv({ HOME: home, PATH: '/usr/bin:/bin', SLACK_DISABLE_TELEMETRY: 'true' }, {
-    config: { dwsConfigDir: path.join(home, 'dws-cli') },
+    actions: { socketPath: path.join(home, 'actions.sock'), dws: { configDir: path.join(home, 'dws-cli') } },
   });
   for (const shell of ['/bin/sh', '/bin/bash']) {
     for (const { name, bin, versionArgs } of agentCliCommands()) {

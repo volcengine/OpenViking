@@ -12,6 +12,7 @@ import { cognitionHistoryPrefix, CognitionLimitError } from './cognition.mjs';
 import { safeError as safe } from './logger.mjs';
 import { activityPayload } from './activity.mjs';
 import { sanitizeAgentChildEnv, terminateProcessTree } from './process-utils.mjs';
+import { agentCliCommands } from './agent-clis.mjs';
 import { agentToolEnv, agentToolServer } from './actions/api.mjs';
 import { assembleConversationPolicy, policyHashOf } from './conversation-policy.mjs';
 import { deliveryItem, receiptIds, withReceiptIds, withTurnNotice } from './runtime-input.mjs';
@@ -52,7 +53,7 @@ function appendBounded(current, chunk, label) {
 }
 
 export function sanitizeOpencodeEnv(environment, profile = '', actions = null, config = {}) {
-  return sanitizeAgentChildEnv(environment, { profile, actions, config });
+  return sanitizeAgentChildEnv(environment, { profile, actions, cliBins: agentCliCommands(config).map(({ bin }) => bin) });
 }
 
 // Persistent Agent Client Protocol (ACP, nd-JSON over stdio) adapter for

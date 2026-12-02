@@ -108,5 +108,9 @@ export function agentToolServer(config, authority) {
 }
 
 export function agentToolEnv(config, authority) {
-  return { socketPath: config.actionSocketPath, authority };
+  return {
+    socketPath: config.actionSocketPath, authority,
+    // The native CLI uses the same instance as the agent's tool endpoint.
+    ...(config.dwsConfigDir ? { dws: { configDir: config.dwsConfigDir, authMode: config.dwsAuthMode } } : {}),
+  };
 }

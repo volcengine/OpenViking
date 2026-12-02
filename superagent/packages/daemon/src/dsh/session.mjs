@@ -11,6 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import { safeError as safe } from '../logger.mjs';
 import { terminateProcessTree } from '../process-utils.mjs';
+import { agentCliCommands } from '../agent-clis.mjs';
 import { agentToolEnv, agentToolServer } from '../actions/api.mjs';
 import { captureStartupStderr } from '../runtime-diagnostics.mjs';
 import { spawnDetached } from '../platform/index.mjs';
@@ -67,7 +68,7 @@ export default {
     return sanitizeDshEnv(this._environment, {
       profile: this._larkProfile(),
       actions: agentToolEnv(this.config, this.authorityToken),
-      config: this.config,
+      cliBins: agentCliCommands(this.config).map(({ bin }) => bin),
       dataDir: this.config.dataDir,
       dshHomeMode: this.config.dshHomeMode,
       homeDir: dshHostHome(this._environment),

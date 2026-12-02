@@ -12,6 +12,7 @@ import { cognitionHistoryPrefix, CognitionLimitError } from './cognition.mjs';
 import { safeError as safe } from './logger.mjs';
 import { activityPayload } from './activity.mjs';
 import { sanitizeAgentChildEnv, terminateProcessTree } from './process-utils.mjs';
+import { agentCliCommands } from './agent-clis.mjs';
 import { agentToolEnv, agentToolServer } from './actions/api.mjs';
 import { assembleConversationPolicy, policyHashOf } from './conversation-policy.mjs';
 import { assertPiVersion, piCommand, piShellTimeoutEnv, piToolArgs, PI_MCP_EXTENSION, PI_MCP_STATUS } from './pi-runtime.mjs';
@@ -58,7 +59,7 @@ function appendBounded(current, chunk, label) {
 }
 
 export function sanitizePiEnv(environment, profile = '', actions = null, config = {}) {
-  const safeEnv = sanitizeAgentChildEnv(environment, { profile, actions, config });
+  const safeEnv = sanitizeAgentChildEnv(environment, { profile, actions, cliBins: agentCliCommands(config).map(({ bin }) => bin) });
   // Pi may use the locally configured Volcengine Ark provider. Unlike the
   // other agent runtimes, its model client runs in this child process, so it
   // needs that provider credential to make inference requests.

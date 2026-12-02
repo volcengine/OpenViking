@@ -8,6 +8,7 @@ import { agentCliCommands } from '../src/agent-clis.mjs';
 import { assembleConversationPolicy, assembleWorkerPolicy } from '../src/conversation-policy.mjs';
 import { parsePolicy } from '../src/dingtalk/policy.mjs';
 import { sanitizeAgentChildEnv } from '../src/process-utils.mjs';
+import { agentToolEnv } from '../src/actions/api.mjs';
 import { installDwsCliBinary } from '../../../scripts/release/dws.mjs';
 
 test('DWS uses the native CLI and the selected instance owns config, credentials and audit', () => {
@@ -20,7 +21,10 @@ test('DWS uses the native CLI and the selected instance owns config, credentials
     const dwsConfigDir = path.resolve(agent, 'dws-cli');
     const config = { dwsCliBin, dwsConfigDir };
     assert.equal(agentCliCommands(config).find(({ name }) => name === 'dws').bin, dwsCliBin);
-    const env = sanitizeAgentChildEnv(inherited, { config });
+    const env = sanitizeAgentChildEnv(inherited, {
+      actions: agentToolEnv({ ...config, actionSocketPath: '/socket' }, 'authority'),
+      cliBins: agentCliCommands(config).map(({ bin }) => bin),
+    });
     assert.ok(env.PATH.split(path.delimiter).includes(path.dirname(dwsCliBin)));
     assert.equal(env.DWS_CONFIG_DIR, dwsConfigDir);
     assert.equal(env.DWS_AUDIT_DIR, path.join(dwsConfigDir, 'audit'));
@@ -38,7 +42,9 @@ test('DWS uses the native CLI and the selected instance owns config, credentials
   assert.notEqual(envs[0].DWS_KEYCHAIN_DIR, envs[1].DWS_KEYCHAIN_DIR);
   assert.equal(envs[0].DWS_KEYCHAIN_DIR, path.resolve('alpha', 'dws-cli', 'keychain'));
   const dwsConfigDir = path.resolve('shared-login', 'dws-cli');
-  const shared = sanitizeAgentChildEnv(inherited, { config: { dwsCliBin, dwsConfigDir, dwsAuthMode: 'shared' } });
+  const shared = sanitizeAgentChildEnv(inherited, {
+    actions: agentToolEnv({ dwsCliBin, dwsConfigDir, dwsAuthMode: 'shared', actionSocketPath: '/socket' }, 'authority'),
+  });
   assert.ok(!Object.hasOwn(shared, 'DWS_CONFIG_DIR'));
   assert.ok(!Object.hasOwn(shared, 'DWS_KEYCHAIN_DIR'));
   assert.equal(shared.DWS_AUDIT_DIR, path.join(dwsConfigDir, 'audit'));

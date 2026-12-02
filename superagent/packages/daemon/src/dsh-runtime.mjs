@@ -228,10 +228,10 @@ export function prepareDshEnvironment(dataDir, { dshHomeMode = 'isolated', homeD
 }
 
 export function sanitizeDshEnv(environment, {
-  profile = '', actions = null, config, cliBins = config ? undefined : [], dataDir, execPath = process.execPath,
+  profile = '', actions = null, cliBins = [], dataDir, execPath = process.execPath,
   dshHomeMode = 'isolated', homeDir = dshHostHome(environment),
 } = {}) {
-  const safeEnv = sanitizeAgentChildEnv(environment, { profile, actions, config, cliBins });
+  const safeEnv = sanitizeAgentChildEnv(environment, { profile, actions, cliBins });
   for (const key of Object.keys(safeEnv)) if (/^DSH_/i.test(key)) delete safeEnv[key];
   if (!dataDir) throw new Error('dsh dataDir is required');
   const directories = prepareDshEnvironment(dataDir, { dshHomeMode, homeDir });
