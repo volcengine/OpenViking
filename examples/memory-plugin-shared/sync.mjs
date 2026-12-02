@@ -265,7 +265,7 @@ export const SKILL_TARGETS = [
   })),
   // TRAE and ZCode read these from the user's skills directory, Kimi Code and
   // Antigravity from the plugin itself.
-  ...["trae", "zcode", "kimicode", "antigravity"].flatMap((host) => [
+  ...["trae", "zcode", "kimicode", "antigravity", "copilot"].flatMap((host) => [
     "openviking-memory",
     "openviking-skills",
     "ov-experience-memory",
@@ -278,7 +278,7 @@ export const SKILL_TARGETS = [
   // Claude Code and Codex each document a doctor of their own under this name;
   // every other harness shares this one.
   ...[
-    ...["cursor", "trae", "zcode", "kimicode", "codebuddy", "qoder", "antigravity"]
+    ...["cursor", "trae", "zcode", "kimicode", "codebuddy", "qoder", "antigravity", "copilot"]
       .map((host) => ["agent-hook-plugin", "hosts", host, "skills"]),
     ["opencode-plugin", "skills"],
     ["pi-coding-agent-extension", "skills"],

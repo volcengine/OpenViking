@@ -36,6 +36,7 @@ Long-term memories are extracted from a session only after a **commit**. Capture
 | [Kimi Code](#kimi-code) | Kimi Code plugin with hooks and an MCP proxy | Server MCP tools |
 | [CodeBuddy Code](#codebuddy-code) | Plugin with hooks and an MCP proxy, installed by the unified installer | Server MCP tools |
 | [Qoder CLI](#qoder-cli) | Plugin with hooks and an MCP proxy, installed by the unified installer | Server MCP tools |
+| [GitHub Copilot](#github-copilot) | Hook and MCP configuration | Server MCP tools |
 | [Antigravity](#antigravity) | Plugin with hooks and an MCP proxy, installed by the unified installer | Server MCP tools |
 | [OpenCode](#opencode) | npm plugin that adds an MCP entry | Server MCP tools, named `openviking_<tool>` |
 | [DSH](#dsh) | In-process Cordis plugin plus an MCP proxy | Server MCP tools, named `mcp__openviking__<tool>` |
@@ -58,6 +59,7 @@ Long-term memories are extracted from a session only after a **commit**. Capture
 | Kimi Code | Yes, session-aware | Profile, memory index, skills, at the first prompt | Every 8 captured messages | Yes | Commits uncommitted messages |
 | CodeBuddy Code | Yes, session-aware, in the interactive TUI only | Profile, memory index, skills | Every 8 captured messages | Yes, in the interactive TUI only | Commits uncommitted messages |
 | Qoder CLI | Yes, session-aware | Profile, memory index, skills | Every 8 captured messages | Yes | Commits uncommitted messages |
+| GitHub Copilot | Yes, session-aware | Profile, memory index, skills | Every 8 captured messages | Yes | Commits uncommitted messages |
 | Antigravity | Yes, session-aware, at the first model call of each turn | Profile, memory index, skills | Every turn | No exit hook; turns are already committed | No pre-compaction hook |
 | OpenCode | Yes, session-aware | Profile, memory index, skills, indexed repositories | At 20,000 pending tokens, when idle | Yes, within the host's cleanup time | Commits around compaction |
 | DSH | Yes, session-aware | Profile, memory index, skills | At 20,000 pending tokens | Yes, with a 3-second budget | Commits, then the host summarizes |
@@ -122,7 +124,7 @@ applicable Rule. A failed or unavailable check is not an empty set of Rules.
 
 | Integration | Registered tool |
 |---|---|
-| Claude Code, Codex, TraeCode CLI, Cursor, TRAE/CN, ZCode, Kimi Code, CodeBuddy, Qoder CLI, Antigravity, Agent Plugins, other MCP clients | Server `rule_search`, with the host's MCP namespace |
+| Claude Code, Codex, TraeCode CLI, Cursor, TRAE/CN, ZCode, Kimi Code, CodeBuddy, Qoder CLI, GitHub Copilot, Antigravity, Agent Plugins, other MCP clients | Server `rule_search`, with the host's MCP namespace |
 | DSH / Desktop | `mcp__openviking__rule_search` |
 | OpenCode, pi, VikingBot | `openviking_rule_search` |
 | VikingBot through MCP | `mcp_<server_name>_rule_search` |
@@ -225,6 +227,7 @@ The table shows the default path. Turning on [recall digests](#recall-digest) ch
 | Kimi Code | `UserPromptSubmit` | The prompt | Plain context text, not JSON |
 | CodeBuddy Code | `UserPromptSubmit`, interactive TUI only | The prompt | `<openviking-context>` in `additionalContext` |
 | Qoder CLI | `UserPromptSubmit`, interactive and headless | The prompt | `<openviking-context>` in `additionalContext` |
+| GitHub Copilot | `userPromptSubmitted`, interactive and headless | The prompt | `<openviking-context>` in `additionalContext` |
 | Antigravity | `PreInvocation` with `invocationNum` 0, once per user turn; later calls in a tool loop and reactive wakeups skip it | `lastUserInput`, with injected `<openviking-context>` blocks removed | A `systemMessage` step in `injectSteps`, which stays in the conversation |
 | OpenCode | v1: every `chat.message`; v2: every prompt | Text parts of the message | v1 prepends a synthetic part. v2 stores the result in message metadata and injects it before that message at each model step, without a new request |
 | DSH | `agent/pre-step` | Every message in the claimed batch, minus its own injected content | Appended as a user message |
@@ -263,6 +266,7 @@ When each integration injects it:
 | Kimi Code | The first prompt; retried on later prompts until it succeeds |
 | CodeBuddy Code | `SessionStart`, every source; it can be delivered twice in one session, so the hook is idempotent. CodeBuddy drops `SessionStart` context at a compaction, so the next prompt sends it again |
 | Qoder CLI | `SessionStart`, every source (`startup`, `resume`, `compact`) |
+| GitHub Copilot | `SessionStart`, every source |
 | OpenCode | The first message of each session and the first after each compaction; not retried after a failure, and skipped for subagent sessions. The list of indexed repositories also goes into the system prompt |
 | DSH | At session start, and again on the next model step when a compaction dropped it |
 | pi | In the system prompt, rebuilt every turn |
@@ -294,6 +298,7 @@ The server stops query expansion after 5 seconds (`retrieval.recall_intent_timeo
 | pi | 15 seconds |
 | CodeBuddy Code | 17 seconds, inside a 60-second hook limit |
 | Qoder CLI | 17 seconds, inside a 60-second hook limit |
+| GitHub Copilot | 17 seconds, inside a 30-second hook limit |
 | Antigravity | 17 seconds, inside a 20-second hook limit |
 | OpenClaw | 15 seconds by default for the context search (`autoRecallTimeoutMs`), after a 500 ms health check |
 | Hermes | 4 seconds in total and 3 seconds per request; configurable |
@@ -365,6 +370,7 @@ Thresholds in this table are client-side. They read the server's pending-token c
 | Kimi Code | `Stop` after 8 captured messages since the last commit | `SessionEnd` and `Interrupt` commit everything not yet committed, including messages `Stop` already sent | `PreCompact` commits everything not yet committed |
 | CodeBuddy Code | `Stop` after 8 captured messages since the last commit | `SessionEnd` (interactive TUI only) commits everything not yet committed, including messages `Stop` already sent; `SessionStart` replays queued writes | `PreCompact` commits everything not yet committed |
 | Qoder CLI | `Stop` after 8 captured messages since the last commit | `SessionEnd` commits everything not yet committed, including messages `Stop` already sent; `SessionStart` replays queued writes | `PreCompact` commits everything not yet committed |
+| GitHub Copilot | `agentStop` after 8 captured messages since the last commit | `sessionEnd` commits everything not yet committed, including messages `agentStop` already sent; `sessionStart` replays queued writes | `preCompact` commits everything not yet committed |
 | Antigravity | Every `Stop` that captured content; steps a missed `Stop` left behind are captured at the next `Stop` | None; `SessionStart` replays queued writes | No pre-compaction hook |
 | OpenCode | v1 `session.idle`, v2 end of execution: at 20,000 pending tokens | Session deletion, v1 `session.error`, v1 dispose, and v2 cleanup force a commit | v1 before and after compaction; v2 once after compaction ends |
 | DSH | `turn/end` at 20,000 pending tokens | Cordis teardown commits each session | `compaction/start` commits without the threshold check |
@@ -391,6 +397,7 @@ Thresholds in this table are client-side. They read the server's pending-token c
 | Kimi Code | Commits | Conditional | Not verified | Not verified | No | `SessionEnd` and `Interrupt` commit everything not yet committed, including messages `Stop` already sent. `Interrupt` shares a 2-second request budget between capture and commit, so a slow capture leaves the commit to the next commit of the same session |
 | CodeBuddy Code | Conditional | No | No | No | No | `SessionEnd` fires only in the interactive TUI, where it commits everything not yet committed, including messages `Stop` already sent; a headless run relies on the threshold or `/compact`. The capture runs in a detached worker that the hook's own timeout does not reach |
 | Qoder CLI | Commits | Not verified | Not verified | Not verified | No | `SessionEnd` fires on `/exit` and at the end of a headless `-p` run, and commits everything not yet committed, including messages `Stop` already sent. The capture runs in a detached worker that the hook's own timeout does not reach |
+| GitHub Copilot | Commits | Not verified | Not verified | Not verified | No | `sessionEnd` commits everything not yet committed. Before reading, it waits up to 600 ms for the host to flush the last answer; anything still missing is picked up on the next turn or the next resume |
 | Antigravity | No | No | No | No | No | No exit hook is registered. Every `Stop` that captured content already committed, so at most the turn in progress is left; its finished steps are captured at the next `Stop` of the same conversation |
 | OpenCode | Conditional | Conditional | Conditional | Conditional | No | v1 1.15.11+ `dispose` and v2 cleanup commit every session, but host cleanup time is limited, so slow requests or many sessions can be cut off. v2 cleanup also runs after 60 minutes idle and on plugin hot reload |
 | DSH | Commits | Commits | Commits | No | No | Teardown gives each session one 3-second commit, queued behind any slow write, inside a 5-second process grace period. A second Ctrl+C force-quits without it. Closing a browser tab in the web form does not tear down |
@@ -706,6 +713,16 @@ Each note covers what is specific to one integration. Shared behavior is in the 
 - A hook killed at its timeout takes its process group with it; the capture worker is detached, so a commit still finishes after the hook process returns.
 - MCP tools load lazily through `mcp_call`. In a headless run with the default permission mode, they need a permission rule or a permissive mode.
 - Subagent capture is not supported in v1: the host fires the events, but the shared dispatcher has no subagent stage yet.
+
+### GitHub Copilot
+
+[GitHub Copilot](./22-copilot.md). A configuration-driven integration with 6 hooks, an MCP proxy, and 5 skills, written by the unified installer into the Copilot harness's user directory; like Cursor and TRAE it is an `agent-hook-plugin` host adapter. VS Code's Copilot harness, the Copilot app, and Copilot CLI share one hook folder and one MCP file.
+
+- `userPromptSubmitted` is the only per-turn injection channel; its `additionalContext` is appended to the model input inside a `<system_reminder>`. `sessionStart` injects the profile once.
+- `agentStop` and `preCompact` carry a `transcriptPath`; `sessionEnd` does not, so the adapter derives `$COPILOT_HOME/session-state/<id>/events.jsonl` and waits up to 600 ms before reading, so the host can flush the last answer.
+- Capture reads `user.message.content`, never `transformedContent`, or the injected recall block would be written back as if the user had said it.
+- The URI guard maps Copilot's `view` and `create` onto the shared read/write guard and only denies file tools; `bash` and `powershell` are not blocked.
+- The deprecated VS Code Local harness uses a different PascalCase event and payload contract; this host does not support it. Installing both writes two files under `~/.copilot/hooks/`, and the installer warns about it.
 
 ### Antigravity
 

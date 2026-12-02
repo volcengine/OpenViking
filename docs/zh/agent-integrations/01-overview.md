@@ -13,6 +13,7 @@ OpenViking 可以作为多种 Agent 运行时的长期记忆与上下文后端�
 | **TRAE / TRAE CN** | [TRAE 记忆集成](./13-trae.md) — 一个安装器完成 prompt 召回、回合捕获与 OpenViking 工具接入 |
 | **CodeBuddy Code** | [CodeBuddy Code 记忆集成](./20-codebuddy.md) — 一个安装器以原生插件形式装好生命周期 Hook、MCP 工具与 Skills |
 | **Qoder CLI** | [Qoder CLI 记忆集成](./21-qoder.md) — 一个安装器以原生插件形式装好生命周期 Hook、MCP 工具与 Skills |
+| **GitHub Copilot（VS Code / app / CLI）** | [GitHub Copilot 记忆集成](./22-copilot.md) — 一个安装器写入 Copilot harness 的 hook、MCP 配置与 skills |
 | **DeepSeek Harness（`dsh`）/ DeepSeek Harness Desktop** | [DeepSeek Harness 记忆插件](./17-dsh.md) — 进程内 Cordis 插件，pre-step 召回、事件捕获与 OpenViking MCP 工具 |
 | **Hermes Agent** | [Hermes Agent](./05-hermes.md)。自动捕获和召回记忆，旧版本使用内置提供方。 |
 | **OpenCode** | [OpenCode 插件](./10-opencode.md) — MCP 工具 + 生命周期 hooks，覆盖仓库上下文、自动召回与捕获 |

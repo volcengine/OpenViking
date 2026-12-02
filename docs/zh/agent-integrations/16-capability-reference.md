@@ -36,6 +36,7 @@
 | [Kimi Code](#kimi-code) | Kimi Code 插件：hook + MCP 代理 | 服务端 MCP 工具 |
 | [CodeBuddy Code](#codebuddy-code) | 插件：hook + MCP 代理，由统一安装器安装 | 服务端 MCP 工具 |
 | [Qoder CLI](#qoder-cli) | 插件：hook + MCP 代理，由统一安装器安装 | 服务端 MCP 工具 |
+| [GitHub Copilot](#github-copilot) | hook 与 MCP 配置 | 服务端 MCP 工具 |
 | [Antigravity](#antigravity) | 插件：hook + MCP 代理，由统一安装器安装 | 服务端 MCP 工具 |
 | [OpenCode](#opencode) | npm 插件，自动添加 MCP 条目 | 服务端 MCP 工具，名为 `openviking_<tool>` |
 | [DSH](#dsh) | 同进程 Cordis 插件 + MCP 代理 | 服务端 MCP 工具，名为 `mcp__openviking__<tool>` |
@@ -58,6 +59,7 @@
 | Kimi Code | 是，带会话 | profile、记忆索引、skill，在首次提问时 | 每捕获 8 条消息 | 是 | 提交尚未提交的消息 |
 | CodeBuddy Code | 是，带会话，仅限交互式 TUI | profile、记忆索引、skill | 每捕获 8 条消息 | 是，仅限交互式 TUI | 提交尚未提交的消息 |
 | Qoder CLI | 是，带会话 | profile、记忆索引、skill | 每捕获 8 条消息 | 是 | 提交尚未提交的消息 |
+| GitHub Copilot | 是，带会话 | profile、记忆索引、skill | 每捕获 8 条消息 | 是 | 提交尚未提交的消息 |
 | Antigravity | 是，带会话，在每轮第一次模型调用时 | profile、记忆索引、skill | 每轮 | 没有退出 hook；每轮已提交 | 没有压缩前 hook |
 | OpenCode | 是，带会话 | profile、记忆索引、skill、已索引的仓库 | 空闲时，待提交 token 达到 20,000 | 是，在宿主的清理时限内 | 在压缩前后提交 |
 | DSH | 是，带会话 | profile、记忆索引、skill | 待提交 token 达到 20,000 | 是，预算 3 秒 | 先提交，再由宿主摘要 |
@@ -121,7 +123,7 @@ Rule Search 是执行受约束的操作或回复前，由模型按需调用的�
 
 | 集成 | 注册的工具名 |
 |---|---|
-| Claude Code、Codex、TraeCode CLI、Cursor、TRAE/CN、ZCode、Kimi Code、CodeBuddy、Qoder CLI、Antigravity、Agent Plugins、其他 MCP 客户端 | 服务端 `rule_search`，带宿主的 MCP 命名空间 |
+| Claude Code、Codex、TraeCode CLI、Cursor、TRAE/CN、ZCode、Kimi Code、CodeBuddy、Qoder CLI、GitHub Copilot、Antigravity、Agent Plugins、其他 MCP 客户端 | 服务端 `rule_search`，带宿主的 MCP 命名空间 |
 | DSH / Desktop | `mcp__openviking__rule_search` |
 | OpenCode、pi、VikingBot | `openviking_rule_search` |
 | VikingBot 通过 MCP | `mcp_<server_name>_rule_search` |
@@ -223,6 +225,7 @@ skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` �
 | Kimi Code | `UserPromptSubmit` | 提问 | 纯文本上下文，不是 JSON |
 | CodeBuddy Code | `UserPromptSubmit`，仅交互式 TUI | 提问 | `additionalContext` 中的 `<openviking-context>` |
 | Qoder CLI | `UserPromptSubmit`，交互式与 headless 均触发 | 提问 | `additionalContext` 中的 `<openviking-context>` |
+| GitHub Copilot | `userPromptSubmitted`，交互式与 headless 均触发 | 提问 | `additionalContext` 中的 `<openviking-context>` |
 | Antigravity | `invocationNum` 为 0 的 `PreInvocation`，每个用户轮一次；工具循环中的后续调用和被动唤醒跳过召回 | `lastUserInput`，去掉注入的 `<openviking-context>` 块 | `injectSteps` 中的 `systemMessage` step，会留在对话中 |
 | OpenCode | v1：每次 `chat.message`；v2：每次提问 | 消息的文本部分 | v1 在消息前插入一个合成 part。v2 把结果存进消息 metadata，每个模型 step 在该消息前注入，不发新请求 |
 | DSH | `agent/pre-step` | 本批认领的所有消息，去掉自身注入的内容 | 追加为一条用户消息 |
@@ -261,6 +264,7 @@ skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` �
 | Kimi Code | 首次提问时；失败后在后续提问中重试，直到成功 |
 | CodeBuddy Code | `SessionStart`，所有 source；同一会话内可能投递两次，因此 hook 是幂等的。CodeBuddy 压缩时会丢掉 `SessionStart` 上下文，因此下一次提问重新发送 |
 | Qoder CLI | `SessionStart`，所有 source（`startup`、`resume`、`compact`） |
+| GitHub Copilot | `SessionStart`，所有 source |
 | OpenCode | 每个会话的第一条消息，以及每次压缩后的第一条消息；失败后不重试，子代理会话跳过。已索引仓库的列表同时进入 system prompt |
 | DSH | 会话开始时；压缩去掉它之后，在下一个模型步骤重新发送 |
 | pi | 放在 system prompt 中，每轮重建 |
@@ -292,6 +296,7 @@ skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` �
 | pi | 15 秒 |
 | CodeBuddy Code | 17 秒，hook 上限 60 秒 |
 | Qoder CLI | 17 秒，hook 上限 60 秒 |
+| GitHub Copilot | 17 秒，hook 上限 30 秒 |
 | Antigravity | 17 秒，hook 上限 20 秒 |
 | OpenClaw | context search 默认 15 秒（`autoRecallTimeoutMs`），之前有一次 500 ms 健康检查 |
 | Hermes | 总计 4 秒，单请求 3 秒；可配置 |
@@ -363,6 +368,7 @@ Claude Code 和 Codex 默认 `auto`，其他集成默认 `off`。支持服务端
 | Kimi Code | 距上次提交捕获满 8 条消息时，在 `Stop` 提交 | `SessionEnd` 和 `Interrupt` 提交所有尚未提交的消息，包括 `Stop` 已经发送的 | `PreCompact` 提交所有尚未提交的消息 |
 | CodeBuddy Code | 距上次提交捕获满 8 条消息时，在 `Stop` 提交 | `SessionEnd`（仅交互式 TUI）提交所有尚未提交的消息，包括 `Stop` 已经发送的；`SessionStart` 重放排队的写入 | `PreCompact` 提交所有尚未提交的消息 |
 | Qoder CLI | 距上次提交捕获满 8 条消息时，在 `Stop` 提交 | `SessionEnd` 提交所有尚未提交的消息，包括 `Stop` 已经发送的；`SessionStart` 重放排队的写入 | `PreCompact` 提交所有尚未提交的消息 |
+| GitHub Copilot | 距上次提交捕获满 8 条消息时，在 `agentStop` 提交 | `sessionEnd` 提交所有尚未提交的消息，包括 `agentStop` 已经发送的；`sessionStart` 重放排队的写入 | `preCompact` 提交所有尚未提交的消息 |
 | Antigravity | 每个捕获到内容的 `Stop`；漏掉的 `Stop` 留下的 step 在下一个 `Stop` 补齐 | 无；`SessionStart` 重放排队的写入 | 没有压缩前 hook |
 | OpenCode | v1 `session.idle`、v2 执行结束时：待提交 token 达到 20,000 | 删除会话、v1 `session.error`、v1 dispose 和 v2 cleanup 强制提交 | v1 在压缩前后各一次；v2 在压缩结束后一次 |
 | DSH | `turn/end` 时待提交 token 达到 20,000 | Cordis teardown 提交每个会话 | `compaction/start` 提交，跳过阈值检查 |
@@ -389,6 +395,7 @@ Claude Code 和 Codex 默认 `auto`，其他集成默认 `off`。支持服务端
 | Kimi Code | 提交 | 视情况 | 未验证 | 未验证 | 否 | `SessionEnd` 和 `Interrupt` 提交所有尚未提交的消息，包括 `Stop` 已经发送的。`Interrupt` 的捕获和提交共用 2 秒请求预算，捕获慢时提交留给同一会话的下一次提交 |
 | CodeBuddy Code | 视情况 | 否 | 否 | 否 | 否 | `SessionEnd` 只在交互式 TUI 触发，会提交所有尚未提交的消息，包括 `Stop` 已经发送的；headless 运行依赖阈值或 `/compact`。捕获由分离的 worker 完成，hook 自身的超时不会波及它 |
 | Qoder CLI | 提交 | 未验证 | 未验证 | 未验证 | 否 | `SessionEnd` 在 `/exit` 和 headless `-p` 运行结束时触发，会提交所有尚未提交的消息，包括 `Stop` 已经发送的。捕获由分离的 worker 完成，hook 自身的超时不会波及它 |
+| GitHub Copilot | 提交 | 未验证 | 未验证 | 未验证 | 否 | `sessionEnd` 提交所有尚未提交的消息；`sessionEnd` 读取前最多等 600 ms 让宿主的最后一条回答落盘，仍未落盘的部分在下一轮或下次恢复时补齐 |
 | Antigravity | 否 | 否 | 否 | 否 | 否 | 没有注册退出 hook。每个捕获到内容的 `Stop` 已经提交，最多留下正在进行的那一轮；它已完成的 step 在同一对话的下一个 `Stop` 捕获 |
 | OpenCode | 视情况 | 视情况 | 视情况 | 视情况 | 否 | v1 1.15.11+ 的 `dispose` 和 v2 cleanup 会提交所有会话，但宿主留给清理的时间有限，慢请求或会话较多时可能被截断。v2 cleanup 还会在空闲 60 分钟和插件热重载时运行 |
 | DSH | 提交 | 提交 | 提交 | 否 | 否 | teardown 给每个会话一次 3 秒的提交，排在慢写入之后，整体处于 5 秒的进程宽限期内。第二次 Ctrl+C 会强制退出，跳过提交。Web 形态下关闭浏览器标签页不会触发 teardown |
@@ -704,6 +711,16 @@ Claude Code、Cursor、TRAE、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、A
 - hook 超时被杀时会连同其进程组一起结束；捕获 worker 是分离的，因此 hook 进程返回后提交仍能完成。
 - MCP 工具通过 `mcp_call` 懒加载。在默认权限模式的 headless 运行中，需要权限规则或更宽松的权限模式。
 - v1 不支持子代理采集：宿主会触发相应事件，但共享 dispatcher 目前还没有子代理阶段。
+
+### GitHub Copilot
+
+[GitHub Copilot](./22-copilot.md)。带 6 个 hook、一个 MCP 代理和 5 个 skill 的配置型集成，由统一安装器写入 Copilot harness 的用户目录；与 Cursor、TRAE 一样是 `agent-hook-plugin` 的宿主适配器。VS Code 的 Copilot harness、Copilot app 与 Copilot CLI 共用同一份 hook 目录和 MCP 文件。
+
+- `userPromptSubmitted` 是唯一逐轮注入通道，`additionalContext` 会以 `<system_reminder>` 追加到模型输入。`sessionStart` 只注入一次 profile。
+- `agentStop` 与 `preCompact` 带 `transcriptPath`；`sessionEnd` 不带，适配器按 `$COPILOT_HOME/session-state/<id>/events.jsonl` 推导，并在读取前最多等 600 ms 让宿主的最后一条回答落盘。
+- 捕获读取 `user.message.content`，不读 `transformedContent`，否则注入的召回块会被当成用户原话再写回去。
+- URI guard 把 Copilot 的 `view`、`create` 映射到共享 read/write guard，只拒绝文件工具；`bash` / `powershell` 不拦。
+- 已弃用的 VS Code Local harness 使用另一套 PascalCase 事件和 payload，本 host 不兼容它；两者同时安装会在 `~/.copilot/hooks/` 里各写一份，安装器会提示。
 
 ### Antigravity
 

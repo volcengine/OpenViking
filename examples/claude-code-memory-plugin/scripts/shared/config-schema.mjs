@@ -273,6 +273,7 @@ export const HARNESS_KEYS = {
   claudeCode: "claude_code",
   codebuddy: "codebuddy",
   codex: "codex",
+  copilot: "copilot",
   cursor: "cursor",
   kimicode: "kimicode",
   trae: "trae",

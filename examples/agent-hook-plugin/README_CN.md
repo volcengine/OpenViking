@@ -1,6 +1,6 @@
 # OpenViking 记忆：轻量 Hook 宿主
 
-Cursor、TRAE、TRAE CN 与 ZCode 使用宿主配置文件；Kimi Code 使用原生托管插件目录，CodeBuddy Code 与 Qoder CLI 使用本地插件 marketplace，Antigravity 使用 `~/.gemini/config/plugins/` 下的插件目录。它们共用同一个 dispatcher 和记忆运行时，安装脚本在安装时组装依赖，不在仓库里为每个宿主提交共享代码副本。
+Cursor、TRAE、TRAE CN、ZCode 与 GitHub Copilot 使用宿主配置文件；Kimi Code 使用原生托管插件目录，CodeBuddy Code 与 Qoder CLI 使用本地插件 marketplace，Antigravity 使用 `~/.gemini/config/plugins/` 下的插件目录。它们共用同一个 dispatcher 和记忆运行时，安装脚本在安装时组装依赖，不在仓库里为每个宿主提交共享代码副本。
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
@@ -37,6 +37,7 @@ curl -fsSL https://openviking.ai/install | bash
 - **ZCode** — rollout 文件是权威增量对话源：稳定的 host `turnId` 用于去重，也让后续 Stop 能补回漏掉的回合，hook stdin 只是兜底。ZCode 不支持 `PreCompact` 与 `SessionEnd`，因此每次 Stop 都 commit 来补足这两个信号。它的输出 schema 是严格的，所以放行时不写任何内容。五个 skill 安装到 `~/.zcode/skills`，与 TRAE 一样记录归属。会话前缀 `zc-`。已验证的扩展面记录在 [DESIGN.md](./DESIGN.md)。
 - **Kimi Code** — `wire.jsonl` 是权威 transcript；UserPromptSubmit 输出原始上下文文本。Stop、PreCompact、SessionEnd 可后台写入，Interrupt 保持同步并共享 2 秒的 OpenViking 请求预算。安装脚本生成自包含原生插件，不修改旧的 `config.toml` 或 `mcp.json`，并在插件的 `skills/` 下附带五个 skill，由 `kimi.plugin.json` 声明。会话前缀 `kc-`。
 - **Antigravity** — 桌面 app 与 `agy` CLI 读取 `~/.gemini/config/plugins/` 下的同一个插件。Antigravity 在每次模型调用前都运行 PreInvocation，所以只在一轮的第一次调用（`invocationNum` 为 0）召回，上下文以 `injectSteps` 系统消息返回。Stop 不携带文本：捕获在后台进程中读取 `transcriptPath` 里上次之后已完成的步骤，然后 commit。PreToolUse 拒绝位置参数（名称以 `Path`、`File` 或 `Directory` 结尾）为 `viking://` URI 的文件工具，`run_command` 不检查。插件目录里还有五个 skill（每个都可以用 `/<name>` 调用），以及注册共享 MCP 代理的 `mcp_config.json`；`~/.gemini/config/mcp_config.json` 已定义 `openviking` 服务时，安装脚本不写这个文件。会话前缀为 `ag-`。用 `--harness antigravity` 安装，脚本会写入这个插件目录，不是它写入的同名目录会保留；见[社区插件文档](../../docs/zh/agent-integrations/08-community-plugins.md#antigravity-记忆集成)。
+- **GitHub Copilot** — VS Code 的 Copilot harness、Copilot app 与 Copilot CLI 共用同一个用户 hook 目录（`~/.copilot/hooks/`）和同一个原生 MCP 文件（`~/.copilot/mcp-config.json`）。召回走 `userPromptSubmitted`，这是宿主唯一逐轮读取的注入通道；`sessionStart` 只在会话开始注入画像。捕获在 `agentStop` 与 `preCompact` 读 `transcriptPath`；`sessionEnd` 不带路径，适配器按宿主的 `session-state/<id>/events.jsonl` 推导，并最多等 600 ms 让最后一条落盘。PreToolUse 把 Copilot 的 `view`、`create` 工具名映射到共享的 read/write guard。会话前缀 `cp-`。[宿主契约](./hosts/copilot/DESIGN.md)。
 
 Cursor 工具采集依据 [Hooks 契约](https://cursor.com/docs/hooks) 和 [`@cursor/sdk` 1.0.38](https://registry.npmjs.org/@cursor/sdk/-/sdk-1.0.38.tgz) 的 MCP 执行器实现，后者在 `afterMCPExecution` 中提供 `tool_use_id`。旧事件若没有原生调用 ID，只保留文本采集；适配器不生成调用 ID 或推断完成状态。
 
@@ -46,7 +47,7 @@ Cursor 工具采集依据 [Hooks 契约](https://cursor.com/docs/hooks) 和 [`@c
 node ~/.openviking/agent-integrations/<client>/scripts/ov-memory-doctor.mjs --offline
 ```
 
-`<client>` 为 `cursor`、`trae`、`trae-cn`、`zcode` 或 `antigravity`。Kimi Code、CodeBuddy Code 和 Qoder CLI 运行已安装插件里的副本：
+`<client>` 为 `cursor`、`trae`、`trae-cn`、`zcode`、`antigravity` 或 `copilot`。Kimi Code、CodeBuddy Code 和 Qoder CLI 运行已安装插件里的副本：
 
 ```bash
 node "${KIMI_CODE_HOME:-$HOME/.kimi-code}/plugins/managed/openviking-memory/agent-integrations/kimicode/scripts/ov-memory-doctor.mjs" --offline
@@ -54,7 +55,7 @@ node ~/.openviking/agent-integrations/codebuddy/marketplace/openviking-memory/ag
 node ~/.openviking/agent-integrations/qoder/marketplace/openviking-memory/agent-integrations/qoder/scripts/ov-memory-doctor.mjs --offline
 ```
 
-每个副本检查它安装时对应的宿主；传 `cursor`、`trae`、`trae-cn`、`zcode`、`antigravity`、`kimicode`、`codebuddy` 或 `qoder` 可以覆盖。对 Kimi Code、CodeBuddy Code 和 Qoder CLI，还会检查插件自己的 manifest、hooks 和 MCP 文件，以及宿主是否已加载该插件。去掉 `--offline` 会连带探测服务端，加 `--json` 输出机器可读报告。在会话中，`ov-memory-doctor` skill 会为当前宿主运行同一个体检脚本。
+每个副本检查它安装时对应的宿主；传 `cursor`、`trae`、`trae-cn`、`zcode`、`antigravity`、`copilot`、`kimicode`、`codebuddy` 或 `qoder` 可以覆盖。对 Kimi Code、CodeBuddy Code 和 Qoder CLI，还会检查插件自己的 manifest、hooks 和 MCP 文件，以及宿主是否已加载该插件。去掉 `--offline` 会连带探测服务端，加 `--json` 输出机器可读报告。在会话中，`ov-memory-doctor` skill 会为当前宿主运行同一个体检脚本。
 
 ## 测试
 
