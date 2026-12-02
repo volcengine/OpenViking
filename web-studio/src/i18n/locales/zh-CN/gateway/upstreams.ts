@@ -310,6 +310,11 @@ const upstreams = {
       description:
         '停用的上游不再接收请求。正在使用它的对话会转到其他提供该模型的上游，前提是客户端的密钥允许使用。',
     },
+    failover: {
+      label: '失败时改用下一个上游',
+      description:
+        '在开始回复前，连接失败、HTTP 429、5xx、402，或因账号欠费、订阅失效导致的 403 会转移到下一个匹配的上游。超时不转移。目标上游必须存有密钥；透传鉴权的上游不能作为转移目标。',
+    },
     gatewayTools: {
       label: '允许 OpenViking 工具',
       description:

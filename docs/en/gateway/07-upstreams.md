@@ -166,14 +166,43 @@ The editor's **Routing** section contains these settings:
 
 | Field | Default | What it does |
 | --- | --- | --- |
+| **Use the next upstream on failure** | Off | Allows this upstream to be left when a request fails before the client receives a response; see [Failover](#failover). |
 | **Enabled** | On | A turned-off upstream receives no requests and disappears from the model list. |
 | **Allow OpenViking tools** | On | Whether [OpenViking tools](04-openviking-tools.md#choose-tools) can be offered through this upstream. Turning it off takes effect at once, also in conversations that already have the tools. |
 | **Restore reasoning the client drops** | Depends on the provider | Puts dropped reasoning back into later requests (below). |
 | **Minimum cacheable prompt** | 1,024 tokens | Ark and ModelArk only: the shortest prompt the model can cache. It only affects how the request log reports cache eligibility. |
 
-Turning an upstream off moves the conversations that were using it to the next candidate. That costs one provider cache miss and drops earlier Claude thinking blocks, and those requests are flagged **Upstream switched** (see [Issues on degraded requests](12-troubleshooting.md#issues-on-degraded-requests)). Turn an upstream off instead of deleting it if you may want it back.
+Turning an upstream off moves the conversations that were using it to the next candidate. That costs one provider cache miss and drops earlier Claude thinking blocks, and those requests are flagged **Upstream switched** (see [Issues on degraded requests](12-troubleshooting.md#issues-on-degraded-requests)). Turn an upstream off instead of deleting it if you may want it back. To handle provider failures automatically, see [Failover](#failover).
 
-The gateway does not fail over: when the chosen upstream returns an error, the client receives it, an unreachable provider returns 502 `upstream_unreachable`, and one that does not answer in time returns 504 `upstream_timeout`.
+### Failover {#failover}
+
+**Use the next upstream on failure** (`failover`) is off by default. Turn it on for the upstream the gateway should leave when it fails. With every switch off, routing, responses and logs keep their usual behavior: the client receives the chosen upstream's error, a connection failure returns 502 `upstream_unreachable`, and a timeout returns 504 `upstream_timeout`.
+
+With the switch on, the gateway can send the original client request to another matching upstream before sending any response bytes to the client:
+
+| Failure | Triggers failover |
+| --- | --- |
+| Cannot connect, or the connection drops before the response arrives | Yes: `upstream_unreachable` or `upstream_disconnected` |
+| HTTP 402, 429 or 5xx | Yes: includes insufficient balance, exhausted quota, rate limits and provider errors |
+| HTTP 403 | Only with error code `AccountOverdueError`, `OperationDenied.ServiceOverdue` or `InvalidSubscription` |
+| Timeout (`upstream_timeout`) | Never: the upstream may still be generating |
+| Other errors, including other 4xx responses | No |
+
+The gateway decides before relaying any response, from the HTTP status (plus the error code in a 403 body) or a connection failure. Once it relays a response, it never switches upstreams. A dropped connection may already have reached the original upstream, so both attempts can consume provider quota.
+
+Targets must be enabled, match the API and model, be available to the client's key, and hold their own stored API key. **Each client sends its own key** upstreams and blocked Coding Plan upstreams cannot be targets. The gateway never sends the client's passthrough key to another upstream. Any `X-OpenViking-Upstream-URL` restriction still applies. Only Messages, Chat Completions and Responses requests fail over. Other endpoints, such as embeddings or file uploads, are forwarded once.
+
+The gateway chooses among remaining candidates in routing order: highest `priority` first, then upstream ID for ties. Each target uses its own aliases, provider fields, context window and OpenViking tool settings. Each switch depends on the upstream being left: A → B requires A's switch; B → C also requires B's switch. An upstream is not tried twice within the same chain. With no eligible target, an upstream's HTTP error response is passed to the client unchanged; a connection failure returns the usual gateway error.
+
+The conversation stays pinned to its original upstream. A later turn tries that upstream first again, so a continuing outage adds a failed call on each turn. A switched turn is flagged **Upstream switched** (`upstream_changed`), costs a provider cache miss and drops earlier Claude thinking. Completed recall and compaction results are reused, so failover does not repeat a successful memory search. A first request without a session header is the exception: it starts a new session pinned to the target and searches again.
+
+Compaction summary calls follow the same conditions and per-upstream switches. The summary and the main request fail over separately: after a summary moves from A to B, the main request still tries A first. The existing retry after a summary is rejected with 400 starts again from the original upstream; signed thinking from another provider can cause this rejection.
+
+Later calls inside an OpenViking tool loop, `/v1/responses/{id}` operations and errors the gateway returns before calling an upstream do not fail over. A response created after failover is mapped to the upstream that created it for later `/v1/responses/{id}` operations. A `previous_response_id` from another provider may be rejected by the target; the gateway returns that rejection.
+
+The [request log](10-overview-and-requests.md#request-details) shows **Failed over**, the upstreams left behind and the status or connection error for each switch. Failed and successful attempts have separate entries in the API's `upstream_calls` list.
+
+**Rolling upgrades:** upgrade every gateway instance before saving upstreams with the new `failover` field or enabling the switch. Older instances reject this field, even when it is `false`; a VLM re-import through an older instance can also report an upstream containing it as invalid.
 
 ### Pick the upstream per request {#upstream-url-header}
 
@@ -207,7 +236,7 @@ The upstream list flags two states in which every request to an upstream fails:
 | **Key missing** | The gateway holds the key but has none stored, for example after the Base URL changed. | 401 "Upstream API key is missing" |
 | **Requests blocked** | A [Coding Plan upstream](#coding-plan-keys) not allowed through the gateway. | 403 |
 
-Such an upstream still takes part in routing. If it appears first among the matching upstreams, requests fail instead of moving to one below it. Fix it, or turn it off.
+Such an upstream still takes part in routing. If it appears first among the matching upstreams, requests fail instead of moving to one below it. Failover does not bypass this check: the gateway rejects the request before contacting an upstream. Such upstreams are also excluded as failover targets. Fix it, or turn it off.
 
 ## Test and delete {#test-and-delete}
 
@@ -242,7 +271,7 @@ Importing again does not create duplicates:
 
 | Refreshed from the server | Kept as you changed it in the gateway |
 | --- | --- |
-| Address, API key, headers, protocol, provider, the Coding Plan mark, **Append protocol endpoint path**, **Send the key as** | Name, enabled state, list position, models, aliases, context windows, **Allow this plan through the gateway** |
+| Address, API key, headers, protocol, provider, the Coding Plan mark, **Append protocol endpoint path**, **Send the key as** | Name, enabled state, list position, models, aliases, context windows, **Allow this plan through the gateway**, **Use the next upstream on failure** |
 
 If you uncheck the Coding Plan mark on an imported upstream, the next import marks it again, and the upstream is blocked until you check **Allow this plan through the gateway**.
 

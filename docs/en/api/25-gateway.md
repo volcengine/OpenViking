@@ -76,6 +76,8 @@ The log holds metadata only, never message content, keys or error messages. Ever
 | `upstream_error_code` | The `code` (else `type`) of the provider's error body, or of an error event inside its stream, when it is a short identifier; never its message |
 | `stream_error`, `client_disconnected` | Why a response body that had started did not end normally (`upstream_timeout`, `upstream_disconnected`, `upstream_event` for an error event the provider sent, `client_disconnected`, a `tool_*` reason or `internal_error`), and `true` when the client went away |
 | `upstream_id`, `credential_id`, `openviking_account` | The upstream that served the request, the gateway key that sent it, and the OpenViking account behind that key |
+| `failover` | Present only when an upstream switch occurred: an ordered array of `{upstream_id, status, reason}` for upstreams left behind. `status` is the HTTP status of that attempt, or `null` without a response; `reason` is `upstream_error`, `upstream_unreachable` or `upstream_disconnected`. A switch during a compaction summary also has `kind: "summary"`; main-request switches omit `kind`. The top-level `upstream_id` names the final upstream. |
+| `upstream_calls` | Separate billing-evidence entries for each model and compaction summary attempt, including failed attempts. A failed attempt records its status and error, without usage. |
 | `session`, `protocol` | The conversation and its protocol; use them to [reset saving](#gateway-keys) |
 | `peer` | The request's [peer](../gateway/03-connect-clients.md#peer), from `X-OpenViking-Actor-Peer` or the key's default |
 | `degradation` | Issue code; see [Issues on degraded requests](../gateway/12-troubleshooting.md#issues-on-degraded-requests) |
@@ -152,6 +154,8 @@ With `snapshot_interval_seconds` above zero, each gateway process writes one JSO
 
 The caller chooses the IDs. `PUT` takes the complete object, and unknown fields fail validation. When an upstream `PUT` omits `priority`, it preserves the stored value, or uses `0` for a new upstream. Sending `priority` explicitly changes it. This lets other edits preserve the [routing order](../gateway/07-upstreams.md#routing) set in Studio. The meaning, default and range of every field are in the [Configuration reference](../gateway/13-configuration.md#configuration-reference).
 
+Upstreams accept `failover: true` to enable [failover](../gateway/07-upstreams.md#failover) from that upstream; the default is `false`. It is also supported in `default_upstreams`. Each hop checks the setting on the upstream being left. Upgrade every gateway instance before sending this field, including `false`, because older instances reject it.
+
 An upstream's `api_key` and `headers` are write-only:
 
 - While `base_url` stays the same, a blank or missing `api_key` keeps the stored key, and a missing `headers` keeps all stored headers. A `headers` object replaces the whole set; an entry with an empty value keeps the value stored under that name.
@@ -221,7 +225,7 @@ Coding Plan approval does not block fetching model IDs, just as it does not bloc
 
 `POST /gateway/admin/upstreams/import-vlm` turns OpenViking Server's VLM credentials into upstreams in the selected account. It is available only in embedded deployments; a standalone gateway returns 404 `vlm_import_unavailable`.
 
-Each imported upstream gets the fixed ID `vlm-<credential id>`, so importing again does not create duplicates. A repeat import refreshes the fields that come from the server (`base_url`, `api_key`, `headers`, `protocol`, `vendor`, `coding_plan`, `append_endpoint_path`, `key_header`) and keeps every other field as it was edited in the gateway, including `name`, `enabled`, `priority`, `models`, `aliases`, `context_windows` and `allow_coding_plan`. Upstreams whose path has a `coding` or `plan` segment are marked as Coding Plan and listed under `needs_confirmation` until `allow_coding_plan` is set.
+Each imported upstream gets the fixed ID `vlm-<credential id>`, so importing again does not create duplicates. A repeat import refreshes the fields that come from the server (`base_url`, `api_key`, `headers`, `protocol`, `vendor`, `coding_plan`, `append_endpoint_path`, `key_header`) and keeps every other field as it was edited in the gateway, including `name`, `enabled`, `priority`, `models`, `aliases`, `context_windows`, `allow_coding_plan` and `failover`. Upstreams whose path has a `coding` or `plan` segment are marked as Coding Plan and listed under `needs_confirmation` until `allow_coding_plan` is set.
 
 ```json
 {

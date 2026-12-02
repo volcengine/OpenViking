@@ -664,6 +664,13 @@ export function UpstreamForm({
           onCheckedChange={(enabled) => onChange('enabled', enabled)}
         />
         <ToggleRow
+          id="upstream-failover"
+          label={t('upstreams.form.failover.label')}
+          description={t('upstreams.form.failover.description')}
+          checked={draft.failover ?? false}
+          onCheckedChange={(failover) => onChange('failover', failover)}
+        />
+        <ToggleRow
           id="upstream-gateway-tools"
           label={t('upstreams.form.gatewayTools.label')}
           description={t('upstreams.form.gatewayTools.description')}

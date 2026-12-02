@@ -53,6 +53,15 @@ const requests = {
       'Memory added to {{count}} earlier messages stayed in the history',
     recallFailed: 'Recall failed',
   },
+  failover: {
+    badge: 'Failed over',
+    from: 'Failover from',
+    transition: 'From {{name}} ({{reason}})',
+    reasons: {
+      upstream_unreachable: 'Connection failed',
+      upstream_disconnected: 'Connection closed',
+    },
+  },
   details: {
     show: 'Show details',
     hide: 'Hide details',
