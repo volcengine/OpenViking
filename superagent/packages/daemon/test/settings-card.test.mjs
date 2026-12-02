@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { applySettings, currentSettings, settingsCard } from '../src/settings-card.mjs';
+import { settingsModels } from '../src/settings-models.mjs';
 import { WorkerSettings } from '../src/worker-settings.mjs';
 
 const CATALOG = [{ id: 'ollama/deepseek-v4.1-flash:1017', efforts: ['off', 'low', 'medium', 'high', 'max'] }];
@@ -126,6 +127,48 @@ describe('runtime settings card', () => {
       ['default', 'saved-model', ...models.map(({ id }) => id)]);
     assert.deepEqual(routerModelOptions(card).options.map(({ value }) => value),
       ['default', ...models.map(({ id }) => id)]);
+  });
+
+  it('shows the saved TraeX model and its live ID as one option for each role', async () => {
+    const saved = 'GPT-5.6-Sol';
+    const models = Object.freeze([
+      Object.freeze({ id: 'gpt-5.6-sol', resolvedModel: saved, efforts: ['medium'] }),
+      Object.freeze({ id: 'gpt-5.6-terra', resolvedModel: 'GPT-5.6-Terra', efforts: ['medium'] }),
+    ]);
+    const snapshot = await settingsModels(snapshotFor({
+      runtime: 'traex', model: saved, resolvedModel: saved, effort: 'medium', models,
+    }), ['traex']);
+    const settings = settingsOn(snapshot);
+    settings.setModel('traex', saved);
+    const card = settingsCard({ snapshot, settings });
+    const router = routerModelOptions(card);
+    const worker = workerModelOptions(card);
+
+    assert.equal(router.initial, saved);
+    assert.equal(worker.initial, saved);
+    assert.deepEqual(router.options.map(({ value }) => value), [saved, 'gpt-5.6-terra']);
+    assert.deepEqual(worker.options.map(({ value }) => value), ['default', saved, 'gpt-5.6-terra']);
+    assert.equal(models[0].id, 'gpt-5.6-sol');
+
+    const failIfCalled = () => assert.fail('applying the selected values should leave settings alone');
+    const result = await applySettings({
+      snapshot, settings, run: failIfCalled, runWorkers: failIfCalled,
+      interaction: {
+        value: { draft: { router: 'traex', worker: 'router' }, seen: JSON.stringify(currentSettings(snapshot, settings)) },
+        form: { router_model: router.initial, worker_model: worker.initial },
+      },
+    });
+    assert.deepEqual(result, { stale: false, steps: [] });
+  });
+
+  it('keeps distinct routes when the saved name matches more than one resolved model', () => {
+    const model = 'shared';
+    const models = ['first/shared', 'second/shared'].map((id) => ({ id, resolvedModel: model }));
+    const snapshot = snapshotFor({ runtime: 'traex', model, models, catalogs: {} });
+    const card = settingsCard({ snapshot });
+
+    assert.deepEqual(routerModelOptions(card).options.map(({ value }) => value),
+      [model, 'first/shared', 'second/shared']);
   });
 
   it('offers only the runtimes this machine can start', () => {

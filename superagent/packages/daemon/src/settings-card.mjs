@@ -91,7 +91,7 @@ function modelsOf(runtime, snapshot) {
   if (snapshot.catalogs?.[runtime]?.length) return snapshot.catalogs[runtime];
   if (runtime === snapshot.runtime && snapshot.models?.length) {
     const pattern = modelIdPattern(runtime);
-    return snapshot.models.filter((entry) => pattern.test(entry.id)).map((entry) => ({ id: entry.id, efforts: entry.efforts ?? [] }));
+    return snapshot.models.filter((entry) => pattern.test(entry.id));
   }
   if (runtime === 'pi') {
     // Pi's configured providers are available before any worker is started.
@@ -127,6 +127,17 @@ function row(columns) {
 }
 
 const label = (text) => ({ tag: 'div', text: plain(text, NOTE) });
+
+function modelsWithSelection(models, selected, fallbackEfforts) {
+  if (!selected || models.some(({ id }) => id === selected)) return models;
+  const matches = models.filter(({ resolvedModel }) => resolvedModel === selected);
+  if (matches.length !== 1) return [{ id: selected, efforts: fallbackEfforts }, ...models];
+
+  // Keep the saved value in the form so applying an unchanged card does not
+  // switch from the resolved model name to the runtime's ID.
+  const [match] = matches;
+  return models.map((entry) => entry === match ? { ...entry, id: selected } : entry);
+}
 
 // A model dropdown's options, led by "no model chosen" (DEFAULT, labelled
 // `unset`) when given one. Claude's own catalogue lists a model whose id is
@@ -167,8 +178,7 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
   const kept = sameRouter ? { model: routerModelOf(snapshot), effort: snapshot.effort || '' }
     : { model: saved(draft.router)?.model || '', effort: saved(draft.router)?.effort || '' };
   const listed = modelsOf(draft.router, snapshot);
-  const routerModels = kept.model && !listed.some(({ id }) => id === kept.model)
-    ? [{ id: kept.model, efforts: (sameRouter ? currentModelEntry(snapshot)?.efforts : null) ?? listed[0]?.efforts ?? [] }, ...listed] : listed;
+  const routerModels = modelsWithSelection(listed, kept.model, listed[0]?.efforts);
   const routerModel = kept.model || DEFAULT;
   const routerEntry = sameRouter ? currentModelEntry(snapshot) : routerModels.find(({ id }) => id === kept.model) ?? routerModels[0];
   const routerEfforts = routerEntry?.efforts ?? getRuntimeDefinition(draft.router)?.efforts ?? [];
@@ -204,8 +214,7 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
     // Unset, a worker on the router's runtime takes the router's model and
     // effort (WorkerSettings.modelFor); elsewhere the CLI's own default.
     const listedWorkerModels = runs ? modelsOf(runtime, snapshot) : [];
-    const workerModels = own.model && !listedWorkerModels.some(({ id }) => id === own.model)
-      ? [{ id: own.model }, ...listedWorkerModels] : listedWorkerModels;
+    const workerModels = modelsWithSelection(listedWorkerModels, own.model);
     const unset = (inherited) => (runtime === draft.router && inherited ? inherited : 'CLI 默认');
     runtimes.push([1, [label('worker')]], [3, [select(workerIds.map((id) => [draft.worker === FOLLOW && id === draft.router ? FOLLOW : id, id]), draft.worker,
       { name: 'worker_runtime', behaviors: [{ type: 'callback', value: value('runtime', { side: 'worker' }) }] })]]);
