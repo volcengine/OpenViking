@@ -6,10 +6,13 @@ import base64
 import hashlib
 import hmac
 import secrets
-from typing import Optional, Tuple, TypeGuard
+from typing import TYPE_CHECKING, Optional, Tuple, TypeGuard
 
 from typing_extensions import deprecated
 
+from openviking.observability.reporting.facts import (
+    report_registry_change as _report_registry_change,
+)
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import DeletionRecord, UserSummary
 from openviking.server.identity import ResolvedIdentity, Role
@@ -17,8 +20,12 @@ from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
     NotFoundError,
+    PermissionDeniedError,
     UnauthenticatedError,
 )
+
+if TYPE_CHECKING:
+    from openviking.privacy.data_policy import UserDataPolicyService
 
 
 def _encode_segment(data: str) -> str:
@@ -84,6 +91,16 @@ class APIKeyManager:
         self._store = store
         self._root_api_key = root_key
         self._issue_user_keys = issue_user_keys
+        self._data_policies: UserDataPolicyService | None = None
+
+    def bind_data_policy_service(self, service: "UserDataPolicyService") -> None:
+        self._data_policies = service
+        service.bind_account_store(self._store)
+
+    def require_writable(self) -> None:
+        """Reject management writes before handlers acquire filesystem leases."""
+        if self._store.read_only:
+            raise PermissionDeniedError("Account store is read-only.")
 
     async def load(self) -> None:
         try:
@@ -131,43 +148,71 @@ class APIKeyManager:
     async def resolve_identity(self, api_key: str) -> ResolvedIdentity:
         if self._root_api_key and hmac.compare_digest(api_key, self._root_api_key):
             return ResolvedIdentity(role=Role.ROOT)
-        account_id, user_id = await self._verify_key(api_key)
-        identity = await self._get_registered_identity(account_id, user_id)
-        deletion = await self.get_deletion(account_id, user_id) if identity is not None else None
-        if not self._is_authenticatable_identity(identity, deletion):
-            raise UnauthenticatedError("Account identity does not exist or is being deleted")
-        return identity
+        account_id, user_id = self._key_hints(api_key)
+        snapshot = await self._store.get_auth_snapshot(
+            api_key, account_id_hint=account_id, user_id_hint=user_id
+        )
+        if snapshot is None:
+            raise UnauthenticatedError("Invalid API key")
+        try:
+            registered_role = Role.parse(snapshot["role"])
+            if registered_role == Role.ROOT:
+                raise ValueError("ROOT is not an account role")
+        except (KeyError, ValueError):
+            raise UnauthenticatedError("Registered account identity has an invalid role") from None
+        return ResolvedIdentity(
+            role=registered_role,
+            account_id=snapshot["account_id"],
+            user_id=snapshot["user_id"],
+            group_ids=tuple(snapshot["group_ids"]),
+        )
 
-    async def _verify_key(self, key: str):
+    @staticmethod
+    def _key_hints(key: str) -> tuple[str, str]:
         if not is_valid_format_key(key):
             raise UnauthenticatedError("Invalid API key format")
         try:
             account_id, user_id, _ = parse_api_key(key)
         except (ValueError, UnicodeError):
             raise UnauthenticatedError("Invalid API key format") from None
-        binding = await self._store.verify_api_key(
-            key, account_id_hint=account_id, user_id_hint=user_id
-        )
-        if binding is not None:
-            return binding
-        raise UnauthenticatedError("Invalid API key")
+        return account_id, user_id
 
     async def create_account(
         self,
         account_id: str,
         admin_user_id: str,
         seed: Optional[str] = None,
+        *,
+        lease_ref: object | None = None,
     ) -> str | None:
         if not self._issue_user_keys:
-            await self._store.create_account(account_id, admin_user_id)
-            return None
-
-        key = generate_api_key(account_id, admin_user_id, seed)
-        await self._store.create_account_with_api_key(account_id, admin_user_id, key)
+            await self._store.create_account(account_id, admin_user_id, lease_ref=lease_ref)
+            key = None
+        else:
+            key = generate_api_key(account_id, admin_user_id, seed)
+            await self._store.create_account_with_api_key(
+                account_id, admin_user_id, key, lease_ref=lease_ref
+            )
+        _report_registry_change(
+            "space_change", account_id, "", "created", registration_source="admin_api"
+        )
+        _report_registry_change(
+            "membership_change",
+            account_id,
+            admin_user_id,
+            "created",
+            role="admin",
+            registration_source="admin_api",
+        )
         return key
 
     async def delete_account(self, account_id: str) -> None:
-        await self._store.delete_account(account_id)
+        try:
+            await self._store.delete_account(account_id)
+            _report_registry_change("space_change", account_id, "", "deleted")
+        finally:
+            if self._data_policies is not None:
+                self._data_policies.invalidate_account(account_id)
 
     async def register_user(
         self,
@@ -178,10 +223,18 @@ class APIKeyManager:
     ) -> str | None:
         if not self._issue_user_keys:
             await self._store.create_user(account_id, user_id, role)
-            return None
-
-        key = generate_api_key(account_id, user_id, seed)
-        await self._store.create_user_with_api_key(account_id, user_id, role, key)
+            key = None
+        else:
+            key = generate_api_key(account_id, user_id, seed)
+            await self._store.create_user_with_api_key(account_id, user_id, role, key)
+        _report_registry_change(
+            "membership_change",
+            account_id,
+            user_id,
+            "created",
+            role=str(role),
+            registration_source="admin_api",
+        )
         return key
 
     async def regenerate_key(self, account_id, user_id, seed=None, *, expected_api_key=None):
@@ -245,13 +298,26 @@ class APIKeyManager:
         return await self._store.ensure_trusted_identities(identities)
 
     async def begin_deletion(self, account_id, user_id, **owner):
-        return await self._store.begin_deletion(account_id, user_id, **owner)
+        deletion, created = await self._store.begin_deletion(account_id, user_id, **owner)
+        if created:
+            if user_id is None:
+                _report_registry_change("space_change", account_id, "", "deleted")
+            else:
+                _report_registry_change("membership_change", account_id, user_id, "deleted")
+        return deletion, created
 
     async def replace_deletion_task(self, account_id, user_id, **owner):
         return await self._store.replace_deletion_task(account_id, user_id, **owner)
 
     async def finish_deletion(self, account_id, user_id, task_id):
-        return await self._store.finish_deletion(account_id, user_id, task_id)
+        try:
+            return await self._store.finish_deletion(account_id, user_id, task_id)
+        finally:
+            if self._data_policies is not None:
+                if user_id is None:
+                    self._data_policies.invalidate_account(account_id)
+                else:
+                    self._data_policies.invalidate_user(account_id, user_id)
 
     async def get_deletion(self, account_id, user_id=None):
         return await self._store.get_deletion(account_id, user_id)
@@ -261,6 +327,28 @@ class APIKeyManager:
 
     async def get_account(self, account_id):
         return await self._store.get_account(account_id)
+
+    async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
+        return await self._store.get_frozen_files(account_id, user_id)
+
+    async def list_frozen_files(self, account_id: str) -> dict[str, tuple[str, ...]]:
+        return {
+            owner: paths
+            for owner, paths in (await self._store.list_frozen_files(account_id)).items()
+            if paths
+        }
+
+    async def set_frozen_file(
+        self, account_id: str, user_id: str, path: str, frozen: bool
+    ) -> tuple[str, ...]:
+        self.require_writable()
+        if self._data_policies is not None:
+            self._data_policies.invalidate_frozen(account_id, user_id)
+        try:
+            return await self._store.set_frozen_file(account_id, user_id, path, frozen)
+        finally:
+            if self._data_policies is not None:
+                self._data_policies.invalidate_frozen(account_id, user_id)
 
     async def get_user(self, account_id, user_id):
         return await self._store.get_user(account_id, user_id)
@@ -306,6 +394,14 @@ class APIKeyManager:
                 user.pop("key_prefix", None)
         elif mask_keys or hide_other_keys:
             for user in page["users"]:
+                # GLOBAL identities are ROOT-only to manage. Other roles may
+                # observe that the identity exists, never its credentials.
+                if str(user.get("role")) == Role.GLOBAL:
+                    api_key = user.pop("api_key", None)
+                    user.pop("key_prefix", None)
+                    if not hide_other_keys:
+                        user["api_key_available"] = bool(api_key)
+                    continue
                 if hide_other_keys and (
                     account_id != viewer_account_id or user.get("user_id") != viewer_user_id
                 ):
@@ -354,6 +450,7 @@ class APIKeyManager:
 
     async def set_role(self, account_id, user_id, role):
         await self._store.set_role(account_id, user_id, role)
+        _report_registry_change("membership_change", account_id, user_id, "updated", role=str(role))
 
     async def create_group(self, account_id, group_id):
         return await self._store.create_group(account_id, group_id)
@@ -367,8 +464,8 @@ class APIKeyManager:
     async def add_group_members(self, account_id, group_id, user_ids):
         return await self._store.add_group_members(account_id, group_id, user_ids)
 
-    async def remove_group_member(self, account_id, group_id, user_id):
-        return await self._store.remove_group_member(account_id, group_id, user_id)
+    async def remove_group_members(self, account_id, group_id, user_ids):
+        return await self._store.remove_group_members(account_id, group_id, user_ids)
 
     async def delete_group(self, account_id, group_id):
         await self._store.delete_group(account_id, group_id)

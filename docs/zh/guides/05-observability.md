@@ -564,6 +564,92 @@ OpenViking 仓库里已经提供了可直接导入的 dashboard JSON：
 - 看某一次具体请求为什么慢、token 花在哪、资源处理卡在哪个阶段：看 `telemetry`
 - 看一段时间内请求量、错误率、时延是否持续恶化：看 `/metrics`
 
+## 可选事件上报
+
+在 `ov.conf` 中开启 `server.observability.reporting.enabled` 和
+`server.observability.reporting.telemetry.enabled`。本地 JSONL 的路径由
+`reporting.file_log.path` 指定。`reporting.kafka` 非空时只发送到 Kafka，即使同时配置了
+`file_log`。Kafka 配置缺失或为 `{}` 时，使用已配置的 `file_log`。两种输出都缺失时，
+上报器记录配置错误并保持关闭。使用 Kafka 需要安装 `openviking[reporting]`，并填写地址、
+topic 和所需的认证信息。事件上报默认关闭。
+
+上报器使用内存队列。`telemetry.queue_capacity` 必须为正整数，默认 `1024`。包括空间和
+成员变更在内的事件先入队，JSONL 由后台线程写入和轮转。Kafka 上报器先向生产者提交一批
+事件，再逐条等待确认。生产者入队失败会重试，ACK 失败或超时会计为投递失败。
+队列满、写入失败或进程退出时可能丢失事件。上报器记录投递失败和丢弃数量，刷新和关闭时
+会报告已知的未完成投递。业务调用可继续执行。此上报器适用于允许少量丢失的分析统计，
+停止服务时应预留优雅退出时间，等待队列处理完成。
+
+`space_change` 和 `membership_change` 的 `change_type=deleted` 对应首次保存删除标记。
+后台清理及其重试沿用该标记，删除事件只生成一次。VLM 返回结果但缺少用量时，
+`call_count` 仍为 `1`，缺失的 Token 字段为 `null`。Token 汇总只累加已知用量，全部未知时
+保留 `null`。`resources` 和 `agent` 范围内的新文件通过 `first_contributor_user_id`
+记录创建文件的用户。
+
+部署可在 `reporting.telemetry.deployment` 中设置 `account_id`、`resource_id` 和 `region`。
+`OV_METRICS_ACCOUNT_ID`、`OV_RESOURCE_ID` 和 `OV_REGION` 仍可用作后备值。
+原始数据空间和成员保留为 `ov_account_id`、`ov_user_id`。仅当部署能够确定模型凭据
+归属时，设置 `OV_MODEL_COST_BEARER=customer` 或 `ov`；未设置时保持 `unknown`。
+混用不同归属的凭据时，可信部署配置应在每个 VLM／Embedding 凭据上分别设置
+`cost_bearer`（`ov`、`customer` 或 `unknown`）。实际选中的凭据将此元数据带入成功及失败
+调用事件，候选凭据切换时分别归属。明确的 `unknown` 不会被端点规则或整库默认值改写；
+只有未携带凭据元数据的历史调用才依次使用 `telemetry.model_cost_bearers` 精确规则和
+部署默认值，冲突规则保持 `unknown`。上报不包含原文、提示词或 API Key。
+
+共享记忆批处理根据本批输入请求确定上报归属，不使用长期存活的定时协程继承的旧请求。
+多个提交共用的模型调用只上报一次，通过 `source_task_ids` 保留已知来源任务；无法确定
+唯一归属时，`task_id`、`request_id` 为空。不能将这次调用展开为多条，也不能把整次 Token
+用量重复计到每个来源任务。文件变更能明确匹配输入操作时，恢复该操作的完整任务来源；
+真正合并多个任务的写入也采用上述多来源表达。空间和成员身份仍来自本批请求上下文。
+资源增量重新导入的删除路径也会在计划删除成功后上报删除事件。
+
+空间级模型凭据通过 ROOT 的配置接口下发或轮换时，`cost_bearer` 与该凭据一同保存，
+并传递到实际 VLM／Embedding 客户端。模型配置章节仍只允许 ROOT 修改，空间管理员
+和普通成员不能通过配置接口指定费用归属。
+
+以下是 `ov.conf` 中 `server.observability.reporting` 的 Kafka 配置示例。
+
+```json
+{
+  "enabled": true,
+  "kafka": {
+    "bootstrap_servers": "broker.example:9092",
+    "topic": "metric-log"
+  },
+  "telemetry": {
+    "enabled": true
+  }
+}
+```
+
+写入本地文件时，将示例中的 `kafka` 对象替换为以下 `file_log` 对象。
+
+```json
+{
+  "file_log": {
+    "path": "/var/log/metric_logs/metric.log",
+    "directory_mode": "0700",
+    "file_mode": "0600",
+    "rotation_interval_hours": 1,
+    "backup_count": 168
+  }
+}
+```
+
+每行记录一个 JSON 事件。让日志采集器读取当前文件及轮转文件，修改配置后重启 OpenViking。
+
+在 POSIX 系统上，新建日志目录（包括缺失的中间目录）默认使用 `0700`，日志文件默认
+使用 `0600`。文件在首次创建时就限制权限，轮转新建及其他 worker 重新打开文件时沿用
+同样的限制；重新打开已有当前文件也会收紧其权限。实现不会修改进程的全局 umask，
+新建目录的权限可能被部署方 umask 进一步收紧。
+
+默认仅服务用户及具有相应权限的采集器可读。如果采集器使用独立用户，部署方可以预先
+建立服务与采集器共享的专用日志组及目录，并将 `directory_mode` 显式配置为 `"0750"`、
+`file_mode` 配置为 `"0640"`；通过目录的 setgid 确保轮转新文件继承该专用组。文件只允许
+`0600`、`0640`，目录只允许 `0700`、`0750`，禁止向其他本机用户开放读取权限。
+已有父目录不会被自动 chmod，以免改变共享目录；升级时需由部署方检查已有目录和历史
+轮转文件的权限。Windows 上的访问范围由部署方配置的 ACL 控制。
+
 ## 相关文档
 
 - [使用 Prometheus 和 Grafana 查看 OpenViking 指标](11-grafana-prometheus.md) - 从 `/metrics` 到 Prometheus、Grafana dashboard 的完整操作流程
