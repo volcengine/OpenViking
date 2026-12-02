@@ -51,6 +51,8 @@ const SKILLS = ["openviking-memory", "openviking-skills", "ov-experience-memory"
 // with this integration two levels inside it.
 const hostPlugin = (...rest) => resolvePath(PLUGIN_ROOT, "..", "..", ...rest);
 const antigravityPlugin = (...rest) => join(homedir(), ".gemini", "config", "plugins", "openviking-memory", ...rest);
+// VS Code Copilot, the Copilot app and Copilot CLI share COPILOT_HOME.
+const copilotHome = () => process.env.COPILOT_HOME || join(homedir(), ".copilot");
 // CodeBuddy Code and Qoder CLI run an installed plugin from a versioned copy in
 // their cache. Uninstalling marks that copy orphaned instead of deleting it,
 // and disabling only flips the plugin's enabledPlugins entry.
@@ -114,6 +116,13 @@ const CLIENTS = {
     hooks: () => antigravityPlugin("hooks.json"),
     mcp: () => antigravityPlugin("mcp_config.json"),
     skills: () => antigravityPlugin("skills"),
+  },
+  copilot: {
+    cliName: "copilot",
+    launcherHint: "GitHub Copilot",
+    hooks: () => join(copilotHome(), "hooks", "openviking-copilot.json"),
+    mcp: () => join(copilotHome(), "mcp-config.json"),
+    skills: () => join(copilotHome(), "skills"),
   },
   kimicode: {
     cliName: "kimi",

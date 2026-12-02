@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "command": "node __OPENVIKING_PLUGIN_ROOT__/scripts/hook.mjs sessionStart __OPENVIKING_CLIENT_ID__",
+        "timeoutSec": 60
+      }
+    ],
+    "userPromptSubmitted": [
+      {
+        "type": "command",
+        "command": "node __OPENVIKING_PLUGIN_ROOT__/scripts/hook.mjs userPromptSubmitted __OPENVIKING_CLIENT_ID__",
+        "timeoutSec": 30
+      }
+    ],
+    "preToolUse": [
+      {
+        "type": "command",
+        "command": "node __OPENVIKING_PLUGIN_ROOT__/scripts/uri-guard.mjs __OPENVIKING_CLIENT_ID__",
+        "timeoutSec": 5
+      }
+    ],
+    "agentStop": [
+      {
+        "type": "command",
+        "command": "node __OPENVIKING_PLUGIN_ROOT__/scripts/hook.mjs agentStop __OPENVIKING_CLIENT_ID__",
+        "timeoutSec": 45
+      }
+    ],
+    "preCompact": [
+      {
+        "type": "command",
+        "command": "node __OPENVIKING_PLUGIN_ROOT__/scripts/hook.mjs preCompact __OPENVIKING_CLIENT_ID__",
+        "timeoutSec": 30
+      }
+    ],
+    "sessionEnd": [
+      {
+        "type": "command",
+        "command": "node __OPENVIKING_PLUGIN_ROOT__/scripts/hook.mjs sessionEnd __OPENVIKING_CLIENT_ID__",
+        "timeoutSec": 30
+      }
+    ]
+  }
+}

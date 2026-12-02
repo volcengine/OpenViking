@@ -21,7 +21,7 @@ const LOADERS = {
   dsh: (cwd) => loadDsh({}, process.env, cwd),
   pi: loadPi,
   ...Object.fromEntries(
-    ["cursor", "trae", "trae-cn", "zcode", "kimicode", "codebuddy", "qoder", "antigravity"]
+    ["cursor", "trae", "trae-cn", "zcode", "kimicode", "codebuddy", "qoder", "antigravity", "copilot"]
       .map((host) => [host.replace("-", "_"), (cwd) => loadAgentHookConfig(host, cwd)]),
   ),
 };

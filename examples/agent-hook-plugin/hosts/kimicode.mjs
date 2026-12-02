@@ -25,6 +25,7 @@ export const kimicode = {
   tracksPendingPrompt: true,
   capturesOnlyWhenEnabled: true,
   detachesCapture: true,
+  terminalCaptureEvents: ["pre-compact", "session-end"],
   profileStage: "first-prompt",
   // Kimi drops a hook entry that carries any key beyond event, matcher,
   // command and timeout, so the replay bound lives here, not in the manifest.

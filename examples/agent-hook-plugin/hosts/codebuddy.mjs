@@ -14,6 +14,7 @@ export const codebuddy = {
   tracksPendingPrompt: true,
   capturesOnlyWhenEnabled: true,
   detachesCapture: true,
+  terminalCaptureEvents: ["pre-compact", "session-end"],
   profileStage: "session-start",
   requestBudgets: {
     "session-start": 25_000,

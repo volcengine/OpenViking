@@ -164,6 +164,9 @@ async function captureTranscript(ctx, state) {
 
 export const cursor = {
   prefix: "cu-",
+  // Cursor spells its terminal captures in camelCase and does not detach, so
+  // the events are named here rather than derived from either in hook.mjs.
+  terminalCaptureEvents: ["preCompact", "sessionEnd"],
   requestBudgets: {
     sessionStart: 25_000,
     beforeSubmitPrompt: 17_000,

@@ -199,8 +199,9 @@ async function capture(ctx) {
     return "";
   }
   // A terminal event that loses the lock to a slow Stop would drop the final
-  // commit, so a detached one keeps waiting up to the stale-lock age.
-  const terminal = host.detachesCapture && (event === "session-end" || event === "pre-compact");
+  // commit, so it keeps waiting up to the stale-lock age. Hosts name those
+  // events themselves: the vocabulary differs (`session-end` vs `sessionEnd`).
+  const terminal = (host.terminalCaptureEvents || []).includes(event);
   for (let attempt = 0; attempt < (terminal ? 12 : 1); attempt += 1) {
     const done = await withAgentHookLock(clientId, ctx.nativeSessionId, async (stateFile) => {
       const read = await readHookState(clientId, ctx.nativeSessionId);
