@@ -600,6 +600,8 @@ class OpenVikingConfig(BaseModel):
         backend = next(iter(backends)) if backends else configured_backend
         if backend is None:
             if self.uses_expiry():
+                if not self.expiry.service_name:
+                    self.expiry.service_name = self.service_name
                 self.expiry.validate_for_runtime()
             return
         if configured_backend is not None and configured_backend != backend:
@@ -766,20 +768,10 @@ class OpenVikingConfig(BaseModel):
                 log_config_data = config_copy.pop("log")
 
             # Handle memory configuration from nested "memory" section
-            memory_config_data = None
             if "memory" in config_copy:
                 memory_config_data = config_copy.pop("memory")
-
-            instance = cls(**config_copy)
-
-            # Apply log configuration
-            if log_config_data is not None:
-                instance.log = LogConfig.from_dict(log_config_data)
-
-            # Apply memory configuration
-            if memory_config_data is not None:
                 try:
-                    instance.memory = MemoryConfig.from_dict(memory_config_data)
+                    config_copy["memory"] = MemoryConfig.from_dict(memory_config_data)
                 except ValidationError as e:
                     raise ValueError(
                         format_validation_error(
@@ -788,6 +780,13 @@ class OpenVikingConfig(BaseModel):
                             path_prefix="memory",
                         )
                     ) from None
+
+            instance = cls(**config_copy)
+
+            # Apply log configuration
+            if log_config_data is not None:
+                instance.log = LogConfig.from_dict(log_config_data)
+
             instance._check_expiry_backend()
 
             # Apply parser configurations
