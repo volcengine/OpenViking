@@ -1333,6 +1333,7 @@ Configuration for session intent analysis and context assembly timeouts.
   "retrieval": {
     "enable_intent": true,
     "apply_rerank_to_context": false,
+    "access_tracking_enabled": true,
     "recall_intent_timeout_s": 5.0,
     "recall_rewrite_timeout_s": 30.0
   }
@@ -1343,6 +1344,7 @@ Configuration for session intent analysis and context assembly timeouts.
 |-----------|------|-------------|---------|
 | `enable_intent` | bool | Run intent analysis and query planning when `search()` receives a `session_id`. | `true` |
 | `apply_rerank_to_context` | bool | Rerank `mode="context"` candidates with the configured [`rerank`](#rerank) model, once per request against the original query and its expansions, before quotas and the token budget apply. Needs a usable `rerank` config; image queries keep vector scores. | `false` |
+| `access_tracking_enabled` | bool | Write served records' hit counts back into `active_count`. `GET /api/v1/stats/memories` reads that field for its cold/warm/hot distribution and its `never_retrieved` count; with the write-back off it keeps its ingestion value of `0`. Counts are coalesced in memory and flushed by a background timer, so no store write lands on the request path. | `true` |
 
 Session intent analysis in ordinary `search()` and query expansion in `mode="context"` share `recall_intent_timeout_s`. Context digest rewriting uses a separate timeout:
 

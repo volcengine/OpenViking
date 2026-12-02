@@ -1338,6 +1338,7 @@ Choice 不受这个 Noul 专用开关影响，始终将全部候选放入共享 
   "retrieval": {
     "enable_intent": true,
     "apply_rerank_to_context": false,
+    "access_tracking_enabled": true,
     "recall_intent_timeout_s": 5.0,
     "recall_rewrite_timeout_s": 30.0
   }
@@ -1348,6 +1349,7 @@ Choice 不受这个 Noul 专用开关影响，始终将全部候选放入共享 
 |------|------|------|--------|
 | `enable_intent` | bool | `search()` 收到 `session_id` 时是否执行意图分析和查询规划。 | `true` |
 | `apply_rerank_to_context` | bool | 是否用已配置的 [`rerank`](#rerank) 模型重排 `mode="context"` 的候选：每个请求用原始查询及其扩展查询统一重排一次，在配额和 token 预算之前执行。需要可用的 `rerank` 配置；图像查询保持向量分数。 | `false` |
+| `access_tracking_enabled` | bool | 是否把检索命中的记录回写成 `active_count`。`GET /api/v1/stats/memories` 的冷/热分布和 `never_retrieved` 都读这个字段；关闭后该字段停留在写入时的初值 `0`。命中计数在内存合并，由后台定时器批量落库，不占用检索请求的写路径。 | `true` |
 
 普通 `search()` 的会话意图分析和 `mode="context"` 的查询扩展共用 `recall_intent_timeout_s`；上下文 digest 重写使用独立的超时配置：
 

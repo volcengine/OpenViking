@@ -34,3 +34,13 @@ class RetrievalConfig(BaseModel):
             "config; false keeps context mode on vector scores."
         ),
     )
+    access_tracking_enabled: bool = Field(
+        default=True,
+        description=(
+            "Whether retrieval writes served records' hit counts back into active_count. "
+            "Statistics (hotness cold/warm/hot, never_retrieved) read that field; without "
+            "the write-back it never leaves its ingestion value of 0. Counts are coalesced "
+            "in memory and flushed by a background timer, so no store write lands on the "
+            "request path. false restores the pre-write-back behaviour exactly."
+        ),
+    )
