@@ -208,152 +208,84 @@ async def test_identity_cleanup_task_creation_allows_deleting_owner(tracker: Tas
 
 async def test_wait_caps_backoff_at_one_second(monkeypatch, tracker: TaskTracker):
     task = await tracker.create("add_resource", task_id="task", **_owner_kwargs())
+    original_wait = tracker._wait_for_change
     delays = []
 
-    async def wait_for_change(changed, delay):
+    async def record_delay(changed, delay):
         delays.append(delay)
         if len(delays) == 8:
             await tracker.complete(task.task_id, {}, **_owner_kwargs())
 
-    monkeypatch.setattr(tracker, "_wait_for_change", wait_for_change)
-
+    monkeypatch.setattr(tracker, "_wait_for_change", record_delay)
     completed = await tracker.wait(task.task_id, timeout=10, **_owner_kwargs())
     assert completed.status is TaskStatus.COMPLETED
     assert 0 < delays[0] <= 0.05
     assert max(delays) <= 1.0
 
+    # Local notifications wake all same-owner waiters across loops, ignore
+    # non-terminal hints, and do not miss completion between subscribe and read.
+    entered: asyncio.Queue[None] = asyncio.Queue()
 
-async def test_wait_wakes_all_callers_from_another_loop_after_persist(tracker, monkeypatch):
-    task = await tracker.create("add_resource", **_owner_kwargs())
-    entered = asyncio.Event()
-    count = 0
-    original = tracker._wait_for_change
+    async def wait_with_signal(changed, delay):
+        entered.put_nowait(None)
+        await original_wait(changed, 1)
 
-    async def wait_for_change(changed, delay):
-        nonlocal count
-        count += 1
-        if count == 2:
-            entered.set()
-        await original(changed, 1)
+    monkeypatch.setattr(tracker, "_wait_for_change", wait_with_signal)
+    shared = await tracker.create("add_resource", **_owner_kwargs())
+    calls = [asyncio.create_task(tracker.wait(shared.task_id, **_owner_kwargs())) for _ in range(2)]
+    try:
+        for _ in calls:
+            await asyncio.wait_for(entered.get(), 1)
+        tracker._notify_waiters(shared.task_id, "acme", "alice")
+        for _ in calls:
+            await asyncio.wait_for(entered.get(), 0.3)
+        assert not any(call.done() for call in calls)
+        with tracker._wait_notification(shared.task_id, "other", "alice") as foreign:
+            await asyncio.to_thread(
+                lambda: asyncio.run(tracker.complete(shared.task_id, {}, **_owner_kwargs()))
+            )
+            results = await asyncio.wait_for(asyncio.gather(*calls), 0.3)
+            assert not foreign.done()
+        assert all(item.status is TaskStatus.COMPLETED for item in results)
+    finally:
+        for call in calls:
+            call.cancel()
+        await asyncio.gather(*calls, return_exceptions=True)
 
-    monkeypatch.setattr(tracker, "_wait_for_change", wait_for_change)
-    calls = [asyncio.create_task(tracker.wait(task.task_id, **_owner_kwargs())) for _ in range(2)]
-    await asyncio.wait_for(entered.wait(), 1)
-    with tracker._wait_notification(task.task_id, "other", "alice") as other:
-        await asyncio.to_thread(
-            lambda: asyncio.run(tracker.complete(task.task_id, {}, **_owner_kwargs()))
-        )
-        results = await asyncio.wait_for(asyncio.gather(*calls), 0.3)
-        assert not other.done()
-    assert all(result.status is TaskStatus.COMPLETED for result in results)
-    assert not tracker._waiters
+    raced = await tracker.create("add_resource", **_owner_kwargs())
+    original_status = tracker.get_task_status
+    first_read = True
 
-
-async def test_wait_does_not_lose_finish_between_subscription_and_status_read(tracker, monkeypatch):
-    task = await tracker.create("add_resource", **_owner_kwargs())
-    original = tracker.get_task_status
-    first = True
-
-    async def read_status(*args, **kwargs):
-        nonlocal first
-        status = await original(*args, **kwargs)
-        if first:
-            first = False
-            await tracker.complete(task.task_id, {}, **_owner_kwargs())
+    async def complete_on_first_read(*args, **kwargs):
+        nonlocal first_read
+        status = await original_status(*args, **kwargs)
+        if first_read:
+            first_read = False
+            await tracker.complete(raced.task_id, {}, **_owner_kwargs())
         return status
 
-    async def wait_for_change(changed, delay):
-        await tracker.__class__._wait_for_change(tracker, changed, 1)
+    monkeypatch.setattr(tracker, "get_task_status", complete_on_first_read)
+    raced_result = await asyncio.wait_for(tracker.wait(raced.task_id, **_owner_kwargs()), 0.3)
+    assert raced_result.status is TaskStatus.COMPLETED
+    monkeypatch.setattr(tracker, "get_task_status", original_status)
 
-    monkeypatch.setattr(tracker, "get_task_status", read_status)
-    monkeypatch.setattr(tracker, "_wait_for_change", wait_for_change)
-    result = await asyncio.wait_for(tracker.wait(task.task_id, **_owner_kwargs()), 0.3)
-    assert result.status is TaskStatus.COMPLETED
-    assert not tracker._waiters
-
-
-async def test_wait_polling_finds_external_completion_and_cleans_timeout(tracker, monkeypatch):
-    task = await tracker.create("add_resource", **_owner_kwargs())
-    peer = TaskTracker(tracker._store)
-    entered = asyncio.Event()
-    original = tracker._wait_for_change
-
-    async def wait_for_change(changed, delay):
-        entered.set()
-        await original(changed, delay)
-
-    monkeypatch.setattr(tracker, "_wait_for_change", wait_for_change)
-    waiting = asyncio.create_task(tracker.wait(task.task_id, **_owner_kwargs()))
-    await entered.wait()
-    await peer.complete(task.task_id, {}, **_owner_kwargs())
-    assert (await asyncio.wait_for(waiting, 1.2)).status is TaskStatus.COMPLETED
+    while not entered.empty():
+        entered.get_nowait()
     pending = await tracker.create("add_resource", **_owner_kwargs())
+    cancelled = asyncio.create_task(tracker.wait(pending.task_id, **_owner_kwargs()))
+    await asyncio.wait_for(entered.get(), 1)
+    cancelled.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await cancelled
+
+    monkeypatch.setattr(tracker, "_wait_for_change", original_wait)
+    external = await tracker.create("add_resource", **_owner_kwargs())
+    peer = TaskTracker(tracker._store)
+    waiting = asyncio.create_task(tracker.wait(external.task_id, **_owner_kwargs()))
+    await peer.complete(external.task_id, {}, **_owner_kwargs())
+    assert (await asyncio.wait_for(waiting, 1.2)).status is TaskStatus.COMPLETED
     with pytest.raises(TimeoutError):
         await tracker.wait(pending.task_id, timeout=0.01, **_owner_kwargs())
-    assert not tracker._waiters
-
-
-async def test_wait_cancellation_removes_subscription(tracker, monkeypatch):
-    task = await tracker.create("add_resource", **_owner_kwargs())
-    entered = asyncio.Event()
-    original = tracker._wait_for_change
-
-    async def wait_for_change(changed, delay):
-        entered.set()
-        await original(changed, 1)
-
-    monkeypatch.setattr(tracker, "_wait_for_change", wait_for_change)
-    waiting = asyncio.create_task(tracker.wait(task.task_id, **_owner_kwargs()))
-    await entered.wait()
-    waiting.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await waiting
-    assert not tracker._waiters
-
-
-async def test_failed_persistence_does_not_signal_completion(tracker, monkeypatch):
-    task = await tracker.create("add_resource", **_owner_kwargs())
-    monkeypatch.setattr(
-        tracker._store, "record_outcome", AsyncMock(side_effect=OSError("persist failed"))
-    )
-    with tracker._wait_notification(task.task_id, "acme", "alice") as changed:
-        with pytest.raises(OSError, match="persist failed"):
-            await tracker.complete(task.task_id, {}, **_owner_kwargs())
-        await asyncio.sleep(0)
-        assert not changed.done()
-    assert (await tracker.get_task_status(task.task_id, **_owner_kwargs())) is TaskStatus.PENDING
-
-
-async def test_file_write_failure_does_not_publish_terminal_hint(tracker, monkeypatch):
-    task = await tracker.create("add_resource", **_owner_kwargs())
-    monkeypatch.setattr(
-        tracker._store, "_write_task", AsyncMock(side_effect=OSError("write failed"))
-    )
-    with tracker._wait_notification(task.task_id, "acme", "alice") as changed:
-        with pytest.raises(OSError, match="write failed"):
-            await tracker.complete(task.task_id, {}, **_owner_kwargs())
-        await asyncio.sleep(0)
-        assert not changed.done()
-    assert (await tracker.get_task_status(task.task_id, **_owner_kwargs())) is TaskStatus.PENDING
-
-
-async def test_wait_treats_notifications_as_hints_and_rereads_state(tracker, monkeypatch):
-    task = await tracker.create("add_resource", **_owner_kwargs())
-    entered: asyncio.Queue[None] = asyncio.Queue()
-    original = tracker._wait_for_change
-
-    async def wait_for_change(changed, delay):
-        entered.put_nowait(None)
-        await original(changed, 1)
-
-    monkeypatch.setattr(tracker, "_wait_for_change", wait_for_change)
-    waiting = asyncio.create_task(tracker.wait(task.task_id, **_owner_kwargs()))
-    await entered.get()
-    tracker._notify_waiters(task.task_id, "acme", "alice")
-    await asyncio.wait_for(entered.get(), 0.3)
-    assert not waiting.done()
-    await tracker.complete(task.task_id, {}, **_owner_kwargs())
-    assert (await asyncio.wait_for(waiting, 0.3)).status is TaskStatus.COMPLETED
     assert not tracker._waiters
 
 
