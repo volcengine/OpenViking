@@ -120,8 +120,8 @@ export async function checkDws(registry, { cliBin, profile, configDir }) {
 }
 
 export class DwsSubscription {
-  constructor(registry, config, logger, onEvent, onFailure) {
-    Object.assign(this, { registry, config, logger, onEvent, onFailure });
+  constructor(registry, config, logger, onEvent, onFailure, onHealthy = () => {}) {
+    Object.assign(this, { registry, config, logger, onEvent, onFailure, onHealthy });
     this.children = new Map();
     this.ended = false;
   }
@@ -159,6 +159,7 @@ export class DwsSubscription {
     if (this.ended) return;
     if (healthy) {
       this.downSince = null;
+      if (ready.length === this.children.size) this.onHealthy();
       return;
     }
     this.downSince ??= Date.now();
@@ -232,8 +233,11 @@ export class DwsSubscription {
           if (entry.subscription?.id && child.exitCode === null) {
             try {
               const { cliBin, profile } = this.config;
-              await this.registry.run(cliBin, ['--profile', profile, 'event', 'stop', entry.subscription.id, '--yes'],
+              const stopping = this.registry.run(cliBin, ['--profile', profile, 'event', 'stop', entry.subscription.id, '--yes'],
                 { timeoutMs: STOP_COMMAND_TIMEOUT_MS, env: dwsEnv(this.config) });
+              // Registry timeout signals the subprocess; do not let a stuck
+              // stop command itself keep the subscription close pending.
+              await Promise.race([stopping, delay(STOP_COMMAND_TIMEOUT_MS)]);
             } catch (error) {
               this.logger.warn?.('dingtalk_dws_stop_command_failed', { error: safeError(error) });
             }

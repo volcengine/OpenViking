@@ -248,6 +248,13 @@ export class ConnectorProcess {
       this.onEvent?.(message);
       return;
     }
+    if (message.type === 'STATUS' && this.type === 'dingtalk' && message.connector === this.type
+      && this.started && !this.stopping && message.detail?.transport === 'dws'
+      && ['transport_degraded', 'transport_recovered'].includes(message.status)) {
+      this.onTransportStatus?.({ status: message.status, connector: this.id, transport: 'dws',
+        failures: Number.isSafeInteger(message.detail.failures) ? message.detail.failures : 0 });
+      return;
+    }
     if (message.type === 'STATUS' && message.status === 'failed' && !this.stopping) {
       if (typeof message.detail?.error === 'string') this.reportedError = message.detail.error.slice(-2_000);
       this.logger.error('connector_reported_failure', {
@@ -307,10 +314,11 @@ export class ConnectorProcess {
     };
   }
 
-  async startSubscription(onEvent, onUnexpectedExit) {
+  async startSubscription(onEvent, onUnexpectedExit, onTransportStatus) {
     if (!this.checked) throw new Error(`connector ${this.id} has not passed preflight`);
     this.onEvent = onEvent;
     this.onUnexpectedExit = onUnexpectedExit;
+    this.onTransportStatus = onTransportStatus;
     await this.request('start', {}, 10_000);
     this.started = true;
   }
@@ -458,7 +466,8 @@ export class ConnectorManager {
   }
 
   async subscribe(connector) {
-    await connector.startSubscription(this.onEvent, (exit) => this.exited(connector, exit));
+    await connector.startSubscription(this.onEvent, (exit) => this.exited(connector, exit),
+      (status) => this.onStatus?.(status));
     connector.runningSince = Date.now();
     if (connector.failures > 0) {
       connector.stableTimer = setTimeout(() => this.recovered(connector), this.stableAfterMs);

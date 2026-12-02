@@ -551,3 +551,40 @@ test('DWS pruning removes expired context from inactive groups and preserves pen
   assert.deepEqual(state.pendingGroup(inactive).map(({ envelope }) => JSON.parse(envelope).id),
     ['pending-work', 'recent-context']);
 });
+
+test('DWS mixed-mode failures surface one activity and recover after a healthy check', () => {
+  const client = new DingTalkClient({}, {}, {});
+  const statuses = [];
+  client.onTransportStatus = (status, detail) => statuses.push({ status, ...detail });
+  client.noteDwsFailure();
+  client.noteDwsFailure();
+  assert.equal(statuses.length, 0);
+  client.noteDwsFailure();
+  client.noteDwsFailure();
+  assert.deepEqual(statuses, [{ status: 'transport_degraded', transport: 'dws', failures: 3 }]);
+  client.noteDwsHealthy();
+  client.noteDwsHealthy();
+  assert.deepEqual(statuses[1], { status: 'transport_recovered', transport: 'dws', failures: 4 });
+  assert.equal(statuses.length, 2);
+  client.noteDwsFailure();
+  assert.equal(statuses.length, 2);
+});
+
+test('DWS shutdown attempts targeted event stop before terminating a consumer', async (t) => {
+  const registry = new ProcessRegistry(undefined, { detached: false });
+  const calls = [];
+  t.mock.method(registry, 'run', async (bin, args) => {
+    calls.push({ bin, args });
+    return { code: 0, stdout: '{}' };
+  });
+  const dws = new DwsSubscription(registry, config, {}, () => {}, () => {});
+  const child = registry.register(spawn(process.execPath, ['-e',
+    'process.stdin.resume(); console.log("ready")',
+  ], { detached: registry.detached, stdio: ['pipe', 'pipe', 'pipe'] }));
+  t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill(); });
+  await once(child.stdout, 'data');
+  dws.children.set(child, { subscription: { id: 'known-subscription' } });
+  await dws.stop();
+  assert.deepEqual(calls, [{ bin: config.cliBin,
+    args: ['--profile', config.profile, 'event', 'stop', 'known-subscription', '--yes'] }]);
+});

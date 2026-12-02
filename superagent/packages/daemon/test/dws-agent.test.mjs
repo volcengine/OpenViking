@@ -10,6 +10,8 @@ import { parsePolicy } from '../src/dingtalk/policy.mjs';
 import { sanitizeAgentChildEnv } from '../src/process-utils.mjs';
 import { agentToolEnv } from '../src/actions/api.mjs';
 import { ActionService } from '../src/actions/service.mjs';
+import { ConnectorProcess } from '../src/connectors/process.mjs';
+import { statusMessage } from '../src/connectors/protocol.mjs';
 import { TOOLS } from '../src/actions/tools.mjs';
 import { installDwsCliBinary } from '../../../scripts/release/dws.mjs';
 
@@ -103,4 +105,24 @@ test('DWS guidance is limited to instances with DingTalk', () => {
     assert.doesNotMatch(assemble(config), /- dws:/);
     assert.match(assemble({ ...config, connectors: ['lark', 'dingtalk'] }), /schema --cli-path/);
   }
+});
+
+test('DingTalk media timeout has a response margin without changing other actions', async () => {
+  const calls = [];
+  const connector = { available: true, type: 'dingtalk', config: { sendTimeoutMs: 30_000 },
+    request: (...args) => { calls.push(args); } };
+  ConnectorProcess.prototype.invoke.call(connector, 'message.media', {});
+  ConnectorProcess.prototype.invoke.call(connector, 'message.send', {});
+  assert.equal(calls[0][2], 122_000);
+  assert.equal(calls[1][2], 30_000);
+});
+
+test('DingTalk transport degradation is forwarded without marking the Connector failed', () => {
+  const calls = [];
+  const connector = { type: 'dingtalk', id: 'dingtalk', started: true, stopping: false,
+    onTransportStatus: (status) => calls.push(status) };
+  ConnectorProcess.prototype.handleLine.call(connector, JSON.stringify(statusMessage('dingtalk',
+    'transport_degraded', { transport: 'dws', failures: 3 })));
+  assert.deepEqual(calls, [{ status: 'transport_degraded', connector: 'dingtalk', transport: 'dws', failures: 3 }]);
+  assert.equal(connector.started, true);
 });

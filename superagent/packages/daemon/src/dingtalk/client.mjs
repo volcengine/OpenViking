@@ -21,6 +21,7 @@ import { dwsChatPage, dwsHistoryPage, dwsMemberPage, dwsQueryGroup } from './que
 const DOWN_LIMIT_MS = 60_000;
 const WATCH_MS = 5_000;
 const DWS_RETRY_MS = 60_000;
+const DWS_NOTICE_AFTER_FAILURES = 3;
 
 // The SDK reports through console, and stdout carries the Connector protocol.
 function quietConsole(logger) {
@@ -54,6 +55,8 @@ export class DingTalkClient {
     this.dwsInbound = new Map();
     this.dwsContentSeen = new Set();
     this.allGroupsWarned = false;
+    this.dwsFailures = 0;
+    this.dwsDegraded = false;
   }
 
   #loadPolicy() {
@@ -157,11 +160,14 @@ export class DingTalkClient {
       { group, message, tempDir: this.config.tempDir, timeoutMs: Math.max(DWS_MEDIA_TIMEOUT_MS, this.config.sendTimeoutMs ?? 30_000) });
   }
 
-  startSubscription(onLine, onUnexpectedExit) {
+  startSubscription(onLine, onUnexpectedExit, onTransportStatus = () => {}) {
     this.stopping = null;
     this.state = new DingTalkState(this.config.dataDir, this.policy.dws?.profile);
     this.onLine = onLine;
     this.onUnexpectedExit = onUnexpectedExit;
+    this.onTransportStatus = onTransportStatus;
+    this.dwsFailures = 0;
+    this.dwsDegraded = false;
     this.streamDown = !this.policy.stream;
     const pendingGroups = new Set(this.state.pendingKinds().map(({ group_id: group }) => group));
     for (const group of pendingGroups) this.state.reconcileGroup(group, this.policy.route(group));
@@ -199,13 +205,32 @@ export class DingTalkClient {
         if (this.dws !== dws) return;
         this.dws = null;
         if (!teardownFailed && (this.stream?.connected || !this.streamDown)) {
+          this.noteDwsFailure();
           this.dwsRetry = setTimeout(() => this.startDws(), DWS_RETRY_MS);
+          this.dwsRetry.unref?.();
         } else {
           this.fail(exit);
         }
+      }, () => {
+        if (this.dws === dws) this.noteDwsHealthy();
       });
     this.dws = dws;
     dws.start(this.policy.dwsGroups);
+  }
+
+  noteDwsFailure() {
+    this.dwsFailures += 1;
+    if (this.dwsDegraded || this.dwsFailures < DWS_NOTICE_AFTER_FAILURES) return;
+    this.dwsDegraded = true;
+    this.onTransportStatus?.('transport_degraded', { transport: 'dws', failures: this.dwsFailures });
+  }
+
+  noteDwsHealthy() {
+    const failures = this.dwsFailures;
+    this.dwsFailures = 0;
+    if (!this.dwsDegraded) return;
+    this.dwsDegraded = false;
+    this.onTransportStatus?.('transport_recovered', { transport: 'dws', failures });
   }
 
   startStream() {

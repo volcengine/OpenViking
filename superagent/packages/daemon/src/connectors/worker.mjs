@@ -132,6 +132,8 @@ async function handleRequest(message) {
           error: String(exit.stderr ?? '').slice(-2_000),
         }));
         setImmediate(() => process.exit(1));
+      }, (status, detail) => {
+        if (connectorId === 'dingtalk' && started && !stopping) write(statusMessage(connectorId, status, detail));
       });
       notes?.start();
       result = { started: true };
