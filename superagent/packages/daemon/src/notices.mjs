@@ -85,10 +85,49 @@ export class FailurePolicy {
     this.failureNoticeMutes.clear();
   }
 
+  // A transport can report a late failure after the turn already made every
+  // decision it owed. The decisions ledger is terminal by definition, and a
+  // decision on a newer input covers earlier inputs in the same scope. Treat
+  // any recorded outcome as terminal so new delivery kinds do not need to be
+  // hard-coded here.
+  terminalDecisions(inboundSeqs) {
+    const seqs = [...new Set((Array.isArray(inboundSeqs) ? inboundSeqs : [])
+      .filter((seq) => seq !== null && seq !== undefined))];
+    if (seqs.length === 0 || typeof this.store.coveringDecision !== 'function') return null;
+    const decisions = [];
+    try {
+      for (const seq of seqs) {
+        const row = this.store.inboundBySeq(seq);
+        if (!row?.scopeKey) return null;
+        const outcome = this.store.coveringDecision(row.scopeKey, row.seq);
+        if (!outcome) return null;
+        decisions.push({ seq: row.seq, outcome, row });
+      }
+    } catch {
+      return null;
+    }
+    return decisions;
+  }
+
   // A failed turn first gets one shot at the configured fallback;
   // when that is not applicable (or the switch itself fails) the normal failure
   // notice goes out instead.
   async onTurnFailed(info) {
+    const decisions = this.terminalDecisions(info.inboundSeqs);
+    if (decisions) {
+      const latest = decisions.reduce((left, right) => left.seq > right.seq ? left : right);
+      this.recordActivity('agent.failure_after_decision', {
+        summary: safeError(info.error),
+        status: 'IGNORED',
+        conversationKey: latest.row.conversationKey,
+        inboundSeq: latest.seq,
+        metadata: {
+          inboundSeqs: decisions.map((decision) => decision.seq),
+          outcomes: decisions.map((decision) => decision.outcome),
+        },
+      });
+      return false;
+    }
     try {
       if (await this.tryModelFallback(info)) return true;
     } catch (error) {
