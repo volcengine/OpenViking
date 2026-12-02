@@ -24,6 +24,11 @@ from openviking.parse.base import (
     ResourceNode,
     create_parse_result,
 )
+from openviking.parse.output import (
+    ARTIFACT_MANIFEST_NAME,
+    LocalParseOutputStore,
+    read_artifact_manifest,
+)
 from openviking.parse.parsers.base_parser import BaseParser
 from openviking.parse.parsers.directory import DirectoryParser
 
@@ -57,7 +62,7 @@ class FakeVikingFS:
             content = content.encode("utf-8")
         self.files[uri] = content
 
-    async def write_file_bytes(self, uri: str, content: bytes) -> None:
+    async def write_file_bytes(self, uri: str, content: bytes, **kw) -> None:
         self.files[uri] = content
 
     # ---- read / list operations ------------------------------------------
@@ -109,7 +114,7 @@ class FakeVikingFS:
 
     # ---- temp URI --------------------------------------------------------
 
-    def create_temp_uri(self) -> str:
+    def create_temp_uri(self, ctx: Any = None) -> str:
         self._temp_counter += 1
         return f"viking://temp/dir_{self._temp_counter}"
 
@@ -201,14 +206,6 @@ def tmp_media_files(tmp_path: Path) -> Path:
 class TestDirectoryParserBasic:
     """Basic DirectoryParser properties."""
 
-    def test_supported_extensions_empty(self):
-        p = DirectoryParser()
-        assert p.supported_extensions == []
-
-    def test_can_parse_directory(self, tmp_path: Path):
-        p = DirectoryParser()
-        assert p.can_parse(tmp_path) is True
-
     @pytest.mark.asyncio
     async def test_git_repository_preserves_directory_filters(
         self, tmp_path: Path, fake_fs: FakeVikingFS
@@ -217,12 +214,8 @@ class TestDirectoryParserBasic:
         (tmp_path / "notes").mkdir()
         (tmp_path / "08_Attachments").mkdir()
         (tmp_path / "notes" / "article.md").write_text("keep", encoding="utf-8")
-        (tmp_path / "notes" / "private.excalidraw.md").write_text(
-            "exclude", encoding="utf-8"
-        )
-        (tmp_path / "08_Attachments" / "diagram.md").write_text(
-            "ignore", encoding="utf-8"
-        )
+        (tmp_path / "notes" / "private.excalidraw.md").write_text("exclude", encoding="utf-8")
+        (tmp_path / "08_Attachments" / "diagram.md").write_text("ignore", encoding="utf-8")
         (tmp_path / "main.py").write_text("exclude by include", encoding="utf-8")
 
         with (
@@ -236,21 +229,11 @@ class TestDirectoryParserBasic:
                 exclude="*.excalidraw.md",
             )
 
-        uploaded_paths = {uri.split("/repository/", 1)[-1] for uri in fake_fs.files}
+        uploaded_paths = {
+            uri.split("/repository/", 1)[-1] for uri in fake_fs.files if "/repository/" in uri
+        }
         assert result.parser_name == "CodeRepositoryParser"
         assert uploaded_paths == {"notes/article.md"}
-
-    def test_can_parse_file(self, tmp_path: Path):
-        f = tmp_path / "test.md"
-        f.write_text("hello")
-        p = DirectoryParser()
-        assert p.can_parse(f) is False
-
-    @pytest.mark.asyncio
-    async def test_parse_content_not_implemented(self):
-        p = DirectoryParser()
-        with pytest.raises(NotImplementedError):
-            await p.parse_content("some content")
 
     @pytest.mark.asyncio
     async def test_not_a_directory_raises(self, tmp_path: Path, parser):
@@ -281,6 +264,7 @@ class TestEmptyDirectory:
                         "type": "file",
                         "token": "file-token",
                         "reason": "HTTP 403",
+                        "error_code": "PERMISSION_DENIED",
                     }
                 ]
             },
@@ -299,6 +283,7 @@ class TestEmptyDirectory:
                 "type": "file",
                 "token": "file-token",
                 "reason": "HTTP 403",
+                "error_code": "PERMISSION_DENIED",
             }
         ]
         assert any("Skipped Feishu Drive item blocked.pdf: HTTP 403" in w for w in result.warnings)
@@ -330,6 +315,8 @@ class TestDirectWriteFiles:
 
         dir_name = tmp_code.name
         for uri in fake_fs.files:
+            if uri.endswith(ARTIFACT_MANIFEST_NAME):
+                continue
             assert f"/{dir_name}/" in uri
 
     @pytest.mark.asyncio
@@ -344,6 +331,29 @@ class TestDirectWriteFiles:
         else:
             pytest.fail("hello.py not found in uploaded files")
 
+    @pytest.mark.asyncio
+    async def test_local_store_merges_parsed_and_direct_files(self, tmp_path: Path) -> None:
+        source = tmp_path / "source folder"
+        source.mkdir()
+        (source / "guide.md").write_text("# Guide\n\nbody", encoding="utf-8")
+        nested = source / "team notes"
+        nested.mkdir()
+        (nested / "main file.py").write_text("print('ok')", encoding="utf-8")
+        store = LocalParseOutputStore(str(tmp_path / "artifacts"))
+
+        result = await DirectoryParser().parse(source, parse_output_store=store)
+
+        assert result.artifact_ref is not None
+        assert result.artifact_ref.backend == "local"
+        assert result.artifact_ref.resource_rel == "source_folder"
+        root = Path(result.artifact_ref.root) / "source_folder"
+        assert (root / "team_notes" / "main_file.py").read_text() == "print('ok')"
+        assert (root / "guide" / "guide.md").read_text() == "# Guide\n\nbody"
+        assert set(await read_artifact_manifest(store, result.artifact_ref)) == {
+            "source_folder/team_notes/main_file.py",
+            "source_folder/guide/guide.md",
+        }
+
 
 # ---------------------------------------------------------------------------
 # Tests: nested directory structure
@@ -355,25 +365,14 @@ class TestNestedDirectory:
 
     @pytest.mark.asyncio
     async def test_structure_preserved(self, tmp_nested_code: Path, parser, fake_fs) -> None:
-        await parser.parse(str(tmp_nested_code))
+        result = await parser.parse(str(tmp_nested_code))
 
-        dir_name = tmp_nested_code.name
-        rel_paths = set()
-        for uri in fake_fs.files:
-            idx = uri.find(f"/{dir_name}/")
-            if idx >= 0:
-                rel = uri[idx + len(f"/{dir_name}/") :]
-                rel_paths.add(rel)
-
-        assert "top.py" in rel_paths
-        assert "a/x.py" in rel_paths
-        assert "a/b/c.py" in rel_paths
-        assert "a/b/d.py" in rel_paths
-
-    @pytest.mark.asyncio
-    async def test_file_count(self, tmp_nested_code: Path, parser, fake_fs) -> None:
-        await parser.parse(str(tmp_nested_code))
-        assert len(fake_fs.files) == 4
+        root = f"{result.temp_dir_path}/{tmp_nested_code.name}/"
+        assert {
+            uri.removeprefix(root)
+            for uri in fake_fs.files
+            if not uri.endswith(ARTIFACT_MANIFEST_NAME)
+        } == {"top.py", "a/x.py", "a/b/c.py", "a/b/d.py"}
 
 
 # ---------------------------------------------------------------------------
@@ -428,9 +427,7 @@ class TestParserDelegation:
     ) -> None:
         nested = tmp_path / "scripts"
         nested.mkdir()
-        content = "\n\n".join(
-            f"paragraph {index} " + "x" * 1000 for index in range(20)
-        )
+        content = "\n\n".join(f"paragraph {index} " + "x" * 1000 for index in range(20))
         (nested / "screenplay.md").write_text(content, encoding="utf-8")
 
         result = await parser.parse(str(tmp_path), split_content=False)
@@ -441,9 +438,7 @@ class TestParserDelegation:
             for uri, value in fake_fs.files.items()
             if uri.startswith(root) and uri.endswith(".md")
         }
-        assert body_files == {
-            f"{root}/scripts/screenplay.md": content.encode("utf-8")
-        }
+        assert body_files == {f"{root}/scripts/screenplay.md": content.encode("utf-8")}
 
     @pytest.mark.asyncio
     async def test_txt_file_goes_through_parser(self, tmp_path: Path, parser, fake_fs) -> None:
@@ -914,22 +909,3 @@ class TestPreserveStructure:
         assert "x.py" in rel_paths
         assert "c.py" in rel_paths
         assert "d.py" in rel_paths
-
-    @pytest.mark.asyncio
-    async def test_preserve_structure_default_is_true(
-        self, tmp_nested_code: Path, parser, fake_fs
-    ) -> None:
-        """Default behavior (no explicit param) preserves structure."""
-        await parser.parse(str(tmp_nested_code))
-
-        dir_name = tmp_nested_code.name
-        rel_paths = set()
-        for uri in fake_fs.files:
-            idx = uri.find(f"/{dir_name}/")
-            if idx >= 0:
-                rel = uri[idx + len(f"/{dir_name}/") :]
-                rel_paths.add(rel)
-
-        # Structure should be preserved by default
-        assert "a/b/c.py" in rel_paths
-        assert "a/x.py" in rel_paths

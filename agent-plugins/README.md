@@ -1,6 +1,6 @@
 # OpenViking Agent Plugins (Agent Plugins 1.0)
 
-Portable [Agent Plugins 1.0](https://agent-plugins.org/specification) package for [OpenViking](https://github.com/volcengine/OpenViking): long-term semantic memory and context for coding agents.
+Portable [Agent Plugins 1.0](https://agent-plugins.org/specification) package for [OpenViking](https://github.com/volcengine/OpenViking): persistent context for coding agents.
 
 Agent Plugins 1.0 is a vendor-neutral packaging format for extending AI coding agents, backed by Amazon, Cursor, Microsoft, OpenAI, and Vercel among others. A plugin is a plain directory with a `plugin.json` manifest, auto-discovered Agent Skills under `skills/`, and optional MCP server declarations in `mcp.json` — one package that any conforming client (Cursor, VS Code, Amazon- and OpenAI-side clients, ...) can load the same way. This directory is that package for OpenViking.
 
@@ -10,16 +10,24 @@ Agent Plugins 1.0 is a vendor-neutral packaging format for extending AI coding a
 plugin.json                          # Agent Plugins 1.0 manifest
 mcp.json                             # stdio MCP server: "openviking"
 servers/mcp-proxy.mjs                # stdio -> streamable-HTTP proxy to the OV server's /mcp
-servers/shared/                      # generated from examples/memory-plugin-shared/lib (do not edit)
+servers/shared/                      # generated from examples/agent-hook-plugin/lib (do not edit)
 skills/openviking-memory/SKILL.md    # teaches the model the recall + persist loop
 skills/ov-memory-troubleshoot/       # read-only extraction troubleshooting
 skills/ov-experience-memory/         # retrieve and apply prior task Experience
+skills/openviking-skills/            # find, use, create, and share OpenViking skills
+skills/openviking-rule-search/       # check applicable constraints before a planned action
+skills/ov-kanban/                    # kanban board: pick, execute, hand off tasks stored as OV markdown files
+skills/ov-resources/                 # search and read documents stored under viking://resources/
 plugin.test.mjs                      # node --test conformance checks
 ```
 
 Use `ov-memory-troubleshoot` to trace backward from a memory file to its archive diff and, when needed, session messages. Diagnosis is read-only.
 
 `ov-experience-memory` has the model search `viking://~/memories/experiences` with `find` or `search` before executable work and `read` the one to three Experience files that apply. In this package it is retrieval-only: without hooks nothing commits the conversation as a session, so its reads are not linked back to the Experience they used and produce no new trajectories. The Experience it retrieves comes from harnesses that do capture sessions, such as Claude Code and Codex.
+
+`openviking-skills` covers the skills stored in OpenViking itself: how to find one with `find(context_type="skill")`, read and follow its `SKILL.md`, create or replace one with the `add_skill` MCP tool, install one from Git or a local folder, share one with the account, and move local skill folders into OpenViking when you ask. This package has no session-start hook, so there is no `<available-skills>` catalog here and the skill has the model search for a skill instead.
+
+Use `ov-kanban` to run long or multi-agent work through a kanban board in OpenViking. A board holds many tasks; each task is one markdown file (`viking://agent/kanban/<board>/<id>.md`, falling back to `viking://resources/kanban` on servers that reject writes under `viking://agent`) whose header and body are the handoff, so any agent with the `ov` CLI can claim, continue, and write it back. Process detail is folded into `archive/<id>.md` instead of being summarized away, and agents read in layers: board view, task, archive. `references/loop.sh` drives unattended ticks; see the skill's [README](skills/ov-kanban/README.md) for the idea, design choices, and roadmap.
 
 Zero npm dependencies; the proxy and tests run on the Node.js standard library (Node 18+ for global `fetch`).
 
@@ -28,8 +36,8 @@ Zero npm dependencies; the proxy and tests run on the Node.js standard library (
 1. Have an OpenViking server reachable (see the [quickstart](../docs/en/getting-started/02-quickstart.md)); default local endpoint is `http://127.0.0.1:1933`.
 2. Point your Agent-Plugins-conforming client at this directory (each client has its own install command or plugin directory; consult its docs). The client will:
    - register the `openviking` MCP server from `mcp.json` — it runs `node <plugin>/servers/mcp-proxy.mjs` over stdio;
-   - discover the `openviking-memory`, `ov-memory-troubleshoot`, and `ov-experience-memory` skills from `skills/`.
-3. Configure credentials (next section) and start a session. The model gains `find` / `search` / `read` / `remember` / `write` and the other OpenViking MCP tools. Use `search` with `mode="context"` for server-assembled context.
+   - discover the `openviking-memory`, `ov-memory-troubleshoot`, `ov-experience-memory`, `openviking-skills`, `openviking-rule-search`, `ov-kanban`, and `ov-resources` skills from `skills/`.
+3. Configure credentials (next section) and start a session. The model gains `find` / `search` / `read` / `remember` / `write` / `add_skill` and the other OpenViking MCP tools. Use `search` with `mode="context"` for server-assembled context.
 
 ## Why a stdio proxy instead of a `streamable-http` entry
 
@@ -50,16 +58,14 @@ Config file changes are picked up by the running proxy without a restart. Debugg
 
 This package is the portable recall + write surface: skills plus MCP tools, driven by the model. Agent Plugins 1.0 deliberately excludes hooks, commands, and agents, so **automatic conversation capture and automatic pre-prompt recall are out of scope here** — the `skills/openviking-memory` skill instead teaches the model to recall at task start and persist durable facts via `remember`/`write` itself.
 
-**If your harness has a hook system, prefer the dedicated plugin** — hook-driven recall and capture cost no tool calls and don't depend on the model choosing to remember. One installer covers Claude Code, Codex, Cursor, TRAE / TRAE CN, ZCode, OpenCode, and pi; it prompts for language, harnesses, download source, and credentials, and is idempotent:
+**If your harness has a hook system, prefer the dedicated plugin** — hook-driven recall and capture cost no tool calls and don't depend on the model choosing to remember. One installer covers Claude Code, Codex, Cursor, TRAE / TRAE CN, ZCode, OpenCode, and pi; it prompts for harnesses and credentials, and is idempotent:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/volcengine/OpenViking/main/examples/memory-plugin-shared/install.sh)
-# GitHub hard to reach? Same installer from the Volcengine TOS mirror:
-bash <(curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/memory-plugin-shared/install.sh)
+curl -fsSL https://openviking.ai/install | bash
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
-- [claude-code-memory-plugin](../examples/claude-code-memory-plugin/) (Claude Code)
-- [codex-memory-plugin](../examples/codex-memory-plugin/) (Codex)
+- [agent-hook-plugin](../examples/agent-hook-plugin/) (Claude Code, Codex and the other hook hosts)
 - [opencode-plugin](../examples/opencode-plugin/) (OpenCode)
 - [agent-hook-plugin](../examples/agent-hook-plugin/) (Cursor, TRAE, TRAE CN, ZCode), ...
 
@@ -73,7 +79,7 @@ Per the spec, client-specific integrations may later be embedded in this package
 node --test agent-plugins/plugin.test.mjs
 ```
 
-`servers/shared/*.mjs` are generated, verbatim copies from `examples/memory-plugin-shared/lib` — do not edit them here. This directory is a target of the shared-lib sync script, so refresh them with:
+`servers/shared/*.mjs` are generated, verbatim copies from `examples/agent-hook-plugin/lib` — do not edit them here. This directory is a target of the shared-lib sync script, so refresh them with:
 
 ```bash
 node examples/memory-plugin-shared/sync.mjs

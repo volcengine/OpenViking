@@ -1,5 +1,3 @@
-from types import SimpleNamespace
-
 import pytest
 
 from openviking_cli.exceptions import InvalidArgumentError
@@ -86,14 +84,21 @@ def test_operation_telemetry_summary_includes_resource_breakdown():
     from openviking.telemetry.operation import OperationTelemetry
 
     telemetry = OperationTelemetry(operation="resources.add_resource", enabled=True)
-    telemetry.set("resource.request.duration_ms", 152.3)
-    telemetry.set("resource.process.duration_ms", 101.7)
-    telemetry.set("resource.parse.duration_ms", 38.1)
-    telemetry.set("resource.parse.warnings_count", 1)
-    telemetry.set("resource.finalize.duration_ms", 22.4)
-    telemetry.set("resource.summarize.duration_ms", 31.8)
-    telemetry.set("resource.wait.duration_ms", 46.9)
-    telemetry.set("resource.watch.duration_ms", 0.8)
+    telemetry.set("resource.total.duration_ms", 152.3)
+    telemetry.set("resource.source_execute.duration_ms", 101.7)
+    telemetry.set("resource.source_prepare.duration_ms", 9.1)
+    telemetry.set("resource.parse_artifact.duration_ms", 38.1)
+    telemetry.set("resource.target_resolve.duration_ms", 22.4)
+    telemetry.set("resource.update_plan.duration_ms", 31.8)
+    telemetry.set("resource.update_plan.artifact_inventory.duration_ms", 4.0)
+    telemetry.set("resource.update_plan.rnfv_snapshot.duration_ms", 11.0)
+    telemetry.set("resource.update_plan.diff_and_compile.duration_ms", 16.8)
+    telemetry.set("resource.content_commit.duration_ms", 12.4)
+    telemetry.set("resource.derived_enqueue.duration_ms", 4.6)
+    telemetry.set("queue.semantic.queue_wait.duration_ms", 46.9)
+    telemetry.set("queue.semantic.execute.duration_ms", 70.0)
+    telemetry.set("queue.embedding.queue_wait.duration_ms", 0.8)
+    telemetry.set("queue.embedding.execute.duration_ms", 10.0)
     telemetry.set("resource.flags.wait", True)
     telemetry.set("resource.flags.build_index", True)
     telemetry.set("resource.flags.summarize", False)
@@ -102,15 +107,27 @@ def test_operation_telemetry_summary_includes_resource_breakdown():
     summary = telemetry.finish().summary
 
     assert summary["resource"] == {
-        "request": {"duration_ms": 152.3},
-        "process": {
-            "duration_ms": 101.7,
-            "parse": {"duration_ms": 38.1, "warnings_count": 1},
-            "finalize": {"duration_ms": 22.4},
-            "summarize": {"duration_ms": 31.8},
+        "total": {"duration_ms": 152.3},
+        "source_execute": {"duration_ms": 101.7},
+        "source_prepare": {"duration_ms": 9.1},
+        "parse_artifact": {"duration_ms": 38.1},
+        "target_resolve": {"duration_ms": 22.4},
+        "update_plan": {
+            "duration_ms": 31.8,
+            "artifact_inventory": {"duration_ms": 4.0},
+            "rnfv_snapshot": {"duration_ms": 11.0},
+            "diff_and_compile": {"duration_ms": 16.8},
         },
-        "wait": {"duration_ms": 46.9},
-        "watch": {"duration_ms": 0.8},
+        "content_commit": {"duration_ms": 12.4},
+        "derived_enqueue": {"duration_ms": 4.6},
+        "semantic": {
+            "queue_wait": {"duration_ms": 46.9},
+            "execute": {"duration_ms": 70.0},
+        },
+        "embedding": {
+            "queue_wait": {"duration_ms": 0.8},
+            "execute": {"duration_ms": 10.0},
+        },
         "flags": {
             "wait": True,
             "build_index": True,
@@ -153,9 +170,7 @@ def test_operation_telemetry_summary_omits_zero_valued_fields():
     telemetry.set("semantic_nodes.done", 8)
     telemetry.set("semantic_nodes.pending", 1)
     telemetry.set("semantic_nodes.running", 0)
-    telemetry.set("resource.process.duration_ms", 12.3)
-    telemetry.set("resource.parse.duration_ms", 0.0)
-    telemetry.set("resource.parse.warnings_count", 0)
+    telemetry.set("resource.source_execute.duration_ms", 12.3)
     telemetry.set("resource.flags.wait", False)
     telemetry.set("resource.flags.build_index", True)
 
@@ -166,7 +181,7 @@ def test_operation_telemetry_summary_omits_zero_valued_fields():
     assert summary["queue"]["embedding"] == {"processed": 4}
     assert "running" not in summary["semantic_nodes"]
     assert summary["resource"] == {
-        "process": {"duration_ms": 12.3},
+        "source_execute": {"duration_ms": 12.3},
         "flags": {"wait": False, "build_index": True, "summarize": False, "watch_enabled": False},
     }
 
@@ -190,58 +205,19 @@ async def test_run_with_telemetry_returns_usage_and_payload():
 
 
 @pytest.mark.asyncio
-async def test_run_with_telemetry_raises_invalid_argument_for_bad_request():
+@pytest.mark.parametrize("option", ["invalid", "events"])
+async def test_run_with_telemetry_raises_invalid_argument_for_bad_request(option):
     from openviking.telemetry.execution import run_with_telemetry
 
-    async def _run():
-        return {"status": "ok"}
+    async def run():
+        pytest.fail("Invalid selection must not execute the requested operation")
 
-    with pytest.raises(InvalidArgumentError, match="Unsupported telemetry options: invalid"):
+    with pytest.raises(InvalidArgumentError, match=f"Unsupported telemetry options: {option}"):
         await run_with_telemetry(
             operation="search.find",
-            telemetry={"invalid": True},
-            fn=_run,
+            telemetry={"summary": True, option: False},
+            fn=run,
         )
-
-
-@pytest.mark.asyncio
-async def test_run_with_telemetry_rejects_events_selection():
-    from openviking.telemetry.execution import run_with_telemetry
-
-    async def _run():
-        return {"status": "ok"}
-
-    with pytest.raises(InvalidArgumentError, match="Unsupported telemetry options: events"):
-        await run_with_telemetry(
-            operation="search.find",
-            telemetry={"summary": True, "events": False},
-            fn=_run,
-        )
-
-
-def test_attach_telemetry_payload_adds_telemetry_to_dict_result():
-    from openviking.telemetry.execution import attach_telemetry_payload
-
-    result = attach_telemetry_payload(
-        {"root_uri": "viking://resources/demo"},
-        {"id": "tm_123", "summary": {"operation": "resources.add_resource"}},
-    )
-
-    assert result["telemetry"]["summary"]["operation"] == "resources.add_resource"
-
-
-def test_attach_telemetry_payload_does_not_mutate_object_result():
-    from openviking.telemetry.execution import attach_telemetry_payload
-
-    result = SimpleNamespace(total=1)
-
-    attached = attach_telemetry_payload(
-        result,
-        {"id": "tm_123", "summary": {"operation": "search.find"}},
-    )
-
-    assert attached is result
-    assert not hasattr(result, "telemetry")
 
 
 def test_find_result_ignores_usage_and_telemetry_payload_fields():

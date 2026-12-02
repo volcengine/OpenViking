@@ -89,7 +89,13 @@ class ConversationReplayClient:
         except NotFoundError:
             return {}
 
-    async def pending_tokens(self, ov_session_id: str) -> int:
+    async def pending_tokens(self, ov_session_id: str, *, require_observed: bool = False) -> int:
+        if require_observed:
+            info = await self._client.get_session(ov_session_id)
+            count = info.get("pending_tokens")
+            if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+                raise ValueError("Session response lacks a valid pending_tokens count")
+            return count
         info = await self._session_info(ov_session_id)
         return int(info.get("pending_tokens", 0) or 0)
 
@@ -123,17 +129,17 @@ class SessionReplayer:
             [_sanitize_id(self.prefix), _sanitize_id(harness), _sanitize_id(native_session_id)]
         )
 
-    async def reconcile(self, harness: str, ref: SessionRef) -> None:
-        """Resolve a pending batch intent left by a crash before the next read happens."""
+    async def reconcile(self, harness: str, ref: SessionRef) -> bool:
+        """Resolve a pending batch; return False if replay must wait for a count read."""
         rec = self.store.get(harness, ref.native_session_id)
         if not rec or not rec.pending_count or rec.pending_cursor is None:
-            return
+            return True
         sid = self.ov_session_id(harness, ref.native_session_id)
         try:
             count = await self.client.message_count(sid)
         except Exception:  # noqa: BLE001 - leave the intent; retry next time
             logger.warning("[ingest:%s] reconcile read failed for %s", harness, sid)
-            return
+            return False
         if count >= rec.pending_baseline + rec.pending_count:
             # The batch landed before the crash: confirm it without re-appending.
             self.store.confirm_append(
@@ -143,6 +149,7 @@ class SessionReplayer:
         else:
             # It did not land: drop the intent and re-read from the confirmed cursor.
             self.store.clear_pending(harness, ref.native_session_id)
+        return True
 
     async def append_batch(
         self,
@@ -196,8 +203,8 @@ class SessionReplayer:
         rec = self.store.get(harness, ref.native_session_id)
         if not (rec and rec.needs_commit):
             return False
-        pending = await self.client.pending_tokens(sid)
-        if pending <= 0:
+        pending = await self.client.pending_tokens(sid, require_observed=True)
+        if pending == 0:
             # Nothing live to archive (already committed elsewhere); clear the stale flag.
             self.store.mark_committed(harness, ref.native_session_id)
             return False
@@ -212,10 +219,9 @@ class SessionReplayer:
         A commit can be consumed server-side and still surface as an error (dropped
         response, timeout). Re-raising unconditionally would leave ``needs_commit``
         set and re-commit the same session on the next pass. On failure we therefore
-        re-read ``pending_tokens``: it is exactly 0 once a commit has landed, for
-        every ``keep_recent_count`` and in turn-budget retention mode too, because
-        it counts only messages outside the keep window. So ``pending_after == 0``
-        means the commit was consumed and the error was cosmetic.
+        re-read ``pending_tokens``. An explicit zero indicates no outstanding
+        archive work under the reported retention policy. It does not identify
+        which request archived the messages or confirm background extraction.
 
         Errors are never invented or swallowed: if the probe itself fails we raise
         the original ``commit_error`` rather than the probe's, and a still-pending
@@ -227,7 +233,7 @@ class SessionReplayer:
             await self.client.commit(sid, keep_recent_count=keep_recent_count)
         except Exception as commit_error:  # noqa: BLE001 - commit may have succeeded remotely
             try:
-                pending_after = await self.client.pending_tokens(sid)
+                pending_after = await self.client.pending_tokens(sid, require_observed=True)
             except Exception:  # noqa: BLE001 - preserve the original commit failure
                 raise commit_error
             if pending_after > 0:

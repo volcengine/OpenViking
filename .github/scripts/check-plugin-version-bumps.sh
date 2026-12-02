@@ -21,19 +21,19 @@ cd "$ROOT"
 
 # <plugin directory>:<manifest holding the version>
 PLUGINS=(
-  "examples/claude-code-memory-plugin:examples/claude-code-memory-plugin/.claude-plugin/plugin.json"
-  "examples/codex-memory-plugin:examples/codex-memory-plugin/.codex-plugin/plugin.json"
+  "examples/agent-hook-plugin:examples/agent-hook-plugin/.claude-plugin/plugin.json"
+  "examples/agent-hook-plugin:examples/agent-hook-plugin/.codex-plugin/plugin.json"
   "examples/agent-hook-plugin:examples/agent-hook-plugin/plugin.json"
   "examples/opencode-plugin:examples/opencode-plugin/package.json"
   "examples/dsh-memory-plugin:examples/dsh-memory-plugin/package.json"
   "examples/pi-coding-agent-extension:examples/pi-coding-agent-extension/package.json"
+  "examples/magpie-memory-plugin:examples/magpie-memory-plugin/package.json"
 )
 
-# A change to the shared library reaches every plugin, and it no longer reaches
-# them through a vendored copy inside their directory: the config-driven hook
-# hosts have the runtime assembled at install time, and the packaged plugins
+# A change to the shared library reaches every plugin, and it does not reach
+# them through a vendored copy inside their directory: the packaged plugins
 # build their copies at pack time. So the library counts as a change to all.
-SHARED_LIB="examples/memory-plugin-shared/lib"
+SHARED_LIB=("examples/agent-hook-plugin/lib" "examples/memory-plugin-shared/lib")
 
 read_version() { # read_version <ref-or-empty> <path>
   local ref="$1" path="$2" json
@@ -52,14 +52,20 @@ process.stdin.on("end", () => {
 '
 }
 
-# A plugin that carries both a host manifest and an installer manifest has to
-# say the same version in both: the host installs by one and the installer
-# decides "nothing changed" by the other, so a mismatch means a plugin that
-# reports upgraded and behaves like it did not.
+# Each host-facing manifest must report the distributed agent-hook version.
+# Kimi also exposes kimi.plugin.json to the host and its marketplace, and
+# CodeBuddy and Qoder resolve an installed plugin by the manifest version, so
+# keep them aligned with the integration and root manifests.
 PAIRED=(
+  "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/.claude-plugin/plugin.json"
+  "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/.codex-plugin/plugin.json"
   "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/cursor/openviking.integration.json"
   "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/trae/openviking.integration.json"
   "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/zcode/openviking.integration.json"
+  "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/kimicode/openviking.integration.json"
+  "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/kimicode/kimi.plugin.json"
+  "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/codebuddy/plugin.json"
+  "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/qoder/plugin.json"
 )
 
 failed=0
@@ -79,7 +85,9 @@ for entry in "${PLUGINS[@]}"; do
   dir="${entry%%:*}"
   manifest="${entry#*:}"
 
-  changed="$(git diff --name-only "$BASE_REF...HEAD" -- "$dir" "$SHARED_LIB" | grep -v '/node_modules/' || true)"
+  # Tests and type declarations do not change the distributed plugin runtime.
+  changed="$(git diff --name-only "$BASE_REF...HEAD" -- "$dir" "${SHARED_LIB[@]}" \
+    ':(exclude)**/*.test.mjs' ':(exclude)**/tests/**' ':(exclude)**/*.d.mts' | grep -v '/node_modules/' || true)"
   [ -n "$changed" ] || continue
 
   # A plugin added in this branch has no baseline version to compare against.

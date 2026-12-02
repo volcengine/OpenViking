@@ -8,7 +8,7 @@ Workflow:
 2. Submit a parse request to Responses API (response_id)
 3. Poll Responses API until completed/failed
 4. Download result zip (zip_url)
-5. Materialize the result into VikingFS temp directory
+5. Materialize the result through the configured ParseOutputStore
 6. Return ParseResult for downstream TreeBuilder/SemanticQueue processing
 """
 
@@ -16,6 +16,7 @@ import asyncio
 import json
 import mimetypes
 import tempfile
+import time
 import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional, Union
@@ -23,10 +24,15 @@ from urllib.parse import urlparse
 
 import httpx
 
+from openviking.observability.log_safety import safe_log_fields, safe_path_for_log
 from openviking.parse.base import NodeType, ParseResult, ResourceNode
 from openviking.parse.image_rewrite import (
     IMAGE_MAPPINGS_FILENAME,
     build_artifact_image_mappings,
+)
+from openviking.parse.output import (
+    ParseArtifactRef,
+    create_parse_artifact_writer,
 )
 from openviking.parse.parsers.base_parser import BaseParser
 from openviking.parse.parsers.constants import MPEG_TS_EXTENSION_ALIAS, TYPESCRIPT_MPEG_TS_EXTENSION
@@ -35,9 +41,11 @@ from openviking.parse.parsers.media.constants import (
     IMAGE_EXTENSIONS,
     VIDEO_EXTENSIONS,
 )
+from openviking.parse.temp import get_parser_download_temp_dir
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.utils.zip_safe import normalize_zip_filenames, safe_extract_zip
 from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.utils.config.open_viking_config import ParserApiConfig
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -59,11 +67,11 @@ class UnderstandingAPI(BaseParser):
     UnderstandingAPI: Third-party parse client.
     """
 
-    def __init__(self):
-        from openviking_cli.utils.config.open_viking_config import get_openviking_config
+    def __init__(self, parser_api: Optional[ParserApiConfig] = None):
+        if parser_api is None:
+            from openviking_cli.utils.config.open_viking_config import get_openviking_config
 
-        ov_config = get_openviking_config()
-        parser_api = ov_config.parser_api
+            parser_api = get_openviking_config().parser_api
         raw_host = (parser_api.host or "").rstrip("/")
         self._api_host = raw_host
         self._api_base = raw_host if raw_host.endswith("/api/v3") else f"{raw_host}/api/v3"
@@ -78,7 +86,7 @@ class UnderstandingAPI(BaseParser):
 
         if not self._api_host:
             raise ValueError("parser_api.host is required for UnderstandingAPI")
-        if not self._api_key:
+        if not self._api_key.strip():
             raise ValueError("parser_api.api_key is required for UnderstandingAPI")
 
         self._video_exts = {e.lstrip(".") for e in VIDEO_EXTENSIONS}
@@ -136,7 +144,7 @@ class UnderstandingAPI(BaseParser):
             ("http://", "https://")
         ):
             url = original_source
-        elif prepared_file_id:
+        elif prepared_file_id or prepared_response_id:
             local_path = None
         else:
             local_path = source_path
@@ -153,7 +161,9 @@ class UnderstandingAPI(BaseParser):
                 }.get(path_parts[0], path_parts[0])
         else:
             inferred_name = local_path.name if local_path is not None else Path(source_str).name
-            if not prepared_file_id and (local_path is None or not local_path.is_file()):
+            if not (prepared_file_id or prepared_response_id) and (
+                local_path is None or not local_path.is_file()
+            ):
                 raise ValueError(
                     "UnderstandingAPI supports http(s) URLs or local files. "
                     "Got an invalid local file path."
@@ -200,6 +210,7 @@ class UnderstandingAPI(BaseParser):
                     url=url,
                     doc_type=doc_type,
                     lark_file=lark_file,
+                    parse_options=kwargs,
                 )
 
             if not prepared_response_id:
@@ -229,10 +240,15 @@ class UnderstandingAPI(BaseParser):
                     if archive_root:
                         doc_name = archive_root
                         task_meta["doc_name"] = doc_name
-                temp_dir_path = await self._unpack_zip_to_temp_dir(
-                    zip_path=zip_path,
-                    resource_name=doc_name,
-                )
+                unpack_kwargs = {
+                    "zip_path": zip_path,
+                    "resource_name": doc_name,
+                }
+                if kwargs.get("parse_output_store") is not None:
+                    unpack_kwargs["parse_output_store"] = kwargs["parse_output_store"]
+                unpacked = await self._unpack_zip_to_temp_dir(**unpack_kwargs)
+                artifact_ref = unpacked if isinstance(unpacked, ParseArtifactRef) else None
+                temp_dir_path = artifact_ref.root if artifact_ref is not None else unpacked
             finally:
                 try:
                     zip_path.unlink()
@@ -241,8 +257,9 @@ class UnderstandingAPI(BaseParser):
         except UnderstandingAPIError:
             raise
         except Exception as exc:
-            logger.warning("[UnderstandingAPI] Parse failed: %s; meta=%s", exc, task_meta)
-            raise UnderstandingAPIError(str(exc), task_meta) from exc
+            message = self._redact_error(str(exc))
+            logger.debug("Understanding parse failed error_type=%s", type(exc).__name__)
+            raise UnderstandingAPIError(message, task_meta) from exc
 
         content_type = (
             "video"
@@ -276,11 +293,12 @@ class UnderstandingAPI(BaseParser):
                 content_type if content_type in {"image", "audio", "video"} else doc_type
             ),
             temp_dir_path=temp_dir_path,
+            artifact_ref=artifact_ref,
             parser_name="UnderstandingAPI",
             meta={key: task_meta[key] for key in ("file_id", "response_id") if task_meta.get(key)},
         )
 
-        logger.info("[UnderstandingAPI] done")
+        logger.debug("Understanding parse completed")
         return result
 
     async def upload_file(
@@ -342,7 +360,8 @@ class UnderstandingAPI(BaseParser):
         response_obj = await self._create_response_for_url(
             url=source,
             doc_type=doc_type,
-            lark_file=lark_file if is_feishu_url else None,
+            lark_file=lark_file,
+            parse_options=kwargs,
         )
         response_id = response_obj.get("id")
         if not response_id:
@@ -351,22 +370,32 @@ class UnderstandingAPI(BaseParser):
             )
         return str(response_id)
 
-    def can_submit_url_directly(self, source: str, **kwargs) -> bool:
+    @classmethod
+    def can_submit_url_directly(cls, source: str, **kwargs) -> bool:
         """Return whether this URL can bypass source materialization."""
-        if not source.startswith(("http://", "https://")) or not self._is_feishu_url(source):
+        if kwargs.get("_feishu_prepared_source"):
+            return False
+        if not source.startswith(("http://", "https://")) or not cls._is_feishu_url(source):
             return False
         from openviking.parse.accessors.feishu_accessor import FeishuAccessor
         from openviking.parse.feishu_import import recursive_wiki
 
         doc_type, _ = FeishuAccessor._parse_feishu_url(source)
-        if doc_type in {"folder", "file"} or (doc_type == "wiki" and recursive_wiki(kwargs)):
+        if doc_type in {"folder", "file", "slides"} or (
+            doc_type == "wiki" and recursive_wiki(kwargs)
+        ):
             return False
-        if self._normalize_lark_file(kwargs):
+        resolved_type = kwargs.get("_feishu_resolved_type")
+        if resolved_type in {"folder", "file", "slides"}:
+            return False
+        if doc_type == "wiki" and not resolved_type:
+            return False
+        if cls._normalize_lark_file(kwargs):
             return True
         try:
             from openviking.resource.feishu_watch_auth import load_feishu_app_credentials
 
-            load_feishu_app_credentials()
+            load_feishu_app_credentials(config=kwargs.get("feishu_config"))
             return True
         except (FileNotFoundError, ValueError):
             return False
@@ -418,7 +447,21 @@ class UnderstandingAPI(BaseParser):
                         texts.append(text)
             if texts:
                 summary["output_text"] = texts
-        return summary
+
+        def redact(value):
+            if isinstance(value, str):
+                return self._redact_error(value)
+            if isinstance(value, dict):
+                return {key: redact(item) for key, item in value.items()}
+            if isinstance(value, list):
+                return [redact(item) for item in value]
+            return value
+
+        return redact(summary)
+
+    def _redact_error(self, message: str) -> str:
+        api_key = getattr(self, "_api_key", "")
+        return message.replace(api_key, "[redacted]") if api_key else message
 
     def _error_message(self, obj: Any) -> str:
         """Extract the failure reason without adding remote identifiers."""
@@ -506,15 +549,7 @@ class UnderstandingAPI(BaseParser):
             "tools": [{"type": "understanding"}],
             "store": True,
         }
-        async with httpx.AsyncClient(
-            timeout=self._http_timeout_sec, follow_redirects=True
-        ) as client:
-            rsp = await client.post(
-                f"{self._api_base}/responses",
-                content=self._json_bytes(payload),
-                headers=self._auth_headers({"Content-Type": "application/json;charset=UTF-8"}),
-            )
-        return self._read_api_response(rsp, context="responses api error")
+        return await self._submit_response(payload)
 
     async def _create_response_for_url(
         self,
@@ -522,6 +557,7 @@ class UnderstandingAPI(BaseParser):
         url: str,
         doc_type: str,
         lark_file: Optional[Dict[str, str]] = None,
+        parse_options: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         if doc_type in self._video_exts:
             content: Dict[str, Any] = {"type": "input_video", "video_url": url}
@@ -533,20 +569,49 @@ class UnderstandingAPI(BaseParser):
             content = {"type": "input_file", "file_url": url}
         if lark_file:
             content["lark_file"] = dict(lark_file)
-        payload = {
+        payload: Dict[str, Any] = {
             "input": [{"role": "user", "content": [content]}],
             "tools": [{"type": "understanding"}],
             "store": True,
         }
-        async with httpx.AsyncClient(
-            timeout=self._http_timeout_sec, follow_redirects=True
-        ) as client:
-            rsp = await client.post(
-                f"{self._api_base}/responses",
-                content=self._json_bytes(payload),
-                headers=self._auth_headers({"Content-Type": "application/json;charset=UTF-8"}),
+        if lark_file and parse_options:
+            for key in ("enable_nested_import", "nested_depth"):
+                if key in parse_options:
+                    payload[key] = parse_options[key]
+        return await self._submit_response(payload)
+
+    async def _submit_response(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Count one actual parse submission; uploads and polling are not model calls."""
+        from openviking.observability.events import try_publish_event
+
+        started = time.monotonic()
+        status = "error"
+        model_name = "unknown"
+        try:
+            async with httpx.AsyncClient(
+                timeout=self._http_timeout_sec, follow_redirects=True
+            ) as client:
+                rsp = await client.post(
+                    f"{self._api_base}/responses",
+                    content=self._json_bytes(payload),
+                    headers=self._auth_headers({"Content-Type": "application/json;charset=UTF-8"}),
+                )
+            result = self._read_api_response(rsp, context="responses api error")
+            status = "ok" if result.get("id") else "error"
+            model_name = str(result.get("model") or "unknown")
+            return result
+        finally:
+            try_publish_event(
+                "understanding_call",
+                {
+                    "provider": "understanding_api",
+                    "model_name": model_name,
+                    "usage_purpose": "resource_parse",
+                    "status": status,
+                    "error_code": "OK" if status == "ok" else "ERROR",
+                    "duration_seconds": time.monotonic() - started,
+                },
             )
-        return self._read_api_response(rsp, context="responses api error")
 
     @staticmethod
     def _is_feishu_url(source: str) -> bool:
@@ -559,31 +624,25 @@ class UnderstandingAPI(BaseParser):
 
     @staticmethod
     def _normalize_lark_file(kwargs: Dict[str, Any]) -> Optional[Dict[str, str]]:
-        raw_lark_file = kwargs.get("lark_file")
-        if raw_lark_file is None:
-            raw_lark_file = {"user_access_token": kwargs.get("feishu_access_token")}
-        if not isinstance(raw_lark_file, dict):
-            raise ValueError("lark_file must be an object")
+        from openviking.parse.accessors.feishu_session import normalize_lark_file
 
-        auth = {}
-        for key in ("user_access_token", "tenant_access_token"):
-            value = raw_lark_file.get(key)
-            if isinstance(value, str) and value.strip():
-                auth[key] = value.strip()
-        if len(auth) > 1:
-            raise ValueError(
-                "lark_file must contain exactly one of user_access_token or tenant_access_token"
-            )
-        return auth or None
+        return normalize_lark_file(kwargs)
 
     async def _resolve_lark_file(self, kwargs: Dict[str, Any]) -> Dict[str, str]:
+        from openviking.connector.auth import current_feishu_token
+
+        token_provider = current_feishu_token.get()
+        if token_provider is not None:
+            return {"user_access_token": await asyncio.to_thread(token_provider.get_token)}
         auth = self._normalize_lark_file(kwargs)
         if auth:
             return auth
         try:
             from openviking.resource.feishu_watch_auth import FeishuOAuthClient
 
-            token = await FeishuOAuthClient.from_config().get_tenant_access_token()
+            token = await FeishuOAuthClient.from_config(
+                config=kwargs.get("feishu_config")
+            ).get_tenant_access_token()
         except (FileNotFoundError, ValueError) as exc:
             raise ValueError(
                 "exactly one Feishu user or tenant access token is required for parser API imports"
@@ -623,7 +682,10 @@ class UnderstandingAPI(BaseParser):
                 body = self._read_api_response(rsp, context="responses api error")
                 status = body.get("status")
                 if status != last_status:
-                    logger.info(f"[UnderstandingAPI] response_id={response_id} status={status}")
+                    logger.info(
+                        "Understanding task status changed",
+                        extra=safe_log_fields({"task_id": response_id, "task_status": status}),
+                    )
                     last_status = status
                 if status == "completed":
                     return body
@@ -751,27 +813,39 @@ class UnderstandingAPI(BaseParser):
             parts=[{"part_number": n, "etag": e} for n, e in sorted(parts.items())],
         )
         if complete_obj.get("status") != "active" or not complete_obj.get("id"):
-            raise RuntimeError(f"uploads complete did not return file object: {complete_obj}")
+            raise RuntimeError(
+                f"uploads complete did not return file object: {self._safe_error_summary(complete_obj)}"
+            )
         return complete_obj
 
     async def _download_zip(self, zip_url: str) -> Path:
         async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
             rsp = await client.get(zip_url)
         rsp.raise_for_status()
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".zip") as f:
+        with tempfile.NamedTemporaryFile(
+            delete=False,
+            suffix=".zip",
+            dir=get_parser_download_temp_dir(),
+        ) as f:
             f.write(rsp.content)
             return Path(f.name)
 
-    async def _unpack_zip_to_temp_dir(self, zip_path: Path, resource_name: str) -> str:
-        viking_fs = get_viking_fs()
-        temp_uri = viking_fs.create_temp_uri()
+    async def _unpack_zip_to_temp_dir(
+        self,
+        zip_path: Path,
+        resource_name: str,
+        *,
+        parse_output_store: Any = None,
+    ) -> ParseArtifactRef:
+        writer = await create_parse_artifact_writer(
+            parse_output_store,
+            viking_fs=get_viking_fs() if parse_output_store is None else None,
+        )
+        resource_rel = str(resource_name).strip("/").strip() or "unnamed"
         try:
-            await viking_fs.mkdir(temp_uri)
+            await writer.mkdir(resource_rel)
 
-            temp_doc_uri = f"{temp_uri}/{resource_name}"
-            await viking_fs.mkdir(temp_doc_uri)
-
-            with tempfile.TemporaryDirectory() as extract_dir:
+            with tempfile.TemporaryDirectory(dir=get_parser_download_temp_dir()) as extract_dir:
                 with zipfile.ZipFile(zip_path, "r") as zf:
                     safe_extract_zip(zf, extract_dir)
                 extract_path = Path(extract_dir)
@@ -783,51 +857,32 @@ class UnderstandingAPI(BaseParser):
 
                 image_mappings = await asyncio.to_thread(build_artifact_image_mappings, root_dir)
 
-                for child in root_dir.iterdir():
+                for child in root_dir.rglob("*"):
+                    rel = child.relative_to(root_dir).as_posix()
                     if child.name in {".", "..", IMAGE_MAPPINGS_FILENAME}:
                         continue
                     if child.is_dir():
-                        sub_uri = f"{temp_doc_uri}/{child.name}"
-                        await viking_fs.mkdir(sub_uri)
-                        await self._copy_dir_to_fs(child, sub_uri)
+                        await writer.mkdir(f"{resource_rel}/{rel}")
                     else:
-                        await viking_fs.write_file_bytes(
-                            f"{temp_doc_uri}/{child.name}", child.read_bytes()
+                        await writer.write_bytes(
+                            f"{resource_rel}/{rel}",
+                            await asyncio.to_thread(child.read_bytes),
                         )
 
                 if image_mappings:
-                    await viking_fs.write_file(
-                        f"{temp_doc_uri}/{IMAGE_MAPPINGS_FILENAME}",
+                    await writer.write_text(
+                        f"{resource_rel}/{IMAGE_MAPPINGS_FILENAME}",
                         json.dumps(image_mappings, ensure_ascii=False),
                     )
         except BaseException:
             try:
-                await viking_fs.delete_temp(temp_uri)
+                await writer.cleanup()
             except Exception as cleanup_exc:
-                logger.warning(
-                    "[UnderstandingAPI] Failed to clean temporary artifact %s: %s",
-                    temp_uri,
-                    cleanup_exc,
+                logger.info(
+                    "Understanding artifact cleanup failed path=%s error_type=%s",
+                    safe_path_for_log(str(writer.ref.root)),
+                    type(cleanup_exc).__name__,
                 )
             raise
 
-        return temp_uri
-
-    async def _copy_dir_to_fs(self, local_dir: Path, fs_uri: str):
-        """
-        Recursively copy a local directory to VikingFS.
-        """
-        viking_fs = get_viking_fs()
-
-        for item in local_dir.iterdir():
-            if item.name in [".", "..", IMAGE_MAPPINGS_FILENAME]:
-                continue
-
-            if item.is_dir():
-                sub_uri = f"{fs_uri}/{item.name}"
-                await viking_fs.mkdir(sub_uri)
-                await self._copy_dir_to_fs(item, sub_uri)
-            else:
-                file_content = item.read_bytes()
-                file_uri = f"{fs_uri}/{item.name}"
-                await viking_fs.write_file_bytes(file_uri, file_content)
+        return await writer.finalize(resource_rel=resource_rel)

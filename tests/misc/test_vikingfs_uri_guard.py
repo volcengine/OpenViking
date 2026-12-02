@@ -14,7 +14,7 @@ from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 
 
-def _make_viking_fs() -> VikingFS:
+def _make_viking_fs(*, with_vector_store: bool = False) -> VikingFS:
     """Create a VikingFS instance with a mocked AGFS backend."""
     fs = VikingFS.__new__(VikingFS)
     fs.agfs = AsyncMock()
@@ -22,7 +22,11 @@ def _make_viking_fs() -> VikingFS:
     fs.query_embedder = None
     fs.rerank_config = None
     fs.grep_config = None
-    fs.vector_store = None
+    fs.vector_store = (
+        MagicMock(spec_set=["delete_uris"], delete_uris=AsyncMock(return_value=0))
+        if with_vector_store
+        else None
+    )
     fs.acl_manager = None
     fs._encryptor = None
     fs._bound_ctx = contextvars.ContextVar("vikingfs_bound_ctx_test", default=None)
@@ -98,15 +102,13 @@ class TestVikingFSURITraversalGuard:
 
     @pytest.mark.asyncio
     async def test_rm_rejects_traversal_before_side_effects(self) -> None:
-        fs = _make_viking_fs()
-        fs._collect_uris = AsyncMock(return_value=[])
-        fs._delete_from_vector_store = AsyncMock()
+        fs = _make_viking_fs(with_vector_store=True)
 
         with pytest.raises(PermissionDeniedError, match="Unsafe URI"):
             await fs.rm("viking://resources/../../other_account/_system/users.json")
 
-        fs._collect_uris.assert_not_called()
-        fs._delete_from_vector_store.assert_not_called()
+        fs.agfs.ls.assert_not_called()
+        fs.vector_store.delete_uris.assert_not_called()
         fs.agfs.rm.assert_not_called()
 
     @pytest.mark.asyncio
@@ -120,18 +122,14 @@ class TestVikingFSURITraversalGuard:
             "viking://agent/",
         ],
     )
-    async def test_rm_rejects_protected_namespace_roots_before_side_effects(
-        self, uri: str
-    ) -> None:
-        fs = _make_viking_fs()
-        fs._collect_uris = AsyncMock(return_value=[])
-        fs._delete_from_vector_store = AsyncMock()
+    async def test_rm_rejects_protected_namespace_roots_before_side_effects(self, uri: str) -> None:
+        fs = _make_viking_fs(with_vector_store=True)
 
         with pytest.raises(PermissionDeniedError, match="Deleting viking://"):
             await fs.rm(uri, recursive=True)
 
-        fs._collect_uris.assert_not_called()
-        fs._delete_from_vector_store.assert_not_called()
+        fs.agfs.ls.assert_not_called()
+        fs.vector_store.delete_uris.assert_not_called()
         fs.agfs.stat.assert_not_called()
         fs.agfs.rm.assert_not_called()
 
@@ -149,21 +147,17 @@ class TestVikingFSURITraversalGuard:
     async def test_rm_rejects_non_root_namespace_roots_before_side_effects(
         self, uri: str, role: Role
     ) -> None:
-        fs = _make_viking_fs()
-        fs._collect_uris = AsyncMock(return_value=[])
-        fs._delete_from_vector_store = AsyncMock()
+        fs = _make_viking_fs(with_vector_store=True)
 
         with pytest.raises(PermissionDeniedError, match="namespace root"):
             await fs.rm(uri, recursive=True, ctx=_user_ctx(role=role))
 
-        fs._collect_uris.assert_not_called()
-        fs._delete_from_vector_store.assert_not_called()
+        fs.agfs.ls.assert_not_called()
+        fs.vector_store.delete_uris.assert_not_called()
         fs.agfs.stat.assert_not_called()
         fs.agfs.rm.assert_not_called()
 
-    @pytest.mark.parametrize(
-        "uri", ["viking://user/alice", "viking://resources"]
-    )
+    @pytest.mark.parametrize("uri", ["viking://user/alice", "viking://resources"])
     @pytest.mark.asyncio
     async def test_rm_allows_maintenance_scope_roots_for_root(self, uri: str) -> None:
         fs = _make_viking_fs()
@@ -203,15 +197,13 @@ class TestVikingFSURITraversalGuard:
 
     @pytest.mark.asyncio
     async def test_rm_rejects_temp_root_for_non_root_before_side_effects(self) -> None:
-        fs = _make_viking_fs()
-        fs._collect_uris = AsyncMock(return_value=[])
-        fs._delete_from_vector_store = AsyncMock()
+        fs = _make_viking_fs(with_vector_store=True)
 
         with pytest.raises(PermissionDeniedError, match="Temp root is read-only"):
             await fs.rm("viking://temp", recursive=True, ctx=_user_ctx())
 
-        fs._collect_uris.assert_not_called()
-        fs._delete_from_vector_store.assert_not_called()
+        fs.agfs.ls.assert_not_called()
+        fs.vector_store.delete_uris.assert_not_called()
         fs.agfs.stat.assert_not_called()
         fs.agfs.rm.assert_not_called()
 
@@ -227,14 +219,13 @@ class TestVikingFSURITraversalGuard:
         self, old_uri: str, new_uri: str
     ) -> None:
         fs = _make_viking_fs()
-        fs._collect_uris = AsyncMock(return_value=[])
         fs._update_vector_store_uris = AsyncMock()
         fs._delete_from_vector_store = AsyncMock()
 
         with pytest.raises(PermissionDeniedError, match="Unsafe URI"):
             await fs.mv(old_uri, new_uri)
 
-        fs._collect_uris.assert_not_called()
+        fs.agfs.ls.assert_not_called()
         fs._update_vector_store_uris.assert_not_called()
         fs._delete_from_vector_store.assert_not_called()
         fs.agfs.mv.assert_not_called()
@@ -256,14 +247,13 @@ class TestVikingFSURITraversalGuard:
         self, source_uri: str, match: str
     ) -> None:
         fs = _make_viking_fs()
-        fs._collect_uris = AsyncMock(return_value=[])
         fs._update_vector_store_uris = AsyncMock()
         fs._delete_from_vector_store = AsyncMock()
 
         with pytest.raises(PermissionDeniedError, match=match):
             await fs.mv(source_uri, "viking://temp/dst")
 
-        fs._collect_uris.assert_not_called()
+        fs.agfs.ls.assert_not_called()
         fs._update_vector_store_uris.assert_not_called()
         fs._delete_from_vector_store.assert_not_called()
         fs.agfs.stat.assert_not_called()
@@ -279,7 +269,6 @@ class TestVikingFSURITraversalGuard:
         self, source_uri: str
     ) -> None:
         fs = _make_viking_fs()
-        fs._collect_uris = AsyncMock(return_value=[])
         fs._update_vector_store_uris = AsyncMock()
         fs._delete_from_vector_store = AsyncMock()
 
@@ -290,7 +279,7 @@ class TestVikingFSURITraversalGuard:
                 ctx=_user_ctx(),
             )
 
-        fs._collect_uris.assert_not_called()
+        fs.agfs.ls.assert_not_called()
         fs._update_vector_store_uris.assert_not_called()
         fs._delete_from_vector_store.assert_not_called()
         fs.agfs.stat.assert_not_called()
@@ -388,3 +377,21 @@ class TestVikingFSURITraversalGuard:
         entries = await fs._ls_entries("/local/default")
 
         assert [entry["name"] for entry in entries] == ["resources"]
+
+    @pytest.mark.asyncio
+    async def test_ls_entries_below_root_keeps_reserved_root_names(self) -> None:
+        """A directory a user created and can stat must also show up in ls."""
+        fs = _make_viking_fs()
+        fs.agfs.ls.return_value = [
+            {"name": "tasks", "isDir": True},
+            {"name": "_system", "isDir": True},
+            {"name": "notes.md", "isDir": False},
+            {"name": ".path.ovlock", "isDir": False},
+            {"name": ".exact.ovlock.notes.md.0123abcd", "isDir": False},
+            {"name": ".redirect.json", "isDir": False},
+            {"name": ".sync_log.json", "isDir": False},
+        ]
+
+        entries = await fs._ls_entries("/local/default/resources/project")
+
+        assert [entry["name"] for entry in entries] == ["tasks", "_system", "notes.md"]

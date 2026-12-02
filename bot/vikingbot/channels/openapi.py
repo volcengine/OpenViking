@@ -44,6 +44,7 @@ from vikingbot.config.schema import (
 from vikingbot.integrations.langfuse import LangfuseClient
 from vikingbot.observability.outcome import evaluate_response_outcome, should_update_outcome
 from vikingbot.session.manager import SessionManager
+from vikingbot.utils.helpers import cal_str_tokens
 
 DEFAULT_OPENVIKING_AGENT_ID = "web-playground"
 OPENVIKING_AUTH_TIMEOUT_SECONDS = 5.0
@@ -168,11 +169,13 @@ class OpenAPIChannel(BaseChannel):
         app: "FastAPI | None" = None,
         global_config: Config | None = None,
         compile_service: Any | None = None,
+        agent_loop: Any | None = None,
     ):
         super().__init__(config, bus, workspace_path)
         self.config = config
         self._global_config = global_config
         self._compile_service = compile_service
+        self._agent_loop = agent_loop
         # Regular OpenAPI pending and sessions
         self._pending: Dict[str, PendingResponse] = {}
         self._sessions: Dict[str, Dict[str, Any]] = {}
@@ -282,6 +285,11 @@ class OpenAPIChannel(BaseChannel):
                 )
                 pending.set_final(msg.content or "")
                 await pending.close_stream()
+            elif msg.event_type == OutboundEventType.INTERRUPT:
+                pending.set_response_id(msg.response_id)
+                await pending.add_event("interrupt", msg.metadata or {})
+                pending.set_final(msg.content or "")
+                await pending.close_stream()
             elif msg.event_type == OutboundEventType.REASONING:
                 await pending.add_event("reasoning", msg.content)
             elif msg.event_type == OutboundEventType.CONTENT_DELTA:
@@ -313,6 +321,11 @@ class OpenAPIChannel(BaseChannel):
                 "response",
                 {"content": msg.content or "", "response_id": msg.response_id},
             )
+            pending.set_final(msg.content or "")
+            await pending.close_stream()
+        elif msg.event_type == OutboundEventType.INTERRUPT:
+            pending.set_response_id(msg.response_id)
+            await pending.add_event("interrupt", msg.metadata or {})
             pending.set_final(msg.content or "")
             await pending.close_stream()
         elif msg.event_type == OutboundEventType.REASONING:
@@ -426,8 +439,12 @@ class OpenAPIChannel(BaseChannel):
                         status_code=403,
                         detail=("openviking_connection is only accepted from trusted server proxy"),
                     )
-                await channel._assert_runtime_upstream_auth_mode(
+                health = await channel._assert_runtime_upstream_auth_mode(
                     channel._identity_headers_from_connection(request.openviking_connection)
+                )
+                request.openviking_connection = channel._reconcile_forwarded_connection(
+                    request.openviking_connection,
+                    health,
                 )
                 request._principal_scope = channel._connection_principal_scope(
                     request.openviking_connection
@@ -503,7 +520,13 @@ class OpenAPIChannel(BaseChannel):
             )
             # Get messages from session manager if available
             messages = session_data.get("messages", [])
-            return SessionDetailResponse(session=info, messages=messages)
+            return SessionDetailResponse(
+                session=info,
+                messages=messages,
+                estimated_tokens=sum(
+                    cal_str_tokens(str(message.get("content") or "")) for message in messages
+                ),
+            )
 
         @router.delete("/sessions/{session_id}")
         async def delete_session(
@@ -527,6 +550,37 @@ class OpenAPIChannel(BaseChannel):
             channel._session_manager.delete(session_key)
             del channel._sessions[storage_key]
             return {"deleted": True}
+
+        @router.post("/sessions/{session_id}/interrupt")
+        async def interrupt_session(
+            session_id: str,
+            http_request: Request,
+            auth: GatewayRequestAuth = Depends(verify_gateway_request),
+        ):
+            """Interrupt the active or queued turn for a session."""
+            if channel._agent_loop is None:
+                raise HTTPException(status_code=503, detail="Agent loop is not available")
+            scope = await channel._resolve_request_principal(http_request, auth)
+            storage_key = channel._scoped_session_id(scope, session_id)
+            session_key = SessionKey(
+                type="cli",
+                channel_id=channel.config.channel_id(),
+                chat_id=storage_key,
+            )
+            interrupted = await channel._agent_loop.interrupt(session_key)
+            return {"interrupted": interrupted}
+
+        @router.post("/sessions/{session_id}/steer")
+        async def steer_session(
+            session_id: str,
+            request: ChatRequest,
+            http_request: Request,
+            auth: GatewayRequestAuth = Depends(verify_gateway_request),
+        ):
+            """Append user input to an active streaming turn."""
+            await channel._prepare_chat_request(http_request, request, auth)
+            request.session_id = session_id
+            return await channel._handle_chat_steer(request)
 
         # ========== Bot Channel Routes ==========
 
@@ -853,6 +907,82 @@ class OpenAPIChannel(BaseChannel):
         self._assert_runtime_health_mode(health)
         return health
 
+    def _reconcile_forwarded_connection(
+        self,
+        connection: Any,
+        health: dict[str, Any],
+    ) -> OpenVikingConnection:
+        """Re-bind a trusted forwarded connection to upstream-verified identity.
+
+        Loopback / gateway-token trust only proves the carrier is the Server
+        proxy path (#4848). Claimed ``account_id`` / ``user_id`` / ``role`` on a
+        connection that carries an API key must still match what ``/health``
+        resolves for that key.
+        """
+        if isinstance(connection, OpenVikingConnection):
+            values = connection.model_dump(exclude_none=True)
+        elif isinstance(connection, dict):
+            values = dict(connection)
+        else:
+            values = {}
+
+        api_key = str(values.get("api_key") or "").strip()
+        actor_peer_id = str(values.get("actor_peer_id") or "").strip()
+        agent_id = str(values.get("agent_id") or "").strip() or DEFAULT_OPENVIKING_AGENT_ID
+        auth_mode = self._ov_server_auth_mode()
+
+        if api_key:
+            role = str(health.get("role") or "").strip().lower()
+            account_id = str(health.get("account_id") or "").strip()
+            user_id = str(health.get("user_id") or "").strip()
+            if auth_mode == "api_key":
+                if role not in {"user", "admin"} or not account_id or not user_id:
+                    raise HTTPException(
+                        status_code=401,
+                        detail=(
+                            "OpenViking credentials did not resolve to a usable User/Admin identity"
+                        ),
+                    )
+                api_key_type = "user"
+            else:
+                if not account_id or not user_id:
+                    raise HTTPException(
+                        status_code=401,
+                        detail="Invalid OpenViking credentials",
+                    )
+                api_key_type = "root" if auth_mode == "trusted" else "user"
+                role = role or str(values.get("role") or "user").strip().lower() or "user"
+            rebuilt = self._build_openviking_connection(
+                api_key=api_key,
+                account_id=account_id,
+                user_id=user_id,
+                role=role,
+                api_key_type=api_key_type,
+                actor_peer_id=actor_peer_id,
+            )
+            rebuilt["agent_id"] = agent_id
+            return OpenVikingConnection(**rebuilt)
+
+        # Only dev mode accepts forwarded identities without an API key.
+        if auth_mode != "dev":
+            raise HTTPException(
+                status_code=401,
+                detail=(
+                    "OpenViking API key required on forwarded connection "
+                    f"when upstream auth_mode is {auth_mode or 'unknown'}"
+                ),
+            )
+
+        # DEV forwards may omit api_key; keep proxy-asserted identity
+        # but never honor a client-chosen upstream URL.
+        values["server_url"] = self._ov_server_url()
+        values["agent_id"] = agent_id
+        if actor_peer_id:
+            values["actor_peer_id"] = actor_peer_id
+        return OpenVikingConnection(
+            **{key: value for key, value in values.items() if value not in ("", None)}
+        )
+
     def _build_openviking_connection(
         self,
         *,
@@ -903,10 +1033,7 @@ class OpenAPIChannel(BaseChannel):
         if not self._ov_server_url():
             return None
         api_key = self._extract_api_key(request)
-        configured_api_key = str(
-            getattr(getattr(self._global_config, "ov_server", None), "api_key", "") or ""
-        ).strip()
-        if not api_key and configured_api_key:
+        if not api_key:
             raise HTTPException(status_code=401, detail="OpenViking API key header required")
         account_id = str(request.headers.get("X-OpenViking-Account") or "").strip()
         user_id = str(request.headers.get("X-OpenViking-User") or "").strip()
@@ -956,6 +1083,10 @@ class OpenAPIChannel(BaseChannel):
 
         gateway_is_localhost = self._is_gateway_localhost()
         gateway_challenge_headers = {"X-VikingBot-Gateway": "true"}
+        if token_configured and x_gateway_token:
+            # Validate on localhost too: connection trust needs token_valid even
+            # when the gateway itself still allows unauthenticated loopback calls.
+            token_valid = secrets.compare_digest(x_gateway_token, gateway_token)
         if not gateway_is_localhost:
             if not token_configured:
                 raise HTTPException(
@@ -963,14 +1094,12 @@ class OpenAPIChannel(BaseChannel):
                     detail="OpenAPI gateway token is required when host is non-localhost",
                     headers=gateway_challenge_headers,
                 )
-            if x_gateway_token:
-                token_valid = secrets.compare_digest(x_gateway_token, gateway_token)
-                if not token_valid:
-                    raise HTTPException(
-                        status_code=403,
-                        detail="Invalid X-Gateway-Token",
-                        headers=gateway_challenge_headers,
-                    )
+            if x_gateway_token and not token_valid:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Invalid X-Gateway-Token",
+                    headers=gateway_challenge_headers,
+                )
             if not token_valid:
                 raise HTTPException(
                     status_code=401,
@@ -980,7 +1109,13 @@ class OpenAPIChannel(BaseChannel):
 
         loopback_request = self._is_loopback_request(request)
         local_forward_trust = loopback_request and gateway_is_localhost
-        forwarded_trusted = loopback_request and (token_valid or local_forward_trust)
+        # Loopback alone is only enough when no gateway token is configured
+        # (legacy --with-bot). Once a token exists, only authenticated proxy
+        # forwards may supply openviking_connection (#4848 follow-up).
+        if token_configured:
+            forwarded_trusted = loopback_request and token_valid
+        else:
+            forwarded_trusted = local_forward_trust
 
         return GatewayRequestAuth(
             gateway_token_configured=token_configured,
@@ -1006,8 +1141,12 @@ class OpenAPIChannel(BaseChannel):
                     status_code=503,
                     detail=OPENVIKING_UPSTREAM_NOT_CONFIGURED_DETAIL,
                 )
-            await self._assert_runtime_upstream_auth_mode(
+            health = await self._assert_runtime_upstream_auth_mode(
                 self._identity_headers_from_connection(chat_request.openviking_connection)
+            )
+            chat_request.openviking_connection = self._reconcile_forwarded_connection(
+                chat_request.openviking_connection,
+                health,
             )
             chat_request._principal_scope = self._connection_principal_scope(
                 chat_request.openviking_connection
@@ -1045,8 +1184,12 @@ class OpenAPIChannel(BaseChannel):
                     status_code=503,
                     detail=OPENVIKING_UPSTREAM_NOT_CONFIGURED_DETAIL,
                 )
-            await self._assert_runtime_upstream_auth_mode(
+            health = await self._assert_runtime_upstream_auth_mode(
                 self._identity_headers_from_connection(compile_request.openviking_connection)
+            )
+            compile_request.openviking_connection = self._reconcile_forwarded_connection(
+                compile_request.openviking_connection,
+                health,
             )
             compile_request._principal_scope = self._connection_principal_scope(
                 compile_request.openviking_connection
@@ -1303,6 +1446,12 @@ class OpenAPIChannel(BaseChannel):
         disabled_tools = list(request.disabled_tools or [])
         if "message" not in disabled_tools:
             disabled_tools.append("message")
+        if (
+            request.openviking_connection
+            and request.openviking_connection.role == "user"
+            and "exec" not in disabled_tools
+        ):
+            disabled_tools.append("exec")
         return {"disabled_tools": disabled_tools}
 
     def _request_media(self, request: ChatRequest) -> list[dict[str, Any]]:
@@ -1472,6 +1621,44 @@ class OpenAPIChannel(BaseChannel):
                 "X-VikingBot-Session-ID": session_id,
             },
         )
+
+    async def _handle_chat_steer(self, request: ChatRequest) -> dict[str, bool]:
+        """Append input to an existing streaming chat request."""
+        session_id = request.session_id
+        if not session_id:
+            raise HTTPException(status_code=400, detail="session_id is required")
+
+        storage_key = self._scoped_session_id(request._principal_scope, session_id)
+        if storage_key not in self._pending:
+            raise HTTPException(
+                status_code=409,
+                detail="Session has no active request to steer",
+            )
+
+        user_id = self._request_user_id(request)
+        session_key = SessionKey(
+            type="cli",
+            channel_id=self.config.channel_id(),
+            chat_id=storage_key,
+        )
+        msg = InboundMessage(
+            session_key=session_key,
+            sender_id=user_id,
+            actor_peer_id=self._request_actor_peer_id(request, user_id),
+            content=self._request_content(request),
+            media=self._request_media(request),
+            metadata=self._request_metadata(request),
+            openviking_connection=self._request_openviking_connection(request),
+        )
+        if self._agent_loop is None or not self._agent_loop.steer(msg):
+            raise HTTPException(
+                status_code=409,
+                detail="Session has no active turn to steer",
+            )
+        if storage_key in self._sessions:
+            self._sessions[storage_key]["last_active"] = datetime.now()
+            self._sessions[storage_key]["message_count"] += 1
+        return {"accepted": True}
 
     async def _handle_bot_chat(self, channel_id: str, request: ChatRequest) -> ChatResponse:
         """Handle a BotChannel chat request."""

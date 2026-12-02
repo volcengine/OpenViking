@@ -6,30 +6,32 @@ import json
 import threading
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
-from uuid import uuid4
 
 import pytest
 
 from openviking.models.embedder.base import EmbedResult
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task_queue_middleware import TaskWorkQueueMiddleware
+from openviking.service.task_store import PersistentTaskStore
+from openviking.service.task_tracker import TaskTracker
 from openviking.service.task_work_index import (
-    TaskWorkIndex,
     bind_task_context,
     get_task_context,
     prepare_task_payload,
+    record_enqueued_work,
 )
 from openviking.storage.collection_schemas import TextEmbeddingHandler
 from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
 from openviking.storage.queuefs.named_queue import NamedQueue
 from openviking.storage.queuefs.process_result import ProcessOutcome
-from openviking.storage.queuefs.semantic_dag import DagStats, SemanticDagExecutor
+from openviking.storage.queuefs.semantic_executor import SemanticTreeExecutor, SemanticTreeStats
 from openviking.storage.queuefs.semantic_msg import SemanticMsg
+from openviking.storage.queuefs.semantic_ops.directory_generation import DirectoryGeneration
 from openviking.storage.queuefs.semantic_processor import SemanticProcessor
-from openviking.telemetry.request_wait_tracker import get_request_wait_tracker
 from openviking_cli.session.user_id import UserIdentifier
 from tests.storage.test_collection_schemas import _DummyConfig, _DummyEmbedder
-from tests.storage.test_semantic_dag_skip_files import _FakeVikingFS
+from tests.storage.test_semantic_executor_skip_files import _FakeVikingFS
+from tests.test_task_tracker import _FakeAgfs
 
 
 def _ctx():
@@ -38,7 +40,9 @@ def _ctx():
 
 def _processor():
     processor = SemanticProcessor()
-    processor._generate_overview = AsyncMock(return_value="overview")
+    processor._generate_directory_semantics = AsyncMock(
+        return_value=DirectoryGeneration(overview="overview", abstract="abstract")
+    )
     processor._skill_root_semantics = AsyncMock(return_value=("overview", "abstract"))
     processor._vectorize_single_file = AsyncMock(return_value=True)
     processor._vectorize_directory = AsyncMock()
@@ -57,7 +61,7 @@ async def test_cancel_skill_stops_model_work_without_cancelling_other_packages(m
             resource: [{"name": "resource.md"}],
         }
     )
-    monkeypatch.setattr("openviking.storage.queuefs.semantic_dag.get_viking_fs", lambda: fs)
+    monkeypatch.setattr("openviking.storage.queuefs.semantic_executor.get_viking_fs", lambda: fs)
     processor = _processor()
     started = asyncio.Event()
     cancelled = asyncio.Event()
@@ -82,13 +86,13 @@ async def test_cancel_skill_stops_model_work_without_cancelling_other_packages(m
     processor._generate_single_file_summary = summarize
     processor._vectorize_single_file = vectorize
     with bind_task_context("skill-a", "acc", "alice"):
-        executor_a = SemanticDagExecutor(processor, "skill", 1, _ctx())
+        executor_a = SemanticTreeExecutor(processor, "skill", 1, _ctx())
         task_a = asyncio.create_task(executor_a.run(root_a))
     await asyncio.wait_for(started.wait(), 1)
     with bind_task_context("skill-b", "acc", "alice"):
-        executor_b = SemanticDagExecutor(processor, "skill", 1, _ctx())
+        executor_b = SemanticTreeExecutor(processor, "skill", 1, _ctx())
         task_b = asyncio.create_task(executor_b.run(root_b))
-    executor_resource = SemanticDagExecutor(processor, "resource", 1, _ctx())
+    executor_resource = SemanticTreeExecutor(processor, "resource", 1, _ctx())
     task_resource = asyncio.create_task(executor_resource.run(resource))
     task_a.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -104,7 +108,7 @@ async def test_cancel_skill_stops_model_work_without_cancelling_other_packages(m
 async def test_cancel_skill_waits_for_started_threaded_sidecar_write(monkeypatch):
     root = "viking://agent/skills/demo/reference"
     fs = _FakeVikingFS({root: []})
-    monkeypatch.setattr("openviking.storage.queuefs.semantic_dag.get_viking_fs", lambda: fs)
+    monkeypatch.setattr("openviking.storage.queuefs.semantic_executor.get_viking_fs", lambda: fs)
     started = asyncio.Event()
     release = threading.Event()
     loop = asyncio.get_running_loop()
@@ -119,7 +123,7 @@ async def test_cancel_skill_waits_for_started_threaded_sidecar_write(monkeypatch
 
     fs.write_file = write
     processor = _processor()
-    executor = SemanticDagExecutor(processor, "skill", 1, _ctx())
+    executor = SemanticTreeExecutor(processor, "skill", 1, _ctx())
     worker = asyncio.create_task(executor.run(root))
     try:
         await asyncio.wait_for(started.wait(), 1)
@@ -174,23 +178,28 @@ async def test_active_skill_embedding_cancel_settles_only_after_write_exit(
         "openviking_cli.utils.config.get_openviking_config", lambda: _DummyConfig(Embedder())
     )
     handler = TextEmbeddingHandler(
-        SimpleNamespace(is_closing=False, uses_content_field=False, upsert=upsert)
+        SimpleNamespace(
+            is_closing=False,
+            uses_content_field=False,
+            account_uses_content_field=AsyncMock(return_value=False),
+            upsert=upsert,
+        ),
+        SimpleNamespace(bind=lambda _account_id: Embedder()),
     )
-    telemetry_id = str(uuid4())
-    tracker = get_request_wait_tracker()
-    tracker.register_request(telemetry_id)
     msg = EmbeddingMsg(
         "content",
-        {"uri": "viking://agent/skills/demo/file.md", "context_type": "skill"},
-        telemetry_id=telemetry_id,
+        {
+            "uri": "viking://agent/skills/demo/file.md",
+            "context_type": "skill",
+            "account_id": "acc",
+        },
     )
-    tracker.register_embedding_root(telemetry_id, msg.id)
-    index = TaskWorkIndex()
-    cancelling = set()
-    index.set_callbacks(
-        finalize_before_ack=AsyncMock(),
-        is_cancellation_requested=lambda task_id: task_id in cancelling,
+    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    task = await tracker.create(
+        "add_skill", task_id="skill-task", account_id="acc", user_id="alice"
     )
+    await tracker.start(task.task_id, account_id="acc", user_id="alice")
     with bind_task_context("skill-task", "acc", "alice"):
         payload, metadata = prepare_task_payload(msg.to_dict())
     queue = NamedQueue(
@@ -198,20 +207,25 @@ async def test_active_skill_embedding_cancel_settles_only_after_write_exit(
         "/queue",
         "Embedding",
         dequeue_handler=handler,
-        middlewares=[TaskWorkQueueMiddleware(index)],
+        middlewares=[TaskWorkQueueMiddleware()],
     )
     envelope = {"data": json.dumps(payload)}
-    assert index.register(queue.name, metadata)
+    assert metadata is not None
+    await tracker.register_work(
+        task.task_id,
+        metadata.work_id,
+        queue.name,
+        account_id="acc",
+        user_id="alice",
+    )
     worker = asyncio.create_task(queue.process_dequeued(envelope))
     try:
         await asyncio.wait_for(started.wait(), 1)
-        cancelling.add("skill-task")
-        index.cancel_active("skill-task")
+        await tracker.cancel(task.task_id, account_id="acc", user_id="alice")
         await asyncio.sleep(0.03)
         if during_write:
             assert not worker.done()
-            assert not tracker.is_complete(telemetry_id)
-            assert index.has_work("skill-task")
+            assert await tracker.has_work(task.task_id, account_id="acc", user_id="alice")
             assert not writes
         else:
             await asyncio.wait_for(worker, 1)
@@ -220,25 +234,24 @@ async def test_active_skill_embedding_cancel_settles_only_after_write_exit(
         release.set()
         result = await asyncio.wait_for(worker, 1)
         assert result.outcome is ProcessOutcome.CANCELLED
-        await index.prepare_ack(queue.name, envelope)
-        assert not index.has_work("skill-task")
-        assert tracker.is_complete(telemetry_id)
-        tracker.cleanup(telemetry_id)
+        assert not await tracker.has_work(task.task_id, account_id="acc", user_id="alice")
     assert len(writes) == int(during_write)
 
 
 @pytest.mark.asyncio
 async def test_semantic_cancel_drains_embeddings_before_releasing_package(monkeypatch):
-    tracker = get_request_wait_tracker()
-    telemetry_id = str(uuid4())
-    tracker.register_request(telemetry_id)
+    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    task = await tracker.create(
+        "add_skill", task_id="skill-task", account_id="acc", user_id="alice"
+    )
+    await tracker.start(task.task_id, account_id="acc", user_id="alice")
+    child = None
     msg = SemanticMsg(
         uri="viking://agent/skills/demo",
         context_type="skill",
-        telemetry_id=telemetry_id,
         propagate_to_parent=False,
     )
-    tracker.register_semantic_root(telemetry_id, msg.id)
     started = asyncio.Event()
     events = []
 
@@ -247,11 +260,20 @@ async def test_semantic_cancel_drains_embeddings_before_releasing_package(monkey
             self.stale = False
 
         async def run(self, uri):
-            tracker.register_embedding_root(telemetry_id, "embedding")
+            nonlocal child
+            child = "embedding"
+            await tracker.register_work(
+                task.task_id,
+                child,
+                "Embedding",
+                account_id="acc",
+                user_id="alice",
+            )
+            record_enqueued_work("Embedding", child)
             started.set()
 
         def get_stats(self):
-            return DagStats()
+            return SemanticTreeStats()
 
     class Lease:
         lock = {"lease_ref": "skill"}
@@ -260,7 +282,7 @@ async def test_semantic_cancel_drains_embeddings_before_releasing_package(monkey
             events.append("released")
 
     monkeypatch.setattr(
-        "openviking.storage.queuefs.semantic_processor.SemanticDagExecutor", Executor
+        "openviking.storage.queuefs.semantic_processor.SemanticTreeExecutor", Executor
     )
     monkeypatch.setattr(
         SemanticProcessor, "_resolve_skill_semantic_lock", AsyncMock(return_value=Lease())
@@ -269,7 +291,11 @@ async def test_semantic_cancel_drains_embeddings_before_releasing_package(monkey
         "openviking.storage.queuefs.semantic_processor.get_viking_fs",
         lambda: SimpleNamespace(exists=AsyncMock(return_value=True)),
     )
-    worker = asyncio.create_task(SemanticProcessor().on_dequeue({"data": msg.to_json()}))
+    resolver = SimpleNamespace(get_vlm=AsyncMock())
+    with bind_task_context("skill-task", "acc", "alice", enqueued_work=[]):
+        worker = asyncio.create_task(
+            SemanticProcessor(vlm_resolver=resolver).on_dequeue({"data": msg.to_json()})
+        )
     await asyncio.wait_for(started.wait(), 1)
     worker.cancel()
     await asyncio.sleep(0)
@@ -277,11 +303,14 @@ async def test_semantic_cancel_drains_embeddings_before_releasing_package(monkey
     await asyncio.sleep(0.03)
     assert not worker.done()
     assert events == []
-    assert not tracker.is_complete(telemetry_id)
     events.append("embedding-settled")
-    tracker.mark_embedding_done(telemetry_id, "embedding")
+    assert child is not None
+    await tracker.mark_work_done(
+        task.task_id,
+        child,
+        account_id="acc",
+        user_id="alice",
+    )
     with pytest.raises(asyncio.CancelledError):
         await asyncio.wait_for(worker, 1)
     assert events == ["embedding-settled", "released"]
-    assert tracker.is_complete(telemetry_id)
-    tracker.cleanup(telemetry_id)

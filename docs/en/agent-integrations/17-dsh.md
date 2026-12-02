@@ -1,125 +1,87 @@
-# DeepSeek Harness Memory Bundle
+# DeepSeek Harness
 
-Give [DeepSeek Harness](https://www.npmjs.com/package/@deepseek-ai/dsh) (`dsh`) cross-project and cross-session long-term memory. Once installed, every conversation automatically recalls relevant memories and captures new content, and the model gets the OpenViking tools and the `openviking-memory` skill without any extra setup.
+Give [DeepSeek Harness](https://www.npmjs.com/package/@deepseek-ai/dsh) (`dsh`), and the DeepSeek Harness Desktop app, cross-project and cross-session context from OpenViking. The bundle runs inside DSH as a Cordis plugin: it recalls relevant context (memories, resources and skills) for each prompt, captures each turn into an OpenViking session, and gives the model the OpenViking MCP tools and the bundled skills.
 
 Source: [examples/dsh-memory-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/dsh-memory-plugin)
 
 ## Install
 
-DSH shares the installer with the other memory plugins. It asks for your language (English/中文), which harnesses to install, the download source, and your OpenViking credentials; every step is idempotent—re-running it is entirely safe.
+Requirements: DSH 0.1.7-rc.2 or later.
+
+> **Upgrading from DSH 0.1.5 or earlier:** current bundles require DSH 0.1.7-rc.2 or later; upgrade DSH. To stay on an older DSH, keep `@openviking/dsh-memory-plugin@0`, which gets no further fixes.
+
+For a managed connection, select **OpenViking Managed Service**, then:
+
+- **Volcengine:** enter your service API key. The installer supplies the URL.
+- **BytePlus:** enter your API key. See [BytePlus setup](../guides/27-byteplus-setup.md).
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/volcengine/OpenViking/main/examples/memory-plugin-shared/install.sh)
+curl -fsSL https://openviking.ai/install | bash
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
-In regions where GitHub is hard to reach, run the same installer from the Volcengine TOS mirror (or pick "TOS mirror" at the download-source prompt):
-
-```bash
-bash <(curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/memory-plugin-shared/install.sh)
-```
-
-When DSH is selected, the installer asks which profile to install into and defaults to `web`. Pass `--dsh-profile <name>` to answer it up front.
-
-After using it for a while, start a new conversation and ask about something you mentioned earlier—it will remember.
+The installer puts the plugin into the `web` profile. To use another profile, pass `--dsh-profile <name>`: `curl -fsSL https://openviking.ai/install | bash -s -- --dsh-profile <name>`. Using the Desktop app? See [DeepSeek Harness Desktop](#deepseek-harness-desktop).
 
 <details>
 <summary><b>Manual setup</b></summary>
 
-1. **Configure the connection** — write `~/.openviking/ovcli.conf` (`url`, `api_key`, optional `account`/`user`), or set `OPENVIKING_URL` and `OPENVIKING_API_KEY`. Using pure local mode (`http://127.0.0.1:1933`, no authentication)? Skip this—the bundle defaults to the local setup.
+1. **Configure the connection** — write `~/.openviking/ovcli.conf` (`url`, `api_key`, optional `account`/`user`), or set `OPENVIKING_URL` and `OPENVIKING_API_KEY`. For a local server at `http://127.0.0.1:1933` without authentication, skip this.
+2. **Add the bundle to a profile:** `dsh plugin --profile web add @openviking/dsh-memory-plugin`. Any profile name works except `desktop`, which belongs to the Desktop app.
+3. **Check:** `dsh --profile web --dump-config` should contain an `openviking-memory-runtime` entry.
 
-2. **Add the bundle to a profile**:
-
-   ```bash
-   dsh plugin --profile web add @openviking/dsh-memory-plugin
-   ```
-
-   `dsh plugin` forwards to pnpm inside the profile directory, so any profile name works; `web` is the one `dsh` creates for you on first use.
-
-3. **Check that the profile picked it up**:
-
-   ```bash
-   dsh --profile web --dump-config
-   ```
-
-   The output should contain an `openviking-memory` plugin group.
-
-> Don't have `ovcli.conf` yet? See the [Deployment Guide → CLI](../guides/03-deployment.md#cli).
->
-> To remove it: `dsh plugin --profile web rm @openviking/dsh-memory-plugin`.
+To remove it: `dsh plugin --profile web rm @openviking/dsh-memory-plugin`.
 
 </details>
 
 ## Verify
 
-Start `dsh --profile web` and open a conversation. You should see an OpenViking context injection at the top of the session, and the model should have `mcp__openviking__*` tools available. Ask it about something from an earlier session to confirm recall.
+Start `dsh --profile web` and open a conversation. You should see an OpenViking context injection at the top of the session, and the model should have `mcp__openviking__*` tools. Ask about something from an earlier session to confirm recall.
 
-If nothing appears, set `OV_DEBUG_LOG=/tmp/ov-dsh.log` and check that file.
+If something is wrong, ask the agent to run the `ov-memory-doctor` skill, or run `node ~/.dsh/profiles/web/node_modules/@openviking/dsh-memory-plugin/scripts/ov-memory-doctor.mjs` (replace `web` with your profile).
 
-## How it works
+## DeepSeek Harness Desktop {#deepseek-harness-desktop}
 
-The bundle runs inside DSH as a Cordis plugin rather than as external hooks, so it follows the session in-process. At session start it injects your OpenViking profile block and an index of available memories. Before every model step it searches OpenViking with the current input and appends what it finds to that step as a durable message, so the injection replays with the session and is visible to compaction. It captures user, assistant, and (optionally) tool-result messages straight from DSH's event stream, and commits to OpenViking once pending tokens cross the threshold, keeping the ten most recent messages live. Writes that fail land in a pending queue and replay at the next session start.
+The bundle also runs in the Desktop app on macOS and Windows. Desktop keeps its plugins in its own `desktop` profile at `~/.dsh/profiles/desktop`, separate from the CLI's `web` profile; both read the same `~/.openviking/ovcli.conf`.
 
-Each DSH session maps to `dsh-<session-id>` in OpenViking, and every subagent gets its own session.
+### Install with the installer (macOS) {#desktop-installer}
 
-The model-facing surface is the OpenViking MCP tool set, reached through the same stdio proxy the other memory integrations use and published under an `mcp__openviking__` prefix. Because that proxy runs once per profile, `mcp__openviking__remember` stores into a short-lived server-side session rather than the current one—automatic capture still records the conversation itself—and tool calls carry the actor peer resolved at startup. Set `OPENVIKING_PEER_ID` when one process serves several workspaces and tool calls need exact attribution. The bundle also ships the shared `openviking-memory` skill, so the model knows when to search, read, and write.
+1. Open Desktop once so it creates its profile, then quit it with ⌘Q (closing the window only hides it).
+2. Run the installer and select **DeepSeek Harness Desktop** (`dsh-desktop`). `bash -s -- --harness dsh-desktop` in place of `bash` installs Desktop alone.
+3. Reopen Desktop and start a new conversation.
 
-A filesystem tool call whose path is a `viking://` URI is blocked with a hint pointing at the right OpenViking tool. A shell command that carries a `viking://` URI still runs, and the model gets a notice suggesting the OpenViking tools, which it can ignore when the URI is intentional data.
+The installer needs Node.js 18 or later, which Desktop does not provide; without it, or when it cannot find Desktop's `dsh` command, it prints the manual steps instead.
 
-<details>
-<summary><b>Configuration</b></summary>
+### Manual setup {#desktop-plugins-page}
 
-Credentials resolve from `OPENVIKING_*` environment variables, then `~/.openviking/ovcli.conf`, then `~/.openviking/ov.conf` — the same chain the Claude Code, Codex, OpenCode, and pi integrations use. The bundle reloads them when those files change.
+1. **Configure the connection** in `~/.openviking/ovcli.conf` (`%USERPROFILE%\.openviking\ovcli.conf` on Windows): `{ "url": "https://<your-openviking-server>", "api_key": "<your-api-key>" }`.
+2. **Add the bundle:** in Desktop, open **Plugins** → **Add plugin**, enter `@openviking/dsh-memory-plugin`, click **Install**, and make sure its switch is on. On macOS you can instead quit Desktop and run `"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add @openviking/dsh-memory-plugin`.
+3. Open a new conversation.
 
-| Env Var | Default | Description |
-|---------|---------|-------------|
-| `OPENVIKING_URL` / `OPENVIKING_BASE_URL` | `http://127.0.0.1:1933` | Server endpoint |
-| `OPENVIKING_API_KEY` / `OPENVIKING_BEARER_TOKEN` | — | API key (sent as `Authorization: Bearer`) |
-| `OPENVIKING_ACCOUNT` / `OPENVIKING_USER` | — | Trusted-mode account and user |
-| `OPENVIKING_PEER_ID` | — | Explicit actor peer |
-| `OPENVIKING_WORKSPACE_PEER` | `true` | Derive a peer from each session's workspace; `0` sends no peer |
-| `OPENVIKING_RECALL_PEER_SCOPE` | `all` | `actor` isolates recall to the current workspace |
-| `OV_DEBUG_LOG` | — | Write debug logs to this path |
+### Verify in Desktop {#verify-in-desktop}
 
-Behavior knobs live in the profile's Cordis patch entry:
+`--dump-config` does not work for the `desktop` profile. Look for `@openviking/dsh-memory-plugin` under `dsh.profile.bundles` in `~/.dsh/profiles/desktop/package.json`, then check a new conversation for the context injection and the `mcp__openviking__*` tools.
 
-```yaml
-- insert:
-    - id: openviking-memory
-      name: '@deepseek-ai/cordis-plugin-group'
-      group: true
-      isolate:
-        openvikingMemory: true
-      config:
-        - id: openviking-memory-runtime
-          name: '@openviking/dsh-memory-plugin'
-          config:
-            recallTokenBudget: 2000
-            scoreThreshold: 0.35
-            captureToolResults: false
-            commitTokenThreshold: 20000
+### Configure Desktop {#configure-desktop}
+
+- Put settings in `~/.openviking/ovcli.conf` (behaviour keys under `plugin.dsh`). Desktop's recovery dialog moves `cordis.patch.yml` aside, so settings kept only there are lost after a recovery.
+- Desktop does not see variables exported in a terminal. On macOS it reads your login shell's environment once at app start; on Windows it reads your user environment variables. Quit and reopen Desktop after changing an `OPENVIKING_*` variable.
+
+## What is different on DSH
+
+- **Versions:** DSH 0.1.7-rc.2 and later.
+- **Cordis patch:** besides `ovcli.conf` (`plugin.dsh` overrides `plugin`), behaviour keys can go in the profile's `cordis.patch.yml` entry `openviking-memory-runtime` under `config`; `ovcli.conf` and environment variables take precedence over the patch.
+- **Events:** recall at `agent/pre-step`, capture at `session/event`, commit at `compaction/start` and at `session/dispose`, which has a 3-second budget. When a compaction summarizes the session-start block away, the next step sends it again.
+- **Subagents** are marked as child sessions; `skipSubagentSessions` skips them.
+- **Tools** are published as `mcp__openviking__*` through the shared MCP proxy, which runs once per profile.
+- **Client-side recall compression:** `recallCompress: "client"` (under `plugin.dsh`) digests recall with DSH's own configured model through one tool-free call instead of the server; `recallCompressModel` picks another model on the same provider and `recallCompressThinking` sets a reasoning effort. `auto` uses it when available and otherwise the server's rewrite. Compression is off by default.
+
+```json
+{"plugin":{"dsh":{"recallCompress":"client","recallCompressTimeoutMs":10000}}}
 ```
 
-`syncTurns: false`, in that same block, makes the integration read-only: it still injects your profile and recalls memories, but sends nothing back — no captured turns, no commits, and no replay of writes an earlier session queued, which stay on the queue until a session that still writes drains them.
-
-`peerSource`, in that same `config` block, decides how the workspace peer is derived. The default `"git"` uses the repository's normalized `origin` URL (`git@github.com:volcengine/OpenViking.git` becomes `github.com-volcengine-openviking`), falling back to the repository root path, so every clone, worktree, and subdirectory of one repository shares a single peer; outside a repository no peer is sent at all, and what is remembered there goes to your user-level space at `viking://user/<you>/memories`. `"cwd"` restores the earlier behavior — the working directory with every non-alphanumeric character replaced by `-` — and `"none"` sends no peer at all. To give a directory outside a repository its own memory, set `OPENVIKING_PEER_ID` for it ([Give a Directory Its Own Peer](../configuration/02-client.md#give-a-directory-its-own-peer)).
-
-Credentials given in the patch win over the environment. Behavior knobs resolve highest priority first: `OPENVIKING_*` environment variables, the workspace's `.openviking/config.json` and `config.local.json`, `ovcli.conf`'s `plugin.dsh`, `ovcli.conf`'s `plugin`, then this patch block. The full list is documented in the [bundle README](https://github.com/volcengine/OpenViking/tree/main/examples/dsh-memory-plugin).
-
-</details>
-
-## Troubleshooting
-
-| Issue | What to check |
-|-------|---------------|
-| Nothing injected, no OpenViking tools | `dsh --profile web --dump-config` should list `openviking-memory`; re-run the installer or `dsh plugin --profile web add …` |
-| Installed into the wrong profile | The installer defaults to `web`; re-run it with `--dsh-profile <name>` |
-| `ERESOLVE` during install | The `@deepseek-ai/dsh-*` prerelease tags drift apart; install `@deepseek-ai/dsh@0.1.0-rc.6` exactly |
-| Install says the package is "not in the npm registry" | pnpm refuses releases younger than 24 hours by default (`minimumReleaseAge`). Wait it out, or add the exact version to `minimumReleaseAgeExclude` in the profile's `pnpm-workspace.yaml` |
-| Recall is empty | `curl http://localhost:1933/health`; check the endpoint and that the prompt is longer than the minimum query length (3 characters) |
-| 401 / 403 from OpenViking | Verify `OPENVIKING_API_KEY`; for trusted-mode deployments also verify `OPENVIKING_ACCOUNT` and `OPENVIKING_USER` |
-| Memories from other projects leak in | Set `OPENVIKING_RECALL_PEER_SCOPE=actor` |
-| Nothing committed after a crash | Commit runs on a token threshold and at teardown; queued writes replay at the next session start |
+Recall, capture, commits, offline retries and the rest are shared with the other integrations: see the [Capability Reference](./16-capability-reference.md).
 
 ## See also
 
 - [Capability Reference](./16-capability-reference.md)
+- [Bundle README](https://github.com/volcengine/OpenViking/tree/main/examples/dsh-memory-plugin)
