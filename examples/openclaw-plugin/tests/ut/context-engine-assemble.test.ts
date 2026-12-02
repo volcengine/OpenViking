@@ -5,6 +5,7 @@ import { memoryOpenVikingConfigSchema } from "../../config.js";
 import { createMemoryOpenVikingContextEngine } from "../../context-engine.js";
 import { RuntimeQueryConfigStore } from "../../query-config.js";
 import { RecallTraceMemoryStore } from "../../recall-trace.js";
+import { estimateContextTokens } from "../../shared/context-budget.mjs";
 
 const cfg = memoryOpenVikingConfigSchema.parse({
   contextManagementMode: "openviking",
@@ -319,6 +320,39 @@ describe("context-engine assemble()", () => {
       const result = await engine.assemble({ sessionId: "session", messages: [], prompt });
       expect(result.systemPromptAddition).toContain("[profile truncated]");
       expect(result.systemPromptAddition).not.toContain("TAIL");
+    });
+
+    it("starts recall before a pending profile read completes", async () => {
+      const { engine, client } = makeEngine(undefined, { cfgOverrides: { autoRecall: true } });
+      let releaseProfile!: (text: string) => void;
+      client.read.mockReturnValue(new Promise<string>(resolve => { releaseProfile = resolve; }));
+      mockRecall(client);
+      const pending = engine.assemble({ sessionId: "session", messages: [], prompt });
+      try {
+        await vi.waitFor(() => expect(client.searchContext).toHaveBeenCalled());
+      } finally {
+        releaseProfile(profile);
+      }
+      const result = await pending;
+      expect(result.systemPromptAddition).toContain(profile);
+      expect(result.systemPromptAddition).toContain(memory);
+    });
+
+    it("fits profile and recall together while reserving the pending prompt", async () => {
+      const { engine, client } = makeEngine(undefined, { cfgOverrides: { autoRecall: true } });
+      mockProfile(client);
+      const profileOnly = await engine.assemble({ sessionId: "session", messages: [], prompt });
+      mockProfile(client, {});
+      mockRecall(client, memory.repeat(12));
+      const recallOnly = await engine.assemble({ sessionId: "session", messages: [], prompt });
+      const tokenBudget = Math.max(profileOnly.estimatedTokens, recallOnly.estimatedTokens)
+        + estimateContextTokens(prompt) + 16;
+      mockProfile(client);
+      client.searchContext.mockClear();
+      const result = await engine.assemble({ sessionId: "session", messages: [], prompt, tokenBudget });
+      expect(client.searchContext).toHaveBeenCalled();
+      expect(result.systemPromptAddition).toBe(profileOnly.systemPromptAddition);
+      expect(result.estimatedTokens + estimateContextTokens(prompt)).toBeLessThanOrEqual(tokenBudget);
     });
 
     it("drops recall before the profile when the budget is tight", async () => {

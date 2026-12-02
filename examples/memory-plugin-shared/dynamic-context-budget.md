@@ -6,7 +6,7 @@ value or a provider billing token count.
 
 | Host | Capacity and usage | Injection boundary |
 | --- | --- | --- |
-| OpenClaw | `before_prompt_build` context budget and history; context-engine assemble history budget | Cached prompt recall is checked again; assemble subtracts history, pending prompt and profile |
+| OpenClaw | `before_prompt_build` context budget and history; context-engine assemble history budget | Cached prompt recall is checked again; assemble reads profile and recall in parallel, then fits both after subtracting history and pending prompt |
 | pi | `getContextUsage()`, selected model and an estimate of current messages and system prompt | Opening, fresh recall and ledger replay share headroom; `context_with_system` checks tagged blocks in the final view |
 | OpenCode v2 | Resolved context-hook model limits; estimated system, messages and tool schemas | Recall runs in the context hook; historical and current injection share headroom and retries recheck capacity |
 | DSH | `tokenMeter.measure`, selected agent route, `llm.resolveModelInfo`, pending message batch | Startup and pre-step injection check complete DSH plugin messages |
@@ -24,9 +24,15 @@ Profile, history notes and recall are kept as complete blocks rather than sliced
 instructions.
 
 OpenCode keeps the query on the prompt metadata because the selected model is
-available later. The shared flow caches its most recent context for provider
-retries; each retry checks that context against its current capacity. Reduced
-capacity can temporarily omit a cached block without changing stored history.
+available later. For provider replay, the shared flow caches profile, archive,
+recall and history-pointer blocks separately for the latest prompt. Each retry
+fits those original blocks against its current capacity. Reduced capacity can
+omit recall while keeping a profile that fits; restoring capacity restores the
+cached recall without another search. If recall was budget-exhausted, a retry
+with more remaining recall capacity can attempt it again. Successful results,
+normal empty results, filtered queries and errors do not trigger another search
+for the same prompt event. Older state with only combined context remains
+readable and gains separate blocks on the next new prompt.
 pi likewise keeps its ledger intact when a block does not fit a request.
 
 These checks are estimates, not a guarantee against provider context overflow.

@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { injectV2Context, startV2Plugin } from "../lib/v2-plugin.mjs"
 import { resolveV2MemoryBudget } from "../lib/context-budget.mjs"
+import { estimateContextTokens } from "../../agent-hook-plugin/lib/context-budget.mjs"
 import { readRequestBody, scrubOpenVikingEnv, withMockOpenViking, writeJson } from "../../memory-plugin-shared/testing/support.mjs"
 
 const pluginRoot = fileURLToPath(new URL("..", import.meta.url))
@@ -103,19 +104,25 @@ test("startV2Plugin registers the MCP server, the bundled skills and the v2 hook
 
 test("v2 defers recall until the model is resolved and rechecks retries without mutating stored metadata", async () => {
   let searches = 0
+  let profileReads = 0
   await withMockOpenViking(async (req, res) => {
     if (req.url.includes("/search/")) {
       searches++
       await readRequestBody(req)
-      writeJson(res, { status: "ok", result: { rendered: "remember the build command", entries: [], stats: {} } })
+      writeJson(res, { status: "ok", result: { rendered: "remember the build command ".repeat(40), entries: [], stats: {} } })
+    } else if (req.url.includes("/content/read")) {
+      profileReads++
+      writeJson(res, { status: "ok", result: "- profile prefers concise answers" })
     } else writeJson(res, { status: "ok", result: {} })
   }, async url => {
     await withPluginEnv(url, async () => {
       const { ctx, hooks } = contextFixture()
-      ctx.model = { list: async () => ({ data: [
+      const models = [
         { providerID: "p", id: "large", limit: { context: 5000, output: 100 } },
         { providerID: "p", id: "small", limit: { context: 1, output: 0 } },
-      ] }) }
+        { providerID: "p", id: "profile-only", limit: { context: 0, output: 0 } },
+      ]
+      ctx.model = { list: async () => ({ data: models }) }
       const cleanup = await startV2Plugin(ctx, { pluginRoot })
       const prompt = { sessionID: "s1", messageID: "m1", prompt: { text: "how do we build the project?" } }
       await hooks.prompt(prompt)
@@ -129,11 +136,25 @@ test("v2 defers recall until the model is resolved and rechecks retries without 
       assert.match(event.messages[0].content[0].text, /remember the build command/)
       assert.deepEqual(prompt.metadata, stored)
       const count = searches
+      const reads = profileReads
+      const profile = event.messages[0].content[0].text.match(/<openviking-context source="session-start">[\s\S]*?<\/openviking-context>/)[0]
+      const baseMessages = structuredClone(event.messages)
+      baseMessages[0].content = baseMessages[0].content.filter(part => part.metadata?.openviking !== true)
+      models[2].limit.context = estimateContextTokens([event.system, baseMessages, event.tools])
+        + estimateContextTokens(profile + "\n\n")
+        + estimateContextTokens({ type: "text", text: "", metadata: { openviking: true } }) + 16
+      event.model.modelID = "profile-only"
+      await hooks.context(event)
+      assert.match(event.messages[0].content[0].text, /profile prefers concise answers/)
+      assert.doesNotMatch(event.messages[0].content[0].text, /remember the build command/)
+      assert.equal(searches, count)
+      assert.equal(profileReads, reads)
       event.model.modelID = "small"
       await hooks.context(event)
       assert.equal(event.messages[0].content.length, 1)
       assert.equal(event.messages[0].content[0].text, prompt.prompt.text)
       assert.equal(searches, count)
+      assert.equal(profileReads, reads)
       event.model.modelID = "large"
       await hooks.context(event)
       assert.match(event.messages[0].content[0].text, /remember the build command/)

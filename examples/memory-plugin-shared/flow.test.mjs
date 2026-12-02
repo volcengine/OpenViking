@@ -4,6 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { turnMessages } from "../agent-hook-plugin/lib/flow/capture.mjs";
+import { estimateContextTokens } from "../agent-hook-plugin/lib/context-budget.mjs";
 import { mayDetach, runStage, toolCall } from "../agent-hook-plugin/lib/flow/index.mjs";
 import { parseJsonl, resumeTurns } from "../agent-hook-plugin/lib/flow/turns.mjs";
 import {
@@ -478,6 +479,7 @@ test("provider retries reuse context and respect changed headroom", async (t) =>
   await withFlow(t, { "/search/search": recall, "/search/recall": recall }, async ({ run, calls }) => {
     const extra = { prompt: "how did we set up the build?", replayContext: true };
     assert.deepEqual(await run("prompt", { ...extra, availableTokens: 0 }), {});
+    assert.equal(calls("/search/recall").length + calls("/search/search").length, 0);
     const first = await run("prompt", { ...extra, availableTokens: 500 });
     assert.match(first.context, /what OpenViking remembers/);
     const count = calls("/search/recall").length + calls("/search/search").length;
@@ -486,6 +488,56 @@ test("provider retries reuse context and respect changed headroom", async (t) =>
     assert.deepEqual(await run("prompt", { ...extra, availableTokens: 0 }), {});
     assert.equal(calls("/search/recall").length + calls("/search/search").length, count);
   });
+});
+
+test("provider retries fit cached blocks separately and recover budget-skipped recall", async (t) => {
+  const recall = { rendered: "recalled build details ".repeat(35), entries: [], stats: {} };
+  const provider = {
+    ...host, facts: { profileAt: "firstPrompt" },
+    read: (event, payload) => ({ ...host.read(event, payload), eventId: "turn-1" }),
+  };
+  for (const initialBudget of [0, 2000]) {
+    await t.test(`initial budget ${initialBudget}`, async subtest => {
+      await withFlow(subtest, {
+        "/content/read": "- profile prefers short answers",
+        "/search/search": recall, "/search/recall": recall,
+      }, async ({ run, calls }) => {
+        const extra = { prompt: "how did we set up the build?", replayContext: true };
+        const searches = () => calls("/search/recall").length + calls("/search/search").length;
+        await run("prompt", { ...extra, availableTokens: initialBudget });
+        const stateFile = join(process.env.OPENVIKING_HOOK_STATE_DIR, "flowtest", "s1.json");
+        const cached = JSON.parse(readFileSync(stateFile, "utf8")).promptContextParts;
+        const reads = calls("/content/read").length;
+        const count = searches();
+        const small = await run("prompt", {
+          ...extra, availableTokens: estimateContextTokens(cached.profile + "\n\n") + 10,
+        });
+        assert.match(small.context, /profile prefers short answers/);
+        assert.doesNotMatch(small.context, /recalled build details/);
+        assert.equal(searches(), count);
+        const large = await run("prompt", { ...extra, availableTokens: 2000 });
+        assert.match(large.context, /profile prefers short answers/);
+        assert.match(large.context, /recalled build details/);
+        assert.equal(searches(), initialBudget ? count : 1);
+        assert.deepEqual(await run("prompt", { ...extra, availableTokens: 2000 }), large);
+        assert.deepEqual(await run("prompt", { ...extra, availableTokens: 0 }), {});
+        assert.equal(calls("/content/read").length, reads);
+        assert.equal(searches(), initialBudget ? count : 1);
+      }, { as: provider });
+    });
+  }
+});
+
+test("provider retries do not repeat a completed empty search when the budget grows", async (t) => {
+  const provider = { ...host, read: (event, payload) => ({ ...host.read(event, payload), eventId: "turn-1" }) };
+  await withFlow(t, {}, async ({ run, calls }) => {
+    const extra = { prompt: "how did we set up the build?", replayContext: true };
+    assert.deepEqual(await run("prompt", { ...extra, availableTokens: 500 }), {});
+    const count = calls("/search/recall").length + calls("/search/search").length;
+    assert.ok(count > 0);
+    assert.deepEqual(await run("prompt", { ...extra, availableTokens: 2000 }), {});
+    assert.equal(calls("/search/recall").length + calls("/search/search").length, count);
+  }, { as: provider });
 });
 
 test("a prompt is recalled once, and a short or filtered one is not searched", async (t) => {

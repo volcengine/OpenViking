@@ -30,9 +30,13 @@ export async function promptSubmit(ctx) {
       ? state.promptEventId === read.eventId
       : state.promptHash === promptHash && now - Number(state.promptAt || 0) < DUPLICATE_PROMPT_MS;
     if (duplicate && ctx.availableTokens === undefined && !read.replayContext) return "";
-    if (duplicate && state.promptContext) return fitContextBlocks([state.promptContext], ctx.availableTokens)[0];
+    // Provider retries keep the original blocks, even when a smaller model
+    // cannot take all of them. Older state only has the combined string.
+    const cached = duplicate && read.replayContext ? state.promptContextParts : undefined;
+    if (duplicate && state.promptContext && !cached) return fitContextBlocks([state.promptContext], ctx.availableTokens)[0];
 
     const parts = [];
+    const contextParts = cached ? { ...cached } : {};
     let remaining = ctx.availableTokens;
     const append = block => {
       const fitted = fitContextBlocks([block || ""], remaining)[0];
@@ -47,22 +51,33 @@ export async function promptSubmit(ctx) {
     const { compaction } = read;
     let profileStale = Boolean(state.profileStale)
       || (compaction !== undefined && compaction !== state.profileCompaction);
-    if (profileStale || (firstPrompt && !profileInjected)) {
-      const profile = await profileBlock(ctx);
+    if (cached?.profile !== undefined || profileStale || (firstPrompt && !profileInjected)) {
+      const profile = cached?.profile ?? await profileBlock(ctx);
+      contextParts.profile = profile;
       if (profile && append(profile)) {
         profileInjected = true;
         profileStale = false;
       }
     }
 
-    if (state.archivePending) {
+    if (cached?.archive !== undefined || state.archivePending) {
       const max = Number(ctx.cfg.sessionStartMaxBytes) || 0;
-      const archive = await archiveBlock(ctx, Math.floor(max / 2), true).catch(() => "");
-      if (archive) append(contextBlock("session-start", archive));
+      const archive = cached?.archive ?? contextBlock("session-start",
+        await archiveBlock(ctx, Math.floor(max / 2), true).catch(() => ""));
+      contextParts.archive = archive;
+      if (archive) append(archive);
     }
 
-    let recallBlock = state.promptHash === promptHash ? state.recallBlock : "";
-    if (!recallBlock) {
+    let recallBlock = cached ? cached.recall : state.promptHash === promptHash ? state.recallBlock : "";
+    let recallStage = cached ? state.promptRecallStage : undefined;
+    let recallBudget = cached ? state.promptRecallBudget : undefined;
+    // An exhausted budget is retryable only when this attempt has more room.
+    // A cached result, no hits, filtering or errors do not trigger another search.
+    const retryRecall = cached && recallStage === "budget_exhausted"
+      && (remaining === undefined
+        ? recallBudget !== undefined
+        : remaining >= 64 && typeof recallBudget === "number" && remaining > recallBudget);
+    if (!recallBlock && (!cached || retryRecall)) {
       const recall = await recallDetailsForPrompt(ctx.fetchJSON, ctx.cfg, prompt, ctx.cwd, ctx.log, {
         sessionId: ctx.sessionId,
         availableTokens: remaining,
@@ -72,11 +87,16 @@ export async function promptSubmit(ctx) {
         return { block: "", stage: "error" };
       });
       recallBlock = recall.block || null;
+      recallStage = recall.stage;
+      recallBudget = remaining;
       ctx.outcome.recall = { ...recall, block: undefined, latencyMs: Date.now() - now };
     }
+    contextParts.recall = recallBlock || "";
     if (recallBlock) append(recallBlock);
 
-    const delivered = deliverPointer(ctx, state);
+    const delivered = cached?.pointer !== undefined
+      ? { pointer: cached.pointer, state } : deliverPointer(ctx, state);
+    contextParts.pointer = delivered.pointer;
     if (delivered.pointer) append(delivered.pointer);
     if (read.note && isCaptureEnabled(ctx.cfg)) await appendNote(stateFile, read.note, now);
 
@@ -87,6 +107,11 @@ export async function promptSubmit(ctx) {
       promptAt: now,
       recallBlock,
       promptContext: parts.join("\n\n"),
+      ...(read.replayContext ? {
+        promptContextParts: contextParts,
+        promptRecallStage: recallStage,
+        promptRecallBudget: recallBudget,
+      } : {}),
       profileStale,
       archivePending: undefined,
       ...(compaction !== undefined ? { profileCompaction: compaction } : {}),

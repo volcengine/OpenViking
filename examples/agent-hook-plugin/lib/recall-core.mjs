@@ -702,6 +702,7 @@ async function recallWithinBudget(fetchJSON, cfg, query, options, available) {
     recallMaxTokensConfigured: true,
     recallTokenBudget: Math.min(Number(cfg.recallTokenBudget) || 2000, requestBudget),
   }, query, { ...options, availableTokens: undefined });
+  if (!result.block) return result;
   const block = fitContextBlocks([result.block], available)[0];
   return block ? { ...result, block, budgetUsed: estimateContextTokens(block) }
     : { ...emptyRecall(result.stage === "request_rejected" ? result.stage : "budget_exhausted"),
