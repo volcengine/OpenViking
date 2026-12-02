@@ -132,11 +132,13 @@ class BucketedFileTaskStore(PersistentTaskStore):
     """Reuse file-store lifecycle and process-local Work semantics, not its storage."""
 
     TASKS_DIRNAME = "tasks_bucketed"
+    BUCKET_GC_INTERVAL = 3600
 
     def __init__(self, agfs: Any, params: dict[str, Any] | None = None) -> None:
         super().__init__(agfs)
         self._known: dict[_OWNER, tuple[str, int, str | None]] = {}
         self._archive_retries: dict[_OWNER, str] = {}
+        self._next_bucket_gc_at = 0.0
         self._account_guard: Callable[[str], Awaitable[bool]] | None = None
         self._owner_guard: Callable[[str, str], Awaitable[bool]] | None = None
 
@@ -1178,6 +1180,10 @@ class BucketedFileTaskStore(PersistentTaskStore):
                 report.archive_retries += 1
                 if await self._repair_archive(owner, generation, today) is False:
                     report.errors += 1
+        with self._lock:
+            if now < self._next_bucket_gc_at:
+                return report
+            self._next_bucket_gc_at = now + self.BUCKET_GC_INTERVAL
         try:
             async for account in self._accounts():
                 report.accounts_checked += 1

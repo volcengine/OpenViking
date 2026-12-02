@@ -281,6 +281,65 @@ async def test_gc_uses_date_buckets_only_and_rechecks_next_day(stores):
 
 
 @pytest.mark.asyncio
+async def test_bucket_gc_checks_accounts_only_once_per_hour(stores):
+    agfs, writer, _, clock = stores
+    agfs.make_dirs(f"{ROOT}/completed/20261201")
+    started = clock[0]
+    assert (await writer.maintenance(now=started)).buckets_deleted == 1
+    agfs.reads.clear()
+    agfs.listings.clear()
+
+    for elapsed in (300, 3599):
+        report = await writer.maintenance(now=started + elapsed)
+        assert report.accounts_checked == 0
+        assert agfs.reads == [] and agfs.listings == []
+
+    report = await writer.maintenance(now=started + 3600)
+    assert report.accounts_checked == 1
+    assert GC in agfs.reads
+
+
+@pytest.mark.asyncio
+async def test_archive_retries_continue_between_hourly_bucket_sweeps(stores):
+    agfs, writer, _, clock = stores
+    await writer.create(make_task())
+    assert (await writer.maintenance(now=clock[0])).accounts_checked == 1
+
+    async def fail_archive(path, data):
+        if path == COMPLETED:
+            raise OSError("archive unavailable")
+
+    agfs.before_write = fail_archive
+    assert (await outcome(writer)).is_applied
+    agfs.before_write = None
+    agfs.reads.clear()
+    clock[0] += 300
+
+    report = await writer.maintenance(now=clock[0])
+    assert report.archive_retries == 1 and report.accounts_checked == 0
+    assert SOURCE not in agfs.files and COMPLETED in agfs.files
+    assert GC not in agfs.reads
+
+
+@pytest.mark.asyncio
+async def test_midnight_logical_expiry_does_not_wait_for_hourly_gc(stores):
+    agfs, writer, _, clock = stores
+    await writer.create(make_task())
+    assert (await outcome(writer)).is_applied
+    clock[0] = timestamp(3, hour=23) + 55 * 60
+    assert (await writer.maintenance(now=clock[0])).buckets_deleted == 0
+
+    clock[0] = timestamp(4)
+    assert await writer.get_task(TASK_ID, **OWNER) is None
+    assert (await writer.maintenance(now=clock[0])).accounts_checked == 0
+    assert COMPLETED in agfs.files
+
+    clock[0] += 55 * 60
+    assert (await writer.maintenance(now=clock[0])).buckets_deleted == 1
+    assert COMPLETED not in agfs.files
+
+
+@pytest.mark.asyncio
 async def test_gc_partial_failure_and_lost_owner_do_not_mark_the_day(stores):
     agfs, writer, other, clock = stores
     first = f"{ROOT}/completed/20261130"
@@ -307,9 +366,10 @@ async def test_gc_partial_failure_and_lost_owner_do_not_mark_the_day(stores):
     assert report.accounts_done == 0
     control = json.loads(agfs.files[GC][0])
     assert control["owner"] == "another" and not control["last_gc_date"]
-    assert (await writer.maintenance(now=clock[0])).accounts_busy == 1
+    contender = bucketed.BucketedFileTaskStore(agfs)
+    assert (await contender.maintenance(now=clock[0])).accounts_busy == 1
     agfs.before_rm = None
-    clock[0] += 61
+    clock[0] += 3600
     assert (await writer.maintenance(now=clock[0])).accounts_done == 1
 
 
@@ -578,6 +638,7 @@ async def test_gc_recovery_error_keeps_day_retryable(stores):
         return 0
 
     agfs.recover_directory_removals = retry
+    clock[0] += 3600
     report = await writer.maintenance(now=clock[0])
     assert orphan not in agfs.files
     assert (report.accounts_done, report.buckets_deleted, report.errors) == (1, 1, 0)
@@ -623,6 +684,7 @@ async def test_account_fence_skips_gc_claim_and_prevents_success_mark(stores):
         blocked = True
 
     blocked = False
+    clock[0] += 3600
     agfs.before_rm = fence_while_removing
     assert (await writer.maintenance(now=clock[0])).accounts_done == 0
     assert not json.loads(agfs.files[GC][0])["last_gc_date"]

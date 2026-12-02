@@ -44,7 +44,7 @@ async def test_native_provider_round_trip_and_bucket_gc(tmp_path, backend, encry
         assert report.buckets_deleted == 1
         assert await tracker.get(task.task_id, **owner) is None
         assert await tracker.list_tasks(**owner) == []
-        assert (await store.maintenance(now=terminal.updated_at + 3 * 86400)).accounts_done == 1
+        assert (await store.maintenance(now=terminal.updated_at + 3 * 86400)).accounts_checked == 0
     finally:
         client.close()
 
