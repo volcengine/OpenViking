@@ -448,6 +448,8 @@ export class ActionService {
   definition(tool) {
     return toolDefinition(tool, {
       larkMessageAccess: this.config.larkMessageAccess, workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
+      dingTalkHistory: tool.name === 'list_chat_messages' && this.connectors.manifests().some(([, manifest]) =>
+        manifest.name === 'dingtalk' && manifest.queries.includes('chat.messages')),
     });
   }
 

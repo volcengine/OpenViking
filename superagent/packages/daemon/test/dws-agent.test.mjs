@@ -9,6 +9,8 @@ import { assembleConversationPolicy, assembleWorkerPolicy } from '../src/convers
 import { parsePolicy } from '../src/dingtalk/policy.mjs';
 import { sanitizeAgentChildEnv } from '../src/process-utils.mjs';
 import { agentToolEnv } from '../src/actions/api.mjs';
+import { ActionService } from '../src/actions/service.mjs';
+import { TOOLS } from '../src/actions/tools.mjs';
 import { installDwsCliBinary } from '../../../scripts/release/dws.mjs';
 
 test('DWS uses the native CLI and the selected instance owns config, credentials and audit', () => {
@@ -64,4 +66,23 @@ test('DWS release installation rejects an archive with the wrong SHA-256', async
     installDwsCliBinary({ platformId: 'linux-x64', fetchImpl: async () => new Response('corrupt') }),
     /SHA-256 mismatch/,
   );
+});
+
+test('DWS history identity is available without relaxing bot-only Lark access', async () => {
+  const tool = TOOLS.find(({ name }) => name === 'list_chat_messages');
+  const thread = TOOLS.find(({ name }) => name === 'list_thread_messages');
+  const manifests = [['lark', { name: 'lark', queries: ['chat.messages', 'thread.messages'] }]];
+  const service = {
+    config: { larkMessageAccess: 'bot' },
+    connectors: { manifests: () => manifests },
+  };
+  const definition = tool => ActionService.prototype.definition.call(service, tool);
+  assert.deepEqual(definition(tool).inputSchema.properties.as.enum, ['bot']);
+  manifests.push(['dingtalk', { name: 'dingtalk', queries: ['chat.messages'] }]);
+  assert.deepEqual(definition(tool).inputSchema.properties.as.enum, ['bot', 'user']);
+  assert.deepEqual(definition(thread).inputSchema.properties.as.enum, ['bot']);
+  const caller = { trace: {} };
+  service.route = () => 'lark';
+  service.manifest = id => manifests.find(([name]) => name === id)[1];
+  await assert.rejects(ActionService.prototype.query.call(service, caller, 'chat.messages', { as: 'user' }), /reads only the chats the Lark bot has joined/);
 });
