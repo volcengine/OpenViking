@@ -44,7 +44,7 @@ async function until(check, ms = 10000) {
 }
 
 function cursor(root) {
-  return readFile(join(root, "openviking-cc-capture-state", "s.json"), "utf-8")
+  return readFile(join(root, ".openviking", "state", "cc-capture", "s.json"), "utf-8")
     .then((raw) => JSON.parse(raw).capturedTurnCount, () => undefined);
 }
 

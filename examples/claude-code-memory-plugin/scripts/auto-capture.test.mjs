@@ -56,6 +56,10 @@ function hookEnv(root, baseUrl) {
   };
 }
 
+function captureStatePath(root, sessionId) {
+  return join(root, ".openviking", "state", "cc-capture", `${sessionId}.json`);
+}
+
 async function writeTranscript(path) {
   await writeFile(
     path,
@@ -120,7 +124,7 @@ test("failed non-retryable capture keeps the cursor for a later retry", async ()
     assert.equal(batches.length, 1);
     assert.equal(batches[0].messages.length, 2);
     const state = JSON.parse(
-      await readFile(join(root, "openviking-cc-capture-state", `${sessionId}.json`), "utf-8"),
+      await readFile(captureStatePath(root, sessionId), "utf-8"),
     );
     assert.equal(state.capturedTurnCount, 2);
   } finally {
@@ -504,7 +508,7 @@ test("capture filters rewrite and drop turns at the send site", async () => {
       "noted, I will retain that context",
     ]);
     const state = JSON.parse(
-      await readFile(join(root, "openviking-cc-capture-state", `${sessionId}.json`), "utf-8"),
+      await readFile(captureStatePath(root, sessionId), "utf-8"),
     );
     // The cursor counts extracted turns, so the dropped one still advances it.
     assert.equal(state.capturedTurnCount, 3);
@@ -614,7 +618,7 @@ test("host-authored user records are skipped, and a cursor from before the upgra
       message.parts.filter((p) => p.type === "text").map((p) => p.text).join(""),
     ]);
     assert.deepEqual(sent, [["user", "second question"], ["assistant", "second answer"]]);
-    const state = JSON.parse(await readFile(join(stateDir, "upgrade.json"), "utf-8"));
+    const state = JSON.parse(await readFile(captureStatePath(root, "upgrade"), "utf-8"));
     assert.equal(state.capturedTurnCount, 7);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -736,7 +740,7 @@ test("Stop captures the whole final answer when only part of it is in the transc
     ]);
 
     const state = JSON.parse(
-      await readFile(join(root, "openviking-cc-capture-state", "final-answer.json"), "utf-8"),
+      await readFile(captureStatePath(root, "final-answer"), "utf-8"),
     );
     assert.equal(state.capturedTurnCount, 2);
   } finally {
@@ -880,6 +884,76 @@ test("SubagentStop queues its commit behind turns parked by a failed send", asyn
         "commitSession",
       ]);
     });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+function mockBatchServer(batches) {
+  return async (req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    if (req.method === "GET" && url.pathname === "/health") {
+      writeJson(res, { status: "ok", result: { healthy: true } });
+      return;
+    }
+    if (req.method === "POST" && url.pathname.endsWith("/messages/batch")) {
+      const body = await readRequestBody(req);
+      batches.push(body);
+      writeJson(res, { status: "ok", result: { added: body.messages.length } });
+      return;
+    }
+    if (req.method === "GET" && url.pathname.startsWith("/api/v1/sessions/")) {
+      writeJson(res, { status: "ok", result: { message_count: 2, pending_tokens: 10, commit_count: 0 } });
+      return;
+    }
+    writeJson(res, { status: "error", error: { code: "NOT_FOUND" } }, 404);
+  };
+}
+
+test("capture cursor survives a wiped TMPDIR instead of re-pushing the transcript", async () => {
+  const root = await mkdtemp(join(tmpdir(), "ov-cc-capture-reboot-"));
+  const tmp = join(root, "tmp");
+  const transcriptPath = join(root, "transcript.jsonl");
+  const batches = [];
+
+  try {
+    await mkdir(tmp, { recursive: true });
+    await writeTranscript(transcriptPath);
+    await withMockOpenViking(mockBatchServer(batches), async (baseUrl) => {
+      const input = { session_id: "reboot", transcript_path: transcriptPath, cwd: root };
+      const env = { ...hookEnv(root, baseUrl), TMPDIR: tmp };
+      await runAutoCapture(input, env);
+      // A reboot clears $TMPDIR; the resumed session keeps the same transcript.
+      await rm(tmp, { recursive: true, force: true });
+      await mkdir(tmp, { recursive: true });
+      await runAutoCapture(input, env);
+    });
+
+    assert.equal(batches.length, 1);
+    assert.equal(batches[0].messages.length, 2);
+    const state = JSON.parse(await readFile(captureStatePath(root, "reboot"), "utf-8"));
+    assert.equal(state.capturedTurnCount, 2);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("cursor written by an older version under TMPDIR is honored after upgrade", async () => {
+  const root = await mkdtemp(join(tmpdir(), "ov-cc-capture-legacy-dir-"));
+  const transcriptPath = join(root, "transcript.jsonl");
+  const batches = [];
+
+  try {
+    await writeTranscript(transcriptPath);
+    const legacyDir = join(root, "openviking-cc-capture-state");
+    await mkdir(legacyDir, { recursive: true });
+    await writeFile(join(legacyDir, "legacy-dir.json"), JSON.stringify({ capturedTurnCount: 2 }));
+    await withMockOpenViking(mockBatchServer(batches), async (baseUrl) => {
+      const input = { session_id: "legacy-dir", transcript_path: transcriptPath, cwd: root };
+      await runAutoCapture(input, hookEnv(root, baseUrl));
+    });
+
+    assert.equal(batches.length, 0);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

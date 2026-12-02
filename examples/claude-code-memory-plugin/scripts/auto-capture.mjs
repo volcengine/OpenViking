@@ -35,7 +35,7 @@ import {
 } from "./lib/ov-session.mjs";
 import { maybeDetach, readHookStdin } from "./lib/async-writer.mjs";
 import { replayPending } from "./lib/pending-queue.mjs";
-import { readJsonState, writeJsonState } from "./lib/state.mjs";
+import { STATE_DIR as OV_STATE_DIR, readJsonState, writeJsonState } from "./lib/state.mjs";
 import { getEffectivePeerId } from "./lib/workspace-peer.mjs";
 import { runHookStage, withAgentHookLock } from "./shared/agent-hook-runtime.mjs";
 import { sendSessionMessages } from "./shared/batch-send.mjs";
@@ -50,7 +50,12 @@ const baseCfg = loadConfig();
 const { log, logError } = createLogger("auto-capture");
 const fetchJSON = makeFetchJSON(baseCfg, "captureTimeoutMs");
 
-const STATE_DIR = join(tmpdir(), "openviking-cc-capture-state");
+// The cursor lives with the other durable plugin state. $TMPDIR is wiped on
+// reboot (and purged by macOS), which reset resumed sessions to turn 0 and
+// re-pushed their whole transcript as one oversized commit.
+const STATE_DIR = join(OV_STATE_DIR, "cc-capture");
+// Read-only fallback so an upgrade does not re-push every live session once.
+const LEGACY_STATE_DIR = join(tmpdir(), "openviking-cc-capture-state");
 
 function output(obj) {
   process.stdout.write(JSON.stringify(obj) + "\n");
@@ -62,18 +67,19 @@ function approve(msg) {
   output(out);
 }
 
-function stateFilePath(sessionId) {
+function stateFilePath(sessionId, dir = STATE_DIR) {
   const safe = sessionId.replace(/[^a-zA-Z0-9_-]/g, "_");
-  return join(STATE_DIR, `${safe}.json`);
+  return join(dir, `${safe}.json`);
 }
 
 async function loadState(sessionId) {
-  try {
-    const data = await readFile(stateFilePath(sessionId), "utf-8");
-    return { capturedTurnCount: 0, ...JSON.parse(data) };
-  } catch {
-    return { capturedTurnCount: 0 };
+  for (const dir of [STATE_DIR, LEGACY_STATE_DIR]) {
+    try {
+      const data = await readFile(stateFilePath(sessionId, dir), "utf-8");
+      return { capturedTurnCount: 0, ...JSON.parse(data) };
+    } catch { /* try the next location */ }
   }
+  return { capturedTurnCount: 0 };
 }
 
 // The cursor only moves forward unless a caller rewinds it on purpose: a
