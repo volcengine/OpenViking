@@ -277,11 +277,13 @@ export function createOpenVikingMcpProxy({
   // this the server starts a new trace per call instead of joining the caller's.
   // The scope stays on tools/call: #8062 asks for that method only, and a
   // request the caller did not trace must not acquire a header by accident.
-  // The value is validated as W3C traceparent (version 00, 32 hex trace-id,
-  // 16 hex parent-id, 2 hex flags) because a malformed one would be forwarded
-  // to the server as-is. An all-zero trace-id or parent-id is invalid by spec.
+  // The value is validated as W3C traceparent (version 00, 32 lowercase hex
+  // trace-id, 16 lowercase hex parent-id, 2 lowercase hex flags): the spec
+  // allows only lowercase hex, and OpenTelemetry rejects an uppercase ID, so
+  // forwarding one would start a trace the server cannot join. A malformed
+  // value must not be forwarded as-is, and an all-zero id is invalid by spec.
   // See #8062.
-  const TRACEPARENT_RE = /^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/i;
+  const TRACEPARENT_RE = /^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/;
   const ZERO_TRACE_ID = "0".repeat(32);
   const ZERO_PARENT_ID = "0".repeat(16);
 
@@ -291,8 +293,8 @@ export function createOpenVikingMcpProxy({
     if (typeof value !== "string") return "";
     const match = TRACEPARENT_RE.exec(value);
     if (!match) return "";
-    if (match[1].toLowerCase() === ZERO_TRACE_ID) return "";
-    if (match[2].toLowerCase() === ZERO_PARENT_ID) return "";
+    if (match[1] === ZERO_TRACE_ID) return "";
+    if (match[2] === ZERO_PARENT_ID) return "";
     return value;
   }
 

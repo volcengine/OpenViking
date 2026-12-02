@@ -567,6 +567,9 @@ test("rejects traceparent values that are not valid W3C trace context", async ()
     "00-11111111111111111111111111111111-0000000000000000-01", // all-zero parent-id
     "00-nothex-2222222222222222-01",                          // malformed
     "01-11111111111111111111111111111111-2222222222222222-01", // unsupported version
+    "00-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA-2222222222222222-01", // uppercase trace-id
+    "00-11111111111111111111111111111111-BBBBBBBBBBBBBBBB-01", // uppercase parent-id
+    "00-11111111111111111111111111111111-2222222222222222-0A", // uppercase flags
   ];
   for (const value of invalid) {
     await withServer((_req, res, entry) => {
