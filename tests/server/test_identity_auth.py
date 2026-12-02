@@ -176,6 +176,84 @@ async def test_trusted_empty_group_header_falls_back_to_internal_group_lookup(ru
     assert ctx.group_ids == ("local-team",)
 
 
+@pytest.mark.parametrize("groups", [(), ("local-team",)])
+async def test_trusted_snapshot_is_reused_for_registration_and_context(
+    runtime, groups, monkeypatch
+):
+    for group in groups:
+        await runtime.create_group("acme", group)
+        await runtime.add_group_members("acme", group, ["alice"])
+    request = await make_request(runtime, "trusted", trusted_flush_interval=300)
+    snapshot = AsyncMock(wraps=runtime.get_trusted_auth_snapshot)
+    monkeypatch.setattr(runtime, "get_trusted_auth_snapshot", snapshot)
+    identity = await request.app.state.auth_plugin.resolve_identity(
+        request, api_key="root", x_openviking_account="acme", x_openviking_user="alice"
+    )
+
+    async def redundant_read(*args):
+        pytest.fail("this request already has current local authorization")
+
+    monkeypatch.setattr(runtime, "get_user", redundant_read)
+    monkeypatch.setattr(runtime, "get_user_group_ids", redundant_read)
+    monkeypatch.setattr(runtime, "get_deletion", redundant_read)
+    ctx = await get_request_context(request, identity, None, "root", None)
+    assert (ctx.role, ctx.group_ids) == (Role.ADMIN, groups)
+    snapshot.assert_awaited_once_with("acme", "alice")
+    assert request.app.state.auth_plugin._pending == {}
+
+
+async def test_trusted_snapshot_refreshes_on_next_request_and_fails_closed(runtime, monkeypatch):
+    first = await make_request(runtime, "trusted")
+    identity = await first.app.state.auth_plugin.resolve_identity(
+        first, api_key="root", x_openviking_account="acme", x_openviking_user="alice"
+    )
+    assert identity.role == Role.ADMIN
+    await runtime.register_user("acme", "bob")
+    await runtime.begin_deletion(
+        "acme", "bob", task_id="delete-bob", owner_account_id="acme", owner_user_id="alice"
+    )
+    next_request = await make_request(runtime, "trusted", trusted_flush_interval=300)
+    next_identity = await next_request.app.state.auth_plugin.resolve_identity(
+        next_request, api_key="root", x_openviking_account="acme", x_openviking_user="bob"
+    )
+    with pytest.raises(FailedPreconditionError, match="deletion"):
+        await get_request_context(next_request, next_identity, None, "root", None)
+    assert next_request.app.state.auth_plugin._pending == {}
+
+    async def unavailable(*args):
+        raise OSError("database offline")
+
+    monkeypatch.setattr(runtime, "get_trusted_auth_snapshot", unavailable)
+    failed = await make_request(runtime, "trusted")
+    with pytest.raises(OSError, match="offline"):
+        await failed.app.state.auth_plugin.resolve_identity(
+            failed, api_key="root", x_openviking_account="acme", x_openviking_user="alice"
+        )
+
+
+async def test_trusted_snapshot_observes_role_and_group_changes_next_request(runtime):
+    await runtime.register_user("acme", "bob")
+    await runtime.create_group("acme", "team")
+    request = await make_request(runtime, "trusted")
+    plugin = request.app.state.auth_plugin
+
+    async def context():
+        identity = await plugin.resolve_identity(
+            request, api_key="root", x_openviking_account="acme", x_openviking_user="bob"
+        )
+        return await get_request_context(request, identity, None, "root", None)
+
+    assert (await context()).role == Role.USER
+    await runtime.set_role("acme", "bob", "admin")
+    await runtime.add_group_members("acme", "team", ["bob"])
+    current = await context()
+    assert current.role == Role.ADMIN and current.group_ids == ("team",)
+    await runtime.set_role("acme", "bob", "user")
+    await runtime.remove_group_members("acme", "team", ["bob"])
+    current = await context()
+    assert current.role == Role.USER and current.group_ids == ()
+
+
 async def test_trusted_group_header_rejects_invalid_group_id(runtime):
     request = await make_request(
         runtime,

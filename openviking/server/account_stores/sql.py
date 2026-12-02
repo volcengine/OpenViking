@@ -36,6 +36,7 @@ from openviking.server.account_stores.models import (
     AuthSnapshot,
     DeletionRecord,
     GroupSummary,
+    TrustedAuthSnapshot,
     UsersPage,
     UserSummary,
     frozen_file_uri,
@@ -1418,6 +1419,57 @@ class SQLAccountStore(AccountStore):
                         Credential.credential_id.in_(old_credentials),
                     )
                 )
+
+    async def get_trusted_auth_snapshot(self, account_id: str, user_id: str) -> TrustedAuthSnapshot:
+        """Read user, groups and both deletion fences in one current SELECT."""
+        statement = (
+            select(Account, User, Group.group_id)
+            .select_from(Account)
+            .outerjoin(
+                User,
+                and_(
+                    User.service_name == Account.service_name,
+                    User.account_pk == Account.account_pk,
+                    User.user_id == user_id,
+                ),
+            )
+            .outerjoin(
+                GroupMember,
+                and_(
+                    GroupMember.service_name == User.service_name,
+                    GroupMember.account_pk == User.account_pk,
+                    GroupMember.user_pk == User.user_pk,
+                ),
+            )
+            .outerjoin(
+                Group,
+                and_(
+                    Group.service_name == GroupMember.service_name,
+                    Group.account_pk == GroupMember.account_pk,
+                    Group.group_pk == GroupMember.group_pk,
+                ),
+            )
+            .where(
+                Account.service_name == self._service_name,
+                Account.account_id == account_id,
+            )
+        )
+        async with self._session_factory() as session:
+            rows = (await session.execute(statement)).all()
+        user = None
+        deletion = None
+        if rows:
+            account, record, _ = rows[0]
+            deletion = _deletion(account) or (_deletion(record) if record is not None else None)
+            if record is not None:
+                user = UserSummary(user_id=record.user_id, role=record.role)
+        return TrustedAuthSnapshot(
+            account_id=account_id,
+            user_id=user_id,
+            user=user,
+            group_ids=tuple(sorted({row[2] for row in rows if row[2] is not None})),
+            deletion=deletion,
+        )
 
     async def get_auth_snapshot(
         self,

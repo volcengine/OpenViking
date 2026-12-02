@@ -19,6 +19,7 @@ from openviking.core.identifiers import (
     validate_user_id,
 )
 from openviking.server.account_stores.file import validate_file_account_id
+from openviking.server.account_stores.models import TrustedAuthSnapshot
 from openviking.server.api_keys import APIKeyManager
 from openviking.server.auth.plugin import AuthPlugin
 from openviking.server.identity import ResolvedIdentity, Role
@@ -196,16 +197,29 @@ class TrustedAuthPlugin(AuthPlugin):
                 "Trusted mode requests must include " + " and ".join(missing_fields) + "."
             )
 
+        assert effective_account_id is not None and effective_user_id is not None
         _validate_trusted_identity(effective_account_id, effective_user_id)
+
+        snapshot = None
+        if self._api_key_manager is not None:
+            snapshot = await self._api_key_manager.get_trusted_auth_snapshot(
+                effective_account_id, effective_user_id
+            )
+            request.state.trusted_auth_snapshot = snapshot
 
         local_role = None
         if asserted_role is not None:
             trusted_role = asserted_role
         else:
-            if self._api_key_manager and effective_account_id and effective_user_id:
-                local_role = await self._api_key_manager.get_registered_user_role(
-                    effective_account_id, effective_user_id
-                )
+            if snapshot is not None and snapshot["user"] is not None:
+                try:
+                    local_role = Role.parse(snapshot["user"]["role"])
+                    if local_role == Role.ROOT:
+                        raise ValueError("ROOT is not an account role")
+                except (KeyError, ValueError):
+                    raise UnauthenticatedError(
+                        "Registered account identity has an invalid role"
+                    ) from None
             trusted_role = local_role or Role.USER
 
         identity = ResolvedIdentity(
@@ -220,7 +234,9 @@ class TrustedAuthPlugin(AuthPlugin):
             and effective_account_id
             and effective_user_id
         ):
-            await self._queue_trusted_identity(effective_account_id, effective_user_id)
+            await self._queue_trusted_identity(
+                effective_account_id, effective_user_id, snapshot=snapshot
+            )
         return identity
 
     def validate_config(self, config) -> None:
@@ -263,10 +279,19 @@ class TrustedAuthPlugin(AuthPlugin):
         """Return whether this trusted request's identity should be batch registered."""
         return self._flush_interval_seconds > 0
 
-    async def _queue_trusted_identity(self, account_id: str, user_id: str) -> None:
+    async def _queue_trusted_identity(
+        self,
+        account_id: str,
+        user_id: str,
+        *,
+        snapshot: TrustedAuthSnapshot | None = None,
+    ) -> None:
         """Queue account_id/user_id after validating new users; return None."""
         manager = self._api_key_manager
-        if manager is not None:
+        if snapshot is not None:
+            if snapshot["deletion"] is not None or snapshot["user"] is not None:
+                return
+        elif manager is not None:
             if await manager.get_deletion(account_id, user_id) is not None:
                 return
             if await manager.get_user(account_id, user_id) is not None:

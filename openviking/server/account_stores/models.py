@@ -91,3 +91,13 @@ class AuthSnapshot(TypedDict):
     user_id: str
     role: str
     group_ids: tuple[str, ...]
+
+
+class TrustedAuthSnapshot(TypedDict):
+    """Current local authorization state for a gateway-asserted identity."""
+
+    account_id: str
+    user_id: str
+    user: UserSummary | None
+    group_ids: tuple[str, ...]
+    deletion: DeletionRecord | None

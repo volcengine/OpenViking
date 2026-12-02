@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.dialects import mysql, postgresql
 from sqlalchemy.schema import CreateTable
 
@@ -199,6 +199,60 @@ async def test_pg_startup_on_simulated_windows_private_loop(pg_database, monkeyp
         assert (await manager.get_account("acme"))["user_count"] == 1
     finally:
         await manager.close()
+
+
+async def test_pg_trusted_snapshot_uses_one_select_and_preserves_deletion_fences(
+    pg_manager, pg_database
+):
+    await pg_manager.create_account("acme", "admin")
+    await pg_manager.register_user("acme", "alice")
+    for group in ("beta", "alpha"):
+        await pg_manager.create_group("acme", group)
+        await pg_manager.add_group_members("acme", group, ["alice"])
+    queries = []
+
+    def count_query(conn, cursor, statement, parameters, context, executemany):
+        queries.append(statement)
+
+    engine = pg_manager._store._engine.sync_engine
+    event.listen(engine, "before_cursor_execute", count_query)
+    try:
+        snapshot = await pg_manager.get_trusted_auth_snapshot("acme", "alice")
+        assert len(queries) == 1
+        assert snapshot["user"]["role"] == Role.USER
+        assert snapshot["group_ids"] == ("alpha", "beta")
+        assert snapshot["deletion"] is None
+        queries.clear()
+        missing = await pg_manager.get_trusted_auth_snapshot("acme", "missing")
+        assert len(queries) == 1
+        assert missing["user"] is None and missing["group_ids"] == ()
+    finally:
+        event.remove(engine, "before_cursor_execute", count_query)
+
+    owner = {"owner_account_id": "acme", "owner_user_id": "admin"}
+    await pg_manager.begin_deletion("acme", "alice", task_id="delete-user", **owner)
+    assert (await pg_manager.get_trusted_auth_snapshot("acme", "alice"))["deletion"][
+        "task_id"
+    ] == "delete-user"
+    await pg_manager.begin_deletion("acme", None, task_id="delete-account", **owner)
+    assert (await pg_manager.get_trusted_auth_snapshot("acme", "missing"))["deletion"][
+        "task_id"
+    ] == "delete-account"
+
+    params, _, _, _ = pg_database
+    other = build_api_key_manager(
+        "root",
+        None,
+        service_name="other-" + uuid4().hex,
+        account_store_provider="postgres",
+        account_store_params=params,
+    )
+    try:
+        await other.load()
+        isolated = await other.get_trusted_auth_snapshot("acme", "alice")
+        assert isolated["user"] is None and isolated["deletion"] is None
+    finally:
+        await other.close()
 
 
 async def test_pg_low_privilege_startup_reload_and_concurrent_default(pg_manager, pg_database):
