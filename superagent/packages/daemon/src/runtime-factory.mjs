@@ -30,10 +30,10 @@ export function createRuntimeFactories(config, store, logger, overrides = {}) {
   return Object.fromEntries(definitions.map((definition) => {
     const override = overrides[`${definition.id}Factory`];
     if (override) return [definition.id, override];
-    return [definition.id, (backendOptions) => {
+    return [definition.id, (backendOptions, runtimeConfig = config) => {
       const Agent = constructors[definition.id];
       return new Agent(
-        config,
+        runtimeConfig,
         store,
         logger.child({ component: definition.id }),
         backendOptions,

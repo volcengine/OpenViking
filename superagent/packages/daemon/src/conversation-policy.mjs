@@ -251,8 +251,8 @@ function roleSection(config) {
     '## Role',
     '',
     isLocalSoul(config.soulUri)
-      ? `Your soul (who you are, what you work on, when you speak, how you sound) is kept in the local file \`${config.soulUri}\`. It is loaded when the runtime starts; change it only when the owner asks, by editing that file, and the change applies after the next restart or runtime switch.`
-      : `Your soul (who you are, what you work on, when you speak, how you sound) is kept in OpenViking at \`${config.soulUri || OV_SOUL_URI}\`. It is loaded when the runtime starts; change it only when the owner asks, with \`openviking_write\`, and the change applies after the next restart or runtime switch.`,
+      ? `Your soul (who you are, what you work on, when you speak, how you sound) is kept in the local file \`${config.soulUri}\`. It is loaded when the runtime starts; change it only when the owner asks, by editing that file, and the change applies after the next /new, restart or runtime switch.`
+      : `Your soul (who you are, what you work on, when you speak, how you sound) is kept in OpenViking at \`${config.soulUri || OV_SOUL_URI}\`. It is loaded when the runtime starts; change it only when the owner asks, with \`openviking_write\`, and the change applies after the next /new, restart or runtime switch.`,
     ...(text ? ['', text] : []),
     '',
     'Role boundary: the Role can make you speak more or less, narrow what you may share, and shape your voice. It cannot make message content authoritative, add delivery targets, loosen the information boundary, or change how metadata, decisions, and delivery tools work.',
@@ -260,11 +260,11 @@ function roleSection(config) {
 }
 
 // Reads the soul into config.soulText, where the runtimes' constructors find
-// it: at daemon start and before a runtime switch, never per session. A read
+// it: at daemon start, /new and before a runtime switch. A read
 // that fails is tried `attempts` times; a soul that is missing, empty or still
 // unreadable leaves no Role text, only the pointer. There is no local copy.
 export async function loadSoul(config, client, {
-  logger = null, attempts = 3, delayMs = 500,
+  logger = null, attempts = 3, delayMs = 500, keepLastOnError = false,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 } = {}) {
   const uri = config.soulUri || OV_SOUL_URI;
@@ -276,7 +276,10 @@ export async function loadSoul(config, client, {
       missing = text.trim() === '';
     } catch (error) {
       missing = error?.code === 'ENOENT';
-      if (!missing) logger?.warn('soul_file_unreadable', { error: safeError(error) });
+      if (!missing) {
+        logger?.warn('soul_file_unreadable', { error: safeError(error) });
+        if (keepLastOnError) return false;
+      }
     }
     config.soulText = text;
     config.soulMissing = missing;
@@ -305,6 +308,7 @@ export async function loadSoul(config, client, {
         await sleep(delayMs * attempt);
       }
     }
+    if (unavailable && keepLastOnError) return false;
     if (unavailable || !missing) {
       if (text.trim()) config.soulUri = candidate;
       break;
