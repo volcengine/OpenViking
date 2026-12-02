@@ -20,7 +20,7 @@ export function prunePrivateMedia(tempDir, child, pattern, { retentionMs, now, d
     const target = path.join(root, entry.name);
     try {
       const info = fs.lstatSync(target);
-      if (!matchesType(info) || info.mtimeMs >= now - retentionMs) continue;
+      if (!matchesType(info) || !(info.mtimeMs < now - retentionMs)) continue;
       if (directories) fs.rmSync(target, { recursive: true, force: true });
       else fs.unlinkSync(target);
       removed += 1;

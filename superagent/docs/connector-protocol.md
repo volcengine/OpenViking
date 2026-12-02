@@ -99,6 +99,14 @@ read-only operations. The Core offers an agent tool only when some configured
 Connector declares the operation behind it, and checks every call against the
 target Connector's declaration.
 
+An optional `operation_timeouts_ms` manifest object maps a declared action or
+query name to its minimum processing budget in milliseconds (integer 1–600000).
+The Core uses the larger of the configured/requested timeout and that minimum,
+plus a 2-second response margin. The worker must bound the complete operation
+(including any child requests) to its own advertised/configured budget. Omission
+keeps the existing timeout behavior; existing Lark payload-dependent budgets
+remain unchanged.
+
 Version 0.2 implements `events`, `actions` and `queries`. Future `search` results should
 reuse the team's normalized Document shape. Future `sync` implementations
 should reuse `spec/check/discover/read` and `RECORD/SCHEMA/STATE` semantics.

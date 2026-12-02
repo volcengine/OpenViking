@@ -11,7 +11,6 @@ import { safeError } from '../logger.mjs';
 import { connectorManifest, parseProtocolLine, requestMessage } from './protocol.mjs';
 import { mentionTarget } from '../runtime-input.mjs';
 import { LARK_VIDEO_PREP_MS, isLarkVideo } from '../lark-video.mjs';
-import { DWS_MEDIA_TIMEOUT_MS } from '../dingtalk/limits.mjs';
 import { LARK_AUDIO_PREP_MS, isLarkAudio, needsVoiceConversion } from '../lark-audio.mjs';
 
 const defaultWorkerPath = fileURLToPath(new URL('./worker.mjs', import.meta.url));
@@ -333,10 +332,13 @@ export class ConnectorProcess {
 
   invoke(name, input, timeoutMs = this.config.sendTimeoutMs ?? 30_000) {
     if (!this.available) return Promise.reject(unavailable(this.id));
-    if (this.type === 'dingtalk' && name === 'message.media') {
-      // Allow the complete provider operation and a protocol response margin.
-      timeoutMs = Math.max(timeoutMs, this.config.sendTimeoutMs ?? 30_000, DWS_MEDIA_TIMEOUT_MS) + 2_000;
-    } else if (this.type === 'lark' && input.content?.card_images?.length) {
+    const budget = this.manifest?.operation_timeouts_ms?.[name];
+    if (Number.isInteger(budget)) {
+      // The provider declares its minimum work budget. Leave time for its
+      // subprocess cleanup and the response to cross the worker boundary.
+      timeoutMs = Math.max(timeoutMs, this.config.sendTimeoutMs ?? 30_000, budget) + 2_000;
+    }
+    if (this.type === 'lark' && input.content?.card_images?.length) {
       // One CLI timeout per unique image, plus the send and optional thread
       // lookup. Core must not remove snapshots while this worker uses them.
       const count = new Set(input.content.card_images.map((image) => image.digest)).size;

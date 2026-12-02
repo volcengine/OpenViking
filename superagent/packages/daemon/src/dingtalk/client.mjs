@@ -70,7 +70,8 @@ export class DingTalkClient {
     if (!policy.dws) {
       return { ...manifest, capabilities: manifest.capabilities.filter(capability => capability !== 'search'), queries: [] };
     }
-    const dwsManifest = { ...manifest, version: 'stream-dws-v1' };
+    const dwsManifest = { ...manifest, version: 'stream-dws-v1',
+      operation_timeouts_ms: { 'message.media': DWS_MEDIA_TIMEOUT_MS } };
     if (policy.dws.sendAs !== 'user') return dwsManifest;
     return { ...dwsManifest, actions: {
       ...manifest.actions,
@@ -149,14 +150,16 @@ export class DingTalkClient {
   async listChats({ query = '', limit = 100 }) {
     const chats = new Map();
     let hasMore = false;
+    let partial = false;
     // The CLI's max-items cannot see our group policy or name filter.
     for await (const page of this.#queryDwsPages(['+my-groups', '--limit', '200'])) {
       const result = dwsChatPage(page, this.policy, query, Infinity);
       for (const chat of result.chats) chats.set(chat.chat_id, chat);
+      partial ||= page.partial === true || (Array.isArray(page.failures) && page.failures.length > 0);
       hasMore = result.has_more;
       if (chats.size >= limit) break;
     }
-    return { chats: [...chats.values()].slice(0, limit), has_more: chats.size > limit || hasMore };
+    return { chats: [...chats.values()].slice(0, limit), has_more: chats.size > limit || hasMore || partial };
   }
 
   async listChatMessages({ chat_id: id, limit = 20, as }) {

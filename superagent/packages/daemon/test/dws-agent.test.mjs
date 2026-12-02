@@ -13,7 +13,7 @@ import { ActionService } from '../src/actions/service.mjs';
 import { PersonalAgentDaemon } from '../src/daemon.mjs';
 import { activityDefinition } from '../src/activity.mjs';
 import { ConnectorProcess } from '../src/connectors/process.mjs';
-import { statusMessage } from '../src/connectors/protocol.mjs';
+import { connectorManifest, statusMessage } from '../src/connectors/protocol.mjs';
 import { TOOLS } from '../src/actions/tools.mjs';
 import { installDwsCliBinary } from '../../../scripts/release/dws.mjs';
 
@@ -111,12 +111,19 @@ test('DWS guidance is limited to instances with DingTalk', () => {
 
 test('DingTalk media timeout has a response margin without changing other actions', async () => {
   const calls = [];
-  const connector = { available: true, type: 'dingtalk', config: { sendTimeoutMs: 30_000 },
+  const manifest = connectorManifest({ name: 'dingtalk', version: 'test', capabilities: ['events'],
+    queries: ['message.media'], operation_timeouts_ms: { 'message.media': 120_000 } });
+  const connector = { available: true, type: 'dingtalk', manifest, config: { sendTimeoutMs: 30_000 },
     request: (...args) => { calls.push(args); } };
   ConnectorProcess.prototype.invoke.call(connector, 'message.media', {});
   ConnectorProcess.prototype.invoke.call(connector, 'message.send', {});
   assert.equal(calls[0][2], 122_000);
   assert.equal(calls[1][2], 30_000);
+  assert.throws(() => connectorManifest({ ...manifest, operation_timeouts_ms: { 'message.media': -1 } }), /timeout is invalid/);
+  assert.throws(() => connectorManifest({ ...manifest, operation_timeouts_ms: { unknown: 120_000 } }), /timeout is invalid/);
+  const legacy = { ...manifest };
+  delete legacy.operation_timeouts_ms;
+  assert.equal(Object.hasOwn(connectorManifest(legacy), 'operation_timeouts_ms'), false);
 });
 
 test('DingTalk transport degradation is forwarded without marking the Connector failed', () => {
