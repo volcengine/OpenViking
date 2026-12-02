@@ -102,7 +102,12 @@ function normalizeMessage(message, cfg) {
     if (message.type !== undefined && message.type !== "user" && message.type !== "assistant") return null;
     // Host-authored records in the user's role: the compaction summary, and
     // meta records such as expanded skill bodies and local-command caveats.
-    hostAuthored = message.isCompactSummary === true || message.isMeta === true;
+    // In the assistant's role: Claude Code's own replies, such as a failed
+    // request's "API Error: ..." or "No response requested.", which it writes
+    // under the model "<synthetic>" (import-history skips the same records).
+    hostAuthored = message.isCompactSummary === true || message.isMeta === true
+      || message.isApiErrorMessage === true
+      || (message.message.role === "assistant" && message.message.model === "<synthetic>");
     role = message.message.role || role;
     content = message.message.content;
   }
@@ -137,7 +142,8 @@ function textFromParts(parts) {
  *
  * Turns carrying no structured part are dropped; the rest keep their index, so
  * a caller can treat the position of a turn as a durable cursor. Host-authored
- * records (the compaction summary, meta records) stay in the sequence, flagged
+ * records (the compaction summary, meta records, Claude Code's own error and
+ * placeholder replies) stay in the sequence, flagged
  * `hostAuthored`, so cursors written before they were recognised still line
  * up; callers leave them out of what they send.
  */

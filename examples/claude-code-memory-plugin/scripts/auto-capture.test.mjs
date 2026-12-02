@@ -574,7 +574,13 @@ function ccRecord(role, content, flags = {}) {
   return { type: role, sessionId: "s1", ...flags, message: { role, content } };
 }
 
-test("host-authored user records are skipped, and a cursor from before the upgrade still lines up", async () => {
+function syntheticRecord(text, flags = {}) {
+  const record = ccRecord("assistant", [{ type: "text", text }], flags);
+  record.message.model = "<synthetic>";
+  return record;
+}
+
+test("host-authored records are skipped, and a cursor from before the upgrade still lines up", async () => {
   const root = await mkdtemp(join(tmpdir(), "ov-cc-capture-host-records-"));
   const transcriptPath = join(root, "transcript.jsonl");
   const batches = [];
@@ -587,6 +593,10 @@ test("host-authored user records are skipped, and a cursor from before the upgra
       ccRecord("user", "This session is being continued from a previous conversation.", { isCompactSummary: true }),
       ccRecord("user", [{ type: "text", text: "Base directory for this skill: /skills/review" }], { isMeta: true }),
       ccRecord("user", "second question"),
+      // Claude Code's own replies, written under the model "<synthetic>".
+      syntheticRecord("API Error: 529 Overloaded", { isApiErrorMessage: true }),
+      ccRecord("user", "try again"),
+      syntheticRecord("No response requested."),
       ccRecord("assistant", "second answer"),
     ].map((record) => JSON.stringify(record)).join("\n"));
     // Written by the previous plugin version, which counted the caveat among the turns it had sent.
@@ -613,9 +623,9 @@ test("host-authored user records are skipped, and a cursor from before the upgra
       message.role,
       message.parts.filter((p) => p.type === "text").map((p) => p.text).join(""),
     ]);
-    assert.deepEqual(sent, [["user", "second question"], ["assistant", "second answer"]]);
+    assert.deepEqual(sent, [["user", "second question"], ["user", "try again"], ["assistant", "second answer"]]);
     const state = JSON.parse(await readFile(join(stateDir, "upgrade.json"), "utf-8"));
-    assert.equal(state.capturedTurnCount, 7);
+    assert.equal(state.capturedTurnCount, 10);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
