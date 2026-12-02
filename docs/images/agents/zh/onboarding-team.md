@@ -269,7 +269,7 @@
 
 每个文件（包括压缩包）用一条 `ov add-resource` 原样上传，CLI 会自己处理上传和解压。不要拆包、重新打包、分块 `ov write` 或改后缀再传。某个文件失败了，按故障排查重试一次，仍失败就记下来，在结果里告诉他，其他文件照常继续。
 
-**放到后台时**：把上面四件写进 `${TMPDIR:-/tmp}/ov-onboarding-import.sh`，去掉所有 `--wait`。每条命令后面记下退出码和它处理的是什么；会话和记忆放在前面，压缩包和大文件放在最后；最后一行输出 `ov-onboarding-import done`：
+**放到后台时**：把上面四件写进 `${TMPDIR:-/tmp}/ov-onboarding-import.sh`，去掉所有 `--wait`。每条命令后面记下退出码和它处理的是什么；会话和记忆放在前面，压缩包和大文件放在最后；最后一行输出 `ov-onboarding-import done`。`${TMPDIR:-/tmp}` 照下面这样原样写进脚本，或者先 `echo "${TMPDIR:-/tmp}"` 再写成那个绝对路径；不要自己换成 `/tmp`，macOS 等系统上它们不是同一个目录，导入脚本会找不到：
 
 ```sh
 node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --yes --json; echo "[exit $?] <claude|codex> 会话"
@@ -285,7 +285,7 @@ echo "ov-onboarding-import done"
 node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a"); require("child_process").spawn("sh", [process.argv[1]], { detached: true, stdio: ["ignore", log, log] }).unref()' "${TMPDIR:-/tmp}/ov-onboarding-import.sh" "${TMPDIR:-/tmp}/ov-onboarding-import.log"
 ```
 
-过 15 秒左右看一眼日志：第一条命令已经连上服务（没有 `could not reach the server`、`timed out` 这类报错），就进入 3c，不用等它完成；有报错时按故障排查处理，再重新启动。
+过 15 秒左右看一眼日志：第一条命令已经连上服务（没有 `could not reach the server`、`timed out`、`Cannot find module` 这类报错），就进入 3c，不用等它完成；有报错时按故障排查处理，再重新启动。
 
 ### 3c 结果和重启
 

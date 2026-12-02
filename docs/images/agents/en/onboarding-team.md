@@ -269,7 +269,7 @@ These are independent of each other; start them together. When finishing here, t
 
 Upload each file (archives included) as it is, with one `ov add-resource`; the CLI handles the upload and unpacking. Don't unpack, repack, write in chunks with `ov write`, or change the extension before uploading. If a file fails, retry once per Troubleshooting; if it still fails, note it, tell them in the result, and carry on with the other files.
 
-**When it runs in the background**: put the four tasks above into `${TMPDIR:-/tmp}/ov-onboarding-import.sh`, without any `--wait`. After each command, record its exit code and what it handled; sessions and memories go first, archives and large files last; the last line prints `ov-onboarding-import done`:
+**When it runs in the background**: put the four tasks above into `${TMPDIR:-/tmp}/ov-onboarding-import.sh`, without any `--wait`. After each command, record its exit code and what it handled; sessions and memories go first, archives and large files last; the last line prints `ov-onboarding-import done`. Write `${TMPDIR:-/tmp}` into the script as below, or run `echo "${TMPDIR:-/tmp}"` first and write that absolute path; don't replace it with `/tmp` yourself: on macOS and other systems they are different folders, and the import script won't be found:
 
 ```sh
 node "${TMPDIR:-/tmp}/ov-import-history.mjs" --harness <claude|codex> --all-projects --since 14d --max-sessions 50 --yes --json; echo "[exit $?] <claude|codex> sessions"
@@ -285,7 +285,7 @@ Then start it with the command below. It uses Node to start the script as a proc
 node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a"); require("child_process").spawn("sh", [process.argv[1]], { detached: true, stdio: ["ignore", log, log] }).unref()' "${TMPDIR:-/tmp}/ov-onboarding-import.sh" "${TMPDIR:-/tmp}/ov-onboarding-import.log"
 ```
 
-After about 15 seconds, look at the log once: if the first command has reached the server (no error such as `could not reach the server` or `timed out`), go on to 3c without waiting for it to finish; if there is an error, handle it per Troubleshooting and start it again.
+After about 15 seconds, look at the log once: if the first command has reached the server (no error such as `could not reach the server`, `timed out` or `Cannot find module`), go on to 3c without waiting for it to finish; if there is an error, handle it per Troubleshooting and start it again.
 
 ### 3c Result and restart
 
