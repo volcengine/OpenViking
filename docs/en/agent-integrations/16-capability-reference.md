@@ -314,7 +314,7 @@ Every integration defaults to `off`. Server digests are supported by every integ
 
 Local compressors, used by `client` and `auto`:
 
-- **Claude Code** checks for `claude` with `claude --version` (cached for 7 days) and runs `claude -p --model sonnet --effort low --strict-mcp-config`. The subprocess timeout defaults to 110 seconds (`recallCompressTimeoutMs`), but the prompt hook's budget can end it sooner. Inputs under 1,500 characters are not compressed. Cited URIs are matched back to real result URIs by edit distance, and bullets that cannot be matched are dropped. On failure the plugin injects locally formatted results, or the rendered block.
+- **Claude Code** checks `claude --help` and caches the detected capabilities for 7 days. It runs `claude -p` with an empty strict MCP configuration and adds `--restricted` when the CLI advertises it. `recallCompressModel` and `recallCompressTimeoutMs` control the model and subprocess timeout. Local compression starts at 1,500 characters by default. The compressor matches citations back to result URIs by edit distance and drops bullets without a match. On failure the plugin injects locally formatted results or the rendered block. `host_compressor_failed` records the exit code, timeout status and stderr byte count.
 - **Codex** picks a model from `~/.codex/models_cache.json` (`gpt-5.3-codex-spark` first, then `gpt-5.6-luna` with low effort; cached for 7 days) and runs `codex exec` in a read-only, ephemeral sandbox with a 110-second default timeout. One runtime failure disables local compression until the next `SessionStart`. Output is capped at 4,000 characters; failures fall back as for Claude Code.
 - **DSH** runs one model call through the prompting agent's own LLM service.
 

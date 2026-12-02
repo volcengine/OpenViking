@@ -314,7 +314,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 本地压缩器（`client` 和 `auto` 使用）：
 
-- **Claude Code** 用 `claude --version` 检测 `claude`（结果缓存 7 天），执行 `claude -p --model sonnet --effort low --strict-mcp-config`。子进程超时默认 110 秒（`recallCompressTimeoutMs`），但提问 hook 的预算可能更早结束它。少于 1,500 字符的输入不压缩。引用的 URI 按编辑距离匹配回真实的结果 URI，无法匹配的要点会被丢弃。失败时注入本地格式化的结果，或注入渲染好的块。
+- **Claude Code** 用 `claude --help` 探测能力，结果缓存 7 天。它用空的严格 MCP 配置运行 `claude -p`，CLI 列出 `--restricted` 时加上该参数。`recallCompressModel` 和 `recallCompressTimeoutMs` 分别控制模型和子进程超时。默认从 1,500 字符开始压缩。压缩器按编辑距离将引用匹配到实际结果 URI，并丢弃无法匹配的要点。失败时注入本地格式化的结果或渲染好的块。`host_compressor_failed` 记录退出码、超时状态和 stderr 字节数。
 - **Codex** 从 `~/.codex/models_cache.json` 选择模型（优先 `gpt-5.3-codex-spark`，其次低 effort 的 `gpt-5.6-luna`；缓存 7 天），在只读的临时沙箱中执行 `codex exec`，默认超时 110 秒。运行失败一次后，本地压缩停用到下一次 `SessionStart`。输出上限 4,000 字符；失败时的回退方式与 Claude Code 相同。
 - **DSH** 通过发起提问的 Agent 自己的 LLM 服务执行一次模型调用。
 
