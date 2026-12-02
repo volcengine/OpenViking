@@ -809,6 +809,89 @@ describe("OpenVikingClient", () => {
         uri: "viking://resources/docs",
         include_vectors: true,
       });
+
+      // Multi-part bundle export + auto-detected bundle import.
+      const bundleDir = join(directory, "docs-bundle");
+      const manifestJson = JSON.stringify({
+        kind: "openviking.ovpack.bundle",
+        format_version: 3,
+        parts: [{ part_index: 1, filename: "part-0001.ovpack" }],
+      });
+      let uploadCount = 0;
+      const bundleFetcher = vi.fn<typeof fetch>(async (input, reqInit) => {
+        const pathname = new URL(String(input)).pathname;
+        if (pathname === "/api/v1/pack/export")
+          return new Response(
+            JSON.stringify({ status: "ok", result: { task_id: "t1", status: "accepted" } }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        if (pathname === "/api/v1/tasks/t1")
+          return new Response(
+            JSON.stringify({
+              status: "ok",
+              result: {
+                status: "completed",
+                result: {
+                  manifest: {
+                    filename: "manifest.json",
+                    download_path: "/api/v1/pack/download/t1/manifest",
+                  },
+                  parts: [
+                    {
+                      filename: "part-0001.ovpack",
+                      download_path: "/api/v1/pack/download/t1/parts/1",
+                    },
+                  ],
+                },
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        if (pathname === "/api/v1/pack/download/t1/parts/1")
+          return new Response(new Uint8Array([9, 8, 7]), { status: 200 });
+        if (pathname === "/api/v1/pack/download/t1/manifest")
+          return new Response(manifestJson, { status: 200 });
+        if (pathname === "/api/v1/resources/temp_upload")
+          return new Response(
+            JSON.stringify({
+              status: "ok",
+              result: { temp_file_id: `shared_${++uploadCount}` },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        if (pathname === "/api/v1/pack/import") {
+          expect(JSON.parse(String(reqInit?.body))).toEqual({
+            parent: "viking://resources/imported",
+            manifest_temp_file_id: "shared_1",
+            part_temp_file_ids: ["shared_2"],
+          });
+          return new Response(
+            JSON.stringify({
+              status: "ok",
+              result: { uri: "viking://resources/imported/docs" },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        throw new Error(`Unexpected path: ${pathname}`);
+      });
+      const bundleClient = new OpenVikingClient({
+        baseUrl: "https://example.com",
+        fetch: bundleFetcher,
+      });
+      const exportedBundleDir = await bundleClient.exportOVPack(
+        "resources/docs",
+        bundleDir,
+        false,
+        { maxPartSize: 1024 },
+      );
+      expect(exportedBundleDir).toBe(bundleDir);
+      expect(await readFile(join(bundleDir, "part-0001.ovpack"))).toEqual(
+        Buffer.from([9, 8, 7]),
+      );
+      expect(
+        await bundleClient.importOVPack(bundleDir, "resources/imported"),
+      ).toBe("viking://resources/imported/docs");
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

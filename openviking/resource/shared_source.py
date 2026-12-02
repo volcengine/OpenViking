@@ -89,9 +89,17 @@ async def materialize_shared_source(
     filename = shared.original_filename or f"resource{suffix}"
     local_path = local_root / Path(filename).name
     try:
+        from openviking.server.temp_upload_store import copy_shared_upload_to_file
+
         internal_ctx = RequestContext(user=ctx.user, role=Role.ROOT)
-        content = await viking_fs.read_file_bytes(shared.content_uri, ctx=internal_ctx)
-        await asyncio.to_thread(local_path.write_bytes, content)
+        chunk_count = int(shared.meta.get("chunk_count") or 0)
+        await copy_shared_upload_to_file(
+            viking_fs,
+            shared.content_uri,
+            local_path,
+            internal_ctx,
+            chunk_count=chunk_count,
+        )
     except asyncio.CancelledError:
         shutil.rmtree(local_root, ignore_errors=True)
         raise

@@ -565,6 +565,7 @@ type ListTasksOptions struct {
 // PackOptions controls ovpack export/backup.
 type PackOptions struct {
 	IncludeVectors bool
+	MaxPartSize    int64
 }
 
 // ImportPackOptions controls ovpack import/restore.

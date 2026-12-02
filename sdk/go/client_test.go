@@ -1005,17 +1005,70 @@ func contains(values []string, want string) bool {
 }
 
 func TestExportOVPackWritesFile(t *testing.T) {
+	partBytes := []byte("PART-1-DATA")
+	manifestBytes := []byte(`{"kind":"openviking.ovpack.bundle","format_version":3,"parts":[{"part_index":1,"filename":"part-0001.ovpack"}]}`)
+	var importBody map[string]any
+	uploadSeq := 0
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/pack/export" {
-			t.Fatalf("path = %s", r.URL.Path)
-		}
-		body := readJSONBody(t, r)
-		if body["uri"] != "viking://resources/docs" {
-			t.Fatalf("uri = %#v", body["uri"])
-		}
-		w.Header().Set("Content-Type", "application/octet-stream")
-		if _, err := w.Write([]byte("OVPACK")); err != nil {
-			t.Fatal(err)
+		switch r.URL.Path {
+		case "/api/v1/pack/export":
+			body := readJSONBody(t, r)
+			if body["uri"] != "viking://resources/docs" {
+				t.Fatalf("uri = %#v", body["uri"])
+			}
+			if body["max_part_size"] != nil {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"status": "ok",
+					"result": map[string]any{"task_id": "pack_1", "status": "accepted"},
+				})
+				return
+			}
+			w.Header().Set("Content-Type", "application/octet-stream")
+			if _, err := w.Write([]byte("OVPACK")); err != nil {
+				t.Fatal(err)
+			}
+		case "/api/v1/tasks/pack_1":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status": "ok",
+				"result": map[string]any{
+					"task_id": "pack_1",
+					"status":  "completed",
+					"result": map[string]any{
+						"manifest": map[string]any{
+							"filename":      "manifest.json",
+							"download_path": "/api/v1/pack/download/pack_1/manifest",
+						},
+						"parts": []map[string]any{
+							{
+								"filename":      "part-0001.ovpack",
+								"download_path": "/api/v1/pack/download/pack_1/parts/1",
+							},
+						},
+					},
+				},
+			})
+		case "/api/v1/pack/download/pack_1/parts/1":
+			_, _ = w.Write(partBytes)
+		case "/api/v1/pack/download/pack_1/manifest":
+			_, _ = w.Write(manifestBytes)
+		case "/api/v1/resources/temp_upload":
+			uploadSeq++
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status": "ok",
+				"result": map[string]any{"temp_file_id": fmt.Sprintf("shared_%d", uploadSeq)},
+			})
+		case "/api/v1/pack/import":
+			importBody = readJSONBody(t, r)
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status": "ok",
+				"result": map[string]any{"uri": "viking://resources/imported/docs"},
+			})
+		default:
+			t.Fatalf("unexpected path = %s", r.URL.Path)
 		}
 	}))
 	defer closeServer()
@@ -1038,6 +1091,30 @@ func TestExportOVPackWritesFile(t *testing.T) {
 	}
 	if matches, err := filepath.Glob(filepath.Join(directory, ".docs.ovpack-*.tmp")); err != nil || len(matches) != 0 {
 		t.Fatalf("temporary files = %v, err = %v", matches, err)
+	}
+
+	// Multi-part bundle export + auto-detected bundle import.
+	bundleDir := filepath.Join(directory, "docs-bundle")
+	exportedDir, err := client.ExportOVPack(context.Background(), "resources/docs", bundleDir, &PackOptions{MaxPartSize: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exportedDir != bundleDir {
+		t.Fatalf("exportedDir = %q", exportedDir)
+	}
+	gotPart, err := os.ReadFile(filepath.Join(bundleDir, "part-0001.ovpack"))
+	if err != nil || string(gotPart) != string(partBytes) {
+		t.Fatalf("part = %q, err = %v", string(gotPart), err)
+	}
+	importedURI, err := client.ImportOVPack(context.Background(), bundleDir, "resources/imported", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if importedURI != "viking://resources/imported/docs" {
+		t.Fatalf("importedURI = %q", importedURI)
+	}
+	if importBody["manifest_temp_file_id"] != "shared_1" {
+		t.Fatalf("importBody = %#v", importBody)
 	}
 }
 
