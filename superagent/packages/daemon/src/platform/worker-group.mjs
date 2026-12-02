@@ -137,8 +137,12 @@ export function spawnWorkerGroup(spawn, command, args, { cwd, env }, logger) {
   const done = (async () => {
     const [result] = await Promise.all([outcome.promise, streamClosed(child.stdout), streamClosed(child.stderr)]);
     const failure = cancellation && await cancellation;
+    if (failure) {
+      if (child.connected) child.disconnect();
+      child.unref();
+      throw failure;
+    }
     send('release');
-    if (failure) throw failure;
     if (result.error) throw new Error(result.error);
     return result;
   })();
@@ -170,6 +174,9 @@ export function spawnWorkerGroup(spawn, command, args, { cwd, env }, logger) {
     stop(explicit) {
       if (explicit) {
         cancellation ??= cancel().catch((error) => {
+          // A stalled supervisor may never forward the CLI result. The
+          // cleanup failure can settle its outcome while the pipes drain.
+          outcome.resolve({ error: error.message });
           logger?.warn?.('worker_group_cleanup_failed', { pgid, error: error.message });
           return error;
         });

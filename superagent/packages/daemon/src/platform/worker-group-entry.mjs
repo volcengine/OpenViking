@@ -59,6 +59,7 @@ function launchGroup() {
   });
   process.on('disconnect', () => {
     if (group.connected) group.disconnect();
+    group.unref();
   });
   process.on('message', (message) => {
     if (!group.connected) return;

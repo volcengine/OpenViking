@@ -2096,13 +2096,14 @@ describe('workers scheduler', () => {
     await turn.done;
   });
 
-  for (const { title, handoff, probeFailure, reusedGroup, supervisorLost } of [
+  for (const { title, handoff, probeFailure, reusedGroup, supervisorLost, supervisorStalled } of [
     { title: 'launches the next task only after the stopped worker group exits and its output drains' },
     { title: 'keeps the slot through a TERM-triggered handoff after output drains', handoff: true },
     { title: 'reclaims the slot with a cleanup error when /proc remains unreadable', probeFailure: 'proc' },
     { title: 'reclaims the slot with a cleanup error when ps is unavailable', probeFailure: 'ps' },
     { title: 'does not wait for an unrelated process with a reused PGID', reusedGroup: true },
     { title: 'reports when the supervisor alone is killed during cancellation', supervisorLost: true },
+    { title: 'reclaims the slot after a control timeout with the supervisor still stalled', supervisorStalled: true },
   ]) {
     it(title, { skip: process.platform !== 'linux', timeout: 10_000 }, async (t) => {
       const { directory, service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
@@ -2111,6 +2112,7 @@ describe('workers scheduler', () => {
       const transfer = path.join(directory, 'transfer');
       const transferred = path.join(directory, 'transferred');
       const releaseOutput = path.join(directory, 'release-output');
+      const exitCli = path.join(directory, 'exit-cli');
       const stubborn = `
 const fs = require('node:fs');
 const closeOutput = () => { fs.closeSync(1); fs.closeSync(2); };
@@ -2152,15 +2154,38 @@ const fs = require('node:fs');
 if (require('node:path').basename(process.cwd()) === 't2') process.exit(0);
 const run = (source, detached) => spawn(process.execPath, ['-e', source],
   { detached, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
-Promise.all([once(run(${JSON.stringify(stubborn)}, false), 'message'),
+Promise.all([${supervisorStalled ? 'Promise.resolve([null])' : `once(run(${JSON.stringify(stubborn)}, false), 'message')`},
   once(run(${JSON.stringify(detached)}, true), 'message')]).then(([[sameGroup], [outsideGroup]]) => {
   fs.writeFileSync(${JSON.stringify(ready)}, JSON.stringify({ cli: process.pid, supervisor: process.ppid, sameGroup, outsideGroup }));
-  process.exit(0);
+  ${supervisorStalled ? `
+  const timer = setInterval(() => {
+    if (!fs.existsSync(${JSON.stringify(exitCli)})) return;
+    clearInterval(timer);
+    fs.writeSync(2, 'complete stderr\\n');
+    process.exit(0);
+  }, 10);
+  setTimeout(() => process.exit(1), 8_000).unref();
+  ` : 'process.exit(0);'}
 });
 ` });
       const warn = t.mock.fn();
-      const worker = new WorkerExecutor({ logger: { warn }, config: { piBin, dataDir: directory, workspace, actionMcpPath: mcpPath,
-        actionSocketPath: localSocketPath(directory) } });
+      let drained;
+      let launcherPid;
+      let stderr = '';
+      const worker = new WorkerExecutor({
+        logger: { warn },
+        config: { piBin, dataDir: directory, workspace, actionMcpPath: mcpPath, actionSocketPath: localSocketPath(directory) },
+        spawn: supervisorStalled ? (...args) => {
+          const child = spawn(...args);
+          if (!drained) {
+            launcherPid = child.pid;
+            child.stderr.on('data', (chunk) => { stderr += chunk; });
+            drained = Promise.all([child.stdout, child.stderr].map((pipe) =>
+              new Promise((resolve) => pipe.once('close', resolve))));
+          }
+          return child;
+        } : undefined,
+      });
       const turns = new Map();
       const executor = {
         start(args) {
@@ -2176,15 +2201,16 @@ Promise.all([once(run(${JSON.stringify(stubborn)}, false), 'message'),
       const until = async (check) => {
         while (!check()) await delay(10, undefined, { signal: t.signal });
       };
-      const isLive = (pid) => {
+      const processState = (pid) => {
         try {
           const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-          return !/^[ZX]/.test(stat.slice(stat.lastIndexOf(')') + 2));
+          return stat[stat.lastIndexOf(')') + 2];
         } catch (error) {
-          if (error.code === 'ENOENT' || error.code === 'ESRCH') return false;
+          if (error.code === 'ENOENT' || error.code === 'ESRCH') return 'X';
           throw error;
         }
       };
+      const isLive = (pid) => !/^[ZX]/.test(processState(pid));
       let children;
       let nextPid;
       let allowTransfer;
@@ -2196,6 +2222,11 @@ Promise.all([once(run(${JSON.stringify(stubborn)}, false), 'message'),
         }
         await until(() => fs.existsSync(ready) && fs.statSync(ready).size > 0);
         children = JSON.parse(fs.readFileSync(ready, 'utf8'));
+        if (supervisorStalled) {
+          process.kill(children.supervisor, 'SIGSTOP');
+          await until(() => processState(children.supervisor) === 'T');
+          fs.writeFileSync(exitCli, '');
+        }
         await until(() => !isLive(children.cli));
 
         if (handoff) {
@@ -2248,7 +2279,7 @@ Promise.all([once(run(${JSON.stringify(stubborn)}, false), 'message'),
         assert.equal(tasks.detail('t1').rounds[0].outcome, 'stopped');
         await assert.rejects(call('task_report', { state: 'progress', summary: 'late' }, first.authority),
           { code: 'unknown_tool' });
-        await until(() => fs.existsSync(term));
+        if (!supervisorStalled) await until(() => fs.existsSync(term));
         assert.equal(tasks.get('t2').status, 'queued');
 
         if (handoff) {
@@ -2259,17 +2290,18 @@ Promise.all([once(run(${JSON.stringify(stubborn)}, false), 'message'),
           process.kill(children.supervisor, 'SIGKILL');
           await until(() => !isLive(children.supervisor));
           assert.equal(isLive(children.sameGroup), true);
-        } else {
+        } else if (!supervisorStalled) {
           assert.equal(isLive(children.sameGroup), true);
           await until(() => !isLive(children.sameGroup));
         }
-        if (probeFailure) {
+        if (probeFailure || supervisorStalled) {
           await until(() => warn.mock.calls.some(({ arguments: [event] }) => event === 'worker_group_cleanup_failed'));
         }
         assert.equal(isLive(children.outsideGroup), true);
         assert.equal(tasks.get('t2').status, 'queued');
         fs.writeFileSync(releaseOutput, '');
-        const result = probeFailure || reusedGroup || supervisorLost ? await Promise.race([
+        if (supervisorStalled) await drained;
+        const result = probeFailure || reusedGroup || supervisorLost || supervisorStalled ? await Promise.race([
           first.done,
           delay(4_000, undefined, { ref: false }).then(() => assert.fail('the stopped worker kept its slot after cleanup')),
         ]) : await first.done;
@@ -2278,7 +2310,7 @@ Promise.all([once(run(${JSON.stringify(stubborn)}, false), 'message'),
         if (probeFailure) {
           assert.match(result.error, /could not verify worker process group exit/i);
           assert.match(result.error, probeFailure === 'proc' ? /cannot read \/proc/ : /spawn ps ENOENT/);
-        } else if (supervisorLost) {
+        } else if (supervisorLost || supervisorStalled) {
           assert.match(result.error, /could not verify worker process group exit.*supervisor/i);
           assert.equal(warn.mock.calls[0]?.arguments[0], 'worker_group_cleanup_failed');
         } else {
@@ -2286,6 +2318,12 @@ Promise.all([once(run(${JSON.stringify(stubborn)}, false), 'message'),
         }
         assert.equal(result.text, 'final output');
         assert.ok(turns.has('t2'));
+        if (supervisorStalled) {
+          assert.match(result.error, /acknowledging TERM/);
+          assert.equal(stderr, 'complete stderr\n');
+          await until(() => !isLive(launcherPid));
+          assert.equal(processState(children.supervisor), 'T');
+        }
         if (reusedGroup) assert.equal(isLive(children.outsideGroup), true);
         await turns.get('t2').done;
       } finally {
@@ -2293,7 +2331,7 @@ Promise.all([once(run(${JSON.stringify(stubborn)}, false), 'message'),
         clearTimeout(allowTransfer);
         tasks.shutdown();
         inbox.stop();
-        for (const pid of [children?.sameGroup, children?.outsideGroup, nextPid]) {
+        for (const pid of [children?.sameGroup, children?.outsideGroup, nextPid, supervisorStalled && children?.supervisor]) {
           if (pid && isLive(pid)) {
             try { process.kill(pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
           }
