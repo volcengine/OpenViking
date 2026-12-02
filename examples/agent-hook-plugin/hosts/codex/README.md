@@ -316,9 +316,9 @@ control the fallback (including URI and wrapper overhead).
 
 Each request the hook sends is capped at `OPENVIKING_TIMEOUT_MS`, except the
 context search, which uses `OPENVIKING_RECALL_CONTEXT_TIMEOUT_MS` when set and
-otherwise at least 15s (45s with server rewrite). All the requests of one prompt
-share a 125s budget. The nested compressor runs on top of
-that and is killed after `OPENVIKING_RECALL_COMPRESS_TIMEOUT_MS` (default:
+otherwise gets at least 15s when it runs query expansion (45s with server
+rewrite). All the requests of one prompt share a 125s budget. The nested
+compressor runs on top of that and is killed after `OPENVIKING_RECALL_COMPRESS_TIMEOUT_MS` (default:
 `OPENVIKING_RECALL_TIMEOUT_MS` minus 10s, so 110s). The bundled hook allows 130s;
 if search and compression together run past it, Codex drops the hook and the
 prompt goes without recalled context. Nested compressor calls disable automatic
