@@ -238,6 +238,32 @@ async def test_root_can_write_builtin_binary_assets_without_indexing(
     _coordinator_queue_for_unit_tests.semantic.enqueue.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    ("wait", "defer"), [(False, False), (True, False), (False, True), (True, True)]
+)
+@pytest.mark.parametrize(
+    "path",
+    [
+        "user/default/skills/demo/resources/note.md",
+        "user/default/skills/demo/memories/note.md",
+        "agent/skills/demo/SKILL.md",
+    ],
+)
+async def test_single_write_rejects_skill_before_lock_or_dispatch(
+    path, wait, defer, _coordinator_queue_for_unit_tests
+):
+    uri = f"viking://{path}"
+    vfs = _VFS(uri.rsplit("/", 1)[0])
+    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.USER)
+    with pytest.raises(InvalidArgumentError, match="use the Skill API"):
+        await ContentWriteCoordinator(vfs).write(
+            uri=uri, content="edit", ctx=ctx, wait=wait, defer_processing=defer
+        )
+    assert not vfs._async_agfs.paths
+    assert not vfs.writes
+    _coordinator_queue_for_unit_tests.content_write.enqueue.assert_not_awaited()
+
+
 @pytest.mark.asyncio
 async def test_user_skill_namespace_batch_write_remains_rejected():
     root = "viking://user/default/skills"

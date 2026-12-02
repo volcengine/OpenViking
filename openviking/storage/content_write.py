@@ -600,6 +600,11 @@ class ContentWriteCoordinator:
                 root_task_factory=root_task_factory,
             )
 
+        if context_type == "skill":
+            raise InvalidArgumentError(
+                f"generic content writes cannot modify Skills; use the Skill API instead: {normalized_uri}"
+            )
+
         root_uri = await self._resolve_root_uri(
             normalized_uri,
             ctx=ctx,
@@ -2004,15 +2009,7 @@ class ContentWriteCoordinator:
                 if has_index_work
                 else {"kind": "none"}
             )
-            # Skill semantic processing owns the package tree lock. Keep the
-            # synchronous write lock scoped to this target file and release
-            # it after durable root dispatch, so Semantic can acquire its
-            # own package lock without inheriting a conflicting lease.
-            lock_scope = "dispatch" if context_type == "skill" else "descendants"
-            if has_index_work and lock_scope != "dispatch":
-                lock_handoff = await lock_guard.to_handoff()
-            else:
-                lock_handoff = None
+            lock_handoff = await lock_guard.to_handoff() if has_index_work else None
             await root_task_factory()
             root_dispatched = False
 
@@ -2026,7 +2023,7 @@ class ContentWriteCoordinator:
                     ctx=ctx,
                     telemetry_id=telemetry_id,
                     lock_handoff=lock_handoff,
-                    lock_scope=lock_scope,
+                    lock_scope="descendants",
                     root_task_factory=root_task_factory,
                 )
                 root_dispatched = True
