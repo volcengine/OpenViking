@@ -61,6 +61,9 @@ func (c *Client) newRequest(ctx context.Context, method, path string, query url.
 	for k, v := range c.extraHeaders {
 		req.Header.Set(k, v)
 	}
+	if c.requestID != "" {
+		req.Header.Set("X-Request-ID", c.requestID)
+	}
 	return req, nil
 }
 
