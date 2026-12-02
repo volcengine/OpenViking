@@ -12,6 +12,7 @@ from weakref import WeakKeyDictionary
 
 from openviking.core.context import ContextLevel
 from openviking.core.namespace import classify_uri
+from openviking.models.model_error import ModelErrorKind, model_error_kind
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log, short_hash
 from openviking.observability.reporting.token_sources import (
     bind_dashboard_token_source_type,
@@ -1613,6 +1614,32 @@ class SemanticTreeExecutor:
             if aggregation := self._parent_aggregation_stats.get(dir_uri):
                 aggregation.status = "failed"
             self._record_skill_failure(dir_uri, e)
+            if self._context_type != "skill":
+                # #3151: the message must not report success for a directory
+                # whose sidecars were never written. For retryable failures,
+                # record the failure so run() raises it to the message-level
+                # error classification and the account circuit breaker (the
+                # rest of the tree has no reason to continue against a broken
+                # model). Permanent failures are specific to this directory's
+                # content, so siblings still complete and only the missing
+                # sidecars remain, never a placeholder disguised as success.
+                # Skill work already reports node failures through
+                # SemanticTreeStats.failures and keeps that path.
+                kind = model_error_kind(e)
+                if kind in {
+                    ModelErrorKind.INPUT_TOO_LARGE,
+                    ModelErrorKind.MODEL_NOT_FOUND,
+                    ModelErrorKind.UNSUPPORTED,
+                    ModelErrorKind.INVALID_REQUEST,
+                    ModelErrorKind.CONTENT_SAFETY,
+                }:
+                    logger.error(
+                        "Directory semantics permanently failed target=%s error_type=%s",
+                        safe_uri_for_log(str(dir_uri)),
+                        type(e).__name__,
+                    )
+                else:
+                    self.fail(e)
         else:
             slots = {}
             if self._semantic_plan is not None:

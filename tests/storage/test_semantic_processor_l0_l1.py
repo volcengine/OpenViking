@@ -169,13 +169,8 @@ async def test_empty_directory_skips_model_and_renders_navigation():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("response", ["", RuntimeError("model unavailable")])
-async def test_generation_failure_uses_a_placeholder(response):
-    complete = (
-        AsyncMock(side_effect=response)
-        if isinstance(response, Exception)
-        else AsyncMock(return_value=response)
-    )
+async def test_empty_completion_uses_a_placeholder():
+    complete = AsyncMock(return_value="")
     result = await generate_directory_semantics(
         "viking://resources/docs",
         {"a.md": {"kind": "file", "summary": "Summary."}},
@@ -189,3 +184,21 @@ async def test_generation_failure_uses_a_placeholder(response):
     assert result.abstract == "[Directory overview is not generated]"
     assert result.abstract in result.overview
     assert "[a.md]" in result.overview
+
+
+@pytest.mark.asyncio
+async def test_generation_failure_propagates_instead_of_persisting_placeholder():
+    # #3151: a model failure must not be persisted as a placeholder that is
+    # indistinguishable from a successful generation.
+    complete = AsyncMock(side_effect=RuntimeError("model unavailable"))
+    with pytest.raises(RuntimeError, match="model unavailable"):
+        await generate_directory_semantics(
+            "viking://resources/docs",
+            {"a.md": {"kind": "file", "summary": "Summary."}},
+            previous=None,
+            total_entries=1,
+            config=SemanticConfig(),
+            language="en",
+            complete=complete,
+            max_concurrent_llm=2,
+        )

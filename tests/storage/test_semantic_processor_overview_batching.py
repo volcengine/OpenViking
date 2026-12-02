@@ -19,7 +19,6 @@ from openviking_cli.utils.config.parser_config import SemanticConfig
         (60_000, ("Summary.",), "Summary."),
         (2_000, ("First batch.", "Second batch.", "Summary."), "Summary."),
         (2_000, (None, "Second batch."), "Second batch."),
-        (2_000, (None, None), "[Directory overview is not generated]"),
         (2_000, ("First batch.", "Second batch.", None), "First batch."),
     ],
 )
@@ -86,3 +85,21 @@ async def test_single_oversized_file_summary_is_truncated_before_summarizing():
     assert "y" * 800 not in prompt
     assert result.abstract == "Guide to local setup."
     assert "[guide.md]" in result.overview
+
+
+@pytest.mark.asyncio
+async def test_directory_batch_generation_raises_when_no_batch_succeeds():
+    # #3151: when every batch call failed, the directory must fail instead of
+    # persisting a placeholder indistinguishable from a successful generation.
+    complete = AsyncMock(side_effect=RuntimeError("model call failed"))
+    with pytest.raises(RuntimeError, match="model call failed"):
+        await generate_directory_semantics(
+            "viking://resources/root",
+            {f"child-{i}": {"kind": "directory", "summary": str(i) * 1000} for i in range(3)},
+            previous=None,
+            total_entries=3,
+            config=SemanticConfig(max_overview_prompt_chars=2_000, overview_batch_size=2),
+            language="en",
+            complete=complete,
+            max_concurrent_llm=2,
+        )
