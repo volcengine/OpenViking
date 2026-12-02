@@ -90,20 +90,6 @@ class S3Config(BaseModel):
         "during uploads. Disabled by default for backward compatibility.",
     )
 
-    retry_max_attempts: int = Field(
-        default=3,
-        ge=1,
-        description="Maximum AWS SDK attempts per S3 call, including the initial try. "
-        "Needed because the S3FS client is built without aws-config defaults and otherwise "
-        "does not retry transient DispatchFailure / SlowDown / 5xx errors.",
-    )
-
-    retry_max_backoff_secs: int = Field(
-        default=20,
-        ge=0,
-        description="Maximum exponential backoff between AWS SDK retries, in seconds.",
-    )
-
     def validate_config(self):
         """Validate S3 configuration completeness"""
         missing = []

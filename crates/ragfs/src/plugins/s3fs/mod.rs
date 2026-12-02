@@ -1255,18 +1255,6 @@ impl S3FSPlugin {
                     "Infer S3 object Content-Type from the object key filename extension",
                 ),
                 ConfigParameter::optional(
-                    "retry_max_attempts",
-                    "int",
-                    "3",
-                    "Maximum AWS SDK attempts per S3 call, including the initial try",
-                ),
-                ConfigParameter::optional(
-                    "retry_max_backoff_secs",
-                    "int",
-                    "20",
-                    "Maximum exponential backoff between AWS SDK retries, in seconds",
-                ),
-                ConfigParameter::optional(
                     "cache_enabled",
                     "bool",
                     "true",

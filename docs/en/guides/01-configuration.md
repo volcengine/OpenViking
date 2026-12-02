@@ -2052,8 +2052,6 @@ Legacy compatibility example:
 | `auto_detect_content_type` | bool | Automatically infer MIME type from the object key / filename extension and set the S3 object `Content-Type` header during upload | false |
 | `directory_marker_mode` | str | How to persist directory markers: `none`, `empty`, or `nonempty` | `"empty"` |
 | `normalize_encoding_chars` | str | Characters to escape in S3 object keys as `!HH` hexadecimal bytes; empty string disables normalization | `"?#%+@"` |
-| `retry_max_attempts` | int | Maximum AWS SDK attempts per S3 call, including the initial try. The S3FS client is built without `aws-config` defaults, so this must be set for transient `DispatchFailure` / `SlowDown` / 5xx errors to be retried | `3` |
-| `retry_max_backoff_secs` | int | Maximum exponential backoff between AWS SDK retries, in seconds | `20` |
 
 `directory_marker_mode` controls how RAGFS materializes directory objects in S3:
 

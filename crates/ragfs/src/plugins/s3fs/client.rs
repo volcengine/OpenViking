@@ -268,37 +268,6 @@ fn format_bucket_s3_error(op: &str, bucket: &str, raw_error: impl std::fmt::Disp
     )
 }
 
-/// Build SDK retry settings for an S3FS mount.
-///
-/// `aws_sdk_s3::Config::builder()` does not load the defaults that
-/// `aws_config::defaults()` would, so callers must set `RetryConfig` explicitly
-/// or transient DispatchFailure / SlowDown / 5xx errors fail on the first try.
-fn retry_config_from_params(config: &HashMap<String, ConfigValue>) -> Result<RetryConfig> {
-    let max_attempts = config
-        .get("retry_max_attempts")
-        .and_then(|v| v.as_int())
-        .unwrap_or(3);
-    if max_attempts < 1 {
-        return Err(Error::config(
-            "retry_max_attempts must be greater than zero",
-        ));
-    }
-
-    let max_backoff_secs = config
-        .get("retry_max_backoff_secs")
-        .and_then(|v| v.as_int())
-        .unwrap_or(20);
-    if max_backoff_secs < 0 {
-        return Err(Error::config(
-            "retry_max_backoff_secs must be greater than or equal to zero",
-        ));
-    }
-
-    Ok(RetryConfig::standard()
-        .with_max_attempts(max_attempts as u32)
-        .with_max_backoff(Duration::from_secs(max_backoff_secs as u64)))
-}
-
 fn encode_path(path: &str, normalize_encoding_chars: &str) -> String {
     if normalize_encoding_chars.is_empty() {
         return path.to_string();
@@ -567,7 +536,9 @@ impl S3Client {
             .behavior_version(BehaviorVersion::latest())
             .region(Region::new(region))
             .force_path_style(use_path_style)
-            .retry_config(retry_config_from_params(config)?);
+            // Bare Config::builder() does not enable retries; use the SDK standard
+            // strategy (same defaults aws_config::defaults would load).
+            .retry_config(RetryConfig::standard());
 
         // Set endpoint if provided (MinIO, LocalStack, TOS)
         if let Some(ep) = endpoint {
@@ -1462,31 +1433,6 @@ mod tests {
             Some("application/octet-stream")
         );
         assert_eq!(detect_content_type_for_key("tenant/dir/"), None);
-    }
-
-    #[test]
-    fn test_retry_config_from_params_defaults_to_sdk_standard() {
-        let config = retry_config_from_params(&HashMap::new()).unwrap();
-        assert_eq!(config.max_attempts(), 3);
-        assert_eq!(config.max_backoff(), Duration::from_secs(20));
-    }
-
-    #[test]
-    fn test_retry_config_from_params_rejects_zero_attempts() {
-        let mut params = HashMap::new();
-        params.insert("retry_max_attempts".into(), ConfigValue::Int(0));
-        let err = retry_config_from_params(&params).unwrap_err();
-        assert!(err.to_string().contains("retry_max_attempts"));
-    }
-
-    #[test]
-    fn test_retry_config_from_params_honors_overrides() {
-        let mut params = HashMap::new();
-        params.insert("retry_max_attempts".into(), ConfigValue::Int(5));
-        params.insert("retry_max_backoff_secs".into(), ConfigValue::Int(30));
-        let config = retry_config_from_params(&params).unwrap();
-        assert_eq!(config.max_attempts(), 5);
-        assert_eq!(config.max_backoff(), Duration::from_secs(30));
     }
 
     #[test]

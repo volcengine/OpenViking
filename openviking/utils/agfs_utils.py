@@ -633,8 +633,6 @@ def _serialize_s3_plugin_params(s3_config: Any) -> Dict[str, Any]:
             s3_config, "normalize_encoding_chars", "?#%+@"
         ),
         "auto_detect_content_type": _get_config_value(s3_config, "auto_detect_content_type", False),
-        "retry_max_attempts": _get_config_value(s3_config, "retry_max_attempts", 3),
-        "retry_max_backoff_secs": _get_config_value(s3_config, "retry_max_backoff_secs", 20),
     }
 
 
