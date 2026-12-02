@@ -554,3 +554,44 @@ class TestGitignoreHandling:
         assert "keep.txt" in rel_paths
         assert "generated/skip.txt" not in rel_paths
         assert any("generated (gitignore)" in s for s in result.skipped)
+
+
+class TestDotNamedInclude:
+    """Dot-named paths stay skipped unless include explicitly names a dot segment."""
+
+    def _tree(self, tmp_path: Path) -> None:
+        (tmp_path / "readme.md").write_text("# README", encoding="utf-8")
+        github = tmp_path / ".github" / "workflows"
+        github.mkdir(parents=True)
+        (github / "ci.yml").write_text("name: ci\n", encoding="utf-8")
+        (tmp_path / ".hidden").write_text("secret", encoding="utf-8")
+        git = tmp_path / ".git"
+        git.mkdir()
+        (git / "config").write_text("[core]\n", encoding="utf-8")
+
+    def _paths(self, result) -> list[str]:
+        return [f.rel_path for f in result.processable + result.unsupported]
+
+    def test_default_and_star_keep_dot_skip(self, tmp_path: Path, registry: ParserRegistry) -> None:
+        self._tree(tmp_path)
+        for include in (None, "*"):
+            result = scan_directory(tmp_path, registry=registry, strict=False, include=include)
+            rel = self._paths(result)
+            assert "readme.md" in rel
+            assert ".github/workflows/ci.yml" not in rel
+            assert ".hidden" not in rel
+
+    def test_explicit_dot_include_and_git_block(
+        self, tmp_path: Path, registry: ParserRegistry
+    ) -> None:
+        self._tree(tmp_path)
+        github = scan_directory(tmp_path, registry=registry, strict=False, include=".github/**")
+        assert ".github/workflows/ci.yml" in self._paths(github)
+        assert "readme.md" not in self._paths(github)
+
+        hidden = scan_directory(tmp_path, registry=registry, strict=False, include=".hidden")
+        assert ".hidden" in self._paths(hidden)
+        assert "readme.md" not in self._paths(hidden)
+
+        git = scan_directory(tmp_path, registry=registry, strict=False, include=".git/**")
+        assert not any(p.startswith(".git/") for p in self._paths(git))
