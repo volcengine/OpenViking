@@ -261,10 +261,12 @@ function roleSection(config) {
 
 // Reads the soul into config.soulText, where the runtimes' constructors find
 // it: at daemon start, /new and before a runtime switch. A read
-// that fails is tried `attempts` times; a soul that is missing, empty or still
-// unreadable leaves no Role text, only the pointer. There is no local copy.
+// that fails is tried `attempts` times. A soul that is missing or empty clears
+// the Role text; one that stays unreadable (OV down, 5xx, a refusal, a local
+// read error) keeps whatever soul was loaded last, so a transient failure
+// never wipes it. At first start that is nothing: only the pointer.
 export async function loadSoul(config, client, {
-  logger = null, attempts = 3, delayMs = 500, keepLastOnError = false,
+  logger = null, attempts = 3, delayMs = 500,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 } = {}) {
   const uri = config.soulUri || OV_SOUL_URI;
@@ -278,7 +280,8 @@ export async function loadSoul(config, client, {
       missing = error?.code === 'ENOENT';
       if (!missing) {
         logger?.warn('soul_file_unreadable', { error: safeError(error) });
-        if (keepLastOnError) return false;
+        config.soulText ??= '';
+        return false;
       }
     }
     config.soulText = text;
@@ -308,8 +311,11 @@ export async function loadSoul(config, client, {
         await sleep(delayMs * attempt);
       }
     }
-    if (unavailable && keepLastOnError) return false;
-    if (unavailable || !missing) {
+    if (unavailable) {
+      config.soulText ??= '';
+      return false;
+    }
+    if (!missing) {
       if (text.trim()) config.soulUri = candidate;
       break;
     }
