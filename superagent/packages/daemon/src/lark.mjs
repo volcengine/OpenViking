@@ -614,6 +614,17 @@ export class LarkClient {
       next_cursor: data.has_more && typeof data.page_token === 'string' ? data.page_token : '' };
   }
 
+  async getMessageVersions({ message_ids: ids }) {
+    const data = await this.im([
+      '+messages-mget', '--as', 'bot', '--message-ids', ids.join(','), '--no-reactions', '--format', 'json',
+    ], 'check for edits to task messages', { timeoutMs: 8_000 });
+    const messages = Array.isArray(data.messages) ? data.messages : [];
+    return messages.filter((message) => message.updated === true && !message.deleted
+      && message.msg_type === 'text' && typeof message.content === 'string').map((message) => ({
+      id: message.message_id, chatId: message.chat_id, updatedAt: Number(message.update_time), text: message.content,
+    }));
+  }
+
   // As the owner by default; as the bot, the search covers only the chats it
   // has joined (needs the app's own search:message).
   async searchMessages({ query, chat_id: chatId, start, end, limit = 20, as = 'user' }) {

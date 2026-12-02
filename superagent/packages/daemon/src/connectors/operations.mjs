@@ -11,6 +11,7 @@ const OPERATIONS = {
   'message.reaction.delete': (client, input) => client.deleteReaction(input),
   'message.retract': (client, input) => client.retractMessage(input),
   'message.media': (client, input) => client.getMedia(input),
+  'message.versions': (client, input) => client.getMessageVersions(input),
   'chat.list': (client, input) => client.listChats(input),
   'chat.messages': (client, input) => client.listChatMessages(input),
   'message.search': (client, input) => client.searchMessages(input),

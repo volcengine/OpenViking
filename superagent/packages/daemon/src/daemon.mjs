@@ -34,6 +34,7 @@ import { safeChatLookupError, safeError } from './logger.mjs';
 import { approvalNote } from './actions/approval.mjs';
 import { CARD_BUSY, CARD_TOO_OLD, editCard, resolveCardAction, settledChoiceCard } from './card-messages.mjs';
 import { LARK_MESSAGE_EVENT_KINDS, resolveLarkMessageEvent } from './lark-message-events.mjs';
+import { LarkTaskEdits } from './lark-task-edits.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
 import { OVUnavailableError } from './ov-connection.mjs';
@@ -367,10 +368,12 @@ export class PersonalAgentDaemon {
           inbox: this.inbox,
           lineFor: (row) => {
             const event = this.store.inboundBySeq(row.seq);
-            return formatInboundLine(event, null, {
+            const line = formatInboundLine(event, null, {
               owner: this.connectors.isOwner(event), mention: this.connectors.mentionTarget(event),
               replyTo: resolveReplyTarget(this.store, event),
             });
+            return event.kind === 'message.edited'
+              ? `[Lark edit: this full message replaces the earlier version with the same msg= ID.] ${line}` : line;
           },
           logger: this.logger.child({ component: 'tasks' }),
           recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
@@ -489,6 +492,13 @@ export class PersonalAgentDaemon {
       }, 'subscriber-started');
 
       this.ready = true;
+      if (this.tasks && this.connectors.connectors.has('lark')) {
+        this.larkTaskEdits = new LarkTaskEdits({
+          store: this.store, tasks: this.tasks, connectors: this.connectors, logger: this.logger,
+          maxEventBytes: this.config.maxEventBytes,
+        });
+        this.larkTaskEdits.start();
+      }
       this.chatNames.refresh();
       this.maintenanceTimer = setInterval(() => this.runMaintenance(), 86_400_000);
       this.ovSyncTimer = setInterval(() => {
@@ -777,6 +787,7 @@ export class PersonalAgentDaemon {
       if (this.maintenanceTimer) clearInterval(this.maintenanceTimer);
       this.failurePolicy?.stop();
       if (this.ovSyncTimer) clearInterval(this.ovSyncTimer);
+      this.larkTaskEdits?.stop();
       this.timerConnector?.stop();
       this.ovContext?.stop();
       this.maintenanceTimer = null;
