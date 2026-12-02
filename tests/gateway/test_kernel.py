@@ -8,7 +8,7 @@ import pytest
 from conftest import replay_records
 
 from openviking_gateway import protocols
-from openviking_gateway.blocks import RECALL_PROVENANCE_NOTE, gateway_note
+from openviking_gateway.blocks import RECALL_PROVENANCE_NOTE, gateway_note, library_line
 from openviking_gateway.capture import capture_messages
 from openviking_gateway.client import VikingError
 from openviking_gateway.config import ClientRules
@@ -127,6 +127,13 @@ NOTE = (
     "whenever it offers them. They are not in the client's tool list. The user sees a one-line "
     "notice for each call, but the client never receives the calls or their results. "
     "Tool names in their descriptions omit the openviking_ prefix.\n"
+    "- This OpenViking content is from the server at http://ov.test (the address the gateway "
+    "uses for it, which can be a loopback or internal one), account tenant, user alice. "
+    "A local `ov` CLI has its own configuration and may reach a different server or user. "
+    "Use the openviking_ tools for this content. Before using `ov` for this content, run "
+    "`ov status` for the server it uses and `ov health` for its account and user. If they are "
+    "not this server, account and user, `ov` reaches a different library: do not use it for "
+    "this content.\n"
     "- The gateway saves this conversation to the user's OpenViking memory."
 )
 LEAD = "Relevant memory from OpenViking. " + RECALL_PROVENANCE_NOTE
@@ -172,12 +179,16 @@ async def test_first_injection_opens_with_gateway_note(setup_kernel, credential,
 async def test_gateway_note_without_recalled_entries(setup_kernel, credential, policy):
     kernel, store, viking, _ = setup_kernel
     viking.entries = []
+    # A raw OpenViking key under key tenancy is stored under a derived account.
+    credential.update(account="k_digest", openviking_account="acme")
     body = {"messages": [{"role": "user", "content": "How do I deploy?"}]}
     one = await prepare(kernel, body, credential, policy)
     [block] = context_blocks(one.body["messages"][0])
     assert block.startswith(
         '<openviking-context source="gateway-session-start">\nThe OpenViking Gateway, a proxy'
     )
+    assert "server at http://ov.test" in block and "account acme, user alice." in block
+    assert "Use the openviking_ tools" not in block
     assert block.endswith("OpenViking memory.\n</openviking-context>") and LEAD not in block
     decision = (await replay_records(store, one, "injection"))["injection", one.chain[0]]
     assert decision["tokens"] == 0 and decision["reason"] == "empty"
@@ -246,6 +257,9 @@ def test_gateway_note_lists_tool_names():
     assert "the tools a and b itself" in gateway_note(Policy(), tools("a", "b"))
     assert "the tools a, b and c itself" in gateway_note(Policy(), tools("a", "b", "c"))
     assert gateway_note(Policy(recall=False), []) == ""
+    # The library line alone opens no note, and names the tools only when there are some.
+    assert gateway_note(Policy(recall=False), [], library="- library") == ""
+    assert "Use the openviking_ tools" not in library_line("http://ov", "a", "u", [])
     assert "<openviking-context" not in gateway_note(Policy(), tools("a"))
 
 

@@ -56,11 +56,28 @@ RECALL_PROVENANCE_NOTE = (
 )
 
 
-def gateway_note(policy, tools, soul=False, sealed=""):
+def library_line(server, account, user, tools):
+    """Which OpenViking library this session reads, for checking a local ``ov`` CLI against.
+
+    The CLI has its own configuration, so it may reach another server or user.
+    """
+    prefer = " Use the openviking_ tools for this content." if tools else ""
+    return (
+        f"- This OpenViking content is from the server at {server} (the address the gateway "
+        f"uses for it, which can be a loopback or internal one), account {account}, user {user}. "
+        "A local `ov` CLI has its own configuration and may reach a different server or user."
+        f"{prefer} Before using `ov` for this content, run `ov status` for the server it uses "
+        "and `ov health` for its account and user. If they are not this server, account and "
+        "user, `ov` reaches a different library: do not use it for this content."
+    )
+
+
+def gateway_note(policy, tools, soul=False, sealed="", library=""):
     """Opening lines that tell the model what the gateway adds to this history.
 
     ``soul`` says the block carries the user's soul.md; ``sealed`` is the line on
-    secret references, when the current profile seals them.
+    secret references, when the current profile seals them; ``library`` is the
+    ``library_line`` of the session's first note.
     """
     if not (policy.recall or tools or soul or sealed):
         return ""
@@ -106,6 +123,8 @@ def gateway_note(policy, tools, soul=False, sealed=""):
             "shows how full the current window is, and a [context-reminder] line follows it or "
             "a tool result when the window is filling up."
         )
+    if library:
+        lines.append(library)
     if policy.capture:
         lines.append("- The gateway saves this conversation to the user's OpenViking memory.")
     if sealed:
