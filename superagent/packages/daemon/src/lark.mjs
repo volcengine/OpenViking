@@ -6,6 +6,7 @@ import { spawnDetached } from './platform/index.mjs';
 import { spawn } from './platform/index.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { humanizeContent, normalizeMentions } from './connectors/lark-events.mjs';
 import path from 'node:path';
 import { redactSensitive } from './logger.mjs';
 import { sanitizeNonArkChildEnv, terminateProcessTree } from './process-utils.mjs';
@@ -615,13 +616,17 @@ export class LarkClient {
   }
 
   async getMessageVersions({ message_ids: ids }) {
-    const data = await this.im([
-      '+messages-mget', '--as', 'bot', '--message-ids', ids.join(','), '--no-reactions', '--format', 'json',
-    ], 'check for edits to task messages', { timeoutMs: 8_000 });
-    const messages = Array.isArray(data.messages) ? data.messages : [];
+    // The shortcut formats update_time to minute precision and may read
+    // entire threads. Version identity needs the API's raw millisecond value.
+    const data = await this.cli([
+      'api', 'GET', '/open-apis/im/v1/messages/mget', '--as', 'bot',
+      '--params', JSON.stringify({ message_ids: ids }), '--format', 'json',
+    ], 'check message edits', { timeoutMs: 8_000 });
+    const messages = Array.isArray(data.items) ? data.items : [];
     return messages.filter((message) => message.updated === true && !message.deleted
-      && message.msg_type === 'text' && typeof message.content === 'string').map((message) => ({
-      id: message.message_id, chatId: message.chat_id, updatedAt: Number(message.update_time), text: message.content,
+      && message.msg_type === 'text' && typeof message.body?.content === 'string').map((message) => ({
+      id: message.message_id, chatId: message.chat_id, updatedAt: Number(message.update_time),
+      text: humanizeContent('text', message.body.content), mentions: normalizeMentions(message.mentions),
     }));
   }
 

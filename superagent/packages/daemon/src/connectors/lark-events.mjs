@@ -347,7 +347,7 @@ export function humanizeContent(messageType, rawContent) {
   return '';
 }
 
-function normalizeMentions(value) {
+export function normalizeMentions(value) {
   if (!Array.isArray(value)) return [];
   return value.map((mention) => {
     if (!mention || typeof mention !== 'object') return null;
