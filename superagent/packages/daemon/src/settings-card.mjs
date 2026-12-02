@@ -272,25 +272,33 @@ export async function applySettings({ interaction, snapshot, settings, run, runW
   const form = interaction.form ?? {};
   if (!draft || seen !== JSON.stringify(currentSettings(snapshot, settings))) return { stale: true, steps: [] };
   const steps = [];
-  const step = async (label, outcome) => steps.push({ label, ok: outcome.ok !== false, text: firstLine(outcome.text) });
+  const step = (label, outcome) => {
+    const ok = outcome.ok !== false;
+    steps.push({ label, ok, text: firstLine(outcome.text) });
+    return ok;
+  };
 
-  if (RUNTIME_IDS.includes(draft.router) && draft.router !== snapshot.runtime) await step('router Runtime', await run('runtime', draft.router));
-  // What the router already has is no change (on the runtime it stays on).
   const stays = draft.router === snapshot.runtime;
-  const routerModel = typeof form.router_model === 'string' ? form.router_model : DEFAULT;
-  if (routerModel !== DEFAULT && !(stays && routerModel === snapshot.model)) await step('router 模型', await run('model', routerModel));
-  const routerEffort = typeof form.router_effort === 'string' ? form.router_effort : DEFAULT;
-  if (routerEffort !== DEFAULT && !(stays && routerEffort === snapshot.effort)) await step('router 推理档位', await run('effort', routerEffort));
+  const routerReady = stays || (RUNTIME_IDS.includes(draft.router) && step('router Runtime', await run('runtime', draft.router)));
+  if (routerReady) {
+    const routerModel = typeof form.router_model === 'string' ? form.router_model : DEFAULT;
+    if (routerModel !== DEFAULT && !(stays && routerModel === snapshot.model)) step('router 模型', await run('model', routerModel));
+    const routerEffort = typeof form.router_effort === 'string' ? form.router_effort : DEFAULT;
+    if (routerEffort !== DEFAULT && !(stays && routerEffort === snapshot.effort)) step('router 推理档位', await run('effort', routerEffort));
+  }
 
-  if (settings && [FOLLOW, ...WORKER_RUNTIMES].includes(draft.worker)) {
-    if (draft.worker !== (settings.configuredRuntime() ?? FOLLOW)) await step('worker Runtime', await runWorkers('runtime', draft.worker));
-    const runtime = settings.preferred();
-    if (isWorkerRuntime(runtime)) {
+  // A following worker's form was drawn for the requested router runtime.
+  const followsRouter = draft.worker === FOLLOW;
+  if (settings && (followsRouter ? routerReady : isWorkerRuntime(draft.worker))) {
+    const workerReady = draft.worker === (settings.configuredRuntime() ?? FOLLOW)
+      || step('worker Runtime', await runWorkers('runtime', draft.worker));
+    const runtime = followsRouter ? draft.router : draft.worker;
+    if (workerReady && settings.preferred() === runtime && isWorkerRuntime(runtime)) {
       const own = settings.own(runtime);
       const model = typeof form.worker_model === 'string' ? form.worker_model : null;
-      if (model && model !== (own.model || DEFAULT)) await step('worker 模型', await runWorkers('model', model));
+      if (model && model !== (own.model || DEFAULT)) step('worker 模型', await runWorkers('model', model));
       const effort = typeof form.worker_effort === 'string' ? form.worker_effort : null;
-      if (effort && effort !== (own.effort || DEFAULT)) await step('worker 推理档位', await runWorkers('effort', effort));
+      if (effort && effort !== (own.effort || DEFAULT)) step('worker 推理档位', await runWorkers('effort', effort));
     }
   }
   return { stale: false, steps };
@@ -300,7 +308,8 @@ export async function applySettings({ interaction, snapshot, settings, run, runW
 export function settledCard({ stale = false, cancelled = false, steps = [], snapshot, settings = null }) {
   const failed = steps.filter((entry) => !entry.ok).length;
   const [title, template] = cancelled ? ['已取消，没有修改', 'grey'] : stale ? ['设置已在别处修改，没有应用', 'orange']
-    : steps.length === 0 ? ['没有改动', 'grey'] : failed ? [`部分未应用（${failed} 项）`, 'orange'] : ['已应用', 'green'];
+    : steps.length === 0 ? ['没有改动', 'grey'] : failed === steps.length ? ['未应用', 'orange']
+      : failed ? [`部分未应用（${failed} 项）`, 'orange'] : ['已应用', 'green'];
   const elements = [];
   if (steps.length) {
     elements.push({ tag: 'markdown', content: '**结果**' },
