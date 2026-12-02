@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 from openviking.storage.errors import VikingDBException
 from openviking.storage.expr import required_account_ids
 from openviking.storage.vector_ids import vector_record_id
+from openviking.utils.tags import item_tags_filter
 
 from .vikingdb_query_scope import is_account_sharded, is_search_or_agg, with_account_partition
 
@@ -91,6 +92,7 @@ class VikingDBItemCollectionMixin:
         dense_vector: Optional[List[float]] = None,
         sparse_vector: Optional[Dict[str, float]] = None,
         filters: Optional[Dict[str, Any]] = None,
+        item_tags: Optional[List[str]] = None,
         max_groups: int = 10,
         aggregation: str = "max",
         score_threshold: Optional[float] = None,
@@ -123,9 +125,11 @@ class VikingDBItemCollectionMixin:
         }
         if filter_only:
             return self._filter_item_groups(
-                request, max_groups=max_groups, score_threshold=score_threshold
+                request, max_groups=max_groups, score_threshold=score_threshold, item_tags=item_tags
             )
 
+        if item_tags:
+            request["filter"] = item_tags_filter(filters or {}, item_tags)
         request["group_by"] = {
             "item_ids_field": "item_uuids",
             "item_attrs_field": "item_attrs",
@@ -204,7 +208,12 @@ class VikingDBItemCollectionMixin:
         }
 
     def _filter_item_groups(
-        self, request: dict[str, Any], *, max_groups: int, score_threshold: float | None
+        self,
+        request: dict[str, Any],
+        *,
+        max_groups: int,
+        score_threshold: float | None,
+        item_tags: list[str] | None = None,
     ) -> dict[str, Any]:
         """Enumerate scalar matches without an ANN recall window or similarity scores."""
         scope = request["partition"]
@@ -217,7 +226,9 @@ class VikingDBItemCollectionMixin:
                     **request,
                     "limit": _BATCH_SIZE,
                     "offset": offset,
-                    "output_fields": ["uri", "item_uuids"],
+                    "output_fields": ["uri", "item_uuids", "search_tags"]
+                    if item_tags
+                    else ["uri", "item_uuids"],
                 },
             )
             page = result.get("data")
@@ -236,16 +247,21 @@ class VikingDBItemCollectionMixin:
                     root = groups.get(item_uuid)
                     root_uri = root["entity_uri"].rstrip("/") if root is not None else None
                     if root_uri is None or (uri != root_uri and not uri.startswith(root_uri + "/")):
-                        members.append((uri, item_uuids))
+                        members.append((uri, item_uuids, fields.get("search_tags") or []))
                         break
             if members:
                 self._validate_schema()
                 roots = self._resolve_item_roots(
-                    scope, list(dict.fromkeys(uri for uri, _ in members))
+                    scope, list(dict.fromkeys(uri for uri, _, _ in members))
                 )
-                for uri, item_uuids in members:
+                for uri, item_uuids, member_tags in members:
                     for root in roots[uri]:
                         item_id = root["item_uuids"][0]
+                        if item_tags and not all(
+                            tag.lower() in member_tags or tag in (root.get("item_attrs") or [])
+                            for tag in item_tags
+                        ):
+                            continue
                         if item_id in item_uuids:
                             groups[item_id] = {
                                 "entity_id": item_id,

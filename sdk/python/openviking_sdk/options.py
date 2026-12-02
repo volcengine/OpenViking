@@ -16,12 +16,6 @@ class _ExtraOptions(TypedDict, total=False):
     extra: ExtraFields
 
 
-class SearchAsItemOptions(TypedDict, total=False):
-    """Enable Item-root results and select max (default) or sum aggregation."""
-
-    aggregation: Literal["max", "sum"]
-
-
 class FindOptions(_ExtraOptions, total=False):
     image: Any
     node_limit: int
@@ -37,12 +31,12 @@ class FindOptions(_ExtraOptions, total=False):
     read_content: bool
     telemetry: Any
     events_time_decay_protection: Optional[str]
-    search_as_item: Optional[SearchAsItemOptions]
+    search_as_item: bool
+    args: Dict[str, Any]
 
 
 class SearchOptions(FindOptions, total=False):
     search_type: Literal["semantic", "keywords"]
-    args: Dict[str, Any]
 
 
 class SearchContextOptions(_ExtraOptions, total=False):

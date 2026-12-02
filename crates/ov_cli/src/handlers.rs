@@ -1653,6 +1653,7 @@ pub async fn handle_find(
     read_content: bool,
     events_time_decay_protection: Option<String>,
     item: ItemSearchArgs,
+    args: Option<String>,
     ctx: CliContext,
 ) -> Result<()> {
     let query = query.unwrap_or_default();
@@ -1721,6 +1722,7 @@ pub async fn handle_find(
         read_content,
         events_time_decay_protection,
         item,
+        commands::compile::parse_args(args.as_deref())?,
         ctx.output_format,
         ctx.compact,
     )

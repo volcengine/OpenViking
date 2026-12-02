@@ -45,7 +45,6 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from openviking.core.item_search import (
-    SearchAsItemOptions,
     validate_item_search_request,
 )
 from openviking.core.path_variables import resolve_path_variables
@@ -742,13 +741,17 @@ async def find(
         Optional[str],
         Field(description=_EVENTS_TIME_DECAY_DESCRIPTION),
     ] = None,
-    search_as_item: Optional[SearchAsItemOptions] = None,
+    search_as_item: bool = False,
+    args: Optional[dict[str, Any]] = None,
     filter: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Fast semantic retrieval without session context. Returns ranked memories, resources, and skills with URI, abstract, tags, and score. Pass search_as_item={} to return declared Item roots without summary/content reads; aggregation supports max (default) and sum. Item mode rejects read_content and event-time decay. Outside Item mode, context_type="skill" returns one hit per skill package, pointing at its SKILL.md. Without target_uri, skill-only queries search both the user's own and the account-shared skills. read_content only expands stored content; use read explicitly to execute a Live Context node."""
+    """Fast semantic retrieval without session context. Returns ranked memories, resources, and skills with URI, abstract, tags, and score. Pass search_as_item=true to return declared Item roots without summary/content reads; aggregation supports max (default) and sum. Item mode rejects read_content and event-time decay. Outside Item mode, context_type="skill" returns one hit per skill package, pointing at its SKILL.md. Without target_uri, skill-only queries search both the user's own and the account-shared skills. read_content only expands stored content; use read explicitly to execute a Live Context node."""
     try:
         validate_event_time_decay_request(events_time_decay_protection)
-        search_as_item = validate_item_search_request(
+        args = validate_search_args(
+            args, search_type="semantic", limit=limit or 10, search_as_item=search_as_item
+        )
+        validate_item_search_request(
             search_as_item,
             read_content=read_content,
             events_time_decay_protection=events_time_decay_protection,
@@ -757,7 +760,7 @@ async def find(
         raise InvalidArgumentError(str(exc)) from exc
     service = get_service()
     ctx = _get_ctx()
-    if search_as_item is None and min_score is None:
+    if not search_as_item and min_score is None:
         min_score = 0.35
     context_filter = resolve_search_filter(
         request_filter=filter,
@@ -765,7 +768,7 @@ async def find(
         since=None,
         until=None,
         time_field=None,
-        tags=tags,
+        tags=None if search_as_item else tags,
     )
     skill_only = resolve_context_types(context_type) == [ContextType.SKILL.value]
     if target_uri:
@@ -774,7 +777,7 @@ async def find(
         # The generic default targets stop at the user root and miss viking://agent/skills.
         target_uri = default_target_directories(ctx, context_type=ContextType.SKILL)
     # A query-less call is a filter-only listing, which package retrieval does not serve.
-    if skill_only and query.strip() and search_as_item is None:
+    if skill_only and query.strip() and not search_as_item:
         # A skill is indexed as a whole package, so an item-level find returns one hit per
         # file. find_skills collapses those to the best hit per package.
         options = {
@@ -798,7 +801,7 @@ async def find(
             filter=context_filter,
             level=level,
             events_time_decay_protection=events_time_decay_protection,
-            **({"search_as_item": search_as_item} if search_as_item is not None else {}),
+            **({"search_as_item": True, "args": args, "item_tags": tags} if search_as_item else {}),
         )
     return await _format_search_result(result, service=service, ctx=ctx, read_content=read_content)
 
@@ -894,7 +897,7 @@ async def search(
         Optional[Dict[str, Any]],
         Field(description=_SEARCH_ARGS_DESCRIPTION),
     ] = None,
-    search_as_item: Optional[SearchAsItemOptions] = None,
+    search_as_item: bool = False,
     filter: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Retrieval with optional session context and intent analysis.
@@ -905,12 +908,12 @@ async def search(
     context does not expose tag metadata.
     ``target_uri`` is only supported in list mode. ``read_content`` only expands
     stored content; use ``read`` explicitly to execute a Live Context node.
-    In list mode, ``search_as_item={}`` returns Item roots with max scores.
+    In list mode, ``search_as_item=true`` returns Item roots with max scores.
     Item mode supports sum aggregation and skips session context and content reads.
     """
     try:
         validate_event_time_decay_request(events_time_decay_protection)
-        search_as_item = validate_item_search_request(
+        validate_item_search_request(
             search_as_item,
             mode=mode,
             read_content=read_content,
@@ -928,7 +931,7 @@ async def search(
         since=None,
         until=None,
         time_field=None,
-        tags=tags,
+        tags=None if search_as_item else tags,
     )
     if mode == "context":
         if args is not None:
@@ -1018,7 +1021,9 @@ async def search(
         raise InvalidArgumentError(error)
 
     try:
-        args = validate_search_args(args, search_type=search_type, limit=limit)
+        args = validate_search_args(
+            args, search_type=search_type, limit=limit, search_as_item=search_as_item
+        )
     except ValueError as exc:
         raise InvalidArgumentError(str(exc)) from exc
 
@@ -1026,10 +1031,10 @@ async def search(
         target_uri = _resolve_mcp_workspace_uri(target_uri, ctx)
     session = None
     # Item mode does not consume session context, even when intent is enabled.
-    if search_as_item is None and session_id and service.search.is_intent_enabled():
+    if not search_as_item and session_id and service.search.is_intent_enabled():
         session = service.sessions.session(ctx, session_id)
         await session.load()
-    if search_as_item is None and min_score is None:
+    if not search_as_item and min_score is None:
         min_score = 0.35
     result = await service.search.search(
         query=query,
@@ -1044,7 +1049,7 @@ async def search(
         level=level,
         events_time_decay_protection=events_time_decay_protection,
         args=args,
-        **({"search_as_item": search_as_item} if search_as_item is not None else {}),
+        **({"search_as_item": True, "item_tags": tags} if search_as_item else {}),
     )
     return await _format_search_result(result, service=service, ctx=ctx, read_content=read_content)
 

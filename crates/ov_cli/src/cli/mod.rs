@@ -69,11 +69,15 @@ impl ItemSearchArgs {
                 || tags.is_some_and(|values| !values.is_empty()))
     }
 
-    pub(crate) fn grouping(&self) -> Option<serde_json::Value> {
-        self.search_as_item.then(|| match &self.aggregation {
-            Some(aggregation) => serde_json::json!({"aggregation": aggregation}),
-            None => serde_json::json!({}),
-        })
+    pub(crate) fn search_args(
+        &self,
+        mut args: Option<serde_json::Map<String, serde_json::Value>>,
+    ) -> Option<serde_json::Map<String, serde_json::Value>> {
+        if let Some(op) = &self.aggregation {
+            args.get_or_insert_with(serde_json::Map::new)
+                .insert("aggregation".into(), serde_json::json!(op));
+        }
+        args
     }
 }
 
@@ -858,6 +862,9 @@ pub(crate) enum Commands {
         events_time_decay_protection: Option<String>,
         #[command(flatten)]
         item: ItemSearchArgs,
+        /// Advanced retrieval arguments such as {"aggregation":"sum"}
+        #[arg(long)]
+        args: Option<String>,
     },
     /// [Experimental][Data] Run context-aware retrieval
     Search {

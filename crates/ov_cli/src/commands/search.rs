@@ -158,6 +158,7 @@ pub async fn find(
     read_content: bool,
     events_time_decay_protection: Option<String>,
     item: ItemSearchArgs,
+    args: Option<Map<String, Value>>,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
@@ -177,7 +178,8 @@ pub async fn find(
             read_content,
             events_time_decay_protection,
             item.filter.as_ref(),
-            item.grouping(),
+            item.search_as_item,
+            item.search_args(args).as_ref(),
         )
         .await?;
     output_search_results(
@@ -231,8 +233,8 @@ pub async fn search(
             read_content,
             events_time_decay_protection,
             item.filter.as_ref(),
-            item.grouping(),
-            args.as_ref(),
+            item.search_as_item,
+            item.search_args(args).as_ref(),
         )
         .await?;
     if mode == "context" {

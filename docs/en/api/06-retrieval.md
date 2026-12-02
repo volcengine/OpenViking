@@ -27,18 +27,20 @@ Item Search groups file hits by declared directory. When a video's subtitles and
 
 Declare the directory with `as_item=true` in [`mkdir`](03-filesystem.md#mkdir) or [`add_resource`](02-resources.md#add-resource). `item_attrs` is an optional string map on the root. Backends with Item support declare newly installed Skills by default. An Item keeps its UUID on reimport or when moved between indexed directories. Moving it to `viking://system` clears the source subtree's declarations.
 
-Pass `search_as_item={}` to `find` or list-mode `search` over HTTP, SDK, or MCP. The CLI uses `--search-as-item` and `--aggregation`. After indexing both files under the declared video directory, send this body to `POST /api/v1/search/find`.
+Pass `search_as_item=true` to `find` or list-mode `search` over HTTP, SDK, or MCP. The CLI uses `--search-as-item` and `--aggregation`. After indexing both files under the declared video directory, send this body to `POST /api/v1/search/find`.
 
 ```json
 {
   "query": "harbor at sunset",
   "target_uri": "viking://resources/videos/harbor",
   "level": [2],
-  "search_as_item": {}
+  "search_as_item": true
 }
 ```
 
-`level: [2]` matches files. The result is the Item root at `level=0`. `search_as_item.aggregation` takes the highest member score (`max`, the default) or adds the scores (`sum`). `score_threshold` applies after aggregation for text or image queries. Filter-only results score zero. Item Search uses engine scores directly, skips session context, and requires the defaults for `read_content`, `include_provenance`, and `events_time_decay_protection`.
+`level: [2]` matches files. The result is the Item root at `level=0`. `args.aggregation` takes the highest member score (`max`, the default) or adds the scores (`sum`). `score_threshold` applies after aggregation for text or image queries. Filter-only results score zero. Item Search uses engine scores directly, skips session context, and requires the defaults for `read_content`, `include_provenance`, and `events_time_decay_protection`.
+
+In Item mode, each requested tag can match a member search tag or an attribute of its own Item root. All requested tags must match. Root attributes match the literal `key=value` stored on the root. VikingDB currently supports root-attribute tag matching for filter-only queries. Vector and BM25 queries depend on platform support for root-aware filtering.
 
 For VikingDB, shard the collection by `account_id` and use a path field for `uri`. Both Item fields use `list<string>`. Inherit `item_uuids` by `uri` in `union` mode and store `item_attrs` on roots. The first Item import must build L0 with `semantic_and_vectors`. Filters on `item_attrs` use `key=value` conditions. The local engine checks Item roots. VikingDB checks candidate records, so root attributes can exclude matching L2 files.
 
@@ -87,7 +89,8 @@ The `find()` method runs one global vector similarity search in QUICK mode for s
 | query | str | No | "" | Search query string. May be omitted for an image query or a filter-only lookup |
 | image_url | str or list[str] | No | None | One image URI or an ordered list of image URIs, each as a `data:image/...;base64,...`, `http(s)://`, or `viking://` URI. Requires a multimodal embedding model |
 | target_uri | str \| List[str] | No | "" | Limit search to specific URI prefix |
-| search_as_item | object \| null | No | null | Set `{}` to enable [Item Search](#item-search-preview) |
+| search_as_item | boolean | No | false | Set `true` to enable [Item Search](#item-search-preview) |
+| args | object | No | null | Optional Item score aggregation, e.g. `{"aggregation":"sum"}`. Defaults to `max`. |
 | events_time_decay_protection | str \| null | No | null | Omit or pass `null` to disable decay. Pass `"0"` to decay immediately, or a duration such as `"7d"` to preserve the original score during that period and decay afterward. Supports non-negative integer `Xm`/`Xh`/`Xd` |
 | context_type | str \| List[str] | No | None | Limit results to one or more `ContextType` values: `memory`, `resource`, or `skill` |
 | tags | List[str] | No | None | Explicit retrieval tags in strict `k=v` form. Multiple tags are combined with AND; a result must contain every requested tag |
@@ -435,9 +438,9 @@ Semantic retrieval with optional session-aware query planning.
 | target_uri | str \| List[str] | No | "" | Limit search to specific URI prefix |
 | session | Session | No | None | Session for context-aware search (SDK) |
 | session_id | str | No | None | Session ID for context-aware search (HTTP); ignored without loading the session in Item mode |
-| search_as_item | object \| null | No | null | Set `{}` to enable [Item Search](#item-search-preview) in list mode |
+| search_as_item | boolean | No | false | Set `true` to enable [Item Search](#item-search-preview) in list mode |
 | events_time_decay_protection | str \| null | No | null | Omit or pass `null` to disable decay. Pass `"0"` to decay immediately, or a duration such as `"7d"` to preserve the original score during that period and decay afterward. Supports non-negative integer `Xm`/`Xh`/`Xd` |
-| args | Dict | No | null | Advanced engine options for `search_type="keywords"` in `mode="list"`. Supported keys: `bm25_k1` (float > 0), `bm25_b` (float in `[0, 1]`), `post_process_input_limit` (int from the effective `limit`/`node_limit` up to `2000000`). Unknown keys are rejected |
+| args | Dict | No | null | Item aggregation (`max` or `sum`) or advanced engine options for `search_type="keywords"` in `mode="list"`. Supported keys: `bm25_k1` (float > 0), `bm25_b` (float in `[0, 1]`), `post_process_input_limit` (int from the effective `limit`/`node_limit` up to `2000000`). Unknown keys are rejected |
 | context_type | str \| List[str] | No | None | Limit results to one or more `ContextType` values: `memory`, `resource`, or `skill` |
 | tags | List[str] | No | None | Explicit retrieval tags in strict `k=v` form. Multiple tags are combined with AND; a result must contain every requested tag |
 | limit | int | No | 10 | Ordinary list retrieval: maximum per planned query, so the total may exceed it. Item mode: maximum total Items before classification |

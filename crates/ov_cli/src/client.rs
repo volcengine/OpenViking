@@ -867,7 +867,8 @@ impl HttpClient {
         read_content: bool,
         events_time_decay_protection: Option<String>,
         filter: Option<&Value>,
-        search_as_item: Option<Value>,
+        search_as_item: bool,
+        args: Option<&Map<String, Value>>,
     ) -> Result<serde_json::Value> {
         let image_url = normalize_image_input(image)?;
         let mut body = serde_json::json!({
@@ -885,7 +886,8 @@ impl HttpClient {
             "tags": tags,
             "read_content": read_content.then_some(true),
             "events_time_decay_protection": events_time_decay_protection,
-            "search_as_item": search_as_item,
+            "args": args,
+            "search_as_item": search_as_item.then_some(true),
         });
         compact_request_body(&mut body);
         self.post("/api/v1/search/find", &body).await
@@ -910,7 +912,7 @@ impl HttpClient {
         read_content: bool,
         events_time_decay_protection: Option<String>,
         filter: Option<&Value>,
-        search_as_item: Option<Value>,
+        search_as_item: bool,
         args: Option<&Map<String, Value>>,
     ) -> Result<serde_json::Value> {
         let image_url = normalize_image_input(image)?;
@@ -934,7 +936,7 @@ impl HttpClient {
             "read_content": read_content.then_some(true),
             "events_time_decay_protection": events_time_decay_protection,
             "args": args,
-            "search_as_item": search_as_item,
+            "search_as_item": search_as_item.then_some(true),
         });
         compact_request_body(&mut body);
         self.post("/api/v1/search/search", &body).await
@@ -2632,7 +2634,7 @@ mod tests {
                 false,
                 None,
                 None,
-                None,
+                false,
                 None,
             )
             .await
@@ -2670,7 +2672,7 @@ mod tests {
                 false,
                 Some("7d".to_string()),
                 None,
-                None,
+                false,
                 None,
             )
             .await

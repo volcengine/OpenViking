@@ -8,7 +8,6 @@ from typing import Any, Dict, List, Literal, Optional, Union
 
 from openviking.core.context import ContextLevel
 from openviking.core.item_search import (
-    SearchAsItemOptions,
     validate_item_search_request,
 )
 from openviking.core.namespace import context_type_for_uri
@@ -152,22 +151,21 @@ class _SemanticMixin:
         filter: Optional[Dict],
         level: Optional[List[int]],
         search_type: SearchType,
-        options: SearchAsItemOptions | Dict[str, Any],
+        args: Optional[Dict[str, Any]],
+        item_tags: Optional[List[str]],
         events_time_decay_protection: Optional[str] = None,
         filter_only: bool = False,
-        keywords_args: Optional[Dict[str, Any]] = None,
     ) -> FindResult:
         """Ask the storage engine for ordered groups, then attach Item roots."""
         from openviking.models.embedder.base import embed_compat, embedder_supports_multimodal
         from openviking.storage.catalog import decode_item_attrs
 
         try:
-            options = validate_item_search_request(
-                options, events_time_decay_protection=events_time_decay_protection
+            validate_item_search_request(
+                True, events_time_decay_protection=events_time_decay_protection
             )
         except ValueError as exc:
             raise InvalidArgumentError(str(exc)) from exc
-        assert options is not None
         storage = self._get_vector_store()
         if not storage:
             raise RuntimeError("Vector store not initialized. Call OpenViking.initialize() first.")
@@ -200,11 +198,12 @@ class _SemanticMixin:
             extra_filter=filter,
             level=level,
             limit=limit,
-            aggregation=options.aggregation,
+            item_tags=item_tags,
+            aggregation=(args or {}).get("aggregation", "max"),
             score_threshold=None if filter_only else score_threshold,
             filter_only=filter_only,
             keywords_query=query if not filter_only and search_type == "keywords" else None,
-            keywords_args=keywords_args,
+            keywords_args={k: v for k, v in (args or {}).items() if k != "aggregation"} or None,
         )
         groups = grouped["groups"]
         if not groups:
@@ -264,7 +263,9 @@ class _SemanticMixin:
         image_url: str | list[str] | None = None,
         events_time_decay_protection: Optional[str] = None,
         search_type: SearchType = "semantic",
-        search_as_item: Optional[SearchAsItemOptions | Dict[str, Any]] = None,
+        search_as_item: bool = False,
+        item_tags: Optional[List[str]] = None,
+        args: Optional[Dict[str, Any]] = None,
     ):
         """Semantic search.
 
@@ -288,7 +289,8 @@ class _SemanticMixin:
         # to invent a meaningless query string whose similarity score is noise.
         filter_only = is_filter_only_query(query, image_url)
         if filter_only:
-            _ensure_filter_present(filter)
+            if not (search_as_item and item_tags):
+                _ensure_filter_present(filter)
             if events_time_decay_protection is not None:
                 raise InvalidArgumentError(
                     "events_time_decay_protection requires a semantic query or image"
@@ -325,7 +327,7 @@ class _SemanticMixin:
                 retrieval_targets, target_directories=list(real_ctx.data_access.effective_targets)
             )
 
-        if search_as_item is not None:
+        if search_as_item:
             return await self._retrieve_items(
                 query=query,
                 image_url=image_url,
@@ -336,7 +338,8 @@ class _SemanticMixin:
                 filter=filter,
                 level=level,
                 search_type=search_type,
-                options=search_as_item,
+                args=args,
+                item_tags=item_tags,
                 events_time_decay_protection=events_time_decay_protection,
                 filter_only=filter_only,
             )
@@ -518,7 +521,8 @@ class _SemanticMixin:
         search_type: SearchType = "semantic",
         context_types: Optional[List[ContextType]] = None,
         args: Optional[Dict[str, Any]] = None,
-        search_as_item: Optional[SearchAsItemOptions | Dict[str, Any]] = None,
+        search_as_item: bool = False,
+        item_tags: Optional[List[str]] = None,
     ):
         """Complex search with session context.
 
@@ -533,9 +537,10 @@ class _SemanticMixin:
         Returns:
             FindResult
         """
-        filter_only = search_as_item is not None and is_filter_only_query(query, image_url)
+        filter_only = search_as_item and is_filter_only_query(query, image_url)
         if filter_only:
-            _ensure_filter_present(filter)
+            if not (search_as_item and item_tags):
+                _ensure_filter_present(filter)
         else:
             _ensure_non_empty_search_query(query, image_url)
         if events_time_decay_protection is not None:
@@ -548,7 +553,7 @@ class _SemanticMixin:
         telemetry = get_current_telemetry()
         real_ctx = self._require_request_context(ctx)
         retrieval_targets = resolve_retrieval_targets(target_uri, real_ctx)
-        if search_as_item is not None:
+        if search_as_item:
             return await self._retrieve_items(
                 query=query,
                 ctx=real_ctx,
@@ -559,10 +564,10 @@ class _SemanticMixin:
                 filter=filter,
                 level=level,
                 search_type=search_type,
-                options=search_as_item,
+                args=args,
+                item_tags=item_tags,
                 events_time_decay_protection=events_time_decay_protection,
                 filter_only=filter_only,
-                keywords_args=args,
             )
 
         from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever

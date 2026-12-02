@@ -54,6 +54,7 @@ from openviking.storage.vectordb.utils.path_safety import (
     safe_join_name,
 )
 from openviking.storage.vectordb.utils.str_to_uint64 import str_to_uint64
+from openviking.utils.tags import item_tags_filter
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -820,6 +821,7 @@ class LocalCollection(ICollection):
         dense_vector: Optional[List[float]] = None,
         sparse_vector: Optional[Dict[str, float]] = None,
         filters: Optional[Dict[str, Any]] = None,
+        item_tags: Optional[List[str]] = None,
         max_groups: int = 10,
         aggregation: str = "max",
         score_threshold: Optional[float] = None,
@@ -833,6 +835,9 @@ class LocalCollection(ICollection):
             return self.search_by_keywords(index_name, query=keywords_query, filters=filters)
         filters = filters or {}
         predicate = filters.get("filter", filters)
+        if item_tags:
+            predicate = item_tags_filter(predicate, item_tags)
+            filters = {**filters, "filter": predicate} if "filter" in filters else predicate
         scopes = required_account_ids(predicate)
         if len(scopes) != 1:
             raise ValueError("Item grouping requires a mandatory account scope")

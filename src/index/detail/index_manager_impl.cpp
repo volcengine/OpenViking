@@ -472,7 +472,8 @@ void IndexManagerImpl::visit_filtered_labels(
   }
   std::shared_lock<std::shared_mutex> lock(rw_mutex_);
   const auto bitmap = calculate_filter_bitmap(ctx, dsl);
-  if (!bitmap) throw std::runtime_error("Failed to evaluate Item scalar filter");
+  // A scalar value with no posting contributes no members to this Item scan.
+  if (!bitmap) return;
   bitmap->for_each([&](uint32_t offset) {
     const auto label = vector_index_->get_label_by_offset(offset);
     // Skip stale scalar offsets, including a missing offset's zero label.

@@ -792,6 +792,7 @@ pub(super) async fn dispatch(
             read_content,
             events_time_decay_protection,
             item,
+            args,
         } => {
             handlers::handle_find(
                 query,
@@ -807,6 +808,7 @@ pub(super) async fn dispatch(
                 read_content,
                 events_time_decay_protection,
                 item,
+                args,
                 ctx,
             )
             .await

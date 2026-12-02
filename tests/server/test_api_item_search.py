@@ -33,6 +33,7 @@ async def test_item_search_keeps_member_and_root_roles_separate(client, service,
             "content/write",
             uri=uri,
             content="a boy on the beach",
+            tags=["kind=video"],
             wait=True,
             processing_mode="vectors_only",
         )
@@ -42,6 +43,34 @@ async def test_item_search_keeps_member_and_root_roles_separate(client, service,
     assert {hit["uri"] for hit in ordinary["resources"]} == set(members)
     assert all("item_uuid" not in hit for hit in ordinary["resources"])
     scores = [hit["score"] for hit in ordinary["resources"]]
+
+    for tags, expected in [
+        (["kind=video"], {root, child}),
+        (["asset_id=V1"], {root}),
+        (["asset_id=V2"], {child}),
+        (["Kind=Video", "asset_id=V1"], {root}),
+        (["kind=audio", "asset_id=V1"], set()),
+    ]:
+        tagged = await post(
+            client,
+            "search/find",
+            query="",
+            target_uri=root,
+            level=[2],
+            search_as_item=True,
+            tags=tags,
+        )
+        assert {hit["uri"] for hit in tagged["resources"]} == expected
+    ungrouped = await post(
+        client,
+        "search/find",
+        query="",
+        target_uri=root,
+        level=[2],
+        search_as_item=False,
+        tags=["asset_id=V1"],
+    )
+    assert ungrouped["total"] == 0
 
     predicate = {"op": "must", "field": "item_attrs", "conds": ["asset_id=V1"]}
     aggregate = CatalogEngine.aggregate_filter
@@ -60,13 +89,18 @@ async def test_item_search_keeps_member_and_root_roles_separate(client, service,
         return None
 
     monkeypatch.setattr(CatalogEngine, "aggregate_filter", retry_after_change)
-    for aggregation, score in {"max": max(scores), "sum": sum(scores)}.items():
+    for endpoint, args, score in [
+        ("search", {}, max(scores)),
+        ("search", {"aggregation": "sum"}, sum(scores)),
+        ("find", {"aggregation": "sum"}, sum(scores)),
+    ]:
         result = await post(
             client,
-            "search/search",
+            f"search/{endpoint}",
             **query,
-            search_as_item={"aggregation": aggregation},
-            filter=predicate,
+            search_as_item=True,
+            args=args,
+            **({"tags": ["Kind=Video", "asset_id=V1"]} if args else {"filter": predicate}),
         )
         assert set(result) == {"memories", "resources", "skills", "total"}
         (item,) = result["resources"]
@@ -83,7 +117,7 @@ async def test_item_search_keeps_member_and_root_roles_separate(client, service,
         query="",
         target_uri=root,
         level=[2],
-        search_as_item={},
+        search_as_item=True,
         filter={
             "op": "or",
             "conds": [
