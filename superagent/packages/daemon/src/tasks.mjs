@@ -960,6 +960,9 @@ export class TaskManager {
     if (!task) throw new Error(`no task ${taskId}`);
     if (ENDED.has(task.status)) return task;
     this.pending = this.pending.filter((id) => id !== taskId);
+    // A stopped task keeps no worker authority: a report that an orphaned
+    // child submits after this point must not reach the stopped task.
+    for (const [token, id] of this.tokens) if (id === taskId) this.tokens.delete(token);
     const slot = this.running.get(taskId);
     slot?.handle?.stop?.();
     this.db.prepare("UPDATE tasks SET status = 'stopped', ended_at_ms = ?, updated_at_ms = ? WHERE id = ?").run(this.now(), this.now(), taskId);

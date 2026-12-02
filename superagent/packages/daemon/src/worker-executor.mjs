@@ -464,7 +464,11 @@ export class WorkerExecutor {
       done,
       stop: () => {
         stopped = true;
-        if (child && child.exitCode === null) terminateProcessTree(child, 'SIGTERM');
+        // The CLI may already have exited while a same-process-group child
+        // still holds its stdout/stderr pipes; signal the group anyway so the
+        // pipes close and `close` can fire. terminateProcessTree is a no-op
+        // on platforms (and cases) where nothing is left to signal.
+        if (child) terminateProcessTree(child, 'SIGTERM');
       },
     };
   }

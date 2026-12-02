@@ -514,4 +514,28 @@ describe('WorkerExecutor', () => {
     setTimeout(() => handle.stop(), 300);
     assert.equal((await handle.done).error, 'stopped');
   });
+
+  // POSIX only: on Windows an exited child's pipe handles are closed by the
+  // OS, so the group-outlives-the-leader case does not arise.
+  if (process.platform !== 'win32') it('stops the process group even after the CLI has exited', async (t) => {
+    const { dir, config, task } = setup(t);
+    const executor = new WorkerExecutor({ config });
+    // The CLI fixture exits immediately, leaving a same-process-group child
+    // holding the inherited stdout/stderr pipes — the task_stop slot leak.
+    const orphan = installNodeCommand(dir, 'orphan-pi', { commonjs: true, body: `#!/usr/bin/env node
+const { spawn } = require('node:child_process');
+spawn(${JSON.stringify(process.execPath)}, ['-e', 'setTimeout(() => {}, 60_000)'], { stdio: 'inherit' });
+process.exit(0);
+` });
+    config.piBin = orphan;
+    const handle = executor.start({ task: task(), prompt: 'p', authority: 'x' });
+    // let the CLI exit; the orphaned grandchild keeps the pipes open
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    handle.stop();
+    const result = await Promise.race([
+      handle.done,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('done did not settle after stop')), 5_000)),
+    ]);
+    assert.equal(result.error, 'stopped');
+  });
 });

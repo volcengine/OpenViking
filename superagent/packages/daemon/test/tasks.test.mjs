@@ -250,6 +250,18 @@ describe('TaskManager', () => {
     assert.throws(() => tasks.route('t1', [row()], 'owner'), (error) => error.code === 'task_ended' && /t1 was stopped\. Work on it again is a new task: task_create with follows=t1/.test(error.message));
   });
 
+  it('revokes the worker authority token when a task is stopped mid-turn', async (t) => {
+    const { tasks, executor } = setup(t);
+    tasks.create({ rows: [row({ content: '修一下 slugify' })], title: 'slugify 修复', requester: 'Alice', runtime: 'pi' });
+    await settle();
+    const authority = executor.turns[0].authority;
+    assert.ok([...tasks.tokens.keys()].includes(authority), 'a turn in flight holds an authority token');
+    tasks.stop('t1', 'owner asked');
+    assert.ok(![...tasks.tokens.keys()].includes(authority), 'stopping the task revokes the authority token');
+    executor.turns[0].finish({ text: '' });
+    await settle();
+  });
+
   it('ends a round its worker reports blocked, and takes the task up again when what blocked it is cleared', async (t) => {
     const { tasks, executor, relayed, activities } = setup(t);
     tasks.create({ rows: [row({ thread_id: 'omt_1', content: '修一下 slugify 并推到 main' })], title: 'slugify 修复', requester: 'Alice', runtime: 'pi' });
