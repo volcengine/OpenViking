@@ -157,14 +157,23 @@ async def test_async_client_request_scoped_view_shares_transport_and_isolates_re
         extra_headers={"X-Request-ID": "client-default"},
     )
     await client.initialize()
-    first = client.with_options(request_id="business-request-a")
+    first = client.with_options(request_id=" business-request-a ")
     second = client.with_options(request_id="business-request-b")
+    unset = client.with_options()
+    empty = client.with_options(request_id="")
+    whitespace = client.with_options(request_id="   ")
     try:
         assert first._http is client._http
         assert second._http is client._http
+        assert unset._http is client._http
+        assert empty._http is client._http
+        assert whitespace._http is client._http
         assert await client.health()
         assert await first.health()
         assert await second.health()
+        assert await unset.health()
+        assert await empty.health()
+        assert await whitespace.health()
         assert await first.acl_get("viking://resources/docs") == {}
         await first.close()
         assert await client.health()
@@ -175,6 +184,9 @@ async def test_async_client_request_scoped_view_shares_transport_and_isolates_re
         "client-default",
         "business-request-a",
         "business-request-b",
+        "client-default",
+        "client-default",
+        "client-default",
         "business-request-a",
         "client-default",
     ]

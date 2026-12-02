@@ -80,12 +80,18 @@ describe("OpenVikingClient", () => {
       headers: { "X-Request-ID": "client-default" },
       fetch: fetcher,
     });
-    const first = client.withOptions({ requestId: "business-request-a" });
+    const first = client.withOptions({ requestId: " business-request-a " });
     const second = client.withOptions({ requestId: "business-request-b" });
+    const unset = client.withOptions({});
+    const empty = client.withOptions({ requestId: "" });
+    const whitespace = client.withOptions({ requestId: "   " });
 
     await client.health();
     await first.health();
     await second.health();
+    await unset.health();
+    await empty.health();
+    await whitespace.health();
     await client.health();
 
     expect(
@@ -96,6 +102,9 @@ describe("OpenVikingClient", () => {
       "client-default",
       "business-request-a",
       "business-request-b",
+      "client-default",
+      "client-default",
+      "client-default",
       "client-default",
     ]);
   });

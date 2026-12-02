@@ -523,16 +523,18 @@ class AsyncHTTPClient:
         retry_headers[GATEWAY_TOKEN_HEADER] = self._gateway_token
         return await self._send_http_request(method, url, retry_headers, request_kwargs)
 
-    def with_options(self, *, request_id: str) -> "AsyncHTTPClient":
-        """Return a request-scoped view that shares this client's HTTP connection pool."""
+    def with_options(self, *, request_id: Optional[str] = None) -> "AsyncHTTPClient":
+        """Return a request-scoped view that shares this client's HTTP connection pool.
+
+        A missing, empty, or whitespace-only request ID leaves the parent
+        client's default headers unchanged.
+        """
         if self._http is None:
             raise RuntimeError("Client must be initialized before creating a request-scoped view")
-        request_id = request_id.strip()
-        if not request_id:
-            raise ValueError("request_id cannot be empty")
 
+        normalized_request_id = request_id.strip() if request_id is not None else ""
         scoped = copy.copy(self)
-        scoped._request_id = request_id
+        scoped._request_id = normalized_request_id or None
         scoped._owns_http = False
         scoped._observer = None
         scoped._snapshot = None
@@ -2842,7 +2844,7 @@ class SyncHTTPClient:
         run_async(self._async_client.close())
         self._initialized = False
 
-    def with_options(self, *, request_id: str) -> "SyncHTTPClient":
+    def with_options(self, *, request_id: Optional[str] = None) -> "SyncHTTPClient":
         """Return a request-scoped view that shares this client's HTTP connection pool."""
         scoped = object.__new__(type(self))
         scoped.__dict__ = self.__dict__.copy()

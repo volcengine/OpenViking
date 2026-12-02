@@ -148,8 +148,12 @@ func TestWithOptionsSharesHTTPClientAndIsolatesRequestID(t *testing.T) {
 	}))
 	defer closeServer()
 
-	first := client.WithOptions(ClientOptions{RequestID: "business-request-a"})
+	client.extraHeaders["X-Request-ID"] = "client-default"
+	first := client.WithOptions(ClientOptions{RequestID: " business-request-a "})
 	second := client.WithOptions(ClientOptions{RequestID: "business-request-b"})
+	unset := client.WithOptions(ClientOptions{})
+	empty := client.WithOptions(ClientOptions{RequestID: ""})
+	whitespace := client.WithOptions(ClientOptions{RequestID: "   "})
 	if first.httpClient != client.httpClient || second.httpClient != client.httpClient {
 		t.Fatal("request-scoped clients must share the underlying HTTP client")
 	}
@@ -158,12 +162,20 @@ func TestWithOptionsSharesHTTPClientAndIsolatesRequestID(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	for _, current := range []*Client{client, first, second, client} {
+	for _, current := range []*Client{client, first, second, unset, empty, whitespace, client} {
 		if _, err := current.Health(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if want := []string{"", "business-request-a", "business-request-b", ""}; !reflect.DeepEqual(requestIDs, want) {
+	if want := []string{
+		"client-default",
+		"business-request-a",
+		"business-request-b",
+		"client-default",
+		"client-default",
+		"client-default",
+		"client-default",
+	}; !reflect.DeepEqual(requestIDs, want) {
 		t.Fatalf("request IDs = %#v, want %#v", requestIDs, want)
 	}
 }

@@ -34,6 +34,8 @@ const results = await requestClient.search("deployment guide");
 The view sends `X-Request-ID` on every OpenViking call. It shares the base
 client's transport and does not mutate the base client, so concurrent requests
 can use different IDs safely.
+An omitted, empty, or whitespace-only `requestId` adds no request-level
+override and retains any `X-Request-ID` configured on the base client.
 
 The client follows the same HTTP API, identity headers, response envelope and error codes as `openviking-sdk` for Python and the Go SDK. It supports resources and skills, MCP servers and live context, filesystem/content operations, retrieval, sessions, OVPack files, snapshots, tasks, watches, observer status and tenant administration.
 

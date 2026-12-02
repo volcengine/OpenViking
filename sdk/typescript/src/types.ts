@@ -35,7 +35,10 @@ export interface ClientConfig {
 
 /** Options applied to a request-scoped client view. */
 export interface ClientOptions {
-  /** Correlation identifier sent as X-Request-ID. */
+  /**
+   * Correlation identifier sent as X-Request-ID. Empty or whitespace-only
+   * values leave the base client's headers unchanged.
+   */
   requestId?: string;
 }
 

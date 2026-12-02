@@ -126,6 +126,8 @@ result = await request_client.find(query="部署偏好")
 该视图会在所有 OpenViking 调用中发送 `X-Request-ID`。它与父 client 共享 HTTP
 连接池，不修改父 client，也不需要单独初始化或关闭。应用生命周期内保留父 client，
 最终只关闭父 client。
+省略 `request_id`，或传入空串、纯空白时，请求级视图不会覆盖 Header，并保留父
+client 上已配置的 `X-Request-ID`。
 
 ## 快速开始：同步客户端
 

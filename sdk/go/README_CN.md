@@ -48,6 +48,8 @@ results, err := requestClient.Find(ctx, "部署文档", nil)
 该视图会在所有 OpenViking 调用中发送 `X-Request-ID`。它与基础 client 共享
 `http.Client` 和连接池，不修改基础 client。只需在基础 client 上调用
 `CloseIdleConnections`。
+`RequestID` 为空串或纯空白时，不设置请求级覆盖，并保留基础 client 的
+`ExtraHeaders` 中已配置的 `X-Request-ID`。
 
 ## 图片检索示例
 

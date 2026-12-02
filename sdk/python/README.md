@@ -131,6 +131,8 @@ The view sends the value as `X-Request-ID` on every OpenViking call. It shares
 the parent client's HTTP connection pool, does not mutate the parent, and does
 not need to be initialized or closed separately. Keep the parent client alive
 for the application lifetime and close only the parent.
+If `request_id` is omitted, empty, or whitespace-only, the view adds no
+request-level override and retains any `X-Request-ID` configured on the parent.
 
 ## Quick Start: Sync Client
 

@@ -74,6 +74,8 @@ results, err := requestClient.Find(ctx, "deployment guide", nil)
 The view sends `X-Request-ID` on every OpenViking call. It shares the base
 client's `http.Client` and connection pool and does not mutate the base client.
 Call `CloseIdleConnections` on the base client only.
+An empty or whitespace-only `RequestID` adds no request-level override and
+retains any `X-Request-ID` configured in the base client's `ExtraHeaders`.
 
 ## Common Operations
 
