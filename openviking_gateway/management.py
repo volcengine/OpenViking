@@ -56,6 +56,7 @@ UPSTREAM_TEST_PATHS = {
 }
 UPSTREAM_TEST_PROMPT = "Reply with only OK."
 UPSTREAM_TEST_RESPONSE_LIMIT = 16_384
+UPSTREAM_MODELS_RESPONSE_LIMIT = 1_048_576
 DETAILS = {
     "management_key_invalid": "The gateway management key is incorrect.",
     "management_key_required": "Changing upstreams and profiles requires the management key.",
@@ -73,6 +74,27 @@ DETAILS = {
     "vlm_import_forbidden": "Importing OpenViking model settings requires the management key "
     "or, without one, OpenViking root.",
 }
+
+
+def stored_upstream_request(upstream, url):
+    """Use only stored credentials for a management request to an upstream."""
+    headers = upstream_headers(upstream, {})
+    target = fill_key(url, upstream_key(upstream, {}))
+    if upstream["protocol"] == "anthropic" and not any(
+        name.lower() == "anthropic-version" for name in headers
+    ):
+        headers["anthropic-version"] = "2023-06-01"
+    return target, headers
+
+
+async def read_limited(response, limit):
+    raw = bytearray()
+    while len(raw) <= limit:
+        chunk = await response.content.read(limit + 1 - len(raw))
+        if not chunk:
+            break
+        raw.extend(chunk)
+    return raw[:limit], len(raw) > limit
 
 
 def upstream_test_payload(upstream, model, tools):
@@ -526,8 +548,7 @@ def register_management(app):
         if generating and upstream.get("coding_plan") and not upstream.get("allow_coding_plan"):
             return {"ok": False, "reason": "coding_plan_blocked", "url": url, "kind": kind}
         try:
-            headers = upstream_headers(upstream, {})
-            target = fill_key(url, upstream_key(upstream, {}))
+            target, headers = stored_upstream_request(upstream, url)
         except HTTPException as error:
             if error.status_code != 401:
                 raise
@@ -536,8 +557,6 @@ def register_management(app):
         payload = None
         if generating:
             headers.setdefault("content-type", "application/json")
-            if upstream["protocol"] == "anthropic":
-                headers.setdefault("anthropic-version", "2023-06-01")
             tools = []
             if upstream.get("allow_gateway_tools", True):
                 policy = await default_policy(management, app.state.config, who.account_id)
@@ -561,14 +580,8 @@ def register_management(app):
                 allow_redirects=False,
             ) as response:
                 status = response.status
-                raw = bytearray()
-                while len(raw) <= UPSTREAM_TEST_RESPONSE_LIMIT:
-                    chunk = await response.content.read(UPSTREAM_TEST_RESPONSE_LIMIT + 1 - len(raw))
-                    if not chunk:
-                        break
-                    raw.extend(chunk)
-                truncated = len(raw) > UPSTREAM_TEST_RESPONSE_LIMIT
-                response_text = raw[:UPSTREAM_TEST_RESPONSE_LIMIT].decode("utf-8", errors="replace")
+                raw, truncated = await read_limited(response, UPSTREAM_TEST_RESPONSE_LIMIT)
+                response_text = raw.decode("utf-8", errors="replace")
                 result = {
                     "ok": False,
                     "status": status,
@@ -630,6 +643,65 @@ def register_management(app):
         except (aiohttp.ClientError, asyncio.TimeoutError):
             return {"ok": False, "reason": "upstream_unavailable", "url": url, "kind": kind}
 
+    @router.post("/upstreams/{identifier}/models")
+    async def fetch_upstream_models(identifier: str, request: Request):
+        who = await caller(request, require_identity=False, write=True)
+        upstream = await management.get(who.account_id, "upstreams", identifier)
+        if not upstream:
+            fail(404, "not_found")
+        if not upstream.get("append_endpoint_path", True):
+            url = upstream_url(upstream, UPSTREAM_TEST_PATHS[upstream["protocol"]])
+            reason = "exact_endpoint_untestable"
+            return {"ok": False, "reason": reason, "url": url, "kind": "models", "models": []}
+        query = "limit=1000" if upstream["protocol"] == "anthropic" else ""
+        url = upstream_url(upstream, "/v1/models", query)
+        result = {"ok": False, "url": url, "kind": "models", "models": []}
+        try:
+            target, headers = stored_upstream_request(upstream, url)
+        except HTTPException as error:
+            if error.status_code != 401:
+                raise
+            return {**result, "reason": "upstream_key_missing"}
+        try:
+            async with app.state.http.get(
+                target,
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(
+                    total=min(app.state.config.upstream_timeout_seconds, 60)
+                ),
+                allow_redirects=False,
+            ) as response:
+                status = response.status
+                result["status"] = status
+                if not 200 <= status < 300:
+                    reason = {
+                        404: "models_unavailable",
+                        405: "models_unavailable",
+                        429: "rate_limited",
+                        401: "upstream_key_rejected",
+                        403: "upstream_key_rejected",
+                    }.get(status, "upstream_unavailable")
+                    return {**result, "reason": reason}
+                raw, truncated = await read_limited(response, UPSTREAM_MODELS_RESPONSE_LIMIT)
+                if truncated:
+                    result["truncated"] = True
+                try:
+                    body = json.loads(raw) if not truncated else None
+                except (TypeError, ValueError):
+                    body = None
+                if not isinstance(body, dict) or not isinstance(body.get("data"), list):
+                    return {**result, "reason": "invalid_response"}
+                models = dict.fromkeys(
+                    model["id"]
+                    for model in body["data"]
+                    if isinstance(model, dict) and isinstance(model.get("id"), str)
+                )
+                if body.get("has_more"):
+                    result["truncated"] = True
+                return {**result, "ok": True, "reason": "passed", "models": list(models)}
+        except (aiohttp.ClientError, asyncio.TimeoutError):
+            return {**result, "reason": "upstream_unavailable"}
+
     app.include_router(router)
 
 
@@ -658,6 +730,7 @@ def keep_upstream_secrets(payload, previous):
     """
     if not isinstance(payload, dict):
         raise ValueError("expected an upstream object")
+    payload.setdefault("priority", previous.get("priority", 0))
     same_base = str(payload.get("base_url") or "").rstrip("/") == previous.get(
         "base_url", ""
     ).rstrip("/")

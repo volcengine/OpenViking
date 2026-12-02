@@ -275,6 +275,7 @@ function UpstreamEditorForm({ stored, usedBy }: UpstreamEditorFormProps) {
             <UpstreamForm
               draft={draft}
               stored={stored}
+              dirty={dirty}
               onChange={change}
               onFill={fill}
               onBlur={visit}

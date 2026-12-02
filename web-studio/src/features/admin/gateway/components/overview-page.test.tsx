@@ -556,6 +556,7 @@ describe('OverviewPage', () => {
 
 const ARK: Upstream = {
   ...UPSTREAM_DEFAULTS,
+  priority: 0,
   id: 'vlm-ark',
   revision: 1,
   name: 'vlm-ark',

@@ -18,9 +18,12 @@ import {
   defaultBaseUrl,
   endpointPreview,
   isValidBaseUrl,
+  mayShadow,
   protocolFor,
+  reorderPriorities,
   replayReasoningSetting,
   replaysReasoning,
+  routingOrder,
   servedModels,
   supportsProtocol,
   toUpstreamInput,
@@ -54,19 +57,89 @@ const input = (patch: Partial<UpstreamInput> = {}): UpstreamInput => ({
 describe('toUpstreamInput', () => {
   it('drops display-only fields and never resends secrets', () => {
     const body = toUpstreamInput(stored)
-    for (const field of ['id', 'revision', 'has_api_key', 'header_names']) {
+    for (const field of [
+      'id',
+      'revision',
+      'has_api_key',
+      'header_names',
+      'priority',
+    ]) {
       expect(body).not.toHaveProperty(field)
     }
     expect(body.api_key).toBe('')
     expect(body.headers).toEqual({ 'OpenAI-Organization': '' })
     expect(body).toMatchObject({
       enabled: false,
-      priority: 0,
       models: ['gpt-5'],
     })
     expect(Object.keys(body).sort()).toEqual(
       Object.keys(UPSTREAM_DEFAULTS).sort(),
     )
+  })
+})
+
+const row = (id: string, patch: Partial<Upstream> = {}): Upstream => ({
+  ...stored,
+  id,
+  enabled: true,
+  ...patch,
+})
+
+describe('routing order', () => {
+  it('sorts descending priority, then id, without changing the list', () => {
+    const list = [
+      row('a'),
+      row('Z'),
+      row('aa'),
+      row('disabled', { priority: 4, enabled: false }),
+      row('last', { priority: -1 }),
+    ]
+    const original = [...list]
+    expect(routingOrder(list).map((upstream) => upstream.id)).toEqual([
+      'disabled',
+      'Z',
+      'a',
+      'aa',
+      'last',
+    ])
+    expect(list).toEqual(original)
+  })
+
+  it('renumbers the whole list on a move and returns only changed rows', () => {
+    const list = [
+      row('a', { priority: 20 }),
+      row('b', { enabled: false }),
+      row('c'),
+    ]
+    expect(reorderPriorities(list, 0, 2)).toEqual([
+      { ...list[1], priority: 3 },
+      { ...list[2], priority: 2 },
+      { ...list[0], priority: 1 },
+    ])
+    expect(reorderPriorities(list, 0, 0)).toEqual([])
+    expect(reorderPriorities(list, 2, 3)).toEqual([])
+  })
+})
+
+describe('mayShadow', () => {
+  const all = row('all', { models: [] })
+  const specific = row('specific')
+  it.each([
+    ['a later peer', [all, specific], true],
+    ['a disabled peer', [all, { ...specific, enabled: false }], false],
+    ['another protocol', [all, { ...specific, protocol: 'anthropic' }], false],
+    [
+      'a peer after disabled and other-protocol rows',
+      [
+        all,
+        row('disabled', { enabled: false }),
+        row('other', { protocol: 'responses' }),
+        specific,
+      ],
+      true,
+    ],
+  ] as const)('unrestricted row before %s', (_case, list, expected) => {
+    expect(mayShadow(list, 0)).toBe(expected)
   })
 })
 
@@ -315,7 +388,6 @@ describe('validateUpstream', () => {
       input({
         name: '',
         base_url: 'not a url',
-        priority: 1.5,
         cache_min_tokens: -1,
       }),
     )
@@ -323,7 +395,6 @@ describe('validateUpstream', () => {
       'base_url',
       'cache_min_tokens',
       'name',
-      'priority',
     ])
   })
 })

@@ -108,7 +108,9 @@ export type Upstream = UpstreamSettings & {
  * header with a blank value keeps its stored value; omitted headers are retained.
  * Changing base_url clears retained API-key and header secrets.
  */
-export type UpstreamInput = UpstreamSettings & {
+export type UpstreamInput = Omit<UpstreamSettings, 'priority'> & {
+  /** Omit to preserve the stored routing position; new upstreams default to 0. */
+  priority?: number
   api_key: string
   headers: Record<string, string>
 }
@@ -388,6 +390,17 @@ export type UpstreamTestResult = {
   }
 }
 
+/** Model IDs offered by the upstream's saved connection settings. */
+export type UpstreamModelsResult = {
+  ok: boolean
+  kind: 'models'
+  models: string[]
+  url: string
+  reason: string
+  status?: number
+  truncated?: boolean
+}
+
 /** Conversation to resync, taken from a log record. */
 export type ResyncTarget = { session: string; protocol: Protocol }
 
@@ -629,6 +642,11 @@ export const testUpstream = (
   send<UpstreamTestResult>(connection, 'POST', ['upstreams', id, 'test'], {
     body: model ? { model } : {},
   })
+
+export const fetchUpstreamModels = (
+  connection: GatewayConnection,
+  id: string,
+) => send<UpstreamModelsResult>(connection, 'POST', ['upstreams', id, 'models'])
 
 export const listProfiles = (connection: GatewayConnection) =>
   send<Profile[]>(connection, 'GET', ['policies'])

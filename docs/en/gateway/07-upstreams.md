@@ -142,13 +142,30 @@ The **Models** section sets which model names an [upstream](#upstreams) serves a
 
 Long conversations are compacted at a share of the context window, so list every model whose window is smaller than the default; see [Set the model's context window](05-long-conversations.md#context-window).
 
+### Fetch model names {#fetch-models}
+
+In a saved upstream's editor, choose **Fetch models** under **Models**, select the model IDs to add, then confirm. The selected names are merged into the form's model list without removing names you entered yourself. Choose **Save** to apply them. An empty result leaves the list unchanged.
+
+Fetching needs write access and uses the saved URL, credentials and headers. If the form has unsaved changes, Studio reminds you that it uses the saved settings. The button is unavailable for a new, unsaved upstream, **Each client sends its own key**, a missing stored API key, or an exact endpoint with **Append protocol endpoint path** off.
+
+The gateway requests the provider's model list once; it does not follow pagination. If the provider reports more pages, Studio marks the result as incomplete. A response larger than 1 MiB cannot be imported. If the provider returns 404 or 405, enter model names manually. Providers, including Ark, ModelArk and Coding Plan endpoints, may not expose this API. Coding Plan upstreams can fetch names even before model requests are allowed; this does not approve plan use. See the [API contract](../api/25-gateway.md#fetch-upstream-models).
+
 ## Routing {#routing}
 
-The **Routing** section sets how the gateway chooses between upstreams. For each request, the gateway looks at the enabled [upstreams](#upstreams) bound to the key that use the request's API and serve the requested model, and picks the one with the highest **Priority**. Once a conversation starts, it stays on its upstream as long as that upstream can still serve it.
+The upstream list shows the gateway's routing order. For a new conversation, the gateway picks the first enabled [upstream](#upstreams) bound to the key that uses the request's API and serves the requested model. Order therefore matters between upstreams with the same protocol. Once a conversation starts, it stays on its upstream as long as that upstream can still serve it; reordering affects only new conversations.
+
+With write access, drag a row by its handle, focus the handle and press the up or down arrow key, or choose **Move up** or **Move down** in the row menu. The order updates immediately and is saved automatically. If saving fails, Studio reports the error and reloads the list; any rows already saved keep their new positions. Read-only users see the order without these controls. Disabled upstreams keep their position and can also be moved.
+
+An enabled upstream with an empty model list accepts any model name. If another enabled upstream with the same protocol appears below it, Studio warns that it may take requests intended for upstreams below. This warning considers the whole account, so an individual key's selected upstreams may differ.
+
+Other endpoints, such as embeddings, pass through without memory to the first enabled upstream bound to the key that appends endpoint paths and serves the requested model, across all protocols. The model list itself is handled by the gateway.
+
+The API still represents order with `priority`: higher values come first, with ties broken by upstream ID in ascending Unicode code point order. Studio sets these values when you move rows; there is no numeric priority field in the editor. New upstreams default to `0`, below upstreams already reordered in Studio. See [When changes take effect](06-manage-in-studio.md#when-changes-take-effect).
+
+The editor's **Routing** section contains these settings:
 
 | Field | Default | What it does |
 | --- | --- | --- |
-| **Priority** | 0 | Higher wins. A change affects only new conversations; see [When changes take effect](06-manage-in-studio.md#when-changes-take-effect). |
 | **Enabled** | On | A turned-off upstream receives no requests and disappears from the model list. |
 | **Allow OpenViking tools** | On | Whether [OpenViking tools](04-openviking-tools.md#choose-tools) can be offered through this upstream. Turning it off takes effect at once, also in conversations that already have the tools. |
 | **Restore reasoning the client drops** | Depends on the provider | Puts dropped reasoning back into later requests (below). |
@@ -160,7 +177,7 @@ The gateway does not fail over: when the chosen upstream returns an error, the c
 
 ### Pick the upstream per request {#upstream-url-header}
 
-A service in front of the gateway can choose the upstream for each request with the `X-OpenViking-Upstream-URL` header; clients may send it too. Its value must equal the **Base URL** of an upstream bound to the key (for an OpenViking key without stored upstreams, a [deployment default upstream](#deployment-default-upstreams)); only a trailing `/` is ignored. The header narrows routing to those upstreams, and the usual API, model and **Priority** rules choose among them, so a Chat Completions and a Responses upstream can share one Base URL.
+A service in front of the gateway can choose the upstream for each request with the `X-OpenViking-Upstream-URL` header; clients may send it too. Its value must equal the **Base URL** of an upstream bound to the key (for an OpenViking key without stored upstreams, a [deployment default upstream](#deployment-default-upstreams)); only a trailing `/` is ignored. The header narrows routing to those upstreams, and the usual API, model and list order rules choose among them, so a Chat Completions and a Responses upstream can share one Base URL.
 
 - No bound upstream has that Base URL: the request fails with 403 "Upstream URL is not allowed". The gateway never sends a request to an address that is not configured.
 - The gateway uses the selected upstream's credentials as usual. For **Each client sends its own key**, the key comes in `X-OpenViking-Upstream-Key`; a Coding Plan upstream is still rejected unless it is allowed.
@@ -190,7 +207,7 @@ The upstream list flags two states in which every request to an upstream fails:
 | **Key missing** | The gateway holds the key but has none stored, for example after the Base URL changed. | 401 "Upstream API key is missing" |
 | **Requests blocked** | A [Coding Plan upstream](#coding-plan-keys) not allowed through the gateway. | 403 |
 
-Such an upstream still takes part in routing. If it has the highest priority among the matching upstreams, requests fail instead of moving to a lower-priority one. Fix it, or turn it off.
+Such an upstream still takes part in routing. If it appears first among the matching upstreams, requests fail instead of moving to one below it. Fix it, or turn it off.
 
 ## Test and delete {#test-and-delete}
 
@@ -225,7 +242,7 @@ Importing again does not create duplicates:
 
 | Refreshed from the server | Kept as you changed it in the gateway |
 | --- | --- |
-| Address, API key, headers, protocol, provider, the Coding Plan mark, **Append protocol endpoint path**, **Send the key as** | Name, enabled state, priority, models, aliases, context windows, **Allow this plan through the gateway** |
+| Address, API key, headers, protocol, provider, the Coding Plan mark, **Append protocol endpoint path**, **Send the key as** | Name, enabled state, list position, models, aliases, context windows, **Allow this plan through the gateway** |
 
 If you uncheck the Coding Plan mark on an imported upstream, the next import marks it again, and the upstream is blocked until you check **Allow this plan through the gateway**.
 
