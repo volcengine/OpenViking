@@ -49,22 +49,28 @@ with pytest.raises(ValueError, match="lifespan failed"):
         del node
         gc.collect()
         assert reference() is None
-        with pytest.raises(RuntimeError, match="one active server lifespan"):
-            with startup_gc_freeze(True):
-                pass
+        frozen_count = gc.get_freeze_count()
+        with startup_gc_freeze(True):
+            assert gc.get_freeze_count() == frozen_count
+        assert gc.get_freeze_count() == frozen_count
         raise ValueError("lifespan failed")
 assert gc.get_freeze_count() == 0
 with startup_gc_freeze(True):
     assert gc.get_freeze_count() > 0
 assert gc.get_freeze_count() == 0
 gc.freeze()
+frozen_count = gc.get_freeze_count()
 try:
-    with pytest.raises(RuntimeError, match="existing frozen generation"):
+    with pytest.raises(ValueError, match="skipped lifespan failed"):
         with startup_gc_freeze(True):
-            pass
-    assert gc.get_freeze_count() > 0
+            assert gc.get_freeze_count() == frozen_count
+            raise ValueError("skipped lifespan failed")
+    assert gc.get_freeze_count() == frozen_count
 finally:
     gc.unfreeze()
+with startup_gc_freeze(True):
+    assert gc.get_freeze_count() > 0
+assert gc.get_freeze_count() == 0
 """)
 
 
@@ -111,7 +117,7 @@ async def verify(failure, enabled):
             config=config,
             service=SimpleNamespace(_initialized=False),
         )
-        # External freeze rejection is covered separately.
+        # External freeze skipping is covered separately.
         gc.unfreeze()
         try:
             async with app.router.lifespan_context(app):
