@@ -28,6 +28,7 @@ export const UPSTREAM_DEFAULTS: UpstreamInput = {
   models: [],
   aliases: {},
   enabled: true,
+  failover: false,
   vendor: 'generic',
   allow_gateway_tools: true,
   replay_reasoning: null,

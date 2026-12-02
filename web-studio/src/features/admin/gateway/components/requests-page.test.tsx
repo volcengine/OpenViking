@@ -223,6 +223,39 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('RequestsPage', () => {
+  it('shows the failover badge and where the request failed over from', async () => {
+    api.listLogs.mockResolvedValue([
+      {
+        ...RECORDS[0],
+        failover: [
+          { upstream_id: 'u1', status: 429, reason: 'upstream_error' },
+          {
+            upstream_id: 'removed',
+            status: null,
+            reason: 'upstream_unreachable',
+          },
+        ],
+      },
+    ])
+    renderPage()
+    await screen.findByText('gpt-5')
+    expect(within(rowOf('gpt-5')).getByText('Failed over')).toBeTruthy()
+    expand('gpt-5')
+    expect(await screen.findByText('Failover from')).toBeTruthy()
+    expect(screen.getByText('From OpenAI production (429)')).toBeTruthy()
+    expect(
+      screen.getByText('From Deleted upstream (Connection failed)'),
+    ).toBeTruthy()
+  })
+
+  it('leaves the failover UI out when the request did not fail over', async () => {
+    renderPage()
+    await screen.findByText('gpt-5')
+    expect(screen.queryByText('Failed over')).toBeNull()
+    expand('gpt-5')
+    expect(screen.queryByText('Failover from')).toBeNull()
+  })
+
   it('loads the latest 1,000 records and summarizes each request', async () => {
     renderPage()
     expect(await screen.findByText('gpt-5')).toBeTruthy()

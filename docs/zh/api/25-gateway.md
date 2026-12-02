@@ -76,6 +76,8 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 | `upstream_error_code` | 服务商错误响应体或其流中错误事件的 `code`（没有时取 `type`），仅当它是简短标识符时记录；从不记录错误信息 |
 | `stream_error`、`client_disconnected` | 已开始的响应体没有正常结束的原因（`upstream_timeout`、`upstream_disconnected`、服务商发送了错误事件时为 `upstream_event`、`client_disconnected`、某个 `tool_*` 原因或 `internal_error`）；客户端离开时后者为 `true` |
 | `upstream_id`、`credential_id`、`openviking_account` | 处理请求的上游、发出请求的网关密钥，以及密钥背后的 OpenViking 账户 |
+| `failover` | 仅在发生转移时存在：按顺序列出离开的上游，格式为 `{upstream_id, status, reason}` 数组。`status` 是失败时的 HTTP 状态码，未收到响应时为 `null`；`reason` 为 `upstream_error`、`upstream_unreachable` 或 `upstream_disconnected`。压缩摘要期间的转移还带有 `kind: "summary"`，主请求的转移省略 `kind`。顶层 `upstream_id` 为最终上游。 |
+| `upstream_calls` | 每次模型和压缩摘要调用分别保留计费依据，包括失败的尝试。失败的尝试记录状态码和错误，不含用量。 |
 | `session`、`protocol` | 对话及其协议，[重置保存](#gateway-keys)时要用 |
 | `peer` | 请求的 [Peer](../gateway/03-connect-clients.md#peer)，来自 `X-OpenViking-Actor-Peer` 或密钥的默认 Peer |
 | `degradation` | 异常代码，见[降级请求的异常](../gateway/12-troubleshooting.md#issues-on-degraded-requests) |
@@ -152,6 +154,8 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 
 ID 由调用方指定。`PUT` 提交完整对象，未知字段会导致校验失败。上游 `PUT` 省略 `priority` 时沿用已存储的值，新建上游则使用 `0`；显式提交 `priority` 才会修改它，因此其他编辑操作会保留在 Studio 中设置的[路由顺序](../gateway/07-upstreams.md#routing)。各字段的含义、默认值和取值范围见[配置参考](../gateway/13-configuration.md#configuration-reference)。
 
+上游接受 `failover: true`，用于开启从这个上游离开的[故障转移](../gateway/07-upstreams.md#failover)，默认值为 `false`；`default_upstreams` 也支持这个字段。每次转移都检查被离开的上游的设置。所有网关实例升级完成后再发送这个字段（包括 `false`），因为旧实例会拒绝它。
+
 上游的 `api_key` 和 `headers` 只写不读：
 
 - `base_url` 不变时，`api_key` 留空或省略就保留已存的密钥；省略 `headers` 保留全部已存请求头；提交 `headers` 对象则替换整个集合，其中值为空的项沿用这个名称已存的值。
@@ -221,7 +225,7 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 
 `POST /gateway/admin/upstreams/import-vlm` 把 OpenViking Server 的 VLM 凭证导入为所选账号的上游，只在嵌入部署中可用；独立网关返回 404 `vlm_import_unavailable`。
 
-每个导入的上游 ID 固定为 `vlm-<credential id>`，重复导入不会产生重复的上游。再次导入时，来自服务端的字段（`base_url`、`api_key`、`headers`、`protocol`、`vendor`、`coding_plan`、`append_endpoint_path`、`key_header`）按服务端配置刷新，其他字段保留在网关里改过的值，包括 `name`、`enabled`、`priority`、`models`、`aliases`、`context_windows` 和 `allow_coding_plan`。路径中含 `coding` 或 `plan` 段的上游会被标为 Coding Plan，在设置 `allow_coding_plan` 之前归入 `needs_confirmation`。
+每个导入的上游 ID 固定为 `vlm-<credential id>`，重复导入不会产生重复的上游。再次导入时，来自服务端的字段（`base_url`、`api_key`、`headers`、`protocol`、`vendor`、`coding_plan`、`append_endpoint_path`、`key_header`）按服务端配置刷新，其他字段保留在网关里改过的值，包括 `name`、`enabled`、`priority`、`models`、`aliases`、`context_windows`、`allow_coding_plan` 和 `failover`。路径中含 `coding` 或 `plan` 段的上游会被标为 Coding Plan，在设置 `allow_coding_plan` 之前归入 `needs_confirmation`。
 
 ```json
 {

@@ -50,6 +50,15 @@ const requests = {
     replayed_other: '此前 {{count}} 条消息补充的记忆仍保留在历史中',
     recallFailed: '召回失败',
   },
+  failover: {
+    badge: '已转移',
+    from: '转移自',
+    transition: '从 {{name}}（{{reason}}）转移',
+    reasons: {
+      upstream_unreachable: '连接失败',
+      upstream_disconnected: '连接断开',
+    },
+  },
   details: {
     show: '展开详情',
     hide: '收起详情',

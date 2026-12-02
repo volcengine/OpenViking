@@ -333,6 +333,28 @@ export function RequestDetails({
             )}
           </DetailItem>
         ) : null}
+        {record.failover?.length ? (
+          <DetailItem label={t('requests.failover.from')}>
+            <ul className="grid gap-1">
+              {record.failover.map((transition, index) => (
+                <li key={index} title={transition.upstream_id}>
+                  {t('requests.failover.transition', {
+                    name:
+                      upstreams?.get(transition.upstream_id)?.name ??
+                      (upstreams
+                        ? t('requests.details.upstreamDeleted')
+                        : shortenId(transition.upstream_id)),
+                    reason:
+                      transition.status ??
+                      t(`requests.failover.reasons.${transition.reason}`, {
+                        defaultValue: transition.reason,
+                      }),
+                  })}
+                </li>
+              ))}
+            </ul>
+          </DetailItem>
+        ) : null}
         {record.credential_id ? (
           <DetailItem label={t('requests.details.key')}>
             {gatewayKey ? (
