@@ -16,16 +16,20 @@ const folderName = '%E8%B5%84%E6%96%99%20%25%2F%E6%A1%A3%E6%A1%88';
 const fileName = '%E6%8A%A5%E5%91%8A%20%25%2F%E5%91%A8%E6%8A%A5.md';
 const folder = `${root}/${folderName}`;
 const file = `${folder}/${fileName}`;
+const literalFolderName = '中文目录';
+const literalFolder = `${root}/${literalFolderName}`;
 const folderLabel = '资料 %/档案';
 const fileLabel = '报告 %/周报.md';
 const row = (view, uri) =>
   view.container.querySelector(`[data-file-tree-row-id="${uri}"]`);
+const pathRow = (view) =>
+  view.container.querySelector('.ov-file-preview__path-row');
 const tabTitle = (view, uri = file) =>
   view.container.querySelector(
     `[role="tab"][data-key="${uri}"] .ov-file-preview__tab-title`,
   )?.textContent;
 
-test('encoded FileBrowser paths display readable names while all operations retain raw URIs', async (t) => {
+test('FileBrowser keeps raw names in the tree and decodes preview labels', async (t) => {
   const body = deferred();
   const summary = deferred();
   const selected = [];
@@ -33,7 +37,10 @@ test('encoded FileBrowser paths display readable names while all operations reta
     if (path === '/api/v1/fs/ls')
       return ok(
         uri === root
-          ? [{ uri: folder, isDir: true }]
+          ? [
+              { uri: folder, isDir: true },
+              { uri: literalFolder, isDir: true },
+            ]
           : [{ uri: file, isDir: false }],
       );
     if (path === '/api/v1/fs/stat')
@@ -56,18 +63,15 @@ test('encoded FileBrowser paths display readable names while all operations reta
     ),
   );
   try {
-    await t.test('tree names decode within their original URI segments', () => {
-      assert.equal(
-        row(view, folder)?.querySelector('.ov-file-tree__label')?.textContent,
-        folderLabel,
+    await t.test('tree names preserve encoded and literal URI segments', () => {
+      const names = [folder, literalFolder, file].map(
+        (uri) =>
+          row(view, uri)?.querySelector('.ov-file-tree__label')?.textContent,
       );
-      assert.equal(
-        row(view, file)?.querySelector('.ov-file-tree__label')?.textContent,
-        fileLabel,
-      );
+      assert.deepEqual(names, [folderName, literalFolderName, fileName]);
       assert.equal(
         view.container.querySelectorAll('[role="treeitem"]').length,
-        2,
+        3,
       );
     });
 
@@ -86,12 +90,19 @@ test('encoded FileBrowser paths display readable names while all operations reta
     );
     await t.test('loading preview tab shows the decoded file name', () => {
       assert.equal(tabTitle(view), fileLabel);
+      assert.equal(pathRow(view)?.getAttribute('aria-hidden'), 'true');
+      assert.ok(
+        view.container.querySelector(
+          `[role="tab"][data-key="${file}"] .ov-file-preview__tab-icon svg`,
+        ),
+      );
     });
 
     await act(async () => body.resolve(await ok('')));
     await settle();
     await t.test('loaded tab and breadcrumb keep the same decoded name', () => {
       assert.equal(tabTitle(view), fileLabel);
+      assert.equal(pathRow(view)?.getAttribute('aria-hidden'), null);
       assert.equal(
         view.container.querySelector('.ov-file-preview__breadcrumb-current')
           ?.textContent,
@@ -112,6 +123,12 @@ test('encoded FileBrowser paths display readable names while all operations reta
     assert.equal(selected.at(-1), folder);
     await t.test('loading directory tab shows its decoded name', () => {
       assert.equal(tabTitle(view, folder), folderLabel);
+      assert.equal(pathRow(view)?.getAttribute('aria-hidden'), 'true');
+      assert.ok(
+        view.container.querySelector(
+          `[role="tab"][data-key="${folder}"] .ov-file-preview__tab-icon svg`,
+        ),
+      );
     });
     assert.ok(
       fetch.calls.some(
@@ -123,6 +140,7 @@ test('encoded FileBrowser paths display readable names while all operations reta
     await settle();
     await t.test('loaded directory tab preserves its decoded name', () => {
       assert.equal(tabTitle(view, folder), folderLabel);
+      assert.equal(pathRow(view)?.getAttribute('aria-hidden'), null);
     });
     assert.ok(
       fetch.calls.some(

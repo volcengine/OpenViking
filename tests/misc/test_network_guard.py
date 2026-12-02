@@ -227,6 +227,32 @@ class TestEnsurePublicRemoteTarget:
         ensure_public_remote_target("https://github.com/repo.git")  # should not raise
 
     @patch("openviking.utils.network_guard._resolve_host_addresses")
+    def test_allows_public_ipv4_embedded_in_dns64_well_known_prefix(self, mock_resolve) -> None:
+        mock_resolve.return_value = {"64:ff9b::8bb1:f8e2"}
+        ensure_public_remote_target("https://bytedance.larkoffice.com/wiki/token")
+
+    @pytest.mark.parametrize(
+        ("address", "allow_private"),
+        [
+            ("64:ff9b::7f00:1", True),
+            ("64:ff9b::a00:1", False),
+            ("64:ff9b::a9fe:a9fe", True),
+        ],
+    )
+    def test_rejects_unsafe_ipv4_embedded_in_dns64_well_known_prefix(
+        self, monkeypatch, address, allow_private
+    ) -> None:
+        monkeypatch.setattr(
+            "openviking.utils.network_guard._resolve_host_addresses", lambda _host: {address}
+        )
+        monkeypatch.setattr(
+            "openviking.utils.network_guard._is_allow_private_networks", lambda: allow_private
+        )
+
+        with pytest.raises(PermissionDeniedError, match="non-public address"):
+            ensure_public_remote_target("https://bytedance.larkoffice.com/wiki/token")
+
+    @patch("openviking.utils.network_guard._resolve_host_addresses")
     def test_allows_public_git_ssh(self, mock_resolve) -> None:
         mock_resolve.return_value = {"140.82.121.4"}
         ensure_public_remote_target("git@github.com:user/repo.git")  # should not raise

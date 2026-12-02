@@ -97,6 +97,15 @@ class _AccessMixin:
     def set_deletion_guard(self, guard: Optional[Callable[[str, str], bool]]) -> None:
         self._deletion_guard = guard
 
+    async def _ensure_file_changes_allowed(
+        self, uris: Sequence[str], ctx: Optional[RequestContext], *, recursive: bool = False
+    ) -> None:
+        service = getattr(self, "_data_policy_service", None)
+        if service is not None:
+            await service.ensure_file_changes_allowed(
+                uris, self._ctx_or_default(ctx), recursive=recursive
+            )
+
     @staticmethod
     def _default_ctx() -> RequestContext:
         return RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
@@ -181,9 +190,16 @@ class _AccessMixin:
         canonical = tuple(
             dict.fromkeys((t if t == "viking://" else t.rstrip("/")) for t in targets)
         )
+        target_parts = [self._safe_uri_parts(target) for target in canonical]
+        # Trusted maintenance can bypass resource ACLs only for an explicit shared-resource scope.
+        if (
+            ctx.bypass_acl
+            and target_parts
+            and all(parts[:1] == ["resources"] for parts in target_parts)
+        ):
+            return ctx
         owners = set()
-        for target in canonical:
-            parts = self._safe_uri_parts(target)
+        for parts in target_parts:
             if parts[:1] == ["user"] and len(parts) >= 2:
                 owners.add(parts[1])
             elif parts == ["user"]:
@@ -199,7 +215,7 @@ class _AccessMixin:
         if not owners or owners == {ctx.user.user_id}:
             return ctx
         owner = next(iter(owners))
-        service = getattr(self, "_global_policy_service", None)
+        service = getattr(self, "_data_policy_service", None)
         policy = service.for_owner(ctx, owner) if service is not None else None
         from openviking.core.global_policy import (
             GlobalPolicyError,
@@ -375,6 +391,7 @@ class _AccessMixin:
 
     async def _ensure_destination_access(self, uri: str, ctx: Optional[RequestContext]) -> bool:
         """Authorize copy/move/import destinations and return whether the target exists."""
+        await self._ensure_file_changes_allowed([uri], ctx)
         try:
             stat = await self._async_agfs.stat(self._uri_to_path(uri, ctx=ctx))
         except Exception as exc:
@@ -423,6 +440,7 @@ class _AccessMixin:
             return
 
         await self._ensure_identity_not_deleting(real_ctx)
+        await self._ensure_file_changes_allowed(uris, real_ctx)
         for uri in uris:
             self._safe_uri_parts(uri)
             if uri == "viking://" and real_ctx.role == Role.USER:
@@ -438,7 +456,7 @@ class _AccessMixin:
                 self._ensure_supported_delete_namespace(uri)
                 canonical_parts = self._safe_uri_parts(uri)
                 if real_ctx.role != Role.ROOT and (
-                    canonical_parts == ["resources"]
+                    canonical_parts in (["resources"], ["agent"])
                     or (canonical_parts[:1] == ["user"] and len(canonical_parts) == 2)
                 ):
                     raise PermissionDeniedError(
@@ -551,6 +569,8 @@ class _AccessMixin:
         if len(acl_ancestors(uri)) == 1:
             raise InvalidArgumentError("ACL cannot be set on viking://resources")
         await self._ensure_acl_manage(uri, ctx)
+        if spec.entries is not None:
+            await self.acl_manager.validate_principals((e.principal for e in spec.entries), ctx)
         return AclUpdate(uri=uri, acl=spec)
 
     async def set_acl(
@@ -602,6 +622,7 @@ class _AccessMixin:
         try:
             await self._ensure_acl_manage(uri, real_ctx)
             await self._ensure_acl_target_exists(uri, real_ctx)
+            await self.acl_manager.validate_principals([principal], real_ctx)
             direct = await self.acl_manager.get_direct(uri, real_ctx)
             entries = {entry.principal: entry for entry in direct.entries}
             if normalized_level is None:
@@ -634,12 +655,6 @@ class _AccessMixin:
             raise PermissionDeniedError(
                 "Deleting viking://user is not supported; use viking://~/... or an "
                 "explicit viking://user/{user_id}/... path instead.",
-                resource=normalized_uri,
-            )
-        if parts == ["agent"]:
-            raise PermissionDeniedError(
-                "Deleting viking://agent root is not supported; use a concrete "
-                "agent sub-path (e.g. viking://agent/skills/...) instead.",
                 resource=normalized_uri,
             )
 

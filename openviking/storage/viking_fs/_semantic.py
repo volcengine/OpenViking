@@ -380,6 +380,7 @@ class _SemanticMixin:
         events_time_decay_protection: Optional[str] = None,
         search_type: SearchType = "semantic",
         context_types: Optional[List[ContextType]] = None,
+        args: Optional[Dict[str, Any]] = None,
     ):
         """Complex search with session context.
 
@@ -389,6 +390,7 @@ class _SemanticMixin:
             session_info: Session information
             limit: Return count
             filter: Metadata filter
+            args: Advanced keyword-search options passed through to the engine
 
         Returns:
             FindResult
@@ -412,6 +414,15 @@ class _SemanticMixin:
 
         real_ctx = self._require_request_context(ctx)
         retrieval_targets = resolve_retrieval_targets(target_uri, real_ctx)
+        real_ctx = self.authorize_read(  # type: ignore[attr-defined]
+            real_ctx, retrieval_targets.target_directories
+        )
+        if real_ctx.data_access is not None:
+            from dataclasses import replace
+
+            retrieval_targets = replace(
+                retrieval_targets, target_directories=list(real_ctx.data_access.effective_targets)
+            )
         primary_target_uri = retrieval_targets.first_explicit_directory
 
         session_summary = (
@@ -525,26 +536,37 @@ class _SemanticMixin:
                 events_time_decay_protection=events_time_decay_protection,
                 request_now=request_now,
                 search_type=search_type,
+                keywords_args=args,
             )
 
         query_results = await asyncio.gather(*[_execute(tq) for tq in typed_queries])
 
         # Aggregate results to FindResult
         memories, resources, skills = [], [], []
+        access = (
+            await self._can_access_many(  # type: ignore[attr-defined]
+                [hit.uri for result in query_results for hit in result.matched_contexts],
+                real_ctx,
+            )
+            if real_ctx.data_access is not None
+            else None
+        )
         for result in query_results:
-            for ctx in result.matched_contexts:
+            for hit in result.matched_contexts:
+                if access is not None and not access.get(hit.uri, False):
+                    continue
                 if (
-                    ctx.level == ContextLevel.OVERVIEW
+                    hit.level == ContextLevel.OVERVIEW
                     and real_ctx.data_access is not None
-                    and not real_ctx.data_access.allows_overview(ctx.uri)
+                    and not real_ctx.data_access.allows_overview(hit.uri)
                 ):
                     continue
-                if ctx.context_type == ContextType.MEMORY:
-                    memories.append(ctx)
-                elif ctx.context_type == ContextType.RESOURCE:
-                    resources.append(ctx)
-                elif ctx.context_type == ContextType.SKILL:
-                    skills.append(ctx)
+                if hit.context_type == ContextType.MEMORY:
+                    memories.append(hit)
+                elif hit.context_type == ContextType.RESOURCE:
+                    resources.append(hit)
+                elif hit.context_type == ContextType.SKILL:
+                    skills.append(hit)
 
         find_result = FindResult(
             memories=memories,
@@ -579,7 +601,11 @@ class _SemanticMixin:
             if text
         ]
         await self._ensure_access_many(
-            [uri, *(summary_uri for _, summary_uri, _ in summaries)],
+            [
+                uri,
+                *(summary_uri for _, summary_uri, _ in summaries),
+                *([f"{uri}/{content_filename}"] if content else []),
+            ],
             ctx,
             action=AclAction.WRITE,
         )
@@ -613,7 +639,8 @@ class _SemanticMixin:
                             "generated_by": {
                                 "component": "VikingFS.write_context",
                                 "trigger": "context_write",
-                            }
+                            },
+                            **({"maintenance": "manual"} if level == ContextLevel.ABSTRACT else {}),
                         },
                     ),
                     ctx=ctx,

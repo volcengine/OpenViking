@@ -9,7 +9,7 @@ import type { FilePreviewViewMode } from './types.js';
 export function useFilePreviewViewState(identity: string) {
   const [previous, setPrevious] = useState(identity);
   const [viewMode, setViewMode] = useState<FilePreviewViewMode>('preview');
-  const [viewModes, setViewModes] = useState<readonly string[]>([]);
+  const [viewModes, setViewModes] = useState<readonly string[]>();
   // Each render identity owns its container: abandoned renders and late cleanup
   // must never mutate the handle of the viewer that remains committed.
   const viewerHandle = useMemo<{
@@ -19,7 +19,7 @@ export function useFilePreviewViewState(identity: string) {
   if (previous !== identity) {
     setPrevious(identity);
     setViewMode('preview');
-    setViewModes([]);
+    setViewModes(undefined);
   }
   const onHandleChange = useCallback(
     (handle: ViewerHandle | null) => {
@@ -31,7 +31,7 @@ export function useFilePreviewViewState(identity: string) {
     (modes: readonly ViewerViewModeOption[]) => {
       const next = modes.map((mode) => mode.value);
       setViewModes((current) =>
-        current.join() === next.join() ? current : next,
+        current?.join() === next.join() ? current : next,
       );
     },
     [],

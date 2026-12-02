@@ -49,11 +49,14 @@ class ToolLoopError(Exception):
 
 
 class SummaryError(Exception):
-    """A summary request that produced no usable summary; ``reason`` becomes a metric."""
+    """A summary request that produced no usable summary; ``reason`` becomes a metric.
 
-    def __init__(self, reason):
+    ``switch`` is the ``(status, reason)`` of a failure another upstream may retry.
+    """
+
+    def __init__(self, reason, switch=None):
         super().__init__(reason)
-        self.reason = reason
+        self.reason, self.switch = reason, switch
 
 
 def append(target, key, text):
@@ -228,6 +231,7 @@ class ToolProtocol(ABC):
 
     def __init__(self, body: dict):
         self.body = body
+        self.gateway_tools: set[str] = set()
         self.identifier = self.id_prefix + "ovgw-" + uuid.uuid4().hex
         self.visible: list[dict] = []
         self.started = False

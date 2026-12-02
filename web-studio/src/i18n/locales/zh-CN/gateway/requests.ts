@@ -1,4 +1,12 @@
 const requests = {
+  cost: {
+    label: '估算费用',
+    estimate: '估算 {{value}}',
+    partial: '部分',
+    partialHint: '部分调用缺少价格或用量；估算仅包含已计价的用量。',
+    includesSummary: '含压缩摘要调用。',
+    unavailable: '无法估算：缺少价格或用量，或调用使用订阅账号。',
+  },
   description:
     '经过网关的模型请求，以及每次请求中记忆的处理情况。这里只记录元数据，不保存提示词、回复或记忆内容。',
   filters: {
@@ -49,6 +57,15 @@ const requests = {
     replayed_one: '此前 {{count}} 条消息补充的记忆仍保留在历史中',
     replayed_other: '此前 {{count}} 条消息补充的记忆仍保留在历史中',
     recallFailed: '召回失败',
+  },
+  failover: {
+    badge: '已转移',
+    from: '转移自',
+    transition: '从 {{name}}（{{reason}}）转移',
+    reasons: {
+      upstream_unreachable: '连接失败',
+      upstream_disconnected: '连接断开',
+    },
   },
   details: {
     show: '展开详情',

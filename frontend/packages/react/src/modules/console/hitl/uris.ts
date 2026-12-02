@@ -1,7 +1,5 @@
-import {
-  decodePathLabel,
-  formatVikingUriLabel,
-} from '../../../shared/path-label.js';
+import { formatVikingUriLabel } from '../../../shared/path-label.js';
+import { isSystemUri } from '../../../shared/resource-uri.js';
 
 const scheme = 'viking://';
 
@@ -60,10 +58,18 @@ export function parseSourceUris(value: string): string[] | undefined {
   const result = new Set<string>();
   for (const line of splitSourceLines(value)) {
     const uri = parseCompileUri(line);
-    if (!uri) return;
+    if (!uri || isSystemUri(uri)) return;
     result.add(uri);
   }
   return [...result];
+}
+
+/** Remove forbidden presets and restored selections without hiding other invalid input. */
+export function withoutSystemSourceUris(value: string): string {
+  const lines = splitSourceLines(value);
+  return lines.some(isSystemUri)
+    ? lines.filter((uri) => !isSystemUri(uri)).join('\n')
+    : value;
 }
 
 /** Compile requires a child of resource and memory namespaces; skill roots follow their own rules. */
@@ -80,8 +86,8 @@ export function isCompileDataNamespaceRoot(uri: string) {
 }
 
 export function compileTargetError(uri: string) {
+  if (isSystemUri(uri)) return 'targetReadOnly';
   const [scope, ...path] = uri.slice(scheme.length).split('/');
-  if (scope === 'system') return 'targetReadOnly';
   if (isCompileDataNamespaceRoot(uri)) return 'targetNamespaceRoot';
   const content = scope === 'user' ? path.slice(1) : path;
   const skillNamespace =
@@ -96,9 +102,11 @@ export function overlapsSource(
 ) {
   const home = `${scheme}~`;
   const identity = (uri: string) =>
-    userId && (uri === home || uri.startsWith(home + '/'))
-      ? `${scheme}user/${userId}${uri.slice(home.length)}`
-      : uri;
+    formatCompileUriLabel(
+      userId && (uri === home || uri.startsWith(home + '/'))
+        ? `${scheme}user/${userId}${uri.slice(home.length)}`
+        : uri,
+    );
   const destination = identity(target);
   return sources.some((source) => {
     const candidate = identity(source);
@@ -108,4 +116,14 @@ export function overlapsSource(
       destination.startsWith(candidate + '/')
     );
   });
+}
+
+export function validCompileName(name: string) {
+  if (name !== name.trim()) return false;
+  return (
+    /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/.test(name) ||
+    /^[A-Za-z0-9_〇\p{Unified_Ideograph}][A-Za-z0-9_〇\p{Unified_Ideograph}-]{0,31}$/u.test(
+      name,
+    )
+  );
 }

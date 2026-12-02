@@ -1,7 +1,5 @@
 import { markPreviewAction } from '../../shared/analytics/preview-actions.js';
-import { keepPreviewActionWhileEditing } from '../../components/file-preview/file-preview-action-visibility.js';
-import CopyIcon from '../../../../icons/svg/file-preview/copy.svg?react';
-import EditorCopyIcon from '../../../../icons/svg/viking-bot/copy.svg?react';
+import { CopyIcon } from '../../icons/index.js';
 import type {
   FilePreviewAction,
   FilePreviewActions,
@@ -12,7 +10,6 @@ import type {
 } from './preview-types.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
 
-/** Content copying uses the editor draft when editing and the preview source otherwise. */
 export function previewActionContext(
   context: FilePreviewActions,
   controls: Pick<FileBrowserPreviewActionContext, 'canDelete' | 'deleteFile'>,
@@ -29,18 +26,21 @@ export function previewActionContext(
   ) {
     commands.push(
       markPreviewAction(
-        keepPreviewActionWhileEditing({
+        {
           key: 'copyContent',
-          pinned: context.editing,
           label: text.copyContent,
-          icon: context.editing ? (
-            <EditorCopyIcon width={12} height={12} />
-          ) : (
-            <CopyIcon width={16} height={16} />
-          ),
+          icon: <CopyIcon />,
+          copyFeedback: {
+            successLabel: text.copyContentCopied,
+            identity: JSON.stringify([
+              context.source?.path,
+              context.source?.fileName,
+              context.levelKey,
+            ]),
+          },
           className: 'ov-file-browser__preview-action--copy-content',
           onClick: () => navigator.clipboard.writeText(content),
-        }),
+        },
         'copyContent',
       ),
     );
@@ -48,9 +48,6 @@ export function previewActionContext(
   return {
     ...context,
     ...controls,
-    defaultActions:
-      context.editing && commands.length
-        ? [...items, commands]
-        : [[...commands, ...(items[0] ?? [])], ...items.slice(1)],
+    defaultActions: [[...commands, ...(items[0] ?? [])], ...items.slice(1)],
   };
 }

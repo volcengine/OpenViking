@@ -20,6 +20,7 @@ import type { VikingBotInteractionTargetRequest } from './directory-picker-types
 import type { VikingBotInteractionProps } from './types.js';
 import type { InteractionLabels } from './labels.js';
 import type { Locale } from '../../../shared/locale.js';
+import { InteractionHeader } from './interaction-header.js';
 
 export function TargetInteraction({
   request,
@@ -36,7 +37,6 @@ export function TargetInteraction({
   request: VikingBotInteractionTargetRequest;
   labels: InteractionLabels;
   locale: Locale;
-  onPrevious?: () => void;
 }) {
   const id = useId();
   const [toast, toastHolder] = useToast({ locale });
@@ -119,13 +119,20 @@ export function TargetInteraction({
           void submit();
         }}
       >
-        <h3
-          tabIndex={-1}
+        <InteractionHeader
           id={`${id}-title`}
-          className="ov-viking-bot__interaction-title"
-        >
-          {request.question ?? labels.directoryTarget}
-        </h3>
+          title={request.question ?? labels.directoryTarget}
+          labels={labels}
+          disabled={blocked}
+          onCancel={
+            onCancel
+              ? () => {
+                  change(request.initialUri ?? '');
+                  onCancel();
+                }
+              : undefined
+          }
+        />
         <div className="ov-viking-bot__interaction-fields">
           <InteractionField
             id={`${id}-directory`}
@@ -186,14 +193,6 @@ export function TargetInteraction({
           submitDisabled={!uri.trim()}
           disabled={blocked}
           submitting={Boolean(pending || submitting)}
-          onCancel={
-            onCancel
-              ? () => {
-                  change(request.initialUri ?? '');
-                  onCancel();
-                }
-              : undefined
-          }
         />
       </form>
     </>

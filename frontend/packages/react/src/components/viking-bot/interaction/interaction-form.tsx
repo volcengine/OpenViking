@@ -1,9 +1,10 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { ErrorNotification } from '../../../shared/feedback/error-notification.js';
 import { useToast } from '../../../shared/primitives/toast/use-toast.js';
 import { useValidationLifetime } from './use-validation-lifetime.js';
-import { focusError } from './focus-error.js';
+import { focusError, focusInvalidAnswer } from './focus-error.js';
 import { InteractionActions } from './interaction-actions.js';
+import { InteractionHeader } from './interaction-header.js';
 import { interactionError } from './directory-state.js';
 import {
   validateFields,
@@ -36,11 +37,12 @@ export function InteractionForm({
   onSubmit,
   onCancel,
   onPrevious,
+  progress,
 }: Omit<VikingBotInteractionProps, 'request' | 'labels' | 'locale'> & {
   request: FormRequest;
   labels: InteractionLabels;
   locale: Locale;
-  onPrevious?: () => void;
+  progress?: ReactNode;
 }) {
   const id = useId();
   const [toast, toastHolder] = useToast({ locale });
@@ -57,7 +59,6 @@ export function InteractionForm({
   const [submitError, setSubmitError] = useState<{ cause: unknown }>();
   const busy = Boolean(submitting || pending);
   const blocked = Boolean(disabled || busy);
-  const options = request.kind === 'choice' || request.kind === 'repair';
   const change = (value: VikingBotInteractionAnswer) => {
     if (blocked) return;
     setFieldErrors((errors) => clearChangedErrors(errors, answer, value));
@@ -82,15 +83,7 @@ export function InteractionForm({
         id: 'validation',
         content: invalid ? labels[invalid] : labels.required,
       });
-      const selector =
-        invalid === 'timeInvalid'
-          ? '[name="schedule-time"]'
-          : invalid === 'weekdayRequired'
-            ? '[role="combobox"]'
-            : formRef.current?.querySelector('[name="custom-answer"]')
-              ? '[name="custom-answer"]'
-              : 'input:not(:disabled), .ov-viking-bot__interaction-picker-trigger:not(:disabled)';
-      formRef.current?.querySelector<HTMLElement>(selector)?.focus();
+      focusInvalidAnswer(formRef.current, invalid);
       return;
     }
     toast.clear();
@@ -120,7 +113,7 @@ export function InteractionForm({
   return (
     <form
       ref={formRef}
-      className={`ov-viking-bot__interaction-card${options ? ' ov-viking-bot__interaction-card--options' : ''}`}
+      className="ov-viking-bot__interaction-card"
       aria-labelledby={`${id}-title`}
       aria-busy={busy || undefined}
       noValidate
@@ -145,13 +138,30 @@ export function InteractionForm({
       }}
     >
       {toastHolder}
-      <h3
-        tabIndex={-1}
+      <InteractionHeader
         id={`${id}-title`}
-        className="ov-viking-bot__interaction-title"
-      >
-        {request.question ?? labels.title}
-      </h3>
+        title={
+          <>
+            {progress}
+            {progress ? ' ' : null}
+            <span>{request.question ?? labels.title}</span>
+          </>
+        }
+        labels={labels}
+        disabled={blocked}
+        onCancel={
+          onCancel
+            ? () => {
+                setFieldErrors({});
+                setAnswer(initial);
+                setValidation(undefined);
+                setSubmitError(undefined);
+                setResetCount((count) => count + 1);
+                onCancel();
+              }
+            : undefined
+        }
+      />
       <div className="ov-viking-bot__interaction-fields">
         <InteractionFields
           key={resetCount}
@@ -183,18 +193,6 @@ export function InteractionForm({
         submitDisabled={Boolean(validateAnswer(request, answer))}
         disabled={blocked}
         submitting={busy}
-        onCancel={
-          onCancel
-            ? () => {
-                setFieldErrors({});
-                setAnswer(initial);
-                setValidation(undefined);
-                setSubmitError(undefined);
-                setResetCount((count) => count + 1);
-                onCancel();
-              }
-            : undefined
-        }
       />
     </form>
   );

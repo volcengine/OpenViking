@@ -114,6 +114,23 @@ const overview = {
       none: 'No recalls yet',
     },
   },
+  cost: {
+    title: 'Estimated cost',
+    today: 'Today',
+    recent_one: 'Recent {{number}} request',
+    recent_other: 'Recent {{number}} requests',
+    since: 'Since {{time}}',
+    amount: 'Estimated {{value}}',
+    description:
+      'Based on configured model prices and reported token usage. Currencies are shown separately.',
+    unavailable: 'No cost estimate available for this period.',
+    byModel: 'Estimated cost by model',
+    model: 'Model',
+    coverage:
+      'Usage coverage: {{reported}} / {{eligible}} successful API-key requests ({{percent}})',
+    missingUsage:
+      'Missing token usage leaves part of the cost uncounted. For Chat streams, check that the upstream returns usage.',
+  },
   cacheMiss: {
     title_one: '{{count}} long conversation keeps missing the prompt cache',
     title_other: '{{count}} long conversations keep missing the prompt cache',
