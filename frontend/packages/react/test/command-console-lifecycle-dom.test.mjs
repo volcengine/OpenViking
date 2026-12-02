@@ -64,7 +64,9 @@ test('Markdown code copy feedback, DOM identity and focused links survive contro
     assert.deepEqual(copied, ['{"id":9007199254740993}']);
     assert.equal(button.textContent, '');
     assert.ok(button.querySelector('svg[aria-hidden="true"]'));
-    assert.equal(button.getAttribute('aria-label'), 'Copied');
+    const status = view.container.querySelector('.ov-path-copy-status');
+    assert.equal(button.getAttribute('aria-label'), 'Copy');
+    assert.equal(status.textContent, 'Copied');
     const link = view.container.querySelector('a');
     link.focus();
     await view.render({
@@ -76,7 +78,8 @@ test('Markdown code copy feedback, DOM identity and focused links survive contro
       view.container.querySelector('.ov-command-console__copy') === button,
     );
     assert.ok(document.activeElement === link);
-    assert.equal(button.getAttribute('aria-label'), 'Done');
+    assert.equal(button.getAttribute('aria-label'), 'Copy');
+    assert.equal(status.textContent, 'Done');
     await click(link);
     assert.deepEqual(opened, ['viking://resources/a.md']);
   } finally {
@@ -132,7 +135,35 @@ test('failed clipboard writes keep the copy action and do not report success', a
   }
 });
 
-test('literal resource punctuation survives code, quoted arguments and callback activation', async () => {
+test('a throwing host callback leaves the successful clipboard result intact', async () => {
+  const writes = [];
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: {
+      writeText: async (text) => {
+        writes.push(text);
+      },
+    },
+  });
+  const view = await mount({
+    records: [markdown('```text\nvalue\n```')],
+    onCopy() {
+      throw new Error('Host callback failed');
+    },
+  });
+  try {
+    await click(view.container.querySelector('.ov-command-console__copy'));
+    assert.deepEqual(writes, ['value']);
+    assert.equal(
+      view.container.querySelector('.ov-path-copy-status').textContent,
+      'Copied',
+    );
+  } finally {
+    await view.dispose();
+  }
+});
+
+test('literal resource punctuation survives output links while editor text stays plain', async () => {
   for (const name of ['a;b.md', 'a,b.md', 'a(b).md', 'a[b].md', 'a.md.']) {
     const uri = `viking://resources/${name}`;
     const opened = [];
@@ -149,12 +180,16 @@ test('literal resource punctuation survives code, quoted arguments and callback 
     });
     try {
       const links = [...view.container.querySelectorAll('a')];
-      assert.equal(links.length, 4);
+      assert.equal(links.length, 3);
       for (const link of links) {
         assert.equal(link.getAttribute('href'), uri);
         await click(link);
       }
-      assert.deepEqual(opened, Array(4).fill(uri));
+      assert.deepEqual(opened, Array(3).fill(uri));
+      assert.equal(
+        view.container.querySelector('.ov-command-console__input-mirror a'),
+        null,
+      );
       assert.equal(view.input.value, value);
     } finally {
       await view.dispose();

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { resolveKnobs } from "./lib/config-schema.mjs";
 import {
   buildContextSearchBody,
   buildRecallEndpointBody,
@@ -10,7 +11,6 @@ import {
   buildRecallBlockDetailed,
   contextRequestTimeoutMs,
   estimateTokens,
-  isContextFaceLegacy,
   postRecall,
   readPeerScopeDowngrade,
 } from "./lib/recall-core.mjs";
@@ -36,10 +36,52 @@ test("context requests preserve the configured recall width and server budget", 
   assert.equal(body.purpose, "coding");
 });
 
-test("context requests send an event decay window only when one is configured", () => {
-  assert.equal(buildContextSearchBody({}).events_time_decay_protection, undefined);
-  assert.equal(buildContextSearchBody({ recallEventsDecayProtection: " " }).events_time_decay_protection, undefined);
-  assert.equal(buildContextSearchBody({ recallEventsDecayProtection: "7d" }).events_time_decay_protection, "7d");
+test("shared auto recall uses a 30-day event decay protection period by default", () => {
+  const { settings } = resolveKnobs({ harness: "codex" });
+  assert.equal(buildContextSearchBody(settings).events_time_decay_protection, "30d");
+  const { settings: magpie } = resolveKnobs({ harness: "magpie" });
+  assert.equal(buildContextSearchBody(magpie).events_time_decay_protection, undefined);
+});
+
+test("explicit event decay settings override the default protection period", () => {
+  const cli = { name: "cli", data: { recallEventsDecayProtection: "7d" } };
+  const disabled = resolveKnobs({
+    layers: [cli],
+    env: { OPENVIKING_RECALL_EVENTS_DECAY_PROTECTION: "off" },
+  }).settings;
+  assert.equal(buildContextSearchBody(disabled).events_time_decay_protection, undefined);
+  assert.equal(buildContextSearchBody(resolveKnobs({ layers: [cli] }).settings).events_time_decay_protection, "7d");
+  assert.equal(buildContextSearchBody({ recallEventsDecayProtection: "0" }).events_time_decay_protection, "0");
+});
+
+test("context search reports an unknown parameter without retrying", async () => {
+  const calls = [];
+  const events = [];
+  const query = "最近一次部署故障怎么处理的？";
+  const message = "Invalid request parameters: events_time_decay_protection: Extra inputs are not permitted";
+  const result = await buildRecallBlockDetailed(async (path, init) => {
+    calls.push({ path, body: JSON.parse(init.body) });
+    return {
+      ok: false,
+      status: 400,
+      error: { message, details: { validation_errors: [
+        { loc: ["body", "events_time_decay_protection"], type: "extra_forbidden" },
+      ] } },
+    };
+  }, { ...resolveKnobs().settings, recallPeerScope: "actor", rulesAutoInject: true }, query, {
+    actorPeerId: "current-peer",
+    legacyPeerId: "old-peer",
+    log: (event, data) => events.push({ event, data }),
+  });
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].path, "/api/v1/search/search");
+  assert.equal(calls[0].body.events_time_decay_protection, "30d");
+  assert.equal(calls[0].body.query, query);
+  assert.equal(result.stage, "request_rejected");
+  assert.equal(result.block, "");
+  assert.equal(result.error, `OpenViking auto recall failed (HTTP 400): ${message}`);
+  assert.deepEqual(events, [{ event: "recall_context_request_rejected", data: { status: 400, message } }]);
 });
 
 test("context requests omit defaults owned by the server", () => {
@@ -73,7 +115,6 @@ test("coding-agent fallback recall explicitly uses the 0.35 threshold", () => {
 
 test("buildRecallBlock injects context assembled by the server", async () => {
   const calls = [];
-  const legacyCachePath = await tempPath("context-face.json");
   const block = await buildRecallBlock(async (path, init) => {
     calls.push({ path, body: init?.body ? JSON.parse(init.body) : null });
     return {
@@ -84,7 +125,7 @@ test("buildRecallBlock injects context assembled by the server", async () => {
         stats: { used_tokens: 42, rewrite: "off" },
       },
     };
-  }, { recallMaxTokens: 1600 }, "hello world", { legacyCachePath });
+  }, { recallMaxTokens: 1600 }, "hello world");
 
   assert.equal(calls[0].path, "/api/v1/search/search");
   assert.equal(calls[0].body.mode, "context");
@@ -109,12 +150,8 @@ test("a server-side digest outlasts the ordinary request timeout", async () => {
   };
 
   const cfg = { timeoutMs: 15000, recallRewrite: "server" };
-  await buildRecallBlock(fetchJSON, cfg, "hello", {
-    legacyCachePath: await tempPath("context-face.json"),
-  });
-  await buildRecallBlock(fetchJSON, { timeoutMs: 15000 }, "hello", {
-    legacyCachePath: await tempPath("context-face.json"),
-  });
+  await buildRecallBlock(fetchJSON, cfg, "hello");
+  await buildRecallBlock(fetchJSON, { timeoutMs: 15000 }, "hello");
 
   // The server pipeline is serial: the 5s expansion fuse, retrieval and body
   // reads all run before the 30s rewrite fuse even starts, so covering the
@@ -158,7 +195,6 @@ test("explicit recall context timeout applies without rewrite or expansion", () 
 });
 
 test("buildRecallBlock prefers a cited server digest", async () => {
-  const legacyCachePath = await tempPath("context-face.json");
   const block = await buildRecallBlock(async () => ({
     ok: true,
     result: {
@@ -167,7 +203,7 @@ test("buildRecallBlock prefers a cited server digest", async () => {
       entries: [{ uri: "viking://a" }],
       stats: { rewrite: "ok" },
     },
-  }), {}, "hello", { legacyCachePath });
+  }), {}, "hello");
 
   assert.match(block, /OpenViking memory digest:/);
   assert.doesNotMatch(block, /<memory /);
@@ -182,15 +218,12 @@ test("buildRecallBlock injects nothing when server compression finds no relevant
       entries: [{ uri: "viking://a" }],
       stats: { rewrite: "no_relevant" },
     },
-  }), { recallRewrite: "server" }, "hello", {
-    legacyCachePath: await tempPath("context-face.json"),
-  });
+  }), { recallRewrite: "server" }, "hello");
 
   assert.equal(block, null);
 });
 
 test("buildRecallBlock uses local compression when configured", async () => {
-  const legacyCachePath = await tempPath("context-face.json");
   const digestCachePath = await tempPath("recall-digest.json");
   const block = await buildRecallBlock(async () => ({
     ok: true,
@@ -200,7 +233,6 @@ test("buildRecallBlock uses local compression when configured", async () => {
       stats: {},
     },
   }), { recallRewrite: "client" }, "hello", {
-    legacyCachePath,
     digestCachePath,
     runCompressor: async () => "- local fact 来源：viking://a",
   });
@@ -210,7 +242,6 @@ test("buildRecallBlock uses local compression when configured", async () => {
 });
 
 test("buildRecallBlock injects nothing when local compression finds no relevant memory", async () => {
-  const legacyCachePath = await tempPath("context-face.json");
   const digestCachePath = await tempPath("recall-digest.json");
   const block = await buildRecallBlock(async () => ({
     ok: true,
@@ -220,7 +251,6 @@ test("buildRecallBlock injects nothing when local compression finds no relevant 
       stats: {},
     },
   }), { recallRewrite: "client" }, "hello", {
-    legacyCachePath,
     digestCachePath,
     runCompressor: async () => "NO_RELEVANT_MEMORY",
   });
@@ -228,45 +258,26 @@ test("buildRecallBlock injects nothing when local compression finds no relevant 
   assert.equal(block, null);
 });
 
-test("buildRecallBlock remembers a server that only supports v1 recall", async () => {
-  const legacyCachePath = await tempPath("context-face.json");
-  const paths = [];
-  const fetchJSON = async (path) => {
-    paths.push(path);
-    if (path === "/api/v1/search/search") {
-      return { ok: false, status: 400, error: { message: "Extra inputs: mode" } };
-    }
-    if (path === "/api/v1/search/recall") {
-      return { ok: true, result: { rendered: '<memory uri="viking://a" />' } };
-    }
-    return { ok: false, status: 404 };
-  };
+test("context search does not fall back when the server rejects the mode parameter", async () => {
+  const result = await buildRecallBlockDetailed(async (path) => {
+    assert.equal(path, "/api/v1/search/search");
+    return { ok: false, status: 400, error: { message: "Extra inputs: mode" } };
+  }, {}, "hello");
 
-  await buildRecallBlock(fetchJSON, {}, "hello", { legacyCachePath });
-  assert.deepEqual(paths, ["/api/v1/search/search", "/api/v1/search/recall"]);
-  assert.equal(await isContextFaceLegacy(legacyCachePath), true);
-
-  paths.length = 0;
-  await buildRecallBlock(fetchJSON, {}, "hello again", { legacyCachePath });
-  assert.deepEqual(paths, ["/api/v1/search/recall"]);
+  assert.equal(result.stage, "request_rejected");
 });
 
-test("unrelated request errors do not mark the server as legacy", async () => {
-  const legacyCachePath = await tempPath("context-face.json");
-  const fetchJSON = async (path) => {
-    if (path === "/api/v1/search/search") return { ok: false, status: 400, error: "bad query" };
-    if (path === "/api/v1/search/recall") return { ok: true, result: { rendered: "ok" } };
-    return { ok: false, status: 404 };
-  };
+test("context search reports a 422 without retrying", async () => {
+  const result = await buildRecallBlockDetailed(async (path) => {
+    assert.equal(path, "/api/v1/search/search");
+    return { ok: false, status: 422, error: "bad query" };
+  }, {}, "hello");
 
-  await buildRecallBlock(fetchJSON, {}, "hello", { legacyCachePath });
-
-  assert.equal(await isContextFaceLegacy(legacyCachePath), false);
+  assert.equal(result.stage, "request_rejected");
 });
 
 test("buildRecallBlock falls back to find when neither context endpoint works", async () => {
   const calls = [];
-  const legacyCachePath = await tempPath("context-face.json");
   const fetchJSON = async (path) => {
     calls.push(path);
     if (path === "/api/v1/search/search") return { ok: false, status: 503 };
@@ -297,7 +308,7 @@ test("buildRecallBlock falls back to find when neither context endpoint works", 
     recallTokenBudget: 20,
     scoreThreshold: 0.35,
     recallPreferAbstract: true,
-  }, "what happened yesterday", { legacyCachePath });
+  }, "what happened yesterday");
 
   assert.ok(calls.includes("/api/v1/search/find"));
   assert.match(block, /^<openviking-context>/);
@@ -389,7 +400,6 @@ test("under actor scope, recall also asks the peer this workspace used before", 
   const block = await buildRecallBlock(fetchJSON, { recallPeerScope: "actor" }, "hello", {
     actorPeerId: "github.com-o-r",
     legacyPeerId: "-Users-x-src-r",
-    legacyCachePath: await tempPath("context-face.json"),
   });
 
   assert.deepEqual(asked, ["github.com-o-r", "-Users-x-src-r"]);
@@ -407,7 +417,6 @@ test("under the default scope the server's own sweep covers it, so nothing extra
   await buildRecallBlock(fetchJSON, { recallPeerScope: "all" }, "hello", {
     actorPeerId: "github.com-o-r",
     legacyPeerId: "-Users-x-src-r",
-    legacyCachePath: await tempPath("context-face.json"),
   });
 
   assert.deepEqual(asked, ["github.com-o-r"]);
@@ -423,7 +432,6 @@ test("a legacy id equal to the effective one is not asked twice", async () => {
   await buildRecallBlock(fetchJSON, { recallPeerScope: "actor" }, "hello", {
     actorPeerId: "same",
     legacyPeerId: "same",
-    legacyCachePath: await tempPath("context-face.json"),
   });
 
   assert.deepEqual(asked, ["same"]);
@@ -442,7 +450,7 @@ test("a server-assembled block reports itself as one budgeted unit", async () =>
   const detailed = await buildRecallBlockDetailed(async () => ({
     ok: true,
     result: { rendered: "- viking://a/b.md — body", entries: [{ uri: "viking://a/b.md" }], stats: {} },
-  }), {}, "hello", { legacyCachePath: await tempPath("context-face.json") });
+  }), {}, "hello");
 
   assert.equal(detailed.stage, "server_assembled");
   assert.equal(detailed.contentCount, 1);
@@ -458,7 +466,7 @@ test("the ranked fallback reports what fitted the budget and what degraded", asy
     recallTokenBudget: 200,
     recallMaxContentChars: 500,
     recallPreferAbstract: true,
-  }, "what happened", { legacyCachePath: await tempPath("context-face.json") });
+  }, "what happened");
 
   assert.equal(detailed.stage, "ranked");
   const visibleContent = ["x".repeat(500), "y".repeat(500)].filter((text) => detailed.block.includes(text));
@@ -470,16 +478,15 @@ test("the ranked fallback reports what fitted the budget and what degraded", asy
 });
 
 test("an empty recall says whether the server had nothing or the threshold took it", async () => {
-  const legacyCachePath = await tempPath("context-face.json");
-  const nothing = await buildRecallBlockDetailed(fallbackFetch([]), {}, "hello", { legacyCachePath });
+  const nothing = await buildRecallBlockDetailed(fallbackFetch([]), {}, "hello");
   const belowThreshold = await buildRecallBlockDetailed(fallbackFetch([
     { uri: "viking://user/default/memories/entities/a.md", score: 0.1, abstract: "barely related", level: 1 },
-  ]), {}, "hello", { legacyCachePath: await tempPath("context-face.json") });
+  ]), {}, "hello");
 
   assert.equal(nothing.stage, "no_results");
   assert.equal(nothing.block, "");
   assert.equal(belowThreshold.stage, "filtered_out");
-  assert.equal(await buildRecallBlock(fallbackFetch([]), {}, "hello", { legacyCachePath }), null);
+  assert.equal(await buildRecallBlock(fallbackFetch([]), {}, "hello"), null);
 });
 
 for (const source of ["context", "legacy"]) {
@@ -496,7 +503,6 @@ for (const source of ["context", "legacy"]) {
         stats: { rewrite: "ok" },
       } };
     }, { recallRewrite: "client", recallCompressMinInputChars: 0 }, "remember fact", {
-      legacyCachePath: await tempPath("context-face.json"),
       digestCachePath: await tempPath("digest.json"),
       localCompressorAvailable: true,
       runCompressor: async () => { compressorCalls++; return "- unwanted local rewrite"; },
@@ -519,7 +525,6 @@ for (const source of ["context", "legacy"]) {
         stats: { rewrite: "no_relevant" },
       } };
     }, { recallRewrite: "client", recallCompressMinInputChars: 0 }, "unrelated question", {
-      legacyCachePath: await tempPath("context-face.json"),
       localCompressorAvailable: true,
       runCompressor: async () => { compressorCalls++; return "- unwanted local rewrite"; },
     });
@@ -540,7 +545,6 @@ test("legacy recall feeds normalized entries to the shared local compressor", as
       entries: [{ uri, type: "preferences", mode: "summary", summary: "Vim" }],
     } };
   }, { recallRewrite: "client", recallCompressMinInputChars: 0 }, "preferred editor", {
-    legacyCachePath: await tempPath("context-face.json"),
     digestCachePath: await tempPath("digest.json"),
     localCompressorAvailable: true,
     runCompressor: async (prompt) => { prompts.push(prompt); return `- Choose Vim ${uri}`; },
@@ -568,7 +572,6 @@ test("raw fallback compresses bounded full content before injection truncation",
     recallRewrite: "client", recallCompressMinInputChars: 0,
     recallMaxContentChars: 80, recallCompressMaxInputChars: 1200, recallTokenBudget: 200,
   }, "use the full detail", {
-    legacyCachePath: await tempPath("context-face.json"),
     digestCachePath: await tempPath("digest.json"),
     localCompressorAvailable: true,
     runCompressor: async (prompt) => { prompts.push(prompt); return `- retained detail ${uri}`; },
@@ -592,7 +595,7 @@ for (const user of ["zeus", "default"]) {
       return { ok: true, result: { memories: hit
         ? [{ uri, score: 0.9, level: 1, abstract: "recovered memory" }] : [], skills: [] } };
     }, { user, recallPreferAbstract: true }, "recover the fact", {
-      sessionId: "cx-shared-session", legacyCachePath: await tempPath("context-face.json"),
+      sessionId: "cx-shared-session",
     });
     const memoryRequests = requests.filter((body) => body.target_uri.endsWith("/memories"));
     assert.deepEqual(memoryRequests.map((body) => [body.target_uri, body.session_id || ""]), [
@@ -617,7 +620,7 @@ test("raw session recall uses find when the search endpoint is unsupported", asy
       ? [{ uri: "viking://user/default/memories/a.md", score: 0.9, level: 1, abstract: "old server fact" }]
       : [], skills: [] } };
   }, { recallPreferAbstract: true }, "old server fact", {
-    sessionId: "cx-old-server", legacyCachePath: await tempPath("context-face.json"),
+    sessionId: "cx-old-server",
   });
   assert.ok(requests.some(({ path, body }) => path.endsWith("/search") && body.session_id === "cx-old-server"));
   assert.ok(requests.some(({ path }) => path.endsWith("/find")));
@@ -636,7 +639,7 @@ for (const textLength of [20, 500]) {
     const recalled = await buildRecallBlockDetailed(fallbackFetch(items), {
       recallTokenBudget: 200, recallLimit: 10, recallMaxContentChars: 1000,
       recallPreferAbstract: true,
-    }, "use remembered details", { legacyCachePath: await tempPath("context-face.json") });
+    }, "use remembered details");
     assert.ok(recalled.block, "at least one complete URI fits the budget");
     assert.ok(estimateTokens(recalled.block) <= 200, "URI-only hints cannot bypass the budget");
     assert.equal(recalled.budgetUsed, estimateTokens(recalled.block));
@@ -664,7 +667,7 @@ for (const rewrite of ["no_relevant", "off"]) {
         rules: { rendered: ruleText, delivery: { complete: true } },
       } };
     }, { rulesAutoInject: true, rulesMaxTokens: 256, recallRewrite: "client", recallCompressMinInputChars: 0 }, "release", {
-      legacyCachePath: await tempPath("rules-context.json"),
+
       digestCachePath: await tempPath("rules-digest.json"),
       localCompressorAvailable: true,
       runCompressor: async (prompt) => { compressorInputs.push(prompt); return "NO_RELEVANT_MEMORY"; },
@@ -679,7 +682,7 @@ test("Rules are off by default and incomplete delivery is never silently accepte
   for (const rules of [undefined, { rendered: "PARTIAL_RULE", delivery: { complete: false } }]) {
     const result = await buildRecallBlockDetailed(async () => ({ ok: true, result: {
       entries: [], rendered: "", stats: {}, rules,
-    } }), { rulesAutoInject: true }, "release", { legacyCachePath: await tempPath("rules.json") });
+    } }), { rulesAutoInject: true }, "release");
     assert.match(result.block, /Rules check is incomplete/);
     assert.doesNotMatch(result.block, /PARTIAL_RULE/);
   }
@@ -687,21 +690,33 @@ test("Rules are off by default and incomplete delivery is never silently accepte
   await buildRecallBlockDetailed(async (_path, init) => {
     request = JSON.parse(init.body);
     return { ok: true, result: { entries: [], rendered: "", stats: {} } };
-  }, {}, "release", { legacyCachePath: await tempPath("rules-off.json") });
+  }, {}, "release");
   assert.equal(request.rules, undefined);
 });
 
-test("old servers show a Rules warning without poisoning the context compatibility cache", async () => {
-  const cache = await tempPath("rules-unsupported.json");
-  const result = await buildRecallBlockDetailed(async (path) => {
-    if (path === "/api/v1/search/search") return {
-      ok: false, status: 422, error: { detail: [{ type: "extra_forbidden", loc: ["body", "rules"] }] },
+test("old servers show a Rules warning and later context requests still use the Rules sidecar", async () => {
+  const requests = [];
+  const fetchJSON = async (path) => {
+    requests.push(path);
+    if (path === "/api/v1/search/recall") {
+      return { ok: true, result: { entries: [], rendered: "legacy memory", stats: {} } };
+    }
+    if (requests.length === 1) return {
+      ok: false, status: 400, error: { details: { validation_errors: [
+        { type: "extra_forbidden", loc: ["body", "rules"] },
+      ] } },
     };
-    return { ok: true, result: { entries: [], rendered: "legacy memory", stats: {} } };
-  }, { rulesAutoInject: true }, "release", { legacyCachePath: cache });
-  assert.match(result.block, /Rules check is incomplete/);
-  assert.match(result.block, /legacy memory/);
-  assert.equal(await isContextFaceLegacy(cache), false);
+    return { ok: true, result: {
+      rules: { rendered: "Keep this rule.", delivery: { complete: true } },
+    } };
+  };
+  const cfg = { rulesAutoInject: true };
+  const fallback = await buildRecallBlockDetailed(fetchJSON, cfg, "release");
+  assert.match(fallback.block, /Rules check is incomplete/);
+  assert.match(fallback.block, /legacy memory/);
+  const upgraded = await buildRecallBlockDetailed(fetchJSON, cfg, "release");
+  assert.match(upgraded.block, /Keep this rule/);
+  assert.deepEqual(requests, ["/api/v1/search/search", "/api/v1/search/recall", "/api/v1/search/search"]);
 });
 
 test("legacy peer migration does not repeat the user Rules lookup", async () => {
@@ -713,7 +728,7 @@ test("legacy peer migration does not repeat the user Rules lookup", async () => 
       rules: { rendered: "Rule", delivery: { complete: true } },
     } };
   }, { rulesAutoInject: true, recallPeerScope: "actor" }, "release", {
-    actorPeerId: "current", legacyPeerId: "previous", legacyCachePath: await tempPath("rules-peers.json"),
+    actorPeerId: "current", legacyPeerId: "previous",
   });
   assert.equal(requests.length, 2);
   assert.ok(requests[0].rules);
@@ -727,7 +742,7 @@ test("local CJK compression cannot expand beyond the server's shared Rule budget
     rendered: "memory", stats: { max_tokens: 64, rewrite: "off" },
     rules: { rendered: "Keep this rule.", delivery: { complete: true } },
   } }), { rulesAutoInject: true, recallRewrite: "client", recallCompressMinInputChars: 0 }, "release", {
-    legacyCachePath: await tempPath("rules-cjk.json"),
+
     digestCachePath: await tempPath("rules-cjk-digest.json"),
     localCompressorAvailable: true,
     runCompressor: async () => "- " + "发布配置".repeat(30),
@@ -794,7 +809,7 @@ test("legacy memory cannot crowd the incomplete Rules notice out of the budget",
     if (path === "/api/v1/search/search") return { ok: false, status: 404 };
     return { ok: true, result: { entries: [], rendered: "legacy memory ".repeat(200), stats: {} } };
   }, { rulesAutoInject: true, recallMaxTokens: 128 }, "release", {
-    legacyCachePath: await tempPath("rules-legacy-budget.json"),
+
   });
   assert.match(result.block, /Rules check is incomplete/);
   assert.doesNotMatch(result.block, /legacy memory/);

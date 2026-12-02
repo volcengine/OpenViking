@@ -6,7 +6,7 @@ Pack Service for OpenViking.
 Provides ovpack export/import and backup/restore operations.
 """
 
-from typing import Optional
+from typing import Awaitable, Callable, Optional
 
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.ovpack.operations import backup_ovpack as local_backup_ovpack
@@ -101,7 +101,7 @@ class PackService:
         ctx: RequestContext,
         include_vectors: bool = False,
     ) -> str:
-        """Back up all public OpenViking scopes as a restore-only .ovpack file."""
+        """Back up the current account as a restore-only .ovpack file."""
         viking_fs = self._ensure_initialized()
         maintenance_ctx = self._account_maintenance_ctx(ctx)
         return await local_backup_ovpack(
@@ -120,6 +120,7 @@ class PackService:
         ctx: RequestContext,
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
+        on_write: Callable[[str, bool], Awaitable[None]] | None = None,
     ) -> str:
         """Import local .ovpack file to specified parent path.
 
@@ -141,6 +142,7 @@ class PackService:
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
             ctx=ctx,
+            on_write=on_write,
         )
 
     async def restore_ovpack(
@@ -149,6 +151,7 @@ class PackService:
         ctx: RequestContext,
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
+        on_write: Callable[[str, bool], Awaitable[None]] | None = None,
     ) -> str:
         """Restore a backup .ovpack file to its original public scope roots."""
         viking_fs = self._ensure_initialized()
@@ -161,4 +164,5 @@ class PackService:
             vector_mode=vector_mode,
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
+            on_write=on_write,
         )

@@ -68,7 +68,7 @@ By default it takes the sessions of the current project (the repository the curr
 
 A session that was already imported, or that the plugin already captured, is skipped, so a second run imports nothing. A run that stopped half way picks up where it left off.
 
-Other agents (Cursor, TRAE, TRAE CN, TRAE CLI, ZCode, Kimi Code, CodeBuddy Code, OpenCode, pi, dsh, OpenClaw, Hermes) have no built-in reader. A small converter writes their sessions to a JSONL file, one session per line (`{"id", "cwd", "messages": [{"role", "text", "created_at"}], "updated_at", "subagent"}`, documented in `--help`), and `node import-history.mjs --harness opencode --input sessions.jsonl` imports it with everything above: the same filters, redaction and single commit, the ingest source name in the session id where `openviking-server ingest` has one, and the host plugin's own live session id and peer, so nothing is imported twice. A malformed line refuses the whole file, with its line number. OpenClaw and Hermes name their peers after the agent, so no peer is derived for them unless `--peer` gives one.
+Other agents (Cursor, TRAE, TRAE CN, TRAE CLI, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, Antigravity, OpenCode, pi, dsh, OpenClaw, Hermes) have no built-in reader. A small converter writes their sessions to a JSONL file, one session per line (`{"id", "cwd", "messages": [{"role", "text", "created_at"}], "updated_at", "subagent"}`, documented in `--help`), and `node import-history.mjs --harness opencode --input sessions.jsonl` imports it with everything above: the same filters, redaction and single commit, the ingest source name in the session id where `openviking-server ingest` has one, and the host plugin's own live session id and peer, so nothing is imported twice. A malformed line refuses the whole file, with its line number. OpenClaw and Hermes name their peers after the agent, so no peer is derived for them unless `--peer` gives one.
 
 ## Workspace Peers
 
@@ -120,6 +120,24 @@ removes `peer_scope` and retries once.
 For deployments where one bot serves multiple real people, such as zouk,
 vikingbot, or AstrBot, configure an explicit actor peer and use the isolation
 mode so one person's memories are not recalled into another person's session.
+
+## Server Feature Table
+
+`lib/server-features.json` names each OpenViking server capability a client depends on, with the first server version that has it. The gateway and the plugins answer "does this server have X" from this one table: `lib/server-features.mjs` reads it for the plugins (`supports(feature, version)`, `featureStatus`, `healthVersion`), and `openviking_gateway/client.py` reads a copy the sync writes into the gateway package (`openviking_gateway/server-features.json`; `supports(feature, version)`, `VikingClient.supports(key, feature)`). The copy is committed, and CI fails a pull request whose copy differs from the source; a plugin gets the table only with a module that reads it.
+
+Adding a row:
+
+1. Add `"name": "X.Y.Z"` to `lib/server-features.json`.
+2. Add `"name"` to the `ServerFeature` union in `lib/server-features.d.mts`, so TypeScript callers can name it.
+3. Run `node examples/memory-plugin-shared/sync.mjs` and commit the regenerated `openviking_gateway/server-features.json` with the source.
+4. Add boundary cases for the row (the version itself, the release before it, a development build of it) to `tests/fixtures/server_feature_versions.json`.
+
+Rules for a row:
+
+- The version is the next unreleased release at the time the server change merges, the release its users will first see it in.
+- Only the release part of a version is compared, so a development build such as `0.5.7.dev44` counts as 0.5.7.
+- A version that cannot be read, or none at all, counts as not supporting. Both readers accept the PEP 440 grammar and nothing else; `tests/fixtures/server_feature_versions.json` holds the cases both test suites check.
+- Callers ask the table before they use a capability. They do not infer support from a 404 or another error from the server.
 
 ## Skill Catalog
 

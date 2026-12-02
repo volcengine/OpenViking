@@ -1,21 +1,8 @@
-import { useCallback, useRef, useState } from 'react';
 import { CheckIcon, CopyIcon } from '../../icons/index.js';
-import { Tooltip } from '../../shared/primitives/tooltip/tooltip.js';
+import { CopyFeedbackPopover } from '../../shared/path-copy-button/copy-feedback-popover.js';
+import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';
 import type { ExperienceDashboardLabels } from './types.js';
 
-/**
- * 复制按钮：图标形态只出图标、悬停提示，文字形态带标签。复制成功后两秒回到原状。
- *
- * 与看板其他图标按钮共用 `.ov-experience-dashboard__icon-button` 的尺寸与悬停
- * 规则，因此这里的样式只区分「有标签」与「无标签」。
- *
- * A copy button: the icon form shows only an icon with a hover hint, the labelled
- * form carries text. It returns to its idle state two seconds after a successful
- * copy.
- *
- * It shares the icon-button size and hover rules with the board's other icon
- * buttons, so the styles here only separate the labelled and unlabelled forms.
- */
 export function ExperienceCopyAction({
   value,
   labels: t,
@@ -27,22 +14,12 @@ export function ExperienceCopyAction({
   labelled?: boolean;
   disabled?: boolean;
 }) {
-  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
-  const timer = useRef<number | undefined>(undefined);
-  const copy = useCallback(async () => {
-    if (!value || disabled) return;
-    try {
-      await navigator.clipboard.writeText(value);
-    } catch {
-      setState('failed');
-      return;
-    }
-    setState('copied');
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setState('idle'), 2000);
-  }, [disabled, value]);
+  const { status: state, copy } = useCopyFeedback(value);
+  const label = labelled ? t.copy : (t.copyTrajectoryUri ?? t.copy);
+  const copied = labelled ? t.copied : (t.trajectoryUriCopied ?? t.copied);
   const feedback =
-    state === 'copied' ? t.copied : state === 'failed' ? t.copyFailed : t.copy;
+    state === 'copied' ? copied : state === 'failed' ? t.copyFailed : label;
+  const Icon = state === 'copied' ? CheckIcon : CopyIcon;
   const button = (
     <button
       type="button"
@@ -52,23 +29,36 @@ export function ExperienceCopyAction({
           ? 'ov-experience-dashboard__copy--labelled'
           : 'ov-experience-dashboard__icon-button',
       ].join(' ')}
-      aria-label={feedback}
+      aria-label={label}
       disabled={disabled || !value}
-      onClick={() => void copy()}
+      onClick={() =>
+        void copy(async () => {
+          if (!value) return false;
+          await navigator.clipboard.writeText(value);
+          return true;
+        })
+      }
     >
-      {state === 'copied' ? (
-        <CheckIcon width={12} height={12} />
-      ) : (
-        <CopyIcon width={12} height={12} />
-      )}
-      {labelled ? <span>{feedback}</span> : null}
+      <Icon width={14} height={14} aria-hidden="true" />
+      {labelled ? (
+        <span
+          className="ov-copy-button-label"
+          data-idle-label={t.copy}
+          data-success-label={t.copied}
+        >
+          <span role="status">{feedback}</span>
+        </span>
+      ) : null}
     </button>
   );
   return labelled ? (
     button
   ) : (
-    <Tooltip content={feedback} placement="top" disabled={state === 'copied'}>
+    <CopyFeedbackPopover
+      label={label}
+      feedback={state === 'idle' ? undefined : feedback}
+    >
       {button}
-    </Tooltip>
+    </CopyFeedbackPopover>
   );
 }

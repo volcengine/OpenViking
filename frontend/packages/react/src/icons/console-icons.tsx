@@ -1,6 +1,6 @@
 import Conversation from '../../../icons/svg/console/conversation.svg?react';
 import Terminal from '../../../icons/svg/console/terminal.svg?react';
-import History from '../../../icons/svg/viking-bot/history.svg?react';
+import History from '../../../icons/svg/file-preview/history.svg?react';
 import NewSession from '../../../icons/svg/viking-bot/new-session.svg?react';
 
 const icons = {

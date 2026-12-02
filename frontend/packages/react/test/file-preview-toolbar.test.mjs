@@ -32,6 +32,15 @@ test('standalone preview offers editing only on the active editable level', asyn
           kind: 'file',
           key: 'guide',
           source: { content: '', fileName: 'guide.md' },
+          actions: [
+            {
+              key: 'custom',
+              label: 'Custom command',
+              icon: '⋯',
+              pinned: true,
+              onClick: () => {},
+            },
+          ],
           levels: [
             {
               key: 'l0',
@@ -54,6 +63,7 @@ test('standalone preview offers editing only on the active editable level', asyn
   );
   try {
     assert.equal(button(view, 'Edit'), undefined);
+    assert.ok(button(view, 'Custom command'));
     await click(view, 'Body');
     await click(view, 'Edit');
     await waitForEditor(view.container);
@@ -63,6 +73,7 @@ test('standalone preview offers editing only on the active editable level', asyn
     );
     assert.ok(button(view, 'Cancel')?.closest('.ov-file-preview__header'));
     assert.ok(button(view, 'Save')?.closest('.ov-file-preview__header'));
+    assert.equal(button(view, 'Custom command'), undefined);
     await click(view, 'Cancel');
     assert.deepEqual(saved, []);
     await click(view, 'Edit');
@@ -75,13 +86,14 @@ test('standalone preview offers editing only on the active editable level', asyn
   }
 });
 
-test('FileBrowser saves edits without waiting for background work or creating a snapshot', async () => {
-  const uri = 'viking://resources/guide.md';
+test('FileBrowser saves edits without offering a manual snapshot', async () => {
+  const rootUri = 'viking://user/alice/memories';
+  const uri = `${rootUri}/guide.md`;
   let fullReads = 0;
   const requests = recordingFetch(({ path, body: request }) => {
     if (path.endsWith('/fs/ls')) return ok([{ uri, isDir: false }]);
     if (path.endsWith('/fs/stat')) return ok({ uri, isDir: false });
-    if (path.endsWith('/content/read')) return ok('');
+    if (path.endsWith('/content/read')) return ok('# Preview excerpt');
     if (path.endsWith('/content/write')) {
       assert.equal(request.uri, uri);
       assert.equal(request.mode, 'replace');
@@ -104,24 +116,55 @@ test('FileBrowser saves edits without waiting for background work or creating a 
     }
     return requests(input, init);
   };
+  let previewContext;
+  const previewSlots = {
+    actionItems: (context) => {
+      previewContext = context;
+      return context.defaultActions;
+    },
+  };
   const render = (readOnly) =>
     createElement(
       OpenVikingProvider,
       { fetch },
-      createElement(FileBrowser, { uri, readOnly }),
+      createElement(FileBrowser, { rootUri, uri, readOnly, previewSlots }),
     );
   const view = await mount(render(false));
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  const copied = [];
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async (value) => copied.push(value) },
+  });
+  const copyDraft = () =>
+    previewContext.defaultActions
+      .flat()
+      .find((action) => action.key === 'copyContent')
+      .onClick();
   try {
     const reads = requests.countOf('/api/v1/content/read');
     await click(view, 'Edit');
     await waitForEditor(view.container);
-    assert.equal(
-      view.container.querySelector('.cm-content')?.textContent,
-      '# Initial',
+    const toolbar = view.container.querySelector('.ov-file-preview__toolbar');
+    assert.deepEqual(
+      [...toolbar.querySelectorAll('button')].map(
+        (node) => node.getAttribute('aria-label') ?? node.textContent.trim(),
+      ),
+      ['Cancel', 'Save'],
     );
-    assert.equal(fullReads, 1);
-    await setEditor(view.container.querySelector('.cm-content'), '# Updated');
+    assert.ok(button(view, 'Copy path'));
+    assert.equal(previewContext.editing, true);
+    assert.equal(previewContext.draft, '# Initial');
+    await copyDraft();
+    const editor = view.container.querySelector('.cm-content');
+    await setEditor(editor, '');
+    await copyDraft();
+    await setEditor(editor, '# Updated');
+    assert.equal(previewContext.draft, '# Updated');
+    await copyDraft();
+    assert.deepEqual(copied, ['# Initial', '', '# Updated']);
     await click(view, 'Save');
+    assert.equal(previewContext.editing, false);
     assert.equal(requests.countOf('/api/v1/content/write'), 1);
     assert.equal(requests.countOf('/api/v1/snapshot/commit'), 0);
     assert.equal(requests.countOf('/api/v1/tasks/content-write'), 0);
@@ -131,6 +174,11 @@ test('FileBrowser saves edits without waiting for background work or creating a 
     await view.render(render(true));
     assert.equal(button(view, 'Edit'), undefined);
   } finally {
+    if (clipboard) {
+      Object.defineProperty(navigator, 'clipboard', clipboard);
+    } else {
+      delete navigator.clipboard;
+    }
     await view.unmount();
   }
 });

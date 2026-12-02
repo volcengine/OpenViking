@@ -8,15 +8,13 @@
 
 ## 何时需要 commit
 
-普通 `write`、`rm` 等操作直接改变当前工作区，启用快照不代表每次写入都会自动生成版本。没有成功覆盖该路径的 snapshot commit，就不能通过快照找回它此前的内容。建议在导入完成、批量修改前后或一个业务阶段结束时提交，并保存返回的 `commit_oid`。
-
 Snapshot 保存文件树的版本，不会回滚当前 ACL，也不保存向量索引的历史。`restore` 写回文件后按需异步重建索引；它会修改工作区，执行前先用 `dry_run` 检查计划。
 
 `client.snapshot.commit()` 与会话的 `session.commit()` 职责不同：前者保存文件版本，后者归档对话并处理记忆。部分记忆流程会在更新 experience 后调用 snapshot，这不等于所有写入都自动快照。
 
 ## 提交范围与并发
 
-USER / ADMIN 必须给 `commit` 和 `log` 传入 `paths`，给 `restore` 传入 `project_dir`，给 `show` 传入文件 `path`。只有本地 ROOT 可以省略这些范围参数。对自己有写权限的项目目录提交，可以避免把无关资源纳入同一次快照。
+USER / ADMIN 必须给 `commit` 和 `log` 传入 `paths`，给 `restore` 传入 `project_dir`，给 `show` 传入文件 `path`。只有本地 ROOT 可以省略这些范围参数。对自己有读权限的项目目录提交，可以避免把无关资源纳入同一次快照。
 
 | `commit(paths=...)` 输入 | 含义 |
 | --- | --- |
@@ -94,8 +92,15 @@ memory 仅协调同一个客户端内的操作。租约有效期间，共享同�
 | `git.author_name` | `viking-bot` | 调用方未传 `author_name` 时使用的默认提交者名字 |
 | `git.author_email` | `bot@viking.local` | 默认提交者邮箱 |
 | `git.local.base_dir` | `""` | Git 对象/引用的存放目录。**留空时默认使用 `{storage.workspace}/.ovgit`** |
-| `git.snapshot.log.provider` | `sqlite` | `snapshot/log?paths=...` 的路径历史索引 provider：`sqlite`、`mysql` 或 `none` |
+| `git.snapshot.gc.enabled` | `true` | 删除快照后在后台回收对象。使用 S3 时，存储桶须从未启用版本控制。只有 `GetBucketVersioning` 确认版本控制从未启用时才会物理回收。查询失败时可查看告警日志，恢复访问后重启实例以重新探测。 |
+| `git.snapshot.gc.grace_seconds` | `3600` | 物理回收的宽限期（秒），最小值为 600。 |
+| `git.snapshot.gc.scheduler` | `local` | 同一账号的两轮扫描间隔至少一小时，从前一轮结束计时。`local` 在实例内合并删除；多实例共享对象库时可选 `expiry`，各实例须使用一致的 GC 宽限期、同步的系统时钟，以及相同的 expiry 命名空间和共享缓存，并运行 publisher 和 queue worker。 |
+| `git.snapshot.log.provider` | `sqlite` | `snapshot/log?paths=...` 的路径历史索引 provider：`sqlite`、`mysql`、`postgres` 或 `none` |
 | `git.snapshot.log.sqlite.path` | `{storage.workspace}/_system/snapshot/log/snapshot_log.db` | 可选 SQLite 数据库绝对路径。留空时每个 workspace 使用自己的索引库 |
+
+多实例部署应在所有 expiry publisher 和 queue worker 升级后，再启用 `git.snapshot.gc.scheduler = "expiry"`。旧 publisher 会清理无法识别的任务类型。
+
+写入节点复用超过 300 秒的旧对象时会刷新其修改时间，使配置滚动更新期间采用最短宽限期的其他节点也能安全回收。已开启版本控制的 S3 存储桶在刷新旧对象时可能产生新版本，即使本节点已停用物理回收。
 
 > 通常把 `git.local.base_dir` 留空即可，让快照数据自动落在工作区下的 `.ovgit` 目录，便于和资源数据一起备份与迁移。
 
@@ -151,10 +156,14 @@ memory 仅协调同一个客户端内的操作。租约有效期间，共享同�
 | `git.s3.access_key` / `git.s3.secret_key` | 继承 `storage.agfs.s3` 对应字段，否则 `null` | 直接读取的凭据；留空则走 SDK 默认凭据链 |
 | `git.s3.use_path_style` | `true` | `true` 用 path-style 寻址（MinIO 等）；`false` 用 virtual-host 寻址（TOS 等） |
 | `git.s3.cas_mode` | `native` | 引用 CAS 模式。`native` 使用 S3 条件写（If-Match） |
-| `git.snapshot.log.provider` | `sqlite` | `snapshot/log?paths=...` 的路径历史索引 provider。多实例部署建议使用 `mysql` |
+| `git.snapshot.log.provider` | `sqlite` | `snapshot/log?paths=...` 的路径历史索引 provider。多实例部署可使用 `mysql` 或 `postgres` |
 | `git.snapshot.log.mysql.dsn_env` | `OPENVIKING_SNAPSHOT_LOG_DSN` | 保存 MySQL DSN 的环境变量名 |
 | `git.snapshot.log.mysql.max_connections` | `16` | MySQL 连接池最大连接数 |
 | `git.snapshot.log.mysql.connect_timeout_ms` | `3000` | MySQL 连接超时时间，单位毫秒 |
+| `git.snapshot.log.postgres.dsn_env` | `OPENVIKING_SNAPSHOT_LOG_POSTGRES_DSN` | 保存 PostgreSQL 连接 URL 的环境变量名，可包含 TLS 参数 |
+| `git.snapshot.log.postgres.max_connections` | `16` | PostgreSQL 连接池最大连接数 |
+| `git.snapshot.log.postgres.connect_timeout_ms` | `3000` | PostgreSQL 连接池获取连接的超时时间，单位毫秒 |
+| `git.snapshot.log.postgres.operation_timeout_ms` | `3000` | 初始化及每次完整索引操作的执行期限，包含获取连接、等锁和全部写入批次，单位毫秒 |
 
 ### 按路径查询的日志索引
 
@@ -167,14 +176,83 @@ provider 取值：
 | Provider | 适用场景 |
 | --- | --- |
 | `sqlite` | 单机部署。默认数据库位于 `{storage.workspace}/_system/snapshot/log/snapshot_log.db`；如需覆盖，设置绝对路径 `git.snapshot.log.sqlite.path` |
-| `mysql` | 多实例部署。DSN 从 `git.snapshot.log.mysql.dsn_env` 指定的环境变量读取 |
+| `mysql` | 多实例部署。先建表，DSN 从 `git.snapshot.log.mysql.dsn_env` 指定的环境变量读取 |
+| `postgres` | 多实例部署。先建表，再配置 `git.snapshot.log.postgres.dsn_env` |
 | `none` | 关闭索引，保留原有历史扫描逻辑 |
 
-MySQL 示例：
+首次部署 MySQL，或从只有 `snapshot_log` 表且该表已含 `service_name` 列的版本升级时，请先用迁移账号执行建表脚本，再启动新版服务实例。升级时，脚本会新增 `snapshot_commit` 和 `snapshot_log_generation` 两张表，并在已有的 `snapshot_log` 表上补建 `idx_snapshot_log_commit` 索引。
+
+```bash
+mysql -h HOST -u MIGRATION_USER -p openviking < openviking/service/sql/snapshot_log_mysql_init.sql
+```
+
+接着，用具备授权权限的账号为运行账号授予以下表级权限。请将示例中的数据库名以及运行账号的 MySQL 用户名和主机名替换为实际值。
+
+```sql
+GRANT SELECT, INSERT, UPDATE, DELETE ON openviking.snapshot_log TO 'runtime_user'@'app_host';
+GRANT SELECT, INSERT, UPDATE, DELETE ON openviking.snapshot_commit TO 'runtime_user'@'app_host';
+GRANT SELECT, INSERT, UPDATE ON openviking.snapshot_log_generation TO 'runtime_user'@'app_host';
+```
+
+将 `git.snapshot.log.mysql.dsn_env` 指定的环境变量设为运行账号的 DSN，然后启动服务或滚动升级。服务启动时会检查这三张表。任一表不可读，该实例就会停用索引，按路径查询历史时回退到 Git 扫描，最多检查 1,000 个候选提交。
 
 ```bash
 export OPENVIKING_SNAPSHOT_LOG_DSN='mysql://user:password@host:3306/openviking'
 ```
+
+索引数据按顶层 `service_name` 隔离，多个部署可以共用同一个数据库。
+
+PostgreSQL（14+）部署时，由管理员或 migration role 一次性建表：
+
+```bash
+psql "$OV_POSTGRES_ADMIN_DSN" -v ON_ERROR_STOP=1 \
+  -f openviking/service/sql/snapshot_log_postgres_init.sql
+export OPENVIKING_SNAPSHOT_LOG_POSTGRES_DSN='postgresql://user:password@host:5432/openviking?sslmode=verify-full&sslrootcert=/etc/ssl/pg-ca.pem'
+```
+
+```json
+{
+  "git": {
+    "snapshot": {
+      "log": {
+        "provider": "postgres",
+        "postgres": {
+          "dsn_env": "OPENVIKING_SNAPSHOT_LOG_POSTGRES_DSN",
+          "max_connections": 16,
+          "connect_timeout_ms": 3000,
+          "operation_timeout_ms": 3000
+        }
+      }
+    }
+  }
+}
+```
+
+运行时不会创建或迁移 PostgreSQL 表。运行账号需要 `snapshot_log` 和 `snapshot_commit` 的
+`SELECT`、`INSERT`、`UPDATE`、`DELETE` 权限，`snapshot_log` 的 identity sequence 的 `USAGE` 权限，
+以及 `snapshot_log_generation` 的 `SELECT`、`INSERT`、`UPDATE` 权限。升级时请重新执行建表脚本。
+记录、索引和追加锁都按顶层 `service_name` 隔离，多个部署可以共用数据库或 schema。
+同一部署的副本使用相同名称，不同部署使用不同名称。
+`service_name` 允许 1–64 个 ASCII 字母、数字、`.`、`_` 或 `-`；`account` 上限为 64 字节。
+每个部署使用独立数据库或 schema 也仍然可行。
+自定义 schema 可通过连接 URL 的 `options` 参数指定
+`-c search_path=your_schema`，参数值需要 URL 编码。
+
+PostgreSQL 索引操作有执行期限，连接同时设置 `statement_timeout` 和
+`lock_timeout`。初始化超时后，启动继续使用 Git 历史扫描；写索引超时后，
+提交或恢复继续，并触发后台尽力回填；索引不可用时查询回退到 Git。
+提交前超时的写事务会回滚。如果正常索引操作超过默认期限，可增大 `operation_timeout_ms`。
+
+无需安装 PostgreSQL 扩展或 Python 数据库 extra，驱动由 Rust binding 提供；
+独立 Rust 接入需启用 `ragfs/postgres` feature。
+
+同一服务、账号、分支的索引追加使用事务 advisory lock 串行化，包括空索引的首次写入。
+仅当最新索引提交等于预期父提交时，整批路径记录才会原子提交。
+路径索引使用完整路径查询和保证唯一性。
+PostgreSQL 索引的分支上限为 128 字节，路径上限为 2048 字节。
+切换 provider 不会复制旧索引，按路径查询会在需要时触发从 Git 历史后台回填。
+启动时数据库不可用或缺少表，会为该实例关闭索引并回退到历史扫描；
+恢复后需重启实例。回退扫描仍受 1000 个候选提交上限约束。
 
 修改服务端配置后，重启 OpenViking 服务。重新初始化 HTTP SDK 客户端不会重新加载服务端配置。
 

@@ -3,10 +3,10 @@ import { useExposure } from '../../shared/analytics/use-exposure.js';
 import { useLocale } from '../../shared/locale-context.js';
 import { forwardRef, useImperativeHandle, useMemo, useRef } from 'react';
 
+import { orderContextRoots } from '../../shared/context-tree-root-order.js';
 import { resolveFileTreeLabels } from './file-tree-labels.js';
 import { FileTreeBody } from './file-tree-body.js';
 import { handleRowKeyDown } from './file-tree-keyboard.js';
-import { orderContextRoots } from './file-tree-root-order.js';
 import type { FileTreeRowContext } from './file-tree-row-context.js';
 import { FileTreeToolbar } from './file-tree-toolbar.js';
 import type {
@@ -18,10 +18,10 @@ import { FILE_TREE_ROW_ATTRIBUTE } from './types.js';
 import { useFileTreeActions } from './use-file-tree-actions.js';
 
 export { FileTreeSpinner } from './file-tree-spinner.js';
+export { splitVikingUri } from '../../shared/viking-uri.js';
 export {
   resolveFileTreeInfoKey,
   showsInlineDescription,
-  splitVikingUri,
 } from './file-tree-info.js';
 export {
   DEFAULT_INFO_LABELS,
@@ -90,6 +90,7 @@ const FileTreeView: FileTreeComponent = forwardRef<
     renderRowTrailing,
     renderRowTooltip,
     renderRowIcon,
+    expandOnUnselectableClick,
     onSelect,
     onToggleExpand,
     onLoadMore,
@@ -127,7 +128,9 @@ const FileTreeView: FileTreeComponent = forwardRef<
       getRowElement: (id) => findRow(rootRef.current, id),
       scrollToRow: (id, options) => {
         const element = findRow(rootRef.current, id);
-        if (!element) return false;
+        if (!element) {
+          return false;
+        }
         element.scrollIntoView({ block: 'nearest', ...options });
         return true;
       },
@@ -142,6 +145,7 @@ const FileTreeView: FileTreeComponent = forwardRef<
     selectedIds,
     renderRowLeading,
     rowTrailingPosition,
+    expandOnUnselectableClick,
     getRowAttributes,
     renderRowTrailing,
     renderRowTooltip,

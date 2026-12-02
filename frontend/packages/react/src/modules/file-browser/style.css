@@ -16,6 +16,7 @@
 @import '../../components/file-preview/style.css';
 @import './file-browser.css';
 @import './file-browser-search.css';
+@import './file-browser-search-results.css';
 
 @import '../../components/wiki-dashboard/style.css';
 @import '../../components/experience-dashboard/style.css';
@@ -25,3 +26,8 @@
 @import './file-browser-delete-dialog.css';
 @import './preview-workflow.css';
 @import './preview-history.css';
+@import '../../components/context-picker/style.css';
+
+@import '../../shared/primitives/time-picker/time-picker.css';
+
+@import '../../shared/primitives/switch/switch.css';

@@ -5,11 +5,7 @@ import {
   FileTreeFileIcon,
   FileTreeFolderIcon,
 } from './file-tree-icons.js';
-import {
-  resolveFileTreeInfoKey,
-  showsInlineDescription,
-} from './file-tree-info.js';
-import { resolveInfoCopy } from './file-tree-info-labels.js';
+import { FileTreeEntryLabel } from './file-tree-entry-label.js';
 import { Popover } from '../../shared/primitives/popover/index.js';
 import { resolveFileTreeInfoCopy } from './file-tree-info-tooltip.js';
 import { FileTreeTooltipContent } from './file-tree-tooltip-surface.js';
@@ -41,6 +37,7 @@ export function FileTreeRowView({
     renderRowTrailing,
     renderRowTooltip,
     renderRowIcon,
+    expandOnUnselectableClick,
     onSelect,
     onToggleExpand,
     onOpenRetentionSettings,
@@ -59,18 +56,22 @@ export function FileTreeRowView({
     ...extraAttributes
   } = extra;
   const trailing = renderRowTrailing?.(row) ?? null;
-  // 宿主给了 description 就用它（含显式空串）；否则按 uri 取内置说明。
-  const infoKey = resolveFileTreeInfoKey(row.uri);
-  const description =
-    row.description ??
-    (infoKey && showsInlineDescription(infoKey)
-      ? resolveInfoCopy(infoKey, ctx.infoLabels).description
-      : undefined);
 
   const handleClick = (event: MouseEvent<HTMLDivElement>) => {
     // 点展开箭头时不再冒泡触发选中。The chevron handles its own click.
-    if ((event.target as HTMLElement).closest('[data-role="toggle"]')) return;
-    if (row.disabled || row.selectable === false) return;
+    if ((event.target as HTMLElement).closest('[data-role="toggle"]')) {
+      return;
+    }
+    if (row.disabled) {
+      return;
+    }
+    // 不可选行默认忽略点击；引用面板等开启开关的场景切换展开，给出反馈。
+    if (row.selectable === false) {
+      if (expandOnUnselectableClick && canExpand) {
+        onToggleExpand?.(row);
+      }
+      return;
+    }
     onSelect?.(row);
   };
 
@@ -139,15 +140,12 @@ export function FileTreeRowView({
         )}
       </span>
 
-      <span
-        className="ov-file-tree__label-group"
-        data-description={Boolean(description) || undefined}
-      >
-        <span className="ov-file-tree__label">{row.name}</span>
-        {description ? (
-          <span className="ov-file-tree__description">{description}</span>
-        ) : null}
-      </span>
+      <FileTreeEntryLabel
+        row={row}
+        infoLabels={ctx.infoLabels}
+        sharedLabel={text.shared}
+        systemLabel={text.system}
+      />
 
       {row.busy && !canExpand ? (
         <span className="ov-file-tree__spinner" />
@@ -204,21 +202,22 @@ export function FileTreeRowView({
   const hasContent = renderRowTooltip
     ? custom !== null && custom !== undefined && custom !== false
     : resolveFileTreeInfoCopy(row, ctx.infoLabels) !== null;
-  if (!hasContent) return rowNode;
-
-  const tooltipContent = (
-    <FileTreeTooltipContent
-      row={row}
-      infoLabels={ctx.infoLabels}
-      renderRowTooltip={renderRowTooltip}
-    />
-  );
+  if (!hasContent) {
+    return rowNode;
+  }
 
   // 悬停延迟、翻面与 portal 都由 Popover 负责：它渲染到 body，因此不会被树的
   // `overflow` 裁掉；方位固定在右侧，与设计稿一致。
   return (
     <Popover
-      content={tooltipContent}
+      className={renderRowTooltip ? undefined : 'ov-file-tree__info-popover'}
+      content={
+        <FileTreeTooltipContent
+          row={row}
+          infoLabels={ctx.infoLabels}
+          renderRowTooltip={renderRowTooltip}
+        />
+      }
       placement="right"
       anchorRef={anchorRef}
       trigger="hover"

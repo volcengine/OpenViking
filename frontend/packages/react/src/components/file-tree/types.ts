@@ -79,17 +79,7 @@ export interface FileTreeEntryRow extends FileTreeRowBase {
    * 节点类型：目录或文件。
    * Node type: directory or file.
    */
-  type:
-    /**
-     * 目录。
-     * Directory.
-     */
-    | 'directory'
-    /**
-     * 文件。
-     * File.
-     */
-    | 'file';
+  type: 'directory' | 'file';
   /**
    * 是否还有可加载的子节点。目录行未提供该字段时按「可以展开」处理，
    * 因此宿主在展开前无法得知子节点时无需传值；明确没有子节点时传 `false`。
@@ -111,6 +101,8 @@ export interface FileTreeEntryRow extends FileTreeRowBase {
   disabled?: boolean;
   /** 允许展开但不选中，例如仅能遍历的目录。Allows expansion without selection. */
   selectable?: boolean;
+  /** 搜索结果里被查询直接命中的行，祖先行不带；默认选中等优先级据此排序。 */
+  matched?: boolean;
   /** 权限元数据，不展示标记或执行鉴权。Permission metadata; no badge or authorization. */
   access?: 'read-only' | 'denied' | 'container';
   /**
@@ -372,8 +364,8 @@ export type FileTreeInfoKey =
  */
 export interface FileTreeInfoLabels {
   /**
-   * 说明，显示在浮层的「说明」一行，部分键也显示在行内。
-   * Description, shown in the tooltip and, for some keys, inline.
+   * 说明，显示在浮层标题下方，部分键也显示在文件树行内。
+   * Description shown below the tooltip title and, for some keys, inline.
    */
   description?: Partial<Record<FileTreeInfoKey, string>>;
   /**
@@ -387,8 +379,8 @@ export interface FileTreeInfoLabels {
    */
   field?: {
     /**
-     * 「说明」字段名。
-     * Label of the description row.
+     * 可选的说明标签，显示在浮层说明正文前。
+     * Optional label shown before the tooltip description.
      */
     description?: string;
     /**
@@ -418,6 +410,12 @@ export interface FileTreeLabels {
    * Empty tree message.
    */
   empty?: string;
+  /** 展开空目录后的提示。Message inside an expanded empty directory. */
+  emptyDirectory?: string;
+  /** 共享资源及 Agent 根目录的标签。Label on the shared resources and agent roots. */
+  shared?: string;
+  /** 系统根目录的标签。Label on the system root. */
+  system?: string;
   /**
    * 加载失败提示。
    * Load failure message.
@@ -533,10 +531,9 @@ export interface FileTreeOperations {
  * import and permission flows belong to the page layer and are injected
  * through the `toolbar` slot.
  */
-export interface FileTreeProps extends Omit<
-  HTMLAttributes<HTMLDivElement>,
-  'children' | 'onSelect'
-> {
+type RootProps = Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'onSelect'>;
+
+export interface FileTreeProps extends RootProps {
   /**
    * 按渲染顺序排列的可见行。
    * Visible rows in render order.
@@ -601,6 +598,14 @@ export interface FileTreeProps extends Omit<
    * Rendered instead of rows when the tree has no entries.
    */
   emptyFallback?: ReactNode;
+  /**
+   * 不可选目录行的整行点击切换展开。默认关闭，点击保持忽略；
+   * 引用选择器等需要点击反馈的场景开启。
+   * Toggles expansion when an unselectable directory row is clicked. Off by
+   * default so such clicks stay inert; the reference picker turns it on for
+   * click feedback.
+   */
+  expandOnUnselectableClick?: boolean;
   /**
    * 为行元素追加属性。返回的 `className` 会与组件自身的类名合并，
    * 其余属性覆盖到行元素上，用于一次性高亮、埋点或自定义 `data-*`。

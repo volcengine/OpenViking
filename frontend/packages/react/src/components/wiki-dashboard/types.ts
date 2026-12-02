@@ -13,6 +13,8 @@ export interface WikiConflict {
   fixPlan: string;
   resolutionBasis: string;
   resolutionSource?: 'manual' | 'automatic';
+  conflictType?: 'fact' | 'opinion' | 'human_conclusion';
+  resolvedBy?: string;
   location:
     | { status: 'unique'; start: number; end: number; line: number }
     | { status: 'missing' | 'ambiguous' };
@@ -25,7 +27,8 @@ export interface WikiDirectoryData {
 }
 export interface WikiFileData {
   conflicts: readonly WikiConflict[];
-  /** Document path to display; omitted paths hide the path column. */
+  currentVersion?: number | string;
+  /** Identifies the document and enables its open-file action when no editor is configured. */
   path?: string;
 }
 export type WikiDashboardData = WikiDirectoryData | WikiFileData;
@@ -37,17 +40,24 @@ export interface WikiDashboardAction {
   onClick?: () => void;
 }
 export interface WikiDashboardLabels {
+  /** 看板区域的无障碍名称，留空时使用默认名称。Accessible region name, with a localized fallback for blank values. */
   title: string;
   pendingLabel: string;
   conflicts: string;
   conflictFiles: string;
   pending: string;
   all: string;
+  conflictStatusFilter?: string;
+  currentVersion?: string;
   severity: string;
   high: string;
   medium: string;
   low: string;
   fixed: string;
+  fact?: string;
+  opinion?: string;
+  human_conclusion?: string;
+  resolvedBy?: string;
   reason: string;
   file: string;
   empty: string;
@@ -55,6 +65,7 @@ export interface WikiDashboardLabels {
   failed: string;
   retry: string;
   open: string;
+  editConflict?: (title: string) => string;
   solution: string;
   occurred: string;
   fixedAt: string;
@@ -81,6 +92,7 @@ export type WikiDashboardProps = WikiDashboardCommonProps &
         data?: WikiDirectoryData;
         onOpenUri?: (uri: string) => void;
         onOpenDashboard?: (uri: string) => void;
+        onEditConflict?: never;
         /** Omitted or empty actions hide the row's action area. */
         defineActions?: (uri: string) => readonly WikiDashboardAction[];
       }
@@ -89,6 +101,8 @@ export type WikiDashboardProps = WikiDashboardCommonProps &
         data?: WikiFileData;
         onOpenUri?: () => void;
         onOpenDashboard?: never;
+        /** Edits pending conflicts. Pass null to disable editing, or omit for file navigation. */
+        onEditConflict?: ((conflict: WikiConflict) => void) | null;
         /** Hosts choose actions, including how they vary by conflict state. */
         defineActions?: (
           conflict: WikiConflict,

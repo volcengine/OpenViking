@@ -17,6 +17,7 @@ import { Button } from '../../shared/primitives/button/button.js';
 export interface FileBrowserFailureProps {
   message: string;
   detail?: string;
+  tone?: 'error' | 'neutral';
   retryLabel: string;
   onRetry: () => void;
 }
@@ -24,11 +25,16 @@ export interface FileBrowserFailureProps {
 export function FileBrowserFailure({
   message,
   detail,
+  tone = 'error',
   retryLabel,
   onRetry,
 }: FileBrowserFailureProps) {
   return (
-    <div className="ov-file-browser__failure" role="alert">
+    <div
+      className="ov-file-browser__failure"
+      data-tone={tone}
+      role={tone === 'neutral' ? 'status' : 'alert'}
+    >
       <p className="ov-file-browser__failure-title">{message}</p>
       {detail ? (
         <p className="ov-file-browser__failure-detail">{detail}</p>

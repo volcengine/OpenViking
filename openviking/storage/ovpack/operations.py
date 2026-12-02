@@ -7,7 +7,7 @@ import json
 import os
 import zipfile
 from dataclasses import replace
-from typing import Any, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 from openviking.core.namespace import (
     content_owner_context_for_uri,
@@ -15,9 +15,10 @@ from openviking.core.namespace import (
     is_session_uri,
     relative_uri_path,
 )
+from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.identity import RequestContext
-from openviking.storage.index_consistency import check_index_consistency
+from openviking.storage.index_consistency import check_index_consistency, is_index_source_uri
 from openviking.storage.ovpack.format import (
     OVPACK_BACKUP_NAME,
     OVPACK_BACKUP_TYPE,
@@ -46,7 +47,7 @@ from openviking.storage.ovpack.manifest import (
     validate_manifest_root_matches_zip,
 )
 from openviking.storage.ovpack.policy import (
-    PUBLIC_SCOPES,
+    OVPACK_SCOPES,
     backup_scopes_from_manifest,
     is_backup_package,
     is_excluded_rel_path,
@@ -126,7 +127,9 @@ async def _ensure_parent_exists(viking_fs, parent: str, ctx: RequestContext) -> 
 
 async def _remove_existing_root(viking_fs, root_uri: str, ctx: RequestContext) -> None:
     if not hasattr(viking_fs, "rm"):
-        logger.warning(f"[ovpack] Cannot remove existing resource without rm(): {root_uri}")
+        logger.info(
+            "Cannot remove existing resource without rm(): %s", safe_uri_for_log(str(root_uri))
+        )
         return
     try:
         await viking_fs.rm(root_uri, recursive=True, ctx=ctx)
@@ -174,7 +177,7 @@ async def _filter_existing_optional_sidecars(
         if exists:
             filtered.append(entry)
         else:
-            logger.info(f"[ovpack] Skipping missing abstract overview: {uri}")
+            logger.info("Skipping missing abstract overview: %s", safe_uri_for_log(str(uri)))
     return filtered
 
 
@@ -186,8 +189,7 @@ async def _enqueue_direct_vectorization(
     manifest_path_root_uri: Optional[str] = None,
     entries: Optional[list[dict[str, Any]]] = None,
 ) -> None:
-    if is_session_uri(uri):
-        logger.info(f"[ovpack] Skipped vectorization for session namespace: {uri}")
+    if not is_index_source_uri(uri, is_directory=True):
         return
 
     index_records = index_records or []
@@ -198,18 +200,15 @@ async def _enqueue_direct_vectorization(
     file_entries: list[tuple[str, str, str, str]] = []
     for entry in entries:
         entry_uri = entry.get("uri")
-        if not entry_uri:
-            continue
-        if is_session_uri(entry_uri):
+        is_directory = bool(entry.get("isDir"))
+        if not entry_uri or not is_index_source_uri(entry_uri, is_directory=is_directory):
             continue
         rel_path = entry.get("rel_path") or relative_uri_path(uri, entry_uri)
         manifest_rel_path = relative_uri_path(manifest_path_root_uri, entry_uri)
-        if entry.get("isDir"):
+        if is_directory:
             dir_uris.add(entry_uri)
             continue
         name = entry.get("name", "") or leaf_name(rel_path)
-        if name.startswith("."):
-            continue
         parent = VikingURI(entry_uri).parent
         if parent:
             file_entries.append((entry_uri, parent.uri, name, manifest_rel_path))
@@ -269,6 +268,7 @@ async def import_ovpack(
     vector_mode: Optional[str] = None,
     vector_store=None,
     vector_config_resolver=None,
+    on_write: Callable[[str, bool], Awaitable[None]] | None = None,
 ) -> str:
     """
     Import .ovpack file to the specified parent path.
@@ -316,7 +316,7 @@ async def import_ovpack(
         existing_roots = [root_uri] if target_exists else []
         if existing_roots:
             if conflict_action == "skip":
-                logger.info(f"[ovpack] Skipped existing resource at {root_uri}")
+                logger.debug("Skipped existing resource at %s", safe_uri_for_log(str(root_uri)))
                 return root_uri
             if conflict_action == "fail":
                 resource = existing_roots[0]
@@ -337,11 +337,15 @@ async def import_ovpack(
                 ctx=ctx,
             )
 
+        if on_write is not None:
+            await on_write(root_uri, False)
         if parent != "viking://" and not target_exists:
             await _ensure_parent_exists(viking_fs, parent, ctx)
 
         for existing_root in existing_roots:
-            logger.info(f"[ovpack] Overwriting existing resource at {existing_root}")
+            logger.debug(
+                "Overwriting existing resource at %s", safe_path_for_log(str(existing_root))
+            )
             await _remove_existing_root(viking_fs, existing_root, import_ctx)
 
         for _, safe_zip_path, kind, rel_path in members:
@@ -355,7 +359,13 @@ async def import_ovpack(
             data = zf.read(safe_zip_path)
             await viking_fs.write_file_bytes(target_file_uri, data, ctx=import_ctx)
 
-    logger.info(f"[ovpack] Successfully imported {file_path} to {root_uri}")
+    if on_write is not None:
+        await on_write(root_uri, True)
+    logger.debug(
+        "Successfully imported %s to %s",
+        safe_path_for_log(str(file_path)),
+        safe_uri_for_log(str(root_uri)),
+    )
 
     if not is_session_uri(root_uri):
         if vector_action == "restore":
@@ -367,7 +377,7 @@ async def import_ovpack(
                 manifest_entries_by_path(manifest),
                 import_ctx,
             )
-            logger.info(f"[ovpack] Restored vector snapshot for: {root_uri}")
+            logger.debug("Restored vector snapshot for: %s", safe_uri_for_log(str(root_uri)))
         else:
             await _enqueue_direct_vectorization(
                 viking_fs,
@@ -375,16 +385,18 @@ async def import_ovpack(
                 ctx=import_ctx,
                 index_records=index_records,
             )
-            logger.info(f"[ovpack] Enqueued direct vectorization for: {root_uri}")
+            logger.debug("Enqueued direct vectorization for: %s", safe_uri_for_log(str(root_uri)))
     else:
-        logger.info(f"[ovpack] Skipped vectorization for session namespace: {root_uri}")
+        logger.debug(
+            "Skipped vectorization for session namespace: %s", safe_uri_for_log(str(root_uri))
+        )
 
     return root_uri
 
 
 async def _backup_entries(viking_fs, ctx: RequestContext) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
-    for scope in PUBLIC_SCOPES:
+    for scope in OVPACK_SCOPES:
         scope_uri = f"viking://{scope}"
         entries.append(
             {
@@ -455,7 +467,11 @@ async def _write_ovpack_archive(
                 try:
                     data = await viking_fs.read_file_bytes(full_uri, ctx=ctx)
                 except Exception as exc:
-                    logger.warning(f"Failed to export file {full_uri}: {exc}")
+                    logger.debug(
+                        "Failed to export file %s: %s",
+                        safe_uri_for_log(str(full_uri)),
+                        type(exc).__name__,
+                    )
                     raise
 
                 manifest_entry = manifest_file_entries.get(rel_path)
@@ -577,7 +593,7 @@ async def export_ovpack(
         vector_config_resolver,
     )
 
-    logger.info(f"[ovpack] Exported {uri} to {to}")
+    logger.debug("Exported %s to %s", safe_uri_for_log(str(uri)), type(to).__name__)
     return to
 
 
@@ -589,7 +605,7 @@ async def backup_ovpack(
     vector_config_resolver=None,
     include_vectors: bool = False,
 ) -> str:
-    """Export all public OpenViking scopes as a restore-only backup package."""
+    """Export account content as a restore-only backup package."""
     base_name = OVPACK_BACKUP_NAME
     if os.path.isdir(to):
         to = os.path.join(to, f"{base_name}.ovpack")
@@ -620,7 +636,7 @@ async def backup_ovpack(
         entries,
         ctx,
         package_type=OVPACK_BACKUP_TYPE,
-        scopes=list(PUBLIC_SCOPES),
+        scopes=list(OVPACK_SCOPES),
         include_vectors=include_vectors,
     )
     await _write_ovpack_archive(
@@ -637,7 +653,7 @@ async def backup_ovpack(
         vector_config_resolver,
     )
 
-    logger.info(f"[ovpack] Backed up OpenViking public scopes to {to}")
+    logger.debug("Backed up OpenViking account content to %s", type(to).__name__)
     return to
 
 
@@ -649,8 +665,9 @@ async def restore_ovpack(
     vector_mode: Optional[str] = None,
     vector_store=None,
     vector_config_resolver=None,
+    on_write: Callable[[str, bool], Awaitable[None]] | None = None,
 ) -> str:
-    """Restore a backup package to its original public scope roots."""
+    """Restore a backup package to the current account."""
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"File not found: {file_path}")
 
@@ -691,7 +708,7 @@ async def restore_ovpack(
                 existing_roots.append(scope_uri)
         if existing_roots:
             if conflict_action == "skip":
-                logger.info("[ovpack] Skipped backup restore because target scopes exist")
+                logger.debug("Skipped backup restore because target scopes exist")
                 return root_uri
             if conflict_action == "fail":
                 resource = existing_roots[0]
@@ -716,6 +733,8 @@ async def restore_ovpack(
         ]
         content_members.sort(key=lambda member: (member[2] != "directory", member[3].count("/")))
 
+        if on_write is not None:
+            await on_write(root_uri, False)
         for _, safe_zip_path, kind, rel_path in content_members:
             manifest_entry = manifest_entries[rel_path]
             target_uri = manifest_entry_target_uri(root_uri, rel_path, manifest_entry)
@@ -745,7 +764,9 @@ async def restore_ovpack(
                 }
             )
 
-    logger.info(f"[ovpack] Successfully restored backup {file_path}")
+    if on_write is not None:
+        await on_write(root_uri, True)
+    logger.debug("Successfully restored backup %s", safe_path_for_log(str(file_path)))
 
     if vector_action == "restore":
         await restore_vector_snapshot(
@@ -756,19 +777,17 @@ async def restore_ovpack(
             manifest_entries,
             ctx,
         )
-        logger.info("[ovpack] Restored vector snapshot for backup")
+        logger.debug("Restored vector snapshot for backup")
         return root_uri
 
     vectorization_groups: dict[str, list[dict[str, Any]]] = {}
     for entry in restored_entries:
         target_uri = entry["uri"]
         parts = target_uri.removeprefix("viking://").split("/")
-        if parts[0] == "resources":
-            group_uri = "viking://resources"
-        elif parts[0] == "user" and len(parts) >= 2:
+        if parts[0] == "user":
             group_uri = f"viking://user/{parts[1]}"
         else:
-            continue
+            group_uri = f"viking://{parts[0]}"
         vectorization_groups.setdefault(group_uri, []).append(entry)
 
     for group_uri, entries in vectorization_groups.items():
@@ -781,6 +800,6 @@ async def restore_ovpack(
             manifest_path_root_uri=root_uri,
             entries=entries,
         )
-        logger.info(f"[ovpack] Enqueued direct vectorization for: {group_uri}")
+        logger.debug("Enqueued direct vectorization for: %s", safe_uri_for_log(str(group_uri)))
 
     return root_uri

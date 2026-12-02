@@ -76,6 +76,8 @@
   min-height: 0;
   height: 100%;
   max-width: 100%;
+  /* Share the opaque surface with sticky trailing cells during horizontal scroll. */
+  background-color: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
   color: var(--ov-ui-file-tree-text);
   font-family: inherit;
   font-size: 13px;
@@ -196,6 +198,10 @@ html.dark .ov-file-tree__body {
 
 .ov-file-tree__row {
   transition: background-color 120ms;
+}
+
+.ov-file-tree__empty-directory {
+  font-size: 12px;
 }
 
 /* Keep the anchor out of row layout so it cannot share metadata's auto margins. */
@@ -348,6 +354,17 @@ html.dark .ov-file-tree__body {
   white-space: nowrap;
 }
 
+.ov-file-tree__shared {
+  flex: none;
+  padding-inline: 4px;
+  border: 1px solid var(--ov-ui-color-border-3, var(--ov-ui-border-3-default));
+  border-radius: 4px;
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
 .ov-file-tree__description {
   flex: none;
   max-width: 200px;
@@ -355,7 +372,7 @@ html.dark .ov-file-tree__body {
   color: var(--ov-ui-file-tree-text-muted);
   /* 设计稿里说明比名称小两号，靠字号而不是颜色区分主次。 */
   /* The design drops the description two steps below the name, using size rather than colour. */
-  font-size: 10px;
+  font-size: var(--ov-ui-file-tree-description-font-size, 10px);
   line-height: 20px;
   letter-spacing: 0.03px;
   text-overflow: ellipsis;
@@ -434,44 +451,79 @@ html.dark .ov-file-tree__body {
  * comes from the shared Popover — white card, right placement, portal into the
  * body — so this only lays out the inside, with colours from the baseline.
  */
+.ov-popover.ov-file-tree__info-popover {
+  width: max-content;
+  max-width: min(480px, calc(100vw - 16px));
+  padding: 16px;
+  border-radius: 12px;
+}
+
 .ov-file-tree__info {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 16px;
+}
+
+.ov-file-tree__info-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .ov-file-tree__info-title {
   color: var(--ov-ui-file-tree-text);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 22px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 26px;
   word-break: break-all;
 }
 
-.ov-file-tree__info-row {
-  display: flex;
-  min-width: 0;
-  gap: 8px;
+.ov-file-tree__info-description {
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
 }
 
-/* 字段名弱化、取值用正文色：与设计稿一致，靠颜色而不是透明度分层。 */
-/* The field name recedes and the value uses body colour, matching the design: the
-   split is by colour rather than opacity. */
+.ov-file-tree__info-details {
+  display: grid;
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
+  align-items: start;
+  min-width: 0;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+}
+
 .ov-file-tree__info-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+  overflow-wrap: anywhere;
+}
+
+.ov-file-tree__info-label > svg {
   flex: none;
-  color: var(--ov-ui-file-tree-text-muted);
+  color: var(--color-fill-2, var(--ov-ui-text-3-default));
+}
+
+.ov-file-tree__info-value,
+.ov-file-tree__info-path {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .ov-file-tree__info-value {
-  min-width: 0;
   color: var(--ov-ui-file-tree-text);
-  word-break: break-word;
 }
 
 .ov-file-tree__info-path {
-  min-width: 0;
   color: var(--ov-ui-file-tree-text-muted);
-  word-break: break-all;
 }
 
 .ov-file-tree__state-row {
