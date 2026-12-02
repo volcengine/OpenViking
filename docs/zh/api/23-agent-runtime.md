@@ -181,11 +181,11 @@ Python 示例使用 `SyncHTTPClient`；使用 `AsyncHTTPClient` 时添加 `await
 
 列表接受 `limit`（1–100，默认 20）及可选 `cursor`。原样传递 `next_cursor`；null 表示结束。产出项包含 `uri`、`snapshot_id`、`latest_snapshot_id`、`change_type`。`snapshot_id` 是本次运行的产出快照；`latest_snapshot_id` 为查询时该文件的最新变更版本，无历史时为 null。最近变更可能是后续删除，此时读取该版本正文返回 `404`。
 
-配置更新必填 `compile_name`、`from`、`skill` 和顶层 `auto_update`。可选的 `instruction` 和 `args` 替换已保存的值。省略 `to` 或传 null 时沿用已保存的目标目录。传入不同的目录会返回 `400 INVALID_ARGUMENT`，配置保持不变。
+配置更新必填 `compile_name`、`from`、`skill` 和顶层 `auto_update`。可选的 `instruction` 和 `args` 替换已保存的值。省略 `to` 或传 null 时沿用已保存的目标目录；传入不同的目录会把配置切换到该目录。旧目录保留已生成的产物和 `compile_target=true` 标签，新目录不能是旧目录的祖先或后代。
 
 省略顶层 `update_schedule` 或传 null 时保留已有计划。开启自动更新需要本次提供或已保存的计划；关闭自动更新会保留计划并清除下次触发时间。更新时不要在 `args` 中传调度参数。
 
-更新配置不会启动 Compile、重置调用时间或丢弃上次成功的增量基线。指令、Skill、Skill 版本或 `model_name` 变化时，下一次运行需要全量编译。增量运行中新加入的来源目录会完整处理。
+更新配置不会启动 Compile 或重置调用时间。除 `to` 外的输入变化会保留上次成功的增量基线；修改 `to` 会清空基线，下一次运行需要全量编译。指令、Skill、Skill 版本或 `model_name` 变化时，下一次运行需要全量编译。增量运行中新加入的来源目录会完整处理。
 
 配置列表返回 `updated_by`，初始值为配置归属用户的 ID。更新时可在请求体顶层传入字符串 `updated_by`，最多 255 个 Unicode 字符；省略时记录当前认证用户的 ID。
 

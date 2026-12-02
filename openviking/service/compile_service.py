@@ -218,12 +218,15 @@ class CompileRequest(BaseModel):
 
 
 class CompileConfigUpdate(CompileCreateRequest):
-    """Replace a named configuration while keeping its output directory and execution timestamps."""
+    """Replace a named configuration while keeping its execution timestamps."""
 
     to: str | None = Field(
         default=None,
         min_length=1,
-        description="Output directory; omission or null preserves the saved directory.",
+        description=(
+            "Output directory; omission or null preserves the saved directory. "
+            "A different directory switches the configuration and resets its incremental baseline."
+        ),
     )
     auto_update: bool
     update_schedule: UpdateSchedule | None = None
@@ -1026,7 +1029,7 @@ class CompileService:
         )
 
     async def update_config(self, body: CompileConfigUpdate, ctx: RequestContext) -> dict[str, Any]:
-        """Replace mutable settings under the state lock; target changes raise InvalidArgumentError."""
+        """Replace mutable settings under the state lock; a new target resets the baseline."""
         from copy import deepcopy
 
         configuration = await self._configuration(
@@ -1038,8 +1041,6 @@ class CompileService:
         if body.to is None:
             body = body.model_copy(update={"to": configuration["to"]})
         target = self._normalize_request_uris(body, ctx).to
-        if target != configuration["to"]:
-            raise InvalidArgumentError("to must match the saved compile configuration's directory")
         owner_user_id = configuration["execution_context"]["owner_user_id"]
         args = dict(body.args or {})
         if {"auto_update", "update_schedule"}.intersection(args):
@@ -1109,7 +1110,8 @@ class CompileService:
             ):
                 for field in ("last_triggered_slot", "next_triggered_slot"):
                     replacement[field] = record[field]
-            replacement["progress"] = record["progress"]
+            # A new output directory invalidates the old target's incremental baseline.
+            replacement["progress"] = {} if target != record["to"] else record["progress"]
             if self._scheduler is not None:
                 await self._scheduler.reschedule(
                     ctx.account_id,

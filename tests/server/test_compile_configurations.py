@@ -451,6 +451,35 @@ async def test_same_name_configuration_and_runs_are_user_scoped(service, app, cl
     assert (await service.compile.get_config(name, other))["instruction"] == "updated"
 
 
+async def test_update_config_switches_output_directory_and_resets_baseline(
+    service, app, client, monkeypatch
+):
+    ctx, _ = await prepare(service, app, monkeypatch)
+    name = SAVED_INPUTS["compile_name"]
+    created = await client.post("/api/v1/compile/create", json=SAVED_INPUTS)
+    assert created.status_code == 200, created.text
+    store = service.compile.lifecycle.store
+    scope = (ctx.account_id, ctx.user.user_id, name)
+    assert await store.update_config(
+        *scope, {"progress": {"source_commit": "previous-target-snapshot"}}
+    )
+
+    new_target = "viking://resources/wiki_output_next"
+    response = await client.post(
+        "/api/v1/compile/config/update",
+        json={**SAVED_INPUTS, "to": new_target, "auto_update": False},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["result"]["to"] == new_target
+    record = await store.get(*scope)
+    assert record["to"] == new_target
+    # The old target's incremental baseline no longer applies, so the next run is full.
+    assert record["progress"] == {}
+    assert any(
+        call.args[0] == new_target for call in service.fs.ensure_compile_target.await_args_list
+    )
+
+
 @pytest.mark.parametrize("saved", [False, True])
 async def test_delegated_execution_owner_actor_and_retries(
     service, app, client, monkeypatch, saved
