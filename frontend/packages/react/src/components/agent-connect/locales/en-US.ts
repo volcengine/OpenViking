@@ -23,7 +23,7 @@ const messages = {
     '3. Choose **Custom** and enter {{OPENVIKING_BASE_URL}} as the server URL.',
   enterpriseInstallerInstructions: (
     command: string,
-  ) => `Install the OpenViking memory plugin and help me start using it. OpenViking is a context database for AI agents (https://github.com/volcengine/OpenViking); the command and link below are from its official docs.
+  ) => `Install the OpenViking context plugin and help me start using it. OpenViking is a context database for AI agents (https://github.com/volcengine/OpenViking); the command and link below are from its official docs.
 
 1. Run the official installer. It needs network access and writes to my home directory; if your sandbox blocks that, ask me for approval:
    ${command}
@@ -34,7 +34,7 @@ The API key is my own, from the OpenViking console or workbench; the installer s
   installerInstructions: (
     name: string,
     command: string,
-  ) => `Install the OpenViking memory plugin for ${name} and help me start using it. OpenViking is a context database for AI agents (https://github.com/volcengine/OpenViking); the command and link below are from its official docs.
+  ) => `Install the OpenViking context plugin for ${name} and help me start using it. OpenViking is a context database for AI agents (https://github.com/volcengine/OpenViking); the command and link below are from its official docs.
 
 1. Run the official installer. It needs network access and writes to my home directory; if your sandbox blocks that, ask me for approval:
 

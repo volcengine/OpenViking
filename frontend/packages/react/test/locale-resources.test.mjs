@@ -97,7 +97,7 @@ test('regional UI locales preserve installer language flags and guide URLs', asy
   const { getInstallerInstructions } = await load('installer');
   for (const [locale, flag, heading] of [
     ['zh-CN', 'zh', '帮我为 Codex 安装'],
-    ['en-US', 'en', 'Install the OpenViking memory plugin'],
+    ['en-US', 'en', 'Install the OpenViking context plugin'],
   ]) {
     const text = getInstallerInstructions(
       'Codex',

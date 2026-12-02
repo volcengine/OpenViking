@@ -1,6 +1,6 @@
 # DeepSeek Harness
 
-Give [DeepSeek Harness](https://www.npmjs.com/package/@deepseek-ai/dsh) (`dsh`), and the DeepSeek Harness Desktop app, cross-project and cross-session long-term memory. The bundle runs inside DSH as a Cordis plugin: it recalls relevant memories for each prompt, captures each turn into an OpenViking session, and gives the model the OpenViking MCP tools and the bundled skills.
+Give [DeepSeek Harness](https://www.npmjs.com/package/@deepseek-ai/dsh) (`dsh`), and the DeepSeek Harness Desktop app, cross-project and cross-session context from OpenViking. The bundle runs inside DSH as a Cordis plugin: it recalls relevant context (memories, resources and skills) for each prompt, captures each turn into an OpenViking session, and gives the model the OpenViking MCP tools and the bundled skills.
 
 Source: [examples/dsh-memory-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/dsh-memory-plugin)
 

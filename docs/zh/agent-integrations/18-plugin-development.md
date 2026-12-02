@@ -1,6 +1,6 @@
 # 开发与维护 Agent 插件
 
-本文规定如何新增和维护通过生命周期 hook 自动读写记忆、通过 MCP 提供工具的 OpenViking Agent 插件，涵盖宿主契约、共享 flow、配置与凭据、MCP、测试、生成和发布。宿主是指承载 Agent 的客户端或运行时，代码中也称 harness。
+本文规定如何新增和维护通过生命周期 hook 自动读写 OpenViking 上下文、通过 MCP 提供工具的 OpenViking Agent 插件，涵盖宿主契约、共享 flow、配置与凭据、MCP、测试、生成和发布。宿主是指承载 Agent 的客户端或运行时，代码中也称 harness。
 
 所有 hook 宿主运行同一套 flow。新宿主只描述自己的事件、payload、transcript 格式和输出信封，不决定发送什么、会话何时 commit、模型看到什么。MCP-only 或原生工具集成可采用相关规则，不必补齐不适用的 hook 能力。
 

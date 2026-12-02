@@ -91,11 +91,11 @@ curl -fsSL https://openviking.ai/install | bash
 
 | Harness | 专属集成 |
 |---------|----------|
-| Claude Code | [Claude Code 记忆插件](./02-claude-code.md) |
-| Codex | [Codex 记忆插件](./04-codex.md) |
+| Claude Code | [Claude Code 插件](./02-claude-code.md) |
+| Codex | [Codex 插件](./04-codex.md) |
 | OpenCode | [OpenCode 插件](./10-opencode.md) |
-| Cursor | [Cursor 记忆集成](./12-cursor.md) |
-| TRAE / TRAE CN | [TRAE 记忆集成](./13-trae.md) |
+| Cursor | [Cursor 集成](./12-cursor.md) |
+| TRAE / TRAE CN | [TRAE 集成](./13-trae.md) |
 | pi | [pi Coding Agent 扩展](./11-pi.md) — 使用官方 MCP 客户端，把服务端工具注册为原生工具 |
 | OpenClaw | [OpenClaw 插件](./03-openclaw.md) — 独立安装流程 |
 | ZCode | [社区集成](./08-community-plugins.md) |

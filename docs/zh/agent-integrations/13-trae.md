@@ -1,6 +1,6 @@
 # TRAE
 
-为 TRAE、TRAE CN 和 TraeCode CLI 2.0 添加跨项目、跨会话的长期记忆。OpenViking Hook 会加载相关上下文并捕获每轮对话；MCP 用于主动搜索、读取和管理记忆。
+为 TRAE、TRAE CN 和 TraeCode CLI 2.0 添加跨项目、跨会话的持久上下文。OpenViking Hook 会加载相关上下文（记忆、资源与技能）并捕获每轮对话；MCP 用于主动搜索、读取和管理记忆。
 
 源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)（TRAE 和 TRAE CN 专属文件在 [hosts/trae](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/trae)）
 

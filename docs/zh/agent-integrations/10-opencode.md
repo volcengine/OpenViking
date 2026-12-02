@@ -1,6 +1,6 @@
 # OpenCode
 
-为 [OpenCode](https://opencode.ai/) 提供跨项目、跨会话的长期记忆。插件运行在 OpenCode 进程内：每次提问时召回相关记忆，把每一轮对话捕获进 OpenViking session，并向模型提供 OpenViking MCP 工具。
+为 [OpenCode](https://opencode.ai/) 提供跨项目、跨会话的持久上下文。插件运行在 OpenCode 进程内：每次提问时召回相关上下文（记忆、资源与技能），把每一轮对话捕获进 OpenViking session，并向模型提供 OpenViking MCP 工具。
 
 源码：[examples/opencode-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/opencode-plugin)
 

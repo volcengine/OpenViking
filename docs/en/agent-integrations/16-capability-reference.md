@@ -585,7 +585,7 @@ Each note covers what is specific to one integration. Shared behavior is in the 
 
 ### Claude Code
 
-[Claude Code Memory Plugin](./02-claude-code.md). A marketplace plugin with hooks, an MCP proxy, a slash command, a status line, and 5 skills.
+[Claude Code Plugin](./02-claude-code.md). A marketplace plugin with hooks, an MCP proxy, a slash command, a status line, and 5 skills.
 
 - Besides the flow's events it registers `PostToolUse:Read` (the skill-experience hook, off by default) and `PreToolUse` on Read, Glob, Grep, Edit, Write, and Bash (the URI guard).
 - Each subagent is captured into its own session at `SubagentStop`.
@@ -595,7 +595,7 @@ Each note covers what is specific to one integration. Shared behavior is in the 
 
 ### Codex and TraeCode CLI 2.0
 
-[Codex Memory Plugin](./04-codex.md), [TRAE Memory Integration](./13-trae.md). A marketplace plugin with hooks, an MCP proxy, and the same 5 skills as Claude Code.
+[Codex Plugin](./04-codex.md), [TRAE Integration](./13-trae.md). A marketplace plugin with hooks, an MCP proxy, and the same 5 skills as Claude Code.
 
 - `SessionEnd` fires only on a clean exit and only on Codex 0.145 and later. Without it, the plugin does not commit the last stretch of a session; see [What happens at exit](#what-happens-at-exit).
 - There is no URI guard. Codex writes a `PreToolUse` notice into the history between a tool call and its output, and Responses servers that check the history as chat messages, such as Volcengine Ark, reject that order with HTTP 400.
@@ -604,7 +604,7 @@ Each note covers what is specific to one integration. Shared behavior is in the 
 
 ### Cursor
 
-[Cursor Memory Integration](./12-cursor.md). Hook and MCP configuration, an always-on rule, and 5 skills.
+[Cursor Integration](./12-cursor.md). Hook and MCP configuration, an always-on rule, and 5 skills.
 
 - The URI guard runs on `beforeReadFile` only, independent of the plugin switch. Shell commands are not checked, and an upgrade removes the `beforeShellExecution` entry older installs registered.
 - `postToolUse`, `postToolUseFailure`, and `afterMCPExecution` keep completed tool calls, uploaded with the conversation at the next capture. Successful Experience reads can link to trajectories produced by that commit; failed or unfinished calls and automatic injection do not count as successful reads.
@@ -614,7 +614,7 @@ Each note covers what is specific to one integration. Shared behavior is in the 
 
 ### TRAE and TRAE CN
 
-[TRAE Memory Integration](./13-trae.md). Hook and MCP configuration plus 5 skills. The MCP server is named `openviking`.
+[TRAE Integration](./13-trae.md). Hook and MCP configuration plus 5 skills. The MCP server is named `openviking`.
 
 - `PreToolUse` denies Read, Glob, and Grep on `viking://` paths and adds a notice to Bash and RunCommand commands that contain one.
 - There is no transcript file: turns are built from the hook payloads. The model passes the session to `session_history` itself.
@@ -623,7 +623,7 @@ Each note covers what is specific to one integration. Shared behavior is in the 
 
 ### ZCode
 
-[Community integrations: ZCode](./08-community-plugins.md#zcode-memory-integration). Hook and MCP configuration plus 5 skills.
+[Community integrations: ZCode](./08-community-plugins.md#zcode-context-integration). Hook and MCP configuration plus 5 skills.
 
 - The skills are installed into `~/.zcode/skills/<name>`. A skill the user edited, or an unmanaged directory of the same name, is preserved on upgrade and uninstall.
 - The rollout file `~/.zcode/cli/rollout/model-io-<sid>.jsonl` is the source of captured turns; without it, turns are built from the hook payloads.
@@ -633,7 +633,7 @@ Each note covers what is specific to one integration. Shared behavior is in the 
 
 ### Kimi Code
 
-[Community integrations: Kimi Code](./08-community-plugins.md#kimi-code-memory-integration). A managed Kimi Code plugin with hooks, an MCP proxy, and 5 skills. The installer builds one self-contained copy under `$KIMI_CODE_HOME/plugins/managed/openviking-memory`.
+[Community integrations: Kimi Code](./08-community-plugins.md#kimi-code-context-integration). A managed Kimi Code plugin with hooks, an MCP proxy, and 5 skills. The installer builds one self-contained copy under `$KIMI_CODE_HOME/plugins/managed/openviking-memory`.
 
 - Captured turns come from `wire.jsonl`.
 - Only the `UserPromptSubmit` answer reaches the model, so the session-start context goes with the first prompt. The answer is plain context text, not JSON.
@@ -658,7 +658,7 @@ Each note covers what is specific to one integration. Shared behavior is in the 
 
 ### Antigravity
 
-[Community integrations: Antigravity](./08-community-plugins.md#antigravity-memory-integration). A plugin with hooks, an MCP proxy, and 5 skills, installed by the unified installer. The Antigravity desktop app and the `agy` CLI load the same plugin from `~/.gemini/config/plugins/openviking-memory`.
+[Community integrations: Antigravity](./08-community-plugins.md#antigravity-context-integration). A plugin with hooks, an MCP proxy, and 5 skills, installed by the unified installer. The Antigravity desktop app and the `agy` CLI load the same plugin from `~/.gemini/config/plugins/openviking-memory`.
 
 - `PreInvocation` runs before every model call, including each call in a tool loop (`invocationNum` above 0) and each reactive wakeup for a background task, subagent message, or `Stop` continuation. Recall runs only when `invocationNum` is 0 and no `MODEL` step has run since the latest `USER_INPUT` step in `transcriptPath`, so a turn injects once.
 - Antigravity hooks use their own `hooks.json` format, with each top-level key naming a hook. Context goes back as a `systemMessage` step in `injectSteps`, which stays in the conversation.
@@ -682,7 +682,6 @@ Each note covers what is specific to one integration. Shared behavior is in the 
 
 [DSH Plugin](./17-dsh.md). An in-process Cordis plugin that runs the shared flow; it needs DSH 0.1.7-rc.2 or later. Tools come through `@deepseek-ai/dsh-mcp-client` and the shared stdio proxy.
 
-- `ctx.provide("openvikingMemory")` lets other Cordis plugins build on it.
 - The installer uses the `web` profile unless `--dsh-profile` names another. On macOS it installs into DeepSeek Harness Desktop's `desktop` profile as a separate harness, `dsh-desktop`, through Desktop's own `dsh` command ([DeepSeek Harness Desktop](./17-dsh.md#deepseek-harness-desktop)). Every mode except `dev` installs the published npm package.
 - Injected context is a plugin message: instructions at session start, recall before a step. Session start waits while the agent is busy and the context goes with the next step.
 - Tool results are captured by default (`captureToolResults: true`), so `ov-experience-memory` runs its full loop; turning capture off leaves it able only to find and apply Experience.

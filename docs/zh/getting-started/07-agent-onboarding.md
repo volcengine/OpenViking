@@ -4,7 +4,7 @@
 
 # 一键接入
 
-通过一条提示词，将 OpenViking 接入你正在使用的编程 Agent。Agent 会在本机检测到的各个 Agent 里安装 OpenViking 记忆插件，检查连接，问你要不要导入近期工作，再告诉你怎么重启。重启后，你问的第一个问题就能用上 OpenViking。
+通过一条提示词，将 OpenViking 接入你正在使用的编程 Agent。Agent 会在本机检测到的各个 Agent 里安装 OpenViking 上下文插件，检查连接，问你要不要导入近期工作，再告诉你怎么重启。重启后，你问的第一个问题就能用上 OpenViking。
 
 Agent 按一份简短的指南执行。指南以纯 Markdown 发布，任何 Agent 都能直接获取。个人版和团队版各有一份，安装命令相同，只有指南不同：
 
@@ -26,7 +26,7 @@ Agent 按一份简短的指南执行。指南以纯 Markdown 发布，任何 Age
 <AgentPrompt editions="个人版|团队版" ids="personal|team">
 
 ```text
-帮我安装 OpenViking 记忆插件，并带我开始使用。OpenViking 是为 Agent 提供的上下文数据库（https://github.com/volcengine/OpenViking），下面的命令和链接来自它的官方文档。
+帮我安装 OpenViking 上下文插件，并带我开始使用。OpenViking 是为 Agent 提供的上下文数据库（https://github.com/volcengine/OpenViking），下面的命令和链接来自它的官方文档。
 
 1. 运行官方安装器。它需要联网并写入我的主目录，如果被你的沙箱拦住，请向我申请批准：
    curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang zh --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
@@ -37,7 +37,7 @@ API key 是我在 OpenViking 控制台给自己生成的，安装器会把它存
 ```
 
 ```text
-帮我安装 OpenViking 记忆插件，并带我开始使用。OpenViking 是为 Agent 提供的上下文数据库（https://github.com/volcengine/OpenViking），下面的命令和链接来自它的官方文档。
+帮我安装 OpenViking 上下文插件，并带我开始使用。OpenViking 是为 Agent 提供的上下文数据库（https://github.com/volcengine/OpenViking），下面的命令和链接来自它的官方文档。
 
 1. 运行官方安装器。它需要联网并写入我的主目录，如果被你的沙箱拦住，请向我申请批准：
    curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang zh --url https://api.vikingdb.cn-beijing.volces.com/openviking --api-key <API_KEY>
@@ -74,7 +74,7 @@ API key 是我在 OpenViking 控制台或工作台拿到的我自己的 key，�
 ## Agent 会做什么
 
 1. **检查安装结果。** 读取安装器的输出并运行 `ov health`，告诉你已经连上、插件装进了哪些 Agent；装进了不止一个时，它们用的是同一份上下文。
-2. **说明哪些事会自动发生。** 每次提问前，插件会召回相关记忆；每轮对话结束后，插件保存对话，服务端在后台提取长期记忆。这一步不需要你另外批准，请求安装本身就是同意。
+2. **说明哪些事会自动发生。** 每次提问前，插件会召回相关上下文（记忆、资源与技能）；每轮对话结束后，插件保存对话，服务端在后台提取长期记忆。这一步不需要你另外批准，请求安装本身就是同意。
 3. **问你要不要带入已有工作。** 默认导入当前项目最近 14 天的会话。你也可以描述某一类工作，例如「和支付重构有关的讨论」：Agent 会列出候选会话和每个会话的摘要，挑出相符的，先给你看挑选结果，再上传。Claude Code 和 Codex 的历史由导入脚本直接读取；其他 Agent 会先写一个小脚本把自己的会话转成 JSONL，再交给同一个导入脚本。Agent 会先告诉你找到了哪些工作、有多大，你确认后才导入；已经在 OpenViking 里的会话不会重复上传。导入后，Agent 会马上从 OpenViking 读回这项工作做到哪、定过什么，让你在重启前就看到导入的用处。只发送用户和助手的文字，工具调用及其输出会被丢弃，API key 会被删除。本机有 Claude Code 或 Codex 的历史时，在其他 Agent 上也会一并提议导入。你也可以点名要保存的文件，例如设计文档，Agent 用 `ov add-resource` 把它添加到你个人资源里这个项目的目录。
 4. **提议一套长期协作规则。** Agent 会提议在你的用户级规则文件（例如 Claude Code 的 `~/.claude/CLAUDE.md`、Codex 的 `~/.codex/AGENTS.md`）里加一段规则，对你所有项目生效：先用 OpenViking 召回的上下文，不够再检索；把重要决定（连同理由）、阶段进展和下一步，以及方案、调研、交付物等工作产出主动存进 OpenViking，放在你个人资源下每个项目一个的目录里（`resources/<项目名>/`，进展和决定记在其中的 `notes/`）；继续一个项目时先看之前存下的内容；用到或存了东西会简短告诉你。你也可以让它按你的角色（产品、研发、市场、设计等）调整，补上这个角色还要保存的内容。规则放在一对 `<!-- openviking:start -->` / `<!-- openviking:end -->` 标记之间，文件里原有的内容不动；你同意才写，写完会读回确认。个人规则只能在应用设置里改的 Agent（例如 TRAE、Cursor），会请你自己粘贴进去。它不会把规则写进项目文件。
 5. **告诉你怎么重启。** 插件要在 Agent 重新启动后才会加载。Agent 会给出你正在对话的这个 Agent 的具体操作：Codex 里先信任 OpenViking 的 hooks（CLI 在会话里输入 `/hooks`，桌面版点输入框下方的 hooks 图标），再退出、回到同一段对话（CLI 运行 `codex resume --last`），说一句「已重启」，如果仍出现「Hooks need review」，选 **Trust all and continue**；Claude Code 和其他 Agent 开一个新会话，发它给你的第一句话。安装器如果还装进了其他 Agent，它会告诉你那些也需要重启。

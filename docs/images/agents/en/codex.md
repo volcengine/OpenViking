@@ -42,7 +42,7 @@
        OpenViking memory digest:
    ```
 
-   An empty new account may have no profile or relevant memories to inject. See the full guide for lifecycle commits and a complete memory check.
+   An empty new account may have no profile or relevant context to inject. See the full guide for lifecycle commits and a complete check.
 
 ## Step 3: Start using
 

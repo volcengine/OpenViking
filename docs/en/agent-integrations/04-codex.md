@@ -1,6 +1,6 @@
 # Codex
 
-Give [Codex](https://developers.openai.com/codex) cross-session memory. Hooks handle automatic recall, capture, and session commits; MCP tools let the model search, read, and manage memories.
+Give [Codex](https://developers.openai.com/codex) cross-session context from OpenViking. Hooks handle automatic recall, capture, and session commits; MCP tools let the model search, read, and manage memories.
 
 Source: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) (Codex files under [hosts/codex](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/codex)) | [Blog: Motivation & demo](https://blog.openviking.ai/post/openviking-coding-agent/)
 
@@ -52,7 +52,7 @@ Once installed, start a new Codex session and ask it to follow https://docs.open
 
 ## Verify
 
-Launch `codex`; the `SessionStart` hook loads your profile, and every prompt gets relevant memories. Set `OPENVIKING_DEBUG=1` to write events to `~/.openviking/logs/codex-hooks.log`. For TraeCode CLI 2.0, launch `trae-cli` and use `trae-cli plugin list` to confirm the plugin is enabled.
+Launch `codex`; the `SessionStart` hook loads your profile, and every prompt gets relevant context. Set `OPENVIKING_DEBUG=1` to write events to `~/.openviking/logs/codex-hooks.log`. For TraeCode CLI 2.0, launch `trae-cli` and use `trae-cli plugin list` to confirm the plugin is enabled.
 
 ## What is different on Codex
 

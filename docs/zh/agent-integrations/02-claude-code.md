@@ -1,6 +1,6 @@
 # Claude Code
 
-为 [Claude Code](https://docs.claude.com/zh-CN/docs/claude-code/overview) 添加跨项目、跨会话（session）的长期记忆功能。安装完成后，每轮对话均会自动召回相关记忆并捕获新内容，无需模型主动调用任何工具。
+为 [Claude Code](https://docs.claude.com/zh-CN/docs/claude-code/overview) 添加跨项目、跨会话（session）的持久上下文。安装完成后，每轮对话均会自动召回相关上下文（记忆、资源与技能）并捕获新内容，无需模型主动调用任何工具。
 
 源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)（Claude Code 专属文件在 [hosts/claude-code](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/claude-code)） | [博客：动机与效果展示](https://blog.openviking.ai/post/openviking-coding-agent/)
 

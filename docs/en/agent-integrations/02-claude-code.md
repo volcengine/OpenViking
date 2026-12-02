@@ -1,6 +1,6 @@
 # Claude Code
 
-Give [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) cross-project and cross-session long-term memory. Once installed, every conversation automatically recalls relevant memories and captures new content without requiring the model to make any tool calls.
+Give [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) cross-project and cross-session context from OpenViking. Once installed, every conversation automatically recalls relevant context (memories, resources and skills) and captures new content without requiring the model to make any tool calls.
 
 Source: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) (Claude Code files under [hosts/claude-code](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/claude-code)) | [Blog: motivation & demo](https://blog.openviking.ai/post/openviking-coding-agent/)
 

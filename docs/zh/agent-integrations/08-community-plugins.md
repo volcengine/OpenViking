@@ -2,11 +2,13 @@
 
 社区维护的各运行时集成。各插件在目标平台、集成深度和维护状态上各有差异，使用前请先阅读各自的 README。
 
-## ZCode 记忆集成
+<a id="zcode-记忆集成"></a>
+
+## ZCode 上下文集成
 
 源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)
 
-通过生命周期 Hook、OpenViking MCP 服务和 5 个 skill 为 ZCode 提供跨项目、跨会话记忆。捕获、提交、召回、离线队列等共享行为见[能力参考](./16-capability-reference.md)。
+通过生命周期 Hook、OpenViking MCP 服务和 5 个 skill 为 ZCode 提供跨项目、跨会话上下文。捕获、提交、召回、离线队列等共享行为见[能力参考](./16-capability-reference.md)。
 
 ### 安装
 
@@ -48,7 +50,9 @@ curl -fsSL https://openviking.ai/install | bash
 
 安装完成后，在 ZCode 中新开一个会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 执行。它会检查连接，并带你完成首次使用，详见[一键接入](../getting-started/07-agent-onboarding.md)。
 
-## Kimi Code 记忆集成
+<a id="kimi-code-记忆集成"></a>
+
+## Kimi Code 上下文集成
 
 源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)
 
@@ -93,7 +97,9 @@ curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harnes
 
 安装完成后，在 Kimi Code 中新开一个会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 执行。它会检查连接，并带你完成首次使用，详见[一键接入](../getting-started/07-agent-onboarding.md)。
 
-## Antigravity 记忆集成
+<a id="antigravity-记忆集成"></a>
+
+## Antigravity 上下文集成
 
 源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)
 

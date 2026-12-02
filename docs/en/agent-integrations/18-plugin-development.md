@@ -1,6 +1,6 @@
 # Develop and maintain an agent plugin
 
-This guide defines how to add and maintain OpenViking agent plugins that automatically read and write memory through lifecycle hooks and expose tools through MCP. It covers the host contract, the shared flow, configuration and credentials, MCP, testing, generation, and releases. A host is the client or runtime that runs the agent; the code also calls it a harness.
+This guide defines how to add and maintain OpenViking agent plugins that automatically read and write OpenViking context through lifecycle hooks and expose tools through MCP. It covers the host contract, the shared flow, configuration and credentials, MCP, testing, generation, and releases. A host is the client or runtime that runs the agent; the code also calls it a harness.
 
 Every hook host runs the same flow. A new host describes its events, payloads, transcript format, and output envelope; it does not decide what is sent, when a session commits, or what the model is told. MCP-only and native-tool integrations can adopt the relevant rules without adding hooks that do not apply.
 

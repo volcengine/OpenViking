@@ -21,7 +21,7 @@
    {{OPENVIKING_API_KEY}}
    ```
 
-4. OpenViking StatusLine 是输入框下方的一行状态提示栏，用于实时展示 OpenViking 记忆插件的运行状态。可根据个人需要选择「开启」或「跳过」。状态提示栏示例如下：
+4. OpenViking StatusLine 是输入框下方的一行状态提示栏，用于实时展示 OpenViking 上下文插件的运行状态。可根据个人需要选择「开启」或「跳过」。状态提示栏示例如下：
 
    ```text
    OV ✓ │ Fable 5 · ctx 42% │ ↪ 6 mem (0.92) · 50ms │ ✎ 573/20k · 2 arch
@@ -48,8 +48,7 @@
 4. 执行 `/openviking-memory:ov` 命令，确认服务状态正常：
 
    ```text
-   OpenViking Memory Status
-     ✅ Status: OpenViking server is healthy and running
+   OpenViking — https://api.vikingdb.cn-beijing.volces.com/openviking  (✓ /health 85ms)
    ```
 
 ## 步骤3：开始使用

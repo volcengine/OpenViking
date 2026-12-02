@@ -585,7 +585,7 @@ Claude Code、Cursor、TRAE、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、A
 
 ### Claude Code
 
-[Claude Code 记忆插件](./02-claude-code.md)。插件市场插件，包含 hook、一个 MCP 代理、一个斜杠命令、状态栏和 5 个 skill。
+[Claude Code 插件](./02-claude-code.md)。插件市场插件，包含 hook、一个 MCP 代理、一个斜杠命令、状态栏和 5 个 skill。
 
 - 除流程用到的事件外，还注册 `PostToolUse:Read`（skill 经验 hook，默认关闭）和作用于 Read、Glob、Grep、Edit、Write 和 Bash 的 `PreToolUse`（URI guard）。
 - 每个子代理在 `SubagentStop` 时被捕获到自己的会话。
@@ -595,7 +595,7 @@ Claude Code、Cursor、TRAE、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、A
 
 ### Codex 与 TraeCode CLI 2.0
 
-[Codex 记忆插件](./04-codex.md)、[TRAE 记忆集成](./13-trae.md)。插件市场插件，包含 hook、一个 MCP 代理，以及与 Claude Code 相同的 5 个 skill。
+[Codex 插件](./04-codex.md)、[TRAE 集成](./13-trae.md)。插件市场插件，包含 hook、一个 MCP 代理，以及与 Claude Code 相同的 5 个 skill。
 
 - `SessionEnd` 只在干净退出且 Codex 0.145 及以上时触发。没有它时，插件不提交会话的最后一段，见[退出时会发生什么](#退出时会发生什么)。
 - 不安装 URI guard。Codex 会把 `PreToolUse` 的提示写在工具调用和它的输出之间，火山方舟 Ark 这类按 chat 消息校验历史的 Responses 服务端会因此返回 HTTP 400。
@@ -604,7 +604,7 @@ Claude Code、Cursor、TRAE、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、A
 
 ### Cursor
 
-[Cursor 记忆集成](./12-cursor.md)。hook 与 MCP 配置、一条常驻 rule 和 5 个 skill。
+[Cursor 集成](./12-cursor.md)。hook 与 MCP 配置、一条常驻 rule 和 5 个 skill。
 
 - URI guard 只在 `beforeReadFile` 运行，不受插件开关影响。shell 命令不检查，升级会移除旧版本注册的 `beforeShellExecution` 条目。
 - `postToolUse`、`postToolUseFailure` 和 `afterMCPExecution` 保留已完成的工具调用，在下一次捕获时随对话一起上报。成功读取的 Experience 可关联到该次提交生成的轨迹；失败、未完成调用和自动注入不计为成功读取。
@@ -614,7 +614,7 @@ Claude Code、Cursor、TRAE、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、A
 
 ### TRAE 与 TRAE CN
 
-[TRAE 记忆集成](./13-trae.md)。hook 与 MCP 配置，外加 5 个 skill。MCP 服务名为 `openviking`。
+[TRAE 集成](./13-trae.md)。hook 与 MCP 配置，外加 5 个 skill。MCP 服务名为 `openviking`。
 
 - `PreToolUse` 拒绝对 `viking://` 路径执行 Read、Glob 和 Grep；Bash 和 RunCommand 命令中包含这种路径时附加提示。
 - 没有 transcript 文件：轮次由 hook 载荷构建。模型自己把会话传给 `session_history`。
@@ -623,7 +623,7 @@ Claude Code、Cursor、TRAE、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、A
 
 ### ZCode
 
-[社区插件：ZCode](./08-community-plugins.md#zcode-记忆集成)。hook 与 MCP 配置，外加 5 个 skill。
+[社区插件：ZCode](./08-community-plugins.md#zcode-上下文集成)。hook 与 MCP 配置，外加 5 个 skill。
 
 - skill 安装到 `~/.zcode/skills/<name>`。用户修改过的 skill 或同名的非托管目录在升级和卸载时保留。
 - 捕获的轮次来自 rollout 文件 `~/.zcode/cli/rollout/model-io-<sid>.jsonl`；没有它时，轮次由 hook 载荷构建。
@@ -633,7 +633,7 @@ Claude Code、Cursor、TRAE、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、A
 
 ### Kimi Code
 
-[社区插件：Kimi Code](./08-community-plugins.md#kimi-code-记忆集成)。Kimi Code 托管插件，包含 hook、一个 MCP 代理和 5 个 skill。安装器在 `$KIMI_CODE_HOME/plugins/managed/openviking-memory` 下构建一份自包含的副本。
+[社区插件：Kimi Code](./08-community-plugins.md#kimi-code-上下文集成)。Kimi Code 托管插件，包含 hook、一个 MCP 代理和 5 个 skill。安装器在 `$KIMI_CODE_HOME/plugins/managed/openviking-memory` 下构建一份自包含的副本。
 
 - 捕获的轮次来自 `wire.jsonl`。
 - 只有 `UserPromptSubmit` 的答复能到达模型，所以会话开场上下文随首次提问发送。答复是纯文本上下文，不是 JSON。
@@ -658,7 +658,7 @@ Claude Code、Cursor、TRAE、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、A
 
 ### Antigravity
 
-[社区插件：Antigravity](./08-community-plugins.md#antigravity-记忆集成)。带 hook、一个 MCP 代理和 5 个 skill 的插件，由统一安装器安装。Antigravity 桌面应用和 `agy` CLI 从 `~/.gemini/config/plugins/openviking-memory` 加载同一个插件。
+[社区插件：Antigravity](./08-community-plugins.md#antigravity-上下文集成)。带 hook、一个 MCP 代理和 5 个 skill 的插件，由统一安装器安装。Antigravity 桌面应用和 `agy` CLI 从 `~/.gemini/config/plugins/openviking-memory` 加载同一个插件。
 
 - `PreInvocation` 在每次模型调用前运行，包括工具循环中的每次调用（`invocationNum` 大于 0），以及后台任务、子代理消息或 `Stop` 续跑引起的每次被动唤醒。只有 `invocationNum` 为 0、且 `transcriptPath` 中最近一个 `USER_INPUT` step 之后还没有 `MODEL` step 运行时才召回，所以每轮只注入一次。
 - Antigravity 的 hook 使用自己的 `hooks.json` 格式，每个顶层 key 是一个 hook 的名字。上下文以 `injectSteps` 中的 `systemMessage` step 返回，会留在对话中。
@@ -682,7 +682,6 @@ Claude Code、Cursor、TRAE、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、A
 
 [DSH 插件](./17-dsh.md)。运行共享流程的同进程 Cordis 插件，需要 DSH 0.1.7-rc.2 或更高版本。工具通过 `@deepseek-ai/dsh-mcp-client` 和共享的 stdio 代理接入。
 
-- `ctx.provide("openvikingMemory")` 让其他 Cordis 插件可以在它之上构建功能。
 - 安装器默认使用 `web` profile，可以用 `--dsh-profile` 指定其他 profile。在 macOS 上，它把 DeepSeek Harness Desktop 的 `desktop` profile 作为单独的 harness `dsh-desktop`，通过 Desktop 自带的 `dsh` 命令安装（见 [DeepSeek Harness Desktop](./17-dsh.md#deepseek-harness-desktop)）。除 `dev` 外的所有模式都安装已发布的 npm 包。
 - 注入的上下文是一条插件消息：会话开始时是指引，step 之前是召回。Agent 忙碌时会话开始会等待，上下文随下一个 step 发送。
 - 默认捕获工具结果（`captureToolResults: true`），所以 `ov-experience-memory` 能完整运行；关闭捕获后，只能检索和应用 Experience。

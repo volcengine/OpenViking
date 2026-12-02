@@ -1,6 +1,6 @@
 # TRAE
 
-Give TRAE, TRAE CN, and TraeCode CLI 2.0 long-term memory across projects and sessions. OpenViking hooks load relevant context and capture each conversation turn; MCP remains available for explicit memory search, reading, and management.
+Give TRAE, TRAE CN, and TraeCode CLI 2.0 OpenViking context across projects and sessions. OpenViking hooks load relevant context (memories, resources and skills) and capture each conversation turn; MCP remains available for explicit memory search, reading, and management.
 
 Source: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) (TRAE and TRAE CN files under [hosts/trae](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/trae))
 

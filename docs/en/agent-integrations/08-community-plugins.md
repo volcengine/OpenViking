@@ -2,11 +2,13 @@
 
 Community-maintained integrations for various agent runtimes. Each differs in target platform, integration depth, and maintenance status — check the linked README before adopting.
 
-## ZCode memory integration
+<a id="zcode-memory-integration"></a>
+
+## ZCode context integration
 
 Source: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)
 
-Lifecycle hooks, the OpenViking MCP server, and 5 skills give ZCode cross-project, cross-session memory. Shared behaviour (capture, commits, recall, offline queue) is described in the [Capability Reference](./16-capability-reference.md).
+Lifecycle hooks, the OpenViking MCP server, and 5 skills give ZCode cross-project, cross-session context. Shared behaviour (capture, commits, recall, offline queue) is described in the [Capability Reference](./16-capability-reference.md).
 
 ### Install
 
@@ -48,7 +50,9 @@ After restarting ZCode, verify that:
 
 Once installed, start a new ZCode session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](../getting-started/07-agent-onboarding.md).
 
-## Kimi Code memory integration
+<a id="kimi-code-memory-integration"></a>
+
+## Kimi Code context integration
 
 Source: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)
 
@@ -93,7 +97,9 @@ The verified host contract and version are recorded in [`hosts/kimicode/DESIGN.m
 
 Once installed, start a new Kimi Code session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](../getting-started/07-agent-onboarding.md).
 
-## Antigravity memory integration
+<a id="antigravity-memory-integration"></a>
+
+## Antigravity context integration
 
 Source: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)
 

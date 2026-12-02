@@ -1,6 +1,6 @@
 # OpenCode
 
-Give [OpenCode](https://opencode.ai/) cross-project and cross-session long-term memory. The plugin runs inside OpenCode: it recalls relevant memories for each prompt, captures each turn into an OpenViking session, and gives the model the OpenViking MCP tools.
+Give [OpenCode](https://opencode.ai/) cross-project and cross-session context from OpenViking. The plugin runs inside OpenCode: it recalls relevant context (memories, resources and skills) for each prompt, captures each turn into an OpenViking session, and gives the model the OpenViking MCP tools.
 
 Source: [examples/opencode-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/opencode-plugin)
 

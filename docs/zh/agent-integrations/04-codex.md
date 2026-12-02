@@ -1,6 +1,6 @@
 # Codex
 
-为 [Codex](https://developers.openai.com/codex) 提供跨会话记忆。插件通过 hooks 自动召回、捕获和提交对话，通过 MCP 提供检索、读取和记忆管理工具。
+为 [Codex](https://developers.openai.com/codex) 提供跨会话上下文。插件通过 hooks 自动召回、捕获和提交对话，通过 MCP 提供检索、读取和记忆管理工具。
 
 源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)（Codex 专属文件在 [hosts/codex](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/codex)） | [博客：动机与效果展示](https://blog.openviking.ai/post/openviking-coding-agent/)
 
@@ -52,7 +52,7 @@ hooks 关闭时 MCP 工具仍可用；自动召回和捕获需要 hooks。
 
 ## 验证
 
-启动 `codex`；`SessionStart` hook 会加载你的 profile，每次提问都会召回相关记忆。设置 `OPENVIKING_DEBUG=1` 可把事件写入 `~/.openviking/logs/codex-hooks.log`。TraeCode CLI 2.0 用 `trae-cli` 启动，并用 `trae-cli plugin list` 确认插件已启用。
+启动 `codex`；`SessionStart` hook 会加载你的 profile，每次提问都会召回相关上下文。设置 `OPENVIKING_DEBUG=1` 可把事件写入 `~/.openviking/logs/codex-hooks.log`。TraeCode CLI 2.0 用 `trae-cli` 启动，并用 `trae-cli plugin list` 确认插件已启用。
 
 ## Codex 上的不同之处
 

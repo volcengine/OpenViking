@@ -91,11 +91,11 @@ curl -fsSL https://openviking.ai/install | bash
 
 | Harness | Dedicated integration |
 |---------|-----------------------|
-| Claude Code | [Claude Code Memory Plugin](./02-claude-code.md) |
-| Codex | [Codex Memory Plugin](./04-codex.md) |
+| Claude Code | [Claude Code Plugin](./02-claude-code.md) |
+| Codex | [Codex Plugin](./04-codex.md) |
 | OpenCode | [OpenCode Plugin](./10-opencode.md) |
-| Cursor | [Cursor Memory Integration](./12-cursor.md) |
-| TRAE / TRAE CN | [TRAE Memory Integration](./13-trae.md) |
+| Cursor | [Cursor Integration](./12-cursor.md) |
+| TRAE / TRAE CN | [TRAE Integration](./13-trae.md) |
 | pi | [pi Coding Agent Extension](./11-pi.md) — uses the official MCP client and registers the server's tools natively |
 | OpenClaw | [OpenClaw Plugin](./03-openclaw.md) — separate install flow |
 | ZCode | [Community Integrations](./08-community-plugins.md) |

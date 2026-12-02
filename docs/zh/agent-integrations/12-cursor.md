@@ -1,6 +1,6 @@
 # Cursor
 
-为 Cursor 添加跨项目、跨会话的长期记忆。OpenViking Hook 会在会话启动和用户提交问题时注入相关上下文，在回复结束后捕获新对话；MCP 用于主动搜索、读取和管理记忆。
+为 Cursor 添加跨项目、跨会话的持久上下文。OpenViking Hook 会在会话启动和用户提交问题时注入相关上下文（记忆、资源与技能），在回复结束后捕获新对话；MCP 用于主动搜索、读取和管理记忆。
 
 源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)（Cursor 专属文件在 [hosts/cursor](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/cursor)）
 
