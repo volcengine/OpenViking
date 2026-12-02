@@ -46,9 +46,9 @@ DIRECTORY_INSPECTION_RULES = (
     "a pair, call native `ls` only on the chosen source and existing destination. Send one "
     "`uri` argument per call, using the inventory root plus the selected directory name. "
     "The tool defaults to listing one level. For a rename, list only its existing source. "
-    "Use the listings to check for filename collisions. For directory maintenance, use "
-    "`read` only for colliding file URIs whose cards you need to inspect. "
-    "Read search results separately when new conversation facts may require an ordinary card update. "
+    "Use the listings to check for filename collisions. Use any complete card bodies already "
+    "in context. For directory maintenance, use `read` only for colliding cards whose complete "
+    "body is missing from context, after you have listed both directories. "
     "Submit directory operations after reviewing the required listings. Defer an operation "
     "if a required listing fails or is truncated."
 )
@@ -96,7 +96,8 @@ DIRECTORY_PREFERENCE_RULES = (
     "for these case-only pairs, and keep them separate if the context distinguishes the owners. "
     "Do not rename preference directories.",
     "- Use `ls` on the chosen pair to find card filename collisions, including filenames that "
-    "differ only in case. Read both cards in a collision. Verify each card's `user` against "
+    "differ only in case. Compare both complete bodies, reusing any already in context. "
+    "Call `read` only for a missing body. Verify each card's `user` against "
     "its directory and verify both cards have the same `topic` ignoring case and surrounding "
     "whitespace. If confirmed, add every distinct valid fact to the existing destination card "
     "and delete the duplicate with that surviving card as its replacement. Leave uncertain collisions "

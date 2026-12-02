@@ -229,10 +229,16 @@ class SessionExtractContextProvider(ExtractContextProvider):
         output_language = self._output_language
         tools = "the available tools (read/search)"
         tool_rule = "ONLY read and search tools are available - DO NOT use write tool"
+        edit_rule = "Before editing ANY existing memory file, you MUST first read its complete content"
+        directory_maintenance = self.supports_directory_merges()
         directory_inspection = ""
-        if self.supports_directory_merges():
+        if directory_maintenance:
             tools = "the native tools supplied with this request"
             tool_rule = "Use the supplied tools for inspection and the output contract for changes"
+            edit_rule = (
+                "Use the complete content of an existing memory file before editing it. "
+                "Use a complete pre-fetched record directly."
+            )
             directory_inspection = DIRECTORY_INSPECTION_RULES
         contains_resource_uri = self._conversation_contains_resource_uri()
         resource_uri_handling = (
@@ -255,6 +261,12 @@ class SessionExtractContextProvider(ExtractContextProvider):
             if contains_resource_uri
             else ""
         )
+        read_rule = ""
+        if not (directory_maintenance and self._eager_prefetch):
+            read_rule = (
+                "\n- ONLY read URIs that are explicitly listed in ls/search tool results, "
+                f"returned by previous tool calls{resource_deletion_read_source}"
+            )
         goal = f"""You are a memory extraction and maintenance agent. Analyze the conversation together with the pre-fetched existing memories, then produce a single atomic plan to create, update, delete, or reorganize memories so that the final memory collection conforms to all enabled memory schemas.
 
 ## Workflow
@@ -264,8 +276,7 @@ class SessionExtractContextProvider(ExtractContextProvider):
 
 ## Critical
 - {tool_rule}
-- Before editing ANY existing memory file, you MUST first read its complete content
-- ONLY read URIs that are explicitly listed in ls/search tool results, returned by previous tool calls{resource_deletion_read_source}{directory_inspection}
+- {edit_rule}{read_rule}{directory_inspection}
 
 ## Target Output Language
 All memory content MUST be written in {output_language}.
@@ -590,6 +601,25 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             return {"error": "List an allowed memory root or one of its visible direct directories"}
         return await self._directory_listing(uri)
 
+    def _unread_directory_collisions(self) -> set[str]:
+        """Find unread cards with matching filenames in two listed sibling directories."""
+        by_name: dict[tuple[str, str], list[str]] = {}
+        for directory, listing in self._directory_inventory.items():
+            root = directory.rpartition("/")[0]
+            if root not in self._directory_roots or listing["truncated"]:
+                continue
+            for entry in listing["entries"]:
+                name = entry["name"]
+                if not entry["isDir"] and name.endswith(".md"):
+                    by_name.setdefault((root, name.casefold()), []).append(entry["uri"])
+        return {
+            uri
+            for uris in by_name.values()
+            if len({uri.rpartition("/")[0] for uri in uris}) > 1
+            for uri in uris
+            if uri not in self.read_file_contents
+        }
+
     def _has_preference_identity_evidence(self, plan: DirectoryOperation) -> bool:
         def text(value: str) -> str:
             return " ".join(value.split())
@@ -840,7 +870,26 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         tool = get_tool(tool_call.name)
         if not tool:
             return {"error": f"Unknown tool: {tool_call.name}"}
-        result = await tool.execute(self.create_tool_context(), **tool_call.arguments)
+        arguments = tool_call.arguments
+        # Model calls have an ID. Existing server-side refetches use an empty ID.
+        if (
+            tool_call.name == "read"
+            and tool_call.id
+            and self._eager_prefetch
+            and self.supports_directory_merges()
+        ):
+            if not isinstance(arguments, dict):
+                return {"error": "Read tool arguments must be an object"}
+            try:
+                uri = validate_request_viking_uri(arguments.get("uri"), self._ctx)
+            except InvalidURIError:
+                return {"error": "Invalid memory file URI"}
+            if uri not in self._unread_directory_collisions():
+                return {
+                    "error": "Use the context already provided. Read only unread directory collisions."
+                }
+            arguments = {"uri": uri}
+        result = await tool.execute(self.create_tool_context(), **arguments)
         is_expected_read_not_found = (
             tool_call.name == "read"
             and isinstance(result, dict)
@@ -854,7 +903,9 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
     def get_tools(self) -> List[str]:
         """获取可用的工具列表"""
         if self.supports_directory_merges():
-            return ["read", "ls"]
+            if not self._eager_prefetch or self._unread_directory_collisions():
+                return ["read", "ls"]
+            return ["ls"]
         if self._eager_prefetch:
             # eager_prefetch 模式下不提供工具，所有内容已在 prefetch 中加载
             return []

@@ -166,7 +166,7 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
 
     @staticmethod
     def _render_inspection_rules(context: ExtractionOutputContext) -> tuple[str, ...]:
-        if not context.inspection_tools:
+        if context.supports_directory_merges or not context.inspection_tools:
             return ()
         return (
             f"To inspect memories, call the available native {'/'.join(context.inspection_tools)} "
@@ -518,12 +518,13 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
         listing = "\n".join(f"# - {uri}" for uri in uris)
         if "read" in context.available_tools and context.supports_directory_merges:
             guidance = (
-                "read a search result only when new conversation facts may require editing it. "
-                "For directory maintenance, use the directory inventory and list the chosen "
-                "directories before reading any colliding cards"
+                "use complete existing-memory records already in context. For cards whose "
+                "needed content is missing, read them with the read tool before updating them"
             )
         elif "read" in context.available_tools:
             guidance = "read them with the read tool before updating them"
+        elif context.supports_directory_merges:
+            guidance = "use the pre-fetched existing-memory context records for ordinary updates"
         else:
             guidance = (
                 "any you need to edit are already provided as existing-memory context records; "

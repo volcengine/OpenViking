@@ -224,6 +224,7 @@ class ExtractLoop:
         patch_repair_count = 0
         resolution_repair_count = 0
         directory_inspection_retried = False
+        directory_read_turn_added = False
         pending_resolution_repair: Optional[Tuple[ResolvedOperations, List]] = None
         resolution_repair_ranges_only = True
 
@@ -243,12 +244,8 @@ class ExtractLoop:
         self.schema_model_generator.generate_all_models()
 
         # 预计算工具 schemas
-        allowed_tools = self.context_provider.get_tools()
-        self._tool_schemas = [
-            tool.to_schema()
-            for tool in MEMORY_TOOLS_REGISTRY.values()
-            if tool.name in allowed_tools
-        ]
+        allowed_tools = tuple(self.context_provider.get_tools())
+        self._set_tool_schemas(allowed_tools)
 
         # Resolve global link support before generating the operations model.
         config = get_openviking_config()
@@ -281,7 +278,7 @@ class ExtractLoop:
             link_enabled=self._link_enabled,
             consolidation=getattr(self.context_provider, "is_consolidation", False),
             role_scope=role_scope,
-            available_tools=tuple(allowed_tools),
+            available_tools=allowed_tools,
             template_context={"language": output_language},
         )
         tracer.set("memory.extraction.output_format", output_format)
@@ -318,6 +315,21 @@ class ExtractLoop:
 
         while iteration < max_iterations:
             iteration += 1
+            if self._output_context.supports_directory_merges:
+                tools = tuple(self.context_provider.get_tools())
+                if tools != self._output_context.available_tools:
+                    if (
+                        "read" in tools
+                        and "read" not in self._output_context.available_tools
+                        and not directory_read_turn_added
+                        and not self._disable_tools_for_iteration
+                        and iteration >= max_iterations
+                    ):
+                        # Reserve a read turn and a final response after sequential ls calls.
+                        max_iterations = iteration + 1
+                        directory_read_turn_added = True
+                    self._set_tool_schemas(tools)
+                    self._output_context.available_tools = tools
             tracer.info(f"ReAct iteration {iteration}/{max_iterations}")
 
             # Check if this is the last iteration - force final result
@@ -1554,6 +1566,13 @@ class ExtractLoop:
         from openviking.session.memory.utils.link_resolver import resolve_wiki_links
 
         return resolve_wiki_links(raw_links, page_uri_map)
+
+    def _set_tool_schemas(self, allowed_tools: tuple[str, ...]) -> None:
+        self._tool_schemas = [
+            tool.to_schema()
+            for tool in MEMORY_TOOLS_REGISTRY.values()
+            if tool.name in allowed_tools
+        ]
 
     @tracer("extract_loop.execute_tool_calls")
     async def _execute_tool_calls(self, messages, tool_calls, tools_used) -> bool:
