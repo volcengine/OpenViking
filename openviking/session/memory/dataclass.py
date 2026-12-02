@@ -398,11 +398,6 @@ class DirectoryOperation(BaseModel):
     source_uri: StrictStr = Field(min_length=1)
     target_uri: StrictStr = Field(min_length=1)
     operation: Literal["merge", "rename"] = "merge"
-    identity_evidence: StrictStr | None = Field(
-        default=None,
-        exclude=True,
-        description="Exact dialogue or Profile excerpt confirming both preference names identify the same person.",
-    )
 
     # Runtime state for the archive, excluded from the model output schema.
     _status: str = PrivateAttr(default="pending")

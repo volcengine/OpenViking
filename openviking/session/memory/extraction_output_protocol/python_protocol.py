@@ -135,11 +135,7 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
                 "",
                 "## Directory Operations",
                 *(prompts.DIRECTORY_CATEGORY_RULES if "entities" in directory_types else ()),
-                *(
-                    (*prompts.DIRECTORY_PREFERENCE_RULES, prompts.PYTHON_PREFERENCE_EVIDENCE_RULE)
-                    if "preferences" in directory_types
-                    else ()
-                ),
+                *(prompts.DIRECTORY_PREFERENCE_RULES if "preferences" in directory_types else ()),
                 prompts.PYTHON_DIRECTORY_MERGE_RULE,
                 *((prompts.PYTHON_DIRECTORY_RENAME_RULE,) if "entities" in directory_types else ()),
                 prompts.PYTHON_DIRECTORY_URI_RULE,
@@ -998,14 +994,10 @@ class _PythonProgramCompiler:
             if not self.context.supports_directory_merges:
                 self._error(node, f"sdk.{method}() is unavailable in this extraction")
             kwargs = self._eval_keywords(node)
-            required = {"source_uri", "target_uri"}
-            allowed = required | {"identity_evidence"} if method == "merge_dirs" else required
-            if not statement or node.args or not (required <= kwargs.keys() <= allowed):
-                optional = " and optionally identity_evidence=" if method == "merge_dirs" else ""
+            if not statement or node.args or kwargs.keys() != {"source_uri", "target_uri"}:
                 self._error(
                     node,
-                    f"sdk.{method}() requires a standalone call with source_uri= and target_uri="
-                    + optional,
+                    f"sdk.{method}() requires a standalone call with source_uri= and target_uri=",
                 )
             self.directory_merges.append(
                 {**kwargs, "operation": "rename" if method == "rename_dir" else "merge"}

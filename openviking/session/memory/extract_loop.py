@@ -305,6 +305,15 @@ class ExtractLoop:
 
         # Pre-fetch context via provider
         tool_call_messages = await self.context_provider.prefetch()
+        if self._output_context.supports_directory_merges:
+            with bind_telemetry_stage("memory_extract"):
+                messages.extend(
+                    await self.context_provider.select_directory_operations(
+                        self.vlm,
+                        thinking=self.thinking,
+                        max_tokens=self._effective_max_output_tokens,
+                    )
+                )
         prefetch_messages = self._output_protocol.render_prefetch_messages(
             tool_call_messages, self._output_context
         )
@@ -388,9 +397,11 @@ class ExtractLoop:
                                     "Before finalizing the proposed directory operations, use native "
                                     "ls with recursive=false on these candidates whose file listings "
                                     f"are missing: {json.dumps(unlisted, ensure_ascii=False)}. "
-                                    "Use these listings to check for filename collisions. Read "
-                                    "only colliding cards as needed, then regenerate "
-                                    "the complete result. Omit directory operations with failed "
+                                    "Request the listings together when possible. Use them to find "
+                                    "filename collisions, and read only colliding cards whose complete "
+                                    "body is missing. Return the complete result, keeping ordinary "
+                                    "card changes unless collision handling requires an edit. "
+                                    "Omit directory operations with failed "
                                     "or incomplete listings and any card changes that depend on them."
                                 ),
                             }
@@ -1746,6 +1757,8 @@ class ExtractLoop:
                     )
                     return (None, None)
 
+                if getattr(operations, "directory_merges", ()):
+                    messages.append({"role": "assistant", "content": content})
                 return (None, operations)
             except Exception as e:
                 self._last_parse_error = str(e)

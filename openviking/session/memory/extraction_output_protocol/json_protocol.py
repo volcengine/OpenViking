@@ -63,7 +63,7 @@ class JsonExtractionOutputProtocol(ExtractionOutputProtocol):
                     "## Directory Operations",
                     *(prompts.DIRECTORY_CATEGORY_RULES if "entities" in directory_types else ()),
                     *(
-                        (*prompts.DIRECTORY_PREFERENCE_RULES, prompts.JSON_PREFERENCE_EVIDENCE_RULE)
+                        prompts.DIRECTORY_PREFERENCE_RULES
                         if "preferences" in directory_types
                         else ()
                     ),

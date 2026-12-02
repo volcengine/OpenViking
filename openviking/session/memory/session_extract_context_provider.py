@@ -10,11 +10,12 @@ import json
 import re
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field, create_model
+from pydantic import BaseModel, Field, ValidationError, create_model
 
 from openviking.core.namespace import classify_uri
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.message.part import TextPart, ToolPart
+from openviking.models.vlm.llm import parse_json_from_response
 from openviking.server.identity import RequestContext, ToolContext
 from openviking.session.memory.core import ExtractContextProvider
 from openviking.session.memory.dataclass import (
@@ -23,6 +24,7 @@ from openviking.session.memory.dataclass import (
 )
 from openviking.session.memory.extraction_output_protocol.prompt_fragments import (
     DIRECTORY_INSPECTION_RULES,
+    DIRECTORY_SELECTION_RULES,
 )
 from openviking.session.memory.memory_isolation_handler import (
     MemoryIsolationHandler,
@@ -53,6 +55,7 @@ from openviking_cli.utils.config import get_openviking_config
 
 if TYPE_CHECKING:
     from openviking.config.vlm import VLMHandle
+    from openviking.models.vlm.base import VLMBase
     from openviking.session.memory.memory_updater import ExtractContext
 
 logger = get_logger(__name__)
@@ -115,6 +118,8 @@ class SessionExtractContextProvider(ExtractContextProvider):
         self._vision_vlm = None
         self._directory_roots: set[str] = set()
         self._directory_inventory: dict[str, dict[str, Any]] = {}
+        self._directory_inspections: dict[str, set[str]] = {}
+        self._selected_directory_operations: list[DirectoryOperation] = []
 
     @property
     def read_file_contents(self) -> Dict[str, MemoryFile]:
@@ -597,61 +602,34 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             uri = validate_request_viking_uri(arguments.get("uri"), self._ctx).rstrip("/")
         except InvalidURIError:
             return {"error": "Invalid memory directory URI"}
-        if uri not in self._directory_roots and self._visible_directory_root(uri) is None:
-            return {"error": "List an allowed memory root or one of its visible direct directories"}
+        if not any(uri in directories for directories in self._directory_inspections.values()):
+            return {"error": "List only the directories requested for a proposed merge or rename"}
         return await self._directory_listing(uri)
 
     def _unread_directory_collisions(self) -> set[str]:
-        """Find unread cards with matching filenames in two listed sibling directories."""
-        by_name: dict[tuple[str, str], list[str]] = {}
-        for directory, listing in self._directory_inventory.items():
-            root = directory.rpartition("/")[0]
-            if root not in self._directory_roots or listing["truncated"]:
+        """Find unread cards with matching filenames within each proposed merge group."""
+        unread = set()
+        for target, directories in self._directory_inspections.items():
+            target_listing = self._directory_inventory.get(target)
+            if not target_listing or target_listing["truncated"]:
                 continue
-            for entry in listing["entries"]:
-                name = entry["name"]
-                if not entry["isDir"] and name.endswith(".md"):
-                    by_name.setdefault((root, name.casefold()), []).append(entry["uri"])
-        return {
-            uri
-            for uris in by_name.values()
-            if len({uri.rpartition("/")[0] for uri in uris}) > 1
-            for uri in uris
-            if uri not in self.read_file_contents
-        }
-
-    def _has_preference_identity_evidence(self, plan: DirectoryOperation) -> bool:
-        def text(value: str) -> str:
-            return " ".join(value.split())
-
-        def name(value: str) -> str:
-            return text(value.casefold().replace("_", " "))
-
-        evidence = text(plan.identity_evidence or "")
-        normalized = name(evidence)
-        leaves = (
-            re.escape(name(uri.rsplit("/", 1)[-1])) for uri in (plan.source_uri, plan.target_uri)
-        )
-        if not evidence or any(
-            not re.search(rf"(?<![a-z0-9]){leaf}(?![a-z0-9])", normalized) for leaf in leaves
-        ):
-            return False
-
-        memory_root = plan.target_uri.rsplit("/", 2)[0]
-        if any(
-            card.memory_type == "profile"
-            and uri.rpartition("/")[0] == memory_root
-            and evidence in text(card.plain_content())
-            for uri, card in self.read_file_contents.items()
-        ):
-            return True
-        return any(
-            evidence in text(part.text)
-            for message in self.messages
-            if message.role == "user"
-            for part in message.parts
-            if isinstance(part, TextPart)
-        )
+            by_name: dict[str, list[str]] = {}
+            for directory in directories:
+                listing = self._directory_inventory.get(directory)
+                if not listing or listing["truncated"]:
+                    continue
+                for entry in listing["entries"]:
+                    name = entry["name"]
+                    if not entry["isDir"] and name.endswith(".md"):
+                        by_name.setdefault(name.casefold(), []).append(entry["uri"])
+            unread.update(
+                uri
+                for uris in by_name.values()
+                if len({uri.rpartition("/")[0] for uri in uris}) > 1
+                for uri in uris
+                if uri not in self.read_file_contents
+            )
+        return unread
 
     def _resolve_directory_merge(self, operation: DirectoryOperation) -> DirectoryOperation | None:
         try:
@@ -669,7 +647,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                 return None
             if source.lower() == target.lower():
                 return plan if target_name == target_name.lower() else None
-            return plan if self._has_preference_identity_evidence(plan) else None
+            return plan
         if source.casefold() == target.casefold():
             return None
         if operation.operation == "rename":
@@ -680,10 +658,72 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             return None
         return plan
 
-    def resolve_directory_merges(
+    async def select_directory_operations(
+        self, vlm: "VLMBase", *, thinking: bool | None, max_tokens: int
+    ) -> list[dict[str, Any]]:
+        """Select directory operations without sending any card or conversation context."""
+        self._selected_directory_operations = []
+        self._directory_inspections.clear()
+        inventory = {}
+        for root in sorted(self._directory_roots):
+            entries = self._directory_inventory.get(root, {}).get("entries", ())
+            names = [entry["name"] for entry in entries if entry["isDir"]]
+            if len(names) > 1:
+                inventory[root] = names
+        if not inventory:
+            return []
+
+        try:
+            response = await vlm.get_completion_async(
+                messages=[
+                    {"role": "system", "content": DIRECTORY_SELECTION_RULES},
+                    {"role": "user", "content": json.dumps(inventory, ensure_ascii=False)},
+                ],
+                tools=[],
+                thinking=thinking,
+                max_tokens=max_tokens,
+            )
+        except Exception as exc:
+            logger.info("Directory selection unavailable error_type=%s", type(exc).__name__)
+            return []
+        if getattr(response, "finish_reason", None) == "length":
+            return []
+        output = parse_json_from_response(response)
+        if not isinstance(output, list):
+            return []
+        operations = []
+        for item in output:
+            try:
+                operations.append(DirectoryOperation.model_validate(item))
+            except ValidationError:
+                continue
+
+        self._selected_directory_operations = [
+            plan
+            for plan in self._validate_directory_operations(operations)
+            if plan.source_uri.rpartition("/")[0] in inventory
+        ]
+        for plan in self._selected_directory_operations:
+            directories = self._directory_inspections.setdefault(plan.target_uri, set())
+            directories.add(plan.source_uri)
+            if plan.operation == "merge":
+                directories.add(plan.target_uri)
+        if not self._selected_directory_operations:
+            return []
+        return [
+            {
+                "role": "user",
+                "content": "## Selected Directory Operations\n"
+                + json.dumps(
+                    [plan.model_dump() for plan in self._selected_directory_operations],
+                    ensure_ascii=False,
+                ),
+            }
+        ]
+
+    def _validate_directory_operations(
         self, operations: list[DirectoryOperation]
-    ) -> tuple[list[DirectoryOperation], list[str]]:
-        """Return ready plans and candidate directories the model still needs to list."""
+    ) -> list[DirectoryOperation]:
         plans: list[DirectoryOperation] = []
         for operation in operations:
             plan = self._resolve_directory_merge(operation)
@@ -701,11 +741,21 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             ):
                 continue
             plans.append(plan)
+        return plans
 
+    def resolve_directory_merges(
+        self, operations: list[DirectoryOperation]
+    ) -> tuple[list[DirectoryOperation], list[str]]:
+        requested = {
+            (plan.operation, plan.source_uri.rstrip("/"), plan.target_uri.rstrip("/"))
+            for plan in operations
+        }
         ready = []
         unlisted = set()
         deferred_targets = set()
-        for plan in plans:
+        for plan in self._selected_directory_operations:
+            if (plan.operation, plan.source_uri, plan.target_uri) not in requested:
+                continue
             directories = {plan.source_uri}
             if plan.operation == "merge":
                 directories.add(plan.target_uri)
@@ -720,7 +770,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                 unlisted.update(missing)
                 deferred_targets.add(plan.target_uri)
             else:
-                ready.append(plan)
+                ready.append(plan.model_copy(deep=True))
         return ready, sorted(unlisted)
 
     async def prefetch(self) -> List[Dict]:
@@ -902,14 +952,16 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
 
     def get_tools(self) -> List[str]:
         """获取可用的工具列表"""
+        tools = [] if self._eager_prefetch else ["read"]
         if self.supports_directory_merges():
-            if not self._eager_prefetch or self._unread_directory_collisions():
-                return ["read", "ls"]
-            return ["ls"]
-        if self._eager_prefetch:
-            # eager_prefetch 模式下不提供工具，所有内容已在 prefetch 中加载
-            return []
-        return ["read"]
+            if self._eager_prefetch and self._unread_directory_collisions():
+                tools.append("read")
+            if any(
+                directories - self._directory_inventory.keys()
+                for directories in self._directory_inspections.values()
+            ):
+                tools.append("ls")
+        return tools
 
     def directory_merge_source_for_target(
         self, uri: str, plans: list[DirectoryOperation]

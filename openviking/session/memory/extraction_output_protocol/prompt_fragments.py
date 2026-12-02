@@ -36,35 +36,41 @@ PYTHON_COMMIT_RULE = (
     "If there are no changes, return only sdk.commit()."
 )
 PYTHON_METHODS_HEADER = ("", "Available write methods for this extraction:")
+DIRECTORY_SELECTION_RULES = (
+    "Choose memory directory operations using only the supplied directory names, grouped by "
+    "root URI. Consider only sibling directories.\n"
+    "- For entities, merge equivalent category names such as synonyms, translations, or "
+    "abbreviations (deployment_instructions into deployment_guides). Merge a clearly contained "
+    "subcategory into an existing specific parent, such as accessible_campus_facilities into "
+    "campus_facilities. Keep distinct purposes, partial overlap, and ambiguous scopes separate, "
+    "such as error_codes and service_errors. Use an existing destination name that fits every "
+    "source independently. Avoid catch-all categories. If a name genuinely needs clarification "
+    "after merging, propose one rename to an unused sibling with the same scope, after the "
+    "merges into that destination. A language change alone does not warrant a rename.\n"
+    "- For preferences, merge only clear equivalents of a user name, including a recognizable "
+    "nickname with the same surname (bob_smith into robert_smith), a clear spelling variant, "
+    "translation, or transliteration. Keep similar or ambiguous names separate, such as alice "
+    "and alicia. Prefer the existing canonical name. For case-only variants use the existing "
+    "lowercase destination, such as Alice into alice. Do not rename preferences directories.\n"
+    'Return only a JSON array of operations, with "operation" ("merge" or "rename"), '
+    '"source_uri", and "target_uri". Build each URI from its root and the directory name. '
+    "Return [] when no directories qualify. For several sources, return one merge per source."
+)
 DIRECTORY_INSPECTION_RULES = (
-    "\n- Review the inventory of existing sibling directories even when the "
-    "conversation needs no card changes. Choose entity merge pairs from directory names alone. "
-    "For preferences, confirm the directories refer to the same person using the identity rules. "
-    "For a case-only pair such as Alice and alice, plan Alice as the source and alice as the "
-    "destination. Use the lowercase directory even if the owner's display name is capitalized. "
-    "If no directory operation is needed, skip directory-maintenance tools. After choosing "
-    "a pair, call native `ls` only on the chosen source and existing destination. Send one "
-    "`uri` argument per call, using the inventory root plus the selected directory name. "
-    "The tool defaults to listing one level. For a rename, list only its existing source. "
+    "\n- Inspect only the directory operations supplied in Selected Directory Operations. "
+    "For each merge, use native `ls` on the source and existing destination, together when "
+    "possible. For a rename, list only its existing source. If no operations are supplied, "
+    "continue ordinary extraction. "
     "Use the listings to check for filename collisions. Use any complete card bodies already "
     "in context. For directory maintenance, use `read` only for colliding cards whose complete "
     "body is missing from context, after you have listed both directories. "
-    "Submit directory operations after reviewing the required listings. Defer an operation "
-    "if a required listing fails or is truncated."
+    "After inspection, return the complete set of operations, including any confirmed "
+    "merges and card changes. Defer a directory operation if a required listing fails or is "
+    "truncated."
 )
 DIRECTORY_CATEGORY_RULES = (
-    "- For `entities`, merge sibling directories whose names clearly denote the same category, "
-    "including synonyms, translations, and abbreviations. For example, `deployment_guides` and "
-    "`deployment_instructions` denote the same category. Merge a subcategory into an existing "
-    "specific parent when the source name clearly falls within its scope, such as "
-    "`accessible_campus_facilities` into `campus_facilities`. Keep categories with distinct "
-    "lookup purposes, partial overlap, or unclear scope separate. For example, keep "
-    "`error_codes` and `service_errors` "
-    "as separate categories. Use a destination whose existing name fits each source on its "
-    "own. Exclude generic catch-all destinations and newly coined umbrella labels. For "
-    "several sources, submit one merge per qualifying source.",
     "- Both endpoints of a merge must be whole existing sibling directory URIs from the "
-    "inventory. An `.md` URI identifies a card. Handle duplicate cards in a single directory "
+    "selected operations. An `.md` URI identifies a card. Handle duplicate cards in a single directory "
     "with ordinary card edits and replacement deletes.",
     "- Check whether the same-name cards describe the same entity. Match each read card "
     "object to its full URI. When merging `A` into `B` and both contain `x.md` for the "
@@ -76,28 +82,15 @@ DIRECTORY_CATEGORY_RULES = (
     "- Use the directory operation alone to move existing cards without filename collisions. "
     "It moves the files and sets their category. Apply separate content edits at the cards' "
     "current paths.",
-    "- Keep the destination name if it describes the shared category. If a clearer name is needed, "
-    "choose an unused sibling name with the same scope and put one rename after all merges into "
-    "that destination. A language change alone does not warrant a rename.",
+    "- If the selected operations include a rename, preserve its order after merges into "
+    "the same destination.",
     "- Include relevant directory operations even without card changes. When revising the "
     "output after a read, keep the operations that still apply.",
 )
 DIRECTORY_PREFERENCE_RULES = (
-    "- For `preferences`, consider spelling variants, nicknames, translated names, and "
-    "transliterations among the existing sibling directories. For distinct spellings, merge only "
-    "when you can quote a contiguous excerpt of the current user's dialogue or an already read "
-    "profile that explicitly identifies both names as the same person. Copy the excerpt verbatim, "
-    "including both names. For example, quote 'My official name is Robert Smith, but I go by Bob "
-    "Smith.' Alice and Alicia must stay separate when they merely have similar names or share "
-    "a coffee preference. Use whole sibling directory URIs from the same inventory root, and "
-    "prefer the existing canonical name for distinct spellings. For case-only variants, the "
-    "destination must be the existing fully lowercase directory. In a pair of Alice and alice, "
-    "merge Alice into alice and apply any colliding card edit at alice's path. Omit evidence "
-    "for these case-only pairs, and keep them separate if the context distinguishes the owners. "
-    "Do not rename preference directories.",
-    "- Use `ls` on the chosen pair to find card filename collisions, including filenames that "
-    "differ only in case. Compare both complete bodies, reusing any already in context. "
-    "Call `read` only for a missing body. Verify each card's `user` against "
+    "- For `preferences`, use the selected directories' listings to find same-topic cards by matching "
+    "filenames ignoring case. Compare complete bodies only for these collisions, reusing any "
+    "already in context. Call `read` only for a missing body. Verify each card's `user` against "
     "its directory and verify both cards have the same `topic` ignoring case and surrounding "
     "whitespace. If confirmed, add every distinct valid fact to the existing destination card "
     "and delete the duplicate with that surviving card as its replacement. Leave uncertain collisions "
@@ -107,15 +100,7 @@ DIRECTORY_PREFERENCE_RULES = (
     "the destination's stored name and preserves its `topic`. Submit the merge even when it is "
     "the only change needed.",
 )
-JSON_PREFERENCE_EVIDENCE_RULE = (
-    "- For a preference merge between distinct spellings, set `identity_evidence` in that "
-    "`directory_merges` item to the verbatim excerpt."
-)
 PYTHON_DIRECTORY_MERGE_RULE = "- Use sdk.merge_dirs(source_uri='...', target_uri='...') for merges."
-PYTHON_PREFERENCE_EVIDENCE_RULE = (
-    "- For a preference merge between distinct spellings, pass `identity_evidence=` with the "
-    "verbatim excerpt as an additional keyword to `sdk.merge_dirs()`."
-)
 PYTHON_DIRECTORY_RENAME_RULE = (
     "- Use sdk.rename_dir(source_uri='...', target_uri='...') for renames."
 )
