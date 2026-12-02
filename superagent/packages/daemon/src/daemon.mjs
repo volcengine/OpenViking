@@ -162,6 +162,10 @@ export class PersonalAgentDaemon {
     }
   }
 
+  soulCachePath() {
+    return this.config.dataDir ? `${this.config.dataDir}/soul-cache.json` : null;
+  }
+
   async start() {
     fs.mkdirSync(this.config.dataDir, { recursive: true, mode: 0o700 });
     fs.mkdirSync(this.config.workspace, { recursive: true, mode: 0o700 });
@@ -177,7 +181,9 @@ export class PersonalAgentDaemon {
       const ovReachable = await this.checkOpenViking(ovClient);
       // The soul, before any runtime assembles its policy; an OV that is down
       // gets one try, so startup does not wait on it.
-      await loadSoul(this.config, ovClient, { logger: this.logger, attempts: ovReachable ? 3 : 1 });
+      await loadSoul(this.config, ovClient, {
+        logger: this.logger, attempts: ovReachable ? 3 : 1, cachePath: this.soulCachePath(),
+      });
       this.timers = this.config.timerStorage === 'sqlite'
         ? new TimerRepository(this.store.db)
         : new OVTimerRepository(ovClient, this.config.instanceId);
@@ -306,7 +312,7 @@ export class PersonalAgentDaemon {
         onAvailable: () => { this.harness?.onAvailable(); },
         onRuntimeSelected: (runtime) => this.failurePolicy?.onRuntimeSelected(runtime),
         refreshPolicy: (config, { attempts } = {}) => loadSoul(config, ovClient, {
-          logger: this.logger, ...(attempts ? { attempts } : {}),
+          logger: this.logger, cachePath: this.soulCachePath(), ...(attempts ? { attempts } : {}),
         }),
         // What a /runtime switch cut off, still undecided, goes on in the runtime that stays.
         resumeInterrupted: (cut) => this.decisionPolicy?.resumeInterrupted(cut) ?? null,

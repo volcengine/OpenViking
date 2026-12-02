@@ -264,9 +264,11 @@ function roleSection(config) {
 // that fails is tried `attempts` times. A soul that is missing or empty clears
 // the Role text; one that stays unreadable (OV down, 5xx, a refusal, a local
 // read error) keeps whatever soul was loaded last, so a transient failure
-// never wipes it. At first start that is nothing: only the pointer.
+// never wipes it. A soul read from OpenViking is also copied to `cachePath`,
+// so a daemon that starts while OpenViking is unreachable still runs with the
+// last soul it read; a missing or empty soul removes that copy.
 export async function loadSoul(config, client, {
-  logger = null, attempts = 3, delayMs = 500,
+  logger = null, attempts = 3, delayMs = 500, cachePath = null,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 } = {}) {
   const uri = config.soulUri || OV_SOUL_URI;
@@ -312,6 +314,15 @@ export async function loadSoul(config, client, {
       }
     }
     if (unavailable) {
+      if (config.soulText === undefined) {
+        const cached = readSoulCache(cachePath, candidate);
+        if (cached) {
+          logger?.info?.('soul_loaded_from_cache', { uri: candidate });
+          config.soulText = cached;
+          config.soulMissing = false;
+          return true;
+        }
+      }
       config.soulText ??= '';
       return false;
     }
@@ -322,7 +333,33 @@ export async function loadSoul(config, client, {
   }
   config.soulText = text;
   config.soulMissing = missing;
+  writeSoulCache(cachePath, config.soulUri || uri, text, logger);
   return text.trim() !== '';
+}
+
+function readSoulCache(cachePath, uri) {
+  if (!cachePath) return '';
+  try {
+    const cached = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+    return cached?.uri === uri && typeof cached.text === 'string' ? cached.text : '';
+  } catch {
+    return '';
+  }
+}
+
+function writeSoulCache(cachePath, uri, text, logger) {
+  if (!cachePath) return;
+  try {
+    if (!text.trim()) {
+      fs.rmSync(cachePath, { force: true });
+      return;
+    }
+    const tmp = `${cachePath}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ uri, text }), { mode: 0o600 });
+    fs.renameSync(tmp, cachePath);
+  } catch (error) {
+    logger?.warn('soul_cache_write_failed', { error: safeError(error) });
+  }
 }
 
 function naturalWritingSection(config) {

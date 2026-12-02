@@ -798,3 +798,24 @@ describe('policy text is independent of the host', () => {
     assert.equal(policyHashOf(text.replace(/\n/g, '\r\n'), '/srv/superagent/workspace', 'steer-v2'), before(text));
   });
 });
+
+it('loadSoul falls back to the cached soul when OpenViking is unreachable at start', async () => {
+  const { loadSoul } = await import('../src/conversation-policy.mjs');
+  const os = await import('node:os');
+  const fsm = await import('node:fs');
+  const dir = fsm.mkdtempSync(`${os.tmpdir()}/soul-cache-`);
+  const cachePath = `${dir}/soul-cache.json`;
+  const uri = 'viking://~/memories/soulx.md';
+  const ok = { read: async () => 'I am Zayn' };
+  await loadSoul({ soulUri: uri }, ok, { cachePath });
+  const down = { read: async () => { throw Object.assign(new Error('down'), { httpStatus: 503 }); } };
+  const cold = { soulUri: uri };
+  assert.equal(await loadSoul(cold, down, { cachePath, attempts: 1 }), true);
+  assert.equal(cold.soulText, 'I am Zayn');
+  const other = { soulUri: 'viking://~/memories/other.md' };
+  assert.equal(await loadSoul(other, down, { cachePath, attempts: 1 }), false);
+  assert.equal(other.soulText, '');
+  const gone = { read: async () => { throw Object.assign(new Error('nf'), { httpStatus: 404 }); } };
+  await loadSoul({ soulUri: uri }, gone, { cachePath });
+  assert.equal(fsm.existsSync(cachePath), false);
+});
