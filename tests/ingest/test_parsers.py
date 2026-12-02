@@ -8,9 +8,10 @@ import sqlite3
 from openviking.ingest.sources.claude_code import ClaudeCodeSource
 from openviking.ingest.sources.codex import CodexSource
 from openviking.ingest.sources.hermes import HermesSource
+from openviking.ingest.sources.mimo import MiMoSource
 from openviking.ingest.sources.openclaw import OpenClawSource
 from openviking.ingest.sources.opencode import OpenCodeSource
-from openviking.ingest.sources.workbuddy import WorkBuddySource, user_turn_text
+from openviking.ingest.sources.workbuddy import WorkBuddySource
 from openviking_cli.utils.config.ingest_config import IngestHarnessConfig
 
 
@@ -172,6 +173,8 @@ def test_codex_forked_rollout_file_gets_its_own_session_id(tmp_path):
     for sid, ref in refs.items():
         msgs, _ = src.read_messages(ref, first[sid])
         assert msgs == [], f"{sid} re-read its rollout file on the second sweep"
+
+
 def _workbuddy_turn(role, text, ts_ms, model=None):
     record = {
         "id": f"m-{ts_ms}",
@@ -248,15 +251,6 @@ def test_workbuddy_drops_host_generated_turns(tmp_path):
     assert [(m.role, m.text) for m in msgs] == [("user", "the real ask")]
 
 
-def test_workbuddy_quoted_user_query_does_not_win():
-    """A quoted <user_query> inside <previous_user_message> is history, not the ask."""
-    quoted = "<previous_user_message><user_query>the first thing I ever asked</user_query></previous_user_message>"
-    assert user_turn_text(f"{quoted}<user_query>the current ask</user_query>") == "the current ask"
-    # nothing but injected blocks -> no human text at all
-    assert user_turn_text("<system-reminder>ctx</system-reminder>") == ""
-    assert user_turn_text("") == ""
-
-
 def test_workbuddy_unknown_records_are_ignored(tmp_path):
     root = tmp_path / "projects"
     _write_jsonl(
@@ -278,39 +272,27 @@ def test_workbuddy_unknown_records_are_ignored(tmp_path):
     assert [(m.role, m.text) for m in msgs] == [("user", "ship it")]
 
 
-def test_workbuddy_finds_title_beyond_the_head(tmp_path):
-    """``ai-title`` can be written far into the file, not just in the first record."""
+def test_workbuddy_latest_ai_title_wins(tmp_path):
+    """Discovery picks up a new title when WorkBuddy appends it to a long log."""
     root = tmp_path / "projects"
+    log_path = root / "proj" / "wb-session.jsonl"
+    # Leave the original title outside the tail window, where only the head scan can find it.
     filler = [
-        _workbuddy_turn("assistant", f"filler {i}", 1757000000000 + i, model="hy3")
-        for i in range(600)
+        _workbuddy_turn("assistant", "explanation " * 1000, 1757000001000 + i, model="hy3")
+        for i in range(400)
     ]
     _write_jsonl(
-        root / "proj" / "wb-session.jsonl",
-        filler + [{"timestamp": 1757009999999, "type": "ai-title", "aiTitle": "Late title"}],
+        log_path,
+        [{"timestamp": 1757000000000, "type": "ai-title", "aiTitle": "First guess"}] + filler,
     )
     src = WorkBuddySource(_cfg(root), fallback_user="tester")
-    refs = list(src.discover_sessions())
-    assert [r.title for r in refs] == ["Late title"]
+    assert [ref.title for ref in src.discover_sessions()] == ["First guess"]
 
+    latest_title = {"timestamp": 1757009999999, "type": "ai-title", "aiTitle": "Settled name"}
+    with log_path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(latest_title) + "\n")
 
-def test_workbuddy_latest_ai_title_wins(tmp_path):
-    """The host re-emits ``ai-title`` when it re-titles a session; the last one is the name."""
-    root = tmp_path / "projects"
-    _write_jsonl(
-        root / "proj" / "wb-session.jsonl",
-        [
-            {"timestamp": 1757000000000, "type": "ai-title", "aiTitle": "First guess"},
-            _workbuddy_turn(
-                "user", "<user_query>look at the installer</user_query>", 1757000001000
-            ),
-            _workbuddy_turn("assistant", "on it", 1757000002000, model="hy3"),
-            {"timestamp": 1757000003000, "type": "ai-title", "aiTitle": "Settled name"},
-        ],
-    )
-    src = WorkBuddySource(_cfg(root), fallback_user="tester")
-    refs = list(src.discover_sessions())
-    assert [r.title for r in refs] == ["Settled name"]
+    assert [ref.title for ref in src.discover_sessions()] == ["Settled name"]
 
 
 def test_hermes_group_username(tmp_path):
@@ -423,5 +405,117 @@ def test_opencode_text_from_part_table(tmp_path):
     assert [(m.role, m.text) for m in msgs] == [("user", "hello"), ("assistant", "world")]
     assert msgs[1].peer_id == "opencode__tiktok__glm-4.7"
     # cursor advanced; re-read returns nothing new
+    msgs2, _ = src.read_messages(refs[0], cursor)
+    assert msgs2 == []
+
+
+def test_mimo_skips_synthetic_parts_and_system_prompt(tmp_path):
+    db = tmp_path / "mimocode.db"
+    conn = sqlite3.connect(str(db))
+    conn.executescript(
+        """
+        CREATE TABLE session (
+            id TEXT, title TEXT, directory TEXT, version TEXT, time_created INT
+        );
+        CREATE TABLE message (
+            id TEXT, session_id TEXT, agent_id TEXT, time_created INT, data TEXT
+        );
+        CREATE TABLE part (
+            id TEXT, message_id TEXT, session_id TEXT, time_created INT, data TEXT
+        );
+        """
+    )
+    conn.execute(
+        "INSERT INTO session VALUES (?,?,?,?,?)",
+        ("ses_1", "demo", str(tmp_path), "desktop-test", 1000),
+    )
+    # message.data.system is the host system prompt — must never be message text
+    conn.execute(
+        "INSERT INTO message VALUES (?,?,?,?,?)",
+        (
+            "msg_u",
+            "ses_1",
+            "main",
+            1773044814194,
+            json.dumps({"role": "user", "system": "You are MiMo agent..."}),
+        ),
+    )
+    conn.execute(
+        "INSERT INTO message VALUES (?,?,?,?,?)",
+        (
+            "msg_side",
+            "ses_1",
+            "side",
+            1773044815000,
+            json.dumps({"role": "assistant", "finish": "stop"}),
+        ),
+    )
+    conn.execute(
+        "INSERT INTO message VALUES (?,?,?,?,?)",
+        (
+            "msg_a",
+            "ses_1",
+            "main",
+            1773044819959,
+            json.dumps(
+                {
+                    "role": "assistant",
+                    "modelID": "mimo-x-pro-preview",
+                    "providerID": "xiaomi",
+                    "finish": "stop",
+                }
+            ),
+        ),
+    )
+    conn.execute(
+        "INSERT INTO part VALUES (?,?,?,?,?)",
+        (
+            "p_syn",
+            "msg_u",
+            "ses_1",
+            1,
+            json.dumps(
+                {
+                    "type": "text",
+                    "text": "<system-reminder>runtime</system-reminder>",
+                    "synthetic": True,
+                }
+            ),
+        ),
+    )
+    conn.execute(
+        "INSERT INTO part VALUES (?,?,?,?,?)",
+        (
+            "p_u",
+            "msg_u",
+            "ses_1",
+            2,
+            json.dumps(
+                {
+                    "type": "text",
+                    "text": "<system-reminder>note</system-reminder>hello mimo",
+                }
+            ),
+        ),
+    )
+    conn.execute(
+        "INSERT INTO part VALUES (?,?,?,?,?)",
+        ("p_tool", "msg_a", "ses_1", 1, json.dumps({"type": "tool", "tool": "bash"})),
+    )
+    conn.execute(
+        "INSERT INTO part VALUES (?,?,?,?,?)",
+        ("p_a", "msg_a", "ses_1", 2, json.dumps({"type": "text", "text": "world"})),
+    )
+    conn.commit()
+    conn.close()
+
+    src = MiMoSource(_cfg(db), fallback_user="tester")
+    refs = list(src.discover_sessions())
+    assert len(refs) == 1
+    assert refs[0].title == "demo"
+    msgs, cursor = src.read_messages(refs[0], None)
+    # sidechain row ignored; synthetic part dropped; reminder stripped
+    assert [(m.role, m.text) for m in msgs] == [("user", "hello mimo"), ("assistant", "world")]
+    assert msgs[1].peer_id == "mimo__xiaomi__mimo-x-pro-preview"
     msgs2, _ = src.read_messages(refs[0], cursor)
     assert msgs2 == []

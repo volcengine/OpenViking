@@ -79,6 +79,12 @@ const OPENVIKING_HOOK_SCRIPTS = [
   "claude-code-memory-plugin/scripts/session-start.mjs",
 ];
 
+// Events an earlier release installed and the templates no longer name. An
+// install rewrites only the template's events, so these are pruned separately.
+const RETIRED_HOOK_EVENTS = {
+  cursor: ["postToolUse", "beforeShellExecution"],
+};
+
 /** Whether a host's hook entry is one this installer owns. */
 export function ownsHook(value) {
   const text = JSON.stringify(value || {});
@@ -155,12 +161,11 @@ export function writeHostJsonConfigs({ kind, hooksPath, mcpPath, root, clientId,
       ...renderHookValue(entries),
     ];
   }
-  if (kind === "cursor") {
-    if (Array.isArray(hooksConfig.hooks.postToolUse)) {
-      const remaining = hooksConfig.hooks.postToolUse.filter((item) => !ownsHook(item));
-      if (remaining.length) hooksConfig.hooks.postToolUse = remaining;
-      else delete hooksConfig.hooks.postToolUse;
-    }
+  for (const event of RETIRED_HOOK_EVENTS[kind] || []) {
+    if (!Array.isArray(hooksConfig.hooks[event])) continue;
+    const remaining = hooksConfig.hooks[event].filter((item) => !ownsHook(item));
+    if (remaining.length) hooksConfig.hooks[event] = remaining;
+    else delete hooksConfig.hooks[event];
   }
   atomicWrite(hooksPath, hooksConfig);
 
@@ -286,7 +291,16 @@ const COMMANDS = {
   "merge-zcode": ([configPath, hooksPath, mcpPath]) => mergeZcodeConfig({ configPath, hooksPath, mcpPath }),
 };
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+function isDirectRun() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  }
+}
+
+if (isDirectRun()) {
   const [command, ...argv] = process.argv.slice(2);
   const run = COMMANDS[command];
   if (!run) {

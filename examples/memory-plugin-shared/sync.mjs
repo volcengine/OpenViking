@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { realpathSync } from "node:fs";
 import { access, mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve as resolvePath, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,6 +23,11 @@ export const SHARED_DIR = join(ROOT, "examples", "memory-plugin-shared", "lib");
 // main. A plugin published as an npm package or assembled into a tarball builds
 // its copies at pack time, so committing them would only tax every review diff.
 export const TARGETS = [
+  {
+    root: join(ROOT, "examples", "magpie-memory-plugin"),
+    dir: join(ROOT, "examples", "magpie-memory-plugin", "shared"),
+    committed: false,
+  },
   {
     root: join(ROOT, "examples", "claude-code-memory-plugin"),
     dir: join(ROOT, "examples", "claude-code-memory-plugin", "scripts", "shared"),
@@ -61,7 +67,7 @@ export const TARGETS = [
   },
 ];
 
-// cursor, trae, trae-cn and zcode vendor nothing: the installer copies the
+// cursor, trae, trae-cn and zcode vendor no runtime: the installer copies the
 // canonical runtime to `$OV_HOME/agent-integrations/memory-plugin-shared/lib`
 // and they import it by the relative path that resolves both there and here.
 export const ASSEMBLED_ROOTS = [
@@ -69,6 +75,18 @@ export const ASSEMBLED_ROOTS = [
 ];
 
 export const GENERATED_HEADER = "// GENERATED FROM examples/memory-plugin-shared/lib. DO NOT EDIT.\n";
+
+// A data file a module reads beside itself (`new URL("./x.json",
+// import.meta.url)`) is part of that module's closure like an import, but its
+// copies are byte-identical: JSON cannot carry the generated-file header.
+export const DATA_EXTENSION = ".json";
+
+// Copies of lib/ data files outside the plugins: the gateway reads the server
+// feature table from its own package, so both sides answer from one source.
+// Each copy is committed; CI fails a pull request whose copy differs.
+export const DATA_TARGETS = [
+  { file: "server-features.json", dir: join(ROOT, "openviking_gateway") },
+];
 
 // Skills are copied verbatim — a generated-from banner ahead of the `---`
 // frontmatter would break every skill loader.
@@ -81,9 +99,10 @@ export const GENERATED_HEADER = "// GENERATED FROM examples/memory-plugin-shared
 // here is.
 export const SKILLS_DIR = join(ROOT, "examples", "skills");
 export const SKILL_TARGETS = [
-  // Not shipped to openclaw-plugin: its REST tool surface has its own operator
-  // skill (openviking-context-database) with different tool names. Nor to
-  // agent-plugins, whose copy is a deliberately different hook-free variant.
+  // openviking-memory is not shipped to openclaw-plugin: its REST tool surface
+  // has its own operator skill (openviking-context-database) with different
+  // tool names. Nor to agent-plugins, whose copy of this one skill is a
+  // deliberately different hook-free variant.
   {
     skill: "openviking-memory",
     dir: join(ROOT, "examples", "codex-memory-plugin", "skills"),
@@ -101,10 +120,81 @@ export const SKILL_TARGETS = [
   },
   {
     skill: "openviking-memory",
+    dir: join(ROOT, "examples", "agent-hook-plugin", "hosts", "codebuddy", "skills"),
+    committed: true,
+  },
+  {
+    skill: "openviking-memory",
+    dir: join(ROOT, "examples", "agent-hook-plugin", "hosts", "qoder", "skills"),
+    committed: true,
+  },
+  {
+    skill: "openviking-memory",
     dir: join(ROOT, "examples", "dsh-memory-plugin", "skills"),
     committed: true,
   },
-  // Only the two harnesses that ship the experience workflow today.
+  {
+    skill: "openviking-memory",
+    dir: join(ROOT, "examples", "pi-coding-agent-extension", "skills"),
+    committed: true,
+  },
+  {
+    skill: "openviking-memory",
+    dir: join(ROOT, "examples", "opencode-plugin", "skills"),
+    committed: true,
+  },
+  // The harnesses that bundle skills. agent-plugins has no hooks, so no
+  // session-start catalog: there the skill is the only way the model learns
+  // that the skills in OpenViking exist.
+  {
+    skill: "openviking-skills",
+    dir: join(ROOT, "examples", "codex-memory-plugin", "skills"),
+    committed: true,
+  },
+  {
+    skill: "openviking-skills",
+    dir: join(ROOT, "examples", "claude-code-memory-plugin", "skills"),
+    committed: true,
+  },
+  {
+    skill: "openviking-skills",
+    dir: join(ROOT, "examples", "agent-hook-plugin", "hosts", "cursor", "skills"),
+    committed: true,
+  },
+  {
+    skill: "openviking-skills",
+    dir: join(ROOT, "examples", "agent-hook-plugin", "hosts", "codebuddy", "skills"),
+    committed: true,
+  },
+  {
+    skill: "openviking-skills",
+    dir: join(ROOT, "examples", "agent-hook-plugin", "hosts", "qoder", "skills"),
+    committed: true,
+  },
+  {
+    skill: "openviking-skills",
+    dir: join(ROOT, "examples", "dsh-memory-plugin", "skills"),
+    committed: true,
+  },
+  {
+    skill: "openviking-skills",
+    dir: join(ROOT, "agent-plugins", "skills"),
+    committed: true,
+  },
+  {
+    skill: "openviking-skills",
+    dir: join(ROOT, "examples", "pi-coding-agent-extension", "skills"),
+    committed: true,
+  },
+  {
+    skill: "openviking-skills",
+    dir: join(ROOT, "examples", "opencode-plugin", "skills"),
+    committed: true,
+  },
+  // The harnesses that ship the experience workflow today. Where capture sends
+  // no tool parts (agent-plugins, Cursor; dsh with captureToolResults off),
+  // the copy only retrieves and applies Experience, and its reads feed no
+  // trajectory back to the server.
   {
     skill: "ov-experience-memory",
     dir: join(ROOT, "examples", "codex-memory-plugin", "skills"),
@@ -115,6 +205,89 @@ export const SKILL_TARGETS = [
     dir: join(ROOT, "examples", "claude-code-memory-plugin", "skills"),
     committed: true,
   },
+  {
+    skill: "ov-experience-memory",
+    dir: join(ROOT, "agent-plugins", "skills"),
+    committed: true,
+  },
+  {
+    skill: "ov-experience-memory",
+    dir: join(ROOT, "examples", "openclaw-plugin", "skills"),
+    committed: true,
+  },
+  {
+    skill: "ov-experience-memory",
+    dir: join(ROOT, "examples", "agent-hook-plugin", "hosts", "cursor", "skills"),
+    committed: true,
+  },
+  {
+    skill: "ov-experience-memory",
+    dir: join(ROOT, "examples", "agent-hook-plugin", "hosts", "codebuddy", "skills"),
+    committed: true,
+  },
+  {
+    skill: "ov-experience-memory",
+    dir: join(ROOT, "examples", "agent-hook-plugin", "hosts", "qoder", "skills"),
+    committed: true,
+  },
+  {
+    skill: "ov-experience-memory",
+    dir: join(ROOT, "examples", "dsh-memory-plugin", "skills"),
+    committed: true,
+  },
+  {
+    skill: "ov-experience-memory",
+    dir: join(ROOT, "examples", "pi-coding-agent-extension", "skills"),
+    committed: true,
+  },
+  {
+    skill: "ov-experience-memory",
+    dir: join(ROOT, "examples", "opencode-plugin", "skills"),
+    committed: true,
+  },
+  // MCP hosts discover rule_search dynamically. OpenClaw exposes ov_rule_search
+  // through its REST client. Ship the workflow wherever the host bundles skills.
+  ...[
+    ["examples", "claude-code-memory-plugin", "skills"],
+    ["examples", "codex-memory-plugin", "skills"],
+    ["examples", "agent-hook-plugin", "hosts", "cursor", "skills"],
+    ["examples", "agent-hook-plugin", "hosts", "codebuddy", "skills"],
+    ["examples", "agent-hook-plugin", "hosts", "qoder", "skills"],
+    ["examples", "dsh-memory-plugin", "skills"],
+    ["examples", "pi-coding-agent-extension", "skills"],
+    ["examples", "opencode-plugin", "skills"],
+    ["examples", "openclaw-plugin", "skills"],
+    ["agent-plugins", "skills"],
+  ].map((path) => ({
+    skill: "openviking-rule-search",
+    dir: join(ROOT, ...path),
+    committed: true,
+  })),
+  // TRAE and ZCode read these from the user's skills directory, Kimi Code and
+  // Antigravity from the plugin itself.
+  ...["trae", "zcode", "kimicode", "antigravity"].flatMap((host) => [
+    "openviking-memory",
+    "openviking-skills",
+    "ov-experience-memory",
+    "openviking-rule-search",
+  ].map((skill) => ({
+    skill,
+    dir: join(ROOT, "examples", "agent-hook-plugin", "hosts", host, "skills"),
+    committed: true,
+  }))),
+  // Claude Code and Codex each document a doctor of their own under this name;
+  // every other harness shares this one.
+  ...[
+    ...["cursor", "trae", "zcode", "kimicode", "codebuddy", "qoder", "antigravity"]
+      .map((host) => ["agent-hook-plugin", "hosts", host, "skills"]),
+    ["opencode-plugin", "skills"],
+    ["pi-coding-agent-extension", "skills"],
+    ["dsh-memory-plugin", "skills"],
+  ].map((path) => ({
+    skill: "ov-memory-doctor",
+    dir: join(ROOT, "examples", ...path),
+    committed: true,
+  })),
 ];
 
 const SOURCE_EXTENSIONS = new Set([".mjs", ".js", ".cjs", ".ts", ".mts"]);
@@ -123,11 +296,12 @@ const SKIPPED_DIRS = new Set(["node_modules", ".git", "dist", "coverage"]);
 const STATIC_IMPORT_RE = /(?:^|[\s;(=])(?:import|export)\b[^;'"]*?from\s*["']([^"']+)["']/g;
 const DYNAMIC_IMPORT_RE = /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
 const SIDE_EFFECT_IMPORT_RE = /(?:^|[\s;])import\s*["']([^"']+)["']/g;
+const DATA_FILE_RE = /\bnew\s+URL\s*\(\s*["'](\.\/[^"']+\.json)["']\s*,\s*import\.meta\.url\s*\)/g;
 
-/** Every module specifier a source file names, in any of the three forms. */
+/** Every module specifier a source file names, in any of the three forms, and the data files it reads beside itself. */
 export function importSpecifiers(source) {
   const found = [];
-  for (const re of [STATIC_IMPORT_RE, DYNAMIC_IMPORT_RE, SIDE_EFFECT_IMPORT_RE]) {
+  for (const re of [STATIC_IMPORT_RE, DYNAMIC_IMPORT_RE, SIDE_EFFECT_IMPORT_RE, DATA_FILE_RE]) {
     for (const match of source.matchAll(re)) found.push(match[1]);
   }
   return found;
@@ -232,6 +406,21 @@ export async function assembledClosure() {
   return sharedClosure([...seeds]);
 }
 
+/**
+ * Whether TypeScript in the plugin imports the shared copies, so they need
+ * their `.d.mts` declarations. TypeScript that imports none of them (a Claude
+ * Code hooks module beside plain `.mjs` hooks) does not make the target typed.
+ */
+async function importsFromTypeScript(files, dir) {
+  for (const file of files) {
+    if (!file.endsWith(".ts") && !file.endsWith(".mts") && !file.endsWith(".tsx")) continue;
+    for (const spec of importSpecifiers(await readFile(file, "utf-8"))) {
+      if (spec.startsWith(".") && resolvePath(dirname(file), spec).startsWith(dir + sep)) return true;
+    }
+  }
+  return false;
+}
+
 /** Every target with the file set its own imports resolve to. */
 export async function resolveTargets() {
   const resolved = [];
@@ -245,7 +434,7 @@ export async function resolveTargets() {
     resolved.push({
       ...target,
       files: await sharedClosure(seeds),
-      typed: own.some((file) => file.endsWith(".ts") || file.endsWith(".mts")),
+      typed: await importsFromTypeScript(own, target.dir),
     });
   }
   return resolved;
@@ -263,7 +452,8 @@ export async function resolveTargets() {
  */
 async function copySharedFile(file, targetDir, typed) {
   await mkdir(targetDir, { recursive: true });
-  const names = typed ? [file, `${file.slice(0, -4)}.d.mts`] : [file];
+  const data = file.endsWith(DATA_EXTENSION);
+  const names = typed && !data ? [file, `${file.slice(0, -4)}.d.mts`] : [file];
   for (const name of names) {
     const body = await readFile(join(SHARED_DIR, name), "utf-8").catch(() => null);
     if (body === null) continue;
@@ -272,7 +462,7 @@ async function copySharedFile(file, targetDir, typed) {
     // test is byte-comparing the copies.
     const target = join(targetDir, name);
     const staging = `${target}.${process.pid}.tmp`;
-    await writeFile(staging, `${GENERATED_HEADER}${body}`, "utf-8");
+    await writeFile(staging, data ? body : `${GENERATED_HEADER}${body}`, "utf-8");
     await rename(staging, target);
   }
 }
@@ -301,6 +491,11 @@ async function copySkill(skill, targetDir) {
 async function staleCopies(target, keep) {
   const stale = [];
   for (const name of (await readdir(target.dir).catch(() => [])).sort()) {
+    if (name.endsWith(DATA_EXTENSION)) {
+      // No banner to tell a copy by: one named after a lib/ data file is ours.
+      if (!keep.includes(name) && (await exists(join(SHARED_DIR, name)))) stale.push(name);
+      continue;
+    }
     const module = name.endsWith(".d.mts") ? `${name.slice(0, -6)}.mjs` : name;
     if (!module.endsWith(".mjs") || keep.includes(module)) continue;
     const body = await readFile(join(target.dir, name), "utf-8");
@@ -334,16 +529,30 @@ async function main() {
     process.stdout.write(`unused lib/${file} — no target imports it\n`);
   }
 
+  for (const { file, dir } of DATA_TARGETS) {
+    await copySharedFile(file, dir, false);
+    process.stdout.write(`synced ${file} -> ${relative(ROOT, dir)}\n`);
+  }
+
   for (const { skill, dir } of SKILL_TARGETS) {
     await copySkill(skill, dir);
     process.stdout.write(`synced ${skill}/ -> ${relative(ROOT, dir)}\n`);
   }
 }
 
+function isDirectRun() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return resolvePath(process.argv[1]) === fileURLToPath(import.meta.url);
+  }
+}
+
 // Guard the sync behind the entrypoint check so sync.test.mjs can import the
 // target lists as the single source of truth instead of keeping its own copy —
 // the duplicated lists had drifted, and a drifted vendored file passed CI.
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolvePath(process.argv[1])) {
+if (isDirectRun()) {
   main().catch((err) => {
     process.stderr.write(`${err?.stack || err}\n`);
     process.exit(1);

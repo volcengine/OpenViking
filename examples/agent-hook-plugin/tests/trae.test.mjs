@@ -30,6 +30,7 @@ test("TRAE integration contains native Hook and MCP declarations", () => {
     "SessionStart",
     "UserPromptSubmit",
     "PreToolUse",
+    "PostCompact",
     "Stop",
   ]);
 });
@@ -48,6 +49,26 @@ test("TRAE URI guard follows the Claude Code PreToolUse response contract", () =
   assert.deepEqual(evaluateHostUriGuard("trae", {
     tool_name: "Read",
     tool_input: { file_path: "/tmp/file.md" },
+  }), {});
+});
+
+test("TRAE runs shell commands that carry a viking:// URI and attaches a notice", () => {
+  const hooks = JSON.parse(readFileSync(join(pluginRoot, "hosts", "trae", "hooks.json"), "utf8"));
+  const matcher = hooks.hooks.PreToolUse[0].matcher.split("|");
+  for (const toolName of ["Bash", "RunCommand"]) {
+    assert.ok(matcher.includes(toolName), `${toolName} must reach the URI guard`);
+    const output = evaluateHostUriGuard("trae", {
+      tool_name: toolName,
+      tool_input: { command: "ov read viking://resources/project/file.md" },
+    });
+    assert.equal(output.hookSpecificOutput?.hookEventName, "PreToolUse", toolName);
+    assert.equal(output.hookSpecificOutput?.permissionDecision, undefined, toolName);
+    assert.match(output.hookSpecificOutput?.additionalContext ?? "", /viking:\/\/resources\/project\/file\.md/, toolName);
+    assert.match(output.hookSpecificOutput?.additionalContext ?? "", /ignore this notice/, toolName);
+  }
+  assert.deepEqual(evaluateHostUriGuard("trae", {
+    tool_name: "Bash",
+    tool_input: { command: "cat /tmp/file.md" },
   }), {});
 });
 

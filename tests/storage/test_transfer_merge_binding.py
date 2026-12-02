@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Transfer regressions using real RAGFS locking and local filesystem I/O."""
 
+import asyncio
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -10,19 +11,27 @@ import pytest
 import pytest_asyncio
 
 from openviking.pyagfs import get_binding_client
-from openviking.resource.watch_manager import WatchManager
+from openviking.pyagfs.exceptions import AGFSNotADirectoryError
+from openviking.resource.watch_store_file import FileWatchStore
+from openviking.resource.watch_types import WatchAuthority, WatchPatch, WatchTask
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.acl import AclAction, AclManager
 from openviking.storage.collection_schemas import CollectionSchemas
+from openviking.storage.queuefs.process_result import ProcessOutcome
 from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb import engine as vectordb_engine
 from openviking.storage.viking_fs import VikingFS
-from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
 from openviking.utils.agfs_utils import RagfsBindingConfig, mount_agfs_backend
 from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.agfs_config import AGFSConfig
 from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig
+
+
+class _EnabledAclConfig:
+    async def get_account(self, account_id: str, field: str):
+        del account_id, field
+        return SimpleNamespace(enabled=True)
 
 
 @pytest.fixture
@@ -41,10 +50,10 @@ def root_ctx():
 
 
 @pytest_asyncio.fixture
-async def indexed_fs(binding_fs, tmp_path):
+async def indexed_fs(vector_backend_factory, binding_fs, tmp_path):
     if not getattr(vectordb_engine, "PersistStore", None):
         pytest.skip("local persistent vectordb engine is unavailable")
-    backend = VikingVectorIndexBackend(
+    backend = vector_backend_factory(
         config=VectorDBBackendConfig(
             backend="local", name="context", dimension=4, path=str(tmp_path / "vectors")
         )
@@ -74,63 +83,309 @@ async def seed_vector(backend, uri, content):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("operation", ["copy_uri_mapping", "update_uri_mapping"])
+@pytest.mark.parametrize("operation", ["cp", "mv"])
 @pytest.mark.parametrize("directory", [False, True])
-async def test_path_transfer_scans_native_chunks_without_unrelated_subtrees(
+async def test_transfer_uses_complete_directory_scan_and_legacy_file_reads(
     indexed_fs, monkeypatch, operation, directory
 ):
-    _, backend = indexed_fs
+    fs, backend = indexed_fs
     ctx = root_ctx()
-    source_file = "viking://resources/source/file.md"
-    target_file = "viking://resources/target/file.md"
-    source = "viking://resources/source" if directory else source_file
-    target = "viking://resources/target" if directory else target_file
-    source_uris = [source_file] + [f"{source_file}#chunk_{i:04d}" for i in range(205)]
-    old_targets = [target_file] + [f"{target_file}#chunk_{i:04d}" for i in range(206)]
-    untouched = [
-        "viking://resources/target/keep.md",
-        "viking://resources/target/unrelated/deep.md",
-    ]
-    records = [
-        {
-            "id": uri,
-            "uri": uri,
-            "level": 2,
-            "vector": [0.1, 0.2, 0.3, 0.4],
-            "account_id": ctx.account_id,
-        }
-        for uri in source_uris + old_targets + untouched
-    ]
-    await backend._upsert_many_raw(records, ctx=ctx)
-    read_ids = set()
-    original_page = backend._strict_transfer_page
+    source, target = "viking://resources/source", "viking://resources/target"
+    source_file = source + "/a.md" if directory else source
+    target_file = target + "/a.md" if directory else target
+    await fs.write_file_bytes(source_file, b"new", ctx=ctx)
+    await fs.write_file_bytes(target_file, b"old", ctx=ctx)
+    await seed_vector(backend, source_file, "new")
+    await seed_vector(backend, target_file, "old")
+    adapter = (await backend._get_backend_for_context(ctx))._adapter
+    original_query = adapter.query
+    queries = []
+    copy_name = "_copy_agfs_entry" if operation == "cp" else "_copy_for_mv"
+    copy = getattr(fs, copy_name)
+    copying = False
 
-    async def tracked_page(*args, **kwargs):
-        page, cursor = await original_page(*args, **kwargs)
-        read_ids.update(record["id"] for record in page)
-        return page, cursor
+    async def start_copy(*args, **kwargs):
+        nonlocal copying
+        copying = True
+        return await copy(*args, **kwargs)
 
-    monkeypatch.setattr(backend, "_strict_transfer_page", tracked_page)
-    result = await getattr(backend, operation)(
-        ctx,
-        source,
-        target,
-        recursive=directory,
-        **({"source_uris": [source, source_file]} if directory else {}),
+    def query(**kwargs):
+        assert not copying, "inventory must not be queried after copying starts"
+        queries.append(kwargs)
+        return original_query(**kwargs)
+
+    monkeypatch.setattr(
+        backend, "_strict_transfer_count", AsyncMock(side_effect=RuntimeError("count unavailable"))
+    )
+    monkeypatch.setattr(adapter, "query", query)
+    monkeypatch.setattr(fs, copy_name, start_copy)
+    await getattr(fs, operation)(
+        source, target, ctx=ctx, **({"recursive": directory} if operation == "cp" else {})
     )
 
-    assert result.scanned == result.written == 206
-    assert result.batches >= 3
+    assert len(queries) >= 2  # Both source reads and target replacement use this path.
+    assert all(
+        q.get("order_by") == ("updated_at" if directory else None)
+        and q["offset"] == 0
+        and q["limit"] == 100
+        for q in queries
+    )
+    assert await fs.read_file_bytes(target_file, ctx=ctx) == b"new"
+    records = await backend.get([vector_record_id(ctx.account_id, target_file, 2)], ctx=ctx)
+    assert [record["abstract"] for record in records] == ["new"]
+    assert await fs.exists(source, ctx=ctx) == (operation == "cp")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["cp", "mv"])
+@pytest.mark.parametrize("disappear_all", [False, True])
+async def test_directory_transfer_skips_source_record_disappearing_before_fetch(
+    indexed_fs, monkeypatch, operation, disappear_all
+):
+    fs, backend = indexed_fs
+    ctx = root_ctx()
+    source, target = "viking://resources/source", "viking://resources/target"
+    a, b = source + "/a.md", source + "/b.md"
+    for uri in [a, b]:
+        await fs.write_file_bytes(uri, b"new", ctx=ctx)
+        await seed_vector(backend, uri, "new")
+    await fs.write_file_bytes(target + "/keep.md", b"important old data", ctx=ctx)
+    await seed_vector(backend, target + "/keep.md", "keep old index")
+    await seed_vector(backend, target + "/b.md", "old target index")
+    original_get = backend._strict_transfer_get
+
+    async def get_after_delete(ctx, ids):
+        missing = [uri for uri in ids if uri == b or (disappear_all and uri == a)]
+        if missing:
+            await (await backend._get_backend_for_context(ctx)).strict_delete(missing)
+        return await original_get(ctx, ids)
+
+    monkeypatch.setattr(backend, "_strict_transfer_get", get_after_delete)
+    result = await getattr(fs, operation)(
+        source, target, ctx=ctx, **({"recursive": True} if operation == "cp" else {})
+    )
+    assert result["vectors"]["written"] == (0 if disappear_all else 1)
+    assert await fs.exists(source, ctx=ctx) == (operation == "cp")
+    assert await fs.read_file_bytes(target + "/keep.md", ctx=ctx) == b"important old data"
+    assert await fs.read_file_bytes(target + "/b.md", ctx=ctx) == b"new"
+    records = await backend.get([target + "/b.md"], ctx=ctx)
+    assert [record["abstract"] for record in records] == ["old target index"]
+    assert bool(
+        await backend.get([vector_record_id(ctx.account_id, target + "/a.md", 2)], ctx=ctx)
+    ) == (not disappear_all)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["cp", "mv"])
+@pytest.mark.parametrize(
+    "directory,failure",
+    [(False, "source_fetch"), (True, "target_query"), (True, "cancel")],
+)
+async def test_transfer_read_failure_preserves_files_and_indexes(
+    indexed_fs, monkeypatch, operation, directory, failure
+):
+    fs, backend = indexed_fs
+    ctx = root_ctx()
+    source, target = "viking://resources/source", "viking://resources/target"
+    source_file = f"{source}/a.md" if directory else source
+    target_file = f"{target}/a.md" if directory else target
+    keep = f"{target}/keep.md" if directory else "viking://resources/keep.md"
+    files = {source_file: b"new", target_file: b"old", keep: b"keep"}
+    for uri, content in files.items():
+        await fs.write_file_bytes(uri, content, ctx=ctx)
+        await seed_vector(backend, uri, uri)
+    indexes = await backend.get(list(files), ctx=ctx)
+    kwargs = {"recursive": directory} if operation == "cp" else {}
+    transfer = getattr(fs, operation)
+
+    account = await backend._get_backend_for_context(ctx)
+    if failure == "cancel":
+        entered = asyncio.Event()
+
+        async def pause_query(**kwargs):
+            entered.set()
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(account, "strict_query", pause_query)
+        task = asyncio.create_task(transfer(source, target, ctx=ctx, **kwargs))
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=5)
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+    elif failure == "source_fetch":
+        monkeypatch.setattr(
+            backend, "_strict_transfer_get", AsyncMock(side_effect=TimeoutError("source fetch"))
+        )
+        with pytest.raises(TimeoutError, match="source fetch"):
+            await transfer(source, target, ctx=ctx, **kwargs)
+    else:
+        query = account.strict_query
+
+        async def fail_target_query(**kwargs):
+            page = await query(**kwargs)
+            if any(record["uri"] == target_file for record in page):
+                raise TimeoutError("target query")
+            return page
+
+        monkeypatch.setattr(account, "strict_query", fail_target_query)
+        with pytest.raises(TimeoutError, match="target query"):
+            await transfer(source, target, ctx=ctx, **kwargs)
+
+    for uri, content in files.items():
+        assert await fs.read_file_bytes(uri, ctx=ctx) == content
+    assert await backend.get(list(files), ctx=ctx) == indexes
+    for uri in (source, target):
+        path = fs._uri_to_path(uri, ctx=ctx)
+        lease = await fs._async_agfs.pathlock_acquire_exact(path, timeout_secs=0)
+        await fs._async_agfs.pathlock_release(lease)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["cp", "mv"])
+@pytest.mark.parametrize("directory", [False, True])
+@pytest.mark.parametrize("phase", ["source", "target"])
+@pytest.mark.parametrize("mutation", ["add", "delete"])
+async def test_transfer_ignores_concurrent_sibling_index_changes(
+    indexed_fs, monkeypatch, operation, directory, phase, mutation
+):
+    fs, backend = indexed_fs
+    ctx = root_ctx()
+    source, target = "viking://resources/source", "viking://resources/target"
+    source_file = source + "/file.md" if directory else source
+    target_file = target + "/file.md" if directory else target
+    sibling = "viking://resources/unrelated.md"
+    await fs.write_file_bytes(source_file, b"new", ctx=ctx)
+    await fs.write_file_bytes(target_file, b"old", ctx=ctx)
+    await seed_vector(backend, source_file, "new")
+    await seed_vector(backend, target_file, "old")
+    if directory:
+        await seed_vector(backend, source, "source summary")
+        await seed_vector(backend, target, "target summary")
+        await fs.write_file_bytes(target + "/keep.md", b"keep", ctx=ctx)
+    if mutation == "delete":
+        await fs.write_file_bytes(sibling, b"unrelated", ctx=ctx)
+        await seed_vector(backend, sibling, "unrelated")
+
+    account_backend = await backend._get_backend_for_context(ctx)
+    original_query = account_backend.strict_query
+    trigger_uri = source_file if phase == "source" else target_file
+    changed = False
+
+    async def query_with_sibling_change(*args, **kwargs):
+        nonlocal changed
+        records = await original_query(*args, **kwargs)
+        if not changed and any(record["uri"] == trigger_uri for record in records):
+            changed = True
+            # No transfer lease is supplied: this is an independent writer.
+            if mutation == "add":
+                await fs.write_file_bytes(sibling, b"unrelated", ctx=ctx)
+                await seed_vector(backend, sibling, "unrelated")
+            else:
+                await fs.rm(sibling, ctx=ctx)
+        return records
+
+    monkeypatch.setattr(account_backend, "strict_query", query_with_sibling_change)
+    await getattr(fs, operation)(
+        source, target, ctx=ctx, **({"recursive": directory} if operation == "cp" else {})
+    )
+
+    assert changed
+    assert await fs.read_file_bytes(target_file, ctx=ctx) == b"new"
+    copied = await backend.get_context_by_uri(target_file, ctx=ctx)
+    copied = await backend.get([record["id"] for record in copied], ctx=ctx)
+    assert [record["abstract"] for record in copied] == ["new"]
+    assert await fs.exists(source, ctx=ctx) == (operation == "cp")
+    assert await fs.exists(sibling, ctx=ctx) == (mutation == "add")
+    if directory:
+        assert await fs.read_file_bytes(target + "/keep.md", ctx=ctx) == b"keep"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["cp", "mv"])
+@pytest.mark.parametrize("directory", [False, True])
+async def test_transfer_preserves_legacy_independent_chunk_records(
+    indexed_fs, operation, directory
+):
+    fs, backend = indexed_fs
+    ctx = root_ctx()
+    source, target = "viking://resources/source", "viking://resources/target"
+    source_file = source + "/file.md" if directory else source
+    target_file = target + "/file.md" if directory else target
+    await fs.write_file_bytes(source_file, b"new", ctx=ctx)
+    await fs.write_file_bytes(target_file, b"old", ctx=ctx)
+    await seed_vector(backend, source_file, "new")
+    await seed_vector(backend, target_file, "old")
+    source_chunk = source_file + "#chunk_0001"
+    target_chunk = target_file + "#chunk_old"
+    await seed_vector(backend, source_chunk, "source chunk")
+    await seed_vector(backend, target_chunk, "old target chunk")
+
+    await getattr(fs, operation)(
+        source, target, ctx=ctx, **({"recursive": directory} if operation == "cp" else {})
+    )
+
+    assert await fs.read_file_bytes(target_file, ctx=ctx) == b"new"
+    assert await backend.get_context_by_uri(source_chunk, ctx=ctx)
+    assert await backend.get_context_by_uri(target_chunk, ctx=ctx)
+    assert not await backend.get_context_by_uri(target_file + "#chunk_0001", ctx=ctx)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["cp", "mv"])
+async def test_directory_transfer_reads_all_exact_entries_with_native_storage(
+    indexed_fs, monkeypatch, operation
+):
+    fs, backend = indexed_fs
+    ctx = root_ctx()
+    source, target = "viking://resources/source", "viking://resources/target"
+    names = [f"file-{i:03d}.md" for i in range(205)] + ["literal.md#chunk_0001"]
+    for name in names:
+        await fs.write_file_bytes(f"{source}/{name}", b"new", ctx=ctx)
+    await fs.write_file_bytes(f"{target}/keep.md", b"keep", ctx=ctx)
+    source_uris = [f"{source}/{name}" for name in names]
+    old_targets = [f"{target}/{name}" for name in names]
+    untouched = [
+        f"{source}/missing.md",  # Orphan index, absent from the filesystem manifest.
+        f"{source}/file-000.md#chunk_0001",
+        f"{target}/file-000.md#chunk_old",
+        f"{target}/keep.md",
+        f"{target}/unrelated/deep.md",
+    ]
+    await backend._upsert_many_raw(
+        [
+            {"id": uri, "uri": uri, "level": 2, "vector": [0.1] * 4, "account_id": ctx.account_id}
+            for uri in source_uris + old_targets + untouched
+        ],
+        ctx=ctx,
+    )
+    read_ids: set[str] = set()
+    account_backend = await backend._get_backend_for_context(ctx)
+    original_query = account_backend.strict_query
+
+    async def tracked_query(*args, **kwargs):
+        page = await original_query(*args, **kwargs)
+        read_ids.update(record["id"] for record in page)
+        return page
+
+    monkeypatch.setattr(account_backend, "strict_query", tracked_query)
+    result = await getattr(fs, operation)(
+        source, target, ctx=ctx, **({"recursive": True} if operation == "cp" else {})
+    )
+
+    assert result["vectors"]["scanned"] == result["vectors"]["written"] == len(names)
+    assert result["vectors"]["batches"] >= 3
     assert set(source_uris + old_targets).issubset(read_ids)
-    assert untouched[1] not in read_ids
-    expected_targets = [target_file] + [f"{target_file}#chunk_{i:04d}" for i in range(205)]
-    target_ids = [vector_record_id(ctx.account_id, uri, 2) for uri in expected_targets]
-    copied = await backend.get(target_ids, ctx=ctx)
-    assert {record["uri"] for record in copied} == set(expected_targets)
+    # Source prefix inventory sees orphan IDs; target-only URIs stay out of the query.
+    assert not set(untouched[2:]).intersection(read_ids)
+    target_ids = [vector_record_id(ctx.account_id, uri, 2) for uri in old_targets]
+    assert {record["uri"] for record in await backend.get(target_ids, ctx=ctx)} == set(old_targets)
     assert not await backend.get(old_targets, ctx=ctx)
     assert {record["uri"] for record in await backend.get(untouched, ctx=ctx)} == set(untouched)
-    remaining_source = await backend.get(source_uris, ctx=ctx)
-    assert len(remaining_source) == (206 if operation == "copy_uri_mapping" else 0)
+    assert len(await backend.get(source_uris, ctx=ctx)) == (len(names) if operation == "cp" else 0)
+    assert await fs.read_file_bytes(f"{target}/keep.md", ctx=ctx) == b"keep"
+    assert await fs.read_file_bytes(f"{target}/literal.md#chunk_0001", ctx=ctx) == b"new"
 
 
 @pytest.mark.asyncio
@@ -154,15 +409,14 @@ async def test_overwrite_preserves_target_acl_with_real_storage(
                 "level": 2,
                 "abstract": "old private",
                 "vector": [0.9, 0.8, 0.7, 0.6],
-                "acl_mode": "inherit",
+                "acl_mode": "restricted",
                 "acl_direct_grants": [f"3:user:{ctx.user.user_id}"],
                 "acl_inherited_grants": [],
             }
         ],
         ctx=ctx,
     )
-    acl = AclManager(backend)
-    acl.set_enabled(ctx.account_id, True)
+    acl = AclManager(backend, _EnabledAclConfig())
     fs.acl_manager = backend.acl_manager = acl
 
     await getattr(fs, operation)(source, target, ctx=ctx)
@@ -198,13 +452,12 @@ async def test_chunk_only_copy_preserves_private_target_main_record(indexed_fs):
         "level": 2,
         "abstract": "old",
         "vector": [0.1] * 4,
-        "acl_mode": "inherit",
+        "acl_mode": "restricted",
         "acl_direct_grants": [f"7:user:{ctx.user.user_id}"],
         "acl_inherited_grants": [],
     }
     await backend._upsert_many_raw([old_main], ctx=ctx)
-    acl = AclManager(backend)
-    acl.set_enabled(ctx.account_id, True)
+    acl = AclManager(backend, _EnabledAclConfig())
     fs.acl_manager = backend.acl_manager = acl
     outsider = RequestContext(user=UserIdentifier(ctx.account_id, "outsider"), role=Role(Role.USER))
     with pytest.raises(PermissionDeniedError):
@@ -218,8 +471,8 @@ async def test_chunk_only_copy_preserves_private_target_main_record(indexed_fs):
     main = await backend.get(["private-target"], ctx=ctx)
     assert main[0]["abstract"] == "old"
     assert main[0]["acl_direct_grants"] == old_main["acl_direct_grants"]
-    assert await backend.get_context_by_uri(f"{target_file}#chunk_0000", ctx=ctx)
-    assert not await backend.get_context_by_uri(f"{target_file}#chunk_old", ctx=ctx)
+    assert not await backend.get_context_by_uri(f"{target_file}#chunk_0000", ctx=ctx)
+    assert await backend.get_context_by_uri(f"{target_file}#chunk_old", ctx=ctx)
 
 
 @pytest.mark.asyncio
@@ -280,34 +533,24 @@ async def test_transfer_protects_chunk_shaped_target_file(
                 "level": 2,
                 "abstract": "private sibling",
                 "vector": [0.1] * 4,
-                "acl_mode": "inherit",
+                "acl_mode": "restricted",
                 "acl_direct_grants": [f"7:user:{ctx.user.user_id}"],
                 "acl_inherited_grants": [],
             }
         ],
         ctx=ctx,
     )
-    acl = AclManager(backend)
-    acl.set_enabled(ctx.account_id, True)
+    acl = AclManager(backend, _EnabledAclConfig())
     fs.acl_manager = backend.acl_manager = acl
     outsider = RequestContext(user=UserIdentifier(ctx.account_id, "outsider"), role=Role(Role.USER))
     with pytest.raises(PermissionDeniedError):
         await fs.read_file_bytes(sibling, ctx=outsider)
     kwargs = {"recursive": directory} if operation == "cp" else {}
-    if incoming_chunk:
-        with pytest.raises(InvalidArgumentError, match="chunk.*existing filesystem entry"):
-            await getattr(fs, operation)(source, target, ctx=ctx, **kwargs)
-        assert await fs.read_file_bytes(source_file, ctx=ctx) == b"new"
-        assert await backend.get_context_by_uri(source_file, ctx=ctx)
-        # Keep the approved weak rollback: vector failure removes the target
-        # filesystem subtree, but must not delete or overwrite the sibling ACL.
-        assert not await fs.exists(target, ctx=ctx)
-    else:
-        await getattr(fs, operation)(source, target, ctx=ctx, **kwargs)
-        assert await fs.read_file_bytes(target_file, ctx=ctx) == b"new"
-        assert await fs.read_file_bytes(sibling, ctx=ctx) == b"private sibling"
-        with pytest.raises(PermissionDeniedError):
-            await fs.read_file_bytes(sibling, ctx=outsider)
+    await getattr(fs, operation)(source, target, ctx=ctx, **kwargs)
+    assert await fs.read_file_bytes(target_file, ctx=ctx) == b"new"
+    assert await fs.read_file_bytes(sibling, ctx=ctx) == b"private sibling"
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file_bytes(sibling, ctx=outsider)
     saved = await backend.get([sibling_id], ctx=ctx)
     assert saved[0]["abstract"] == "private sibling"
     assert saved[0]["acl_direct_grants"] == [f"7:user:{ctx.user.user_id}"]
@@ -338,6 +581,32 @@ async def test_directory_merge_replaces_only_affected_file_vectors(
     await seed_vector(backend, f"{target}/unindexed.txt", "old raw")
     await seed_vector(backend, f"{target}/tasks/indexed.txt", "old task")
     await seed_vector(backend, f"{target}/only.txt", "keep")
+    summary_ids = await backend._upsert_many_raw(
+        [
+            {
+                "id": vector_record_id(ctx.account_id, source, level),
+                "uri": source,
+                "level": level,
+                "vector": [0.1] * 4,
+                "account_id": ctx.account_id,
+            }
+            for level in (0, 1)
+        ],
+        ctx=ctx,
+    )
+    account = await backend._get_backend_for_context(ctx)
+    query = account.strict_query
+    omitted = False
+
+    async def query_without_one_initial_summary(**kwargs):
+        nonlocal omitted
+        records = await query(**kwargs)
+        if not omitted and any(record["id"] == summary_ids[1] for record in records):
+            omitted = True
+            return [record for record in records if record["id"] != summary_ids[1]]
+        return records
+
+    monkeypatch.setattr(account, "strict_query", query_without_one_initial_summary)
 
     fetched_ids: list[str] = []
     original_get = backend._strict_transfer_get
@@ -350,8 +619,10 @@ async def test_directory_merge_replaces_only_affected_file_vectors(
     kwargs = {"recursive": True} if operation == "cp" else {}
     await getattr(fs, operation)(source, target, ctx=ctx, **kwargs)
 
-    # Path queries may scan sibling IDs/URIs, but discard unrelated entries
-    # before loading their full vector records.
+    assert omitted
+    target_summaries = [vector_record_id(ctx.account_id, target, level) for level in (0, 1)]
+    assert {record["level"] for record in await backend.get(target_summaries, ctx=ctx)} == {0, 1}
+    # Exact entry queries must not load vectors for destination-only files.
     assert f"{target}/only.txt" not in fetched_ids
     assert f"{target}/unindexed.txt" not in fetched_ids
     copied = await backend.get_context_by_uri(f"{target}/indexed.txt", ctx=ctx)
@@ -360,7 +631,7 @@ async def test_directory_merge_replaces_only_affected_file_vectors(
     tasks = await backend.get_context_by_uri(f"{target}/tasks/indexed.txt", ctx=ctx)
     tasks = await backend.get([record["id"] for record in tasks], ctx=ctx)
     assert [record["abstract"] for record in tasks] == ["new task"]
-    assert not await backend.get_context_by_uri(f"{target}/indexed.txt#chunk-9", ctx=ctx)
+    assert await backend.get_context_by_uri(f"{target}/indexed.txt#chunk-9", ctx=ctx)
     stale = await backend.get_context_by_uri(f"{target}/unindexed.txt", ctx=ctx)
     stale = await backend.get([record["id"] for record in stale], ctx=ctx)
     assert [record["abstract"] for record in stale] == ["old raw"]
@@ -410,9 +681,21 @@ async def test_transfer_normalizes_uri_for_files_and_vectors(indexed_fs, operati
     source_arg = source.replace("resources/", "resources//") if alias_side == "source" else source
     target_arg = target.replace("resources/", "resources//") if alias_side == "target" else target
 
-    await getattr(fs, operation)(source_arg, target_arg, ctx=ctx)
+    result = await getattr(fs, operation)(source_arg, target_arg, ctx=ctx)
+
+    assert len(result["operation_id"]) == 32
+    assert result["operation"] == ("copy" if operation == "cp" else "move")
+    assert result["phase"] == "completed"
+    assert result["files_created"] == 1
+    assert result["vectors"]["scanned"] == result["vectors"]["written"] == 1
+    assert result["vectors"]["batches"] == 1
+    assert result["vectors"]["restored"] == 0
+    if operation == "mv":
+        assert result["files_deleted"] == 1
+        assert result["vectors"]["deleted"] >= 1
 
     assert await fs.read_file_bytes(target, ctx=ctx) == b"new"
+    assert await fs.exists(source, ctx=ctx) == (operation == "cp")
     records = await backend.get_context_by_uri(target, ctx=ctx)
     assert records
     records = await backend.get([record["id"] for record in records], ctx=ctx)
@@ -420,38 +703,6 @@ async def test_transfer_normalizes_uri_for_files_and_vectors(indexed_fs, operati
     alias_id = vector_record_id(ctx.account_id, target.replace("resources/", "resources//"), 2)
     assert not await backend.get([alias_id], ctx=ctx)
     assert bool(await backend.get_context_by_uri(source, ctx=ctx)) == (operation == "cp")
-
-
-@pytest.mark.asyncio
-async def test_acl_failure_restores_only_moved_vectors_after_directory_merge(
-    indexed_fs, monkeypatch
-):
-    fs, backend = indexed_fs
-    ctx = root_ctx()
-    source, target = "viking://resources/source", "viking://resources/target"
-    await fs.write_file_bytes(f"{source}/file.txt", b"new", ctx=ctx)
-    await fs.write_file_bytes(f"{target}/only.txt", b"keep", ctx=ctx)
-    await seed_vector(backend, f"{source}/file.txt", "new")
-    await seed_vector(backend, f"{target}/only.txt", "keep")
-    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
-    monkeypatch.setattr(
-        fs,
-        "acl_manager",
-        SimpleNamespace(
-            is_enabled=lambda _: True,
-            refresh_context_subtree=AsyncMock(side_effect=RuntimeError("injected ACL failure")),
-        ),
-    )
-
-    # Trailing slashes must not corrupt the reverse transfer manifest.
-    with pytest.raises(RuntimeError, match="injected ACL failure"):
-        await fs.mv(source + "/", target, ctx=ctx)
-
-    assert await fs.read_file_bytes(f"{source}/file.txt", ctx=ctx) == b"new"
-    assert await backend.get_context_by_uri(f"{source}/file.txt", ctx=ctx)
-    assert not await backend.get_context_by_uri(f"{source}/only.txt", ctx=ctx)
-    assert await backend.get_context_by_uri(f"{target}/only.txt", ctx=ctx)
-    assert not await fs.exists(target, ctx=ctx)
 
 
 @pytest.mark.asyncio
@@ -464,7 +715,9 @@ async def test_directory_transfer_allows_sibling_lock_and_releases_own_locks(
     ctx = root_ctx()
     source = "viking://resources/source"
     target = "viking://resources/target"
-    await fs.write_file_bytes(f"{source}/file.bin", b"new", ctx=ctx)
+    await fs.write_file_bytes(f"{source}/file.bin", b"\x00\xff", ctx=ctx)
+    await fs.write_file_bytes(f"{source}/.hidden", b"hidden", ctx=ctx)
+    await fs.mkdir(f"{source}/empty", ctx=ctx)
     if target_exists:
         await fs.write_file_bytes(f"{target}/file.bin", b"old", ctx=ctx)
         await fs.write_file_bytes(f"{target}/only.bin", b"keep", ctx=ctx)
@@ -473,7 +726,9 @@ async def test_directory_transfer_allows_sibling_lock_and_releases_own_locks(
     try:
         kwargs = {"recursive": True} if operation == "cp" else {}
         await getattr(fs, operation)(source, target, ctx=ctx, **kwargs)
-        assert await fs.read_file_bytes(f"{target}/file.bin", ctx=ctx) == b"new"
+        assert await fs.read_file_bytes(f"{target}/file.bin", ctx=ctx) == b"\x00\xff"
+        assert await fs.read_file_bytes(f"{target}/.hidden", ctx=ctx) == b"hidden"
+        assert (await fs.stat(f"{target}/empty", ctx=ctx))["isDir"]
         if target_exists:
             assert await fs.read_file_bytes(f"{target}/only.bin", ctx=ctx) == b"keep"
         assert await fs.exists(source, ctx=ctx) == (operation == "cp")
@@ -494,10 +749,14 @@ async def test_directory_transfer_holds_both_subtrees_through_vector_phase(bindi
     await fs.write_file_bytes(f"{source}/file.bin", b"new", ctx=ctx)
 
     class VectorBoundary:
-        async def copy_uri_mapping(self, **kwargs):
+        async def _prepare_uri_transfer(self, *args, **kwargs):
+            await self.check_locks()
+            return object()
+
+        async def _copy_prepared_uri_mapping(self, *args, **kwargs):
             await self.check_locks()
 
-        async def update_uri_mapping(self, **kwargs):
+        async def _move_prepared_uri_mapping(self, *args, **kwargs):
             await self.check_locks()
 
         async def check_locks(self):
@@ -519,22 +778,156 @@ async def test_directory_transfer_holds_both_subtrees_through_vector_phase(bindi
 @pytest.mark.asyncio
 async def test_watch_persistence_overwrites_after_backup_removal_failure(binding_fs, monkeypatch):
     fs = binding_fs
-    manager = WatchManager(viking_fs=fs)
+    store = FileWatchStore(fs)
+    await store.initialize()
     ctx = root_ctx()
-    await manager._save_tasks()
-    await manager._save_tasks()
-    assert await fs.exists(manager.STORAGE_BAK_URI, ctx=ctx)
+    task = WatchTask.from_dict(
+        {"path": "https://example.com/doc", "to_uri": "viking://resources/doc"}
+    )
+    await store.create_task(task)
+    await store.patch_task(task.task_id, WatchPatch({"reason": "before"}), WatchAuthority())
+    assert await fs.exists(store.STORAGE_BAK_URI, ctx=ctx)
     real_rm = fs.rm
 
     async def fail_backup_removal(uri, **kwargs):
-        if uri == manager.STORAGE_BAK_URI:
+        if uri == store.STORAGE_BAK_URI:
             raise RuntimeError("injected backup removal failure")
         return await real_rm(uri, **kwargs)
 
     monkeypatch.setattr(fs, "rm", fail_backup_removal)
-    task = await manager.create_task(path="https://example.com/doc", watch_interval=60)
-    stored = json.loads(await fs.read_file(manager.STORAGE_URI, ctx=ctx))
-    assert [item["task_id"] for item in stored["tasks"]] == [task.task_id]
-    backup = json.loads(await fs.read_file(manager.STORAGE_BAK_URI, ctx=ctx))
-    assert backup["tasks"] == []
-    assert not await fs.exists(manager.STORAGE_TMP_URI, ctx=ctx)
+    await store.patch_task(task.task_id, WatchPatch({"reason": "after"}), WatchAuthority())
+    stored = json.loads(await fs.read_file(store.STORAGE_URI, ctx=ctx))
+    assert stored["tasks"][0]["reason"] == "after"
+    backup = json.loads(await fs.read_file(store.STORAGE_BAK_URI, ctx=ctx))
+    assert backup["tasks"][0]["reason"] == "before"
+    assert not await fs.exists(store.STORAGE_TMP_URI, ctx=ctx)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("semantic", [False, True], ids=["sync-tree", "semantic-sync"])
+@pytest.mark.parametrize(
+    "source_files,target_files,operation",
+    [
+        (["item.md"], [], "mv"),
+        (["item/file.md"], [], "mv"),
+        (["item.md"], ["item.md"], "mv"),
+        (["item.md"], ["item.md"], "rm"),
+        ([], ["item.md"], "rm"),
+        ([], ["item/file.md"], "rm"),
+        (["item"], ["item/file.md"], "rm"),
+        (["item/file.md"], ["item"], "rm"),
+    ],
+    ids=[
+        "add-file",
+        "add-dir",
+        "update-move",
+        "update-remove",
+        "delete-file",
+        "delete-dir",
+        "file-over-dir",
+        "dir-over-file",
+    ],
+)
+async def test_sync_failure_preserves_staged_content(
+    binding_fs, monkeypatch, semantic, source_files, target_files, operation
+):
+    from openviking.storage.queuefs.semantic_processor import SemanticProcessor
+
+    fs, ctx = binding_fs, root_ctx()
+    source, target = "viking://temp/import", "viking://resources/target"
+    await fs.mkdir(source, ctx=ctx)
+    await fs.mkdir(target, ctx=ctx)
+    for name in source_files:
+        await fs.write_file_bytes(f"{source}/{name}", b"new payload", ctx=ctx)
+    for name in target_files:
+        await fs.write_file_bytes(f"{target}/{name}", b"old", ctx=ctx)
+    sidecar = f"{source}/.image_mappings.json"
+    await fs.write_file_bytes(sidecar, b"{}", ctx=ctx)
+    error = OSError("injected storage failure")
+    monkeypatch.setattr(fs, operation, AsyncMock(side_effect=error))
+    monkeypatch.setattr("openviking.storage.queuefs.semantic_processor.get_viking_fs", lambda: fs)
+
+    with pytest.raises(OSError) as caught:
+        if semantic:
+            await SemanticProcessor()._sync_topdown_recursive(source, target, ctx=ctx)
+        else:
+            await fs.sync_tree(source, target, ctx=ctx, delete_temp_after=True)
+
+    assert caught.value is error
+    assert await fs.read_file_bytes(sidecar, ctx=ctx) == b"{}"
+    for name in source_files:
+        assert await fs.read_file_bytes(f"{source}/{name}", ctx=ctx) == b"new payload"
+
+
+@pytest.mark.asyncio
+async def test_sync_requires_directory_before_applying_changes_and_cleaning_temp(binding_fs):
+    fs, ctx = binding_fs, root_ctx()
+    source, target = "viking://temp/import", "viking://resources/target"
+    for name in ("added.md", "updated.md", "newdir/file.md"):
+        await fs.write_file_bytes(f"{source}/{name}", b"new payload", ctx=ctx)
+    for name in ("updated.md", "removed.md", "olddir/file.md"):
+        await fs.write_file_bytes(f"{target}/{name}", b"old", ctx=ctx)
+
+    with pytest.raises(AGFSNotADirectoryError):
+        await fs.sync_tree(f"{source}/updated.md", target, ctx=ctx)
+    assert await fs.read_file_bytes(f"{target}/updated.md", ctx=ctx) == b"old"
+
+    diff = await fs.sync_tree(source, target, ctx=ctx, delete_temp_after=True)
+
+    assert diff.to_changes() == {
+        "added": [f"{target}/added.md", f"{target}/newdir"],
+        "modified": [f"{target}/updated.md"],
+        "deleted": [f"{target}/removed.md", f"{target}/olddir"],
+    }
+    assert not await fs.exists(source, ctx=ctx)
+    for name in ("added.md", "updated.md", "newdir/file.md"):
+        assert await fs.read_file_bytes(f"{target}/{name}", ctx=ctx) == b"new payload"
+    for name in ("removed.md", "olddir"):
+        assert not await fs.exists(f"{target}/{name}", ctx=ctx)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lock_error", [False, True], ids=["storage-error", "lock-error"])
+async def test_partial_source_sync_fails_task_without_replaying_moves(
+    binding_fs, monkeypatch, lock_error
+):
+    from openviking.storage.errors import LockAcquisitionError
+    from openviking.storage.queuefs.semantic_msg import SemanticMsg
+    from openviking.storage.queuefs.semantic_processor import SemanticProcessor
+
+    fs, ctx = binding_fs, root_ctx()
+    source, target = "viking://temp/import", "viking://resources/target"
+    await fs.mkdir(target, ctx=ctx)
+    for name in ("a.md", "z.md"):
+        await fs.write_file_bytes(f"{source}/{name}", b"payload", ctx=ctx)
+    real_mv = fs.mv
+    error = (
+        LockAcquisitionError("injected lock failure") if lock_error else OSError("storage failed")
+    )
+
+    async def fail_second_move(src, dst, **kwargs):
+        if src == f"{source}/z.md":
+            raise error
+        return await real_mv(src, dst, **kwargs)
+
+    monkeypatch.setattr(fs, "mv", fail_second_move)
+    monkeypatch.setattr("openviking.storage.queuefs.semantic_processor.get_viking_fs", lambda: fs)
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.semantic_processor.SemanticLockScope.resolve",
+        AsyncMock(return_value=SimpleNamespace(lock=None, close=AsyncMock())),
+    )
+    resolver = SimpleNamespace(get_vlm=AsyncMock(return_value=SimpleNamespace()))
+    processor = SemanticProcessor(vlm_resolver=resolver)
+    reenqueue = AsyncMock()
+    monkeypatch.setattr(processor, "_reenqueue_semantic_msg", reenqueue)
+    msg = SemanticMsg(
+        uri=source, target_uri=target, context_type="resource", telemetry_id="sync-fail"
+    )
+
+    result = await processor.on_dequeue(msg.to_dict())
+
+    assert result.outcome is ProcessOutcome.FAILED
+    assert result.error == str(error)
+    reenqueue.assert_not_awaited()
+    assert await fs.read_file_bytes(f"{target}/a.md", ctx=ctx) == b"payload"
+    assert await fs.read_file_bytes(f"{source}/z.md", ctx=ctx) == b"payload"

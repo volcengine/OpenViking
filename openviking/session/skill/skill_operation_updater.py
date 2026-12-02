@@ -10,12 +10,12 @@ from typing import Any, Dict, List, Optional, Tuple
 import yaml
 
 from openviking.core.skill_loader import SkillLoader
+from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.identity import RequestContext
 from openviking.session.memory.dataclass import ResolvedOperation, ResolvedOperations
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
 from openviking.session.memory.merge_op import MergeOpFactory
 from openviking.storage.abstract_overview import body_for_preview
-from openviking.storage.content_write import ContentWriteCoordinator
 from openviking.storage.viking_fs import VikingFS, get_viking_fs
 from openviking.utils.skill_processor import SkillProcessor
 from openviking_cli.exceptions import NotFoundError
@@ -61,6 +61,8 @@ class SkillOperationUpdater:
         self,
         operations: ResolvedOperations,
         ctx: RequestContext,
+        *,
+        transaction_handle: Any = None,
     ) -> SkillOperationUpdateResult:
         result = SkillOperationUpdateResult()
         if not self._viking_fs:
@@ -73,7 +75,9 @@ class SkillOperationUpdater:
 
         for operation in operations.upsert_operations:
             try:
-                op_result = await self._apply_upsert(operation, ctx)
+                op_result = await self._apply_upsert(
+                    operation, ctx, transaction_handle=transaction_handle
+                )
                 result.add_result(op_result)
                 if op_result.get("action") == "create":
                     result.add_written(op_result["skill_md_uri"])
@@ -81,7 +85,12 @@ class SkillOperationUpdater:
                     result.add_edited(op_result["skill_md_uri"])
             except Exception as exc:
                 target_uri = (operation.uris or ["unknown"])[0]
-                logger.error("Failed to apply session skill operation for %s: %s", target_uri, exc)
+                logger.debug(
+                    "session skill operation failed uri=%s error_type=%s",
+                    safe_uri_for_log(target_uri),
+                    type(exc).__name__,
+                    extra={"error_type": type(exc).__name__},
+                )
                 result.add_error(target_uri, exc)
 
         return result
@@ -90,6 +99,8 @@ class SkillOperationUpdater:
         self,
         operation: ResolvedOperation,
         ctx: RequestContext,
+        *,
+        transaction_handle: Any = None,
     ) -> Dict[str, Any]:
         if not operation.uris:
             raise ValueError("Session skill operation does not have a target URI")
@@ -99,40 +110,24 @@ class SkillOperationUpdater:
         existing_skill = await self._load_existing_skill(skill_md_uri, ctx)
         merged_skill = await self._merge_skill(operation, existing_skill)
 
-        if existing_skill is None:
-            processor_result = await self._skill_processor.process_skill(
-                data=merged_skill,
-                viking_fs=self._viking_fs,
-                ctx=ctx,
-                allow_local_path_resolution=False,
-            )
-            created_root_uri = (
-                processor_result.get("root_uri") or processor_result.get("uri") or root_uri
-            )
-            return {
-                "status": "success",
-                "action": "create",
-                "root_uri": created_root_uri,
-                "uri": created_root_uri,
-                "skill_md_uri": f"{created_root_uri.rstrip('/')}/SKILL.md",
-                "name": merged_skill["name"],
-            }
-
-        merged_skill = await self._skill_processor.sanitize_skill_privacy(merged_skill, ctx)
-        serialized = SkillLoader.to_skill_md(merged_skill)
-        write_result = await ContentWriteCoordinator(self._viking_fs).write(
-            uri=skill_md_uri,
-            content=serialized,
+        processor_result = await self._skill_processor.process_skill(
+            data=merged_skill,
+            viking_fs=self._viking_fs,
             ctx=ctx,
-            mode="replace",
+            allow_local_path_resolution=False,
+            # The skills root the package sits in, so the skill stays in its own scope.
+            target_uri=root_uri.rsplit("/", 1)[0],
+            lease_ref=transaction_handle,
         )
-        updated_root_uri = write_result.get("root_uri") or root_uri
+        new_root_uri = processor_result.get("root_uri") or root_uri
         return {
             "status": "success",
-            "action": "update",
-            "root_uri": updated_root_uri,
-            "uri": updated_root_uri,
-            "skill_md_uri": skill_md_uri,
+            "action": "create" if existing_skill is None else "update",
+            "root_uri": new_root_uri,
+            "uri": new_root_uri,
+            # The installer names the package after the skill, so report where
+            # it actually wrote rather than the URI the operation named.
+            "skill_md_uri": f"{new_root_uri}/SKILL.md",
             "name": merged_skill["name"],
         }
 

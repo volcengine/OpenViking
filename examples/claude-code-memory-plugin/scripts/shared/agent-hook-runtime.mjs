@@ -1,13 +1,13 @@
 // GENERATED FROM examples/memory-plugin-shared/lib. DO NOT EDIT.
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { createLogger } from "./debug-log.mjs";
 import { sendSessionMessages } from "./batch-send.mjs";
 import { createOvHttp } from "./ov-http.mjs";
-import { enqueue, replayPending } from "./pending-queue.mjs";
+import { deferCommitBehindPendingWrites, enqueue, replayPending } from "./pending-queue.mjs";
 import { buildProfileBlock } from "./profile-inject.mjs";
 import { buildRecallBlock, isRecallEnabled } from "./recall-core.mjs";
 import { buildPluginConfig } from "./plugin-config.mjs";
@@ -44,11 +44,12 @@ export function stableHash(...values) {
  * file may not carry connection or credential keys, so the base URL and API key
  * cannot move under a logger or fetch helper already built from the first load.
  */
-export function loadAgentHookConfig(clientId, cwd = process.cwd()) {
+export function loadAgentHookConfig(clientId, cwd = process.cwd(), { env = process.env } = {}) {
   return {
     ...buildPluginConfig(clientId, {
       cwd,
-      version: process.env.OPENVIKING_INTEGRATION_VERSION,
+      env,
+      version: env.OPENVIKING_INTEGRATION_VERSION,
       logFile: `${clientId}-hooks.log`,
     }),
     clientId,
@@ -109,11 +110,20 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export async function withAgentHookLock(clientId, nativeSessionId, callback) {
+/**
+ * Run `callback` holding the session's lock, or return null when it cannot be
+ * taken within `waitMs`. A lock untouched for `staleMs` is taken over; a holder
+ * whose work can outlast that keeps the lock fresh with `heartbeatMs`.
+ */
+export async function withAgentHookLock(clientId, nativeSessionId, callback, {
+  waitMs = 5000,
+  staleMs = 60_000,
+  heartbeatMs = 0,
+} = {}) {
   const file = statePath(clientId, nativeSessionId);
   const lock = `${file}.lock`;
   await mkdir(dirname(file), { recursive: true, mode: STATE_DIR_MODE });
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + waitMs;
   while (true) {
     try {
       await mkdir(lock, { mode: STATE_DIR_MODE });
@@ -121,7 +131,7 @@ export async function withAgentHookLock(clientId, nativeSessionId, callback) {
     } catch (error) {
       if (error?.code !== "EEXIST") throw error;
       try {
-        if (Date.now() - (await stat(lock)).mtimeMs > 60_000) {
+        if (Date.now() - (await stat(lock)).mtimeMs > staleMs) {
           await rm(lock, { recursive: true, force: true });
           continue;
         }
@@ -130,9 +140,17 @@ export async function withAgentHookLock(clientId, nativeSessionId, callback) {
       await sleep(50);
     }
   }
+  const heartbeat = heartbeatMs > 0
+    ? setInterval(() => {
+      const now = new Date();
+      utimes(lock, now, now).catch(() => {});
+    }, heartbeatMs)
+    : null;
+  heartbeat?.unref();
   try {
-    return await callback();
+    return await callback(file);
   } finally {
+    if (heartbeat) clearInterval(heartbeat);
     await rm(lock, { recursive: true, force: true }).catch(() => {});
   }
 }
@@ -219,12 +237,25 @@ export async function addAgentMessage(fetchJSON, sessionId, payload) {
   return notePendingWrite("addMessage", sessionId, payload, result);
 }
 
-export async function addAgentMessages(fetchJSON, sessionId, payloads) {
-  return sendSessionMessages(fetchJSON, sessionId, payloads, { enqueueOnRetryable: true });
+/**
+ * Session routes attribute a message by its body `peer_id` alone: the
+ * actor-peer header scopes reads, not session writes. A payload that already
+ * names its peer keeps it; an empty `peerId` (peer mode off) stamps nothing.
+ */
+export async function addAgentMessages(fetchJSON, sessionId, payloads, peerId = "") {
+  const stamped = peerId
+    ? payloads.map((payload) => (payload.peer_id ? payload : { ...payload, peer_id: peerId }))
+    : payloads;
+  return sendSessionMessages(fetchJSON, sessionId, stamped, { enqueueOnRetryable: true });
 }
 
 export async function commitAgentSession(fetchJSON, sessionId, log = () => {}, payload = {}) {
   const body = payload || {};
+  const deferred = await deferCommitBehindPendingWrites(fetchJSON, sessionId, body, log);
+  if (deferred) {
+    log("commit", { sessionId, ok: false, queued: deferred.ok, reason: "pending_writes" });
+    return { ok: false, pendingQueued: deferred.ok, pendingEnqueueFailed: !deferred.ok };
+  }
   const result = await fetchJSON(`/api/v1/sessions/${encodeURIComponent(sessionId)}/commit`, {
     method: "POST",
     body: JSON.stringify(body),
@@ -269,13 +300,14 @@ export async function recallForPrompt(fetchJSON, cfg, prompt, cwd, log = () => {
     // Passing the OV session id is what turns on server-side query expansion
     // and the cross-turn dedup ledger for these thin harnesses.
     sessionId: options.sessionId || "",
+    excludeUris: cfg.recallExcludeUris,
     log,
   });
 }
 
 export async function buildAgentProfile(fetchJSON, cfg, cwd) {
   const peer = resolveEffectivePeerId({ cfg, cwd });
-  const profile = await buildProfileBlock(fetchJSON, cfg.profileTokenBudget, peer.peerId);
+  const profile = await buildProfileBlock(fetchJSON, cfg.profileTokenBudget, peer.peerId, cfg);
   return profile?.block || null;
 }
 

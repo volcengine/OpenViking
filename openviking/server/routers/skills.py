@@ -14,32 +14,46 @@ from typing import Any, AsyncIterator, Dict, Optional
 import yaml
 from fastapi import APIRouter, Depends, Request
 from fastapi import Path as ApiPath
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from openviking.core.namespace import canonical_user_root
 from openviking.core.path_variables import resolve_path_variables
-from openviking.core.skill_loader import validate_skill_format
+from openviking.core.skill_loader import SkillLoader, validate_skill_format
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.models.embedder.base import query_embed_cache_scope
-from openviking.privacy.service import UserPrivacyConfigVersion
+from openviking.retrieve.skill_results import skill_root_uri
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext
 from openviking.server.models import Response
+from openviking.server.skill_history import (
+    read_skill_history,
+    record_skill_change,
+    skill_history_summary,
+    skill_package_hash,
+)
+from openviking.server.skill_package_update import clear_skill_package_contents
 from openviking.server.skill_source_metadata import (
     SOURCE_METADATA_FILENAME,
-    persist_skill_source_metadata,
     read_skill_source_metadata,
 )
 from openviking.server.telemetry import run_operation
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service.skill_sources import resolve_skill_source
+from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.telemetry import TelemetryRequest
 from openviking.utils.skill_processor import validate_skill_name
-from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, ResourceExhaustedError
+from openviking_cli.exceptions import (
+    InvalidArgumentError,
+    NotFoundError,
+    ResourceExhaustedError,
+)
+from openviking_cli.utils import get_logger
 
 router = APIRouter(prefix="/api/v1/skills", tags=["skills"])
+logger = get_logger(__name__)
 
+_DEFAULT_SKILL_LIST_LIMIT = 1000
 _SKILL_INTEGRITY_MAX_ENTRIES = 512
 _SKILL_INTEGRITY_MAX_FILE_BYTES = 16 * 1024 * 1024
 _SKILL_INTEGRITY_MAX_TOTAL_BYTES = 64 * 1024 * 1024
@@ -55,7 +69,11 @@ class UpdateSkillRequest(BaseModel):
     temp_file_id: Optional[str] = None
     from_source: bool = False
     wait: bool = False
-    timeout: Optional[float] = None
+    timeout: float | None = Field(
+        default=None,
+        deprecated=True,
+        description="Deprecated compatibility parameter; accepted and ignored.",
+    )
     source_metadata: Optional[Dict[str, Any]] = None
     telemetry: TelemetryRequest = False
     target_uri: Optional[str] = None
@@ -112,7 +130,7 @@ def _agent_skills_root(ctx: RequestContext, target_uri: Optional[str] = None) ->
 
 
 async def _list_skills_from_root(
-    service, ctx: RequestContext, root_uri: str
+    service, ctx: RequestContext, root_uri: str, node_limit: int = _DEFAULT_SKILL_LIST_LIMIT
 ) -> list[Dict[str, Any]]:
     """List skills from a specific root URI.
 
@@ -124,13 +142,15 @@ async def _list_skills_from_root(
     nested directories like ``<skill>/scripts`` out of the listing.
     """
     try:
-        entries = await service.fs.ls(
+        page = await service.fs.ls(
             root_uri,
             ctx=ctx,
             output="agent",
             abs_limit=1024,
-            node_limit=1000,
+            # The internal history directory must not consume the caller's Skill quota.
+            node_limit=node_limit + 1,
         )
+        entries = page.entries
     except NotFoundError:
         return []
 
@@ -140,7 +160,10 @@ async def _list_skills_from_root(
             continue
         if not await _entry_looks_like_skill(service, ctx, entry):
             continue
-        results.append(_skill_summary_from_entry(entry))
+        summary = _skill_summary_from_entry(entry)
+        history = await read_skill_history(service.fs, ctx, summary["root_uri"])
+        summary.update(skill_history_summary(history))
+        results.append(summary)
     return results
 
 
@@ -233,13 +256,15 @@ def _skill_summary_from_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
     return _skill_summary_from_meta(name, root_uri, _parse_abstract_meta(entry.get("abstract", "")))
 
 
-def _skill_summary_from_hit(hit: Dict[str, Any]) -> Dict[str, Any]:
+async def _skill_summary_from_hit(
+    hit: Dict[str, Any], service, ctx: RequestContext
+) -> Dict[str, Any]:
     hit_uri = hit.get("uri", "")
     root_uri = _skill_root_from_hit_uri(hit_uri)
-    name = _skill_name_from_uri(root_uri) if root_uri else _skill_name_from_uri(hit_uri)
-    summary = _skill_summary_from_meta(
-        name, root_uri or hit_uri, _parse_abstract_meta(hit.get("abstract", ""))
-    )
+    meta = _parse_abstract_meta(await service.fs.abstract(root_uri, ctx=ctx))
+    name = meta.get("name") or _skill_name_from_uri(root_uri)
+    summary = _skill_summary_from_meta(name, root_uri, meta)
+    summary["uri"] = hit_uri
     summary["score"] = hit.get("score", 0.0)
     summary["match_reason"] = hit.get("match_reason", "")
     summary["level"] = hit.get("level", 0)
@@ -248,22 +273,8 @@ def _skill_summary_from_hit(hit: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _skill_root_from_hit_uri(hit_uri: str) -> str:
-    """Strip a trailing chunk filename (e.g. ``.abstract.md``) from a hit URI.
-
-    Search results point at the indexed chunk file (typically ``.abstract.md``
-    sitting alongside ``SKILL.md`` inside the skill directory).  The summary
-    consumed by the CLI expects the URI to identify the skill directory itself,
-    so we trim a single trailing filename when one is present.
-    """
-    if not hit_uri:
-        return ""
-    trimmed = hit_uri.rstrip("/")
-    last_segment = trimmed.rsplit("/", 1)[-1]
-    if "." in last_segment:
-        parent = trimmed.rsplit("/", 1)[0]
-        if parent:
-            return parent
-    return trimmed
+    """Resolve the package root even when a hit is several directories deep."""
+    return skill_root_uri(hit_uri) or hit_uri.rstrip("/")
 
 
 async def _require_skill(
@@ -320,7 +331,7 @@ async def _list_skill_files(
         child_limit = max(node_limit - len(entries), 0)
         if child_limit <= 0:
             break
-        children = await service.fs.ls(
+        page = await service.fs.ls(
             current_uri,
             ctx=ctx,
             output="agent",
@@ -328,6 +339,7 @@ async def _list_skill_files(
             show_all_hidden=True,
             node_limit=child_limit,
         )
+        children = page.entries
         for entry in children:
             if not isinstance(entry, dict):
                 continue
@@ -479,19 +491,33 @@ async def _read_skill_detail(
 
     async def read_fields() -> Dict[str, Any]:
         abstract = await service.fs.abstract(root_uri, ctx=ctx)
-        result = _skill_summary_from_meta(skill_name, root_uri, _parse_abstract_meta(abstract))
+        meta = _parse_abstract_meta(abstract)
+        show_content = (
+            level == 2
+            or include_content is True
+            or (level is None and include_content is not False)
+        )
+        content = (
+            await service.fs.read(_skill_md_uri(root_uri), ctx=ctx)
+            if show_content or not meta
+            else ""
+        )
+        # The package definition is already committed while L0 is being built.
+        result = _skill_summary_from_meta(skill_name, root_uri, meta or SkillLoader.parse(content))
         if level is None or level == 0:
             result["abstract"] = abstract
         if level is None or level == 1:
             result["overview"] = await service.fs.overview(root_uri, ctx=ctx)
-        if (
-            level == 2
-            or include_content is True
-            or (level is None and include_content is not False)
-        ):
-            content = await service.fs.read(_skill_md_uri(root_uri), ctx=ctx)
+        if show_content:
             result["content"] = content
             result["content_sha256"] = hashlib.sha256(content.encode("utf-8")).hexdigest()
+            if include_integrity:
+                visible_content = await service.fs.read_visible(_skill_md_uri(root_uri), ctx=ctx)
+                result["visible_content_sha256"] = hashlib.sha256(
+                    visible_content.encode("utf-8")
+                ).hexdigest()
+                stored_content = await service.fs.read_file_bytes(_skill_md_uri(root_uri), ctx=ctx)
+                result["stored_content_sha256"] = hashlib.sha256(stored_content).hexdigest()
         if include_files:
             files, revision = await _skill_manifest_with_integrity(
                 service,
@@ -504,6 +530,9 @@ async def _read_skill_detail(
                 result["revision"] = revision
         if include_source:
             result["source"] = await read_skill_source_metadata(service, ctx, root_uri)
+        history = await read_skill_history(service.fs, ctx, root_uri)
+        result.update(skill_history_summary(history))
+        result["history"] = (history or {}).get("events", [])
         return result
 
     if include_integrity:
@@ -512,48 +541,28 @@ async def _read_skill_detail(
     return await read_fields()
 
 
-async def _restore_skill_privacy(
-    service,
-    ctx: RequestContext,
-    skill_name: str,
-    previous_privacy: Optional[UserPrivacyConfigVersion],
-) -> None:
-    privacy = service.privacy_configs
-    if privacy is None:
-        return
-    if previous_privacy is None:
-        await privacy.delete(ctx, "skill", skill_name)
-        return
-    await privacy.activate_version(
-        ctx,
-        "skill",
-        skill_name,
-        previous_privacy.version,
-        updated_by=ctx.user.user_id,
-    )
-
-
 @router.get("")
 async def list_skills(
-    node_limit: int = 1000,
+    node_limit: int = _DEFAULT_SKILL_LIST_LIMIT,
     target_uri: Optional[str] = None,
     _ctx: RequestContext = Depends(get_request_context),
 ):
-    """List installed agent skills."""
+    """List installed agent skills; ``node_limit`` caps each skill root (0 keeps the default)."""
     service = get_service()
+    limit = node_limit if node_limit > 0 else _DEFAULT_SKILL_LIST_LIMIT
     if target_uri:
         resolved_uri = validate_request_viking_uri(
             resolve_path_variables(target_uri), _ctx, field_name="target_uri"
         )
-        skills = await _list_skills_from_root(service, _ctx, resolved_uri)
+        skills = await _list_skills_from_root(service, _ctx, resolved_uri, limit)
         return Response(
             status="ok", result={"root_uri": resolved_uri, "skills": skills, "total": len(skills)}
         )
     else:
         user_skills = await _list_skills_from_root(
-            service, _ctx, f"{canonical_user_root(_ctx)}/skills"
+            service, _ctx, f"{canonical_user_root(_ctx)}/skills", limit
         )
-        agent_skills = await _list_skills_from_root(service, _ctx, "viking://agent/skills")
+        agent_skills = await _list_skills_from_root(service, _ctx, "viking://agent/skills", limit)
         # Intentionally concatenate without deduplication: when the same skill
         # name exists in both the user-private and the account-shared agent
         # scope, both entries should be visible so the caller can tell them
@@ -584,7 +593,7 @@ async def find_skills(
         execution = await run_operation(
             operation="skills.find",
             telemetry=request.telemetry,
-            fn=lambda: service.search.find(
+            fn=lambda: service.search.find_skills(
                 query=request.query,
                 ctx=_ctx,
                 target_uri=resolved_uri,
@@ -595,7 +604,10 @@ async def find_skills(
         )
         result = execution.result
         result_dict = result.to_dict() if hasattr(result, "to_dict") else dict(result or {})
-        hits = [_skill_summary_from_hit(hit) for hit in result_dict.get("skills", [])]
+        hits = [
+            await _skill_summary_from_hit(hit, service, _ctx)
+            for hit in result_dict.get("skills", [])
+        ]
         return Response(
             status="ok",
             result={"root_uri": resolved_uri, "skills": hits, "total": len(hits)},
@@ -607,12 +619,12 @@ async def find_skills(
 
         # Both finds embed the same query text, so wrap the fan-out in the
         # request-scoped cache to reuse the first in-flight embed.
-        with query_embed_cache_scope():
+        async with query_embed_cache_scope():
             user_execution, agent_execution = await asyncio.gather(
                 run_operation(
                     operation="skills.find",
                     telemetry=request.telemetry,
-                    fn=lambda: service.search.find(
+                    fn=lambda: service.search.find_skills(
                         query=request.query,
                         ctx=_ctx,
                         target_uri=user_root,
@@ -624,7 +636,7 @@ async def find_skills(
                 run_operation(
                     operation="skills.find",
                     telemetry=request.telemetry,
-                    fn=lambda: service.search.find(
+                    fn=lambda: service.search.find_skills(
                         query=request.query,
                         ctx=_ctx,
                         target_uri=agent_root,
@@ -639,18 +651,23 @@ async def find_skills(
         user_result_dict = (
             user_result.to_dict() if hasattr(user_result, "to_dict") else dict(user_result or {})
         )
-        user_hits = [_skill_summary_from_hit(hit) for hit in user_result_dict.get("skills", [])]
+        user_hits = [
+            await _skill_summary_from_hit(hit, service, _ctx)
+            for hit in user_result_dict.get("skills", [])
+        ]
 
         agent_result = agent_execution.result
         agent_result_dict = (
             agent_result.to_dict() if hasattr(agent_result, "to_dict") else dict(agent_result or {})
         )
-        agent_hits = [_skill_summary_from_hit(hit) for hit in agent_result_dict.get("skills", [])]
+        agent_hits = [
+            await _skill_summary_from_hit(hit, service, _ctx)
+            for hit in agent_result_dict.get("skills", [])
+        ]
 
         merged_hits = [*user_hits, *agent_hits]
-        # Sort merged hits by score descending if available
-        if merged_hits and "score" in merged_hits[0]:
-            merged_hits.sort(key=lambda x: x.get("score", 0), reverse=True)
+        merged_hits.sort(key=lambda hit: (-hit.get("score", 0), hit["root_uri"]))
+        merged_hits = merged_hits[: request.limit]
 
         return Response(
             status="ok",
@@ -677,6 +694,34 @@ async def validate_skill(
         source_path=request.source_path,
     )
     return Response(status="ok", result=result)
+
+
+@router.get("/{skill_name}/audit")
+async def get_skill_audit(
+    skill_name: str = ApiPath(..., description="Skill name"),
+    target_uri: Optional[str] = None,
+    limit: int = 50,
+    _ctx: RequestContext = Depends(get_request_context),
+):
+    """Read the persistent ownership record and change timeline, including deletes."""
+    if limit < 1 or limit > 1000:
+        raise InvalidArgumentError("Skill audit limit must be between 1 and 1000")
+    service = get_service()
+    candidate_roots = (
+        [_skill_root_uri(_ctx, skill_name, target_uri)]
+        if target_uri
+        else [
+            _skill_root_uri(_ctx, skill_name),
+            _skill_root_uri(_ctx, skill_name, "viking://agent/skills"),
+        ]
+    )
+    for root_uri in candidate_roots:
+        history = await read_skill_history(service.fs, _ctx, root_uri)
+        if history is not None:
+            result = dict(history)
+            result["events"] = history["events"][-limit:]
+            return Response(status="ok", result=result)
+    raise NotFoundError(candidate_roots[0], "skill audit history")
 
 
 @router.get("/{skill_name}")
@@ -722,6 +767,7 @@ async def update_skill(
     """Replace an existing agent skill with new content."""
     service = get_service()
     root_uri = await _require_skill(service, _ctx, skill_name, request.target_uri)
+    before_hash = None
 
     data = request.data
     allow_local_path_resolution = False
@@ -763,17 +809,72 @@ async def update_skill(
     source_path_hint = resolved.original_filename if resolved else None
 
     async def _update() -> Dict[str, Any]:
-        # Derive backup root from the actual skill root URI to keep backup in the same scope.
         skill_root_parent = root_uri.rsplit("/", 1)[0]
-        backup_uri = f"{skill_root_parent}/.{skill_name}.update-backup-{uuid.uuid4().hex}"
-        backup_created = False
-        privacy_update_attempted = False
-        previous_privacy = None
         preparation = None
         privacy = service.privacy_configs
-        try:
+        viking_fs = service.fs._ensure_initialized()  # noqa: SLF001
+        update_lease = None
+        privacy_lease = None
+        task_id = str(uuid.uuid4())
+        cleanup_warnings = []
+
+        def report_cleanup_failure(location: str, exc: Exception) -> None:
+            warning = f"Skill update cleanup failed at {location}: {exc}"
+            cleanup_warnings.append(warning)
+            logger.warning(warning, exc_info=True)
+
+        async def prepare_replacement() -> None:
+            nonlocal update_lease, privacy_lease, before_hash
+            update_lease = await viking_fs._async_agfs.pathlock_acquire_tree(
+                viking_fs._uri_to_path(root_uri, ctx=_ctx)
+            )
+            # Tree acquisition may recreate a missing directory for its token.
+            # Recheck the installed definition under the lock.
+            if not await viking_fs.exists(f"{root_uri}/SKILL.md", ctx=_ctx):
+                raise NotFoundError(root_uri, "skill")
+            before_hash = await skill_package_hash(viking_fs, _ctx, root_uri)
             if privacy is not None:
-                previous_privacy = await privacy.get_current(_ctx, "skill", skill_name)
+                # Always acquire package then config, and keep both locks
+                # until this update's writes have finished.
+                privacy_lease = await viking_fs._async_agfs.pathlock_acquire_tree(
+                    viking_fs._uri_to_path(
+                        privacy.get_config_root(_ctx, "skill", skill_name), ctx=_ctx
+                    ),
+                    timeout_secs=30.0,
+                )
+
+        async def release_update_locks() -> None:
+            try:
+                if privacy_lease is not None:
+                    try:
+                        # Deletion inside the update preserved the locked
+                        # directory. Remove an empty config only now, after
+                        # all possible config writes have ended.
+                        if (
+                            await privacy.get_meta(_ctx, "skill", skill_name) is None
+                            and await privacy.get_current(_ctx, "skill", skill_name) is None
+                            and not await privacy.list_versions(_ctx, "skill", skill_name)
+                        ):
+                            await viking_fs.rm(
+                                privacy.get_config_root(_ctx, "skill", skill_name),
+                                recursive=True,
+                                ctx=_ctx,
+                                lease_ref=privacy_lease,
+                            )
+                    except Exception as exc:
+                        # Config writes have already finished.
+                        # Retain the result (or original error), but still
+                        # release both locks and report the leftover directory.
+                        report_cleanup_failure(
+                            privacy.get_config_root(_ctx, "skill", skill_name), exc
+                        )
+                    finally:
+                        await viking_fs._async_agfs.pathlock_release(privacy_lease)
+            finally:
+                if update_lease is not None:
+                    await viking_fs._async_agfs.pathlock_release(update_lease)
+
+        try:
             async with resolve_skill_source(
                 data,
                 allow_local_path_resolution=allow_local_path_resolution,
@@ -802,54 +903,59 @@ async def update_skill(
                             "actual": preparation.skill_dict.get("name"),
                         },
                     )
-                await service.fs.mv(root_uri, backup_uri, ctx=_ctx)
-                backup_created = True
+                await run_to_completion(prepare_replacement)
+                # All synchronous configuration changes must finish before the
+                # package can produce background summary or embedding work.
+                preparation.skill_dict = await run_to_completion(
+                    lambda: service.resources._skill_processor.apply_skill_privacy(  # noqa: SLF001
+                        preparation.skill_dict,
+                        preparation.privacy,
+                        _ctx,
+                        change_reason="auto-extracted from update_skill",
+                        owner_lease_ref=privacy_lease,
+                    )
+                )
+                await run_to_completion(
+                    lambda: clear_skill_package_contents(
+                        viking_fs, root_uri, ctx=_ctx, lease_ref=update_lease
+                    )
+                )
                 result = await service.resources.add_skill(
                     data=preparation,
                     ctx=_ctx,
                     wait=request.wait,
-                    timeout=request.timeout,
                     allow_local_path_resolution=False,
                     source_path_hint=source_path_hint,
                     apply_privacy=False,
                     privacy_change_reason="auto-extracted from update_skill",
                     target_uri=skill_root_parent,
+                    source_metadata=skill_source,
+                    task_id=task_id,
+                    owner_lease_ref=update_lease,
+                    request_id=getattr(http_request.state, "request_id", None),
+                    before_hash=before_hash,
                 )
-                await persist_skill_source_metadata(service, _ctx, result, skill_source)
-                privacy_update_attempted = True
-                await service.resources._skill_processor.apply_skill_privacy(  # noqa: SLF001
-                    preparation.skill_dict,
-                    preparation.privacy_values,
-                    _ctx,
-                    change_reason="auto-extracted from update_skill",
-                    delete_if_empty=True,
-                )
-        except Exception:
-            if backup_created:
-                try:
-                    await service.fs.rm(root_uri, ctx=_ctx, recursive=True)
-                except Exception:
-                    pass
-                try:
-                    await service.fs.mv(backup_uri, root_uri, ctx=_ctx)
-                except Exception:
-                    pass
-            if privacy_update_attempted:
-                try:
-                    await _restore_skill_privacy(service, _ctx, skill_name, previous_privacy)
-                except Exception:
-                    pass
+        except BaseException:
+            await run_to_completion(
+                lambda: service.resources.cancel_skill_processing(task_id, _ctx)
+            )
             raise
         else:
-            if backup_created:
-                await service.fs.rm(backup_uri, ctx=_ctx, recursive=True)
             result["action"] = "update"
-            return result
         finally:
-            if preparation and preparation.cleanup_path:
-                shutil.rmtree(preparation.cleanup_path, ignore_errors=True)
-            if resolved:
-                await resolved.cleanup()
+            try:
+                await run_to_completion(release_update_locks)
+            finally:
+                if preparation and preparation.cleanup_path:
+                    shutil.rmtree(preparation.cleanup_path, ignore_errors=True)
+                if resolved:
+                    try:
+                        await run_to_completion(resolved.cleanup)
+                    except Exception as exc:
+                        report_cleanup_failure(resolved.local_path, exc)
+        if cleanup_warnings:
+            result.setdefault("warnings", []).extend(cleanup_warnings)
+        return result
 
     execution = await run_operation(
         operation="skills.update",
@@ -865,6 +971,7 @@ async def update_skill(
 
 @router.delete("/{skill_name}")
 async def delete_skill(
+    http_request: Request,
     skill_name: str = ApiPath(..., description="Skill name"),
     target_uri: Optional[str] = None,
     _ctx: RequestContext = Depends(get_request_context),
@@ -872,12 +979,27 @@ async def delete_skill(
     """Remove one installed agent skill."""
     service = get_service()
     root_uri = await _require_skill(service, _ctx, skill_name, target_uri)
+    before_hash = await skill_package_hash(service.fs, _ctx, root_uri)
     result = await service.fs.rm(root_uri, ctx=_ctx, recursive=True)
+    history = await record_skill_change(
+        service.fs,
+        _ctx,
+        root_uri,
+        operation="delete",
+        request_id=getattr(http_request.state, "request_id", None),
+        before_hash=before_hash,
+        after_hash=None,
+    )
     privacy_deleted = False
     privacy = service.privacy_configs
     if privacy is not None:
         privacy_deleted = await privacy.delete(_ctx, "skill", skill_name)
-    response_result: Dict[str, Any] = {"name": skill_name, "uri": root_uri, "root_uri": root_uri}
+    response_result: Dict[str, Any] = {
+        "name": skill_name,
+        "uri": root_uri,
+        "root_uri": root_uri,
+        **skill_history_summary(history),
+    }
     if isinstance(result, dict) and "estimated_deleted_count" in result:
         response_result["estimated_deleted_count"] = result["estimated_deleted_count"]
     response_result["privacy_deleted"] = privacy_deleted

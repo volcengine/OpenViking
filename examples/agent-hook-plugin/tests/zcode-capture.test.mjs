@@ -73,6 +73,15 @@ test("oversized turns are truncated to captureMaxLength before they are sent", (
   assert.equal(wider.payloads[0].content, long.trim());
 });
 
+test("Zcode filters the full turn before capping the payload", () => {
+  const turn = { role: "user", content: `Remember ${"x".repeat(100)} SECRET123`, turnId: "turn-001" };
+  const plan = buildZcodeCapturePlan([turn], {}, {
+    captureMaxLength: 64,
+    captureFilters: ["d/SECRET123/"],
+  });
+  assert.deepEqual(plan.payloads, []);
+});
+
 test("non-retryable failure keeps cursor, dedup, and pending prompt unchanged", () => {
   const state = {
     lastTurnId: "turn-000",
@@ -132,6 +141,29 @@ test("successful capture records every dedup key and suppresses repeated Stop", 
   const repeatedPlan = buildZcodeCapturePlan(turns, next);
   assert.equal(repeatedPlan.toSend.length, 0);
   assert.equal(repeatedPlan.payloads.length, 0);
+});
+
+test("capture plan deduplicates identical messages within one rollout batch", () => {
+  const duplicatePrompt = { role: "user", content: "same prompt", turnId: "turn-001" };
+  const turnsWithRetries = [
+    ...Array.from({ length: 10 }, () => duplicatePrompt),
+    ...Array.from({ length: 5 }, (_, index) => ({
+      role: "assistant",
+      content: `assistant fragment ${index}`,
+      turnId: "turn-001",
+    })),
+  ];
+
+  const plan = buildZcodeCapturePlan(turnsWithRetries, {});
+
+  assert.equal(plan.payloads.length, 6);
+  assert.deepEqual(plan.payloads.map(({ role, content }) => ({ role, content })), [
+    { role: "user", content: "same prompt" },
+    ...Array.from({ length: 5 }, (_, index) => ({
+      role: "assistant",
+      content: `assistant fragment ${index}`,
+    })),
+  ]);
 });
 
 test("queued messages are acknowledged like sent messages", () => {

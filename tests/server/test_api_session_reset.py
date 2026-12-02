@@ -25,6 +25,7 @@ def isolated_config(tmp_path, monkeypatch):
                     "agfs": {"backend": "local"},
                     "vectordb": {"backend": "local"},
                 },
+                "vlm": {"provider": "openai", "model": "test-vlm", "api_key": "unused"},
                 "embedding": {
                     "dense": {
                         "provider": "openai",
@@ -48,7 +49,7 @@ async def test_reset_empty_archive_survives_late_summary_and_next_commit(
     jobs = []
     summary_inputs = []
 
-    async def enqueue(queue_name, data):
+    async def enqueue(queue_name, data, *, group_key):
         jobs.append(SessionCommitMsg(**data))
         return data["task_id"]
 
@@ -89,7 +90,7 @@ async def test_reset_empty_archive_survives_late_summary_and_next_commit(
         )
         await session.load()
         assert await session.resume_queued_commit(job)
-        assert await session._archive_terminal_state(job.archive_uri) == "completed"
+        assert await session._archives.terminal_state(job.archive_uri) == "completed"
         return session
 
     await add("old task one")
@@ -144,7 +145,16 @@ async def test_reset_empty_archive_survives_late_summary_and_next_commit(
 async def test_reset_rejects_retention_and_non_boolean_flag(client, options):
     response = await client.post("/api/v1/sessions/unused/commit", json=options)
     assert response.status_code == 400
-    assert response.json()["error"]["code"] == "INVALID_ARGUMENT"
+    error = response.json()["error"]
+    assert error["code"] == "INVALID_ARGUMENT"
+    if isinstance(options["reset_context"], bool):
+        assert (
+            error["message"] == "reset_context requires keep_recent_count=0 and no retention_mode"
+        )
+    else:
+        [detail] = error["details"]["validation_errors"]
+        assert detail["loc"] == ["body", "reset_context"]
+        assert detail["type"] == "bool_type"
 
 
 async def test_reset_write_failure_does_not_block_next_archive(service, monkeypatch):
@@ -167,7 +177,7 @@ async def test_reset_write_failure_does_not_block_next_archive(service, monkeypa
         await session.commit_async(reset_context=True)
 
     boundary = f"{session._session_uri}/history/archive_001"
-    assert await session._archive_terminal_state(boundary) == "failed"
+    assert await session._archives.terminal_state(boundary) == "failed"
     assert await session._can_run_archive(2)
     # Retrying reset publishes a new terminal boundary rather than reusing the partial one.
     assert (await session.commit_async(reset_context=True))["reset_context"] is True

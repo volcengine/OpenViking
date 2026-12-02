@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -13,7 +13,7 @@ from openviking.core.namespace import uri_parts
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.acl import AclManager
 from openviking.storage.collection_schemas import CollectionSchemas
-from openviking.storage.expr import And, Contains, Eq, In, Or, PathScope, RawDSL
+from openviking.storage.expr import And, Contains, Eq, In, Or, PathScope, Range, RawDSL
 from openviking.storage.vectordb import engine as vectordb_engine
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
@@ -28,6 +28,12 @@ from openviking.storage.viking_vector_index_backend import (
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig
+
+
+class _EnabledAclConfig:
+    async def get_account(self, account_id: str, field: str):
+        del account_id, field
+        return SimpleNamespace(enabled=True)
 
 
 def _ctx() -> RequestContext:
@@ -54,6 +60,8 @@ class _MemoryTransferBackend(VikingVectorIndexBackend):
     """In-memory I/O boundary for exercising the real transfer methods."""
 
     def __init__(self, records: list[dict[str, Any]]) -> None:
+        with patch("openviking.storage.viking_vector_index_backend.init_cpp_logging"):
+            super().__init__(None)
         self.records = {str(record["id"]): dict(record) for record in records}
         self.upsert_calls = 0
         self.fail_upsert_at: int | None = None
@@ -64,11 +72,30 @@ class _MemoryTransferBackend(VikingVectorIndexBackend):
         self.backend_mode = "local"
         self.vector_dim = 2
         self.scroll_filters = []
-        self.acl_manager = None
+        self.filter_calls = []
+        self.query_calls = []
+        self.scroll_output_fields = []
 
     @property
     def mode(self) -> str:
         return self.backend_mode
+
+    async def _get_backend_for_context(self, ctx):
+        del ctx
+        return SimpleNamespace(strict_query=self._query)
+
+    async def _query(
+        self, *, filter, limit=10, offset=0, output_fields=None, order_by=None, order_desc=False
+    ):
+        self.scroll_filters.append(filter)
+        self.scroll_output_fields.append(list(output_fields or []))
+        self.query_calls.append((filter, limit, offset, order_by))
+        records = [
+            dict(record) for record in self.records.values() if _matches_filter(filter, record)
+        ]
+        if order_by:
+            records.sort(key=lambda record: record[order_by], reverse=order_desc)
+        return records[offset : offset + limit]
 
     async def scroll(
         self,
@@ -82,10 +109,34 @@ class _MemoryTransferBackend(VikingVectorIndexBackend):
         del output_fields, ctx
         self.scroll_filters.append(filter)
         offset = int(cursor or 0)
-        ordered = [dict(self.records[key]) for key in sorted(self.records)]
+        ordered = [
+            dict(self.records[key])
+            for key in sorted(self.records)
+            if _matches_filter(filter, self.records[key])
+        ]
         page = ordered[offset : offset + limit]
         next_cursor = str(offset + limit) if offset + limit < len(ordered) else None
         return page, next_cursor
+
+    async def filter(
+        self,
+        filter,
+        limit: int = 10,
+        offset: int = 0,
+        output_fields=None,
+        order_by=None,
+        order_desc: bool = False,
+        *,
+        ctx: RequestContext,
+    ) -> list[dict[str, Any]]:
+        del output_fields, order_by, order_desc, ctx
+        self.filter_calls.append((filter, limit, offset))
+        ordered = [
+            dict(self.records[key])
+            for key in sorted(self.records)
+            if _matches_filter(filter, self.records[key])
+        ]
+        return ordered[offset : offset + limit]
 
     async def get(self, ids: list[str], *, ctx: RequestContext) -> list[dict[str, Any]]:
         del ctx
@@ -125,8 +176,8 @@ class _MemoryTransferBackend(VikingVectorIndexBackend):
         return deleted
 
     async def _strict_transfer_count(self, ctx, filter):
-        del ctx, filter
-        return len(self.records)
+        del ctx
+        return sum(_matches_filter(filter, record) for record in self.records.values())
 
     async def _strict_transfer_page(self, ctx, filter, *, limit, cursor, output_fields):
         return await self.scroll(
@@ -142,42 +193,6 @@ class _MemoryTransferBackend(VikingVectorIndexBackend):
 
     async def _strict_transfer_delete(self, ctx, ids):
         return await self.delete(ids, ctx=ctx)
-
-
-class _TransferAclManager:
-    def is_enabled(self, account_id: str) -> bool:
-        return account_id == "acct"
-
-    async def materialize_context_records(self, records, ctx):
-        del ctx
-        return [
-            {
-                **record,
-                "acl_mode": "inherit",
-                "acl_direct_grants": [],
-                "acl_inherited_grants": ["1:group:target-readers"],
-            }
-            for record in records
-        ]
-
-    async def materialize_moved_record(self, record, new_uri, ctx):
-        del new_uri, ctx
-        return {
-            "acl_mode": record.get("acl_mode", "inherit"),
-            "acl_direct_grants": list(record.get("acl_direct_grants") or []),
-            "acl_inherited_grants": ["1:group:target-readers"],
-        }
-
-
-class _AclMemoryTransferBackend(_MemoryTransferBackend):
-    def __init__(self, records: list[dict[str, Any]]) -> None:
-        super().__init__(records)
-        self.acl_manager = _TransferAclManager()
-
-    async def upsert_many(
-        self, data_list: list[dict[str, Any]], *, ctx: RequestContext
-    ) -> list[str]:
-        return await VikingVectorIndexBackend.upsert_many(self, data_list, ctx=ctx)
 
 
 def _matches_filter(expr, record: dict[str, Any]) -> bool:
@@ -196,12 +211,25 @@ def _matches_filter(expr, record: dict[str, Any]) -> bool:
         return value in expr.values
     if isinstance(expr, Contains):
         return expr.substring in str(record.get(expr.field, ""))
+    if isinstance(expr, Range):
+        value = record[expr.field]
+        if value is None:
+            return False
+        return (
+            (expr.gte is None or value >= expr.gte)
+            and (expr.gt is None or value > expr.gt)
+            and (expr.lte is None or value <= expr.lte)
+            and (expr.lt is None or value < expr.lt)
+        )
     if isinstance(expr, PathScope):
         root = uri_parts(expr.path)
         path = uri_parts(str(record.get(expr.field, "")))
         if path[: len(root)] != root:
             return False
         return expr.depth == -1 or len(path) - len(root) <= expr.depth
+    if isinstance(expr, RawDSL) and expr.payload["op"] in {"must", "must_not"}:
+        matched = _matches_filter(In(expr.payload["field"], expr.payload["conds"]), record)
+        return matched if expr.payload["op"] == "must" else not matched
     if isinstance(expr, RawDSL) and expr.payload["op"] == "prefix":
         return str(record.get(expr.payload["field"], "")).startswith(expr.payload["prefix"])
     raise AssertionError(f"Unexpected filter expression in test: {expr!r}")
@@ -212,8 +240,13 @@ class _RealAclMemoryTransferBackend(_MemoryTransferBackend):
 
     def __init__(self, records: list[dict[str, Any]]) -> None:
         super().__init__(records)
-        self.acl_manager = AclManager(self)
-        self.acl_manager.set_enabled("acct", True)
+        self.acl_manager = AclManager(self, _EnabledAclConfig())
+        self.scroll_output_fields = []
+
+    async def _get_backend_for_context(self, ctx):
+        backend = await super()._get_backend_for_context(ctx)
+        backend.delete_by_filter = self.delete_by_filter
+        return backend
 
     async def scroll(
         self,
@@ -224,7 +257,8 @@ class _RealAclMemoryTransferBackend(_MemoryTransferBackend):
         *,
         ctx: RequestContext,
     ) -> tuple[list[dict[str, Any]], str | None]:
-        del output_fields, ctx
+        del ctx
+        self.scroll_output_fields.append(list(output_fields or []))
         self.scroll_filters.append(filter)
         offset = int(cursor or 0)
         ordered = [
@@ -235,6 +269,16 @@ class _RealAclMemoryTransferBackend(_MemoryTransferBackend):
         page = ordered[offset : offset + limit]
         next_cursor = str(offset + limit) if offset + limit < len(ordered) else None
         return page, next_cursor
+
+    async def delete_by_filter(self, filter):
+        ids = [
+            record_id
+            for record_id, record in self.records.items()
+            if _matches_filter(filter, record)
+        ]
+        for record_id in ids:
+            del self.records[record_id]
+        return len(ids)
 
     async def _strict_transfer_count(self, ctx, filter):
         del ctx
@@ -259,13 +303,13 @@ def _records_under(
 
 
 @pytest.mark.asyncio
-async def test_copy_uri_mapping_scans_real_local_path_records(tmp_path):
+async def test_copy_uri_mapping_scans_real_local_path_records(vector_backend_factory, tmp_path):
     if not getattr(vectordb_engine, "PersistStore", None):
         pytest.skip("local persistent vectordb engine is not available in this environment")
 
     source = "viking://resources/src.md"
     target = "viking://resources/dst.md"
-    backend = VikingVectorIndexBackend(
+    backend = vector_backend_factory(
         config=VectorDBBackendConfig(
             backend="local",
             name="context",
@@ -296,6 +340,12 @@ async def test_copy_uri_mapping_scans_real_local_path_records(tmp_path):
         assert result.scanned == 1
         copied = await backend.get_context_by_uri(target, ctx=_ctx())
         assert [record["uri"] for record in copied] == [target]
+
+        first_page, cursor = await backend.scroll(limit=1, ctx=_ctx())
+        assert cursor is not None
+        last_page, cursor = await backend.scroll(limit=2, cursor=cursor, ctx=_ctx())
+        assert cursor is None
+        assert [record["uri"] for record in first_page + last_page] == [source, target]
     finally:
         await backend.close()
 
@@ -359,15 +409,18 @@ async def test_get_l2_abstracts_by_uris_uses_strict_batched_lookup():
 
 
 @pytest.mark.asyncio
-async def test_strict_scroll_propagates_real_adapter_query_failure():
-    backend = _SingleAccountBackend.__new__(_SingleAccountBackend)
-    backend._bound_account_id = "acct"
+async def test_scroll_propagates_real_adapter_query_failure():
+    backend = _SingleAccountBackend(
+        VectorDBBackendConfig(),
+        bound_account_id="acct",
+        shared_adapter=SimpleNamespace(mode="local"),
+    )
     backend._async_adapter = SimpleNamespace(
         call=AsyncMock(side_effect=RuntimeError("injected query failure"))
     )
 
     with pytest.raises(RuntimeError, match="injected query failure"):
-        await backend.strict_scroll(limit=100, output_fields=["id", "uri"])
+        await backend.scroll(limit=100, output_fields=["id", "uri"])
 
 
 @pytest.mark.asyncio
@@ -378,8 +431,11 @@ async def test_strict_delete_removes_existing_subset_when_attempted_ids_include_
             1,
         ]
     )
-    backend = _SingleAccountBackend.__new__(_SingleAccountBackend)
-    backend._bound_account_id = "acct"
+    backend = _SingleAccountBackend(
+        VectorDBBackendConfig(),
+        bound_account_id="acct",
+        shared_adapter=SimpleNamespace(mode="local"),
+    )
     backend._async_adapter = SimpleNamespace(call=adapter_call)
 
     deleted = await backend.strict_delete(["written", "never-written"])
@@ -411,12 +467,12 @@ async def test_transfer_scan_fails_closed_on_repeated_record_page():
 
 
 @pytest.mark.asyncio
-async def test_copy_uri_mapping_preserves_dense_sparse_and_chunk_payloads():
+async def test_copy_uri_mapping_preserves_dense_and_sparse_payloads():
     source = "viking://resources/src.md"
     backend = _MemoryTransferBackend(
         [
             _record("source-file", source, sparse_vector={}),
-            _record("source-chunk", f"{source}#chunk_0001", vector=[]),
+            _record("source-l0", source, level=0, vector=[]),
             _record("outside", "viking://resources/other.md"),
         ]
     )
@@ -429,7 +485,6 @@ async def test_copy_uri_mapping_preserves_dense_sparse_and_chunk_payloads():
     assert result.written == 2
     assert {record["uri"] for record in copied} == {
         "viking://resources/dst.md",
-        "viking://resources/dst.md#chunk_0001",
     }
     assert {tuple(record["vector"]) for record in copied} == {(), (0.1, 0.2)}
     assert {tuple(record["sparse_vector"].items()) for record in copied} == {
@@ -451,10 +506,7 @@ async def test_remote_transfer_scope_avoids_unsupported_contains_filter(mode):
     for filter_expr in backend.scroll_filters:
         assert isinstance(filter_expr, And)
         scopes = next(cond for cond in filter_expr.conds if isinstance(cond, Or)).conds
-        assert not any(isinstance(scope, Contains) for scope in scopes)
-        assert any(
-            isinstance(scope, PathScope) and scope.path == "viking://resources" for scope in scopes
-        )
+        assert all(isinstance(scope, Eq) and scope.field == "uri" for scope in scopes)
 
 
 @pytest.mark.asyncio
@@ -497,7 +549,7 @@ async def test_transfer_scan_emits_supported_aggregate_request(
                 validate_dsl(child)
         elif node["field"] == "uri":
             assert all(value.startswith("/") for value in node["conds"])
-            assert node["para"] in {"-d=0", "-d=1", "-d=-1"}
+            assert node["para"] in {"-d=0", "-d=-1"}
 
     async def count(ctx, filter):
         def data_post(path, data):
@@ -522,12 +574,708 @@ async def test_transfer_scan_emits_supported_aggregate_request(
         entry_uris=[entry] if selected_entries else None,
     )
     assert requests
-    assert {record["id"] for record in found} == {"file", "chunk"}
+    assert {record["id"] for record in found} == (
+        {"file", "chunk"} if recursive and not selected_entries else {"file"}
+    )
+
+
+@pytest.mark.asyncio
+async def test_private_adapter_reads_file_and_manifest_vectors(monkeypatch):
+    source_root = "viking://resources/source"
+    source = f"{source_root}/a.md"
+    target = "viking://resources/target"
+    source_path = "/resources/source/a.md"
+    backend = _MemoryTransferBackend([])
+    adapter = VikingDBPrivateCollectionAdapter(
+        host="unused.invalid",
+        headers=None,
+        project_name="test",
+        collection_name="context",
+        index_name="default",
+    )
+    collection = VikingDBCollection(
+        host="unused.invalid", meta_data={"ProjectName": "test", "CollectionName": "context"}
+    )
+    adapter._collection = Collection(collection)
+    account_backend = _SingleAccountBackend(VectorDBBackendConfig(), "acct", shared_adapter=adapter)
+    monkeypatch.setattr(
+        backend, "_get_backend_for_context", AsyncMock(return_value=account_backend)
+    )
+    monkeypatch.setattr(
+        backend,
+        "_strict_transfer_get",
+        VikingVectorIndexBackend._strict_transfer_get.__get__(backend),
+    )
+    adapter._dimension = 2
+    paths = []
+
+    def data_post(path, data):
+        paths.append(path)
+        if path == "/api/vikingdb/data/search/vector":
+            assert data["limit"] == 100 and data["offset"] == 0
+            assert len(data["dense_vector"]) == 2
+            assert "field" not in data and "order" not in data
+            assert data["filter"] == {
+                "op": "and",
+                "conds": [
+                    {"op": "must", "field": "account_id", "conds": ["acct"]},
+                    {
+                        "op": "and",
+                        "conds": [
+                            {"op": "must", "field": "account_id", "conds": ["acct"]},
+                            {
+                                "op": "must",
+                                "field": "uri",
+                                "conds": [source_path],
+                                "para": "-d=0",
+                            },
+                        ],
+                    },
+                ],
+            }
+            return {
+                "data": [
+                    {"id": "file", "fields": {"uri": source_path}},
+                    {"id": "gone", "fields": {"uri": source_path}},
+                ]
+            }
+        if path == "/api/vikingdb/data/search/scalar":
+            assert data["field"] == "updated_at" and data["order"] == "asc"
+            scope = data["filter"]["conds"][1]["conds"][1]
+            if scope.get("para") == "-d=-1":
+                assert scope["conds"] == ["/resources/source"]
+                return {"data": [{"id": "file", "fields": {"uri": source_path}}]}
+            assert scope["conds"] == ["/resources/target/a.md"]
+            assert scope["para"] == "-d=0"
+            return {"data": []}
+        if path == "/api/vikingdb/data/fetch_in_collection":
+            manifest = "/api/vikingdb/data/search/scalar" in paths
+            assert data["ids"] == (["file"] if manifest else ["file", "gone"])
+            return {
+                "fetch": [
+                    {
+                        "id": "file",
+                        "fields": {
+                            "uri": source_path,
+                            "account_id": "acct",
+                            "vector": [0.1, 0.2],
+                        },
+                    }
+                ],
+                "ids_not_exist": ["gone"],
+            }
+        raise AssertionError(f"Unexpected transfer request: {path}")
+
+    monkeypatch.setattr(collection, "_data_post", data_post)
+    records, _ = await backend._read_uri_transfer_entries(
+        _ctx(), [source], include_full_records=True
+    )
+    assert [(r["id"], r["uri"], r["vector"]) for r in records] == [("file", source, [0.1, 0.2])]
+    assert paths == ["/api/vikingdb/data/search/vector", "/api/vikingdb/data/fetch_in_collection"]
+
+    paths.clear()
+    await backend.copy_uri_mapping(
+        _ctx(), source_root, target, recursive=True, source_uris=[source]
+    )
+    copied = _records_under(backend, target)
+    assert [(record["uri"], record["vector"]) for record in copied] == [
+        (f"{target}/a.md", [0.1, 0.2])
+    ]
+    assert paths == [
+        "/api/vikingdb/data/search/scalar",
+        "/api/vikingdb/data/fetch_in_collection",
+        "/api/vikingdb/data/search/scalar",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_l2_diff_scan_reads_every_page_under_target_directory():
+    root = "viking://resources/docs"
+    backend = _RealAclMemoryTransferBackend(
+        [
+            _record("a", f"{root}/a.py", md5="ma", abstract="A"),
+            _record("b", f"{root}/sub/b.py", md5="mb", abstract="B"),
+            _record("ghost", f"{root}/ghost.py", md5="mg", abstract="G"),
+            _record("directory", root, level=1),
+            _record("outside", "viking://resources/other.py"),
+            _record("other-account", f"{root}/private.py", account_id="other"),
+        ]
+    )
+
+    records = await backend.get_l2_diff_records_under_uri(root, ctx=_ctx(), batch_size=2)
+
+    assert records == {
+        f"{root}/a.py": {"md5": "ma", "abstract": "A"},
+        f"{root}/ghost.py": {"md5": "mg", "abstract": "G"},
+        f"{root}/sub/b.py": {"md5": "mb", "abstract": "B"},
+    }
+    assert len(backend.scroll_filters) == 2
+
+
+@pytest.mark.asyncio
+async def test_incremental_inventory_reads_all_semantic_levels_under_target():
+    root = "viking://resources/docs"
+    files = [_record(f"file-{i}", f"{root}/{i}.md", md5=f"md5-{i}") for i in range(5998)]
+    backend = _RealAclMemoryTransferBackend(
+        [
+            _record("root-l0", root, level=0),
+            _record("root-l1", root, level=1),
+            *files,
+            _record("outside", "viking://resources/other.py"),
+            _record("other-account", f"{root}/private.py", account_id="other"),
+        ]
+    )
+    original_page = backend._strict_transfer_page
+    original_filter = backend.filter
+
+    async def bounded_filter(*args, limit=10, **kwargs):
+        assert limit <= 5000, "VikingDB rejects oversized queries"
+        return await original_filter(*args, limit=limit, **kwargs)
+
+    async def bounded_page(ctx, filter, *, limit, cursor, output_fields):
+        assert limit <= 5000, "VikingDB rejects oversized pages"
+        return await original_page(
+            ctx, filter, limit=limit, cursor=cursor, output_fields=output_fields
+        )
+
+    backend.filter = bounded_filter
+    backend._strict_transfer_page = bounded_page
+    incremental = await backend.get_incremental_inventory_under_uri(root, ctx=_ctx())
+    reindex = await backend.get_reindex_inventory_under_uri(root, ctx=_ctx())
+
+    assert reindex == incremental
+    assert len(reindex) == 6000
+    assert reindex["root-l0"]["level"] == 0
+    assert reindex["root-l1"]["level"] == 1
+    assert reindex["file-5997"]["md5"] == "md5-5997"
+    assert "outside" not in reindex and "other-account" not in reindex
+    backend._strict_transfer_count = AsyncMock(return_value=6001)
+    with pytest.raises(RuntimeError, match="ended after 6000 of 6001"):
+        await backend.get_reindex_inventory_under_uri(root, ctx=_ctx())
+
+
+@pytest.mark.asyncio
+async def test_incremental_inventory_projects_request_scalar_fields():
+    uri = "viking://user/alice/memories/events/a.md"
+    backend = _RealAclMemoryTransferBackend(
+        [
+            _record("base", uri, md5="ma", search_tags=["env=test"]),
+            _record("chunk", uri + "#chunk_0000", search_tags=["env=test"]),
+            _record("sibling", uri + "-other.md"),
+            _record("literal", uri + "#chunk_notes"),
+        ]
+    )
+    incremental = await backend.get_incremental_inventory_under_uri(
+        uri,
+        ctx=_ctx(),
+        recursive=False,
+        output_fields=["search_tags"],
+    )
+    reindex = await backend.get_reindex_inventory_under_uri(
+        uri,
+        ctx=_ctx(),
+        recursive=False,
+        include_virtual_chunks=True,
+        output_fields=["search_tags"],
+    )
+
+    assert set(incremental) == {"base"}
+    assert set(reindex) == {"base", "chunk"}
+    assert reindex["base"] == incremental["base"]
+    assert reindex["chunk"]["search_tags"] == ["env=test"]
+    assert all("search_tags" in fields for fields in backend.scroll_output_fields)
+    assert all(
+        not {"vector", "sparse_vector", "content"}.intersection(fields)
+        for fields in backend.scroll_output_fields
+    )
+
+
+@pytest.mark.asyncio
+async def test_incremental_inventory_by_uris_reads_exact_uri_groups_only():
+    first = "viking://resources/docs/a.py"
+    second = "viking://resources/docs/b.py"
+    backend = _RealAclMemoryTransferBackend(
+        [
+            _record("a-l2", first, level=2, md5="ma", abstract="A"),
+            _record("b-l2", second, level=2, md5="mb", abstract="B"),
+            _record("parent-l1", "viking://resources/docs", level=1),
+            _record("sibling-l2", "viking://resources/docs/c.py", level=2),
+        ]
+    )
+
+    records = await backend.get_incremental_inventory_by_uris(
+        [first, second],
+        ctx=_ctx(),
+        batch_size=1,
+        output_fields=["id", "uri", "level", "md5", "abstract"],
+    )
+
+    assert records == {
+        first: {
+            "a-l2": {
+                "id": "a-l2",
+                "uri": first,
+                "level": 2,
+                "md5": "ma",
+                "abstract": "A",
+            }
+        },
+        second: {
+            "b-l2": {
+                "id": "b-l2",
+                "uri": second,
+                "level": 2,
+                "md5": "mb",
+                "abstract": "B",
+            }
+        },
+    }
+    assert all(isinstance(filter, And) for filter in backend.scroll_filters)
+    assert all(
+        any(isinstance(condition, Or) for condition in filter.conds)
+        for filter in backend.scroll_filters
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("uri_count", [50, 80])
+async def test_incremental_inventory_by_uris_uses_one_exact_filter_per_uri_chunk(uri_count):
+    uris = [f"viking://resources/docs/dir-{index}" for index in range(uri_count)]
+    backend = _RealAclMemoryTransferBackend(
+        [
+            _record(f"dir-{index}-l{level}", uri, level=level)
+            for index, uri in enumerate(uris)
+            for level in (0, 1)
+        ]
+    )
+
+    records = await backend.get_incremental_inventory_by_uris(
+        uris,
+        ctx=_ctx(),
+    )
+
+    assert set(records) == set(uris)
+    assert {record_id for group in records.values() for record_id in group} == set(backend.records)
+    assert len(backend.query_calls) == (uri_count + 49) // 50
+    queried_uris = []
+    for scope, limit, offset, order_by in backend.query_calls:
+        assert offset == 0
+        assert limit == 100
+        assert order_by == "updated_at"  # Scalar enumeration, never approximate vector search.
+        assert isinstance(scope, And)
+        uri_filter = next(condition for condition in scope.conds if isinstance(condition, Or))
+        queried_uris.extend(item.value for item in uri_filter.conds)
+    assert set(queried_uris) == set(uris)
+    assert len(queried_uris) == len(uris)
+
+
+@pytest.mark.asyncio
+async def test_incremental_hydration_fetches_records_by_primary_key():
+    root = "viking://resources/docs"
+    first = _record("root-l0", root, level=0, abstract="root abstract")
+    second = _record("file-l2", f"{root}/a.py", level=2, md5="ma")
+    backend = _MemoryTransferBackend([first, second])
+    backend._strict_transfer_page = AsyncMock(
+        side_effect=AssertionError("hydration must not filter on the primary key")
+    )
+    backend._strict_transfer_get = AsyncMock(return_value=[dict(first), dict(second)])
+
+    records = await backend.hydrate_incremental_records(
+        {
+            "root-l0": {"uri": root, "level": 0},
+            "file-l2": {"uri": f"{root}/a.py", "level": 2},
+        },
+        ctx=_ctx(),
+    )
+
+    assert set(records) == {"root-l0", "file-l2"}
+    assert records["root-l0"]["abstract"] == "root abstract"
+    assert records["file-l2"]["md5"] == "ma"
+    # Point-get is used, never an In("id", ...) scalar filter.
+    backend._strict_transfer_page.assert_not_awaited()
+    backend._strict_transfer_get.assert_awaited_once_with(_ctx(), ["root-l0", "file-l2"])
+    # Vector payloads returned by the fetch are dropped by client-side projection.
+    for hydrated in records.values():
+        assert "vector" not in hydrated
+        assert "sparse_vector" not in hydrated
+        assert "content" not in hydrated
+
+
+@pytest.mark.asyncio
+async def test_incremental_hydration_propagates_fetch_failure():
+    backend = _MemoryTransferBackend([])
+    backend._strict_transfer_get = AsyncMock(side_effect=RuntimeError("fetch failed"))
+
+    with pytest.raises(RuntimeError, match="fetch failed"):
+        await backend.hydrate_incremental_records(
+            {"file-l2": {"uri": "viking://resources/docs/a.py", "level": 2}},
+            ctx=_ctx(),
+        )
+
+
+@pytest.mark.asyncio
+async def test_incremental_hydration_rejects_mismatched_record_identity():
+    root = "viking://resources/docs"
+    backend = _MemoryTransferBackend([])
+    backend._strict_transfer_get = AsyncMock(
+        return_value=[_record("file-l2", f"{root}/wrong.py", level=2)]
+    )
+
+    with pytest.raises(RuntimeError, match="identity mismatch"):
+        await backend.hydrate_incremental_records(
+            {"file-l2": {"uri": f"{root}/a.py", "level": 2}},
+            ctx=_ctx(),
+        )
+
+
+@pytest.mark.asyncio
+async def test_incremental_hydration_returns_only_records_still_present():
+    backend = _MemoryTransferBackend([])
+    backend._strict_transfer_get = AsyncMock(return_value=[])
+
+    records = await backend.hydrate_incremental_records(
+        {"gone": {"uri": "viking://resources/docs/a.py", "level": 2}},
+        ctx=_ctx(),
+    )
+
+    assert records == {}
+
+
+@pytest.mark.asyncio
+async def test_incremental_hydration_projects_dynamic_non_vector_schema_fields():
+    root = "viking://resources/docs"
+    record = _record(
+        "file-l2",
+        f"{root}/a.py",
+        level=2,
+        business_priority=7,
+    )
+    backend = _MemoryTransferBackend([record])
+    backend.get_collection_meta = AsyncMock(
+        return_value={
+            "Fields": [
+                {"FieldName": "id"},
+                {"FieldName": "uri"},
+                {"FieldName": "level"},
+                {"FieldName": "abstract"},
+                {"FieldName": "business_priority"},
+                {"FieldName": "vector"},
+                {"FieldName": "sparse_vector"},
+                {"FieldName": "content"},
+            ]
+        }
+    )
+
+    hydrated = await backend.hydrate_incremental_records(
+        {"file-l2": {"uri": f"{root}/a.py", "level": 2}},
+        ctx=_ctx(),
+    )
+
+    # Dynamic non-vector schema fields survive; vector payloads are dropped.
+    assert hydrated["file-l2"]["business_priority"] == 7
+    assert "vector" not in hydrated["file-l2"]
+    assert "sparse_vector" not in hydrated["file-l2"]
+    assert "content" not in hydrated["file-l2"]
+
+
+@pytest.mark.asyncio
+async def test_incremental_hydration_honors_explicit_summary_projection():
+    root = "viking://resources/docs"
+    record = _record(
+        "file-l2",
+        f"{root}/a.py",
+        level=2,
+        abstract="summary",
+        business_priority=7,
+    )
+    backend = _MemoryTransferBackend([record])
+    backend.get_collection_meta = AsyncMock(
+        side_effect=AssertionError("explicit projection must not read collection meta")
+    )
+
+    hydrated = await backend.hydrate_incremental_records(
+        {"file-l2": {"uri": f"{root}/a.py", "level": 2}},
+        ctx=_ctx(),
+        output_fields={"abstract"},
+    )
+
+    # Explicit projection keeps only id/uri/level plus the requested field, even
+    # though the point-get returns every stored column.
+    assert hydrated["file-l2"] == {
+        "id": "file-l2",
+        "uri": f"{root}/a.py",
+        "level": 2,
+        "abstract": "summary",
+    }
+
+
+@pytest.mark.asyncio
+async def test_l2_diff_scan_reads_real_local_backend(vector_backend_factory, tmp_path):
+    if not getattr(vectordb_engine, "PersistStore", None):
+        pytest.skip("local persistent vectordb engine is not available in this environment")
+
+    root = "viking://resources/docs"
+    backend = vector_backend_factory(
+        config=VectorDBBackendConfig(
+            backend="local", name="context", dimension=4, path=str(tmp_path)
+        )
+    )
+    try:
+        assert await backend.create_collection(
+            "context", CollectionSchemas.context_collection("context", 4)
+        )
+        records = [
+            _record(
+                "a",
+                f"{root}/a.py",
+                md5="ma",
+                abstract="A",
+                vector=[0.1, 0.2, 0.3, 0.4],
+                created_at="2026-08-20T00:00:00Z",
+                updated_at="2026-08-20T00:00:00Z",
+            ),
+            _record(
+                "ghost",
+                f"{root}/ghost.py",
+                md5="mg",
+                abstract="G",
+                vector=[0.1, 0.2, 0.3, 0.4],
+                created_at="2026-08-20T00:00:01Z",
+                updated_at="2026-08-20T00:00:01Z",
+            ),
+            _record(
+                "outside",
+                "viking://resources/other.py",
+                vector=[0.1, 0.2, 0.3, 0.4],
+                created_at="2026-08-20T00:00:02Z",
+                updated_at="2026-08-20T00:00:02Z",
+            ),
+        ]
+        await backend.upsert_many(records, ctx=_ctx())
+
+        result = await backend.get_l2_diff_records_under_uri(root, ctx=_ctx(), batch_size=1)
+
+        assert result == {
+            f"{root}/a.py": {"md5": "ma", "abstract": "A"},
+            f"{root}/ghost.py": {"md5": "mg", "abstract": "G"},
+        }
+    finally:
+        await backend.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("omitted_id", [None, "a-l2", "root-l1"])
+async def test_incremental_inventory_and_hydration_read_real_local_backend(
+    vector_backend_factory, tmp_path, monkeypatch, omitted_id
+):
+    if not getattr(vectordb_engine, "PersistStore", None):
+        pytest.skip("local persistent vectordb engine is not available in this environment")
+
+    root = "viking://resources/docs"
+    backend = vector_backend_factory(
+        config=VectorDBBackendConfig(
+            backend="local", name="context", dimension=4, path=str(tmp_path)
+        )
+    )
+    try:
+        assert await backend.create_collection(
+            "context", CollectionSchemas.context_collection("context", 4)
+        )
+        await backend.upsert_many(
+            [
+                _record(
+                    "root-l0",
+                    root,
+                    level=0,
+                    abstract="root abstract",
+                    vector=[0.1, 0.2, 0.3, 0.4],
+                    created_at="2026-08-20T00:00:00Z",
+                    updated_at="2026-08-20T00:00:00Z",
+                ),
+                _record(
+                    "root-l1",
+                    root,
+                    level=1,
+                    abstract="root overview",
+                    vector=[0.1, 0.2, 0.3, 0.4],
+                    created_at="2026-08-20T00:00:01Z",
+                    updated_at="2026-08-20T00:00:01Z",
+                ),
+                _record(
+                    "a-l2",
+                    f"{root}/a.py",
+                    md5="ma",
+                    abstract="A",
+                    vector=[0.1, 0.2, 0.3, 0.4],
+                    created_at="2026-08-20T00:00:02Z",
+                    updated_at="2026-08-20T00:00:02Z",
+                ),
+            ],
+            ctx=_ctx(),
+        )
+
+        if omitted_id:
+            account_backend = await backend._get_backend_for_context(_ctx())
+            query = account_backend.strict_query
+
+            async def omit_from_scan(**kwargs):
+                page = await query(**kwargs)
+                if any(isinstance(cond, PathScope) for cond in kwargs["filter"].conds):
+                    return [record for record in page if record["id"] != omitted_id]
+                return page
+
+            monkeypatch.setattr(account_backend, "strict_query", omit_from_scan)
+        inventory = await backend.get_incremental_inventory_under_uri(
+            root,
+            ctx=_ctx(),
+            batch_size=3 if omitted_id else 1,
+            expected_levels={root: {0, 1}, f"{root}/a.py": {2}},
+        )
+        hydrated = await backend.hydrate_incremental_records(inventory, ctx=_ctx())
+
+        assert set(inventory) == {"root-l0", "root-l1", "a-l2"}
+        assert inventory["a-l2"]["md5"] == "ma"
+        assert hydrated["root-l0"]["abstract"] == "root abstract"
+        assert hydrated["a-l2"]["abstract"] == "A"
+        assert "vector" not in hydrated["a-l2"]
+        assert "sparse_vector" not in hydrated["a-l2"]
+    finally:
+        await backend.close()
+
+
+@pytest.mark.asyncio
+async def test_l2_diff_scan_fails_closed_on_repeated_cursor(monkeypatch):
+    backend = _MemoryTransferBackend([])
+    monkeypatch.setattr(backend, "_strict_transfer_count", AsyncMock(return_value=3))
+    page = [{"uri": "viking://resources/docs/a.py", "md5": "m"}]
+    monkeypatch.setattr(
+        backend,
+        "_strict_transfer_page",
+        AsyncMock(side_effect=[(page, "same"), (page, "same")]),
+    )
+
+    with pytest.raises(RuntimeError, match="duplicate L2 URI|cursor repeated"):
+        await backend.get_l2_diff_records_under_uri(
+            "viking://resources/docs", ctx=_ctx(), batch_size=1
+        )
+
+
+@pytest.mark.asyncio
+async def test_l2_diff_scan_does_not_ignore_trailing_page_after_count(monkeypatch):
+    backend = _MemoryTransferBackend([])
+    monkeypatch.setattr(backend, "_strict_transfer_count", AsyncMock(return_value=1))
+    monkeypatch.setattr(
+        backend,
+        "_strict_transfer_page",
+        AsyncMock(
+            side_effect=[
+                ([{"uri": "viking://resources/docs/a.py"}], "1"),
+                ([{"uri": "viking://resources/docs/new.py"}], None),
+            ]
+        ),
+    )
+
+    with pytest.raises(RuntimeError, match="count was 1"):
+        await backend.get_l2_diff_records_under_uri(
+            "viking://resources/docs", ctx=_ctx(), batch_size=1
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("incomplete_scan", ["short", "duplicate"])
+@pytest.mark.parametrize("known_missing_uri", [True, False])
+async def test_incremental_inventory_recovers_known_uris_without_rescanning(
+    monkeypatch, incomplete_scan, known_missing_uri
+):
+    root = "viking://resources/docs"
+    first = _record("root-l0", root, level=0, updated_at=10)
+    second = _record("root-l1", root, level=1, updated_at=11)
+    third = _record("a-l2", f"{root}/a.py", md5="ma")
+    missing = _record("deleted-l2", f"{root}/deleted.py", md5="old")
+    last = _record("b-l2", f"{root}/b.py", md5="mb")
+    backend = _RealAclMemoryTransferBackend([first, second, third, missing, last])
+    count = AsyncMock(wraps=backend._strict_transfer_count)
+    monkeypatch.setattr(backend, "_strict_transfer_count", count)
+    query = backend._query
+    pages = iter(
+        [[first]] if incomplete_scan == "short" else [[first, second, third], [third, last]]
+    )
+    scan_calls = []
+    recovery_uris = []
+
+    async def reordered_query(**kwargs):
+        uri_filter = next((cond for cond in kwargs["filter"].conds if isinstance(cond, Or)), None)
+        if uri_filter is not None:
+            recovery_uris.extend(cond.value for cond in uri_filter.conds)
+            assert kwargs["offset"] == 0
+            assert kwargs["order_by"] == "updated_at"
+            return await query(**kwargs)
+        scan_calls.append(kwargs)
+        return next(pages)
+
+    monkeypatch.setattr(backend, "_query", reordered_query)
+    expected = {root: {0, 1}, third["uri"]: {2}, last["uri"]: {2}}
+    if known_missing_uri:
+        expected[missing["uri"]] = {2}
+    # A genuinely unindexed file must not make recovery loop or fail a
+    # complete inventory; it remains available for the planner to repair.
+    expected[f"{root}/unindexed.py"] = {2}
+
+    records = await backend.get_incremental_inventory_under_uri(
+        root, ctx=_ctx(), batch_size=3, expected_levels=expected
+    )
+    expected_ids = set(backend.records)
+    if known_missing_uri:
+        assert records["deleted-l2"]["md5"] == "old"
+    else:
+        expected_ids.remove("deleted-l2")
+    assert set(records) == expected_ids
+    count.assert_not_awaited()
+    assert len(scan_calls) == (1 if incomplete_scan == "short" else 2)
+    if incomplete_scan == "duplicate":
+        assert Range("updated_at", gte=11) in scan_calls[1]["filter"].conds
+        assert scan_calls[1]["offset"] == 2
+        assert root not in recovery_uris and third["uri"] not in recovery_uris
+    assert len(recovery_uris) == len(set(recovery_uris))
+
+
+@pytest.mark.asyncio
+async def test_incremental_inventory_returns_file_record_without_count(monkeypatch):
+    uri = "viking://resources/docs/manifest.json"
+    backend = _MemoryTransferBackend([_record("manifest-l2", uri)])
+    count = AsyncMock(return_value=0)
+    monkeypatch.setattr(backend, "_strict_transfer_count", count)
+    records = await backend.get_incremental_inventory_under_uri(
+        uri, ctx=_ctx(), recursive=False, expected_levels={uri: {2}}
+    )
+    assert set(records) == {"manifest-l2"}
+    count.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "bad_record",
+    [
+        {"md5": "missing-uri"},
+        {"uri": "viking://resources/other.py", "md5": "outside"},
+    ],
+)
+async def test_l2_diff_scan_fails_closed_on_invalid_scoped_record(monkeypatch, bad_record):
+    backend = _MemoryTransferBackend([])
+    monkeypatch.setattr(backend, "_strict_transfer_count", AsyncMock(return_value=1))
+    monkeypatch.setattr(
+        backend,
+        "_strict_transfer_page",
+        AsyncMock(return_value=([bad_record], None)),
+    )
+
+    with pytest.raises(RuntimeError, match="invalid L2 URI"):
+        await backend.get_l2_diff_records_under_uri("viking://resources/docs", ctx=_ctx())
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("transfer_method", ["copy_uri_mapping", "update_uri_mapping"])
-async def test_uri_mapping_overwrites_affected_target_and_removes_obsolete_chunks(
+async def test_uri_mapping_overwrites_exact_target_and_leaves_independent_chunks(
     transfer_method,
 ):
     source = "viking://resources/src.md"
@@ -545,12 +1293,13 @@ async def test_uri_mapping_overwrites_affected_target_and_removes_obsolete_chunk
     result = await getattr(backend, transfer_method)(_ctx(), source, target, recursive=False)
 
     targets = sorted(_records_under(backend, target), key=lambda record: record["uri"])
-    assert result.scanned == 2
-    assert result.written == 2
+    assert result.scanned == result.written == 1
     assert [(record["uri"], record["content"]) for record in targets] == [
         (target, "new-file"),
-        (f"{target}#chunk_0001", "new-chunk"),
+        (f"{target}#chunk_0001", "old-chunk"),
+        (f"{target}#chunk_0002", "obsolete"),
     ]
+    assert backend.records["source-chunk"]["content"] == "new-chunk"
 
 
 @pytest.mark.asyncio
@@ -591,24 +1340,22 @@ async def test_merge_target_scan_excludes_unrelated_subtrees(
     source, target = "viking://resources/source", "viking://resources/target"
     affected = f"{target}/a.md"
     source_records = [_record("source-root", source), _record("source-file", f"{source}/a.md")]
-    old_records = [_record("old-root", target), _record("old-file", affected)] + [
-        _record(f"old-chunk-{i}", f"{affected}#chunk_{i}") for i in range(205)
-    ]
-    unique_records = [
+    old_records = [_record("old-root", target), _record("old-file", affected)]
+    unique_records = [_record(f"old-chunk-{i}", f"{affected}#chunk_{i}") for i in range(205)] + [
         _record(f"unique-{i}", f"{target}/unrelated/file-{i}.md") for i in range(1000)
     ]
     backend = _RealAclMemoryTransferBackend(source_records + old_records + unique_records)
     backend.acl_manager = None
     backend.backend_mode = backend_mode
-    original_page = backend._strict_transfer_page
+    original_query = backend._query
     read_ids: list[str] = []
 
-    async def counted_page(*args, **kwargs):
-        page, cursor = await original_page(*args, **kwargs)
+    async def counted_query(*args, **kwargs):
+        page = await original_query(*args, **kwargs)
         read_ids.extend(str(record["id"]) for record in page)
-        return page, cursor
+        return page
 
-    monkeypatch.setattr(backend, "_strict_transfer_page", counted_page)
+    monkeypatch.setattr(backend, "_query", counted_query)
     result = await getattr(backend, transfer_method)(
         _ctx(), source, target, recursive=True, source_uris=[source, f"{source}/a.md"]
     )
@@ -622,18 +1369,61 @@ async def test_merge_target_scan_excludes_unrelated_subtrees(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("transfer_method", ["copy_uri_mapping", "update_uri_mapping"])
-async def test_target_replacement_cleans_chunks_across_entry_batches(transfer_method):
+async def test_direct_recursive_transfer_keeps_complete_target_scan(transfer_method):
     source, target = "viking://resources/source", "viking://resources/target"
-    source_records = [_record(f"source-{i}", f"{source}/file-{i}.md") for i in range(101)]
-    old_chunks = [_record(f"old-{i}", f"{target}/file-{i}.md#chunk_old") for i in range(101)]
-    backend = _RealAclMemoryTransferBackend(source_records + old_chunks)
+    old_ids = [f"old-{i}" for i in range(101)]
+    backend = _RealAclMemoryTransferBackend(
+        [_record("source", source)] + [_record(record_id, target) for record_id in old_ids]
+    )
     backend.acl_manager = None
 
-    result = await getattr(backend, transfer_method)(_ctx(), source, target, recursive=True)
+    await getattr(backend, transfer_method)(_ctx(), source, target, recursive=True)
 
-    assert result.written == 101
-    assert len(_records_under(backend, target)) == 101
-    assert not set(backend.records).intersection(record["id"] for record in old_chunks)
+    assert not set(old_ids).intersection(backend.records)
+    assert len(_records_under(backend, target)) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transfer_method", ["copy_uri_mapping", "update_uri_mapping"])
+async def test_target_replacement_cleans_exact_entries_across_batches(transfer_method, monkeypatch):
+    source, target = "viking://resources/source", "viking://resources/target"
+    source_records = [_record(f"source-{i}", f"{source}/file-{i}.md") for i in range(101)]
+    source_records.extend(
+        [
+            _record("source-l0", source, level=0),
+            _record("source-l1", source, level=1, updated_at=None),
+        ]
+    )
+    old_records = [_record(f"old-{i}", f"{target}/file-{i}.md") for i in range(101)]
+    backend = _MemoryTransferBackend(source_records + old_records)
+    backend.backend_mode = "pgvector"
+
+    async def query(*, filter, limit, offset=0, order_by=None, order_desc=False, **kwargs):
+        records = [r for r in backend.records.values() if _matches_filter(filter, r)]
+        if order_by == "updated_at":
+            records.sort(
+                key=lambda r: (r["updated_at"] is None, r["updated_at"] or 0),
+                reverse=order_desc,
+            )
+        return records[offset : offset + limit]
+
+    monkeypatch.setattr(backend, "_query", query)
+    count = AsyncMock(side_effect=RuntimeError("count unavailable"))
+    monkeypatch.setattr(backend, "_strict_transfer_count", count)
+    result = await getattr(backend, transfer_method)(
+        _ctx(),
+        source,
+        target,
+        recursive=True,
+        source_uris=sorted({record["uri"] for record in source_records}),
+    )
+
+    assert result.written == len(source_records)
+    assert {(record["uri"], record["level"]) for record in _records_under(backend, target)} == {
+        (record["uri"].replace(source, target, 1), record["level"]) for record in source_records
+    }
+    assert not set(backend.records).intersection(record["id"] for record in old_records)
+    count.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -670,9 +1460,9 @@ async def test_uri_mapping_write_failure_keeps_source_without_restoring_old_targ
     backend = _MemoryTransferBackend(
         [
             _record("source-file", source),
-            _record("source-chunk", f"{source}#chunk_0001"),
+            _record("source-l0", source, level=0),
             _record("old-target-file", target, content="do-not-restore"),
-            _record("old-target-chunk", f"{target}#chunk_0009", content="do-not-restore"),
+            _record("old-target-l0", target, level=0, content="do-not-restore"),
         ]
     )
     backend.fail_upsert_at = 2
@@ -704,12 +1494,20 @@ async def test_uri_mapping_source_uris_limits_source_and_target_replacement_scop
         ]
     )
 
-    result = await getattr(backend, transfer_method)(
+    transfer = getattr(backend, transfer_method)
+    original_records = dict(backend.records)
+    empty = await transfer(_ctx(), source, target, recursive=True, source_uris=[])
+    assert (empty.scanned, empty.written, empty.deleted, empty.batches) == (0, 0, 0, 0)
+    assert backend.records == original_records
+    assert not backend.query_calls
+
+    result = await transfer(
         _ctx(),
         source,
         target,
         recursive=True,
         source_uris=[source, f"{source}/a.md"],
+        source_expected_levels={source: {2}, f"{source}/a.md": {2}},
     )
 
     assert result.scanned == 2
@@ -724,12 +1522,14 @@ async def test_uri_mapping_source_uris_limits_source_and_target_replacement_scop
 
 
 @pytest.mark.asyncio
-async def test_copy_over_private_target_preserves_target_acl_for_new_chunks():
+async def test_copy_preserves_target_acl_even_when_enforcement_is_disabled():
     source = "viking://resources/src.md"
     target = "viking://resources/dst.md"
     backend = _RealAclMemoryTransferBackend(
         [
-            _record("source-file", source),
+            _record(
+                "source-file", source, acl_mode="restricted", acl_direct_grants=["7:user:alice"]
+            ),
             _record("source-chunk", f"{source}#chunk_0001"),
             _record(
                 "target-file",
@@ -741,15 +1541,17 @@ async def test_copy_over_private_target_preserves_target_acl_for_new_chunks():
         ]
     )
 
+    backend.acl_manager._runtime_config.get_account = AsyncMock(
+        return_value=SimpleNamespace(enabled=False)
+    )
+
     await backend.copy_uri_mapping(_ctx(), source, target, recursive=False)
 
     targets = _records_under(backend, target, recursive=False)
-    assert {record["uri"] for record in targets} == {
-        target,
-        f"{target}#chunk_0001",
-    }
+    assert {record["uri"] for record in targets} == {target}
+    assert "source-chunk" in backend.records
     assert all(record["acl_direct_grants"] == ["7:user:bob"] for record in targets)
-    assert all(record["acl_inherited_grants"] == [] for record in targets)
+    assert all(record["acl_inherited_grants"] == ["none"] for record in targets)
 
 
 @pytest.mark.asyncio
@@ -782,7 +1584,7 @@ async def test_copy_target_without_direct_acl_keeps_parent_inheritance():
 
     copied = _records_under(backend, target, recursive=False)
     assert len(copied) == 1
-    assert copied[0]["acl_direct_grants"] == []
+    assert copied[0]["acl_direct_grants"] == ["none"]
     assert copied[0]["acl_inherited_grants"] == inherited
 
 
@@ -802,7 +1604,7 @@ async def test_unindexed_source_preserves_target_records_and_acl(
                 target,
                 level=level,
                 abstract="old abstract",
-                acl_mode="inherit" if private else "none",
+                acl_mode="restricted" if private else "none",
                 acl_direct_grants=["7:user:bob"] if private else [],
                 acl_inherited_grants=[],
             ),
@@ -821,9 +1623,9 @@ async def test_unindexed_source_preserves_target_records_and_acl(
     assert backend.acl_manager is not None
     effective = await backend.acl_manager.resolve(target, _ctx())
     assert effective.context_fields() == {
-        "acl_mode": "inherit" if private else "none",
-        "acl_direct_grants": ["7:user:bob"] if private else [],
-        "acl_inherited_grants": [],
+        "acl_mode": "restricted" if private else "inherit",
+        "acl_direct_grants": ["7:user:bob"] if private else ["none"],
+        "acl_inherited_grants": ["none"] if private else ["7:user:*"],
     }
 
 
@@ -857,15 +1659,32 @@ async def test_copy_directory_preserves_root_acl_and_inherits_it_to_new_entries(
     root_acl = ["7:user:bob"]
     backend = _RealAclMemoryTransferBackend(
         [
-            _record("source-root", source, level=0),
-            _record("source-child", source_child, level=0),
+            _record(
+                "source-root",
+                source,
+                level=0,
+                acl_mode="restricted",
+                acl_direct_grants=["7:user:alice"],
+            ),
+            _record(
+                "source-child", source_child, level=0, acl_mode="restricted", acl_direct_grants=[]
+            ),
             _record("source-file", source_file),
             _record(
                 "target-root",
                 target,
                 level=0,
-                acl_mode="inherit",
+                acl_mode="restricted",
                 acl_direct_grants=root_acl,
+                acl_inherited_grants=[],
+            ),
+            # Another index level can still carry an older ACL snapshot.
+            _record(
+                "target-root-l1",
+                target,
+                level=1,
+                acl_mode="restricted",
+                acl_direct_grants=["1:user:carol"],
                 acl_inherited_grants=[],
             ),
             _record(
@@ -888,9 +1707,9 @@ async def test_copy_directory_preserves_root_acl_and_inherits_it_to_new_entries(
 
     by_uri = {record["uri"]: record for record in _records_under(backend, target)}
     assert by_uri[target]["acl_direct_grants"] == root_acl
-    assert by_uri[target]["acl_inherited_grants"] == []
+    assert by_uri[target]["acl_inherited_grants"] == ["none"]
     for uri in (target_child, target_file):
-        assert by_uri[uri]["acl_direct_grants"] == []
+        assert by_uri[uri]["acl_direct_grants"] == ["none"]
         assert by_uri[uri]["acl_inherited_grants"] == root_acl
     assert by_uri[unique_target]["acl_direct_grants"] == ["3:user:carol"]
     assert by_uri[unique_target]["acl_inherited_grants"] == root_acl
@@ -1030,28 +1849,32 @@ async def test_update_uri_mapping_deletes_source_only_after_targets_exist():
 
 
 @pytest.mark.asyncio
-async def test_update_uri_mapping_preserves_source_direct_acl_on_target():
-    source = "viking://resources/src.md"
-    target = "viking://resources/dst.md"
-    backend = _AclMemoryTransferBackend(
+async def test_update_uri_mapping_preserves_target_acl_and_inherits_new_entries():
+    source, target = "viking://resources/src", "viking://resources/dst"
+    backend = _RealAclMemoryTransferBackend(
         [
+            _record("source", source, acl_mode="restricted", acl_direct_grants=["7:user:alice"]),
             _record(
-                "source",
-                source,
-                acl_mode="restricted",
-                acl_direct_grants=["7:user:alice"],
-                acl_inherited_grants=["1:group:source-readers"],
-            )
+                "source-child", f"{source}/child.md", acl_mode="restricted", acl_direct_grants=[]
+            ),
+            _record("target", target, acl_mode="inherit", acl_direct_grants=["7:user:bob"]),
         ]
     )
 
-    await backend.update_uri_mapping(_ctx(), source, target, recursive=False)
+    result = await backend.update_uri_mapping(_ctx(), source, target, recursive=True)
 
-    moved = _records_under(backend, target, recursive=False)
-    assert len(moved) == 1
-    assert moved[0]["acl_mode"] == "restricted"
-    assert moved[0]["acl_direct_grants"] == ["7:user:alice"]
-    assert moved[0]["acl_inherited_grants"] == ["1:group:target-readers"]
+    moved = sorted(_records_under(backend, target), key=lambda record: record["uri"])
+    assert [record["acl_mode"] for record in moved] == ["inherit", "inherit"]
+    assert [record["acl_direct_grants"] for record in moved] == [["7:user:bob"], ["none"]]
+    assert moved[1]["acl_inherited_grants"] == ["7:user:*", "7:user:bob"]
+    assert _records_under(backend, source) == []
+
+    await backend.update_uri_mapping(
+        _ctx(), target, source, recursive=True, restore_acl=result.source_acl
+    )
+    restored = sorted(_records_under(backend, source), key=lambda record: record["uri"])
+    assert [record["acl_direct_grants"] for record in restored] == [["7:user:alice"], []]
+    assert all(record["acl_mode"] == "restricted" for record in restored)
 
 
 @pytest.mark.asyncio
@@ -1078,7 +1901,7 @@ async def test_update_uri_mapping_restores_source_and_removes_target_after_parti
 async def test_update_uri_mapping_rollback_restores_source_direct_acl():
     source = "viking://resources/src"
     target = "viking://resources/dst"
-    backend = _AclMemoryTransferBackend(
+    backend = _RealAclMemoryTransferBackend(
         [
             _record(
                 "source-root",
@@ -1139,28 +1962,24 @@ async def test_target_chunk_candidate_respects_filesystem_entry(operation, mode,
     backend = _MemoryTransferBackend(records)
     backend.backend_mode = mode
     exists = AsyncMock(return_value=True)
-    if incoming_chunk:
-        with pytest.raises(InvalidArgumentError, match="chunk.*existing filesystem entry"):
-            await getattr(backend, operation)(_ctx(), source, target, target_entry_exists=exists)
-        assert backend.delete_calls == backend.upsert_calls == 0
-    else:
-        await getattr(backend, operation)(_ctx(), source, target, target_entry_exists=exists)
-        assert any(record["uri"] == target for record in backend.records.values())
+    await getattr(backend, operation)(_ctx(), source, target, target_entry_exists=exists)
+    assert any(record["uri"] == target for record in backend.records.values())
     assert backend.records["private"] == records[1]
-    exists.assert_awaited_once_with(sibling)
+    if incoming_chunk:
+        assert backend.records["source-chunk"] == records[2]
 
 
 @pytest.mark.asyncio
-async def test_target_entry_lookup_failure_precedes_vector_mutation():
+async def test_transfer_does_not_inspect_unrelated_chunk_shaped_entry():
     source, target = "viking://resources/source.md", "viking://resources/target.md"
     backend = _MemoryTransferBackend(
         [_record("source", source), _record("old", target + "#chunk-1")]
     )
-    with pytest.raises(RuntimeError, match="stat failed"):
-        await backend.copy_uri_mapping(
-            _ctx(),
-            source,
-            target,
-            target_entry_exists=AsyncMock(side_effect=RuntimeError("stat failed")),
-        )
-    assert backend.delete_calls == backend.upsert_calls == 0
+    result = await backend.copy_uri_mapping(
+        _ctx(),
+        source,
+        target,
+        target_entry_exists=AsyncMock(side_effect=RuntimeError("unrelated stat failed")),
+    )
+    assert result.written == 1
+    assert backend.records["old"]["uri"] == target + "#chunk-1"

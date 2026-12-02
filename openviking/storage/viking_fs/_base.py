@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Shared constants, helpers, and singleton management for VikingFS."""
 
-import os
 from typing import TYPE_CHECKING, Any, Dict, Optional, TypeVar
 
 from openviking_cli.exceptions import (
@@ -12,6 +11,7 @@ from openviking_cli.exceptions import (
 from openviking_cli.utils.logger import get_logger
 
 if TYPE_CHECKING:
+    from openviking.config.vlm import VLMResolver
     from openviking.storage.acl import AclManager
     from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
     from openviking_cli.utils.config import GlobConfig, GrepConfig, RerankConfig, RetrievalConfig
@@ -21,7 +21,7 @@ logger = get_logger(__name__)
 # Sentinel node_limit for internal callers that MUST enumerate an entire
 # directory. ``ls()`` defaults to ``node_limit=1000`` to protect agent-facing
 # context from being flooded, but internal system operations (parse merge,
-# temp->final sync, summary DAG, vectorization) must see every child or they
+# temp->final sync, semantic-tree execution, vectorization) must see every child or they
 # silently drop entries beyond the cap — e.g. a >1000-doc directory ingest only
 # materializes its first 1000 subdirectories. Pass this explicitly at those
 # call sites.
@@ -86,12 +86,12 @@ def _prepare_snapshot_diff(
     return change_type, before, after
 
 
-def _ensure_non_empty_search_query(query: str, image_url: Optional[str] = None) -> None:
+def _ensure_non_empty_search_query(query: str, image_url: str | list[str] | None = None) -> None:
     if not query.strip() and not image_url:
         raise InvalidArgumentError("Search query or image_url must not be empty.")
 
 
-def is_filter_only_query(query: str, image_url: Optional[str] = None) -> bool:
+def is_filter_only_query(query: str, image_url: str | list[str] | None = None) -> bool:
     """Return True when the caller supplied no query and no image."""
     return not query.strip() and not image_url
 
@@ -157,33 +157,6 @@ def _is_directory_not_empty_error(message: str) -> bool:
     )
 
 
-def _get_cpu_count() -> int:
-    """Return the number of CPUs available to this process.
-
-    Tries process_cpu_count (Python 3.13+, cgroup-aware),
-    falls back to sched_getaffinity (Linux),
-    then os.cpu_count (may report host CPUs in containers).
-    """
-    if hasattr(os, "process_cpu_count"):
-        return os.process_cpu_count() or 1
-    try:
-        return len(os.sched_getaffinity(0))
-    except (AttributeError, NotImplementedError):
-        return os.cpu_count() or 1
-
-
-def _get_abstract_worker_count() -> int:
-    default = max(4, min(12, min(32, _get_cpu_count() + 4) // 2))
-    env_val = os.getenv("OPENVIKING_FILE_OPS_CONCURRENCY")
-    if env_val is not None:
-        try:
-            return max(1, int(env_val))
-        except ValueError:
-            pass
-    return max(1, default)
-
-
-_ABSTRACT_WORKER_COUNT = _get_abstract_worker_count()
 _DEFAULT_GREP_FILE_CONCURRENCY = 32
 
 
@@ -204,6 +177,9 @@ def init_viking_fs(
     timeout: int = 10,
     enable_recorder: bool = False,
     encryptor: Optional[Any] = None,
+    vlm_resolver: Optional["VLMResolver"] = None,
+    embedding_provider: Optional[Any] = None,
+    vector_config_resolver: Optional[Any] = None,
 ):
     """Initialize VikingFS singleton.
 
@@ -211,7 +187,7 @@ def init_viking_fs(
         agfs: Pre-initialized AGFS client (HTTP or Binding)
         query_embedder: Embedder instance
         rerank_config: Rerank configuration
-        retrieval_config: Retrieval ranking configuration
+        retrieval_config: Retrieval behavior configuration
         grep_config: Grep engine configuration
         glob_config: Glob engine configuration
         vector_store: Vector store instance
@@ -232,6 +208,9 @@ def init_viking_fs(
         grep_config=grep_config,
         glob_config=glob_config,
         encryptor=encryptor,
+        vlm_resolver=vlm_resolver,
+        embedding_provider=embedding_provider,
+        vector_config_resolver=vector_config_resolver,
     )
 
     if enable_recorder:
@@ -260,7 +239,7 @@ def _enable_viking_fs_recorder(viking_fs) -> None:
 
     global _instance
     _instance = RecordingVikingFS(viking_fs)
-    logger.info("[VikingFS] IO Recorder enabled")
+    logger.info("IO Recorder enabled")
 
 
 def enable_viking_fs_recorder() -> None:

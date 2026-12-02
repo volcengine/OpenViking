@@ -5,19 +5,16 @@
 
 import asyncio
 import threading
-import time
 from concurrent.futures import Future as ConcurrentFuture
 from concurrent.futures import InvalidStateError
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, AsyncIterator, Awaitable, Callable, Coroutine, Generic, TypeVar
 
-from openviking_cli.utils.logger import get_logger
+from openviking.concurrency import AsyncSemaphore
 
 _KeyT = TypeVar("_KeyT")
 _ResultT = TypeVar("_ResultT")
-
-logger = get_logger(__name__)
 
 
 async def run_to_completion(
@@ -27,37 +24,46 @@ async def run_to_completion(
 
     ``asyncio.to_thread`` cancellation cannot stop the underlying synchronous
     call. Waiting for the work to settle keeps lock and concurrency accounting
-    aligned with the physical I/O lifetime.
+    aligned with the physical I/O lifetime. Only cancellation received during
+    this call overrides a work failure.
     """
-    work: asyncio.Future[_ResultT] = asyncio.ensure_future(factory())
-    caller = asyncio.current_task()
+    caller: Any = asyncio.current_task()
+    initial_cancelling = (
+        caller.cancelling() if caller is not None and hasattr(caller, "cancelling") else 0
+    )
+    work: asyncio.Future[_ResultT] | None = None
     cancellation: asyncio.CancelledError | None = None
-    while not work.done():
-        try:
-            await asyncio.shield(work)
-        except asyncio.CancelledError as exc:
-            if work.cancelled():
-                raise
-            cancellation = exc
-        except BaseException:
-            # A completion exception can race with delivery of caller
-            # cancellation. Honour the already-requested cancellation below.
-            caller_with_cancellation_count: Any = caller
-            if (
-                caller is None
-                or not hasattr(caller, "cancelling")
-                or caller_with_cancellation_count.cancelling() == 0
-            ):
-                raise
-            cancellation = asyncio.CancelledError()
+    try:
+        work = asyncio.ensure_future(factory())
+        while not work.done():
+            try:
+                await asyncio.shield(work)
+            except asyncio.CancelledError as exc:
+                if work.cancelled():
+                    raise
+                cancellation = exc
+            except BaseException:
+                # A work failure can race with a new cancellation; historical
+                # requests do not suppress errors from cancellation cleanup.
+                if cancellation is None and (
+                    caller is None
+                    or not hasattr(caller, "cancelling")
+                    or caller.cancelling() <= initial_cancelling
+                ):
+                    raise
+                cancellation = cancellation or asyncio.CancelledError()
 
-    if cancellation is not None:
-        if not work.cancelled():
-            # Caller cancellation wins once it has been observed. Consume a
-            # later work failure so asyncio does not report it as unhandled.
-            work.exception()
-        raise cancellation
-    return work.result()
+        if cancellation is not None:
+            if not work.cancelled():
+                # Caller cancellation wins once it has been observed. Consume a
+                # later work failure so asyncio does not report it as unhandled.
+                work.exception()
+            raise cancellation
+        return work.result()
+    finally:
+        # Propagated exceptions retain this frame. Keeping either task here
+        # creates a traceback cycle that also retains the finished request.
+        del work, caller, cancellation
 
 
 class OwnerLoopDispatcher:
@@ -175,53 +181,9 @@ class OwnerLoopDispatcher:
                 return future.result()
 
 
-class StoreIOLimiter:
-    """Bound task-store concurrency and expose low-cardinality diagnostics."""
-
-    def __init__(self, max_concurrent: int, slow_threshold_seconds: float = 1.0) -> None:
-        if max_concurrent <= 0:
-            raise ValueError("max_concurrent must be positive")
-        self._semaphore = asyncio.Semaphore(max_concurrent)
-        self._slow_threshold_seconds = slow_threshold_seconds
-        self._inflight = 0
-        self._max_observed_inflight = 0
-
-    @property
-    def inflight(self) -> int:
-        return self._inflight
-
-    @property
-    def max_observed_inflight(self) -> int:
-        return self._max_observed_inflight
-
-    async def run(
-        self,
-        operation: str,
-        factory: Callable[[], Awaitable[_ResultT]],
-    ) -> _ResultT:
-        started_at = time.monotonic()
-        async with self._semaphore:
-            self._inflight += 1
-            self._max_observed_inflight = max(
-                self._max_observed_inflight,
-                self._inflight,
-            )
-            try:
-                return await factory()
-            finally:
-                self._inflight -= 1
-                duration_seconds = time.monotonic() - started_at
-                if duration_seconds >= self._slow_threshold_seconds:
-                    logger.warning(
-                        "Slow task store operation: operation=%s duration_ms=%.1f",
-                        operation,
-                        duration_seconds * 1000,
-                    )
-
-
 @dataclass
 class _LockEntry:
-    lock: asyncio.Lock
+    lock: AsyncSemaphore
     users: int = 0
 
 
@@ -230,18 +192,21 @@ class KeyedAsyncLockPool(Generic[_KeyT]):
 
     def __init__(self) -> None:
         self._entries: dict[_KeyT, _LockEntry] = {}
+        self._lock = threading.Lock()
 
     @property
     def entry_count(self) -> int:
-        return len(self._entries)
+        with self._lock:
+            return len(self._entries)
 
     @asynccontextmanager
     async def acquire(self, key: _KeyT) -> AsyncIterator[None]:
-        entry = self._entries.get(key)
-        if entry is None:
-            entry = _LockEntry(lock=asyncio.Lock())
-            self._entries[key] = entry
-        entry.users += 1
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None:
+                entry = _LockEntry(lock=AsyncSemaphore())
+                self._entries[key] = entry
+            entry.users += 1
 
         acquired = False
         try:
@@ -251,6 +216,7 @@ class KeyedAsyncLockPool(Generic[_KeyT]):
         finally:
             if acquired:
                 entry.lock.release()
-            entry.users -= 1
-            if entry.users == 0 and self._entries.get(key) is entry:
-                del self._entries[key]
+            with self._lock:
+                entry.users -= 1
+                if entry.users == 0:
+                    del self._entries[key]

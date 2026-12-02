@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0
+
 package openviking
 
 import (
@@ -27,6 +30,7 @@ func (c *Client) Find(ctx context.Context, queryText string, opts *FindOptions) 
 	}
 	payload["limit"] = limit
 	setString(payload, "image_url", imageURL)
+	setString(payload, "events_time_decay_protection", opts.EventsTimeDecayProtection)
 	setAny(payload, "score_threshold", opts.ScoreThreshold)
 	setAny(payload, "filter", opts.Filter)
 	setAny(payload, "context_type", opts.ContextType)
@@ -67,12 +71,14 @@ func (c *Client) Search(ctx context.Context, queryText string, opts *SearchOptio
 		return nil, err
 	}
 	payload := map[string]any{"query": queryText}
+	setString(payload, "search_type", opts.SearchType)
 	if opts.TargetURI != nil {
 		payload["target_uri"] = normalizeTarget(opts.TargetURI)
 	}
 	payload["limit"] = limit
 	setString(payload, "image_url", imageURL)
 	setString(payload, "session_id", opts.SessionID)
+	setString(payload, "events_time_decay_protection", opts.EventsTimeDecayProtection)
 	setAny(payload, "score_threshold", opts.ScoreThreshold)
 	setAny(payload, "filter", opts.Filter)
 	setAny(payload, "context_type", opts.ContextType)
@@ -105,6 +111,7 @@ func (c *Client) SearchContext(ctx context.Context, query string, opts *SearchCo
 		"query": query,
 		"mode":  "context",
 	}
+	setString(payload, "search_type", opts.SearchType)
 	imageURL, err := normalizeImageInput(opts.Image)
 	if err != nil {
 		return nil, err
@@ -123,6 +130,7 @@ func (c *Client) SearchContext(ctx context.Context, query string, opts *SearchCo
 	setString(payload, "since", opts.Since)
 	setString(payload, "until", opts.Until)
 	setString(payload, "time_field", opts.TimeField)
+	setString(payload, "events_time_decay_protection", opts.EventsTimeDecayProtection)
 	setString(payload, "query_expansion", opts.QueryExpansion)
 	setAny(payload, "max_tokens", opts.MaxTokens)
 	if opts.Quotas != nil {
@@ -149,11 +157,20 @@ func (c *Client) SearchContext(ctx context.Context, query string, opts *SearchCo
 
 // Grep searches file content by pattern.
 func (c *Client) Grep(ctx context.Context, uri, pattern string, opts *GrepOptions) (map[string]any, error) {
+	return c.grep(ctx, NormalizeURI(uri), pattern, opts)
+}
+
+// GrepMulti searches file content across multiple roots in a single request.
+func (c *Client) GrepMulti(ctx context.Context, uris []string, pattern string, opts *GrepOptions) (map[string]any, error) {
+	return c.grep(ctx, normalizeTarget(uris), pattern, opts)
+}
+
+func (c *Client) grep(ctx context.Context, uri any, pattern string, opts *GrepOptions) (map[string]any, error) {
 	if opts == nil {
 		opts = &GrepOptions{}
 	}
 	payload := map[string]any{
-		"uri":              NormalizeURI(uri),
+		"uri":              uri,
 		"pattern":          pattern,
 		"case_insensitive": opts.CaseInsensitive,
 	}
@@ -179,15 +196,21 @@ func (c *Client) Grep(ctx context.Context, uri, pattern string, opts *GrepOption
 
 // Glob finds files by glob pattern.
 func (c *Client) Glob(ctx context.Context, pattern string, uri string, opts *GlobOptions) (map[string]any, error) {
+	return c.glob(ctx, pattern, NormalizeURI(uri), opts)
+}
+
+// GlobMulti finds files across multiple roots in a single request.
+func (c *Client) GlobMulti(ctx context.Context, pattern string, uris []string, opts *GlobOptions) (map[string]any, error) {
+	return c.glob(ctx, pattern, normalizeTarget(uris), opts)
+}
+
+func (c *Client) glob(ctx context.Context, pattern string, uri any, opts *GlobOptions) (map[string]any, error) {
 	if opts == nil {
 		opts = &GlobOptions{}
 	}
-	if uri == "" {
-		uri = "viking://"
-	}
 	payload := map[string]any{
 		"pattern": pattern,
-		"uri":     NormalizeURI(uri),
+		"uri":     uri,
 	}
 	if opts.NodeLimit != nil {
 		payload["node_limit"] = *opts.NodeLimit

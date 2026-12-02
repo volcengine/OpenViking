@@ -2,10 +2,15 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Unified resource processor with strategy-based routing."""
 
+import time
+from collections.abc import Awaitable
+from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 from urllib.parse import urlparse
 
+from openviking.metrics.datasources.resource import ResourceIngestionEventDataSource
+from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.parse.accessors.base import LocalResource, SourceType
 from openviking.parse.accessors.mime_types import IANA_MEDIA_TYPE_TO_EXTENSION
 from openviking.parse.backend import ParserBackend, normalize_parser_backend
@@ -19,11 +24,13 @@ from openviking.parse.parsers.constants import (
     TYPESCRIPT_MPEG_TS_EXTENSION,
 )
 from openviking.parse.parsers.media.utils import is_mpeg_ts, read_mpeg_ts_probe
+from openviking.parse.parsers.upload_utils import is_empty_file
 from openviking.parse.registry import parse
 from openviking.server.local_input_guard import (
     is_remote_resource_source,
     looks_like_local_path,
 )
+from openviking.telemetry import get_current_telemetry
 from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
 from openviking_cli.utils.logger import get_logger
 
@@ -87,9 +94,9 @@ class UnifiedResourceProcessor:
 
     def _get_vlm_processor(self) -> Optional["VLMProcessor"]:
         if self._vlm_processor is None:
-            from openviking.parse.vlm import VLMProcessor
-
-            self._vlm_processor = VLMProcessor()
+            raise RuntimeError(
+                "UnifiedResourceProcessor requires an explicitly configured VLMProcessor"
+            )
         return self._vlm_processor
 
     def _get_accessor_registry(self):
@@ -158,15 +165,17 @@ class UnifiedResourceProcessor:
     async def submit_understanding(self, source: str | Path | LocalResource, **kwargs) -> str:
         return await self._get_parser_router().submit(source, **kwargs)
 
-    async def upload_understanding_file(self, source: str | Path | LocalResource) -> str:
-        return await self._get_parser_router().upload_file(source)
+    async def upload_understanding_file(self, source: str | Path | LocalResource, **kwargs) -> str:
+        return await self._get_parser_router().upload_file(source, **kwargs)
 
     @staticmethod
     def _set_resolved_identity(resource: LocalResource, source_name: Optional[str]) -> None:
         meta = resource.meta
         if resource.path.is_dir():
             extension = ""
-        elif resource.source_type == SourceType.HTTP:
+        elif resource.source_type == SourceType.HTTP or (
+            resource.source_type == SourceType.FEISHU and meta.get("feishu_content_kind") == "file"
+        ):
             extension = str(meta.get("extension") or resource.path.suffix)
         else:
             extension = Path(source_name).suffix if source_name else ""
@@ -242,12 +251,12 @@ class UnifiedResourceProcessor:
         than being parsed and indexed as an empty resource.
 
         Directories are skipped: their size is not meaningful, and
-        directory_scan already drops zero-byte members. content/write is a
+        directory_scan already drops empty or whitespace-only members. content/write is a
         different path and still allows an empty file, because creating one
         there is an explicit user action.
         """
         try:
-            if not resource.path.is_file() or resource.path.stat().st_size:
+            if not resource.path.is_file() or not is_empty_file(resource.path):
                 return
         except OSError:
             # An unreadable source is not this check's business; let the normal
@@ -262,7 +271,7 @@ class UnifiedResourceProcessor:
             or resource.path.name
         )
         raise InvalidArgumentError(
-            f"'{name}' is empty (0 bytes), so there is nothing to extract or index. "
+            f"'{name}' is empty or contains only whitespace, so there is nothing to extract or index. "
             "Add a resource with content, or use content/write if an empty file is "
             "what you want."
         )
@@ -286,6 +295,30 @@ class UnifiedResourceProcessor:
         - Directories needed for TreeBuilder are preserved via ParseResult.temp_dir_path
         """
 
+        metrics_account_id = kwargs.pop("_metrics_account_id", None)
+
+        async def run_stage(stage: str, operation: Awaitable[ParseResult | LocalResource]):
+            started_at = time.perf_counter()
+            status = "ok"
+            try:
+                with (
+                    get_current_telemetry().measure(f"resource.{stage}"),
+                    bind_dashboard_token_source_type("document")
+                    if stage == "parse_artifact"
+                    else nullcontext(),
+                ):
+                    return await operation
+            except Exception:
+                status = "error"
+                raise
+            finally:
+                ResourceIngestionEventDataSource.record_stage(
+                    stage=stage,
+                    status=status,
+                    duration_seconds=time.perf_counter() - started_at,
+                    account_id=metrics_account_id,
+                )
+
         mode = normalize_parse_mode(parse_mode)
 
         # First check if source is raw content (not URL/path)
@@ -294,10 +327,13 @@ class UnifiedResourceProcessor:
         )
         if not is_potential_path and not self._is_url(source):
             # Treat as raw content
-            return await parse(
-                source,
-                instruction=instruction,
-                split_content=mode is ParseMode.DEFAULT,
+            return await run_stage(
+                "parse_artifact",
+                parse(
+                    source,
+                    instruction=instruction,
+                    split_content=mode is ParseMode.DEFAULT,
+                ),
             )
 
         if (
@@ -322,7 +358,44 @@ class UnifiedResourceProcessor:
             explicit_name = kwargs.get("resource_name") or kwargs.get("source_name")
             if explicit_name:
                 parse_kwargs["resource_name"] = _smart_stem(explicit_name)
-            return await self._get_parser_router().parse(source, **parse_kwargs)
+            return await run_stage(
+                "parse_artifact", self._get_parser_router().parse(source, **parse_kwargs)
+            )
+
+        feishu_access_kwargs = {}
+        if (
+            mode is ParseMode.DEFAULT
+            and prepared_resource is None
+            and not kwargs.get("_feishu_prepared_source")
+            and not kwargs.get("_feishu_resolved_type")
+        ):
+            from openviking.parse.accessors.feishu_accessor import FeishuAccessor
+            from openviking.parse.feishu_import import recursive_wiki
+
+            backend = normalize_parser_backend(kwargs.get("parser_backend"))
+            if (
+                FeishuAccessor._is_feishu_url(source)
+                and FeishuAccessor._parse_feishu_url(source)[0] == "wiki"
+                and not recursive_wiki(kwargs)
+                and backend is not ParserBackend.INTERNAL
+                and (
+                    backend is ParserBackend.UNDERSTANDING
+                    or self._get_parser_router().should_use_understanding_api(source)
+                )
+            ):
+                preflight = await FeishuAccessor().preflight_source(
+                    source,
+                    feishu_access_token=kwargs.get("feishu_access_token"),
+                    feishu_config=kwargs.get("feishu_config"),
+                    **(
+                        {"lark_file": kwargs["lark_file"]}
+                        if kwargs.get("lark_file") is not None
+                        else {}
+                    ),
+                )
+                kwargs["_feishu_resolved_type"] = preflight.doc_type
+                # Reuse this operation's lookup only during source preparation.
+                feishu_access_kwargs["_feishu_resolved_wiki"] = preflight.resolved_wiki
 
         if (
             mode is ParseMode.DEFAULT
@@ -344,16 +417,25 @@ class UnifiedResourceProcessor:
             explicit_name = kwargs.get("resource_name") or kwargs.get("source_name")
             if explicit_name:
                 parse_kwargs["resource_name"] = _smart_stem(explicit_name)
-            return await self._get_parser_router().parse(source, **parse_kwargs)
+            return await run_stage(
+                "parse_artifact", self._get_parser_router().parse(source, **parse_kwargs)
+            )
 
         # Phase 1: Accessor - get local resource. A caller may prepare a remote
         # resource first so async routing uses the same detected file type.
-        local_resource = prepared_resource or await self.prepare(
-            source,
-            allow_local_path_resolution=allow_local_path_resolution,
-            **({"parse_mode": mode} if mode is ParseMode.NO_SPLIT else {}),
-            **kwargs,
-        )
+        if prepared_resource is not None:
+            local_resource = prepared_resource
+        else:
+            local_resource = await run_stage(
+                "source_prepare",
+                self.prepare(
+                    source,
+                    allow_local_path_resolution=allow_local_path_resolution,
+                    **({"parse_mode": mode} if mode is ParseMode.NO_SPLIT else {}),
+                    **feishu_access_kwargs,
+                    **kwargs,
+                ),
+            )
 
         # Use context manager for automatic cleanup, but preserve directories for TreeBuilder
         try:
@@ -362,6 +444,7 @@ class UnifiedResourceProcessor:
             # Source credentials are consumed by the accessor. Never forward
             # them into parser kwargs, parse results, or later queue payloads.
             parse_kwargs.pop("auth_config", None)
+            parse_kwargs.pop("github_token", None)
             parse_kwargs.pop("tos_signature", None)
             parse_kwargs.pop("tos_access", None)
             parse_kwargs["instruction"] = instruction
@@ -408,7 +491,9 @@ class UnifiedResourceProcessor:
                 parser = DirectoryParser()
                 parse_kwargs["_feishu_import_plan"] = local_resource.feishu_plan
 
-                result = await parser.parse(str(local_resource.path), **parse_kwargs)
+                result = await run_stage(
+                    "parse_artifact", parser.parse(str(local_resource.path), **parse_kwargs)
+                )
                 # Preserve temporary directory for TreeBuilder
                 if local_resource.is_temporary and not result.temp_dir_path:
                     result.temp_dir_path = str(local_resource.path)
@@ -436,7 +521,9 @@ class UnifiedResourceProcessor:
                     await save("file", response_id)
 
                 parse_kwargs["_response_checkpoint"] = record
-            return await parser_router.parse(local_resource, **parse_kwargs)
+            return await run_stage(
+                "parse_artifact", parser_router.parse(local_resource, **parse_kwargs)
+            )
         finally:
             # Clean up temporary resources unless they need to be preserved
             local_resource.cleanup()

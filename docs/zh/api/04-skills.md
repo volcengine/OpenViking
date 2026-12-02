@@ -33,6 +33,12 @@ viking://user/{user_id}/skills/
 +-- ...
 ```
 
+### 整包处理与索引
+
+新增 Skill 默认处理整个包，不需要额外开关。主目录 L0 仍来自技能元数据，L1 仍只根据 `SKILL.md` 生成；子目录沿用 resource 的方式生成 L0、L1。目录 L0、L1 和支持的文件 L2 都建立索引，包内嵌套的 `SKILL.md` 作为普通附件处理。
+
+辅助文件会进入已有的摘要和 embedding 处理流程，受现有隐藏文件过滤、长度上限和媒体配置约束。图片使用模型支持的图片或文字输入；音视频使用文字摘要，无法理解时沿用文件名回退。`wait=true` 等待整个包处理完成。升级不会自动重建旧 Skill；首次补齐应使用 `semantic_and_vectors` 重建，仅重建向量不会生成缺失的目录摘要。
+
 ### SKILL.md 格式
 
 技能可以使用带有 YAML frontmatter 的 SKILL.md 文件来定义：
@@ -82,7 +88,7 @@ Concrete examples of skill invocation.
 | tags | List[str] | 用于分类的标签 |
 | metadata | object | 原样保留的扩展字段，如 `metadata.vikingbot.requires`；OpenViking 不自动安装这些依赖 |
 
-`SKILL.md` 使用带连字符的 **`allowed-tools`**，解析后的结构化数据和 API 摘要使用 **`allowed_tools`**。不要在 frontmatter 中用下划线拼写替代它。未声明和显式空声明可能在 Harness 中有不同权限含义，摘要里的 `allowed_tools: []` 不能区分二者；执行前应读取完整 `SKILL.md`。正文与扩展字段的消费方式见 [VikingBot Skills](../../../bot/docs/zh/concepts/06-skills.md)。
+`SKILL.md` 使用带连字符的 **`allowed-tools`**，解析后的结构化数据和 API 摘要使用 **`allowed_tools`**。不要在 frontmatter 中用下划线拼写替代它。未声明和显式空声明可能在 Harness 中有不同权限含义，摘要里的 `allowed_tools: []` 不能区分二者；执行前应读取完整 `SKILL.md`。正文与扩展字段的消费方式见 [VikingBot Skills](https://github.com/volcengine/OpenViking/blob/main/bot/docs/zh/concepts/06-skills.md)。
 
 ### MCP 格式自动转换
 
@@ -155,7 +161,7 @@ This tool wraps the MCP tool `search-web`. Call this when the user needs functio
 
 #### 1. API 实现介绍
 
-技能是一种特殊的资源，用于定义智能体可以执行的操作或工具。
+此接口存储 Skill 指令和配套文件，并生成供检索使用的摘要与索引。它不会执行 Skill 或注册工具。
 
 **处理流程**：
 1. 接收技能数据或上传的临时文件
@@ -168,6 +174,8 @@ This tool wraps the MCP tool `search-web`. Call this when the user needs functio
 - `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.add_skill` - Python SDK 入口
 - `openviking_cli/client/http.py` - 兼容导入入口，转发到 Python SDK
 - `openviking/server/routers/resources.py:add_skill` - HTTP 路由
+- `openviking/server/mcp_endpoint.py:add_skill` - MCP 工具
+- `openviking/server/skill_ingest.py:install_skills` - HTTP 路由、MCP 工具与 skill 签名上传共用的安装实现
 - `openviking/service/resource_service.py:ResourceService.add_skill` - 核心服务实现
 - `openviking/server/routers/skills.py` - 列表、检索、读取、校验、更新和删除
 - `crates/ov_cli/src/commands/skills.rs` - CLI Skill 命令处理
@@ -181,7 +189,7 @@ This tool wraps the MCP tool `search-web`. Call this when the user needs functio
 | data | Any | 否 | - | 内联 SKILL.md、结构化/MCP 数据或 Git URL；与 `temp_file_id` 选择一个 |
 | temp_file_id | string | 否 | - | 临时上传文件 ID（通过 `temp_upload` 获取）；与 `data` 选择一个 |
 | wait | bool | 否 | False | 是否等待技能处理完成 |
-| timeout | float | 否 | None | 超时时间（秒），仅 `wait=True` 时生效 |
+| timeout | float | 否 | None | 已废弃：仅为兼容旧请求保留，传入值会被忽略；HTTP 超时使用客户端配置 |
 | telemetry | TelemetryRequest | 否 | False | 是否返回遥测数据 |
 | target_uri | string | 否 | 按目标优先级解析 | 目标 skills 根，例如 `viking://~/skills` 或 `viking://agent/skills` |
 | skills | List[str] | 否 | `[]` | 从目录/Git 集合按目录名选择 Skill；空列表或 `["*"]` 选择全部 |
@@ -201,6 +209,7 @@ This tool wraps the MCP tool `search-web`. Call this when the user needs functio
     4. 先调用 `POST /api/v1/resources/temp_upload` 上传本地 `SKILL.md` 或目录 ZIP，再调用 `POST /api/v1/skills` 并传入 `temp_file_id`
   - `temp_upload` 默认使用本地临时存储；只有在明确需要分布式共享临时上传时，才传 `upload_mode=shared`。Python HTTP client 可以在 `ovcli.conf` 中设置 `upload.mode = "shared"`；Rust `ov` CLI 则使用 `OPENVIKING_UPLOAD_MODE=shared`。
   - `POST /api/v1/skills` 不接受在 `data` 中直接传宿主机本地路径。
+  - MCP 客户端使用 `add_skill` 工具：`data` 传 SKILL.md 文本，`path` 传 Git URL 或本地路径。传本地路径时工具返回一次性的签名 `temp_upload` URL；客户端把 SKILL.md 或 ZIP POST 上去后，服务端按 token 绑定的 `target_uri`、`skills`、`list_only` 完成安装，上传响应里就是安装结果。
 
 - **目标规则**：
   - 新增使用 `target_uri` 指定 skills 根，不接受 `to`、`parent` 或 `root_uri` 作为 HTTP 请求字段。CLI 的 `-p/--parent-auto-create` 映射到 `target_uri`。
@@ -220,7 +229,7 @@ This tool wraps the MCP tool `search-web`. Call this when the user needs functio
 
 单个 Skill 导入默认返回 `task_id`。通过 [任务 API](17-tasks.md) 查询状态，任务为 `completed` 后再检索；`wait=true` 则等待队列处理并返回 `queue_status`。多 Skill 导入返回 `installed` 数组，每个结果独立携带任务信息，不保证批次原子性。`list_only=true` 只返回来源中的 `skills` 与 `total`，不创建导入任务。
 
-HTTP 字段和 SDK 参数并非同名同层级：Python `add_skill(data, wait=False, timeout=None, options=None)` / `update_skill(skill_name, data, ...)` 将 `target_uri`、`telemetry` 放在 `options` 中；`skills`、`list_only`、`source_metadata`（新增）及 `from_source`（更新）等字段放在 `options["extra"]` 中。TypeScript 使用 `targetUri` 和 `extra`，Go 使用 `TargetURI` 和 `Extra`。TypeScript 的本地路径自动上传仅适用于 Node.js。
+HTTP 字段和 SDK 参数并非同名同层级：Python `add_skill(data, wait=False, options=None)` / `update_skill(skill_name, data, ...)` 将 `target_uri`、`telemetry` 放在 `options` 中；`skills`、`list_only`、`source_metadata`（新增）及 `from_source`（更新）等字段放在 `options["extra"]` 中。TypeScript 使用 `targetUri` 和 `extra`，Go 使用 `TargetURI` 和 `Extra`。TypeScript 的本地路径自动上传仅适用于 Node.js。
 
 ```python
 # 预览本地集合；不写入 OpenViking
@@ -316,7 +325,7 @@ curl -X POST http://localhost:1933/api/v1/skills \
 **Python SDK**：
 
 ```python
-import openviking as ov
+import openviking_sdk as ov
 
 client = ov.SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
 client.initialize()
@@ -388,8 +397,8 @@ fmt.Println(result["task_id"])
 ov add-skill https://github.com/volcengine/OpenViking/tree/skills/llm-wiki
 
 # 查看本地技能集合，再选择导入
-ov add-skill ./examples/compile/ov-compile-skills --list
-ov add-skill ./examples/compile/ov-compile-skills --skill llm-wiki daily-report --yes
+ov add-skill ./openviking/system_assets/compile/example-skills --list
+ov add-skill ./openviking/system_assets/compile/example-skills --skill llm-wiki daily-report --yes
 
 # 添加技能（从文件或目录）
 ov add-skill ./skills/search-web/SKILL.md
@@ -402,7 +411,7 @@ ov skills add ./skills/code-runner/ -p viking://agent/skills --wait
 ov task status TASK_ID
 
 # 使用 JSON 输出格式
-ov add-skill ./skills/my-skill/ -o json
+ov -o json add-skill ./skills/my-skill/
 ```
 
 **响应示例**：
@@ -437,12 +446,15 @@ task_id         uuid-xxx
 **CLI 响应（JSON 格式，使用 -o json）**：
 ```json
 {
-  "status": "success",
-  "root_uri": "viking://user/alice/skills/my-skill",
-  "uri": "viking://user/alice/skills/my-skill",
-  "name": "my-skill",
-  "auxiliary_files": 2,
-  "task_id": "uuid-xxx"
+  "ok": true,
+  "result": {
+    "status": "success",
+    "root_uri": "viking://user/alice/skills/my-skill",
+    "uri": "viking://user/alice/skills/my-skill",
+    "name": "my-skill",
+    "auxiliary_files": 2,
+    "task_id": "uuid-xxx"
+  }
 }
 ```
 
@@ -476,18 +488,18 @@ task_id         uuid-xxx
 
 Python HTTP SDK 会把该响应映射为对应异常（`ProcessingError`）。
 
-具体错误码取决于失败阶段，例如名称或目标参数无效为 `INVALID_ARGUMENT` / `INVALID_URI`，找不到 Skill 为 `NOT_FOUND`，完整性清单超限为 `RESOURCE_EXHAUSTED`，等待超时为 `DEADLINE_EXCEEDED`。`wait=false` 返回成功只表示同步导入阶段完成，后台失败需通过任务状态确认。标准响应可能带可选 `telemetry` / `profile`，没有通用 `time` 字段；SDK 通常直接返回 `result` 对象。
+具体错误码取决于失败阶段，例如名称或目标参数无效为 `INVALID_ARGUMENT` / `INVALID_URI`，找不到 Skill 为 `NOT_FOUND`，完整性清单超限为 `RESOURCE_EXHAUSTED`。`wait=false` 返回成功只表示同步导入阶段完成，后台失败需通过任务状态确认。标准响应可能带可选 `telemetry` / `profile`，没有通用 `time` 字段；SDK 通常直接返回 `result` 对象。
 
 ## 技能管理操作
 
 Python HTTP SDK 和 Go SDK 都暴露专用技能管理方法。Python 方法包括
 `list_skills`、`find_skills`、`validate_skill`、`get_skill`、`update_skill`
 和 `delete_skill`；Go 方法包括 `ListSkills`、`FindSkills`、`ValidateSkill`、
-`GetSkill`、`UpdateSkill` 和 `DeleteSkill`。通用文件系统、内容和检索方法仍可用于 URI 级访问。
+`GetSkill`、`UpdateSkill` 和 `DeleteSkill`。通用文件系统和检索方法可用于 URI 级读取；通用内容写入、文件变更和快照恢复不能绕过 Skill API 修改包内容。
 
 ### 列出技能
 
-`GET /api/v1/skills` 的查询参数为 `node_limit=1000` 和可选 `target_uri`。省略目标时合并私有与共享根，同名 Skill 都保留，以 `root_uri` 区分。当前服务端实际固定每个根的目录扫描 `node_limit=1000`，尚未把请求的 `node_limit` 传到扫描层，不应依赖它作为全局条数限制或分页参数。
+`GET /api/v1/skills` 的查询参数为 `node_limit=1000` 和可选 `target_uri`。省略目标时合并私有与共享根，同名 Skill 都保留，以 `root_uri` 区分。每项包含 `owner_user_id`、`created_by/created_at`、`updated_by/updated_at` 和 `current_revision`，用于展示上传归属与最近修改。旧 Skill 没有历史记录时这些字段为 `null`。
 
 **Python SDK**：
 
@@ -508,7 +520,10 @@ console.log(skills);
 
 ```go
 skills, err := client.ListSkills(ctx, nil)
-_ = skills
+if err != nil {
+    return err
+}
+fmt.Println(skills)
 ```
 
 **HTTP API**：
@@ -559,7 +574,10 @@ skill, err := client.GetSkill(ctx, "search-web", &openviking.GetSkillOptions{
     IncludeContent: openviking.Bool(true),
     IncludeFiles:   openviking.Bool(true),
 })
-_ = skill
+if err != nil {
+    return err
+}
+fmt.Println(skill)
 ```
 
 **HTTP API**：
@@ -568,6 +586,18 @@ _ = skill
 curl -X GET "http://localhost:1933/api/v1/skills/search-web?include_content=true&include_files=true" \
   -H "X-API-Key: your-key"
 ```
+
+### 归属与修改时间线
+
+首次创建时，服务端从认证上下文写入 `owner_user_id=created_by`，后续更新不会覆盖原上传人和上传时间。create、update、delete 都会追加 `{actor_user_id, occurred_at, operation, before_hash, after_hash, request_id}`；内容 hash 不包含后台生成的 abstract/overview。删除后记录仍保留，`after_hash=null`。
+
+详情响应包含当前归属和完整 `history`。也可查询独立时间线（包括已删除 Skill）：
+
+```http
+GET /api/v1/skills/{skill_name}/audit?target_uri=viking://agent/skills&limit=50
+```
+
+`limit` 范围为 1 到 1000，默认 50；省略 `target_uri` 时先查私有根，再查共享根。
 
 ### 完整性清单与远程使用
 
@@ -599,7 +629,7 @@ HTTP 对应查询为 `GET /api/v1/skills/search-web?include_content=true&include
 
 清单包含 `SKILL.md`、摘要和辅助文件/目录，不包含 `.source.json`。完整性 API 上限为 **512 个条目（包含目录）、单文件 16 MiB、总文件字节数 64 MiB**，读取并发为 8；超限返回 `RESOURCE_EXHAUSTED`。正文、清单和 revision 在同一次树锁保护的读取中取得，但后续下载仍可能遇到更新，消费方应校验文件哈希并复查 revision。
 
-检索与 `get_skill` 只返回内容和清单，不会执行脚本或把文件安装到 Agent 沙箱。Harness 可按需远程读文本，在工具需要本地路径时下载资源。VikingBot 的完整流程见 [Skills](../../../bot/docs/zh/concepts/06-skills.md)。
+检索与 `get_skill` 只返回内容和清单，不会执行脚本或把文件安装到 Agent 沙箱。Harness 可按需远程读文本，在工具需要本地路径时下载资源。VikingBot 的完整流程见 [Skills](https://github.com/volcengine/OpenViking/blob/main/bot/docs/zh/concepts/06-skills.md)。MCP 客户端通过 `find` 工具传 `context_type="skill"` 得到同样的包级行为，见 [MCP 集成](../guides/06-mcp-integration.md)。
 
 ### 搜索技能
 
@@ -608,13 +638,31 @@ HTTP 对应查询为 `GET /api/v1/skills/search-web?include_content=true&include
 | 参数 | 默认值 | 含义 |
 |------|--------|------|
 | `query` | 必填 | 检索文本 |
-| `limit` | `10` | 每个检索根请求的候选上限 |
+| `limit` | `10` | 最多返回的不同 Skill 数量，包含私有与共享空间的合并结果 |
 | `score_threshold` | `null` | 最低分数，未指定时使用底层检索默认行为 |
-| `level` | `null` | 层级过滤列表，例如 `[0]`；与读取接口的单个整数不同 |
+| `level` | `null` | 参与匹配的层级列表，例如 `[0]`；未指定时不限制层级，与读取接口的单个整数不同 |
 | `target_uri` | `null` | 限定检索范围；省略时分别检索私有与共享根 |
 | `telemetry` | `false` | 遥测配置 |
 
-双根检索合并后按分数排序，不按名称去重，也不再按 `limit` 截断，因此总结果可能超过 `limit`。`total` 是本次返回数组长度，不是所有匹配项的总数。结果是摘要，不是完整 Skill 包。
+包内命中按完整 Skill 根 URI 合并，使用最高最终得分排序，再截取 `limit` 个 Skill。不同空间的同名 Skill 分别保留。`total` 是本次返回数组长度，不是所有匹配项的总数。
+
+每个 Skill 返回包内最终得分最高的一条命中。`uri`、`level`、`score`、`abstract` 直接使用该命中的原有字段，不增加额外返回字段。按 Skill 合并和补页用于专用 `skills/find`，以及只传 `context_type="skill"` 的 MCP `find` 工具；REST `find` / `search` 仍按命中内容返回。MCP `search` 同样按命中内容检索，只在渲染答案时把同一个包合成一条。
+
+| 返回字段 | 含义 |
+| --- | --- |
+| `uri` / `level` | 实际命中地址及层级：L0 指向 `.abstract.md`，L1 指向 `.overview.md`，L2 指向具体文件 |
+| `score` | 该命中的最终得分，也是所属 Skill 的排序得分 |
+| `abstract` | 该命中记录已有的摘要，沿用原搜索规则 |
+| `name` / `description` / `tags` / `allowed_tools` | 专用 `skills/find` 从 Skill 主目录单独读取的元数据 |
+| `root_uri` / `skill_md_uri` | 专用 `skills/find` 返回的 Skill 根目录和主 `SKILL.md` 地址 |
+
+专用 `skills/find` 的 `uri` 从原先的包根地址调整为实际命中地址；MCP `find` 工具的行为不同，它把每条 Skill 命中改写成 `<包根>/SKILL.md`。列表和按名称读取接口保持原样。`level=[2]` 只让文件参与匹配，返回的 `level` 为 `2`、`uri` 指向包内得分最高的文件。
+
+通用检索中 `read_content=true` 继续读取实际返回的 `uri`——对只传 `context_type="skill"` 的 MCP `find` 来说，这个 URI 是包的 `SKILL.md`，不是实际命中的文件。专用 `skills/find` 不支持该参数。
+
+上表的 URI 规则适用于语义检索。通用 `find` 仅按 `filter` 筛选时，仍保留索引记录的 URI、返回 `score=0`，不为 L0、L1 补摘要文件后缀；MCP `find` 遇到这种调用也留在通用路径上，因为包级检索必须带检索文本，但仍会把每条 skill 命中改写成它的 `SKILL.md`。
+
+搜索范围、层级和权限限制先作用于包内命中，再合并 Skill；根目录也必须可访问。
 
 **Python SDK**：
 
@@ -638,7 +686,10 @@ console.log(skills);
 results, err := client.FindSkills(ctx, "search the internet", &openviking.FindSkillsOptions{
     Limit: 5,
 })
-_ = results
+if err != nil {
+    return err
+}
+fmt.Println(results)
 ```
 
 **HTTP API**：
@@ -667,10 +718,13 @@ curl -X POST http://localhost:1933/api/v1/skills/find \
 | `from_source` | `false` | 根据已记录的 Git 来源更新；不能与 data/temp_file_id 同用 |
 | `target_uri` | 未指定 | 优先查找的 skills 根，参见读取接口的回退规则 |
 | `source_metadata` | 自动生成 | 更新来源信息 |
-| `wait` / `timeout` | `false` / `null` | 是否等待后台处理及超时秒数 |
+| `wait` | `false` | 是否等待后台处理 |
+| `timeout` | `null` | 已废弃：兼容旧请求，传入值会被忽略 |
 | `telemetry` | `false` | 遥测配置 |
 
-必须提供新内容/上传包，或设 `from_source=true`。新内容的名称必须与 URL 中的 `skill_name` 一致；更新不是重命名或局部 patch。先解析并检查新包，再备份替换；同步失败会尝试恢复旧包。需保留的辅助文件应随新包一起提交。
+必须提供新内容/上传包，或设 `from_source=true`。新内容的名称必须与 URL 中的 `skill_name` 一致；更新不是重命名或局部 patch。先解析并检查新包，再直接替换旧包，不创建整包备份。清理旧辅助文件和索引时保留 `SKILL.md` 与 `.source.json`，待写入新内容时原位覆盖，便于失败后重试。需保留的辅助文件应随新包一起提交。
+
+更新的文件、隐私配置和任务准备完成后才启动后台。更新失败或等待期间被取消时，取消本次摘要和索引任务，确认已开始的写入退出后返回错误；已写入的文件、索引和隐私配置保留当时的状态，不回滚到旧版本。`wait=false` 已成功返回后的后台失败同样不回滚。
 
 **Python SDK**：
 
@@ -701,8 +755,15 @@ validated, err := client.ValidateSkill(ctx, map[string]any{
     "name":        "search-web",
     "description": "...",
 }, nil)
+if err != nil {
+    return err
+}
+fmt.Println(validated)
 updated, err := client.UpdateSkill(ctx, "search-web", "./skills/search-web", nil)
-_, _ = validated, updated
+if err != nil {
+    return err
+}
+fmt.Println(updated)
 ```
 
 **HTTP API**：
@@ -765,7 +826,10 @@ await client.deleteSkill("my-skill");
 
 ```go
 deleted, err := client.DeleteSkill(ctx, "old-skill")
-_ = deleted
+if err != nil {
+    return err
+}
+fmt.Println(deleted)
 ```
 
 **HTTP API**：
@@ -792,7 +856,7 @@ ov skills remove old-skill -p viking://~/skills --yes
 
 ### 技能管理响应
 
-列出和搜索都返回 `skills` 数组与 `total`。未指定 `target_uri` 时使用 `root_uris` 表示用户私有与 Agent 共享两个检索根；指定后返回单个 `root_uri`。
+列出和搜索都返回 `skills` 数组与 `total`。未指定 `target_uri` 时使用 `root_uris` 表示用户私有与 Agent 共享两个检索根；指定后返回单个 `root_uri`。下面是命中 L0 的搜索响应；列表响应中的 URI 指向包根，且不包含检索分数。
 
 ```json
 {
@@ -806,7 +870,7 @@ ov skills remove old-skill -p viking://~/skills --yes
       {
         "type": "skill",
         "name": "search-web",
-        "uri": "viking://user/default/skills/search-web",
+        "uri": "viking://user/default/skills/search-web/.abstract.md",
         "root_uri": "viking://user/default/skills/search-web",
         "skill_md_uri": "viking://user/default/skills/search-web/SKILL.md",
         "description": "Search the web for current information",
@@ -864,7 +928,7 @@ ov skills remove old-skill -p viking://~/skills --yes
 }
 ```
 
-`estimated_deleted_count` 仅在底层文件系统提供删除数量估算时出现。
+响应包含 `estimated_deleted_count` 时，它表示已提交删除的向量记录数量，而非实际文件或目录数量；该数量不保证向量索引立即可见。
 
 ## 最佳实践
 
@@ -886,6 +950,10 @@ skill = {
 }
 ```
 
+### 写清执行条件和输出
+
+说明技能适用的任务、需要的工具与依赖、输入和预期输出。给出一个具体例子，以及检查结果的方法。依赖缺失或步骤失败时，也应说明 Agent 下一步怎么做。OpenViking 保存这些指令，实际能调用哪些工具由消费方 Harness 决定。
+
 ### 命名一致性建议
 
 技能名称使用 kebab-case：
@@ -901,4 +969,4 @@ skill = {
 - [上下文类型](../concepts/02-context-types.md) - 技能概念
 - [检索](06-retrieval.md) - 查找技能
 - [会话](05-sessions.md) - 跟踪技能使用情况
-- [VikingBot Skills](../../../bot/docs/zh/concepts/06-skills.md) - 本地/远程 Skill 的激活、metadata 与执行
+- [VikingBot Skills](https://github.com/volcengine/OpenViking/blob/main/bot/docs/zh/concepts/06-skills.md) - 本地/远程 Skill 的激活、metadata 与执行

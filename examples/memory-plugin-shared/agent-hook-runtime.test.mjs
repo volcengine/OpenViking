@@ -6,14 +6,17 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { filterCaptureTurns } from "./lib/capture-utils.mjs";
-import { expectExit, runHookScript, withMockOpenViking, writeJson } from "./testing/support.mjs";
+import { listPending } from "./lib/pending-queue.mjs";
+import { expectExit, runHookScript, withMockOpenViking, withPendingDir, writeJson } from "./testing/support.mjs";
 
 import {
+  addAgentMessages,
   commitAgentSession,
   loadAgentHookConfig,
   makeAgentFetchJSON,
   resolveNativeSessionId,
   runHookStage,
+  withAgentHookLock,
 } from "./lib/agent-hook-runtime.mjs";
 
 test("disabled Claude Code and Codex hooks make no requests or session writes", async (t) => {
@@ -207,6 +210,22 @@ test("a turn past captureMaxLength is capped rather than dropped", () => {
   assert.ok(kept[0].content.startsWith("remember this detail."));
 });
 
+test("hook capture rules judge sanitized text beyond the send cap", () => {
+  const content = `Remember the audit result ${"x".repeat(100)} SECRET123`;
+  const turn = { role: "user", content };
+  const cfg = { captureMaxLength: 64, captureFilters: ["d/SECRET123/"] };
+  assert.deepEqual(filterCaptureTurns([turn], cfg), {
+    kept: [], dropped: [{ role: "user", reason: "filtered" }],
+  });
+
+  const kept = filterCaptureTurns([turn], {
+    captureMaxLength: 64, captureFilters: ["k/SECRET123/"],
+  }).kept;
+  assert.equal(kept.length, 1);
+  assert.ok(kept[0].content.length <= 64);
+  assert.ok(kept[0].content.endsWith("[truncated]"));
+});
+
 test("filterCaptureTurns tolerates a missing or malformed turn list", () => {
   for (const input of [undefined, null, "text", 3, {}]) {
     assert.deepEqual(filterCaptureTurns(input), { kept: [], dropped: [] });
@@ -234,6 +253,7 @@ test("the thin harnesses resolve the same layers as everyone else", () => {
       url: "http://127.0.0.1:1933",
       plugin: {
         recallLimit: 7,
+        captureFilters: ["d/secret/"],
         cursor: { captureMode: "keyword" },
         "trae-cn": { scoreThreshold: 0.8 },
         zcode: { autoRecall: false },
@@ -252,6 +272,9 @@ test("the thin harnesses resolve the same layers as everyone else", () => {
     // The hyphenated spelling of a harness finds the same override.
     assert.equal(loadAgentHookConfig("trae-cn", workspace).scoreThreshold, 0.8);
     assert.equal(loadAgentHookConfig("trae", workspace).scoreThreshold, 0.35);
+    for (const clientId of ["cursor", "trae", "trae-cn", "zcode", "kimicode"]) {
+      assert.deepEqual(loadAgentHookConfig(clientId, workspace).captureFilters, ["d/secret/"]);
+    }
 
     // A workspace file outranks ovcli.conf, and the environment outranks both.
     writeFileSync(
@@ -432,4 +455,79 @@ test("the envelope is written once when the callback answers early", async () =>
   );
 
   assert.deepEqual(seen.envelopes, ["detached"]);
+});
+
+test("captured messages carry the effective peer in the body, and none when peer mode is off", async () => {
+  const sent = [];
+  const fetchJSON = async (_path, init) => {
+    sent.push(JSON.parse(init.body).messages);
+    return { ok: true, status: 200, result: { added: -1 } };
+  };
+  await addAgentMessages(fetchJSON, "s1", [
+    { role: "user", content: "a" },
+    { role: "assistant", content: "b", peer_id: "explicit" },
+  ], "workspace-peer");
+  await addAgentMessages(fetchJSON, "s1", [{ role: "user", content: "c" }], "");
+  assert.deepEqual(sent, [
+    [
+      { role: "user", content: "a", peer_id: "workspace-peer" },
+      { role: "assistant", content: "b", peer_id: "explicit" },
+    ],
+    [{ role: "user", content: "c" }],
+  ]);
+});
+
+test("the session lock waits as long as asked, takes over a stale one, and a heartbeat keeps it fresh", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ov-hook-lock-"));
+  const saved = process.env.OPENVIKING_HOOK_STATE_DIR;
+  process.env.OPENVIKING_HOOK_STATE_DIR = dir;
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  try {
+    let release;
+    const held = withAgentHookLock("test", "s", () => new Promise((resolve) => { release = resolve; }), {
+      staleMs: 300,
+      heartbeatMs: 50,
+    });
+    await sleep(20);
+    // Held past staleMs, but the heartbeat keeps it from looking stale.
+    assert.equal(await withAgentHookLock("test", "s", () => "second", { waitMs: 600, staleMs: 300 }), null);
+    // A waiter that outlasts the holder gets the lock.
+    setTimeout(() => release("first"), 200);
+    assert.equal(await withAgentHookLock("test", "s", () => "after", { waitMs: 2000 }), "after");
+    assert.equal(await held, "first");
+
+    // A holder that stopped touching its lock is taken over.
+    mkdirSync(join(dir, "test", "t.json.lock"), { recursive: true });
+    await sleep(150);
+    assert.equal(await withAgentHookLock("test", "t", () => "taken", { waitMs: 1000, staleMs: 100 }), "taken");
+  } finally {
+    if (saved === undefined) delete process.env.OPENVIKING_HOOK_STATE_DIR;
+    else process.env.OPENVIKING_HOOK_STATE_DIR = saved;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a commit after a send that got parked waits behind the parked messages", async () => {
+  await withPendingDir(async () => {
+    const posts = [];
+    const fetchJSON = async (path) => {
+      posts.push(path);
+      return { ok: false, status: 503, error: { code: "UNAVAILABLE" } };
+    };
+    const sent = await addAgentMessages(fetchJSON, "agent-parked", [
+      { role: "user", content: "question" },
+      { role: "assistant", content: "answer" },
+    ]);
+    assert.equal(sent.queued, 2);
+
+    const committed = await commitAgentSession(fetchJSON, "agent-parked");
+    assert.equal(committed.ok, false);
+    assert.equal(committed.pendingQueued, true);
+    assert.equal(posts.some((path) => path.endsWith("/commit")), false, "no commit overtakes the messages");
+    assert.deepEqual((await listPending()).map(({ entry }) => entry.type), [
+      "addMessage",
+      "addMessage",
+      "commitSession",
+    ]);
+  });
 });

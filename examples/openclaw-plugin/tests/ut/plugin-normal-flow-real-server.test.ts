@@ -232,14 +232,7 @@ describe("plugin normal flow with healthy backend", () => {
       messages: [{ role: "user", content: "fallback" }],
     });
 
-    expect(assembled.messages[0]).toEqual({
-      role: "user",
-      content: "[Session History Summary]\nEarlier work focused on backend stack choices.",
-    });
-    expect(assembled.messages[1]).toEqual({
-      role: "assistant",
-      content: [{ type: "text", text: "Stored answer from OpenViking." }],
-    });
+    expect(assembled.messages).toEqual([{ role: "user", content: "fallback" }]);
 
     const transformed = await contextEngine.assemble({
       sessionId: "session-normal",
@@ -255,11 +248,27 @@ describe("plugin normal flow with healthy backend", () => {
     expect(String(latest?.content)).toContain("User prefers Rust for backend tasks.");
     expect(String(latest?.content)).toContain("what backend language should we use?");
 
+    const capturedText = [
+      "Please keep using Rust.",
+      "",
+      "- first",
+      "  - nested",
+      "",
+      "```python",
+      "if ready:",
+      "    run()",
+      "```",
+    ].join("\n");
+
     await contextEngine.afterTurn({
       sessionId: "session-normal",
       sessionFile: "",
       messages: [
-        { role: "user", content: "Please keep using Rust.", timestamp: Date.parse("2026-04-07T08:00:00Z") },
+        {
+          role: "user",
+          content: capturedText.replace("Please keep", "Please <relevant-memories>injected recall</relevant-memories> keep"),
+          timestamp: Date.parse("2026-04-07T08:00:00Z"),
+        },
         { role: "assistant", content: [{ type: "text", text: "Understood." }], timestamp: Date.parse("2026-04-07T08:00:01Z") },
       ],
       prePromptMessageCount: 0,
@@ -298,7 +307,7 @@ describe("plugin normal flow with healthy backend", () => {
     expect(recallRequests.map((entry) => JSON.parse(entry.body ?? "{}").dedup_turns)).toEqual([0, 5]);
     expect(
       requests.some((entry) => entry.method === "GET" && entry.path.startsWith("/api/v1/sessions/session-normal/context")),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       requests.some((entry) => entry.method === "POST" && entry.path === "/api/v1/sessions/session-normal/messages"),
     ).toBe(true);
@@ -308,6 +317,7 @@ describe("plugin normal flow with healthy backend", () => {
     expect(addMessageRequest).toBeTruthy();
     expect(JSON.parse(addMessageRequest!.body ?? "{}")).toMatchObject({
       role: "user",
+      parts: [{ type: "text", text: capturedText }],
       created_at: "2026-04-07T08:00:01.000Z",
     });
     expect(

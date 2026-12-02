@@ -11,7 +11,7 @@
 
 需要先准备：
 
-- OpenCode
+- OpenCode 1.15.7+ 或 OpenCode 2.0.15+
 - OpenViking HTTP Server
 - Node.js 18+
 - 如果服务端启用了认证，需要可用的 OpenViking API Key
@@ -28,9 +28,19 @@ openviking-server --config ~/.openviking/ov.conf
 curl http://localhost:1933/health
 ```
 
-## 安装方式一：发布包安装
+## 安装方式一：一键安装（推荐）
 
-普通用户推荐通过 OpenCode 的 package plugin 机制启用：
+OpenCode 与其他记忆插件共用同一个安装器。它会询问要安装的宿主和 OpenViking 凭据：
+
+```bash
+curl -fsSL https://openviking.ai/install | bash
+```
+
+安装器会把插件作为本地文件插件复制到 `~/.config/opencode/plugins/`，把 `openviking` MCP server 条目写进 `~/.config/opencode/opencode.json`，并配置 `~/.openviking/ovcli.conf`。
+
+## 安装方式二：发布包安装
+
+也可以通过 OpenCode 的 package plugin 机制启用：
 
 ```json
 {
@@ -38,7 +48,9 @@ curl http://localhost:1933/health
 }
 ```
 
-## 安装方式二：源码安装
+这份 `plugin` 配置同时兼容 v1 和 v2；v2 会在加载时规范化为原生的 `plugins`，无需手工迁移配置。
+
+## 安装方式三：源码安装
 
 用于开发调试或 PR 测试。OpenCode 推荐插件目录：
 
@@ -111,8 +123,9 @@ export { OpenVikingPlugin, default } from "./openviking/index.mjs"
       "recallTokenBudget": 2000,
       "minQueryLength": 3,
       "commitTokenThreshold": 20000,
-      "commitKeepRecentCount": 10,
       "profileTokenBudget": 10000,
+      "skillCatalog": true,
+      "skillCatalogTokenBudget": 1200,
       "resumeContextBudget": 32000
     }
   }
@@ -123,6 +136,8 @@ export { OpenVikingPlugin, default } from "./openviking/index.mjs"
 
 `recallLimit` 是遗留的配额缩放输入，不是最终结果上限。显式设置为
 1 到 5 时，有效总配额仍为 6，因为六个 coding 分类会各保留一个检索槽位。
+
+每个 session 的第一条消息会带上一个隐藏的 `<openviking-context source="session-start">` 块，里面有你的 `profile.md`、`preferences/` 和 `entities/` 记忆索引，以及 `<available-skills>` skill 清单：先列你自己的 skill，再列 `viking://agent/skills` 下账号共享的 skill；共享 skill 与你自己的 skill 同名时不再列出。`profileTokenBudget` 只管 profile 和记忆索引，skill 清单有独立的预算 `skillCatalogTokenBudget`（默认 `1200`，环境变量 `OPENVIKING_SKILL_CATALOG_TOKEN_BUDGET`）。放不下描述时只列 skill 名，名字也列不全时末尾注明 `... +N more`；连一个名字都放不下时，只写一行 skill 总数。设置 `skillCatalog: false`（`OPENVIKING_SKILL_CATALOG=0`）或把预算设为 `0` 即可关闭 skill 清单；没有 skill，或服务端没有 `GET /api/v1/skills` 接口时，这一块会直接省略。
 
 推荐通过环境变量提供 API Key，而不是写入配置文件：
 
@@ -163,12 +178,17 @@ OpenCode 的 `mcp.openviking` 配置。
 进入新的 OpenCode session 后，可以让 agent 浏览 OpenViking memory，或搜索一个已索引的资源。插件应暴露 OpenViking MCP server，OpenCode 中的工具名会带 `openviking_` 前缀：
 
 - `openviking_search`、`openviking_find`
-- `openviking_read`、`openviking_list`、`openviking_tree`、`openviking_grep`、`openviking_glob`
-- `openviking_remember`、`openviking_write`、`openviking_edit`、`openviking_add_resource`
+- `openviking_read`、`openviking_download`、`openviking_list`、`openviking_tree`、`openviking_grep`、`openviking_glob`
+- `openviking_remember`、`openviking_write`、`openviking_edit`、`openviking_add_resource`、`openviking_add_skill`
 - `openviking_list_watches`、`openviking_cancel_watch`、`openviking_forget`、`openviking_health`
-- `openviking_list_watches`、`openviking_cancel_watch`
 
-如果行为异常，先查看运行时文件：
+如果行为异常，先运行诊断。它检查插件安装、客户端配置和服务端连接，并为发现的每个问题给出修复方法；npm 包在 `scripts/` 下带有同一个脚本，会话中也可以用 `ov-memory-doctor` skill 运行它：
+
+```bash
+node ~/.config/opencode/plugins/openviking/scripts/ov-memory-doctor.mjs
+```
+
+运行时文件记录插件日志和 session 状态：
 
 ```bash
 ls ~/.config/opencode/openviking/
@@ -189,6 +209,7 @@ curl http://localhost:1933/health
 - `openviking_find`：快速语义检索
 - `openviking_remember`：存储重要事实或决策，供记忆提取
 - `openviking_read`：读取一个或多个 `viking://` 文件
+- `openviking_download`：获取一次性 URL，用 `curl` 下载文件原始字节
 - `openviking_list`：列出 `viking://` 目录
 - `openviking_tree`：展示 `viking://` 目录树
 - `openviking_grep`：精确文本或正则搜索
@@ -196,6 +217,7 @@ curl http://localhost:1933/health
 - `openviking_write`：创建、覆盖或追加 `viking://` 文件
 - `openviking_edit`：对 `viking://` 文件做精确字符串替换
 - `openviking_add_resource`：添加 URL、本地文件、sitemap 或 feed
+- `openviking_add_skill`：用完整的 `SKILL.md` 文本（`data`）创建或替换 skill，或从 Git URL、本地 `SKILL.md`、skill 目录或 `.zip`（`path`）安装；传 `target_uri="viking://agent/skills"` 则共享给整个账号
 - `openviking_forget`：在用户明确确认后删除 `viking://` URI
 - `openviking_list_watches` / `openviking_cancel_watch`：查看或取消资源 watch
 - `openviking_health`：检查 OpenViking server 健康状态
@@ -207,8 +229,10 @@ curl http://localhost:1933/health
 - 枚举文件用 `openviking_glob`
 - 读取内容用 `openviking_read`
 - 探索目录结构用 `openviking_list`
+- 照 `<available-skills>` 里的某个 skill 做事之前，先用 `openviking_read` 读它的 `SKILL.md`；创建、安装或共享 skill 用 `openviking_add_skill`
 - 删除前必须先获得用户明确确认，再调用 `openviking_forget`
 - 如果 agent 误用 OpenCode 本地 `read`、`glob`、`grep` 工具访问 `viking://` URI，插件会阻止这次本地文件系统调用，并提示改用 MCP 工具。
+- `bash` 命令里带 `viking://` URI 时照常执行，插件会在输出末尾附一段提示，建议改用 MCP 工具；URI 本来就是命令参数时，agent 可以忽略这段提示。
 
 ## `openviking_add_resource` 本地文件
 

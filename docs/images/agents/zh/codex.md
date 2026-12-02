@@ -3,10 +3,16 @@
 1. 在终端执行如下安装命令：
 
    ```bash
-   bash <(curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/memory-plugin-shared/install.sh) --harness codex --dist tos
+   curl -fsSL https://openviking.ai/install | bash
+   # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
    ```
 
-2. 安装器会依次询问以下信息：语言（English / 中文）、OpenViking 凭据。在 OpenViking 凭据配置中，选择连接至「火山引擎 OpenViking 云服务 [api.vikingdb.cn-beijing.volces.com]」，并填入 API KEY：
+2. 安装器会依次询问以下信息：要安装的 harness（勾选 **Codex**）、OpenViking 凭据。连接配置中，选择 **OpenViking 托管服务**，再选择 **Volcengine** 或 **BytePlus**。
+
+   - **Volcengine**：输入服务 API Key，安装器会提供服务地址。
+   - **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](https://docs.openviking.ai/zh/guides/27-byteplus-setup)。
+
+   旧版安装器连接 BytePlus 时使用**自定义 URL**。请使用所选实例的 API Key：
 
    ```text
    {{OPENVIKING_API_KEY}}
@@ -14,17 +20,21 @@
 
 ## 步骤2：验证
 
-1. 启动 Codex。
-2. 审批 Hooks：输入 `/hooks`，系统将提示类似 `4 hooks need review` 的信息，逐一审批通过。其中 OpenViking 相关的 4 个 Hook 为：
+1. 启动 Codex。首次启动会显示类似下面的 hook 审阅提示（具体界面随版本变化），选 **Trust all and continue**：
 
    ```text
-   SessionStart
-   UserPromptSubmit
-   Stop
-   PreCompact
+   Hooks need review
+   6 hooks are new or changed.
+   Hooks can run outside the sandbox after you trust them.
+
+     1. Review hooks
+   > 2. Trust all and continue
+     3. Continue without trusting (hooks won't run)
    ```
 
-3. 验证 Profile 加载：审批完成后，提交第一条 Prompt（内容随意即可）。此时插件应自动加载 Profile——若对话开头出现记忆召回内容，则表明接入成功：
+   如果跳过了提示或选了第 3 项，打开 `/hooks`，检查 OpenViking 的命令，再信任并开启需要使用的 hooks。在 `/plugins` 中确认 `openviking-memory` 已启用。新增或变更的 hooks 需要重新检查。
+2. 确认 OpenViking MCP 工具可用，让 Codex 调用 `health` 和 `list`。这一步验证工具连接；自动召回还需开启 `UserPromptSubmit`，对话采集需开启 `Stop`。
+3. 在已有记忆的工作目录中询问之前保存的信息，检查 hook 输出或调试日志。召回内容类似：
 
    ```text
    • UserPromptSubmit hook (completed)
@@ -32,13 +42,25 @@
        OpenViking memory digest:
    ```
 
+   新账号可能还没有 profile 或相关记忆可注入。会话提交时机和完整验证步骤见下方文档。
+
+## 步骤3：开始使用
+
+在 Codex 中新开一个会话，发送：
+
+```text
+按 https://docs.openviking.net/agents/zh/onboarding.md 带我完成 OpenViking 首次使用。
+```
+
+Agent 会检查连接，并带你完成首次使用。
+
 ## 故障排查
 
 | 问题 | 处理 |
 |---|---|
 | 鉴权失败 | 检查 `~/.openviking/ovcli.conf` 的 `api_key`，重启 Codex |
 | 连接失败 | `curl "$(jq -r '.url' ~/.openviking/ovcli.conf)/health"` |
-| `4 hooks need review` | `/hooks` 里批准 |
+| `6 hooks need review`，或 Hook 不生效 | `/hooks` 里信任并开启，`/plugins` 里确认插件已启用 |
 | 需要日志 | `OPENVIKING_DEBUG=1`，看 `~/.openviking/logs/codex-hooks.log` |
 
 ## 参考

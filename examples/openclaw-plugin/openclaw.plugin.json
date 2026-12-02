@@ -16,6 +16,7 @@
       "add_resource",
       "add_skill",
       "ov_search",
+      "ov_rule_search",
       "ov_read",
       "ov_multi_read",
       "ov_list",
@@ -45,7 +46,8 @@
   "skills": [
     "./skills/install-openviking-memory",
     "./skills/openviking-context-database",
-    "./skills/ov-experience-memory"
+    "./skills/ov-experience-memory",
+    "./skills/openviking-rule-search"
   ],
   "setup": {
     "providers": [
@@ -272,8 +274,15 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {
+      "recallCompress": {
+        "type": "string",
+        "enum": ["off", "server", "auto"],
+        "default": "off",
+        "description": "Cloud recall compression. auto delegates to the server; off preserves raw context."
+      },
       "mode": {
         "type": "string",
+        "enum": ["local", "remote"],
         "description": "Legacy field kept for backward compatibility. Only 'remote' is supported."
       },
       "baseUrl": {
@@ -346,11 +355,18 @@
       "timeoutMs": {
         "type": "number"
       },
+      "contextManagementMode": {
+        "type": "string",
+        "enum": ["native", "openviking"],
+        "default": "native",
+        "description": "Use host history and compaction; openviking explicitly enables Working Memory context management."
+      },
       "autoCapture": {
         "type": "boolean"
       },
       "captureMode": {
-        "type": "string"
+        "type": "string",
+        "enum": ["semantic", "keyword"]
       },
       "captureMaxLength": {
         "type": "number"

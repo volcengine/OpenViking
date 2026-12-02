@@ -1,44 +1,37 @@
 import { dirname } from "path"
 import { fileURLToPath } from "url"
-import { initializeRuntime } from "./lib/runtime.mjs"
-import { createRepoContext } from "./lib/repo-context.mjs"
-import { createMemorySessionManager } from "./lib/memory-session.mjs"
-import { createMemoryRecall } from "./lib/memory-recall.mjs"
-import { createSessionInject } from "./lib/session-inject.mjs"
-import { createVikingUriGuard } from "./lib/viking-uri-guard.mjs"
-import { injectOpenVikingMcpConfig } from "./lib/mcp-config.mjs"
-import { loadConfig, resolveDataDir } from "./lib/config.mjs"
+import { createOpenVikingRuntime } from "./lib/plugin-runtime.mjs"
+import { startV2Plugin } from "./lib/v2-plugin.mjs"
+import { injectOpenVikingMcpConfig, injectOpenVikingSkillPaths } from "./lib/mcp-config.mjs"
+import { fillHistorySession } from "./lib/session-history.mjs"
+import { keepNewestStartContext } from "./lib/session-inject.mjs"
 import { isRecallEnabled } from "./lib/shared/recall-core.mjs"
-import { initLogger, log, makeToast } from "./lib/utils.mjs"
+import { log } from "./lib/utils.mjs"
 
 const pluginRoot = dirname(fileURLToPath(import.meta.url))
 
-export async function OpenVikingPlugin({ client, directory }) {
-  const config = loadConfig(pluginRoot, directory)
-  const dataDir = resolveDataDir(pluginRoot, config)
-  initLogger(dataDir)
+export async function OpenVikingPlugin({ client, directory } = {}) {
+  const runtime = createOpenVikingRuntime({ client, directory, pluginRoot })
+  if (!runtime) return {}
+  await runtime.ready
+  return v1Hooks(runtime)
+}
 
-  if (!config.enabled) {
-    log("INFO", "plugin", "OpenViking plugin is disabled in configuration")
-    return {}
-  }
-
-  const repoContext = createRepoContext({ config })
-  const sessionManager = createMemorySessionManager({ config, pluginRoot: dataDir })
-  const recall = createMemoryRecall({ config, sessionManager })
-  const sessionInject = createSessionInject({ config, sessionManager })
-  const vikingUriGuard = createVikingUriGuard()
-
-  await sessionManager.init()
-  const toast = makeToast(client)
-  Promise.resolve().then(async () => {
-    const ready = await initializeRuntime(config, client)
-    if (ready) await repoContext.refreshRepos({ force: true })
-  })
+function v1Hooks(runtime) {
+  const {
+    config,
+    sessionManager,
+    repoContext,
+    recall,
+    sessionInject,
+    vikingUriGuard,
+    vikingUriNotice,
+  } = runtime
 
   return {
     config: async (opencodeConfig) => {
       const injected = injectOpenVikingMcpConfig(opencodeConfig, pluginRoot, config.mcp.enabled)
+      if (injected) injectOpenVikingSkillPaths(opencodeConfig, pluginRoot)
       const hookOnly = !config.mcp.enabled
       log(
         injected || hookOnly ? "INFO" : "WARN",
@@ -56,7 +49,15 @@ export async function OpenVikingPlugin({ client, directory }) {
       }
     },
 
-    "tool.execute.before": vikingUriGuard,
+    "tool.execute.before": async (input, output) => {
+      fillHistorySession(sessionManager, { tool: input?.tool, sessionID: input?.sessionID, args: output?.args })
+      await vikingUriGuard(input, output)
+    },
+    "tool.execute.after": vikingUriNotice,
+
+    "experimental.chat.messages.transform": async (_input, output) => {
+      keepNewestStartContext((output.messages || []).map((message) => message.parts))
+    },
 
     "experimental.chat.system.transform": (_input, output) => {
       const prompt = repoContext.getRepoSystemPrompt()
@@ -65,9 +66,18 @@ export async function OpenVikingPlugin({ client, directory }) {
 
     "chat.message": async (input, output) => {
       try {
-        await sessionInject.injectSessionContext(input, output)
-        if (!isRecallEnabled(config)) return
-        await recall.injectRelevantMemories(input, output)
+        // opencode awaits this hook before persisting/broadcasting the user
+        // message, so serial awaits here stack remote latency onto message
+        // display (#5148). Session inject and recall are independent after
+        // entry; overlap them the way the dsh plugin does (#4643).
+        if (!isRecallEnabled(config)) {
+          await sessionInject.injectSessionContext(input, output)
+          return
+        }
+        await Promise.all([
+          sessionInject.injectSessionContext(input, output),
+          recall.injectRelevantMemories(input, output),
+        ])
       } catch (error) {
         log("WARN", "recall", "Auto recall failed", { error: error?.message ?? String(error) })
       }
@@ -90,4 +100,17 @@ export async function OpenVikingPlugin({ client, directory }) {
   }
 }
 
-export default OpenVikingPlugin
+const OpenVikingV2Plugin = {
+  id: "openviking",
+  async setup(ctx) {
+    const directory = ctx?.location?.project?.directory || ctx?.location?.directory
+    const runtime = createOpenVikingRuntime({ directory, pluginRoot })
+    if (!runtime) return
+    return startV2Plugin(ctx, runtime, { pluginRoot })
+  },
+  async server(input) {
+    return OpenVikingPlugin(input)
+  },
+}
+
+export default OpenVikingV2Plugin

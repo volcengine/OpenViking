@@ -5,7 +5,9 @@ import pytest
 
 from openviking.server.identity import RequestContext, Role
 from openviking.service.resource_service import ResourceService
-from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
+from openviking.storage.queuefs.add_resource_msg import AddResourceMsg, AddResourcePhase
+from openviking.storage.queuefs.add_resource_processor import AddResourceProcessor
+from openviking_cli.exceptions import FailedPreconditionError
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -26,61 +28,63 @@ def _service(viking_fs, resource_processor=None) -> ResourceService:
 
 
 @pytest.mark.asyncio
-async def test_cleanup_reserved_target_removes_only_empty_directory():
-    lock = {"lease_ref": "lock-1"}
+async def test_cleanup_reserved_target_removes_only_empty_directory(watch_vfs):
+    service = _service(watch_vfs)
     ctx = _ctx()
-    viking_fs = SimpleNamespace(
-        exists=AsyncMock(return_value=True),
-        stat=AsyncMock(return_value={"isDir": True}),
-        ls=AsyncMock(return_value=[]),
-        rm=AsyncMock(),
-    )
-    service = _service(viking_fs)
+    empty = "viking://resources/empty"
+    nonempty = "viking://resources/nonempty"
+    document = f"{nonempty}/document.md"
+    await watch_vfs.mkdir(empty, ctx=ctx)
+    await watch_vfs.write_file(document, "keep these contents", ctx=ctx)
 
-    removed = await service._cleanup_reserved_target_if_empty(
-        root_uri="viking://resources/empty",
-        ctx=ctx,
-        resource_lock=lock,
-    )
+    for target, expected in ((empty, True), (nonempty, False)):
+        lock = await watch_vfs._async_agfs.pathlock_acquire_tree(
+            watch_vfs._uri_to_path(target, ctx=ctx)
+        )
+        try:
+            assert (
+                await service._cleanup_reserved_target_if_empty(
+                    root_uri=target, ctx=ctx, resource_lock=lock
+                )
+                is expected
+            )
+        finally:
+            await watch_vfs._async_agfs.pathlock_release(lock)
 
-    assert removed is True
-    viking_fs.rm.assert_awaited_once_with(
-        "viking://resources/empty",
-        recursive=True,
-        ctx=ctx,
-        lease_ref=lock,
-    )
-    viking_fs.stat.assert_awaited_once_with(
-        "viking://resources/empty",
-        ctx=ctx,
-        skip_count=True,
-    )
+    assert not await watch_vfs.exists(empty, ctx=ctx)
+    assert await watch_vfs.read_file(document, ctx=ctx) == "keep these contents"
 
 
 @pytest.mark.asyncio
-async def test_cleanup_reserved_target_preserves_nonempty_directory():
-    ctx = _ctx()
+async def test_cancelled_post_process_cleans_agfs_plan_artifact():
     viking_fs = SimpleNamespace(
-        exists=AsyncMock(return_value=True),
-        stat=AsyncMock(return_value={"isDir": True}),
-        ls=AsyncMock(return_value=[{"name": "document.md", "isDir": False}]),
-        rm=AsyncMock(),
+        delete_temp=AsyncMock(),
+        _async_agfs=SimpleNamespace(),
     )
-    service = _service(viking_fs)
+    processor = AddResourceProcessor(SimpleNamespace(), "add_resource", viking_fs)
+    msg = AddResourceMsg(
+        task_id="task-1",
+        job_phase=AddResourcePhase.POST_PROCESS,
+        root_uri="viking://resources/repo",
+        account_id="acct",
+        user_id="alice",
+        role="user",
+        prepared={
+            "root_uri": "viking://resources/repo",
+            "artifact_ref": {
+                "backend": "agfs",
+                "root": "viking://temp/task-1",
+                "resource_rel": "repository",
+                "root_type": "dir",
+            },
+            "plan_artifact_committed": True,
+        },
+    )
+    ctx = RequestContext(user=UserIdentifier("acct", "alice"), role=Role.USER)
 
-    removed = await service._cleanup_reserved_target_if_empty(
-        root_uri="viking://resources/nonempty",
-        ctx=ctx,
-        resource_lock={"lease_ref": "lock-1"},
-    )
+    await processor._release_cancelled_resources(msg, ctx)
 
-    assert removed is False
-    viking_fs.rm.assert_not_awaited()
-    viking_fs.stat.assert_awaited_once_with(
-        "viking://resources/nonempty",
-        ctx=ctx,
-        skip_count=True,
-    )
+    viking_fs.delete_temp.assert_awaited_once_with("viking://temp/task-1", ctx=ctx)
 
 
 @pytest.mark.asyncio
@@ -93,24 +97,13 @@ async def test_explicit_target_plan_tracks_reservation_ownership(
     cleanup_empty_target_on_failure: bool,
 ):
     lock = {"lease_ref": "lock-1"}
-    calls = []
-
-    async def acquire_lock(*args, **kwargs):
-        calls.append("lock")
-        return lock
-
-    async def target_exists(*args, **kwargs):
-        calls.append("exists")
-        return target_preexisting
-
-    async def ensure_access(*args, **kwargs):
-        calls.append("acl")
-
     viking_fs = SimpleNamespace(
-        exists=AsyncMock(side_effect=target_exists),
-        _ensure_access=AsyncMock(side_effect=ensure_access),
+        exists=AsyncMock(return_value=target_preexisting),
+        stat=AsyncMock(return_value={"isDir": True}),
+        _ensure_access=AsyncMock(),
+        _get_vector_store=lambda: None,
         _uri_to_path=lambda uri, ctx: f"/agfs/{uri}",
-        _async_agfs=SimpleNamespace(pathlock_acquire_tree=AsyncMock(side_effect=acquire_lock)),
+        _async_agfs=SimpleNamespace(pathlock_acquire_tree=AsyncMock(return_value=lock)),
     )
     processor = SimpleNamespace(
         tree_builder=SimpleNamespace(
@@ -131,6 +124,7 @@ async def test_explicit_target_plan_tracks_reservation_ownership(
             source_format="zip",
         ),
         defer_candidate_resolution=False,
+        to_is_directory=True,
     )
 
     assert planned == (
@@ -139,12 +133,62 @@ async def test_explicit_target_plan_tracks_reservation_ownership(
         False,
         cleanup_empty_target_on_failure,
     )
-    assert calls == ["acl", "exists", "lock", "acl"]
 
 
 @pytest.mark.asyncio
-async def test_source_job_error_cleans_new_empty_reservation():
-    viking_fs = SimpleNamespace()
+async def test_explicit_directory_target_rejects_existing_file():
+    lock = {"lease_ref": "lock-1"}
+    ctx = _ctx()
+    async_agfs = SimpleNamespace(
+        pathlock_acquire_tree=AsyncMock(return_value=lock),
+        pathlock_release=AsyncMock(),
+    )
+    viking_fs = SimpleNamespace(
+        exists=AsyncMock(return_value=True),
+        stat=AsyncMock(return_value={"isDir": False}),
+        _ensure_access=AsyncMock(),
+        _get_vector_store=lambda: None,
+        _uri_to_path=lambda uri, ctx: f"/agfs/{uri}",
+        _async_agfs=async_agfs,
+    )
+    processor = SimpleNamespace(
+        tree_builder=SimpleNamespace(
+            resolve_target_uri=AsyncMock(return_value=("viking://resources/report.md", None))
+        )
+    )
+    service = _service(viking_fs, processor)
+
+    with pytest.raises(
+        FailedPreconditionError,
+        match="already exists as a file",
+    ):
+        await service._plan_source_job_target(
+            path="report.md",
+            ctx=ctx,
+            to="viking://resources/report.md",
+            parent="",
+            create_parent=False,
+            source_info=SimpleNamespace(
+                source_path="report.md",
+                source_name="report.md",
+                source_format="markdown",
+            ),
+            defer_candidate_resolution=False,
+            to_is_directory=True,
+        )
+
+    viking_fs.stat.assert_awaited_once_with(
+        "viking://resources/report.md",
+        ctx=ctx,
+        skip_count=True,
+    )
+    async_agfs.pathlock_acquire_tree.assert_not_awaited()
+    async_agfs.pathlock_release.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_source_job_error_cleans_new_empty_reservation(watch_vfs):
+    viking_fs = watch_vfs
     service = _service(viking_fs)
     service._execute_resource_ingestion = AsyncMock(
         return_value={"status": "error", "errors": ["directory produced no content"]}
@@ -222,6 +266,7 @@ async def test_prepared_file_failure_preserves_cleanup_policy(cleanup_on_failure
     assert kwargs["understanding_file_id"] == "file-1"
     assert kwargs["parser_backend"] == "understanding"
     assert kwargs["internal_task"] is True
+    assert kwargs["target_was_reserved"] is cleanup_on_failure
     if cleanup_on_failure:
         service._cleanup_reserved_target_if_empty.assert_awaited_once_with(
             root_uri=msg.root_uri,
