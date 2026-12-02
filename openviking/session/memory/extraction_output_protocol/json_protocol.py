@@ -64,7 +64,7 @@ class JsonExtractionOutputProtocol(ExtractionOutputProtocol):
                     "- Put directory operations in the directory_merges array.\n",
                 )
             )
-            if context.supports_directory_merges
+            if context.directory_maintenance
             else ""
         )
         return (

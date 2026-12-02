@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from openviking.session.memory.dataclass import DirectoryOperation, MemoryFile, MemoryTypeSchema
+from openviking.session.memory.dataclass import MemoryFile, MemoryTypeSchema
 from openviking.session.memory.extraction_output_protocol import prompt_fragments as prompts
 from openviking.session.memory.merge_op import FieldType, MergeOp
 
@@ -36,6 +36,7 @@ class ExtractionOutputContext:
     available_tools: tuple[str, ...] = ()
     template_context: dict[str, Any] = field(default_factory=dict)
     consolidation: bool = False
+    directory_maintenance: bool = False
 
     def validate_creates(self, payload: dict[str, Any]) -> None:
         """Reject a candidate before tolerant parsing can drop its replacement."""
@@ -62,12 +63,8 @@ class ExtractionOutputContext:
     @property
     def inspection_tools(self) -> tuple[str, ...]:
         """Native inspection tools in canonical prompt order."""
-        return tuple(name for name in ("search", "read", "ls") if name in self.available_tools)
-
-    @property
-    def supports_directory_merges(self) -> bool:
-        field_info = self.operations_model.model_fields.get("directory_merges")
-        return field_info is not None and field_info.annotation == list[DirectoryOperation]
+        tools = ("search", "read", "ls") if self.directory_maintenance else ("search", "read")
+        return tuple(name for name in tools if name in self.available_tools)
 
     @property
     def add_only(self) -> bool:

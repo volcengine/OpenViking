@@ -2924,8 +2924,25 @@ class Session:
                                 )
 
                             async def _run_long_term_memory_extraction() -> Any:
+                                isolation_options = {
+                                    "allowed_memory_types": long_term_memory_types,
+                                    "allow_self": self_memory_enabled,
+                                    "peer_memory_enabled": peer_memory_enabled,
+                                    "allowed_peer_ids": allowed_peer_ids,
+                                }
+                                maintenance = None
+                                if (
+                                    long_term_memory_types is None
+                                    or "entities" in long_term_memory_types
+                                ):
+                                    maintenance = await self._session_compressor.prepare_entity_directory_maintenance(
+                                        messages=long_term_messages,
+                                        ctx=self.ctx,
+                                        archive_uri=archive_uri,
+                                        isolation_options=isolation_options,
+                                    )
                                 if not extraction_batch_limits.enabled:
-                                    return await _run_recorded_memory_step(
+                                    result = await _run_recorded_memory_step(
                                         "long_term_memory_extraction",
                                         "long_term",
                                         long_term_messages,
@@ -2933,21 +2950,28 @@ class Session:
                                             long_term_messages, long_term_memory_types
                                         ),
                                     )
-
-                                batches = self._session_compressor.plan_long_term_extraction(
-                                    long_term_messages,
-                                    extraction_batch_limits,
-                                    allowed_memory_types=long_term_memory_types,
-                                    agent_evolution_enabled=agent_evolution_enabled,
-                                    completed_memory_steps=completed_memory_steps,
-                                )
-                                result = await self._extract_long_term_memories_with_batching(
-                                    batches=batches,
-                                    archive_uri=archive_uri,
-                                    extract_batch=_extract_batch,
-                                    record_batch=_run_recorded_memory_step,
-                                )
-                                await _record_memory_step("long_term", long_term_messages)
+                                else:
+                                    batches = self._session_compressor.plan_long_term_extraction(
+                                        long_term_messages,
+                                        extraction_batch_limits,
+                                        allowed_memory_types=long_term_memory_types,
+                                        agent_evolution_enabled=agent_evolution_enabled,
+                                        completed_memory_steps=completed_memory_steps,
+                                    )
+                                    result = await self._extract_long_term_memories_with_batching(
+                                        batches=batches,
+                                        archive_uri=archive_uri,
+                                        extract_batch=_extract_batch,
+                                        record_batch=_run_recorded_memory_step,
+                                    )
+                                    await _record_memory_step("long_term", long_term_messages)
+                                if maintenance is not None:
+                                    await self._session_compressor.merge_entity_directories(
+                                        maintenance,
+                                        ctx=self.ctx,
+                                        archive_uri=archive_uri,
+                                        isolation_options=isolation_options,
+                                    )
                                 return result
 
                             extraction_tasks.append(_run_long_term_memory_extraction())

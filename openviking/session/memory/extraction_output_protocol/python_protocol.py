@@ -130,7 +130,7 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
             prompts.PYTHON_LINK_RULES if context.link_enabled else prompts.PYTHON_LINKS_DISABLED
         )
         directory_rules = (
-            prompts.PYTHON_DIRECTORY_MERGE_RULES if context.supports_directory_merges else ()
+            prompts.PYTHON_DIRECTORY_MERGE_RULES if context.directory_maintenance else ()
         )
         return "\n".join(
             (*self._render_contract_preamble(context), *schema_rules, *directory_rules, *link_rules)
@@ -140,7 +140,11 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
     def _render_contract_preamble(context: ExtractionOutputContext) -> tuple[str, ...]:
         if context.add_only:
             return prompts.PYTHON_ADD_ONLY_PREAMBLE
-        inspection_rules = PythonExtractionOutputProtocol._render_inspection_rules(context)
+        inspection_rules = (
+            ()
+            if context.directory_maintenance
+            else PythonExtractionOutputProtocol._render_inspection_rules(context)
+        )
         patch_rules = prompts.PYTHON_PATCH_RULES if context.supports_string_patch else ()
         return (
             *prompts.PYTHON_UPSERT_PREAMBLE,
@@ -180,7 +184,9 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
         )
         lines = [
             (
-                f"- {schema.memory_type}: create/set unavailable without original messages; "
+                f"- {schema.memory_type}: edit or delete existing same-name cards only."
+                if context.directory_maintenance
+                else f"- {schema.memory_type}: create/set unavailable without original messages; "
                 "update existing bound objects in place or delete them."
                 if creation_unavailable
                 else f"- sdk.{verb}_{type_alias}(*, {signature})"
@@ -328,11 +334,18 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
                 '("""...""") so embedded quotes and '
                 "newlines stay inside the literal."
             )
-        if self.keep_tools_enabled_after_parse_error(error):
+        if self.keep_tools_enabled_after_parse_error(error) and "ls" in self._inspection_tools:
             tool_guidance = (
                 " The memory SDK is write-only. Call the available native "
                 f"{'/'.join(self._inspection_tools)} tool now and use its result to regenerate "
                 "the complete program. Do not emit sdk.search(), sdk.read(), or sdk.ls()."
+            )
+        elif self.keep_tools_enabled_after_parse_error(error):
+            tool_guidance = (
+                " The memory SDK is write-only. Call the available native "
+                f"{'/'.join(self._inspection_tools)} tool now; "
+                "after its result is returned, update the system-provided object variable. "
+                "Do not emit sdk.search(), sdk.read(), or construct a memory URI in Python."
             )
         return (
             "Your previous output was not a valid restricted Python memory SDK program."
@@ -501,13 +514,7 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
         if not uris:
             return f"# Search{query_label} found no memory files."
         listing = "\n".join(f"# - {uri}" for uri in uris)
-        if "read" in context.available_tools and context.supports_directory_merges:
-            guidance = (
-                "read a search result only when new conversation facts may require editing it. "
-                "For directory maintenance, use the directory inventory and list the chosen "
-                "directories before reading any same-name cards"
-            )
-        elif "read" in context.available_tools:
+        if "read" in context.available_tools:
             guidance = "read them with the read tool before updating them"
         else:
             guidance = (
@@ -917,6 +924,8 @@ class _PythonProgramCompiler:
             schema = self.schemas.get(memory_type)
             if schema is None:
                 self._error(node, f"memory type {type_alias!r} is not available")
+            if self.context.directory_maintenance:
+                self._error(node, "Cannot create new cards during directory maintenance")
             if self.context.consolidation and schema.requires_messages():
                 self._error(node, f"Cannot create {memory_type} without original messages")
             expected_verb = "create" if schema.filename_has_variables() else "set"
@@ -979,7 +988,7 @@ class _PythonProgramCompiler:
             self._next_new_page_id = self._find_next_new_page_id(self._next_new_page_id + 1)
             return obj
         if method in {"merge_dirs", "rename_dir"}:
-            if not self.context.supports_directory_merges:
+            if not self.context.directory_maintenance:
                 self._error(node, f"sdk.{method}() is unavailable in this extraction")
             kwargs = self._eval_keywords(node)
             if not statement or node.args or set(kwargs) != {"source_uri", "target_uri"}:
@@ -1004,7 +1013,8 @@ class _PythonProgramCompiler:
         self._error(
             node,
             f"unknown SDK method sdk.{method}()",
-            allow_tool_retry=method in ("read", "search", "ls"),
+            allow_tool_retry=method in ("read", "search")
+            or (method == "ls" and self.context.directory_maintenance),
         )
 
     def _call_memory(

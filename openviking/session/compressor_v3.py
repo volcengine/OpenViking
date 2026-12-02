@@ -45,6 +45,9 @@ from openviking.session.memory.dataclass import (
     ResolvedOperations,
     StoredLink,
 )
+from openviking.session.memory.entity_directory_context_provider import (
+    EntityDirectoryContextProvider,
+)
 from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler
 from openviking.session.memory.memory_type_registry import get_default_registry
 from openviking.session.memory.memory_updater import (
@@ -866,9 +869,6 @@ class SessionCompressorV3:
                 ctx=ctx,
                 archive_uri=archive_uri,
             )
-            if update_result.directory_merge_results:
-                memory_diff["directory_merges"] = update_result.directory_merge_results
-
         contexts = _contexts_from_update_result(result)
         canonical_cases = await _canonical_cases_from_update_result(
             operations=patch_operations,
@@ -885,6 +885,110 @@ class SessionCompressorV3:
                 getattr(result, "skipped_operations", [])
             ),
         )
+
+    async def prepare_entity_directory_maintenance(
+        self,
+        *,
+        messages: list[Message],
+        ctx: RequestContext,
+        archive_uri: str,
+        isolation_options: dict[str, Any],
+    ) -> EntityDirectoryContextProvider | None:
+        from openviking.session.memory.account_templates import resolve_account_memory_registry
+
+        try:
+            viking_fs = get_viking_fs()
+            registry = await resolve_account_memory_registry(
+                viking_fs, ctx.account_id, get_default_registry()
+            )
+            output_language = await get_output_language_override(
+                self.runtime_config_manager, ctx.account_id
+            )
+            source = SessionExtractContextProvider(
+                messages=messages,
+                ctx=ctx,
+                viking_fs=viking_fs,
+                memory_registry=registry,
+                output_language_override=output_language,
+            )
+            isolation = MemoryIsolationHandler(
+                ctx, source.get_extract_context(), **isolation_options
+            )
+            isolation.prepare_messages()
+            source._isolation_handler = isolation
+            provider = EntityDirectoryContextProvider(source, archive_uri=archive_uri)
+            return provider if await provider.capture_inventory() else None
+        except Exception as exc:
+            logger.warning("Failed to capture entity directories: %s", type(exc).__name__)
+            return None
+
+    @tracer("memory.merge_entity_directories", ignore_args=True, ignore_result=True)
+    async def merge_entity_directories(
+        self,
+        provider: EntityDirectoryContextProvider,
+        *,
+        ctx: RequestContext,
+        archive_uri: str,
+        isolation_options: dict[str, Any],
+    ) -> None:
+        try:
+            viking_fs = get_viking_fs()
+            registry = provider._get_registry()
+            vlm = await self.vlm_resolver.get_vlm(ctx.account_id)
+            loop = self._get_or_create_react(
+                ctx=ctx,
+                isolation_handler=provider._isolation_handler,
+                context_provider=provider,
+                vlm_config=vlm,
+            )
+            operations, _ = await loop.run()
+            if operations is None or not operations.directory_merges:
+                return
+
+            # Ordinary batches have already written their archive diff.
+            prior_diff = json.loads(
+                await viking_fs.read_file(f"{archive_uri}/memory_diff.json", ctx=ctx)
+            )
+            updater = await get_streaming_memory_updater(
+                key=make_streaming_memory_updater_key(request_context=ctx),
+                registry=registry,
+                vikingdb=self.vikingdb,
+                config=self.streaming_memory_updater_config,
+                vlm_resolver=self.vlm_resolver,
+                runtime_config_manager=self.runtime_config_manager,
+            )
+            update = await updater.submit(
+                MemoryUpdateRequest(
+                    operations=operations,
+                    messages=[],
+                    ctx=ctx,
+                    strict_extract_errors=False,
+                    memory_registry=registry,
+                    isolation_options={**isolation_options, "allowed_memory_types": {"entities"}},
+                    metadata={
+                        "source_extraction_id": uuid4().hex,
+                        "archive_uri": archive_uri,
+                        "task_id": event_context("file_mutation").get("task_id"),
+                        "trace_id": tracer.get_trace_id(),
+                        "extracted_at": datetime.now(timezone.utc).isoformat(),
+                    },
+                )
+            )
+            diff = await self._build_memory_diff(
+                result=update.apply_result,
+                operations=update.operations,
+                viking_fs=viking_fs,
+                ctx=ctx,
+                archive_uri=archive_uri,
+            )
+            diff["directory_merges"] = update.directory_merge_results
+            await self._write_final_memory_diff(
+                archive_uri=archive_uri,
+                ctx=ctx,
+                memory_diffs=[prior_diff, diff],
+            )
+        except Exception as exc:
+            logger.warning("Entity directory maintenance failed: %s", type(exc).__name__)
 
     def _session_skill_extraction_enabled(self) -> bool:
         config = get_openviking_config()

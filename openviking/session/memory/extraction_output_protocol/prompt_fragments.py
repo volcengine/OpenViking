@@ -37,15 +37,14 @@ PYTHON_COMMIT_RULE = (
 )
 PYTHON_METHODS_HEADER = ("", "Available write methods for this extraction:")
 DIRECTORY_INSPECTION_RULES = (
-    "\n- Review the inventory of existing sibling entity directories even when the "
-    "conversation needs no card changes. Choose merge pairs from directory names alone. "
+    "\n- Review the inventory of existing sibling entity directories. "
+    "Choose merge pairs from directory names alone. "
     "If no directory operation is needed, skip directory-maintenance tools. After choosing "
     "a pair, call native `ls` only on the chosen source and existing destination. Send one "
     "`uri` argument per call, using the inventory root plus the selected directory name. "
     "The tool defaults to listing one level. For a rename, list only its existing source. "
     "Use the listings to check for filename collisions. For directory maintenance, use "
     "`read` only for colliding file URIs whose cards you need to inspect. "
-    "Read search results separately when new conversation facts may require an ordinary card update. "
     "Submit directory operations after reviewing the required listings. Defer an operation "
     "if a required listing fails or is truncated."
 )
@@ -60,12 +59,13 @@ DIRECTORY_CATEGORY_RULES = (
     "own. Exclude generic catch-all destinations and newly coined umbrella labels. For "
     "several sources, submit one merge per qualifying source.",
     "- Both endpoints of a merge must be whole existing sibling directory URIs from the "
-    "inventory. An `.md` URI identifies a card. Handle duplicate cards in a single directory "
-    "with ordinary card edits and replacement deletes.",
+    "inventory. An `.md` URI identifies a card. Only edit or delete existing same-name cards "
+    "in the chosen merge group. Do not create new cards.",
     "- Check whether the same-name cards describe the same entity. Match each read card "
     "object to its full URI. When merging `A` into `B` and both contain `x.md` for the "
-    "same entity, edit `B/x.md` in place to add the distinct facts, then delete `A/x.md` "
-    "with `B/x.md` as its replacement. When only source directories have the duplicate, "
+    "same entity, use the bound object's category to identify `B/x.md`. Keep that object "
+    "and edit it in place to add the distinct facts. Delete only `A/x.md` with `B/x.md` "
+    "as its replacement. When only source directories have the duplicate, "
     "choose one source card to keep and use it as the replacement for the others. Keep the "
     "survivor's name and category unchanged in these edits. Leave same-name cards in place "
     "when their identities differ or are uncertain.",
@@ -75,8 +75,7 @@ DIRECTORY_CATEGORY_RULES = (
     "- Keep the destination name if it describes the shared category. If a clearer name is needed, "
     "choose an unused sibling name with the same scope and put one rename after all merges into "
     "that destination. A language change alone does not warrant a rename.",
-    "- Include relevant directory operations even without card changes. When revising the "
-    "output after a read, keep the operations that still apply.",
+    "- When revising the output after a read, keep the directory operations that still apply.",
 )
 PYTHON_DIRECTORY_MERGE_RULES = (
     "",
