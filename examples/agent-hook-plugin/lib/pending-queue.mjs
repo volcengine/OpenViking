@@ -24,7 +24,7 @@ import { mkdir, readdir, readFile, rename, writeFile, unlink, stat, chmod, utime
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { isRetryableFailure } from "./retryable.mjs";
+import { isRetryableFailure, isRetryableWriteFailure } from "./retryable.mjs";
 
 const DEFAULT_MAX_RETRIES = 3;
 const DEFAULT_TTL_DAYS = 7;
@@ -111,7 +111,7 @@ function pendingFromProcessingFilename(filename) {
 }
 
 function isRetryableReplayFailure(res) {
-  return isRetryableFailure(res);
+  return isRetryableWriteFailure(res);
 }
 
 async function readEntry(dir, filename) {

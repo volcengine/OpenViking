@@ -51,7 +51,8 @@ const SESSION = "/api/v1/sessions/ft-s1";
 /**
  * A session directory, a mock OpenViking and `run(event, extra)`. `answers`
  * maps "METHOD path-suffix" to a status or a function of the request body;
- * anything unlisted answers 200.
+ * anything unlisted answers 200. A function that returns a function answers
+ * the raw response itself.
  */
 async function withFlow(t, answers, fn, { env = {}, as = host } = {}) {
   const restore = scrubOpenVikingEnv();
@@ -67,6 +68,7 @@ async function withFlow(t, answers, fn, { env = {}, as = host } = {}) {
     seen.push({ call: `${req.method} ${path}`, body });
     const key = Object.keys(answers).find((entry) => `${req.method} ${path}`.endsWith(entry));
     const answer = typeof answers[key] === "function" ? answers[key](body) : answers[key];
+    if (typeof answer === "function") return answer(res);
     if (typeof answer === "number") return writeJson(res, { status: "error", error: { message: "no" } }, answer);
     return writeJson(res, { status: "ok", result: answer ?? {} });
   };
@@ -284,6 +286,28 @@ test("refused credentials hold the cursor; refused content does not block what f
     const batches = calls("/messages/batch").map((entry) => entry.body.messages);
     assert.deepEqual(batches.map((messages) => messages.length), [100, 50]);
     assert.equal(batches[1][0].parts[0].text, "turn 100");
+  });
+});
+
+test("a gateway's login page in place of the server's answer queues the turn until the server answers", async (t) => {
+  let gateway = true;
+  const loginPage = (res) => {
+    res.writeHead(200, { "Content-Type": "text/html" });
+    res.end("<html>sign in</html>");
+  };
+  const answer = () => (gateway ? loginPage : undefined);
+  await withFlow(t, { "/messages/batch": answer, "/messages": answer }, async ({ run, say, calls, dir }) => {
+    const pending = () => readdirSync(join(dir, "pending")).filter((name) => name.endsWith(".json")).length;
+    say("user", "one");
+    await run("stop");
+    assert.equal(pending(), 1, "the write the login page answered is queued");
+    await run("start");
+    assert.equal(pending(), 1, "and stays queued while the replay gets the same page");
+
+    gateway = false;
+    await run("end");
+    assert.equal(pending(), 0);
+    assert.equal(calls("/commit").length, 1);
   });
 });
 

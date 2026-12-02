@@ -1,10 +1,10 @@
 import { enqueue } from "./pending-queue.mjs";
-import { isRetryableFailure } from "./retryable.mjs";
+import { isRetryableWriteFailure } from "./retryable.mjs";
 
 export const BATCH_LIMIT = 100;
 
 export function isRetryableSendFailure(res) {
-  return isRetryableFailure(res);
+  return isRetryableWriteFailure(res);
 }
 
 function makeResult() {
@@ -90,7 +90,9 @@ async function sendSerial(fetchJSON, sessionId, payloads, startIndex, opts, resu
  * @returns {Promise<{sent:number,queued:number,enqueueFailed:number,failed:number,refused:number,status:number,retryable:boolean,usedBatch:boolean,lastError:any}>}
  *   `status` is the HTTP status of the response that stopped the send, 0 when none did.
  *   `failed` counts every payload not delivered once a request failed for good;
- *   `refused` only those in that request, which the server saw and will never take.
+ *   `refused` only those in that request, which the server refused with an HTTP
+ *   error (4xx) and will never take. A 2xx answer that could not be read (a
+ *   gateway's login page) is retryable and queued like a network error.
  */
 export async function sendSessionMessages(fetchJSON, sessionId, payloads, opts = {}) {
   const result = makeResult();

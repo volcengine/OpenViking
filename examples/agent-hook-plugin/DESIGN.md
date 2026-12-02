@@ -13,7 +13,7 @@ A host module (`hosts/<id>/host.mjs`) describes the host and decides nothing. It
 ## Where state lives
 
 - Per-session hook state: `~/.openviking/hook-state/<host>/<session>.json` (`OPENVIKING_HOOK_STATE_DIR` overrides the root), written by `lib/agent-hook-runtime.mjs` under a lock.
-- Offline queue: `~/.openviking/pending`, replayed at session start; network errors, 408, 429 and 5xx are retried.
+- Offline queue: `~/.openviking/pending`, replayed at session start; network errors, 408, 429 and 5xx are retried, and so is a 2xx that is not the server's answer (a gateway's login page).
 
 ## When a session commits
 

@@ -392,7 +392,7 @@ No integration commits after `kill -9` or a crash; the idle commit is the only f
 
 | Integration | What happens when a write fails |
 |---|---|
-| Every integration built on the shared plugin code | Retryable failures go to an on-disk queue under `~/.openviking/pending`. It is replayed at session start: up to 50 entries per run (2 for Kimi Code) and 3 attempts per entry, kept for 7 days. Network errors, 408, 429, and 5xx are retryable; other 4xx responses are not queued. Content the server refused is not sent again; a write refused for its credentials, or one that could not be queued, stays for the next capture. A failed message stops the replay so order is kept |
+| Every integration built on the shared plugin code | Retryable failures go to an on-disk queue under `~/.openviking/pending`. It is replayed at session start: up to 50 entries per run (2 for Kimi Code) and 3 attempts per entry, kept for 7 days. Network errors, 408, 429, and 5xx are retryable, and so is a 2xx that is not the server's answer (a gateway's login page); other 4xx responses are not queued. Content the server refused is not sent again; a write refused for its credentials, or one that could not be queued, stays for the next capture. A failed message stops the replay so order is kept |
 | OpenClaw | No queue. A failed turn is not sent again |
 | Hermes (bundled) | Uploads run in in-process threads and are not replayed from disk. Pending-commit markers under `$HERMES_HOME/openviking/pending_sessions/` let a later start commit sessions left by a dead run (POSIX only) |
 | LangChain | A failed commit is retried on the next record, in memory only. A partial write raises `OpenVikingPartialWriteError` with counts that let the caller retry the remaining messages |
