@@ -149,6 +149,81 @@ async def test_token_serves_bound_file_once_and_ignores_uri_param(client, fake_f
     assert len(fake_fs.reads) == 1
 
 
+@pytest.mark.parametrize(
+    ("range_header", "status", "body", "content_range"),
+    [
+        ("bytes=2-5", 206, b"DF-d", "bytes 2-5/11"),
+        ("bytes=6-", 206, b"esign", "bytes 6-10/11"),
+        ("bytes=-4", 206, b"sign", "bytes 7-10/11"),
+        ("bytes=8-100", 206, b"ign", "bytes 8-10/11"),
+        ("bytes=-100", 206, b"%PDF-design", "bytes 0-10/11"),
+        ("bytes=11-", 416, None, "bytes */11"),
+        ("bytes=5-2", 416, None, "bytes */11"),
+        ("bytes=-0", 416, None, "bytes */11"),
+        ("bytes=bad", 400, None, None),
+        ("bytes=" + "9" * 5000 + "-", 400, None, None),
+        (b"bytes=\xd9\xa1-\xd9\xa2", 400, None, None),
+        ("bytes=0-1,4-5", 200, b"%PDF-design", None),
+        ("items=0-1", 200, b"%PDF-design", None),
+    ],
+)
+async def test_api_key_download_byte_ranges(
+    client, api_key_manager, range_header, status, body, content_range
+):
+    response = await client.get(
+        "/api/v1/content/download",
+        params={"uri": TARGET},
+        headers={"X-API-Key": api_key_manager.user_key, "Range": range_header},
+    )
+    assert response.status_code == status
+    if body is not None:
+        assert response.content == body
+        assert int(response.headers["content-length"]) == len(body)
+        assert response.headers["accept-ranges"] == "bytes"
+    assert response.headers.get("content-range") == content_range
+
+
+async def test_signed_download_range_keeps_bound_identity(client, fake_fs):
+    token = await _mint()
+    response = await client.get(
+        "/api/v1/content/download",
+        params={"token": token, "uri": OTHER},
+        headers={"Range": "bytes=0-3"},
+    )
+    assert response.status_code == 206
+    assert response.content == b"%PDF"
+    assert fake_fs.reads[-1][0] == TARGET
+    assert (
+        await client.get("/api/v1/content/download", params={"token": token})
+    ).status_code == 401
+
+
+async def test_empty_file_range_is_unsatisfiable(client, fake_fs, api_key_manager):
+    fake_fs.files[TARGET] = b""
+    response = await client.get(
+        "/api/v1/content/download",
+        params={"uri": TARGET},
+        headers={"X-API-Key": api_key_manager.user_key, "Range": "bytes=0-"},
+    )
+    assert response.status_code == 416
+    assert response.headers["content-range"] == "bytes */0"
+
+
+async def test_if_range_without_validator_returns_complete_file(client, api_key_manager):
+    response = await client.get(
+        "/api/v1/content/download",
+        params={"uri": TARGET},
+        headers={
+            "X-API-Key": api_key_manager.user_key,
+            "Range": "bytes=0-3",
+            "If-Range": '"unknown"',
+        },
+    )
+    assert response.status_code == 200
+    assert response.content == b"%PDF-design"
+    assert "content-range" not in response.headers
+
+
 async def test_expired_token_is_rejected(client, monkeypatch):
     import openviking.server.upload_token_store as store_mod
 

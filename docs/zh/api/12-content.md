@@ -496,6 +496,12 @@ CLI 当前不直接提供批量写入命令。
 
 以原始字节流下载文件，适用于图片、PDF 和其他非文本内容。响应使用 `application/octet-stream`，并通过 `Content-Disposition` 返回文件名。
 
+HTTP 入口支持单段字节范围，例如 `Range: bytes=100-199`、`bytes=100-` 和
+`bytes=-100`。有效范围返回 `206`、`Content-Range` 与精确字节；不可满足的范围返回
+`416` 和 `Content-Range: bytes */<size>`，格式错误返回 `400`。响应声明
+`Accept-Ranges: bytes`。多段范围、其他单位和携带 `If-Range` 的请求返回完整 `200` 响应。
+当前仍从存储读取完整文件再选择范围，存储端流式 Range 优化需另外实现。
+
 | 参数 | 类型 | 必填 | 说明 |
 |------|------|------|------|
 | `uri` | string | 是 | 要下载的文件 URI |

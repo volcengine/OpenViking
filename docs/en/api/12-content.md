@@ -496,6 +496,14 @@ The CLI does not currently expose batch write directly.
 
 Download a file as raw bytes. This is intended for images, PDFs, and other non-text content. The response uses `application/octet-stream` and returns the filename through `Content-Disposition`.
 
+The HTTP endpoint supports a single byte range such as `Range: bytes=100-199`,
+`bytes=100-`, or `bytes=-100`. A satisfiable range returns `206`, `Content-Range`,
+and the exact bytes. Unsatisfiable ranges return `416` with
+`Content-Range: bytes */<size>`; malformed byte ranges return `400`. Responses advertise
+`Accept-Ranges: bytes`. Multiple ranges, other units, and requests with `If-Range`
+receive the complete `200` representation. The implementation still reads the
+complete file before selecting bytes; storage-side streaming is a separate capability.
+
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `uri` | string | Yes | File URI to download |

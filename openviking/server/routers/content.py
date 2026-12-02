@@ -159,6 +159,35 @@ class ReindexRequest(BaseModel):
 router = APIRouter(prefix="/api/v1/content", tags=["content"])
 
 
+def _download_byte_range(request: Request, size: int) -> tuple[int, int] | None:
+    """解析单段范围；缺少版本校验器时 If-Range 使用完整响应。"""
+    value = request.headers.get("range")
+    if not value or request.headers.get("if-range") or not value.startswith("bytes="):
+        return None
+    value = value[6:].strip()
+    if "," in value:
+        return None
+    first, separator, last = value.partition("-")
+    if (
+        not separator
+        or not (first or last)
+        or not all(part.isascii() and part.isdecimal() for part in (first, last) if part)
+    ):
+        raise HTTPException(status_code=400, detail="Invalid byte range")
+    try:
+        start = int(first) if first else max(0, size - int(last))
+        end = min(int(last), size - 1) if first and last else size - 1
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail="Invalid byte range") from error
+    if start >= size or start > end:
+        raise HTTPException(
+            status_code=416,
+            detail="Requested range is not satisfiable",
+            headers={"Content-Range": f"bytes */{size}", "Accept-Ranges": "bytes"},
+        )
+    return start, end
+
+
 def _authorize_reindex_uri(uri: str, ctx: RequestContext) -> str:
     """Allow users to reindex only their own private namespace."""
     if ctx.role != Role.USER:
@@ -282,6 +311,14 @@ async def download(
             raise mapped from e
         raise
 
+    size = len(content)
+    byte_range = _download_byte_range(request, size)
+    headers = {"Accept-Ranges": "bytes"}
+    if byte_range is not None:
+        start, end = byte_range
+        content = content[start : end + 1]
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+
     # Try to get filename from stat
     filename = "download"
     try:
@@ -291,10 +328,12 @@ async def download(
     except Exception:
         pass
     filename = quote(filename)
+    headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{filename}"
     return FastAPIResponse(
         content=content,
+        status_code=206 if byte_range is not None else 200,
         media_type="application/octet-stream",
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
+        headers=headers,
     )
 
 
