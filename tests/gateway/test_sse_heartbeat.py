@@ -312,7 +312,7 @@ def hidden_tool_proxy(monkeypatch, tasks):
     request.prepared = prepared
     request.credential = {}
     request.config = SimpleNamespace(
-        public_url="http://gateway", max_body_bytes=1, mcp_file_links="proxy"
+        public_url="http://gateway", non_model_body_limit=1, mcp_file_links="proxy"
     )
     request.path = "/v1/responses"
     request.body = {"stream": True, "store": False}

@@ -96,7 +96,7 @@ Studio 无法为你加载网关时，会用一张设置卡片代替网关标签�
 | 403 `coding_plan_disabled` | 上游被标记为 [Coding Plan 密钥](07-upstreams.md#coding-plan-keys)。改用模型 API Key，或者有意勾选**允许通过网关使用这个套餐**。 |
 | 403 `policy_unavailable` | 密钥绑定的上下文配置已不存在。用现有的上下文配置重新签发密钥。 |
 | 404 `response_unknown`、403 `response_upstream_disallowed` | 查询的 Responses 响应不是这把密钥创建的，或者创建它的上游已停用、不再绑定到这把密钥。 |
-| 413 `body_too_large` | 请求体超过了 `max_body_bytes`（见[请求大小上限](05-long-conversations.md#side-effects)），或者超过了代理自己的上限。 |
+| 413 `body_too_large` | 检查 [`max_body_bytes`](13-configuration.md#gateway-fields)。模型请求和词元计数请求仅在显式配置后受网关大小上限约束，其他转发接口默认上限为 32 MiB。反向代理也可能返回 413。 |
 | 426 | 对 Responses API 发起了 WebSocket 连接。这是预期行为，Codex 会改用 HTTP。 |
 | 503 `gateway_overloaded` | 网关进程正在处理的模型请求已达 `max_inflight_requests`。请求没有发给服务商；按 `Retry-After` 稍后重试，或增加副本。见[扩展](../guides/22-gateway-operations.md#scaling)。 |
 | 503 `store_unavailable` | 网关在鉴权或路由时状态存储出错。请求没有发给服务商；按 `Retry-After` 稍后重试。见 [Redis 不可用](#redis-unavailable)。 |
@@ -216,7 +216,7 @@ OpenViking 异常期间，请求照常发给模型，只是不带记忆，结束
 | --- | --- |
 | "Set gateway.public_url for client uploads and downloads" | 把 `public_url` 设为客户端能访问的地址，或者把 `mcp_file_links` 设为 `direct`。 |
 | 上传或下载链接无法访问或返回 404 | 确认 `public_url` 不是旧的 `:1935` 地址，也没有以 `/gateway` 结尾，并且代理像其他路径一样转发 `/gateway/uploads` 和 `/gateway/downloads`。`mcp_file_links` 设为 `direct` 时，改查 Server 的 `OPENVIKING_PUBLIC_BASE_URL`。 |
-| 413 "Upload exceeds configured body limit" | 文件超过了 `max_body_bytes` 或代理的上限。 |
+| 413 "Upload exceeds configured body limit" | 上传内容超过网关上限（默认 32 MiB）或代理的上限。 |
 | 502 "OpenViking upload is unavailable" 或 "OpenViking download is unavailable" | 网关连不上 OpenViking Server。 |
 | 模型没有导入工具 | OpenViking 服务没有提供该工具，上下文配置没有勾选，或者当前请求不能使用网关工具。检查工具清单和请求详情。 |
 

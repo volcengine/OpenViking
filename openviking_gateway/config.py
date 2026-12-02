@@ -129,7 +129,7 @@ class GatewayConfig(BaseModel):
     # Record X-OpenViking-Resource-Id and X-OpenViking-Request-Source from a fronting service.
     trusted_host_headers: bool = False
     log_retention_days: int = Field(default=30, ge=1)
-    max_body_bytes: int = Field(default=32 * 1024 * 1024, ge=1024)
+    max_body_bytes: int | None = Field(default=None, ge=1024)
     upstream_timeout_seconds: float = Field(default=600, gt=0)
     # Memory preparation past this many seconds is dropped and the request forwarded as it
     # came; a compaction summary call does not count. 0 means no limit.
@@ -200,6 +200,10 @@ class GatewayConfig(BaseModel):
         if value and (len(value) < 32 or value.startswith("$")):
             raise ValueError("management_key must resolve to at least 32 characters")
         return value
+
+    @property
+    def non_model_body_limit(self) -> int:
+        return self.max_body_bytes or 32 * 1024 * 1024
 
     @property
     def directory(self) -> Path:

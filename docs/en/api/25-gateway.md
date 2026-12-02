@@ -349,7 +349,7 @@ An error the gateway produces on a model route (`/gateway/v1/*`, `/gateway/api/v
 | 503 | `openviking_version_mismatch` | openviking | OpenViking Server is older than the gateway requires. |
 | varies | `openviking_error` | openviking | Any other OpenViking error during that check, with OpenViking's status. |
 | 403 | `oauth_credential_unsupported` | gateway | The client or the upstream uses a Claude subscription token. |
-| 413 | `body_too_large` | gateway | The body exceeds `max_body_bytes`. |
+| 413 | `body_too_large` | gateway | The body exceeds the [applicable request size limit](../gateway/13-configuration.md#gateway-fields). |
 | 415 | `compressed_body_unsupported` | gateway | A key with allowed models received a content-encoded body. |
 | 400 | `model_missing` | gateway | A key with allowed models received a body without a model. |
 | 403 | `model_not_allowed` | gateway | The model is not among the key's allowed models. |

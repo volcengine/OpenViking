@@ -125,6 +125,56 @@ async def test_routing_failures_are_recorded(running_gateway, capsys, reason):
     assert not captured
 
 
+async def test_large_model_request_reaches_upstream_by_default(running_gateway):
+    app, client, _, issued, _, _ = running_gateway
+    received = 0
+
+    async def backend(request):
+        nonlocal received
+        if request.path == "/v1/responses":
+            async for chunk in request.content.iter_chunked(65536):
+                received += len(chunk)
+            return web.json_response({"id": "resp_large", "output": []})
+
+    app.state.test_backend["handler"] = backend
+    prefix = b'{"model":"model","previous_response_id":"old","input":"'
+    suffix = b'"}'
+    block = b"x" * (1024 * 1024)
+
+    async def body():
+        yield prefix
+        for _ in range(32):
+            yield block
+        yield suffix
+
+    response = await client.post(
+        "/v1/responses",
+        headers={**bearer(issued), "Content-Type": "application/json"},
+        content=body(),
+    )
+    assert response.status_code == 200, response.text
+    assert received == len(prefix) + 32 * len(block) + len(suffix)
+
+
+@pytest.mark.parametrize("path", ["/uploads?token=signed", "/v1/other"])
+async def test_other_routes_keep_default_body_limit(running_gateway, path):
+    _, client, _, issued, captured, _ = running_gateway
+    block = b"x" * (1024 * 1024)
+
+    async def body():
+        for _ in range(32):
+            yield block
+        yield b"x"
+
+    response = await client.post(
+        path,
+        headers={**bearer(issued), "Content-Type": "multipart/form-data; boundary=test"},
+        content=body(),
+    )
+    assert response.status_code == 413
+    assert not captured
+
+
 async def test_unreachable_upstream_is_recorded(running_gateway, capsys, monkeypatch):
     _, client, _, issued, _, _ = running_gateway
 

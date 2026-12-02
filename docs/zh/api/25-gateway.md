@@ -349,7 +349,7 @@ OpenViking 返回的其他 HTTP 错误记为 `openviking_http_<status>`；网关
 | 503 | `openviking_version_mismatch` | openviking | OpenViking Server 版本低于网关要求。 |
 | 不定 | `openviking_error` | openviking | 这次检查中 OpenViking 的其他错误，状态码与 OpenViking 相同。 |
 | 403 | `oauth_credential_unsupported` | gateway | 客户端或上游使用了 Claude 订阅令牌。 |
-| 413 | `body_too_large` | gateway | 请求体超过 `max_body_bytes`。 |
+| 413 | `body_too_large` | gateway | 请求体超过了[该接口的大小上限](../gateway/13-configuration.md#gateway-fields)。 |
 | 415 | `compressed_body_unsupported` | gateway | 限定了模型的密钥收到了经过压缩编码的请求体。 |
 | 400 | `model_missing` | gateway | 限定了模型的密钥收到的请求体没有写明模型。 |
 | 403 | `model_not_allowed` | gateway | 模型不在密钥允许的范围内。 |
