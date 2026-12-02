@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { checkDws, DWS_ALL_GROUPS, DWS_EVENT, DwsSubscription, markdownForDws, sendDws } from '../src/dingtalk/dws.mjs';
 import { chatId, messageId, normalizeDwsMessage, normalizeMessage, parseMessageTarget } from '../src/dingtalk/events.mjs';
 import { DingTalkGate } from '../src/dingtalk/gate.mjs';
-import { parsePolicy } from '../src/dingtalk/policy.mjs';
+import { loadPolicy, parsePolicy } from '../src/dingtalk/policy.mjs';
 import { DingTalkClient } from '../src/dingtalk/client.mjs';
 import { DingTalkState } from '../src/dingtalk/state.mjs';
 import { pruneDwsMedia } from '../src/dingtalk/media.mjs';
@@ -587,4 +587,12 @@ test('DWS shutdown attempts targeted event stop before terminating a consumer', 
   await dws.stop();
   assert.deepEqual(calls, [{ bin: config.cliBin,
     args: ['--profile', config.profile, 'event', 'stop', 'known-subscription', '--yes'] }]);
+});
+
+test('DingTalk policy rejects duplicate JSON keys and unknown route fields', async t => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dws-policy-'));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  await writeFile(path.join(dataDir, 'dingtalk-policy.json'), '{"groups":{"g":{"channel":"off","channel":"stream","strategy":"mention"}}}');
+  await assert.rejects(loadPolicy(dataDir), /duplicate JSON key: channel/);
+  assert.throws(() => parsePolicy({ groups: { g: { channel: 'off', typo: true } } }), /unknown route field/);
 });

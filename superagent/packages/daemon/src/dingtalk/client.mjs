@@ -6,7 +6,7 @@ import path from 'node:path';
 import { DWClient, TOPIC_ROBOT } from 'dingtalk-stream';
 import { safeError, opaqueRef } from '../logger.mjs';
 import { CONTEXT_AGE_MS } from '../release-gate.mjs';
-import { chatId, isDwsGroupMessage, normalizeDwsMessage, messageId, normalizeMessage, parseChatId, parseMessageTarget } from './events.mjs';
+import { chatId, normalizeDwsMessage, messageId, normalizeMessage, parseChatId, parseMessageTarget } from './events.mjs';
 import { requestDingTalk, sendGroup } from './api.mjs';
 import { checkDws, downloadDwsMedia, DwsSubscription, queryDws, sendDws } from './dws.mjs';
 import { DWS_MEDIA_TIMEOUT_MS } from './limits.mjs';
@@ -65,7 +65,7 @@ export class DingTalkClient {
   }
 
   async describeManifest(manifest) {
-    const policy = await this.#loadPolicy();
+    const policy = this.policyForCheck = await this.#loadPolicy();
     if (!policy.dws) {
       return { ...manifest, capabilities: manifest.capabilities.filter(capability => capability !== 'search'), queries: [] };
     }
@@ -79,7 +79,9 @@ export class DingTalkClient {
   }
 
   async preflight() {
-    this.policy = await this.#loadPolicy();
+    // Spec and check must describe the same policy snapshot.
+    this.policy = this.policyForCheck ?? await this.#loadPolicy();
+    this.policyForCheck = null;
     const mixed = this.policy.stream && this.policy.dws;
     if (this.policy.stream || this.policy.dws?.sendAs === 'robot') {
       let credentials;
@@ -207,7 +209,7 @@ export class DingTalkClient {
         if (!teardownFailed && (this.stream?.connected || !this.streamDown)) {
           this.noteDwsFailure();
           this.dwsRetry = setTimeout(() => this.startDws(), DWS_RETRY_MS);
-          this.dwsRetry.unref?.();
+          this.dwsRetry.unref();
         } else {
           this.fail(exit);
         }
@@ -256,7 +258,7 @@ export class DingTalkClient {
         this.fail({ code: 1, signal: null, stderr: reason });
       }
     }, WATCH_MS);
-    this.watch.unref?.();
+    this.watch.unref();
   }
 
   fail(exit) {
@@ -290,12 +292,16 @@ export class DingTalkClient {
 
   // Staged messages to the Core, in order, each removed once written.
   drain() {
-    for (let rows; (rows = this.state.pending()).length;) {
+    this.drainBatch(() => this.state.pending(), envelope =>
+      this.policy.route(parseChatId(JSON.parse(envelope).conversation.id)).channel === 'stream');
+  }
+
+  drainBatch(nextRows, accept) {
+    for (let rows; (rows = nextRows()).length;) {
       const done = [];
       try {
         for (const { seq, envelope } of rows) {
-          const group = parseChatId(JSON.parse(envelope).conversation.id);
-          if (this.policy.route(group).channel === 'stream') this.onLine(envelope);
+          if (accept(envelope)) this.onLine(envelope);
           done.push(seq);
         }
       } finally {
@@ -331,14 +337,9 @@ export class DingTalkClient {
 
   async stageDws(raw, group, route, state) {
     if (this.state !== state) return;
-    const event = normalizeDwsMessage(raw, { group, tenantId: this.policy.dws.tenantId });
-    if (!event) {
-      // Record skipped content once per group and type.
-      if (isDwsGroupMessage(raw, group) && typeof raw.content !== 'string') {
-        this.noteSkippedContent(group, contentKind(raw.content));
-      }
-      return;
-    }
+    const event = normalizeDwsMessage(raw, { group, tenantId: this.policy.dws.tenantId,
+      onSkippedContent: content => this.noteSkippedContent(group, contentKind(content)) });
+    if (!event) return;
     if (event.actor.id === this.policy.dws.selfOpenId) {
       if (this.policy.dws.sendAs === 'robot') return;
       // A personal send can echo before the CLI returns its message ID.
@@ -358,17 +359,8 @@ export class DingTalkClient {
   }
 
   drainDws(group) {
-    for (let rows; (rows = this.state.pendingGroup(group)).length;) {
-      const done = [];
-      try {
-        for (const { seq, envelope } of rows) {
-          if (this.policy.route(group).channel === 'dws') this.onLine(envelope);
-          done.push(seq);
-        }
-      } finally {
-        this.state.deliveredMany(done);
-      }
-    }
+    this.drainBatch(() => this.state.pendingGroup(group),
+      () => this.policy.route(group).channel === 'dws');
   }
 
   async #sendToGroup(chat, group, content, key, message) {

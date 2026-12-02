@@ -3,6 +3,7 @@
 
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { parseUniqueJson } from '../unique-json.mjs';
 
 const DEFAULT = Object.freeze({ channel: 'stream', strategy: 'mention' });
 const strategies = new Map([['stream', ['mention']], ['dws', ['ambient', 'reply-only']]]);
@@ -11,9 +12,12 @@ const id = (value) => typeof value === 'string' && value.length > 0 && value ===
 export async function loadPolicy(dataDir, cliBin, configDir) {
   let data;
   try {
-    data = JSON.parse(await readFile(path.join(dataDir, 'dingtalk-policy.json'), 'utf8'));
+    data = parseUniqueJson(await readFile(path.join(dataDir, 'dingtalk-policy.json'), 'utf8'));
   } catch (error) {
-    if (error.code !== 'ENOENT') throw new Error('Invalid dingtalk-policy.json');
+    if (error.code !== 'ENOENT') {
+      throw new Error(error.message.startsWith('duplicate JSON key')
+        ? `Invalid dingtalk-policy.json: ${error.message}` : 'Invalid dingtalk-policy.json');
+    }
     data = {};
   }
   return parsePolicy(data, cliBin, configDir);
@@ -28,6 +32,10 @@ export function parsePolicy(value, cliBin = 'dws', configDir) {
   if (!groups || typeof groups !== 'object' || Array.isArray(groups)) throw new Error('Expected DingTalk groups keyed by openConversationId');
   const routes = new Map();
   for (const [group, route] of Object.entries(groups)) {
+    if (!route || typeof route !== 'object' || Array.isArray(route)
+      || Object.keys(route).some(key => !['channel', 'strategy'].includes(key))) {
+      throw new Error('Invalid DingTalk group channel or strategy: unknown route field or invalid route');
+    }
     if (route?.channel === 'dws' && route.strategy === 'mention') {
       throw new Error('DingTalk DWS strategy "mention" was renamed to "reply-only"');
     }
