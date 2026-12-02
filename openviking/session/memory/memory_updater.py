@@ -19,6 +19,7 @@ from openviking.observability.log_safety import safe_uri_for_log
 
 if TYPE_CHECKING:
     from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler
+    from openviking.utils.embedding_utils import EmbeddingWriter
 
 from openviking.core.namespace import context_type_for_uri
 from openviking.message import Message
@@ -938,8 +939,11 @@ class MemoryUpdater:
         ctx: RequestContext,
         strict: bool = False,
         ingest_options=None,
+        write_embedding: EmbeddingWriter | None = None,
     ) -> bool:
-        if not vikingdb or not bool(getattr(vikingdb, "has_queue_manager", False)):
+        if not vikingdb or (
+            write_embedding is None and not getattr(vikingdb, "has_queue_manager", False)
+        ):
             return False
         try:
             from openviking.session.memory.memory_type_registry import get_default_registry
@@ -954,6 +958,7 @@ class MemoryUpdater:
                 uri_memory_type_map={uri: memory_type} if memory_type else {},
                 ingest_options=ingest_options,
                 raise_on_enqueue_failure=True,
+                write_embedding=write_embedding,
             )
             return attempted > 0
         except Exception:
@@ -2118,6 +2123,7 @@ class MemoryUpdater:
         search_tags_by_uri: Dict[str, List[str]] = None,
         ingest_options: Any = None,
         raise_on_enqueue_failure: bool = False,
+        write_embedding: EmbeddingWriter | None = None,
     ) -> int:
         """Vectorize written and edited memory files.
 
@@ -2238,7 +2244,8 @@ class MemoryUpdater:
                                 embedding_msg.context_data["_upsert_options"][
                                     "extracted_memory_type"
                                 ] = memory_type
-                    enqueued = await self._vikingdb.enqueue_embedding_msg(embedding_msg)
+                    submit = write_embedding or self._vikingdb.enqueue_embedding_msg
+                    enqueued = await submit(embedding_msg)
                     if not enqueued:
                         message = f"Failed to enqueue memory for vectorization: {uri}"
                         if raise_on_enqueue_failure:

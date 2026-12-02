@@ -2751,7 +2751,9 @@ async def test_vectorize_resource_file_seeds_summary_from_existing_abstract(
         scalar_override,
         field_patch,
         action,
+        write_embedding,
     ):
+        assert write_embedding is None
         captured["summary_dict"] = summary_dict
         captured["scalar_override"] = scalar_override
         captured["ingest_options"] = ingest_options
