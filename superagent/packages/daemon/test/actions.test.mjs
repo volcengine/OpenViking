@@ -1948,19 +1948,25 @@ describe('inbox scheduler', () => {
 });
 
 describe('workers scheduler', () => {
-  function attachTasks(service, store, workspace, runtime = 'pi') {
+  function attachTasks(service, store, workspace, { runtime = 'pi', slots, finishOnStop = true } = {}) {
     const turns = [];
     const executor = {
       start({ task, prompt, authority }) {
         let finish;
-        const turn = { task, prompt, authority, done: new Promise((resolve) => { finish = resolve; }) };
+        const turn = { task, prompt, authority, stops: 0, done: new Promise((resolve) => { finish = resolve; }) };
         turn.finish = finish;
         turns.push(turn);
-        return { done: turn.done, stop: () => finish({ text: '', error: 'stopped' }) };
+        return {
+          done: turn.done,
+          stop: () => {
+            turn.stops += 1;
+            if (finishOnStop) finish({ text: '', error: 'stopped' });
+          },
+        };
       },
     };
     const inbox = new MessageInbox({ db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
-    const tasks = new TaskManager({ db: store.db, config: { workspace }, executor, inbox, lineFor: (row) => `line ${row.seq}` });
+    const tasks = new TaskManager({ db: store.db, config: { workspace }, executor, inbox, slots, lineFor: (row) => `line ${row.seq}` });
     service.attachTasks(tasks, { runtime: () => runtime, supports: (id) => ['pi', 'codex', 'traex', 'claude'].includes(id) });
     return { tasks, turns };
   }
@@ -2016,6 +2022,74 @@ describe('workers scheduler', () => {
     assert.match((await call('task_list', { task_id: 't1' }, token)).text, /^t1 \[[a-z]+\] "mine"[\s\S]*\ndirectory: /);
     assert.match((await call('task_list', { task_id: 't2' }, token)).text, /^No such task asked for by your requester here\./);
     assert.match((await call('task_list', {})).text, /t2 /, 'the router still sees every task');
+  });
+
+  it('revokes a stopped worker\'s tools immediately and holds the slot until its turn ends', async (t) => {
+    const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace, { slots: 1, finishOnStop: false });
+    for (const messageId of ['om_stopRunning1234', 'om_waitQueued12345', 'om_stopQueued12345']) {
+      inbound({ messageId });
+      await call('task_create', { trigger_ids: [`message:${messageId}`], title: messageId });
+    }
+    assert.equal(tasks.get('t2').status, 'queued');
+    assert.equal(tasks.get('t3').status, 'queued');
+    assert.equal((await call('task_stop', { task_id: 't3' })).data.status, 'stopped');
+    const [first] = turns;
+    await call('task_report', { state: 'progress', summary: 'before stop' }, first.authority);
+    const reports = tasks.detail('t1').reports;
+
+    const { data } = await call('task_stop', { task_id: 't1' });
+    assert.deepEqual(data, { task_id: 't1', status: 'stopped' });
+    const stopped = tasks.detail('t1');
+    assert.equal(stopped.status, 'stopped');
+    assert.ok(stopped.ended_at_ms);
+    assert.equal(stopped.rounds[0].outcome, 'stopped');
+    assert.ok(stopped.rounds[0].ended_at_ms);
+    await assert.rejects(call('task_report', { state: 'done', summary: 'after stop' }, first.authority),
+      { code: 'unknown_tool' });
+    assert.equal(tasks.get('t1').summary, 'before stop');
+    assert.deepEqual(tasks.detail('t1').reports, reports);
+    assert.equal(tasks.get('t2').status, 'queued');
+    assert.equal(turns.length, 1);
+
+    assert.deepEqual((await call('task_stop', { task_id: 't1' })).data, data);
+    assert.equal(first.stops, 1);
+    first.finish({ text: '', error: 'stopped' });
+    await first.done;
+    assert.equal(tasks.get('t2').status, 'running');
+    const [, second] = turns;
+    await call('task_report', { state: 'done', draft: 'finished' }, second.authority);
+    second.finish({ text: '' });
+    await second.done;
+    assert.deepEqual(turns.map((turn) => turn.task.id), ['t1', 't2']);
+  });
+
+  it('keeps a worker running and authorized if writing the stopped round fails', async (t) => {
+    const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace, { finishOnStop: false });
+    inbound({ messageId: 'om_failedStop12345' });
+    await call('task_create', { trigger_ids: ['message:om_failedStop12345'], title: 'keep working' });
+    const [turn] = turns;
+    const before = tasks.get('t1');
+    const roundsBefore = tasks.rounds('t1');
+    store.db.exec(`
+      CREATE TEMP TRIGGER reject_stopped_round BEFORE UPDATE OF outcome ON task_rounds
+      WHEN NEW.task_id = 't1' AND NEW.outcome = 'stopped'
+      BEGIN SELECT RAISE(ABORT, 'injected round stop failure'); END
+    `);
+    await assert.rejects(call('task_stop', { task_id: 't1' }), { message: /injected round stop failure/ });
+    assert.deepEqual(tasks.get('t1'), before);
+    assert.deepEqual(tasks.rounds('t1'), roundsBefore);
+    assert.equal(turn.stops, 0);
+    assert.match((await call('task_report', { state: 'progress', summary: 'still working' }, turn.authority)).text, /^Recorded\./);
+
+    store.db.exec('DROP TRIGGER reject_stopped_round');
+    assert.equal((await call('task_stop', { task_id: 't1' })).data.status, 'stopped');
+    assert.equal(tasks.rounds('t1')[0].outcome, 'stopped');
+    assert.equal(turn.stops, 1);
+    await assert.rejects(call('task_report', { state: 'done' }, turn.authority), { code: 'unknown_tool' });
+    turn.finish({ text: '', error: 'stopped' });
+    await turn.done;
   });
 
   it('task_create hands the named inputs to a worker and counts as the decision on them', async (t) => {
@@ -2183,7 +2257,7 @@ describe('workers scheduler', () => {
 
   it('refuses a task on a runtime workers do not run on', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
-    attachTasks(service, store, workspace, 'durable');
+    attachTasks(service, store, workspace, { runtime: 'durable' });
     store.ingest(chatEvent({ messageId: 'om_durableTask123', chatType: 'group' }));
     await assert.rejects(call('task_create', { trigger_ids: ['message:om_durableTask123'], title: 'x' }),
       (error) => error.code === 'unsupported' && /Workers run on pi, codex, traex, claude or agy; this runtime is durable/.test(error.message));

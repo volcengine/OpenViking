@@ -279,7 +279,7 @@ pull request, a document), and it takes only what is about that result:
 |---|---|
 | `task_create` | A task from the named input lines (`trigger_ids`, the first one is the origin), a title, an optional note, and `follows` when it builds on a task's result as a separate one. |
 | `task_route` | Lines for a task: `owner` (something on the result it works toward or delivered; for an ended task, a new round) or `context` (background for a task at work). Refused for a stopped task, and `context` for an ended one. |
-| `task_stop` | Stops a task and its worker; only when the requester or the owner asks. |
+| `task_stop` | Stops a task and its worker when the requester or owner asks. A successful stop revokes the worker's tool access immediately. The worker's slot is released after the CLI and its output pipes finish closing. |
 | `task_list` | The working set (every live task but the dormant ones, named in one line, and the 32 most recently ended), one task in detail, the tasks one person asked for (`for_event`), or a search over titles, dormant tasks included. Each line says how long a task has been working and whether its latest result was sent (how long ago, as which message). |
 
 Routing an input to a task records it as decided (`decisions`, `silent`), so the

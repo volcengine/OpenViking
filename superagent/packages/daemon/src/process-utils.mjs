@@ -66,6 +66,11 @@ function appendTail(current, chunk, limit) {
 export { terminateProcessTree } from './platform/index.mjs';
 import { terminateProcessTree } from './platform/index.mjs';
 
+export function terminateProcessTreeWithEscalation(child) {
+  terminateProcessTree(child, 'SIGTERM');
+  return setTimeout(() => terminateProcessTree(child, 'SIGKILL'), 2_000).unref();
+}
+
 export class ProcessRegistry {
   constructor(logger, { detached = defaultDetached } = {}) {
     this.logger = logger;
@@ -108,8 +113,7 @@ export class ProcessRegistry {
 
       const timeout = setTimeout(() => {
         timedOut = true;
-        terminateProcessTree(child, 'SIGTERM');
-        setTimeout(() => terminateProcessTree(child, 'SIGKILL'), 2_000).unref();
+        terminateProcessTreeWithEscalation(child);
       }, timeoutMs);
       timeout.unref();
 

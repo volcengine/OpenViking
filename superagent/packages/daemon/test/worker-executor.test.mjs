@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { FORK_MAX_BYTES, WorkerExecutor } from '../src/worker-executor.mjs';
@@ -88,6 +89,66 @@ describe('WorkerExecutor', () => {
     const result = await new WorkerExecutor({ config, spawn }).start({ task: task(), prompt: 'p', authority: 'x' }).done;
     assert.equal(result.error, 'HTTP 429');
     assert.equal(result.transient, true);
+  });
+
+  for (const { scenario, ignoreTerm, shutdownFirst } of [
+    { scenario: 'a descendant handles TERM' },
+    { scenario: 'a descendant ignores TERM', ignoreTerm: true },
+    { scenario: 'shutdown already requested a default stop', shutdownFirst: true },
+  ]) {
+    it(`cancels a process group after the CLI exits when ${scenario}`,
+      { skip: process.platform === 'win32', timeout: 8_000 }, async (t) => {
+        const { dir, config, task } = setup(t);
+        const termFile = path.join(dir, 'term');
+        const descendant = `
+process.on('SIGTERM', () => {
+  require('node:fs').writeFileSync(${JSON.stringify(termFile)}, 'TERM');
+  ${ignoreTerm ? '' : 'process.exit(0);'}
+});
+process.send('ready');
+setInterval(() => {}, 60_000);
+`;
+        config.piBin = installNodeCommand(dir, 'pi-with-descendant', { commonjs: true, body: `#!/usr/bin/env node
+const child = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(descendant)}],
+  { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+child.once('message', () => process.exit(0));
+` });
+        const exited = Promise.withResolvers();
+        let pgid;
+        t.after(() => {
+          if (!pgid) return;
+          try { process.kill(-pgid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+        });
+        const executor = new WorkerExecutor({ config, spawn: (...args) => {
+          const child = spawn(...args);
+          pgid = child.pid;
+          child.once('exit', (code, signal) => exited.resolve({ code, signal }));
+          child.once('error', exited.reject);
+          return child;
+        } });
+        const handle = executor.start({ task: task(), prompt: 'p', authority: 'x' });
+        assert.deepEqual(await exited.promise, { code: 0, signal: null });
+        if (shutdownFirst) handle.stop();
+        const stoppedAt = performance.now();
+        handle.stop({ cancelTask: true });
+        const result = await handle.done;
+        pgid = null;
+        assert.equal(result.error, 'stopped');
+        assert.equal(fs.readFileSync(termFile, 'utf8'), 'TERM');
+        if (ignoreTerm) assert.ok(performance.now() - stoppedAt >= 1_950, 'waited for the TERM grace period');
+      });
+  }
+
+  it('does not spawn a worker cancelled while its preferences are loading', async (t) => {
+    const { config, task } = setup(t);
+    const preferences = Promise.withResolvers();
+    const spawnWorker = t.mock.fn();
+    const executor = new WorkerExecutor({ config, spawn: spawnWorker, preferences: () => preferences.promise });
+    const handle = executor.start({ task: task(), prompt: 'p', authority: 'x' });
+    handle.stop({ cancelTask: true });
+    preferences.resolve(null);
+    assert.equal((await handle.done).error, 'stopped');
+    assert.equal(spawnWorker.mock.callCount(), 0);
   });
 
   it('selects the platform shell tool in a Pi worker argv', async (t) => {

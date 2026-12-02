@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
-import { terminateProcessTree } from './process-utils.mjs';
+import { terminateProcessTree, terminateProcessTreeWithEscalation } from './process-utils.mjs';
 import { agentToolEnv, agentToolServer } from './actions/api.mjs';
 import { assembleWorkerPolicy } from './conversation-policy.mjs';
 import { sanitizePiEnv } from './pi.mjs';
@@ -429,6 +429,7 @@ export class WorkerExecutor {
     if (!definition) throw new Error(`workers do not run on ${task.runtime}; they need ${WORKER_RUNTIMES.join(', ')}`);
     let child = null;
     let stopped = false;
+    let killTimer;
     const done = (async () => {
       const scratch = path.join(this.config.dataDir, 'workers', task.id);
       fs.mkdirSync(scratch, { recursive: true, mode: 0o700 });
@@ -444,27 +445,35 @@ export class WorkerExecutor {
       const reader = definition.reader();
       let stderr = '';
       return await new Promise((resolve) => {
+        const finish = (result) => {
+          clearTimeout(killTimer);
+          child = null;
+          resolve(result);
+        };
         child = this.spawn(command, args, {
           cwd: task.workdir, env, shell: false, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'],
         });
         jsonLines(child.stdout, (event) => reader.line(event));
         child.stderr.setEncoding('utf8');
         child.stderr.on('data', (chunk) => { stderr = tail(stderr + chunk, 4_000); });
-        child.once('error', (error) => resolve({ ...reader.state, error: safeError(error), transient: false }));
+        child.once('error', (error) => finish({ ...reader.state, error: safeError(error), transient: false }));
         // exit can precede the last stdout/stderr data. Wait for both pipes
         // to close so the final result or model error is included.
         child.once('close', (code, signal) => {
           const failed = stopped ? 'stopped' : reader.state.error ?? (code === 0 ? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
           const sessionLost = Boolean(failed && !stopped && task.native_session && SESSION_LOST.test(`${failed}\n${stderr}`));
-          resolve({ ...reader.state, error: failed, transient: Boolean(failed && !stopped && TRANSIENT.test(failed)), ...(sessionLost ? { sessionLost } : {}) });
+          finish({ ...reader.state, error: failed, transient: Boolean(failed && !stopped && TRANSIENT.test(failed)), ...(sessionLost ? { sessionLost } : {}) });
         });
       });
     })();
     return {
       done,
-      stop: () => {
+      stop: ({ cancelTask = false } = {}) => {
         stopped = true;
-        if (child && child.exitCode === null) terminateProcessTree(child, 'SIGTERM');
+        if (!child?.pid || killTimer) return;
+        // On POSIX the detached group can still hold the pipes after its CLI exits.
+        if (cancelTask && spawnDetached) killTimer = terminateProcessTreeWithEscalation(child);
+        else if (child.exitCode === null) terminateProcessTree(child, 'SIGTERM');
       },
     };
   }
