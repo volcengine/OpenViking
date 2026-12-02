@@ -314,9 +314,13 @@ Local compression receives bounded full leaf content before injection truncation
 Without local compression, `recallPreferAbstract` and the shared token budget
 control the fallback (including URI and wrapper overhead).
 
-The hook has an `OPENVIKING_RECALL_TIMEOUT_MS` deadline (default 120s); the bundled
-hook allows 130s. Nested compressor calls disable automatic memory hooks and are
-killed on timeout. A failed compressor is not restarted for a legacy-peer pass
+Each request the hook sends is capped at `OPENVIKING_TIMEOUT_MS`, and all the
+requests of one prompt share a 125s budget. The nested compressor runs on top of
+that and is killed after `OPENVIKING_RECALL_COMPRESS_TIMEOUT_MS` (default:
+`OPENVIKING_RECALL_TIMEOUT_MS` minus 10s, so 110s). The bundled hook allows 130s;
+if search and compression together run past it, Codex drops the hook and the
+prompt goes without recalled context. Nested compressor calls disable automatic
+memory hooks. A failed compressor is not restarted for a legacy-peer pass
 within the same turn. Capture recognizes the shared `<openviking-context>` wrapper
 and removes injected context from newly captured messages.
 
