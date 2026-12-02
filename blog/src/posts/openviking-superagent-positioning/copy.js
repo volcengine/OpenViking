@@ -52,7 +52,7 @@ export const BODY = {
     { widget: 'inbox' },
 
     { h2: '内部渠道越简单越好', id: 'internal-channel' },
-    { p: '最简单的 Agent IM，就是电脑上写个 txt 文件，每个 Agent 都去读写它；最完整的，就是飞书。SuperAgent 自己管的内部渠道刻意靠近前者，只负责 router 和 worker 之间的派活。' },
+    { p: '最简单的 Agent IM，就是电脑上写个 txt 文件，每个 Agent 都去读写它；往上是各类 Agent 协作工具（比如 Agent Teams、Herdr、Orca、Multica）；最完整的，则是飞书、Slack 这类真正有人参与的 IM。SuperAgent 自己管的内部渠道刻意靠近前者，只负责 router 和 worker 之间的派活。' },
     { widget: 'router' },
 
     { h2: '运行环境交还给用户', id: 'runtime' },
@@ -98,7 +98,7 @@ export const BODY = {
     { widget: 'inbox' },
 
     { h2: 'Keep the internal channel simple', id: 'internal-channel' },
-    { p: 'The simplest agent IM is a plain `.txt` file every agent on one machine can read and write; the most complete is Feishu. SuperAgent\'s internal channel sits close to the `.txt` file and only does router-to-worker dispatch.' },
+    { p: 'The simplest agent IM is a plain `.txt` file every agent on one machine reads and writes; in the middle sit agent coordination tools like Agent Teams, Herdr, Orca, or Multica; the most complete are full IM platforms like Feishu and Slack where humans also live. SuperAgent\'s internal channel sits close to the `.txt` file and only does router-to-worker dispatch.' },
     { widget: 'router' },
 
     { h2: 'The user owns the runtime', id: 'runtime' },
