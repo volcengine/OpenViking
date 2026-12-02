@@ -27,7 +27,11 @@ import type {
   TaskStatusFilter,
   TaskTypeFilter,
 } from '#/features/workbench/tasks/lib/task-list'
-import { fetchTasks, MAX_TASKS } from '#/features/workbench/tasks/lib/task-list'
+import {
+  fetchTasks,
+  fetchTaskSummary,
+  MAX_TASKS,
+} from '#/features/workbench/tasks/lib/task-list'
 import { getTaskPipelineGroups } from '#/features/workbench/tasks/lib/task-pipeline'
 import type { TaskRecord } from '#/features/workbench/tasks/lib/task-record'
 import { normalizeTaskStatus } from '#/features/workbench/tasks/lib/task-record'
@@ -105,6 +109,12 @@ export function TasksRoute() {
     queryKey: ['tasks', identityScopeKey, taskType, statusFilter],
     refetchInterval: 10_000,
   })
+  const summaryQuery = useQuery({
+    queryFn: () => fetchTaskSummary(taskType),
+    queryKey: ['task-summary', identityScopeKey, taskType],
+    refetchInterval: 10_000,
+  })
+  const summary = summaryQuery.data
   const rawTasks = tasksQuery.data ?? []
   const allTasks = React.useMemo(() => {
     if (!dedupByResource) return rawTasks
@@ -480,9 +490,6 @@ export function TasksRoute() {
 
   const kpiData = React.useMemo(() => {
     const total = allTasks.length
-    const completed = allTasks.filter(
-      (item) => normalizeTaskStatus(item.status) === 'completed',
-    ).length
     const rawRunning = allTasks.filter(
       (item) => normalizeTaskStatus(item.status) === 'running',
     ).length
@@ -496,8 +503,6 @@ export function TasksRoute() {
     // Reflect API statuses; do not invent pending from an 8-slot running cap.
     const running = rawRunning
     const pending = rawPending
-
-    const successRate = total > 0 ? (completed / total) * 100 : 100
 
     const avgDurationSec = getAverageTaskDurationSeconds(allTasks)
 
@@ -573,11 +578,9 @@ export function TasksRoute() {
 
     return {
       total,
-      completed,
       running,
       pending,
       failed,
-      successRate,
       avgDurationSec,
       topType,
       topCount,
@@ -601,11 +604,18 @@ export function TasksRoute() {
             type="button"
             variant="outline"
             size="sm"
-            disabled={tasksQuery.isFetching}
-            onClick={() => void tasksQuery.refetch()}
+            disabled={tasksQuery.isFetching || summaryQuery.isFetching}
+            onClick={() => {
+              void tasksQuery.refetch()
+              void summaryQuery.refetch()
+            }}
           >
             <RefreshCwIcon
-              className={tasksQuery.isFetching ? 'animate-spin' : undefined}
+              className={
+                tasksQuery.isFetching || summaryQuery.isFetching
+                  ? 'animate-spin'
+                  : undefined
+              }
             />
             {t('refresh')}
           </Button>
@@ -616,18 +626,24 @@ export function TasksRoute() {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Card className="flex flex-col gap-1 p-3 shadow-none transition-colors hover:border-primary/40">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span className="font-medium">{t('labels.successRate')}</span>
+            <span className="font-medium">{t('summary.successRate')}</span>
           </div>
           <div className="flex items-baseline gap-1">
             <span className="font-mono text-xl font-bold tabular-nums text-foreground">
-              {kpiData.successRate.toFixed(1)}%
+              {summaryQuery.isError || summary?.success_rate == null
+                ? '—'
+                : `${summary.success_rate.toFixed(1)}%`}
             </span>
           </div>
           <p className="text-[11px] text-muted-foreground truncate">
-            {t('labels.taskSummary', {
-              total: kpiData.total,
-              failed: kpiData.failed,
-            })}
+            {summaryQuery.isError
+              ? t('summary.loadFailed')
+              : summaryQuery.isPending || !summary
+                ? t('summary.loading')
+                : t('summary.counts', {
+                    completed: summary.completed,
+                    failed: summary.failed,
+                  })}
           </p>
         </Card>
 
@@ -655,15 +671,15 @@ export function TasksRoute() {
 
         <Card className="flex flex-col gap-1 p-3 shadow-none transition-colors hover:border-primary/40">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span className="font-medium">{t('labels.totalTasks')}</span>
+            <span className="font-medium">{t('summary.listEntries')}</span>
           </div>
           <div className="flex items-baseline gap-1">
             <span className="font-mono text-xl font-bold tabular-nums text-foreground">
-              {t('labels.taskCount', { count: kpiData.total })}
+              {kpiData.total}
             </span>
           </div>
           <p className="text-[11px] text-muted-foreground truncate">
-            {t('labels.completedTasks', { count: kpiData.completed })}
+            {t('summary.listHint')}
           </p>
         </Card>
 

@@ -1,9 +1,11 @@
+import type { TaskSummary } from '@ov-server/api/v1/tasks'
+
 import type {
   TaskRecord,
   TaskStatus,
 } from '#/features/workbench/tasks/lib/task-record'
 import { normalizeTasks } from '#/features/workbench/tasks/lib/task-record'
-import { getOvResult, getTasks } from '#/shared/api/ov-client/index'
+import { getOvResult, getTasks, ovClient } from '#/shared/api/ov-client/index'
 
 export type TaskStatusFilter = Exclude<TaskStatus, 'unknown'> | 'all'
 
@@ -35,5 +37,16 @@ export async function fetchTasks(
   return normalizeTasks(result).sort(
     (left, right) =>
       Number(right.created_at || 0) - Number(left.created_at || 0),
+  )
+}
+
+export async function fetchTaskSummary(
+  taskType: TaskTypeFilter,
+): Promise<TaskSummary> {
+  return getOvResult<TaskSummary>(
+    ovClient.client.get({
+      url: '/api/v1/tasks/summary',
+      query: taskType === 'all' ? {} : { task_type: taskType },
+    }),
   )
 }

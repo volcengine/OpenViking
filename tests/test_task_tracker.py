@@ -11,17 +11,22 @@ from copy import deepcopy
 from unittest.mock import AsyncMock, create_autospec
 
 import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 
 from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSNotFoundError
 from openviking.server.identity import RequestContext, Role
+from openviking.server.routers import tasks as task_routes
 from openviking.service.session_service import SessionService
-from openviking.service.task_domain import TaskPatch
+from openviking.service.task_domain import TaskPatch, TaskRecord
 from openviking.service.task_store import (
     SYSTEM_TASK_ACCOUNT_ID,
+    SYSTEM_TASK_USER_ID,
     PersistentTaskStore,
     _task_from_payload,
     _task_to_payload,
 )
+from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
 from openviking.service.task_tracker import (
     TaskStatus,
     TaskTracker,
@@ -1644,3 +1649,178 @@ async def test_processing_time_persists_and_restored_active_tasks_are_unknown(mo
         task.task_id, **_owner_kwargs()
     )
     assert restored.processing_seconds == 22
+
+
+@pytest.mark.parametrize("role", [Role.USER, Role.ADMIN, Role.ROOT])
+async def test_task_summary_counts_retained_attempts_in_one_window(monkeypatch, role):
+    now = time.time()
+    monkeypatch.setattr(task_routes.time, "time", lambda: now)
+    agfs = _FakeAgfs()
+    writer_store = PersistentTaskStore(agfs)
+    ctx = RequestContext(user=UserIdentifier("acme", "alice"), role=role)
+    owner = (
+        _owner_kwargs(SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID)
+        if role == Role.ROOT
+        else _owner_kwargs()
+    )
+    for index, (status, age) in enumerate(
+        [(TaskStatus.COMPLETED, 60)] * 250
+        + [(TaskStatus.FAILED, 60), (TaskStatus.FAILED, 86400)]
+        + [(TaskStatus.FAILED, 86401), (TaskStatus.COMPLETED, 86401)]
+        + [(TaskStatus.FAILED, -1)]
+        + [
+            (status, 60)
+            for status in TaskStatus
+            if status not in (TaskStatus.COMPLETED, TaskStatus.FAILED)
+        ]
+    ):
+        await writer_store.create(
+            TaskRecord(
+                task_id=f"attempt-{index}",
+                task_type="session_commit",
+                status=status,
+                created_at=now - 172800,
+                updated_at=now - age,
+                resource_id="same-session",
+                **owner,
+            )
+        )
+    for task_id, extra in [
+        ("internal", {"meta": {"internal": True}}),
+        ("different-type", {"task_type": "add_resource"}),
+        ("different-user", _owner_kwargs("acme", "bob")),
+        ("different-account", _owner_kwargs("other", "alice")),
+    ]:
+        await writer_store.create(
+            TaskRecord(
+                **{
+                    "task_id": task_id,
+                    "task_type": "session_commit",
+                    "status": TaskStatus.FAILED,
+                    "updated_at": now - 60,
+                    **owner,
+                    **extra,
+                }
+            )
+        )
+    # Start a fresh store over the same AGFS to verify cold-cache durable loading.
+    tracker = TaskTracker(store=PersistentTaskStore(agfs))
+    set_task_tracker(tracker)
+    app = FastAPI()
+    app.include_router(task_routes.router)
+    app.dependency_overrides[task_routes.get_request_context] = lambda: ctx
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for _ in range(2):
+            response = await client.get("/api/v1/tasks/summary?task_type=session_commit")
+            assert response.status_code == 200
+            assert response.json()["result"] == {
+                "window_seconds": 86400,
+                "since": now - 86400,
+                "until": now,
+                "completed": 250,
+                "failed": 2,
+                "total": 252,
+                "success_rate": pytest.approx(250 / 252 * 100),
+            }
+        # The existing list limit and status filter remain independent.
+        listing = await client.get("/api/v1/tasks?limit=200&status=completed")
+        assert len(listing.json()["result"]) == 200
+        page_query = {
+            "pagination": "cursor",
+            "limit": 200,
+            "status": "completed",
+            "task_type": "session_commit",
+        }
+        page = (await client.get("/api/v1/tasks", params=page_query)).json()["result"]
+        assert len(page["items"]) == 200
+        assert page["has_more"] is True
+        next_page = (
+            await client.get("/api/v1/tasks", params={**page_query, "cursor": page["next_cursor"]})
+        ).json()["result"]
+        # Cursor listing includes the retained completed record outside the 24h summary window.
+        assert len(next_page["items"]) == 51
+        assert next_page["has_more"] is False
+        assert next_page["next_cursor"] is None
+        assert len({task["task_id"] for task in page["items"] + next_page["items"]}) == 251
+        unfiltered = await client.get("/api/v1/tasks/summary")
+        assert unfiltered.json()["result"]["failed"] == 3
+        empty = await client.get("/api/v1/tasks/summary?task_type=add_skill")
+        assert empty.json()["result"]["total"] == 0
+        assert empty.json()["result"]["success_rate"] is None
+
+
+@pytest.mark.parametrize("role", [Role.USER, Role.ADMIN, Role.ROOT])
+async def test_task_summary_sqlite_store_handles_over_200_records(tmp_path, monkeypatch, role):
+    now = time.time()
+    monkeypatch.setattr(task_routes.time, "time", lambda: now)
+    store = SQLiteTaskWorkStore(params={"path": str(tmp_path / "tasks.db")})
+    await store.load()
+    try:
+        tracker = TaskTracker(store=store)
+        set_task_tracker(tracker)
+        ctx = RequestContext(user=UserIdentifier("acme", "alice"), role=role)
+        owner = (
+            _owner_kwargs(SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID)
+            if role == Role.ROOT
+            else _owner_kwargs()
+        )
+        for index in range(210):
+            await store.create(
+                TaskRecord(
+                    task_id=f"sql-ok-{index:03}",
+                    task_type="session_commit",
+                    status=TaskStatus.COMPLETED,
+                    created_at=now - 3600 - index,
+                    updated_at=now - 60,
+                    **owner,
+                )
+            )
+        await store.create(
+            TaskRecord(
+                task_id="sql-fail-recent",
+                task_type="session_commit",
+                status=TaskStatus.FAILED,
+                created_at=now - 300,
+                updated_at=now - 60,
+                **owner,
+            )
+        )
+        await store.create(
+            TaskRecord(
+                task_id="sql-fail-old",
+                task_type="session_commit",
+                status=TaskStatus.FAILED,
+                created_at=now - 172800,
+                updated_at=now - 90000,
+                **owner,
+            )
+        )
+        await store.create(
+            TaskRecord(
+                task_id="sql-other-user",
+                task_type="session_commit",
+                status=TaskStatus.FAILED,
+                created_at=now - 200,
+                updated_at=now - 60,
+                **_owner_kwargs("acme", "bob"),
+            )
+        )
+        app = FastAPI()
+        app.include_router(task_routes.router)
+        app.dependency_overrides[task_routes.get_request_context] = lambda: ctx
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.get("/api/v1/tasks/summary?task_type=session_commit")
+            assert response.status_code == 200
+            expected_failed = 2 if role == Role.ROOT else 1
+            expected_total = 210 + expected_failed
+            assert response.json()["result"] == {
+                "window_seconds": 86400,
+                "since": now - 86400,
+                "until": now,
+                "completed": 210,
+                "failed": expected_failed,
+                "total": expected_total,
+                "success_rate": pytest.approx(210 / expected_total * 100),
+            }
+    finally:
+        await store.close()
