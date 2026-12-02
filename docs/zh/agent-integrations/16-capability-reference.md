@@ -347,7 +347,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 - **会话中**由服务端提交。会话第一次写入后，插件为会话设置一次自动提交策略：`commitTokenThreshold` 个待提交 token（默认 100,000）和 `commitIdleSeconds` 秒空闲（默认 1,800；0 表示不设，低于 300 的值按 300 计）。插件自己从不检查阈值。服务端早于 0.4.13 时没有阈值提交，会话只在压缩或会话结束时提交。空闲提交需要服务端开启 `memory.session_auto_commit.enabled`；火山引擎托管的 OpenViking 服务默认已开启。
 - **压缩前**插件捕获并提交，除非 `autoCommitOnCompact` 为 `false`。宿主可能还在写最后一条助手消息时，这条消息留给下一次捕获。
 - **会话结束时**插件捕获并提交。
-- **会话开始时**插件重放离线队列。
+- **会话开始时**插件重放离线队列，除非捕获已关闭。
 
 各阶段对应的宿主事件见[宿主事件](#host-events)。差异：
 

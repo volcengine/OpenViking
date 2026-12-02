@@ -224,6 +224,24 @@ test("an unreachable server queues the turns, and the next session start replays
   });
 });
 
+test("a session start with capture off leaves the queued turns where they are", async (t) => {
+  await withFlow(t, {}, async ({ run, say, seen, dir }) => {
+    const pending = () => readdirSync(join(dir, "pending")).filter((name) => name.endsWith(".json")).length;
+    say("user", "kept while offline");
+    const online = process.env.OPENVIKING_URL;
+    process.env.OPENVIKING_URL = "http://127.0.0.1:9";
+    await run("stop");
+    assert.equal(pending(), 1);
+
+    // withFlow puts every OPENVIKING_* variable back after the test.
+    process.env.OPENVIKING_URL = online;
+    process.env.OPENVIKING_AUTO_CAPTURE = "0";
+    await run("start");
+    assert.deepEqual(seen.filter((entry) => !entry.call.startsWith("GET")), []);
+    assert.equal(pending(), 1);
+  });
+});
+
 test("a session end commits turns that were only queued, after replaying all of them", async (t) => {
   await withFlow(t, {}, async ({ run, say, seen, calls }) => {
     for (const text of ["one", "two", "three"]) say("user", text);

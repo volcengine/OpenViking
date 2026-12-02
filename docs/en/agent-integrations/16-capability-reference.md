@@ -347,7 +347,7 @@ Every integration built on the shared plugin code follows the same rules:
 - **During a session** the server commits. After the session's first write, the plugin sets the session's auto-commit policy once: `commitTokenThreshold` pending tokens (default 100,000) and `commitIdleSeconds` idle seconds (default 1,800; 0 for none, and values under 300 count as 300). The plugin never checks a threshold itself. On a server older than 0.4.13 there is no threshold commit, and the session is committed only at a compaction or a session end. The idle commit needs `memory.session_auto_commit.enabled` on the server. The OpenViking managed service on Volcengine has it on by default.
 - **Before a compaction** the plugin captures and commits, unless `autoCommitOnCompact` is `false`. When the host may still be writing the last assistant message, that message waits for the next capture.
 - **At session end** the plugin captures and commits.
-- **At session start** the plugin replays the offline queue.
+- **At session start** the plugin replays the offline queue, unless capture is off.
 
 The host's events for each stage are in [Host events](#host-events). Differences:
 

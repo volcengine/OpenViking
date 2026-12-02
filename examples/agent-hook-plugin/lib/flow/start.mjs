@@ -13,6 +13,7 @@ import {
   withAgentHookLock,
   writeHookState,
 } from "../agent-hook-runtime.mjs";
+import { isCaptureEnabled } from "../capture-utils.mjs";
 import { truncateToBytes } from "../profile-inject.mjs";
 import { contextEvent, deferContext, deliverPointer, reachesModel } from "./pointer.mjs";
 
@@ -84,8 +85,11 @@ export async function sessionStart(ctx) {
     }
     next = { ...next, lastSessionStartAt: now };
     await writeHookState(host.id, ctx.stateKey, next);
-    await replayAgentPending(ctx.fetchJSON, log, { limit: host.facts?.replayLimit })
-      .catch((error) => logError("pending", error));
+    // Replay is a write, so it stays behind the capture switch; the queue waits on disk.
+    if (isCaptureEnabled(ctx.cfg)) {
+      await replayAgentPending(ctx.fetchJSON, log, { limit: host.facts?.replayLimit })
+        .catch((error) => logError("pending", error));
+    }
     if (!reaches) return "";
     const opened = await opening(ctx, delivered.pointer, next.profileHash);
     if (opened.profileHash !== next.profileHash || next.archivePending) {
