@@ -106,6 +106,7 @@ _DIRECTORY_INDEX_VISIBILITY_POLL_SECONDS = 3.0
 
 WATCH_BUSY_WAIT_SECONDS = 10.0
 WATCH_BUSY_POLL_SECONDS = 0.5
+MKDIR_LOCK_WAIT_SECONDS = 10.0
 
 
 @dataclass
@@ -190,6 +191,25 @@ class FSService:
 
     def _get_watch_manager(self) -> Optional["WatchManager"]:
         return self._watch_manager
+
+    @asynccontextmanager
+    async def _hold_mkdir_lock(self, uri: str, ctx: RequestContext):
+        """Hold the target subtree through directory initialization."""
+        agfs = self._ensure_initialized()._async_agfs
+        guard = PathLockGuard(agfs)
+        try:
+            try:
+                lease = await guard.acquire(
+                    lambda: agfs.pathlock_acquire_batch(
+                        [self._tree_lock_request(uri, ctx)],
+                        timeout_secs=MKDIR_LOCK_WAIT_SECONDS,
+                    )
+                )
+            except LockAcquisitionError as exc:
+                raise ResourceBusyError("Resource is being processed", uri=uri) from exc
+            yield lease
+        finally:
+            await guard.close()
 
     @asynccontextmanager
     async def _hold_watch_scope(
@@ -604,16 +624,12 @@ class FSService:
             raise AGFSAlreadyExistsError(f"path already exists: {directory_uri}")
 
         if namespace_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY:
-            async with self._hold_watch_scope(
-                [self._tree_lock_request(directory_uri, ctx)], [directory_uri], ctx
-            ) as lease:
+            async with self._hold_mkdir_lock(directory_uri, ctx) as lease:
                 await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
                 return
 
         async def create():
-            async with self._hold_watch_scope(
-                [self._tree_lock_request(directory_uri, ctx)], [directory_uri], ctx
-            ) as lease:
+            async with self._hold_mkdir_lock(directory_uri, ctx) as lease:
                 acl_update = (
                     await viking_fs.prepare_acl_update(directory_uri, acl, ctx)
                     if acl is not None
