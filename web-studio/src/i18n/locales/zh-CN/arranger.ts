@@ -64,8 +64,7 @@ const arranger = {
     toolUri: '工具 URI',
   },
   live: {
-    directoryWarning:
-      '此目录下存在异常实时上下文节点，请展开目录检查节点状态。',
+    directoryWarning: '此目录下存在异常实时上下文节点，请展开目录检查节点状态。',
     statusLabels: {
       VALID: '正常',
       REVIEW: '需复核',
@@ -85,7 +84,7 @@ const arranger = {
     destructiveHint: '可能修改数据',
     incomplete: '实时上下文清单不可用',
     loadResult: '获取内容',
-    inventoryUnavailable: '暂时无法展示挂载详情，仍可执行文件操作。',
+    mutationsBlocked: '挂载信息加载完成前禁止变更操作。',
     noDescription: '该工具没有提供描述。',
     nodeInfo: '节点信息',
     overview: '节点详情',
@@ -183,12 +182,11 @@ const arranger = {
     mcpToolCatalog: 'MCP 工具目录',
   },
   errors: {
-    resourceProcessing:
-      '{{uri}} 仍在处理中，请等待处理完成后再复制、移动或删除。',
-    processingCheckFailed: '无法确认处理状态，尚未执行操作：{{detail}}',
+    resourceProcessing: '{{uri}} 仍在处理中，请等待处理完成后再复制或移动。',
+    processingCheckFailed: '无法确认处理状态，尚未执行复制或移动：{{detail}}',
     invalidProcessingStatus: '处理状态响应无效或当前服务版本不支持。',
     copyFailed:
-      '复制 {{source}} → {{target}} 失败：{{detail}}。部分变更可能已生效，请刷新并检查目标内容后再操作。',
+      '复制在 {{source}} → {{target}} 处停止，已复制 {{completed}} 个文件：{{detail}}。部分变更可能已生效，请刷新并检查目标内容后再操作。',
     liveContextMoveRolledBack:
       '卸载源节点 {{source}} 失败：{{detail}}。已卸载目标节点 {{target}}，回滚本次节点移动。',
     liveContextRollbackFailed:
@@ -197,7 +195,7 @@ const arranger = {
     destinationExists: '目标位置已存在资源：{{uri}}',
     destinationParentNotDirectory: '目标父路径必须是已有目录。',
     relocationFailed:
-      '移动 {{source}} → {{target}} 失败：{{detail}}。部分变更可能已生效，请刷新并检查两处内容后再操作。',
+      '移动在 {{source}} → {{target}} 处停止，已移动 {{completed}} 个文件：{{detail}}。部分变更可能已生效，请刷新并检查两处内容后再操作。',
     destinationLiveContext: '目标位置已有实时上下文节点',
     directoryContainsLiveContext: '此目录包含实时上下文节点',
     invalidApiResponse: 'OpenViking 返回的{{resource}}响应无效',
