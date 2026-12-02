@@ -1,6 +1,6 @@
-# OpenViking Memory Plugin for Claude Code
+# OpenViking Context Plugin for Claude Code
 
-Long-term semantic memory for Claude Code, powered by [OpenViking](https://github.com/volcengine/OpenViking). Recall happens automatically before every prompt and capture after every turn; the model does not need to call any MCP tool.
+Persistent context for Claude Code, powered by [OpenViking](https://github.com/volcengine/OpenViking). Recall happens automatically before every prompt and capture after every turn; the model does not need to call any MCP tool.
 
 This README covers installing the plugin and what only the Claude Code integration has. Recall, capture, commits, session-start context, the offline queue and every setting are shared with the other hosts and documented in:
 

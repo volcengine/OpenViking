@@ -3,9 +3,9 @@
 This plugin adds one unified OpenViking plugin for OpenCode:
 
 - OpenViking MCP tools for memory, resources, and code context
-- Long-term memory, session synchronization, lifecycle commit, and automatic recall
+- Persistent context, session synchronization, lifecycle commit, and automatic recall
 
-This is the only OpenCode plugin example maintained in this repository. It does not require the agent to use the `ov` command. Model tools are provided by the same stdio MCP proxy used by the other OpenViking memory plugins.
+This is the only OpenCode plugin example maintained in this repository. It does not require the agent to use the `ov` command. Model tools are provided by the same stdio MCP proxy used by the other OpenViking plugins.
 
 User guide: [OpenCode](../../docs/en/agent-integrations/10-opencode.md). Shared behaviour (capture and commits, recall, session-start context, offline retries, subagents, compaction): [capability reference](../../docs/en/agent-integrations/16-capability-reference.md). OpenCode 1.x is not supported: the plugin writes one line saying so to its log and does nothing.
 
@@ -32,7 +32,7 @@ curl http://localhost:1933/health
 
 ## Installation Method 1: One-line Installer (Recommended)
 
-OpenCode shares the unified installer with the other memory plugins. It asks which harnesses to install and for your OpenViking credentials:
+OpenCode shares the unified installer with the other OpenViking plugins. It asks which harnesses to install and for your OpenViking credentials:
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
@@ -144,7 +144,7 @@ Repository context, automatic recall, message capture, and lifecycle commits rem
 
 Restart OpenCode after changing plugin or OpenViking configuration.
 
-In a new OpenCode session, ask the agent to browse OpenViking memory or search for a known indexed resource. The plugin should expose the OpenViking MCP server, with tools namespaced by OpenCode as `openviking_*`:
+In a new OpenCode session, ask the agent to browse OpenViking context or search for a known indexed resource. The plugin should expose the OpenViking MCP server, with tools namespaced by OpenCode as `openviking_*`:
 
 - `openviking_search`, `openviking_find`
 - `openviking_read`, `openviking_download`, `openviking_list`, `openviking_tree`, `openviking_grep`, `openviking_glob`

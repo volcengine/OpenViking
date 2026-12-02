@@ -3,9 +3,9 @@
 这个插件新增了一个面向 OpenCode 的统一 OpenViking 插件：
 
 - 面向 memory、resources 和 code context 的 OpenViking MCP 工具
-- 长期记忆、session 同步、生命周期边界 commit、自动 recall
+- 持久上下文、session 同步、生命周期边界 commit、自动 recall
 
-这是仓库中唯一继续维护的 OpenCode 插件示例。这个插件不要求 agent 使用 `ov` 命令。模型工具由与其他 OpenViking 记忆插件相同的 stdio MCP proxy 提供。
+这是仓库中唯一继续维护的 OpenCode 插件示例。这个插件不要求 agent 使用 `ov` 命令。模型工具由与其他 OpenViking 插件相同的 stdio MCP proxy 提供。
 
 使用指南：[OpenCode](../../docs/zh/agent-integrations/10-opencode.md)。共同行为（capture 与 commit、recall、会话开场上下文、离线重试、子 agent、压缩）见[能力参考](../../docs/zh/agent-integrations/16-capability-reference.md)。不支持 OpenCode 1.x：插件只会在日志里写一行说明，然后什么都不做。
 
@@ -32,7 +32,7 @@ curl http://localhost:1933/health
 
 ## 安装方式一：一键安装（推荐）
 
-OpenCode 与其他记忆插件共用同一个安装器。它会询问要安装的宿主和 OpenViking 凭据：
+OpenCode 与其他 OpenViking 插件共用同一个安装器。它会询问要安装的宿主和 OpenViking 凭据：
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
@@ -144,7 +144,7 @@ repository context、自动 recall、消息 capture 和生命周期 commit 会�
 
 修改插件或 OpenViking 配置后，需要重启 OpenCode。
 
-进入新的 OpenCode session 后，可以让 agent 浏览 OpenViking memory，或搜索一个已索引的资源。插件应暴露 OpenViking MCP server，OpenCode 中的工具名会带 `openviking_` 前缀：
+进入新的 OpenCode session 后，可以让 agent 浏览 OpenViking 上下文，或搜索一个已索引的资源。插件应暴露 OpenViking MCP server，OpenCode 中的工具名会带 `openviking_` 前缀：
 
 - `openviking_search`、`openviking_find`
 - `openviking_read`、`openviking_download`、`openviking_list`、`openviking_tree`、`openviking_grep`、`openviking_glob`

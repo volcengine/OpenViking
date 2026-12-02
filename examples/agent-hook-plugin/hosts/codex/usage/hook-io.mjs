@@ -16,7 +16,7 @@ async function logFailure(stage) {
     const { loadAgentHookConfig } = await import("../../../lib/agent-hook-runtime.mjs");
     const { createLogger } = await import("../../../lib/debug-log.mjs");
     createLogger(`usage-${stage}`, loadAgentHookConfig("codex")).log("failure", {
-      reason: "usage bookkeeping failed; memory hooks are unaffected",
+      reason: "usage bookkeeping failed; OpenViking hooks are unaffected",
     });
   } catch { /* debug reporting is best effort too */ }
 }

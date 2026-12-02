@@ -48,7 +48,7 @@ export function apply(ctx, input = {}) {
   // queued input until it settles.
   ctx.on("agent/created", async ({ agent, source, signal }) => {
     if (source === undefined) {
-      if (!unsupported) ctx.logger?.warn?.("[openviking:dsh] this DeepSeek Harness version is not supported (needs 0.1.7-rc.2 or later); OpenViking memory is off");
+      if (!unsupported) ctx.logger?.warn?.("[openviking:dsh] this DeepSeek Harness version is not supported (needs 0.1.7-rc.2 or later); the OpenViking plugin stays off");
       unsupported = true;
       return undefined;
     }

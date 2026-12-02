@@ -47,7 +47,7 @@ export async function runSetupWizard({
   const say = (line = "") => output.write(`${line}\n`);
 
   try {
-    say("OpenViking memory plugin setup");
+    say("OpenViking context plugin setup");
     say(`Config file: ${targetPath}`);
     say("");
     say("Current values:");

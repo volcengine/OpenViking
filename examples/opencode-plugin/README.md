@@ -2,7 +2,7 @@
 
 > **Working memory is now opt-in.** Update installed plugins separately from the OV server, then restart the host. Existing explicit settings still take precedence. See the [default-off upgrade guide](../../docs/en/guides/working-memory-default-off.md) for native history, re-enabling WM, and old-conversation handoffs.
 
-A unified OpenCode plugin for OpenViking repository retrieval and long-term memory. It runs the same capture, recall and commit flow as the other OpenViking memory plugins, in-process through OpenCode's plugin hooks, and registers OpenViking's standard stdio MCP proxy for model tools. Agents do not need to run `ov` shell commands.
+A unified OpenCode plugin for OpenViking repository retrieval and persistent context. It runs the same capture, recall and commit flow as the other OpenViking plugins, in-process through OpenCode's plugin hooks, and registers OpenViking's standard stdio MCP proxy for model tools. Agents do not need to run `ov` shell commands.
 
 User guide: [OpenCode](../../docs/en/agent-integrations/10-opencode.md). Shared behaviour (capture and commits, recall, session-start context, offline retries, subagents, compaction) and every setting: [capability reference](../../docs/en/agent-integrations/16-capability-reference.md) and [client configuration](../../docs/en/configuration/02-client.md).
 
@@ -67,7 +67,7 @@ openviking-server --config ~/.openviking/ov.conf
 
 ### One-line Installer (Recommended)
 
-OpenCode shares the unified installer with the other memory plugins. It asks which harnesses to install and for your OpenViking credentials:
+OpenCode shares the unified installer with the other OpenViking plugins. It asks which harnesses to install and for your OpenViking credentials:
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash

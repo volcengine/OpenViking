@@ -253,7 +253,7 @@ function checkInstall(report) {
   const server = mcp.ok ? (mcp.data.mcpServers?.openviking || mcp.data.mcp?.servers?.openviking) : null;
   if (installed?.capabilities && !installed.capabilities.includes("mcp")) {
     report.info("the installer wrote no MCP server: the 'openviking' server registered before it is the only one");
-  } else if (!mcp.exists) report.warn(`${homeShort(mcpPath)} not found`, "the MCP memory tools are not wired up", `re-run the installer with --harness ${CLIENT}`);
+  } else if (!mcp.exists) report.warn(`${homeShort(mcpPath)} not found`, "the OpenViking MCP tools are not wired up", `re-run the installer with --harness ${CLIENT}`);
   else if (!mcp.ok) report.fail(`${homeShort(mcpPath)} cannot be parsed`, mcp.error, "fix the JSON");
   else if (!server) report.fail(`no 'openviking' MCP server in ${homeShort(mcpPath)}`, "", `re-run the installer with --harness ${CLIENT}`);
   else {

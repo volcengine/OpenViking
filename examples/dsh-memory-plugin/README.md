@@ -1,4 +1,4 @@
-# OpenViking Memory for DeepSeek Harness
+# OpenViking Context for DeepSeek Harness
 
 An installable DeepSeek Harness bundle that adds OpenViking auto-recall, session capture, `viking://` URI protection, and the OpenViking MCP tool surface.
 
@@ -10,7 +10,7 @@ Published as [`@openviking/dsh-memory-plugin`](https://www.npmjs.com/package/@op
 
 ## Install
 
-DSH is covered by the unified memory-plugin installer:
+DSH is covered by the unified OpenViking plugin installer:
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
@@ -96,7 +96,7 @@ dsh plugin --profile web add @openviking/dsh-memory-plugin@latest
 dsh --profile web
 ```
 
-If another plugin requires them, update that plugin's constraints instead of removing them blindly. Keep `autoInstallPeers: false` and `nodeLinker: hoisted` in the profile's pnpm settings. Do not patch the import in `node_modules`: a mixed DSH package family can have other incompatible interfaces. Updating this memory plugin alone does not remove conflicting profile-local packages.
+If another plugin requires them, update that plugin's constraints instead of removing them blindly. Keep `autoInstallPeers: false` and `nodeLinker: hoisted` in the profile's pnpm settings. Do not patch the import in `node_modules`: a mixed DSH package family can have other incompatible interfaces. Updating this OpenViking plugin alone does not remove conflicting profile-local packages.
 
 Use `dsh --profile <profile>` to start a named profile. `dsh web` is an alias for the stock `web` profile, not a subcommand to append after `--profile`.
 
@@ -112,7 +112,7 @@ Recall runs on a pre-step whose entering batch contains user-authored input. The
 
 ### How the tool surface is mounted
 
-`mcp.mjs` mounts `@deepseek-ai/dsh-mcp-client` on `servers/mcp-proxy.mjs`, the same stdio proxy every other OpenViking memory integration starts, so the model gets the server's full tool set instead of a hand-maintained subset and the transport behaves identically across harnesses. Pointing the bridge straight at the server's `/mcp` endpoint does not work: with `stateless_http=True` the server still answers `GET /mcp` with an idle 200 SSE stream, and once the MCP SDK client opens that standalone stream it stops resolving POST responses, so `tools/list` never returns. The proxy owns the transport itself and is unaffected.
+`mcp.mjs` mounts `@deepseek-ai/dsh-mcp-client` on `servers/mcp-proxy.mjs`, the same stdio proxy every other OpenViking integration starts, so the model gets the server's full tool set instead of a hand-maintained subset and the transport behaves identically across harnesses. Pointing the bridge straight at the server's `/mcp` endpoint does not work: with `stateless_http=True` the server still answers `GET /mcp` with an idle 200 SSE stream, and once the MCP SDK client opens that standalone stream it stops resolving POST responses, so `tools/list` never returns. The proxy owns the transport itself and is unaffected.
 
 The bundle's resolved connection — url, MCP url, key, account, user and auth mode — travels to the proxy through the child environment, because DSH scrubs credential-shaped names out of the inherited env and a subprocess cannot see the Cordis patch. It goes with `OPENVIKING_CREDENTIAL_SOURCE=env`, so the proxy reads no config file and reaches the server exactly as the runtime does, including with no key when the runtime has none. A changed `ovcli.conf` therefore takes effect for the tools when DSH restarts the bundle, as it does for the runtime.
 
@@ -129,7 +129,7 @@ The bridge and the skill provider are mounted last in `apply()`, after every lif
 
 ## Configuration
 
-Connection and plugin settings resolve as for every other memory plugin (`OPENVIKING_*` environment variables, then `~/.openviking/ovcli.conf`, then `~/.openviking/ov.conf`); keys in `ovcli.conf`'s `plugin.dsh` override `plugin`. See [client configuration](../../docs/en/configuration/02-client.md).
+Connection and plugin settings resolve as for every other OpenViking plugin (`OPENVIKING_*` environment variables, then `~/.openviking/ovcli.conf`, then `~/.openviking/ov.conf`); keys in `ovcli.conf`'s `plugin.dsh` override `plugin`. See [client configuration](../../docs/en/configuration/02-client.md).
 
 The profile's `cordis.patch.yml` can also carry plugin config:
 
@@ -157,7 +157,7 @@ The profile's `cordis.patch.yml` can also carry plugin config:
 - The session is committed when a compaction starts (`compaction/start`, unless `autoCommitOnCompact` is off) and when the session ends (`session/dispose`, 3 s budget).
 - `skipSubagentSessions: true` excludes sessions marked with `header.origin: subagent` from automatic profile, recall, capture, and commit; it defaults to `false`.
 - `syncTurns: false` stops every new write: no captured messages, no compaction or end commit. Profile injection and recall are unaffected; it defaults to `true`.
-- Session state, the per-session lock and the plugin log live under `~/.openviking/` like every other OpenViking memory plugin's (`hook-state/dsh/`, `logs/`).
+- Session state, the per-session lock and the plugin log live under `~/.openviking/` like every other OpenViking plugin's (`hook-state/dsh/`, `logs/`).
 - `tools/pre-execute` denies a DSH filesystem tool (`read`, `glob`, `grep`, `edit`, `write`, `str_replace_editor`) whose path argument is a `viking://` URI, pointing the model at the bridged `mcp__openviking__*` tools instead. A `write` or `edit` under a skill directory (`viking://~/skills/...`, `viking://user/<id>/skills/...`, `viking://agent/skills/...`) points at `mcp__openviking__add_skill` instead, which creates or replaces a whole skill from its `SKILL.md` text. A `grep` whose pattern is `viking://` text still runs.
 - `tools/post-execute` lets a `bash` command (`pwsh` on Windows, where DSH mounts it in place of `bash`) that carries a `viking://` URI run unchanged and attaches a notice for the model: use the bridged tools if it meant OpenViking content, or ignore the notice when the URI is intentional data such as an `ov` argument or an HTTP payload.
 - `tools/execute` fills `session` on a `mcp__openviking__session_history` call that leaves it out, with the calling session's OpenViking id: the MCP proxy is shared by every session and receives no caller identity, and DSH freezes call arguments, so the plugin runs the bridged tool itself with `session` added. A `session` the model passed is kept. A forked session, or a subagent seeded with its parent's turns, never captures the inherited part, so for those the filled `session` lists the session followed by its parent chain (`dsh-<fork>,dsh-<parent>`, newest first).

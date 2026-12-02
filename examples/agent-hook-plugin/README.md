@@ -1,6 +1,6 @@
-# OpenViking Memory for hook hosts
+# OpenViking Context for hook hosts
 
-This directory is the one OpenViking memory plugin for every host that runs hook scripts: Claude Code, Codex, Cursor, TRAE / TRAE CN, Antigravity, ZCode, Kimi Code, CodeBuddy Code and Qoder CLI. Every host runs the same flow from `lib/flow/`: recall on each prompt, profile and skill catalog at session start, capture at turn end, commit at a compaction and at session end, with an offline queue for writes the server did not take. A host contributes only a small module that describes its events, payloads and output. Shared behaviour and settings are documented in the [capability reference](../../docs/en/agent-integrations/16-capability-reference.md).
+This directory is the one OpenViking context plugin for every host that runs hook scripts: Claude Code, Codex, Cursor, TRAE / TRAE CN, Antigravity, ZCode, Kimi Code, CodeBuddy Code and Qoder CLI. Every host runs the same flow from `lib/flow/`: recall on each prompt, profile and skill catalog at session start, capture at turn end, commit at a compaction and at session end, with an offline queue for writes the server did not take. A host contributes only a small module that describes its events, payloads and output. Shared behaviour and settings are documented in the [capability reference](../../docs/en/agent-integrations/16-capability-reference.md).
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash

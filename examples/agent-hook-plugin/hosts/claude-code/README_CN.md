@@ -1,6 +1,6 @@
-# OpenViking Memory Plugin for Claude Code
+# OpenViking Context Plugin for Claude Code
 
-为 Claude Code 提供长期语义记忆，由 [OpenViking](https://github.com/volcengine/OpenViking) 驱动。每次用户输入前自动召回，每轮对话结束后自动捕获；模型不需要主动调用任何 MCP 工具。
+为 Claude Code 提供持久上下文，由 [OpenViking](https://github.com/volcengine/OpenViking) 驱动。每次用户输入前自动召回，每轮对话结束后自动捕获；模型不需要主动调用任何 MCP 工具。
 
 本 README 介绍插件的安装，以及只有 Claude Code 集成才有的功能。召回、捕获、commit、会话开场上下文、离线队列和所有设置与其他宿主共用，文档见：
 

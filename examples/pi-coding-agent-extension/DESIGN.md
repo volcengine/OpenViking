@@ -1,6 +1,6 @@
 # Pi OpenViking Extension — Design
 
-The extension gives a pi session long-term memory and lets OpenViking own committed history when takeover is enabled. TypeScript loads directly through pi's jiti transpiler. Capture, commits, recall and the session opening run through the shared flow (`shared/flow/`), the same one every hook-based harness runs; context takeover keeps REST calls of its own; model-facing tools use the official MCP client SDK over Streamable HTTP.
+The extension gives a pi session persistent OpenViking context and lets OpenViking own committed history when takeover is enabled. TypeScript loads directly through pi's jiti transpiler. Capture, commits, recall and the session opening run through the shared flow (`shared/flow/`), the same one every hook-based harness runs; context takeover keeps REST calls of its own; model-facing tools use the official MCP client SDK over Streamable HTTP.
 
 README.md is the operator's document — installation, every configuration knob, the tool surface. This one is the maintainer's: what each module is responsible for, how the pieces meet at pi's event boundaries, and the reasons behind the choices that the code cannot state for itself.
 

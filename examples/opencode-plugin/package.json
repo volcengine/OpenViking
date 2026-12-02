@@ -2,7 +2,7 @@
   "name": "@openviking/opencode-plugin",
   "version": "0.5.35",
   "author": "@openviking",
-  "description": "Unified OpenCode plugin for OpenViking repository retrieval and long-term memory",
+  "description": "Unified OpenCode plugin for OpenViking context: repository retrieval, recall and session capture",
   "type": "module",
   "main": "index.mjs",
   "oc-plugin": [
@@ -42,6 +42,7 @@
     "opencode",
     "opencode-plugin",
     "openviking",
+    "context",
     "memory",
     "rag",
     "code-search"

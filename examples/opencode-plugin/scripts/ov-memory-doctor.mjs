@@ -113,7 +113,7 @@ function checkInstall(report) {
   const cfg = loadOpencodeConfig()
   if (!cfg.mcpEnabled) report.info("hook-only mode (mcpEnabled false): no MCP server and no bundled skills are registered")
   else if (server?.enabled === false || server?.disabled === true) {
-    report.warn(`the 'openviking' MCP server is switched off in ${homeShort(configPath)}`, "the plugin does not re-enable it, so the memory tools and bundled skills are missing", "remove the enabled: false / disabled: true from that entry")
+    report.warn(`the 'openviking' MCP server is switched off in ${homeShort(configPath)}`, "the plugin does not re-enable it, so the OpenViking MCP tools and bundled skills are missing", "remove the enabled: false / disabled: true from that entry")
   } else report.ok("MCP server 'openviking' is registered by the plugin at startup")
 
   const absent = SKILLS.filter((skill) => !existsPath(join(PLUGIN_ROOT, "skills", skill, "SKILL.md")))

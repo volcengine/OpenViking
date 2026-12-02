@@ -1,8 +1,8 @@
-# OpenViking Memory Plugin for Codex and TraeCode CLI 2.0
+# OpenViking Context Plugin for Codex and TraeCode CLI 2.0
 
 > **Working memory is now opt-in.** Update installed plugins separately from the OV server, then restart the host. Existing explicit settings still take precedence. See the [default-off upgrade guide](../../docs/en/guides/working-memory-default-off.md) for native history, re-enabling WM, and old-conversation handoffs.
 
-Long-term semantic memory for [Codex](https://developers.openai.com/codex), powered by [OpenViking](https://github.com/volcengine/OpenViking).
+Persistent context for [Codex](https://developers.openai.com/codex), powered by [OpenViking](https://github.com/volcengine/OpenViking).
 TraeCode CLI 2.0 supports the same plugin format; use the shared installer's dedicated `--harness trae-cli` entry.
 
 > **Requires an OpenViking server with `viking://~` home-alias support.** Recall targets the
@@ -12,7 +12,7 @@ TraeCode CLI 2.0 supports the same plugin format; use the shared installer's ded
 Codex is a host of the merged plugin in `examples/agent-hook-plugin`, next to [Claude Code](../claude-code): every hook runs `scripts/hook.mjs <Event> codex` on the shared `lib/flow/`. It hooks Codex's lifecycle to:
 
 - **Session-start profile injection** on `startup`, `clear`, and `resume`: load `profile.md` plus abstract-annotated indexes of `preferences/` and `entities/` through the shared CJK-aware profile builder, followed by an `<available-skills>` catalog of your own and account-shared OpenViking skills.
-- **Auto-recall** relevant memories on every `UserPromptSubmit` and inject them via `hookSpecificOutput.additionalContext`
+- **Auto-recall** relevant context (memories, resources and skills) on every `UserPromptSubmit` and inject them via `hookSpecificOutput.additionalContext`
 - **OV-Usage source summaries** after each answer: show sources made available through automatic recall and explicit OpenViking lookups, with optional source URI and query details.
 - **Incremental capture on `Stop`** (turn end): append the new user/assistant turns to a deterministic OpenViking session id `cx-<codex_session_id>`. The plugin does not commit at `Stop`: the session carries an auto-commit policy, and the server commits by its pending-token threshold and idle time.
 - **Commit on `PreCompact`**: trigger OpenViking's memory extractor on the full pre-compact transcript before Codex summarizes it.
@@ -322,7 +322,7 @@ compressor runs on top of that and is killed after `OPENVIKING_RECALL_COMPRESS_T
 `OPENVIKING_RECALL_TIMEOUT_MS` minus 10s, so 110s). The bundled hook allows 130s;
 if search and compression together run past it, Codex drops the hook and the
 prompt goes without recalled context. Nested compressor calls disable automatic
-memory hooks. A failed compressor is not restarted for a legacy-peer pass
+OpenViking hooks. A failed compressor is not restarted for a legacy-peer pass
 within the same turn. Capture recognizes the shared `<openviking-context>` wrapper
 and removes injected context from newly captured messages.
 
@@ -512,7 +512,7 @@ uses the deterministic fallback for that turn; later turns use the server.
 
 ## OV-Usage source summaries
 
-OV-Usage is built into the memory plugin; no separate plugin is needed. A
+OV-Usage is built into the plugin; no separate plugin is needed. A
 `PostToolUse` hook records explicit OpenViking lookups, and the `Stop` hook
 summarizes them together with automatic recall.
 A typical summary is:
@@ -573,7 +573,7 @@ Working MCP tools alone do not establish that hooks are enabled. If a summary is
 missing, check hook trust and `OPENVIKING_USAGE_VIEW` / `usageView`, then restart Codex after
 changing environment variables. With `OPENVIKING_DEBUG=1`, reporting failures
 write a generic notice to the existing Codex debug log. Exception text and hook
-input are never logged; reporting and logging failures leave memory hooks intact.
+input are never logged; reporting and logging failures leave OpenViking hooks intact.
 
 ### Limits and local storage
 

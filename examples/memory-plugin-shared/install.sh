@@ -8,7 +8,7 @@
 #   - Open source. This script and every OpenViking file it installs are
 #     built from https://github.com/volcengine/OpenViking (AGPL-3.0, 38,930
 #     GitHub stars on 2026-09-29) by its GitHub Actions workflows.
-#   - It installs the OpenViking memory plugin into the agents you pick and
+#   - It installs the OpenViking context plugin into the agents you pick and
 #     points it at your OpenViking server, and installs the OpenViking CLI (ov)
 #     from npm unless you uncheck it.
 #   - It lists every change and asks before making any. With --yes, or without
@@ -446,8 +446,8 @@ select_language() {
 
 print_intro() {
   [ "$INTERACTIVE" -eq 1 ] && [ "$UNINSTALL" -eq 0 ] || return 0
-  heading "$(t 'OpenViking memory plugin installer' 'OpenViking 记忆插件安装')"
-  info "$(t 'Installs the OpenViking memory plugin into the AI tools on this computer.' '为这台电脑上的 AI 工具安装 OpenViking 记忆插件。')"
+  heading "$(t 'OpenViking context plugin installer' 'OpenViking 上下文插件安装')"
+  info "$(t 'Installs the OpenViking context plugin into the AI tools on this computer.' '为这台电脑上的 AI 工具安装 OpenViking 上下文插件。')"
   info "$(t 'Every change is listed for you to confirm before anything is written.' '写入任何内容前，会先列出全部改动请你确认。')"
 }
 
@@ -3365,7 +3365,7 @@ fs.writeFileSync(path.join(root, manifestDir, "marketplace.json"), JSON.stringif
   owner: { name: "OpenViking" },
   plugins: [{
     name: "openviking-memory",
-    description: `Long-term semantic memory for ${label}, powered by OpenViking.`,
+    description: `Persistent context for ${label}, powered by OpenViking.`,
     version,
     source: "./openviking-memory",
     category: "productivity",
