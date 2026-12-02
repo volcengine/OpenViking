@@ -203,8 +203,9 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
     const efforts = runs ? settings.efforts(runtime) : [];
     // Unset, a worker on the router's runtime takes the router's model and
     // effort (WorkerSettings.modelFor); elsewhere the CLI's own default.
-    const workerModels = runs ? modelsOf(runtime, snapshot) : [];
-    if (own.model && !workerModels.some(({ id }) => id === own.model)) workerModels.unshift({ id: own.model });
+    const listedWorkerModels = runs ? modelsOf(runtime, snapshot) : [];
+    const workerModels = own.model && !listedWorkerModels.some(({ id }) => id === own.model)
+      ? [{ id: own.model }, ...listedWorkerModels] : listedWorkerModels;
     const unset = (inherited) => (runtime === draft.router && inherited ? inherited : 'CLI 默认');
     runtimes.push([1, [label('worker')]], [3, [select(workerIds.map((id) => [draft.worker === FOLLOW && id === draft.router ? FOLLOW : id, id]), draft.worker,
       { name: 'worker_runtime', behaviors: [{ type: 'callback', value: value('runtime', { side: 'worker' }) }] })]]);

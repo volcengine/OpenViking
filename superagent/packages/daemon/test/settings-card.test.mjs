@@ -114,6 +114,20 @@ describe('runtime settings card', () => {
     assert.equal(workerModelOptions(card).initial, 'default');
   });
 
+  it('offers a saved worker model without changing the shared runtime catalogue', () => {
+    const models = Object.freeze(Array.from({ length: 14 }, (_, i) => ({ id: `model-${i}`, efforts: [] })));
+    const snapshot = snapshotFor({ runtime: 'traex', model: 'traex', resolvedModel: '', models, catalogs: { traex: models } });
+    const settings = settingsOn(snapshot);
+    settings.setModel('traex', 'saved-model');
+    const card = settingsCard({ snapshot, settings });
+
+    assert.equal(workerModelOptions(card).initial, 'saved-model');
+    assert.deepEqual(workerModelOptions(card).options.map(({ value }) => value),
+      ['default', 'saved-model', ...models.map(({ id }) => id)]);
+    assert.deepEqual(routerModelOptions(card).options.map(({ value }) => value),
+      ['default', ...models.map(({ id }) => id)]);
+  });
+
   it('offers only the runtimes this machine can start', () => {
     const card = settingsCard({ snapshot: snapshotFor(), settings: settingsOn({ runtime: 'pi', model: 'pi', effort: 'max' }),
       availability: ONE_MACHINE });
