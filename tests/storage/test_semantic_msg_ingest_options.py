@@ -182,3 +182,24 @@ def test_semantic_msg_round_trips_per_file_ingest_options():
             acl_update=update,
         )
     }
+
+
+def test_semantic_msg_round_trips_retry_progress():
+    progress = {
+        "viking://resources/demo/a.txt": {
+            "version": 1,
+            "content_hash": "abc123",
+            "summary": "Summary",
+            "summary_status": "succeeded",
+            "vector_status": "succeeded",
+        }
+    }
+    msg = SemanticMsg(
+        uri="viking://resources/demo",
+        context_type="resource",
+        retry_progress=progress,
+    )
+
+    restored = SemanticMsg.from_json(msg.to_json())
+
+    assert restored.retry_progress == progress

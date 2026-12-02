@@ -743,6 +743,77 @@ async def test_missing_target_file_fails_instead_of_using_empty_summary(tmp_path
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("failure_phase", "content_changed"),
+    [("summary", False), ("summary", True), ("vector", False)],
+)
+async def test_directory_retry_resumes_completed_file_phases(
+    monkeypatch, failure_phase, content_changed
+):
+    root_uri = "viking://resources/retry"
+    a, b = (f"{root_uri}/{name}" for name in ("a.txt", "b.txt"))
+    fs = _FakeVikingFS(
+        tree={root_uri: [{"name": "a.txt", "isDir": False}, {"name": "b.txt", "isDir": False}]},
+        file_contents={a: "a", b: "b"},
+    )
+    monkeypatch.setattr("openviking.storage.queuefs.semantic_executor.get_viking_fs", lambda: fs)
+    processor = _FakeProcessor(fs)
+    generate = processor._generate_single_file_summary
+    vectorize = processor._vectorize_single_file
+    fail_once = True
+
+    async def summary(file_path, **kwargs):
+        nonlocal fail_once
+        result = await generate(file_path, **kwargs)
+        if file_path == b and failure_phase == "summary" and fail_once:
+            fail_once = False
+            raise LockAcquisitionError("file summary could not acquire the lock")
+        return result
+
+    async def vector(**kwargs):
+        nonlocal fail_once
+        result = await vectorize(**kwargs)
+        if kwargs["file_path"] == b and failure_phase == "vector" and fail_once:
+            fail_once = False
+            raise LockAcquisitionError("vector work could not acquire the lock")
+        return result
+
+    monkeypatch.setattr(processor, "_generate_single_file_summary", summary)
+    monkeypatch.setattr(processor, "_vectorize_single_file", vector)
+
+    def executor(progress):
+        return SemanticTreeExecutor(
+            processor=processor,
+            context_type="resource",
+            max_concurrent_llm=1,
+            ctx=RequestContext(user=UserIdentifier("acc1", "user1"), role=Role.USER),
+            incremental_update=True,
+            target_uri=root_uri,
+            recursive=False,
+            changes={"modified": [a, b]},
+            retry_progress=progress,
+        )
+
+    first = executor({})
+    with pytest.raises(LockAcquisitionError):
+        await first.run(root_uri)
+    if content_changed:
+        fs._file_contents[a] = "a updated between deliveries"
+    await executor(first.retry_progress).run(root_uri)
+
+    if failure_phase == "vector":
+        assert processor.summarized_files == [a, b]
+        assert processor.vectorized_files == [a, b, b]
+    elif content_changed:
+        assert processor.summarized_files == [a, b, a, b]
+        assert processor.vectorized_files == [a, a, b]
+    else:
+        assert processor.summarized_files == [a, b, b]
+        assert processor.vectorized_files == [a, b]
+    assert processor.generated_overviews == [root_uri]
+
+
+@pytest.mark.asyncio
 async def test_content_write_tags_apply_only_to_changed_file(monkeypatch):
     root_uri = "viking://resources/root"
     changed_uri = f"{root_uri}/a.txt"

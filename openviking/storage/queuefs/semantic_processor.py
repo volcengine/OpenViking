@@ -499,6 +499,7 @@ class SemanticProcessor(DequeueHandlerBase):
     ) -> ProcessResult:
         collector = None
         work: Optional[SemanticMessageWork] = None
+        retry_executor: SemanticTreeExecutor | None = None
         execute_started_at: float | None = None
         queue_wait_ms = 0.0
         execute_status = "ok"
@@ -741,6 +742,16 @@ class SemanticProcessor(DequeueHandlerBase):
                                 and msg.changes is not None
                                 and msg.aggregate_directory
                             )
+                            # Only a same-target incremental run can resume without
+                            # replaying the staging-tree move or a different work plan.
+                            keep_file_progress = (
+                                is_incremental
+                                and changes is not None
+                                and msg.context_type != "skill"
+                                and not directory_refresh
+                                and not msg.copy_source_uri
+                                and (not msg.target_uri or msg.target_uri == msg.uri)
+                            )
                             executor = SemanticTreeExecutor(
                                 processor=self,
                                 context_type=msg.context_type,
@@ -768,7 +779,10 @@ class SemanticProcessor(DequeueHandlerBase):
                                 file_vector_actions=msg.file_vector_actions,
                                 file_ingest_options=msg.file_ingest_options,
                                 telemetry_id=msg.telemetry_id,
+                                retry_progress=msg.retry_progress if keep_file_progress else None,
                             )
+                            if keep_file_progress:
+                                retry_executor = executor
                             await executor.run(run_uri)
                             dag_stats = executor.get_stats()
                             self._cache_tree_stats(
@@ -841,6 +855,8 @@ class SemanticProcessor(DequeueHandlerBase):
                     type(e).__name__,
                 )
                 if msg is not None and work is not None:
+                    if retry_executor is not None:
+                        msg.retry_progress = retry_executor.retry_progress
                     result = await self._requeue_semantic_msg_after_error(
                         msg,
                         e,

@@ -71,6 +71,7 @@ class SemanticMsg:
     changes: Optional[Dict[str, List[str]]] = (
         None  # {"added": [...], "modified": [...], "deleted": [...]}
     )
+    retry_progress: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     source: Optional[Dict[str, str]] = None
     generation_trigger: str = "semantic_refresh"
     aggregate_directory: bool = True
@@ -125,6 +126,8 @@ class SemanticMsg:
         failure_requeue_count: int = 0,
         lock_handoff_retry: int = 0,
         dashboard_source_type: str = "",
+        *,
+        retry_progress: Optional[Dict[str, Dict[str, Any]]] = None,
     ):
         self.id = str(uuid4())
         self.timestamp = int(datetime.now().timestamp())
@@ -153,6 +156,11 @@ class SemanticMsg:
         self.coalesce_key = coalesce_key
         self.coalesce_version = coalesce_version
         self.changes = changes
+        self.retry_progress = {
+            str(path): dict(state)
+            for path, state in (retry_progress or {}).items()
+            if isinstance(state, dict)
+        }
         self.source = dict(source) if source else None
         self.generation_trigger = generation_trigger
         self.dashboard_source_type = str(dashboard_source_type or "")
@@ -192,6 +200,8 @@ class SemanticMsg:
             data["plan"] = self.plan.to_dict()
         if not self.dashboard_source_type:
             data.pop("dashboard_source_type")
+        if not self.retry_progress:
+            data.pop("retry_progress")
         return data
 
     def to_json(self) -> str:
@@ -245,6 +255,9 @@ class SemanticMsg:
             coalesce_key=data.get("coalesce_key", ""),
             coalesce_version=data.get("coalesce_version", 0),
             changes=data.get("changes"),
+            retry_progress=(
+                data.get("retry_progress") if isinstance(data.get("retry_progress"), dict) else None
+            ),
             source=data.get("source"),
             generation_trigger=data.get("generation_trigger", "semantic_refresh"),
             dashboard_source_type=data.get("dashboard_source_type", ""),

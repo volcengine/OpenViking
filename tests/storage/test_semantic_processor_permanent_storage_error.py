@@ -41,9 +41,9 @@ def semantic_env(monkeypatch):
     dag = SimpleNamespace(
         run=AsyncMock(), get_stats=Mock(return_value=SemanticTreeStats()), stale=False
     )
+    executor_factory = Mock(return_value=dag)
     monkeypatch.setattr(
-        "openviking.storage.queuefs.semantic_processor.SemanticTreeExecutor",
-        Mock(return_value=dag),
+        "openviking.storage.queuefs.semantic_processor.SemanticTreeExecutor", executor_factory
     )
     retry_queue = SimpleNamespace(enqueue=AsyncMock())
     manager = SimpleNamespace(SEMANTIC="Semantic", get_queue=lambda name: retry_queue)
@@ -66,6 +66,7 @@ def semantic_env(monkeypatch):
         pathlock=pathlock,
         lease=lease,
         dag=dag,
+        executor_factory=executor_factory,
         retry_queue=retry_queue,
         message=message,
     )
@@ -222,7 +223,17 @@ async def test_lock_error_requeues_without_consuming_failure_budget(semantic_env
     env = semantic_env
     sleep = AsyncMock()
     monkeypatch.setattr("openviking.storage.queuefs.semantic_processor.asyncio.sleep", sleep)
-    msg = env.message()
+    file_uri = "viking://resources/notes.txt"
+    msg = env.message(changes={"modified": [file_uri]})
+    env.dag.retry_progress = {
+        file_uri: {
+            "version": 1,
+            "content_hash": "content-fingerprint",
+            "summary": "Already generated",
+            "summary_status": "succeeded",
+            "vector_status": "succeeded",
+        }
+    }
     breaker = CircuitBreaker(failure_threshold=1)
     env.processor._circuit_breakers[msg.account_id] = breaker
     env.dag.run.side_effect = LockAcquisitionError("tree is locked")
@@ -230,12 +241,20 @@ async def test_lock_error_requeues_without_consuming_failure_budget(semantic_env
     result = await asyncio.wait_for(env.processor.on_dequeue(msg.to_dict()), timeout=1)
 
     assert result.outcome is ProcessOutcome.REQUEUED
-    env.retry_queue.enqueue.assert_awaited_once_with(msg)
-    requeued = env.retry_queue.enqueue.call_args.args[0]
+    env.retry_queue.enqueue.assert_awaited_once()
+    args = env.retry_queue.enqueue.await_args
+    assert args.kwargs == {"deduplicate_memory": False}
+    requeued = SemanticMsg.from_json(args.args[0].to_json())
+    assert requeued.retry_progress == env.dag.retry_progress
     assert requeued.id == msg.id
     assert requeued.failure_requeue_count == 0
     breaker.check()
     sleep.assert_not_awaited()
+
+    env.dag.run.side_effect = None
+    result = await asyncio.wait_for(env.processor.on_dequeue(requeued.to_dict()), timeout=1)
+    assert result.outcome is ProcessOutcome.SUCCESS
+    assert env.executor_factory.call_args.kwargs["retry_progress"] == requeued.retry_progress
 
 
 @pytest.mark.asyncio

@@ -3,6 +3,7 @@
 """Semantic DAG executor with event-driven lazy dispatch."""
 
 import asyncio
+import hashlib
 import threading
 from collections import Counter
 from dataclasses import dataclass, field
@@ -187,6 +188,7 @@ def get_semantic_tree_scheduler(max_workers: int) -> SemanticTreeScheduler:
 class SemanticTreeExecutor:
     """Execute semantic generation with DAG-style, event-driven lazy dispatch."""
 
+    _retry_progress_version = 1
     _active_lock: ClassVar[threading.Lock] = threading.Lock()
     _active_executors: ClassVar[Set["SemanticTreeExecutor"]] = set()
 
@@ -220,6 +222,7 @@ class SemanticTreeExecutor:
         source_contents: Optional[Mapping[tuple[str, int], str | bytes]] = None,
         source_raw_contents: Optional[Mapping[tuple[str, int], str | bytes]] = None,
         materialize_content: bool = False,
+        retry_progress: Optional[Dict[str, Dict[str, Any]]] = None,
     ):
         self._processor = processor
         self._context_type = context_type
@@ -242,6 +245,8 @@ class SemanticTreeExecutor:
         )
         self._changes_provided = changes is not None
         self._changes = changes or {}
+        self._keep_file_progress = retry_progress is not None
+        self._retry_progress = {path: dict(state) for path, state in (retry_progress or {}).items()}
         self._semantic_plan = semantic_plan
         self._source_contents = dict(source_contents or {})
         self._source_raw_contents = (
@@ -1213,6 +1218,19 @@ class SemanticTreeExecutor:
         except Exception:
             return None, None
 
+    @property
+    def retry_progress(self) -> Dict[str, Dict[str, Any]]:
+        """Snapshot the completed phases after this attempt has drained."""
+        return {path: dict(state) for path, state in self._retry_progress.items()}
+
+    async def _read_summary_bytes(self, file_path: str) -> Optional[bytes]:
+        content = self._source_contents.get((file_path.rstrip("/"), 2))
+        if content is not None and not isinstance(content, bytes):
+            raise ValueError(f"file vector source must be bytes: {file_path}")
+        if content is None and hasattr(self._viking_fs, "read_file_bytes"):
+            content = await self._viking_fs.read_file_bytes(file_path, ctx=self._ctx)
+        return content
+
     async def _file_summary_task(self, parent_uri: str, file_path: str) -> None:
         """Generate file summary and notify parent completion."""
 
@@ -1220,10 +1238,32 @@ class SemanticTreeExecutor:
         need_vectorize = True
         semantic_succeeded = True
         file_content = None
+        checkpoint = None
         try:
             summary_dict = None
             if self._incremental_update:
                 content_changed = await self._check_file_content_changed(file_path)
+                previous = self._retry_progress.get(file_path)
+                if previous is not None:
+                    file_content = await self._read_summary_bytes(file_path)
+                    # The directory may not have been written before the failure.
+                    content_changed = True
+                    if (
+                        file_content is not None
+                        and previous.get("version") == self._retry_progress_version
+                        and previous.get("summary_status") == "succeeded"
+                        and isinstance(previous.get("summary"), str)
+                        and previous.get("content_hash") == hashlib.sha256(file_content).hexdigest()
+                    ):
+                        summary_dict = {"name": file_name, "summary": previous["summary"]}
+                        checkpoint = previous
+                        need_vectorize = previous.get("vector_status") not in {
+                            "succeeded",
+                            "skipped",
+                        }
+                        self._record_summary_source(parent_uri, file_path, "checkpoint")
+                    else:
+                        self._retry_progress.pop(file_path, None)
                 self._file_change_status[file_path] = content_changed
                 if not content_changed:
                     summary_dict = await self._read_existing_summary(
@@ -1237,11 +1277,8 @@ class SemanticTreeExecutor:
             else:
                 self._file_change_status[file_path] = True
             if summary_dict is None:
-                file_content = self._source_contents.get((file_path.rstrip("/"), 2))
-                if file_content is not None and not isinstance(file_content, bytes):
-                    raise ValueError(f"file vector source must be bytes: {file_path}")
-                if file_content is None and hasattr(self._viking_fs, "read_file_bytes"):
-                    file_content = await self._viking_fs.read_file_bytes(file_path, ctx=self._ctx)
+                if file_content is None:
+                    file_content = await self._read_summary_bytes(file_path)
                 summary_kwargs: Dict[str, Any] = {
                     "llm_sem": self._llm_sem,
                     "ctx": self._ctx,
@@ -1252,6 +1289,14 @@ class SemanticTreeExecutor:
                 summary_dict = await self._processor._generate_single_file_summary(
                     file_path, **summary_kwargs
                 )
+                if self._keep_file_progress and file_content is not None:
+                    checkpoint = self._retry_progress[file_path] = {
+                        "version": self._retry_progress_version,
+                        "content_hash": hashlib.sha256(file_content).hexdigest(),
+                        "summary": str(summary_dict.get("summary") or ""),
+                        "summary_status": "succeeded",
+                        "vector_status": "skipped" if self._skip_vectorization else "pending",
+                    }
         except (AbstractOverviewFormatError, FileNotFoundError, ValueError):
             self._record_summary_failure(parent_uri, file_path)
             # A generated sidecar that opted into OKF must never be treated as
@@ -1260,6 +1305,9 @@ class SemanticTreeExecutor:
             raise
         except Exception as e:
             self._record_summary_failure(parent_uri, file_path)
+            if self._keep_file_progress and isinstance(e, LockAcquisitionError):
+                # Let the existing queue retry path preserve completed siblings.
+                raise
             logger.info(
                 "Failed to generate summary for %s: %s",
                 safe_path_for_log(str(file_path)),
@@ -1323,6 +1371,8 @@ class SemanticTreeExecutor:
                     file_md5=file_md5,
                     **vectorize_kwargs,
                 )
+                if enqueued and checkpoint is not None:
+                    checkpoint["vector_status"] = "succeeded"
                 if enqueued and slot is not None:
                     self._scheduled_vector_record_ids.add(slot.record_id)
                     self._stats.indexed_records += 1
