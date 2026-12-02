@@ -73,10 +73,10 @@ it('routes Lark edits to the same worker and extends the watch after each new ve
 
   await edits.check();
   assert.deepEqual(tasks.check(task.id), []);
-  // The original window ended at 120 seconds. The first edit moved it to 150.
+  // The original window ended at 300 seconds. The first edit moved it to 330.
   // Start this lookup before the deadline and finish after it.
-  now = since + 149_000;
-  version = { ...version, updatedAt: since + 130_000, text: message.content };
+  now = since + 329_000;
+  version = { ...version, updatedAt: since + 310_000, text: message.content };
   lookupDelayMs = 2_000;
   await edits.check();
   lookupDelayMs = 0;
@@ -91,13 +91,13 @@ it('routes Lark edits to the same worker and extends the watch after each new ve
   assert.equal(tasks.roundOf(tasks.get(task.id)).origin_message, message.messageId);
 
   const latestAcceptedAt = now;
-  now = latestAcceptedAt + 119_000;
+  now = latestAcceptedAt + 299_000;
   version = { ...version, updatedAt: now };
   await edits.check();
   assert.deepEqual(tasks.check(task.id), []);
 
   // A newer timestamp with unchanged text did not extend the window.
-  now = latestAcceptedAt + 120_001;
+  now = latestAcceptedAt + 300_001;
   version = { ...version, updatedAt: now, text: 'Outside the observation window.' };
   await edits.check();
   assert.equal(reads, 6);

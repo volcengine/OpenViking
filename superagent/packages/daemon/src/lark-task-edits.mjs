@@ -4,8 +4,8 @@
 import { normalizeEvent } from './event.mjs';
 import { senderLabel } from './runtime-input.mjs';
 
-const EDIT_WINDOW_MS = 2 * 60_000;
-const POLL_MS = 10_000;
+const EDIT_WINDOW_MS = 5 * 60_000;
+const POLL_MS = 30_000;
 const BATCH_SIZE = 50;
 
 // Lark exposes updated text and timestamps through message lookup. Only
