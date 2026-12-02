@@ -146,7 +146,7 @@ description: 让模型通过 OpenViking 网关代为执行的工具检索、读�
 
 ## 导入文件和技能 {#import-files-and-skills}
 
-OpenViking 服务提供导入工具（`add_resource`、`add_skill`）、上下文配置也勾选了它们时，模型就能导入资料。按 URL 导入不需要额外条件；导入本地文件则需要客户端有 shell 工具，或者用户消息带附件。网关默认允许上传最多 32 MiB。可以通过 [`max_body_bytes`](13-configuration.md#gateway-fields) 调整上限。
+OpenViking 服务提供导入工具（`add_resource`、`add_skill`）、上下文配置也勾选了它们时，模型就能导入资料。按 URL 导入不需要额外条件；导入本地文件则需要客户端有 shell 工具，或者用户消息带附件。上传大小受网关的请求大小上限 `max_body_bytes` 限制（默认 32 GiB，见[副作用](05-long-conversations.md#side-effects)）。
 
 ### 通过客户端的 shell 工具 {#import-with-a-shell-tool}
 

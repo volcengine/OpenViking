@@ -283,7 +283,7 @@ def create_app():
             pass
         return response
 
-    app = web.Application(client_max_size=32 * 1024**2)
+    app = web.Application(client_max_size=32 * 1024**3)
     app.router.add_route("*", "/{path:.*}", handle)
     return app
 

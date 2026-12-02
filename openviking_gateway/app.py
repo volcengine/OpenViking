@@ -375,7 +375,7 @@ def create_app(config: GatewayConfig, *, openviking_url: str, vlm_source=None, e
         raw = bytearray()
         async for chunk in request.stream():
             raw.extend(chunk)
-            if len(raw) > config.non_model_body_limit:
+            if len(raw) > config.max_body_bytes:
                 raise HTTPException(413, "Upload exceeds configured body limit")
         try:
             async with app.state.http.post(

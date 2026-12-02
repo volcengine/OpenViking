@@ -123,6 +123,8 @@ description: OpenViking 网关如何压缩长对话、要设置哪个上下文�
 
 **客户端仍发送完整历史。** 网关压缩后，客户端还是发送完整历史，网关在每个请求里替换截断点之前的部分。客户端看到的用量很小，所以按用量决定何时压缩的客户端很少再自己压缩。
 
+**特别长的会话可能超出请求大小上限。** 客户端的历史越来越长，特别长的会话最终可能超出请求大小上限：请求体超过 32 GiB 会被拒绝，返回 HTTP 413（见[客户端收到网关返回的错误](12-troubleshooting.md#clients-get-an-error-from-the-gateway)）。运维人员可以用 `max_body_bytes` 调整这个上限（见[网关字段](13-configuration.md#gateway-fields)）；网关前面的反向代理允许的请求体也不能比它小（见[反向代理和 HTTPS](../guides/22-gateway-operations.md#reverse-proxy-and-https)）。
+
 **客户端自己压缩后仍写入同一个会话。** 客户端压缩或编辑历史后，网关从这一轮的用户消息开始，继续写入同一个 OpenViking 会话；客户端的摘要和被压缩掉的内容不会重新写入。检索工具可用时，新历史开头的网关说明会告诉模型较早的内容保存在哪个会话里。
 
 ## 实验性：Agent 自管上下文窗口 {#experimental-agent-managed-context-windows}

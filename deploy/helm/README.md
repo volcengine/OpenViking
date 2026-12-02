@@ -147,8 +147,8 @@ gateway data in `<persistence.mountPath>/gateway` on the persistent volume. Ther
 sidecar and no extra Service port: clients use `/gateway` on the server port, and the existing Ingress
 forwards every path to OpenViking.
 
-Model requests stream, so turn off Ingress response buffering and allow timeouts of
-600 seconds. Set the Ingress body limit for the largest expected client history or upload. The chart does not set these
+Model requests stream, so the Ingress must turn off response buffering and allow request
+bodies of at least 32 GiB and timeouts of 600 seconds. The chart does not set these
 annotations for you. With NGINX:
 
 ```yaml
@@ -166,7 +166,7 @@ ingress:
   annotations:
     nginx.ingress.kubernetes.io/proxy-buffering: "off"
     nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
-    nginx.ingress.kubernetes.io/proxy-body-size: 32m  # example limit for this Ingress
+    nginx.ingress.kubernetes.io/proxy-body-size: 32g
     nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
   hosts:

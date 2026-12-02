@@ -390,18 +390,14 @@ class ProxyRequest:
         if self.request.headers.get("upgrade", "").lower() == "websocket":
             self.record.fail(426, "websocket_unsupported")
             return Response(status_code=426, headers={"Upgrade": "HTTP/1.1"})
-        limit = self.config.non_model_body_limit
-        if self.request.method == "POST" and self.protocol:
-            limit = self.config.max_body_bytes
+        raw = bytearray()
         with self.record.stage("read"):
-            raw = bytearray()
             async for chunk in self.request.stream():
-                if limit is not None and len(raw) + len(chunk) > limit:
-                    raise GatewayError("body_too_large", "Request exceeds configured body limit")
                 raw.extend(chunk)
+                if len(raw) > self.config.max_body_bytes:
+                    raise GatewayError("body_too_large", "Request exceeds configured body limit")
             self.raw = bytes(raw)
-            del raw
-            self.body = await asyncio.to_thread(parse_body, self.raw) if self.raw else None
+            self.body = await asyncio.to_thread(parse_body, self.raw) if raw else None
         if isinstance(self.body, dict):
             self.metrics["stream"] = bool(self.body.get("stream"))
         original = self.body
@@ -839,7 +835,7 @@ class ProxyRequest:
             prepared,
             self.credential,
             self.config.public_url,
-            self.config.non_model_body_limit,
+            self.config.max_body_bytes,
             self.config.mcp_file_links,
         )
         loop = HiddenToolLoop(

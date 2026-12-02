@@ -96,7 +96,7 @@ The gateway checks each client request before forwarding it: the gateway key, th
 | 403 `coding_plan_disabled` | The upstream is marked as a [Coding Plan key](07-upstreams.md#coding-plan-keys). Use a model API key, or deliberately check **Allow this plan through the gateway**. |
 | 403 `policy_unavailable` | The key's context profile no longer exists. Issue a new key with an existing context profile. |
 | 404 `response_unknown`, 403 `response_upstream_disallowed` | The Responses response being looked up was not created with this key, or the upstream that created it is now turned off or no longer bound to the key. |
-| 413 `body_too_large` | Check [`max_body_bytes`](13-configuration.md#gateway-fields). A reverse proxy may also return its own 413. |
+| 413 `body_too_large` | The request body is larger than `max_body_bytes` (see [the request size limit](05-long-conversations.md#side-effects)), or than your proxy's own limit. |
 | 426 | A WebSocket connection to the Responses API. Expected: Codex falls back to HTTP. |
 | 503 `gateway_overloaded` | The gateway process already serves `max_inflight_requests` model requests. Nothing was sent to the provider; retry after `Retry-After`, or add replicas. See [Scaling](../guides/22-gateway-operations.md#scaling). |
 | 503 `store_unavailable` | The gateway's state store failed while it authenticated or routed the request. Nothing was sent to the provider; retry after `Retry-After`. See [Redis unavailable](#redis-unavailable). |
@@ -216,7 +216,7 @@ For every reason except `still_over_threshold`, the request was sent with the fu
 | --- | --- |
 | "Set gateway.public_url for client uploads and downloads" | Set `public_url` to an address the client can reach, or set `mcp_file_links` to `direct`. |
 | The upload or download link is unreachable or returns 404 | Make sure `public_url` is not an old `:1935` address, does not already end in `/gateway`, and that your proxy forwards `/gateway/uploads` and `/gateway/downloads` like the other paths. With `mcp_file_links` set to `direct`, check the server's `OPENVIKING_PUBLIC_BASE_URL` instead. |
-| 413 "Upload exceeds configured body limit" | The upload exceeds the gateway limit (32 MiB by default) or the proxy's limit. |
+| 413 "Upload exceeds configured body limit" | The file is larger than `max_body_bytes` or the proxy's limit. |
 | 502 "OpenViking upload is unavailable" or "OpenViking download is unavailable" | The gateway cannot reach OpenViking Server. |
 | The model has no import tool | The OpenViking service does not provide it, the profile has it unchecked, or this request cannot use gateway tools. Check the tool list and the request details. |
 

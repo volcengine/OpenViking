@@ -115,7 +115,7 @@ config:
 
 - The gateway encrypts its data with the chart's `config.encryption` settings, the same as the server.
 - With a `management-key` entry in the `existingSecret` Secret, changing upstreams and context profiles requires that management key.
-- For streaming model requests, turn off Ingress response buffering, allow 600-second timeouts and size the request body limit for the longest client history you expect (see [Reverse proxy and HTTPS](#reverse-proxy-and-https)).
+- Model requests stream: the Ingress must turn off response buffering and allow request bodies of at least 32 GiB and timeouts of 600 seconds (see [Reverse proxy and HTTPS](#reverse-proxy-and-https)).
 
 The NGINX annotations, the commands to create the Secrets and the notes on upgrading from the sidecar chart are in the [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-gateway).
 
@@ -241,7 +241,7 @@ Whatever proxy you use, it needs these settings:
 | Setting | Value | Why |
 | --- | --- | --- |
 | Response buffering | Off | Streamed output arrives in real time |
-| Request body size | Allow the largest expected history or upload | Model clients send their full history. Uploads default to 32 MiB at the gateway. See [long conversations](../gateway/05-long-conversations.md#side-effects). |
+| Request body size | At least 32 GiB | The gateway's own default limit for requests and uploads; long conversations send their full history ([Side effects](../gateway/05-long-conversations.md#side-effects)) |
 | Read timeout | At least 600 seconds | The gateway waits up to 600 seconds for a provider by default |
 | Logging of `/gateway/uploads` and `/gateway/downloads` | Leave out the query strings | They carry one-time tokens |
 
