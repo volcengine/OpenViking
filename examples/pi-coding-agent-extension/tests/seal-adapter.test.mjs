@@ -93,6 +93,21 @@ test("the note survives a /skill: expansion of the sealed input", async () => {
   assert.equal(start.message.customType, SEAL_NOTE_TYPE)
 })
 
+test("a custom run without a prompt consumes no secret note", async () => {
+  const h = handlers(fakeServer())
+  const sealed = await h.onInput({ text: `use ${TYPED}` }, {})
+  const custom = await h.onBeforeAgentStart({
+    messageType: "custom", systemPrompt: "BASE",
+    message: { customType: "notification", content: "done", display: false },
+  })
+  assert.equal(custom.message, undefined)
+  assert.equal(custom.systemPrompt, `BASE\n\n${SEAL_SESSION_TEXT}`)
+  const next = await h.onBeforeAgentStart({
+    messageType: "user", systemPrompt: "BASE", prompt: sealed.text,
+  })
+  assert.equal(next.message, undefined)
+})
+
 test("a saved secret is replaced without a note; nothing to replace continues", async () => {
   const h = handlers(fakeServer())
   const sealed = await h.onInput({ text: `token ${SAVED}`, source: "interactive" }, {})

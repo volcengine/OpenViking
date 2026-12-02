@@ -8,6 +8,21 @@ OpenViking context for [pi](https://github.com/earendil-works/pi) sessions: auto
 
 User guide: [pi](../../docs/en/agent-integrations/11-pi.md). Shared behaviour (capture and commits, recall, session-start context, offline retries, subagents, compaction) and every shared setting: [capability reference](../../docs/en/agent-integrations/16-capability-reference.md) and [client configuration](../../docs/en/configuration/02-client.md). Module-by-module design, including the context-takeover layer: [DESIGN.md](./DESIGN.md).
 
+## Development checks
+
+From the repository root, generate the shared modules and install the locked
+development dependencies:
+
+```bash
+node examples/memory-plugin-shared/sync.mjs
+npm ci --prefix examples/pi-coding-agent-extension --ignore-scripts
+npm run typecheck --prefix examples/pi-coding-agent-extension
+node --test examples/pi-coding-agent-extension/tests/*.test.mjs
+```
+
+The strict type check targets pi SDK 1.7.0. The SDK and TypeScript are development
+dependencies; the extension installer continues to use `--omit=dev`.
+
 ## Quick Start
 
 ### Prerequisites

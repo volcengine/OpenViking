@@ -8,7 +8,15 @@
   "engines": {
     "node": ">=22.19.0"
   },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
   "dependencies": {
     "@modelcontextprotocol/client": "2.0.0"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@types/node": "^22.0.0",
+    "typescript": "5.9.3"
   }
 }

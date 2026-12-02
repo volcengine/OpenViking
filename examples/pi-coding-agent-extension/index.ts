@@ -311,7 +311,10 @@ export default async function (pi: ExtensionAPI) {
 
     // Recalled in the context hook: pi renders the user message before it, so
     // recall latency does not delay the message appearing.
-    pendingPrompt = event.prompt;
+    pendingPrompt = event.messageType === "custom" ? null : event.prompt;
+    // An idle custom message has no user query and must not reuse fresh
+    // recall from the previous run on that run's last user message.
+    recall.invalidate();
 
     // pi rebuilds the system prompt each turn, so the opening (profile, and
     // after a compaction or resume the session-history note) is added every turn.
@@ -417,7 +420,7 @@ export default async function (pi: ExtensionAPI) {
     const deadline = Date.now() + HANDLER_BUDGET_MS;
     const result = await capture(branchOf(ctx), ctx);
     logger.log("turn_end", { added: result.added, tokens: result.tokens });
-    if (result.permanentFailures > 0) takeover.recordCaptureGap();
+    if ((result.permanentFailures ?? 0) > 0) takeover.recordCaptureGap();
     // The branch is what the boundary is frozen against and re-confirmed on, so
     // takeover needs it, not just the token delta.
     await takeover.onTurnSynced(result.tokens, () => ctx.sessionManager.getBranch(), { deadline });
