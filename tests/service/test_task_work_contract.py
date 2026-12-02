@@ -142,6 +142,33 @@ async def task_stores(request, tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("task_stores", ["postgres", "sqlite"], indirect=True)
+async def test_wait_notification_confirms_persisted_work_completion(task_stores, monkeypatch):
+    first, second = task_stores
+    tracker, observer = TaskTracker(first), TaskTracker(second)
+    task = await tracker.create("content_write", **OWNER)
+    await tracker.start(task.task_id, **OWNER)
+    await tracker.register_work(task.task_id, "content", "ContentWrite", **OWNER)
+    await tracker.complete(task.task_id, {"content": "saved"}, **OWNER)
+    entered = asyncio.Event()
+    original = tracker._wait_for_change
+
+    async def wait_for_change(changed, delay):
+        entered.set()
+        await original(changed, 1)
+
+    monkeypatch.setattr(tracker, "_wait_for_change", wait_for_change)
+    waiting = asyncio.create_task(tracker.wait(task.task_id, **OWNER))
+    await asyncio.wait_for(entered.wait(), 2)
+    await tracker.mark_work_done(task.task_id, "content", **OWNER)
+    result = await asyncio.wait_for(waiting, 0.5)
+    assert result.status is TaskStatus.COMPLETED
+    persisted = await observer.get(task.task_id, **OWNER)
+    assert persisted is not None and persisted.status is TaskStatus.COMPLETED
+    assert not tracker._waiters
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["mysql", "postgres"])
 async def test_relational_load_requires_schema_and_can_retry(provider):
     sqlalchemy, store_class, params, schema_names = _relational_backend(provider)
