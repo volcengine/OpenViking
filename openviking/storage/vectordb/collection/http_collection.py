@@ -16,6 +16,7 @@ from openviking.storage.vectordb.collection.result import (
     SearchResult,
     parse_remote_search_result,
 )
+from openviking.storage.vectordb.utils.api_utils import raise_if_rate_limited
 
 # Default request timeout (seconds)
 DEFAULT_TIMEOUT = 30
@@ -92,7 +93,7 @@ def list_vikingdb_collections(
         },
         timeout=DEFAULT_TIMEOUT,
     )
-    # logger.info(f"ListVikingdbCollection response: {response.text}")
+    raise_if_rate_limited(response, "ListVikingdbCollection")
     if response.status_code != 200:
         return []
     result = json.loads(response.text)
@@ -145,7 +146,7 @@ class HttpCollection(ICollection):
             },
             timeout=DEFAULT_TIMEOUT,
         )
-        # logger.info(f"GetCollectionMeta response: {response.text}")
+        raise_if_rate_limited(response, "GetVikingdbCollection")
         if response.status_code != 200:
             return {}
         result = json.loads(response.text)
@@ -416,7 +417,7 @@ class HttpCollection(ICollection):
             },
             timeout=DEFAULT_TIMEOUT,
         )
-        # logger.info(f"SearchByVector response: {response.text}")
+        raise_if_rate_limited(response, "search/vector")
         if response.status_code != 200:
             return SearchResult()
 
@@ -448,7 +449,7 @@ class HttpCollection(ICollection):
             },
             timeout=DEFAULT_TIMEOUT,
         )
-        # logger.info(f"SearchById response: {response.text}")
+        raise_if_rate_limited(response, "search/id")
         if response.status_code != 200:
             return SearchResult()
 
@@ -494,7 +495,7 @@ class HttpCollection(ICollection):
             },
             timeout=DEFAULT_TIMEOUT,
         )
-        # logger.info(f"SearchByMultiModal response: {response.text}")
+        raise_if_rate_limited(response, "search/multi_modal")
         if response.status_code != 200:
             return SearchResult()
 
@@ -538,7 +539,7 @@ class HttpCollection(ICollection):
             json=payload,
             timeout=DEFAULT_TIMEOUT,
         )
-        # logger.info(f"SearchByRandom response: {response.text}")
+        raise_if_rate_limited(response, "search/random")
         if response.status_code != 200:
             return SearchResult()
         payload = json.loads(response.text)
@@ -595,7 +596,7 @@ class HttpCollection(ICollection):
             json=payload,
             timeout=DEFAULT_TIMEOUT,
         )
-        # logger.info(f"SearchByKeywords response: {response.text}")
+        raise_if_rate_limited(response, "search/keywords")
         if response.status_code != 200:
             return SearchResult()
 
@@ -639,7 +640,7 @@ class HttpCollection(ICollection):
             },
             timeout=DEFAULT_TIMEOUT,
         )
-        # logger.info(f"SearchByScalar response: {response.text}")
+        raise_if_rate_limited(response, "search/scalar")
         response.raise_for_status()
 
         data = json.loads(response.text).get("data", {})

@@ -103,7 +103,7 @@ class VikingDBCollection(ICollection):
         response = self.client.do_req(method, path=path, req_body=params)
 
         if response.status_code != 200:
-            if raise_on_error:
+            if raise_on_error or response.status_code == 429:
                 raise self._build_response_error(response, action)
             logger.debug("Vector console request failed http_status=%d", response.status_code)
             return {}

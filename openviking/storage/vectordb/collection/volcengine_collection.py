@@ -19,6 +19,7 @@ from openviking.storage.vectordb.collection.volcengine_clients import (
     ClientForConsoleApi,
     ClientForDataApi,
 )
+from openviking.storage.vectordb.utils.api_utils import raise_if_rate_limited
 from openviking.utils.search_filters import VALID_TIME_FIELDS
 from openviking_cli.utils.logger import get_logger
 
@@ -158,6 +159,7 @@ class VolcengineCollection(ICollection):
         req_params = {"Action": action, "Version": VIKING_DB_VERSION}
         req_body = params
         response = self.console_client.do_req("POST", req_params=req_params, req_body=req_body)
+        raise_if_rate_limited(response, action)
 
         if response.status_code != 200:
             if raise_on_error:
@@ -300,6 +302,8 @@ class VolcengineCollection(ICollection):
         if isinstance(safe_data, dict) and "filter" in safe_data:
             safe_data["filter"] = self._normalize_date_time_filter(safe_data["filter"])
         response = self.data_client.do_req("POST", path, req_body=safe_data)
+        if path.startswith("/api/vikingdb/data/search/"):
+            raise_if_rate_limited(response, path)
         if response.status_code != 200:
             error = self._build_response_error(response, path)
             logger.debug("Vector provider request failed error_type=%s", type(error).__name__)

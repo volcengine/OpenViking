@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.vikingdb_clients import VIKINGDB_APIS, VikingDBClient
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
+from openviking.storage.vectordb.utils.api_utils import raise_if_rate_limited
 
 from .base import (
     VIKINGDB_STRING_FIELD_BYTE_LIMIT,
@@ -63,6 +64,7 @@ class VikingDBPrivateCollectionAdapter(CollectionAdapter):
             "CollectionName": self._collection_name,
         }
         response = self._client().do_req(method, path=path, req_body=req)
+        raise_if_rate_limited(response, "GetVikingdbCollection")
         if response.status_code != 200:
             return None
         result = response.json()

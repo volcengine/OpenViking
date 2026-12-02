@@ -20,6 +20,7 @@ from openviking.storage.vectordb.collection.volcengine_clients import (
     ClientForDataApi,
     ClientForDataApiWithApiKey,
 )
+from openviking.storage.vectordb.utils.api_utils import raise_if_rate_limited
 from openviking.utils.search_filters import VALID_TIME_FIELDS
 from openviking_cli.utils.logger import get_logger
 
@@ -177,6 +178,8 @@ class VolcengineApiKeyCollection(ICollection):
         if isinstance(safe_data, dict) and "filter" in safe_data:
             safe_data["filter"] = self._normalize_date_time_filter(safe_data["filter"])
         response = self.data_client.do_req("POST", path, req_body=safe_data)
+        if path.startswith("/api/vikingdb/data/search/"):
+            raise_if_rate_limited(response, path)
         if response.status_code != 200:
             raise self._build_response_error(response, path)
         try:

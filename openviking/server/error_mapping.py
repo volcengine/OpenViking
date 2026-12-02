@@ -31,7 +31,7 @@ from openviking.pyagfs.exceptions import (
     AGFSTimeoutError,
     GitConcurrentCommitError,
 )
-from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
+from openviking.storage.errors import LockAcquisitionError, ResourceBusyError, VikingDBException
 from openviking.utils.exceptions import (
     AllCredentialsFailedError,
     error_code_from_http_status,
@@ -311,6 +311,8 @@ def _build_upstream_error(
     }
     detail_message = _trim_message(message)
     display = labels.get(code, "Upstream model error")
+    if isinstance(source, VikingDBException) and status == 429:
+        display = "Vector store rate limit exceeded"
     if status is not None:
         display = f"{display} (HTTP {status})"
     if detail_message:

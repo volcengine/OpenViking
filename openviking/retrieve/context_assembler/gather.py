@@ -28,6 +28,7 @@ from openviking.retrieve.context_assembler.params import (
 from openviking.retrieve.rerank_scoring import Reranker, RerankScores
 from openviking.retrieve.skill_results import package_abstract, skill_root_uri
 from openviking.server.identity import RequestContext
+from openviking.storage.errors import VikingDBException
 from openviking.utils.search_filters import merge_context_type_filter
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.retrieve import ContextType
@@ -189,20 +190,14 @@ def dedupe_keep_best(items: Sequence[Any]) -> List[Any]:
 
 
 async def _safe_find(service: Any, errors: List[str], method: str, **kwargs: Any) -> Any:
-    """Retrieval must never fail the whole assembly for one scope.
-
-    Failures are counted into stats rather than swallowed silently, so an empty
-    context block caused by a broken embedder is distinguishable from one caused
-    by genuinely having no relevant memories. A rejected request is not such a
-    failure: it fails every scope identically and degrading it would hide a
-    caller mistake behind a 200 with an empty block, so it propagates and gets
-    the same 400 ``mode="list"`` returns.
-    """
+    """Record scope failures unless the request is invalid or the vector store rate-limited it."""
     try:
         return await getattr(service.search, method)(**kwargs)
     except InvalidArgumentError:
         raise
     except Exception as exc:
+        if isinstance(exc, VikingDBException) and exc.status_code == 429:
+            raise
         errors.append(f"{type(exc).__name__}: {exc}"[:200])
         return None
 
