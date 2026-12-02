@@ -324,7 +324,7 @@ const addressOf = (mailbox) => mailbox.account?.address ?? mailbox.address ?? ma
 // What the mailbox changes come to, for the manifest, the files and the summary.
 function mailPlan(state) {
   return {
-    list: mailboxList(state).map(({ id, config }) => ({ id, config })),
+    list: mailboxList(state).map(({ id, config, directSend }) => ({ id, config, ...(directSend === true ? { directSend: true } : {}) })),
     write: [...state.mail.added, ...state.mail.updated.values()].map(({ config, account }) => ({ config, account })),
     removed: state.mail.removed,
     added: state.mail.added.map(addressOf),

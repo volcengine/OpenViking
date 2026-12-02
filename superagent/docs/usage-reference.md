@@ -185,6 +185,8 @@ Account files are `~/.ov-superagent/email/<instance>/<account>.json` (0600), ref
 }
 ```
 
+Add `"directSend": true` to a mailbox entry to let the agent send from it without a card, only when the owner's own chat message asks: `reply_message` to a mail then goes out at once, and the `send_email` tool sends a new mail or a forward with Cc and workspace files as attachments. Drafts the agent proposes on a mail's own event, or anyone else's requests, still go on a card.
+
 Account IDs start with `email-` and use lowercase letters, digits, and hyphens. Handwritten account files must have mode 0600 and must not be placed in `env`:
 
 ```json

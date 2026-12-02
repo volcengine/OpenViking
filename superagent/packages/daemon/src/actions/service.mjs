@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { createHash, randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { conversationKeyFor, eventIdentity, normalizeEvent } from '../event.mjs';
 import { editCard, registerCard } from '../card-messages.mjs';
 import {
@@ -22,6 +24,8 @@ import {
   parseApprovalReply, settledApprovalCard,
 } from './approval.mjs';
 import { resolveContent } from './content.mjs';
+import { preparePrivateDirectory } from '../private-temp.mjs';
+import { readWorkspaceFile } from '../workspace-file.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
 import { TOOLS, publicTool, toolDefinition, validateInput } from './tools.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
@@ -30,6 +34,8 @@ const NO_ACTION = 'No action was taken.';
 // Replies to bot messages in one chat/thread with no person writing there,
 // after which the safety fuse holds further ones (OV_SUPERAGENT_BOT_REPLY_FUSE).
 const BOT_REPLY_FUSE = 20;
+// The body of a mail the owner has the agent send (send_email, a direct reply).
+const MAX_MAIL_CHARS = 20_000;
 // Calls in one turn that change nothing for the same input (a duplicate
 // stay_silent, send or timer) before the daemon ends that turn. One repeat is
 // a harmless retry; this many is a model that cannot stop.
@@ -43,6 +49,7 @@ const HANDLERS = {
   send_message: 'sendMessage',
   notify_owner: 'notifyOwner',
   reply_message: 'replyMessage',
+  send_email: 'sendEmail',
   react_to_message: 'reactToMessage',
   retract_message: 'retractMessage',
   stay_silent: 'staySilent',
@@ -416,6 +423,7 @@ export class ActionService {
   offered(tool) {
     // EXPERIMENTAL_OV_COMMIT_ONLY: no OpenViking or meeting tools.
     if (this.config.ovCommitOnly && (tool.openviking || tool.meeting || tool.meetingNotes || tool.name === 'read_openviking_session_context')) return false;
+    if (tool.mailSend) return this.directSendMailboxes().some((id) => this.supporting(tool.action, 'actions').includes(id));
     if (tool.action) return this.supporting(tool.action, 'actions').length > 0;
     if (tool.query) return this.supporting(tool.query, 'queries').length > 0;
     if (tool.connector) return this.connectors.manifests().some(([, manifest]) => manifest.name === tool.connector);
@@ -1187,7 +1195,10 @@ export class ActionService {
     const chatId = target ? target.chat_id : fence.chat_id;
     const interim = this.interim(input, caller, fence, connector, target?.conv_key ?? null, spec);
     this.authorizeTimerDelivery(fence, { connector, action: 'message.reply', chatId });
-    if (spec.approval) return this.proposeReply(input, caller, connector, fence);
+    if (spec.approval) {
+      return this.ownerSends(connector, fence) ? this.sendOwnerReply(input, caller, connector, fence)
+        : this.proposeReply(input, caller, connector, fence);
+    }
     this.authorize(fence);
     const responseTo = this.attribution(caller, input.response_to_id, fence, { connector, messageId: input.message_id });
     const content = await this.content(input, connector, 'message.reply', { chatId, fence, caller });
@@ -1272,6 +1283,113 @@ export class ActionService {
         : `Nothing was sent yet: the draft is on a card in the owner's direct chat (${im}). The reply goes out only when the owner presses send there, possibly after editing it. Do not send or repeat it another way.`,
       data: result,
     };
+  }
+
+  // Mailboxes the owner set to send without a card (emailAccounts[].directSend).
+  directSendMailboxes() {
+    return (this.config.emailAccounts ?? []).filter((account) => account.directSend === true).map((account) => account.id);
+  }
+
+  // Mail goes out without a card only from such a mailbox, and only when the
+  // decision is a chat message the owner sent. A mail, a colleague or a
+  // document comment can never make the agent send mail as the owner.
+  ownerSends(connector, fence) {
+    if (!this.directSendMailboxes().includes(connector) || !fence.conv_key || !fence.event_json) return false;
+    return this.isOwnerEvent(normalizeEvent(JSON.parse(fence.event_json)));
+  }
+
+  // A mail reply the owner asked for in their own message, from a directSend
+  // mailbox: sent now, to exactly the recipients the card would have shown. It
+  // is not the answer to the owner's message: that still goes in their chat.
+  async sendOwnerReply(input, caller, connector, fence) {
+    const target = this.store.eventByMessageId(input.message_id, connector);
+    if (!target || target.chat_id) {
+      throw blocked('invalid_target', `message_id must be a mail this daemon received (its msg= value). ${NO_ACTION}`);
+    }
+    const reply = JSON.parse(target.event_json).data?.reply ?? {};
+    if (!Array.isArray(reply.to)) {
+      throw blocked('unsupported', `This mail asks for replies to go to ${reply.recipients ?? 'more'} addresses; answer it with send_email and name the recipients. ${NO_ACTION}`);
+    }
+    if (reply.to.length === 0) throw blocked('invalid_target', `This mail has no address to reply to. ${NO_ACTION}`);
+    const text = this.mailText(input.markdown, input);
+    const responseTo = this.attribution(caller, input.response_to_id, fence, { connector, messageId: input.message_id });
+    const result = await this.deliver({
+      caller, connector, action: 'message.reply',
+      input: { message_id: input.message_id, content: { type: 'markdown', text }, to: reply.to.map((recipient) => recipient.address) },
+      key: this.key(input.idempotency_key, 'owner-mail-reply', connector, eventRef(fence), input.message_id, text),
+      summary: text, scope: {}, fence, inboundSeq: responseTo.seq,
+      metadata: { event: JSON.parse(target.event_json) }, final: false,
+    });
+    return this.deliveryResult(result, `mail reply to message_id=${input.message_id} (to ${reply.to.length} recipient(s), sent at the owner's request)`,
+      result.dry_run ? null : 'Tell the owner in their chat that it went out.');
+  }
+
+  mailText(markdown, input) {
+    for (const field of ['file_path', 'file_key', 'card', 'choices']) {
+      if (input[field] !== undefined) throw blocked('invalid_content', `Mail is plain text: use markdown, not ${field}. ${NO_ACTION}`);
+    }
+    const text = typeof markdown === 'string' ? markdown.trim() : '';
+    if (!text) throw blocked('invalid_content', `A mail needs markdown text. ${NO_ACTION}`);
+    if (text.length > MAX_MAIL_CHARS) throw blocked('invalid_content', `A mail body is at most ${MAX_MAIL_CHARS} characters. ${NO_ACTION}`);
+    return text;
+  }
+
+  // send_email: a new mail (a forward, a handover, a mail to someone who did
+  // not write) from a directSend mailbox, on the owner's own chat message.
+  async sendEmail(input, caller) {
+    caller.trace.action = 'mail.send';
+    const candidates = this.supporting('mail.send', 'actions').filter((id) => this.directSendMailboxes().includes(id));
+    const connector = input.source
+      ? candidates.find((id) => id === input.source) ?? (candidates.length === 1 && input.source === 'email' ? candidates[0] : null)
+      : candidates.length === 1 ? candidates[0] : null;
+    if (!connector) {
+      throw blocked(candidates.length > 1 ? 'route_ambiguous' : 'unsupported', candidates.length > 1
+        ? `Pass source as the mailbox to send from: one of ${candidates.join(', ')}. ${NO_ACTION}`
+        : `${input.source ?? 'No mailbox'} cannot send mail directly: the owner has not set it to directSend. ${NO_ACTION}`);
+    }
+    caller.trace.connector = connector;
+    const fence = this.fence(input, caller);
+    if (!this.ownerSends(connector, fence)) {
+      throw blocked('owner_only', `Not sent: a new mail goes out only when decision_id is the owner's own chat message asking for it. ${NO_ACTION}`);
+    }
+    const text = this.mailText(input.markdown, input);
+    const subject = String(input.subject ?? '').trim();
+    if (!subject) throw blocked('invalid_content', `A mail needs a subject. ${NO_ACTION}`);
+    const responseTo = this.attribution(caller, input.response_to_id, fence);
+    preparePrivateDirectory(this.config.tempDir);
+    const directory = fs.mkdtempSync(path.join(preparePrivateDirectory(path.join(this.config.tempDir, 'outbox')), 'mail-'));
+    try {
+      const names = new Set();
+      const attachments = (input.attachments ?? []).map((relative, index) => {
+        let file;
+        try { file = readWorkspaceFile(relative, this.config.workspace); } catch (error) {
+          throw blocked('invalid_content', `attachments[${index}]: ${error.message}. ${NO_ACTION}`);
+        }
+        const name = names.has(file.name) ? `${index + 1}-${file.name}` : file.name;
+        names.add(name);
+        const snapshot = path.join(directory, `${index}`);
+        fs.writeFileSync(snapshot, file.bytes, { mode: 0o600 });
+        return { path: snapshot, name, digest: createHash('sha256').update(file.bytes).digest('hex') };
+      });
+      const to = input.to;
+      const cc = input.cc ?? [];
+      // Checked here too, so a bad address never reaches the outbox as an uncertain send.
+      const invalid = [...to, ...cc].find((value) => !/^(?:[^<>]*<)?[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>?$/.test(String(value).trim()));
+      if (invalid !== undefined) throw blocked('invalid_content', `Not an email address: ${String(invalid).slice(0, 80)}. ${NO_ACTION}`);
+      const result = await this.deliver({
+        caller, connector, action: 'mail.send',
+        input: { to, cc, subject, content: { type: 'markdown', text },
+          attachments: attachments.map(({ path: file, name }) => ({ path: file, name })) },
+        key: this.key(input.idempotency_key, 'owner-mail', connector, eventRef(fence),
+          JSON.stringify([to, cc, subject, text, attachments.map(({ name, digest }) => [name, digest])])),
+        summary: `[mail to ${to.length + cc.length} recipient(s)] ${subject}\n${text}`,
+        scope: {}, fence, inboundSeq: responseTo.seq, final: false,
+      });
+      return this.deliveryResult(result, `mail "${subject}" from ${connector} with ${attachments.length} attachment(s)`,
+        result.dry_run ? null : 'Tell the owner in their chat that it went out.');
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   }
 
   // The draft as a numbered message, for a primary IM without cards. The

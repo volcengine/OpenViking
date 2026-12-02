@@ -542,6 +542,33 @@ describe('email connector', () => {
     assert.equal(smtp.messages.length, 1);
   });
 
+  it('sends a new mail with cc and attachments, from this mailbox only to the addresses given', async (t) => {
+    const { smtp, start, config } = await setup(t);
+    const { client } = await start();
+    const file = path.join(config.dataDir, 'snapshot-0');
+    fs.writeFileSync(file, Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff]));
+    const send = (fields) => client.sendMail({ to: ['Adina <adina@example.com>'], cc: ['bob@example.com'], subject: '新询盘交接',
+      content: { type: 'markdown', text: '你好\n见附件' }, attachments: [{ path: file, name: '图纸 A.pdf' }], idempotency_key: 'ld_mail1', ...fields });
+    await assert.rejects(send({ to: ['not an address'] }), /to has an invalid address/);
+    await assert.rejects(send({ to: [] }), /at least one recipient/);
+    await assert.rejects(send({ subject: ' ' }), /needs a subject/);
+    await assert.rejects(send({ content: { type: 'file', path: '/x' } }), /plain text only/);
+    assert.equal(smtp.messages.length, 0);
+
+    assert.deepEqual(await send({}), { sent: true });
+    const [sent] = smtp.messages;
+    assert.deepEqual(sent.to, ['<adina@example.com>', '<bob@example.com>']);
+    const parsed = parseMail(Buffer.from(sent.raw));
+    assert.equal(parsed.subject, '新询盘交接');
+    assert.equal(parsed.text, '你好\n见附件');
+    assert.deepEqual(parsed.to.map(({ address }) => address), ['adina@example.com']);
+    assert.equal(parsed.attachments.length, 1);
+    assert.equal(parsed.attachments[0].name, '图纸 A.pdf');
+    assert.equal(parsed.attachments[0].type, 'application/pdf');
+    assert.ok(isOwnMessageId(parsed.messageId));
+    assert.match(sent.raw, /^Cc: bob@example\.com\r$/m);
+  });
+
   it('reports every reply recipient for the approval card, or only how many when they are too many to show', async (t) => {
     const { imap, start } = await setup(t);
     const { events } = await start();

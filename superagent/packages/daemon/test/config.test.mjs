@@ -318,6 +318,10 @@ describe('configuration safety', { concurrency: false }, () => {
       accounts([{ id: 'email-gmail', config: accountFile }, { id: 'email-qq', config: otherFile }]);
       assert.deepEqual([getConfig().connectors, getConfig().emailAccounts],
         [['lark', 'email'], [{ id: 'email-gmail', configFile: accountFile }, { id: 'email-qq', configFile: otherFile }]]);
+      // directSend is the owner's opt-in, and only a literal true turns it on.
+      accounts([{ id: 'email-gmail', config: accountFile, directSend: true }, { id: 'email-qq', config: otherFile, directSend: 'yes' }]);
+      assert.deepEqual(getConfig().emailAccounts,
+        [{ id: 'email-gmail', configFile: accountFile, directSend: true }, { id: 'email-qq', configFile: otherFile }]);
       setEnv('OV_SUPERAGENT_CHANNEL', 'email');
       assert.throws(() => getConfig(), /OV_SUPERAGENT_CHANNEL/);
     } finally {
