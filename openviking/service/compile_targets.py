@@ -44,8 +44,11 @@ from openviking.pyagfs import AsyncAGFSClient
 from openviking.pyagfs.async_client import fs_ctx_from_agfs_path
 from openviking.pyagfs.exceptions import (
     AGFSAlreadyExistsError,
+    AGFSConnectionError,
+    AGFSNetworkError,
     AGFSNotFoundError,
     AGFSNotSupportedError,
+    AGFSTimeoutError,
     GitConcurrentCommitError,
     GitRestoreWritebackPartialError,
 )
@@ -72,6 +75,20 @@ logger = get_logger(__name__)
 LOCK_TIMEOUT_SECONDS = 30.0
 ROLLBACK_LOCK_MAX_RETRIES = 60
 _ROLLBACK_LOCK_EXHAUSTED = "COMPILE_ROLLBACK_LOCK_EXHAUSTED"
+_FINALIZE_FAILED = "COMPILE_FINALIZE_FAILED"
+
+
+def _is_retryable_finalize_error(error: BaseException) -> bool:
+    """Return True for transient finalize errors that must stay retryable."""
+    if isinstance(error, OSError) and not isinstance(error, PermissionError):
+        return True  # transient I/O; an explicit PermissionError stays permanent
+    if isinstance(error, (AGFSConnectionError, AGFSNetworkError, AGFSTimeoutError)):
+        return True
+    if isinstance(error, GitConcurrentCommitError):
+        return True
+    return isinstance(error, Exception) and is_compile_lock_conflict(error)
+
+
 # Pin the supported Unified_Ideograph ranges and 〇 so schema consumers need no Unicode property tables.
 _HAN = (
     "〇\u3400-\u4dbf\u4e00-\u9fff\ufa0e-\ufa0f\ufa11\ufa13-\ufa14\ufa1f\ufa21\ufa23-\ufa24\ufa27-\ufa29"
@@ -1686,6 +1703,35 @@ class CompileLifecycle:
             if not exc.retryable or snapshot.status != "completed":
                 raise
             return ExternalTaskSnapshot(status="running", stage="committing")
+        except Exception as exc:
+            if _is_retryable_finalize_error(exc):
+                raise
+            # Publish a terminal Run instead of leaving it stuck in "committing".
+            terminal_status = (
+                snapshot.status if snapshot.status in {"failed", "cancelled"} else "failed"
+            )
+            message = "; ".join(
+                filter(
+                    None,
+                    [snapshot.error_message, sanitize_error(str(exc) or type(exc).__name__)],
+                )
+            )
+            logger.warning(
+                "Compile finalization failed; publishing terminal run",
+                extra={
+                    "task_id": task.task_id,
+                    "status": terminal_status,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            snapshot = ExternalTaskSnapshot(
+                status=terminal_status,
+                error_code=snapshot.error_code or _FINALIZE_FAILED,
+                error_message=message,
+            )
+            if terminal_status == "failed":
+                run["result"] = None
+                run["error"] = message
         run["status"] = snapshot.status
         # Publish the terminal Run after progress settles so recovery can still cancel
         # and compensate a baseline whose checkpoint write was interrupted.
