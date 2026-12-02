@@ -1,16 +1,19 @@
 import type { PromptHookRecallParams } from "../services/context-lifecycle-service.js";
+import { estimateContextTokens, fitContextBlocks, remainingContextTokens } from "../shared/context-budget.mjs";
 
 export type PromptRecallHookContext = {
   agentId?: string;
   sessionId?: string;
   sessionKey?: string;
   senderId?: string;
+  contextTokenBudget?: number;
 };
 
 type PromptRecallHookEvent = {
   prompt?: unknown;
   currentUserMessage?: unknown;
   currentUserMessageId?: unknown;
+  messages?: unknown[];
 };
 
 export type OpenVikingPromptRecallHookApi = {
@@ -60,12 +63,17 @@ export function registerOpenVikingPromptRecallHook(deps: OpenVikingPromptRecallH
     const sessionId = ctx?.sessionId ?? ctx?.sessionKey;
     if (!sessionId || isBypassedSession(ctx)) return undefined;
 
-    const { prompt, currentUserMessage, currentUserMessageId } = (event ?? {}) as PromptRecallHookEvent;
+    const { prompt, currentUserMessage, currentUserMessageId, messages } = (event ?? {}) as PromptRecallHookEvent;
     // An explicit empty currentUserMessage means no textual request; `prompt` may hold rebuilt history.
     const text = typeof currentUserMessage === "string" ? currentUserMessage : typeof prompt === "string" ? prompt : "";
     const turnKey = typeof currentUserMessageId === "string" && currentUserMessageId
       ? `${sessionId}\u0000${currentUserMessageId}`
       : undefined;
+    // The prompt hook exposes a full-window cap, unlike assemble's history cap.
+    const availableTokens = Array.isArray(messages) ? remainingContextTokens({
+      contextWindow: ctx?.contextTokenBudget,
+      usedTokens: estimateContextTokens(messages) + estimateContextTokens(text),
+    }) : undefined;
 
     let block = turnKey ? recalledTurns.get(turnKey) : undefined;
     if (block === undefined) {
@@ -78,6 +86,7 @@ export function registerOpenVikingPromptRecallHook(deps: OpenVikingPromptRecallH
           sessionKey: ctx?.sessionKey,
           runtimeContext: ctx?.senderId ? { senderId: ctx.senderId } : undefined,
           prompt: text,
+          availableTokens,
         });
       } catch (err) {
         logger.warn?.(`openviking: auto-recall failed: ${String(err)}`);
@@ -90,7 +99,8 @@ export function registerOpenVikingPromptRecallHook(deps: OpenVikingPromptRecallH
         }
       }
     }
-    return block ? { prependContext: block } : undefined;
+    const fitted = fitContextBlocks([block ?? ""], availableTokens)[0];
+    return fitted ? { prependContext: fitted } : undefined;
   }, {
     // OpenClaw otherwise bounds before_prompt_build at 15s; explicit host hook policy still wins.
     timeoutMs: cfg.autoRecallTimeoutMs + RECALL_HOOK_HEADROOM_MS,

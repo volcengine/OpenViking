@@ -77,6 +77,7 @@ const dsh = {
       // Ids valid as a Windows path component, kept from before the flow.
       session: id ? deriveDshSessionId(id) : undefined,
       cwd: payload.cwd || undefined,
+      availableTokens: payload.availableTokens,
       child: payload.subagent ? "subagent" : undefined,
       prompt: event === "agent/pre-step" ? String(payload.prompt || "") : undefined,
       resumed: payload.resumed === "resume" ? "resume" : "",

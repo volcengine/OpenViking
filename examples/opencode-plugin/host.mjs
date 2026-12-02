@@ -124,6 +124,8 @@ export function createOpencodeHost({ dataDir = "", mcpEnabled = true } = {}) {
         sessionId: parent || payload.sessionID,
         ...(parent ? { child: `subagent-${payload.sessionID}` } : {}),
         cwd: payload.directory || undefined,
+        availableTokens: payload.availableTokens,
+        replayContext: event === "prompt",
         ...(event === "prompt" ? { prompt: String(payload.prompt || "").trim(), eventId: payload.messageID || undefined } : {}),
         legacy: { sessionID: payload.sessionID, after: payload.storedCursor },
       }

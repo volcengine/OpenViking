@@ -371,6 +371,7 @@ export async function recallDetailsForPrompt(fetchJSON, cfg, prompt, cwd, log = 
     // Passing the OV session id is what turns on server-side query expansion
     // and the cross-turn dedup ledger for these thin harnesses.
     sessionId: options.sessionId || "",
+    availableTokens: options.availableTokens,
     excludeUris: cfg.recallExcludeUris,
     log,
     ...(options.runCompressor ? { runCompressor: options.runCompressor, localCompressorAvailable: true } : {}),

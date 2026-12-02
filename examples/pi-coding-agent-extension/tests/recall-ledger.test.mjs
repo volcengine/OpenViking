@@ -24,6 +24,23 @@ async function turn(recall, block, history, userEntryIds = null) {
   return recall.injectRecall(view, (message) => messageIds.get(message) ?? null);
 }
 
+test("ledger replay and fresh recall share one request budget without rewriting stored blocks", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ov-ledger-budget-"));
+  const ledger = new RecallLedger(dir);
+  const recall = new RecallManager(ledger);
+  recall.openLedger("budget-session");
+  const old = "<openviking-context>old memory</openviking-context>";
+  const fresh = "<openviking-context>fresh memory</openviking-context>";
+  ledger.record(ledgerKey("old", "old question"), old);
+  recall.setBlock(fresh);
+  const messages = [{ role: "user", content: "old question" }, { role: "user", content: "fresh question" }];
+  const result = recall.injectRecall(structuredClone(messages), msg => msg.content.startsWith("old") ? "old" : "fresh", Math.ceil((old.length + 2) / 4));
+  assert.match(result[0].content, /old memory/);
+  assert.equal(result[1].content, "fresh question");
+  assert.equal(ledger.get(ledgerKey("old", "old question")), old);
+  assert.deepEqual(recall.injectRecall(structuredClone(messages), () => null, 0), messages);
+});
+
 test("historical user messages get their original block back, so the request prefix is stable across turns (#4137)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "ov-ledger-"));
   const recall = new RecallManager(new RecallLedger(dir));

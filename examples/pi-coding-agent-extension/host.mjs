@@ -118,6 +118,7 @@ const pi = {
       sessionId,
       session: sessionId ? ovSessionIdFor(sessionId) : undefined,
       cwd: payload.cwd || undefined,
+      availableTokens: payload.availableTokens,
       prompt: typeof payload.prompt === "string" ? payload.prompt.trim() : "",
       legacyCursor: sessionId ? branchCursor(branch, ovSessionIdFor(sessionId), Boolean(payload.forked)) : undefined,
     };

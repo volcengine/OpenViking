@@ -30,6 +30,7 @@ export function buildContextSearchBody(
     sessionId?: string;
     excludeUris?: string[];
     localCompressorAvailable?: boolean;
+    availableTokens?: number;
   },
 ): ContextSearchBody;
 
@@ -47,6 +48,7 @@ export type RecallFetchJSON = (
 ) => Promise<{ ok: boolean; status?: number; result?: any; error?: any }>;
 
 export type RecallOptions = {
+  availableTokens?: number;
   actorPeerId?: string;
   legacyPeerId?: string;
   sessionId?: string;

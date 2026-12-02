@@ -12,6 +12,7 @@ import {
 } from "../routing/identity-routing.js";
 import { extractNewTurnMessages } from "../text-utils.js";
 import { estimateAgentMessageTokens, estimateTextTokens } from "../token-estimator.js";
+import { estimateContextTokens, fitContextBlocks } from "../shared/context-budget.mjs";
 import {
   convertToAgentMessages,
   mergeConsecutiveAssistants,
@@ -486,6 +487,7 @@ async function recallForAssemble(
   client: OpenVikingClient,
   routing: ReturnType<typeof resolveAssembleRouting>,
   dedupTurns?: number,
+  availableTokens?: number,
 ) {
   const { sessionId, sessionKey, cfg, queryConfigStore, logger, traceRecorder } = params;
   const { ovSessionId, agentId, actorPeerId } = routing;
@@ -511,11 +513,13 @@ async function recallForAssemble(
     queryTruncated: recallQuery.truncated,
     rawUserTextPreview: recallQuery.query,
     dedupTurns,
+    availableTokens,
   });
 }
 
 export type PromptHookRecallParams = RecallParams & {
   prompt: string;
+  availableTokens?: number;
   getClient: () => Promise<OpenVikingClient>;
 };
 
@@ -524,7 +528,8 @@ export type PromptHookRecallParams = RecallParams & {
 export async function recallForPromptHook(params: PromptHookRecallParams): Promise<string> {
   const query = prepareRecallQuery(params.prompt);
   if (query.query.length < 5) return "";
-  const recall = await recallForAssemble(params, query, await params.getClient(), resolveAssembleRouting(params));
+  if (params.availableTokens !== undefined && params.availableTokens < 64) return "";
+  const recall = await recallForAssemble(params, query, await params.getClient(), resolveAssembleRouting(params), undefined, params.availableTokens);
   return recall.block ?? "";
 }
 
@@ -542,6 +547,10 @@ export async function assembleOpenVikingSession(
   try {
     const routing = resolveAssembleRouting(params);
     const client = await params.getClient();
+    const promptTokens = estimateContextTokens(params.prompt ?? "");
+    const availableTokens = Math.max(0, params.tokenBudget - assembled.estimatedTokens - promptTokens);
+    // Start both reads together. Recall may fetch more than fits beside the profile;
+    // select complete blocks from their shared budget after both have returned.
     const [profileBlock, recallBlock] = await Promise.all([
       readProfileBlock(
         client,
@@ -550,21 +559,21 @@ export async function assembleOpenVikingSession(
         params.logger,
       ),
       // System additions are transient; the next turn must be able to recall the same URI.
-      query.query.length < 5 ? "" : recallForAssemble(params, query, client, routing, 0)
-        .then((recall) => recall.block)
+      query.query.length < 5 ? "" : recallForAssemble(params, query, client, routing, 0, availableTokens)
+        .then((recall) => recall.block ?? "")
         .catch((err) => {
           params.logger.warn?.(`openviking: auto-recall failed: ${String(err)}`);
           return "";
         }),
     ]);
-    const baseTokens = estimateTextTokens(assembled.systemPromptAddition ?? "");
-    for (const blocks of [[profileBlock, recallBlock], [profileBlock], [recallBlock]]) {
-      if (!blocks.some(Boolean)) continue;
-      const systemPromptAddition = [assembled.systemPromptAddition, ...blocks].filter(Boolean).join("\n\n");
-      const estimatedTokens = assembled.estimatedTokens + estimateTextTokens(systemPromptAddition) - baseTokens;
-      if (estimatedTokens <= params.tokenBudget) return { ...assembled, systemPromptAddition, estimatedTokens };
-    }
-    return assembled;
+    const blocks = fitContextBlocks([profileBlock, recallBlock], availableTokens).filter(Boolean);
+    if (!blocks.length) return assembled;
+    const systemPromptAddition = [assembled.systemPromptAddition, ...blocks].filter(Boolean).join("\n\n");
+    const estimatedTokens = assembled.estimatedTokens
+      + estimateContextTokens(systemPromptAddition) - estimateContextTokens(assembled.systemPromptAddition ?? "");
+    return estimatedTokens + promptTokens <= params.tokenBudget
+      ? { ...assembled, systemPromptAddition, estimatedTokens }
+      : assembled;
   } catch (err) {
     params.logger.warn?.(`openviking: auto-recall failed: ${String(err)}`);
     return assembled;

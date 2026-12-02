@@ -61,6 +61,10 @@ export interface EventRead {
   skip?: string;
   /** The user's prompt, cleaned of host markup. */
   prompt?: string;
+  /** Remaining input tokens for this request; absent when the host cannot measure it. */
+  availableTokens?: number;
+  /** Provider retries need the cached context even when the prompt event repeats. */
+  replayContext?: boolean;
   /** Identifies a prompt event the host may deliver twice. */
   eventId?: string;
   /** What `locate` needs to find the transcript; usually its path. */
@@ -151,6 +155,7 @@ export interface EventContext {
   nativeSessionId: string;
   sessionId: string;
   fetchJSON: (path: string, init?: object, options?: object) => Promise<any>;
+  availableTokens?: number;
   log: (stage: string, data?: unknown) => void;
 }
 

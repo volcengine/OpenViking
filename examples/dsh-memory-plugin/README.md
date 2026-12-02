@@ -1,5 +1,8 @@
 # OpenViking Context for DeepSeek Harness
 
+Startup and pre-step injection use the token meter, selected agent model and
+pending messages to check context headroom. See [dynamic memory budgets](../memory-plugin-shared/dynamic-context-budget.md).
+
 An installable DeepSeek Harness bundle that adds OpenViking auto-recall, session capture, `viking://` URI protection, and the OpenViking MCP tool surface.
 
 > **Requires an OpenViking server with `viking://~` home-alias support.** Recall targets the caller's own context space through `viking://~/memories` and `viking://~/skills`; the uid-less `viking://user/memories` shorthand is rejected by newer servers.

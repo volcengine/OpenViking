@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { compressRecallContext } from "./recall-compress-core.mjs";
+import { estimateContextTokens, fitContextBlocks, tokenCount } from "./context-budget.mjs";
 
 const PREFERENCE_QUERY_RE = /prefer|preference|favorite|favourite|like|偏好|喜欢|爱好|更倾向/i;
 const TEMPORAL_QUERY_RE = /when|what time|date|day|month|year|yesterday|today|tomorrow|last|next|什么时候|何时|哪天|几月|几年|昨天|今天|明天/i;
@@ -127,6 +128,8 @@ export function buildContextSearchBody(cfg = {}, options = {}) {
   const maxTokensConfigured = cfg.recallMaxTokensConfigured === true;
   if (limitConfigured) body.quotas = codingQuotas(limit);
   if (maxTokensConfigured) body.max_tokens = maxTokens;
+  const available = tokenCount(options.availableTokens);
+  if (available !== undefined) body.max_tokens = Math.min(maxTokens, available);
   if (cfg.recallPeerScope === "actor") body.peer_scope = "actor";
   const decayProtection = String(cfg.recallEventsDecayProtection ?? "").trim();
   if (decayProtection && decayProtection !== "off") body.events_time_decay_protection = decayProtection;
@@ -665,7 +668,8 @@ export async function postRecall(fetchJSON, body, opts = {}) {
  * `server_assembled` block from a `ranked` one when it is not.
  */
 export async function buildRecallBlockDetailed(fetchJSON, cfg, query, options = {}) {
-  const primary = await recallForPeer(fetchJSON, cfg, query, options);
+  const available = tokenCount(options.availableTokens);
+  const primary = await recallWithinBudget(fetchJSON, cfg, query, options, available);
   if (primary.stage === "request_rejected") return primary;
 
   const legacyPeerId = String(options.legacyPeerId || "").trim();
@@ -673,7 +677,9 @@ export async function buildRecallBlockDetailed(fetchJSON, cfg, query, options = 
   if (cfg.recallPeerScope !== "actor" || !legacyPeerId || legacyPeerId === actorPeerId) return primary;
 
   const log = options.log || (() => {});
-  const legacy = await recallForPeer(fetchJSON, cfg, query, { ...options, actorPeerId: legacyPeerId });
+  const remaining = available === undefined ? undefined
+    : Math.max(0, available - estimateContextTokens(primary.block ? primary.block + "\n\n" : ""));
+  const legacy = await recallWithinBudget(fetchJSON, cfg, query, { ...options, actorPeerId: legacyPeerId }, remaining);
   if (legacy.error) return { ...(primary.block ? primary : legacy), error: legacy.error };
   if (!legacy.block) return primary;
   log("recall_legacy_peer_hit", { legacyPeerId });
@@ -684,6 +690,23 @@ export async function buildRecallBlockDetailed(fetchJSON, cfg, query, options = 
     budgetUsed: primary.budgetUsed + legacy.budgetUsed,
     stage: primary.block ? primary.stage : legacy.stage,
   };
+}
+
+async function recallWithinBudget(fetchJSON, cfg, query, options, available) {
+  if (available === undefined) return recallForPeer(fetchJSON, cfg, query, options);
+  const requestBudget = available - estimateContextTokens(wrapContext("")) - 2;
+  if (requestBudget < 64) return emptyRecall("budget_exhausted");
+  const result = await recallForPeer(fetchJSON, {
+    ...cfg,
+    recallMaxTokens: Math.min(Number(cfg.recallMaxTokens) || DEFAULT_CONTEXT_MAX_TOKENS, requestBudget),
+    recallMaxTokensConfigured: true,
+    recallTokenBudget: Math.min(Number(cfg.recallTokenBudget) || 2000, requestBudget),
+  }, query, { ...options, availableTokens: undefined });
+  if (!result.block) return result;
+  const block = fitContextBlocks([result.block], available)[0];
+  return block ? { ...result, block, budgetUsed: estimateContextTokens(block) }
+    : { ...emptyRecall(result.stage === "request_rejected" ? result.stage : "budget_exhausted"),
+      ...(result.error ? { error: result.error } : {}) };
 }
 
 /** The block alone, with request errors reported to stderr. */

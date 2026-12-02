@@ -65,7 +65,7 @@ test("an upgraded session resumes from the 0.5 storage cursor and state file", a
 test("read keeps the session id and captures a subagent under its parent", () => {
   assert.deepEqual(
     host.read("prompt", { sessionID: "ses_1", directory: "/repo", prompt: " hi ", messageID: "msg_1" }),
-    { sessionId: "ses_1", cwd: "/repo", prompt: "hi", eventId: "msg_1", legacy: { sessionID: "ses_1", after: undefined } },
+    { sessionId: "ses_1", cwd: "/repo", availableTokens: undefined, replayContext: true, prompt: "hi", eventId: "msg_1", legacy: { sessionID: "ses_1", after: undefined } },
   )
   const child = host.read("execution.ended", { sessionID: "ses_child", parentID: "ses_1" })
   assert.equal(child.sessionId, "ses_1")
