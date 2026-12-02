@@ -256,6 +256,13 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.throws(() => getConfig(), /OV_SUPERAGENT_LARK_MESSAGE_ACCESS must be one of: owner, bot/);
     setEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', undefined);
   });
+  it('reads the owner\'s privacy consent as a capability list, or null when none was recorded', () => {
+    setEnv('OV_SUPERAGENT_PRIVACY_CONSENT_JSON', undefined);
+    assert.equal(getConfig().privacyConsent, null);
+    setEnv('OV_SUPERAGENT_PRIVACY_CONSENT_JSON', '["ownerDocs","linkAutoGrant"]');
+    assert.deepEqual(getConfig().privacyConsent, ['ownerDocs', 'linkAutoGrant']);
+    setEnv('OV_SUPERAGENT_PRIVACY_CONSENT_JSON', undefined);
+  });
   it('knows a bot-only owner only by a well-formed open_id', () => {
     setEnv('OV_SUPERAGENT_LARK_OWNER_OPEN_ID', undefined);
     assert.equal(getConfig().larkOwnerOpenId, null);

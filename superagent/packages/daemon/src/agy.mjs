@@ -12,7 +12,7 @@ import { deliveryItem } from './runtime-input.mjs';
 
 const AGY_RUNTIME = getRuntimeDefinition('agy');
 const NOT_LOGGED_IN = 'AGY_NOT_LOGGED_IN';
-const AGENT_TERMINATED = '⚠ Agent execution terminated due to error.';
+export const AGENT_TERMINATED = '⚠ Agent execution terminated due to error.';
 
 function notLoggedIn() {
   const error = new Error('agy is not logged in: run agy and sign in, or agy acp --login');

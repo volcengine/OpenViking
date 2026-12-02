@@ -28,6 +28,7 @@ import { SHARED_WEB, defaultReleaseLink, defaultUpdaterEndpoint, loadTargets } f
 import { ignoredFieldsNotice, imList, loadInstances } from './instances.mjs';
 import { manifestPath } from './manifest.mjs';
 import { t } from './i18n.mjs';
+import { consentOutdated, consentShown } from './privacy-consent.mjs';
 import { padEnd, spinner, styler } from './ui.mjs';
 
 // start / stop / restart / status / logs run the release already installed
@@ -164,6 +165,18 @@ async function awaitAppReady(spec, context) {
 // Starts every app without waiting for readiness, snapshots the whole list, and
 // only then reports readiness. An instance that cannot come up must not keep the
 // shared Web out of PM2, and must not stop this command from saving the list.
+// The Feishu/Lark instances among `apps` whose owner has not confirmed the
+// current privacy notice (agents[].privacyConsent): `setup` asks them.
+function consentLines(apps, env) {
+  let deployment = null;
+  try { deployment = loadInstances(env); } catch { return []; }
+  const names = new Set(apps.map(({ app }) => app));
+  return (deployment?.agents ?? [])
+    .filter((agent) => agent.connectors.includes('lark') && names.has(`superagent-${agent.id}`) && consentOutdated(agent.privacyConsent))
+    .map((agent) => t(`${agent.id} 的隐私授权${agent.privacyConsent ? '说明已更新' : '还没确认'}：运行 setup，修改 ${agent.id} 时会先确认`,
+      `${agent.id}: ${agent.privacyConsent ? 'the privacy notice changed' : 'privacy consent is not confirmed yet'}; run setup and change ${agent.id} to confirm it`));
+}
+
 export async function startCommand(target, options) {
   const context = defaults(options);
   const apps = appsFor(target, loadTargets(context.env));
@@ -213,6 +226,7 @@ export async function startCommand(target, options) {
     }
   }
 
+  for (const line of consentLines(apps, context.env)) context.stdout.write(`${s.yellow('⚠')} ${line}\n`);
   if (failures.length === 0) return 0;
   for (const { app, reason } of failures) context.stderr.write(`${app}: ${reason}\n`);
   return 1;
@@ -311,6 +325,9 @@ export async function statusCommand(options) {
   let deployment = null;
   try { deployment = loadInstances(context.env); } catch {}
   const ims = new Map((deployment?.agents ?? []).map((agent) => [`superagent-${agent.id}`, imList(agent.connectors, agent.emailAccounts?.length)]));
+  // What each Feishu/Lark instance's owner allowed at setup.
+  const consents = new Map((deployment?.agents ?? []).filter((agent) => agent.connectors.includes('lark'))
+    .map((agent) => [`superagent-${agent.id}`, consentShown(agent.privacyConsent, { botOnly: agent.larkMessageAccess === 'bot' })]));
   const s = styler(context.stdout, context.env);
   const rows = [];
   for (const spec of apps) {
@@ -325,6 +342,7 @@ export async function statusCommand(options) {
     const answer = readiness === null ? '-' : readiness ? t('就绪', 'ready') : t('未就绪', 'not ready');
     const line = `${dot} ${padEnd(app, width)}  ${padEnd(state, t(8, 11))}  ${padEnd(answer, t(6, 9))}  ${s.gray(im)}`;
     context.stdout.write(`${line.trimEnd()}\n`);
+    if (consents.has(app)) context.stdout.write(`  ${' '.repeat(width)}  ${s.gray(t(`隐私授权：${consents.get(app)}`, `privacy consent: ${consents.get(app)}`))}\n`);
   }
   const notice = ignoredFieldsNotice(deployment?.ignoredFields, deployment?.manifestPath);
   if (notice) context.stdout.write(`${s.yellow('⚠')} ${notice}\n`);

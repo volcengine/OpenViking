@@ -1081,9 +1081,9 @@ export class TaskManager {
       this.db.prepare('DELETE FROM task_input_claims WHERE task_id = ?').run(task.id);
       // Only a successful turn is a checkpoint we can resume. After an
       // interrupted/failed turn, reconstruct from our ledger in a new session.
-      const session = result.error ? null : result.nativeSession ?? (task.runtime === 'codex' ? null : task.session_id);
+      const session = result.error ? null : result.nativeSession ?? (['codex', 'agy'].includes(task.runtime) ? null : task.session_id);
       // The session this turn ran in, failed or not: a handover points to it.
-      const ran = result.nativeSession ?? (['codex', 'traex'].includes(task.runtime) ? task.native_session : task.session_id);
+      const ran = result.nativeSession ?? (['codex', 'traex', 'agy'].includes(task.runtime) ? task.native_session : task.session_id);
       this.db.prepare('UPDATE tasks SET native_session = ?, last_session = COALESCE(?, last_session) WHERE id = ?')
         .run(session, ran ?? null, task.id);
       // A completed turn on the runtime a task moved to: the new session has
@@ -1304,10 +1304,11 @@ export class TaskManager {
   // The session a task that follows another may start from: that task's,
   // on the same runtime, at its last good checkpoint. The executor decides
   // whether it can be forked; the brief carries the summary either way.
+  // agy cannot fork a conversation.
   forkSource(task) {
     if (!task.parent_id || task.turns > 0) return null;
     const parent = this.get(task.parent_id);
-    if (!parent || parent.runtime !== task.runtime) return null;
+    if (!parent || parent.runtime !== task.runtime || parent.runtime === 'agy') return null;
     const sessionId = parent.native_session ?? (parent.turns > 0 && parent.runtime !== 'codex' ? parent.session_id : null);
     return sessionId ? { taskId: parent.id, runtime: parent.runtime, sessionId } : null;
   }
