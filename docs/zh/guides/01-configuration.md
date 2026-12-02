@@ -2006,6 +2006,8 @@ Python 的 `cache_runtime()` 仅能取得由这些消费者创建的 Runtime；
 | `auto_detect_content_type` | bool | 上传时根据 object key / 文件名后缀自动推断 MIME 类型，并写入 S3 对象的 `Content-Type` | false |
 | `directory_marker_mode` | str | 目录 marker 的持久化方式，可选 `none`、`empty`、`nonempty` | `"empty"` |
 | `normalize_encoding_chars` | str | 需要在 S3 object key 中转义为 `!HH` 十六进制字节的字符集合；空字符串表示关闭编码 | `"?#%+@"` |
+| `retry_max_attempts` | int | 单次 S3 调用的 AWS SDK 最大尝试次数（含首次）。S3FS 客户端不是通过 `aws-config` 默认配置构建的，因此需要设置该值，临时的 `DispatchFailure` / `SlowDown` / 5xx 才会重试 | `3` |
+| `retry_max_backoff_secs` | int | AWS SDK 重试之间的最大指数退避时间（秒） | `20` |
 
 `directory_marker_mode` 用来控制 RAGFS 在 S3 中如何落目录对象：
 

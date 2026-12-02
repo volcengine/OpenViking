@@ -5,6 +5,7 @@
 
 use crate::core::{ConfigValue, Error, Result};
 use aws_sdk_s3::config::http::HttpResponse;
+use aws_sdk_s3::config::retry::RetryConfig;
 use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
 use aws_sdk_s3::error::ProvideErrorMetadata;
 use aws_sdk_s3::error::SdkError;
@@ -265,6 +266,37 @@ fn format_bucket_s3_error(op: &str, bucket: &str, raw_error: impl std::fmt::Disp
         None,
         None,
     )
+}
+
+/// Build SDK retry settings for an S3FS mount.
+///
+/// `aws_sdk_s3::Config::builder()` does not load the defaults that
+/// `aws_config::defaults()` would, so callers must set `RetryConfig` explicitly
+/// or transient DispatchFailure / SlowDown / 5xx errors fail on the first try.
+fn retry_config_from_params(config: &HashMap<String, ConfigValue>) -> Result<RetryConfig> {
+    let max_attempts = config
+        .get("retry_max_attempts")
+        .and_then(|v| v.as_int())
+        .unwrap_or(3);
+    if max_attempts < 1 {
+        return Err(Error::config(
+            "retry_max_attempts must be greater than zero",
+        ));
+    }
+
+    let max_backoff_secs = config
+        .get("retry_max_backoff_secs")
+        .and_then(|v| v.as_int())
+        .unwrap_or(20);
+    if max_backoff_secs < 0 {
+        return Err(Error::config(
+            "retry_max_backoff_secs must be greater than or equal to zero",
+        ));
+    }
+
+    Ok(RetryConfig::standard()
+        .with_max_attempts(max_attempts as u32)
+        .with_max_backoff(Duration::from_secs(max_backoff_secs as u64)))
 }
 
 fn encode_path(path: &str, normalize_encoding_chars: &str) -> String {
@@ -534,7 +566,8 @@ impl S3Client {
         let mut s3_config_builder = aws_sdk_s3::Config::builder()
             .behavior_version(BehaviorVersion::latest())
             .region(Region::new(region))
-            .force_path_style(use_path_style);
+            .force_path_style(use_path_style)
+            .retry_config(retry_config_from_params(config)?);
 
         // Set endpoint if provided (MinIO, LocalStack, TOS)
         if let Some(ep) = endpoint {
@@ -593,14 +626,18 @@ impl S3Client {
         {
             Ok(resp) => resp,
             Err(sdk_err) => {
-                let service_err = sdk_err.into_service_error();
-                if service_err.is_no_such_key() || is_s3_compatible_not_found_code(&service_err) {
+                if sdk_err
+                    .as_service_error()
+                    .is_some_and(|err| {
+                        err.is_no_such_key() || is_s3_compatible_not_found_code(err)
+                    })
+                {
                     return Err(Error::NotFound(key.to_string()));
                 }
-                return Err(format_s3_service_error(
+                return Err(format_sdk_s3_error(
                     "GetObject",
                     &format!("bucket={} key={}", self.bucket, key),
-                    &service_err,
+                    &sdk_err,
                 ));
             }
         };
@@ -626,14 +663,18 @@ impl S3Client {
         {
             Ok(resp) => resp,
             Err(sdk_err) => {
-                let service_err = sdk_err.into_service_error();
-                if service_err.is_no_such_key() || is_s3_compatible_not_found_code(&service_err) {
+                if sdk_err
+                    .as_service_error()
+                    .is_some_and(|err| {
+                        err.is_no_such_key() || is_s3_compatible_not_found_code(err)
+                    })
+                {
                     return Ok(None);
                 }
-                return Err(format_s3_service_error(
+                return Err(format_sdk_s3_error(
                     "GetObjectWithEtag",
                     &format!("bucket={} key={}", self.bucket, key),
-                    &service_err,
+                    &sdk_err,
                 ));
             }
         };
@@ -673,14 +714,18 @@ impl S3Client {
         {
             Ok(resp) => resp,
             Err(sdk_err) => {
-                let service_err = sdk_err.into_service_error();
-                if service_err.is_no_such_key() || is_s3_compatible_not_found_code(&service_err) {
+                if sdk_err
+                    .as_service_error()
+                    .is_some_and(|err| {
+                        err.is_no_such_key() || is_s3_compatible_not_found_code(err)
+                    })
+                {
                     return Err(Error::NotFound(key.to_string()));
                 }
-                return Err(format_s3_service_error(
+                return Err(format_sdk_s3_error(
                     "GetObjectRange",
                     &format!("bucket={} key={}", self.bucket, key),
-                    &service_err,
+                    &sdk_err,
                 ));
             }
         };
@@ -1417,6 +1462,31 @@ mod tests {
             Some("application/octet-stream")
         );
         assert_eq!(detect_content_type_for_key("tenant/dir/"), None);
+    }
+
+    #[test]
+    fn test_retry_config_from_params_defaults_to_sdk_standard() {
+        let config = retry_config_from_params(&HashMap::new()).unwrap();
+        assert_eq!(config.max_attempts(), 3);
+        assert_eq!(config.max_backoff(), Duration::from_secs(20));
+    }
+
+    #[test]
+    fn test_retry_config_from_params_rejects_zero_attempts() {
+        let mut params = HashMap::new();
+        params.insert("retry_max_attempts".into(), ConfigValue::Int(0));
+        let err = retry_config_from_params(&params).unwrap_err();
+        assert!(err.to_string().contains("retry_max_attempts"));
+    }
+
+    #[test]
+    fn test_retry_config_from_params_honors_overrides() {
+        let mut params = HashMap::new();
+        params.insert("retry_max_attempts".into(), ConfigValue::Int(5));
+        params.insert("retry_max_backoff_secs".into(), ConfigValue::Int(30));
+        let config = retry_config_from_params(&params).unwrap();
+        assert_eq!(config.max_attempts(), 5);
+        assert_eq!(config.max_backoff(), Duration::from_secs(30));
     }
 
     #[test]

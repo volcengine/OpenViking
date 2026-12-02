@@ -150,6 +150,46 @@ def test_agfs_s3_auto_detect_content_type_defaults_to_false():
     assert config.s3.auto_detect_content_type is False
 
 
+def test_agfs_s3_retry_defaults_are_forwarded_to_ragfs_plugin_config():
+    config = AGFSConfig(
+        path="/tmp/ov-test",
+        backend="s3",
+        s3=S3Config(
+            bucket="my-bucket",
+            region="us-west-1",
+            access_key="fake-access-key-for-testing",
+            secret_key="fake-secret-key-for-testing-12345",
+            endpoint="https://s3.amazonaws.com",
+        ),
+    )
+
+    plugins = _generate_plugin_config(config, Path("/tmp/ov-test"))
+
+    assert plugins["s3fs"]["config"]["retry_max_attempts"] == 3
+    assert plugins["s3fs"]["config"]["retry_max_backoff_secs"] == 20
+
+
+def test_agfs_s3_retry_overrides_are_forwarded_to_ragfs_plugin_config():
+    config = AGFSConfig(
+        path="/tmp/ov-test",
+        backend="s3",
+        s3=S3Config(
+            bucket="my-bucket",
+            region="us-west-1",
+            access_key="fake-access-key-for-testing",
+            secret_key="fake-secret-key-for-testing-12345",
+            endpoint="https://s3.amazonaws.com",
+            retry_max_attempts=5,
+            retry_max_backoff_secs=30,
+        ),
+    )
+
+    plugins = _generate_plugin_config(config, Path("/tmp/ov-test"))
+
+    assert plugins["s3fs"]["config"]["retry_max_attempts"] == 5
+    assert plugins["s3fs"]["config"]["retry_max_backoff_secs"] == 30
+
+
 def test_agfs_s3_auto_detect_content_type_is_forwarded_to_ragfs_plugin_config():
     config = AGFSConfig(
         path="/tmp/ov-test",
@@ -862,6 +902,8 @@ def test_generate_plugin_config_strips_legacy_multiwrite_fields(tmp_path):
         "disable_batch_delete": False,
         "normalize_encoding_chars": "#?",
         "auto_detect_content_type": False,
+        "retry_max_attempts": 3,
+        "retry_max_backoff_secs": 20,
     }
 
 
