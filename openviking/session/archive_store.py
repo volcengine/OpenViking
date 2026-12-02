@@ -484,6 +484,9 @@ class ArchiveStore:
     ) -> Optional[Dict[str, Any]]:
         """Return the newest readable completed archive summary."""
         exclude = exclude_archive_uri.rstrip("/") if exclude_archive_uri else None
+        summary: Optional[Dict[str, Any]] = None
+        visited_archives = 0
+        degraded_archives = 0
         for archive in await self.list_refs():
             archive_uri = archive["archive_uri"]
             if before_archive_index is not None and archive["index"] >= before_archive_index:
@@ -491,7 +494,9 @@ class ArchiveStore:
             if archive_uri == exclude:
                 continue
 
-            state, _ = await self._state_from_done(archive)
+            state, degraded = await self._state_from_done(archive)
+            visited_archives += 1
+            degraded_archives += degraded
             if state is None or state.state != "completed":
                 continue
             if state.done.get("context_reset") is True:
@@ -500,15 +505,24 @@ class ArchiveStore:
             if not overview:
                 continue
 
-            return {
+            summary = {
                 "archive_id": state.archive_id,
                 "archive_uri": archive_uri,
                 "overview": overview,
                 "abstract": await self.read_abstract(archive_uri, overview),
                 "overview_tokens": await self.read_overview_tokens(archive_uri, overview),
             }
+            break
 
-        return None
+        if degraded_archives:
+            logger.info(
+                "archive summary lookup degraded total=%d failed=%d result=%s",
+                visited_archives,
+                degraded_archives,
+                "found" if summary is not None else "empty",
+                extra={"degraded": True, "total": visited_archives, "failed": degraded_archives},
+            )
+        return summary
 
     async def latest_completed_overview(
         self,

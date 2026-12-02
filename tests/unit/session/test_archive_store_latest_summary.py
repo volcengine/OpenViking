@@ -5,6 +5,7 @@ from collections import Counter
 
 import pytest
 
+from openviking.session import archive_store
 from openviking.session.archive_store import ArchiveStore
 from openviking.storage.abstract_overview import AbstractOverviewFormatError
 
@@ -118,6 +119,41 @@ async def test_latest_summary_falls_back_when_newer_archive_is_unusable(files, p
     assert await store.latest_completed_overview() == "Older overview"
     assert fs.probes == {f"{newer}/.done": 1, f"{older}/.done": 1}
     assert f"{newer}/.failed.json" not in fs.reads
+
+
+@pytest.mark.parametrize(
+    ("files", "expected_overview", "visited"),
+    [
+        pytest.param({".done": WM_DONE, ".overview.md": "Older overview"}, "Older overview", 3),
+        pytest.param({".done": '{"context_reset": true}'}, "", 3, id="reset"),
+        pytest.param({}, "", 4, id="exhausted"),
+    ],
+)
+async def test_latest_completed_overview_logs_visited_degradation(
+    files, expected_overview, visited, caplog, request
+):
+    fs = MemoryArchiveFS()
+    fs.add_archive(1, {".done": WM_DONE})
+    fs.add_archive(2, files)
+    fs.add_archive(3, {".done": "{"})
+    fs.add_archive(4, {".done": WM_DONE})
+    excluded = fs.add_archive(5, {".done": WM_DONE})
+    fs.add_archive(6, {".done": "{"})
+    store = ArchiveStore(fs, None, SESSION_URI)
+
+    logger = archive_store.logger
+    logger.addHandler(caplog.handler)
+    request.addfinalizer(lambda: logger.removeHandler(caplog.handler))
+    with caplog.at_level("INFO", logger=logger.name):
+        overview = await store.latest_completed_overview(
+            exclude_archive_uri=f"{excluded}/", before_archive_index=6
+        )
+
+    assert overview == expected_overview
+    [record] = [record for record in caplog.records if record.name == logger.name]
+    assert record.levelname == "INFO"
+    assert record.degraded is True
+    assert (record.total, record.failed) == (visited, visited - 1)
 
 
 @pytest.mark.parametrize(
