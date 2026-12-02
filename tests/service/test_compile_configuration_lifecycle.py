@@ -5,7 +5,7 @@ import json
 from copy import deepcopy
 from functools import partial
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, call
 from uuid import uuid4
 
 import pytest
@@ -1208,7 +1208,7 @@ async def test_committing_recovery_does_not_resubmit_or_replace_the_start_plan(s
     assert len(setup.fs.commits) == 2
 
 
-async def test_cleanup_reads_only_the_executors_task(setup, registered):
+async def test_cleanup_checks_owner_then_executor_task(setup, registered):
     """Alice's expired run remains recoverable while Bob's persisted task is active."""
     record, name, _ = registered
     task = make_task(setup, compile_name=name, record=record, user_id="bob")
@@ -1222,7 +1222,13 @@ async def test_cleanup_reads_only_the_executors_task(setup, registered):
     listings = tasks._agfs.ls = AsyncMock(wraps=tasks._agfs.ls)
     assert await setup.lifecycle.delete_expired(now=8 * 24 * 3600, limit=10) == 0
     assert await setup.store.get_run("acme", "alice", name, task.task_id) == run
-    reads.assert_awaited_once_with(f"/local/acme/_system/tasks/bob/{task.task_id}.json")
+    # Owner-scoped lookup first, then the executor fallback for scheduled runs.
+    reads.assert_has_awaits(
+        [
+            call(f"/local/acme/_system/tasks/alice/{task.task_id}.json"),
+            call(f"/local/acme/_system/tasks/bob/{task.task_id}.json"),
+        ]
+    )
     listings.assert_not_awaited()
 
 

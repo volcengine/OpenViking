@@ -1040,9 +1040,14 @@ async def test_configuration_update_preserves_times_and_retry_payload(service, a
         {**INPUTS, "compile_name": compile_name, "auto_update": False}
     )
     changed.to = "viking://resources/new-target"
-    with pytest.raises(InvalidArgumentError, match="to must match"):
-        await service.compile.update_config(changed, ctx)
-    assert await store.get(ctx.account_id, ctx.user.user_id, compile_name) == updated
+    await service.compile.update_config(changed, ctx)
+    switched = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
+    assert switched["to"] == "viking://resources/new-target"
+    # A different output directory invalidates the incremental baseline.
+    assert switched["progress"] == {}
+    # Invocation timestamps are still preserved across the target switch.
+    assert switched["task_first_create_time"] == created_at
+    assert switched["last_run_time"] == task.created_at
     recovered = await service.compile.create(
         request, ctx=ctx, connection={}, idempotency_key="compile-frozen-config"
     )
