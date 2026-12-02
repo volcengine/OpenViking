@@ -410,6 +410,28 @@ class DirectoryOperation(BaseModel):
         parent, _, _ = self.source_uri.rpartition("/")
         return parent.rsplit("/", 1)[-1]
 
+    @property
+    def is_preference_case_merge(self) -> bool:
+        root, _, source = self.source_uri.rpartition("/")
+        target_root, _, target = self.target_uri.rpartition("/")
+        return (
+            self.operation == "merge"
+            and root.endswith("/memories/preferences")
+            and root == target_root
+            and source.isascii()
+            and source != target
+            and source.lower() == target
+        )
+
+    def owns_preference(self, card: MemoryFile) -> bool:
+        owner = card.extra_fields.get("user")
+        return (
+            card.memory_type == "preferences"
+            and isinstance(owner, str)
+            and owner.isascii()
+            and owner.lower() == self.target_uri.rsplit("/", 1)[-1]
+        )
+
 
 class ResolvedOperations(BaseModel):
     upsert_operations: List[ResolvedOperation]

@@ -37,7 +37,7 @@ PYTHON_COMMIT_RULE = (
 )
 PYTHON_METHODS_HEADER = ("", "Available write methods for this extraction:")
 DIRECTORY_INSPECTION_RULES = (
-    "\n- Review the inventory of existing sibling entity directories even when the "
+    "\n- Review the inventory of existing sibling directories even when the "
     "conversation needs no card changes. Choose merge pairs from directory names alone. "
     "If no directory operation is needed, skip directory-maintenance tools. After choosing "
     "a pair, call native `ls` only on the chosen source and existing destination. Send one "
@@ -50,8 +50,8 @@ DIRECTORY_INSPECTION_RULES = (
     "if a required listing fails or is truncated."
 )
 DIRECTORY_CATEGORY_RULES = (
-    "- Merge sibling directories whose names clearly denote the same category, including "
-    "synonyms, translations, and abbreviations. For example, `deployment_guides` and "
+    "- For `entities`, merge sibling directories whose names clearly denote the same category, "
+    "including synonyms, translations, and abbreviations. For example, `deployment_guides` and "
     "`deployment_instructions` denote the same category. Merge a subcategory into an existing "
     "specific parent when the source name clearly falls within its scope, such as "
     "`accessible_campus_facilities` into `campus_facilities`. Keep categories with distinct "
@@ -79,14 +79,26 @@ DIRECTORY_CATEGORY_RULES = (
     "- Include relevant directory operations even without card changes. When revising the "
     "output after a read, keep the operations that still apply.",
 )
-PYTHON_DIRECTORY_MERGE_RULES = (
-    "",
-    "## Directory Operations",
-    *DIRECTORY_CATEGORY_RULES,
-    "- Use sdk.merge_dirs(source_uri='...', target_uri='...') for merges.",
-    "- Use sdk.rename_dir(source_uri='...', target_uri='...') for renames.",
-    "- Use standalone calls with directory URI strings.",
+DIRECTORY_PREFERENCE_RULES = (
+    "- For `preferences`, merge only existing sibling directories under the same inventory "
+    "root when both usernames are ASCII and differ solely in letter casing, e.g. `Morgan` "
+    "into `morgan`. Always use the existing lowercase directory as the target, and use whole "
+    "directory URIs from the inventory. Keep aliases, nicknames, translations, and similar "
+    "names separate. Do not rename preference directories.",
+    "- Use `ls` on the chosen pair to find card filename collisions, including filenames that "
+    "differ only in case. Read both cards in a collision. Verify each card's `user` against "
+    "its directory and verify both `topic` fields are equal ignoring ASCII case. If confirmed, "
+    "add every distinct valid fact to the existing card in the lowercase directory and delete "
+    "the duplicate with that surviving card as its replacement. Leave uncertain collisions "
+    "untouched. Preserve each surviving or moved card's stored `user` and `topic` fields.",
+    "- Use the directory merge to move cards without collisions. Submit the merge even when "
+    "it is the only change needed.",
 )
+PYTHON_DIRECTORY_MERGE_RULE = "- Use sdk.merge_dirs(source_uri='...', target_uri='...') for merges."
+PYTHON_DIRECTORY_RENAME_RULE = (
+    "- Use sdk.rename_dir(source_uri='...', target_uri='...') for renames."
+)
+PYTHON_DIRECTORY_URI_RULE = "- Use standalone calls with directory URI strings."
 PYTHON_ADD_ONLY_PREAMBLE = (
     *PYTHON_FORMAT_RULES,
     PYTHON_CONTENT_RULE,

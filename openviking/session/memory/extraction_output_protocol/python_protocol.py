@@ -129,8 +129,19 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
         link_rules = (
             prompts.PYTHON_LINK_RULES if context.link_enabled else prompts.PYTHON_LINKS_DISABLED
         )
+        directory_types = context.directory_memory_types
         directory_rules = (
-            prompts.PYTHON_DIRECTORY_MERGE_RULES if context.supports_directory_merges else ()
+            (
+                "",
+                "## Directory Operations",
+                *(prompts.DIRECTORY_CATEGORY_RULES if "entities" in directory_types else ()),
+                *(prompts.DIRECTORY_PREFERENCE_RULES if "preferences" in directory_types else ()),
+                prompts.PYTHON_DIRECTORY_MERGE_RULE,
+                *((prompts.PYTHON_DIRECTORY_RENAME_RULE,) if "entities" in directory_types else ()),
+                prompts.PYTHON_DIRECTORY_URI_RULE,
+            )
+            if directory_types
+            else ()
         )
         return "\n".join(
             (*self._render_contract_preamble(context), *schema_rules, *directory_rules, *link_rules)
@@ -505,7 +516,7 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
             guidance = (
                 "read a search result only when new conversation facts may require editing it. "
                 "For directory maintenance, use the directory inventory and list the chosen "
-                "directories before reading any same-name cards"
+                "directories before reading any colliding cards"
             )
         elif "read" in context.available_tools:
             guidance = "read them with the read tool before updating them"

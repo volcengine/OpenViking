@@ -70,6 +70,18 @@ class ExtractionOutputContext:
         return field_info is not None and field_info.annotation == list[DirectoryOperation]
 
     @property
+    def directory_memory_types(self) -> frozenset[str]:
+        if not self.supports_directory_merges:
+            return frozenset()
+        return frozenset(
+            schema.memory_type
+            for schema in self.schemas
+            if schema.memory_type in {"entities", "preferences"}
+            and schema.operation_mode != "add_only"
+            and schema.filename_has_variables()
+        )
+
+    @property
     def add_only(self) -> bool:
         """Whether every selected schema only creates new memory records."""
         return (

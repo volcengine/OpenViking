@@ -56,15 +56,21 @@ class JsonExtractionOutputProtocol(ExtractionOutputProtocol):
             if unavailable
             else ""
         )
+        directory_types = context.directory_memory_types
         directory_rules = (
             "\n".join(
                 (
                     "## Directory Operations",
-                    *prompts.DIRECTORY_CATEGORY_RULES,
+                    *(prompts.DIRECTORY_CATEGORY_RULES if "entities" in directory_types else ()),
+                    *(
+                        prompts.DIRECTORY_PREFERENCE_RULES
+                        if "preferences" in directory_types
+                        else ()
+                    ),
                     "- Put directory operations in the directory_merges array.\n",
                 )
             )
-            if context.supports_directory_merges
+            if directory_types
             else ""
         )
         return (

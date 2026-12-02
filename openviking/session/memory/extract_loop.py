@@ -1174,10 +1174,25 @@ class ExtractLoop:
 
         entries = {uri: dict(physical.get(uri, {})) for uri in directories}
         writes = {}
+        preference_merges = {
+            plan.source_uri: plan for plan in plans if plan.is_preference_case_merge
+        }
+        retained_deletes = []
         for file in operations.delete_file_contents:
             parent, _, name = file.uri.rpartition("/")
+            if plan := preference_merges.get(parent):
+                replacement = operations.delete_replacements.get(file.uri, "")
+                if (
+                    replacement.rpartition("/")[0] != plan.target_uri
+                    or replacement.casefold() != file.uri.casefold()
+                    or not plan.owns_preference(file)
+                ):
+                    operations.delete_replacements.pop(file.uri, None)
+                    continue
+            retained_deletes.append(file)
             if parent in entries:
                 entries[parent].pop(name, None)
+        operations.delete_file_contents = retained_deletes
         for op in operations.upsert_operations:
             old = op.old_memory_file_content
             if old and old.uri and old.uri not in op.uris:
@@ -1195,6 +1210,7 @@ class ExtractLoop:
         for plan in plans:
             source, target = plan.source_uri, plan.target_uri
             rename = plan.operation == "rename"
+            preference_merge = plan.is_preference_case_merge
             if rename and source in incomplete:
                 plan._status = "skipped_incomplete_merge"
                 continue
@@ -1212,7 +1228,7 @@ class ExtractLoop:
 
             schema = schemas[plan.memory_type]
             occupied = {name.casefold() for name in (*physical.get(target, {}), *entries[target])}
-            target_identity = {"category": target.rsplit("/", 1)[-1]}
+            target_identity = {} if preference_merge else {"category": target.rsplit("/", 1)[-1]}
             user_space = source.partition("/memories/")[0].removeprefix("viking://user/")
             try:
                 await fs._ensure_access(source, ctx, action=AclAction.MANAGE)
@@ -1222,7 +1238,8 @@ class ExtractLoop:
                 remaining = False
                 for name, is_dir in sorted(entries[source].items()):
                     uri = f"{source}/{name}"
-                    destination = f"{target}/{name}"
+                    destination_name = name.lower() if preference_merge else name
+                    destination = f"{target}/{destination_name}"
                     if is_dir or name.startswith(".") or not name.endswith(".md"):
                         if not is_dir and await discardable_memory_directory_file(
                             fs, uri, name, schema, ctx
@@ -1241,9 +1258,8 @@ class ExtractLoop:
                         if card.memory_type != plan.memory_type:
                             remaining = True
                             continue
-                        # Noncanonical legacy files need explicit card repair before moving.
                         fields = card.extra_fields
-                        if (
+                        if not preference_merge and (
                             generate_uri(schema, fields, user_space) != uri
                             or generate_uri(schema, fields | target_identity, user_space)
                             != destination
@@ -1259,6 +1275,15 @@ class ExtractLoop:
                     if op.memory_type != plan.memory_type or op.uris != [uri]:
                         remaining = True
                         continue
+                    if preference_merge:
+                        card = op.old_memory_file_content
+                        if (
+                            card is None
+                            or not plan.owns_preference(card)
+                            or generate_uri(schema, card.extra_fields, user_space) != destination
+                        ):
+                            remaining = True
+                            continue
                     old_uri = op.old_memory_file_content.uri if op.old_memory_file_content else None
                     if old_uri:
                         await fs._ensure_access(old_uri, ctx, action=AclAction.WRITE)
@@ -1290,7 +1315,7 @@ class ExtractLoop:
                 op.directory_migration = bool(old_uri and old_uri != destination)
                 op.search_tags = tags
                 entries[source].pop(name)
-                entries[target][name] = False
+                entries[target][destination.rsplit("/", 1)[-1]] = False
                 writes.pop(uri, None)
                 writes[destination] = op
                 uri_changes[uri] = destination

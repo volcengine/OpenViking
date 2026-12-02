@@ -275,6 +275,12 @@ class StreamingMemoryUpdater:
                             timeout_secs=_MEMORY_APPLY_LOCK_TIMEOUT_SECONDS,
                         )
                         try:
+                            if plan.is_preference_case_merge:
+                                names = await memory_directory_entries(fs, root, ctx)
+                                if not names.get(source.rsplit("/", 1)[-1]) or not names.get(
+                                    target.rsplit("/", 1)[-1]
+                                ):
+                                    raise FileNotFoundError(source)
                             stat = await fs.stat(
                                 source, ctx=ctx, skip_count=True, include_vector_fields=False
                             )
@@ -487,6 +493,7 @@ class StreamingMemoryUpdater:
                     errors=list(operations.errors or []),
                     resolved_links=merge_links,
                     delete_replacements=dict(getattr(operations, "delete_replacements", {}) or {}),
+                    directory_merges=operations.directory_merges,
                 ),
             )
         return append_request, merge_request
@@ -571,7 +578,8 @@ class StreamingMemoryUpdater:
             key = (
                 template,
                 id(request)
-                if any(op.directory_migration for op in request.operations.upsert_operations)
+                if request.operations.directory_merges
+                or any(op.directory_migration for op in request.operations.upsert_operations)
                 else None,
             )
             for existing, batch in by_template:
@@ -885,6 +893,13 @@ def split_request_by_merge_group(
                                 ).get(file.uri)
                             )
                         },
+                        directory_merges=[
+                            plan
+                            for plan in operations.directory_merges
+                            if plan.is_preference_case_merge
+                            and group_key.memory_type == plan.memory_type
+                            and group_key.peer_id == _peer_id_from_uri(plan.source_uri)
+                        ],
                     ),
                 ),
             )
@@ -2301,6 +2316,7 @@ def _combine_resolved_operations(
         combined.upsert_operations.extend(list(operations.upsert_operations or []))
         combined.delete_file_contents.extend(list(operations.delete_file_contents or []))
         combined.errors.extend(list(operations.errors or []))
+        combined.directory_merges.extend(operations.directory_merges)
         combined.resolved_links = merge_link_lists(
             combined.resolved_links,
             list(getattr(operations, "resolved_links", []) or []),

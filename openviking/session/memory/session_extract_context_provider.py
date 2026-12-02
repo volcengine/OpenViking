@@ -551,7 +551,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             and scope.is_memory
             and scope.content_index is not None
             and len(scope.parts) == scope.content_index + 2
-            and scope.parts[-1] == "entities"
+            and scope.parts[-1] in {"entities", "preferences"}
             and scope.parts[1] == self._ctx.user.user_id
             and (scope.content_index != 4 or self._isolation_handler.peer_memory_enabled)
         ):
@@ -563,9 +563,23 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             listing = await self._directory_listing(uri)
             if "error" in listing:
                 continue
+            memory_type = uri.rsplit("/", 1)[-1]
+            names = [entry["name"] for entry in listing["entries"] if entry["isDir"]]
+            if memory_type == "preferences":
+                existing = set(names)
+                lowercase_targets = {
+                    name.lower()
+                    for name in names
+                    if name.isascii() and name.lower() != name and name.lower() in existing
+                }
+                names = [
+                    name for name in names if name.isascii() and name.lower() in lowercase_targets
+                ]
+                if not names:
+                    continue
             inventory[uri] = {
-                "memory_type": "entities",
-                "directories": [entry["name"] for entry in listing["entries"] if entry["isDir"]],
+                "memory_type": memory_type,
+                "directories": names,
                 "truncated": listing["truncated"],
             }
         return inventory
@@ -598,12 +612,16 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             return None
         root = self._visible_directory_root(source)
         target_root, _, target_name = target.rpartition("/")
-        if (
-            not root
-            or target_root != root
-            or target_name.startswith(".")
-            or source.casefold() == target.casefold()
-        ):
+        if not root or target_root != root or target_name.startswith("."):
+            return None
+        plan = operation.model_copy(update={"source_uri": source, "target_uri": target})
+        if plan.memory_type == "preferences":
+            return (
+                plan
+                if plan.is_preference_case_merge and root == self._visible_directory_root(target)
+                else None
+            )
+        if source.casefold() == target.casefold():
             return None
         if operation.operation == "rename":
             entries = self._directory_inventory[root]["entries"]
@@ -611,7 +629,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                 return None
         elif root != self._visible_directory_root(target):
             return None
-        return operation.model_copy(update={"source_uri": source, "target_uri": target})
+        return plan
 
     def resolve_directory_merges(
         self, operations: list[DirectoryOperation]
@@ -716,7 +734,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             if schema.filename_has_variables():
                 for dir_path in schema_dirs:
                     ls_dirs.add(dir_path)
-                    if maintain_directories and schema.memory_type == "entities":
+                    if maintain_directories and schema.memory_type in {"entities", "preferences"}:
                         self._register_directory_root(dir_path)
             else:
                 for dir_path in schema_dirs:
@@ -832,7 +850,11 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                 continue
             listing = self._directory_inventory.get(plan.source_uri, {})
             for entry in listing.get("entries", []):
-                if not entry["isDir"] and entry["name"] == name:
+                listed_name = entry["name"]
+                if not entry["isDir"] and (
+                    listed_name == name
+                    or (plan.is_preference_case_merge and listed_name.casefold() == name.casefold())
+                ):
                     return entry["uri"]
         return None
 
@@ -846,7 +868,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                 list[DirectoryOperation],
                 Field(
                     default_factory=list,
-                    description="Entity directory merge and rename operations for this extraction.",
+                    description="Directory maintenance operations for this extraction.",
                 ),
             ),
         )
@@ -863,7 +885,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             return False
         schemas = self.get_memory_schemas(self._ctx)
         return all(schema.memory_type != "directory_merges" for schema in schemas) and any(
-            schema.memory_type == "entities"
+            schema.memory_type in {"entities", "preferences"}
             and schema.operation_mode != "add_only"
             and schema.filename_has_variables()
             for schema in schemas
