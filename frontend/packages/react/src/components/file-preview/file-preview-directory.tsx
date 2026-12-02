@@ -1,4 +1,5 @@
-import { levelToFileTab } from './file-preview-source.js';
+import { mediaKind } from './media-kind.js';
+import { hasPreviewSource, levelToFileTab } from './file-preview-source.js';
 import type { Locale } from '../../shared/locale.js';
 import type { MarkdownAdapterOptions } from '@ark-design/ui/file-viewer/adapters/markdown';
 import { useId, useState } from 'react';
@@ -48,6 +49,7 @@ export interface FilePreviewDirectoryBodyProps {
   actions: FilePreviewActions;
   editing: ReturnType<typeof useFilePreviewEditing>;
   viewMode: FilePreviewViewMode;
+  viewModesPending: boolean;
   onViewModeChange: (mode: FilePreviewViewMode) => void;
   onHandleChange: (handle: ViewerHandle | null) => void;
   onViewModesChange: (modes: readonly ViewerViewModeOption[]) => void;
@@ -68,6 +70,7 @@ export function FilePreviewDirectoryBody({
   actions,
   editing,
   viewMode,
+  viewModesPending,
   onViewModeChange,
   onHandleChange,
   onViewModesChange,
@@ -101,6 +104,16 @@ export function FilePreviewDirectoryBody({
       path={fileTab.source.path}
       fileName={fileTab.source.fileName}
       canOpenParent={Boolean(tab.operations?.openParent)}
+      breadcrumbPending={Boolean(
+        tab.loading ||
+        tab.slots?.breadcrumbPending ||
+        (viewModesPending &&
+          toolbar?.viewSwitch !== false &&
+          tab.slots?.actions === undefined &&
+          hasPreviewSource(fileTab.source) &&
+          !mediaKind(fileTab.source)),
+      )}
+      hiddenPathMenu={tab.slots?.hiddenPathMenu}
       titleExtra={tab.slots?.titleExtra}
       slotActions={tab.slots?.actions}
       extraActions={tab.slots?.extraActions}
@@ -166,13 +179,22 @@ export function FilePreviewDirectoryBody({
               editing={editing}
               onViewModeChange={onViewModeChange}
               onHandleChange={onHandleChange}
-              onViewModesChange={onViewModesChange}
+              onViewModesChange={(modes) => {
+                if (layer.tab === fileTab) onViewModesChange(modes);
+              }}
               onLinkClick={onLinkClick}
               directoryLinks={tab.operations?.openUri ? 'resources' : 'anchors'}
               onCancelEditing={onCancelEditing}
-              onStateChange={(state) =>
-                layer.onProbeStatus(probeStatusOf(state))
-              }
+              onStateChange={(state) => {
+                const status = probeStatusOf(state);
+                layer.onProbeStatus(status);
+                if (
+                  (status === 'failed' || status === 'confirm') &&
+                  layer.tab === fileTab &&
+                  viewModesPending
+                )
+                  onViewModesChange([]);
+              }}
               reports={layer.reports}
             />
           )}

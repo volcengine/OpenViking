@@ -49,7 +49,6 @@ from .records import RecordKind as K
 from .replay_store import INHERITED
 from .storage import AsyncCodec, digest
 
-LOG_LIMIT = 10000
 INDEXED_KINDS = {"keys", "upstreams", "policies", "users"}
 
 
@@ -78,8 +77,7 @@ def connect(settings):
     # answering would otherwise queue a command behind every other connect attempt.
     # The client's own view of the settings, defaults filled in.
     config = RedisCacheConfig.model_validate(settings)
-    command = config.command_timeout_ms / 1000
-    limit = config.connect_timeout_ms / 1000 + command if command > 0 else None
+    limit = (config.connect_timeout_ms + config.command_timeout_ms) / 1000
 
     async def execute_command(*args, **kwargs):
         acquired = False
@@ -153,9 +151,10 @@ class RedisBackend:
 
 
 class RedisManagementStore:
-    def __init__(self, backend: RedisBackend, log_ttl):
+    def __init__(self, backend: RedisBackend, log_ttl, log_limit=10000):
         self.backend, self.client, self.codec = backend, backend.client, backend.codec
         self.log_ttl = log_ttl
+        self.log_limit = log_limit
 
     def account_prefix(self, account):
         return self.backend.prefix + "m:{a" + h(account) + "}:"
@@ -250,7 +249,7 @@ class RedisManagementStore:
             keys=[key],
             args=[
                 prefix.encode() + await self.codec.encode(value),
-                LOG_LIMIT,
+                self.log_limit,
                 int(self.log_ttl * 1000),
             ],
         )
@@ -260,7 +259,7 @@ class RedisManagementStore:
         cutoff = (time.time() - self.log_ttl) * 1000
         user = None if user_id is None else h(user_id).encode()
         page = min(1000, limit) if user is None else 1000
-        for start in range(0, LOG_LIMIT, page):
+        for start in range(0, self.log_limit, page):
             rows = await self.client.lrange(key, start, start + page - 1)
             for row in rows:
                 timestamp, owner, value = row.split(b"\0", 2)

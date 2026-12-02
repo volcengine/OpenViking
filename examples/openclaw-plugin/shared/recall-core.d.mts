@@ -1,4 +1,4 @@
-// GENERATED FROM examples/memory-plugin-shared/lib. DO NOT EDIT.
+// GENERATED FROM examples/agent-hook-plugin/lib. DO NOT EDIT.
 import type { OvHttpRequestOptions } from "./ov-http.mjs";
 
 export type ContextSearchBody = {
@@ -31,6 +31,7 @@ export function buildContextSearchBody(
     sessionId?: string;
     excludeUris?: string[];
     localCompressorAvailable?: boolean;
+    query?: string;
   },
 ): ContextSearchBody;
 

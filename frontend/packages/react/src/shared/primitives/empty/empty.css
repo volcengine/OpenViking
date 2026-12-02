@@ -55,6 +55,10 @@
   width: 120px;
   margin-block: -16px -14px;
 }
+.ov-empty[data-illustration='documents'] .ov-empty__art {
+  width: 68px;
+  margin-block: 0;
+}
 .ov-empty--compact .ov-empty__title {
   color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
   font-size: 13px;

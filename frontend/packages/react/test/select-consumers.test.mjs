@@ -99,9 +99,7 @@ test('search mode uses the menu inside the dialog without clearing the query or 
       input.dispatchEvent(new window.Event('input', { bubbles: true }));
     });
     const trigger = () =>
-      dialog.querySelector(
-        '.ov-file-browser-search__summary button[role="combobox"]',
-      );
+      dialog.querySelector('.ov-file-browser-search__switch');
     await act(async () => new Promise((resolve) => setTimeout(resolve, 450)));
     await settle();
     await key(trigger(), 'ArrowDown');

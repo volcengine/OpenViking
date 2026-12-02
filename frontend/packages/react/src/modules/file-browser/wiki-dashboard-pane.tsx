@@ -4,10 +4,12 @@ import {
 } from '../../components/wiki-dashboard/index.js';
 import { useContext } from 'react';
 import { FilePreviewEditContext } from '../../components/file-preview/file-preview-edit-context.js';
+import { WikiEditIcon } from '../../icons/index.js';
 import type { OvRequestOptions } from '../../client/types.js';
 import { useWikiDashboard } from './use-wiki-dashboard.js';
 import type { WikiDashboardResult } from './use-wiki-dashboard.js';
 import type { DashboardQuery } from './use-dashboard-query.js';
+import { isEditableText } from './preview-policy.js';
 
 type Props = Pick<
   WikiDashboardProps,
@@ -44,7 +46,8 @@ export function WikiDashboardView({
 }: Omit<Props, 'requestOptions' | 'refreshGeneration'> & {
   query: DashboardQuery<WikiDashboardResult>;
 }) {
-  const editConflict = useContext(FilePreviewEditContext)?.editFile;
+  const { editFile: editConflict, repairFile } =
+    useContext(FilePreviewEditContext) ?? {};
   const common = {
     ...props,
     loading: query.loading,
@@ -72,6 +75,20 @@ export function WikiDashboardView({
       data={query.data?.kind === 'directory' ? query.data.data : undefined}
       onOpenUri={onOpenUri}
       onOpenDashboard={onOpenDashboard}
+      defineActions={
+        repairFile &&
+        ((file) =>
+          isEditableText(file)
+            ? [
+                {
+                  key: 'repair',
+                  icon: <WikiEditIcon width={14} height={14} />,
+                  tooltip: `${props.locale === 'zh-CN' ? '修复' : 'Repair'}: ${file.split('/').pop()}`,
+                  onClick: () => repairFile(file),
+                },
+              ]
+            : [])
+      }
     />
   );
 }

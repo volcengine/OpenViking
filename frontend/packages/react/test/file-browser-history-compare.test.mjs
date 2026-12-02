@@ -88,8 +88,12 @@ test('history previews, compares, and copies a revision without writing', async 
     assert.match(patch, /-After/);
     assert.match(patch, /\+Before/);
     assert.equal(fetch.countOf('/api/v1/snapshot/diff'), 0);
-    await click(button('Copy source', workflow()));
+    const copy = button('Copy source', workflow());
+    const idleIcon = copy.querySelector('svg').outerHTML;
+    await click(copy);
     assert.deepEqual(writes, [original]);
+    assert.equal(copy.querySelector('[role="status"]').textContent, 'Copied');
+    assert.notEqual(copy.querySelector('svg').outerHTML, idleIcon);
     assert.equal(button('Restore this version', workflow()), undefined);
     assert.equal(fetch.countOf('/api/v1/snapshot/restore'), 0);
     assert.equal(fetch.countOf('/api/v1/content/write'), 0);

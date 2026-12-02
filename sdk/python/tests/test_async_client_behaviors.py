@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
+# SPDX-License-Identifier: Apache-2.0
 
 import json
 from pathlib import Path
@@ -139,6 +139,79 @@ async def test_async_http_client_initialize_forwards_event_hooks(sdk_transport):
         await client.close()
 
     assert calls == ["/health"]
+
+
+@pytest.mark.asyncio
+async def test_async_client_request_scoped_view_shares_transport_and_isolates_request_id(
+    sdk_transport,
+):
+    request_ids = []
+
+    def handle(request):
+        request_ids.append(request.headers.get("X-Request-ID"))
+        return httpx.Response(200, json={"status": "ok"})
+
+    sdk_transport(handle)
+    client = AsyncHTTPClient(
+        url="http://localhost:1933",
+        extra_headers={"X-Request-ID": "client-default"},
+    )
+    await client.initialize()
+    first = client.with_options(request_id=" business-request-a ")
+    second = client.with_options(request_id="business-request-b")
+    unset = client.with_options()
+    empty = client.with_options(request_id="")
+    whitespace = client.with_options(request_id="   ")
+    try:
+        assert first._http is client._http
+        assert second._http is client._http
+        assert unset._http is client._http
+        assert empty._http is client._http
+        assert whitespace._http is client._http
+        assert await client.health()
+        assert await first.health()
+        assert await second.health()
+        assert await unset.health()
+        assert await empty.health()
+        assert await whitespace.health()
+        assert await first.acl_get("viking://resources/docs") == {}
+        await first.close()
+        assert await client.health()
+    finally:
+        await client.close()
+
+    assert request_ids == [
+        "client-default",
+        "business-request-a",
+        "business-request-b",
+        "client-default",
+        "client-default",
+        "client-default",
+        "business-request-a",
+        "client-default",
+    ]
+
+
+def test_sync_client_request_scoped_view_shares_transport(sdk_transport):
+    request_ids = []
+
+    def handle(request):
+        request_ids.append(request.headers.get("X-Request-ID"))
+        return httpx.Response(200, json={"status": "ok"})
+
+    sdk_transport(handle)
+    client = SyncHTTPClient(url="http://localhost:1933")
+    client.initialize()
+    scoped = client.with_options(request_id="sync-request")
+    try:
+        assert scoped._async_client._http is client._async_client._http
+        assert scoped.health()
+        scoped.close()
+        assert client.health()
+    finally:
+        client.close()
+
+    assert request_ids == ["sync-request", None]
 
 
 def test_sync_http_client_batch_add_messages_posts_payload_to_escaped_session(sdk_transport):
@@ -653,7 +726,7 @@ async def test_grep_normalizes_uri_and_exclude_uri():
     client._handle_response = lambda _response: {"count": 0, "matches": []}
 
     await client.grep(
-        "/resources/demo",
+        ["/resources/demo", "viking://~/resources"],
         pattern="Sample",
         case_insensitive=True,
         node_limit=12,
@@ -663,7 +736,7 @@ async def test_grep_normalizes_uri_and_exclude_uri():
     fake_http.post.assert_awaited_once_with(
         "/api/v1/search/grep",
         json={
-            "uri": "viking://resources/demo",
+            "uri": ["viking://resources/demo", "viking://~/resources"],
             "pattern": "Sample",
             "case_insensitive": True,
             "node_limit": 12,

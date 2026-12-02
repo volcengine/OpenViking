@@ -2,12 +2,21 @@ import type {
   VikingBotDraft,
   VikingBotMessagePart,
 } from '../../../components/viking-bot/model.js';
+import { buildVikingBotMessage } from './viking-bot-message.js';
 
 export function draftParts(draft: VikingBotDraft): VikingBotMessagePart[] {
+  // What is sent is what is shown: a draft with references is the prompt the model
+  // receives. That prompt is Markdown, so its headings render as in the Console;
+  // text the user typed alone stays literal.
+  const withReferences = Boolean(draft.references?.length);
+  const text = buildVikingBotMessage(draft.text, draft.references);
+  const prompt: VikingBotMessagePart = {
+    type: 'text',
+    text,
+    format: withReferences ? 'markdown' : 'plain',
+  };
   return [
-    ...(draft.text
-      ? [{ type: 'text' as const, text: draft.text, format: 'plain' as const }]
-      : []),
+    ...(text ? [prompt] : []),
     ...draft.attachments.map((attachment): VikingBotMessagePart =>
       attachment.mimeType?.startsWith('image/') && attachment.previewUrl
         ? {
@@ -22,14 +31,5 @@ export function draftParts(draft: VikingBotDraft): VikingBotMessagePart[] {
             previewUrl: attachment.previewUrl,
           },
     ),
-    ...(draft.references ?? []).map((reference): VikingBotMessagePart => ({
-      type: 'context',
-      uri: reference.uri,
-      contextType: reference.uri.includes('/memories/')
-        ? 'memory'
-        : reference.uri.includes('/skills/')
-          ? 'skill'
-          : 'resource',
-    })),
   ];
 }

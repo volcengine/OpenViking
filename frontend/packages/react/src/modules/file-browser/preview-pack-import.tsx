@@ -1,7 +1,7 @@
 import { hasOvpackHeader, hasOvpackName } from '../../shared/ovpack-file.js';
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { DocumentIcon } from '../../icons/index.js';
-import UploadIcon from '../../../../icons/svg/file-preview/import.svg?react';
+import { ImportIcon } from '../../icons/index.js';
 import { Button } from '../../shared/primitives/button/button.js';
 import { Toast } from '../../shared/primitives/toast/toast.js';
 import { importPreviewPack } from './preview-native.js';
@@ -94,7 +94,7 @@ export function PreviewPackImport({
           {file ? (
             <DocumentIcon width={28} height={28} />
           ) : (
-            <UploadIcon width={28} height={28} />
+            <ImportIcon width={28} height={28} />
           )}
           <strong>{file?.name ?? text.importDrop}</strong>
           <span>

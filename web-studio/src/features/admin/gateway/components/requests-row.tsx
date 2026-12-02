@@ -11,6 +11,7 @@ import {
   MemoryCell,
 } from '#/features/admin/gateway/components/memory-cell'
 import type { ResyncRequest } from '#/features/admin/gateway/components/request-details'
+import { RequestCost } from '#/features/admin/gateway/components/request-cost'
 import {
   RequestDetails,
   tokenLine,
@@ -21,6 +22,7 @@ import {
   IssueBadge,
   KindBadge,
   RequestStatus,
+  ToneBadge,
 } from '#/features/admin/gateway/components/status-badges'
 import type {
   GatewayKey,
@@ -131,6 +133,9 @@ export function RequestRow({
   const [expanded, setExpanded] = React.useState(false)
   const detailsId = React.useId()
   const toggle = () => setExpanded((value) => !value)
+  const failoverBadge = record.failover?.length ? (
+    <ToneBadge tone="info">{t('requests.failover.badge')}</ToneBadge>
+  ) : null
 
   return (
     <>
@@ -166,9 +171,13 @@ export function RequestRow({
             status={record.status}
             degradation={record.degradation}
           />
+          {failoverBadge ? (
+            <span className="mt-1 block md:hidden">{failoverBadge}</span>
+          ) : null}
         </TableCell>
         <TableCell className={DESKTOP_ONLY}>
           <TokensCell record={record} />
+          <RequestCost record={record} />
         </TableCell>
         <TableCell className={DESKTOP_ONLY}>
           <MemoryCell record={record} />
@@ -180,9 +189,12 @@ export function RequestRow({
           />
         </TableCell>
         <TableCell className={DESKTOP_ONLY}>
-          {record.degradation ? (
-            <IssueBadge degradation={record.degradation} />
-          ) : null}
+          <span className="flex flex-wrap items-center gap-1.5">
+            {record.degradation ? (
+              <IssueBadge degradation={record.degradation} />
+            ) : null}
+            {failoverBadge}
+          </span>
         </TableCell>
         <TableCell className="text-right max-md:pl-0">
           <Button

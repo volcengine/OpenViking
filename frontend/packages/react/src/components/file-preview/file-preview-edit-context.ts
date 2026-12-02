@@ -8,7 +8,9 @@ export type FilePreviewPanelActions = FilePreviewActions & {
 
 export const FilePreviewEditContext = createContext<{
   editFile: ((matchText: string) => void) | null;
+  repairFile?: (uri: string) => void;
   onFileReady: (key: string, startEditing?: StartEditingAtAnnotation) => void;
+  resourceFileLinks?: boolean;
 } | null>(null);
 
 export function useFilePreviewReadyRef(

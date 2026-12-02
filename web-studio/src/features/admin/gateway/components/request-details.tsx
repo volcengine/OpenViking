@@ -9,6 +9,7 @@ import { CopyButton } from '#/features/admin/gateway/components/copy-button'
 import { DocsLink } from '#/features/admin/gateway/components/docs-link'
 import { recallFailed } from '#/features/admin/gateway/components/memory-cell'
 import { Notice } from '#/features/admin/gateway/components/notice'
+import { RequestCost } from '#/features/admin/gateway/components/request-cost'
 import {
   CaptureStatusBadge,
   ProtocolBadge,
@@ -333,6 +334,28 @@ export function RequestDetails({
             )}
           </DetailItem>
         ) : null}
+        {record.failover?.length ? (
+          <DetailItem label={t('requests.failover.from')}>
+            <ul className="grid gap-1">
+              {record.failover.map((transition, index) => (
+                <li key={index} title={transition.upstream_id}>
+                  {t('requests.failover.transition', {
+                    name:
+                      upstreams?.get(transition.upstream_id)?.name ??
+                      (upstreams
+                        ? t('requests.details.upstreamDeleted')
+                        : shortenId(transition.upstream_id)),
+                    reason:
+                      transition.status ??
+                      t(`requests.failover.reasons.${transition.reason}`, {
+                        defaultValue: transition.reason,
+                      }),
+                  })}
+                </li>
+              ))}
+            </ul>
+          </DetailItem>
+        ) : null}
         {record.credential_id ? (
           <DetailItem label={t('requests.details.key')}>
             {gatewayKey ? (
@@ -372,6 +395,11 @@ export function RequestDetails({
             className="sm:col-span-2"
           >
             <TokenDetails record={record} />
+          </DetailItem>
+        ) : null}
+        {record.estimated_cost !== undefined ? (
+          <DetailItem label={t('requests.cost.label')}>
+            <RequestCost record={record} details />
           </DetailItem>
         ) : null}
         {record.cache_eligible !== undefined ? (
