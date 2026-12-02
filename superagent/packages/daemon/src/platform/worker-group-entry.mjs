@@ -2,41 +2,77 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { spawn } from 'node:child_process';
-import { closeSync } from 'node:fs';
+import { closeSync, readSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
-let cliRunning = false;
-const report = (message) => {
-  if (process.connected) process.send(message, () => {});
+const report = (message, callback = () => {}) => {
+  if (process.connected) process.send(message, callback);
+  else callback();
 };
 
-// Only this session leader sends group signals. PID 0 always refers to its
-// current group, even when the worker CLI has already exited.
-process.on('SIGTERM', () => {});
-process.on('message', (message) => {
-  if (message === 'cancel') {
-    process.kill(0, 'SIGTERM');
-    report('term');
-  } else if (message === 'kill') {
-    process.kill(0, 'SIGKILL');
-  } else if (message === 'shutdown') {
-    if (cliRunning) process.kill(0, 'SIGTERM');
-  } else if (message === 'release') {
-    process.disconnect();
-  } else {
-    const { command, args, env } = message;
-    const child = spawn(command, args, { env, stdio: ['ignore', 'inherit', 'inherit'] });
-    cliRunning = true;
-    child.once('error', (error) => {
-      cliRunning = false;
-      report({ error: error.message });
+function superviseGroup() {
+  let cliRunning = false;
+  // Only this session leader signals the group it belongs to.
+  process.on('SIGTERM', () => {});
+  process.on('message', (message) => {
+    if (message === 'cancel') {
+      process.kill(0, 'SIGTERM');
+      report('term');
+    } else if (message === 'kill') {
+      report('killing', () => process.kill(0, 'SIGKILL'));
+    } else if (message === 'shutdown') {
+      if (cliRunning) process.kill(0, 'SIGTERM');
+    } else if (message === 'release') {
+      process.disconnect();
+    } else {
+      const { command, args, env } = message;
+      const child = spawn(command, args, { env, stdio: ['ignore', 'inherit', 'inherit'] });
+      cliRunning = true;
+      child.once('error', (error) => {
+        cliRunning = false;
+        report({ error: error.message });
+      });
+      child.once('exit', (code, signal) => {
+        cliRunning = false;
+        report({ code, signal });
+      });
+      closeSync(1);
+      closeSync(2);
+    }
+  });
+}
+
+function launchGroup() {
+  const group = spawn(process.execPath, [fileURLToPath(import.meta.url), 'supervise'], {
+    detached: true, stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+  });
+  // Only the CLI keeps the output pipes once it has started.
+  closeSync(1);
+  closeSync(2);
+  report({ type: 'supervisor', pgid: group.pid });
+  group.on('message', (message) => report(message));
+  group.once('error', (error) => report({ error: error.message }));
+  group.once('close', (code, signal) => {
+    report({ type: 'supervisor-exit', code, signal }, () => {
+      if (process.connected) process.disconnect();
     });
-    child.once('exit', (code, signal) => {
-      cliRunning = false;
-      report({ code, signal });
-    });
-    // Leave the output descriptors with the CLI. The daemon observes EOF
-    // independently of the supervisor and can drain output even after KILL.
-    closeSync(1);
-    closeSync(2);
-  }
-});
+  });
+  process.on('disconnect', () => {
+    if (group.connected) group.disconnect();
+  });
+  process.on('message', (message) => {
+    if (!group.connected) return;
+    group.send(message, () => {});
+    if (message !== 'kill') return;
+    report({ type: 'inspect', pgid: group.pid });
+    // The launcher is outside the worker group. Blocking its event loop keeps
+    // libuv from reaping the supervisor until the daemon closes this pipe.
+    // The supervisor's unreaped PID pins the original PGID throughout inspection.
+    try { readSync(0, Buffer.alloc(1)); } catch (error) {
+      report({ type: 'inspection-error', error: error.message });
+    }
+  });
+}
+
+if (process.argv[2] === 'supervise') superviseGroup();
+else launchGroup();

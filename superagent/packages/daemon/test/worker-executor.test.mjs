@@ -133,8 +133,8 @@ child.once('message', () => process.exit(0));
         });
         const executor = new WorkerExecutor({ config, spawn: (...args) => {
           const child = spawn(...args);
-          pgid = child.pid;
           child.on('message', (message) => {
+            if (message?.type === 'supervisor') pgid = message.pgid;
             if (message?.code != null) exited.resolve(message);
           });
           child.once('exit', (code, signal) => exited.resolve({ code, signal }));

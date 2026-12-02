@@ -2096,11 +2096,13 @@ describe('workers scheduler', () => {
     await turn.done;
   });
 
-  for (const { title, handoff, probeFailure } of [
+  for (const { title, handoff, probeFailure, reusedGroup, supervisorLost } of [
     { title: 'launches the next task only after the stopped worker group exits and its output drains' },
     { title: 'keeps the slot through a TERM-triggered handoff after output drains', handoff: true },
     { title: 'reclaims the slot with a cleanup error when /proc remains unreadable', probeFailure: 'proc' },
     { title: 'reclaims the slot with a cleanup error when ps is unavailable', probeFailure: 'ps' },
+    { title: 'does not wait for an unrelated process with a reused PGID', reusedGroup: true },
+    { title: 'reports when the supervisor alone is killed during cancellation', supervisorLost: true },
   ]) {
     it(title, { skip: process.platform !== 'linux', timeout: 10_000 }, async (t) => {
       const { directory, service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
@@ -2139,6 +2141,7 @@ const timer = setInterval(() => {
   clearInterval(timer);
   process.stdout.write(JSON.stringify({ type: 'message_end', message: { role: 'assistant',
     content: [{ type: 'text', text: 'final output' }], stopReason: 'stop' } }) + '\\n');
+  ${reusedGroup ? 'fs.closeSync(1); fs.closeSync(2); setTimeout(() => {}, 8_000);' : ''}
 }, 10);
 setTimeout(() => process.exit(1), 8_000).unref();
 `;
@@ -2151,7 +2154,7 @@ const run = (source, detached) => spawn(process.execPath, ['-e', source],
   { detached, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
 Promise.all([once(run(${JSON.stringify(stubborn)}, false), 'message'),
   once(run(${JSON.stringify(detached)}, true), 'message')]).then(([[sameGroup], [outsideGroup]]) => {
-  fs.writeFileSync(${JSON.stringify(ready)}, JSON.stringify({ cli: process.pid, sameGroup, outsideGroup }));
+  fs.writeFileSync(${JSON.stringify(ready)}, JSON.stringify({ cli: process.pid, supervisor: process.ppid, sameGroup, outsideGroup }));
   process.exit(0);
 });
 ` });
@@ -2226,6 +2229,18 @@ Promise.all([once(run(${JSON.stringify(stubborn)}, false), 'message'),
           };
           Object.defineProperty(process, 'platform', { value: 'darwin' });
           process.env.PATH = directory;
+        } else if (reusedGroup) {
+          const readFile = fsPromises.readFile;
+          t.mock.method(fsPromises, 'readFile', async (filename, ...args) => {
+            const stat = await readFile(filename, ...args);
+            if (filename !== `/proc/${children.outsideGroup}/stat`) return stat;
+            const leader = fs.readFileSync(`/proc/${children.supervisor}/stat`, 'utf8');
+            assert.match(leader.slice(leader.lastIndexOf(')') + 2), /^Z /, 'inspection pins the supervisor PID before reaping');
+            const split = stat.lastIndexOf(')') + 2;
+            const fields = stat.slice(split).split(' ');
+            fields[2] = String(children.supervisor);
+            return stat.slice(0, split) + fields.join(' ');
+          });
         }
         const first = turns.get('t1');
         const stoppedAt = performance.now();
@@ -2240,6 +2255,10 @@ Promise.all([once(run(${JSON.stringify(stubborn)}, false), 'message'),
           await until(() => !isLive(children.sameGroup));
           nextPid = Number(fs.readFileSync(transferred, 'utf8'));
           assert.equal(isLive(nextPid), true);
+        } else if (supervisorLost) {
+          process.kill(children.supervisor, 'SIGKILL');
+          await until(() => !isLive(children.supervisor));
+          assert.equal(isLive(children.sameGroup), true);
         } else {
           assert.equal(isLive(children.sameGroup), true);
           await until(() => !isLive(children.sameGroup));
@@ -2250,20 +2269,24 @@ Promise.all([once(run(${JSON.stringify(stubborn)}, false), 'message'),
         assert.equal(isLive(children.outsideGroup), true);
         assert.equal(tasks.get('t2').status, 'queued');
         fs.writeFileSync(releaseOutput, '');
-        const result = probeFailure ? await Promise.race([
+        const result = probeFailure || reusedGroup || supervisorLost ? await Promise.race([
           first.done,
-          delay(5_000, undefined, { ref: false }).then(() => assert.fail('the stopped worker kept its slot after cleanup')),
+          delay(4_000, undefined, { ref: false }).then(() => assert.fail('the stopped worker kept its slot after cleanup')),
         ]) : await first.done;
         if (handoff) assert.equal(isLive(nextPid), false, 'the handoff child exited before the slot was released');
-        assert.ok(performance.now() - stoppedAt >= 1_950);
+        if (!supervisorLost) assert.ok(performance.now() - stoppedAt >= 1_950);
         if (probeFailure) {
           assert.match(result.error, /could not verify worker process group exit/i);
           assert.match(result.error, probeFailure === 'proc' ? /cannot read \/proc/ : /spawn ps ENOENT/);
+        } else if (supervisorLost) {
+          assert.match(result.error, /could not verify worker process group exit.*supervisor/i);
+          assert.equal(warn.mock.calls[0]?.arguments[0], 'worker_group_cleanup_failed');
         } else {
           assert.equal(result.error, 'stopped');
         }
         assert.equal(result.text, 'final output');
         assert.ok(turns.has('t2'));
+        if (reusedGroup) assert.equal(isLive(children.outsideGroup), true);
         await turns.get('t2').done;
       } finally {
         restorePlatform?.();
