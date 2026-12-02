@@ -23,6 +23,12 @@ type Config struct {
 	UploadMode   string
 }
 
+// ClientOptions configures a request-scoped client view.
+type ClientOptions struct {
+	// RequestID is sent as X-Request-ID on every request made through the view.
+	RequestID string
+}
+
 // AddResourceOptions controls AddResource.
 type AddResourceOptions struct {
 	ACL          *ACLSpec

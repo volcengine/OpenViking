@@ -140,6 +140,34 @@ func TestFindSendsHeadersQueryAndBody(t *testing.T) {
 	}
 }
 
+func TestWithOptionsSharesHTTPClientAndIsolatesRequestID(t *testing.T) {
+	var requestIDs []string
+	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestIDs = append(requestIDs, r.Header.Get("X-Request-ID"))
+		writeOK(t, w, map[string]any{"status": "ok"})
+	}))
+	defer closeServer()
+
+	first := client.WithOptions(ClientOptions{RequestID: "business-request-a"})
+	second := client.WithOptions(ClientOptions{RequestID: "business-request-b"})
+	if first.httpClient != client.httpClient || second.httpClient != client.httpClient {
+		t.Fatal("request-scoped clients must share the underlying HTTP client")
+	}
+	if client.requestID != "" {
+		t.Fatalf("base client request ID = %q, want empty", client.requestID)
+	}
+
+	ctx := context.Background()
+	for _, current := range []*Client{client, first, second, client} {
+		if _, err := current.Health(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []string{"", "business-request-a", "business-request-b", ""}; !reflect.DeepEqual(requestIDs, want) {
+		t.Fatalf("request IDs = %#v, want %#v", requestIDs, want)
+	}
+}
+
 func TestSearchPreservesSessionAndDistinguishesOmittedAndEmptyFilters(t *testing.T) {
 	var body map[string]any
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

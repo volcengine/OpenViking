@@ -91,6 +91,20 @@ const results = await client.search("部署文档", {
 它与 Python、Go HTTP Client 使用相同的身份请求头和响应信封。更多示例见
 [`sdk/typescript/README_CN.md`](https://github.com/volcengine/OpenViking/blob/main/sdk/typescript/README_CN.md)。
 
+#### 请求关联
+
+三个 SDK 都可以从共享基础 client 派生请求级视图：
+
+```text
+Python:     client.with_options(request_id=business_request_id)
+Go:         client.WithOptions(openviking.ClientOptions{RequestID: businessRequestID})
+TypeScript: client.withOptions({ requestId: businessRequestId })
+```
+
+通过该视图发出的调用会携带 `X-Request-ID`，且不会修改基础 client。视图与基础
+client 共享 transport 和连接池，因此应用可以在并发请求中使用不同 ID，而不需要为
+每个业务请求新建网络 client。
+
 Python HTTP 客户端从 `ovcli.conf` 读取连接信息，显式传入的构造参数覆盖对应配置。`ovcli.conf` 是 HTTP 客户端和 CLI 共享的配置文件，默认路径 `~/.openviking/ovcli.conf`，也可通过环境变量指定：
 
 ```bash

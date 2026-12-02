@@ -71,6 +71,35 @@ describe("OpenVikingClient", () => {
     });
   });
 
+  it("creates request-scoped views without mutating shared client headers", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => ok({}));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      headers: { "X-Request-ID": "client-default" },
+      fetch: fetcher,
+    });
+    const first = client.withOptions({ requestId: "business-request-a" });
+    const second = client.withOptions({ requestId: "business-request-b" });
+
+    await client.health();
+    await first.health();
+    await second.health();
+    await client.health();
+
+    expect(
+      fetcher.mock.calls.map(([, init]) =>
+        new Headers(init?.headers).get("X-Request-ID"),
+      ),
+    ).toEqual([
+      "client-default",
+      "business-request-a",
+      "business-request-b",
+      "client-default",
+    ]);
+  });
+
   it("assembles context with dedicated options and rejects mode override", async () => {
     const fetcher = vi
       .fn<typeof fetch>()

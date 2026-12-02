@@ -58,6 +58,23 @@ tenant identity through OpenViking headers.
 
 This SDK does not implement legacy `agent_id` compatibility.
 
+## Request-Scoped Request ID
+
+Reuse the base client and derive a lightweight view for each incoming business
+request that needs log correlation:
+
+```go
+requestClient := client.WithOptions(openviking.ClientOptions{
+        RequestID: businessRequestID,
+})
+
+results, err := requestClient.Find(ctx, "deployment guide", nil)
+```
+
+The view sends `X-Request-ID` on every OpenViking call. It shares the base
+client's `http.Client` and connection pool and does not mutate the base client.
+Call `CloseIdleConnections` on the base client only.
+
 ## Common Operations
 
 Imports return a `task_id` by default. Query `client.GetTask(ctx, taskID)` to check progress.
