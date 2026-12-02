@@ -159,26 +159,42 @@ class ReindexRequest(BaseModel):
 router = APIRouter(prefix="/api/v1/content", tags=["content"])
 
 
-def _download_byte_range(request: Request, size: int) -> tuple[int, int] | None:
-    """解析单段范围；缺少版本校验器时 If-Range 使用完整响应。"""
+def _parse_download_byte_range(request: Request) -> tuple[str, str] | None:
+    """先解析范围语法；忽略非法或不支持的范围，沿用完整下载。"""
     value = request.headers.get("range")
-    if not value or request.headers.get("if-range") or not value.startswith("bytes="):
+    if not value or "if-range" in request.headers:
         return None
-    value = value[6:].strip()
-    if "," in value:
+    unit, separator, value = value.partition("=")
+    if not separator or unit.lower() != "bytes" or "," in value:
         return None
-    first, separator, last = value.partition("-")
+    first, separator, last = value.strip().partition("-")
     if (
         not separator
         or not (first or last)
         or not all(part.isascii() and part.isdecimal() for part in (first, last) if part)
     ):
-        raise HTTPException(status_code=400, detail="Invalid byte range")
-    try:
-        start = int(first) if first else max(0, size - int(last))
-        end = min(int(last), size - 1) if first and last else size - 1
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail="Invalid byte range") from error
+        return None
+    first = (first.lstrip("0") or "0") if first else ""
+    last = (last.lstrip("0") or "0") if last else ""
+    if first and last and (len(first), first) > (len(last), last):
+        return None
+    return first, last
+
+
+def _bounded_range_value(value: str, size: int) -> int:
+    """数值只需与文件长度比较，避免转换超长十进制整数。"""
+    bound = str(size)
+    return size if (len(value), value) >= (len(bound), bound) else int(value)
+
+
+def _resolve_download_byte_range(
+    byte_range: tuple[str, str] | None, size: int
+) -> tuple[int, int] | None:
+    if byte_range is None:
+        return None
+    first, last = byte_range
+    start = _bounded_range_value(first, size) if first else size - _bounded_range_value(last, size)
+    end = min(_bounded_range_value(last, size), size - 1) if first and last else size - 1
     if start >= size or start > end:
         raise HTTPException(
             status_code=416,
@@ -301,6 +317,7 @@ async def download(
         raise HTTPException(status_code=400, detail="uri is required")
     service = get_service()
     uri = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
+    parsed_range = _parse_download_byte_range(request)
     try:
         content = await service.fs.read_file_bytes(uri, ctx=_ctx)
     except AGFSNotFoundError:
@@ -312,7 +329,7 @@ async def download(
         raise
 
     size = len(content)
-    byte_range = _download_byte_range(request, size)
+    byte_range = _resolve_download_byte_range(parsed_range, size)
     headers = {"Accept-Ranges": "bytes"}
     if byte_range is not None:
         start, end = byte_range

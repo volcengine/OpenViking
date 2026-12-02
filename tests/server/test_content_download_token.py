@@ -153,16 +153,23 @@ async def test_token_serves_bound_file_once_and_ignores_uri_param(client, fake_f
     ("range_header", "status", "body", "content_range"),
     [
         ("bytes=2-5", 206, b"DF-d", "bytes 2-5/11"),
+        ("BYTES=0-3", 206, b"%PDF", "bytes 0-3/11"),
+        ("bytes=0002-0005", 206, b"DF-d", "bytes 2-5/11"),
         ("bytes=6-", 206, b"esign", "bytes 6-10/11"),
         ("bytes=-4", 206, b"sign", "bytes 7-10/11"),
         ("bytes=8-100", 206, b"ign", "bytes 8-10/11"),
         ("bytes=-100", 206, b"%PDF-design", "bytes 0-10/11"),
         ("bytes=11-", 416, None, "bytes */11"),
-        ("bytes=5-2", 416, None, "bytes */11"),
+        ("bytes=5-2", 200, b"%PDF-design", None),
         ("bytes=-0", 416, None, "bytes */11"),
-        ("bytes=bad", 400, None, None),
-        ("bytes=" + "9" * 5000 + "-", 400, None, None),
-        (b"bytes=\xd9\xa1-\xd9\xa2", 400, None, None),
+        ("bytes=bad", 200, b"%PDF-design", None),
+        ("bytes=-", 200, b"%PDF-design", None),
+        ("bytes=1-2-3", 200, b"%PDF-design", None),
+        ("bytes=" + "9" * 5000 + "-", 416, None, "bytes */11"),
+        ("bytes=0-" + "9" * 5000, 206, b"%PDF-design", "bytes 0-10/11"),
+        ("bytes=-" + "9" * 5000, 206, b"%PDF-design", "bytes 0-10/11"),
+        ("bytes=" + "0" * 5000 + "2-5", 206, b"DF-d", "bytes 2-5/11"),
+        (b"bytes=\xd9\xa1-\xd9\xa2", 200, b"%PDF-design", None),
         ("bytes=0-1,4-5", 200, b"%PDF-design", None),
         ("items=0-1", 200, b"%PDF-design", None),
     ],
@@ -183,19 +190,50 @@ async def test_api_key_download_byte_ranges(
     assert response.headers.get("content-range") == content_range
 
 
-async def test_signed_download_range_keeps_bound_identity(client, fake_fs):
+@pytest.mark.parametrize(
+    ("range_header", "status", "body"),
+    [
+        ("bytes=0-3", 206, b"%PDF"),
+        ("bytes=bad", 200, b"%PDF-design"),
+        ("bytes=11-", 416, None),
+    ],
+)
+async def test_signed_download_range_keeps_bound_identity(
+    client, fake_fs, range_header, status, body
+):
     token = await _mint()
     response = await client.get(
         "/api/v1/content/download",
         params={"token": token, "uri": OTHER},
-        headers={"Range": "bytes=0-3"},
+        headers={"Range": range_header},
     )
-    assert response.status_code == 206
-    assert response.content == b"%PDF"
+    assert response.status_code == status
+    if body is not None:
+        assert response.content == body
     assert fake_fs.reads[-1][0] == TARGET
     assert (
         await client.get("/api/v1/content/download", params={"token": token})
     ).status_code == 401
+
+
+async def test_range_syntax_is_parsed_before_file_read(
+    client, fake_fs, api_key_manager, monkeypatch
+):
+    parse = content_router._parse_download_byte_range
+
+    def check_order(request):
+        assert fake_fs.reads == []
+        return parse(request)
+
+    monkeypatch.setattr(content_router, "_parse_download_byte_range", check_order)
+    response = await client.get(
+        "/api/v1/content/download",
+        params={"uri": TARGET},
+        headers={"X-API-Key": api_key_manager.user_key, "Range": "bytes=bad"},
+    )
+    assert response.status_code == 200
+    assert response.content == b"%PDF-design"
+    assert len(fake_fs.reads) == 1
 
 
 async def test_empty_file_range_is_unsatisfiable(client, fake_fs, api_key_manager):
@@ -297,10 +335,13 @@ async def test_token_loses_authority_after_role_downgrade_or_user_removal(client
     ).status_code == 401
 
 
-async def test_access_is_rechecked_at_fetch(client, fake_fs):
+@pytest.mark.parametrize("range_header", ["bytes=0-3", "bytes=bad"])
+async def test_access_is_rechecked_at_fetch(client, fake_fs, range_header):
     token = await _mint()
     fake_fs.denied.add((TARGET, "user"))
 
-    response = await client.get("/api/v1/content/download", params={"token": token})
+    response = await client.get(
+        "/api/v1/content/download", params={"token": token}, headers={"Range": range_header}
+    )
     assert response.status_code == 403
     assert fake_fs.reads == []

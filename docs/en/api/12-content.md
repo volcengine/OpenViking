@@ -499,10 +499,13 @@ Download a file as raw bytes. This is intended for images, PDFs, and other non-t
 The HTTP endpoint supports a single byte range such as `Range: bytes=100-199`,
 `bytes=100-`, or `bytes=-100`. A satisfiable range returns `206`, `Content-Range`,
 and the exact bytes. Unsatisfiable ranges return `416` with
-`Content-Range: bytes */<size>`; malformed byte ranges return `400`. Responses advertise
-`Accept-Ranges: bytes`. Multiple ranges, other units, and requests with `If-Range`
-receive the complete `200` representation. The implementation still reads the
-complete file before selecting bytes; storage-side streaming is a separate capability.
+`Content-Range: bytes */<size>`. Range units are case-insensitive (`BYTES` is accepted).
+Responses advertise `Accept-Ranges: bytes`. Malformed or reversed ranges, multiple
+ranges, other units, and requests with `If-Range` receive the complete `200` representation.
+Syntax is parsed before the file is read; range bounds use the actual returned
+content length. The implementation still reads the complete file before selecting
+bytes; storage-side streaming is a separate capability. Signed download tokens
+remain single-use, including full-response fallbacks and unsatisfiable ranges.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
