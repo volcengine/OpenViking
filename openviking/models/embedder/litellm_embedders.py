@@ -141,6 +141,7 @@ class LiteLLMDenseEmbedder(DenseEmbedderBase):
         """Update telemetry and token usage from response."""
         usage = getattr(response, "usage", None)
         if not usage:
+            self.record_call_without_usage()
             return
 
         def _usage_value(key: str, default: int = 0) -> int:
@@ -215,6 +216,7 @@ class LiteLLMDenseEmbedder(DenseEmbedderBase):
         try:
             return await self._run_once_async(
                 _call,
+                is_query=is_query,
                 logger=logger,
                 operation_name="LiteLLM async embedding",
             )

@@ -29,7 +29,7 @@ class ParserConfig:
         enabled: Whether the parser is enabled
         max_content_length: Maximum content length to process (characters)
         encoding: Default file encoding
-        max_section_size: Maximum tokens per section before splitting
+        max_section_size: Legacy option, ignored by native Markdown splitting
         section_size_flexibility: Allow overflow to maintain coherence (0.0-1.0)
         max_section_chars: Target character limit per section. A single oversized
             Markdown table row may remain intact to preserve table semantics.
@@ -40,9 +40,9 @@ class ParserConfig:
     encoding: str = "utf-8"
 
     # Smart splitting configuration
-    max_section_size: int = 2048  # Maximum tokens per section before splitting
+    max_section_size: int = 2048  # Legacy compatibility; splitting uses max_section_chars
     section_size_flexibility: float = 0.3  # Allow 30% overflow to maintain coherence
-    max_section_chars: int = 6000  # Target character limit per section
+    max_section_chars: int = 2000  # Target character limit per section
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "ParserConfig":
@@ -135,13 +135,14 @@ class PDFConfig(ParserConfig):
     Supports three strategies:
     - "local": Use pdfplumber for local PDF→Markdown conversion
     - "mineru": Use MinerU API for remote PDF→Markdown conversion
-    - "auto": Try local first, fallback to MinerU if available
+    - "auto": Try MinerU if configured, then fall back to local
 
     Attributes:
         strategy: Parsing strategy ("local" | "mineru" | "auto")
         mineru_endpoint: MinerU API endpoint URL
         mineru_timeout: MinerU request timeout in seconds
-        mineru_bodys: Additional MinerU API multipart form fields
+        mineru_bodys: Additional MinerU API request fields
+        mineru_token: Optional bearer token for the hosted MinerU v4 API
     """
 
     strategy: str = "auto"  # "local" | "mineru" | "auto"
@@ -149,7 +150,8 @@ class PDFConfig(ParserConfig):
     # MinerU API configuration
     mineru_endpoint: Optional[str] = None  # API endpoint URL
     mineru_timeout: float = 300.0  # Request timeout in seconds (5 minutes)
-    mineru_bodys: Optional[dict] = None  # Additional API multipart form fields
+    mineru_bodys: Optional[dict] = None
+    mineru_token: Optional[str] = None
 
     # Heading detection configuration
     heading_detection: str = "auto"  # "bookmarks" | "font" | "auto" | "none"
@@ -269,9 +271,9 @@ class CodeConfig(CodeHostingConfig):
         data = dict(data)
         if "code_summary_mode" in data:
             data.pop("code_summary_mode", None)
-            logger.warning(
-                "code.code_summary_mode is deprecated and ignored; "
-                "code summaries now always use the fixed skeleton route with LLM fallback"
+            logger.info(
+                "code.code_summary_mode is deprecated and ignored; code summaries now always use the fixed skeleton route with LLM fallback",
+                extra={"degraded": True},
             )
 
         return super().from_dict(data)
@@ -700,14 +702,14 @@ class SemanticConfig:
     """Maximum characters of code skeleton used for embedding (~3000 tokens)."""
 
     max_overview_prompt_chars: int = 60000
-    """Maximum characters allowed in the overview generation prompt.
+    """Maximum characters allowed in the directory abstract generation prompt.
     If exceeded, file summaries are batched and merged."""
 
     overview_batch_size: int = 50
     """Maximum number of file summaries per batch when splitting oversized prompts."""
 
     overview_sample_limit: int = 32
-    """Maximum direct-child summaries used in one generated directory sidecar."""
+    """Maximum direct-child sample per directory summary and freshness small-directory threshold."""
 
     freshness_refresh_ratio: float = 0.10
     """Pending direct-child change ratio that refreshes a wide directory."""
@@ -719,11 +721,10 @@ class SemanticConfig:
     """Maximum characters for generated overviews."""
 
     memory_chunk_chars: int = 2000
-    """Maximum characters per chunk when splitting long memories for vectorization.
-    Memories shorter than this are vectorized as a single record."""
+    """Legacy setting retained for configuration compatibility; memory vectors are not chunked."""
 
     memory_chunk_overlap: int = 200
-    """Character overlap between adjacent memory chunks for context continuity."""
+    """Legacy setting retained for configuration compatibility; unused by memory vectorization."""
 
     def __post_init__(self):
         if self.overview_sample_limit <= 0:
