@@ -3,6 +3,7 @@
 """Server configuration for OpenViking HTTP Server."""
 
 import json
+import re
 import sys
 from collections.abc import Mapping
 from typing import Annotated, Any, Dict, List, Literal, Optional
@@ -766,6 +767,22 @@ def validate_server_config(config: ServerConfig) -> None:
             "Set a non-empty server.root_api_key in ov.conf and restart. "
             "Only remove this setting if the selected auth mode does not require a root key; "
             "trusted and api_key modes require it even on localhost.",
+            file=sys.stderr,
+            flush=True,
+        )
+        sys.exit(1)
+
+    # Reject keys that look like unresolved environment references. expandvars leaves
+    # unset ${NAME} and $NAME as literal text; accepting them would make the placeholder
+    # the live ROOT key.
+    root_key = config.root_api_key
+    if isinstance(root_key, str) and (
+        "${" in root_key or re.fullmatch(r"\$[A-Za-z_][A-Za-z0-9_]*", root_key.strip())
+    ):
+        print(
+            "Invalid server.root_api_key: the value looks like an unresolved environment "
+            "reference (${NAME} or $NAME). Set the environment variable before starting, "
+            "or replace the reference with the real key.",
             file=sys.stderr,
             flush=True,
         )
