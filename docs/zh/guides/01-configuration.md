@@ -1525,6 +1525,7 @@ Task 表结构变更通过 `openviking/service/sql/changes/` 下的独立文件�
 File 后端沿用原有配置和 Run 路径。命名执行的快照和结果保存在选定的
 Compile 存储中，一次性执行在 Task 中保留私有恢复检查点。
 切换 provider 不会自动迁移已有配置或运行记录。
+删除用户或账号时，所有 provider 都会清理对应身份的 Compile 配置和运行历史。
 
 | `provider` | 部署方式 |
 |------------|----------|

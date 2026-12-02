@@ -899,6 +899,7 @@ class OpenVikingService:
             compile_store = sql_compile_store
         else:
             compile_store = CompileStateStore(self._agfs_client)
+            self.compile_config_cleanup = compile_store.delete_config
         compile_lifecycle = CompileLifecycle(compile_store, self._viking_fs)
         self._compile_service.configure_lifecycle(compile_lifecycle)
         get_task_tracker().compile_history_cleanup = compile_lifecycle.delete_expired
@@ -1229,7 +1230,7 @@ class OpenVikingService:
         if close_compile_store is not None:
             await close_compile_store()
             self._close_compile_store = None
-            self.compile_config_cleanup = None
+        self.compile_config_cleanup = None
 
         close_vlm_resolver = getattr(vlm_resolver, "close", None)
         if callable(close_vlm_resolver):
