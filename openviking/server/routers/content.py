@@ -185,7 +185,7 @@ async def read(
     limit: int = Query(-1, description="Number of lines to read, -1 means read to end"),
     raw: bool = Query(
         False,
-        description="Return stored content without memory-field cleanup or live tool execution",
+        description="When true, return stored content without memory-field cleanup or live tool execution",
     ),
     _ctx: RequestContext = Depends(get_request_context),
 ):
