@@ -339,7 +339,7 @@ node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a")
 
 1. **确认插件在运行。** 当前对话里有 `<openviking-context>` 块，或者 OpenViking 工具可用。调用 `health` 工具（名字可能带前缀，例如 `mcp__openviking__health`、`openviking_health`）。都没有时，见故障排查的「重启后没有召回」。Codex：再只读查看一次 `~/.codex/config.toml`，OpenViking 的 `[hooks.state]` 小节里没有 `trusted_hash` 时，提醒他再信任一次。
 2. **补上缺的。** 从这段对话或续接消息里确认约定和导入是否已经做完，缺了就补做，做过的不要重问。
-3. **后台导入**：看 `${TMPDIR:-/tmp}/ov-onboarding-import.log`。最后一行是 `ov-onboarding-import done` 时，按 3c「当场做完的」读回、写进展摘要；还在跑时，先用已经整理好的内容，说一句其余还在后台进行。日志里有 `[exit` 后面不是 `0` 的文件时，先用 `ov ls` 看目标目录里是否已经有它（大文件可能在命令超时后仍在服务端处理完），没有的再重试那一个，不要全部重传；重试仍失败的告诉他。
+3. **后台导入**：看续接消息里写的日志路径（没写时看 `${TMPDIR:-/tmp}/ov-onboarding-import.log`；新会话里的 `TMPDIR` 可能和启动时不同）。最后一行是 `ov-onboarding-import done` 时，按 3c「当场做完的」读回、写进展摘要；还在跑时，先用已经整理好的内容，说一句其余还在后台进行。日志里有 `[exit` 后面不是 `0` 的文件时，先用 `ov ls` 看目标目录里是否已经有它（大文件可能在命令超时后仍在服务端处理完），没有的再重试那一个，不要全部重传；重试仍失败的告诉他。
 4. **取回背景。** 先用注入的上下文；不够再用 `search`（`mode="context"`）查，必要时 `read` 原文。只查团队内容时用 `find` 并设 `target_uri="viking://resources"`；列团队目录用 `list`；找团队技能用 `find` 并设 `context_type="skill"`。
 
 **对用户说**
