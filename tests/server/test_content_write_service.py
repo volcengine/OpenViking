@@ -42,6 +42,8 @@ async def test_global_write_indexes_shared_file_with_conflict_tags(service):
 async def test_write_updates_memory_file_and_parent_overview(
     service, monkeypatch, overview_failure
 ):
+    import asyncio
+
     from openviking.observability.events import get_event_bus
     from openviking.observability.reporting import runtime
 
@@ -70,10 +72,12 @@ async def test_write_updates_memory_file_and_parent_overview(
     overview_uri = f"{memory_dir}/.overview.md"
     memory_id = vector_record_id(ctx.account_id, memory_uri, level=2)
     write_file = service.viking_fs.write_file
+    release_overview = asyncio.Event()
     indexed_before_overview = []
 
     async def observe_overview_write(uri, *args, **kwargs):
         if uri == overview_uri:
+            await asyncio.wait_for(release_overview.wait(), timeout=5)
             indexed_before_overview.append(
                 await service.vikingdb_manager.exists(memory_id, ctx=ctx)
             )
@@ -109,7 +113,10 @@ async def test_write_updates_memory_file_and_parent_overview(
     assert result["context_type"] == "memory"
     assert result["semantic_status"] == "skipped"
     assert result["vector_status"] == "complete"
-    assert result["overview_status"] == ("failed" if overview_failure else "complete")
+    assert result["overview_status"] == "queued"
+    assert not indexed_before_overview
+    release_overview.set()
+    await service.resources.wait_processed()
     assert indexed_before_overview == [True]
     assert await service.vikingdb_manager.exists(memory_id, ctx=ctx)
     stored = await service.viking_fs.read_file(memory_uri, ctx=ctx)
@@ -133,7 +140,8 @@ async def test_write_updates_memory_file_and_parent_overview(
     result = await service.fs.write(
         memory_uri, content="Another preference", ctx=ctx, mode="replace", wait=True
     )
-    assert result["overview_status"] == "complete"
+    assert result["overview_status"] == "queued"
+    await service.resources.wait_processed()
     assert await service.vikingdb_manager.exists(abstract_id, ctx=ctx)
     assert await service.viking_fs.read_file(abstract_uri, ctx=ctx) == raw_abstract
     assert await service.viking_fs.read_file(overview_uri, ctx=ctx) == overview

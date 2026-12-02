@@ -807,20 +807,15 @@ class OpenVikingService:
         )
 
         # Wire up sub-services
-        from openviking.storage.context_update_execution import InlineContentIndex
-
         self._fs_service.set_dependencies(
             viking_fs=self._viking_fs,
             vikingdb=self._vikingdb_manager,
             privacy_config_service=self._privacy_config_service,
             privacy_sanitizer=self._privacy_sanitizer,
             watch_manager=self._watch_manager,
-            inline_index=InlineContentIndex(
-                self._vikingdb_manager,
-                self._embedding_provider,
-                self._vlm_resolver,
-                self._runtime_config_manager,
-            ),
+            semantic_processor=self._queue_manager.semantic_processor
+            if self._queue_manager
+            else None,
         )
         self._pack_service.set_dependencies(
             viking_fs=self._viking_fs,
@@ -1185,6 +1180,8 @@ class OpenVikingService:
         """Drain execution and reporting, retaining borrowed storage resources."""
         self._initialized = False
         await self.stop_scheduler()
+        if self._queue_manager and self._queue_manager.semantic_processor:
+            await self._queue_manager.semantic_processor.wait_directory_refreshes()
         await self._resource_service.close_background_tasks()
         await self.stop_queue_worker()
 

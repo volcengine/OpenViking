@@ -231,7 +231,7 @@ ov read viking://resources/docs/api.md
 - 使用任意模式创建缺失文件时，都只允许以下文本类扩展名：`.md`、`.txt`、`.json`、`.yaml`、`.yml`、`.toml`、`.py`、`.js`、`.ts`。所有写入模式都会自动创建父目录。
 - 已存在的 `.abstract.md` / `.overview.md` 可以修改正文，但不能通过公共 API 创建；只提交正文时会保留现有 OKF metadata，提交完整 OKF 时 metadata 必须与存量值一致。未知 metadata 字段会静默丢弃。sidecar 正文写入只重建该目录实际存在的 L0/L1 向量，不触发语义重新生成。
 - 只有 `wait=false` 且 `defer_processing=false` 时，单文件写入才会登记持久化任务并使用后台队列。接口保存正文后返回任务编号 `task_id`。
-- 设置 `wait=true` 后，接口在本次请求内保存文件、生成该文件的摘要并更新搜索索引，完成后返回。目录摘要沿用原有的累计变化阈值。达到阈值时，本次请求也会尝试刷新目录摘要。
+- 设置 `wait=true` 后，接口在本次请求内保存文件、生成该文件的摘要并更新搜索索引，完成后返回。目录摘要沿用原有的累计变化阈值。达到阈值时，服务在同一进程的后台尽力刷新目录摘要。接口只等待文件自身处理完成。进程异常退出时，尚未完成的目录刷新可能丢失。
 - `defer_processing=true` 优先于 `wait`。接口只保存正文，并在指定 `use_snapshot=true` 时在同一写锁内保存快照。支持索引的目录会返回 `semantic_status=deferred` 和 `vector_status=deferred`。需要通过搜索找到新内容时，可执行 `reindex()`。推迟处理不能与实际生效的标签或访问权限更新、`resolve_conflicts=true` 合用。
 - 两种直接写入方式都省略 `task_id`。`viking://system/` 等只保存文件的目录会将两项索引状态都标记为 `skipped`，此类目录不支持重建索引。
 - 可通过 `processing_mode` 选择要执行的索引工作。接口会拒绝已经移除的 `regenerate_semantics` 和 `revectorize` 参数。

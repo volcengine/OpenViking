@@ -831,7 +831,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             self._embedding_delivery_log_context(embedding_msg),
                         )
                         request_failed_message = self._embedding_error_msg(
-                            embedding_msg, "Circuit breaker open and no queue manager"
+                            embedding_msg, "Embedding provider circuit breaker is open"
                         )
                         return self._embedding_failed(embedding_msg, request_failed_message)
                     except Exception as embed_err:

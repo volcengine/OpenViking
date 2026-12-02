@@ -178,6 +178,7 @@ async def test_single_write_bypasses_tasks_and_queues(
     else:
         assert record["abstract"]
         parent = uri.rsplit("/", 1)[0]
+        await service._queue_manager.semantic_processor.wait_directory_refreshes()
         sidecar = f"{parent}/.overview.md"
         edit = await client.post(
             "/api/v1/content/write",
@@ -195,6 +196,35 @@ async def test_single_write_bypasses_tasks_and_queues(
         assert "Manual directory overview." in records[0]["abstract"]
     create_task.assert_not_awaited()
     get_queue.assert_not_called()
+
+
+async def test_inline_write_observes_worker_breaker(client, service, monkeypatch):
+    from openviking.utils.circuit_breaker import CircuitBreakerOpen
+
+    manager = service._queue_manager
+    worker = manager.get_queue(manager.SEMANTIC)._dequeue_handler
+    embedding = manager.get_queue(manager.EMBEDDING)._dequeue_handler
+    assert worker.inline_embedding_writer == embedding.write_embedding
+
+    checked = []
+
+    def unavailable():
+        checked.append(True)
+        raise CircuitBreakerOpen("provider unavailable")
+
+    breaker = worker._account_breaker(service.user.account_id)
+    monkeypatch.setattr(breaker, "check", unavailable)
+    response = await client.post(
+        "/api/v1/content/write",
+        json={
+            "uri": "viking://resources/inline/shared.md",
+            "content": "shared state",
+            "wait": True,
+        },
+    )
+    assert response.status_code == 503, response.text
+    assert response.json()["error"]["code"] == "UNAVAILABLE"
+    assert checked == [True]
 
 
 async def test_inline_index_failure_preserves_content_and_allows_retry(

@@ -4,7 +4,7 @@
 
 import asyncio
 import threading
-from collections import Counter, deque
+from collections import Counter
 from dataclasses import dataclass, field
 from time import perf_counter
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, Set
@@ -50,6 +50,7 @@ logger = get_logger(__name__)
 
 if TYPE_CHECKING:
     from openviking.storage.context_update_plan import SemanticPlan, SemanticTreeEntry
+    from openviking.utils.embedding_utils import EmbeddingWriter
 
 # Session-internal files that should never be summarized by the semantic pipeline.
 # These are canonical archives (e.g. session transcripts) whose content provides
@@ -220,7 +221,7 @@ class SemanticTreeExecutor:
         source_contents: Optional[Mapping[tuple[str, int], str | bytes]] = None,
         source_raw_contents: Optional[Mapping[tuple[str, int], str | bytes]] = None,
         materialize_content: bool = False,
-        inline: bool = False,
+        write_embedding: Optional["EmbeddingWriter"] = None,
     ):
         self._processor = processor
         self._context_type = context_type
@@ -267,8 +268,8 @@ class SemanticTreeExecutor:
         )
         self._aggregate_directory = aggregate_directory
         self._copy_source_uri = copy_source_uri
-        self._inline_nodes: deque[SemanticTreeWork] | None = deque() if inline else None
-        self._task_context = None if inline else get_task_context()
+        self._write_embedding = write_embedding
+        self._task_context = None if write_embedding is not None else get_task_context()
         self._telemetry = get_current_telemetry()
         self._telemetry_id = telemetry_id
         self._stale = False
@@ -378,9 +379,20 @@ class SemanticTreeExecutor:
             if entry.kind == "file" and (abstract := self._entry_record_abstract(entry, 2))
         }
 
-    def _record_node_failure(self, uri: str, error: Exception) -> None:
-        if self._context_type == "skill" or self._inline_nodes is not None:
+    def _handle_node_failure(self, uri: str, error: Exception) -> None:
+        if self._write_embedding is not None:
+            raise error
+        if self._context_type == "skill":
             self._stats.failures.append(f"{uri}: {error}")
+
+    async def run_file(self, parent: str, uri: str) -> None:
+        """Run just this file in the caller, with no directory traversal or scheduler."""
+        self._root_uri = parent
+        with (
+            bind_ingestion_source_type(self._source_type),
+            bind_dashboard_token_source_type(self._dashboard_source_type),
+        ):
+            await self._file_summary_task(parent, uri)
 
     async def run(self, root_uri: str) -> None:
         """Run DAG execution starting from root_uri."""
@@ -424,21 +436,6 @@ class SemanticTreeExecutor:
                     wrote=True, abstract_body_changed=True
                 )
                 return
-
-        if self._inline_nodes is not None:
-            # The request owns these nodes, including cancellation and exception propagation.
-            self._schedule_dir(root_uri, parent_uri=None)
-            try:
-                with (
-                    bind_ingestion_source_type(self._source_type),
-                    bind_dashboard_token_source_type(self._dashboard_source_type),
-                ):
-                    while self._inline_nodes:
-                        await self._run_work_bound(self._inline_nodes.popleft())
-            finally:
-                self._closed = True
-                self._log_parent_aggregations()
-            return
 
         self._root_done = asyncio.Event()
         try:
@@ -526,9 +523,6 @@ class SemanticTreeExecutor:
 
     def _schedule_work(self, work: SemanticTreeWork) -> None:
         if self._closed:
-            return
-        if self._inline_nodes is not None:
-            self._inline_nodes.append(work)
             return
         if self._scheduler is None:
             self._scheduler = get_semantic_tree_scheduler(self._node_concurrency)
@@ -894,7 +888,7 @@ class SemanticTreeExecutor:
                 safe_uri_for_log(str(dir_uri)),
                 type(e).__name__,
             )
-            self._record_node_failure(dir_uri, e)
+            self._handle_node_failure(dir_uri, e)
             raise
 
     @staticmethod
@@ -1284,7 +1278,7 @@ class SemanticTreeExecutor:
                 safe_path_for_log(str(file_path)),
                 type(e).__name__,
             )
-            self._record_node_failure(file_path, e)
+            self._handle_node_failure(file_path, e)
             summary_dict = {"name": file_name, "summary": ""}
             semantic_succeeded = False
         finally:
@@ -1310,6 +1304,8 @@ class SemanticTreeExecutor:
             use_summary = self._is_code_repo and bool(summary_dict.get("summary"))
             try:
                 vectorize_kwargs: Dict[str, Any] = {}
+                if self._write_embedding is not None:
+                    vectorize_kwargs["write_embedding"] = self._write_embedding
                 if file_content is not None:
                     vectorize_kwargs["file_content"] = file_content
                 if self._telemetry_id is not None:
@@ -1353,7 +1349,7 @@ class SemanticTreeExecutor:
                 )
                 if self._context_type != "skill":
                     raise
-                self._record_node_failure(file_path, e)
+                self._handle_node_failure(file_path, e)
         await self._on_file_done(
             parent_uri,
             file_path,
@@ -1613,7 +1609,7 @@ class SemanticTreeExecutor:
                 except AbstractOverviewFormatError:
                     raise
                 except Exception as exc:
-                    self._record_node_failure(dir_uri, exc)
+                    self._handle_node_failure(dir_uri, exc)
                     if self._semantic_plan is not None:
                         self.fail(exc)
                         return
@@ -1631,7 +1627,7 @@ class SemanticTreeExecutor:
             )
             if aggregation := self._parent_aggregation_stats.get(dir_uri):
                 aggregation.status = "failed"
-            self._record_node_failure(dir_uri, e)
+            self._handle_node_failure(dir_uri, e)
         else:
             slots = {}
             if self._semantic_plan is not None:
@@ -1642,6 +1638,8 @@ class SemanticTreeExecutor:
             if need_vectorize and not self._skip_vectorization:
                 try:
                     directory_vector_kwargs: Dict[str, Any] = {}
+                    if self._write_embedding is not None:
+                        directory_vector_kwargs["write_embedding"] = self._write_embedding
                     include_abstract = abstract is not None
                     include_overview = overview is not None
                     if not include_overview:
@@ -1727,7 +1725,7 @@ class SemanticTreeExecutor:
                     )
                     if self._context_type != "skill":
                         raise
-                    self._record_node_failure(dir_uri, e)
+                    self._handle_node_failure(dir_uri, e)
 
             for level, slot in sorted(slots.items()):
                 if (
@@ -1747,6 +1745,11 @@ class SemanticTreeExecutor:
                             "level": level,
                             "account_id": self._ctx.account_id,
                         }
+                    ),
+                    **(
+                        {"write_embedding": self._write_embedding}
+                        if self._write_embedding is not None
+                        else {}
                     ),
                     ctx=self._ctx,
                     **(

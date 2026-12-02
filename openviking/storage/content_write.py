@@ -135,7 +135,7 @@ _CREATE_ALLOWED_EXTENSIONS = frozenset(
 )
 
 if TYPE_CHECKING:
-    from openviking.storage.context_update_execution import InlineContentIndex
+    from openviking.storage.queuefs.semantic_processor import SemanticProcessor
     from openviking.utils.embedding_utils import EmbeddingWriter
 
 
@@ -238,19 +238,19 @@ class ContentWriteCoordinator:
         privacy_sanitizer: PrivacySanitizer | None = None,
         commit_content: Callable[..., Awaitable[Any]] | None = None,
         commit_batch: Callable[..., Awaitable[None]] | None = None,
-        inline_index: InlineContentIndex | None = None,
+        semantic_processor: SemanticProcessor | None = None,
     ):
         self._viking_fs = viking_fs
         self._vikingdb = vikingdb
         self._privacy_sanitizer = privacy_sanitizer
         self._content_commit = commit_content
         self._batch_commit = commit_batch
-        self._inline_index = inline_index
+        self._semantic_processor = semantic_processor
 
-    def _require_inline_index(self) -> InlineContentIndex:
-        if self._inline_index is None:
+    def _require_semantic_processor(self) -> SemanticProcessor:
+        if self._semantic_processor is None:
             raise RuntimeError("Synchronous content indexing is not initialized")
-        return self._inline_index
+        return self._semantic_processor
 
     async def _commit_content(self, uris: list[str], lease: Any, write) -> Any:
         """Write bytes and managed versions under the lease before refresh."""
@@ -1969,13 +1969,13 @@ class ContentWriteCoordinator:
             )
             if root_task_factory is None:
                 if has_index_work:
-                    index = self._require_inline_index()
+                    index = self._require_semantic_processor()
                     if prepared.plan.direct_index_actions:
                         await enqueue_direct_index_actions(
                             prepared.plan.direct_index_actions,
                             ctx=ctx,
                             acl_update=ingest_options.acl_update,
-                            write_embedding=index.write_embedding,
+                            write_embedding=index.inline_embedding_writer,
                         )
                     if refresh_file := prepared.plan.file_refresh:
                         parent = VikingURI(uri).parent
@@ -1990,7 +1990,7 @@ class ContentWriteCoordinator:
                             lease=lease,
                         )
                         await lock_guard.close()
-                        await index.refresh_directory(parent.uri, ctx=ctx)
+                        index.schedule_directory_refresh(parent.uri, ctx=ctx)
                 return result
             refresh = (
                 {
@@ -2158,7 +2158,7 @@ class ContentWriteCoordinator:
                     uri=uri,
                     ctx=ctx,
                     ingest_options=ingest_options,
-                    write_embedding=self._require_inline_index().write_embedding,
+                    write_embedding=self._require_semantic_processor().inline_embedding_writer,
                 )
                 result["vector_status"] = "complete" if indexed else "skipped"
                 return result
@@ -2632,7 +2632,7 @@ class ContentWriteCoordinator:
                 overview_status="queued" if refresh_directory else "skipped",
             )
             if root_task_factory is None:
-                index = self._require_inline_index()
+                index = self._require_semantic_processor()
                 written = await MemoryUpdater.refresh_file_embedding(
                     viking_fs=self._viking_fs,
                     vikingdb=self._vikingdb,
@@ -2641,12 +2641,12 @@ class ContentWriteCoordinator:
                     ctx=ctx,
                     strict=True,
                     ingest_options=ingest_options,
-                    write_embedding=index.write_embedding,
+                    write_embedding=index.inline_embedding_writer,
                 )
                 result["vector_status"] = "complete" if written else "skipped"
                 if refresh_directory:
                     await lock_guard.close()
-                    result["overview_status"] = await index.refresh_directory(root_uri, ctx=ctx)
+                    index.schedule_directory_refresh(root_uri, ctx=ctx)
                 return result
 
             await root_task_factory()

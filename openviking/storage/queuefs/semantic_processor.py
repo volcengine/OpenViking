@@ -11,11 +11,12 @@ import threading
 import time
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
+from weakref import WeakValueDictionary
 
 import yaml
 
 from openviking.core.context import ContextLevel
-from openviking.core.namespace import classify_uri
+from openviking.core.namespace import classify_uri, context_type_for_uri
 from openviking.models.model_error import ModelErrorKind, model_error_kind
 from openviking.observability.context import (
     bind_root_observability_context,
@@ -73,7 +74,11 @@ from openviking.storage.queuefs.process_result import ProcessResult
 from openviking.storage.queuefs.semantic_executor import SemanticTreeExecutor, SemanticTreeStats
 from openviking.storage.queuefs.semantic_lock import SemanticLockScope
 from openviking.storage.queuefs.semantic_msg import SemanticMsg
-from openviking.storage.queuefs.semantic_ops.directory_refresh import enqueue_directory_refresh
+from openviking.storage.queuefs.semantic_ops.directory_refresh import (
+    directory_refresh_action,
+    enqueue_directory_refresh,
+)
+from openviking.storage.queuefs.semantic_ops.freshness_policy import FreshnessAction
 from openviking.storage.queuefs.semantic_queue import is_semantic_msg_stale
 from openviking.storage.queuefs.semantic_work import SemanticMessageWork, SkillSemanticMessageWork
 from openviking.storage.viking_fs import SyncDiff, get_viking_fs
@@ -84,6 +89,7 @@ from openviking.telemetry import (
 from openviking.telemetry.span_models import create_root_span_attributes
 from openviking.utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpen
 from openviking.utils.ingest_options import IngestOptions
+from openviking_cli.exceptions import UnavailableError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import VikingURI
 from openviking_cli.utils.config import get_openviking_config
@@ -91,6 +97,7 @@ from openviking_cli.utils.logger import get_logger
 
 if TYPE_CHECKING:
     from openviking.config.vlm import VLMHandle, VLMResolver
+    from openviking.storage.context_update_plan import FileRefreshIntent
     from openviking.utils.embedding_utils import EmbeddingWriter
 
 logger = get_logger(__name__)
@@ -185,8 +192,126 @@ class SemanticProcessor(DequeueHandlerBase):
         self._breaker_lock = threading.Lock()
         self._embedding_worker_stopped = embedding_worker_stopped
         self._vlm_resolver = vlm_resolver
+        self._directory_locks: WeakValueDictionary[tuple[str, str], asyncio.Lock] = (
+            WeakValueDictionary()
+        )
+        self._directory_refreshes: dict[asyncio.Task, str] = {}
         self._write_embedding = write_embedding
         self._runtime_config_manager = runtime_config_manager
+
+    def set_vlm_resolver(self, resolver: VLMResolver) -> None:
+        self._vlm_resolver = resolver
+
+    @property
+    def inline_embedding_writer(self) -> EmbeddingWriter:
+        if self._write_embedding is None:
+            raise RuntimeError("Inline embedding writer is not initialized")
+        return self._write_embedding
+
+    async def _run_inline_index(
+        self, directory: str, ctx: RequestContext, *, file_uri: str | None = None, **options
+    ) -> AbstractOverviewWriteResult:
+        executor = SemanticTreeExecutor(
+            processor=self,
+            context_type=context_type_for_uri(directory),
+            max_concurrent_llm=self.max_concurrent_llm,
+            ctx=ctx,
+            recursive=False,
+            incremental_update=True,
+            write_embedding=self.inline_embedding_writer,
+            **options,
+        )
+        uses_model = (
+            context_type_for_uri(directory) != "memory"
+            or options.get("generation_trigger") != "directory_refresh"
+        )
+        breaker = self._account_breaker(ctx.account_id) if uses_model else None
+        if breaker is not None:
+            try:
+                breaker.check()
+            except CircuitBreakerOpen as exc:
+                raise UnavailableError("semantic model", "circuit breaker is open") from exc
+        try:
+            if file_uri is None:
+                await executor.run(directory)
+            else:
+                await executor.run_file(directory, file_uri)
+        except Exception as exc:
+            if breaker is not None and model_error_kind(exc) is not None:
+                breaker.record_failure(exc)
+            raise
+        if breaker is not None:
+            breaker.record_success()
+        return executor.root_write_result
+
+    async def refresh_file(
+        self,
+        parent: str,
+        refresh: FileRefreshIntent,
+        *,
+        created: bool,
+        options: IngestOptions,
+        ctx: RequestContext,
+        lease: dict,
+    ) -> None:
+        uri = refresh.file_uri
+        await self._run_inline_index(
+            parent,
+            ctx,
+            file_uri=uri,
+            target_uri=parent,
+            lock=lease,
+            aggregate_directory=False,
+            generation_trigger="content_write",
+            changes={"added" if created else "modified": [uri]},
+            file_md5s={uri: refresh.md5},
+            file_vector_actions={uri: "upsert"} if created else {},
+            ingest_options=options,
+            file_ingest_options={uri: options},
+        )
+
+    def schedule_directory_refresh(self, directory: str, *, ctx: RequestContext) -> None:
+        task = asyncio.create_task(self._refresh_directory(directory, ctx=ctx))
+        self._directory_refreshes[task] = ctx.account_id
+        task.add_done_callback(self._directory_refreshes.pop)
+
+    async def wait_directory_refreshes(self, account_id: str | None = None) -> None:
+        tasks = [
+            task
+            for task, owner in self._directory_refreshes.items()
+            if account_id is None or owner == account_id
+        ]
+        if tasks:
+            await asyncio.gather(*(asyncio.shield(task) for task in tasks))
+
+    async def _refresh_directory(self, directory: str, *, ctx: RequestContext) -> None:
+        """Apply the ordinary freshness threshold before regenerating each ancestor."""
+        current = directory
+        while current:
+            try:
+                # Serialize overlapping refreshes so an older summary cannot overwrite a newer one.
+                lock = self._directory_locks.setdefault((ctx.account_id, current), asyncio.Lock())
+                async with lock:
+                    action = await directory_refresh_action(current, 1, ctx=ctx)
+                    if action is not FreshnessAction.REFRESH_NOW:
+                        break
+                    outcome = await self._run_inline_index(
+                        current, ctx, target_uri=current, generation_trigger="directory_refresh"
+                    )
+            except Exception as exc:
+                logger.info(
+                    "Directory refresh failed uri=%s error_type=%s",
+                    safe_uri_for_log(current),
+                    type(exc).__name__,
+                    extra={"degraded": True},
+                )
+                break
+            if not outcome.abstract_body_changed:
+                break
+            parent = self.parent_refresh_uri(current, context_type_for_uri(current))
+            if parent is None:
+                break
+            current = parent
 
     def _account_breaker(self, account_id: str) -> CircuitBreaker:
         with self._breaker_lock:
@@ -1493,6 +1618,7 @@ class SemanticProcessor(DequeueHandlerBase):
         include_overview: bool = True,
         telemetry_id: str | None = None,
         md5s: Optional[Dict[int, str]] = None,
+        write_embedding: EmbeddingWriter | None = None,
     ) -> set[int]:
         """Create directory Context and enqueue to EmbeddingQueue."""
 
@@ -1526,7 +1652,7 @@ class SemanticProcessor(DequeueHandlerBase):
             include_overview=include_overview,
             telemetry_id=telemetry_id,
             md5s=md5s,
-            write_embedding=self._write_embedding,
+            write_embedding=write_embedding,
         )
 
     async def _load_indexed_file_summaries(
@@ -1553,6 +1679,7 @@ class SemanticProcessor(DequeueHandlerBase):
         field_patch: FieldPatch,
         ctx: RequestContext,
         telemetry_id: str | None = None,
+        write_embedding: EmbeddingWriter | None = None,
     ) -> bool:
         from openviking.storage.queuefs import get_queue_manager
         from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
@@ -1572,8 +1699,8 @@ class SemanticProcessor(DequeueHandlerBase):
                 get_current_telemetry().telemetry_id if telemetry_id is None else telemetry_id
             ),
         )
-        if self._write_embedding is not None:
-            return await self._write_embedding(embedding_msg)
+        if write_embedding is not None:
+            return await write_embedding(embedding_msg)
         queue_manager = get_queue_manager()
         embedding_queue = queue_manager.get_queue(queue_manager.EMBEDDING, allow_create=True)
         return await _enqueue_embedding_message(
@@ -1598,6 +1725,7 @@ class SemanticProcessor(DequeueHandlerBase):
         field_patch: FieldPatch | None = None,
         action: str = "merge",
         telemetry_id: str | None = None,
+        write_embedding: EmbeddingWriter | None = None,
     ) -> bool:
         """Vectorize a single file using its content or summary."""
         from openviking.utils.embedding_utils import vectorize_file
@@ -1618,6 +1746,6 @@ class SemanticProcessor(DequeueHandlerBase):
             scalar_override=scalar_override,
             field_patch=field_patch,
             action=action,
-            write_embedding=self._write_embedding,
+            write_embedding=write_embedding,
             telemetry_id=telemetry_id,
         )

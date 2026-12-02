@@ -2988,6 +2988,8 @@ class ResourceService:
             Queue status
         """
         qm = get_queue_manager()
+        if qm.semantic_processor is not None:
+            await qm.semantic_processor.wait_directory_refreshes(ctx.account_id if ctx else None)
         if ctx is None:
             status = await qm.wait_complete()
         else:
