@@ -31,12 +31,24 @@ OWNER = {"account_id": "acme", "user_id": "alice"}
 
 
 def barrier(tracker, task_id, kind):
+    if kind == "task":
+        return tracker.wait(task_id, **OWNER)
     if kind == "work":
         return tracker.wait_for_work(task_id, ["child"], **OWNER)
     return tracker.wait_for_task_work(task_id, exclude_work_id="parent", **OWNER)
 
 
-@pytest.mark.asyncio
+def block_polling(monkeypatch, tracker):
+    entered = asyncio.Event()
+
+    async def wait_for_change(changed, delay):
+        entered.set()
+        await TaskTracker._wait_for_change(tracker, changed, 60)
+
+    monkeypatch.setattr(tracker, "_wait_for_change", wait_for_change)
+    return entered
+
+
 @pytest.mark.parametrize("kind", ["work", "task_work"])
 @pytest.mark.parametrize("operation", ["done", "failed", "settle", "cancel", "mark_cancelled"])
 async def test_work_change_wakes_barriers_without_waking_task(monkeypatch, kind, operation):
@@ -45,13 +57,7 @@ async def test_work_change_wakes_barriers_without_waking_task(monkeypatch, kind,
     for name in ("parent", "child"):
         await tracker.register_work(task.task_id, name, "Semantic", **OWNER)
     await tracker.start_work(task.task_id, "parent", **OWNER)
-    entered = asyncio.Event()
-
-    async def wait_for_change(changed, delay):
-        entered.set()
-        await tracker.__class__._wait_for_change(tracker, changed, 30)
-
-    monkeypatch.setattr(tracker, "_wait_for_change", wait_for_change)
+    entered = block_polling(monkeypatch, tracker)
     waiting = asyncio.create_task(barrier(tracker, task.task_id, kind))
     await asyncio.wait_for(entered.wait(), 1)
     with tracker._wait_notification(task.task_id, **OWNER) as terminal:
@@ -70,7 +76,6 @@ async def test_work_change_wakes_barriers_without_waking_task(monkeypatch, kind,
     assert not tracker._work_waiters
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["work", "task_work"])
 async def test_work_finish_between_subscribe_and_read_is_not_lost(monkeypatch, kind):
     tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
@@ -89,36 +94,12 @@ async def test_work_finish_between_subscribe_and_read_is_not_lost(monkeypatch, k
             await tracker.mark_work_done(task.task_id, "child", **OWNER)
         return result
 
-    async def wait_for_change(changed, delay):
-        await tracker.__class__._wait_for_change(tracker, changed, 30)
-
     monkeypatch.setattr(tracker._store, method, racing_read)
-    monkeypatch.setattr(tracker, "_wait_for_change", wait_for_change)
+    block_polling(monkeypatch, tracker)
     await asyncio.wait_for(barrier(tracker, task.task_id, kind), 0.5)
     assert not tracker._work_waiters
 
 
-@pytest.mark.asyncio
-async def test_failed_persistence_and_duplicate_finish_do_not_publish(monkeypatch):
-    notifications = AsyncMock(spec=RedisTaskNotifications)
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()), notifications)
-    task = await tracker.create("add_resource", **OWNER)
-    await tracker.register_work(task.task_id, "child", "Embedding", **OWNER)
-    finish = tracker._store.finish_work
-    monkeypatch.setattr(tracker._store, "finish_work", AsyncMock(side_effect=OSError("commit")))
-    with tracker._wait_notification(task.task_id, **OWNER, work=True) as changed:
-        with pytest.raises(OSError, match="commit"):
-            await tracker.mark_work_done(task.task_id, "child", **OWNER)
-        assert not changed.done()
-        notifications.publish.assert_not_awaited()
-    monkeypatch.setattr(tracker._store, "finish_work", finish)
-    await tracker.mark_work_done(task.task_id, "child", **OWNER)
-    notifications.publish.reset_mock()
-    await tracker.mark_work_done(task.task_id, "child", **OWNER)
-    notifications.publish.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["finish", "cancel"])
 async def test_sqlite_commit_failure_emits_neither_work_nor_task_hint(
     tmp_path, monkeypatch, operation
@@ -157,11 +138,17 @@ async def test_sqlite_commit_failure_emits_neither_work_nor_task_hint(
                 assert not terminal.done() and not work.done()
                 notifications.publish.assert_not_awaited()
         assert await tracker.get_task_status(task.task_id, **OWNER) is TaskStatus.PENDING
+        if operation == "finish":
+            monkeypatch.setattr(tracker._store, "_transaction", transaction)
+            await tracker.mark_work_done(task.task_id, "child", **OWNER)
+            assert notifications.publish.await_count == 2  # Work and Task completion.
+            notifications.publish.reset_mock()
+            await tracker.mark_work_done(task.task_id, "child", **OWNER)
+            notifications.publish.assert_not_awaited()
     finally:
         await tracker.close()
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["work", "task_work"])
 async def test_work_timeout_cancel_and_external_finish_cleanup(kind):
     store = PersistentTaskStore(_FakeAgfs())
@@ -255,7 +242,6 @@ def test_malformed_messages_and_loopback_are_ignored():
     callback.assert_called_once_with("a" * 64, "b" * 64, "c" * 64, True)
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("work", [False, True])
 async def test_notifications_use_task_owner_index_without_rehashing(monkeypatch, work):
     tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()), RedisTaskNotifications({}, "test"))
@@ -331,10 +317,12 @@ async def publishing_transport(monkeypatch, publish, **settings):
         assert notifier._subscription_handle is None
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("hang_at", ["subscribe", "ack"])
-async def test_subscription_handshake_timeout_reconnects_and_close_cancels(monkeypatch, hang_at):
-    attempts = []
+@pytest.mark.parametrize(
+    "hang_at,cancel_start", [("subscribe", False), ("ack", False), ("ack", True)]
+)
+async def test_subscription_handshake_timeout_and_cancellation(monkeypatch, hang_at, cancel_start):
+    attempts, handles = [], []
+    entered = asyncio.Event()
 
     @asynccontextmanager
     async def pubsub():
@@ -346,17 +334,14 @@ async def test_subscription_handshake_timeout_reconnects_and_close_cancels(monke
             await asyncio.Event().wait()
 
         subscription = SimpleNamespace(
-            subscribe=AsyncMock(side_effect=subscribe),
-            get_message=AsyncMock(side_effect=get_message),
-            closed=False,
+            subscribe=subscribe, get_message=AsyncMock(side_effect=get_message), closed=False
         )
         attempts.append(subscription)
+        entered.set()
         try:
             yield subscription
         finally:
             subscription.closed = True
-
-    handles = []
 
     def factory(*args, **kwargs):
         handle = SimpleNamespace(
@@ -370,13 +355,20 @@ async def test_subscription_handshake_timeout_reconnects_and_close_cancels(monke
         {"connect_timeout_ms": 10, "command_timeout_ms": 10}, "handshake"
     )
     try:
-        await notifier.start(lambda *args: None)
-        assert len(attempts) >= 2 and attempts[0].closed
-        assert not notifier._ready.is_set()
-        if hang_at == "ack":
-            attempts[0].get_message.assert_called_once_with(
-                ignore_subscribe_messages=False, timeout=None
-            )
+        if cancel_start:
+            starting = asyncio.create_task(notifier.start(lambda *args: None))
+            await asyncio.wait_for(notifier._runtime.run(entered.wait), 1)
+            starting.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await starting
+        else:
+            await notifier.start(lambda *args: None)
+            assert len(attempts) >= 2 and attempts[0].closed
+            assert not notifier._ready.is_set()
+            if hang_at == "ack":
+                attempts[0].get_message.assert_called_once_with(
+                    ignore_subscribe_messages=False, timeout=None
+                )
     finally:
         await asyncio.wait_for(notifier.close(), 1)
     assert all(subscription.closed for subscription in attempts)
@@ -384,7 +376,6 @@ async def test_subscription_handshake_timeout_reconnects_and_close_cancels(monke
     assert notifier._runtime._leases == 0
 
 
-@pytest.mark.asyncio
 async def test_subscription_client_creation_failure_closes_publisher(monkeypatch):
     handle = SimpleNamespace(client=SimpleNamespace(), close=AsyncMock())
     factory = Mock(side_effect=[handle, RuntimeError("subscription creation failed")])
@@ -397,7 +388,6 @@ async def test_subscription_client_creation_failure_closes_publisher(monkeypatch
     assert notifier._runtime._leases == 0
 
 
-@pytest.mark.asyncio
 async def test_publish_allows_slow_connection_and_retains_hints_after_timeout(monkeypatch):
     delivered = []
     attempts = 0
@@ -419,7 +409,6 @@ async def test_publish_allows_slow_connection_and_retains_hints_after_timeout(mo
         assert delivered == [notifier.token(name) for name in ("first", "second", "third")]
 
 
-@pytest.mark.asyncio
 async def test_publish_attempt_timeout_and_hint_expiry_bound_retry(monkeypatch):
     cancelled = asyncio.Event()
 
@@ -503,264 +492,139 @@ def redis_server(tmp_path):
         log.close()
 
 
-async def make_pair(tmp_path, params):
-    service_name = f"notification-test-{uuid4().hex}"
-    trackers = [
-        TaskTracker(
-            SQLiteTaskWorkStore(
-                params={"path": str(tmp_path / "tasks.db")}, service_name=service_name
-            ),
-            RedisTaskNotifications(params, service_name),
-        )
-        for _ in range(2)
-    ]
+def build_redis_tracker(path, service, params):
+    return StorageConfig(
+        task_store={"provider": "sqlite", "params": {"path": path}},
+        task_notifications={"provider": "redis"},
+    ).build_task_tracker(
+        None,
+        service_name=service,
+        cache=CacheConfig(instances={"default": {"provider": "redis", "params": params}}),
+    )
+
+
+@asynccontextmanager
+async def redis_pair(tmp_path, params):
+    service = f"notification-test-{uuid4().hex}"
+    trackers = [build_redis_tracker(str(tmp_path / "tasks.db"), service, params) for _ in range(2)]
     try:
         for tracker in trackers:
-            await tracker.load()
-        return trackers
-    except BaseException:
+            await asyncio.wait_for(tracker.load(), 1)
+        yield trackers
+    finally:
         for tracker in trackers:
             await tracker.close()
-        raise
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["task", "work", "task_work"])
-async def test_real_redis_wakes_peer_and_preserves_owner_boundaries(
-    redis_server, tmp_path, monkeypatch, kind
-):
-    reader, writer = await make_pair(tmp_path, redis_server[0])
-    try:
-        task = await writer.create("add_resource", **OWNER)
-        if kind != "task":
-            await writer.register_work(task.task_id, "parent", "Semantic", **OWNER)
-            await writer.register_work(task.task_id, "child", "Embedding", **OWNER)
-        entered = asyncio.Event()
-
-        async def wait_for_change(changed, delay):
-            entered.set()
-            await reader.__class__._wait_for_change(reader, changed, 30)
-
-        monkeypatch.setattr(reader, "_wait_for_change", wait_for_change)
-        waiting = asyncio.create_task(
-            reader.wait(task.task_id, **OWNER)
-            if kind == "task"
-            else barrier(reader, task.task_id, kind)
-        )
-        await asyncio.wait_for(entered.wait(), 1)
-        with ExitStack() as stack:
-            wrong_account = stack.enter_context(
-                reader._wait_notification(task.task_id, "other", "alice", work=kind != "task")
-            )
-            wrong_user = stack.enter_context(
-                reader._wait_notification(task.task_id, "acme", "other", work=kind != "task")
-            )
-            if kind == "task":
-                await writer.complete(task.task_id, {}, **OWNER)
-            else:
-                await writer.mark_work_done(task.task_id, "child", **OWNER)
-            result = await asyncio.wait_for(waiting, 1)
-            if kind == "task":
-                assert result.status is TaskStatus.COMPLETED
-            assert not wrong_account.done() and not wrong_user.done()
-    finally:
-        await reader.close()
-        await writer.close()
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("command_timeout_ms", [0, 100])
 async def test_real_redis_subscription_survives_idle_command_timeout(
     redis_server, tmp_path, monkeypatch, command_timeout_ms
 ):
-    from openviking.service import task_notifications
+    from redis.asyncio.client import PubSub
 
-    factory = task_notifications.create_redis_client
-    subscriptions = []
-    reads = []
-    handles = []
+    reads = {}
+    get_message = PubSub.get_message
 
-    def tracked_factory(*args, **kwargs):
-        handle = factory(*args, **kwargs)
-        handles.append(handle)
-        pubsub = handle.client.pubsub
+    async def tracked_read(subscription, **kwargs):
+        reads.setdefault(subscription, []).append(kwargs)
+        return await get_message(subscription, **kwargs)
 
-        def tracked_pubsub():
-            subscription = pubsub()
-            read = AsyncMock(wraps=subscription.get_message)
-            monkeypatch.setattr(subscription, "get_message", read)
-            reads.append(read)
-            return subscription
-
-        subscribe = Mock(side_effect=tracked_pubsub)
-        monkeypatch.setattr(handle.client, "pubsub", subscribe)
-        subscriptions.append(subscribe)
-        return handle
-
-    monkeypatch.setattr(task_notifications, "create_redis_client", tracked_factory)
-    reader, writer = await make_pair(
-        tmp_path, {**redis_server[0], "command_timeout_ms": command_timeout_ms}
-    )
-    try:
+    monkeypatch.setattr(PubSub, "get_message", tracked_read)
+    params = {**redis_server[0], "command_timeout_ms": command_timeout_ms}
+    async with redis_pair(tmp_path, params) as (reader, writer):
         task = await writer.create("add_resource", **OWNER)
         # Exceed the positive command deadline and several former 100 ms polls.
         # Zero remains a supported setting that disables command timeouts.
         await asyncio.sleep(0.35)
-        assert len(subscriptions) == 4
-        assert [subscribe.call_count for subscribe in subscriptions] == [0, 1, 0, 1]
-        assert len(reads) == 2
         # One SUBSCRIBE acknowledgement and one still-pending message read.
-        assert all(read.call_count == 2 for read in reads)
+        assert [len(calls) for calls in reads.values()] == [2, 2]
         assert all(
-            call.kwargs == {"ignore_subscribe_messages": False, "timeout": None}
-            for read in reads
-            for call in read.call_args_list
+            kwargs == {"ignore_subscribe_messages": False, "timeout": None}
+            for calls in reads.values()
+            for kwargs in calls
         )
-        assert [
-            handle.client.connection_pool.connection_kwargs["socket_timeout"] for handle in handles
-        ] == [command_timeout_ms / 1000 or None, None] * 2
         with reader._wait_notification(task.task_id, **OWNER) as changed:
             await writer.complete(task.task_id, {}, **OWNER)
             await asyncio.wait_for(changed, 1)
-        assert [subscribe.call_count for subscribe in subscriptions] == [0, 1, 0, 1]
-    finally:
-        await reader.close()
-        await writer.close()
+        assert len(reads) == 2  # No recreated subscriptions after idle.
 
 
-@pytest.mark.asyncio
-async def test_real_redis_disconnect_falls_back_then_reconnects(redis_server, tmp_path):
+@pytest.mark.parametrize("offline_start", [False, True])
+async def test_real_redis_outage_overflow_and_recovery(redis_server, tmp_path, offline_start):
     params, start, stop = redis_server
-    reader, writer = await make_pair(tmp_path, params)
-    try:
-        task = await writer.create("add_resource", **OWNER)
+    if offline_start:
         stop()
+    async with redis_pair(tmp_path, params) as (reader, writer):
+        if not offline_start:
+            stop()
+
+        async def fill_queue():
+            notifier = writer._notifications
+            for _ in range(1100):
+                await notifier.publish("irrelevant", **OWNER)
+            assert notifier._pending.qsize() == notifier._pending.maxsize == 1024
+
+        await writer._notifications._runtime.run(fill_queue)
+        task = await writer.create("add_resource", **OWNER)
         waiting = asyncio.create_task(reader.wait(task.task_id, **OWNER))
         await writer.complete(task.task_id, {}, **OWNER)
         assert (await asyncio.wait_for(waiting, 1.5)).status is TaskStatus.COMPLETED
         start()
 
-        async def ready():
-            assert reader._notifications._ready is not None
-            await reader._notifications._ready.wait()
-
-        await asyncio.wait_for(reader._notifications._runtime.run(ready), 3)
+        await asyncio.wait_for(
+            reader._notifications._runtime.run(reader._notifications._ready.wait), 3
+        )
+        await asyncio.wait_for(
+            writer._notifications._runtime.run(writer._notifications._pending.join), 3
+        )
         task = await writer.create("add_resource", **OWNER)
         with reader._wait_notification(task.task_id, **OWNER) as changed:
             await writer.complete(task.task_id, {}, **OWNER)
             await asyncio.wait_for(changed, 3)
-    finally:
-        await reader.close()
-        await writer.close()
-        assert reader._notifications._listener is None
-        assert writer._notifications._publisher is None
+    assert reader._notifications._listener is None
+    assert writer._notifications._publisher is None
 
 
-@pytest.mark.asyncio
-async def test_real_redis_offline_start_and_overflow_do_not_block_commits(redis_server, tmp_path):
-    params, _, stop = redis_server
-    stop()
-    reader, writer = await asyncio.wait_for(make_pair(tmp_path, params), 2)
-    notifier = writer._notifications
-    try:
-
-        async def fill_queue():
-            for _ in range(1100):
-                await notifier.publish("irrelevant", **OWNER)
-            assert notifier._pending.qsize() == notifier._pending.maxsize == 1024
-
-        await notifier._runtime.run(fill_queue)
-        task = await writer.create("add_resource", **OWNER)
-        waiting = asyncio.create_task(reader.wait(task.task_id, **OWNER))
-        await writer.complete(task.task_id, {}, **OWNER)
-        assert (await asyncio.wait_for(waiting, 1.5)).status is TaskStatus.COMPLETED
-    finally:
-        await reader.close()
-        await writer.close()
-
-
-@pytest.mark.asyncio
-async def test_real_redis_cancelled_start_releases_background_resources(redis_server):
-    params, _, stop = redis_server
-    stop()
-    notifier = RedisTaskNotifications(params, "cancel-start")
-    starting = asyncio.create_task(notifier.start(lambda *args: None))
-
-    async def listener_started():
-        while notifier._listener is None:
-            await asyncio.sleep(0.001)
-
-    try:
-        await asyncio.wait_for(notifier._runtime.run(listener_started), 1)
-        starting.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await starting
-        assert notifier._handle is None
-        assert notifier._subscription_handle is None
-        assert notifier._listener is None
-        assert notifier._publisher is None
-        assert notifier._runtime._leases == 0
-    finally:
-        await notifier.close()
-
-
-@pytest.mark.asyncio
 async def test_real_redis_service_isolation_and_false_hint_requires_state(redis_server, tmp_path):
-    reader, writer = await make_pair(tmp_path, redis_server[0])
-    foreign = RedisTaskNotifications(redis_server[0], "foreign-service")
-    await foreign.start(lambda *args: None)
-    try:
-        task = await writer.create("add_resource", **OWNER)
-        with reader._wait_notification(task.task_id, **OWNER) as changed:
-            await foreign.publish(task.task_id, **OWNER)
-            await foreign.close()  # drains this foreign channel's queued hint
-            assert not changed.done()
-            await writer._notifications.publish(task.task_id, **OWNER)
-            await asyncio.wait_for(changed, 1)
-            assert await reader.get_task_status(task.task_id, **OWNER) is TaskStatus.PENDING
-        waiting = asyncio.create_task(reader.wait(task.task_id, **OWNER))
-        await writer.complete(task.task_id, {}, **OWNER)
-        assert (await asyncio.wait_for(waiting, 1)).status is TaskStatus.COMPLETED
-    finally:
-        await foreign.close()
-        await reader.close()
-        await writer.close()
+    async with redis_pair(tmp_path, redis_server[0]) as (reader, writer):
+        foreign = RedisTaskNotifications(redis_server[0], "foreign-service")
+        try:
+            await foreign.start(lambda *args: None)
+            task = await writer.create("add_resource", **OWNER)
+            with reader._wait_notification(task.task_id, **OWNER) as changed:
+                await foreign.publish(task.task_id, **OWNER)
+                await foreign.close()  # Drain this foreign channel's queued hint.
+                assert not changed.done()
+                await writer._notifications.publish(task.task_id, **OWNER)
+                await asyncio.wait_for(changed, 1)
+                assert await reader.get_task_status(task.task_id, **OWNER) is TaskStatus.PENDING
+        finally:
+            await foreign.close()
 
 
 _CHILD_WRITER = """
 import asyncio, json, sys
-from openviking.service.task_notifications import RedisTaskNotifications
-from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
-from openviking.service.task_tracker import TaskTracker
+from tests.service.test_task_notifications import build_redis_tracker, OWNER
 async def main():
     path, service, params, task_id, kind = json.loads(sys.argv[1])
-    tracker = TaskTracker(SQLiteTaskWorkStore(params={"path": path}, service_name=service),
-                          RedisTaskNotifications(params, service))
+    tracker = build_redis_tracker(path, service, params)
     try:
         await tracker.load()
         if kind == "task":
-            await tracker.complete(task_id, {}, account_id="acme", user_id="alice")
+            await tracker.complete(task_id, {}, **OWNER)
         else:
-            await tracker.mark_work_done(task_id, "child", account_id="acme", user_id="alice")
+            await tracker.mark_work_done(task_id, "child", **OWNER)
     finally:
         await tracker.close()
 asyncio.run(main())
 """
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["task", "work", "task_work"])
 async def test_real_redis_separate_process_completion(redis_server, tmp_path, monkeypatch, kind):
     service = f"process-test-{uuid4().hex}"
     path = str(tmp_path / "tasks.db")
-    reader = StorageConfig(
-        task_store={"provider": "sqlite", "params": {"path": path}},
-        task_notifications={"provider": "redis"},
-    ).build_task_tracker(
-        None,
-        service_name=service,
-        cache=CacheConfig(instances={"default": {"provider": "redis", "params": redis_server[0]}}),
-    )
+    reader = build_redis_tracker(path, service, redis_server[0])
     await reader.load()
     waiting = None
     process = None
@@ -769,32 +633,30 @@ async def test_real_redis_separate_process_completion(redis_server, tmp_path, mo
         if kind != "task":
             await reader.register_work(task.task_id, "parent", "Semantic", **OWNER)
             await reader.register_work(task.task_id, "child", "Embedding", **OWNER)
-        entered = asyncio.Event()
-
-        async def wait_for_change(changed, delay):
-            entered.set()
-            await reader.__class__._wait_for_change(reader, changed, 60)
-
-        monkeypatch.setattr(reader, "_wait_for_change", wait_for_change)
-        waiting = asyncio.create_task(
-            reader.wait(task.task_id, **OWNER)
-            if kind == "task"
-            else barrier(reader, task.task_id, kind)
-        )
+        entered = block_polling(monkeypatch, reader)
+        waiting = asyncio.create_task(barrier(reader, task.task_id, kind))
         await asyncio.wait_for(entered.wait(), 1)
-        process = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-c",
-            _CHILD_WRITER,
-            json.dumps([path, service, redis_server[0], task.task_id, kind]),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        output, errors = await asyncio.wait_for(process.communicate(), 30)
-        assert process.returncode == 0, errors.decode() + output.decode()
-        result = await asyncio.wait_for(waiting, 1)
-        if kind == "task":
-            assert result.status is TaskStatus.COMPLETED
+        with ExitStack() as stack:
+            wrong_owner = [
+                stack.enter_context(
+                    reader._wait_notification(task.task_id, *owner, work=kind != "task")
+                )
+                for owner in (("other", "alice"), ("acme", "other"))
+            ]
+            process = await asyncio.create_subprocess_exec(
+                sys.executable,
+                "-c",
+                _CHILD_WRITER,
+                json.dumps([path, service, redis_server[0], task.task_id, kind]),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            output, errors = await asyncio.wait_for(process.communicate(), 30)
+            assert process.returncode == 0, errors.decode() + output.decode()
+            result = await asyncio.wait_for(waiting, 1)
+            if kind == "task":
+                assert result.status is TaskStatus.COMPLETED
+            assert not any(future.done() for future in wrong_owner)
     finally:
         if process is not None and process.returncode is None:
             process.kill()
