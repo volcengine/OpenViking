@@ -175,15 +175,8 @@ describe('conversation policy assemble', () => {
     for (const connectors of [['lark', 'email'], ['weixin', 'email']]) {
       const text = assembleConversationPolicy({ connectors });
       assert.match(text, /^## Email$/m);
-      assert.match(text, /the mail goes out only when they confirm it there/);
-      assert.doesNotMatch(text, /send_email|set to send directly/);
+      assert.match(text, /You never send mail\./);
     }
-    // A mailbox the owner set to directSend: the owner's own message sends.
-    const direct = assembleConversationPolicy({ connectors: ['lark', 'email'],
-      emailAccounts: [{ id: 'email-gmail', directSend: true }, { id: 'email-qq' }] });
-    assert.match(direct, /The owner set `email-gmail` to send directly\. When the owner's own chat message \(owner=1\)/);
-    assert.match(direct, /`send_email` sends a new mail or a forward/);
-    assert.doesNotMatch(direct, /email-qq/);
   });
 
   it('ships no deployment-specific chats or bots in the release prompts', () => {

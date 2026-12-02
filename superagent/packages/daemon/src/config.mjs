@@ -196,7 +196,7 @@ export function privateRegularFile(value, name, enforceFileMode = supportsFileMo
   return resolved;
 }
 
-// The email connector's mailboxes: [{ id: 'email-<name>', config: <account file>, directSend? }].
+// The email connector's mailboxes: [{ id: 'email-<name>', config: <account file> }].
 function emailAccountsEnv() {
   let value = null;
   try { value = JSON.parse(process.env.OV_SUPERAGENT_EMAIL_ACCOUNTS_JSON ?? ''); } catch {}
@@ -210,10 +210,7 @@ function emailAccountsEnv() {
       throw new Error('OV_SUPERAGENT_EMAIL_ACCOUNTS_JSON has an invalid or repeated mailbox id');
     }
     ids.add(id);
-    // directSend: the owner lets the agent send from this mailbox, without a
-    // card, when the owner's own chat message asks for it.
-    return Object.freeze({ id, configFile: privateRegularFile(entry.config, `email account file of ${id}`),
-      ...(entry.directSend === true ? { directSend: true } : {}) });
+    return Object.freeze({ id, configFile: privateRegularFile(entry.config, `email account file of ${id}`) });
   }));
 }
 

@@ -9,7 +9,7 @@ import { MailArchive, parsesAttachment } from './archive.mjs';
 import { ImapConnection } from './imap.mjs';
 import { configuredMailboxes, mailboxDiscovery, mailboxIdentity, mailboxPollSeconds } from './mailbox.mjs';
 import { listMailboxes, selectMailboxes } from './list-mailboxes.mjs';
-import { buildMail, buildReply, decodeCharset, isOwnMessageId, parseAddresses, parseMail, replyMessageId } from './mime.mjs';
+import { buildReply, decodeCharset, isOwnMessageId, parseMail, replyMessageId } from './mime.mjs';
 import { sendMail, verifySmtp } from './smtp.mjs';
 import { EmailState } from './state.mjs';
 
@@ -33,17 +33,6 @@ const ATTACHMENT_WAIT_MS = 60_000;
 // An approval card shows every reply recipient; a mail that would be answered
 // to more addresses than fit there in full cannot be answered at all.
 const MAX_REPLY_RECIPIENTS = 20;
-// A new mail the owner sends through the agent (mailboxes with directSend).
-const MAX_SEND_RECIPIENTS = 50;
-const MAX_SEND_ATTACHMENT_BYTES = 20 * 1024 * 1024;
-const ATTACHMENT_TYPES = Object.freeze({
-  pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
-  txt: 'text/plain', csv: 'text/csv', md: 'text/markdown', html: 'text/html', zip: 'application/zip',
-  doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  dwg: 'application/acad', dxf: 'application/dxf', step: 'application/step', stp: 'application/step',
-});
 
 // The account file: { address, password, imap: { host, port }, smtp: { host,
 // port, secure? }, username?, name? }. The password is a client (app) password.
@@ -500,39 +489,6 @@ export class EmailClient {
     });
     await sendMail(this.smtpAccount(), { from: own, recipients: to.map((recipient) => recipient.address), raw });
     this.logger.info('email_replied', { recipients: to.length });
-    return { sent: true };
-  }
-
-  // A new mail from this mailbox (a forward, a handover): plain text with
-  // attachments the Core snapshotted. The Core sends one only on the owner's
-  // own message, for a mailbox the owner set to directSend.
-  async sendMail({ to, cc = [], subject, content, attachments = [], idempotency_key: idempotencyKey }) {
-    if (content?.type !== 'markdown') throw new Error('email is plain text only');
-    const addresses = (list, label) => (list ?? []).map((value) => {
-      const [parsed] = parseAddresses(String(value));
-      if (!parsed) throw new Error(`${label} has an invalid address`);
-      return parsed;
-    });
-    const toList = addresses(to, 'to');
-    const ccList = addresses(cc, 'cc');
-    if (toList.length === 0) throw new Error('a mail needs at least one recipient in to');
-    if (toList.length + ccList.length > MAX_SEND_RECIPIENTS) throw new Error(`a mail goes to at most ${MAX_SEND_RECIPIENTS} addresses`);
-    if (!String(subject ?? '').trim()) throw new Error('a mail needs a subject');
-    let total = 0;
-    const files = attachments.map(({ path: file, name }) => {
-      const bytes = fs.readFileSync(file);
-      total += bytes.length;
-      if (total > MAX_SEND_ATTACHMENT_BYTES) throw new Error('attachments exceed 20 MiB in total');
-      return { name, type: ATTACHMENT_TYPES[String(name).split('.').pop().toLowerCase()], bytes };
-    });
-    const own = this.account.address;
-    const raw = buildMail({
-      from: { name: this.account.name, address: own }, to: toList, cc: ccList, subject, text: content.text,
-      attachments: files, messageId: replyMessageId(idempotencyKey, own),
-    });
-    const recipients = [...new Set([...toList, ...ccList].map((recipient) => recipient.address))];
-    await sendMail(this.smtpAccount(), { from: own, recipients, raw });
-    this.logger.info('email_sent', { recipients: recipients.length, attachments: files.length });
     return { sent: true };
   }
 

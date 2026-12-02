@@ -36,7 +36,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   ovTools = null, openVikingConfigPath = undefined,
   owners = { lark: OWNER }, channel = 'lark', profile = undefined,
   larkMessageAccess = 'owner', onNoProgress = null, connectors: given = null, serverFence = false,
-  scheduler = undefined, emailAccounts = undefined } = {}) {
+  scheduler = undefined } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'actions-'));
   const workspace = path.join(directory, 'workspace');
   fs.mkdirSync(workspace);
@@ -48,7 +48,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   const service = new ActionService({
     config: { workspace, tempDir: path.join(directory, 'tmp'), maxReplyChars: 1_000, channel, profile,
       larkMessageAccess, serverFence, ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
-      ...(scheduler !== undefined ? { scheduler } : {}), ...(emailAccounts !== undefined ? { emailAccounts } : {}) },
+      ...(scheduler !== undefined ? { scheduler } : {}) },
     store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, onNoProgress,
     logger: { debug() {}, info: record('info'), warn: record('warn'), error: record('error'), child() { return this; } },
   });
@@ -1287,80 +1287,6 @@ describe('owner notices and owner-only actions', () => {
     await new ActionService({ config: { maxReplyChars: 1_000 }, store, connectors, logger }).settleApproval(pressed);
     assert.deepEqual(connectors.calls.filter(({ connector }) => connector.startsWith('email-'))
       .map(({ connector, input }) => [connector, input.message_id]), [['email-qq', 'mail:1:8']]);
-  });
-
-  // directSend: the owner's own chat message sends mail at once; nothing else does.
-  const directSetup = (t, directSend = true) => setup(t, { ids: ['lark', 'email-gmail'], profile: PROFILE,
-    emailAccounts: [{ id: 'email-gmail', configFile: '/x', directSend }],
-    run: (connector) => (connector.startsWith('email-') ? { sent: true } : { message_id: CARD, chat_id: 'oc_p2p12345678' }) });
-  const mailCalls = (connectors) => connectors.calls.filter(({ connector }) => connector.startsWith('email-'));
-
-  it('sends a mail reply at once on the owner\'s own message from a directSend mailbox, and a card otherwise', async (t) => {
-    const { store, call, connectors } = directSetup(t);
-    store.ingest(mailEvent({ uid: 7, instance: 'email-gmail' }));
-    // The mail itself, or a colleague, still only proposes a card.
-    await call('reply_message', { message_id: 'mail:1:7', markdown: 'proposed', decision_id: 'imap:1:7' });
-    store.ingest(chatEvent({ messageId: 'om_alice12345678', eventId: 'evt-alice', chatId: 'oc_group12345678',
-      chatType: 'group', senderId: 'ou_alice12345678' }));
-    await call('reply_message', { message_id: 'mail:1:7', markdown: 'colleague', decision_id: 'evt-alice' });
-    assert.deepEqual(mailCalls(connectors), []);
-    assert.equal(connectors.calls.length, 2);
-
-    store.ingest(chatEvent({ messageId: 'om_owner12345678', eventId: 'evt-owner', chatId: 'oc_p2p12345678', senderId: OWNER.id }));
-    const result = await call('reply_message', { message_id: 'mail:1:7', markdown: '周四可以', decision_id: 'evt-owner' });
-    assert.match(result.text, /^Delivered mail reply to message_id=mail:1:7 \(to 1 recipient/);
-    assert.deepEqual(mailCalls(connectors).map(({ action, input }) => [action, input.message_id, input.content.text, input.to]),
-      [['message.reply', 'mail:1:7', '周四可以', ['alice@example.com']]]);
-    // Not the answer to the owner: that still goes in their chat.
-    assert.equal(store.decisionFor('lark', 'evt-owner')?.outcome, undefined);
-    await call('send_message', { chat_id: 'oc_p2p12345678', markdown: '发了', decision_id: 'evt-owner' });
-
-    // Without directSend the owner's message also only proposes a card.
-    const plain = directSetup(t, false);
-    plain.store.ingest(mailEvent({ uid: 7, instance: 'email-gmail' }));
-    plain.store.ingest(chatEvent({ messageId: 'om_owner12345678', eventId: 'evt-owner', chatId: 'oc_p2p12345678', senderId: OWNER.id }));
-    const card = await plain.call('reply_message', { message_id: 'mail:1:7', markdown: 'x', decision_id: 'evt-owner' });
-    assert.match(card.text, /^Nothing was sent yet/);
-    assert.deepEqual(mailCalls(plain.connectors), []);
-  });
-
-  it('offers send_email only with a directSend mailbox, and sends only on the owner\'s message', async (t) => {
-    const names = (service) => service.tools().map((tool) => tool.name);
-    assert.ok(!names(directSetup(t, false).service).includes('send_email'));
-    const { store, call, connectors, service, workspace } = directSetup(t);
-    assert.ok(names(service).includes('send_email'));
-    fs.mkdirSync(path.join(workspace, 't44'));
-    fs.writeFileSync(path.join(workspace, 't44', 'drawing.pdf'), '%PDF-1.4 fake');
-    store.ingest(mailEvent({ uid: 7, instance: 'email-gmail' }));
-    store.ingest(chatEvent({ messageId: 'om_alice12345678', eventId: 'evt-alice', chatId: 'oc_group12345678',
-      chatType: 'group', senderId: 'ou_alice12345678' }));
-    const mail = { to: ['adina@example.com'], cc: ['bob@example.com'], subject: '新询盘交接', markdown: '你好\n见附件',
-      attachments: ['t44/drawing.pdf'] };
-    for (const decision of ['imap:1:7', 'evt-alice']) {
-      await assert.rejects(call('send_email', { ...mail, decision_id: decision }), (error) => error.code === 'owner_only');
-    }
-    store.ingest(chatEvent({ messageId: 'om_owner12345678', eventId: 'evt-owner', chatId: 'oc_p2p12345678', senderId: OWNER.id }));
-    await assert.rejects(call('send_email', { ...mail, attachments: ['../escape.pdf'], decision_id: 'evt-owner' }),
-      (error) => error.code === 'invalid_content');
-    let seen = null;
-    connectors.invoke = async (connector, action, input) => {
-      connectors.calls.push({ connector, action, input });
-      seen = input.attachments.map(({ path: file, name }) => [name, fs.readFileSync(file, 'utf8')]);
-      return { sent: true };
-    };
-    const result = await call('send_email', { ...mail, decision_id: 'evt-owner' });
-    assert.match(result.text, /^Delivered mail "新询盘交接" from email-gmail with 1 attachment/);
-    const [sent] = mailCalls(connectors);
-    assert.equal(sent.action, 'mail.send');
-    assert.deepEqual([sent.input.to, sent.input.cc, sent.input.subject, sent.input.content.text],
-      [['adina@example.com'], ['bob@example.com'], '新询盘交接', '你好\n见附件']);
-    assert.deepEqual(seen, [['drawing.pdf', '%PDF-1.4 fake']]);
-    // The snapshot is gone once the connector has it.
-    assert.ok(!fs.existsSync(sent.input.attachments[0].path));
-    // The same mail on the same message is not sent twice.
-    const again = await call('send_email', { ...mail, decision_id: 'evt-owner' });
-    assert.match(again.text, /^Already delivered earlier/);
-    assert.equal(mailCalls(connectors).length, 1);
   });
 
   // A primary IM without cards: the draft is a numbered message the owner answers.

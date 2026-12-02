@@ -111,17 +111,14 @@ const MANIFESTS = Object.freeze({
   }),
   // A mailbox the owner reads over IMAP and answers over SMTP. A reply speaks
   // as the owner to whoever wrote, so the owner approves each one on a card
-  // first (`approval`), unless the owner set the mailbox to directSend and the
-  // decision is the owner's own message; `mail.send` (a new mail, a forward)
-  // exists only on such a mailbox. SMTP has no idempotency key: an uncertain
-  // send is never retried.
+  // first (`approval`). SMTP has no idempotency key: an uncertain send is never
+  // retried.
   email: connectorManifest({
     name: 'email',
     version: 'imap-smtp-v1',
     capabilities: ['events', 'actions'],
     actions: {
       'message.reply': { content: ['markdown'], approval: true },
-      'mail.send': { content: ['markdown'] },
     },
     queries: [],
     auth_schema: EMPTY_SCHEMA,

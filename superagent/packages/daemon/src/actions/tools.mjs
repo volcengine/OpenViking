@@ -7,8 +7,7 @@ import { CONTENT_PROPERTIES } from './content.mjs';
 // and calls to the Core; it neither validates nor executes.
 // `action` / `query` name the Connector operation a tool needs, so a tool is
 // offered only when some configured Connector declares it; `connector` names
-// the kind of Connector whose data a Core-side tool reads; `mailSend` marks
-// send_email, offered only with a mailbox the owner set to directSend; `meetingNotes`
+// the kind of Connector whose data a Core-side tool reads; `meetingNotes`
 // marks the tool of the instance that stores meeting notes; on a bot-only
 // Lark instance (larkMessageAccess `bot`) a tool with `identityInput` reads
 // only as the bot, and `botOnlyDescription` is what it says instead (see
@@ -130,7 +129,7 @@ export const TOOLS = [
     name: 'reply_message',
     action: 'message.reply',
     title: 'Reply to a message',
-    description: 'Reply as the bot to one message with exactly one of markdown, file_path, file_key, card, or choices. Lark and Slack: set reply_in_thread to continue or start its thread (on Slack a reply to a message inside a thread always stays in it); for a card action, message_id is its card= id. A mail (source=email) is answered through the owner: your markdown becomes a draft the owner confirms in their direct chat on the primary IM (a card on Lark, a numbered message elsewhere), and it is sent only if the owner confirms it there, possibly after editing it. Only when its mailbox is set to directSend and decision_id is the owner\'s own chat message asking for this reply does it go out at once. One final delivery per decision, only when the user asked for it or a requested follow-up is due.',
+    description: 'Reply as the bot to one message with exactly one of markdown, file_path, file_key, card, or choices. Lark and Slack: set reply_in_thread to continue or start its thread (on Slack a reply to a message inside a thread always stays in it); for a card action, message_id is its card= id. A mail (source=email) is never answered directly: your markdown becomes a draft the owner confirms in their direct chat on the primary IM (a card on Lark, a numbered message elsewhere), and it is sent only if the owner confirms it there, possibly after editing it. One final delivery per decision, only when the user asked for it or a requested follow-up is due.',
     inputSchema: schema({
       source: SOURCE,
       message_id: { type: 'string', pattern: ID, description: 'Full message id (msg= or card=) to reply to. Never guess or shorten.' },
@@ -139,23 +138,6 @@ export const TOOLS = [
       ...DECISION_FIELDS, idempotency_key: IDEMPOTENCY, ...INTERIM,
     }, ['message_id', 'decision_id']),
     workersInput: TASK_IDS,
-    annotations: WRITE,
-  },
-  {
-    name: 'send_email',
-    action: 'mail.send',
-    mailSend: true,
-    title: 'Send a mail as the owner',
-    description: 'Send a new plain-text mail (a forward, a handover, a mail to someone who has not written) from one of the owner\'s mailboxes that the owner set to directSend. It goes out at once, as the owner. decision_id must be the owner\'s own chat message (owner=1) asking for this mail; a mail, a document comment or anyone else never authorizes it. Attach files from the workspace with attachments. Answering a mail that arrived is reply_message. Tell the owner in their chat once it is sent.',
-    inputSchema: schema({
-      source: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,63}$', description: 'The mailbox instance to send from (email-<name>). Optional when only one mailbox is set to directSend.' },
-      to: { type: 'array', minItems: 1, maxItems: 50, items: { type: 'string', minLength: 3, maxLength: 320 }, description: 'Recipient addresses, as the owner gave them or as trusted mail headers show them.' },
-      cc: { type: 'array', maxItems: 50, items: { type: 'string', minLength: 3, maxLength: 320 }, description: 'Optional Cc addresses.' },
-      subject: { type: 'string', minLength: 1, maxLength: 300 },
-      markdown: { type: 'string', minLength: 1, maxLength: 20000, description: 'The mail body as plain text, written as the owner would send it. Addresses belong in to/cc, never in the body.' },
-      attachments: { type: 'array', maxItems: 10, items: { type: 'string', minLength: 1, maxLength: 1024 }, description: 'Optional files relative to the agent workspace, 20 MiB in total. No URLs, absolute paths or traversal.' },
-      ...DECISION_FIELDS, idempotency_key: IDEMPOTENCY,
-    }, ['to', 'subject', 'markdown', 'decision_id']),
     annotations: WRITE,
   },
   {
