@@ -19,6 +19,7 @@ CTX = RequestContext(user=UserIdentifier.the_default_user("test_user"), role=Rol
 
 # Every parameter the context path consumes, paired with a non-default value.
 CONTEXT_ONLY_ARGS = {
+    "rules": {"task_context": "release"},
     "query_expansion": "off",
     "max_tokens": 999,
     "quotas": {"events": 5},
@@ -182,3 +183,23 @@ async def test_the_tool_covers_every_field_the_rest_validator_rejects():
         "detail_by_category",
         "other_peer_penalties",
     }
+
+
+@pytest.mark.asyncio
+async def test_context_mode_delivers_rules_even_without_memory(monkeypatch):
+    from openviking.retrieve.context_assembler.models import AssembleResult
+
+    assemble = AsyncMock(
+        return_value=AssembleResult(
+            rules={"rendered": "Never publish credentials; except synthetic fixtures."},
+        )
+    )
+    monkeypatch.setattr(mcp_endpoint, "assemble_context", assemble)
+    blocks, structured = await mcp_endpoint.mcp.call_tool(
+        "search", {"query": "release", "mode": "context", "rules": {"task_context": "release"}}
+    )
+    [block] = blocks
+    assert structured["result"] == block.text
+    assert "except synthetic fixtures" in block.text
+    assert assemble.await_args.kwargs["ctx"] is CTX
+    assert assemble.await_args.kwargs["params"].rules["task_context"] == "release"
