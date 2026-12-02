@@ -6,11 +6,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
-import { DURABLE_HOST, DURABLE_VERSION } from '../src/durable-runtime.mjs';
+import { DURABLE_HOST, DURABLE_VERSION, durableCheckDeadlineMs } from '../src/durable-runtime.mjs';
 
 // Start the durable host the way the daemon does, without a model provider:
 // the fake provider path only exercises module loading, the Harness, SQLite
 // storage, and the protocol handshake this release ships.
+const deadlineMs = durableCheckDeadlineMs();
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-durable-check-'));
 const workspace = path.join(dataDir, 'workspace');
 fs.mkdirSync(workspace);
@@ -25,10 +26,15 @@ const fail = (error) => {
   settled = true;
   process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
   try { child.kill('SIGKILL'); } catch {}
-  fs.rmSync(dataDir, { recursive: true, force: true });
+  // Best effort: on Windows the host's SQLite files stay locked until it is
+  // gone, so a failed cleanup must not replace the error being reported.
+  try { fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch {}
   process.exit(1);
 };
-const timer = setTimeout(() => fail(new Error(`durable host did not answer within 20s (${DURABLE_VERSION})`)), 20_000);
+const timer = setTimeout(
+  () => fail(new Error(`durable host did not answer within ${deadlineMs / 1000}s (${DURABLE_VERSION}); raise OV_SUPERAGENT_DURABLE_CHECK_MS on a slow or cold machine`)),
+  deadlineMs,
+);
 timer.unref?.();
 child.stderr.setEncoding('utf8');
 child.stderr.on('data', (chunk) => process.stderr.write(String(chunk)));

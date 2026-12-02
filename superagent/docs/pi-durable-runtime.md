@@ -140,7 +140,9 @@ as a `fatal` event.
   whose version differs.
 - `packages/daemon/scripts/check-durable.mjs` (`npm run check:durable`) starts
   the host the way the daemon does, with a fake provider and no network, and
-  waits for `ready`. The release build runs it.
+  waits for `ready`. The release build runs it. The wait is 60 seconds by
+  default, because a cold first start can be far slower than a warm one;
+  `OV_SUPERAGENT_DURABLE_CHECK_MS` raises it further.
 - `OV_SUPERAGENT_DURABLE_HOST` points the daemon at another host script, for development.
   `DURABLE_FAUX`, `DURABLE_FAUX_RESPONSES` and `DURABLE_FAUX_DELAY_MS` drive a
   scripted fake model in tests.
