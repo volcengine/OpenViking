@@ -3,12 +3,14 @@
 """Pack endpoints for OpenViking HTTP Server."""
 
 import os
+import re
 import tempfile
 from typing import Literal, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import Response as HTTPResponse
 from pydantic import BaseModel, ConfigDict
 from starlette.background import BackgroundTask
 
@@ -246,17 +248,61 @@ async def restore_ovpack(
     return Response(status="ok", result={"uri": result})
 
 
+def _parse_download_range(header: str, size: int) -> range | None:
+    """Parse a single HTTP byte range. An empty range is unsatisfiable."""
+    match = re.fullmatch(r"bytes=([0-9]*)-([0-9]*)", header.strip(), re.IGNORECASE)
+    if match is None:
+        return None
+    first, last = match.groups()
+    try:
+        if first:
+            start = int(first)
+            if not last:
+                return range(start, size)
+            end = int(last)
+            return range(start, min(end + 1, size)) if end >= start else None
+        if last:
+            return range(size - min(int(last), size), size)
+    except ValueError:
+        # Excessively long numbers may be rejected by the interpreter.
+        return None
+    return None
+
+
 @router.get("/download/{task_id}")
 @require_auth_role(Role.ROOT, Role.ADMIN, Role.USER)
 async def download_ovpack(
     request: Request, task_id: str, ctx: RequestContext = Depends(get_request_context)
 ):
-    filename, size, stream = await get_service().pack_tasks.download(task_id, ctx)
+    archive = await get_service().pack_tasks.download(task_id, ctx)
+    headers = {"Accept-Ranges": "bytes"}
+    etag = f'"{archive.sha256}"' if archive.sha256 is not None else None
+    if etag is not None:
+        headers["ETag"] = etag
+
+    range_header = request.headers.get("range")
+    if_range = request.headers.get("if-range")
+    selected = None
+    if range_header is not None and (if_range is None or if_range == etag):
+        selected = _parse_download_range(range_header, archive.size)
+
+    status = 200
+    start, stop = 0, archive.size
+    if selected is not None:
+        start, stop = selected.start, selected.stop
+        if start >= stop:
+            headers["Content-Range"] = f"bytes */{archive.size}"
+            return HTTPResponse(status_code=416, headers=headers)
+        headers["Content-Range"] = f"bytes {start}-{stop - 1}/{archive.size}"
+        status = 206
+
+    headers["Content-Disposition"] = (
+        f"attachment; filename*=UTF-8''{quote(archive.filename, safe='')}"
+    )
+    headers["Content-Length"] = str(stop - start)
     return StreamingResponse(
-        stream,
+        await archive.open(start, stop),
+        status_code=status,
         media_type="application/zip",
-        headers={
-            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
-            "Content-Length": str(size),
-        },
+        headers=headers,
     )

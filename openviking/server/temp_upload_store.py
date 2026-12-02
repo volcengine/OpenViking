@@ -14,10 +14,13 @@ import time
 import uuid
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from queue import Full, Queue
 from threading import Lock, Thread
 from typing import TYPE_CHECKING, Any, Optional
+
+from starlette.datastructures import UploadFile
 
 from openviking.server.config import ServerConfig, TempUploadConfig
 from openviking.server.error_mapping import is_not_found_error
@@ -25,13 +28,21 @@ from openviking.server.identity import RequestContext, Role
 from openviking.server.local_input_guard import _read_upload_meta
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.viking_fs import LS_ALL_NODES, get_viking_fs
-from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
+from openviking_cli.exceptions import (
+    ConflictError,
+    FailedPreconditionError,
+    InvalidArgumentError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 from openviking_cli.utils.config.open_viking_config import get_openviking_config
 
 if TYPE_CHECKING:
     from openviking.resource.shared_source import SharedSource
 
 _CHUNK_SIZE = 1024 * 1024
+_PACK_UPLOAD_PART_SIZE = 8 * 1024 * 1024
+_PACK_UPLOAD_VERSION = 3
 _SHARED_UPLOAD_ROOT = "viking://upload"
 _OVPACK_TASK_REFS = ".ovpack-tasks"
 _SHARED_CLEANUP_QUEUE_MAX_SIZE = 100
@@ -95,6 +106,25 @@ class ResolvedTempUpload:
         if self.mode == "shared" and self.local_path:
             with suppress(FileNotFoundError):
                 await asyncio.to_thread(os.unlink, self.local_path)
+
+
+@dataclass(frozen=True)
+class _PackUpload:
+    content_uri: str
+    size: int
+    part_size: int
+    sha256: str
+
+    @classmethod
+    def from_metadata(cls, meta: dict[str, Any]) -> "_PackUpload":
+        return cls(meta["storage_uri"], meta["size"], meta["part_size"], meta["sha256"])
+
+    @property
+    def part_count(self) -> int:
+        return (self.size + self.part_size - 1) // self.part_size
+
+    def part_length(self, part_number: int) -> int:
+        return min(self.part_size, self.size - (part_number - 1) * self.part_size)
 
 
 def get_temp_upload_config(server_config: ServerConfig) -> TempUploadConfig:
@@ -256,6 +286,130 @@ class TempUploadStore:
             return await asyncio.to_thread(self._resolve_local, temp_file_id)
         return await self._resolve_shared(temp_file_id, shared_id, ctx)
 
+    async def create_pack_upload(
+        self, filename: str, size: int, checksum: str, ctx: RequestContext
+    ) -> str:
+        limit = self.temp_cfg.shared_max_size_bytes
+        if size > limit:
+            raise InvalidArgumentError(f"Upload exceeds size limit ({limit} bytes).")
+        upload_id = _new_shared_upload_id()
+        bucket, _, leaf = upload_id.partition("-")
+        vfs = get_viking_fs()
+        await vfs.write_file(
+            _shared_meta_uri(bucket, leaf),
+            json.dumps(
+                {
+                    "version": _PACK_UPLOAD_VERSION,
+                    "temp_file_id": f"shared_{upload_id}",
+                    "account": ctx.account_id,
+                    "user": ctx.user.user_id,
+                    "original_filename": filename,
+                    "file_ext": ".ovpack",
+                    "storage_uri": _shared_content_uri(bucket, leaf),
+                    "size": size,
+                    "part_size": _PACK_UPLOAD_PART_SIZE,
+                    "sha256": checksum,
+                }
+            ),
+            ctx=self._internal_ctx(ctx),
+            auto_pathlock=False,
+        )
+        self._schedule_shared_cleanup(ctx)
+        return upload_id
+
+    async def _read_pack_upload(self, upload_id: str, ctx: RequestContext) -> _PackUpload:
+        if _split_shared_upload_id(upload_id) is None:
+            raise NotFoundError(upload_id, "OVPack upload")
+        try:
+            meta = await self._read_shared_meta(upload_id, ctx)
+        except PermissionDeniedError as exc:
+            if exc.__cause__ is not None and is_not_found_error(exc.__cause__):
+                raise NotFoundError(upload_id, "OVPack upload") from exc
+            raise
+        self._validate_shared_meta(meta, f"shared_{upload_id}", ctx)
+        if meta.get("version") != _PACK_UPLOAD_VERSION:
+            raise NotFoundError(upload_id, "OVPack upload")
+        return _PackUpload.from_metadata(meta)
+
+    async def _pack_uploaded_parts(self, upload: _PackUpload, ctx: RequestContext) -> list[int]:
+        vfs = get_viking_fs()
+        try:
+            entries = await vfs.ls(
+                f"{upload.content_uri}/received", node_limit=LS_ALL_NODES, ctx=ctx
+            )
+        except Exception as exc:
+            if is_not_found_error(exc):
+                return []
+            raise
+        return sorted(int(entry["name"]) for entry in entries)
+
+    async def pack_upload_status(self, upload_id: str, ctx: RequestContext) -> dict[str, Any]:
+        upload = await self._read_pack_upload(upload_id, ctx)
+        return await self._pack_upload_progress(upload_id, upload, self._internal_ctx(ctx))
+
+    async def _pack_upload_progress(
+        self, upload_id: str, upload: _PackUpload, ctx: RequestContext
+    ) -> dict[str, Any]:
+        received = await self._pack_uploaded_parts(upload, ctx)
+        result = {
+            "upload_id": upload_id,
+            "size": upload.size,
+            "part_size": upload.part_size,
+            "sha256": upload.sha256,
+            "uploaded_parts": received,
+        }
+        if len(received) == upload.part_count:
+            result["temp_file_id"] = f"shared_{upload_id}"
+        return result
+
+    async def put_pack_upload_part(
+        self,
+        upload_id: str,
+        part_number: int,
+        checksum: str,
+        file: UploadFile,
+        ctx: RequestContext,
+    ) -> dict[str, Any]:
+        upload = await self._read_pack_upload(upload_id, ctx)
+        if not 1 <= part_number <= upload.part_count:
+            raise InvalidArgumentError("Part number is outside the upload's declared size.")
+        expected = upload.part_length(part_number)
+        data = await file.read(expected + 1)
+        if len(data) != expected:
+            raise InvalidArgumentError(f"Part must contain exactly {expected} bytes.")
+        if sha256(data).hexdigest() != checksum:
+            raise InvalidArgumentError("Part SHA-256 does not match its content.")
+
+        vfs = get_viking_fs()
+        internal_ctx = self._internal_ctx(ctx)
+        part_uri = f"{upload.content_uri}/{part_number}"
+        receipt_uri = f"{upload.content_uri}/received/{part_number}"
+        async with self._lock_shared_upload_dir(upload.content_uri, internal_ctx) as lease:
+            # Cleanup may have removed the session while the request body was arriving.
+            await self._read_pack_upload(upload_id, ctx)
+            if await vfs.exists(receipt_uri, ctx=internal_ctx):
+                saved_part = await vfs.read_file_bytes(part_uri, ctx=internal_ctx)
+                if saved_part != data:
+                    raise ConflictError("An upload part with different content already exists.")
+            else:
+                await vfs.write_file_bytes(part_uri, data, ctx=internal_ctx, lease_ref=lease)
+                # Publish a receipt only after the content write succeeds.
+                await vfs.write_file_bytes(receipt_uri, b"", ctx=internal_ctx, lease_ref=lease)
+            return await self._pack_upload_progress(upload_id, upload, internal_ctx)
+
+    async def _ensure_shared_content(
+        self, meta: dict[str, Any], ctx: RequestContext
+    ) -> _PackUpload | None:
+        internal_ctx = self._internal_ctx(ctx)
+        if meta.get("version") == _PACK_UPLOAD_VERSION:
+            upload = _PackUpload.from_metadata(meta)
+            if len(await self._pack_uploaded_parts(upload, internal_ctx)) != upload.part_count:
+                raise FailedPreconditionError("Complete the OVPack upload before using it.")
+            return upload
+        if not await get_viking_fs().exists(meta["storage_uri"], ctx=internal_ctx):
+            raise PermissionDeniedError("Temporary upload is invalid: content missing.")
+        return None
+
     async def resolve_shared_reference(
         self,
         temp_file_id: str,
@@ -274,10 +428,10 @@ class TempUploadStore:
             return None
         meta = await self._read_shared_meta(shared_id, ctx)
         self._validate_shared_meta(meta, temp_file_id, ctx)
+        if meta.get("version") == _PACK_UPLOAD_VERSION:
+            raise InvalidArgumentError("Resumable OVPack uploads require the Pack API.")
+        await self._ensure_shared_content(meta, ctx)
         content_uri = meta["storage_uri"]
-        vfs = get_viking_fs()
-        if not await vfs.exists(content_uri, ctx=self._internal_ctx(ctx)):
-            raise PermissionDeniedError("Temporary upload is invalid: content missing.")
         original_filename = meta.get("original_filename") or ""
         return SharedSource.from_dict(
             {
@@ -303,7 +457,9 @@ class TempUploadStore:
             bucket = upload_id
         uri = f"{_SHARED_UPLOAD_ROOT}/{bucket}"
         async with self._lock_shared_upload_dir(uri, self._internal_ctx(ctx)) as lease:
-            await self.resolve_shared_reference(temp_file_id, ctx)
+            meta = await self._read_shared_meta(upload_id, ctx)
+            self._validate_shared_meta(meta, temp_file_id, ctx)
+            await self._ensure_shared_content(meta, ctx)
             yield uri, lease
 
     async def record_pack_task(
@@ -558,21 +714,33 @@ class TempUploadStore:
     ) -> ResolvedTempUpload:
         meta = await self._read_shared_meta(upload_id, ctx)
         self._validate_shared_meta(meta, temp_file_id, ctx)
+        upload = await self._ensure_shared_content(meta, ctx)
 
         content_uri = meta["storage_uri"]
         vfs = get_viking_fs()
         internal_ctx = self._internal_ctx(ctx)
-        if not await vfs.exists(content_uri, ctx=internal_ctx):
-            raise PermissionDeniedError("Temporary upload is invalid: content missing.")
 
         file_ext = meta.get("file_ext") or ".tmp"
         temp_path = await asyncio.to_thread(
             _create_temp_file, prefix="ov_shared_upload_", suffix=file_ext
         )
         try:
-            content = await vfs.read_file_bytes(content_uri, ctx=internal_ctx)
-            await asyncio.to_thread(_write_bytes, temp_path, content)
-        except Exception:
+            if upload is not None:
+                digest = sha256()
+                async with self._lock_shared_upload_dir(content_uri, internal_ctx):
+                    with open(temp_path, "wb") as output:
+                        for part_number in range(1, upload.part_count + 1):
+                            part = await vfs.read_file_bytes(
+                                f"{content_uri}/{part_number}", ctx=internal_ctx
+                            )
+                            digest.update(part)
+                            await asyncio.to_thread(output.write, part)
+                if digest.hexdigest() != upload.sha256:
+                    raise InvalidArgumentError("OVPack upload SHA-256 does not match its content.")
+            else:
+                content = await vfs.read_file_bytes(content_uri, ctx=internal_ctx)
+                await asyncio.to_thread(_write_bytes, temp_path, content)
+        except (Exception, asyncio.CancelledError):
             with suppress(FileNotFoundError):
                 await asyncio.to_thread(os.unlink, temp_path)
             raise
@@ -614,6 +782,8 @@ class TempUploadStore:
             raise PermissionDeniedError("Invalid temp_file_id.")
         if meta.get("account") != ctx.account_id:
             raise PermissionDeniedError("Temporary upload does not belong to current account.")
+        if meta.get("version") == _PACK_UPLOAD_VERSION and meta["user"] != ctx.user.user_id:
+            raise PermissionDeniedError("OVPack upload does not belong to the current user.")
 
     async def _cleanup_shared_uploads(
         self, ctx: RequestContext
@@ -796,7 +966,9 @@ class TempUploadStore:
         from openviking.service.task_tracker import get_task_tracker
 
         try:
-            references = await vfs.ls(f"{uri}/{_OVPACK_TASK_REFS}", node_limit=LS_ALL_NODES, ctx=ctx)
+            references = await vfs.ls(
+                f"{uri}/{_OVPACK_TASK_REFS}", node_limit=LS_ALL_NODES, ctx=ctx
+            )
         except Exception as exc:
             if is_not_found_error(exc):
                 return False

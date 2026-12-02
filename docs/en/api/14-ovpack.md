@@ -6,17 +6,58 @@ The OVPack API imports, exports, backs up, and restores OpenViking data.
 
 By default, the four endpoints return the file or URI in the original response. Set
 `"wait": false` in the request JSON to receive `result.task_id` and query the outcome
-with `GET /api/v1/tasks/{task_id}`. For asynchronous import and restore, upload with
-`upload_mode=shared` on `POST /api/v1/resources/temp_upload`. The completed task
-returns the URI once files and required indexes are ready.
+with `GET /api/v1/tasks/{task_id}`. For asynchronous import and restore using the general
+temporary upload endpoint `POST /api/v1/resources/temp_upload`, pass `upload_mode=shared`.
+The completed task returns the URI once files and required indexes are ready.
 
 Completed export and backup tasks return `download_path`, `filename`, and `size`
-in bytes. The submitting identity can GET `download_path` with standard
+in bytes. Newly generated archives also include `sha256` in the task result.
+The submitting identity can GET `download_path` with standard
 authentication. The archive is retained with the completed task for 24 hours.
+To resume an interrupted download, send `Range: bytes=<bytes-already-downloaded>-` to
+the same URL. The server returns `206 Partial Content` with `Content-Range`, or
+`416 Range Not Satisfiable` if the start is past the end of the archive. If you saved
+the previous response's `ETag`, send it in `If-Range`. A mismatch returns `200 OK`
+with the complete archive.
+
+```bash
+curl --fail --continue-at - --output project.ovpack \
+  -H "X-API-Key: ${OV_API_KEY}" \
+  "http://localhost:1933/api/v1/pack/download/${TASK_ID}"
+```
+
+Run the same command again after an interruption to continue downloading.
+
 The CLI's `export`, `backup`, `import`, and `restore` commands wait by default.
 With `--wait false`, they return the task ID immediately. Use `ov task status <task_id>` to
 check the result. Omit the local output path for asynchronous export and backup, for example
 `ov export viking://resources/project --wait false`.
+
+### Resumable uploads
+
+When the server supports resumable uploads, the `ov import` and `ov restore` CLI commands
+and the Python SDK's `import_ovpack()` and `restore_ovpack()` methods automatically upload
+archives larger than 8 MiB in parts.
+After an interruption, repeat the same command or call with the same file, machine,
+server address, and credentials. The client checks which parts were received and sends
+the remaining parts. If the upload session has expired, the client starts a new upload.
+
+Use the existing `POST /api/v1/resources/temp_upload` endpoint. Whole-file uploads use
+the existing `file` and `upload_mode` fields. To upload an OVPack in parts, add a
+`resume` form field containing JSON.
+
+1. Send the first part in `file` with an `.ovpack` filename. In `resume`, include the
+   whole archive's byte `size` and `sha256`, and the first part's `part_sha256`.
+   Use 8 MiB parts. The last part may be shorter.
+2. For a subsequent part, send its bytes in `file`. In `resume`, include the returned
+   `upload_id`, the one-based `part_number`, and the part's `part_sha256`.
+3. After an interruption, send only `upload_id` in `resume` and omit `file` to query
+   `uploaded_parts`. Send the missing parts. Parts can be retried safely.
+4. The response includes `temp_file_id` once every part has been received. Use it to
+   submit an import or restore. Both operations verify the full SHA-256 before opening the ZIP.
+
+Resumable uploads use shared temporary storage. The archive size and retention limits use
+`temp_upload.shared_max_size_bytes` and `temp_upload.ttl_seconds`.
 
 ## API Reference
 

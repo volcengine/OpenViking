@@ -9,6 +9,8 @@ import json
 import tempfile
 import time
 from contextlib import suppress
+from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, AsyncIterator, Awaitable, Callable, Iterable
 from zipfile import BadZipFile
@@ -37,11 +39,37 @@ from openviking_cli.utils import get_logger
 
 if TYPE_CHECKING:
     from openviking.service.pack_service import PackService
+    from openviking.storage.viking_fs import VikingFS
 
 logger = get_logger(__name__)
 _CHUNK_SIZE = 8 * 1024 * 1024
 _ARCHIVE_TASK_TYPES = {"pack_export", "pack_backup"}
 _UPLOAD_OPERATIONS = {"import", "restore"}
+
+
+@dataclass(frozen=True)
+class PackArchive:
+    filename: str
+    size: int
+    sha256: str | None
+    _root: str
+    _vfs: VikingFS
+    _ctx: RequestContext
+
+    async def open(self, start: int, stop: int) -> AsyncIterator[bytes]:
+        """Open the archive at a byte offset, up to the exclusive stop offset."""
+        first_index, offset = divmod(start, _CHUNK_SIZE)
+        last_index = (stop - 1) // _CHUNK_SIZE
+        # Resolve the first requested chunk before sending response headers.
+        first = await self._vfs.read_file_bytes(f"{self._root}/{first_index}", ctx=self._ctx)
+
+        async def stream() -> AsyncIterator[bytes]:
+            yield first[offset : stop - first_index * _CHUNK_SIZE]
+            for index in range(first_index + 1, last_index + 1):
+                chunk = await self._vfs.read_file_bytes(f"{self._root}/{index}", ctx=self._ctx)
+                yield chunk[: stop - index * _CHUNK_SIZE]
+
+        return stream()
 
 
 class PackTasks(DequeueHandlerBase):
@@ -206,6 +234,7 @@ class PackTasks(DequeueHandlerBase):
         root = self._archive_uri(task_id, ctx)
         with suppress(AGFSNotFoundError):
             await vfs.remove_files(root, recursive=True, ctx=ctx)
+        digest = sha256()
         try:
             with tempfile.TemporaryDirectory(prefix="ovpack-") as directory:
                 if operation == "export":
@@ -223,6 +252,7 @@ class PackTasks(DequeueHandlerBase):
                 with open(path, "rb") as archive:
                     index = 0
                     while chunk := await asyncio.to_thread(archive.read, _CHUNK_SIZE):
+                        digest.update(chunk)
                         await vfs.write_file_bytes(f"{root}/{index}", chunk, ctx=ctx)
                         index += 1
         except Exception:
@@ -231,12 +261,11 @@ class PackTasks(DequeueHandlerBase):
         return {
             "filename": filename,
             "size": size,
+            "sha256": digest.hexdigest(),
             "download_path": f"/api/v1/pack/download/{task_id}",
         }
 
-    async def download(
-        self, task_id: str, ctx: RequestContext
-    ) -> tuple[str, int, AsyncIterator[bytes]]:
+    async def download(self, task_id: str, ctx: RequestContext) -> PackArchive:
         tracker = get_task_tracker()
         task = await tracker.get(task_id, account_id=ctx.account_id, user_id=ctx.user.user_id)
         if task is None or task.task_type not in _ARCHIVE_TASK_TYPES:
@@ -247,17 +276,14 @@ class PackTasks(DequeueHandlerBase):
             raise FailedPreconditionError("OVPack archive is available after the task completes.")
         if time.time() >= task.updated_at + tracker.TTL_COMPLETED:
             raise NotFoundError(task_id, "OVPack archive")
-        root = self._archive_uri(task_id, ctx)
-        vfs = self._pack._ensure_initialized()
-        size = task.result["size"]
-        first = await vfs.read_file_bytes(f"{root}/0", ctx=ctx)
-
-        async def stream() -> AsyncIterator[bytes]:
-            yield first
-            for index in range(1, (size + _CHUNK_SIZE - 1) // _CHUNK_SIZE):
-                yield await vfs.read_file_bytes(f"{root}/{index}", ctx=ctx)
-
-        return task.result["filename"], size, stream()
+        return PackArchive(
+            task.result["filename"],
+            task.result["size"],
+            task.result.get("sha256"),
+            self._archive_uri(task_id, ctx),
+            self._pack._ensure_initialized(),
+            ctx,
+        )
 
     async def cleanup_expired(self, task: DeletedTask) -> None:
         if task.task_type in _ARCHIVE_TASK_TYPES:

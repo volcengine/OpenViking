@@ -6,14 +6,43 @@ OVPack API 用于导入、导出、备份和恢复 OpenViking 数据。
 
 四个接口默认在当前请求中返回文件或 URI。请求 JSON 显式传 `"wait": false` 时，返回
 `result.task_id`，使用 `GET /api/v1/tasks/{task_id}` 查询处理结果。
-异步导入和恢复通过 `POST /api/v1/resources/temp_upload` 上传文件时传
+异步导入和恢复若使用通用临时上传接口 `POST /api/v1/resources/temp_upload`，上传时需传
 `upload_mode=shared`。文件写入和所需的索引完成后，任务结果返回 URI。
 
-异步导出和备份完成后，任务结果包含 `download_path`、`filename` 和 `size`（字节数）。
+异步导出和备份完成后，任务结果包含 `download_path`、`filename` 和 `size`（字节数）。新生成的包还会返回 `sha256`。
 提交者使用原有鉴权向 `download_path` 发起 GET 请求下载包，包随成功任务保留 24 小时。
+下载中断后，可以对同一个地址发送 `Range: bytes=<本地已下载字节数>-`。服务器返回 `206 Partial Content`
+和 `Content-Range`，请求的起点超出文件范围时返回 `416 Range Not Satisfiable`。
+如果保存了上一次响应的 `ETag`，可以同时传 `If-Range: <ETag>`。校验失败时返回 `200 OK` 和完整文件。
+
+```bash
+curl --fail --continue-at - --output project.ovpack \
+  -H "X-API-Key: ${OV_API_KEY}" \
+  "http://localhost:1933/api/v1/pack/download/${TASK_ID}"
+```
+
+中断后重跑同一条命令即可接着下载。
+
 CLI 的 `export`、`backup`、`import`、`restore` 默认等待。
 传 `--wait false` 时，命令输出任务 ID 后退出，可用 `ov task status <task_id>` 查结果。
 异步导出和备份省略本地输出路径，例如 `ov export viking://resources/project --wait false`。
+
+### 上传断点续传
+
+服务端支持断点续传时，CLI 的 `ov import`、`ov restore` 和 Python SDK 的 `import_ovpack()`、
+`restore_ovpack()` 会自动为大于 8 MiB 的包启用分片上传。上传途中断线时，在同一台机器、
+同一个服务地址和身份下，对同一个文件重跑原命令或调用，客户端会查询已收到的分片并补传。
+上传会话已经过期时，客户端会开始新的上传。
+
+继续使用 `POST /api/v1/resources/temp_upload`。整文件上传只需原有的 `file` 和 `upload_mode`。
+分片上传在同一请求中增加名为 `resume` 的表单字段，其值为 JSON。
+
+1. 发送第一片的 `file`，同时在 `resume` 中传整包字节数 `size`、整包 `sha256` 和第一片的 `part_sha256`。`file` 的文件名以 `.ovpack` 结尾。分片按 8 MiB 切分，最后一片可以更短。
+2. 上传后续分片时，发送该片的 `file`，并在 `resume` 中传上一步返回的 `upload_id`、从 1 开始的 `part_number` 和该片的 `part_sha256`。
+3. 中断后只在 `resume` 中传 `upload_id`，省略 `file`，即可查询 `uploaded_parts` 并补传缺失分片。同一分片可以重试。
+4. 所有分片传齐时，响应直接返回 `temp_file_id`。用它提交导入或恢复，服务端打开 ZIP 前会校验整包 SHA-256。
+
+分片上传使用共享暂存，整包大小和保留期分别使用 `temp_upload.shared_max_size_bytes` 和 `temp_upload.ttl_seconds`。
 
 ## API 参考
 

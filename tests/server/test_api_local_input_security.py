@@ -5,8 +5,10 @@
 
 import asyncio
 import io
+import json
 import threading
 import zipfile
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -221,13 +223,39 @@ async def test_ovpack_http_round_trip(
         await client.post("/api/v1/pack/export", json={"uri": root, "wait": False})
     )
     assert exported["status"] == "completed", exported
-    download = await client.get(exported["result"]["download_path"])
+    download_path = exported["result"]["download_path"]
+    download = await client.get(download_path)
     assert download.status_code == 200, download.text
-    assert len(download.content) == exported["result"]["size"] > 512
-    with zipfile.ZipFile(io.BytesIO(download.content)) as archive:
+    size = exported["result"]["size"]
+    assert len(download.content) == size > 517
+    assert download.headers["accept-ranges"] == "bytes"
+    etag = download.headers["etag"]
+
+    first = await client.get(download_path, headers={"Range": "bytes=0-516"})
+    assert first.status_code == 206
+    assert first.headers["content-range"] == f"bytes 0-516/{size}"
+    assert first.headers["content-length"] == "517"
+
+    resumed = await client.get(download_path, headers={"Range": "bytes=517-", "If-Range": etag})
+    assert resumed.status_code == 206
+    assert resumed.headers["content-range"] == f"bytes 517-{size - 1}/{size}"
+    assert resumed.headers["content-length"] == str(size - 517)
+    assert resumed.headers["etag"] == etag
+    reassembled = first.content + resumed.content
+    assert reassembled == download.content
+    with zipfile.ZipFile(io.BytesIO(reassembled)) as archive:
         assert archive.read("pkg/files/content.md") == b"# Demo\n"
+
+    changed = await client.get(
+        download_path, headers={"Range": "bytes=517-", "If-Range": '"different-archive"'}
+    )
+    assert changed.status_code == 200
+    assert changed.content == download.content
+    out_of_bounds = await client.get(download_path, headers={"Range": f"bytes={size}-"})
+    assert out_of_bounds.status_code == 416
+    assert out_of_bounds.headers["content-range"] == f"bytes */{size}"
     foreign = await client.get(
-        exported["result"]["download_path"], headers={"X-OpenViking-Account": "another-account"}
+        download_path, headers={"X-OpenViking-Account": "another-account", "Range": "bytes=517-"}
     )
     assert foreign.status_code == 404, foreign.text
 
@@ -244,17 +272,66 @@ async def test_ovpack_http_round_trip(
     assert backup["status"] == "completed", backup
     backup_file = await client.get(backup["result"]["download_path"])
     assert backup_file.status_code == 200, backup_file.text
-    uploaded_backup = await client.post(
-        "/api/v1/resources/temp_upload",
-        files={"file": ("backup.ovpack", backup_file.content, "application/octet-stream")},
-        data={"upload_mode": "shared"},
+    backup_tail = await client.get(
+        backup["result"]["download_path"], headers={"Range": "bytes=-23"}
     )
-    assert uploaded_backup.status_code == 200, uploaded_backup.text
+    assert backup_tail.status_code == 206
+    assert backup_tail.content == backup_file.content[-23:]
+    monkeypatch.setattr("openviking.server.temp_upload_store._PACK_UPLOAD_PART_SIZE", 512)
+    upload_path = "/api/v1/resources/temp_upload"
+
+    async def upload_resume(metadata, data=None):
+        files = None
+        if data is not None:
+            metadata = {**metadata, "part_sha256": sha256(data).hexdigest()}
+            files = {"file": ("backup.ovpack", data, "application/octet-stream")}
+        return await client.post(upload_path, data={"resume": json.dumps(metadata)}, files=files)
+
+    started = await upload_resume(
+        {"size": len(backup_file.content), "sha256": sha256(backup_file.content).hexdigest()},
+        backup_file.content[:512],
+    )
+    assert started.status_code == 200, started.text
+    upload = started.json()["result"]
+    upload_id = upload["upload_id"]
+    part_size = upload["part_size"]
+    parts = [
+        backup_file.content[offset : offset + part_size]
+        for offset in range(0, len(backup_file.content), part_size)
+    ]
+    first_part = {"upload_id": upload_id, "part_number": 1}
+    assert (await upload_resume(first_part, parts[0][:-1])).status_code == 400
+    assert (await upload_resume(first_part, parts[0])).status_code == 200
+    different = bytes([parts[0][0] ^ 1]) + parts[0][1:]
+    assert (await upload_resume(first_part, different)).status_code == 409
+    unfinished = await client.post(
+        "/api/v1/pack/restore",
+        json={"temp_file_id": f"shared_{upload_id}", "wait": False},
+    )
+    assert unfinished.status_code == 412
+    denied = await client.post(
+        upload_path,
+        data={"resume": json.dumps({"upload_id": upload_id})},
+        headers={"X-OpenViking-Account": "another-account"},
+    )
+    assert denied.status_code == 404
+    assert denied.json()["error"]["details"]["type"] == "OVPack upload"
+    status = (await upload_resume({"upload_id": upload_id})).json()["result"]
+    assert status["uploaded_parts"] == [1]
+    assert "temp_file_id" not in status
+    for number, data in enumerate(parts[1:], start=2):
+        accepted = await upload_resume({"upload_id": upload_id, "part_number": number}, data)
+        assert accepted.status_code == 200, accepted.text
+        status = accepted.json()["result"]
+    temp_file_id = status["temp_file_id"]
+    assert (await upload_resume({"upload_id": upload_id})).json()["result"][
+        "temp_file_id"
+    ] == temp_file_id
     restored = await wait_for_task(
         await client.post(
             "/api/v1/pack/restore",
             json={
-                "temp_file_id": uploaded_backup.json()["result"]["temp_file_id"],
+                "temp_file_id": temp_file_id,
                 "on_conflict": "overwrite",
                 "wait": False,
             },
@@ -270,7 +347,7 @@ async def test_ovpack_http_round_trip(
     assert await service.viking_fs.exists(f"{archive_uri}/0", ctx=ctx)
     monkeypatch.setattr(tracker, "TTL_COMPLETED", 0)
     await tracker.delete_expired()
-    expired = await client.get(exported["result"]["download_path"])
+    expired = await client.get(download_path, headers={"Range": "bytes=517-"})
     assert expired.status_code == 404, expired.text
     assert not await service.viking_fs.exists(archive_uri, ctx=ctx)
 

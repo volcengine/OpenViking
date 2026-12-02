@@ -3,8 +3,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import hashlib
 import inspect
+import json
 import mimetypes
 import os
 import tempfile
@@ -112,6 +115,7 @@ ERROR_CODE_TO_EXCEPTION = {
 GATEWAY_MARKER_HEADER = "X-VikingBot-Gateway"
 GATEWAY_TOKEN_HEADER = "X-Gateway-Token"
 _SESSION_CONFIG_UNSET = object()
+_OVPACK_PART_SIZE = 8 * 1024 * 1024
 _OptionsT = TypeVar("_OptionsT", bound=Mapping[str, Any])
 
 
@@ -726,6 +730,107 @@ class AsyncHTTPClient:
             )
         result = self._handle_response(response)
         return result.get("temp_file_id", "")
+
+    async def _upload_pack_file(self, path: Path) -> str:
+        size = path.stat().st_size
+        if size <= _OVPACK_PART_SIZE or self._upload_mode == "local":
+            return await self._upload_temp_file(str(path))
+        if self._http is None:
+            raise RuntimeError("Client is not initialized")
+
+        try:
+            cache = Path.home() / ".openviking" / "ovpack-uploads"
+            cache.mkdir(parents=True, exist_ok=True)
+        except (OSError, RuntimeError):
+            return await self._upload_temp_file(str(path))
+
+        filename = path.name if path.suffix.lower() == ".ovpack" else f"{path.name}.ovpack"
+
+        async def send(resume: dict, data: bytes | None = None) -> dict:
+            kwargs: dict = {"data": {"resume": json.dumps(resume)}}
+            if data is not None:
+                kwargs["files"] = {"file": (filename, data, "application/octet-stream")}
+            response = await self._request("POST", "/api/v1/resources/temp_upload", **kwargs)
+            return self._handle_response(response)
+
+        loop = asyncio.get_running_loop()
+        with path.open("rb") as file:
+
+            def digest_file() -> str:
+                digest = hashlib.sha256()
+                for data in iter(lambda: file.read(128 * 1024), b""):
+                    digest.update(data)
+                return digest.hexdigest()
+
+            def read_part(number: int) -> bytes:
+                file.seek((number - 1) * _OVPACK_PART_SIZE)
+                return file.read(_OVPACK_PART_SIZE)
+
+            sha256 = await loop.run_in_executor(None, digest_file)
+            # Scope the checkpoint to the effective credentials, without saving the credentials.
+            key = hashlib.sha256(self._url.rstrip("/").encode())
+            for name in ("x-api-key", "authorization", "x-openviking-account", "x-openviking-user"):
+                key.update(b"\0" + self._http.headers.get(name, "").encode())
+            key.update(b"\0" + sha256.encode())
+            checkpoint = cache / key.hexdigest()
+            progress = None
+            try:
+                upload_id = checkpoint.read_text(encoding="utf-8")
+            except FileNotFoundError:
+                pass
+            else:
+                try:
+                    progress = await send({"upload_id": upload_id})
+                except NotFoundError as exc:
+                    if exc.details.get("type") != "OVPack upload":
+                        raise
+
+            if progress is None:
+                part = await loop.run_in_executor(None, read_part, 1)
+                progress = await send(
+                    {
+                        "size": size,
+                        "sha256": sha256,
+                        "part_sha256": hashlib.sha256(part).hexdigest(),
+                    },
+                    part,
+                )
+                # Older servers ignore resume and return an ID for just the first part.
+                if "upload_id" not in progress and progress.get("temp_file_id"):
+                    return await self._upload_temp_file(str(path))
+                _atomic_write_bytes(checkpoint, progress["upload_id"].encode())
+
+            if (
+                progress["size"] != size
+                or progress["sha256"] != sha256
+                or progress["part_size"] != _OVPACK_PART_SIZE
+            ):
+                raise OpenVikingError("OVPack upload session does not match the local file")
+            upload_id = progress["upload_id"]
+            if not progress.get("temp_file_id"):
+                part_count = (size + _OVPACK_PART_SIZE - 1) // _OVPACK_PART_SIZE
+                for number in range(1, part_count + 1):
+                    if number in progress["uploaded_parts"]:
+                        continue
+                    part = await loop.run_in_executor(None, read_part, number)
+                    progress = await send(
+                        {
+                            "upload_id": upload_id,
+                            "part_number": number,
+                            "part_sha256": hashlib.sha256(part).hexdigest(),
+                        },
+                        part,
+                    )
+
+            temp_file_id = progress.get("temp_file_id")
+            if not temp_file_id:
+                raise OpenVikingError("OVPack upload completed without a temp_file_id")
+            try:
+                if checkpoint.read_text(encoding="utf-8") == upload_id:
+                    checkpoint.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return temp_file_id
 
     def session(self, session_id: Optional[str] = None, must_exist: bool = False) -> Session:
         return Session(self, session_id or "")
@@ -2276,7 +2381,7 @@ class AsyncHTTPClient:
             raise FileNotFoundError(f"Local ovpack file not found: {file_path}")
         if not file_path_obj.is_file():
             raise ValueError(f"Path {file_path} is not a file")
-        request_data["temp_file_id"] = await self._upload_temp_file(file_path)
+        request_data["temp_file_id"] = await self._upload_pack_file(file_path_obj)
         response = await self._request("POST", "/api/v1/pack/import", json=request_data)
         result = self._handle_response(response)
         return result.get("uri", "")
@@ -2297,7 +2402,7 @@ class AsyncHTTPClient:
             raise FileNotFoundError(f"Local ovpack file not found: {file_path}")
         if not file_path_obj.is_file():
             raise ValueError(f"Path {file_path} is not a file")
-        request_data["temp_file_id"] = await self._upload_temp_file(file_path)
+        request_data["temp_file_id"] = await self._upload_pack_file(file_path_obj)
         response = await self._request("POST", "/api/v1/pack/restore", json=request_data)
         result = self._handle_response(response)
         return result.get("uri", "")
