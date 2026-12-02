@@ -85,9 +85,9 @@ for entry in "${PLUGINS[@]}"; do
   dir="${entry%%:*}"
   manifest="${entry#*:}"
 
-  # Test-only edits do not change the distributed plugin runtime.
+  # Tests and type declarations do not change the distributed plugin runtime.
   changed="$(git diff --name-only "$BASE_REF...HEAD" -- "$dir" "${SHARED_LIB[@]}" \
-    ':(exclude)**/*.test.mjs' ':(exclude)**/tests/**' | grep -v '/node_modules/' || true)"
+    ':(exclude)**/*.test.mjs' ':(exclude)**/tests/**' ':(exclude)**/*.d.mts' | grep -v '/node_modules/' || true)"
   [ -n "$changed" ] || continue
 
   # A plugin added in this branch has no baseline version to compare against.
