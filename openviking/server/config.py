@@ -387,9 +387,7 @@ class TTLAdapterConfig(BaseModel):
     """
 
     enabled: bool = False
-    cache: ExpiryCacheConfig = Field(
-        default_factory=lambda: ExpiryCacheConfig(instance="default")
-    )
+    cache: ExpiryCacheConfig = Field(default_factory=lambda: ExpiryCacheConfig(instance="default"))
     config: Dict[str, object] = Field(default_factory=dict)
 
     @model_validator(mode="after")

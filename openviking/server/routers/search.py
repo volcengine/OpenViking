@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Search endpoints for OpenViking HTTP Server."""
 
+import asyncio
 import math
 from typing import Annotated, Any, Dict, List, Literal, Optional, Sequence, Union
 
@@ -46,7 +47,7 @@ from openviking.utils.search_filters import (
 )
 from openviking.utils.tags import build_search_tags_filter
 from openviking.utils.time_decay import validate_event_time_decay_request
-from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
+from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.retrieve import ContextType
 from openviking_cli.utils import get_logger
 
