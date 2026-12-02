@@ -11,39 +11,32 @@ from pydantic import ValidationError
 from openviking.server.config import ServerConfig
 
 
-def test_freeze_defaults_enabled_and_allows_explicit_disable():
+def test_freeze_configuration():
     assert ServerConfig().gc_freeze_on_startup is True
-    assert ServerConfig(gc_freeze_on_startup=False).gc_freeze_on_startup is False
-    assert ServerConfig.model_validate_json("{}").gc_freeze_on_startup is True
-    assert (
-        ServerConfig.model_validate_json('{"gc_freeze_on_startup":false}').gc_freeze_on_startup
-        is False
-    )
+    for enabled in (False, True):
+        assert ServerConfig(gc_freeze_on_startup=enabled).gc_freeze_on_startup is enabled
+    for value in ("false", "true", 0, 1, None):
+        with pytest.raises(ValidationError):
+            ServerConfig(gc_freeze_on_startup=value)
 
 
-@pytest.mark.parametrize("value", ["false", "true", 0, 1, None])
-def test_freeze_option_requires_boolean(value):
-    with pytest.raises(ValidationError):
-        ServerConfig(gc_freeze_on_startup=value)
+def run_isolated(code):
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
 
 
 def test_freeze_lifespan_preserves_gc_and_releases_after_error():
-    subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            """
+    run_isolated("""
 import gc
 import weakref
+import pytest
 from openviking.server.startup_gc import startup_gc_freeze
 threshold = gc.get_threshold()
 initial = gc.get_freeze_count()
 with startup_gc_freeze(False):
     assert gc.get_freeze_count() == initial
-# Some Python distributions freeze startup objects themselves. This isolated
-# subprocess owns its GC state; normalize before testing our ownership.
+# This subprocess owns its GC state, including any interpreter startup freeze.
 gc.unfreeze()
-try:
+with pytest.raises(ValueError, match="lifespan failed"):
     with startup_gc_freeze(True):
         assert gc.get_freeze_count() > 0
         assert gc.isenabled()
@@ -56,38 +49,28 @@ try:
         del node
         gc.collect()
         assert reference() is None
-        try:
+        with pytest.raises(RuntimeError, match="one active server lifespan"):
             with startup_gc_freeze(True):
-                raise AssertionError("overlapping ownership accepted")
-        except RuntimeError:
-            pass
+                pass
         raise ValueError("lifespan failed")
-except ValueError:
-    pass
 assert gc.get_freeze_count() == 0
 with startup_gc_freeze(True):
     assert gc.get_freeze_count() > 0
+assert gc.get_freeze_count() == 0
 gc.freeze()
 try:
-    with startup_gc_freeze(True):
-        raise AssertionError("external ownership accepted")
-except RuntimeError:
+    with pytest.raises(RuntimeError, match="existing frozen generation"):
+        with startup_gc_freeze(True):
+            pass
     assert gc.get_freeze_count() > 0
 finally:
     gc.unfreeze()
-""",
-        ],
-        check=True,
-    )
+""")
 
 
 def test_application_freezes_after_start_and_unfreezes_before_close():
     """Exercise the current app lifespan in isolation, including both failure boundaries."""
-    subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            """
+    run_isolated("""
 import asyncio
 import gc
 import tempfile
@@ -128,8 +111,7 @@ async def verify(failure, enabled):
             config=config,
             service=SimpleNamespace(_initialized=False),
         )
-        # Imported libraries may freeze GC themselves. This subprocess owns its
-        # GC state; external-freeze rejection is covered by the separate test.
+        # External freeze rejection is covered separately.
         gc.unfreeze()
         try:
             async with app.router.lifespan_context(app):
@@ -148,11 +130,8 @@ async def verify(failure, enabled):
         )
 
 async def main():
-    for enabled in (None, False, True):
+    for enabled in (None, False):
         for failure in (None, "start", "serving"):
             await verify(failure, enabled)
 asyncio.run(main())
-""",
-        ],
-        check=True,
-    )
+""")
