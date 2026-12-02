@@ -14,6 +14,7 @@ from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import (
+    TYPE_CHECKING,
     Any,
     Awaitable,
     Callable,
@@ -70,6 +71,9 @@ from openviking_cli.exceptions import (
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
+if TYPE_CHECKING:
+    from openviking.service.task_store_file_bucketed import BucketGcReport
+
 _OperationResult = TypeVar("_OperationResult")
 
 __all__ = [
@@ -463,13 +467,23 @@ class TaskTracker:
             except Exception:
                 logger.exception("[TaskTracker] cancel-poll error")
 
-    async def delete_expired(self) -> DeleteExpiredResult:
+    async def delete_expired(self) -> DeleteExpiredResult | BucketGcReport:
         now = time.time()
         if self.compile_history_cleanup is not None:
             try:
                 await self.compile_history_cleanup(now=now, limit=self.CLEANUP_BATCH)
             except Exception:
                 logger.exception("[TaskTracker] Compile history cleanup error")
+        maintenance = getattr(self._store, "maintenance", None)
+        if callable(maintenance):
+            report = await maintenance(now=now)
+            logger.info(
+                "[TaskTracker] bucketed maintenance accounts=%s deleted_buckets=%s errors=%s",
+                report.accounts_checked,
+                report.buckets_deleted,
+                report.errors,
+            )
+            return report
         result = await self._store.delete_expired(
             TaskRetentionPolicy(self.TTL_COMPLETED, self.TTL_FAILED),
             now=now,
@@ -513,6 +527,12 @@ class TaskTracker:
             raise FailedPreconditionError("Identity deletion is in progress")
         if admitted is not None and not await admitted():
             raise FailedPreconditionError("Task creation is no longer admitted")
+        timing: Dict[str, float] = {}
+        id_factory = getattr(self._store, "new_task_id", None)
+        if not task_id and callable(id_factory):
+            created_at = time.time()
+            task_id = id_factory(created_at)
+            timing = {"created_at": created_at, "updated_at": created_at}
         task = TaskRecord(
             task_id=task_id or str(uuid4()),
             task_type=task_type,
@@ -521,6 +541,7 @@ class TaskTracker:
             user_id=user_id,
             meta=dict(meta or {}),
             auth=dict(auth or {}),
+            **timing,
         )
         creation: Optional[TaskCreationResult] = None
         refusal: Optional[str] = None

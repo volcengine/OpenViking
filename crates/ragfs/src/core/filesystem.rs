@@ -185,6 +185,17 @@ pub fn compile_grep_regex(pattern: &str, case_insensitive: bool) -> Result<Regex
         .map_err(|e| Error::invalid_operation(format!("Invalid regex pattern: {}", e)))
 }
 
+/// Preconditions for publishing a whole file atomically.
+#[derive(Clone, Copy)]
+pub enum AtomicWriteCondition<'a> {
+    /// Replace an existing file or create it.
+    Any,
+    /// Publish only when no file exists.
+    Absent,
+    /// Publish only when the current version matches this snapshot token.
+    Matches(&'a [u8]),
+}
+
 /// Core filesystem abstraction trait
 ///
 /// All filesystem plugins must implement this trait to provide file operations.
@@ -232,6 +243,12 @@ pub trait FileSystem: Send + Sync + Any {
     /// * `Error::NotFound` - If the path doesn't exist
     async fn remove_all(&self, path: &str) -> Result<()>;
 
+    /// Retry any privately staged recursive removals below a logical parent.
+    /// Backends without detached removals need no recovery.
+    async fn recover_directory_removals(&self, _parent_path: &str) -> Result<usize> {
+        Ok(0)
+    }
+
     /// Read file contents
     ///
     /// # Arguments
@@ -262,6 +279,26 @@ pub trait FileSystem: Send + Sync + Any {
     /// * `Error::NotFound` - If the file doesn't exist and Create flag not set
     /// * `Error::IsADirectory` - If the path points to a directory
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64>;
+
+    /// Read a current whole-file snapshot and its opaque backend version.
+    async fn read_versioned(&self, _path: &str) -> Result<(Vec<u8>, Vec<u8>)> {
+        Err(Error::NotSupported("versioned file read".into()))
+    }
+
+    /// Publish complete contents atomically; a failed precondition returns false.
+    async fn write_atomic(
+        &self,
+        _path: &str,
+        _data: &[u8],
+        _condition: AtomicWriteCondition<'_>,
+    ) -> Result<bool> {
+        Err(Error::NotSupported("atomic file write".into()))
+    }
+
+    /// Remove a file only when the current version matches; missing returns false.
+    async fn remove_versioned(&self, _path: &str, _version: &[u8]) -> Result<bool> {
+        Err(Error::NotSupported("versioned file removal".into()))
+    }
 
     /// Replace a file only when its full current content equals `expected`.
     ///

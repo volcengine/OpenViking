@@ -91,6 +91,13 @@ class DeletionService:
             self._creation_blocked if self._require_registered_identity else self._is_deleting
         )
         get_task_tracker().set_deletion_guard(creation_guard)
+        store = getattr(get_task_tracker(), "_store", None)
+        identity_setter = getattr(store, "set_identity_guards", None)
+        if callable(identity_setter):
+            identity_setter(
+                account_guard=self._account_creation_blocked,
+                owner_guard=creation_guard,
+            )
         watches = getattr(self._service, "watch_manager", None)
         if watches is not None:
             watches.set_deletion_guard(creation_guard)
@@ -153,6 +160,21 @@ class DeletionService:
         return await self._manager_dispatcher.run(
             lambda: self._is_creation_blocked(account_id, user_id)
         )
+
+    async def _account_creation_blocked(self, account_id: str) -> bool:
+        """Guard account-scoped maintenance without requiring a registered root user."""
+        if account_id == SYSTEM_TASK_ACCOUNT_ID:
+            return False
+
+        async def check() -> bool:
+            if await self._manager.get_deletion(account_id) is not None:
+                return True
+            return (
+                self._require_registered_identity
+                and await self._manager.get_account(account_id) is None
+            )
+
+        return await self._manager_dispatcher.run(check)
 
     async def _is_creation_blocked(self, account_id: str, user_id: str) -> bool:
         if await self._manager.get_deletion(account_id, user_id) is not None:

@@ -22,6 +22,7 @@ struct FileEntry {
     mode: u32,
     /// Last modification time
     mod_time: SystemTime,
+    version: uuid::Uuid,
     /// Whether this is a directory
     is_dir: bool,
 }
@@ -33,6 +34,7 @@ impl FileEntry {
             data: Vec::new(),
             mode,
             mod_time: SystemTime::now(),
+            version: uuid::Uuid::new_v4(),
             is_dir: false,
         }
     }
@@ -43,6 +45,7 @@ impl FileEntry {
             data: Vec::new(),
             mode,
             mod_time: SystemTime::now(),
+            version: uuid::Uuid::new_v4(),
             is_dir: true,
         }
     }
@@ -50,6 +53,7 @@ impl FileEntry {
     /// Update modification time
     fn touch(&mut self) {
         self.mod_time = SystemTime::now();
+        self.version = uuid::Uuid::new_v4();
     }
 }
 
@@ -105,6 +109,24 @@ impl MemFileSystem {
         }
 
         Some(parts[..parts.len() - 1].join("/"))
+    }
+
+    fn insert_file(
+        entries: &mut HashMap<String, FileEntry>,
+        path: String,
+        data: &[u8],
+    ) -> Result<()> {
+        if let Some(parent) = Self::parent_path(&path) {
+            match entries.get(&parent) {
+                Some(entry) if entry.is_dir => {}
+                Some(_) => return Err(Error::NotADirectory(parent)),
+                None => return Err(Error::not_found(&parent)),
+            }
+        }
+        let mut entry = FileEntry::new_file(0o644);
+        entry.data = data.to_vec();
+        entries.insert(path, entry);
+        Ok(())
     }
 
     /// Get file name from path
@@ -274,15 +296,18 @@ impl FileSystem for MemFileSystem {
         match entries.get_mut(&normalized) {
             Some(entry) if entry.is_dir => Err(Error::IsADirectory(normalized)),
             Some(entry) => {
+                if matches!(flags, WriteFlag::CreateNew) {
+                    // Preserve legacy stat behavior without invalidating a content version.
+                    entry.mod_time = SystemTime::now();
+                    return Err(Error::AlreadyExists(normalized));
+                }
                 entry.touch();
 
                 match flags {
                     WriteFlag::Create | WriteFlag::Truncate => {
                         entry.data = data.to_vec();
                     }
-                    WriteFlag::CreateNew => {
-                        return Err(Error::AlreadyExists(normalized));
-                    }
+                    WriteFlag::CreateNew => unreachable!(),
                     WriteFlag::Append => {
                         entry.data.extend_from_slice(data);
                     }
@@ -304,24 +329,72 @@ impl FileSystem for MemFileSystem {
             None => {
                 // Create file if Create or CreateNew flag is set
                 if matches!(flags, WriteFlag::Create | WriteFlag::CreateNew) {
-                    // Check parent exists
-                    if let Some(parent) = Self::parent_path(&normalized) {
-                        match entries.get(&parent) {
-                            Some(entry) if entry.is_dir => {}
-                            Some(_) => return Err(Error::NotADirectory(parent)),
-                            None => return Err(Error::not_found(&parent)),
-                        }
-                    }
-
-                    let mut entry = FileEntry::new_file(0o644);
-                    entry.data = data.to_vec();
-                    entries.insert(normalized, entry);
+                    Self::insert_file(&mut entries, normalized, data)?;
                     Ok(data.len() as u64)
                 } else {
                     Err(Error::not_found(&normalized))
                 }
             }
         }
+    }
+
+    async fn read_versioned(&self, path: &str) -> Result<(Vec<u8>, Vec<u8>)> {
+        let normalized = Self::normalize_path(path);
+        let entries = self.entries.read().await;
+        match entries.get(&normalized) {
+            Some(entry) if entry.is_dir => Err(Error::IsADirectory(normalized)),
+            Some(entry) => Ok((entry.data.clone(), entry.version.as_bytes().to_vec())),
+            None => Err(Error::NotFound(normalized)),
+        }
+    }
+
+    async fn write_atomic(
+        &self,
+        path: &str,
+        data: &[u8],
+        condition: crate::core::AtomicWriteCondition<'_>,
+    ) -> Result<bool> {
+        use crate::core::AtomicWriteCondition::*;
+        match condition {
+            Any => self
+                .write(path, data, 0, WriteFlag::Create)
+                .await
+                .map(|_| true),
+            Absent => {
+                let normalized = Self::normalize_path(path);
+                let mut entries = self.entries.write().await;
+                if entries.contains_key(&normalized) {
+                    return Ok(false);
+                }
+                Self::insert_file(&mut entries, normalized, data)?;
+                Ok(true)
+            }
+            Matches(version) => {
+                let normalized = Self::normalize_path(path);
+                let mut entries = self.entries.write().await;
+                let Some(entry) = entries.get_mut(&normalized) else {
+                    return Ok(false);
+                };
+                if entry.is_dir || entry.version.as_bytes() != version {
+                    return Ok(false);
+                }
+                entry.data = data.to_vec();
+                entry.touch();
+                Ok(true)
+            }
+        }
+    }
+
+    async fn remove_versioned(&self, path: &str, version: &[u8]) -> Result<bool> {
+        let normalized = Self::normalize_path(path);
+        let mut entries = self.entries.write().await;
+        let matches = entries
+            .get(&normalized)
+            .is_some_and(|entry| !entry.is_dir && entry.version.as_bytes() == version);
+        if matches {
+            entries.remove(&normalized);
+        }
+        Ok(matches)
     }
 
     /// Atomically replace a memory file when its content matches `expected`.

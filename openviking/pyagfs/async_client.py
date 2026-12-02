@@ -192,6 +192,48 @@ class AsyncAGFSClient:
             kwargs["stream"] = stream
         return await self.run("read", path, **kwargs, ctx=_fs_ctx_or_default(path, fs_ctx))
 
+    async def read_versioned(
+        self, path: str, *, fs_ctx: Dict[str, str] | None = None
+    ) -> dict[str, bytes]:
+        """Read current file bytes and the corresponding native version token."""
+        return await self.run("read_versioned", path, ctx=_fs_ctx_or_default(path, fs_ctx))
+
+    async def write_atomic(
+        self,
+        path: str,
+        data: bytes,
+        *,
+        expected_version: bytes | None = None,
+        create_only: bool = False,
+        fs_ctx: Dict[str, str] | None = None,
+        auto_pathlock: bool = False,
+    ) -> bool:
+        """Publish complete file contents, returning false on a version or create conflict."""
+        return await self.run(
+            "write_atomic",
+            path,
+            data,
+            expected_version=expected_version,
+            create_only=create_only,
+            ctx=_fs_ctx_with_auto_pathlock(path, fs_ctx, auto_pathlock),
+        )
+
+    async def remove_versioned(
+        self,
+        path: str,
+        version: bytes,
+        *,
+        fs_ctx: Dict[str, str] | None = None,
+        auto_pathlock: bool = False,
+    ) -> bool:
+        """Remove only an unchanged file, returning false for a conflict or missing path."""
+        return await self.run(
+            "remove_versioned",
+            path,
+            version,
+            ctx=_fs_ctx_with_auto_pathlock(path, fs_ctx, auto_pathlock),
+        )
+
     async def cat(
         self,
         path: str,
@@ -269,6 +311,14 @@ class AsyncAGFSClient:
             path,
             **kwargs,
             ctx=_fs_ctx_with_auto_pathlock(path, fs_ctx, auto_pathlock),
+        )
+
+    async def recover_directory_removals(
+        self, parent_path: str, *, fs_ctx: Dict[str, str] | None = None
+    ) -> int:
+        """Retry physically deleting detached trees below a logical GC parent."""
+        return await self.run(
+            "recover_directory_removals", parent_path, ctx=_fs_ctx_or_default(parent_path, fs_ctx)
         )
 
     async def stat(

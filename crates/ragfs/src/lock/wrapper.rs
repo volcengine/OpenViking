@@ -105,6 +105,40 @@ impl PathLockWrappedFS {
         }
     }
 
+    async fn run_versioned_mutation<F>(
+        &self,
+        path: &str,
+        existing_only: bool,
+        operation: F,
+    ) -> crate::core::Result<bool>
+    where
+        F: std::future::Future<Output = crate::core::Result<bool>>,
+    {
+        let requests = [PathLockRequest {
+            path: path.to_string(),
+            kind: PathLockKind::Exact,
+        }];
+        if Self::should_bypass_auto_lock(path) || self.should_skip_auto_lock(&requests).await? {
+            return operation.await;
+        }
+        if existing_only && self.is_missing(path).await {
+            // Confirm a cached negative stat against the versioned read before skipping lock
+            // acquisition (which could otherwise create ancestors for an absent object).
+            match self.inner.read_versioned(path).await {
+                Err(crate::core::Error::NotFound(_)) => return Ok(false),
+                Err(error) => return Err(error),
+                Ok(_) => {}
+            }
+        }
+        let lease = self
+            .manager
+            .acquire_exact(path, self.manager.default_lock_timeout(), None)
+            .await?;
+        let result = operation.await;
+        let release = self.manager.release(&lease).await;
+        Self::merge_operation_and_release(result, release)
+    }
+
     /// Return whether the routed encryption wrapper owns locking for this write.
     async fn encryption_handles_pathlock(&self, path: &str) -> bool {
         let any = self.inner.as_ref() as &dyn std::any::Any;
@@ -187,6 +221,10 @@ impl FileSystem for PathLockWrappedFS {
         Self::merge_operation_and_release(result, release)
     }
 
+    async fn recover_directory_removals(&self, parent_path: &str) -> crate::core::Result<usize> {
+        self.inner.recover_directory_removals(parent_path).await
+    }
+
     async fn read(&self, path: &str, offset: u64, size: u64) -> crate::core::Result<Vec<u8>> {
         self.inner.read(path, offset, size).await
     }
@@ -215,6 +253,29 @@ impl FileSystem for PathLockWrappedFS {
         let result = self.inner.write(path, data, offset, flags).await;
         let release = self.manager.release(&lease).await;
         Self::merge_operation_and_release(result, release)
+    }
+
+    async fn read_versioned(&self, path: &str) -> crate::core::Result<(Vec<u8>, Vec<u8>)> {
+        self.inner.read_versioned(path).await
+    }
+
+    async fn write_atomic(
+        &self,
+        path: &str,
+        data: &[u8],
+        condition: crate::core::AtomicWriteCondition<'_>,
+    ) -> crate::core::Result<bool> {
+        self.run_versioned_mutation(
+            path,
+            matches!(condition, crate::core::AtomicWriteCondition::Matches(_)),
+            self.inner.write_atomic(path, data, condition),
+        )
+        .await
+    }
+
+    async fn remove_versioned(&self, path: &str, version: &[u8]) -> crate::core::Result<bool> {
+        self.run_versioned_mutation(path, true, self.inner.remove_versioned(path, version))
+            .await
     }
 
     async fn read_dir(

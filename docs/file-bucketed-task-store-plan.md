@@ -1,0 +1,21 @@
+# file_bucketed TaskStore implementation
+
+Approved scope: add a distinct provider; existing file remains default and unchanged. New data root is /local/{account}/_system/tasks_bucketed, or /local/_system/tasks_bucketed for system tasks. Never read, migrate or GC the existing tasks root.
+
+New layout: running/{user}/{id}.json; completed/YYYYMMDD/{user}/{id}.json; failed/YYYYMMDD/{user}/{id}.json; _gc/.control.json. UTC dates; completed/cancelled retention 86400 seconds, failed 604800 seconds; buckets before today are logically expired. Active tasks retain baseline unbounded lifetime. No persistent per-task pending records.
+
+New generated IDs are UUIDv8: final 48 bits store Unix milliseconds, 74 bits stay random, standard version/variant and 36-character shape. Caller IDs stay unchanged; timestamp hints must fall back to the full retained date window.
+
+Task source terminal publication is the logical commit. Archive errors only enqueue memory retries. Publish complete bucket destination then conditionally remove matching source. Startup scans running once for terminal sources; it does not infer liveness of active records. Source/target generations and monotonic revisions prevent stale writes or removal of a replacement task. All task getters and lifecycle operations use fresh durable records. Public output shape, authorization, cancellation, cursor ordering and Work semantics stay compatible.
+
+GC polls every 300 seconds and serially visits accounts. Independent file CAS lease: 60-second validity and 20-second renewal. Recheck last successful UTC day after acquisition; list valid date buckets only and recursively delete dates before the fixed run day. Missing directories succeed; other failures or lost leases never mark success. Subsequent days relist old buckets to catch recreated prefixes. Memory archive retries continue even after today's GC succeeds. Report bucket counts, never fabricated Task counts.
+
+Native I/O contract consumed by the provider (AsyncAGFSClient): read_versioned(path)->{'data':bytes,'version':bytes}; write_atomic(path,data,expected_version=None,create_only=False)->bool; remove_versioned(path,version)->bool. Missing read raises NotFound; compare conflicts return false; default atomic write replaces complete contents. Native versions are opaque and must correspond to the plaintext data snapshot; preserve encryption/cache/multi-backend semantics. GC metadata must read current primary state.
+
+Final review refinement: recover_directory_removals(parent_path)->int retries durable detached bucket trees before GC date listing; recovery errors prevent daily success. LocalFS stages beside the original bucket with a durable per-directory intent, frees namespace synchronization during physical deletion, and preserves recreated live buckets. Other backends without detached staging return zero. Ordinary recursive deletion remains in place.
+
+Implementation tasks: (1) native versioned/atomic operations and tests; (2) new bucketed provider/lifecycle/GC and focused tests; (3) factory and TaskTracker hooks, API regression tests, docs; (4) integration/native build and final review. Shared original file implementation must not be edited except minimally required general interface extension; prefer subclassing existing pure lifecycle methods and overriding storage boundaries to avoid duplicating all business mutators.
+
+Deployment constraint: use a new/empty Task and QueueFS namespace; no old/new provider workers consuming the same pending messages. Explicit whole-account deletion keeps existing whole-account semantics.
+
+User-approved locking refinement: different Tasks must not share a mount-root/global OV PathLock. Reads consume complete atomic snapshots without a business lock. Mutations and exact-file removal retain version CAS; any native synchronization is short and record-scoped, including stable protection across inode replacement and Task ID reuse. The account lease controls GC only. Ordinary recursive resource deletion and physical bucket cleanup must not block unrelated Task reads/writes or GC renewal. Retain interruption recovery and stale-version/legacy-replacement protection, without per-Task persistent pending, index, or unbounded lock sidecars.

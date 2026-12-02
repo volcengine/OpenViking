@@ -111,6 +111,25 @@ impl EncryptionWrappedFS {
             .ok_or_else(|| Error::internal("account_id missing in FsContext"))
     }
 
+    fn encrypt_envelope(&self, data: &[u8]) -> Result<Vec<u8>> {
+        let account_id = self.require_account_id()?;
+        let account_key = self.get_account_key(&account_id);
+
+        let file_key: [u8; 32] = rand::random();
+        let data_iv: [u8; 12] = rand::random();
+        let key_iv: [u8; 12] = rand::random();
+
+        let ct = crypto::aes_gcm_encrypt(&file_key, &data_iv, data)?;
+        let enc_key = crypto::aes_gcm_encrypt(&account_key, &key_iv, &file_key)?;
+        Ok(crypto::build_envelope(
+            self.provider_type,
+            &enc_key,
+            &key_iv,
+            &data_iv,
+            &ct,
+        ))
+    }
+
     /// Decrypt a full envelope blob into plaintext using the given account key.
     fn decrypt_envelope(&self, account_id: &str, data: &[u8]) -> Result<Vec<u8>> {
         let account_key = self.get_account_key(account_id);
@@ -333,6 +352,36 @@ impl FileSystem for EncryptionWrappedFS {
         Ok(slice_bytes(plaintext, offset, size))
     }
 
+    async fn read_versioned(&self, path: &str) -> Result<(Vec<u8>, Vec<u8>)> {
+        let (data, version) = self.inner.read_versioned(path).await?;
+        if Self::should_passthrough_content(path) {
+            return Ok((data, version));
+        }
+        let account_id = self.require_account_id()?;
+        match self.decrypt_envelope(&account_id, &data) {
+            Ok(plaintext) => Ok((plaintext, version)),
+            Err(_) if !crypto::is_encrypted(&data) => Ok((data, version)),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn write_atomic(
+        &self,
+        path: &str,
+        data: &[u8],
+        condition: crate::core::AtomicWriteCondition<'_>,
+    ) -> Result<bool> {
+        if Self::should_passthrough_content(path) {
+            return self.inner.write_atomic(path, data, condition).await;
+        }
+        let envelope = self.encrypt_envelope(data)?;
+        self.inner.write_atomic(path, &envelope, condition).await
+    }
+
+    async fn remove_versioned(&self, path: &str, version: &[u8]) -> Result<bool> {
+        self.inner.remove_versioned(path, version).await
+    }
+
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         if Self::should_passthrough_content(path) {
             return self.inner.write(path, data, offset, flags).await;
@@ -350,16 +399,7 @@ impl FileSystem for EncryptionWrappedFS {
                 "encrypted write requires whole-blob replacement (flags must be Create or Truncate)",
             ));
         }
-        let account_id = self.require_account_id()?;
-        let account_key = self.get_account_key(&account_id);
-
-        let file_key: [u8; 32] = rand::random();
-        let data_iv: [u8; 12] = rand::random();
-        let key_iv: [u8; 12] = rand::random();
-
-        let ct = crypto::aes_gcm_encrypt(&file_key, &data_iv, data)?;
-        let enc_key = crypto::aes_gcm_encrypt(&account_key, &key_iv, &file_key)?;
-        let envelope = crypto::build_envelope(self.provider_type, &enc_key, &key_iv, &data_iv, &ct);
+        let envelope = self.encrypt_envelope(data)?;
         let temp_root = Self::encrypted_temp_root(path);
         let temp_path = Self::encrypted_temp_path(path);
 
@@ -479,6 +519,10 @@ impl FileSystem for EncryptionWrappedFS {
 
     async fn remove(&self, path: &str) -> Result<()> {
         self.inner.remove(path).await
+    }
+
+    async fn recover_directory_removals(&self, parent_path: &str) -> Result<usize> {
+        self.inner.recover_directory_removals(parent_path).await
     }
 
     async fn remove_all(&self, path: &str) -> Result<()> {

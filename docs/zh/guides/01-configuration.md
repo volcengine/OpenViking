@@ -1429,6 +1429,8 @@ Glob 引擎配置，用于路径模式匹配。这些设置为服务端配置，
 
 #### task_store
 
+可显式选择独立的 `{"provider":"file_bucketed","params":{}}`，按 UTC 过期日期分桶并执行账号级 GC。它不迁移或读取原 FileStore 数据，见[文件 Task 分桶方案](16-file-bucketed-tasks.md)。默认仍为 `file`。
+
 Task 记录默认使用本地 FileStore。需要多个 OpenViking 进程共享
 Task/Work 状态时，先在 MySQL 中执行
 `openviking/service/sql/task_store_init.sql`，再按顺序执行

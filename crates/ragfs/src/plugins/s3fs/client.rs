@@ -236,6 +236,27 @@ where
         .is_some_and(|response| matches!(response.status().as_u16(), 409 | 412))
 }
 
+/// Treat an absent key during versioned mutation as a precondition miss.
+fn is_s3_missing_key<E, R>(sdk_err: &SdkError<E, R>) -> bool
+where
+    E: ProvideErrorMetadata,
+    R: 'static,
+{
+    use std::any::Any;
+
+    let SdkError::ServiceError(service_err) = sdk_err else {
+        return false;
+    };
+    match service_err.err().code() {
+        Some("NoSuchKey" | "NotFound") => true,
+        // Do not hide an explicit NoSuchBucket or other service failure.
+        None => (service_err.raw() as &dyn Any)
+            .downcast_ref::<HttpResponse>()
+            .is_some_and(|response| response.status().as_u16() == 404),
+        _ => false,
+    }
+}
+
 fn format_generic_s3_error(
     op: &str,
     bucket: &str,
@@ -753,6 +774,25 @@ impl S3Client {
 
     /// Upload an object only when its ETag still matches `etag`.
     pub async fn put_object_if_match(&self, key: &str, data: Vec<u8>, etag: &str) -> Result<bool> {
+        self.put_object_if_match_impl(key, data, etag, false).await
+    }
+
+    pub(crate) async fn put_object_if_match_versioned(
+        &self,
+        key: &str,
+        data: Vec<u8>,
+        etag: &str,
+    ) -> Result<bool> {
+        self.put_object_if_match_impl(key, data, etag, true).await
+    }
+
+    async fn put_object_if_match_impl(
+        &self,
+        key: &str,
+        data: Vec<u8>,
+        etag: &str,
+        missing_is_conflict: bool,
+    ) -> Result<bool> {
         let mut request = self
             .client
             .put_object()
@@ -767,23 +807,28 @@ impl S3Client {
             }
         }
 
-        request.send().await.map_err(|e| {
-            if is_s3_conditional_failure(&e) {
-                Error::AlreadyExists(key.to_string())
-            } else {
-                format_sdk_s3_error(
-                    "PutObjectIfMatch",
-                    &format!("bucket={} key={key}", self.bucket),
-                    &e,
-                )
-            }
-        }).map(|_| true).or_else(|e| {
-            if matches!(e, Error::AlreadyExists(_)) {
-                Ok(false)
-            } else {
-                Err(e)
-            }
-        })
+        request
+            .send()
+            .await
+            .map_err(|e| {
+                if is_s3_conditional_failure(&e) || (missing_is_conflict && is_s3_missing_key(&e)) {
+                    Error::AlreadyExists(key.to_string())
+                } else {
+                    format_sdk_s3_error(
+                        "PutObjectIfMatch",
+                        &format!("bucket={} key={key}", self.bucket),
+                        &e,
+                    )
+                }
+            })
+            .map(|_| true)
+            .or_else(|e| {
+                if matches!(e, Error::AlreadyExists(_)) {
+                    Ok(false)
+                } else {
+                    Err(e)
+                }
+            })
     }
 
     /// Delete a single object
@@ -807,6 +852,23 @@ impl S3Client {
 
     /// Delete a single object only when its ETag still matches `etag`.
     pub async fn delete_object_if_match(&self, key: &str, etag: &str) -> Result<bool> {
+        self.delete_object_if_match_impl(key, etag, false).await
+    }
+
+    pub(crate) async fn delete_object_if_match_versioned(
+        &self,
+        key: &str,
+        etag: &str,
+    ) -> Result<bool> {
+        self.delete_object_if_match_impl(key, etag, true).await
+    }
+
+    async fn delete_object_if_match_impl(
+        &self,
+        key: &str,
+        etag: &str,
+        missing_is_conflict: bool,
+    ) -> Result<bool> {
         self.client
             .delete_object()
             .bucket(&self.bucket)
@@ -815,7 +877,7 @@ impl S3Client {
             .send()
             .await
             .map_err(|e| {
-                if is_s3_conditional_failure(&e) {
+                if is_s3_conditional_failure(&e) || (missing_is_conflict && is_s3_missing_key(&e)) {
                     Error::AlreadyExists(key.to_string())
                 } else {
                     format_sdk_s3_error(
@@ -900,6 +962,38 @@ impl S3Client {
 
     /// Get object metadata (HeadObject)
     pub async fn head_object(&self, key: &str) -> Result<Option<ObjectMeta>> {
+        Ok(self
+            .head_object_response(key)
+            .await?
+            .map(|resp| ObjectMeta {
+                key: key.to_string(),
+                size: resp.content_length.unwrap_or(0),
+                last_modified: resp
+                    .last_modified()
+                    .map(aws_datetime_to_systemtime)
+                    .unwrap_or(UNIX_EPOCH),
+                is_dir_marker: key.ends_with('/'),
+            }))
+    }
+
+    pub(crate) async fn head_object_etag(&self, key: &str) -> Result<Option<String>> {
+        self.head_object_response(key)
+            .await?
+            .map(|resp| {
+                resp.e_tag().map(str::to_owned).ok_or_else(|| {
+                    Error::internal(format!(
+                        "S3 HeadObject missing ETag: bucket={} key={key}",
+                        self.bucket,
+                    ))
+                })
+            })
+            .transpose()
+    }
+
+    async fn head_object_response(
+        &self,
+        key: &str,
+    ) -> Result<Option<aws_sdk_s3::operation::head_object::HeadObjectOutput>> {
         match self
             .client
             .head_object()
@@ -908,22 +1002,7 @@ impl S3Client {
             .send()
             .await
         {
-            Ok(resp) => {
-                let size = resp.content_length.unwrap_or(0);
-                let last_modified = resp
-                    .last_modified()
-                    .map(aws_datetime_to_systemtime)
-                    .unwrap_or(UNIX_EPOCH);
-
-                let is_dir_marker = key.ends_with('/');
-
-                Ok(Some(ObjectMeta {
-                    key: key.to_string(),
-                    size,
-                    last_modified,
-                    is_dir_marker,
-                }))
-            }
+            Ok(resp) => Ok(Some(resp)),
             Err(sdk_err) => {
                 // Check if it's a 404
                 if sdk_err

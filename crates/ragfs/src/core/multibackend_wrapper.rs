@@ -725,6 +725,22 @@ impl FileSystem for MultiWriteWrappedFS {
         }
     }
 
+    async fn recover_directory_removals(&self, parent_path: &str) -> Result<usize> {
+        let event = self.pending_event(parent_path, SegmentEventType::RemoveTree, None)?;
+        let result = self
+            .inner
+            .primary
+            .backend
+            .recover_directory_removals(parent_path)
+            .await;
+        if !matches!(result, Ok(0)) {
+            // A recovered detach may not have emitted its foreground event. Reconcile the
+            // whole status prefix against current primary state, including recreated buckets.
+            self.submit_event(event);
+        }
+        result
+    }
+
     /// Read bytes directly from the primary backend.
     async fn read(&self, path: &str, offset: u64, size: u64) -> Result<Vec<u8>> {
         self.inner.primary.backend.read(path, offset, size).await
@@ -741,6 +757,43 @@ impl FileSystem for MultiWriteWrappedFS {
             .await?;
         self.submit_event(event);
         Ok(written)
+    }
+
+    async fn read_versioned(&self, path: &str) -> Result<(Vec<u8>, Vec<u8>)> {
+        self.inner.primary.backend.read_versioned(path).await
+    }
+
+    async fn write_atomic(
+        &self,
+        path: &str,
+        data: &[u8],
+        condition: crate::core::AtomicWriteCondition<'_>,
+    ) -> Result<bool> {
+        let event = self.pending_event(path, SegmentEventType::Write, None)?;
+        let changed = self
+            .inner
+            .primary
+            .backend
+            .write_atomic(path, data, condition)
+            .await?;
+        if changed {
+            self.submit_event(event);
+        }
+        Ok(changed)
+    }
+
+    async fn remove_versioned(&self, path: &str, version: &[u8]) -> Result<bool> {
+        let event = self.pending_event(path, SegmentEventType::Remove, None)?;
+        let changed = self
+            .inner
+            .primary
+            .backend
+            .remove_versioned(path, version)
+            .await?;
+        if changed {
+            self.submit_event(event);
+        }
+        Ok(changed)
     }
 
     /// List one directory directly from the primary backend.

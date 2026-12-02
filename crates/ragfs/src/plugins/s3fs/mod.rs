@@ -470,6 +470,24 @@ impl S3FileSystem {
     }
 }
 
+/// Accept one opaque ETag, never the If-Match wildcard or a list of validators.
+fn version_etag(version: &[u8]) -> Option<&str> {
+    let etag = std::str::from_utf8(version).ok()?;
+    let inner = etag
+        .strip_prefix('"')
+        .and_then(|value| value.strip_suffix('"'))
+        .unwrap_or(etag);
+    if inner.is_empty()
+        || inner == "*"
+        || !inner
+            .bytes()
+            .all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'"' | b','))
+    {
+        return None;
+    }
+    Some(etag)
+}
+
 #[async_trait]
 impl FileSystem for S3FileSystem {
     async fn create(&self, path: &str) -> Result<()> {
@@ -633,6 +651,84 @@ impl FileSystem for S3FileSystem {
         Ok(data.len() as u64)
     }
 
+    async fn read_versioned(&self, path: &str) -> Result<(Vec<u8>, Vec<u8>)> {
+        let path = Self::normalize_path(path);
+        if path == "/" || path.ends_with('/') {
+            return Err(Error::IsADirectory(path));
+        }
+        let key = self.client.build_key(&path);
+        let (data, etag) = self
+            .client
+            .get_object_with_etag(&key)
+            .await?
+            .ok_or_else(|| Error::NotFound(path))?;
+        Ok((data, etag.into_bytes()))
+    }
+
+    async fn write_atomic(
+        &self,
+        path: &str,
+        data: &[u8],
+        condition: crate::core::AtomicWriteCondition<'_>,
+    ) -> Result<bool> {
+        use crate::core::AtomicWriteCondition::*;
+        let path = Self::normalize_path(path);
+        if path == "/" || path.ends_with('/') {
+            return Err(Error::IsADirectory(path));
+        }
+        let key = self.client.build_key(&path);
+        let changed = match condition {
+            Any => {
+                self.client.put_object(&key, data.to_vec()).await?;
+                true
+            }
+            Absent => match self.client.put_object_create_new(&key, data.to_vec()).await {
+                Ok(()) => true,
+                Err(Error::AlreadyExists(_)) => false,
+                Err(error) => return Err(error),
+            },
+            Matches(version) => {
+                let Some(etag) = version_etag(version) else {
+                    return Ok(false);
+                };
+                self.client
+                    .put_object_if_match_versioned(&key, data.to_vec(), etag)
+                    .await?
+            }
+        };
+        if changed {
+            self.dir_cache.invalidate_parent(&path).await;
+            self.stat_cache.invalidate(&path).await;
+        }
+        Ok(changed)
+    }
+
+    async fn remove_versioned(&self, path: &str, version: &[u8]) -> Result<bool> {
+        let path = Self::normalize_path(path);
+        let Some(etag) = version_etag(version) else {
+            return Ok(false);
+        };
+        if path == "/" || path.ends_with('/') {
+            return Ok(false);
+        }
+        let key = self.client.build_key(&path);
+        // Reject nonmatching or absent state before deleting. Some S3 servers still
+        // report success if an exactly concurrent delete removes the matching key first.
+        // Keep If-Match to protect a concurrent replacement with a different ETag.
+        if self.client.head_object_etag(&key).await?.as_deref() != Some(etag) {
+            return Ok(false);
+        }
+        let changed = self
+            .client
+            .delete_object_if_match_versioned(&key, etag)
+            .await?;
+        if changed {
+            self.dir_cache.invalidate_parent(&path).await;
+            self.stat_cache.invalidate(&path).await;
+        }
+        Ok(changed)
+    }
+
     async fn compare_and_write(
         &self,
         path: &str,
@@ -685,11 +781,13 @@ impl FileSystem for S3FileSystem {
     ) -> Result<Vec<FileInfo>> {
         let normalized = Self::normalize_path(path);
 
-        // Check cache
-        if let Some(files) = self.dir_cache.get(&normalized).await {
-            return Ok(crate::core::filesystem::apply_read_dir_options(
-                files, offset, limit, sort_by, sort_order,
-            ));
+        let bypass_cache = FsContextView::current().bypass_cache();
+        if !bypass_cache {
+            if let Some(files) = self.dir_cache.get(&normalized).await {
+                return Ok(crate::core::filesystem::apply_read_dir_options(
+                    files, offset, limit, sort_by, sort_order,
+                ));
+            }
         }
 
         // Build prefix for listing
@@ -745,8 +843,9 @@ impl FileSystem for S3FileSystem {
 
         sort_directory_entries(&mut files);
 
-        // Cache
-        self.dir_cache.put(normalized.clone(), files.clone()).await;
+        if !bypass_cache {
+            self.dir_cache.put(normalized, files.clone()).await;
+        }
 
         Ok(crate::core::filesystem::apply_read_dir_options(
             files, offset, limit, sort_by, sort_order,
@@ -1533,7 +1632,7 @@ mod tests {
                     }
                 }
                 let response = format!(
-                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    "HTTP/1.1 {status}\r\nETag: \"current\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     body.len(),
                     if method == "HEAD" { "" } else { &body }
                 );
@@ -1554,6 +1653,173 @@ mod tests {
             ..PluginConfig::default()
         };
         (S3FileSystem::new(&config).await.unwrap(), requests)
+    }
+
+    #[tokio::test]
+    async fn test_fresh_list_bypasses_a_warm_directory_cache() {
+        use crate::core::{FsContextInner, FS_CTX};
+
+        let (fs, requests) = read_fixture("prefix").await;
+        fs.read_dir("/", None, None, None, None).await.unwrap();
+        fs.read_dir("/", None, None, None, None).await.unwrap();
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
+        FS_CTX
+            .scope(
+                Arc::new(FsContextInner::new("account").with_bypass_cache(true)),
+                fs.read_dir("/", None, None, None, None),
+            )
+            .await
+            .unwrap();
+        assert_eq!(requests.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn test_versioned_remove_rejects_head_mismatch_without_delete() {
+        let (fs, requests) = read_fixture("prefix").await;
+        assert!(!fs.remove_versioned("/file", b"\"stale\"").await.unwrap());
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn test_versioned_operations_use_current_etag_preconditions() {
+        use crate::core::{AtomicWriteCondition::*, ConfigValue};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let requests = tokio::spawn(async move {
+            for (method, required_header, status, etag, body) in [
+                ("GET", None, "200 OK", Some("\"v1\""), "one"),
+                (
+                    "PUT",
+                    Some("if-match: \"v1\""),
+                    "200 OK",
+                    Some("\"v2\""),
+                    "",
+                ),
+                (
+                    "PUT",
+                    Some("if-match: \"v1\""),
+                    "412 Precondition Failed",
+                    None,
+                    "<Error><Code>PreconditionFailed</Code></Error>",
+                ),
+                (
+                    "PUT",
+                    Some("if-none-match: *"),
+                    "412 Precondition Failed",
+                    None,
+                    "<Error><Code>PreconditionFailed</Code></Error>",
+                ),
+                ("GET", None, "200 OK", Some("\"v2\""), "two"),
+                ("HEAD", None, "200 OK", Some("\"v2\""), ""),
+                ("HEAD", None, "200 OK", Some("\"v2\""), ""),
+                (
+                    "DELETE",
+                    Some("if-match: \"v2\""),
+                    "412 Precondition Failed",
+                    None,
+                    "<Error><Code>PreconditionFailed</Code></Error>",
+                ),
+                ("HEAD", None, "200 OK", Some("\"v2\""), ""),
+                (
+                    "DELETE",
+                    Some("if-match: \"v2\""),
+                    "204 No Content",
+                    None,
+                    "",
+                ),
+                ("HEAD", None, "404 Not Found", None, ""),
+                (
+                    "GET",
+                    None,
+                    "404 Not Found",
+                    None,
+                    "<Error><Code>NoSuchKey</Code></Error>",
+                ),
+                (
+                    "PUT",
+                    Some("if-match: \"v2\""),
+                    "404 Not Found",
+                    None,
+                    "<Error><Code>NoSuchKey</Code></Error>",
+                ),
+            ] {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut bytes = Vec::new();
+                let request = loop {
+                    let mut chunk = [0; 4096];
+                    let n = stream.read(&mut chunk).await.unwrap();
+                    assert!(n > 0);
+                    bytes.extend_from_slice(&chunk[..n]);
+                    if let Some(index) = bytes.windows(4).position(|chunk| chunk == b"\r\n\r\n") {
+                        break std::str::from_utf8(&bytes[..index]).unwrap();
+                    }
+                };
+                let mut request_line = request.split_whitespace();
+                assert_eq!(request_line.next(), Some(method));
+                assert_eq!(
+                    request_line.next().unwrap().split('?').next(),
+                    Some("/test-bucket/task.json")
+                );
+                if let Some(header) = required_header {
+                    assert!(
+                        request
+                            .lines()
+                            .any(|line| line.eq_ignore_ascii_case(header)),
+                        "{request}"
+                    );
+                }
+                let etag = etag.map_or_else(String::new, |etag| format!("ETag: {etag}\r\n"));
+                let response = format!(
+                    "HTTP/1.1 {status}\r\n{etag}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+        let config = PluginConfig {
+            params: [
+                ("bucket", "test-bucket"),
+                ("endpoint", endpoint.as_str()),
+                ("access_key_id", "test"),
+                ("secret_access_key", "test"),
+            ]
+            .into_iter()
+            .map(|(key, value)| (key.into(), ConfigValue::String(value.into())))
+            .collect(),
+            ..PluginConfig::default()
+        };
+        let fs = S3FileSystem::new(&config).await.unwrap();
+        let path = "/task.json";
+        let (bytes, version) = fs.read_versioned(path).await.unwrap();
+        assert_eq!(bytes, b"one");
+        assert!(!fs.remove_versioned(path, b"*").await.unwrap());
+        assert!(fs
+            .write_atomic(path, b"two", Matches(&version))
+            .await
+            .unwrap());
+        assert!(!fs
+            .write_atomic(path, b"stale", Matches(&version))
+            .await
+            .unwrap());
+        assert!(!fs.write_atomic(path, b"duplicate", Absent).await.unwrap());
+        let (bytes, current) = fs.read_versioned(path).await.unwrap();
+        assert_eq!(bytes, b"two");
+        assert!(!fs.remove_versioned(path, &version).await.unwrap());
+        assert!(!fs.remove_versioned(path, &current).await.unwrap());
+        assert!(fs.remove_versioned(path, &current).await.unwrap());
+        assert!(!fs.remove_versioned(path, &current).await.unwrap());
+        assert!(matches!(
+            fs.read_versioned(path).await,
+            Err(Error::NotFound(_))
+        ));
+        assert!(!fs
+            .write_atomic(path, b"missing", Matches(&current))
+            .await
+            .unwrap());
+        requests.await.unwrap();
     }
 
     #[tokio::test]

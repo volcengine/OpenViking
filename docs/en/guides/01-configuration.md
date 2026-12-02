@@ -1425,6 +1425,8 @@ Storage configuration for context data, including file storage (RAGFS) and vecto
 
 #### task_store
 
+The opt-in `{"provider":"file_bucketed","params":{}}` provider stores records in UTC expiry buckets and uses account-scoped GC. It does not read or migrate existing FileStore data; see [expiry-bucketed file tasks](16-file-bucketed-tasks.md). The default remains `file`.
+
 Task records use the local FileStore by default. To share Task/Work state across
 OpenViking processes, provision `openviking/service/sql/task_store_init.sql` in
 MySQL, apply the SQL changes under `openviking/service/sql/changes/`, configure

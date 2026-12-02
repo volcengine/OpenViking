@@ -3,6 +3,9 @@
 //! This plugin mounts a local directory into RAGFS virtual file system,
 //! providing direct access to local files and directories.
 
+mod namespace;
+
+use self::namespace::{lock_paths, physical_path, Access};
 use async_trait::async_trait;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -24,6 +27,30 @@ use crate::core::types::{
     ConfigParameter, FileInfo, GlobEntry, GlobPage, GrepContextLine, GrepOptions, GrepResult,
     PluginConfig, WriteFlag,
 };
+
+// Deliberately not a valid AGFS UTF-8 name. These physical staging files never enter the
+// virtual namespace, even when a crashed writer leaves one behind.
+#[cfg(unix)]
+const ATOMIC_STAGE_PREFIX: &[u8] = b".ragfs.atomic.\xff";
+#[cfg(unix)]
+const REMOVAL_STAGE_PREFIX: &[u8] = b".ragfs.atomic.\xffgc.";
+#[cfg(unix)]
+const REMOVAL_INTENT: &str = "intent";
+#[cfg(unix)]
+const REMOVAL_TREE: &str = "tree";
+
+fn is_atomic_stage_name(name: &std::ffi::OsStr) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        name.as_bytes().starts_with(ATOMIC_STAGE_PREFIX)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = name;
+        false
+    }
+}
 
 struct LocalGrepSink<'a> {
     file: String,
@@ -214,6 +241,398 @@ impl LocalFileSystem {
                 "CAS file identity checks are unsupported on this platform",
             ))
         }
+    }
+
+    async fn lock_legacy_paths(
+        &self,
+        targets: Vec<(PathBuf, bool)>,
+    ) -> Result<Option<Vec<fs::File>>> {
+        let base = self.base_path.clone();
+        Self::run_blocking_fs(move || {
+            let targets: Vec<_> = targets
+                .iter()
+                .map(|(path, tree)| (path.as_path(), *tree))
+                .collect();
+            lock_paths(&base, &targets, Access::Legacy)
+        })
+        .await
+    }
+
+    fn require_non_root_mutation(base_path: &Path, path: &Path) -> Result<()> {
+        if cfg!(unix)
+            && (path == base_path
+                || (fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
+                    && fs::canonicalize(path)
+                        .is_ok_and(|resolved| base_path.starts_with(resolved))))
+        {
+            return Err(Error::invalid_operation(
+                "cannot remove or replace the LocalFS mount root",
+            ));
+        }
+        Ok(())
+    }
+
+    fn is_bucket_status_parent(base_path: &Path, parent: &Path) -> bool {
+        let Ok(relative) = parent.strip_prefix(base_path) else {
+            return false;
+        };
+        let parts: Vec<_> = relative.iter().collect();
+        match parts.as_slice() {
+            [system, tasks, state] | [_, system, tasks, state] => {
+                *system == "_system"
+                    && *tasks == "tasks_bucketed"
+                    && (*state == "completed" || *state == "failed")
+            }
+            _ => false,
+        }
+    }
+
+    fn is_bucket_date(value: &[u8]) -> bool {
+        value.len() == 8 && value.iter().all(u8::is_ascii_digit)
+    }
+
+    async fn remove_all_with(
+        &self,
+        path: &str,
+        cleanup: impl FnOnce(&Path) -> io::Result<()> + Send + 'static,
+    ) -> Result<()> {
+        let target = physical_path(self.resolve_path(path)?, &self.base_path, false);
+        let base_path = self.base_path.clone();
+        let virtual_path = path.to_owned();
+        Self::run_blocking_fs(move || {
+            let remove_error = |error| Error::plugin(format!("failed to remove: {error}"));
+            if let Some(parent) = target.parent() {
+                if Self::is_bucket_status_parent(&base_path, parent)
+                    && target
+                        .file_name()
+                        .and_then(|file| file.to_str())
+                        .is_some_and(|date| Self::is_bucket_date(date.as_bytes()))
+                {
+                    #[cfg(unix)]
+                    return Self::remove_bucket_detached(
+                        &base_path,
+                        &target,
+                        parent,
+                        &virtual_path,
+                        cleanup,
+                    );
+                    #[cfg(not(unix))]
+                    return Err(Error::NotSupported(
+                        "versioned LocalFS bucket GC requires Unix namespace locking".into(),
+                    ));
+                }
+            }
+            if cfg!(unix) && target == base_path {
+                // Keep the mount's anchor inode, but work one child subtree at a time.
+                for entry in fs::read_dir(&target)? {
+                    let path = entry?.path();
+                    let _custody = lock_paths(&base_path, &[(&path, true)], Access::Legacy)?;
+                    match fs::symlink_metadata(&path) {
+                        Ok(metadata) if metadata.is_dir() => {
+                            fs::remove_dir_all(&path).map_err(remove_error)?
+                        }
+                        Ok(_) => fs::remove_file(&path).map_err(remove_error)?,
+                        Err(error) if error.kind() == ErrorKind::NotFound => {}
+                        Err(error) => return Err(error.into()),
+                    }
+                }
+                return Ok(());
+            }
+            let namespace = lock_paths(&base_path, &[(&target, true)], Access::Legacy)?;
+            if !target.exists() {
+                return Err(Error::NotFound(virtual_path));
+            }
+            if namespace.is_some() {
+                Self::require_non_root_mutation(&base_path, &target)?;
+            }
+            cleanup(&target).map_err(remove_error)
+        })
+        .await
+    }
+
+    #[cfg(unix)]
+    fn remove_bucket_detached(
+        base_path: &Path,
+        target: &Path,
+        parent: &Path,
+        virtual_path: &str,
+        cleanup: impl FnOnce(&Path) -> io::Result<()>,
+    ) -> Result<()> {
+        use std::io::Write;
+        use std::os::unix::ffi::OsStrExt;
+
+        let namespace = lock_paths(base_path, &[(target, true)], Access::Tree)?;
+        let metadata =
+            fs::symlink_metadata(target).map_err(|error| Self::map_error(virtual_path, error))?;
+        if !metadata.is_dir() {
+            return Err(Error::NotADirectory(virtual_path.to_owned()));
+        }
+        // Stage beside the bucket: the status parent is on the target filesystem, including
+        // nested mounts, and the backing mount root need not be writable.
+        let stage = tempfile::Builder::new()
+            .prefix(std::ffi::OsStr::from_bytes(REMOVAL_STAGE_PREFIX))
+            .tempdir_in(parent)?
+            .keep();
+        let lease = fs::File::open(&stage)?;
+        lease.lock()?;
+        let mut intent = fs::File::create(stage.join(REMOVAL_INTENT))?;
+        intent.write_all(
+            target
+                .file_name()
+                .expect("date bucket has a name")
+                .as_bytes(),
+        )?;
+        intent.sync_all()?;
+        drop(intent);
+        Self::sync_atomic_parent(&stage)?;
+        Self::sync_atomic_parent(parent)?;
+        fs::rename(target, stage.join(REMOVAL_TREE))?;
+        Self::sync_atomic_parent(&stage)?;
+        Self::sync_atomic_parent(parent)?;
+        drop(namespace);
+
+        Self::finish_directory_removal(&stage, parent, cleanup)?;
+        drop(lease);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    fn finish_directory_removal(
+        stage: &Path,
+        parent: &Path,
+        cleanup: impl FnOnce(&Path) -> io::Result<()>,
+    ) -> Result<bool> {
+        let detached = stage.join(REMOVAL_TREE);
+        let intent = stage.join(REMOVAL_INTENT);
+        let removed = match fs::symlink_metadata(&detached) {
+            Ok(metadata) if metadata.is_dir() => {
+                let date = fs::read(&intent)?;
+                if !Self::is_bucket_date(&date) {
+                    return Err(Error::invalid_operation(
+                        "invalid detached directory removal intent",
+                    ));
+                }
+                cleanup(&detached).map_err(|error| {
+                    Error::plugin(format!("failed to remove detached tree: {error}"))
+                })?;
+                true
+            }
+            Ok(_) => return Err(Error::invalid_operation("detached tree is not a directory")),
+            Err(error) if error.kind() == ErrorKind::NotFound => false,
+            Err(error) => return Err(error.into()),
+        };
+        // Persist physical removal before deleting its recovery metadata. No tree with a
+        // missing intent can be produced by an interrupted successful cleanup.
+        Self::sync_atomic_parent(stage)?;
+        match fs::remove_file(&intent) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        fs::remove_dir(stage)?;
+        Self::sync_atomic_parent(parent)?;
+        Ok(removed)
+    }
+
+    #[cfg(unix)]
+    fn recover_bucket_removals(base_path: &Path, parent: &Path) -> Result<usize> {
+        use std::os::unix::ffi::OsStrExt;
+
+        let stages = {
+            let _namespace = match lock_paths(base_path, &[(parent, true)], Access::Scan) {
+                Ok(namespace) => namespace,
+                Err(Error::NotFound(_)) => return Ok(0),
+                Err(error) => return Err(error),
+            };
+            let entries = match fs::read_dir(parent) {
+                Ok(entries) => entries,
+                Err(error) if error.kind() == ErrorKind::NotFound => return Ok(0),
+                Err(error) => return Err(error.into()),
+            };
+            let mut stages = Vec::new();
+            for entry in entries {
+                let entry = entry?;
+                if entry
+                    .file_name()
+                    .as_bytes()
+                    .starts_with(REMOVAL_STAGE_PREFIX)
+                {
+                    if !entry.file_type()?.is_dir() {
+                        return Err(Error::invalid_operation(
+                            "detached directory staging path is not a directory",
+                        ));
+                    }
+                    stages.push(entry.path());
+                }
+            }
+            stages
+        };
+        let mut removed = 0;
+        for stage in stages {
+            let lease = match fs::File::open(&stage) {
+                Ok(lease) => lease,
+                Err(error) if error.kind() == ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.into()),
+            };
+            match lease.try_lock() {
+                Ok(()) => {}
+                Err(fs::TryLockError::WouldBlock) => {
+                    return Err(Error::would_block(
+                        "a staged directory removal is still active",
+                    ))
+                }
+                Err(fs::TryLockError::Error(error)) => return Err(error.into()),
+            }
+            if Self::open_file_matches_path(&lease, &stage)? {
+                removed += usize::from(Self::finish_directory_removal(&stage, parent, |tree| {
+                    fs::remove_dir_all(tree)
+                })?);
+            }
+        }
+        Ok(removed)
+    }
+
+    fn open_atomic_file(path: &Path, writable: bool) -> Result<fs::File> {
+        let display = || path.display().to_string();
+        let map_open_error = |error: io::Error| match error.kind() {
+            ErrorKind::NotFound => Error::NotFound(display()),
+            _ => Error::Io(error),
+        };
+        let metadata = fs::symlink_metadata(path).map_err(map_open_error)?;
+        if metadata.is_dir() {
+            return Err(Error::IsADirectory(display()));
+        }
+        if !metadata.is_file() {
+            return Err(Error::invalid_operation(
+                "atomic I/O requires a regular file",
+            ));
+        }
+        fs::OpenOptions::new()
+            .read(true)
+            .write(writable)
+            .open(path)
+            .map_err(map_open_error)
+    }
+
+    fn atomic_snapshot(mut file: &fs::File) -> Result<(Vec<u8>, Vec<u8>)> {
+        use sha2::{Digest, Sha256};
+        use std::io::Read;
+
+        let metadata = file.metadata()?;
+        let mut data = Vec::new();
+        file.read_to_end(&mut data)?;
+        let mut version = Sha256::new();
+        // Include file identity so an identical-byte atomic replacement invalidates old tokens.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            for value in [
+                metadata.dev(),
+                metadata.ino(),
+                metadata.mtime() as u64,
+                metadata.mtime_nsec() as u64,
+                metadata.ctime() as u64,
+                metadata.ctime_nsec() as u64,
+            ] {
+                version.update(value.to_le_bytes());
+            }
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            let (volume, index) = Self::windows_file_identity(file)?;
+            version.update(volume.to_le_bytes());
+            version.update(index.to_le_bytes());
+            version.update(metadata.last_write_time().to_le_bytes());
+        }
+        version.update(&data);
+        Ok((data, version.finalize().to_vec()))
+    }
+
+    fn sync_atomic_parent(path: &Path) -> Result<()> {
+        #[cfg(unix)]
+        fs::File::open(path)?.sync_all()?;
+        #[cfg(not(unix))]
+        let _ = path;
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    fn publish_atomic_file(
+        path: PathBuf,
+        data: Vec<u8>,
+        condition: crate::core::AtomicWriteCondition<'_>,
+    ) -> Result<bool> {
+        use crate::core::AtomicWriteCondition::*;
+        use std::io::Write;
+        use std::os::unix::ffi::OsStrExt;
+
+        let existing = match condition {
+            Absent => {
+                match fs::symlink_metadata(&path) {
+                    Ok(_) => return Ok(false),
+                    Err(error) if error.kind() == ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.into()),
+                }
+                None
+            }
+            _ => match Self::open_atomic_file(&path, true) {
+                Ok(file) => {
+                    if let Matches(expected) = condition {
+                        if Self::atomic_snapshot(&file)?.1 != expected {
+                            return Ok(false);
+                        }
+                    }
+                    Some(file)
+                }
+                Err(Error::NotFound(_) | Error::IsADirectory(_))
+                    if matches!(condition, Matches(_)) =>
+                {
+                    return Ok(false)
+                }
+                Err(Error::NotFound(_)) => None,
+                Err(error) => return Err(error),
+            },
+        };
+        let parent = path
+            .parent()
+            .ok_or_else(|| Error::invalid_operation("atomic write needs a parent directory"))?;
+        let mut stage = tempfile::Builder::new()
+            .prefix(std::ffi::OsStr::from_bytes(ATOMIC_STAGE_PREFIX))
+            .tempfile_in(parent)
+            .map_err(|error| match error.kind() {
+                ErrorKind::NotFound => Error::NotFound(parent.display().to_string()),
+                _ => Error::Io(error),
+            })?;
+        stage.write_all(&data)?;
+        if let Some(file) = existing {
+            stage
+                .as_file()
+                .set_permissions(file.metadata()?.permissions())?;
+        }
+        stage.as_file().sync_all()?;
+        if matches!(condition, Absent) {
+            match stage.persist_noclobber(&path) {
+                Ok(_) => {}
+                Err(error) if error.error.kind() == ErrorKind::AlreadyExists => return Ok(false),
+                Err(error) => return Err(error.error.into()),
+            }
+        } else {
+            stage.persist(&path).map_err(|error| error.error)?;
+        }
+        Self::sync_atomic_parent(parent)?;
+        Ok(true)
+    }
+
+    #[cfg(not(unix))]
+    fn publish_atomic_file(
+        _path: PathBuf,
+        _data: Vec<u8>,
+        _condition: crate::core::AtomicWriteCondition<'_>,
+    ) -> Result<bool> {
+        Err(Error::NotSupported(
+            "LocalFS versioned I/O requires Unix namespace locking".into(),
+        ))
     }
 
     /// Replace local file content only when the locked file content matches `expected`.
@@ -672,6 +1091,7 @@ impl LocalFileSystem {
             .git_ignore(false)
             .git_global(false)
             .git_exclude(false)
+            .filter_entry(|entry| !is_atomic_stage_name(entry.file_name()))
             .sort_by_file_path(|left, right| left.cmp(right));
         if let Some(max_depth) = Self::effective_glob_max_depth(pattern, level_limit) {
             builder.max_depth(Some(max_depth));
@@ -746,7 +1166,10 @@ impl LocalFileSystem {
 #[async_trait]
 impl FileSystem for LocalFileSystem {
     async fn create(&self, path: &str) -> Result<()> {
-        let local_path = self.resolve_path(path)?;
+        let local_path = physical_path(self.resolve_path(path)?, &self.base_path, false);
+        let _namespace = self
+            .lock_legacy_paths(vec![(local_path.clone(), false)])
+            .await?;
 
         // Check if file already exists
         if local_path.exists() {
@@ -761,14 +1184,31 @@ impl FileSystem for LocalFileSystem {
         }
 
         // Create empty file
-        fs::File::create(&local_path)
-            .map_err(|e| Error::plugin(format!("failed to create file: {}", e)))?;
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&local_path)
+            .map_err(|e| match e.kind() {
+                ErrorKind::AlreadyExists => Error::AlreadyExists(path.to_string()),
+                _ => Error::plugin(format!("failed to create file: {e}")),
+            })?;
 
         Ok(())
     }
 
     async fn mkdir(&self, path: &str, _mode: u32) -> Result<()> {
-        let local_path = self.resolve_path(path)?;
+        let local_path = physical_path(self.resolve_path(path)?, &self.base_path, false);
+        if local_path.exists() {
+            return Err(Error::AlreadyExists(path.to_string()));
+        }
+        let _namespace = {
+            let path = local_path.clone();
+            let base = self.base_path.clone();
+            Self::run_blocking_fs(move || {
+                lock_paths(&base, &[(&path, false)], Access::MakeDirectory)
+            })
+            .await?
+        };
 
         // Check if directory already exists
         if local_path.exists() {
@@ -792,7 +1232,14 @@ impl FileSystem for LocalFileSystem {
     }
 
     async fn remove(&self, path: &str) -> Result<()> {
-        let local_path = self.resolve_path(path)?;
+        let local_path = physical_path(self.resolve_path(path)?, &self.base_path, false);
+        let _namespace = self
+            .lock_legacy_paths(vec![(local_path.clone(), true)])
+            .await?;
+        let keep_root = cfg!(unix) && _namespace.is_some() && local_path == self.base_path;
+        if _namespace.is_some() && !keep_root {
+            Self::require_non_root_mutation(&self.base_path, &local_path)?;
+        }
 
         // Check if exists
         if !local_path.exists() {
@@ -804,8 +1251,13 @@ impl FileSystem for LocalFileSystem {
             let entries = fs::read_dir(&local_path)
                 .map_err(|e| Error::plugin(format!("failed to read directory: {}", e)))?;
 
-            if entries.count() > 0 {
-                return Err(Error::plugin(format!("directory not empty: {}", path)));
+            for entry in entries {
+                if !keep_root || !is_atomic_stage_name(&entry?.file_name()) {
+                    return Err(Error::plugin(format!("directory not empty: {}", path)));
+                }
+            }
+            if keep_root {
+                return Ok(());
             }
         }
 
@@ -818,18 +1270,24 @@ impl FileSystem for LocalFileSystem {
     }
 
     async fn remove_all(&self, path: &str) -> Result<()> {
-        let local_path = self.resolve_path(path)?;
+        self.remove_all_with(path, |target| fs::remove_dir_all(target))
+            .await
+    }
 
-        // Check if exists
-        if !local_path.exists() {
-            return Err(Error::NotFound(path.to_string()));
+    async fn recover_directory_removals(&self, parent_path: &str) -> Result<usize> {
+        let parent = self.resolve_path(parent_path)?;
+        if !Self::is_bucket_status_parent(&self.base_path, &parent) {
+            return Ok(0);
         }
-
-        // Remove recursively
-        fs::remove_dir_all(&local_path)
-            .map_err(|e| Error::plugin(format!("failed to remove: {}", e)))?;
-
-        Ok(())
+        #[cfg(unix)]
+        {
+            let base_path = self.base_path.clone();
+            Self::run_blocking_fs(move || Self::recover_bucket_removals(&base_path, &parent)).await
+        }
+        #[cfg(not(unix))]
+        Err(Error::NotSupported(
+            "versioned LocalFS bucket GC requires Unix namespace locking".into(),
+        ))
     }
 
     async fn read(&self, path: &str, offset: u64, size: u64) -> Result<Vec<u8>> {
@@ -862,7 +1320,10 @@ impl FileSystem for LocalFileSystem {
     }
 
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
-        let local_path = self.resolve_path(path)?;
+        let local_path = physical_path(self.resolve_path(path)?, &self.base_path, true);
+        let _namespace = self
+            .lock_legacy_paths(vec![(local_path.clone(), false)])
+            .await?;
 
         // Check if it's a directory
         if local_path.exists() && local_path.is_dir() {
@@ -914,6 +1375,84 @@ impl FileSystem for LocalFileSystem {
         Ok(data.len() as u64)
     }
 
+    async fn read_versioned(&self, path: &str) -> Result<(Vec<u8>, Vec<u8>)> {
+        let path = physical_path(self.resolve_path(path)?, &self.base_path, false);
+        let base_path = self.base_path.clone();
+        Self::run_blocking_fs(move || {
+            let _namespace = lock_paths(&base_path, &[(&path, false)], Access::ReadVersioned)?;
+            Self::atomic_snapshot(&Self::open_atomic_file(&path, false)?)
+        })
+        .await
+    }
+
+    async fn write_atomic(
+        &self,
+        path: &str,
+        data: &[u8],
+        condition: crate::core::AtomicWriteCondition<'_>,
+    ) -> Result<bool> {
+        use crate::core::AtomicWriteCondition::*;
+
+        let path = physical_path(self.resolve_path(path)?, &self.base_path, false);
+        if path == self.base_path {
+            return Err(Error::IsADirectory(path.display().to_string()));
+        }
+        let data = data.to_vec();
+        let expected = match condition {
+            Matches(version) => Some(version.to_vec()),
+            _ => None,
+        };
+        let create_only = matches!(condition, Absent);
+        let base_path = self.base_path.clone();
+        Self::run_blocking_fs(move || {
+            let _namespace = lock_paths(&base_path, &[(&path, false)], Access::WriteVersioned)?;
+            let condition = match expected.as_deref() {
+                Some(version) => Matches(version),
+                None if create_only => Absent,
+                None => Any,
+            };
+            Self::publish_atomic_file(path, data, condition)
+        })
+        .await
+        .or_else(|error| match error {
+            Error::NotFound(_) if matches!(condition, Matches(_)) => Ok(false),
+            _ => Err(error),
+        })
+    }
+
+    async fn remove_versioned(&self, path: &str, version: &[u8]) -> Result<bool> {
+        let path = physical_path(self.resolve_path(path)?, &self.base_path, false);
+        let version = version.to_vec();
+        let base_path = self.base_path.clone();
+        Self::run_blocking_fs(move || {
+            let _namespace = match lock_paths(&base_path, &[(&path, false)], Access::WriteVersioned)
+            {
+                Ok(namespace) => namespace,
+                Err(Error::NotFound(_)) => return Ok(false),
+                Err(error) => return Err(error),
+            };
+            let file = match Self::open_atomic_file(&path, true) {
+                Ok(file) => file,
+                Err(Error::NotFound(_) | Error::IsADirectory(_)) => return Ok(false),
+                Err(error) => return Err(error),
+            };
+            if Self::atomic_snapshot(&file)?.1 != version {
+                return Ok(false);
+            }
+            match fs::remove_file(&path) {
+                Ok(()) => {
+                    Self::sync_atomic_parent(
+                        path.parent().expect("regular mounted file has a parent"),
+                    )?;
+                    Ok(true)
+                }
+                Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+                Err(error) => Err(error.into()),
+            }
+        })
+        .await
+    }
+
     /// Atomically replace a local file when its current content exactly matches `expected`.
     async fn compare_and_write(
         &self,
@@ -921,10 +1460,16 @@ impl FileSystem for LocalFileSystem {
         expected: &[u8],
         new_data: &[u8],
     ) -> Result<bool> {
-        let local_path = self.resolve_path(path)?;
+        let local_path = physical_path(self.resolve_path(path)?, &self.base_path, true);
         let expected = expected.to_vec();
         let new_data = new_data.to_vec();
+        let base_path = self.base_path.clone();
         Self::run_blocking_fs(move || {
+            let _namespace = match lock_paths(&base_path, &[(&local_path, false)], Access::Legacy) {
+                Ok(namespace) => namespace,
+                Err(Error::NotFound(_)) => return Ok(false),
+                Err(error) => return Err(error),
+            };
             Self::compare_and_write_locked(local_path, expected, new_data)
         })
         .await
@@ -932,9 +1477,18 @@ impl FileSystem for LocalFileSystem {
 
     /// Atomically remove a local file when its current content exactly matches `expected`.
     async fn compare_and_remove(&self, path: &str, expected: &[u8]) -> Result<bool> {
-        let local_path = self.resolve_path(path)?;
+        let local_path = physical_path(self.resolve_path(path)?, &self.base_path, false);
         let expected = expected.to_vec();
-        Self::run_blocking_fs(move || Self::compare_and_remove_locked(local_path, expected)).await
+        let base_path = self.base_path.clone();
+        Self::run_blocking_fs(move || {
+            let _namespace = match lock_paths(&base_path, &[(&local_path, false)], Access::Legacy) {
+                Ok(namespace) => namespace,
+                Err(Error::NotFound(_)) => return Ok(false),
+                Err(error) => return Err(error),
+            };
+            Self::compare_and_remove_locked(local_path, expected)
+        })
+        .await
     }
 
     async fn read_dir(
@@ -966,11 +1520,14 @@ impl FileSystem for LocalFileSystem {
             for entry in entries {
                 let entry =
                     entry.map_err(|e| Error::plugin(format!("failed to read entry: {}", e)))?;
+                let name = entry.file_name();
+                if is_atomic_stage_name(&name) {
+                    continue;
+                }
                 let Some(metadata) = Self::read_entry_metadata(&entry)? else {
                     continue;
                 };
-
-                let name = entry.file_name().to_string_lossy().to_string();
+                let name = name.to_string_lossy().to_string();
                 let mode = if metadata.is_dir() { 0o755 } else { 0o644 };
                 let mod_time = metadata
                     .modified()
@@ -1023,8 +1580,15 @@ impl FileSystem for LocalFileSystem {
     }
 
     async fn rename(&self, old_path: &str, new_path: &str) -> Result<()> {
-        let old_local = self.resolve_path(old_path)?;
-        let new_local = self.resolve_path(new_path)?;
+        let old_local = physical_path(self.resolve_path(old_path)?, &self.base_path, false);
+        let new_local = physical_path(self.resolve_path(new_path)?, &self.base_path, false);
+        let _namespace = self
+            .lock_legacy_paths(vec![(old_local.clone(), true), (new_local.clone(), true)])
+            .await?;
+        if _namespace.is_some() {
+            Self::require_non_root_mutation(&self.base_path, &old_local)?;
+            Self::require_non_root_mutation(&self.base_path, &new_local)?;
+        }
 
         // Check if old path exists
         if !old_local.exists() {
@@ -1046,8 +1610,15 @@ impl FileSystem for LocalFileSystem {
     }
 
     async fn replace(&self, src_path: &str, dst_path: &str) -> Result<()> {
-        let src_local = self.resolve_path(src_path)?;
-        let dst_local = self.resolve_path(dst_path)?;
+        let src_local = physical_path(self.resolve_path(src_path)?, &self.base_path, false);
+        let dst_local = physical_path(self.resolve_path(dst_path)?, &self.base_path, false);
+        let _namespace = self
+            .lock_legacy_paths(vec![(src_local.clone(), true), (dst_local.clone(), true)])
+            .await?;
+        if _namespace.is_some() {
+            Self::require_non_root_mutation(&self.base_path, &src_local)?;
+            Self::require_non_root_mutation(&self.base_path, &dst_local)?;
+        }
 
         if !src_local.exists() {
             return Err(Error::NotFound(src_path.to_string()));
@@ -1141,15 +1712,18 @@ impl FileSystem for LocalFileSystem {
     async fn ensure_parent_dirs(&self, path: &str, _mode: u32) -> Result<()> {
         let local_path = self.resolve_path(path)?;
 
-        // Get parent directory
-        if let Some(parent) = local_path.parent() {
-            // Create all parent directories if they don't exist
-            tokio::fs::create_dir_all(parent).await.map_err(|e| {
-                Error::plugin(format!("failed to create parent directories: {}", e))
-            })?;
-        }
-
-        Ok(())
+        let base_path = self.base_path.clone();
+        Self::run_blocking_fs(move || {
+            let _namespace =
+                lock_paths(&base_path, &[(&local_path, false)], Access::EnsureParents)?;
+            if let Some(parent) = local_path.parent() {
+                fs::create_dir_all(parent).map_err(|e| {
+                    Error::plugin(format!("failed to create parent directories: {}", e))
+                })?;
+            }
+            Ok(())
+        })
+        .await
     }
 
     async fn grep(
@@ -1252,6 +1826,324 @@ mod tests {
     use tempfile::TempDir;
 
     /// Create a LocalFS fixture.
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn record_mutation_excludes_same_name_but_not_another_task_in_the_same_parent() {
+        use crate::core::AtomicWriteCondition::*;
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        let (dir, fs) = localfs();
+        let fs = Arc::new(fs);
+        let first = "/account/_system/tasks_bucketed/running/user/first.json";
+        let second = "/account/_system/tasks_bucketed/running/user/second.json";
+        let incoming = "/account/incoming.json";
+        fs.ensure_parent_dirs(first, 0o755).await.unwrap();
+        assert!(fs.write_atomic(first, b"original", Any).await.unwrap());
+        fs.write(incoming, b"replacement", 0, WriteFlag::Create)
+            .await
+            .unwrap();
+        let (_, stale) = fs.read_versioned(first).await.unwrap();
+        let physical = dir.path().join(first.trim_start_matches('/'));
+        let guard = lock_paths(dir.path(), &[(&physical, false)], Access::WriteVersioned).unwrap();
+        let mut rename = tokio::spawn({
+            let fs = fs.clone();
+            async move { fs.rename(incoming, first).await }
+        });
+        let competing = tokio::time::timeout(Duration::from_millis(100), &mut rename).await;
+        let independent = tokio::time::timeout(
+            Duration::from_secs(2),
+            fs.write_atomic(second, b"independent", Absent),
+        )
+        .await;
+        drop(guard);
+        assert!(
+            competing.is_err(),
+            "legacy rename bypassed same-record exclusion"
+        );
+        rename.await.unwrap().unwrap();
+        assert!(independent
+            .expect("unrelated record waited on the first record")
+            .unwrap());
+        assert!(!fs.remove_versioned(first, &stale).await.unwrap());
+        assert_eq!(fs.read_versioned(first).await.unwrap().0, b"replacement");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ancestor_recreation_cannot_reuse_a_task_version_or_its_record_lock() {
+        use crate::core::AtomicWriteCondition::Any;
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        let (dir, fs) = localfs();
+        let fs = Arc::new(fs);
+        let task = "/account/_system/tasks_bucketed/running/user/task.json";
+        fs.ensure_parent_dirs(task, 0o755).await.unwrap();
+        assert!(fs.write_atomic(task, b"same bytes", Any).await.unwrap());
+        let (_, before) = fs.read_versioned(task).await.unwrap();
+        let physical = dir.path().join(task.trim_start_matches('/'));
+        let guard = lock_paths(dir.path(), &[(&physical, false)], Access::WriteVersioned).unwrap();
+        let mut purge = tokio::spawn({
+            let fs = fs.clone();
+            async move { fs.remove_all("/account").await }
+        });
+        let blocked = tokio::time::timeout(Duration::from_millis(100), &mut purge).await;
+        drop(guard);
+        assert!(blocked.is_err(), "purge bypassed live descendant custody");
+        purge.await.unwrap().unwrap();
+        fs.ensure_parent_dirs(task, 0o755).await.unwrap();
+        assert!(fs.write_atomic(task, b"same bytes", Any).await.unwrap());
+        assert!(!fs.remove_versioned(task, &before).await.unwrap());
+        assert_eq!(fs.read_versioned(task).await.unwrap().0, b"same bytes");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ordinary_resource_removal_does_not_block_another_accounts_tasks() {
+        use crate::core::AtomicWriteCondition::*;
+        use std::sync::{mpsc, Arc};
+        use std::time::Duration;
+
+        let (_dir, fs) = localfs();
+        let fs = Arc::new(fs);
+        let resource = "/a/resources/large/old";
+        let control = "/b/_system/tasks_bucketed/_gc/.control.json";
+        let task = "/b/_system/tasks_bucketed/running/user/another.json";
+        for path in [resource, control, task] {
+            fs.ensure_parent_dirs(path, 0o755).await.unwrap();
+            assert!(fs.write_atomic(path, b"original", Any).await.unwrap());
+        }
+        let (_, version) = fs.read_versioned(control).await.unwrap();
+        let (entered, reached) = tokio::sync::oneshot::channel();
+        let (release, paused) = mpsc::channel();
+        let job = tokio::spawn({
+            let fs = fs.clone();
+            async move {
+                fs.remove_all_with("/a", move |target| {
+                    entered.send(()).unwrap();
+                    paused.recv().unwrap();
+                    fs::remove_dir_all(target)
+                })
+                .await
+                .unwrap();
+            }
+        });
+        reached.await.unwrap();
+        let concurrent = tokio::time::timeout(Duration::from_secs(2), async {
+            assert!(matches!(
+                fs.mkdir("/b", 0o755).await,
+                Err(Error::AlreadyExists(_))
+            ));
+            fs.mkdir("/new_account", 0o755).await.unwrap();
+            assert_eq!(fs.read_versioned(task).await.unwrap().0, b"original");
+            assert!(fs.write_atomic(task, b"updated", Any).await.unwrap());
+            assert!(fs
+                .write_atomic(control, b"renewed", Matches(&version))
+                .await
+                .unwrap());
+        })
+        .await;
+        release.send(()).unwrap();
+        job.await.unwrap();
+        concurrent.expect("ordinary recursive deletion blocked an unrelated Task operation");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn recursive_cleanup_does_not_hold_the_namespace_lock() {
+        use crate::core::AtomicWriteCondition::*;
+        use std::sync::{mpsc, Arc};
+        use std::time::Duration;
+
+        let (_dir, fs) = localfs();
+        let fs = Arc::new(fs);
+        let bucket = "/a/_system/tasks_bucketed/completed/20260101";
+        let old = format!("{bucket}/old.json");
+        let control = "/a/_system/tasks_bucketed/_gc/.control.json";
+        let task = "/b/_system/tasks_bucketed/running/user/new.json";
+        for path in [&*old, control, task] {
+            fs.ensure_parent_dirs(path, 0o755).await.unwrap();
+        }
+        fs.write_atomic(&old, b"old", Any).await.unwrap();
+        fs.write_atomic(control, b"held", Any).await.unwrap();
+        let (_, version) = fs.read_versioned(control).await.unwrap();
+
+        let (entered, reached) = tokio::sync::oneshot::channel();
+        let (release, paused) = mpsc::channel();
+        let job = tokio::spawn({
+            let fs = fs.clone();
+            async move {
+                fs.remove_all_with(bucket, move |detached| {
+                    entered.send(()).unwrap();
+                    paused.recv().unwrap();
+                    fs::remove_dir_all(detached)
+                })
+                .await
+                .unwrap();
+            }
+        });
+        reached.await.unwrap();
+        let concurrent = tokio::time::timeout(Duration::from_secs(2), async {
+            assert!(fs
+                .write_atomic(control, b"renewed", Matches(&version))
+                .await
+                .unwrap());
+            assert!(fs.write_atomic(task, b"published", Absent).await.unwrap());
+            assert!(matches!(
+                fs.read_versioned(&old).await,
+                Err(Error::NotFound(_))
+            ));
+            assert!(matches!(
+                fs.recover_directory_removals("/a/_system/tasks_bucketed/completed")
+                    .await,
+                Err(Error::WouldBlock(_))
+            ));
+            let page = fs
+                .glob_directory("/", "**", true, None, None, None)
+                .await
+                .unwrap();
+            assert!(page.entries.iter().all(|entry| entry.name != "old.json"));
+            fs.ensure_parent_dirs(&old, 0o755).await.unwrap();
+            assert!(fs.write_atomic(&old, b"replacement", Absent).await.unwrap());
+        })
+        .await;
+        release.send(()).unwrap();
+        job.await.unwrap();
+        concurrent.expect("physical recursive cleanup blocked the lease renewal or Task write");
+        assert_eq!(fs.read_versioned(&old).await.unwrap().0, b"replacement");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn recursive_cleanup_failure_is_recovered_without_touching_recreated_bucket() {
+        use crate::core::AtomicWriteCondition::Any;
+
+        let (dir, fs) = localfs();
+        let status = "/account/_system/tasks_bucketed/completed";
+        let bucket = format!("{status}/20260101");
+        let path = format!("{bucket}/task");
+        let error = {
+            fs.ensure_parent_dirs(&path, 0o755).await.unwrap();
+            fs.write_atomic(&path, b"old", Any).await.unwrap();
+            fs.remove_all_with(&bucket, |_| {
+                Err(io::Error::from(ErrorKind::PermissionDenied))
+            })
+            .await
+            .unwrap_err()
+        };
+        assert!(error.to_string().contains("failed to remove detached tree"));
+        assert!(matches!(
+            fs.read_versioned(&path).await,
+            Err(Error::NotFound(_))
+        ));
+        fs.ensure_parent_dirs(&path, 0o755).await.unwrap();
+        fs.write_atomic(&path, b"replacement", Any).await.unwrap();
+        drop(fs);
+        let restarted = LocalFileSystem::new(dir.path().to_str().unwrap()).unwrap();
+        assert_eq!(
+            restarted
+                .recover_directory_removals("/account/_system/tasks_bucketed/failed")
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            restarted.recover_directory_removals(status).await.unwrap(),
+            1
+        );
+        assert_eq!(
+            restarted.recover_directory_removals(status).await.unwrap(),
+            0
+        );
+        assert_eq!(
+            restarted.read_versioned(&path).await.unwrap().0,
+            b"replacement"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn interrupted_recursive_cleanup_is_recoverable_after_restart() {
+        use crate::core::AtomicWriteCondition::Any;
+
+        let (dir, fs) = localfs();
+        let status = "/_system/tasks_bucketed/failed";
+        let bucket = format!("{status}/20260101");
+        let path = format!("{bucket}/task");
+        fs.ensure_parent_dirs(&path, 0o755).await.unwrap();
+        fs.write_atomic(&path, b"old", Any).await.unwrap();
+        let error = fs
+            .remove_all_with(&bucket, |_| panic!("interrupt after durable detach"))
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("interrupt after durable detach"));
+        drop(fs);
+        let restarted = LocalFileSystem::new(dir.path().to_str().unwrap()).unwrap();
+        assert_eq!(
+            restarted.recover_directory_removals(status).await.unwrap(),
+            1
+        );
+        assert!(restarted
+            .read_dir(status, None, None, None, None)
+            .await
+            .unwrap()
+            .is_empty());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn ordinary_and_bucketed_deletions_do_not_require_writable_mount_root() {
+        use crate::core::AtomicWriteCondition::Any;
+        use std::os::unix::fs::PermissionsExt;
+
+        let (dir, fs) = localfs();
+        let ordinary = "/legacy/dir/task";
+        let bucket = "/account/_system/tasks_bucketed/completed/20260101/task";
+        for path in [ordinary, bucket] {
+            fs.ensure_parent_dirs(path, 0o755).await.unwrap();
+            fs.write_atomic(path, b"remove", Any).await.unwrap();
+        }
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).unwrap();
+        let legacy_result = fs.remove_all("/legacy/dir").await;
+        let gc_result = fs
+            .remove_all("/account/_system/tasks_bucketed/completed/20260101")
+            .await;
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        legacy_result.unwrap();
+        gc_result.unwrap();
+        for path in [ordinary, bucket] {
+            assert!(matches!(
+                fs.read_versioned(path).await,
+                Err(Error::NotFound(_))
+            ));
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn recursive_remove_of_mount_root_clears_contents_without_losing_anchor() {
+        use crate::core::AtomicWriteCondition::Any;
+        use std::os::unix::fs::MetadataExt;
+
+        let (dir, fs) = localfs();
+        let inode = dir.path().metadata().unwrap().ino();
+        fs.ensure_parent_dirs("/some/deep/path", 0o755)
+            .await
+            .unwrap();
+        fs.write_atomic("/some/deep/path", b"clear", Any)
+            .await
+            .unwrap();
+        fs.remove_all("/").await.unwrap();
+        assert!(fs
+            .read_dir("/", None, None, None, None)
+            .await
+            .unwrap()
+            .is_empty());
+        assert_eq!(dir.path().metadata().unwrap().ino(), inode);
+        assert!(fs.write_atomic("/new", b"writable", Any).await.unwrap());
+    }
+
     fn localfs() -> (TempDir, LocalFileSystem) {
         let dir = TempDir::new().unwrap();
         let fs = LocalFileSystem::new(dir.path().to_str().unwrap()).unwrap();

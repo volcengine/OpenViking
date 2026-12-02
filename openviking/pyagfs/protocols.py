@@ -223,6 +223,27 @@ class AGFSSyncClientProtocol(Protocol):
     ) -> str:
         """Write file content to AGFS and return the backend result."""
 
+    def read_versioned(
+        self, path: str, *, ctx: Dict[str, str] | None = None
+    ) -> dict[str, bytes]:
+        """Read current file bytes and opaque native version."""
+
+    def write_atomic(
+        self,
+        path: str,
+        data: bytes,
+        *,
+        expected_version: bytes | None = None,
+        create_only: bool = False,
+        ctx: Dict[str, str] | None = None,
+    ) -> bool:
+        """Publish complete contents atomically or return false on conflict."""
+
+    def remove_versioned(
+        self, path: str, version: bytes, *, ctx: Dict[str, str] | None = None
+    ) -> bool:
+        """Remove only the supplied version of a file."""
+
     def mkdir(self, path: str, mode: str = "755") -> Dict[str, Any]:
         """Create a directory in AGFS."""
 
@@ -231,6 +252,11 @@ class AGFSSyncClientProtocol(Protocol):
 
     def rm(self, path: str, recursive: bool = False, force: bool = True) -> Dict[str, Any]:
         """Remove a file or directory from AGFS."""
+
+    def recover_directory_removals(
+        self, parent_path: str, *, ctx: Dict[str, str] | None = None
+    ) -> int:
+        """Retry detached physical directory removals."""
 
     def stat(self, path: str) -> Dict[str, Any]:
         """Return AGFS metadata for the given path."""

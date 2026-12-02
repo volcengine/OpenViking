@@ -78,6 +78,77 @@ impl RAGFSBindingClient {
         Python::attach(|py| Ok(PyBytes::new(py, &data).into()))
     }
 
+    /// Read one coherent file snapshot and its opaque backend version.
+    #[pyo3(signature = (path, *, ctx=None))]
+    fn read_versioned(
+        &self,
+        py: Python<'_>,
+        path: String,
+        ctx: Option<HashMap<String, String>>,
+    ) -> PyResult<Py<PyAny>> {
+        let fs_ctx = build_fs_context(ctx);
+        let top = self.top.clone();
+        let (data, version) = self
+            .run_scoped(py, fs_ctx, move || async move {
+                top.read_versioned(&path).await
+            })
+            .map_err(to_py_err)?;
+        let result = PyDict::new(py);
+        result.set_item("data", PyBytes::new(py, &data))?;
+        result.set_item("version", PyBytes::new(py, &version))?;
+        Ok(result.into())
+    }
+
+    /// Publish a whole file; return false when the write precondition does not hold.
+    #[pyo3(signature = (path, data, *, expected_version=None, create_only=false, ctx=None))]
+    fn write_atomic(
+        &self,
+        py: Python<'_>,
+        path: String,
+        data: Vec<u8>,
+        expected_version: Option<Vec<u8>>,
+        create_only: bool,
+        ctx: Option<HashMap<String, String>>,
+    ) -> PyResult<bool> {
+        use ragfs::core::AtomicWriteCondition::*;
+        if create_only && expected_version.is_some() {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "create_only and expected_version are mutually exclusive",
+            ));
+        }
+        self.write_hooks
+            .check(&path, &data)
+            .map_err(|error| global_policy::write_hook_error(py, error))?;
+        let fs_ctx = build_fs_context(ctx);
+        let top = self.top.clone();
+        self.run_scoped(py, fs_ctx, move || async move {
+            let condition = match expected_version.as_deref() {
+                Some(version) => Matches(version),
+                None if create_only => Absent,
+                None => Any,
+            };
+            top.write_atomic(&path, &data, condition).await
+        })
+        .map_err(to_py_err)
+    }
+
+    /// Remove a file only while the supplied version is current.
+    #[pyo3(signature = (path, version, *, ctx=None))]
+    fn remove_versioned(
+        &self,
+        py: Python<'_>,
+        path: String,
+        version: Vec<u8>,
+        ctx: Option<HashMap<String, String>>,
+    ) -> PyResult<bool> {
+        let fs_ctx = build_fs_context(ctx);
+        let top = self.top.clone();
+        self.run_scoped(py, fs_ctx, move || async move {
+            top.remove_versioned(&path, &version).await
+        })
+        .map_err(to_py_err)
+    }
+
     /// Read file content (alias for read).
     #[pyo3(signature = (path, offset=0, size=-1, stream=false, ctx=None))]
     fn cat(
@@ -219,6 +290,22 @@ impl RAGFSBindingClient {
         let mut m = HashMap::new();
         m.insert("message".to_string(), "deleted".to_string());
         Ok(m)
+    }
+
+    /// Retry detached physical directory cleanup for a logical GC parent.
+    #[pyo3(signature = (parent_path, *, ctx=None))]
+    fn recover_directory_removals(
+        &self,
+        py: Python<'_>,
+        parent_path: String,
+        ctx: Option<HashMap<String, String>>,
+    ) -> PyResult<usize> {
+        let fs_ctx = build_fs_context(ctx);
+        let top = self.top.clone();
+        self.run_scoped(py, fs_ctx, move || async move {
+            top.recover_directory_removals(&parent_path).await
+        })
+        .map_err(to_py_err)
     }
 
     /// Get file/directory information.

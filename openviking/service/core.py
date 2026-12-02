@@ -880,6 +880,10 @@ class OpenVikingService:
             raise RuntimeError("Prepare shared services before recovering work")
         if self._queue_manager:
             tracker = get_task_tracker()
+            archive_recovery = getattr(getattr(tracker, "_store", None), "recover_archive_sources", None)
+            if callable(archive_recovery):
+                # ServerRuntime has installed identity fences before this phase.
+                await archive_recovery()
             await self._queue_manager.prepare_task_tracking(tracker)
             # Target reservations need recovery even when Work is already durable.
             restored_tasks = await self._queue_manager.get_queued_tasks(

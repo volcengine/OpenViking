@@ -92,6 +92,10 @@ impl FileSystem for StatsWrappedFS {
         result
     }
 
+    async fn recover_directory_removals(&self, parent_path: &str) -> Result<usize> {
+        self.inner.recover_directory_removals(parent_path).await
+    }
+
     async fn read(&self, path: &str, offset: u64, size: u64) -> Result<Vec<u8>> {
         let timer = OperationTimer::start(FsOperation::Read, Arc::clone(&self.stats));
         let result = self.inner.read(path, offset, size).await;
@@ -102,6 +106,38 @@ impl FileSystem for StatsWrappedFS {
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         let timer = OperationTimer::start(FsOperation::Write, Arc::clone(&self.stats));
         let result = self.inner.write(path, data, offset, flags).await;
+        timer
+            .finish(result.as_ref().err().map(|error| error.kind_name()))
+            .await;
+        result
+    }
+
+    async fn read_versioned(&self, path: &str) -> Result<(Vec<u8>, Vec<u8>)> {
+        let timer = OperationTimer::start(FsOperation::Read, Arc::clone(&self.stats));
+        let result = self.inner.read_versioned(path).await;
+        timer
+            .finish(result.as_ref().err().map(|error| error.kind_name()))
+            .await;
+        result
+    }
+
+    async fn write_atomic(
+        &self,
+        path: &str,
+        data: &[u8],
+        condition: crate::core::AtomicWriteCondition<'_>,
+    ) -> Result<bool> {
+        let timer = OperationTimer::start(FsOperation::Write, Arc::clone(&self.stats));
+        let result = self.inner.write_atomic(path, data, condition).await;
+        timer
+            .finish(result.as_ref().err().map(|error| error.kind_name()))
+            .await;
+        result
+    }
+
+    async fn remove_versioned(&self, path: &str, version: &[u8]) -> Result<bool> {
+        let timer = OperationTimer::start(FsOperation::Remove, Arc::clone(&self.stats));
+        let result = self.inner.remove_versioned(path, version).await;
         timer.finish(result.as_ref().err().map(|error| error.kind_name())).await;
         result
     }

@@ -854,12 +854,33 @@ impl FileSystem for ArcFileSystem {
         self.0.remove_all(path).await
     }
 
+    async fn recover_directory_removals(&self, parent_path: &str) -> Result<usize> {
+        self.0.recover_directory_removals(parent_path).await
+    }
+
     async fn read(&self, path: &str, offset: u64, size: u64) -> Result<Vec<u8>> {
         self.0.read(path, offset, size).await
     }
 
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         self.0.write(path, data, offset, flags).await
+    }
+
+    async fn read_versioned(&self, path: &str) -> Result<(Vec<u8>, Vec<u8>)> {
+        self.0.read_versioned(path).await
+    }
+
+    async fn write_atomic(
+        &self,
+        path: &str,
+        data: &[u8],
+        condition: crate::core::AtomicWriteCondition<'_>,
+    ) -> Result<bool> {
+        self.0.write_atomic(path, data, condition).await
+    }
+
+    async fn remove_versioned(&self, path: &str, version: &[u8]) -> Result<bool> {
+        self.0.remove_versioned(path, version).await
     }
 
     async fn read_dir(
@@ -943,6 +964,11 @@ impl FileSystem for MountableFS {
         mount_info.fs.remove_all(&rel_path).await
     }
 
+    async fn recover_directory_removals(&self, parent_path: &str) -> Result<usize> {
+        let (mount_info, rel_path) = self.find_mount(parent_path).await?;
+        mount_info.fs.recover_directory_removals(&rel_path).await
+    }
+
     async fn read(&self, path: &str, offset: u64, size: u64) -> Result<Vec<u8>> {
         let (mount_info, rel_path) = self.find_mount(path).await?;
         mount_info.fs.read(&rel_path, offset, size).await
@@ -951,6 +977,26 @@ impl FileSystem for MountableFS {
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         let (mount_info, rel_path) = self.find_mount(path).await?;
         mount_info.fs.write(&rel_path, data, offset, flags).await
+    }
+
+    async fn read_versioned(&self, path: &str) -> Result<(Vec<u8>, Vec<u8>)> {
+        let (mount_info, rel_path) = self.find_mount(path).await?;
+        mount_info.fs.read_versioned(&rel_path).await
+    }
+
+    async fn write_atomic(
+        &self,
+        path: &str,
+        data: &[u8],
+        condition: crate::core::AtomicWriteCondition<'_>,
+    ) -> Result<bool> {
+        let (mount_info, rel_path) = self.find_mount(path).await?;
+        mount_info.fs.write_atomic(&rel_path, data, condition).await
+    }
+
+    async fn remove_versioned(&self, path: &str, version: &[u8]) -> Result<bool> {
+        let (mount_info, rel_path) = self.find_mount(path).await?;
+        mount_info.fs.remove_versioned(&rel_path, version).await
     }
 
     async fn compare_and_write(

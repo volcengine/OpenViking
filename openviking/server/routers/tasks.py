@@ -173,6 +173,20 @@ async def list_tasks(
                 "next_cursor": encode_cursor(items[-1], scope) if more else None,
             },
         )
+    if _ctx.role == Role.ROOT and callable(
+        getattr(getattr(tracker, "_store", None), "maintenance", None)
+    ):
+        tasks = await tracker.list_root_tasks(
+            account_id=_ctx.account_id,
+            user_id=_ctx.user.user_id,
+            task_type=task_type,
+            status=status,
+            resource_id=resource_id,
+            limit=limit,
+            include_internal=include_internal,
+            q=q,
+        )
+        return Response(status="ok", result=[_list_item(task) for task in tasks])
     if _ctx.role == Role.ROOT:
         system_tasks = await tracker.list_tasks(
             task_type=task_type,
