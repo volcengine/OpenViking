@@ -3,7 +3,6 @@ import { queryClient } from '#/app/providers/query-client'
 import {
   initializeCredentialStorage,
   credentialStorageMode,
-  retryCredentialStorage,
 } from '#/features/connection/lib/credential-storage'
 import '#/i18n'
 import i18n from '#/i18n/core'
@@ -51,37 +50,11 @@ async function start() {
     rootElement.textContent = i18n.t('studio:credentialStorage.startError')
     return
   }
-  window.addEventListener('ov-credential-storage-error', (event) => {
-    // Events dispatched by an older window carry no detail.
-    const detail = (event as CustomEvent<{ reason?: unknown } | null>).detail
-    const reason = detail?.reason
-    toast.error(
-      i18n.t(
-        reason === 'quota'
-          ? 'studio:credentialStorage.quotaError'
-          : reason === 'encrypted'
-            ? 'studio:credentialStorage.encryptedError'
-            : 'studio:credentialStorage.saveError',
-      ),
-      {
-        id: 'credential-storage',
-        duration: Infinity,
-        closeButton: true,
-        // Retrying a plaintext save cannot succeed until the page reloads into
-        // encrypted storage, so that message only offers the reload hint.
-        ...(reason === 'encrypted'
-          ? {}
-          : {
-              action: {
-                label: i18n.t('studio:credentialStorage.retrySave'),
-                onClick: () => {
-                  toast.dismiss('credential-storage')
-                  void retryCredentialStorage()
-                },
-              },
-            }),
-      },
-    )
+  window.addEventListener('ov-credential-storage-error', () => {
+    toast.error(i18n.t('studio:credentialStorage.saveError'), {
+      id: 'credential-storage',
+      duration: Infinity,
+    })
   })
   if (!rootElement.innerHTML) {
     const root = ReactDOM.createRoot(rootElement)

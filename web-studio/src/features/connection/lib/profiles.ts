@@ -190,47 +190,54 @@ export function connectionProfileFingerprint(
   ])
 }
 
+function parseProfilesRecord(raw: string | null): ConnectionProfiles | null {
+  if (!raw) return null
+  try {
+    const value: unknown = JSON.parse(raw)
+    if (!value || typeof value !== 'object') return null
+    const { activeId, profiles, deletedIds } = value as {
+      activeId?: unknown
+      profiles?: unknown
+      deletedIds?: unknown
+    }
+    if (!Array.isArray(profiles)) return null
+    const valid = profiles.filter(isConnectionProfile)
+    const unique = valid
+      .filter(
+        (profile, index) =>
+          valid.findIndex((p) => p.id === profile.id) === index,
+      )
+      .map(({ identities, ...saved }) => ({
+        ...saved,
+        connection: normalizeProfileConnection(saved.connection),
+        ...(Array.isArray(identities)
+          ? { identities: uniqueDataIdentities(identities) }
+          : {}),
+      }))
+    const cleaned = cleanDeletedIds(deletedIds)
+    return {
+      activeId: typeof activeId === 'string' ? activeId : '',
+      profiles: unique,
+      ...(cleaned.length ? { deletedIds: cleaned } : {}),
+    }
+  } catch {
+    return null
+  }
+}
+
 export function readConnectionProfiles(
   fallback: ConnectionDraft,
 ): ConnectionProfiles {
   try {
-    const raw: unknown = JSON.parse(
-      readCredentialStorage(PROFILES_STORAGE_KEY) || 'null',
+    const parsed = parseProfilesRecord(
+      readCredentialStorage(PROFILES_STORAGE_KEY),
     )
-    if (
-      raw &&
-      typeof raw === 'object' &&
-      'profiles' in raw &&
-      'activeId' in raw &&
-      Array.isArray(raw.profiles)
-    ) {
-      const profiles = raw.profiles.filter(isConnectionProfile)
-      const unique = profiles
-        .filter(
-          (profile, index) =>
-            profiles.findIndex((p) => p.id === profile.id) === index,
-        )
-        .map((profile) => {
-          const { identities, ...saved } = profile
-          return {
-            ...saved,
-            connection: normalizeProfileConnection(profile.connection),
-            ...(Array.isArray(identities)
-              ? { identities: uniqueDataIdentities(identities) }
-              : {}),
-          }
-        })
-      if (unique.length) {
-        const deletedIds = 'deletedIds' in raw ? raw.deletedIds : undefined
-        return {
-          profiles: unique,
-          activeId: unique.some((p) => p.id === raw.activeId)
-            ? (raw.activeId as string)
-            : unique[0].id,
-          ...(Array.isArray(deletedIds) && deletedIds.length
-            ? { deletedIds: cleanDeletedIds(deletedIds) }
-            : {}),
-        }
+    if (parsed?.profiles.length) {
+      return {
+        ...parsed,
+        activeId: parsed.profiles.some((p) => p.id === parsed.activeId)
+          ? parsed.activeId
+          : parsed.profiles[0].id,
       }
     }
   } catch {
@@ -248,119 +255,49 @@ export function readConnectionProfiles(
   }
 }
 
-/**
- * Profile edits that have not reached storage yet. Editing the active profile
- * triggers more than one save, and the later ones carry no edit of their own, so
- * a failed save keeps its ids here until a write actually lands. Otherwise a
- * retry would see no edits and write the stored record over the user's change.
- */
-const unsavedProfileIds = new Set<string>()
-
 export function persistConnectionProfiles(
   value: ConnectionProfiles,
   changedIds?: Iterable<string>,
 ): void {
-  for (const id of changedIds ?? []) unsavedProfileIds.add(id)
-  const present = new Set(value.profiles.map((profile) => profile.id))
-  for (const id of [...unsavedProfileIds])
-    if (!present.has(id)) unsavedProfileIds.delete(id)
-  // The edits this write carries. A later save of the same action must keep
-  // them if this one fails, and this write clears them only once it lands.
-  const written = [...unsavedProfileIds]
+  const edited = changedIds ? [...changedIds] : undefined
   try {
     writeCredentialStorage(
       PROFILES_STORAGE_KEY,
       JSON.stringify(value),
-      (stored, incoming) => mergeConnectionProfiles(stored, incoming, written),
-      () => {
-        for (const id of written) unsavedProfileIds.delete(id)
-      },
+      (stored, incoming) => mergeConnectionProfiles(stored, incoming, edited),
     )
   } catch {
     // Match the existing connection persistence in restricted browsers.
   }
 }
 
-/** Only credential-relevant fields: surface or mode changes are not edits. */
 function profileContentKey(profile: ConnectionProfile): string {
   return JSON.stringify([
     profile.name,
     connectionProfileFingerprint(profile.connection),
-    (profile.identities ?? []).map((identity) => [
-      identity.serviceSelection,
-      identity.baseUrl.trim().replace(/\/+$/, ''),
-      identity.accountId,
-      identity.userId,
-      identity.apiKey,
-    ]),
+    profile.identities ?? [],
   ])
 }
 
-/** Remembered surface state is this window's view and rides along a merge. */
-function withRememberedSurface(
-  stored: ConnectionProfile,
-  incoming: ConnectionProfile,
-): ConnectionProfile {
-  return {
-    ...stored,
-    ...(incoming.workbenchIdentity
-      ? { workbenchIdentity: incoming.workbenchIdentity }
-      : {}),
-    ...(incoming.managementAccountId
-      ? { managementAccountId: incoming.managementAccountId }
-      : {}),
-  }
-}
-
-/**
- * The profiles this window actually edited or added, computed from the catalogue
- * it had in memory before the change. Saving is a whole-slot write, so without
- * this a window would report every profile it holds as its own edit.
- */
+/** Profiles this window edited or added relative to its previous snapshot. */
 export function changedProfileIds(
   previous: ConnectionProfiles,
   next: ConnectionProfiles,
 ): string[] {
-  const before = new Map(
-    previous.profiles.map((profile) => [profile.id, profile]),
-  )
+  const before = new Map(previous.profiles.map((p) => [p.id, p]))
   return next.profiles.flatMap((profile) => {
     const saved = before.get(profile.id)
-    if (!saved) return [profile.id]
-    return profileContentKey(saved) === profileContentKey(profile)
-      ? []
-      : [profile.id]
+    return !saved || profileContentKey(saved) !== profileContentKey(profile)
+      ? [profile.id]
+      : []
   })
 }
 
-function parseProfilesRecord(raw: string | null): ConnectionProfiles | null {
-  if (!raw) return null
-  try {
-    const value: unknown = JSON.parse(raw)
-    if (!value || typeof value !== 'object') return null
-    const { activeId, profiles, deletedIds } = value as {
-      activeId?: unknown
-      profiles?: unknown
-      deletedIds?: unknown
-    }
-    if (!Array.isArray(profiles)) return null
-    const cleaned = cleanDeletedIds(deletedIds)
-    return {
-      activeId: typeof activeId === 'string' ? activeId : '',
-      profiles: profiles.filter(isConnectionProfile),
-      ...(cleaned.length ? { deletedIds: cleaned } : {}),
-    }
-  } catch {
-    return null
-  }
-}
-
 /**
- * The profile slot holds the whole catalogue, so a window that loaded it before
- * another window saved would replace that window's profile with its own stale
- * copy. Saving unions the newest stored record in: profiles this window edited
- * (its `changedIds`) and its active id win, every other id keeps the stored
- * record, unknown profiles are kept, and deleted ones stay deleted.
+ * Merges a whole-slot profile save with what another window stored meanwhile:
+ * edited profiles and activeId from this window win, untouched profiles keep
+ * stored credentials (preserving this window's surface hints), and deletions
+ * stay deleted unless mutual deletions would empty the catalogue.
  */
 export function mergeConnectionProfiles(
   stored: string | null,
@@ -368,18 +305,14 @@ export function mergeConnectionProfiles(
   changedIds?: Iterable<string>,
 ): string {
   const next = parseProfilesRecord(incoming)
-  if (!next) return incoming
-  const current = parseProfilesRecord(stored)
-  if (!current) return incoming
-  // Without an edit list the whole incoming snapshot is this window's own save.
+  const current = next ? parseProfilesRecord(stored) : null
+  if (!next || !current) return incoming
   const edited = changedIds ? new Set(changedIds) : null
   const deleted = new Set([
     ...(current.deletedIds ?? []),
     ...(next.deletedIds ?? []),
   ])
-  const storedById = new Map(
-    current.profiles.map((profile) => [profile.id, profile]),
-  )
+  const storedById = new Map(current.profiles.map((p) => [p.id, p]))
   const profiles: ConnectionProfile[] = []
   const ids = new Set<string>()
   const fingerprints = new Set<string>()
@@ -393,19 +326,22 @@ export function mergeConnectionProfiles(
   for (const profile of next.profiles) {
     if (deleted.has(profile.id)) continue
     const storedProfile = storedById.get(profile.id)
-    // An untouched profile keeps whatever another window saved for it, with the
-    // surface state this window remembers for it.
     add(
       storedProfile && edited && !edited.has(profile.id)
-        ? withRememberedSurface(storedProfile, profile)
+        ? {
+            ...storedProfile,
+            ...(profile.workbenchIdentity
+              ? { workbenchIdentity: profile.workbenchIdentity }
+              : {}),
+            ...(profile.managementAccountId
+              ? { managementAccountId: profile.managementAccountId }
+              : {}),
+          }
         : profile,
     )
   }
   for (const profile of current.profiles)
     if (!deleted.has(profile.id)) add(profile)
-  // Concurrent deletions in two windows must not erase the catalogue: when they
-  // would, the deletions cancel out and both windows' profiles survive instead
-  // of every saved account disappearing.
   if (!profiles.length) {
     for (const profile of [...current.profiles, ...next.profiles]) {
       deleted.delete(profile.id)
@@ -414,7 +350,7 @@ export function mergeConnectionProfiles(
   }
   const activeId =
     [next.activeId, current.activeId].find((id) => ids.has(id)) ??
-    (profiles.length ? profiles[0].id : next.activeId)
+    (profiles[0]?.id || next.activeId)
   return JSON.stringify({
     activeId,
     profiles,

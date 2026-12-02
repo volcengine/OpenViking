@@ -5,12 +5,7 @@ const studio = {
     startError:
       'Cannot read encrypted local credentials. Use HTTPS or localhost, allow browser storage for this site, and reload. Existing credentials have not been cleared.',
     saveError:
-      'Credentials have not been saved locally. Check browser storage permissions and retry saving.',
-    quotaError:
-      'Browser storage is full, so the credentials were not saved. Free up space for this site and retry.',
-    encryptedError:
-      'Another window already saves credentials encrypted, so this page did not overwrite them. Reload this page and retry.',
-    retrySave: 'Retry saving',
+      'Credentials have not been saved locally. Keep this page open, check browser storage permissions, and retry saving.',
   },
   managementKey: {
     title: 'Configure management access',

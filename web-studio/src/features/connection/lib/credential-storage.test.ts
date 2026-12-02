@@ -98,52 +98,31 @@ describe('automatic credential encryption', () => {
     expect(getKey).toHaveBeenCalledWith(false)
     expect(f.disk.getItem(connectionSlot)).toBe(before)
   })
-  it('reports quota failure, defers persistence hook, and merges latest record on retry', async () => {
+  it('reports storage failure, does not write plaintext, and retries without hiding a failed slot', async () => {
     const f = await fixture()
-    const failures: string[] = []
-    const persisted = vi.fn()
-    const merge = (stored: string | null, incoming: string) =>
-      JSON.stringify([
-        ...new Set([
-          ...(stored ? (JSON.parse(stored) as string[]) : []),
-          ...(JSON.parse(incoming) as string[]),
-        ]),
-      ])
+    const onError = vi.fn()
     let fail = true
     const disk = {
       ...f.disk,
       setItem: (slot: string, value: string) => {
-        if (slot === profilesSlot && fail)
-          throw new DOMException('quota', 'QuotaExceededError')
+        if (slot === profilesSlot && fail) throw new Error('quota')
         f.disk.setItem(slot, value)
       },
     }
-    const store = new CredentialStorage(disk, f.getKey, (failure) =>
-      failures.push(failure),
-    )
+    const store = new CredentialStorage(disk, f.getKey, onError)
     await store.initialize()
-    store.write(profilesSlot, '["user-secret"]', merge, persisted)
+    store.write(profilesSlot, 'user-secret')
     store.write(connectionSlot, 'root-secret')
     await expect(store.flush()).rejects.toThrow('quota')
-    expect(failures).toEqual(['quota'])
-    expect(persisted).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledOnce()
     expect(f.disk.getItem(profilesSlot)).toBeNull()
     expect(f.disk.getItem(connectionSlot)).not.toContain('root-secret')
-
-    const other = f.open()
-    await other.initialize()
-    other.write(profilesSlot, '["other-window"]')
-    await other.flush()
-
     fail = false
-    await store.retry()
-    expect(persisted).toHaveBeenCalledOnce()
+    store.write(profilesSlot, 'user-secret')
+    await store.flush()
     const reloaded = f.open()
     await reloaded.initialize()
-    expect(JSON.parse(reloaded.read(profilesSlot)!)).toEqual([
-      'other-window',
-      'user-secret',
-    ])
+    expect(reloaded.read(profilesSlot)).toBe('user-secret')
   })
   it('merges multi-window saves without overwriting another window edit, and keeps plain writes unmerged', async () => {
     const f = await fixture()
