@@ -2181,6 +2181,193 @@ describe('workers scheduler', () => {
       (error) => error.code === 'invalid_input' && /A \[context\] line asks nothing of you/.test(error.message), 'context is ignored, not handed back');
   });
 
+  it('blocks a task reply decided elsewhere and recovers with only the target scope\'s newer input', async (t) => {
+    const { store, call, connectors, workspace, service } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const target = store.ingest(chatEvent({ messageId: 'om_scopeTarget1234', chatId: 'oc_scopeTarget123',
+      chatType: 'group', content: 'TARGET_ORIGINAL 汇总一下' })).inbound;
+    await call('task_create', { trigger_ids: [`message:${target.messageId}`], title: '查 X' });
+    tasks.report('t1', { state: 'done', summary: 'X 慢在索引', draft: 'X 慢在索引' });
+    turns[0].finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    const source = store.ingest(chatEvent({ messageId: 'om_scopeSource1234', chatId: 'oc_scopeSource123',
+      chatType: 'group', content: 'SOURCE_ONLY_SECRET 查一下 X' })).inbound;
+    store.ingest(chatEvent({ messageId: 'om_scopeNewer12345', chatId: 'oc_scopeTarget123',
+      chatType: 'group', content: 'TARGET_NEWER_RECOVERY 只看上周' }));
+    const beforeOutbox = store.db.prepare('SELECT * FROM outbox').all();
+    const beforeDecisions = store.db.prepare('SELECT * FROM decisions').all();
+    const beforeDeliveries = store.db.prepare('SELECT * FROM task_report_deliveries').all();
+
+    await assert.rejects(call('reply_message', { message_id: target.messageId, markdown: '旧结论',
+      decision_id: `message:${source.messageId}`, task_ids: ['t1'] }), (error) => {
+      assert.equal(error.code, 'decision_elsewhere');
+      assert.match(error.message, /t1/, 'names the asked task');
+      assert.match(error.message, /asked in the chat\/thread this reply goes to/i, 'explains the target scope');
+      assert.doesNotMatch(error.message, /scope_key|\["lark"/, 'scope keys are not model-visible');
+      assert.equal(typeof error.detail, 'string');
+      assert.match(error.detail, /event=message:om_scopeNewer12345/);
+      assert.match(error.detail, /TARGET_NEWER_RECOVERY/);
+      assert.match(error.detail, /event=message:om_scopeTarget1234/, 'the answered target input is included in recovery');
+      assert.match(error.detail, /TARGET_ORIGINAL/, 'target scope inputs are available for recovery');
+      assert.doesNotMatch(`${error.message}\n${error.detail}`, /om_scopeSource1234|SOURCE_ONLY_SECRET/,
+        'the source decision and its content never leak into recovery');
+      return true;
+    });
+    assert.deepEqual(connectors.calls, [], 'refusal invokes no connector, not even an owner card');
+    assert.deepEqual(store.db.prepare('SELECT * FROM outbox').all(), beforeOutbox);
+    assert.deepEqual(store.db.prepare('SELECT * FROM decisions').all(), beforeDecisions);
+    assert.deepEqual(store.db.prepare('SELECT * FROM task_report_deliveries').all(), beforeDeliveries,
+      'a wrong-scope answer settles no task report');
+    const newest = store.db.prepare('SELECT * FROM connector_events WHERE message_id = ?').get('om_scopeNewer12345');
+    assert.ok(tasks.askedIn(['t1'], newest.scope_key), 'the task really was asked in the target scope');
+    await call('reply_message', { message_id: target.messageId, markdown: '只看上周',
+      decision_id: 'message:om_scopeNewer12345', task_ids: ['t1'] });
+    assert.equal(connectors.calls.length, 1, 'the quoted newest target input recovers the reply');
+    assert.equal(connectors.calls[0].input.message_id, target.messageId);
+    const delivered = store.db.prepare('SELECT inbound_seq FROM outbox').get();
+    assert.equal(delivered.inbound_seq, target.seq, 'the response anchor is the origin being answered');
+    assert.equal(store.decisionFor(newest.connector_instance, newest.event_id)?.seq,
+      newest.seq, 'the decision anchor is the newest target input');
+    assert.equal(store.coveringDecision(newest.scope_key, newest.seq), 'delivered');
+    assert.equal(store.coveringDecision(source.scopeKey, source.seq), null, 'the source decision stays untouched');
+  });
+
+  it('allows a normal cross-scope task reply when the task was not asked in the target scope', async (t) => {
+    const { store, call, connectors, workspace, service } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const source = store.ingest(chatEvent({ messageId: 'om_otherSource1234', chatId: 'oc_otherSource123',
+      chatType: 'group' })).inbound;
+    await call('task_create', { trigger_ids: [`message:${source.messageId}`], title: 'X' });
+    tasks.report('t1', { state: 'done', summary: 'done', draft: 'done' });
+    turns[0].finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    const target = store.ingest(chatEvent({ messageId: 'om_otherTarget1234', chatId: 'oc_otherTarget123',
+      chatType: 'group', content: 'Another chat asks for X' })).inbound;
+
+    const result = await call('reply_message', { message_id: target.messageId, markdown: 'done',
+      decision_id: `message:${source.messageId}`, task_ids: ['t1'] });
+    assert.match(result.text, /^Delivered reply to message_id=om_otherTarget1234/);
+    assert.equal(connectors.calls.length, 1);
+    assert.equal(connectors.calls[0].input.message_id, target.messageId);
+    assert.equal(store.db.prepare('SELECT inbound_seq FROM outbox').get().inbound_seq, source.seq);
+    assert.equal(store.coveringDecision(source.scopeKey, source.seq), 'delivered');
+  });
+
+  it('keeps reply task scope checks stable for same scope, empty ids, unknown or duplicate ids, and an empty target scope', async (t) => {
+    const cases = [
+      { name: 'same scope', taskIds: ['t1'], target: 'same' },
+      { name: 'empty task ids', taskIds: [], target: 'same' },
+      { name: 'unknown task ids', taskIds: ['t999'], target: 'other' },
+      { name: 'duplicate task ids', taskIds: ['t1', 't1'], target: 'same' },
+      { name: 'empty target scope', taskIds: ['t1'], target: 'mail' },
+      { name: 'root thread exception', taskIds: ['t1'], target: 'root', source: 'thread', rootId: 'om_stableRoot123456' },
+    ];
+    for (const entry of cases) await t.test(entry.name, async (t) => {
+      const { store, call, connectors, workspace, service } = setup(t, {
+        scheduler: 'workers', ids: ['lark', 'email'], profile: 'mail-scope-profile',
+        run: (connector) => connector === 'email' ? { sent: true } : { message_id: 'om_scopeCard123456', chat_id: 'oc_p2p12345678' },
+      });
+      const { tasks, turns } = attachTasks(service, store, workspace);
+      const source = store.ingest(chatEvent({ messageId: 'om_stableSource1234', chatId: 'oc_stableSource123',
+        chatType: 'group', senderId: OWNER.id, content: '查 X',
+        threadId: entry.source === 'thread' ? 'omt_stableRoot12345' : null,
+        threadRootId: entry.rootId ?? null, rootId: entry.rootId ?? null })).inbound;
+      await call('task_create', { trigger_ids: [`message:${source.messageId}`], title: 'X' });
+      tasks.report('t1', { state: 'done', summary: 'done', draft: 'done' });
+      turns[0].finish({ text: '' });
+      await new Promise((resolve) => setImmediate(resolve));
+      let target = source;
+      if (entry.target === 'root') target = store.ingest(chatEvent({ messageId: 'om_stableRoot123456',
+        chatId: source.chatId, chatType: 'group', senderId: OWNER.id, content: 'The thread root',
+        threadId: null, threadRootId: null, rootId: null })).inbound;
+      if (entry.target === 'other') target = store.ingest(chatEvent({ messageId: 'om_stableOther12345',
+        chatId: 'oc_stableOther1234', chatType: 'group', content: 'another request' })).inbound;
+      if (entry.target === 'mail') {
+        const mail = mailEvent({ uid: 7, instance: 'email', thread: 'gmail:scope-stable' });
+        target = store.ingest(mail).inbound;
+        assert.equal(store.db.prepare('SELECT chat_id FROM connector_events WHERE seq = ?').get(target.seq).chat_id, null);
+      }
+      if (entry.target === 'root') {
+        assert.deepEqual(tasks.askedIn(['t1'], target.scope_key), [], 'the root scope is not the thread scope');
+        assert.ok(tasks.askedIn(['t1'], source.scope_key), 'the task was asked inside the root thread');
+      }
+      const result = await call('reply_message', { message_id: target.messageId, markdown: 'done',
+        decision_id: `message:${source.messageId}`, task_ids: entry.taskIds });
+      if (entry.target === 'mail') {
+        assert.match(result.text, /^Nothing was sent yet: the draft is on a card/);
+        assert.equal(connectors.calls.length, 1);
+        assert.equal(connectors.calls[0].action, 'message.send', 'only the owner approval card is invoked');
+        assert.equal(connectors.calls[0].input.content.type, 'card');
+      } else {
+        assert.match(result.text, /^Delivered reply to message_id=/);
+        assert.equal(connectors.calls.length, 1);
+        assert.equal(connectors.calls[0].input.message_id, target.messageId);
+        assert.equal(store.db.prepare('SELECT inbound_seq FROM outbox').get().inbound_seq, source.seq);
+      }
+    });
+  });
+
+  it('does not apply the reply-only task target guard to send_message across scopes', async (t) => {
+    const { store, call, connectors, workspace, service } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const source = store.ingest(chatEvent({ messageId: 'om_sendScopeSource1', chatId: 'oc_sendScopeSource1',
+      chatType: 'group', content: '查 X' })).inbound;
+    await call('task_create', { trigger_ids: [`message:${source.messageId}`], title: 'X' });
+    tasks.report('t1', { state: 'done', summary: 'done', draft: 'done' });
+    turns[0].finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    const destination = store.ingest(chatEvent({ messageId: 'om_sendScopeTarget1', chatId: 'oc_sendScopeTarget1',
+      chatType: 'group', content: 'Send the result here' })).inbound;
+    assert.ok(tasks.askedIn(['t1'], destination.scope_key), 'the task was asked in the send destination');
+
+    const result = await call('send_message', { chat_id: destination.chatId, markdown: 'done',
+      decision_id: `message:${source.messageId}`, task_ids: ['t1'] });
+    assert.match(result.text, /^Delivered message to chat_id=oc_sendScopeTarget1/);
+    assert.equal(connectors.calls.length, 1);
+    assert.equal(connectors.calls[0].action, 'message.send');
+    assert.equal(connectors.calls[0].input.chat_id, destination.chatId);
+    assert.equal(store.db.prepare('SELECT inbound_seq FROM outbox').get().inbound_seq, source.seq);
+    assert.equal(store.coveringDecision(source.scopeKey, source.seq), 'delivered');
+  });
+
+  it('keeps the final freshness fence authoritative after a task report snapshot goes stale', async (t) => {
+    const { store, call, connectors, workspace, service } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const origin = store.ingest(chatEvent({ messageId: 'om_snapshotOrigin12', chatId: 'oc_snapshotOrigin12',
+      chatType: 'group', content: '查 X' })).inbound;
+    await call('task_create', { trigger_ids: [`message:${origin.messageId}`], title: 'X' });
+    tasks.report('t1', { state: 'done', summary: 'done', draft: 'done' });
+    turns[0].finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    const snapshotInput = store.ingest(chatEvent({ messageId: 'om_snapshotLatest12', chatId: origin.chatId,
+      chatType: 'group', content: 'Snapshot said to look at last week' })).inbound;
+    const reportId = store.db.prepare('SELECT id FROM task_reports WHERE task_id = ?').get('t1').id;
+    store.db.prepare('DELETE FROM inbox_pending').run();
+    assert.equal(tasks.routerTurnEnded({ receiptIds: [`task-report:${reportId}`] }), 1, 'the report is reoffered');
+    const [report] = store.db.prepare('SELECT item_json FROM inbox_pending ORDER BY id').all()
+      .map((row) => JSON.parse(row.item_json).text).filter((text) => text.startsWith('[task report]'));
+    assert.match(report, /latest_input: event=message:om_snapshotLatest12 /, 'the report offers the advisory snapshot');
+    await call('reply_message', { message_id: origin.messageId, markdown: 'done',
+      decision_id: `message:${snapshotInput.messageId}`, task_ids: ['t1'] });
+    assert.equal(connectors.calls.length, 1, 'the snapshot is usable while it is fresh');
+    const sentOutbox = store.db.prepare('SELECT * FROM outbox').all();
+    const sentConnectorCalls = [...connectors.calls];
+    const sentDecisions = store.db.prepare('SELECT * FROM decisions').all();
+    store.ingest(chatEvent({ messageId: 'om_snapshotAfter123', chatId: origin.chatId,
+      chatType: 'group', content: 'Newer input after the snapshot' }));
+
+    await assert.rejects(call('reply_message', { message_id: origin.messageId, markdown: 'stale snapshot answer',
+      decision_id: `message:${snapshotInput.messageId}`, task_ids: ['t1'] }), (error) => {
+      assert.equal(error.code, 'stale_decision');
+      assert.match(error.detail, /event=message:om_snapshotAfter123/);
+      assert.match(error.detail, /Newer input after the snapshot/);
+      return true;
+    });
+    assert.deepEqual(connectors.calls, sentConnectorCalls, 'the stale snapshot invokes no connector');
+    assert.deepEqual(store.db.prepare('SELECT * FROM outbox').all(), sentOutbox, 'the stale snapshot reserves no outbox row');
+    assert.deepEqual(store.db.prepare('SELECT * FROM decisions').all(), sentDecisions, 'the stale snapshot records no decision');
+  });
+
   it('refuses a task on a runtime workers do not run on', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     attachTasks(service, store, workspace, 'durable');

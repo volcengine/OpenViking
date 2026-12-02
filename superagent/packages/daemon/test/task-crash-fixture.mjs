@@ -11,6 +11,9 @@ import { MessageInbox } from '../src/inbox.mjs';
 const [stage, workspace] = process.argv.slice(2);
 const kill = () => process.kill(process.pid, 'SIGKILL');
 const db = new DatabaseSync(path.join(workspace, 'state.sqlite3'));
+db.exec(`CREATE TABLE IF NOT EXISTS connector_events (seq INTEGER PRIMARY KEY, message_id TEXT,
+  scope_key TEXT, status TEXT, kind TEXT, event_json TEXT, create_time_ms INTEGER);
+  CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY, inbound_seq INTEGER, remote_message_id TEXT);`);
 const inbox = new MessageInbox({ db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
 const executor = { start() {
   if (stage === 'start') kill();

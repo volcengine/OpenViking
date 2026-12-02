@@ -113,7 +113,8 @@ function setup(t, { router = { runtime: 'codex', model: 'gpt-5.6-sol', effort: '
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'handover-'));
   t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
   const db = new DatabaseSync(':memory:');
-  db.exec(`CREATE TABLE connector_events (seq INTEGER PRIMARY KEY, message_id TEXT);
+  db.exec(`CREATE TABLE connector_events (seq INTEGER PRIMARY KEY, message_id TEXT,
+    scope_key TEXT, status TEXT, kind TEXT, event_json TEXT, create_time_ms INTEGER);
     CREATE TABLE outbox (id INTEGER PRIMARY KEY, inbound_seq INTEGER, remote_message_id TEXT);`);
   const sessions = new Map();
   const executor = fakeExecutor(sessions);

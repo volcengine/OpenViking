@@ -46,7 +46,10 @@ function setup(t, options = {}) {
   t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
   const db = new DatabaseSync(':memory:');
   // The joins TaskManager reads for message links.
-  db.exec(`CREATE TABLE connector_events (seq INTEGER PRIMARY KEY, message_id TEXT);
+  db.exec(`CREATE TABLE connector_events (seq INTEGER PRIMARY KEY, message_id TEXT,
+    connector_instance TEXT, event_id TEXT, kind TEXT, scope_key TEXT, chat_id TEXT,
+    thread_id TEXT, source TEXT, sender_id TEXT, sender_name TEXT, content TEXT,
+    title TEXT, message_type TEXT, create_time_ms INTEGER, status TEXT, event_json TEXT);
     CREATE TABLE outbox (id INTEGER PRIMARY KEY, inbound_seq INTEGER, remote_message_id TEXT);`);
   const executor = fakeExecutor();
   const relayed = [];
@@ -63,6 +66,23 @@ function setup(t, options = {}) {
   t.after(() => { tasks.shutdown(); inbox.stop(); });
   const ingest = (input) => db.prepare('INSERT INTO connector_events(seq, message_id) VALUES (?, ?)').run(input.seq, input.message_id);
   return { db, tasks, executor, inbox, relayed, activities, workspace, ingest };
+}
+
+// The freshness quote reads the same columns as accepted inbound events.
+function ingestFresh(db, input) {
+  const event = { connector_instance: 'lark', event_id: `e${input.seq}`, kind: 'message', scope_key: `lark:${input.chat_id}:${input.thread_id ?? ''}`,
+    chat_id: 'oc_a', thread_id: null, source: 'lark', sender_id: 'ou_alice', sender_name: null,
+    content: '', title: '', message_type: 'message', create_time_ms: Date.parse('2026-11-02T03:04:00.000Z'), status: 'DONE', ...input };
+  event.event_json = JSON.stringify({ protocol_version: 1, type: 'EVENT', connector: event.source, instance: event.connector_instance,
+    id: event.event_id, kind: event.kind, occurred_at: event.create_time_ms,
+    subject: { type: 'conversation', id: event.chat_id }, actor: { type: 'user', id: event.sender_id, ...(event.sender_name ? { name: event.sender_name } : {}) },
+    content: { title: event.title, text: event.content },
+    conversation: { id: event.chat_id, type: 'group', tenant_id: null, thread_id: event.thread_id },
+    message: { id: event.message_id, type: event.message_type }, reply_route: null });
+  const columns = ['seq', 'message_id', 'connector_instance', 'event_id', 'kind', 'scope_key', 'chat_id', 'thread_id',
+    'source', 'sender_id', 'sender_name', 'content', 'title', 'message_type', 'create_time_ms', 'status', 'event_json'];
+  db.prepare(`INSERT INTO connector_events(${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`)
+    .run(...columns.map((column) => event[column]));
 }
 
 function escapeRegExp(value) { return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
@@ -393,7 +413,6 @@ describe('TaskManager', () => {
 
   it('settles only the rounds an answer covers: a reply in one thread leaves another round\'s report offered', async (t) => {
     const { tasks, executor, db } = setup(t);
-    db.exec('ALTER TABLE connector_events ADD COLUMN scope_key TEXT');
     const ingest = (input) => db.prepare('INSERT INTO connector_events(seq, message_id, scope_key) VALUES (?, ?, ?)').run(input.seq, input.message_id, input.scope_key);
     const unsettled = () => db.prepare(`SELECT r.round FROM task_report_deliveries d JOIN task_reports r ON r.id = d.report_id
       WHERE d.settled_at_ms IS NULL ORDER BY r.round`).all().map((row) => row.round);
@@ -418,6 +437,182 @@ describe('TaskManager', () => {
     ingest(chatter);
     assert.equal(tasks.settleReports({ taskIds: ['t1'], seqs: [chatter.seq], by: 'reply_message' }), 1);
     assert.deepEqual(unsettled(), []);
+  });
+
+  it('keeps a stale report on its origin and appends only its scope\'s latest accepted event', async (t) => {
+    const at = Date.parse('2026-11-02T03:04:00.000Z');
+    const { db, tasks, executor, relayed } = setup(t, { now: () => at });
+    const origin = row({ thread_id: 'omt_origin', content: '原始请求' });
+    ingestFresh(db, origin);
+    tasks.create({ rows: [origin], title: 'X', requester: 'Alice', runtime: 'pi' });
+    const latest = row({ thread_id: 'omt_origin', event_id: 'evt-latest', sender_id: 'ou_bob', sender_name: 'Bob',
+      content: `第一行\n第二行${'x'.repeat(240)}`, create_time_ms: at + 60_000 });
+    ingestFresh(db, latest);
+    ingestFresh(db, row({ thread_id: 'omt_other', event_id: 'evt-other-thread', content: '别的线程更新', create_time_ms: at + 120_000 }));
+    ingestFresh(db, row({ chat_id: 'oc_b', scope_key: 'lark:oc_b:', event_id: 'evt-other-chat', content: '别的群更新', create_time_ms: at + 180_000 }));
+    tasks.report('t1', { state: 'done', draft: '这是结果' });
+    executor.turns[0].finish({ text: '' });
+    await settle();
+
+    assert.equal(relayed.length, 1);
+    const { item, meta } = relayed[0];
+    assert.equal(item.seq, null, 'the snapshot is not itself a decision id');
+    assert.equal(item.scopeKey, origin.scope_key);
+    assert.deepEqual([meta.chatId, meta.threadId, meta.kind], [origin.chat_id, origin.thread_id, 'task.report']);
+    assert.match(item.text, new RegExp(`^\\[task report\\].*\\norigin: chat=${origin.chat_id} thread=${origin.thread_id} source=lark msg=${origin.message_id} event=${origin.event_id}\\n`));
+    const snapshot = /latest_input: (event=[^\n]+)/.exec(item.text);
+    assert.ok(snapshot, 'a newer same-scope event is quoted as latest_input');
+    const prefix = '第一行 ⏎ 第二行';
+    assert.equal(snapshot[1], `event=evt-latest time=2026-11-02T03:05Z from=Bob: ${prefix}${'x'.repeat(200 - prefix.length)}…`);
+    assert.equal([...snapshot[1].split(': ').at(-1)].length, 201, 'content is clipped to 200 characters plus an ellipsis');
+    assert.doesNotMatch(snapshot[1], /msg=/);
+    assert.doesNotMatch(snapshot[1], /别的线程更新|别的群更新|原始请求|这是结果/);
+    assert.doesNotMatch(snapshot[1], /[\r\n\u2028\u2029]/, 'content cannot forge another metadata line');
+    assert.equal(item.text.split('\n').filter((line) => line.startsWith('latest_input:')).length, 1);
+  });
+
+  it('quotes each report round\'s own latest event, even when an older report is relayed last', async (t) => {
+    let now = Date.parse('2026-11-02T03:04:00.000Z');
+    const { db, tasks, executor, relayed } = setup(t, { now: () => now });
+    const first = row({ thread_id: 'omt_1', event_id: 'evt-round-1', content: '第一轮请求' });
+    ingestFresh(db, first);
+    tasks.create({ rows: [first], title: 'X', runtime: 'pi' });
+    const firstLatest = row({ thread_id: 'omt_1', event_id: 'evt-round-1-latest', content: '第一轮补充', create_time_ms: now + 60_000 });
+    ingestFresh(db, firstLatest);
+    tasks.report('t1', { state: 'done', draft: '第一轮结果' });
+    executor.turns[0].finish({ text: '' });
+    await settle();
+    assert.equal(relayed.length, 1);
+    assert.match(relayed[0].item.text, /latest_input: event=evt-round-1-latest time=2026-11-02T03:05Z from=ou_alice: 第一轮补充\n/);
+    assert.doesNotMatch(relayed[0].item.text, /evt-round-2/);
+    assert.equal(tasks.get('t1').origin_seq, first.seq, 'round 2 never replaces the task origin');
+
+    now += 120_000;
+    const second = row({ thread_id: 'omt_2', event_id: 'evt-round-2', content: '第二轮请求', create_time_ms: now });
+    ingestFresh(db, second);
+    tasks.route('t1', [second], 'owner');
+    const secondLatest = row({ thread_id: 'omt_2', event_id: 'evt-round-2-latest', content: '第二轮补充', create_time_ms: now + 60_000 });
+    ingestFresh(db, secondLatest);
+    tasks.report('t1', { state: 'done', draft: '第二轮结果' });
+    executor.turns[1].finish({ text: '' });
+    await settle();
+    assert.equal(relayed.length, 2);
+    assert.match(relayed[1].item.text, new RegExp(`\\norigin: chat=oc_a thread=omt_2 source=lark msg=${second.message_id} event=evt-round-2\\n`));
+    assert.match(relayed[1].item.text, /latest_input: event=evt-round-2-latest time=2026-11-02T03:07Z from=ou_alice: 第二轮补充\n/);
+    assert.doesNotMatch(relayed[1].item.text, /evt-round-1/);
+
+    // Round 2 already exists when the older round 1 report is offered again.
+    db.prepare('DELETE FROM inbox_pending').run();
+    assert.equal(tasks.routerTurnEnded({ receiptIds: [relayed[0].item.receiptId], ok: true }), 1);
+    assert.equal(relayed.length, 3);
+    assert.match(relayed[2].item.text, new RegExp(`\\norigin: chat=oc_a thread=omt_1 source=lark msg=${first.message_id} event=evt-round-1\\n`));
+    assert.match(relayed[2].item.text, /latest_input: event=evt-round-1-latest time=2026-11-02T03:05Z from=ou_alice: 第一轮补充\n/);
+    assert.doesNotMatch(relayed[2].item.text, /evt-round-2/);
+  });
+
+  it('does not quote reactions or unfinished events, but counts recalled messages and card actions', async (t) => {
+    let now = Date.parse('2026-11-02T03:04:00.000Z');
+    const { db, tasks, executor, relayed } = setup(t, { now: () => now });
+    const origin = row({ thread_id: 'omt_reactions', event_id: 'evt-origin', content: '请求' });
+    ingestFresh(db, origin);
+    tasks.create({ rows: [origin], title: 'X', runtime: 'pi' });
+    for (const [index, input] of [
+      { event_id: 'evt-reaction', kind: 'message.reaction.created', message_type: 'reaction', content: '表情反应', status: 'DONE' },
+      { event_id: 'evt-pending', kind: 'message', content: '还没接收完', status: 'PENDING' },
+      { event_id: 'evt-failed', kind: 'message', content: '接收失败', status: 'FAILED' },
+      { event_id: 'evt-recalled', kind: 'message.recalled', message_type: 'message.recalled', content: '撤回了请求', status: 'DONE' },
+    ].entries()) {
+      ingestFresh(db, row({ thread_id: 'omt_reactions', create_time_ms: now + (index + 1) * 60_000, ...input }));
+    }
+    tasks.report('t1', { state: 'done', draft: '结果' });
+    executor.turns[0].finish({ text: '' });
+    await settle();
+    assert.equal(relayed.length, 1);
+    assert.match(relayed[0].item.text, /latest_input: event=evt-recalled time=2026-11-02T03:08Z from=ou_alice: 撤回了请求\n/);
+    assert.doesNotMatch(relayed[0].item.text, /evt-reaction|evt-pending|evt-failed|表情反应|还没接收完|接收失败/);
+
+    // A card action is also a finished input; a deleted reaction after it is not.
+    now += 5 * 60_000;
+    const action = row({ thread_id: 'omt_reactions', event_id: 'evt-action', kind: 'message.action', message_type: 'card_action',
+      content: '选择 A', status: 'DONE', create_time_ms: now });
+    ingestFresh(db, action);
+    db.prepare('DELETE FROM inbox_pending').run();
+    assert.equal(tasks.routerTurnEnded({ receiptIds: [relayed[0].item.receiptId], ok: true }), 1);
+    assert.equal(relayed.length, 2);
+    assert.match(relayed[1].item.text, /latest_input: event=evt-action time=2026-11-02T03:09Z from=ou_alice: 选择 A\n/);
+    assert.doesNotMatch(relayed[1].item.text, /evt-recalled/);
+    ingestFresh(db, row({ thread_id: 'omt_reactions', event_id: 'evt-reaction-deleted', kind: 'message.reaction.deleted', message_type: 'reaction',
+      content: '取消表情', status: 'DONE', create_time_ms: now + 60_000 }));
+    db.prepare('DELETE FROM inbox_pending').run();
+    assert.equal(tasks.routerTurnEnded({ receiptIds: [relayed[1].item.receiptId], ok: true }), 0, 'the initial offer and one reoffer exhaust the successful cap');
+    assert.equal(relayed.length, 2);
+    assert.match(relayed[1].item.text, /latest_input: event=evt-action time=2026-11-02T03:09Z from=ou_alice: 选择 A\n/);
+    assert.doesNotMatch(relayed[1].item.text, /evt-reaction|取消表情/);
+  });
+
+  it('regenerates latest_input on every report reoffer without treating the snapshot as a freshness fence', async (t) => {
+    let now = Date.parse('2026-11-02T03:04:00.000Z');
+    const { db, tasks, executor, relayed } = setup(t, { now: () => now });
+    const origin = row({ thread_id: 'omt_reoffer', event_id: 'evt-origin', content: '请求' });
+    ingestFresh(db, origin);
+    tasks.create({ rows: [origin], title: 'X', runtime: 'pi' });
+    const eventA = row({ thread_id: 'omt_reoffer', event_id: 'evt-A', content: '事件 A', create_time_ms: now + 60_000 });
+    ingestFresh(db, eventA);
+    tasks.report('t1', { state: 'done', draft: '结果' });
+    executor.turns[0].finish({ text: '' });
+    await settle();
+    const first = relayed[0];
+    assert.match(first.item.text, /latest_input: event=evt-A time=2026-11-02T03:05Z from=ou_alice: 事件 A\n/);
+
+    now += 120_000;
+    const eventB = row({ thread_id: 'omt_reoffer', event_id: 'evt-B', content: '事件 B', create_time_ms: now });
+    ingestFresh(db, eventB);
+    db.prepare('DELETE FROM inbox_pending').run();
+    assert.equal(tasks.routerTurnEnded({ receiptIds: [first.item.receiptId], ok: true }), 1);
+    assert.equal(relayed.length, 2);
+    const refreshed = relayed[1];
+    assert.notEqual(refreshed.item.text, first.item.text);
+    assert.match(refreshed.item.text, /latest_input: event=evt-B time=2026-11-02T03:06Z from=ou_alice: 事件 B\n/);
+    assert.doesNotMatch(refreshed.item.text, /evt-A/);
+    assert.match(refreshed.item.text, new RegExp(`\\norigin: chat=oc_a thread=omt_reoffer source=lark msg=${origin.message_id} event=evt-origin\\n`));
+
+    // The quote was advisory: an event after it is still newer than origin.
+    now += 60_000;
+    const eventC = row({ thread_id: 'omt_reoffer', event_id: 'evt-C', content: '事件 C', create_time_ms: now });
+    ingestFresh(db, eventC);
+    assert.ok(eventC.seq > eventB.seq && eventC.seq > origin.seq);
+    assert.equal(db.prepare('SELECT MAX(seq) seq FROM connector_events WHERE scope_key = ? AND status = ?').get(origin.scope_key, 'DONE').seq, eventC.seq);
+    assert.match(refreshed.item.text, /latest_input: event=evt-B /, 'the relayed snapshot does not rewrite itself');
+  });
+
+  it('settles only the report round covered by a decision event and its response sequence', async (t) => {
+    const { db, tasks, executor, relayed } = setup(t);
+    const first = row({ thread_id: 'omt_1', event_id: 'evt-origin-1' });
+    ingestFresh(db, first);
+    tasks.create({ rows: [first], title: 'X', runtime: 'pi' });
+    tasks.report('t1', { state: 'done', draft: '第一轮结果' });
+    executor.turns[0].finish({ text: '' });
+    await settle();
+    const second = row({ thread_id: 'omt_2', event_id: 'evt-origin-2' });
+    ingestFresh(db, second);
+    tasks.route('t1', [second], 'owner');
+    const secondDecision = row({ thread_id: 'omt_2', event_id: 'evt-decision-2' });
+    ingestFresh(db, secondDecision);
+    tasks.report('t1', { state: 'done', draft: '第二轮结果' });
+    executor.turns[1].finish({ text: '' });
+    await settle();
+    const unsettled = () => db.prepare(`SELECT r.round FROM task_report_deliveries d JOIN task_reports r ON r.id = d.report_id
+      WHERE d.settled_at_ms IS NULL ORDER BY r.round`).all().map((entry) => entry.round);
+    assert.deepEqual(unsettled(), [1, 2]);
+    assert.equal(tasks.settleReports({ seqs: [secondDecision.seq, second.seq], by: 'reply_message', outboxId: 11 }), 1);
+    assert.deepEqual(unsettled(), [1], 'round 2\'s decision and response settle round 2 only');
+    assert.deepEqual(db.prepare('SELECT report_id, outbox_id FROM task_report_deliveries WHERE settled_at_ms IS NOT NULL').all()
+      .map((entry) => ({ ...entry })), [{ report_id: 2, outbox_id: 11 }]);
+    assert.equal(tasks.settleReports({ seqs: [first.seq], by: 'reply_message', outboxId: 12 }), 1);
+    assert.deepEqual(unsettled(), []);
+    assert.deepEqual(db.prepare('SELECT report_id, outbox_id FROM task_report_deliveries ORDER BY report_id').all()
+      .map((entry) => ({ ...entry })), [{ report_id: 1, outbox_id: 12 }, { report_id: 2, outbox_id: 11 }]);
+    assert.equal(relayed.length, 2, 'settling does not manufacture another report offer');
   });
 
   it('keeps the last real result when two rounds in a row are handed back', async (t) => {
