@@ -7,6 +7,7 @@
 const OPERATIONS = {
   'message.send': (client, input) => client.sendMessage(input),
   'message.reply': (client, input) => client.replyMessage(input),
+  'mail.send': (client, input) => client.sendMail(input),
   'message.react': (client, input) => client.reactMessage(input),
   'message.reaction.delete': (client, input) => client.deleteReaction(input),
   'message.retract': (client, input) => client.retractMessage(input),

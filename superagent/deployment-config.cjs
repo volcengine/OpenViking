@@ -533,12 +533,16 @@ function manifestEmailAccounts(value, label, ignored) {
   return value.map((entry, index) => {
     const entryLabel = `${label}[${index}]`;
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error(`${entryLabel} must be an object`);
-    ignoreUnknownFields(entry, ['id', 'config'], `${entryLabel}.`, ignored);
+    ignoreUnknownFields(entry, ['id', 'config', 'directSend'], `${entryLabel}.`, ignored);
     const id = manifestString(entry.id, `${entryLabel}.id`, { maxLength: 46 });
     if (!EMAIL_INSTANCE_ID.test(id)) throw new Error(`${entryLabel}.id must be email-<name> in lowercase letters, digits and -`);
     if (ids.has(id)) throw new Error(`${label} has two mailboxes called ${id}`);
     ids.add(id);
-    return Object.freeze({ id, config: manifestAbsolutePath(entry.config, `${entryLabel}.config`) });
+    if (entry.directSend !== undefined && typeof entry.directSend !== 'boolean') {
+      throw new Error(`${entryLabel}.directSend must be true or false`);
+    }
+    return Object.freeze({ id, config: manifestAbsolutePath(entry.config, `${entryLabel}.config`),
+      ...(entry.directSend === true ? { directSend: true } : {}) });
   });
 }
 

@@ -373,3 +373,39 @@ export function buildReply({ from, to, original, text, messageId, now = Date.now
   ];
   return `${headers.join('\r\n')}\r\n\r\n${wrapBase64(Buffer.from(String(text).replace(/\r?\n/g, '\r\n'), 'utf8'))}`;
 }
+
+// A filename in a MIME parameter: RFC 2231 UTF-8 when it is not plain ASCII.
+function fileParam(key, name) {
+  const clean = String(name).replace(/[\r\n"\\]/g, '_');
+  return /^[\x20-\x7e]*$/.test(clean) ? `${key}="${clean}"` : `${key}*=UTF-8''${encodeURIComponent(clean)}`;
+}
+
+// A new mail the owner had sent: plain text, with attachments as
+// multipart/mixed. Not threaded: a reply goes through buildReply.
+export function buildMail({ from, to, cc = [], subject, text, attachments = [], messageId, now = Date.now() }) {
+  const headers = [
+    `From: ${formatAddress(from)}`,
+    `To: ${to.map(formatAddress).join(', ')}`,
+    ...(cc.length ? [`Cc: ${cc.map(formatAddress).join(', ')}`] : []),
+    `Subject: ${encodeWord(String(subject).trim())}`,
+    `Date: ${mailDate(now)}`,
+    `Message-ID: <${messageId}>`,
+    'MIME-Version: 1.0',
+  ];
+  const body = wrapBase64(Buffer.from(String(text).replace(/\r?\n/g, '\r\n'), 'utf8'));
+  if (attachments.length === 0) {
+    headers.push('Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64');
+    return `${headers.join('\r\n')}\r\n\r\n${body}`;
+  }
+  const boundary = `=_superagent_${createHash('sha256').update(messageId).digest('hex').slice(0, 24)}`;
+  headers.push(`Content-Type: multipart/mixed; boundary="${boundary}"`);
+  const parts = [
+    ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', body].join('\r\n'),
+    ...attachments.map(({ name, type, bytes: data }) => [
+      `Content-Type: ${/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(type ?? '') ? type : 'application/octet-stream'}; ${fileParam('name', name)}`,
+      `Content-Disposition: attachment; ${fileParam('filename', name)}`,
+      'Content-Transfer-Encoding: base64', '', wrapBase64(data),
+    ].join('\r\n')),
+  ];
+  return `${headers.join('\r\n')}\r\n\r\n${parts.map((part) => `--${boundary}\r\n${part}`).join('\r\n')}\r\n--${boundary}--\r\n`;
+}
