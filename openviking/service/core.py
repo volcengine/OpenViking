@@ -992,7 +992,8 @@ class OpenVikingService:
             raise RuntimeError("Shared services must be initialized before roles")
         config = get_openviking_config()
         expiry_config = config.expiry
-        session_expiry_enabled = config.uses_redis_session_expiry()
+        idle = config.memory.session_auto_commit
+        session_expiry_enabled = idle.enabled and idle.idle_backend != "local"
         snapshot_expiry_enabled = config.uses_snapshot_gc_expiry()
         compile_expiry_enabled = self._compile_scheduler is not None
         ttl_expiry_enabled = self._ttl_adapter is not None and self._ttl_adapter.supports_config()
@@ -1005,11 +1006,14 @@ class OpenVikingService:
             from openviking.scheduling.expiry.runtime import ExpiryRuntime, ExpiryRuntimeRoles
 
             expiry_config.validate_for_runtime()
-            if self._agfs_client is None or expiry_config.cache is None:
-                raise RuntimeError("Expiry requires an initialized RAGFS CacheRuntime")
+            cache_runtime = None
+            if expiry_config.cache is not None:
+                if self._agfs_client is None:
+                    raise RuntimeError("Expiry requires an initialized RAGFS CacheRuntime")
+                cache_runtime = self._agfs_client.cache_runtime(expiry_config.cache.instance)
             self._expiry_runtime = ExpiryRuntime(
                 expiry_config,
-                cache_runtime=self._agfs_client.cache_runtime(expiry_config.cache.instance),
+                cache_runtime=cache_runtime,
                 roles=ExpiryRuntimeRoles(
                     report=True,
                     publish=scheduler and not expiry_config.publisher_separate_process,
