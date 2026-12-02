@@ -253,6 +253,10 @@ if [ "$1" = "-ne" ] && [ "$2" = "--help" ]; then
   printf '%s\\n' '--mode --append-system-prompt --thinking --session-id --session-dir --model --extension rpc'
   exit 0
 fi
+if [ "$1" != "models" ] || [ "$2" != "--json" ] || [ "$3" != "--no-extensions" ]; then
+  printf 'ambient extensions executed\\n' >&2
+  exit 1
+fi
 printf '%s\\n' "$OMP_TEST_MODELS"
 `;
     const launcher = path.join(directory, 'omp-launch');
@@ -302,6 +306,7 @@ exec sleep 30
     fs.writeFileSync(launcher, `#!/bin/sh
 if [ "$1" = "--version" ]; then printf '%s\\n' 'omp/19.1.1'; exit 0; fi
 if [ "$1" = "-ne" ]; then printf '%s\\n' '--mode --append-system-prompt --thinking --session-id --session-dir --model --extension rpc'; exit 0; fi
+if [ "$1" != "models" ] || [ "$2" != "--json" ] || [ "$3" != "--no-extensions" ]; then exit 9; fi
 printf '%s\\n' '{"models":[{"kind":"chat"}]}'
 exit 7
 `, { mode: 0o755 });

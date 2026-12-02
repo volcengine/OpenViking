@@ -30,7 +30,7 @@ test('OMP: an exact supported version and a non-empty model catalogue make it av
   assert.match(runtime.note, /stepfun\/step-5/);
   assert.deepEqual(calls.filter(([, args]) => ['--version', 'models'].includes(args[0])), [
     ['/opt/omp/bin/omp-launch', ['--version']],
-    ['/opt/omp/bin/omp-launch', ['models', '--json']],
+    ['/opt/omp/bin/omp-launch', ['models', '--json', '--no-extensions']],
   ]);
 });
 

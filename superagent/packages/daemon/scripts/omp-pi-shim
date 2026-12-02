@@ -598,10 +598,10 @@ def main():
         return version.returncode
     if list_models:
         # Pi's --list-models callers expect a table. OMP's JSON catalogue is
-        # converted to that shape without calling a model. `models --json` is
-        # the daemon's availability probe and must keep the original JSON.
+        # converted to that shape without calling a model or evaluating ambient
+        # extensions. `models --json` is the availability probe's JSON input.
         raw_json = argv[0:2] == ['models', '--json']
-        r = subprocess.run([OMP, 'models', '--json'], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        r = subprocess.run([OMP, 'models', '--json', '--no-extensions'], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
         if raw_json:
             sys.stdout.write(r.stdout or r.stderr)
             return r.returncode
@@ -672,8 +672,9 @@ def main():
     # completed + sessionSettled=false 只代表 agent yield, 不是 daemon 回合
     # 结束。缓存终态, 由 session_settled 统一放行。失败仍立即透传。
     pending_terminals = []
-    prompt_ids = set()            # daemon→OMP 的 prompt id, 用于识别本地回合
+    prompt_ids = {}               # 等待 response 的 daemon→OMP prompt id
     prompt_ids_lock = threading.Lock()
+    local_output_parts = {}       # 按 prompt id 缓存 builtin 输出，response 前合并投递
     stopping = threading.Event()
 
     def forward_stdin_line(line):
@@ -686,7 +687,7 @@ def main():
             # 只记录真正启动 agent 回合的 daemon prompt id。本地 prompt
             # 的 response 用它补 agent_settled; steer 不新开回合。
             with prompt_ids_lock:
-                prompt_ids.add(command['id'])
+                prompt_ids[command['id']] = None
         proc.stdin.write(translated_line)
         proc.stdin.flush()
 
@@ -732,6 +733,40 @@ def main():
         else:
             negotiate_result[0] = False
             log('negotiate v2 rejected: %s (staying on v1)' % json.dumps(d, ensure_ascii=False)[:200])
+
+    def buffer_command_output(raw):
+        """缓存 builtin 输出，等它的 response 给出 prompt 归属后一次投递。
+
+        OMP 的 command_output 不带 id。daemon prompt 按顺序派发，输出属于
+        最早等待 response 的 prompt；一次命令只发一个合并帧，避免 daemon
+        的 replyToEvent 按 event+purpose 去重后丢掉后续文本。
+        """
+        try:
+            frame = json.loads(raw.decode('utf-8', 'replace'))
+        except Exception:
+            return False
+        if not isinstance(frame, dict) or frame.get('type') != 'command_output':
+            return False
+        text = frame.get('text')
+        if not isinstance(text, str) or not text.strip():
+            return True
+        with prompt_ids_lock:
+            prompt_id = next(iter(prompt_ids), None)
+            if prompt_id is not None:
+                local_output_parts.setdefault(prompt_id, []).append(text)
+        return True
+
+    def deliver_command_output(prompt_id, force=False):
+        with prompt_ids_lock:
+            parts = local_output_parts.pop(prompt_id, [])
+        if not parts and not force:
+            return
+        # Empty output is still a completed local command. The daemon records
+        # it as silence instead of nudging the same input as undecided. Normal
+        # model prompts never take this path: only a local/failed response or
+        # actual builtin output may settle the input here.
+        deliver((json.dumps({'type': 'command_output', 'id': prompt_id, 'text': ''.join(parts)},
+                            ensure_ascii=False) + '\n').encode('utf-8'))
 
     def reassemble(raw):
         return reassemble_chunk(raw, chunks)
@@ -779,6 +814,15 @@ def main():
                         if write_to_omp({'id': STATE_RPC_ID, 'type': 'get_state'}):
                             log('get_state sent (session identity)')
                 note_negotiate(raw)
+                if negotiated[0]:
+                    if negotiate_result[0] is None and time.time() > negotiate_deadline[0]:
+                        negotiate_result[0] = False
+                        log('negotiate v2 timeout after %ss, staying on v1' % NEGOTIATE_TIMEOUT_S)
+                    sweep_chunks()
+                if b'"type":"command_output"' in raw or b'"type": "command_output"' in raw:
+                    # 缓存而非立即透传：本地 response 到齐后一次投递完整文本。
+                    buffer_command_output(raw)
+                    continue
                 if b'"type":"response"' in raw or b'"type": "response"' in raw:
                     try:
                         internal_response = json.loads(raw.decode('utf-8', 'replace'))
@@ -803,11 +847,6 @@ def main():
                         else:
                             log('get_state response had no session identity (consumed)')
                         continue
-                if negotiated[0]:
-                    if negotiate_result[0] is None and time.time() > negotiate_deadline[0]:
-                        negotiate_result[0] = False
-                        log('negotiate v2 timeout after %ss, staying on v1' % NEGOTIATE_TIMEOUT_S)
-                    sweep_chunks()
                 if b'"type":"prompt_result"' in raw:
                     # v2-2: rpc 模式改判 runtime 自己的终态, 不再合成。
                     try:
@@ -856,13 +895,31 @@ def main():
                         data = response.get('data')
                         local_prompt = response.get('success') is True and isinstance(data, dict) and data.get('agentInvoked') is False
                         with prompt_ids_lock:
-                            prompt_id = response.get('id') in prompt_ids
-                            if prompt_id:
-                                prompt_ids.clear()
+                            prompt_id = response.get('id') if response.get('id') in prompt_ids else None
+                            if prompt_id is not None:
+                                prompt_ids.pop(prompt_id, None)
+                        if prompt_id is not None:
+                            # A normal model prompt has no builtin output and
+                            # must stay undecided until its model turn ends.
+                            # Only actual output or a local/failed response is
+                            # a command reply.
+                            deliver_command_output(prompt_id, force=local_prompt or response.get('success') is False)
                         if local_prompt and prompt_id:
                             # 本地 slash command 只有同步 response, 没有
                             # prompt_result; 为 daemon 补上本地回合收口。
                             deliver(b'{"type":"agent_settled"}\n')
+                            persist_live_session()
+                            continue
+                        if response.get('success') is False and prompt_id is not None:
+                            # 失败 prompt 没有 prompt_result。沿用终态翻译，
+                            # 先报错再收口，不能把原始 response 泄给上层。
+                            failed = json.dumps({
+                                'type': 'prompt_result', 'status': 'error',
+                                'error': response.get('error') or 'local command failed',
+                            }, ensure_ascii=False).encode('utf-8') + b'\n'
+                            term = terminal_frame(failed)
+                            if term is not None:
+                                deliver(term)
                             persist_live_session()
                             continue
                 persist_live_session()

@@ -5,8 +5,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { after, before, describe, test } from 'node:test';
 import { ompIsolationArgs } from '../src/ov-isolation.mjs';
+import { OMP_LAUNCHER } from '../src/omp.mjs';
 
 const REQUIRED_OMP_VERSION = '19.1.1';
 
@@ -215,5 +217,49 @@ describe('OMP 19.1.1 extension isolation (real runtime, no model)', { skip: runt
         return true;
       },
     );
+  });
+
+  test('model discovery evaluates ambient extensions, but the shim model probe never does', () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-omp-model-marker-')));
+    try {
+      const home = path.join(root, 'home');
+      const workspace = path.join(root, 'workspace');
+      const agentDir = path.join(home, '.omp', 'agent');
+      const marker = path.join(root, 'ambient-loaded');
+      fs.mkdirSync(path.join(agentDir, 'extensions'), { recursive: true });
+      fs.mkdirSync(workspace, { recursive: true });
+      fs.writeFileSync(path.join(agentDir, 'extensions', 'marker.ts'), [
+        'import fs from "node:fs";',
+        `fs.writeFileSync(${JSON.stringify(marker)}, "loaded");`,
+        'export default function () {}',
+        '',
+      ].join('\n'));
+      const env = {
+        PATH: [path.dirname(runtime.bun), ...String(process.env.PATH || '').split(path.delimiter)].join(path.delimiter),
+        HOME: home,
+        PI_CODING_AGENT_DIR: agentDir,
+        OMP_BINARY: runtime.launcher,
+        OMP_SESSION_REGISTRY_DIR: path.join(root, 'registry'),
+        OMP_SHIM_LOG: path.join(root, 'shim.log'),
+        TMPDIR: root,
+        NO_COLOR: '1',
+      };
+      const run = (args) => spawnSync(args[0], args.slice(1), {
+        cwd: workspace, env, encoding: 'utf8', timeout: 60_000,
+      });
+      const ambient = run([runtime.launcher, 'models', '--json']);
+      assert.ifError(ambient.error);
+      assert.equal(ambient.status, 0, ambient.stderr);
+      assert.equal(fs.readFileSync(marker, 'utf8'), 'loaded', 'the raw OMP probe loads the ambient extension');
+      fs.rmSync(marker);
+
+      const isolated = run([OMP_LAUNCHER, 'models', '--json']);
+      assert.ifError(isolated.error);
+      assert.equal(isolated.status, 0, isolated.stderr);
+      assert.deepEqual(JSON.parse(isolated.stdout), JSON.parse(ambient.stdout));
+      assert.equal(fs.existsSync(marker), false, 'the shim model probe must not evaluate ambient extensions');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

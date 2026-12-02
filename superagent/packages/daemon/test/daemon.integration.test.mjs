@@ -9,6 +9,8 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { createLogger } from '../src/logger.mjs';
 import { PersonalAgentDaemon } from '../src/daemon.mjs';
+import { Store } from '../src/store.mjs';
+import { DecisionPolicy } from '../src/decisions.mjs';
 import { Harness } from '../src/harness.mjs';
 import { docComment, startMockEnv, textMessage } from './mock-env.mjs';
 import { OVConnection, OVUnavailableError } from '../src/ov-connection.mjs';
@@ -598,6 +600,82 @@ describe('ingress barrier', () => {
     const following = harness.enqueueIngress(() => daemon.agentRuntime.submit([{ text: 'next', seq: 2 }]));
     await Promise.all([command, following]);
     assert.deepEqual(order, ['journal:control', 'command-reply', 'following-inbound']);
+  });
+});
+
+describe('OMP local command output', () => {
+  function setup(t, send = async () => ({ ok: true })) {
+    const logger = createLogger('error', { test: 'omp-command-output' });
+    const daemon = new PersonalAgentDaemon(
+      { dataDir: os.tmpdir(), connectors: [], lockPath: path.join(os.tmpdir(), 'unused-superagent-command.lock') }, logger,
+    );
+    const store = new Store(':memory:', logger);
+    t.after(() => store.db.close());
+    store.initializeCognition('omp', 'test-authority');
+    daemon.store = store;
+    const replies = [];
+    daemon.actions = {
+      async replyToEvent(event, text, purpose) {
+        replies.push({ event, text, purpose });
+        return send(event, text, purpose);
+      },
+    };
+    const event = chatEvent({ messageId: 'om-omp-local-command', eventId: 'evt-om-omp-local-command', content: '/model' });
+    const { inbound } = store.ingest(event);
+    return { daemon, store, replies, inbound };
+  }
+
+  it('routes the command text to the original reply target and records a decision before settlement', async (t) => {
+    const { daemon, store, replies, inbound } = setup(t);
+    await daemon._replyToCommandOutput({ seqs: [inbound.seq], text: 'Current model: stepfun/step-5' });
+    assert.equal(replies.length, 1);
+    assert.equal(replies[0].event.messageId, 'om-omp-local-command');
+    assert.equal(replies[0].event.eventId, 'evt-om-omp-local-command');
+    assert.equal(replies[0].text, 'Current model: stepfun/step-5');
+    assert.equal(replies[0].purpose, 'command-output');
+    assert.equal(store.decisionFor('lark', 'evt-om-omp-local-command').outcome, 'delivered');
+    const redelivered = [];
+    const policy = new DecisionPolicy({
+      store, logger: createLogger('error', { test: 'omp-command-decision' }),
+      recordActivity: () => true,
+      harness: { redeliverUndecided: (...args) => redelivered.push(args) },
+    });
+    policy.onTurnSucceeded({ inboundSeqs: [inbound.seq] });
+    assert.deepEqual(redelivered, []);
+    assert.equal(store.inboundBySeq(inbound.seq).status, 'DONE');
+  });
+
+  it('fails the turn instead of leaving a successfully settled input undecided when the reply fails', async (t) => {
+    const { daemon, store, replies, inbound } = setup(t,
+      async () => ({ ok: false, error: new Error('connector unavailable') }));
+    await assert.rejects(daemon._replyToCommandOutput({ seqs: [inbound.seq], text: 'Current model: stepfun/step-5' }),
+      /command reply failed.*connector unavailable/);
+    assert.equal(replies.length, 1);
+    assert.equal(store.decisionFor('lark', 'evt-om-omp-local-command'), null);
+  });
+
+  it('records empty command output as silence without sending text', async (t) => {
+    const { daemon, store, replies, inbound } = setup(t);
+    await daemon._replyToCommandOutput({ seqs: [inbound.seq], text: '  \n' });
+    assert.deepEqual(replies, []);
+    assert.equal(store.decisionFor('lark', 'evt-om-omp-local-command').outcome, 'silent');
+    const redelivered = [];
+    const policy = new DecisionPolicy({
+      store, logger: createLogger('error', { test: 'omp-command-silence' }),
+      recordActivity: () => true,
+      harness: { redeliverUndecided: (...args) => redelivered.push(args) },
+    });
+    policy.onTurnSucceeded({ inboundSeqs: [inbound.seq] });
+    assert.deepEqual(redelivered, []);
+  });
+
+  it('rejects command output with no original reply route and records no decision', async (t) => {
+    const { daemon, store, replies, inbound } = setup(t);
+    store.db.prepare('UPDATE connector_events SET event_json = ? WHERE seq = ?')
+      .run(JSON.stringify({ ...chatEvent({ messageId: 'om-omp-local-command', eventId: 'evt-om-omp-local-command', replyRoute: null }).envelope }), inbound.seq);
+    await assert.rejects(daemon._replyToCommandOutput({ seqs: [inbound.seq], text: 'model' }), /no route/);
+    assert.deepEqual(replies, []);
+    assert.equal(store.decisionFor('lark', 'evt-om-omp-local-command'), null);
   });
 });
 

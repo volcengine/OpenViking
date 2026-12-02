@@ -27,7 +27,7 @@ async function discover(runtime, config) {
   if (runtime === 'traex') return cachedFileModels(runtime, path.join(process.env.TRAE_HOME || path.join(os.homedir(), '.trae'), 'cli'));
   if (runtime === 'omp') {
     const bin = config.ompBin || OMP_LAUNCHER;
-    const { stdout } = await execute(bin, ['models', '--json'], {
+    const { stdout } = await execute(bin, ['models', '--json', '--no-extensions'], {
       timeout: 20_000, maxBuffer: 8 * 1024 * 1024, cwd: os.homedir(), windowsHide: true,
     });
     const { models } = JSON.parse(stdout);
@@ -70,7 +70,7 @@ export async function settingsModels(snapshot, runtimes, config = {}) {
     const previous = cache.get(key);
     if (previous && Date.now() - previous.at < 30000) { catalogs[runtime] = previous.models; return; }
     if (runtime === 'omp') {
-      // `omp models --json` can block for its full 20s timeout. Return the last
+      // Model discovery can block for its full 20s timeout. Return the last
       // catalogue (or static defaults on a cold cache) without waiting; the
       // background refresh populates the cache for the next card draw.
       catalogs[runtime] = previous?.models ?? staticModelEntries(runtime);

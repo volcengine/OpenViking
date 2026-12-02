@@ -205,15 +205,15 @@ async function detectOmp({ env, execFileImpl }) {
   if (!bin) {
     result.note = explicit
       ? t(`Cannot find the executable ${explicit}`, `Cannot find the executable ${explicit}`)
-      : t('未安装：需要 oh-my-pi 19.1.1', 'Not installed: requires oh-my-pi 19.1.1');
+      : t('未安装：需要 Bun 和 @oh-my-pi/pi-coding-agent 19.1.1', 'Not installed: requires Bun and @oh-my-pi/pi-coding-agent 19.1.1');
     return result;
   }
   const version = await run(execFileImpl, bin, ['--version'], env);
   if (!version.ok) {
     result.note = explicit
       ? t(`无法执行：${bin}`, `Cannot execute: ${bin}`)
-      : t('无法执行内置 OMP 启动器；安装 oh-my-pi 或设置 OMP_BIN',
-        'Cannot execute the bundled OMP launcher; install oh-my-pi or set OMP_BIN');
+      : t('无法执行内置 OMP 启动器；请先安装 Bun 和 @oh-my-pi/pi-coding-agent 19.1.1，或设置 OMP_BIN',
+        'Cannot execute the bundled OMP launcher; install Bun and @oh-my-pi/pi-coding-agent 19.1.1, or set OMP_BIN');
     return result;
   }
   const raw = normalizeOmpVersion(version.stdout);
@@ -222,7 +222,7 @@ async function detectOmp({ env, execFileImpl }) {
       `OMP ${OMP_VERSION} is required; got "${raw}"`);
     return result;
   }
-  const listing = await run(execFileImpl, bin, ['models', '--json'], env);
+  const listing = await run(execFileImpl, bin, ['models', '--json', '--no-extensions'], env);
   let models = [];
   try {
     const { models: entries } = JSON.parse(listing.stdout);

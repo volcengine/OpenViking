@@ -4,13 +4,13 @@ OMP (`@oh-my-pi/pi-coding-agent`) runs as a first-class runtime alongside Pi. Th
 
 ## Requirements
 
-- OMP **19.1.1** on `PATH`. Install it with `npm install -g @oh-my-pi/pi-coding-agent@19.1.1`; the package provides the `omp` command. This integration checks the exact version at startup.
+- **Bun** on `PATH`, then OMP **19.1.1** on `PATH`. Install Bun with `curl -fsSL https://bun.com/install | bash` (or `npm install -g bun`), then install OMP with `npm install -g @oh-my-pi/pi-coding-agent@19.1.1`. The `omp` executable has a `#!/usr/bin/env bun` shebang; without Bun it fails with `No such file or directory`. This integration checks the exact OMP version at startup.
 - POSIX shell and Python 3 on macOS, Linux or WSL2. The launcher uses `flock`; native Windows is not supported by this adapter.
 - An authenticated OMP provider. Run `omp` and `/login`, or configure the provider in `~/.omp/agent/models.yml`.
 
 OMP's configuration and sessions default to `~/.omp/agent`. `PI_CODING_AGENT_DIR` overrides that directory, matching OMP's own environment variable.
 
-`ov-superagent setup` detects the bundled launcher and offers OMP when its version and model catalogue are usable. Model discovery runs `omp models --json`; it does not call a model.
+`ov-superagent setup` detects the bundled launcher and offers OMP when its version and model catalogue are usable. Model discovery runs `omp models --json --no-extensions`; it does not call a model or evaluate ambient extensions. Other, explicitly approved extensions remain available to interactive OMP sessions through the launcher's filtered extension list.
 
 ## Selecting OMP
 

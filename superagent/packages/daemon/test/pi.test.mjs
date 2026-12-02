@@ -237,6 +237,235 @@ describe('PiAgent persistent rpc runtime', () => {
     assert.equal(env.OMP_IDENTITY, 'internal');
   });
 
+  it('delivers a local command reply before reporting the turn successful', async () => {
+    const delivered = [];
+    let succeeded;
+    const { agent, persistent } = harness({ agentOptions: {
+      onCommandOutput: async (output) => { delivered.push(output); },
+      onTurnSucceeded: (info) => { succeeded = info; },
+    } });
+    await agent.start();
+    const child = persistent[0];
+    agent.deliver('/model', 7);
+    const prompt = parsedWrites(child).at(-1);
+    child.feed({ type: 'command_output', id: prompt.id, text: 'Current model: fixture/model' });
+    child.feed({ type: 'agent_settled' });
+    await agent.whenIdle();
+    assert.deepEqual(delivered, [{ seqs: [7], text: 'Current model: fixture/model', runtime: 'pi' }]);
+    assert.deepEqual(succeeded.inboundSeqs, [7]);
+    assert.equal(agent.turnActive, false);
+    await agent.stop();
+  });
+
+  it('waits for a pending command reply before reporting turn success', async () => {
+    const delivered = [];
+    const successes = [];
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const { agent, persistent } = harness({ agentOptions: {
+      onCommandOutput: async (output) => { await gate; delivered.push(output); },
+      onTurnSucceeded: (info) => successes.push(info),
+    } });
+    await agent.start();
+    const child = persistent[0];
+    agent.deliver('/model', 7);
+    const prompt = parsedWrites(child).at(-1);
+    child.feed({ type: 'command_output', id: prompt.id, text: 'Current model: fixture/model' });
+    child.feed({ type: 'agent_settled' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(delivered, []);
+    assert.deepEqual(successes, []);
+    assert.equal(agent.turnActive, true);
+    release();
+    await agent.whenIdle();
+    assert.deepEqual(delivered, [{ seqs: [7], text: 'Current model: fixture/model', runtime: 'pi' }]);
+    assert.deepEqual(successes.map(({ inboundSeqs }) => inboundSeqs), [[7]]);
+    await agent.stop();
+  });
+
+  it('does not let a delayed command reply settle a replacement turn after interruption', async () => {
+    const delivered = [];
+    const successes = [];
+    const failures = [];
+    const abandoned = [];
+    let releaseOld;
+    let releaseNew;
+    let oldStarted;
+    let newSending = false;
+    const oldGate = new Promise((resolve) => { releaseOld = resolve; });
+    const newGate = new Promise((resolve) => { releaseNew = resolve; });
+    const oldSending = new Promise((resolve) => { oldStarted = resolve; });
+    const { agent, persistent, store } = harness({ agentOptions: {
+      onCommandOutput: async (output) => {
+        if (output.seqs[0] === 7) { oldStarted(); await oldGate; }
+        else { newSending = true; await newGate; }
+        delivered.push(output);
+      },
+      onTurnSucceeded: (info) => successes.push(info),
+      onTurnFailed: (info) => failures.push(info),
+      onTurnAbandoned: (info) => abandoned.push(info),
+    } });
+    await agent.start();
+    const oldChild = persistent[0];
+    agent.deliver('/model', 7);
+    const oldPrompt = parsedWrites(oldChild).at(-1);
+    oldChild.feed({ type: 'command_output', id: oldPrompt.id, text: 'old model' });
+    oldChild.feed({ type: 'agent_settled' });
+    await oldSending;
+
+    await agent.interruptTurn();
+    assert.deepEqual(abandoned.map(({ inboundSeqs }) => inboundSeqs), [[7]]);
+    assert.equal(agent.turnActive, false);
+    agent.deliver('replacement request', 8);
+    await agent.rotateSession();
+    const replacement = persistent.at(-1);
+    const prompt = parsedWrites(replacement).filter(({ type }) => type === 'prompt').at(-1);
+    assert.equal(prompt.message, 'replacement request');
+
+    replacement.feed({ type: 'command_output', id: prompt.id, text: 'new model' });
+    replacement.feed({ type: 'agent_settled' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(newSending, true, 'the replacement starts its own reply while the old one is pending');
+    releaseOld();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(agent.turnActive, true, 'the replacement waits for its own reply, not the abandoned one');
+    assert.deepEqual(successes, []);
+    assert.deepEqual(failures, []);
+
+    releaseNew();
+    await agent.whenIdle();
+    assert.deepEqual(successes.map(({ inboundSeqs }) => inboundSeqs), [[8]]);
+    assert.deepEqual(failures, []);
+    assert.equal(store.global().syncedThroughSeq, 4, 'only the replacement advances acceptance');
+    assert.deepEqual(delivered, [
+      { seqs: [7], text: 'old model', runtime: 'pi' },
+      { seqs: [8], text: 'new model', runtime: 'pi' },
+    ]);
+    await agent.stop();
+  });
+
+  it('does not let a failed delayed command reply poison a replacement turn', async () => {
+    const successes = [];
+    const failures = [];
+    let rejectOld;
+    let started;
+    const gate = new Promise((_resolve, reject) => { rejectOld = reject; });
+    const sending = new Promise((resolve) => { started = resolve; });
+    const { agent, persistent } = harness({ agentOptions: {
+      onCommandOutput: async () => { started(); await gate; },
+      onTurnSucceeded: (info) => successes.push(info),
+      onTurnFailed: (info) => failures.push(info),
+    } });
+    await agent.start();
+    const oldChild = persistent[0];
+    agent.deliver('/model', 7);
+    const oldPrompt = parsedWrites(oldChild).at(-1);
+    oldChild.feed({ type: 'command_output', id: oldPrompt.id, text: 'old model' });
+    oldChild.feed({ type: 'agent_settled' });
+    await sending;
+
+    await agent.interruptTurn();
+    agent.deliver('replacement request', 8);
+    await agent.rotateSession();
+    const replacement = persistent.at(-1);
+
+    rejectOld(new Error('old connector unavailable'));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(agent.turnActive, true, 'the abandoned reply cannot fail the replacement turn');
+    assert.deepEqual(successes, []);
+    assert.deepEqual(failures, []);
+
+    replacement.feed({ type: 'agent_settled' });
+    await agent.whenIdle();
+    assert.deepEqual(successes.map(({ inboundSeqs }) => inboundSeqs), [[8]]);
+    assert.deepEqual(failures, []);
+    await agent.stop();
+  });
+
+  it('does not report success when a local command reply fails', async () => {
+    const failures = [];
+    const { agent, persistent } = harness({ agentOptions: {
+      onCommandOutput: async () => { throw new Error('connector unavailable'); },
+      onTurnFailed: (failure) => { failures.push(failure); },
+      onTurnSucceeded: () => assert.fail('a failed reply must fail the turn'),
+    } });
+    await agent.start();
+    const child = persistent[0];
+    agent.deliver('/model', 7);
+    const prompt = parsedWrites(child).at(-1);
+    child.feed({ type: 'command_output', id: prompt.id, text: 'Current model: fixture/model' });
+    child.feed({ type: 'agent_settled' });
+    await waitFor(() => failures.length === 1);
+    assert.match(failures[0].error, /connector unavailable/);
+    assert.deepEqual(failures[0].inboundSeqs, [7]);
+    assert.equal(agent.turnActive, false);
+    await agent.stop();
+  });
+
+  it('settles an empty local command as silence without sending text', async () => {
+    const delivered = [];
+    let succeeded;
+    const { agent, persistent } = harness({ agentOptions: {
+      onCommandOutput: async (output) => { delivered.push(output); },
+      onTurnSucceeded: (info) => { succeeded = info; },
+    } });
+    await agent.start();
+    const child = persistent[0];
+    agent.deliver('/clear', 7);
+    const prompt = parsedWrites(child).at(-1);
+    child.feed({ type: 'command_output', id: prompt.id, text: '  \n' });
+    child.feed({ type: 'agent_settled' });
+    await agent.whenIdle();
+    assert.deepEqual(delivered, [{ seqs: [7], text: '', runtime: 'pi' }]);
+    assert.deepEqual(succeeded.inboundSeqs, [7]);
+    await agent.stop();
+  });
+
+  it('keeps ordinary model prompts and separate local commands on their own paths', async () => {
+    const delivered = [];
+    const { agent, persistent } = harness({ agentOptions: {
+      onCommandOutput: async (output) => { delivered.push(output); },
+    } });
+    await agent.start();
+    const child = persistent[0];
+    agent.deliver('hello', 7);
+    const normal = parsedWrites(child).at(-1);
+    child.feed({ type: 'response', id: normal.id, command: 'prompt', success: true });
+    child.feed({ type: 'agent_settled' });
+    await agent.whenIdle();
+    assert.deepEqual(delivered, [], 'ordinary model output never becomes a local command reply');
+
+    agent.deliver('/model', 8);
+    const first = parsedWrites(child).at(-1);
+    child.feed({ type: 'command_output', id: first.id, text: 'model one' });
+    child.feed({ type: 'agent_settled' });
+    await agent.whenIdle();
+    agent.deliver('/context', 9);
+    const second = parsedWrites(child).at(-1);
+    child.feed({ type: 'command_output', id: second.id, text: 'context two' });
+    child.feed({ type: 'agent_settled' });
+    await agent.whenIdle();
+    assert.deepEqual(delivered, [
+      { seqs: [8], text: 'model one', runtime: 'pi' },
+      { seqs: [9], text: 'context two', runtime: 'pi' },
+    ]);
+    await agent.stop();
+  });
+
+  it('drops command output that belongs to no active prompt', async () => {
+    const delivered = [];
+    const { agent, persistent } = harness({ agentOptions: {
+      onCommandOutput: async (output) => { delivered.push(output); },
+    } });
+    await agent.start();
+    const child = persistent[0];
+    child.feed({ type: 'command_output', id: 'not-a-prompt', text: 'orphan' });
+    child.feed({ type: 'agent_settled' });
+    await agent.whenIdle();
+    assert.deepEqual(delivered, []);
+    await agent.stop();
+  });
+
   it('changes models between turns and waits for model and effort acknowledgement in the same session', async () => {
     const { agent, persistent, failures } = harness();
     await agent.start();

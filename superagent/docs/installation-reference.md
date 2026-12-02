@@ -42,7 +42,8 @@ Interactive download progress uses a sailing-boat animation, followed by a check
 
 ## Prerequisites
 
-- Install and authenticate Codex, Claude Code, TraeX, or OMP 19.1.1 (`npm install -g @oh-my-pi/pi-coding-agent@19.1.1`), or use bundled Pi / Durable. Both bundled runtimes use `~/.pi/agent`; run `ov-superagent pi`, then `/login`, if needed.
+- Install and authenticate Codex, Claude Code, or TraeX, or use bundled Pi / Durable. Both bundled runtimes use `~/.pi/agent`; run `ov-superagent pi`, then `/login`, if needed.
+- For OMP **19.1.1**, install **Bun** on `PATH` first (`curl -fsSL https://bun.com/install | bash` or `npm install -g bun`), then run `npm install -g @oh-my-pi/pi-coding-agent@19.1.1`. OMP's executable uses `#!/usr/bin/env bun`; without Bun, `omp` fails with `No such file or directory`. The adapter requires POSIX shell and Python 3. See [OMP runtime](omp-runtime.md).
 - OpenCode is also supported: install **1.x, 1.15.7+**, and run `opencode auth login`. OpenViking SuperAgent uses ACP. OpenCode 2.x has an incompatible server contract and is unsupported by this release.
 - Antigravity CLI is also supported: install `agy` and sign in. OpenViking SuperAgent uses ACP and is tested with 1.5.21. Input that arrives mid-turn needs 1.5.20 or later; older versions take it when the turn ends.
 - DeepSeek Harness (DSH) is also supported: install `dsh` **0.2.x**, version **0.2.2-rc.1** or later, on Node **24.9+**. It is not bundled. `dsh` is found on PATH or named by `DSH_BIN`; model routes and credentials live in the instance's own DSH settings document, not in `config.json`, and are managed with `ov-superagent dsh model`. `OV_SUPERAGENT_DSH_EFFORT` sets the effort a new instance starts with and is read from the process environment only. See [DSH runtime](dsh-runtime.md).

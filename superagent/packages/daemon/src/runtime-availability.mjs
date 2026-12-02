@@ -84,7 +84,7 @@ async function defaultOmpProbe(command, env, signal) {
     if (!help.stdout.includes(flag)) return false;
   }
   if (!help.stdout.includes('rpc')) return false;
-  const catalog = await run(['models', '--json']);
+  const catalog = await run(['models', '--json', '--no-extensions']);
   const { models } = JSON.parse(catalog.stdout);
   return Array.isArray(models) && models.some((model) => model?.kind === 'chat');
 }

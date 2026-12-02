@@ -110,6 +110,10 @@ export class PiAgent {
     this._spawn = options.spawn ?? nodeSpawn;
     this._isolationArgs = options.isolationArgs ?? piIsolationArgs;
     this._toolArgs = options.toolArgs ?? piToolArgs;
+    // A local builtin command's text is a reply, not model telemetry. The
+    // composition root supplies the daemon outbox path; without it the frame
+    // is dropped rather than misrecorded as an assistant note.
+    this.onCommandOutput = options.onCommandOutput ?? null;
     this.onTurnFailed = options.onTurnFailed ?? null;
     this.onTurnSucceeded = options.onTurnSucceeded ?? null;
     this.onTurnAbandoned = options.onTurnAbandoned ?? null;
@@ -162,6 +166,9 @@ export class PiAgent {
     this.turnError = null;
     this.activeItems = [];
     this.activeOwner = null;
+    this.turnGeneration = 0;
+    this.activePromptIds = new Map();
+    this.commandOutputs = new Map();
     this.queue = [];
     this.stdoutLines = new BoundedLineReader({
       maxLineBytes: MAX_LINE_BYTES,
@@ -596,15 +603,20 @@ export class PiAgent {
     const command = wasActive
       ? { type: 'steer', message: prepared.body }
       : { type: 'prompt', message: prepared.body };
+    let id;
     try {
-      this._writeCommand(command);
+      id = this._writeCommand(command);
     } catch (error) {
       this._failItems(items, error);
       return;
     }
+    if (command.type === 'prompt') this.activePromptIds.set(id, items);
     this.needsHistoryPrefix = false;
     this.deliveredThroughSeq = Math.max(this.deliveredThroughSeq, prepared.deliveredThroughSeq);
-    if (!wasActive) this.activeOwner = owner;
+    if (!wasActive) {
+      this.activeOwner = owner;
+      this.turnGeneration += 1;
+    }
     this.activeItems.push(...items);
     this.turnActive = true;
     if (!wasActive) this.turnStartedAtMs = Date.now();
@@ -677,6 +689,11 @@ export class PiAgent {
     let message;
     try { message = JSON.parse(line.replace(/\r$/, '')); } catch { return; }
     if (!message || typeof message !== 'object') return;
+
+    if (message.type === 'command_output') {
+      this._deliverCommandOutput(message.id, message.text);
+      return;
+    }
 
     if (message.type === 'extension_ui_request') {
       if (message.method === 'notify') {
@@ -823,10 +840,28 @@ export class PiAgent {
     if (message.type === 'agent_end' && message.willRetry === true) return;
 
     if (message.type === 'agent_settled') {
+      if (!this.turnActive) return;
       const error = this.turnError;
       this.turnError = null;
-      if (this.turnActive) this._completeTurn(error);
+      const generation = this.turnGeneration;
+      if (this.commandOutputs.has(generation)) void this._completeTurnAfterOutput(generation, error);
+      else {
+        this.activePromptIds.clear();
+        this._completeTurn(error);
+      }
+      return;
     }
+  }
+
+  async _completeTurnAfterOutput(generation, error = null) {
+    const outputs = this.commandOutputs.get(generation);
+    if (outputs) await outputs;
+    // Interruption or a process replacement invalidates this completion. A
+    // late send must not settle or poison the replacement turn.
+    if (generation !== this.turnGeneration || !this.turnActive) return;
+    const current = this.turnError ?? error;
+    this.turnError = null;
+    this._completeTurn(current);
   }
 
   _activeSeqs() {
@@ -835,7 +870,30 @@ export class PiAgent {
     )];
   }
 
+  _deliverCommandOutput(promptId, output) {
+    if (typeof output !== 'string') return;
+    const content = output.trim();
+    const items = this.activePromptIds.get(promptId);
+    if (!items?.length || !this.onCommandOutput) return;
+    const seqs = [...new Set(items.map((item) => item.seq).filter((seq) => seq != null))];
+    // Serialize replies through the outbox; terminal handling awaits this
+    // chain before DecisionPolicy can remind the sender about an undecided input.
+    const generation = this.turnGeneration;
+    const completion = (this.commandOutputs.get(generation) ?? Promise.resolve()).then(async () => {
+      try { await this.onCommandOutput({ seqs, text: content, runtime: this.runtime }); } catch (error) {
+        if (generation === this.turnGeneration && this.turnActive) {
+          this.turnError = this.turnError ?? error;
+          this.logger.warn('command_output_failed', { error: safe(error) });
+        }
+      } finally {
+        if (this.commandOutputs.get(generation) === completion) this.commandOutputs.delete(generation);
+      }
+    });
+    this.commandOutputs.set(generation, completion);
+  }
+
   _completeTurn(error = null) {
+    if (!this.turnActive) return;
     const turnStartedAtMs = this.turnStartedAtMs;
     const items = this.activeItems.splice(0);
     const seqs = [...new Set(items.map((item) => item.seq).filter((seq) => seq != null))];
@@ -843,6 +901,7 @@ export class PiAgent {
     const owner = this.activeOwner;
     this._acceptJournal(owner, this.deliveredThroughSeq);
     this.activeOwner = null;
+    this.activePromptIds.clear();
     this.turnActive = false;
     this.turnStartedAtMs = null;
     this.modelWorking = false;
@@ -975,6 +1034,7 @@ export class PiAgent {
     const acceptanceUnknown = wasActive && this.sessionInitialized;
     const items = this.activeItems.splice(0);
     this.activeOwner = null;
+    this.activePromptIds.clear();
     this.turnActive = false;
     this.turnStartedAtMs = null;
     this.modelWorking = false;
@@ -1127,6 +1187,7 @@ export class PiAgent {
     const receipts = receiptIds(this.activeItems);
     this.activeItems.splice(0);
     this.activeOwner = null;
+    this.activePromptIds.clear();
     this.turnActive = false;
     this.turnStartedAtMs = null;
     this.modelWorking = false;
@@ -1292,6 +1353,7 @@ export class PiAgent {
     }
     const items = this.activeItems.splice(0);
     this.activeOwner = null;
+    this.activePromptIds.clear();
     this.turnActive = false;
     if (items.length > 0) this._failItems(items, new Error('pi stopped during an active turn'));
     // Killed mid-turn: acceptance is unknowable, so the next generation must

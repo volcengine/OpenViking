@@ -129,6 +129,24 @@ export class PersonalAgentDaemon {
     }
   }
 
+  // A local builtin answered the inbound itself: send its text on the original
+  // route and settle the input before DecisionPolicy checks the turn's end.
+  async _replyToCommandOutput({ seqs = [], text }) {
+    for (const seq of seqs) {
+      const inbound = this.store.inboundBySeq(seq);
+      if (!inbound) throw new Error(`command reply has no inbound seq ${seq}`);
+      const row = this.store.db.prepare('SELECT * FROM connector_events WHERE seq = ?').get(seq);
+      if (!text.trim()) {
+        this.store.recordDecision({ row, outcome: 'silent' });
+        continue;
+      }
+      if (!inbound.replyRoute) throw new Error(`command reply has no route for inbound seq ${seq}`);
+      const sent = await this.actions.replyToEvent(inbound, text, 'command-output');
+      if (!sent.ok) throw new Error(`command reply failed for inbound seq ${seq}: ${safeChatLookupError(sent.error)}`);
+      this.store.recordDecision({ row, outcome: 'delivered' });
+    }
+  }
+
   // A worker turn's Standing preferences: the owner's, and those of whoever
   // asked for the task's current round, found from the line that asked as
   // the router's recall finds them. Null without OpenViking.
@@ -271,6 +289,9 @@ export class PersonalAgentDaemon {
       });
 
       this.agentRuntime = new AgentRuntime(this.config, this.store, this.logger.child({ component: 'agent-runtime' }), {
+        // A local builtin answered the inbound itself: send its text on the
+        // original route and settle that input before turn-end checks run.
+        onCommandOutput: (output) => this._replyToCommandOutput(output),
         // A turn that ended leaves no OnIt behind, whatever it delivered, and
         // no repeated calls counted toward the loop breaker.
         onTurnFailed: (info) => {

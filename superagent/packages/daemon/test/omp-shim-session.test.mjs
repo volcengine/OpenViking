@@ -100,9 +100,9 @@ function invocations(f) {
   return fs.readFileSync(f.argsLog, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
 }
 
-function runShim(f, args, expectedStatus = 0) {
+function runShim(f, args, expectedStatus = 0, input = null) {
   const result = spawnSync(python, [shim, ...args], {
-    env: f.env, encoding: 'utf8', timeout: 10_000,
+    env: f.env, encoding: 'utf8', timeout: 10_000, input,
   });
   assert.ifError(result.error);
   assert.equal(result.status, expectedStatus, result.stderr);
@@ -133,7 +133,8 @@ function runChunks(f, frames, args = []) {
     delayedOutput: [{ afterMs: 25, line: frames.map((frame) => JSON.stringify(frame) + '\n').join('') }],
     exitAfterMs: 400,
   });
-  const result = runShim(f, ['--mode', 'rpc', ...args]);
+  const result = runShim(f, ['--mode', 'rpc', ...args], 0,
+    '{"type":"prompt","id":"local-failed","message":"/local"}\n');
   return result.stdout.trim().split('\n').filter(Boolean).map(JSON.parse);
 }
 
@@ -318,17 +319,75 @@ describe('OMP shim session eligibility and privacy', posix, () => {
     assert.match(spawnLine, /spawn mode=json session=daemon-private resume=- argc=\d+/);
   });
 
-  it('keeps one-shot model catalogues out of the RPC forwarding path', () => {
+  it('keeps one-shot model catalogues out of the RPC forwarding path and disables ambient extensions', () => {
     const f = fixture();
     plan(f, { output: '{"models":[{"selector":"fixture/model","kind":"chat"}]}\n' });
     const result = runShim(f, ['models', '--json']);
     assert.deepEqual(JSON.parse(result.stdout), { models: [{ selector: 'fixture/model', kind: 'chat' }] });
-    assert.deepEqual(invocations(f), [['models', '--json']]);
+    assert.deepEqual(invocations(f), [['models', '--json', '--no-extensions']]);
 
     plan(f, { output: '{"models":[{"selector":"fixture/model","kind":"chat"}]}\n' });
     const table = runShim(f, ['--list-models']);
     assert.match(table.stdout, /fixture\s+model/);
-    assert.deepEqual(invocations(f)[1], ['models', '--json']);
+    assert.deepEqual(invocations(f)[1], ['models', '--json', '--no-extensions']);
+  });
+
+  it('delivers one complete local command reply before settlement without leaking the response', async () => {
+    const f = fixture();
+    plan(f, {
+      delayedOutput: [
+        { afterMs: 25, line: JSON.stringify({ type: 'ready' }) + '\n' },
+        { afterMs: 100, line: [
+          { type: 'command_output', text: 'Current model: ' },
+          { type: 'command_output', text: 'fixture/model\nAvailable: 2' },
+          { type: 'response', id: 'local-prompt', success: true, data: { agentInvoked: false } },
+        ].map((frame) => JSON.stringify(frame) + '\n').join('') },
+        { afterMs: 300, line: JSON.stringify({ type: 'session_settled' }) + '\n' },
+      ],
+      exitAfterMs: 700,
+    });
+    const result = await new Promise((resolve, reject) => {
+      const child = spawn(python, [shim, '--mode', 'rpc'], { env: f.env });
+      let stdout = '';
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => { stdout += chunk; });
+      child.on('error', reject);
+      child.on('close', (code) => code === 0 ? resolve(stdout) : reject(new Error(`shim exited ${code}`)));
+      child.stdin.write(JSON.stringify({ type: 'prompt', id: 'local-prompt', message: '/model' }) + '\n');
+    });
+    const frames = result.trim().split('\n').filter(Boolean).map(JSON.parse);
+    const output = frames.findIndex(({ type }) => type === 'command_output');
+    assert.deepEqual(frames[output], {
+      type: 'command_output', id: 'local-prompt', text: 'Current model: fixture/model\nAvailable: 2',
+    });
+    assert.equal(frames[output + 1].type, 'agent_settled');
+    assert.equal(frames.filter(({ type }) => type === 'agent_settled').length, 1);
+    assert.equal(frames.some((frame) => frame.type === 'response' && frame.id === 'local-prompt'), false);
+  });
+
+  it('delivers an empty local command result before settlement', async () => {
+    const f = fixture();
+    plan(f, {
+      delayedOutput: [{ afterMs: 25, line: [
+        { type: 'ready' },
+        { type: 'response', id: 'empty-local', command: 'prompt', success: true, data: { agentInvoked: false } },
+      ].map((frame) => JSON.stringify(frame) + '\n').join('') }],
+      exitAfterMs: 400,
+    });
+    const result = await new Promise((resolve, reject) => {
+      const child = spawn(python, [shim, '--mode', 'rpc'], { env: f.env });
+      let stdout = '';
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => { stdout += chunk; });
+      child.on('error', reject);
+      child.on('close', (code) => code === 0 ? resolve(stdout) : reject(new Error(`shim exited ${code}`)));
+      child.stdin.write(JSON.stringify({ type: 'prompt', id: 'empty-local', message: '/clear' }) + '\n');
+    });
+    const frames = result.trim().split('\n').filter(Boolean).map(JSON.parse);
+    assert.deepEqual(frames.slice(-2), [
+      { type: 'command_output', id: 'empty-local', text: '' },
+      { type: 'agent_settled' },
+    ]);
   });
 
   it('settles a yielded RPC prompt only after the session settles', () => {
@@ -458,11 +517,59 @@ describe('OMP shim session eligibility and privacy', posix, () => {
     assert.equal(fs.statSync(path.join(f.registry, 'shared')).mode & 0o777, 0o600);
   });
 
-  it('does not settle a failed local prompt response', () => {
-    const frames = runChunks(fixture(), [
-      { type: 'response', id: 'local-failed', success: false, data: { agentInvoked: false } },
+  it('settles a failed local prompt as a failure without leaking its response', () => {
+    const f = fixture();
+    plan(f, {
+      delayedOutput: [
+        { afterMs: 25, line: JSON.stringify({ type: 'ready' }) + '\n' },
+        { afterMs: 100, line: JSON.stringify({ type: 'response', id: 'local-failed', command: 'prompt',
+          success: false, error: 'fixture failed', data: { agentInvoked: false } }) + '\n' },
+      ],
+      exitAfterMs: 400,
+    });
+    const result = runShim(f, ['--mode', 'rpc'], 0,
+      '{"type":"prompt","id":"local-failed","message":"/local"}\n');
+    const frames = result.stdout.trim().split('\n').filter(Boolean).map(JSON.parse);
+    assert.deepEqual(frames.map(({ type }) => type), ['ready', 'command_output', 'message_update', 'agent_settled']);
+    assert.deepEqual(frames[1], { type: 'command_output', id: 'local-failed', text: '' });
+    assert.equal(frames[2].assistantMessageEvent.type, 'error');
+    assert.match(frames[2].assistantMessageEvent.reason, /fixture failed/);
+  });
+
+  it('keeps separate local commands and their replies correlated in order', async () => {
+    const f = fixture();
+    plan(f, {
+      delayedOutput: [{ afterMs: 25, line: [
+        { type: 'ready' },
+        { type: 'command_output', text: 'model one' },
+        { type: 'response', id: 'local-one', command: 'prompt', success: true, data: { agentInvoked: false } },
+        { type: 'command_output', text: 'context ' },
+        { type: 'command_output', text: 'two' },
+        { type: 'response', id: 'local-two', command: 'prompt', success: true, data: { agentInvoked: false } },
+      ].map((frame) => JSON.stringify(frame) + '\n').join('') }],
+      exitAfterMs: 400,
+    });
+    const result = await new Promise((resolve, reject) => {
+      const child = spawn(python, [shim, '--mode', 'rpc'], { env: f.env });
+      let stdout = '';
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => { stdout += chunk; });
+      child.on('error', reject);
+      child.on('close', (code) => code === 0 ? resolve(stdout) : reject(new Error(`shim exited ${code}`)));
+      child.stdin.write([
+        { type: 'prompt', id: 'local-one', message: '/model' },
+        { type: 'prompt', id: 'local-two', message: '/context' },
+      ].map((frame) => JSON.stringify(frame) + '\n').join(''));
+    });
+    const frames = result.trim().split('\n').filter(Boolean).map(JSON.parse);
+    const replies = frames.filter(({ type }) => type !== 'ready' && type !== 'response');
+    assert.deepEqual(replies, [
+      { type: 'command_output', id: 'local-one', text: 'model one' },
+      { type: 'agent_settled' },
+      { type: 'command_output', id: 'local-two', text: 'context two' },
+      { type: 'agent_settled' },
     ]);
-    assert.deepEqual(frames.map(({ id }) => id), ['local-failed']);
+    assert.equal(frames.some((frame) => frame.type === 'response'), false);
   });
 
   it('exits cleanly when OMP finishes while the daemon keeps stdin open', async () => {
@@ -517,6 +624,7 @@ describe('OMP shim session eligibility and privacy', posix, () => {
         });
       });
       assert.equal(stdout.split('"agent_settled"').length - 1, 1, 'agent prompts wait for prompt_result');
+      assert.equal(stdout.split('"command_output"').length - 1, 1, 'a normal model prompt never becomes an empty command reply');
     } finally {
       child.stdin.end();
       const [code] = await once(child, 'close');

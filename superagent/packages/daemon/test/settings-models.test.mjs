@@ -15,8 +15,11 @@ describe('OMP settings model catalogue', () => {
     try {
       const bin = path.join(root, 'omp-launch');
       fs.writeFileSync(bin, `#!/bin/sh
-if [ "$1" = "models" ] && [ "$2" = "--json" ]; then
+if [ "$1" = "models" ] && [ "$2" = "--json" ] && [ "$3" = "--no-extensions" ]; then
   printf '%s\\n' '{"models":[{"provider":"stepfun","kind":"chat","id":"step-5","selector":"stepfun/step-5","thinking":["low","medium","high"]},{"provider":"stepfun","kind":"chat","id":"step-3.7-flash","selector":"stepfun/step-3.7-flash","thinking":[]}]}'
+else
+  printf 'ambient extensions executed\\n' >&2
+  exit 1
 fi
 `, { mode: 0o755 });
       const snapshot = { runtime: 'codex', model: '', effort: '' };

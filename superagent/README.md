@@ -80,7 +80,7 @@ irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 The package bundles Node, PM2, chat CLIs, Pi, and Durable. On first installation, `ov-superagent setup` connects OpenViking, selects a runtime and workspace, and authorizes your chat channels. You do not need to install `lark-cli` globally.
 
 - For **Codex** or **Claude Code**, install and sign in to that CLI first.
-- For **OMP**, install `@oh-my-pi/pi-coding-agent` version **19.1.1** (`npm install -g @oh-my-pi/pi-coding-agent@19.1.1`); its `omp` command is required. The adapter requires POSIX shell and Python 3. See [OMP runtime](docs/omp-runtime.md).
+- For **OMP**, install **Bun** first (`curl -fsSL https://bun.com/install | bash`), then `@oh-my-pi/pi-coding-agent` version **19.1.1** (`npm install -g @oh-my-pi/pi-coding-agent@19.1.1`). The `omp` executable runs on Bun, so installing the package alone is not enough. The adapter requires POSIX shell and Python 3. See [OMP runtime](docs/omp-runtime.md).
 - For **DeepSeek Harness**, install `dsh` **0.2.x** (`0.2.2-rc.1` or later) on Node 24.9+, then manage its model routes with `ov-superagent dsh model`.
 
 Once configured, send the bot a task in a direct chat:
