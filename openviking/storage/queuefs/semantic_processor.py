@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0
 """SemanticProcessor: Processes messages from SemanticQueue, generates .abstract.md and .overview.md."""
 
+from __future__ import annotations
+
 import asyncio
 import json
 import re
@@ -169,7 +171,7 @@ class SemanticProcessor(DequeueHandlerBase):
         embedding_worker_stopped: Optional[Callable[[], bool]] = None,
         vlm_resolver: Optional["VLMResolver"] = None,
         runtime_config_manager: Any = None,
-        write_embedding: "EmbeddingWriter | None" = None,
+        write_embedding: EmbeddingWriter | None = None,
     ):
         """
         Initialize SemanticProcessor.
