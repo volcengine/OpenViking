@@ -474,6 +474,33 @@ test("capture off, the plugin off and a bypassed session send nothing", async (t
   }
 });
 
+test("numeric budgets do not replay duplicate prompts without replayContext", async (t) => {
+  for (const eventId of [undefined, "turn-1"]) {
+    for (const rendered of ["what OpenViking remembers", ""]) {
+      await t.test(`${eventId ? "event id" : "prompt hash"}, ${rendered ? "content" : "empty"}`, async subtest => {
+        const recall = { rendered, entries: [], stats: {} };
+        const nonReplay = {
+          ...host,
+          read: (event, payload) => ({ ...host.read(event, payload), eventId, note: { prompt: payload.prompt } }),
+        };
+        await withFlow(subtest, { "/search/search": recall, "/search/recall": recall }, async ({ run, calls }) => {
+          const extra = { prompt: "how did we set up the build?", availableTokens: 500 };
+          const first = await run("prompt", extra);
+          if (rendered) assert.match(first.context, /what OpenViking remembers/);
+          else assert.deepEqual(first, {});
+          const count = calls("/search/recall").length + calls("/search/search").length;
+          assert.ok(count > 0);
+          const stateFile = join(process.env.OPENVIKING_HOOK_STATE_DIR, "flowtest", "s1.json");
+          const state = readFileSync(stateFile, "utf8");
+          assert.deepEqual(await run("prompt", { ...extra, availableTokens: 1000 }), {});
+          assert.equal(calls("/search/recall").length + calls("/search/search").length, count);
+          assert.equal(readFileSync(stateFile, "utf8"), state);
+        }, { as: nonReplay });
+      });
+    }
+  }
+});
+
 test("provider retries reuse context and respect changed headroom", async (t) => {
   const recall = { rendered: "what OpenViking remembers", entries: [], stats: {} };
   await withFlow(t, { "/search/search": recall, "/search/recall": recall }, async ({ run, calls }) => {

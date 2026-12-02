@@ -29,7 +29,7 @@ export async function promptSubmit(ctx) {
     const duplicate = read.eventId
       ? state.promptEventId === read.eventId
       : state.promptHash === promptHash && now - Number(state.promptAt || 0) < DUPLICATE_PROMPT_MS;
-    if (duplicate && ctx.availableTokens === undefined && !read.replayContext) return "";
+    if (duplicate && !read.replayContext) return "";
     // Provider retries keep the original blocks, even when a smaller model
     // cannot take all of them. Older state only has the combined string.
     const cached = duplicate && read.replayContext ? state.promptContextParts : undefined;
