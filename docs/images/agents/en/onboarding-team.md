@@ -75,7 +75,7 @@ Take these when you explain the value, and put them in terms of the user's own w
 - **In a new session, the user sends a "continue from 'After the restart'" message**: go to [After the restart](#after-the-restart) and take the results the message states.
 - **The user only says "restarted", but this conversation has no earlier onboarding steps**: also go to [After the restart](#after-the-restart), first ask how far the rule and the import got, and do what is missing.
 - **OpenViking was installed before this conversation started** (you see an `<openviking-context>` block, or you have OpenViking tools such as `health`; an `ov` command alone does not count), and the user gave no install command: check the connection with `ov health` or the `health` tool, tell the user which server and which user they are connected as, and ask whether to keep it or switch.
-  - Keep it: do Steps 2 and 3, then go straight to [After the restart](#after-the-restart). No restart is needed.
+  - Keep it: note the user name it returns, see what the team already has as in item 3 of Step 1, do Steps 2 and 3, then go straight to [After the restart](#after-the-restart). No restart is needed.
   - Switch: ask them to run the install command from the workbench (or the one below) in their own terminal, then send the workbench's one-click prompt to an agent in a new session.
 - **There is no connection yet and the user gave no install command**: ask for the server URL and their own API key (team members get it under "Connect agent" in the OpenViking workbench; admins under User Management → API Key in the OpenViking console), then run the command below with `<value>` from the `--harness` column of [Appendix A](#appendix-a-hosts), and start at Step 1. Keep `cli` in the list.
 
