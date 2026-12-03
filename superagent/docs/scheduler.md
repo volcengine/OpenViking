@@ -280,7 +280,7 @@ pull request, a document), and it takes only what is about that result:
 | `task_create` | A task from the named input lines (`trigger_ids`, the first one is the origin), a title, an optional note, and `follows` when it builds on a task's result as a separate one. |
 | `task_route` | Lines for a task: `owner` (something on the result it works toward or delivered; for an ended task, a new round) or `context` (background for a task at work). Refused for a stopped task, and `context` for an ended one. |
 | `task_stop` | Stops a task and its worker; only when the requester or the owner asks. |
-| `task_list` | The working set (every live task but the dormant ones, named in one line, and the 32 most recently ended), one task in detail, the tasks one person asked for (`for_event`), or a search over titles, dormant tasks included. Each line says how long a task has been working and whether its latest result was sent (how long ago, as which message). |
+| `task_list` | By default, the working set (live tasks and the 32 most recently ended, with dormant tasks named in a separate line). `task_id` shows one task in detail. `for_event` lists up to 10 tasks its sender asked for. `query` searches titles and summaries across the full history in scope, including dormant and ended tasks, and returns up to 10 matches for one requester or 200 for the instance, most relevant first. For global lists with an omitted or empty `query`, `include_ended` lists up to 200 tasks by creation time. Each task line says how long it has been working and whether its latest result was sent (how long ago, as which message). |
 
 Routing an input to a task records it as decided (`decisions`, `silent`), so the
 turn-end check does not ask again; the relayed result records the delivery over
@@ -600,13 +600,17 @@ So a report is neither lost to a failed router turn nor relayed twice after one.
 The settlement records how (`settled_by`: the tool, or `unrelayed`) and, for a
 delivery, its outbox row, which is what `task_list` and `/tasks` show.
 
-**Progress questions.** "Is mine done?" is answered from `task_list` without new
-work: `for_event` with the question's `event=` lists what its sender asked for,
-newest first, ended tasks included. In a group that is only what they asked in
-that chat; in a direct chat, everything they asked for. A result already sent is
-pointed to (when, which message) and its conclusion restated; a draft that was
-never sent is sent then. Being the same person is not a routing signal (see the
-hint above): it only scopes this lookup.
+**Progress questions.** Answer "Is mine done?" from `task_list` without starting
+work. Pass `for_event` with the question's `event=`. If the sender gives a title
+or keywords, also pass `query` to search their full history in scope. Without
+keywords, `for_event` lists their most recently updated tasks, including ended
+ones. In a group the scope is what they asked for there. In a direct chat it is
+everything they asked for. Use `query` with words from someone else's request
+to look up their task, and in a group speak only of tasks asked in that chat.
+When the task ID is known, `task_id` shows its details. For a result already
+sent, give the conclusion and say when and where it was sent. Send a draft
+that has yet to be delivered. The requester scopes the lookup only (see the
+routing hint above).
 Settling on "the router turn succeeded" instead would do both: a turn that
 skipped a report would bury it, and a turn that relayed it and then failed would
 offer it again with nothing to say it was already sent (the outbox key includes

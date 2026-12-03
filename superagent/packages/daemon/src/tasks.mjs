@@ -61,8 +61,9 @@ export const WORKER_SLOTS = 3;
 export const RESERVED_SLOTS = 1;
 // Ended tasks kept in the working set the router is shown; live ones always are.
 export const RECENT_ENDED = 32;
-// Tasks task_list shows for one person (for_event), newest first.
+// Task list limits for one requester and for explicit global history.
 export const ASKER_TASKS = 10;
+const GLOBAL_TASKS = 200;
 // Worker turns in a row that may run to catch up with inputs that arrived
 // during the previous one before its report is relayed anyway (while_working).
 const CATCH_UP_TURNS = 3;
@@ -567,20 +568,26 @@ export class TaskManager {
       const task = this.get(taskId);
       return task ? [this.card(task, { detail: true })] : [];
     }
-    // A search looks past the working set at the dormant tasks too.
-    let rows = requester
-      ? this.askedBy(requester, ASKER_TASKS)
-      : includeEnded ? this.db.prepare('SELECT * FROM tasks ORDER BY created_at_ms DESC LIMIT 200').all()
-        : [...this.workingSet(), ...(query ? this.dormant() : [])];
     if (query) {
       const grams = bigrams(query);
-      rows = rows.map((task) => ({ task, score: similarity(grams, bigrams(`${task.title} ${task.summary}`)) }))
-        .filter((row) => row.score > 0.15).sort((a, b) => b.score - a.score).map((row) => row.task);
+      if (grams.size === 0) return [];
+      const history = requester ? this.askedBy(requester)
+        : this.db.prepare('SELECT * FROM tasks ORDER BY created_at_ms DESC, rowid DESC').all();
+      // The stable score sort keeps the history's recency order for ties.
+      return history.map((task) => ({ task, score: similarity(grams, bigrams(`${task.title} ${task.summary}`)) }))
+        .filter(({ score }) => score > 0.15)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, requester ? ASKER_TASKS : GLOBAL_TASKS)
+        .map(({ task }) => this.card(task));
     }
+    const rows = requester
+      ? this.askedBy(requester, ASKER_TASKS)
+      : includeEnded ? this.db.prepare('SELECT * FROM tasks ORDER BY created_at_ms DESC LIMIT ?').all(GLOBAL_TASKS)
+        : this.workingSet();
     const lines = rows.map((task) => this.card(task));
     // The working set leaves the dormant tasks out: they are named, so a
     // question about them still finds them.
-    const dormant = requester || includeEnded || query ? [] : this.dormant();
+    const dormant = requester || includeEnded ? [] : this.dormant();
     if (dormant.length) {
       lines.push(`Also waiting, with nothing for days: ${dormant.map((task) => `${task.id} (${this.ago(task.updated_at_ms)})`).join(', ')}. task_id= shows one.`);
     }

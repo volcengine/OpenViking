@@ -14,6 +14,7 @@ import { startActionApi, stopActionApi } from '../src/actions/api.mjs';
 import { createMcpHandler } from '../src/actions/mcp.mjs';
 import { resolveCardAction } from '../src/card-messages.mjs';
 import { formatCognitionJournalLine } from '../src/cognition.mjs';
+import { assembleConversationPolicy } from '../src/conversation-policy.mjs';
 import { eventMessage } from '../src/connectors/protocol.mjs';
 import { normalizeEvent } from '../src/event.mjs';
 import { Harness } from '../src/harness.mjs';
@@ -1978,7 +1979,7 @@ describe('inbox scheduler', () => {
 });
 
 describe('workers scheduler', () => {
-  function attachTasks(service, store, workspace, runtime = 'pi') {
+  function attachTasks(service, store, workspace, { runtime = 'pi', now } = {}) {
     const turns = [];
     const executor = {
       start({ task, prompt, authority }) {
@@ -1990,7 +1991,7 @@ describe('workers scheduler', () => {
       },
     };
     const inbox = new MessageInbox({ db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
-    const tasks = new TaskManager({ db: store.db, config: { workspace }, executor, inbox, lineFor: (row) => `line ${row.seq}` });
+    const tasks = new TaskManager({ db: store.db, config: { workspace }, executor, inbox, lineFor: (row) => `line ${row.seq}`, now });
     service.attachTasks(tasks, { runtime: () => runtime, supports: (id) => ['pi', 'codex', 'traex', 'claude'].includes(id) });
     return { tasks, turns };
   }
@@ -2046,6 +2047,113 @@ describe('workers scheduler', () => {
     assert.match((await call('task_list', { task_id: 't1' }, token)).text, /^t1 \[[a-z]+\] "mine"[\s\S]*\ndirectory: /);
     assert.match((await call('task_list', { task_id: 't2' }, token)).text, /^No such task asked for by your requester here\./);
     assert.match((await call('task_list', {})).text, /t2 /, 'the router still sees every task');
+  });
+
+  it('searches the full requester history before ranking and limiting task_list matches', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    let now = 1_000;
+    const { tasks, turns } = attachTasks(service, store, workspace, { now: () => now });
+    const query = 'archive audit';
+    const addTask = (number, title, fields = {}) => {
+      const messageId = `om_scopeTask${number}`;
+      store.ingest(chatEvent({ messageId, chatType: 'group', threadId: 'archive-thread', ...fields }));
+      tasks.create({ rows: store.acceptedEvents(`message:${messageId}`), title, runtime: 'pi' });
+    };
+    addTask(1, query);
+    now += 1;
+    for (let number = 2; number <= 11; number += 1) addTask(number, 'archive export checklist');
+    now += 1;
+    tasks.touch('t2');
+    addTask(12, query, { senderId: 'ou-someone-else' });
+    addTask(13, query, { chatId: 'oc-other-group' });
+    const forEvent = 'message:om_scopeFollowUp';
+    const directEvent = 'message:om_scopeDirectAsk';
+    store.ingest(chatEvent({ eventId: forEvent, messageId: 'om_scopeFollowUp', chatType: 'group', threadId: 'progress-thread' }));
+    store.ingest(chatEvent({ eventId: directEvent, messageId: 'om_scopeDirectAsk', chatId: 'oc-direct' }));
+
+    const ids = (result) => result.text.split('\n').map((line) => line.split(' ')[0]);
+    const listed = await call('task_list', { for_event: forEvent, query });
+    assert.equal(listed.data.count, 10);
+    assert.deepEqual(ids(listed), ['t1', 't2', 't11', 't10', 't9', 't8', 't7', 't6', 't5', 't4']);
+
+    const token = turns[0].authority;
+    assert.deepEqual(await call('task_list', { query }, token), listed);
+    assert.deepEqual(await call('task_list', { query, for_event: directEvent, include_ended: true }, token), listed);
+    assert.deepEqual(ids(await call('task_list', { for_event: directEvent, query })).slice(0, 2), ['t13', 't1']);
+
+    const recent = await call('task_list', { for_event: forEvent });
+    assert.equal(recent.data.count, 10);
+    assert.ok(!ids(recent).includes('t1'));
+    assert.deepEqual(await call('task_list', {}, token), recent);
+    assert.match((await call('task_list', { task_id: 't1', query }, token)).text, /^t1 \[running\] "archive audit"[\s\S]*\ndirectory: /);
+  });
+
+  it('returns no task_list matches for a worker with no requester', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    store.ingest(subjectEvent());
+    tasks.create({ rows: store.acceptedEvents('reminder-1'), title: 'meeting reminder', runtime: 'pi' });
+    const forEvent = 'message:om_requesterElsewhere';
+    store.ingest(chatEvent({ eventId: forEvent }));
+    tasks.create({ rows: store.acceptedEvents(forEvent), title: 'meeting reminder', runtime: 'pi' });
+    const listed = await call('task_list', { query: 'meeting reminder', for_event: forEvent, include_ended: true }, turns[0].authority);
+    assert.equal(listed.data.count, 0);
+    assert.equal(listed.text, 'No such task asked for by your requester here.');
+  });
+
+  it('searches older global tasks before applying the task_list result limit', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    let now = 1_000;
+    const { tasks } = attachTasks(service, store, workspace, { now: () => now });
+    let created = 0;
+    const addTask = (title) => {
+      const messageId = `om_history${++created}`;
+      store.ingest(chatEvent({ messageId }));
+      return tasks.create({ rows: store.acceptedEvents(`message:${messageId}`), title, runtime: 'pi' });
+    };
+
+    const dormant = addTask('paint color choice');
+    tasks.setStatus(dormant.id, 'waiting');
+    now += 10 * 24 * 60 * 60 * 1_000;
+    const oldestEnded = addTask('archive audit');
+    tasks.report(oldestEnded.id, { state: 'done', summary: 'fuzzy kangaroo' });
+    tasks.setStatus(oldestEnded.id, 'done');
+    for (let rank = 2; rank <= 201; rank += 1) {
+      if (rank < 201) now += 1;
+      const task = addTask(rank === 169 ? 'archive lunar phase review' : 'archive export checklist');
+      tasks.setStatus(task.id, 'done');
+    }
+    tasks.touch('t3');
+
+    for (const flags of [{}, { include_ended: true }]) {
+      const lunar = await call('task_list', { ...flags, query: 'lunar phase' });
+      assert.equal(lunar.data.count, 1);
+      assert.match(lunar.text, /^t170 \[done\] "archive lunar phase review"/);
+      const archive = await call('task_list', { ...flags, query: 'archive audit' });
+      assert.equal(archive.data.count, 200);
+      assert.match(archive.text, /^t2 \[done\] "archive audit"[^\n]*\nt202 \[done\][^\n]*\nt201 \[done\]/);
+      assert.doesNotMatch(archive.text, /^t3 \[/m);
+    }
+
+    const summary = await call('task_list', { query: 'fuzzy kangaroo' });
+    assert.equal(summary.data.count, 1);
+    assert.match(summary.text, /^t2 \[done\] "archive audit"/);
+    assert.match((await call('task_list', { query: 'color choice' })).text, /^t1 \[waiting\]/);
+    for (const query of ['wwwwww', ' !? ', '   ']) {
+      const empty = await call('task_list', { query });
+      assert.equal(empty.data.count, 0);
+      assert.equal(empty.text, 'No tasks.');
+    }
+
+    const workingSet = await call('task_list', {});
+    assert.equal(workingSet.data.count, 33);
+    assert.match(workingSet.text, /\nAlso waiting, with nothing for days: t1 /);
+    assert.doesNotMatch(workingSet.text, /^t170 \[/m);
+    assert.deepEqual(await call('task_list', { query: '' }), workingSet);
+    const recent = await call('task_list', { include_ended: true, query: '' });
+    assert.equal(recent.data.count, 200);
+    assert.doesNotMatch(recent.text, /^t2 \[/m);
+    assert.match((await call('task_list', { task_id: 't2', query: 'wwwwww' })).text, /\nsummary: fuzzy kangaroo\n/);
   });
 
   it('task_create hands the named inputs to a worker and counts as the decision on them', async (t) => {
@@ -2122,6 +2230,8 @@ describe('workers scheduler', () => {
   it('answers a progress question from what its sender asked for, and where the result went', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     const { tasks, turns } = attachTasks(service, store, workspace);
+    const policy = assembleConversationPolicy({ scheduler: 'workers', workspace });
+    assert.match(policy, /For the sender's own task, pass `for_event` with the question's `event=` and add `query` if they give a title or keywords\./);
     store.ingest(chatEvent({ messageId: 'om_progOrigin1234', chatType: 'group', chatId: 'oc_group12345678', content: '查一下 X 为什么慢' }));
     await call('task_create', { trigger_ids: ['message:om_progOrigin1234'], title: '查 X' });
     tasks.report('t1', { state: 'done', summary: 'X 慢在索引', draft: 'X 慢是因为缺索引' });
@@ -2143,7 +2253,9 @@ describe('workers scheduler', () => {
       'another group does not hear about it');
     store.ingest(chatEvent({ messageId: 'om_progDirect1234', chatType: 'p2p', chatId: 'oc_aliceDm1234567' }));
     assert.match((await call('task_list', { for_event: 'message:om_progDirect1234' })).text, /^t1 \[done\]/, 'a direct chat sees all of theirs');
-    await assert.rejects(call('task_list', { for_event: 'message:om_neverSeen12345' }), (error) => error.code === 'unknown_decision');
+    await assert.rejects(call('task_list', { for_event: 'message:om_neverSeen12345', query: '查 X' }), (error) => error.code === 'unknown_decision');
+    store.ingest(chatEvent({ messageId: 'om_progAsk123456', chatType: 'group', connectorInstance: 'lark-other' }));
+    await assert.rejects(call('task_list', { for_event: 'message:om_progAsk123456', query: '查 X' }), (error) => error.code === 'decision_ambiguous');
   });
 
   it('settles a report on the delivery that names its task, and refuses one whose worker is working again', async (t) => {
@@ -2213,7 +2325,7 @@ describe('workers scheduler', () => {
 
   it('refuses a task on a runtime workers do not run on', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
-    attachTasks(service, store, workspace, 'durable');
+    attachTasks(service, store, workspace, { runtime: 'durable' });
     store.ingest(chatEvent({ messageId: 'om_durableTask123', chatType: 'group' }));
     await assert.rejects(call('task_create', { trigger_ids: ['message:om_durableTask123'], title: 'x' }),
       (error) => error.code === 'unsupported' && /Workers run on pi, codex, traex, claude or agy; this runtime is durable/.test(error.message));
