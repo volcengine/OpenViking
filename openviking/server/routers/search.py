@@ -22,7 +22,9 @@ from openviking.retrieve.context_assembler import (
     REPORTED_CATEGORY_KEYS,
     AssembleParams,
     DetailRequest,
+    ExtraScope,
     assemble_context,
+    normalize_extra_scopes,
 )
 from openviking.retrieve.context_assembler.recall_preset import (
     DEFAULT_MAX_CHARS,
@@ -269,6 +271,7 @@ class SearchRequest(BaseModel):
     detail: Optional[DetailRequest] = None
     dedup_turns: int = Field(default=0, ge=0, le=100)
     exclude_uris: List[str] = Field(default_factory=list, max_length=MAX_EXCLUDE_URIS)
+    extra_scopes: Optional[List[Dict[str, Any]]] = None
     peer_scope: Literal["actor", "all"] = "all"
     other_peer_penalty: Optional[Union[float, Dict[str, float]]] = None
     rewrite: Union[bool, Literal["auto"]] = False
@@ -485,6 +488,8 @@ async def _search_context(
     actual_limit: int,
 ):
     """Assemble an injection-ready context block for one request."""
+    requested_scopes = normalize_extra_scopes(request.extra_scopes)
+    resolved_scope_uris = _resolve_uri_list([scope.target_uri for scope in requested_scopes], ctx)
     params = AssembleParams(
         query=request.query,
         search_type=request.search_type,
@@ -503,6 +508,10 @@ async def _search_context(
         exclude_uris=_resolve_uri_list(request.exclude_uris, ctx),
         peer_scope=request.peer_scope,
         other_peer_penalty=request.other_peer_penalty,
+        extra_scopes=[
+            ExtraScope(target_uri=target, limit=scope.limit, min_score=scope.min_score)
+            for scope, target in zip(requested_scopes, resolved_scope_uris, strict=True)
+        ],
         rewrite=request.rewrite,
         rewrite_max_bullets=request.rewrite_max_bullets,
     )

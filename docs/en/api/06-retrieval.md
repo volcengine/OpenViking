@@ -726,7 +726,7 @@ Injecting context every turn used to mean searching per type, reading each hit b
 
 **L0 retrieval domain**: `query`, `image_url`, `context_type`, `limit`, `score_threshold`, `filter`, `tags`, `since`/`until`, and the optional `events_time_decay_protection` behave as in list mode. `limit` applies only to quota-free retrieval. Once `purpose` or explicit `quotas` enables bucketed retrieval, the sum of the per-category quotas is the candidate ceiling. `target_uri` is not supported in context mode yet (returns 400); `level` is ignored because `detail` governs tiers.
 
-**Optional rerank**: with `retrieval.apply_rerank_to_context` on and a usable `rerank` config, text queries make one rerank call per request over the merged, deduplicated candidates, scored against the original `query` joined with its expanded queries, so a hit only an expansion recalled is judged on the topic that expansion named. Quota-free retrieval recalls `2 × limit` candidates for it; bucketed retrieval reranks up to `2 × quota` per bucket, giving room a short bucket leaves to the others. A Skill is scored on its package abstract. A reranked candidate's `score` becomes its rerank score, and `other_peer_penalty` still applies on top. `score_threshold` then filters the final scores instead of recall; without it, `rerank.threshold` filters only model scores. Candidates the model did not score (empty text, or a failed rerank call) keep their vector scores. Image queries skip rerank. `stats.rerank` reports `used`, `candidates` (sent to the model) and `capped` (left out by the per-bucket cap)
+**Optional rerank**: with `retrieval.apply_rerank_to_context` on and a usable `rerank` config, text queries make one rerank call per request over the merged, deduplicated candidates, scored against the original `query` joined with its expanded queries, so a hit only an expansion recalled is judged on the topic that expansion named. Quota-free retrieval recalls `2 × limit` candidates for it; bucketed retrieval reranks up to `2 × quota` per bucket, giving room a short bucket leaves to the others. A Skill is scored on its package abstract. A reranked candidate's `score` becomes its rerank score, and `other_peer_penalty` still applies on top. `score_threshold` then filters the final scores instead of recall; without it, `rerank.threshold` filters only model scores. Candidates the model did not score (empty text, or a failed rerank call) keep their vector scores. Image queries skip rerank. `stats.rerank` reports `used`, `candidates` (sent to the model) and `capped` (left out by the per-bucket cap). Each `extra_scopes` scope joins the same single rerank call and is filtered by its own threshold (`min_score`, else the request `score_threshold`)
 
 **L1 query understanding**
 
@@ -746,6 +746,7 @@ Injecting context every turn used to mean searching per type, reading each hit b
 | `detail` | `abstract` \| `overview` \| `full` \| object | None | Requests one starting/maximum tier for every entry. Entries whose requested tier is unavailable or does not fit step down instead of being truncated. Omitted, each category takes its default tier (below). Also accepts a per-category object such as `{"events":"overview","preferences":"abstract"}`; categories left out keep their default. `"auto"` is a deprecated spelling and behaves as if omitted |
 | `dedup_turns` | int | 0 | Cooldown window in turns; needs `session_id`. Ledger lives at `{session_uri}/.recall_log.json` |
 | `exclude_uris` | string[] | [] | Stateless dedup fallback, up to 200 entries, unioned with `dedup_turns`. A directory URI excludes its whole subtree, so echo a served directory as its `.abstract.md` and `.overview.md` URIs to exclude just that node; `dedup_turns` cools served URIs exactly |
+| `extra_scopes` | object[] | [] | Up to 5 auxiliary scopes, each `{"target_uri", "limit", "min_score"}`; see the extra-scope rule below |
 | `peer_scope` | `actor` \| `all` | `all` | `actor` excludes other peers while keeping global, self-owned and current-actor content |
 | `other_peer_penalty` | number \| object | per-category defaults | Score penalty applied to other-peer hits |
 
@@ -770,6 +771,7 @@ Injecting context every turn used to mean searching per type, reading each hit b
   | Directory hits | overview | overview | Directory entries use the `.overview.md` sidecar and do not expand the entire subtree. Skill package hits are the exception: they normalize onto `<package root>/SKILL.md` and follow the file rules above |
 
 - **Skill packages**: a package stores one vector per file and per directory level, and they all collapse into a single entry before the quotas apply — one entry per package, one quota slot, whichever file inside it matched. That entry's `uri` is `<package root>/SKILL.md`, the same path `/skills/find` reports as `skill_md_uri`, and its text is the package's own abstract; a package whose abstract has not been generated yet degrades to a bare `uri` rather than borrowing the summary of the file that matched. `dedup_turns` therefore cools a whole package: once one is served at `abstract` or deeper, a hit on any file inside it is skipped for the rest of the window
+- **Extra scopes (`extra_scopes`)**: each scope is searched on its own `target_uri` — one search per planned query, honoring the request `filter` and the dedup rules above — with its own `limit` (1–10), so scope entries never consume the category quotas and category entries never consume a scope's slots. `min_score` (0–1) thresholds that scope alone; without it the request `score_threshold` applies to the scope, and with a reranker both filter the reranked scores, the scope's picks joining the same single rerank call. A URI the category or flat result already serves is not served again — that entry wins, and the same rule keeps two scopes from serving one URI. `dedup_turns`, `exclude_uris` and the preset-directory rules apply to scope entries too. `stats.extra_scopes` reports `target_uri`, `limit`, `min_score`, `searched` (hits found) and `selected` (picks kept) per scope, and only appears when the request carries scopes; a failing scope is reported in `stats.retrieval_errors` without failing the request
 - **Floor**: every result carries at least its `uri`. When a memory abstract is unavailable or busts the per-entry cap, the entry falls back to overview: the memory writer stores the whole body in that scalar, so for memory categories overview sits *below* abstract on the content ladder and the substitute discloses less. A `resources` or `skills` abstract is the short generated summary instead, so the same substitution would read a body the caller never asked for — those two degrade to a bare `uri` rather than deepen
 - **Explicit `detail`**: sets that tier as both the requested start and ceiling; entries that do not fit still step down a tier rather than being truncated. The memory overview substitute above is the one case where the served `detail` can outrank the pin, and only because it carries less content than the pinned tier would
 - **Overview by source type**: memory files use the leading `# Summary` section, code files use class and function signatures (reusing `code_outline`), long documents use the heading tree plus first paragraph
@@ -822,7 +824,8 @@ curl -X POST http://localhost:1933/api/v1/search/search \
         "score": 0.45,
         "detail": "full",
         "text": "# Summary\nTiers now take a per-category default\n...",
-        "origin": "self"
+        "origin": "self",
+        "tags": []
       },
       {
         "uri": "viking://user/default/memories/entities/software/openviking_fs.md",
@@ -830,7 +833,8 @@ curl -X POST http://localhost:1933/api/v1/search/search \
         "score": 0.43,
         "detail": "abstract",
         "text": "OpenViking FS storage layer...",
-        "origin": "self"
+        "origin": "self",
+        "tags": []
       }
     ],
     "rendered": "<memory uri=\"viking://user/default/memories/events/2026/07/14/tier_design.md\" type=\"events\" score=\"0.45\" detail=\"full\">\n# Summary\n...\n</memory>",
@@ -862,6 +866,7 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 | `entries[].category` | string | `events`/`entities`/`preferences`/`experiences`/`resources`/`skills`, or `memories` for a built-in memory type outside those four |
 | `entries[].detail` | string | Tier actually served: `full`, `overview`, `abstract` or `uri` |
 | `entries[].text` | string | Body for that tier; empty at the `uri` tier |
+| `entries[].tags` | string[] | Strict lowercase `k=v` search tags carried by the hit; `[]` when the hit has none |
 | `rendered` | string | Flat XML context block, ready to inject; empty when rewrite reports `no_relevant` |
 | `digest` | string | Digest when the rewrite succeeded, empty string on failure or when the compressor reports no relevant memory |
 | `stats` | object | Budget usage, tier distribution, expansion and rewrite status (`off`, `ok`, `no_relevant`, `failed` or `timeout`), dedup ledger state; carries `retrieval_errors` when a retrieval scope failed, so a broken index is distinguishable from having no relevant memories, and `rerank` when context rerank applied to the request |
@@ -877,6 +882,7 @@ ledger and remain available to the later turn they are relevant to.
 - Any context-only parameter sent explicitly under `mode="list"` → 400
 - `target_uri` under `mode="context"` → 400
 - Unknown `quotas` key → 400
+- An `extra_scopes` item outside the bounds (more than 5 scopes, `limit` outside 1–10, `min_score` outside 0–1, unknown keys, blank `target_uri`) → 400
 - Fields ignored in context mode (`level`, and `limit` when `purpose` or explicit quotas are active) are reported in `stats.ignored`
 
 ---

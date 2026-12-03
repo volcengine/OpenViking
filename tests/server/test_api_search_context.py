@@ -483,3 +483,113 @@ async def test_context_mode_without_dedup_does_not_materialize_a_missing_session
         f"viking://user/default/sessions/{session_id}",
         ctx=ctx,
     )
+
+
+async def test_context_mode_extra_scope_searches_its_own_target(
+    client: httpx.AsyncClient,
+    service,
+    monkeypatch,
+):
+    scope_target = "viking://resources/team-notes"
+    finds = []
+
+    async def fake_find(**kwargs):
+        finds.append(kwargs)
+        if kwargs["target_uri"] == scope_target:
+            return _FakeFindResult(
+                memories=[
+                    MatchedContext(
+                        uri=f"{scope_target}/decision.md",
+                        context_type=ContextType.RESOURCE,
+                        score=0.8,
+                        abstract="decision note",
+                        search_tags=["team=platform"],
+                    )
+                ]
+            )
+        return _FakeFindResult(memories=[_memory("viking://user/default/memories/events/plan.md")])
+
+    monkeypatch.setattr(service.search, "find", fake_find)
+    response = await client.post(
+        "/api/v1/search/search",
+        json={
+            "query": "decision",
+            "mode": "context",
+            "peer_scope": "actor",
+            "extra_scopes": [{"target_uri": scope_target, "limit": 5}],
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    scope_calls = [call for call in finds if call["target_uri"] == scope_target]
+    assert len(scope_calls) == 1
+    assert scope_calls[0]["limit"] == 5
+    by_uri = {entry["uri"]: entry for entry in result["entries"]}
+    assert by_uri[f"{scope_target}/decision.md"]["tags"] == ["team=platform"]
+    assert by_uri["viking://user/default/memories/events/plan.md"]["tags"] == []
+    assert result["stats"]["extra_scopes"] == [
+        {
+            "target_uri": scope_target,
+            "limit": 5,
+            "min_score": None,
+            "searched": 1,
+            "selected": 1,
+        }
+    ]
+
+
+async def test_context_mode_without_extra_scopes_has_no_scope_stats(
+    client: httpx.AsyncClient,
+    service,
+    monkeypatch,
+):
+    async def fake_find(**kwargs):
+        del kwargs
+        return _FakeFindResult()
+
+    monkeypatch.setattr(service.search, "find", fake_find)
+    response = await client.post(
+        "/api/v1/search/search",
+        json={"query": "plain request", "mode": "context", "peer_scope": "actor"},
+    )
+
+    assert response.status_code == 200
+    assert "extra_scopes" not in response.json()["result"]["stats"]
+
+
+async def test_list_mode_rejects_extra_scopes(client: httpx.AsyncClient):
+    response = await client.post(
+        "/api/v1/search/search",
+        json={
+            "query": "hello",
+            "extra_scopes": [{"target_uri": "viking://resources/team-notes", "limit": 5}],
+        },
+    )
+
+    assert response.status_code == 400
+    assert "mode='context'" in response.text
+
+
+@pytest.mark.parametrize(
+    "scopes",
+    [
+        [{"target_uri": "viking://resources/team-notes", "limit": 0}],
+        [{"target_uri": "viking://resources/team-notes", "limit": 11}],
+        [{"target_uri": "viking://resources/team-notes", "limit": 5, "source": "ops"}],
+        [{"target_uri": "   ", "limit": 5}],
+        [{"target_uri": "viking://resources/team-notes", "limit": 5, "min_score": 1.5}],
+        [{"target_uri": "viking://resources/team-notes", "limit": 5}] * 6,
+    ],
+)
+async def test_context_mode_rejects_malformed_extra_scopes(
+    client: httpx.AsyncClient,
+    scopes,
+):
+    response = await client.post(
+        "/api/v1/search/search",
+        json={"query": "hello", "mode": "context", "extra_scopes": scopes},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_ARGUMENT"
