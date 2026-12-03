@@ -1230,101 +1230,6 @@ Account 已配置时，远端认证失败不会回退到 Cluster Key。普通 ad
 }
 ```
 
-**Jev (TypeSafe System One) 提供方:**
-
-```json
-{
-  "rerank": {
-    "provider": "jev",
-    "api_key": "your-typesafe-api-key",
-    "model": "jev-latest",
-    "mode": "noul",
-    "candidates_visible": false,
-    "timeout": 120,
-    "log_payloads": false,
-    "threshold": 0.1
-  }
-}
-```
-
-通过 Vercel AI Gateway 使用 Jev 时，把 `api_base` 指向 Vercel 的
-[TypeSafe 兼容端点](https://vercel.com/docs/ai-gateway/sdks-and-apis/typesafe)，
-`model` 使用 Vercel 模型 ID。请求和响应格式与 TypeSafe 直连完全相同，适配器
-不做任何区分：
-
-```json
-{
-  "rerank": {
-    "provider": "jev",
-    "api_key": "your-vercel-ai-gateway-api-key",
-    "api_base": "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
-    "model": "typesafe-ai/jev",
-    "threshold": 0.1
-  }
-}
-```
-
-走 Vercel 时注意：
-
-- `api_key` 用 `vercel ai-gateway api-keys create` 生成的长期 AI Gateway API
-  key，不要用 `vercel env pull` 拉取的 OIDC token，后者 12 小时过期。
-- Vercel 团队须先在 AI Gateway 页面绑定信用卡，否则请求返回 403
-  `customer_verification_required`。
-- `api_base` 必须带 `/typesafe` 后缀；`https://ai-gateway.vercel.sh/v1` 是
-  Vercel 自有的 evaluate 协议，适配器不支持。
-
-对于路径不同的 System One 兼容服务，用 `api_url` 配置完整请求地址。
-它优先于 `api_base`，并原样保留尾斜杠和查询参数。未配置或设为 `null` 时，
-保留现有 `api_base` 行为：缺少 `/v1/systemone` 时自动追加。
-`api_url` 必须是包含主机名、不含空白字符的 HTTP 或 HTTPS 完整地址。
-仅当实际 provider 为 `jev` 时支持该字段；其他 provider 会在配置加载阶段报错。
-使用该字段时，请显式设置 `"provider": "jev"`。
-未指定 `model` 时，默认模型按实际请求地址推断：主机名为
-`ai-gateway.vercel.sh` 时使用 `typesafe-ai/jev`，其他地址使用
-`jev-latest`；显式指定的 `model` 始终优先。
-接入 OpenRouter Decisions 时，显式设置 `"provider": "jev"` 并指定模型：
-
-```json
-{
-  "rerank": {
-    "provider": "jev",
-    "api_key": "your-openrouter-api-key",
-    "api_url": "https://openrouter.ai/api/alpha/decisions",
-    "model": "perplexity/pplx-decider-v1.3:free",
-    "mode": "choice",
-    "threshold": 0
-  }
-}
-```
-
-Jev 适配器支持两种评分模式：
-
-- `noul`（默认）：为每篇文档提出独立的相关性问题，返回的 yes 概率作为分数。
-  所有问题放在一次 HTTP 请求中，各文档分数不要求总和为 1。
-- `choice`：用一个问题横向比较所有候选文档，以 `candidate_{index}` 对应输入
-  下标，并按原文档顺序读取 `probabilities` 作为分数。
-
-Noul 的候选可见性由 `rerank.candidates_visible` 控制：
-
-- `false`（默认，仅限 Noul）：共享 `state` 只保留 query，每个问题通过
-  `instructions.candidate_document` 携带自己的文档；该问题及共享 state
-  不包含其他候选。所有问题仍在一次 HTTP 请求中发送，分数保持原文档顺序。
-- `true`：query 和所有候选文档都放在共享 `state` 中。
-  Noul 独立评分不代表候选互相不可见。
-
-Noul 现在省略 `candidates_visible` 即默认隔离。要保留共享候选上下文，需显式
-设置 `"candidates_visible": true`。
-
-Choice 不受这个 Noul 专用开关影响，始终将全部候选放入共享 `state` 进行比较。
-配置 `"mode": "choice"` 时，省略 `candidates_visible`、设置为 `false` 或 `true`，
-请求结构和评分行为均相同。
-
-通过 `rerank.mode` 选择模式；未配置或配置为 `null` 时默认使用 `noul`。Choice
-返回候选池内总和为 1 的相对概率，不是绝对相关概率，不适合使用绝对分数阈值。
-启用 Choice 时建议同时设置 `"threshold": 0`。MCP `find` 和 `search` 的
-`min_score` 会覆盖该配置，因此通过 MCP 使用 Choice 时还需要显式传入
-`min_score=0`。
-
 **参数**
 
 | 参数 | 类型 | 说明 |
@@ -1350,7 +1255,7 @@ Choice 不受这个 Noul 专用开关影响，始终将全部候选放入共享 
 - `cohere`: Cohere Rerank API
 - `openai`: OpenAI 兼容的 Rerank 接口
 - `litellm`: LiteLLM Rerank 接口
-- `jev`: Jev (TypeSafe System One) 结构化判定接口，支持 Choice 横向比较和 Noul 独立评分
+- `jev`: Jev (TypeSafe System One) 结构化判定接口（端点与模式说明见[服务端配置](../configuration/01-server.md#rerank)）
 
 如果未配置 Rerank，搜索仅使用向量相似度。
 

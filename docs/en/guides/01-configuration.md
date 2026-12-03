@@ -1221,106 +1221,6 @@ OpenAI-compatible APIs, LiteLLM, and Jev.
 }
 ```
 
-**Jev (TypeSafe System One) provider:**
-
-```json
-{
-  "rerank": {
-    "provider": "jev",
-    "api_key": "your-typesafe-api-key",
-    "model": "jev-latest",
-    "mode": "noul",
-    "candidates_visible": false,
-    "timeout": 120,
-    "log_payloads": false,
-    "threshold": 0.1
-  }
-}
-```
-
-To use Jev through Vercel AI Gateway, point `api_base` at Vercel's
-[TypeSafe-compatible endpoint](https://vercel.com/docs/ai-gateway/sdks-and-apis/typesafe)
-and use Vercel's model ID. The request and response formats are identical to
-TypeSafe direct access; the adapter does not special-case Vercel:
-
-```json
-{
-  "rerank": {
-    "provider": "jev",
-    "api_key": "your-vercel-ai-gateway-api-key",
-    "api_base": "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
-    "model": "typesafe-ai/jev",
-    "threshold": 0.1
-  }
-}
-```
-
-Notes for Vercel:
-
-- Use a long-lived AI Gateway API key created with
-  `vercel ai-gateway api-keys create`, not the OIDC token from `vercel env pull`,
-  which expires after 12 hours.
-- The Vercel team must have a credit card on file for AI Gateway; otherwise
-  requests fail with 403 `customer_verification_required`.
-- `api_base` must include the `/typesafe` suffix. `https://ai-gateway.vercel.sh/v1`
-  is Vercel's own evaluate protocol and is not supported by the adapter.
-
-For a System One-compatible service with a different path, set `api_url` to the
-complete request URL. It takes precedence over `api_base` and is used unchanged,
-including trailing slashes and query parameters. Without `api_url` (or with `null`),
-the existing `api_base` behavior is retained: `/v1/systemone` is appended when absent.
-`api_url` must be an absolute HTTP or HTTPS URL with a host and no whitespace.
-It is supported only when the effective provider is `jev`; other providers are
-rejected during configuration loading. Set `"provider": "jev"` explicitly when using it.
-When `model` is omitted, its default follows the effective request address:
-`typesafe-ai/jev` for the host `ai-gateway.vercel.sh`, otherwise `jev-latest`.
-An explicit `model` always takes precedence.
-For OpenRouter Decisions, explicitly set `"provider": "jev"` and specify the model:
-
-```json
-{
-  "rerank": {
-    "provider": "jev",
-    "api_key": "your-openrouter-api-key",
-    "api_url": "https://openrouter.ai/api/alpha/decisions",
-    "model": "perplexity/pplx-decider-v1.3:free",
-    "mode": "choice",
-    "threshold": 0
-  }
-}
-```
-
-The Jev adapter supports two scoring modes:
-
-- `noul` (default): one independent relevance question per document, using its returned yes
-  probability as the score. All questions are sent in one HTTP request, and document
-  scores do not have to sum to 1.
-- `choice`: one question compares all candidate documents, with `candidate_{index}`
-  mapped to input indices. Scores come from `probabilities` in document order.
-
-For Noul, candidate visibility is controlled by `rerank.candidates_visible`:
-
-- `false` (default, Noul only): shared `state` contains only the query; each question
-  carries its own document in `instructions.candidate_document`. Other candidates are
-  not included in that question or in shared state. All questions still use one HTTP
-  request, and scores retain the original document order.
-- `true`: the query and all candidate documents are in shared `state`.
-  Independent Noul answers do not mean the candidates are hidden from each other.
-
-For Noul, omitting `candidates_visible` now enables isolation. To retain shared
-candidate context, set `"candidates_visible": true` explicitly.
-
-Choice ignores this Noul-only option and always compares the full candidate set in
-shared `state`. With `"mode": "choice"`, omitting `candidates_visible` or setting it
-to either `false` or `true` produces the same request and scoring behavior.
-
-Select the mode with `rerank.mode`; omitting it or setting it to `null` keeps the
-default `noul` behavior. Choice scores are relative probabilities summing to 1 within
-the candidate pool, not absolute relevance probabilities, so they are unsuitable for
-absolute score filtering. When enabling Choice, set `"threshold": 0`. The MCP `find`
-and `search` `min_score` argument overrides that setting, so pass `min_score=0` when
-using Choice through MCP.
-
 **Parameters**
 
 | Parameter | Type | Description |
@@ -1346,7 +1246,7 @@ using Choice through MCP.
 - `cohere`: Cohere Rerank API
 - `openai`: OpenAI-compatible Rerank API
 - `litellm`: LiteLLM Rerank API
-- `jev`: Jev (TypeSafe System One) structured-decision API with Choice comparison and independent Noul scoring
+- `jev`: Jev (TypeSafe System One) structured-decision API (see [Server Configuration](../configuration/01-server.md#rerank) for endpoint and mode details)
 
 If rerank is not configured, search uses vector similarity only.
 
