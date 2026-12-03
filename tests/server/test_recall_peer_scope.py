@@ -4,6 +4,7 @@
 import httpx
 
 from openviking.server.identity import RequestContext, Role
+from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.retrieve import ContextType, MatchedContext
 
 
@@ -23,10 +24,6 @@ def _memory(uri: str, score: float = 0.9, abstract: str = ""):
     )
 
 
-def _self_memory_target(target_uri: str) -> bool:
-    return target_uri.endswith("/memories/events") and "/peers/" not in target_uri
-
-
 async def test_default_scope_searches_other_peers_with_an_open_context(
     client: httpx.AsyncClient,
     service,
@@ -35,27 +32,43 @@ async def test_default_scope_searches_other_peers_with_an_open_context(
     calls = []
     read_calls = []
     root = "viking://user/default"
+    own_target = f"{root}/memories/events"
+    actor_target = f"{root}/peers/current/memories/events"
+    other_target = f"{root}/peers/other/memories/events"
     content = {
-        f"{root}/memories/events/global.md": "Owner-wide release details.",
-        f"{root}/peers/current/memories/events/current.md": "Current peer release details.",
-        f"{root}/peers/other/memories/events/other.md": "Other peer release details.",
+        f"{own_target}/global.md": "Owner-wide release details.",
+        f"{actor_target}/current.md": "Current peer release details.",
+        f"{other_target}/other.md": "Other peer release details.",
     }
     seed_ctx = RequestContext(user=service.user, role=Role.ROOT)
     for uri, text in content.items():
         await service.viking_fs.write_file(uri, text, ctx=seed_ctx)
+    other_uri = f"{other_target}/other.md"
+    await service.vikingdb_manager.upsert_many(
+        [
+            {
+                "id": vector_record_id(seed_ctx.account_id, other_uri),
+                "account_id": seed_ctx.account_id,
+                "uri": other_uri,
+                "context_type": "memory",
+                "level": 2,
+                "abstract": "other",
+                "vector": [0.1] * service.viking_fs.query_embedder.get_dimension(),
+            }
+        ],
+        ctx=seed_ctx,
+    )
     read = service.fs.read
 
     async def fake_find(**kwargs):
         calls.append(kwargs)
         target_uri = kwargs["target_uri"]
-        if _self_memory_target(target_uri):
+        if target_uri == own_target:
             return _FakeFindResult([_memory(f"{target_uri}/global.md", 0.8, "global")])
-        if target_uri.endswith("/peers/current/memories/events"):
+        if target_uri == actor_target:
             return _FakeFindResult([_memory(f"{target_uri}/current.md", 0.91, "current")])
-        if target_uri.endswith("/peers"):
-            return _FakeFindResult(
-                [_memory(f"{target_uri}/other/memories/events/other.md", 0.89, "other")]
-            )
+        if target_uri == [other_target]:
+            return _FakeFindResult([_memory(f"{other_target}/other.md", 0.89, "other")])
         return _FakeFindResult([])
 
     async def observe_read(uri, **kwargs):
@@ -79,7 +92,9 @@ async def test_default_scope_searches_other_peers_with_an_open_context(
         "self",
         "other_peer",
     ]
-    peer_call = next(call for call in calls if call["target_uri"].endswith("/peers"))
+    targets = [call["target_uri"] for call in calls]
+    assert len(targets) == 3 and own_target in targets and actor_target in targets
+    peer_call = next(call for call in calls if call["target_uri"] == [other_target])
     assert peer_call["ctx"].actor_peer_id is None
     other_read_ctx = next(ctx for uri, ctx in read_calls if uri.endswith("/other.md"))
     assert other_read_ctx.actor_peer_id is None
@@ -94,5 +109,6 @@ async def test_default_scope_searches_other_peers_with_an_open_context(
     assert restricted.status_code == 200, restricted.text
     entries = restricted.json()["result"]["entries"]
     assert [entry["origin"] for entry in entries] == ["actor_peer", "self"]
-    assert all(not call["target_uri"].endswith("/peers") for call in calls)
+    targets = [call["target_uri"] for call in calls]
+    assert len(targets) == 2 and own_target in targets and actor_target in targets
     assert all(not uri.endswith("/other.md") for uri, _ in read_calls)

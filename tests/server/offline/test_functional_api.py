@@ -8,6 +8,7 @@ import pytest
 from openviking.core.mcp_converter import mcp_to_skill
 from openviking.models.rerank import RerankClient
 from openviking.server.identity import RequestContext, Role
+from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config import RerankConfig
 from tests.server.test_api_resources import _wait_task_terminal
@@ -161,6 +162,170 @@ async def assert_indexed(client, uri, context_type="resources"):
         )
     )
     assert any(hit["uri"] == uri for hit in found[context_type]), found
+
+
+async def _seed_memories(service, user, directory, names, *, exact_match=True):
+    ctx = RequestContext(user=user, role=Role.ROOT)
+    fs = service.viking_fs
+    await fs.mkdir(directory, exist_ok=True, ctx=ctx)
+    dimension = fs.query_embedder.get_dimension()
+    # The offline query embedder returns 0.1 in every dimension.
+    vector = [0.1] * dimension if exact_match else [0.1, 0.0] * (dimension // 2)
+    records = []
+    for name in names:
+        uri = f"{directory}/{name}.md"
+        await fs.write_file(uri, f"Release notes for {name}.", ctx=ctx)
+        records.append(
+            {
+                "id": vector_record_id(user.account_id, uri),
+                "account_id": user.account_id,
+                "uri": uri,
+                "context_type": "memory",
+                "level": 2,
+                "abstract": f"Release notes for {name}.",
+                "vector": vector,
+            }
+        )
+    assert len(await fs.vector_store.upsert_many(records, ctx=ctx)) == len(records)
+
+
+async def _search_context(client, **options):
+    return result(
+        await client.post(
+            "/api/v1/search/search",
+            headers={"X-OpenViking-Actor-Peer": "current"},
+            json={"query": "release", "mode": "context", **options},
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "options", [{"quotas": {"events": 1}}, {"purpose": "coding"}], ids=["events", "coding"]
+)
+@pytest.mark.parametrize("peer_id", ["other", "p" * 256], ids=["short-peer", "long-peer"])
+async def test_cross_peer_context_recalls_events_amid_higher_scoring_entities(
+    client, service, options, peer_id
+):
+    user = UserIdentifier.the_default_user()
+    memories = f"viking://user/default/peers/{peer_id}/memories"
+    await _seed_memories(service, user, f"{memories}/events", ["release"], exact_match=False)
+    found = await _search_context(client, **options)
+    assert [entry["uri"] for entry in found["entries"]] == [f"{memories}/events/release.md"], found
+
+    await _seed_memories(service, user, f"{memories}/entities", [f"entity-{i}" for i in range(100)])
+
+    found = await _search_context(client, **options)
+    events = [
+        (entry["uri"], entry["origin"])
+        for entry in found["entries"]
+        if entry["category"] == "events"
+    ]
+    assert events == [(f"{memories}/events/release.md", "other_peer")], found
+
+
+@pytest.mark.parametrize("actor_hits", [3, 4])
+@pytest.mark.parametrize("peer_id", ["other", "p" * 256], ids=["short-peer", "long-peer"])
+async def test_cross_peer_context_keeps_other_peer_candidates_amid_actor_hits(
+    client, service, actor_hits, peer_id
+):
+    user = UserIdentifier.the_default_user()
+    peers = "viking://user/default/peers"
+    await _seed_memories(
+        service, user, f"{peers}/{peer_id}/memories/events", ["release"], exact_match=False
+    )
+    await _seed_memories(
+        service, user, f"{peers}/current/memories/events", [f"actor-{i}" for i in range(actor_hits)]
+    )
+
+    found = await _search_context(client, quotas={"events": 1})
+    assert found["stats"]["searched"]["events"] == 2, found
+    assert [entry["origin"] for entry in found["entries"]] == ["actor_peer"], found
+
+
+async def test_cross_peer_context_finds_stable_peer_after_unrelated_delete(
+    client, service, monkeypatch
+):
+    user = UserIdentifier.the_default_user()
+    ctx = RequestContext(user=user, role=Role.ROOT)
+    peers = "viking://user/default/peers"
+    noise = f"{peers}/noise/memories/entities"
+    events = f"{peers}/{'p' * 256}/memories/events"
+    await _seed_memories(service, user, events, ["release"])
+    dimension = service.viking_fs.query_embedder.get_dimension()
+    records = []
+    for i in range(100):
+        uri = f"{noise}/entity-{i}"
+        records.append(
+            {
+                "id": vector_record_id(user.account_id, uri, level=0),
+                "account_id": user.account_id,
+                "uri": uri,
+                "context_type": "memory",
+                "level": 0,
+                "vector": [0.1] * dimension,
+            }
+        )
+    store = service.vikingdb_manager
+    assert len(await store.upsert_many(records, ctx=ctx)) == len(records)
+    lookup = store.filter_in_tenant
+    batch_sizes = []
+
+    async def delete_after_first_lookup(**kwargs):
+        rows = await lookup(**kwargs)
+        if not batch_sizes:
+            assert rows and all(row["uri"].startswith(f"{noise}/") for row in rows)
+            assert await store.delete([rows[0]["id"]], ctx=ctx) == 1
+        batch_sizes.append(len(rows))
+        return rows
+
+    monkeypatch.setattr(store, "filter_in_tenant", delete_after_first_lookup)
+    found = await _search_context(client, quotas={"events": 1})
+    assert [entry["uri"] for entry in found["entries"]] == [f"{events}/release.md"], found
+    assert 0 < batch_sizes[0] < len(records)
+    assert batch_sizes[1:] == [1, 0]
+
+
+async def test_cross_peer_context_respects_filters_threshold_and_scope(client, service):
+    # Share a prefix with the actor while still being a different peer.
+    peer_id = "current-" + "p" * 248
+    directory = f"viking://user/default/peers/{peer_id}/memories/events"
+    target = f"{directory}/release.md"
+    await _seed_memories(
+        service, UserIdentifier.the_default_user(), directory, ["release"], exact_match=False
+    )
+    await _seed_memories(
+        service, UserIdentifier("another-account", "default"), directory, ["foreign"]
+    )
+    await _seed_memories(
+        service,
+        UserIdentifier.the_default_user("another-user"),
+        "viking://user/another-user/peers/other/memories/events",
+        ["foreign"],
+    )
+
+    # Leave room for any out-of-scope records to appear in both stats and entries.
+    options = {"quotas": {"events": 3}}
+    found = await _search_context(client, **options)
+    assert found["stats"]["searched"]["events"] == 1, found
+    assert [entry["uri"] for entry in found["entries"]] == [target], found
+    flat = await _search_context(client)
+    assert flat["stats"]["quotas"] is None, flat
+    assert [entry["uri"] for entry in flat["entries"] if entry["origin"] == "other_peer"] == [
+        target
+    ], flat
+
+    matching_filter = {"op": "must", "field": "uri", "conds": [target]}
+    matched = await _search_context(client, **options, filter=matching_filter, score_threshold=0.5)
+    assert [entry["uri"] for entry in matched["entries"]] == [target], matched
+
+    excluding_filter = {"op": "must_not", "field": "uri", "conds": [target]}
+    for restriction in (
+        {"filter": excluding_filter},
+        {"score_threshold": 0.99},
+        {"peer_scope": "actor"},
+    ):
+        excluded = await _search_context(client, **options, **restriction)
+        assert excluded["entries"] == [], excluded
 
 
 @pytest.mark.parametrize("mcp_format", [False, True], ids=["dict", "mcp"])

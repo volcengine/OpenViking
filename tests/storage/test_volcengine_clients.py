@@ -4,6 +4,9 @@ import pytest
 import requests
 from volcengine.base.Request import Request
 
+from openviking.retrieve.context_assembler.gather import _indexed_other_peer_roots
+from openviking.server.identity import RequestContext, Role
+from openviking.storage.collection_schemas import CollectionSchemas
 from openviking.storage.errors import ConnectionError
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.volcengine_clients import (
@@ -18,6 +21,7 @@ from openviking.storage.vectordb_adapters.vikingdb_private_adapter import (
     VikingDBPrivateCollectionAdapter,
 )
 from openviking.storage.vectordb_adapters.volcengine_adapter import VolcengineCollectionAdapter
+from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.vectordb_config import (
     VectorDBBackendConfig,
     VolcengineConfig,
@@ -317,6 +321,61 @@ def test_volcengine_adapter_supports_api_key_mode_from_config():
     assert adapter.index_name == "default"
     assert adapter.collection_exists() is True
     assert adapter._config()["ApiKey"] == "vk-test-token"
+
+
+@pytest.mark.asyncio
+async def test_peer_discovery_uses_an_indexed_integer_field_on_volcengine(
+    vector_backend_factory, monkeypatch
+):
+    config = VectorDBBackendConfig(
+        backend="volcengine",
+        name="context",
+        volcengine=VolcengineConfig(api_key="vk-test-token", region="cn-beijing"),
+    )
+    schema = CollectionSchemas.context_collection("context", config.dimension)
+    fields = {item["FieldName"]: item["FieldType"] for item in schema["Fields"]}
+    adapter = VolcengineCollectionAdapter.from_config(config)
+    indexed = adapter._sanitize_scalar_index_fields(schema["ScalarIndex"], schema["Fields"])
+    ctx = RequestContext(user=UserIdentifier("acct", "alice"), role=Role.USER)
+    peers = "viking://user/alice/peers"
+    long_peer_path = f"/user/alice/peers/{'p' * 256}"
+    calls = []
+
+    def data_request(client, method, req_path=None, req_params=None, req_body=None):
+        del client, req_params
+        assert method == "POST"
+        assert req_path == "/api/vikingdb/data/search/scalar"
+        field = req_body["field"]
+        assert field in indexed and fields[field] in {"int64", "float32"}
+        assert req_body["offset"] == 0
+        assert req_body["output_fields"] == ["uri"]
+        calls.append(req_body["filter"])
+        first_row = {"id": "event", "fields": {"uri": f"{long_peer_path}/memories/events/new.md"}}
+        return SimpleNamespace(
+            status_code=200,
+            json=lambda: {"result": {"data": [first_row] if len(calls) == 1 else []}},
+        )
+
+    monkeypatch.setattr(ClientForDataApiWithApiKey, "do_req", data_request)
+    backend = vector_backend_factory(config)
+    errors = []
+    try:
+        roots = await _indexed_other_peer_roots(
+            SimpleNamespace(vikingdb_manager=backend), peers, ctx, "current", errors
+        )
+    finally:
+        await backend.close()
+    assert not errors
+    assert roots == [f"viking://{long_peer_path.lstrip('/')}"]
+    assert len(calls) == 2
+    tenant_scope = calls[1]["conds"][-1]
+    assert {
+        "op": "and",
+        "conds": [
+            {"op": "must_not", "field": "uri", "conds": [path], "para": "-d=-1"}
+            for path in ("/user/alice/peers/current", long_peer_path)
+        ],
+    } in tenant_scope["conds"]
 
 
 def test_volcengine_collection_get_meta_data_returns_empty_on_signature_error(monkeypatch):

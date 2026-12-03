@@ -31,6 +31,7 @@ from openviking.retrieve.context_assembler.render import render_context, render_
 from openviking.retrieve.context_assembler.tiers import tier_window
 from openviking.retrieve.rerank_scoring import Reranker
 from openviking.server.identity import RequestContext, Role
+from openviking.storage.expr import And, RawDSL
 from openviking.utils.token_estimation import estimate_text_tokens
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
@@ -230,13 +231,14 @@ async def test_resource_bucket_uses_actor_scope_without_other_peer_scan():
         fs=SimpleNamespace(read=None),
         sessions=SimpleNamespace(),
         viking_fs=None,
+        vikingdb_manager=SimpleNamespace(filter_in_tenant=AsyncMock()),
     )
     result = await assemble_context(
         service=service,
         ctx=_ctx(),
         params=AssembleParams(
             query="faq",
-            quotas={"resources": 2},
+            quotas={"resources": 2, "events": 0},
             peer_scope="all",
             max_tokens=1600,
         ),
@@ -245,6 +247,7 @@ async def test_resource_bucket_uses_actor_scope_without_other_peer_scan():
     targets = [call["target_uri"] for call in calls]
     assert f"{USER_ROOT}/peers/current/resources" in targets
     assert f"{USER_ROOT}/peers" not in targets
+    service.vikingdb_manager.filter_in_tenant.assert_not_awaited()
     assert [(entry.uri, entry.origin) for entry in result.entries] == [(actor_uri, "actor_peer")]
 
 
@@ -1034,13 +1037,16 @@ def _hit(uri, score, abstract=None):
     return {"uri": uri, "score": score, "abstract": abstract or uri, "level": 2}
 
 
-def _bucket_service(hits_by_target, finds=None):
+def _bucket_service(hits_by_target, finds=None, *, indexed_uris=()):
     """Answers each target from ``hits_by_target`` and honours the requested limit."""
 
     async def fake_find(**kwargs):
         if finds is not None:
             finds.append(kwargs)
-        hits = hits_by_target.get(kwargs["target_uri"], [])[: kwargs["limit"]]
+        target = kwargs["target_uri"]
+        if isinstance(target, list):
+            target = tuple(target)
+        hits = hits_by_target.get(target, [])[: kwargs["limit"]]
         return _FakeFindResult(memories=list(hits), resources=list(hits))
 
     async def fake_find_skills(**kwargs):
@@ -1056,7 +1062,72 @@ def _bucket_service(hits_by_target, finds=None):
         fs=SimpleNamespace(read=fake_read),
         sessions=SimpleNamespace(),
         viking_fs=None,
+        vikingdb_manager=SimpleNamespace(
+            filter_in_tenant=AsyncMock(side_effect=[[{"uri": uri} for uri in indexed_uris], []]),
+        ),
     )
+
+
+async def test_bucketed_other_peers_share_one_index_discovery():
+    peers = f"{USER_ROOT}/peers"
+    first_peer, last_peer = f"{peers}/first", f"{peers}/last"
+    events_targets = tuple(f"{root}/memories/events" for root in (first_peer, last_peer))
+    entity_targets = tuple(f"{root}/memories/entities" for root in (first_peer, last_peer))
+    event = f"{events_targets[1]}/release.md"
+    calls = []
+    service = _bucket_service({events_targets: [_hit(event, 0.9)]}, finds=calls)
+    service.vikingdb_manager.filter_in_tenant.side_effect = [
+        [{"uri": f"{events_targets[0]}/{i}.md"} for i in range(16)],
+        [{"uri": event}],
+        [],
+    ]
+
+    result = await _assemble_flat(service, quotas={"events": 1, "entities": 1}, peer_scope="all")
+
+    discovery_calls = service.vikingdb_manager.filter_in_tenant.await_args_list
+    assert len(discovery_calls) == 3
+    for call_index, invocation in enumerate(discovery_calls):
+        call = invocation.kwargs
+        assert call["ctx"].actor_peer_id is None
+        assert call["context_type"] == "memory"
+        assert call["target_directories"] == [peers]
+        assert call["order_by"] == "level"
+        assert call.get("offset", 0) == 0
+        assert call["limit"] == 16
+        assert call["output_fields"] == ["uri"]
+        assert call["extra_filter"] == And(
+            [
+                RawDSL({"op": "must_not", "field": "uri", "conds": [root], "para": "-d=-1"})
+                for root in [f"{peers}/current", first_peer, last_peer][: call_index + 1]
+            ]
+        )
+    peer_targets = [call["target_uri"] for call in calls if call["ctx"].actor_peer_id is None]
+    assert len(peer_targets) == 2
+    assert list(events_targets) in peer_targets and list(entity_targets) in peer_targets
+    assert [(entry.uri, entry.origin) for entry in result.entries] == [(event, "other_peer")]
+
+
+@pytest.mark.parametrize("lookup_fails", [False, True])
+async def test_bucketed_search_keeps_local_results_without_other_peer_targets(lookup_fails):
+    peers = f"{USER_ROOT}/peers"
+    own = f"{USER_ROOT}/memories/events"
+    actor = f"{peers}/current/memories/events"
+    hits = [_hit(f"{own}/own.md", 0.9), _hit(f"{actor}/actor.md", 0.8)]
+    calls = []
+    service = _bucket_service({own: hits[:1], actor: hits[1:]}, finds=calls)
+    if lookup_fails:
+        service.vikingdb_manager.filter_in_tenant.side_effect = RuntimeError(
+            "index lookup unavailable"
+        )
+
+    result = await _assemble_flat(service, quotas={"events": 2}, peer_scope="all")
+
+    service.vikingdb_manager.filter_in_tenant.assert_awaited_once()
+    targets = [call["target_uri"] for call in calls]
+    assert len(targets) == 2 and own in targets and actor in targets
+    assert [entry.uri for entry in result.entries] == [hit["uri"] for hit in hits]
+    expected_errors = ["RuntimeError: index lookup unavailable"] if lookup_fails else []
+    assert result.stats.get("retrieval_errors", []) == expected_errors
 
 
 async def test_preset_scope_directories_are_not_served():
@@ -1380,8 +1451,9 @@ async def test_bucketed_rerank_pool_is_capped_per_quota_and_reports_it():
         {
             own: [_hit(f"{own}/0.md", 0.9, "e0"), _hit(f"{own}/1.md", 0.8, "e1")],
             actor: [_hit(f"{actor}/2.md", 0.7, "e2"), _hit(f"{actor}/3.md", 0.6, "e3")],
-            f"{USER_ROOT}/peers": [_hit(f"{other}/4.md", 0.5, "e4")],
-        }
+            (other,): [_hit(f"{other}/4.md", 0.5, "e4")],
+        },
+        indexed_uris=[f"{other}/4.md"],
     )
     client = _FakeRerankClient({"e3": 0.9})
 
@@ -1516,18 +1588,29 @@ async def test_context_rerank_moves_the_score_threshold_after_reranking():
     assert _scored(fallback) == [("low.md", 0.9), ("mid.md", 0.8)]
 
 
-async def test_context_rerank_keeps_the_other_peer_penalty():
+@pytest.mark.parametrize("quotas", [None, {"preferences": 1}], ids=["flat", "bucketed"])
+async def test_context_rerank_keeps_the_other_peer_penalty(quotas):
     own = f"{PREFERENCES}/own.md"
-    other = f"{USER_ROOT}/peers/other/memories/preferences/theirs.md"
+    peers = f"{USER_ROOT}/peers"
+    other_root = f"{peers}/other"
+    other_target = f"{other_root}/memories/preferences"
+    other = f"{other_target}/theirs.md"
 
     async def fake_find(**kwargs):
-        if kwargs["target_uri"] == f"{USER_ROOT}/peers":
+        assert kwargs["score_threshold"] is None
+        target = kwargs["target_uri"]
+        if target in (peers, [other_target]):
             return _FakeFindResult(memories=[_hit(other, 0.5, "theirs")])
-        return _FakeFindResult(memories=[_hit(own, 0.6, "own")])
+        if target in ("", PREFERENCES):
+            return _FakeFindResult(memories=[_hit(own, 0.6, "own")])
+        return _FakeFindResult()
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
         fs=SimpleNamespace(read=None),
+        vikingdb_manager=SimpleNamespace(
+            filter_in_tenant=AsyncMock(side_effect=[[{"uri": other}], []]),
+        ),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -1536,8 +1619,12 @@ async def test_context_rerank_keeps_the_other_peer_penalty():
     result = await _assemble_flat(
         _rerank_service(service, client),
         limit=1,
+        quotas=quotas,
+        score_threshold=0.8,
         peer_scope="all",
         other_peer_penalty={"preferences": 0.1},
     )
 
     assert [(entry.uri, entry.score) for entry in result.entries] == [(own, 0.85)]
+    assert client.calls == [("q", ["own", "theirs"])]
+    assert service.vikingdb_manager.filter_in_tenant.await_count == (2 if quotas is not None else 0)
