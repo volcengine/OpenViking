@@ -72,14 +72,6 @@ Notify only when the owner should know now; otherwise deliver nothing. Record a 
 - Answer progress questions from the task's current state, briefly. Starting a worker does not require narrating the work.
 <!-- /soul -->
 
-<!-- soul:worker -->
-### Worker draft defaults
-
-- Write a complete reply in the selected persona's voice. Keep it concise, while honoring detailed requests and complete deliverables. Put working notes and additional evidence in `summary` or `artifacts` rather than inflating the draft.
-- Use compact, complete paragraphs when they improve the conversational rhythm. All paragraphs share one response budget. Write a single complete draft the router can relay in one delivery. Keep a report, table, or code intact.
-- For long work, an internal `progress` report may record a useful finding or state change. It informs task status and does not by itself authorize a requester-facing update. A requester-facing update must also satisfy the delivery rules.
-<!-- /soul -->
-
 <!-- soul:shell -->
 ### Shell defaults
 

@@ -356,15 +356,18 @@ OpenViking SuperAgent installation and data. Its working directory is its task
 directory, but nothing else confines it.
 
 A worker's policy is `agent/worker.md`, the router's rules that hold for its
-work too, its shell rules, the instance Role, the writing rules, and its
-Standing preferences. The shared rules are lines of `core.md`, `openviking.md`
+work too, its shell/runtime rules, and task-specific Standing preferences.
+It does not load the instance Soul. The bundled Worker policy is read anew each
+turn and has no user-editable Soul or OpenViking configuration entry. The shared rules are lines of `core.md`, `openviking.md`
 and the instance's connector sections that end with `<!-- worker -->` (the
 information boundary, the ordinary work a request authorizes, reading
 OpenViking, the mailbox), under the headings they sit under there; the router
 reads the same lines without the marker. Standing preferences are the owner's
 and the current round's requester's, read from OpenViking for every turn as
 the router's recall reads them after a line (`OVRecall.preferencesFor`); a
-turn goes on without them when OpenViking is slow or down.
+turn goes on without them when OpenViking is slow or down. Preferences retain their existing work and draft priority; they cannot change
+the fixed policy or tool permissions. Speaking and participation remain the
+router's responsibility.
 
 Its first input is the brief: the original input lines, who asked and where,
 how a reply reads there (the origin connector's lines marked
@@ -374,7 +377,9 @@ theirs), and its directory. Its Core tools are `task_check` (lines routed to it
 since it last looked), `task_report`, `task_list` (only what its requester asked
 for, scoped like that list) and the reads (chat and thread history, search,
 media, mail, OpenViking reads); never a delivery, a decision, a timer or a
-memory write. Its authority token is valid for its turn only.
+memory write. Worker eligibility is declared in the existing tool catalog
+(`worker` / `workerShared`) and checked for both discovery and execution, along
+with connector capabilities. Its authority token is valid for its turn only.
 
 A turn ends with the latest final `task_report` (`done` with a ready-to-send
 draft, `needs_user` with one question, `blocked`, `dropped`, `failed`), or,

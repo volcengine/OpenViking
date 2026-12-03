@@ -23,7 +23,7 @@ import {
 } from './approval.mjs';
 import { resolveContent } from './content.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
-import { TOOLS, publicTool, toolDefinition, validateInput } from './tools.mjs';
+import { TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from './tools.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
 
@@ -78,15 +78,6 @@ const HANDLERS = {
   openviking_remember: 'openvikingRemember',
   openviking_write: 'openvikingWrite',
 };
-
-// What a worker's authority may call (workers scheduler): its own task's
-// tools and reads. Never a delivery, a decision, a timer or a memory write:
-// the router is the only outlet.
-const WORKER_TOOLS = new Set([
-  'task_check', 'task_report', 'task_handback', 'task_list', 'list_chats', 'list_chat_members', 'list_chat_messages', 'search_messages',
-  'list_thread_messages', 'get_message_media', 'read_email', 'read_meeting_note', 'read_openviking_session_context',
-  'get_time', 'openviking_find', 'openviking_search', 'openviking_read', 'openviking_list',
-]);
 
 // What answers for a task's report (workers scheduler): a final delivery or a
 // silence that names the task (task_ids) or is made on its origin.
@@ -443,7 +434,7 @@ export class ActionService {
   }
 
   workerMay(tool) {
-    return Boolean(tool) && WORKER_TOOLS.has(tool.name) && (tool.worker || this.offered(tool));
+    return isWorkerTool(tool) && (tool.worker || this.offered(tool));
   }
 
   definition(tool) {

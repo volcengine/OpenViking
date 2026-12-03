@@ -138,6 +138,31 @@ describe('WorkerExecutor', () => {
     assert.match(policy, /A shell command without a `timeout` of its own is stopped after 5 minutes, and none runs longer than 60/);
   });
 
+  it('injects the fixed local Worker policy anew each turn without the instance Soul', async (t) => {
+    const { dir, config, task } = setup(t);
+    const shipped = path.resolve(import.meta.dirname, '../agent');
+    config.promptDir = path.join(dir, 'agent');
+    fs.cpSync(shipped, config.promptDir, { recursive: true });
+    config.piBin = fakeCli(dir, 'pi', [{ type: 'agent_settled' }]);
+    config.soulText = 'SOUL_SENTINEL_FIRST';
+    config.soulUri = '/not-readable/SOUL.md';
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'pi', model: null, effort: null }) });
+    const readPolicy = (index) => {
+      const call = calls(dir, 'pi')[index];
+      return fs.readFileSync(call.argv[call.argv.indexOf('--append-system-prompt') + 1], 'utf8');
+    };
+    await executor.start({ task: task(), prompt: 'Work', authority: 'worker-token' }).done;
+    const first = readPolicy(0);
+    assert.doesNotMatch(first, /SOUL_SENTINEL|## Role/);
+    config.soulText = 'SOUL_SENTINEL_SECOND';
+    await executor.start({ task: task({ turns: 2 }), prompt: 'Continue', authority: 'worker-token' }).done;
+    assert.equal(readPolicy(1), first);
+    fs.appendFileSync(path.join(config.promptDir, 'worker.md'), '\nLOCAL_POLICY_REVISION\n');
+    await executor.start({ task: task({ turns: 3 }), prompt: 'Continue', authority: 'worker-token' }).done;
+    assert.match(readPolicy(2), /LOCAL_POLICY_REVISION/);
+    assert.doesNotMatch(readPolicy(2), /SOUL_SENTINEL/);
+  });
+
   it('reads the owner\'s and the requester\'s preferences for every turn into its policy, and runs on without them', async (t) => {
     const { dir, config, task } = setup(t);
     config.piBin = fakeCli(dir, 'pi', [{ type: 'agent_settled' }]);

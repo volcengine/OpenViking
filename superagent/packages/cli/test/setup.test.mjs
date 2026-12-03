@@ -874,7 +874,7 @@ test('a new instance takes a shipped role by what it is for', async (t) => {
   assert.equal(await setupCommand(h.options), 0);
   assert.equal(h.manifest().agents[0].role, undefined);
   assert.deepEqual(h.souls.map(([kind, { content }]) => [kind, content]), [['read', undefined], ['write', rolePresetText('qa')]]);
-  assert.match(h.souls[1][1].content, /### Off-topic questions[\s\S]*### Conversation defaults[\s\S]*### Worker draft defaults/);
+  assert.match(h.souls[1][1].content, /### Off-topic questions[\s\S]*### Conversation defaults/);
   assert.match(h.written(), /1\) AI 同事  你的 AI 分身[^\n]*\n  2\) 答疑助手  [^\n]*\n  3\) 保持现在的  不写入预设/);
   assert.doesNotMatch(h.written(), /个人助理/);
   assert.match(h.written(), /角色\s+答疑助手\n/);

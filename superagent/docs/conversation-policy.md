@@ -1,8 +1,13 @@
 # Conversation policy priority
 
-At runtime, the router, workers, and Ark assemble the system protocols followed
-by the active instance Soul. Workers append per-turn standing preferences after
-the static prompt so a preference change can reuse the preceding cache prefix.
+At runtime, the router and Ark assemble system protocols followed by the active
+instance Soul. Workers assemble a fixed execution policy without loading that
+Soul. These are separate responsibilities: the router handles conversations,
+routing and delivery; workers execute authorized tasks and report outcomes. This separation preserves
+the existing execution, draft, retrieval and writing defaults; it changes their
+source and customization boundary, not task routing or delivery mechanisms.
+Workers append per-turn task preferences after the static policy so a preference
+change can reuse the preceding cache prefix.
 
 Setup combines the bundled template and the selected persona into one initial
 SOUL.md, then writes it to the instance's existing OpenViking Soul address.
@@ -29,13 +34,14 @@ A task brief never expands authorization.
 |---|---|
 | `agent/core.md`, `agent/events.md`, `agent/openviking.md` and connector files | Shared system protocols and capabilities |
 | `agent/workers.md`, `agent/worker.md`, scheduler and runtime sections | Task routing, reporting, shell boundaries, and runtime integration |
-| `agent/policy-priority.md` | Priority statements before the Role |
+| `agent/policy-priority.md` | Router priority statements before the Role |
 | `agent/SOUL.md` and `agent/roles/<preset>.md` | Setup seed with the selected persona and editable habits |
 
-The seed uses HTML comment pairs such as `<!-- soul:worker -->` and
-`<!-- /soul -->` to scope behavior to the relevant process, scheduler, or
-connector. Text outside these blocks goes to every process. Existing Souls
-can use ordinary Markdown. Template comments are omitted from model prompts.
+The seed uses HTML comment pairs such as `<!-- soul:router -->` and
+`<!-- /soul -->` to scope behavior to the relevant conversation process,
+scheduler, or connector. Unscoped text goes to the router and Ark. Existing
+Souls can use ordinary Markdown. Template comments are omitted from prompts.
+No Soul text, including legacy Worker-scoped blocks, enters Worker policy.
 
 Worker policy projects shared system lines marked `<!-- worker -->`.
 Channel draft rules marked `<!-- draft -->` carry channel limits and
@@ -50,16 +56,41 @@ sets a brief acknowledgement after creating or reopening a task. A temporary
 OnIt marks work the agent will handle. Unsolicited progress follows the active
 Soul.
 
-Workers write user-facing drafts and questions in the Soul's voice and response
-budget, including its exceptions for detailed requests and complete deliverables.
-Working notes and extra evidence belong in the summary or artifacts. The router
-relays each report as one complete delivery with the required target, thread,
-decision and task metadata. The first final delivery settles a report, so a partial
-burst could leave the rest untracked. Direct router replies can use a burst within
-channel rules. Code, tables and formal deliverables stay intact.
+Workers write complete drafts and questions under the fixed `agent/worker.md`
+execution, memory, shell, draft and writing rules, with channel requirements from the task
+brief. Owner and requester preferences retain their existing work and draft priority;
+they cannot override fixed policy or tool permissions. Speaking, acknowledgements,
+reactions and participation remain the router's responsibility. Working
+notes and extra evidence belong in the summary or artifacts.
 
-Workers still have no Core delivery, notification, timer or memory-write tools.
-They report what the router needs to do instead of bypassing their permissions.
+The router relays each report as one complete delivery with the required target,
+thread, decision and task metadata. The first final delivery settles a report,
+so a partial burst could leave the rest untracked. Direct router replies can use
+a burst within channel rules. Code, tables and formal deliverables stay intact.
+Changing report rewriting or settlement requires a separate protocol change.
+
+## Worker execution boundary
+
+`assembleConversationPolicy` and `assembleWorkerPolicy` are explicit assembly
+entry points. Worker assembly reads the bundled `agent/worker.md` each turn,
+projects shared system boundaries, and adds shell/runtime rules and task context.
+There is no Worker Soul or OpenViking policy configuration entry. The fixed
+policy prohibits replacing or editing installed/generated policy; this is a
+product and prompt boundary, not filesystem enforcement.
+
+The existing tool catalog declares Worker-only tools with `worker: true` and
+shared tools with `workerShared: true`. Both discovery and execution use
+`isWorkerTool` and the instance's capability checks. Read-only status alone does
+not grant Worker access. Workers have no Core delivery, notification, timer,
+live-meeting inbox, or memory-write tools. Their authority is scoped to a task
+turn and expires when it ends.
+
+Worker runtime, model and effort already have independent settings in
+`worker-settings.mjs`. Each task has its own session and directory, while the
+brief carries authenticated input, channel requirements, and task context.
+Runtime shell access is not a filesystem sandbox and can reach beyond that
+directory. Tool-token enforcement covers Core tools; policy constrains use of
+other CLI/API routes.
 
 ## Explicit participation restrictions
 

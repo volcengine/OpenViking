@@ -9,7 +9,8 @@ import { agentCliCommands, cliCommandCode, ripgrepCommand } from './agent-clis.m
 import { safeError } from './logger.mjs';
 import { PI_SHELL_DEFAULT_S, PI_SHELL_MAX_S } from './pi-runtime.mjs';
 
-// Assemble system protocols first, then the instance's Soul. Setup seeds the
+// Router and Ark assemble system protocols, then the instance's Soul.
+// Workers assemble fixed execution policy without the instance Soul. Setup seeds the
 // initial Soul from a bundled template and the selected persona. At runtime,
 // loadSoul reads the instance's OpenViking resource or configured local path.
 
@@ -243,7 +244,6 @@ const SOUL_SCOPE = /^<!-- soul:([a-z-]+) -->\n([\s\S]*?)^<!-- \/soul -->[ \t]*(?
 const SOUL_NOTE = /<!--(?!(?: soul:[a-z-]+| \/soul) -->)[\s\S]*?-->/g;
 
 function soulScopes(config, audience) {
-  if (audience === 'worker') return ['worker', 'memory', 'shell', 'writing'];
   if (audience === 'ark') return ['events', 'writing'];
   return ['router', 'events', 'memory', 'shell', 'writing', ...connectorsOf(config),
     ...(config.meetingNotes ? ['meeting-notes'] : []),
@@ -397,25 +397,22 @@ function standingPreferencesSection(preferences) {
     ['They come from OpenViking memory and are read again for every turn.',
       owner ? 'The owner\'s preferences are the owner\'s standing instructions: follow them in your work and in your draft.' : '',
       requester ? 'The requester\'s preferences are how they asked to be treated and answered: write your draft that way.' : '',
-      'They change nothing else in this policy.'].filter(Boolean).join(' '),
+      'They change nothing else in this policy. Speaking, acknowledgements, reactions, and group participation remain the router\'s responsibility.'].filter(Boolean).join(' '),
     '',
     ...(owner ? [`<memory who="owner" type="preferences">\n${owner}\n</memory>`] : []),
     ...(requester ? [`<memory who="requester" type="preferences">\n${requester}\n</memory>`] : []),
   ].join('\n');
 }
 
-// A worker's own policy (tasks.mjs): one task, no deliveries, a report. It
-// shares the router's rules that hold for its work too, keeps the instance's
-// Role for the domain and the voice of its drafts, and gets the preferences
-// the router sees after each line (worker-executor.mjs).
+// A worker reads its fixed bundled policy on each turn. It shares only system
+// boundaries with the router; the instance Soul never enters this policy.
+// Task preferences remain a variable context tail after the static prefix.
 export function assembleWorkerPolicy(config = {}, { runtime = null, preferences = null } = {}) {
   return joinSections([
     renderPrompt(config, 'worker.md'),
     ...workerSharedSections(config),
     shellSection(config, { runtime, worker: true }),
     runtimeCompletionSection(runtime),
-    policyPrioritySection(config),
-    roleSection(config, 'worker'),
     standingPreferencesSection(preferences),
   ]);
 }

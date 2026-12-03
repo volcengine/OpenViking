@@ -9,6 +9,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { EDITABLE_CHARS, approvalCard, approvalNote, approvedText } from '../src/actions/approval.mjs';
+import { TOOLS, isWorkerTool } from '../src/actions/tools.mjs';
 import { ActionService } from '../src/actions/service.mjs';
 import { startActionApi, stopActionApi } from '../src/actions/api.mjs';
 import { createMcpHandler } from '../src/actions/mcp.mjs';
@@ -2007,9 +2008,24 @@ describe('workers scheduler', () => {
       .map((inbound) => store.db.prepare('SELECT * FROM connector_events WHERE seq = ?').get(inbound.seq)), title: 'x', runtime: 'pi' });
     const worker = service.tools({ authority: turns[0].authority }).map((tool) => tool.name);
     assert.ok(worker.includes('task_report') && worker.includes('task_check') && worker.includes('list_chat_messages'));
-    for (const name of ['send_message', 'reply_message', 'react_to_message', 'notify_owner', 'stay_silent', 'message_check', 'task_create', 'create_timer']) {
+    for (const name of ['send_message', 'reply_message', 'react_to_message', 'notify_owner', 'stay_silent', 'message_check', 'task_create', 'create_timer', 'list_timers', 'read_meeting_inbox', 'openviking_remember', 'openviking_add_resource']) {
       assert.ok(!worker.includes(name), name);
     }
+  });
+
+  it('keeps the same explicit Worker tool set in the authoritative catalog', () => {
+    assert.deepEqual(TOOLS.filter(isWorkerTool).map((tool) => tool.name).toSorted(), [
+      'task_check', 'task_report', 'task_handback', 'task_list', 'list_chats', 'list_chat_members',
+      'list_chat_messages', 'search_messages', 'list_thread_messages', 'get_message_media',
+      'read_email', 'read_meeting_note', 'read_openviking_session_context', 'get_time',
+      'openviking_find', 'openviking_search', 'openviking_read', 'openviking_list',
+    ].toSorted());
+    for (const name of ['list_timers', 'read_meeting_inbox']) {
+      const tool = TOOLS.find((tool) => tool.name === name);
+      if (name === 'list_timers') assert.equal(tool.annotations.readOnlyHint, true, name);
+      assert.equal(isWorkerTool(tool), false, name);
+    }
+    assert.equal(isWorkerTool(undefined), false);
   });
 
   it('a worker reports and reads under its own authority, and can deliver nothing', async (t) => {
@@ -2024,6 +2040,9 @@ describe('workers scheduler', () => {
     assert.equal(tasks.get('t1').draft, 'answer');
     await assert.rejects(call('send_message', { chat_id: 'oc-chat', markdown: 'hi', decision_id: 'message:om_workerAuth1234' }, token),
       (error) => error.code === 'unknown_tool');
+    for (const name of ['reply_message', 'react_to_message', 'notify_owner', 'list_timers', 'create_timer', 'read_meeting_inbox', 'openviking_remember', 'openviking_add_resource', 'task_create', 'message_check']) {
+      await assert.rejects(call(name, {}, token), (error) => error.code === 'unknown_tool', name);
+    }
     await assert.rejects(call('task_report', { state: 'done' }), (error) => error.code === 'unknown_tool', 'not for the router');
     turns[0].finish({ text: '' });
     await new Promise((resolve) => setImmediate(resolve));
