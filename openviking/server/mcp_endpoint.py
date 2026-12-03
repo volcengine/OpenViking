@@ -2166,7 +2166,7 @@ async def add_resource(
             and entries with principal (user:<id>, group:<id>, user:*) and level
             (read/write/manage). Requires manage on the existing target or parent
             for a new target. Omit to preserve existing ACL or inherit on creation.
-        as_item: Declare the resolved import root as an Item. Omitted means false.
+        as_item: Declare the import root as an Item on commercial VikingDB. Defaults to false.
         item_attrs: Optional flat string map stored on the Item root. Requires
             ``as_item=true``; attributes are not inherited.
         args: Parser-specific options, e.g. {"auth_config": {"token": "..."}}
@@ -2341,6 +2341,11 @@ async def add_resource(
         return message
 
     # Branch 4: local path — mint token, return upload instruction
+    if as_item:
+        try:
+            await service.resources.require_item_support(ctx)
+        except OpenVikingError as exc:
+            return _mcp_failure(exc)
     server_config = get_server_config()
     ttl_seconds = (
         server_config.upload_signed_ttl_seconds

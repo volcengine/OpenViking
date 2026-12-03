@@ -673,6 +673,13 @@ class ResourceService:
         if not self._viking_fs:
             raise NotInitializedError("VikingFS")
 
+    async def require_item_support(self, ctx: RequestContext) -> None:
+        self._ensure_initialized()
+        storage = self._viking_fs._get_vector_store()
+        if storage is None:
+            raise NotInitializedError("Item storage")
+        await storage.require_item_support(ctx)
+
     async def _lock_to_handoff_payload(self, lock_ref: Any) -> Optional[Dict[str, Any]]:
         """Convert either a native pathlock ref or legacy lease into a handoff payload."""
         if lock_ref is None:
@@ -2001,6 +2008,8 @@ class ResourceService:
             InvalidArgumentError: If the URI scope is not 'resources'
         """
         self._ensure_initialized()
+        if kwargs.get("as_item", False):
+            await self.require_item_support(ctx)
         has_target = bool((to or "").strip() or (parent or "").strip())
         if is_active is False and (watch_interval <= 0 or not has_target):
             raise InvalidArgumentError(

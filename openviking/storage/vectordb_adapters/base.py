@@ -105,6 +105,7 @@ class CollectionAdapter(ABC):
     # Used when enable_path_glob is unspecified in VectorDB configuration.
     enable_path_glob: bool = False
     supports_partition_scope: bool = False
+    supports_item_search: bool = False
     _URI_FIELD_NAMES = {"uri", "parent_uri"}
 
     # Only derived fields may be shortened silently. An oversized abstract is

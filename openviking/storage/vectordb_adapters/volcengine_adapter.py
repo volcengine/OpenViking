@@ -65,6 +65,7 @@ class VolcengineCollectionAdapter(CollectionAdapter):
             if self._collection_meta.get(field, expected) != expected:
                 raise ValueError(f"Volcengine collection_meta {field} does not match configuration")
         self.supports_partition_scope = bool(api_key)
+        self.supports_item_search = self._uses_api_key_auth()
 
     @classmethod
     def from_config(cls, config: Any):

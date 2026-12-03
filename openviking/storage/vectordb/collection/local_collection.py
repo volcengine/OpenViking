@@ -8,15 +8,12 @@ import shutil
 import threading
 import time
 from contextlib import contextmanager
-from functools import partial
 from itertools import zip_longest
-from typing import Any, Dict, Iterable, Iterator, List, Optional
-from weakref import WeakSet
+from typing import Any, Dict, Iterator, List, Optional
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from openviking.observability.log_safety import safe_path_for_log, short_hash
-from openviking.storage.expr import required_account_ids
 from openviking.storage.vectordb.collection.collection import Collection, ICollection
 from openviking.storage.vectordb.collection.result import (
     AggregateResult,
@@ -27,7 +24,7 @@ from openviking.storage.vectordb.collection.result import (
     UpsertDataResult,
 )
 from openviking.storage.vectordb.index.index import IIndex
-from openviking.storage.vectordb.index.local_index import LocalIndex, PersistentIndex, VolatileIndex
+from openviking.storage.vectordb.index.local_index import PersistentIndex, VolatileIndex
 from openviking.storage.vectordb.meta.collection_meta import CollectionMeta, create_collection_meta
 from openviking.storage.vectordb.meta.index_meta import create_index_meta
 from openviking.storage.vectordb.store.data import CandidateData, DeltaRecord
@@ -54,7 +51,6 @@ from openviking.storage.vectordb.utils.path_safety import (
     safe_join_name,
 )
 from openviking.storage.vectordb.utils.str_to_uint64 import str_to_uint64
-from openviking.utils.tags import item_tags_filter
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -64,56 +60,9 @@ AUTO_ID_KEY = SpecialFields.AUTO_ID.value
 _RECOVERY_BATCH_SIZE = 1024
 
 
-def _indexed_path_prefix(path: Any) -> str:
-    if not isinstance(path, str) or not path or "\0" in path:
-        return ""
-    # The path index ignores empty segments and an optional leading slash.
-    if path.startswith("/") and "//" not in path:
-        return path if path.endswith("/") else path + "/"
-    segments = "/".join(filter(None, path.split("/")))
-    return f"/{segments}/" if segments else "/"
-
-
-def _required_uri_prefixes(predicate: Any) -> tuple[str, ...]:
-    """A conservative bound on the member URIs selected by a filter."""
-    if not isinstance(predicate, dict) or predicate.get("ignore_empty_condition"):
-        return ()
-    clauses = predicate.get("conds")
-    if not isinstance(clauses, list) or not clauses:
-        return ()
-    op = predicate.get("op")
-    if op == "and":
-        for clause in reversed(clauses):
-            if prefixes := _required_uri_prefixes(clause):
-                return prefixes
-    elif op == "or":
-        branches = [_required_uri_prefixes(clause) for clause in clauses]
-        if all(branches):
-            return tuple(prefix for branch in branches for prefix in branch)
-    elif op == "must" and predicate.get("field") == "uri" and predicate.get("para") == "-d=-1":
-        prefixes = tuple(map(_indexed_path_prefix, clauses))
-        if all(prefixes) and "/" not in prefixes:
-            return prefixes
-    return ()
-
-
-class _ItemRead:
-    def __init__(self, account_id: str, prefixes: tuple[str, ...]):
-        self.account_id = account_id
-        self.prefixes = prefixes
-        self.stale = False
-
-    def overlaps(self, writes: dict[str, set[str]]) -> bool:
-        return "" in writes or any(
-            not self.prefixes or not uri or uri.startswith(self.prefixes)
-            for uri in writes.get(self.account_id, ())
-        )
-
-
 class _MutationMarker:
     def __init__(self):
         self.changed = False
-        self.labels: set[str] | None = None
 
     def mark_changed(self) -> None:
         self.changed = True
@@ -135,10 +84,6 @@ class _IndexMutationBarrier:
         self._publisher = False
         self._waiting_publishers = 0
         self._generation = 0
-        self._publication_generation = 0
-        self._writing_labels: set[str] = set()
-        self._item_writes: dict[_MutationMarker, dict[str, set[str]]] = {}
-        self._item_reads: WeakSet[_ItemRead] = WeakSet()
 
     @contextmanager
     def mutation(self) -> Iterator[_MutationMarker]:
@@ -157,43 +102,9 @@ class _IndexMutationBarrier:
             with self._condition:
                 if marker.changed:
                     self._generation += 1
-                writes = self._item_writes.pop(marker, None)
-                if marker.labels:
-                    self._writing_labels.difference_update(marker.labels)
                 self._active_mutations -= 1
-                if marker.labels or writes or self._active_mutations == 0:
+                if self._active_mutations == 0:
                     self._condition.notify_all()
-
-    def reserve_labels(self, marker: _MutationMarker, labels: Iterable[str]) -> None:
-        """Keep previous ownership stable from the Store read through index update."""
-        keys = set(labels)
-        with self._condition:
-            while not self._writing_labels.isdisjoint(keys):
-                self._condition.wait()
-            self._writing_labels.update(keys)
-            marker.labels = keys
-
-    def before_member_write(self, marker: _MutationMarker, changes: list[DeltaRecord]) -> None:
-        """Register both old and new member paths before publishing a write."""
-        writes: dict[str, set[str]] = {}
-        for change in changes:
-            for fields in (change.old_fields, change.fields):
-                if fields:
-                    try:
-                        row = json.loads(fields)
-                        account_id = row.get("account_id")
-                        path = row.get("uri")
-                    except (ValueError, AttributeError, TypeError):
-                        account_id = path = None
-                    account_id = account_id if isinstance(account_id, str) else ""
-                    writes.setdefault(account_id, set()).add(_indexed_path_prefix(path))
-        if not writes:
-            return
-        with self._condition:
-            self._item_writes[marker] = writes
-            for read in self._item_reads:
-                if read.overlaps(writes):
-                    read.stale = True
 
     @contextmanager
     def exclusive_mutation(self) -> Iterator[None]:
@@ -203,7 +114,6 @@ class _IndexMutationBarrier:
             finally:
                 with self._condition:
                     self._generation += 1
-                    self._publication_generation += 1
 
     def snapshot_generation(self) -> int:
         """Return a boundary ordered after any exclusive collection mutation."""
@@ -223,34 +133,6 @@ class _IndexMutationBarrier:
                 and self._generation == expected_generation
             )
 
-    def item_snapshot(
-        self, scope: str, prefixes: tuple[str, ...], *, wait_for_writes: bool = False
-    ) -> tuple[int, _ItemRead]:
-        read = _ItemRead(scope, prefixes)
-
-        def overlaps_active_write() -> bool:
-            return any(read.overlaps(writes) for writes in self._item_writes.values())
-
-        with self._condition:
-            while (
-                self._publisher
-                or self._waiting_publishers
-                or (wait_for_writes and overlaps_active_write())
-            ):
-                self._condition.wait()
-            read.stale = not wait_for_writes and overlaps_active_write()
-            self._item_reads.add(read)
-            return self._publication_generation, read
-
-    def is_item_snapshot_current(self, snapshot: tuple[int, _ItemRead]) -> bool:
-        generation, read = snapshot
-        with self._condition:
-            return (
-                not self._publisher
-                and self._publication_generation == generation
-                and not read.stale
-            )
-
     @contextmanager
     def publish_if_current(self, expected_generation: int) -> Iterator[bool]:
         """Reserve publication and report whether the snapshot is still current."""
@@ -258,12 +140,7 @@ class _IndexMutationBarrier:
         with self._exclusive():
             with self._condition:
                 current = self._generation == expected_generation
-            try:
-                yield current
-            finally:
-                if current:
-                    with self._condition:
-                        self._publication_generation += 1
+            yield current
 
     @contextmanager
     def _exclusive(self) -> Iterator[None]:
@@ -356,16 +233,6 @@ class LocalCollection(ICollection):
         self._bulk_ingest_depth = 0
         self.meta: CollectionMeta = meta
         self.collection_name = ""
-        self._catalog_lock = threading.RLock()
-        self._catalog: Any = None
-        self._catalog_enabled = False
-        self._catalog_path = (
-            str(safe_join(self.collection_dir, "catalog"))
-            if hasattr(self, "collection_dir")
-            else ""
-        )
-        if self._catalog_path and os.path.isdir(self._catalog_path):
-            self._open_catalog()
 
         self.ttl_cleanup_seconds = get_config_value(
             config, "ttl_cleanup_seconds", ENV_TTL_CLEANUP_SECONDS, DEFAULT_TTL_CLEANUP_SECONDS
@@ -390,43 +257,6 @@ class LocalCollection(ICollection):
         )
         self.scheduler.start()
 
-    def _open_catalog(self):
-        from openviking.storage.vectordb.engine import CatalogEngine
-
-        if self._catalog is None:
-            self._catalog = CatalogEngine(self._catalog_path)
-            self._catalog_enabled = self._catalog.execute(
-                {"op": "capabilities", "scope": "_engine"}
-            )["enabled"]
-        return self._catalog
-
-    def catalog_execute(self, request: Dict[str, Any]) -> Dict[str, Any]:
-        op = request["op"]
-        creates_catalog = op == "declare_item" and "item_uuids" in request
-        if not self._catalog_enabled and creates_catalog:
-            # Publish activation under the same barrier as vector writes.
-            with self._index_mutation_barrier.exclusive_mutation():
-                with self._catalog_lock:
-                    result = self._open_catalog().execute(request)
-                    self._catalog_enabled = True
-                    return result
-        with self._catalog_lock:
-            if not self._catalog_enabled and op == "validate_resource_update":
-                return {"valid": True, "revision": "0"}
-            if not self._catalog_enabled and op in (
-                "declare_item",
-                "delete_subtree",
-                "move_subtree",
-            ):
-                return {}
-            if self._catalog is None:
-                # Reads on an ordinary collection must not enable Catalog or
-                # change its future write path.
-                from openviking.storage.vectordb.engine import CatalogEngine
-
-                return CatalogEngine().execute(request)
-            return self._open_catalog().execute(request)
-
     def update(self, fields: Optional[Dict[str, Any]] = None, description: Optional[str] = None):
         meta_data: Dict[str, Any] = {}
         if fields is not None:
@@ -447,8 +277,6 @@ class LocalCollection(ICollection):
     def close(self):
         with self._index_mutation_barrier.exclusive_mutation():
             self._persist_all_indexes()
-            with self._catalog_lock:
-                self._catalog = None
             self._delete_scheduler_job()
             if self.scheduler:
                 self.scheduler.shutdown(wait=False)
@@ -814,104 +642,6 @@ class LocalCollection(ICollection):
         ]
         return search_result
 
-    def search_item_groups(
-        self,
-        index_name: str,
-        *,
-        dense_vector: Optional[List[float]] = None,
-        sparse_vector: Optional[Dict[str, float]] = None,
-        filters: Optional[Dict[str, Any]] = None,
-        item_tags: Optional[List[str]] = None,
-        max_groups: int = 10,
-        aggregation: str = "max",
-        score_threshold: Optional[float] = None,
-        filter_only: bool = False,
-        keywords_query: Optional[str] = None,
-        keywords_args: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
-        """Search and group Item members under the appropriate collection snapshot."""
-        if keywords_query is not None and not filter_only:
-            # Keep the same keyword capability boundary as ordinary search.
-            return self.search_by_keywords(index_name, query=keywords_query, filters=filters)
-        filters = filters or {}
-        predicate = filters.get("filter", filters)
-        if item_tags:
-            predicate = item_tags_filter(predicate, item_tags)
-            filters = {**filters, "filter": predicate} if "filter" in filters else predicate
-        scopes = required_account_ids(predicate)
-        if len(scopes) != 1:
-            raise ValueError("Item grouping requires a mandatory account scope")
-        scope = scopes.pop()
-        prefixes = (
-            _required_uri_prefixes(predicate)
-            if "sorter" not in filters or predicate is not filters
-            else ()
-        )
-        request = {
-            "scope": scope,
-            "filter": filters,
-            "aggregation": aggregation,
-            "max_groups": max_groups,
-            "candidate_table": StoreManager.CandsTable,
-            "primary_key": self.meta.primary_key,
-        }
-        if prefixes and self.meta.fields_dict.get("uri", {}).get("FieldType") == "path":
-            request["required_uri_prefixes"] = prefixes
-        if score_threshold is not None:
-            request["score_threshold"] = score_threshold
-        with self._catalog_lock:
-            catalog = self._open_catalog()
-        barrier = self._index_mutation_barrier
-        for _ in range(3):
-            snapshot = barrier.item_snapshot(scope, prefixes, wait_for_writes=filter_only)
-            index = self.indexes.get(index_name)
-            if index is None:
-                return {"groups": []}
-            if not self.store_mgr:
-                raise RuntimeError("Store manager is not initialized")
-
-            options: dict[str, Any] = {}
-            revision = None
-            if not filter_only and isinstance(index, LocalIndex) and index.dense_search is None:
-                options = {"dense_vector": dense_vector or [], "sparse_vector": sparse_vector}
-            elif not filter_only:
-                compiled = self.catalog_execute({"op": "compile_item_filter", **request})
-                predicate = compiled["filter"]
-                counts = index.aggregate(
-                    {"filter": predicate.get("filter", predicate), "sorter": {"op": "count"}}
-                )
-                limit = counts.get(AggregateKeys.TOTAL_COUNT_INTERNAL.value)
-                if limit is None:
-                    raise ValueError("Native index could not count eligible Item members")
-                sparse = sparse_vector or {}
-                options["matches"] = (
-                    index.search(
-                        dense_vector or [], limit, predicate, list(sparse), list(sparse.values())
-                    )
-                    if limit
-                    else ([], [])
-                )
-                revision = compiled["revision"]
-            try:
-                grouped = index.aggregate_items(catalog, self.store_mgr.storage, request, **options)
-            except RuntimeError:
-                if not barrier.is_item_snapshot_current(snapshot):
-                    continue
-                if (
-                    revision is not None
-                    and self.catalog_execute({"op": "capabilities", "scope": scope})["revision"]
-                    != revision
-                ):
-                    continue
-                raise
-            if (
-                grouped is not None
-                and (revision is None or grouped["revision"] == revision)
-                and barrier.is_item_snapshot_current(snapshot)
-            ):
-                return grouped
-        raise RuntimeError("Collection changed repeatedly during Item recall; retry the request")
-
     def search_by_id(
         self,
         index_name: str,
@@ -1152,16 +882,9 @@ class LocalCollection(ICollection):
 
         if not self.store_mgr:
             raise RuntimeError("Store manager is not initialized")
-        barrier = self._index_mutation_barrier
-        with barrier.mutation() as mutation:
-            before_write = None
-            if self._catalog_enabled:
-                barrier.reserve_labels(mutation, (str(candidate.label) for candidate in cands_list))
-                before_write = partial(barrier.before_member_write, mutation)
+        with self._index_mutation_barrier.mutation() as mutation:
             need_record_delta = True if self.indexes.count() > 0 else False
-            delta_list = self.store_mgr.add_cands_data(
-                cands_list, ttl, need_record_delta, before_write=before_write
-            )
+            delta_list = self.store_mgr.add_cands_data(cands_list, ttl, need_record_delta)
             mutation.mark_changed()
 
             def upsert_to_index(name, index):
@@ -1223,16 +946,9 @@ class LocalCollection(ICollection):
         )
         if not self.store_mgr:
             raise RuntimeError("Store manager is not initialized")
-        barrier = self._index_mutation_barrier
-        with barrier.mutation() as mutation:
-            before_write = None
-            if self._catalog_enabled:
-                barrier.reserve_labels(mutation, map(str, labels_list))
-                before_write = partial(barrier.before_member_write, mutation)
+        with self._index_mutation_barrier.mutation() as mutation:
             need_record_delta = True if self.indexes.count() > 0 else False
-            delta_list = self.store_mgr.delete_data(
-                labels_list, need_record_delta, before_write=before_write
-            )
+            delta_list = self.store_mgr.delete_data(labels_list, need_record_delta)
             mutation.mark_changed()
 
             def delete_from_index(name, index):
@@ -1332,15 +1048,8 @@ class LocalCollection(ICollection):
     def _expire_timeout_data(self):
         if not self.store_mgr:
             return
-        barrier = self._index_mutation_barrier
-        with barrier.mutation() as mutation:
-            track_items = self._catalog_enabled
-            delta_list = self.store_mgr.expire_data(
-                before_read=partial(barrier.reserve_labels, mutation) if track_items else None,
-                before_write=partial(barrier.before_member_write, mutation)
-                if track_items
-                else None,
-            )
+        with self._index_mutation_barrier.mutation() as mutation:
+            delta_list = self.store_mgr.expire_data()
             if delta_list:
                 mutation.mark_changed()
 

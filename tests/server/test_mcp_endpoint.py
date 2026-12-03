@@ -13,7 +13,7 @@ import re
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
@@ -1832,6 +1832,14 @@ async def test_add_resource_local_path_returns_upload_instruction(service):
     assert "openviking_name" in lower or "extra request headers" in lower
     assert "replay" in lower or "same headers" in lower
     upload_token_store.clear()
+
+
+async def test_add_resource_item_on_local_index_does_not_issue_upload_token(service, monkeypatch):
+    issue = Mock()
+    monkeypatch.setattr(mcp_endpoint.upload_token_store, "issue", issue)
+    result = await add_resource(path="/tmp/item.md", as_item=True)
+    assert result.error.code == "UNIMPLEMENTED"
+    issue.assert_not_called()
 
 
 async def test_add_resource_local_path_uses_env_var_when_set(service, monkeypatch):

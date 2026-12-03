@@ -30,11 +30,6 @@ class IndexEngine {
 
   SearchResult search(const SearchRequest& req);
 
-  void visit_filtered_labels(const std::string& dsl,
-                             const std::function<void(uint64_t)>& visitor);
-  std::vector<bool> match_filtered_labels(const std::string& dsl,
-                                          const std::vector<uint64_t>& labels);
-
   std::optional<SearchResult> search_with_filter_token(
       const SearchRequest& req, uint64_t filter_token);
 
