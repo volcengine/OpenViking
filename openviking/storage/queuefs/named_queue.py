@@ -475,5 +475,9 @@ class NamedQueue:
             return False
 
     async def _clear(self, ctx: ClearContext) -> None:
-        await self._async_agfs.write(f"{self.path}/clear", b"")
-        ctx.committed = True
+        async def write_and_commit() -> None:
+            await self._async_agfs.write(f"{self.path}/clear", b"")
+            ctx.committed = True
+
+        # Publish the write outcome before cancellation unwinds the middleware.
+        await run_to_completion(write_and_commit)
