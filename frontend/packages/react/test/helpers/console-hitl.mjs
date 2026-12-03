@@ -50,6 +50,19 @@ export const submit = (view) =>
       );
   });
 export const click = (node) => act(async () => node.click());
+export async function customizeHitl(view) {
+  const action = [...view.container.querySelectorAll('button')].find((button) =>
+    /^(Customize|自定义)$/.test(button.textContent),
+  );
+  if (action) await click(action);
+}
+
+export async function openManualTarget(view) {
+  await click(
+    view.container.querySelector('.ov-viking-bot__compile-target button'),
+  );
+}
+
 export { settle };
 
 export async function mountHitl(
@@ -63,6 +76,7 @@ export async function mountHitl(
     locale = 'zh-CN',
     fetch,
     requestOptions,
+    onOpenUri,
     prompt = 'Create a wiki',
   } = {},
 ) {
@@ -89,13 +103,25 @@ export async function mountHitl(
         yield { type: terminal, text: 'Please confirm' };
     },
   };
-  function Host({ scope = 'a', language = locale, controlled = false } = {}) {
+  function Host({
+    scope = 'a',
+    language = locale,
+    controlled = false,
+    hitlOptions = hitl,
+  } = {}) {
     props = useConversation(
       {
         locale: language,
         scopeKey: scope,
-        chatOptions: { service, hitl, requestOptions },
-        ...(controlled ? { conversation: { messages: [] } } : {}),
+        chatOptions: { service, hitl: hitlOptions, requestOptions },
+        ...(onOpenUri || controlled
+          ? {
+              conversation: {
+                ...(onOpenUri ? { onOpenUri } : {}),
+                ...(controlled ? { messages: [] } : {}),
+              },
+            }
+          : {}),
       },
       () => {},
     );
@@ -119,8 +145,10 @@ export async function mountHitl(
     },
     requests,
     saved,
-    start: async () => {
-      await act(async () => props.onSend({ text: prompt, attachments: [] }));
+    start: async (references) => {
+      await act(async () =>
+        props.onSend({ text: prompt, attachments: [], references }),
+      );
       await settle();
     },
     rerender: (values) => view.render(render(values)),

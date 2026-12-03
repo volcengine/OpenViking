@@ -53,7 +53,7 @@ The response is `200 OK`:
 
 Missing or invalid `compile_name` is rejected; the server never generates a fallback name. Duplicate names, including concurrent creation attempts by the same user within one account, return a conflict without replacing configuration or its baseline. Different users can create configurations with the same name. Configuration names cannot be changed.
 
-`args.owner_user_id` optionally selects the configuration owner within the current account; omission defaults to the authenticated user. Creation, updates, and named execution use this same parameter. It only selects configuration ownership or location: it does not change execution identity, grant data permissions, or enter saved Runtime arguments. `args.owner_id` does not select a configuration owner.
+`args.owner_user_id` optionally selects the owner within the current account and defaults to the authenticated user. Creation, updates, named execution, and one-off execution use this parameter; for a one-off run it selects the task owner. It has no effect on file permissions or the Runtime credentials used for the run, and it is excluded from saved Runtime arguments. A delegated one-off task is visible to and cancellable by its owner, not the submitting caller. `args.owner_id` does not select a configuration owner.
 
 Creation validates inputs and permissions and creates `to` if needed. It does not wait for the target tag to become searchable. Creating a configuration does not start Compile or create a run.
 
@@ -89,15 +89,19 @@ This endpoint accepts exactly one of these request shapes:
 }
 ```
 
-Passing `compile_name` when executing Compile reuses the configuration's saved `from`, `to`, `skill`, and `instruction`.
+Passing `compile_name` when executing Compile reuses the configuration's saved `from`, `to`, `skill`, and `instruction`. Optional `args` can select the configuration owner or set `session-id` and `loop_turn` for that run.
 
-Submitting `from`, `to`, and a Skill URI directly is deprecated. Accepted requests include the deprecation date and migration guide in the `Deprecation` and `Link` response headers. Send the inputs and a `compile_name` to `POST /api/v1/compile/create` once, then send only `compile_name` to `POST /api/v1/compile` for each run.
+Submitting `from`, `to`, and a Skill URI directly is deprecated. Accepted requests include the deprecation date and migration guide in the `Deprecation` and `Link` response headers. Send the inputs and a `compile_name` to `POST /api/v1/compile/create` once, then use `compile_name` to start each run via `POST /api/v1/compile`.
 
 A full-input request always performs a one-off full compile, even if saved configurations use the same target. It does not change saved configurations or add to their run history. `skill="memory"` remains an independent in-place consolidation mode without `from`; it cannot be saved or scheduled through the creation endpoint.
 
 Both ordinary execution forms validate the target and create its directory if needed. Acceptance does not mean the target tag is searchable. Tagging runs separately, and a tagging failure does not fail Compile.
 
 Scheduling controls are rejected by the execution endpoint. `args.mode`, `last_compile_time`, `changes`, and `operation_id` are not public execution controls. OpenViking owns the execution plan.
+
+In VikingBot Simple mode, a positive JSON integer in `args.loop_turn` sets the task's maximum number of rounds to `max(150, loop_turn)`. For example, `--args '{"loop_turn":300}'` allows up to 300 rounds. Tasks can finish earlier. Omitted, non-integer, or non-positive values use the service default (normally 150 rounds). Complex mode ignores this argument.
+
+VikingBot Simple and Complex modes start a local conversation with the first task ID. Pass `--args '{"session-id":"cmp_…"}'` on a later run to continue that conversation. Each run has its own task ID for polling and cancellation. The session JSONL records parallel worker turns with their assignment identifiers.
 
 Every accepted execution returns `202 Accepted` with the ordinary TaskRecord:
 
@@ -114,7 +118,7 @@ Every accepted execution returns `202 Accepted` with the ordinary TaskRecord:
 }
 ```
 
-Use `Idempotency-Key` for execution retries and `/api/v1/tasks/{task_id}` for status or cancellation. Manual execution uses the current caller's identity and connection; it does not borrow the schedule's credentials.
+Use `Idempotency-Key` for execution retries and `/api/v1/tasks/{task_id}` for status or cancellation. Manual execution uses the current caller's credentials. A one-off run may set `args.owner_user_id` to make another user the task owner; the task is then visible to and cancellable by that owner, while files and Runtime still use the caller's credentials.
 
 If a source directory has been deleted or moved, a new execution returns HTTP `404` / `NOT_FOUND` before creating a task. The error identifies the missing Viking URI with `details.type="compile source directory"` and asks the caller to update the configuration's source directories before retrying. Permission errors remain separate. Recovering an existing submission with the same `Idempotency-Key` does not revalidate its source directories.
 
@@ -182,11 +186,11 @@ Run history is scoped to the current account and user and is queried by `compile
 
 List endpoints accept `limit` (1–100, default 20) and an optional `cursor`. Pass `next_cursor` unchanged; null ends pagination. Output items contain `uri`, `snapshot_id`, `latest_snapshot_id` and `change_type`. `snapshot_id` is the run's output snapshot; `latest_snapshot_id` is the file's latest change version at query time (null if no history). It may identify a later deletion, in which case reading that version returns `404`.
 
-Configuration updates require `compile_name`, `from`, `skill`, and top-level `auto_update`. Optional `instruction` and `args` replace their saved values. Omit `to` or pass null to keep the saved output directory. Providing a different directory returns `400 INVALID_ARGUMENT` and leaves the configuration unchanged.
+Configuration updates require `compile_name`, `from`, `skill`, and top-level `auto_update`. Optional `instruction` and `args` replace their saved values. Omit `to` or pass null to keep the saved output directory; providing a different directory switches the configuration to it. The old directory keeps its generated outputs and `compile_target=true` tag, and the new directory must not be an ancestor or descendant of the old one.
 
 Omit top-level `update_schedule` or pass null to keep the saved plan. Enabling automatic updates requires a supplied or saved plan. Disabling automatic updates preserves the plan and clears the next trigger time. Do not put scheduling controls in update `args`.
 
-Updating configuration does not start Compile, reset invocation times, or discard the last successful incremental baseline. Changing the instruction, Skill, Skill version, or `model_name` requires a full run. During an incremental run, newly added source directories are processed in full.
+Updating configuration does not start Compile or reset invocation times. Changes to inputs other than `to` keep the last successful incremental baseline; changing `to` clears the baseline, so the next run is a full run. Changing the instruction, Skill, Skill version, or `model_name` requires a full run. During an incremental run, newly added source directories are processed in full.
 
 Configuration list entries include `updated_by`. It starts as the configuration owner's user ID. On update, the caller can supply a top-level `updated_by` string of at most 255 Unicode characters. If omitted, the server records the authenticated user's ID.
 
@@ -212,12 +216,7 @@ A saved run freezes `task_id`, `actor`, `status`, `created_at`, `started_at`, `f
 
 No-op runs may reuse the start snapshot. Failure and cancellation do not advance the successful source baseline. Public configuration, run and task responses do not expose execution credentials.
 
-VikingBot reports `result.completion_status: "partial"` when known source, worker or write
-failures remain after execution. Confirmed output is retained, and a named Compile keeps
-its previous source baseline so unchanged missed inputs remain eligible for the next run.
-The marker is omitted otherwise; its absence does not prove semantic coverage or successful indexing.
-
-Successful runs publish an output snapshot. A zero-change run may keep the previous incremental baseline. After rollback, restored files may take time to become searchable.
+Successful runs publish an output snapshot. A complete run advances the incremental baseline when it adds, modifies, or deletes target files. After partial delivery, an incremental run can also advance the baseline without target changes if it processes every added or modified source and verifies the contents against the frozen source snapshot. After rollback, restored files may take time to become searchable.
 
 ### Check Compile availability
 
@@ -273,7 +272,7 @@ curl http://localhost:1933/api/v1/compile/submissions/studio-compile-001 \
 
 Returns `200 OK` with `status: "ok"` and the existing OV task record in `result`, using the same structure as the task creation response above. Lookup is scoped to the current account and user and does not create a task. A missing submission, including a key used only by another user, returns `404`; an invalid key returns `400 INVALID_ARGUMENT`.
 
-To retry creation safely, reuse the same `Idempotency-Key` and request parameters. A key reused with different parameters returns `409`. Without this header, creation does not provide a submission key for this lookup.
+Use the task owner's credentials to look up a submission key. To retry creation, reuse the same caller identity, `Idempotency-Key`, and request parameters. Reusing a key with different parameters under the same task owner returns `409`. Without this header, creation does not provide a submission key for this lookup.
 
 ### Get task status
 

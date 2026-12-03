@@ -1,4 +1,5 @@
 import type { SealPost, SealSupport } from "../shared/seal-core.mjs";
+import type { ToolResultEvent, ToolResultEventResult } from "@earendil-works/pi-coding-agent";
 
 export const SEAL_NOTE_TYPE: "openviking-seal-note";
 export const AGENT_TOOLS: Set<string>;
@@ -20,5 +21,5 @@ export function createSealHandlers(options: {
   onInput(event: any, ctx: any): Promise<{ action: "continue" } | { action: "transform"; text: string; images?: any[] } | { action: "handled" }>;
   onBeforeAgentStart(event: any): Promise<{ systemPrompt: string; message?: { customType: string; content: string; display: boolean } }>;
   onToolCall(event: any): Promise<{ block: true; reason: string } | undefined>;
-  onToolResult(event: any): Promise<{ content?: any[]; details?: unknown; structuredContent?: unknown; isError?: boolean } | undefined>;
+  onToolResult(event: ToolResultEvent): Promise<ToolResultEventResult | undefined>;
 };

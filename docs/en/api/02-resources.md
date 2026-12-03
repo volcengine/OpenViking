@@ -181,6 +181,8 @@ This endpoint is the core entry point for resource management. It supports vario
 | temp_file_id | string | No | - | Temporary upload file ID. Mutually exclusive with `path` |
 | to | string | No | - | Final location for this import. If the target already exists, it is refreshed. Mutually exclusive with `parent` |
 | parent | string | No | - | Parent Viking URI (resource placed under this directory). Mutually exclusive with `to` |
+| as_item | bool | No | False | Import into a new directory as an [Item](06-retrieval.md#item-search-preview) or reuse an existing Item root. Requires a directory target on commercial VikingDB |
+| item_attrs | object | No | omitted | String map on the Item root. Requires `as_item=true` |
 | create_parent | bool | No | False | Automatically create parent directory if it does not exist (server-side flag) |
 | add_type | string | No | None | Explicit connector type; requires `path` and exact `to`, and cannot be combined with `parent` or `temp_file_id` |
 | source_name | string | No | None | Source display name; uploaded files use their original filename when omitted |

@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: Apache-2.0
 
 package openviking
 
@@ -21,6 +21,13 @@ type Config struct {
 	HTTPClient   *http.Client
 	Profile      bool
 	UploadMode   string
+}
+
+// ClientOptions configures a request-scoped client view.
+type ClientOptions struct {
+	// RequestID is sent as X-Request-ID on every request made through the view.
+	// Empty or whitespace-only values leave the base client's headers unchanged.
+	RequestID string
 }
 
 // AddResourceOptions controls AddResource.
@@ -78,7 +85,7 @@ type CompileInput struct {
 type CompileRequest struct {
 	CompileName string
 	Input       *CompileInput
-	// Args uses only owner_user_id for named runs; full runs use Input.Args.
+	// Args configures a named run. Full runs use Input.Args.
 	Args map[string]any
 }
 
@@ -565,6 +572,7 @@ type ListTasksOptions struct {
 // PackOptions controls ovpack export/backup.
 type PackOptions struct {
 	IncludeVectors bool
+	MaxPartSize    int64
 }
 
 // ImportPackOptions controls ovpack import/restore.

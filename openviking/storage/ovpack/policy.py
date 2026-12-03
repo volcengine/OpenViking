@@ -158,6 +158,33 @@ def validate_import_scope_compatibility(manifest: dict[str, Any], target_root_ur
         )
 
 
+def _validate_declared_backup_scopes(declared_scopes: Any) -> tuple[str, ...]:
+    if not isinstance(declared_scopes, list) or any(
+        not isinstance(scope, str) for scope in declared_scopes
+    ):
+        raise InvalidArgumentError(
+            "Invalid backup ovpack scopes",
+            details={"field": "scopes"},
+        )
+    duplicate_scopes = sorted(
+        scope for scope in set(declared_scopes) if declared_scopes.count(scope) > 1
+    )
+    invalid_scopes = sorted(scope for scope in declared_scopes if scope not in OVPACK_SCOPES)
+    if duplicate_scopes or invalid_scopes:
+        raise InvalidArgumentError(
+            "Invalid backup ovpack scopes",
+            details={
+                "duplicate_scopes": duplicate_scopes,
+                "invalid_scopes": invalid_scopes,
+            },
+        )
+    return tuple(declared_scopes)
+
+
+def backup_scopes_from_bundle_manifest(manifest: dict[str, Any]) -> tuple[str, ...]:
+    return _validate_declared_backup_scopes(manifest.get("scopes"))
+
+
 def backup_scopes_from_manifest(
     manifest: dict[str, Any], manifest_entries: dict[str, dict[str, Any]]
 ) -> tuple[str, ...]:
@@ -182,31 +209,12 @@ def backup_scopes_from_manifest(
         )
 
     entry_scopes = tuple(scope for scope in OVPACK_SCOPES if scope in directory_scope_roots)
-    declared_scopes = manifest.get("scopes")
-    if not isinstance(declared_scopes, list) or any(
-        not isinstance(scope, str) for scope in declared_scopes
-    ):
-        raise InvalidArgumentError(
-            "Invalid backup ovpack scopes",
-            details={"field": "scopes"},
-        )
-    duplicate_scopes = sorted(
-        scope for scope in set(declared_scopes) if declared_scopes.count(scope) > 1
-    )
-    invalid_scopes = sorted(scope for scope in declared_scopes if scope not in OVPACK_SCOPES)
-    if duplicate_scopes or invalid_scopes:
-        raise InvalidArgumentError(
-            "Invalid backup ovpack scopes",
-            details={
-                "duplicate_scopes": duplicate_scopes,
-                "invalid_scopes": invalid_scopes,
-            },
-        )
+    declared_scopes = _validate_declared_backup_scopes(manifest.get("scopes"))
     if set(declared_scopes) != set(entry_scopes):
         raise InvalidArgumentError(
             "Backup ovpack scopes do not match entries",
             details={
-                "declared_scopes": declared_scopes,
+                "declared_scopes": list(declared_scopes),
                 "entry_scopes": list(entry_scopes),
             },
         )

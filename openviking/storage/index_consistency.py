@@ -12,7 +12,7 @@ from openviking.core.context import ResourceContentType
 from openviking.core.namespace import is_session_uri, uri_parts
 from openviking.core.namespace_policy import NamespaceProcessingMode, namespace_policy_for_uri
 from openviking.observability.log_safety import safe_uri_for_log
-from openviking.privacy.global_policy import is_user_global_policy_uri
+from openviking.privacy.data_policy import is_user_global_policy_uri
 from openviking.server.identity import RequestContext
 from openviking.server.skill_history import is_skill_history_uri
 from openviking.session.memory.agent_file import SOUL_FILENAME
@@ -116,11 +116,14 @@ async def build_index_expectations(
     root_uri: str,
     entries: list[dict[str, Any]],
     ctx: RequestContext,
+    *,
+    include_root: bool = True,
 ) -> tuple[IndexExpectation, ...]:
     """Build the index records expected from current filesystem content."""
     expectations: list[IndexExpectation] = []
     root_entry = {"uri": root_uri, "isDir": True}
-    for entry in chain((root_entry,), entries):
+    source_entries = chain((root_entry,), entries) if include_root else entries
+    for entry in source_entries:
         is_directory = bool(entry.get("isDir"))
         size = entry.get("size")
         if not is_directory and isinstance(size, int) and not isinstance(size, bool) and size == 0:
@@ -191,9 +194,13 @@ async def check_index_consistency(
     root_uri: str,
     entries: list[dict[str, Any]],
     ctx: RequestContext,
+    *,
+    include_root: bool = True,
 ) -> IndexConsistencyReport:
     """Check that filesystem content has the expected vector index records."""
-    expectations = await build_index_expectations(viking_fs, root_uri, entries, ctx)
+    expectations = await build_index_expectations(
+        viking_fs, root_uri, entries, ctx, include_root=include_root
+    )
     missing_records: list[IndexExpectation] = []
 
     records_by_uri: dict[str, dict[int, dict[str, Any]]] = {}

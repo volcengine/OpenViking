@@ -123,6 +123,13 @@
   --ov-ui-border-1-default: #f0f2fa;
   --ov-ui-border-2-default: #e1e4f2;
   --ov-ui-border-3-default: #d7daea;
+  --ov-ui-dialog-outline-default: #eaedf1;
+  --ov-ui-search-input-border-default: #d0d0e1;
+  --ov-ui-secondary-label-default: #787c91;
+  --ov-ui-user-avatar-bg-default: #edeffc;
+  --ov-ui-admin-badge-bg-default: #f0f5ff;
+  --ov-ui-current-user-badge-bg-default: #effbf8;
+  --ov-ui-current-user-badge-text-default: #0da39e;
 
   /* 底色：面板、次级面板、选中、悬停。 */
   --ov-ui-bg-1-default: #ffffff;
@@ -284,6 +291,17 @@ html.dark .ov-error-boundary,
   --ov-ui-border-1-default: #23252a;
   --ov-ui-border-2-default: #2e3138;
   --ov-ui-border-3-default: #3a3d45;
+  --ov-ui-dialog-outline-default: var(--ov-ui-border-1-default);
+  --ov-ui-search-input-border-default: var(--ov-ui-border-3-default);
+  --ov-ui-secondary-label-default: var(--ov-ui-text-3-default);
+  --ov-ui-user-avatar-bg-default: var(--ov-ui-primary-light-default);
+  --ov-ui-admin-badge-bg-default: var(--ov-ui-primary-light-default);
+  --ov-ui-current-user-badge-bg-default: color-mix(
+    in srgb,
+    var(--ov-ui-color-status-success, var(--ov-ui-status-success-default)) 9%,
+    transparent
+  );
+  --ov-ui-current-user-badge-text-default: var(--ov-ui-status-success-default);
 
   --ov-ui-bg-1-default: #131416;
   --ov-ui-bg-2-default: #18191c;

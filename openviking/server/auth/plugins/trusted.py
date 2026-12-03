@@ -15,11 +15,11 @@ from fastapi import Request
 from openviking.config.binding import has_valid_cluster_resources, validate_cluster_resources
 from openviking.core.identifiers import (
     validate_account_id,
-    validate_identifier_length,
     validate_identifier_part,
     validate_user_id,
 )
 from openviking.server.account_stores.file import validate_file_account_id
+from openviking.server.account_stores.models import TrustedAuthSnapshot
 from openviking.server.api_keys import APIKeyManager
 from openviking.server.auth.plugin import AuthPlugin
 from openviking.server.identity import ResolvedIdentity, Role
@@ -197,31 +197,47 @@ class TrustedAuthPlugin(AuthPlugin):
                 "Trusted mode requests must include " + " and ".join(missing_fields) + "."
             )
 
+        assert effective_account_id is not None and effective_user_id is not None
         _validate_trusted_identity(effective_account_id, effective_user_id)
+
+        group_ids = _group_ids_from_header(request)
+        auto_register = self.should_auto_register_trusted_identity(request)
+        snapshot = None
+        # Fully asserted identities need only the context's deletion check when
+        # registration is disabled. Empty groups still require the local fallback.
+        if self._api_key_manager is not None and (
+            asserted_role is None or not group_ids or auto_register
+        ):
+            snapshot = await self._api_key_manager.get_trusted_auth_snapshot(
+                effective_account_id, effective_user_id
+            )
+            request.state.trusted_auth_snapshot = snapshot
 
         local_role = None
         if asserted_role is not None:
             trusted_role = asserted_role
         else:
-            if self._api_key_manager and effective_account_id and effective_user_id:
-                local_role = await self._api_key_manager.get_registered_user_role(
-                    effective_account_id, effective_user_id
-                )
+            if snapshot is not None and snapshot["user"] is not None:
+                try:
+                    local_role = Role.parse(snapshot["user"]["role"])
+                    if local_role == Role.ROOT:
+                        raise ValueError("ROOT is not an account role")
+                except (KeyError, ValueError):
+                    raise UnauthenticatedError(
+                        "Registered account identity has an invalid role"
+                    ) from None
             trusted_role = local_role or Role.USER
 
         identity = ResolvedIdentity(
             role=trusted_role,
             account_id=effective_account_id,
             user_id=effective_user_id,
-            group_ids=_group_ids_from_header(request),
+            group_ids=group_ids,
         )
-        if (
-            self.should_auto_register_trusted_identity(request)
-            and not is_admin_path
-            and effective_account_id
-            and effective_user_id
-        ):
-            await self._queue_trusted_identity(effective_account_id, effective_user_id)
+        if auto_register and not is_admin_path and effective_account_id and effective_user_id:
+            await self._queue_trusted_identity(
+                effective_account_id, effective_user_id, snapshot=snapshot
+            )
         return identity
 
     def validate_config(self, config) -> None:
@@ -264,15 +280,25 @@ class TrustedAuthPlugin(AuthPlugin):
         """Return whether this trusted request's identity should be batch registered."""
         return self._flush_interval_seconds > 0
 
-    async def _queue_trusted_identity(self, account_id: str, user_id: str) -> None:
+    async def _queue_trusted_identity(
+        self,
+        account_id: str,
+        user_id: str,
+        *,
+        snapshot: TrustedAuthSnapshot | None = None,
+    ) -> None:
+        """Queue account_id/user_id after validating new users; return None."""
         manager = self._api_key_manager
-        if manager is not None:
+        if snapshot is not None:
+            if snapshot["deletion"] is not None or snapshot["user"] is not None:
+                return
+        elif manager is not None:
             if await manager.get_deletion(account_id, user_id) is not None:
                 return
             if await manager.get_user(account_id, user_id) is not None:
                 return
-        if length_error := validate_identifier_length(user_id, "user_id"):
-            raise InvalidArgumentError(length_error)
+        if len(user_id) > 64:
+            raise InvalidArgumentError("user_id must not exceed 64 characters.")
         if user_id in self._in_flight.get(account_id, set()):
             return
         if user_id in self._pending.get(account_id, set()):

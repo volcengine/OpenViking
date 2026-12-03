@@ -56,6 +56,8 @@ ov skills list
 
 ## Step 3: Run compile
 
+During compilation, LLM Wiki uses its bundled `scripts/write_wiki.py` to save every page, including `index.md`. When using VikingBot, follow the [script execution setup](01-overview.md#using-vikingbot-to-compile-with-a-skill-that-includes-scripts) to select Direct or OpenSandbox. Make sure `python3` and `ov write` are available on the host or in the container where the script runs.
+
 ```bash
 ov compile create --compile-name research-wiki \
   --from viking://resources/research \

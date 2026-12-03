@@ -1,13 +1,45 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import assert from 'node:assert/strict';
+import test from 'node:test';
 
-const { groupMessages, toRenderItems, createMessageDebugText } = await import(
+const {
+  groupMessages,
+  toRenderItems,
+  createMessageDebugText,
+  resolveVikingBotLabels,
+} = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'bot-message-debug.js'))
 );
 const early = '2026-11-19T14:02:00.000Z';
 const late = '2026-11-19T14:03:00.000Z';
+
+test('message and session copy labels keep specific host overrides ahead of generic overrides and defaults', () => {
+  const defaults = resolveVikingBotLabels('en-US');
+  assert.equal(defaults.copyMessage, 'Copy message');
+  assert.equal(defaults.copySessionId, 'Copy session ID');
+  const generic = resolveVikingBotLabels('en-US', {
+    copy: 'Copy from host',
+    copied: 'Copied from host',
+  });
+  assert.equal(generic.copyMessage, generic.copy);
+  assert.equal(generic.copySessionId, generic.copy);
+  assert.equal(generic.messageCopied, generic.copied);
+  assert.equal(generic.sessionIdCopied, generic.copied);
+
+  const specific = resolveVikingBotLabels('en-US', {
+    copy: generic.copy,
+    copied: generic.copied,
+    copyMessage: 'Copy this message',
+    messageCopied: 'This message is copied',
+    copySessionId: 'Copy this session ID',
+    sessionIdCopied: '',
+  });
+  assert.equal(specific.copyMessage, 'Copy this message');
+  assert.equal(specific.messageCopied, 'This message is copied');
+  assert.equal(specific.copySessionId, 'Copy this session ID');
+  assert.equal(specific.sessionIdCopied, '');
+});
 const assistant = (id, createdAt, extra = {}) => ({
   id,
   role: 'assistant',
@@ -137,3 +169,9 @@ test('user dates still copy all currently loaded original message metadata', () 
   );
   assert.doesNotMatch(JSON.stringify(copied), /Private/);
 });
+
+// 日期是纯文本，双击才复制；单击不触发。
+
+// 直接渲染消息脚标。不要在夹具里导出消息行：它经 BubbleTools 引入
+// @arco-design/web-react/es/Dropdown 这类目录式导入，测试构建把它留作外部依赖，
+// Node ESM 加载会报 ERR_UNSUPPORTED_DIR_IMPORT，整个夹具都无法加载。

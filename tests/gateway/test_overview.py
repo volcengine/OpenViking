@@ -7,6 +7,11 @@ from openviking_gateway.overview import overview_summary
 NOW = 1_000_000.0
 
 
+def test_overview_sample_limit_follows_configuration():
+    assert overview_summary([], NOW)["sample_limit"] == 10000
+    assert overview_summary([], NOW, sample_limit=25)["sample_limit"] == 25
+
+
 def call(minutes_ago, **fields):
     """A long, missed first call that finished `minutes_ago` before NOW."""
     return {

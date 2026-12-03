@@ -2,6 +2,22 @@
 
 The OVPack API imports, exports, backs up, and restores OpenViking data.
 
+## Asynchronous operations
+
+By default, the four endpoints return the file or URI in the original response. Set
+`"wait": false` in the request JSON to receive `result.task_id` and query the outcome
+with `GET /api/v1/tasks/{task_id}`. For asynchronous import and restore, upload with
+`upload_mode=shared` on `POST /api/v1/resources/temp_upload`. The completed task
+returns the URI once files and required indexes are ready.
+
+Completed export and backup tasks return `download_path`, `filename`, and `size`
+in bytes. The submitting identity can GET `download_path` with standard
+authentication. The archive is retained with the completed task for 24 hours.
+The CLI's `export`, `backup`, `import`, and `restore` commands wait by default.
+With `--wait false`, they return the task ID immediately. Use `ov task status <task_id>` to
+check the result. Omit the local output path for asynchronous export and backup, for example
+`ov export viking://resources/project --wait false`.
+
 ## API Reference
 
 Hidden files in the package scope are preserved. Vector checks, snapshots, and
@@ -46,6 +62,8 @@ Packages all resources under the specified URI into a `.ovpack` file for backup 
 |-----------|------|----------|---------|-------------|
 | uri | string | Yes | - | Viking URI to export |
 | include_vectors | boolean | No | false | Include a pure-dense vector snapshot; hybrid index types are rejected |
+| max_part_size | integer | No | - | Maximum bytes per part for multi-part mode (e.g. `268435456`); omitted uses single-file mode and rejects payloads above `pack.max_single_file_bytes` (default 256MB) |
+| wait | boolean | No | true | Whether to wait for completion; set `false` to return `task_id` immediately |
 
 **Permission Requirements**: ROOT, ADMIN, or USER
 
@@ -455,6 +473,26 @@ ov restore ./backups/openviking.ovpack --on-conflict overwrite --vector-mode req
 ```
 
 `uri` is the public scope root restored from the backup.
+
+---
+
+### Download an asynchronous export or backup
+
+After an asynchronous export or backup succeeds, use `download_path` from the task result to download the `.ovpack`. The `task_id` identifies the export or backup task. Authenticate as the same identity that submitted the task. Downloading an account backup also requires the `ROOT` or `ADMIN` role. The archive is retained for 24 hours after the task completes.
+
+```http
+GET /api/v1/pack/download/{task_id}
+GET /api/v1/pack/download/{task_id}/manifest
+GET /api/v1/pack/download/{task_id}/parts/{part_index}
+```
+
+```bash
+curl -f http://localhost:1933/api/v1/pack/download/ceee086a-542a-4e03-90d7-3381d872d249 \
+  -H 'X-API-Key: your-key' \
+  --output backup.ovpack
+```
+
+Single-file tasks stream `application/zip` from `GET /api/v1/pack/download/{task_id}`. Multi-part tasks (requested with `max_part_size`) return `manifest.download_path` (`/manifest`) and `parts[].download_path` (`/parts/{part_index}`) with `sha256` checksums for streamed part-by-part download. An unfinished task returns `412`. A missing task, a task owned by another identity, or an expired archive returns `404`.
 
 ---
 

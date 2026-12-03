@@ -1,8 +1,9 @@
 import { useExposureRef } from '../../shared/analytics/use-exposure.js';
 import { LocaleProvider, useLocale } from '../../shared/locale-context.js';
-import { forwardRef, useMemo } from 'react';
+import { forwardRef, useCallback, useEffect, useMemo, useRef } from 'react';
 
-import { ResizableHandle } from '../../shared/primitives/resizable/index.js';
+import type { FilePreviewHandle } from '../../components/file-preview/index.js';
+import { FileBrowserDivider } from './file-browser-divider.js';
 import { FileBrowserPreviewPane } from './file-browser-preview-pane.js';
 import { FileBrowserTreePane } from './file-browser-tree-pane.js';
 import { FileBrowserSearch } from './file-browser-search.js';
@@ -56,6 +57,7 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
     hideDeniedEntries,
     previewActions,
     onUriChange,
+    onPreviewError,
     onSelect,
     onExpandedUrisChange,
     onExpansionSnapshotChange,
@@ -84,7 +86,13 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
     () => resolvePaneLabels(labels, locale),
     [labels, locale],
   );
+  const previewRef = useRef<FilePreviewHandle>(null);
+  const confirmLeave = useCallback(
+    () => previewRef.current?.confirmLeave() ?? true,
+    [],
+  );
   const browser = useFileBrowser({
+    confirmLeave,
     rootUri,
     hideDeniedEntries,
     locale,
@@ -107,6 +115,12 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
     onUriChange: changeUri,
     onSelect,
   });
+  const { currentUri: previewUri, previewError } = browser;
+  useEffect(() => {
+    if (previewUri && previewError) {
+      onPreviewError?.(previewUri, previewError);
+    }
+  }, [onPreviewError, previewUri, previewError]);
   const permissions = useFileBrowserAcl({
     uri: browser.currentUri,
     acl,
@@ -125,6 +139,7 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
     uri,
     reportedUri,
     pack.choosePackFile,
+    confirmLeave,
     defaultExpansionSnapshot !== undefined || defaultExpandedUris !== undefined,
   );
 
@@ -168,16 +183,10 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
           />
         </div>
 
-        {divider && (
-          <ResizableHandle
-            key={divider.orientation}
-            {...divider}
-            label={text.resizeTree}
-            className="ov-file-browser__resizer"
-          />
-        )}
+        <FileBrowserDivider divider={divider} label={text.resizeTree} />
 
         <FileBrowserPreviewPane
+          previewRef={previewRef}
           browser={browser}
           permissions={permissions}
           rootUri={rootUri}
@@ -200,7 +209,7 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
         text={text}
         requestOptions={requestOptions}
         onOpenResource={(target) => {
-          void navigation.openResource(target).catch(() => {});
+          void navigation.openResource(target).catch(() => undefined);
         }}
       />
     </LocaleProvider>

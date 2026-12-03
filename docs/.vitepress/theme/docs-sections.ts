@@ -96,7 +96,7 @@ export const sections: DocSection[] = [
   },
   {
     id: 'agent-integrations', en: 'Agents', zh: '接入 Agent',
-    enNote: 'Choose an integration, connect it, and verify memory behavior.', zhNote: '选择集成，完成接入，验证记忆行为。',
+    enNote: 'Choose an integration, connect it, and verify recall and capture.', zhNote: '选择集成，完成接入，验证召回与捕获。',
     entry: 'agent-integrations/01-overview', aliases: [],
     groups: [
       g('Choose an integration', '选择接入方式', [
@@ -111,6 +111,7 @@ export const sections: DocSection[] = [
         p('agent-integrations/13-trae'),
         p('agent-integrations/20-codebuddy'),
         p('agent-integrations/21-qoder'),
+        p('agent-integrations/22-copilot'),
         p('agent-integrations/10-opencode'),
         p('agent-integrations/17-dsh')
       ]),

@@ -6,9 +6,14 @@ import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
 import type { VikingBotInteractionFieldContext } from '../../../components/viking-bot/interaction/field-types.js';
 import type { HitlCard } from './types.js';
 import { object } from './json.js';
+import { isSystemUri } from '../../../shared/resource-uri.js';
 import { parseCompileUri } from './uris.js';
 
-async function stat(client: OvClient, uri: string, options: OvRequestOptions) {
+export async function statCompileLocation(
+  client: OvClient,
+  uri: string,
+  options: OvRequestOptions,
+) {
   const result = object(
     await client.request<unknown>({
       method: 'GET',
@@ -45,11 +50,14 @@ export async function checkDestination(
   if (!candidate) return { error: 'targetCheckFailed' };
   let uri = candidate;
   while (true) {
-    if (/^viking:\/\/system(?:\/|$)/.test(uri))
-      return { error: 'targetReadOnly' };
+    if (isSystemUri(uri)) return { error: 'targetReadOnly' };
     try {
-      const result = await stat(client, uri, { ...options, signal });
+      const result = await statCompileLocation(client, uri, {
+        ...options,
+        signal,
+      });
       if (!result) return { error: 'targetCheckFailed' };
+      if (isSystemUri(result.uri)) return { error: 'targetReadOnly' };
       if (!result.isDirectory) return { error: 'targetNotDirectory' };
       if (['denied', 'read', 'read-only', 'container'].includes(result.access))
         return { error: 'targetReadOnly' };
@@ -90,7 +98,7 @@ export function sourceSuggestions(card: HitlCard, user?: VikingBotMessage) {
           : [],
       ),
     ),
-  ];
+  ].filter((uri) => !isSystemUri(uri));
   const supplied = card.payload.suggested_values;
   if (!Array.isArray(supplied)) return references;
   const allowed = new Set(
@@ -118,7 +126,9 @@ export function useSuggestedSources(
   // Effect necessity: confirm suggested directories with the scoped filesystem.
   // Cancel its reads when the clarification, scope, or suggestions change.
   useEffect(() => {
-    const values = candidates.current;
+    const values = candidates.current.filter(
+      (uri) => parseCompileUri(uri) && !isSystemUri(uri),
+    );
     if (!client || !values.length || edited.current) return;
     const request = new AbortController();
     const combined = signal
@@ -133,7 +143,7 @@ export function useSuggestedSources(
       signal: combined,
     };
     void Promise.allSettled(
-      values.map((uri) => stat(client, uri, requestOptions)),
+      values.map((uri) => statCompileLocation(client, uri, requestOptions)),
     ).then((results) => {
       const draft = current.current;
       if (combined.aborted || edited.current || draft.value || draft.disabled)
@@ -141,6 +151,7 @@ export function useSuggestedSources(
       const paths = results.flatMap((result) =>
         result.status === 'fulfilled' &&
         result.value?.isDirectory &&
+        !isSystemUri(result.value.uri) &&
         !['denied', 'container'].includes(result.value.access)
           ? [result.value.uri]
           : [],

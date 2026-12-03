@@ -6,6 +6,7 @@ const messages = {
   empty: 'No files yet',
   emptyDirectory: 'This folder is empty',
   shared: 'Shared',
+  system: 'System',
   error: 'Failed to load',
   retry: 'Retry',
   loadMore: 'Load more',
@@ -79,7 +80,6 @@ const messages = {
       agentTools: 'Configured when a tool is registered for the account',
     },
     field: {
-      description: 'Description',
       triggerBehavior: 'Trigger',
       path: 'Path',
     },

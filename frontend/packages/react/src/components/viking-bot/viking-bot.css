@@ -349,8 +349,20 @@
   text-align: center;
 }
 
-.ov-viking-bot__context,
+.ov-viking-bot__context {
+  display: inline-block;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  text-align: start;
+}
+
+.ov-viking-bot__context[href] {
+  color: var(--ov-viking-bot-accent);
+}
+
 .ov-viking-bot__attachment {
+  display: inline-block;
   align-self: flex-start;
   max-width: 100%;
   border: 1px solid var(--ov-viking-bot-border);
@@ -360,26 +372,11 @@
   font: inherit;
   font-size: 12px;
   overflow-wrap: anywhere;
-  cursor: pointer;
-}
-
-.ov-viking-bot__context {
-  color: var(--ov-viking-bot-accent);
-}
-
-.ov-viking-bot__attachment {
   color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
 }
 
-.ov-viking-bot__context:hover,
-.ov-viking-bot__attachment:hover {
+.ov-viking-bot__attachment[href]:hover {
   background: var(--ov-viking-bot-surface-hover);
-}
-
-.ov-viking-bot__context:focus-visible,
-.ov-viking-bot__attachment:focus-visible {
-  outline: 2px solid var(--ov-viking-bot-focus);
-  outline-offset: 1px;
 }
 
 .ov-viking-bot__image {
