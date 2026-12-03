@@ -5,8 +5,8 @@ import http from 'node:http';
 import path from 'node:path';
 
 // A scripted OpenViking HTTP server with the content, upload, resource,
-// search, filesystem, session, task and fs routes the daemon uses: the mail
-// archive pipeline and the Core `openviking_*` tools. `files` is what was
+// search, rule, filesystem, session, task and fs routes the daemon uses: the
+// mail archive pipeline and the Core `openviking_*` tools. `files` is what was
 // written or parsed (uri -> text); `requests` every call; a parse task lands
 // on its second poll, fails for a file named in `failParse`, and stays parsing
 // for one in `slowParse` until it is taken out. An import without no_split is
@@ -31,6 +31,8 @@ export async function fakeOV(t, { failParse = [], slowParse = [], apiKeys = {} }
   const state = {
     files: new Map(), uploads: new Map(), tasks: new Map(), requests: [], down: false, slowParse: new Set(slowParse),
     errors: new Map(), searchResult: { memories: [], resources: [], skills: [], total: 0 },
+    ruleResult: { rules: [], scenarios: [], rendered: '# Applicable OpenViking Rules\n\nMatched 0 active Rule(s).',
+      delivery: { complete: true, rule_count: 0, rendered_chars: 0 } },
     listings: new Map(), sessions: new Map(),
   };
   let next = 0;
@@ -68,6 +70,9 @@ export async function fakeOV(t, { failParse = [], slowParse = [], apiKeys = {} }
     }
     if (route === 'POST /api/v1/search/find' || route === 'POST /api/v1/search/search') {
       return reply(200, state.searchResult);
+    }
+    if (route === 'POST /api/v1/rules/search') {
+      return reply(200, state.ruleResult);
     }
     if (route === 'GET /api/v1/fs/ls') {
       const listing = state.listings.get(uri);

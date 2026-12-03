@@ -106,6 +106,59 @@ describe('OpenViking tool client', () => {
     assert.equal((await client(ov).find({ query: 'nothing' })).text, 'No matching context found.');
   });
 
+  it('searches the compiled Rules for one task and reports a server that has none', async (t) => {
+    const ov = await fakeOV(t);
+    const uri = 'viking://user/u/memories/rules/release/release-note.md';
+    ov.state.ruleResult = {
+      rules: [{ atomic_id: 'release-note', revision: 2, scenario_id: 'release', probability: 0.91, uri, content: '# Release note\n\nWrite one' }],
+      scenarios: ['release'],
+      rendered: '# Applicable OpenViking Rules\n\nMatched 1 active Rule(s).\n\n## [release-note] Release note\n\nConstraint:\nWrite one\n\nApplies when: releasing',
+      delivery: { complete: true, rule_count: 1, rendered_chars: 140 },
+      judge: 'jev_noul',
+    };
+    const found = await client(ov).ruleSearch({ task_context: 'prepare the release note', rule_probability_threshold: 0.5 });
+    assert.deepEqual(requests(ov, 'POST /api/v1/rules/search').at(-1).body, {
+      task_context: 'prepare the release note', rule_probability_threshold: 0.5,
+    });
+    assert.match(found.text, /Applies when: releasing/);
+    // The rule content is delivered whole; the data names the Rules without repeating it.
+    assert.deepEqual(found.data.rules, [{ atomic_id: 'release-note', scenario_id: 'release', probability: 0.91, uri }]);
+    assert.deepEqual(found.data.delivery, { complete: true, omitted: 0 });
+    assert.equal(found.data.judge, 'jev_noul');
+    // Without one from the caller the server's own threshold applies: none is sent.
+    await client(ov).ruleSearch({ task_context: 'x' });
+    assert.deepEqual(requests(ov, 'POST /api/v1/rules/search').at(-1).body, { task_context: 'x' });
+
+    await assert.rejects(() => client(ov).ruleSearch({ task_context: '  ' }),
+      (error) => error.code === 'invalid_input');
+    // An older server must not read like "no Rule matched".
+    ov.state.errors.set('POST /api/v1/rules/search', 404);
+    await assert.rejects(() => client(ov).ruleSearch({ task_context: 'x' }),
+      (error) => error.code === 'openviking_rules_unavailable' && /predate/.test(error.message));
+  });
+
+  it('cuts an oversized Rule delivery between blocks and names what is missing', async (t) => {
+    const ov = await fakeOV(t);
+    const rules = Array.from({ length: 20 }, (_, index) => ({
+      atomic_id: `r${index}`, scenario_id: 's', probability: 0.9,
+      uri: `viking://user/u/memories/rules/s/r${index}.md`, content: 'x'.repeat(4_000),
+    }));
+    ov.state.ruleResult = {
+      rules, scenarios: ['s'],
+      rendered: ['# Applicable OpenViking Rules', ...rules.map((rule) => `## [${rule.atomic_id}] R${rule.atomic_id}\n\nConstraint:\n${rule.content}`)].join('\n\n'),
+      delivery: { complete: true, rule_count: rules.length, rendered_chars: 80_000 },
+    };
+    const found = await client(ov).ruleSearch({ task_context: 'a task with many Rules' });
+    assert.ok(found.text.length < 51_000);
+    assert.match(found.text, /Incomplete Rule delivery: \d+ of 20 matched Rule\(s\) did not fit here/);
+    assert.match(found.text, /## \[r0\] Rr0/);
+    assert.match(found.text, /viking:\/\/user\/u\/memories\/rules\/s\/r19\.md/);
+    // Every block shown is whole: one per Rule that fit, none cut in the middle.
+    assert.equal(found.text.split('\n\n## [').length - 1, 20 - found.data.delivery.omitted);
+    assert.equal(found.data.delivery.complete, false);
+    assert.ok(found.data.delivery.omitted > 0);
+  });
+
   it('truncates long abstracts and caps the whole find text', async (t) => {
     const ov = await fakeOV(t);
     ov.state.searchResult = {

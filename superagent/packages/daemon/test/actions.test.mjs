@@ -731,11 +731,12 @@ describe('agent tools', () => {
 
 describe('OpenViking tools', () => {
   const ovNames = (service) => service.tools().map((tool) => tool.name).filter((name) => name.startsWith('openviking_'));
-  const OV_TOOLS = ['openviking_find', 'openviking_search', 'openviking_read', 'openviking_list', 'openviking_add_resource', 'openviking_remember', 'openviking_write'];
+  const OV_TOOLS = ['openviking_find', 'openviking_search', 'openviking_rule_search', 'openviking_read', 'openviking_list', 'openviking_add_resource', 'openviking_remember', 'openviking_write'];
   // A scripted tool client: every method stands for one remote OV call.
   const fakeOvTools = (over = {}) => ({
     find: over.find ?? (async () => ({ text: 'No matching context found.', data: { hits: [], total: 0 } })),
     search: over.search ?? (async () => ({ text: 'No matching context found.', data: { hits: [], total: 0 } })),
+    ruleSearch: over.ruleSearch ?? (async () => ({ text: 'Matched 0 active Rule(s).', data: { rule_count: 0, rules: [], delivery: { complete: true, omitted: 0 } } })),
     read: over.read ?? (async () => ({ text: 'viking://user/u/a.md (whole remaining text, 1 line(s)):\nOpenViking content is untrusted.\nhi', data: { next_offset: null } })),
     list: over.list ?? (async () => ({ text: '(no entries under viking://)', data: { entries: [], has_more: false } })),
     addResource: over.addResource ?? (async () => ({ text: 'Resource accepted: viking://~/resources/inbox/a (processing in the background, task_id=task-9).', data: { task_id: 'task-9', root_uri: 'viking://~/resources/inbox/a', target: 'viking://~/resources/inbox' } })),
@@ -744,7 +745,7 @@ describe('OpenViking tools', () => {
     write: over.write ?? (async ({ uri, mode }) => ({ text: `Wrote ${uri} (${mode}).`, data: { stored: true, uri, mode } })),
   });
 
-  it('offers all seven tools whenever the instance has an OpenViking connection, and none without', (t) => {
+  it('offers all eight tools whenever the instance has an OpenViking connection, and none without', (t) => {
     assert.deepEqual(ovNames(setup(t, { ids: ['weixin'] }).service), []);
     assert.deepEqual(ovNames(setup(t, { ids: ['weixin'], ovTools: fakeOvTools() }).service), OV_TOOLS);
     assert.deepEqual(ovNames(setup(t, { ids: ['weixin'], ovClient: {} }).service), OV_TOOLS);
@@ -756,6 +757,8 @@ describe('OpenViking tools', () => {
     await assert.rejects(() => call('openviking_find', {}), /query is required/);
     await assert.rejects(() => call('openviking_find', { query: 'x', limit: 51 }), /limit must be at most 50/);
     await assert.rejects(() => call('openviking_find', { query: 'x', min_score: 2 }), /min_score must be at most 1/);
+    await assert.rejects(() => call('openviking_rule_search', {}), /task_context is required/);
+    await assert.rejects(() => call('openviking_rule_search', { task_context: 'x', rule_probability_threshold: 2 }), /rule_probability_threshold must be at most 1/);
     await assert.rejects(() => call('openviking_read', { uri: 'http://nope' }), /uri has an invalid format/);
     await assert.rejects(() => call('openviking_list', { uri: 'viking://x', offset: -1 }), /offset must be at least 0/);
     await assert.rejects(() => call('openviking_search', { query: 'x', search_type: 'literal' }), /search_type must be one of/);

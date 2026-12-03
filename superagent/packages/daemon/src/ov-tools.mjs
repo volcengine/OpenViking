@@ -33,6 +33,9 @@ const RESERVED = ['resources/superagent', 'resources/emails', 'resources/meeting
 const ABSTRACT_MAX_CHARS = 500;
 const FIND_TEXT_MAX_CHARS = 20_000;
 const READ_TEXT_MAX_CHARS = 16_000;
+// Rule deliveries carry whole Rule blocks, so they get more room than a
+// search answer; past it the cut happens between blocks, never inside one.
+const RULE_TEXT_MAX_CHARS = 50_000;
 const URL_MAX_CHARS = 4_096;
 const UPLOAD_MAX_BYTES = 20 * 1024 * 1024;
 
@@ -109,6 +112,31 @@ function hitTypeUri(type, uri) {
 function truncate(text, max) {
   const value = String(text ?? '');
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+}
+
+// A Rule delivery cut to the turn's budget, between Rule blocks: a Rule is
+// never half-shown, and a subset is not a compliance verdict (delivery.complete
+// stays false). What did not fit is named by URI, to be read before acting.
+function formatRuleDelivery(rendered, rules) {
+  const text = String(rendered ?? '').trim();
+  if (text.length <= RULE_TEXT_MAX_CHARS) return { text, omitted: [] };
+  const [head, ...blocks] = text.split('\n\n## [');
+  const kept = [];
+  let size = head.length;
+  for (const block of blocks) {
+    if (size + block.length + 6 > RULE_TEXT_MAX_CHARS) break;
+    kept.push(block);
+    size += block.length + 6;
+  }
+  const omitted = rules.slice(kept.length);
+  const rest = omitted.length
+    ? `Read each of these with openviking_read before acting:\n${omitted.map((rule) => `- ${rule.uri}`).join('\n')}`
+    : 'Search again with a narrower task_context.';
+  return {
+    text: `${[head, ...kept.map((block) => `## [${block}`)].join('\n\n')}\n\n`
+      + `(Incomplete Rule delivery: ${omitted.length} of ${rules.length} matched Rule(s) did not fit here, so this is not a complete check. ${rest})`,
+    omitted,
+  };
 }
 
 // find and search share one answer: the ranked hits as short lines plus the
@@ -196,6 +224,46 @@ export class OVToolClient {
   // arguments are refused there.
   async search(input = {}) {
     return formatHits((await this.call('/api/v1/search/search', this.searchBody(input))).result);
+  }
+
+  // Compiled Rules for one task: the server judges applicability, then renders
+  // its application protocol plus one complete block per matched Rule. A
+  // server without the Rules API is named as such, because "no Rule matched"
+  // and "cannot check" must not read alike.
+  async ruleSearch({ task_context, rule_probability_threshold } = {}) {
+    const context = String(task_context ?? '').trim();
+    if (!context) throw ovError('invalid_input', 'task_context must describe the task');
+    const body = { task_context: context };
+    if (rule_probability_threshold !== undefined && rule_probability_threshold !== null) {
+      body.rule_probability_threshold = Number(rule_probability_threshold);
+    }
+    let result;
+    try {
+      result = (await this.call('/api/v1/rules/search', body)).result ?? {};
+    } catch (error) {
+      if (error?.code === 'openviking_not_found') {
+        throw ovError('openviking_rules_unavailable', 'This OpenViking server has no Rules search: it may predate Rules');
+      }
+      throw error;
+    }
+    const rules = (Array.isArray(result.rules) ? result.rules : [])
+      .filter((rule) => rule && typeof rule.uri === 'string');
+    const rendered = String(result.rendered ?? '').trim()
+      || rules.map((rule) => `## [${rule.atomic_id ?? 'rule'}] ${rule.uri}\n\n${String(rule.content ?? '')}`).join('\n\n');
+    const { text, omitted } = formatRuleDelivery(rendered
+      || 'OpenViking returned no Rule delivery; treat the check as incomplete.', rules);
+    return {
+      text,
+      data: {
+        rule_count: rules.length,
+        rules: rules.map((rule) => ({
+          atomic_id: rule.atomic_id, scenario_id: rule.scenario_id, probability: rule.probability, uri: rule.uri,
+        })),
+        delivery: { complete: result.delivery?.complete !== false && omitted.length === 0, omitted: omitted.length },
+        ...(result.judge ? { judge: result.judge } : {}),
+        ...(result.warning ? { warning: result.warning } : {}),
+      },
+    };
   }
 
   // One page of a stored text: `offset` is a 0-based line, `limit` the page

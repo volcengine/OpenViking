@@ -72,6 +72,7 @@ const HANDLERS = {
   finish_timer_occurrence: 'finishTimerOccurrence',
   openviking_find: 'openvikingFind',
   openviking_search: 'openvikingSearch',
+  openviking_rule_search: 'openvikingRuleSearch',
   openviking_read: 'openvikingRead',
   openviking_list: 'openvikingList',
   openviking_add_resource: 'openvikingAddResource',
@@ -85,7 +86,7 @@ const HANDLERS = {
 const WORKER_TOOLS = new Set([
   'task_check', 'task_report', 'task_handback', 'task_list', 'list_chats', 'list_chat_members', 'list_chat_messages', 'search_messages',
   'list_thread_messages', 'get_message_media', 'read_email', 'read_meeting_note', 'read_openviking_session_context',
-  'get_time', 'openviking_find', 'openviking_search', 'openviking_read', 'openviking_list',
+  'get_time', 'openviking_find', 'openviking_search', 'openviking_rule_search', 'openviking_read', 'openviking_list',
 ]);
 
 // What answers for a task's report (workers scheduler): a final delivery or a
@@ -1882,9 +1883,9 @@ export class ActionService {
     };
   }
 
-  // OpenViking long-term memory, the same six tools for every runtime. The
-  // client is built from the instance's own ovConfig on first use, never at
-  // boot, so a daemon without a usable config still starts; tests inject
+  // OpenViking long-term memory and Rules, the same tools for every runtime.
+  // The client is built from the instance's own ovConfig on first use, never
+  // at boot, so a daemon without a usable config still starts; tests inject
   // their own. The tools are not deliveries: no decision, no outbox.
   ovToolClient() {
     this.ovTools ??= new OVToolClient({
@@ -1905,6 +1906,13 @@ export class ActionService {
   async openvikingSearch(input, caller) {
     caller.trace.invoked = true;
     const result = await this.ovToolClient().search(input);
+    this.assertAuthority(caller.authority);
+    return result;
+  }
+
+  async openvikingRuleSearch(input, caller) {
+    caller.trace.invoked = true;
+    const result = await this.ovToolClient().ruleSearch(input);
     this.assertAuthority(caller.authority);
     return result;
   }
