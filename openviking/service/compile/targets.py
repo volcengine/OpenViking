@@ -217,6 +217,12 @@ def new_record(payload: Mapping[str, Any], execution_context: Optional[dict] = N
     }
 
 
+def normalize_compile_state(record: dict) -> dict:
+    """Backfill fields added after older persisted configs were written."""
+    record.setdefault("exclude", [])
+    return record
+
+
 def execution_signature(record: Mapping[str, Any]) -> str:
     """Identify execution inputs, including encrypted private args, excluding scheduling."""
     inputs = {key: record.get(key) for key in _INPUT_FIELDS}
@@ -698,6 +704,7 @@ class CompileStateStore:
     async def get(self, account_id: str, owner_user_id: str, compile_name: str) -> Optional[dict]:
         record = await self.read_json(self._record_path(account_id, owner_user_id, compile_name))
         if record is not None:
+            record = normalize_compile_state(record)
             record.setdefault("last_task_id", None)
             record.setdefault("last_task_status", None)
         return record
@@ -712,6 +719,7 @@ class CompileStateStore:
             record = await self.get(account_id, owner_user_id, compile_name)
             if record is None:
                 raise NotFoundError(compile_name, "compile configuration")
+            normalize_compile_state(record)
             original_json = json.dumps(record, ensure_ascii=False, sort_keys=True)
             yield record
             if set(record) != STATE_FIELDS:

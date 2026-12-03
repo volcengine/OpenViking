@@ -89,6 +89,13 @@ class SQLiteCompileStore(SQLCompileStore):
                             "ADD COLUMN last_task_status VARCHAR(16)"
                         )
                     )
+                if "exclude_patterns" not in config_columns:
+                    await connection.execute(
+                        text(
+                            f"ALTER TABLE {self._configs.name} ADD COLUMN exclude_patterns "
+                            "JSON NOT NULL DEFAULT '[]'"
+                        )
+                    )
                 columns = await connection.execute(text(f"PRAGMA table_info({self._runs.name})"))
                 run_columns = {row[1] for row in columns}
                 if "noop_reason" not in run_columns:
