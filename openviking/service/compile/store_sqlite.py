@@ -67,8 +67,23 @@ class SQLiteCompileStore(SQLCompileStore):
                 await connection.execute(text("BEGIN IMMEDIATE"))
                 await connection.run_sync(self._configs.metadata.create_all)
                 # create_all never alters an existing table.
-                columns = await connection.execute(text(f"PRAGMA table_info({self._runs.name})"))
-                if "noop_reason" not in {row[1] for row in columns}:
+                run_columns = await connection.execute(
+                    text(f"PRAGMA table_info({self._runs.name})")
+                )
+                if "noop_reason" not in {row[1] for row in run_columns}:
                     await connection.execute(
                         text(f"ALTER TABLE {self._runs.name} ADD COLUMN noop_reason VARCHAR(32)")
+                    )
+                config_columns = {
+                    row[1]
+                    for row in (
+                        await connection.execute(text(f"PRAGMA table_info({self._configs.name})"))
+                    ).all()
+                }
+                if "exclude_patterns" not in config_columns:
+                    await connection.execute(
+                        text(
+                            f"ALTER TABLE {self._configs.name} ADD COLUMN exclude_patterns "
+                            "JSON NOT NULL DEFAULT '[]'"
+                        )
                     )
