@@ -1599,6 +1599,7 @@ class MemoryUpdater:
                         if await fs.read_file(target, ctx=ctx) is not None:
                             continue
                     except (NotFoundError, FileNotFoundError):
+                        # A missing destination card is expected when moving the source.
                         pass
                 else:
                     target_card = MemoryFileUtils.read(
