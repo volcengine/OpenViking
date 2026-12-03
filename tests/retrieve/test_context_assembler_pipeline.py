@@ -629,6 +629,12 @@ def test_built_in_memory_types_report_one_declared_category():
         f"{USER_ROOT}/memories/events/e.md": "events",
         f"{USER_ROOT}/skills/real.md": "skills",
     }
+
+    from openviking.core.context import Context
+
+    resource_hit = Context(uri="viking://resources/events/guide.md")
+    assert resource_hit.category == ""
+    assert category_for(resource_hit.to_dict(), None) == "resources"
     # The undeclared category used to miss every table: no other-peer penalty
     # and no way for a caller to pin its tier.
     assert normalize_penalties(None)[OTHER_MEMORY_CATEGORY] > 0
