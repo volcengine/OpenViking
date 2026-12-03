@@ -10,9 +10,10 @@ and report errors or warnings with optional strict mode.
 
 import fnmatch
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, List, Optional, Set, Union
+from typing import Callable, List, Optional, Sequence, Set, Union
 
 from openviking.parse.gitignore import GitignoreMatcher
 from openviking.parse.parsers.constants import IGNORE_DIRS
@@ -152,6 +153,89 @@ def _matches_exclude(rel_path_norm: str, path_name: str, patterns: List[str]) ->
                 return True
         else:
             if fnmatch.fnmatch(path_name, p):
+                return True
+    return False
+
+
+def _path_glob_match(path: str, pattern: str) -> bool:
+    """Match a slash-separated relative path against a glob where ``**`` spans directories."""
+    path = _normalize_rel_path(path).strip("/")
+    pattern = _normalize_rel_path(pattern).strip("/")
+    if not pattern:
+        return not path
+    regex: list[str] = ["^"]
+    i = 0
+    while i < len(pattern):
+        if pattern.startswith("**", i):
+            i += 2
+            if i < len(pattern) and pattern[i] == "/":
+                i += 1
+                regex.append("(?:.*/)?")
+            else:
+                regex.append(".*")
+            continue
+        ch = pattern[i]
+        if ch == "/" and pattern.startswith("**", i + 1) and i + 3 >= len(pattern):
+            # Trailing /** means the directory itself or anything under it.
+            regex.append("(?:/.*)?")
+            break
+        if ch == "*":
+            regex.append("[^/]*")
+            i += 1
+            continue
+        if ch == "?":
+            regex.append("[^/]")
+            i += 1
+            continue
+        if ch == "[":
+            end = pattern.find("]", i + 1)
+            if end == -1:
+                regex.append(re.escape(ch))
+                i += 1
+                continue
+            # Keep character classes literal so patterns like [0-9] work.
+            regex.append(pattern[i : end + 1])
+            i = end + 1
+            continue
+        regex.append(re.escape(ch))
+        i += 1
+    regex.append("$")
+    return re.match("".join(regex), path) is not None
+
+
+def matches_path_exclude(rel_path: str, patterns: Sequence[str]) -> bool:
+    """
+    True if ``rel_path`` (relative to a source root) matches any exclude pattern.
+
+    Supports ingest-style prefix (``drafts/``) and basename (``*.tmp``) rules, plus
+    full relative-path globs with ``**`` for mid-tree directories.
+    """
+    if not patterns:
+        return False
+    rel = _normalize_rel_path(rel_path).strip("/")
+    name = rel.rsplit("/", 1)[-1] if rel else ""
+    normalized = [_normalize_rel_path(p).strip() for p in patterns if p and str(p).strip()]
+    if not normalized:
+        return False
+    if _matches_exclude(rel, name, normalized):
+        return True
+    candidates = {rel} if rel else set()
+    if rel:
+        parts = rel.split("/")
+        for index in range(len(parts)):
+            prefix = "/".join(parts[: index + 1])
+            candidates.add(prefix)
+            candidates.add(prefix + "/")
+    for pattern in normalized:
+        if "/" not in pattern and "**" not in pattern:
+            continue
+        for candidate in candidates:
+            target = candidate.rstrip("/")
+            if _path_glob_match(target, pattern) or _path_glob_match(candidate, pattern):
+                return True
+            if pattern.endswith("/") and (
+                target == pattern.rstrip("/") or target.startswith(pattern.rstrip("/") + "/")
+            ):
                 return True
     return False
 

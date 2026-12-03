@@ -102,6 +102,13 @@ class CompileInputs(BaseModel):
     to: str = Field(min_length=1)
     skill: str = Field(min_length=1)
     instruction: str | None = None
+    exclude: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Optional globs relative to each from root. Prefix patterns end with '/'; "
+            "basename patterns use fnmatch; patterns with '/' or '**' match the relative path."
+        ),
+    )
     args: dict[str, Any] | None = Field(
         default=None,
         description=(
@@ -129,6 +136,12 @@ class CompileInputs(BaseModel):
         self.instruction = (
             self.instruction.strip() if self.instruction and self.instruction.strip() else None
         )
+        patterns: dict[str, None] = {}
+        for pattern in self.exclude:
+            cleaned = pattern.strip().replace("\\", "/")
+            if cleaned:
+                patterns[cleaned] = None
+        self.exclude = list(patterns)
         self.args = dict(self.args) if self.args else None
         reserved = {"mode", "last_compile_time", "changes"}.intersection(self.args or {})
         if reserved:
@@ -169,6 +182,7 @@ class CompileRequest(BaseModel):
     to: str | None = None
     skill: str | None = None
     instruction: str | None = None
+    exclude: list[str] = Field(default_factory=list)
     args: dict[str, Any] | None = Field(
         default=None,
         description=(
@@ -785,6 +799,7 @@ class CompileService:
             record = locked_record
             inputs = CompileInputs.model_validate(
                 {key: record[key] for key in ("from", "to", "skill", "instruction", "args")}
+                | {"exclude": list(record.get("exclude") or [])}
             )
             submitted, submitted_private = {"compile_name": compile_name}, {}
             # Omitted and explicit self owners share a retry identity.
@@ -1067,6 +1082,7 @@ class CompileService:
             "to",
             "skill",
             "instruction",
+            "exclude",
             "args",
             "auto_update",
             "update_schedule",
@@ -1075,7 +1091,13 @@ class CompileService:
             "last_triggered_slot",
             "next_triggered_slot",
         )
-        return {"compile_name": compile_name, **{key: record[key] for key in fields}}
+        view = {"compile_name": compile_name}
+        for key in fields:
+            if key == "exclude":
+                view[key] = list(record.get(key) or [])
+            else:
+                view[key] = record[key]
+        return view
 
     async def get_config(self, compile_name: str, ctx: RequestContext) -> dict[str, Any]:
         return self._config_view(
@@ -1095,7 +1117,6 @@ class CompileService:
             owner_user_id=owner_user_id,
         )
         owner_user_id = configuration["execution_context"]["owner_user_id"]
-
         lifecycle = self._require_lifecycle()
         async with lifecycle.edit_config(
             ctx.account_id, owner_user_id, body.compile_name
@@ -1137,6 +1158,7 @@ class CompileService:
                     "to": target,
                     "skill": body.skill,
                     "instruction": body.instruction,
+                    "exclude": body.exclude,
                     "args": args,
                 }
             )

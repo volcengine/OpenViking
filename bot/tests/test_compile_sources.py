@@ -705,3 +705,47 @@ async def test_memory_file_worker_uses_image_evidence(runtime, monkeypatch, over
     )
     assert document.path == "cedar.md"
     assert await sandbox.read_file(document.workspace_path) == markdown
+
+
+@pytest.mark.asyncio
+async def test_list_source_files_applies_exclude_globs():
+    """Excluded mid-tree directories are skipped during compile source inventory."""
+    root = "viking://resources/infra"
+    pages = {
+        root: [
+            {"uri": f"{root}/README.md", "isDir": False},
+            {"uri": f"{root}/charts", "isDir": True},
+        ],
+        f"{root}/charts": [
+            {"uri": f"{root}/charts/foo", "isDir": True},
+        ],
+        f"{root}/charts/foo": [
+            {"uri": f"{root}/charts/foo/values.yaml", "isDir": False},
+            {"uri": f"{root}/charts/foo/foo-1.2.3", "isDir": True},
+        ],
+        f"{root}/charts/foo/foo-1.2.3": [
+            {"uri": f"{root}/charts/foo/foo-1.2.3/Chart.yaml", "isDir": False},
+        ],
+    }
+
+    async def list_resources(directory, node_limit=500, offset=0):
+        entries = pages.get(directory, [])
+        return entries[offset : offset + node_limit]
+
+    client = SimpleNamespace(
+        stat=AsyncMock(return_value={"isDir": True}),
+        list_resources=AsyncMock(side_effect=list_resources),
+    )
+    service = BotCompileService.__new__(BotCompileService)
+    files = await BotCompileService._list_source_files(
+        service,
+        client,
+        [root],
+        exclude=["**/*-[0-9]*.[0-9]*.[0-9]*/**"],
+    )
+    assert files == [
+        f"{root}/README.md",
+        f"{root}/charts/foo/values.yaml",
+    ]
+    listed_dirs = {call.args[0] for call in client.list_resources.await_args_list}
+    assert f"{root}/charts/foo/foo-1.2.3" not in listed_dirs
