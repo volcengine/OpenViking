@@ -203,7 +203,7 @@ Creation and execution times are in Unix seconds.
 
 Manual and scheduled submissions both update `last_run_time`. `last_triggered_slot` and `next_triggered_slot` belong only to scheduling. Manual execution does not advance them.
 
-A saved run freezes `task_id`, `actor`, `status`, `created_at`, `started_at`, `finished_at`, `params`, `result`, `error`, and `meta`. `params` contains the full public inputs and scheduling configuration accepted for that run. `result` contains `created`, `updated`, and `deleted` counts. Its metadata is limited to:
+A saved run freezes `task_id`, `actor`, `status`, `created_at`, `started_at`, `finished_at`, `params`, `result`, `error`, and `meta`. `params` contains the full public inputs and scheduling configuration accepted for that run. `result` contains `created`, `updated`, and `deleted` counts, plus `completion_status: "noop"` when execution was skipped. Its metadata is limited to:
 
 | Field | Meaning |
 |-------|---------|
@@ -214,7 +214,7 @@ A saved run freezes `task_id`, `actor`, `status`, `created_at`, `started_at`, `f
 | `finish_snapshot` | Retained target state after publication or completed rollback; null until committed |
 | `skill_snapshot_id` | Skill snapshot, or null for a system Skill |
 
-No-op runs may reuse the start snapshot. Failure and cancellation do not advance the successful source baseline. Public configuration, run and task responses do not expose execution credentials.
+No-op runs may reuse the start snapshot. When every `from` directory has no visible L2 content, the run ends directly as `completed` with `result.completion_status: "noop"` and does not submit to Runtime. Failure and cancellation do not advance the successful source baseline. Public configuration, run and task responses do not expose execution credentials.
 
 Successful runs publish an output snapshot. A complete run advances the incremental baseline when it adds, modifies, or deletes target files. After partial delivery, an incremental run can also advance the baseline without target changes if it processes every added or modified source and verifies the contents against the frozen source snapshot. After rollback, restored files may take time to become searchable.
 

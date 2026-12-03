@@ -202,7 +202,7 @@ Python 示例使用 `SyncHTTPClient`；使用 `AsyncHTTPClient` 时添加 `await
 
 手动与定时提交均更新 `last_run_time`。`last_triggered_slot`、`next_triggered_slot` 仅用于调度，手动执行不推进 slot。
 
-run 冻结保存 `task_id`、`actor`、`status`、`created_at`、`started_at`、`finished_at`、`params`、`result`、`error`、`meta`。`params` 是本次受理时的完整公开输入及调度配置；`result` 包含 `created`、`updated`、`deleted` 数量。`meta` 仅包含：
+run 冻结保存 `task_id`、`actor`、`status`、`created_at`、`started_at`、`finished_at`、`params`、`result`、`error`、`meta`。`params` 是本次受理时的完整公开输入及调度配置；`result` 包含 `created`、`updated`、`deleted` 数量，未执行时还包含 `completion_status: "noop"`。`meta` 仅包含：
 
 | 字段 | 含义 |
 |------|------|
@@ -213,7 +213,7 @@ run 冻结保存 `task_id`、`actor`、`status`、`created_at`、`started_at`、
 | `finish_snapshot` | 发布或回滚完成后保留的目标快照；尚未提交时为 null |
 | `skill_snapshot_id` | Skill 快照；系统 Skill 为 null |
 
-无变化时可复用开始快照。失败、取消不推进成功源基线。公开的配置、运行记录和任务响应不返回执行凭据。
+无变化时可复用开始快照。所有 `from` 目录都没有可见的 L2 内容时，运行直接以 `completed` 结束，`result.completion_status` 为 `noop`，不会提交 Runtime。失败、取消不推进成功源基线。公开的配置、运行记录和任务响应不返回执行凭据。
 
 成功运行会发布产物快照。完整交付且目标有文件新增、修改或删除时，会推进增量基线。部分交付后的增量运行即使没有修改目标，也可在处理完所有新增或修改的来源，并核对读取内容与冻结源快照一致后推进基线。回滚后，恢复的文件可能需要一段时间才可检索。
 

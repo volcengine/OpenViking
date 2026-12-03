@@ -171,6 +171,8 @@ class SnapshotFS:
         self.restore = AsyncMock(return_value={"result": "applied", "new_commit_oid": "f" * 40})
         self.source_changes = []
         self.output_changes = []
+        self.source_counts = {}
+        self.source_is_dir = True
         self._can_access_many = AsyncMock(return_value={})
         self._schedule_restore_reindex_for_paths = AsyncMock(return_value=None)
         self._schedule_vector_rebuild = Mock()
@@ -179,6 +181,9 @@ class SnapshotFS:
         return "/local/acme/" + uri.removeprefix("viking://")
 
     _uri_to_tree_path = _uri_to_path
+
+    async def stat(self, uri, *, ctx=None, skip_count=False, **kwargs):
+        return {"isDir": self.source_is_dir, "count": self.source_counts.get(uri, 1)}
 
     async def commit(self, *, paths, **kwargs):
         self.commits.append(list(paths))
@@ -946,6 +951,57 @@ async def test_full_execution_never_touches_compile_storage_or_source_snapshots(
     setup.finalize.assert_not_awaited()
 
 
+async def test_empty_source_counts_publish_completed_noop(setup, registered):
+    _, compile_name, task = registered
+    setup.fs.source_counts = {SOURCE: 0}
+
+    snapshot = await setup.lifecycle.on_start(task)
+
+    assert snapshot.status == "completed"
+    assert snapshot.result == {
+        "created": 0,
+        "updated": 0,
+        "deleted": 0,
+        "completion_status": "noop",
+    }
+    assert setup.fs.commits == []
+    run = await setup.store.get_run("acme", "alice", compile_name, task.task_id)
+    assert run["status"] == "completed"
+    assert run["result"]["completion_status"] == "noop"
+    assert run["meta"]["noop_reason"] == "empty_sources"
+
+
+async def test_one_off_empty_sources_publish_completed_noop(setup):
+    task = make_task(setup)
+    setup.fs.source_counts = {SOURCE: 0}
+
+    snapshot = await setup.lifecycle.on_start(task)
+
+    assert snapshot.status == "completed"
+    assert snapshot.result["completion_status"] == "noop"
+    checkpoint = task.auth["compile_execution"]
+    assert checkpoint["phase"] == "finished"
+    assert checkpoint["noop_reason"] == "empty_sources"
+    assert checkpoint["outcome"]["result"]["completion_status"] == "noop"
+    assert setup.fs.commits == []
+
+
+async def test_missing_source_count_proceeds(setup, registered):
+    _, _, task = registered
+    setup.fs.source_counts = {SOURCE: None}
+
+    assert await setup.lifecycle.on_start(task) == "proceed"
+    assert setup.fs.commits == [[TARGET, SOURCE]]
+
+
+async def test_non_directory_source_fails_before_start(setup, registered):
+    _, _, task = registered
+    setup.fs.source_is_dir = False
+
+    with pytest.raises(InvalidArgumentError):
+        await setup.lifecycle.on_start(task)
+
+
 @pytest.mark.parametrize("source_changed", [False, True])
 async def test_scheduled_run_without_output_changes_preserves_manual_baseline(
     setup, registered, source_changed
@@ -985,7 +1041,10 @@ async def test_scheduled_run_without_output_changes_preserves_manual_baseline(
     assert run["meta"]["trigger"] == "scheduled"
     assert run["meta"]["base_snapshot"] == first_plan["head"]
     assert (run["meta"]["finish_snapshot"] == run["meta"]["start_snapshot"]) != source_changed
-    assert run["result"] == {"created": 0, "updated": 0, "deleted": 0}
+    expected_result = {"created": 0, "updated": 0, "deleted": 0}
+    if not source_changed:
+        expected_result["completion_status"] = "noop"
+    assert run["result"] == expected_result
     assert (await setup.store.get("acme", "alice", compile_name))["progress"] == state["progress"]
 
 
@@ -1058,7 +1117,13 @@ async def test_partial_delivery_retains_baseline_after_restart(setup, registered
     setup.fs.source_changes = []
     unchanged = make_task(setup, compile_name=name, record=committed, created_at=500)
     assert await restarted.on_start(unchanged) == ExternalTaskSnapshot(
-        status="completed", result={"created": 0, "updated": 0, "deleted": 0}
+        status="completed",
+        result={
+            "created": 0,
+            "updated": 0,
+            "deleted": 0,
+            "completion_status": "noop",
+        },
     )
     setup.fs.source_changes = [{"uri": SOURCE + "/new.md", "change_type": "added"}]
     changed = make_task(setup, compile_name=name, record=committed, created_at=600)

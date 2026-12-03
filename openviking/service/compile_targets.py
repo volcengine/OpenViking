@@ -1249,6 +1249,59 @@ class CompileLifecycle:
         finally:
             await self._fs._async_agfs.pathlock_release(lease)
 
+    async def _sources_are_empty(self, task: Any) -> bool:
+        """Return True only when every source directory has zero indexed level-2 records."""
+        from_dirs = task.meta["request"].get("from") or []
+        if not from_dirs:
+            return False
+
+        ctx = await self.task_ctx(task)
+        for uri in from_dirs:
+            if classify_uri(uri).is_system:
+                raise InvalidArgumentError("Compile source must not be in the system namespace")
+            info = await self._fs.stat(uri, ctx=ctx, skip_count=False)
+            if not info.get("isDir"):
+                raise InvalidArgumentError(f"Compile source must be a directory: {uri}")
+            count = info.get("count")
+            # A missing count cannot prove the directory is empty (for example an
+            # actor-peer view or a transient vector-store error). Fail open.
+            if count is None or count > 0:
+                return False
+        return True
+
+    async def _noop_start(self, task: Any, run: dict) -> ExternalTaskSnapshot:
+        """Publish a completed no-op run without creating snapshots or calling Runtime."""
+        from openviking.service.task_tracker import get_task_tracker
+
+        if await get_task_tracker().is_cancellation_requested(
+            task.task_id, account_id=task.account_id, user_id=task.user_id
+        ):
+            return ExternalTaskSnapshot(status="cancelled")
+
+        now = time.time()
+        run["status"] = "completed"
+        run["started_at"] = run.get("started_at") or now
+        run["finished_at"] = now
+        run["result"] = {
+            **dict.fromkeys(_RESULT_KEYS.values(), 0),
+            "completion_status": "noop",
+        }
+        run["meta"]["noop_reason"] = "empty_sources"
+
+        # Publish the run before the checkpoint so a crash between the two writes can
+        # still be replayed through _published_run_pending.
+        await self._save_run(task, run)
+        await self._save_checkpoint(
+            task,
+            {
+                "phase": "finished",
+                "noop": True,
+                "noop_reason": "empty_sources",
+                "outcome": self._run_outcome(task, run),
+            },
+        )
+        return ExternalTaskSnapshot(status="completed", result=run["result"])
+
     async def on_start(self, task: Any) -> Any:
         """Resume a fixed plan; target admission also serializes duplicate task deliveries."""
         compile_name = self._compile_name(task)
@@ -1275,10 +1328,16 @@ class CompileLifecycle:
                         status=checkpoint["terminal_status"], error_message=run.get("error")
                     )
                 if not checkpoint.get("plan"):
+                    if await self._sources_are_empty(task):
+                        return await self._noop_start(task, run)
                     await self._begin_run(task, run, record)
                 if self._checkpoint(task).get("noop"):
                     return ExternalTaskSnapshot(
-                        status="completed", result=dict.fromkeys(_RESULT_KEYS.values(), 0)
+                        status="completed",
+                        result={
+                            **dict.fromkeys(_RESULT_KEYS.values(), 0),
+                            "completion_status": "noop",
+                        },
                     )
                 return "proceed"
         except LockAcquisitionError:
@@ -1653,6 +1712,11 @@ class CompileLifecycle:
                     run["result"] = dict.fromkeys(_RESULT_KEYS.values(), 0)
                     if partial:
                         run["result"]["completion_status"] = "partial"
+                    elif self._checkpoint(task).get("noop"):
+                        run["result"]["completion_status"] = "noop"
+                        run["meta"]["noop_reason"] = (
+                            self._checkpoint(task).get("noop_reason") or "no_changes"
+                        )
                     for change in changes:
                         if is_versioned(change["uri"]):
                             run["result"][_RESULT_KEYS[change["change_type"]]] += 1
