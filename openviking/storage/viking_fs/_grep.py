@@ -151,7 +151,9 @@ class _GrepMixin:
             min(node_limit * 5, 100000); when node_limit is unset, use 100000.
 
         Returns:
-            Dict with matches, count, match_count, files_scanned
+            Dict with matches, count, match_count, files_scanned.
+            files_scanned counts distinct file URIs in the returned matches,
+            after permission filtering and result limits.
         """
         ctx = await self._validate_grep_scope(uri, ctx)
 
@@ -232,7 +234,9 @@ class _GrepMixin:
                 after_context=after_context,
                 **route_kwargs,
             )
-        return self._attach_grep_tags(result, tags_by_uri)
+        result = self._attach_grep_tags(result, tags_by_uri)
+        matched_uris = {match["uri"] for match in result.get("matches", []) if match.get("uri")}
+        return {**result, "files_scanned": len(matched_uris)}
 
     async def _resolve_grep_engine(
         self, engine: GrepEngine, uri: str, ctx, switch_to_remote_threshold: int = 10000

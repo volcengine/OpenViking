@@ -146,6 +146,50 @@ async def test_station_literal_candidates_keep_regex_line_context(station_fs, pa
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("node_limit, match_count, matched_files", [(256, 3, 2), (1, 1, 1)])
+async def test_station_grep_counts_only_files_in_returned_matches(
+    station_fs, node_limit, match_count, matched_files
+):
+    from openviking_cli.exceptions import PermissionDeniedError
+
+    fs, store = station_fs
+    missed = ROOT + "/missed.md"
+    unreadable = ROOT + "/unreadable.md"
+    other = ROOT + "/b.md"
+    store.records = [{"uri": uri} for uri in [missed, unreadable, FILE, FILE, other]]
+    contents = {missed: b"haystack", FILE: b"needle\nneedle", other: b"needle"}
+
+    async def read(uri, ctx=None):
+        if uri == unreadable:
+            raise PermissionDeniedError("file denied")
+        return contents[uri]
+
+    fs.read.side_effect = read
+    result = await fs.grep(ROOT, "needle", ctx=CTX, node_limit=node_limit)
+
+    assert result["count"] == match_count
+    assert result["files_scanned"] == matched_files
+    assert result["candidate_limit"] == (1280 if node_limit == 256 else 1000)
+    assert result["limit_reached"] is (node_limit == 1)
+    fs._grep_fs.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("records", [[], RuntimeError("recall failed"), [{"uri": FILE}]])
+async def test_station_grep_counts_final_matching_files_after_fs_fallback(station_fs, records):
+    fs, store = station_fs
+    store.records = records
+    fs.read.return_value = b"haystack"
+
+    result = await fs.grep(ROOT, "needle", ctx=CTX, node_limit=256)
+
+    assert result["matches"] == FS_RESULT["matches"]
+    assert result["files_scanned"] == 1
+    assert result["candidate_limit"] == 1280
+    fs._grep_fs.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("content", "expected"),
     [
@@ -237,7 +281,7 @@ async def test_station_fs_overrides_preserve_the_existing_view(station_fs, overr
         kwargs["content_transform"] = lambda uri, content: content
     else:
         uri = "viking://user/user/sessions/session-1/history"
-    assert await fs.grep(uri, "needle", **kwargs) == FS_RESULT
+    assert await fs.grep(uri, "needle", **kwargs) == {**FS_RESULT, "files_scanned": 1}
     assert store.calls == []
 
 
@@ -291,7 +335,7 @@ async def test_station_candidate_reads_enforce_access_and_preserve_tags(station_
 )
 async def test_station_unsupported_patterns_use_fs(station_fs, pattern):
     fs, store = station_fs
-    assert await fs.grep(ROOT, pattern, ctx=CTX) == FS_RESULT
+    assert await fs.grep(ROOT, pattern, ctx=CTX) == {**FS_RESULT, "files_scanned": 1}
     assert store.calls == []
 
 

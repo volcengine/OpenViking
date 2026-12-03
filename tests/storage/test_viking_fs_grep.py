@@ -738,7 +738,7 @@ async def test_remote_grep_requests_scoped_candidates_and_checks_actual_file_con
     assert result["matches"] == [
         {"uri": match, "line": 2, "content": "needle", "tags": ["env=prod"]}
     ]
-    assert result["files_scanned"] == 2
+    assert result["files_scanned"] == 1
 
 
 @pytest.mark.asyncio
@@ -1198,9 +1198,42 @@ async def test_grep_maps_agfs_matches_to_viking_uris(monkeypatch, fs):
         ],
         "count": 2,
         "match_count": 2,
-        "files_scanned": 7,
+        "files_scanned": 2,
         "limit_reached": False,
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("node_limit, matched_files", [(None, 2), (1, 1)])
+async def test_native_grep_counts_distinct_files_after_result_limit(
+    monkeypatch, fs, node_limit, matched_files
+):
+    monkeypatch.setattr(fs._async_agfs, "grep", AsyncMock(return_value={
+        "matches": [
+            {"file": "a.md", "line": 1, "content": "needle"},
+            {"file": "a.md", "line": 2, "content": "needle"},
+            {"file": "b.md", "line": 1, "content": "needle"},
+        ],
+        "files_scanned": 40,
+    }))
+
+    result = await fs.grep("viking://resources", "needle", node_limit=node_limit)
+
+    assert result["files_scanned"] == matched_files
+    assert result["count"] == (3 if node_limit is None else 1)
+    assert result["limit_reached"] is (node_limit == 1)
+
+
+@pytest.mark.asyncio
+async def test_native_grep_with_no_matches_reports_zero_matching_files(monkeypatch, fs):
+    monkeypatch.setattr(fs._async_agfs, "grep", AsyncMock(return_value={
+        "matches": [], "files_scanned": 40,
+    }))
+
+    result = await fs.grep("viking://resources", "needle")
+
+    assert result["matches"] == []
+    assert result["files_scanned"] == 0
 
 
 @pytest.mark.asyncio
@@ -1260,6 +1293,24 @@ def _acl_grep_fs(monkeypatch, effective_by_uri):
 def _restricted_acl() -> EffectiveAcl:
     """RESTRICTED inheritance with no grants — denies every non-bypassing principal."""
     return EffectiveAcl(AclMode.RESTRICTED, DirectAcl(), DirectAcl())
+
+
+@pytest.mark.asyncio
+async def test_public_grep_counts_only_acl_visible_matching_files(monkeypatch):
+    fs = _acl_grep_fs(monkeypatch, {"viking://resources/secret.md": _restricted_acl()})
+    monkeypatch.setattr(fs, "stat", AsyncMock(return_value={"isDir": True}))
+    monkeypatch.setattr(fs, "_ensure_traversable", AsyncMock())
+    monkeypatch.setattr(fs._async_agfs, "grep", AsyncMock(return_value={
+        "matches": [{"file": "secret.md", "line": 1, "content": "needle"}],
+        "files_scanned": 40,
+    }))
+    ctx = RequestContext(user=UserIdentifier("acct1", "mallory"), role=Role.USER)
+
+    result = await fs.grep("viking://resources", "needle", ctx=ctx, node_limit=1)
+
+    assert result["matches"] == []
+    assert result["files_scanned"] == 0
+    assert result["limit_reached"] is True
 
 
 @pytest.mark.asyncio
