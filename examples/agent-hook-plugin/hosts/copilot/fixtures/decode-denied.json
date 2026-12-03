@@ -1,0 +1,98 @@
+{
+  "what": "a call the preToolUse hook denied is an error part with the denial as output; the prompt after session.resume is captured",
+  "decode": {
+    "transcript": "denied.jsonl"
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "usetool usedeny please"
+        }
+      ],
+      "turn_id": "e683f6d1-aead-41a1-a9d1-277d6d917475",
+      "created_at": "2026-12-03T04:24:03.256Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "call_6",
+          "tool_name": "view",
+          "tool_status": "running",
+          "tool_input": {
+            "path": "/home/dev/proj/a.txt"
+          }
+        },
+        {
+          "type": "tool",
+          "tool_id": "call_6",
+          "tool_name": "view",
+          "tool_status": "completed",
+          "tool_output": "hi\n\n\nTool \"view\" succeeded. Additional guidance from postToolUse hooks:\nPTU_CTX_MARKER from postToolUse"
+        }
+      ],
+      "turn_id": "632e0c6f-1fbd-455b-9651-765affe51327",
+      "created_at": "2026-12-03T04:24:03.274Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "All done. MARKER_FINAL"
+        }
+      ],
+      "turn_id": "06ef393c-70c4-4187-8939-8b20af8fe91a",
+      "created_at": "2026-12-03T04:24:03.372Z"
+    },
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "usetool usedeny please"
+        }
+      ],
+      "turn_id": "097dd8a6-b6ad-4a7f-9bf6-f260163a37f8",
+      "created_at": "2026-12-03T04:24:30.496Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "call_2",
+          "tool_name": "view",
+          "tool_status": "running",
+          "tool_input": {
+            "path": "/home/dev/proj/deny.txt"
+          }
+        },
+        {
+          "type": "tool",
+          "tool_id": "call_2",
+          "tool_name": "view",
+          "tool_status": "error",
+          "tool_output": "Denied by preToolUse hook: DENY_REASON_MARKER"
+        }
+      ],
+      "turn_id": "6cfaa492-08b4-493e-8dff-14d59aa20505",
+      "created_at": "2026-12-03T04:24:30.514Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "All done. MARKER_FINAL"
+        }
+      ],
+      "turn_id": "378c7fad-b5f3-450f-8b17-ca0cf46deccc",
+      "created_at": "2026-12-03T04:24:30.568Z"
+    }
+  ]
+}

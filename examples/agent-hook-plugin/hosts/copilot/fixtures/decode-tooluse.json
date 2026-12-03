@@ -1,0 +1,61 @@
+{
+  "what": "a tool call and its result fold into the assistant turn; the user text is content, not the reminder-wrapped transformedContent; turn ids are event uuids",
+  "decode": {
+    "transcript": "tooluse.jsonl"
+  },
+  "cursor": {
+    "lastTurnId": "1a108915-4c3c-4aa0-9bab-e8912d66c6bc",
+    "capturedTurnIds": [
+      "65b2b84c-d53a-486f-84ae-0a0c7776aa98:user",
+      "a08a3206-5e64-414f-a75b-9beafb9cc9a9:assistant",
+      "1a108915-4c3c-4aa0-9bab-e8912d66c6bc:assistant"
+    ]
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "usetool please"
+        }
+      ],
+      "turn_id": "65b2b84c-d53a-486f-84ae-0a0c7776aa98",
+      "created_at": "2026-12-03T04:23:46.247Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "call_4",
+          "tool_name": "view",
+          "tool_status": "running",
+          "tool_input": {
+            "path": "/home/dev/proj/a.txt"
+          }
+        },
+        {
+          "type": "tool",
+          "tool_id": "call_4",
+          "tool_name": "view",
+          "tool_status": "completed",
+          "tool_output": "hi\n\n\nTool \"view\" succeeded. Additional guidance from postToolUse hooks:\nPTU_CTX_MARKER from postToolUse"
+        }
+      ],
+      "turn_id": "a08a3206-5e64-414f-a75b-9beafb9cc9a9",
+      "created_at": "2026-12-03T04:23:46.266Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "All done. MARKER_FINAL"
+        }
+      ],
+      "turn_id": "1a108915-4c3c-4aa0-9bab-e8912d66c6bc",
+      "created_at": "2026-12-03T04:23:46.360Z"
+    }
+  ]
+}

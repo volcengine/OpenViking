@@ -36,6 +36,7 @@
 | [Kimi Code](#kimi-code) | Kimi Code 插件：hook + MCP 代理 | 服务端 MCP 工具 |
 | [CodeBuddy Code](#codebuddy-code) | 插件：hook + MCP 代理，由统一安装器安装 | 服务端 MCP 工具 |
 | [Qoder CLI](#qoder-cli) | 插件：hook + MCP 代理，由统一安装器安装 | 服务端 MCP 工具 |
+| [GitHub Copilot](#github-copilot) | hook 与 MCP 配置 | 服务端 MCP 工具，名为 `openviking-<tool>` |
 | [Antigravity](#antigravity) | 插件：hook + MCP 代理，由统一安装器安装 | 服务端 MCP 工具 |
 | [OpenCode](#opencode) | npm 插件，自动添加 MCP 条目 | 服务端 MCP 工具，名为 `openviking_<tool>` |
 | [DSH](#dsh) | 同进程 Cordis 插件 + MCP 代理 | 服务端 MCP 工具，名为 `mcp__openviking__<tool>` |
@@ -58,6 +59,7 @@
 | Kimi Code | 是，带会话 | profile、记忆索引、skill，在首次提问时 | 按服务端策略 | 是 | 先提交，再由宿主摘要 |
 | CodeBuddy Code | 是，带会话，仅限交互式 TUI | profile、记忆索引、skill | 按服务端策略 | 是，仅限交互式 TUI | 先提交，再由宿主摘要 |
 | Qoder CLI | 是，带会话 | profile、记忆索引、skill | 按服务端策略 | 是 | 先提交，再由宿主摘要 |
+| GitHub Copilot | 是，带会话 | profile、记忆索引、skill | 按服务端策略 | 是；`--acp` 下每次提问后都提交 | 先提交，再由宿主摘要 |
 | Antigravity | 是，带会话，在每轮第一次模型调用时 | profile、记忆索引、skill | 按服务端策略 | 否 | 没有压缩前 hook |
 | OpenCode | 是，带会话 | profile、记忆索引、skill，在首次提问时 | 按服务端策略 | 删除会话时 | 先提交，再由宿主摘要 |
 | DSH | 是，带会话 | profile、记忆索引、skill | 按服务端策略 | 是，预算 3 秒 | 先提交，再由宿主摘要 |
@@ -93,6 +95,7 @@
 | kimicode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end`, `interrupt` | — | 是 | 首个 prompt | 是 |
 | codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | — | 是 | 会话开始 | 是 |
 | qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `pre-tool-use` | 是 | 会话开始 | 是 |
+| copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | — | 是 | 会话开始 | 是 |
 | opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | 是 | 首个 prompt | 否 |
 | dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | 是 | 会话开始 | 否 |
 | pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | 是 | 会话开始 | 否 |
@@ -133,7 +136,7 @@
 
 各宿主的差异：
 
-- **OpenCode** 给工具加 `openviking_` 前缀；**DSH** 把工具命名为 `mcp__openviking__<tool>`。
+- **OpenCode** 给工具加 `openviking_` 前缀；**DSH** 把工具命名为 `mcp__openviking__<tool>`；**GitHub Copilot** 以 `openviking-<tool>` 的名字把工具提供给模型。
 - **DSH** 每个 DSH profile 只运行一个 MCP 代理，所以工具调用带的是进程级 actor peer，`remember` 也不绑定 DSH 会话。召回、捕获和提交仍按会话解析 peer。
 - **pi** 只在会话未被 bypass、且 `/mcp` 握手返回了工具列表时注册工具。握手失败时，本次会话没有 OpenViking 工具，但召回、同步和 takeover 照常进行，后续轮次会重试握手。`mcpEnabled: false` 会关闭这条桥接。root API key 访问 `/mcp` 会得到 403，所以凭据链最终落到 `ov.conf` 的 `server.root_api_key` 时，会话里没有工具。
 - **Codex** 只把 `.mcp.json` 的 `env_vars` 中列出的环境变量传给 MCP 服务。
@@ -144,7 +147,7 @@ Rule Search 是执行受约束的操作或回复前，由模型按需调用的�
 
 | 集成 | 注册的工具名 |
 |---|---|
-| Claude Code、Codex、TraeCode CLI、Cursor、TRAE/CN、ZCode、Kimi Code、CodeBuddy、Qoder CLI、Antigravity、Agent Plugins、其他 MCP 客户端 | 服务端 `rule_search`，带宿主的 MCP 命名空间 |
+| Claude Code、Codex、TraeCode CLI、Cursor、TRAE/CN、ZCode、Kimi Code、CodeBuddy、Qoder CLI、GitHub Copilot、Antigravity、Agent Plugins、其他 MCP 客户端 | 服务端 `rule_search`，带宿主的 MCP 命名空间 |
 | DSH / Desktop | `mcp__openviking__rule_search` |
 | OpenCode、pi、VikingBot | `openviking_rule_search` |
 | VikingBot 通过 MCP | `mcp_<server_name>_rule_search` |
@@ -153,7 +156,7 @@ Rule Search 是执行受约束的操作或回复前，由模型按需调用的�
 | Hermes 外部插件、LangChain / LangGraph | `viking_rule_search` |
 | Magpie | `magpie-plugin_rule_search`，源码安装使用目录名前缀 |
 
-先升级到会发布 `rule_search` 的服务端版本，再重连 MCP 客户端。使用独立 REST 工具的接入端需要升级插件。共享 `openviking-rule-search` skill 随 Claude Code、Codex/TraeCode CLI、Cursor、TRAE/TRAE CN、ZCode、Kimi Code、CodeBuddy、Qoder CLI、Antigravity、OpenCode、DSH、pi、OpenClaw 和 Agent Plugins 分发；没有附带 skill 的宿主仍可发现工具。沿用现有 MCP 开关与工具白名单。新增的是按需查询入口，没有增加每轮自动检查或强制拦截 hook。
+先升级到会发布 `rule_search` 的服务端版本，再重连 MCP 客户端。使用独立 REST 工具的接入端需要升级插件。共享 `openviking-rule-search` skill 随 Claude Code、Codex/TraeCode CLI、Cursor、TRAE/TRAE CN、ZCode、Kimi Code、CodeBuddy、Qoder CLI、GitHub Copilot、Antigravity、OpenCode、DSH、pi、OpenClaw 和 Agent Plugins 分发；没有附带 skill 的宿主仍可发现工具。沿用现有 MCP 开关与工具白名单。新增的是按需查询入口，没有增加每轮自动检查或强制拦截 hook。
 
 Hermes 的 catalog 安装固定在指定 commit，需要更新 catalog pin 才能收到新插件；旧版内置 provider 保留原工具集。
 
@@ -188,7 +191,7 @@ OpenClaw 注册自己的工具，不转发 MCP 工具。
 
 | 入口 | 能删除 | 客户端限制 |
 |---|---|---|
-| MCP `forget`（所有 MCP 集成，含 CodeBuddy Code、Qoder CLI、DSH 与 pi） | 传入的任意 URI | 除非 `recursive=true`，否则不递归；不检查类型或分数 |
+| MCP `forget`（所有 MCP 集成，含 CodeBuddy Code、Qoder CLI、GitHub Copilot、DSH 与 pi） | 传入的任意 URI | 除非 `recursive=true`，否则不递归；不检查类型或分数 |
 | `ov rm` | 任意 URI | 不确认；`-r` 递归删除 |
 | `ov tui` 的 `d` 键 | 根目录和 scope 目录以外的任意 URI | 需要确认 |
 | OpenClaw `memory_forget` | 只能删记忆文件 | URI 必须匹配用户、peer 或 agent 的记忆路径。按搜索删除时，只有唯一候选且分数不低于 0.85 才执行，否则列出候选。始终不递归 |
@@ -241,6 +244,7 @@ skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` �
 | Kimi Code | `UserPromptSubmit` | 提问 | 纯文本上下文，不是 JSON |
 | CodeBuddy Code | `UserPromptSubmit`，仅交互式 TUI | 提问 | `additionalContext` 中的 `<openviking-context>` |
 | Qoder CLI | `UserPromptSubmit`，交互式与 headless 均触发 | 提问 | `additionalContext` 中的 `<openviking-context>` |
+| GitHub Copilot | `userPromptSubmitted`，交互式与 headless 均触发 | 提问 | `additionalContext` 中的 `<openviking-context>`，Copilot 把它放在 `<system_reminder>` 中追加到提问之后 |
 | Antigravity | `invocationNum` 为 0 的 `PreInvocation`，每个用户轮一次；工具循环中的后续调用和被动唤醒跳过召回 | `lastUserInput`，去掉注入的 `<openviking-context>` 块 | `injectSteps` 中的 `systemMessage` step，会留在对话中 |
 | OpenCode | 每次提问 | 消息的文本部分 | 存进消息 metadata，每个模型 step 在该消息前注入，不发新请求 |
 | DSH | `agent/pre-step` | 提问，去掉自身注入的内容 | 追加为一条用户消息 |
@@ -268,7 +272,7 @@ skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` �
 </openviking-context>
 ```
 
-对基于共享插件代码的每个集成，这个块在会话开始事件中打开会话（见[宿主事件](#host-events)）。会话开始事件的答复到不了模型的宿主（Kimi Code、OpenCode）改为随首次提问发送。压缩会丢掉它的宿主（CodeBuddy Code、Antigravity、OpenCode、DSH）在压缩后的下一次提问中重新发送。pi 把它放进 system prompt，pi 每轮重建 system prompt。OpenClaw 每轮把 `<user-profile>` 放进 system prompt，不注入记忆索引和 skill 清单。Hermes 用自己的读取逻辑加载 profile 及 preferences、entities 清单，默认预算 6,000 token。
+对基于共享插件代码的每个集成，这个块在会话开始事件中打开会话（见[宿主事件](#host-events)）。会话开始事件的答复到不了模型的宿主（Kimi Code、OpenCode）改为随首次提问发送。压缩会丢掉它的宿主（CodeBuddy Code、GitHub Copilot、Antigravity、OpenCode、DSH）在压缩后的下一次提问中重新发送。pi 把它放进 system prompt，pi 每轮重建 system prompt。OpenClaw 每轮把 `<user-profile>` 放进 system prompt，不注入记忆索引和 skill 清单。Hermes 用自己的读取逻辑加载 profile 及 preferences、entities 清单，默认预算 6,000 token。
 
 预算与限制：
 
@@ -285,7 +289,7 @@ skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` �
 
 服务端的查询扩写在 5 秒后停止（`retrieval.recall_intent_timeout_s`），摘要改写在 30 秒后停止（`retrieval.recall_rewrite_timeout_s`）。共享插件在开启扩写时把 context 请求超时提高到至少 15 秒，请求摘要时至少 45 秒，让客户端能等完服务端的每个阶段。修改这些值见[调整召回延迟](./19-recall-tuning.md#请求超时)。
 
-同一个宿主事件的所有请求共用一个截止时间，它按事件写在宿主的 `host.mjs`（`budgets`）中，以落在宿主的 hook 超时之内，所以各请求的超时加起来不会超出它。提问事件的预算：Claude Code 20 秒，Codex 125 秒（包含本地压缩器），Cursor、Kimi Code、CodeBuddy Code 和 Qoder CLI 17 秒。
+同一个宿主事件的所有请求共用一个截止时间，它按事件写在宿主的 `host.mjs`（`budgets`）中，以落在宿主的 hook 超时之内，所以各请求的超时加起来不会超出它。提问事件的预算：Claude Code 20 秒，Codex 125 秒（包含本地压缩器），Cursor、Kimi Code、CodeBuddy Code、Qoder CLI 和 GitHub Copilot 17 秒。
 
 OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有一次 500 ms 健康检查。Hermes 总计 4 秒，单请求 3 秒。两者都把注入的召回内容限制在 4,000 字符，放不下的条目整条跳过，不截断。
 
@@ -359,6 +363,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 | Cursor、TRAE、TRAE CN、ZCode、Antigravity | 没有会话结束提交，见[退出时会发生什么](#退出时会发生什么)。TRAE、TRAE CN、ZCode 和 Antigravity 也没有压缩前事件 |
 | Kimi Code | `Interrupt`（Kimi Code 在取消的轮次后触发它而不是 `Stop`）像 `SessionEnd` 一样捕获并提交，在 hook 内运行，预算 2 秒 |
 | CodeBuddy Code | `SessionEnd` 只在交互式 TUI 触发 |
+| GitHub Copilot | `--acp` 下 `sessionEnd` 在每次提问后都触发，所以每次提问都会提交。headless `-p` 运行中 Copilot 在 `agentStop` 之后才把这一轮写进 transcript，所以回复由 `sessionEnd` 的捕获发出 |
 | pi | `/viking commit` 立即提交。开启 takeover 时由 takeover 负责提交：插件不设服务端策略，takeover 按自己的 token 阈值提交 |
 | OpenClaw | 每轮结束后达到 `tokenBudget × commitTokenThresholdRatio`（默认 128,000 × 0.5）。`/new`、`/reset` 和 `memory_store` 提交并等待。`compact()` 提交，并最多等待 5 分钟完成抽取 |
 | Hermes（内置） | 会话中不提交。会话结束、会话切换（`/new`、`/resume`、`/branch`、fork 型压缩）、gateway 缓存驱逐，以及退出处理器会提交；`/undo` 和原地压缩不提交 |
@@ -379,6 +384,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 | Kimi Code | `SessionEnd` 和 `Interrupt` 提交。`Interrupt` 的捕获和提交共用 2 秒预算，捕获慢时提交留给同一会话的下一次提交 |
 | CodeBuddy Code | `SessionEnd` 只在交互式 TUI 触发；headless 运行由服务端策略或 `/compact` 提交 |
 | Qoder CLI | `SessionEnd` 在 `/exit` 和 headless `-p` 运行结束时触发 |
+| GitHub Copilot | `sessionEnd` 在 `/exit`、headless `-p` 运行结束时触发，`--acp` 下每次提问后也会触发；在第一次提问前就关闭的会话没有 `sessionEnd` |
 | OpenCode | 删除会话时提交 |
 | DSH | `session/dispose` 给每个会话一次 3 秒预算内的提交。第二次 Ctrl+C 会强制退出，跳过提交。Web 形态下关闭浏览器标签页不会触发 teardown |
 | pi | `session_shutdown` 在 3 秒预算内提交，takeover 开启时除外 |
@@ -407,7 +413,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 | Claude Code | 每个子代理有自己的会话 `cc-<id>__subagent-<agent_id>`。`SubagentStop` 发送它的 transcript 并提交 |
 | OpenCode | 子代理使用 `oc-<parent>__subagent-<child>` 会话 |
 | DSH | 子代理的事件进入它自己的子会话 |
-| 其他 hook 宿主（Codex、Cursor、TRAE、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、Antigravity） | 不捕获子代理 |
+| 其他 hook 宿主（Codex、Cursor、TRAE、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、GitHub Copilot、Antigravity） | 不捕获子代理 |
 | Hermes | 委派任务以 `skip_memory=True` 运行，子代理没有 OpenViking 会话、召回或工具，输出也不会被捕获 |
 | OpenClaw | 有独立会话 ID 的子代理有自己的会话。可以用 `bypassSessionPatterns` 排除会话 |
 | 日志导入 | Claude Code 适配器跳过 sidechain 和 meta 记录，子代理对话不会导入 |
@@ -418,7 +424,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 ## 宿主压缩
 
-宿主缩减上下文时，基于共享插件代码的集成在压缩前捕获并提交（宿主有压缩前事件时），摘要由宿主生成。压缩之后，会话历史提示把模型指向完整会话；在压缩会丢掉会话开场上下文的宿主上（CodeBuddy Code、Antigravity、OpenCode、DSH），下一次提问重新发送 profile。pi 和 OpenClaw 可以用 OpenViking 的归档替换宿主的摘要。
+宿主缩减上下文时，基于共享插件代码的集成在压缩前捕获并提交（宿主有压缩前事件时），摘要由宿主生成。压缩之后，会话历史提示把模型指向完整会话；在压缩会丢掉会话开场上下文的宿主上（CodeBuddy Code、GitHub Copilot、Antigravity、OpenCode、DSH），下一次提问重新发送 profile。pi 和 OpenClaw 可以用 OpenViking 的归档替换宿主的摘要。
 
 | 集成 | 差异 |
 |---|---|
@@ -496,6 +502,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 | Kimi Code | 统一安装器；Kimi Code 托管插件 | `kc-<id>` | 共享配置，`plugin.kimicode` |
 | CodeBuddy Code | 统一安装器，由其注册本地 marketplace | `cb-<id>` | 共享配置，`plugin.codebuddy` |
 | Qoder CLI | 统一安装器，由其注册本地 marketplace | `qd-<id>` | 共享配置，`plugin.qoder` |
+| GitHub Copilot | 统一安装器；写入 `$COPILOT_HOME/hooks/openviking-copilot.json` 和 `mcp-config.json` | `cp-<id>` | 共享配置，`plugin.copilot` |
 | Antigravity | 统一安装器（`--harness antigravity`）；写入 `~/.gemini/config/plugins/openviking-memory` | `ag-<conversation id>` | 共享配置，`plugin.antigravity` |
 | OpenCode | 统一安装器、npm（`@openviking/opencode-plugin`）或源码 | `oc-<id>`；子代理 `oc-<parent>__subagent-<child>` | 共享配置，`plugin.opencode` |
 | DSH | 统一安装器、`dsh plugin add @openviking/dsh-memory-plugin` 或 Desktop 的插件页 | `dsh-<id>` | 共享配置，`plugin.dsh`，然后是 Cordis patch |
@@ -510,13 +517,13 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 ### 统一安装器
 
-`examples/memory-plugin-shared/install.sh` 安装 Claude Code、Codex、TraeCode CLI 2.0、Cursor、TRAE、TRAE CN、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、Antigravity、OpenCode、pi 和 DSH。OpenClaw 和 Hermes 有各自的安装渠道。需要知道的几点：
+`examples/memory-plugin-shared/install.sh` 安装 Claude Code、Codex、TraeCode CLI 2.0、Cursor、TRAE、TRAE CN、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、GitHub Copilot、Antigravity、OpenCode、pi 和 DSH。OpenClaw 和 Hermes 有各自的安装渠道。需要知道的几点：
 
 - 不带 `--harness` 时显示多选菜单。各插件自带的 setup 脚本会替你传入 `--harness`。通过 `curl` 管道执行时，从 `/dev/tty` 读取输入。
 - 从文档站下载；在仓库 checkout 中运行时，使用本地 checkout。
 - hook 和 MCP 条目带有 `OPENVIKING_INTEGRATION_ID` 标记，重新运行只替换自己的条目，不动其他工具的条目。每个被修改的文件先备份为 `.bak`，再以 `0600` 权限原子替换。
 - 凭据步骤为本地服务端、OpenViking Service 或自定义 URL 写入 `~/.openviking/ovcli.conf`。已有配置会先显示当前值（API key 打码），再让你选择保留或修改。
-- `--uninstall` 支持 Cursor、TRAE、TRAE CN、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI 和 Antigravity。其他集成通过宿主自己的插件管理卸载。
+- `--uninstall` 支持 Cursor、TRAE、TRAE CN、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、GitHub Copilot 和 Antigravity。其他集成通过宿主自己的插件管理卸载。
 - 需要 Node.js 18 或更高版本。
 
 <a id="_3-1-3-credential-systems"></a>
@@ -527,7 +534,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 | 使用方 | 服务端 URL | API key | 身份 | 认证头 |
 |---|---|---|---|---|
-| 共享插件代码：Claude Code、CodeBuddy Code、Qoder CLI、Antigravity、Codex、Cursor、TRAE、ZCode、Kimi Code、OpenCode、DSH、pi、Agent Plugins | `OPENVIKING_URL`，其次 `OPENVIKING_BASE_URL` | `OPENVIKING_BEARER_TOKEN`，其次 `OPENVIKING_API_KEY` | `OPENVIKING_ACCOUNT`、`OPENVIKING_USER`、`OPENVIKING_PEER_ID` | 只有 `Authorization: Bearer` |
+| 共享插件代码：Claude Code、CodeBuddy Code、Qoder CLI、GitHub Copilot、Antigravity、Codex、Cursor、TRAE、ZCode、Kimi Code、OpenCode、DSH、pi、Agent Plugins | `OPENVIKING_URL`，其次 `OPENVIKING_BASE_URL` | `OPENVIKING_BEARER_TOKEN`，其次 `OPENVIKING_API_KEY` | `OPENVIKING_ACCOUNT`、`OPENVIKING_USER`、`OPENVIKING_PEER_ID` | 只有 `Authorization: Bearer` |
 | OpenClaw | `OPENVIKING_BASE_URL`，其次 `OPENVIKING_URL` | `OPENVIKING_API_KEY` 或 SecretRef | `OPENVIKING_ACCOUNT_ID`、`OPENVIKING_USER_ID` | `X-API-Key` |
 | Hermes | `OPENVIKING_ENDPOINT` | `OPENVIKING_API_KEY` | `OPENVIKING_ACCOUNT`、`OPENVIKING_USER`、`OPENVIKING_AGENT` | 同时发送 `X-API-Key` 和 `Bearer`。有 key 时不发租户头，服务端要求时补发并重试一次 |
 | ov CLI | `ovcli.conf` | `ovcli.conf` | `--account`、`--user`、`--actor-peer-id` | `X-API-Key`；按 `auth_mode` 使用 Basic 或 Bearer。含两个及以上点号的 key 也会以 Bearer 发送 |
@@ -569,19 +576,20 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 | DSH | 无 | 无 | 与 OpenCode 相同的五个，`mcpEnabled` 为 `false` 时不提供 | 无 |
 | CodeBuddy Code | 无 | 无 | 与 Claude Code 相同的五个 | 无 |
 | Qoder CLI | 无 | 无 | 与 Claude Code 相同的五个 | 无 |
+| GitHub Copilot | 无 | 无 | 与 Claude Code 相同的五个 | 安装器菜单 |
 | Antigravity | 无 | 无 | 与 Claude Code 相同的五个，每个也可以用 `/<name>` 调用 | 安装器菜单 |
 | pi | 有 | `/viking`、`/viking commit` | 与 OpenCode 相同的五个，`mcpEnabled` 为 `false` 时不提供 | 有 |
 | OpenClaw | 无 | `/add-resource`、`/add-skill`、`/ov-search`、`/ov-query-config`、`/ov-recall-trace` | 四个插件 skill，含 `openviking-rule-search` | 有；检查 key 的角色和版本兼容性 |
 | Hermes（内置） | 无 | 无 | 无 | 有；`hermes memory status` 列出环境变量覆盖项 |
 | ov CLI | 无 | CLI 本身 | 无 | `ov config` |
 
-Claude Code、Cursor、TRAE、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、Antigravity、OpenCode、DSH 和 pi 还会安装 **URI guard**：文件工具的路径是 `viking://` URI 时，调用会被拒绝，并提示改用 OpenViking 工具；在检查 shell 工具的宿主上，shell 命令中包含这种 URI 时照常执行，但附带一条提示。各宿主检查哪些工具不同，见[各集成说明](#各集成说明)。
+Claude Code、Cursor、TRAE、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、GitHub Copilot、Antigravity、OpenCode、DSH 和 pi 还会安装 **URI guard**：文件工具的路径是 `viking://` URI 时，调用会被拒绝，并提示改用 OpenViking 工具；在检查 shell 工具的宿主上，shell 命令中包含这种 URI 时照常执行，但附带一条提示。各宿主检查哪些工具不同，见[各集成说明](#各集成说明)。
 
 <a id="_4-harness-profile-cards"></a>
 
 ## 各集成说明
 
-这里只写每个集成特有的内容，共享行为见上文各节，各宿主的事件见[宿主事件](#host-events)。hook 宿主（包括 Claude Code 和 Codex）都从同一个插件目录 `examples/agent-hook-plugin/` 发布（插件版本均为 1.0.0），共用一个 hook 入口（`scripts/hook.mjs <event> <host>`）、一个 MCP 代理和一份 skill。
+这里只写每个集成特有的内容，共享行为见上文各节，各宿主的事件见[宿主事件](#host-events)。hook 宿主（包括 Claude Code 和 Codex）都从同一个插件目录 `examples/agent-hook-plugin/` 发布（插件版本均为 1.0.1），共用一个 hook 入口（`scripts/hook.mjs <event> <host>`）、一个 MCP 代理和一份 skill。
 
 ### Claude Code
 
@@ -655,6 +663,17 @@ Claude Code、Cursor、TRAE、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、A
 - 注入的上下文会作为 attachment 记录写进 transcript。捕获只读取对话记录，召回的记忆不会被再次捕获。
 - URI guard 拒绝路径为 `viking://` URI 的文件工具，拒绝原因以失败的工具结果送达模型，并附上调用对应 OpenViking 工具的 `mcp_call` 示例。Bash 命令中包含这种 URI 时照常执行，并附加一条指向同一组工具的提示。
 - MCP 工具通过 `mcp_call` 懒加载。在默认权限模式的 headless 运行中，需要权限规则或更宽松的权限模式。
+
+### GitHub Copilot
+
+[GitHub Copilot](./22-copilot.md)。hook 与 MCP 配置外加 5 个 skill，由统一安装器写入 `$COPILOT_HOME`（默认 `~/.copilot`）。已在 Copilot CLI 上实测；据 GitHub 文档，VS Code 和 GitHub Copilot 应用使用同一套 hook 格式，但未经实测。
+
+- 会话开场上下文作为一条独立的前置用户消息送达模型，召回内容放在 `<system_reminder>` 中追加到提问之后。捕获读取用户原样输入的提问，召回的记忆不会被再次捕获。
+- 捕获的轮次来自 `$COPILOT_HOME/session-state/<session id>/events.jsonl`。headless `-p` 运行中 Copilot 在 `agentStop` 触发后才把这一轮写进去，所以回复随 `sessionEnd` 的捕获发出；插件不等待这最后一次写入。
+- `--acp` 下 `sessionEnd` 在每次提问后都会触发，所以每次提问都会提交。
+- 恢复的会话没有 profile：Copilot 替换之前的会话开场上下文，而没有变化的 profile 不会重复发送。
+- URI guard 拒绝对 `viking://` URI 调用 `view`、`create`、`edit`、`grep`、`glob`，并给出调用对应 `openviking-<tool>` 的示例。Shell 命令不做检查，也不附加提示。hook 命令本身失败时 Copilot 会拒绝这些工具，所以安装损坏会阻断它们，直到修复为止。
+- 模型自己把会话传给 `session_history`。
 
 ### Antigravity
 

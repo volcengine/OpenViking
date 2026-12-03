@@ -1,0 +1,16 @@
+{
+  "what": "a bash command that carries a viking:// URI prints nothing: preToolUse has no advisory channel",
+  "tool": {
+    "payload": {
+      "sessionId": "c285a019-a144-4f74-8b8f-fb04514beea2",
+      "cwd": "/home/dev/proj",
+      "toolCallId": "call_8",
+      "toolName": "bash",
+      "toolArgs": {
+        "command": "cat viking://user/me/memories/x.md",
+        "description": "read"
+      }
+    }
+  },
+  "expect": null
+}

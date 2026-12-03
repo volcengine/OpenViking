@@ -36,6 +36,7 @@ Long-term memories are extracted from a session only after a **commit**. Capture
 | [Kimi Code](#kimi-code) | Kimi Code plugin with hooks and an MCP proxy | Server MCP tools |
 | [CodeBuddy Code](#codebuddy-code) | Plugin with hooks and an MCP proxy, installed by the unified installer | Server MCP tools |
 | [Qoder CLI](#qoder-cli) | Plugin with hooks and an MCP proxy, installed by the unified installer | Server MCP tools |
+| [GitHub Copilot](#github-copilot) | Hook and MCP configuration | Server MCP tools, named `openviking-<tool>` |
 | [Antigravity](#antigravity) | Plugin with hooks and an MCP proxy, installed by the unified installer | Server MCP tools |
 | [OpenCode](#opencode) | npm plugin that adds an MCP entry | Server MCP tools, named `openviking_<tool>` |
 | [DSH](#dsh) | In-process Cordis plugin plus an MCP proxy | Server MCP tools, named `mcp__openviking__<tool>` |
@@ -58,6 +59,7 @@ Long-term memories are extracted from a session only after a **commit**. Capture
 | Kimi Code | Yes, session-aware | Profile, memory index, skills, at the first prompt | By the server policy | Yes | Commits, then the host summarizes |
 | CodeBuddy Code | Yes, session-aware, in the interactive TUI only | Profile, memory index, skills | By the server policy | Yes, in the interactive TUI only | Commits, then the host summarizes |
 | Qoder CLI | Yes, session-aware | Profile, memory index, skills | By the server policy | Yes | Commits, then the host summarizes |
+| GitHub Copilot | Yes, session-aware | Profile, memory index, skills | By the server policy | Yes; after every prompt under `--acp` | Commits, then the host summarizes |
 | Antigravity | Yes, session-aware, at the first model call of each turn | Profile, memory index, skills | By the server policy | No | No pre-compaction hook |
 | OpenCode | Yes, session-aware | Profile, memory index, skills, at the first prompt | By the server policy | When the session is deleted | Commits, then the host summarizes |
 | DSH | Yes, session-aware | Profile, memory index, skills | By the server policy | Yes, with a 3-second budget | Commits, then the host summarizes |
@@ -93,6 +95,7 @@ Every integration built on the shared plugin code runs one flow; a host only say
 | kimicode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end`, `interrupt` | — | yes | first prompt | yes |
 | codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | — | yes | session start | yes |
 | qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `pre-tool-use` | yes | session start | yes |
+| copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | — | yes | session start | yes |
 | opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | yes | first prompt | no |
 | dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | yes | session start | no |
 | pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | yes | session start | no |
@@ -133,7 +136,7 @@ Behavior to know before relying on a tool:
 
 Host differences:
 
-- **OpenCode** prefixes the tools with `openviking_`. **DSH** names them `mcp__openviking__<tool>`.
+- **OpenCode** prefixes the tools with `openviking_`. **DSH** names them `mcp__openviking__<tool>`. **GitHub Copilot** shows them to the model as `openviking-<tool>`.
 - **DSH** runs one MCP proxy per DSH profile. Tool calls therefore carry a process-level actor peer, and `remember` is not tied to the DSH session. Recall, capture, and commits still resolve a peer per session.
 - **pi** registers the tools only when the session is not bypassed and the `/mcp` handshake returns a tool list. If the handshake fails, that session has no OpenViking tools, but recall, sync, and takeover continue, and a later turn retries the handshake. `mcpEnabled: false` turns the bridge off. A root API key is refused on `/mcp` with 403, so a credential chain that ends at `ov.conf`'s `server.root_api_key` produces a session without tools.
 - **Codex** passes its MCP server only the environment variables listed in `.mcp.json` `env_vars`.
@@ -144,7 +147,7 @@ Rule search is a read-only, model-callable check before an action or response su
 
 | Integration | Registered tool |
 |---|---|
-| Claude Code, Codex, TraeCode CLI, Cursor, TRAE/CN, ZCode, Kimi Code, CodeBuddy, Qoder CLI, Antigravity, Agent Plugins, other MCP clients | Server `rule_search`, with the host's MCP namespace |
+| Claude Code, Codex, TraeCode CLI, Cursor, TRAE/CN, ZCode, Kimi Code, CodeBuddy, Qoder CLI, GitHub Copilot, Antigravity, Agent Plugins, other MCP clients | Server `rule_search`, with the host's MCP namespace |
 | DSH / Desktop | `mcp__openviking__rule_search` |
 | OpenCode, pi, VikingBot | `openviking_rule_search` |
 | VikingBot through MCP | `mcp_<server_name>_rule_search` |
@@ -153,7 +156,7 @@ Rule search is a read-only, model-callable check before an action or response su
 | Hermes external plugin, LangChain / LangGraph | `viking_rule_search` |
 | Magpie | `magpie-plugin_rule_search` (source installs use their folder prefix) |
 
-Upgrade the server to a build that advertises `rule_search`, then reconnect MCP clients. Native REST adapters require the updated plugin. The shared `openviking-rule-search` skill ships with Claude Code, Codex/TraeCode CLI, Cursor, TRAE/TRAE CN, ZCode, Kimi Code, CodeBuddy, Qoder CLI, Antigravity, OpenCode, DSH, pi, OpenClaw, and Agent Plugins; hosts without bundled skills still discover the tool. Keep existing MCP opt-in and tool allowlist settings enabled. This adds a query entrypoint; it does not install an automatic per-turn check or enforcement hook.
+Upgrade the server to a build that advertises `rule_search`, then reconnect MCP clients. Native REST adapters require the updated plugin. The shared `openviking-rule-search` skill ships with Claude Code, Codex/TraeCode CLI, Cursor, TRAE/TRAE CN, ZCode, Kimi Code, CodeBuddy, Qoder CLI, GitHub Copilot, Antigravity, OpenCode, DSH, pi, OpenClaw, and Agent Plugins; hosts without bundled skills still discover the tool. Keep existing MCP opt-in and tool allowlist settings enabled. This adds a query entrypoint; it does not install an automatic per-turn check or enforcement hook.
 
 Hermes catalog installations are pinned by the Hermes catalog and need its pin updated to receive the new plugin; older bundled providers keep their original tools.
 
@@ -188,7 +191,7 @@ These checks protect namespaces, not content types. Restrictions by type come fr
 
 | Entry point | Can delete | Client-side limits |
 |---|---|---|
-| MCP `forget` (every MCP integration, including CodeBuddy Code, Qoder CLI, DSH and pi) | Any URI it is given | Non-recursive unless `recursive=true`; no type or score check |
+| MCP `forget` (every MCP integration, including CodeBuddy Code, Qoder CLI, GitHub Copilot, DSH and pi) | Any URI it is given | Non-recursive unless `recursive=true`; no type or score check |
 | `ov rm` | Any URI | No confirmation; `-r` deletes recursively |
 | `ov tui`, `d` key | Any URI except roots and scope directories | Asks for confirmation |
 | OpenClaw `memory_forget` | Memory files only | URI must match a user, peer, or agent memory path. A search-based delete runs only for a single candidate scoring at least 0.85; otherwise the candidates are listed. Always non-recursive |
@@ -241,6 +244,7 @@ The table shows the default path. Turning on [recall digests](#recall-digest) ch
 | Kimi Code | `UserPromptSubmit` | The prompt | Plain context text, not JSON |
 | CodeBuddy Code | `UserPromptSubmit`, interactive TUI only | The prompt | `<openviking-context>` in `additionalContext` |
 | Qoder CLI | `UserPromptSubmit`, interactive and headless | The prompt | `<openviking-context>` in `additionalContext` |
+| GitHub Copilot | `userPromptSubmitted`, interactive and headless | The prompt | `<openviking-context>` in `additionalContext`, which Copilot appends to the prompt inside `<system_reminder>` |
 | Antigravity | `PreInvocation` with `invocationNum` 0, once per user turn; later calls in a tool loop and reactive wakeups skip it | `lastUserInput`, with injected `<openviking-context>` blocks removed | A `systemMessage` step in `injectSteps`, which stays in the conversation |
 | OpenCode | Every prompt | Text parts of the message | Stored in message metadata and injected before that message at each model step, without a new request |
 | DSH | `agent/pre-step` | The prompt, minus its own injected content | Appended as a user message |
@@ -268,7 +272,7 @@ Integrations that use the shared plugin code inject one `<openviking-context>` b
 </openviking-context>
 ```
 
-For every integration built on the shared plugin code, the block opens the session at its session-start event (see [Host events](#host-events)). Where the session-start answer does not reach the model (Kimi Code, OpenCode), it goes with the first prompt instead. After a compaction that drops it (CodeBuddy Code, Antigravity, OpenCode, DSH), the next prompt sends it again. pi adds it to its system prompt, which pi rebuilds every turn. OpenClaw adds `<user-profile>` to the system prompt every turn, with no memory index or skill catalog. Hermes's own reader loads the profile and the preferences and entities listings, with a 6,000-token default budget.
+For every integration built on the shared plugin code, the block opens the session at its session-start event (see [Host events](#host-events)). Where the session-start answer does not reach the model (Kimi Code, OpenCode), it goes with the first prompt instead. After a compaction that drops it (CodeBuddy Code, GitHub Copilot, Antigravity, OpenCode, DSH), the next prompt sends it again. pi adds it to its system prompt, which pi rebuilds every turn. OpenClaw adds `<user-profile>` to the system prompt every turn, with no memory index or skill catalog. Hermes's own reader loads the profile and the preferences and entities listings, with a 6,000-token default budget.
 
 Budgets and limits:
 
@@ -285,7 +289,7 @@ On a resume, a session whose profile has not changed is not sent it again. With 
 
 The server stops query expansion after 5 seconds (`retrieval.recall_intent_timeout_s`) and digest rewriting after 30 seconds (`retrieval.recall_rewrite_timeout_s`). The shared plugins raise their context-request timeout to at least 15 seconds when expansion is on and at least 45 seconds when a digest is requested, so the client waits for every server stage. To change these values, see [Tune recall latency](./19-recall-tuning.md#request-timeout).
 
-All requests of one host event share one deadline, set per event in the host's `host.mjs` (`budgets`) to fit inside the host's hook timeout, so their timeouts cannot add up past it. The prompt event's budget is 20 seconds for Claude Code, 125 seconds for Codex (it includes the local compressor), and 17 seconds for Cursor, Kimi Code, CodeBuddy Code, and Qoder CLI.
+All requests of one host event share one deadline, set per event in the host's `host.mjs` (`budgets`) to fit inside the host's hook timeout, so their timeouts cannot add up past it. The prompt event's budget is 20 seconds for Claude Code, 125 seconds for Codex (it includes the local compressor), and 17 seconds for Cursor, Kimi Code, CodeBuddy Code, Qoder CLI, and GitHub Copilot.
 
 OpenClaw uses 15 seconds by default for the context search (`autoRecallTimeoutMs`), after a 500 ms health check. Hermes uses 4 seconds in total and 3 seconds per request. Both limit injected recall to 4,000 characters and skip an entry that does not fit instead of cutting it.
 
@@ -359,6 +363,7 @@ The host's events for each stage are in [Host events](#host-events). Differences
 | Cursor, TRAE, TRAE CN, ZCode, Antigravity | No session-end commit; see [What happens at exit](#what-happens-at-exit). TRAE, TRAE CN, ZCode, and Antigravity also have no pre-compaction event |
 | Kimi Code | `Interrupt`, which Kimi Code fires instead of `Stop` after a cancelled turn, captures and commits like `SessionEnd`, inside the hook with a 2-second budget |
 | CodeBuddy Code | `SessionEnd` fires only in the interactive TUI |
+| GitHub Copilot | Under `--acp`, `sessionEnd` fires after every prompt, so each prompt commits. In a headless `-p` run Copilot writes the turn to its transcript only after `agentStop`, so the `sessionEnd` capture sends the reply |
 | pi | `/viking commit` commits at once. With takeover on, takeover owns the commits: the plugin sets no server policy, and takeover commits at its own token threshold |
 | OpenClaw | After a turn, at `tokenBudget × commitTokenThresholdRatio` (128,000 × 0.5 by default). `/new`, `/reset`, and `memory_store` commit and wait. `compact()` commits and waits up to 5 minutes for extraction |
 | Hermes (bundled) | No commits during a session. Session end, session switch (`/new`, `/resume`, `/branch`, fork-style compaction), gateway cache eviction, and an exit handler commit; `/undo` and in-place compaction do not |
@@ -379,6 +384,7 @@ No integration commits after `kill -9` or a crash; the idle commit is the only f
 | Kimi Code | `SessionEnd` and `Interrupt` commit. `Interrupt` shares its 2-second budget between capture and commit, so a slow capture leaves the commit to the next commit of the same session |
 | CodeBuddy Code | `SessionEnd` fires only in the interactive TUI; a headless run is committed by the server policy or `/compact` |
 | Qoder CLI | `SessionEnd` fires on `/exit` and at the end of a headless `-p` run |
+| GitHub Copilot | `sessionEnd` fires on `/exit`, at the end of a headless `-p` run, and after every prompt under `--acp`; a session that closes before its first prompt gets none |
 | OpenCode | Session deletion commits |
 | DSH | `session/dispose` gives each session one commit within a 3-second budget. A second Ctrl+C force-quits without it. Closing a browser tab in the web form does not tear down |
 | pi | `session_shutdown` commits within a 3-second budget, unless takeover is on |
@@ -407,7 +413,7 @@ No integration commits after `kill -9` or a crash; the idle commit is the only f
 | Claude Code | Each subagent gets its own session, `cc-<id>__subagent-<agent_id>`. `SubagentStop` sends its transcript and commits |
 | OpenCode | Subagents get `oc-<parent>__subagent-<child>` sessions |
 | DSH | A subagent's events go to a child session of its own |
-| Other hook hosts (Codex, Cursor, TRAE, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, Antigravity) | Subagents are not captured |
+| Other hook hosts (Codex, Cursor, TRAE, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, Antigravity) | Subagents are not captured |
 | Hermes | Delegated tasks run with `skip_memory=True`, so the subagent has no OpenViking session, recall, or tools, and its output is not captured |
 | OpenClaw | A subagent with its own session ID gets its own session. Sessions can be excluded with `bypassSessionPatterns` |
 | Log ingestion | The Claude Code adapter skips sidechain and meta records, so subagent conversations are not imported |
@@ -418,7 +424,7 @@ No integration commits after `kill -9` or a crash; the idle commit is the only f
 
 ## Host compaction
 
-When the host shortens its context, the integrations built on the shared plugin code capture and commit before it (where the host has a pre-compaction event) and leave the summary to the host. After it, the session-history note points the model at the full session, and on hosts whose compaction drops the session-start context (CodeBuddy Code, Antigravity, OpenCode, DSH) the next prompt sends the profile again. pi and OpenClaw can replace the host's summary with OpenViking's archive.
+When the host shortens its context, the integrations built on the shared plugin code capture and commit before it (where the host has a pre-compaction event) and leave the summary to the host. After it, the session-history note points the model at the full session, and on hosts whose compaction drops the session-start context (CodeBuddy Code, GitHub Copilot, Antigravity, OpenCode, DSH) the next prompt sends the profile again. pi and OpenClaw can replace the host's summary with OpenViking's archive.
 
 | Integration | Difference |
 |---|---|
@@ -496,6 +502,7 @@ The session ID prefix tells you which integration wrote a session on the server.
 | Kimi Code | Unified installer; managed Kimi Code plugin | `kc-<id>` | Shared settings, `plugin.kimicode` |
 | CodeBuddy Code | Unified installer, which registers a local marketplace | `cb-<id>` | Shared settings, `plugin.codebuddy` |
 | Qoder CLI | Unified installer, which registers a local marketplace | `qd-<id>` | Shared settings, `plugin.qoder` |
+| GitHub Copilot | Unified installer; writes `$COPILOT_HOME/hooks/openviking-copilot.json` and `mcp-config.json` | `cp-<id>` | Shared settings, `plugin.copilot` |
 | Antigravity | Unified installer (`--harness antigravity`); writes `~/.gemini/config/plugins/openviking-memory` | `ag-<conversation id>` | Shared settings, `plugin.antigravity` |
 | OpenCode | Unified installer, npm (`@openviking/opencode-plugin`), or source | `oc-<id>`; subagents `oc-<parent>__subagent-<child>` | Shared settings, `plugin.opencode` |
 | DSH | Unified installer, `dsh plugin add @openviking/dsh-memory-plugin`, or Desktop's Plugins page | `dsh-<id>` | Shared settings, `plugin.dsh`, then the Cordis patch |
@@ -510,13 +517,13 @@ The session ID prefix tells you which integration wrote a session on the server.
 
 ### Unified installer
 
-`examples/memory-plugin-shared/install.sh` installs Claude Code, Codex, TraeCode CLI 2.0, Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, Antigravity, OpenCode, pi, and DSH. OpenClaw and Hermes have their own channels. Things worth knowing:
+`examples/memory-plugin-shared/install.sh` installs Claude Code, Codex, TraeCode CLI 2.0, Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, Antigravity, OpenCode, pi, and DSH. OpenClaw and Hermes have their own channels. Things worth knowing:
 
 - Without `--harness`, it shows a multi-select menu. The setup helpers bundled with each plugin pass `--harness` for you. When piped from `curl`, it reads answers from `/dev/tty`.
 - It downloads from the documentation site, or uses the local checkout when run from one.
 - Hook and MCP entries carry an `OPENVIKING_INTEGRATION_ID` marker, so a rerun replaces its own entries and leaves other tools' entries alone. Each changed file is backed up to `.bak` and replaced atomically with mode `0600`.
 - The credential step writes `~/.openviking/ovcli.conf` for a local server, OpenViking Service, or a custom URL. Existing values are shown, with the API key masked, before you choose to keep or change them.
-- `--uninstall` covers Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, and Antigravity. Remove the others through the host's own plugin manager.
+- `--uninstall` covers Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, and Antigravity. Remove the others through the host's own plugin manager.
 - Node.js 18 or later is required.
 
 <a id="_3-1-3-credential-systems"></a>
@@ -527,7 +534,7 @@ Four credential systems exist, each with its own variable names and headers. Whe
 
 | Used by | Server URL | API key | Identity | Auth header |
 |---|---|---|---|---|
-| Shared plugin code: Claude Code, CodeBuddy Code, Qoder CLI, Antigravity, Codex, Cursor, TRAE, ZCode, Kimi Code, OpenCode, DSH, pi, Agent Plugins | `OPENVIKING_URL`, then `OPENVIKING_BASE_URL` | `OPENVIKING_BEARER_TOKEN`, then `OPENVIKING_API_KEY` | `OPENVIKING_ACCOUNT`, `OPENVIKING_USER`, `OPENVIKING_PEER_ID` | `Authorization: Bearer` only |
+| Shared plugin code: Claude Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, Antigravity, Codex, Cursor, TRAE, ZCode, Kimi Code, OpenCode, DSH, pi, Agent Plugins | `OPENVIKING_URL`, then `OPENVIKING_BASE_URL` | `OPENVIKING_BEARER_TOKEN`, then `OPENVIKING_API_KEY` | `OPENVIKING_ACCOUNT`, `OPENVIKING_USER`, `OPENVIKING_PEER_ID` | `Authorization: Bearer` only |
 | OpenClaw | `OPENVIKING_BASE_URL`, then `OPENVIKING_URL` | `OPENVIKING_API_KEY`, or a SecretRef | `OPENVIKING_ACCOUNT_ID`, `OPENVIKING_USER_ID` | `X-API-Key` |
 | Hermes | `OPENVIKING_ENDPOINT` | `OPENVIKING_API_KEY` | `OPENVIKING_ACCOUNT`, `OPENVIKING_USER`, `OPENVIKING_AGENT` | Both `X-API-Key` and `Bearer`. With a key, tenant headers are omitted unless the server asks for them, then retried once |
 | ov CLI | `ovcli.conf` | `ovcli.conf` | `--account`, `--user`, `--actor-peer-id` | `X-API-Key`; Basic or Bearer depending on `auth_mode`. A key with two or more dots is also sent as Bearer |
@@ -569,19 +576,20 @@ Settings that apply only to some integrations:
 | DSH | No | None | The same five as OpenCode, unless `mcpEnabled` is `false` | No |
 | CodeBuddy Code | No | None | Same five as Claude Code | No |
 | Qoder CLI | No | None | Same five as Claude Code | No |
+| GitHub Copilot | No | None | Same five as Claude Code | Installer menu |
 | Antigravity | No | None | Same five as Claude Code, each also invocable as `/<name>` | Installer menu |
 | pi | Yes | `/viking`, `/viking commit` | The same five as OpenCode, unless `mcpEnabled` is `false` | Yes |
 | OpenClaw | No | `/add-resource`, `/add-skill`, `/ov-search`, `/ov-query-config`, `/ov-recall-trace` | Four plugin skills, including `openviking-rule-search` | Yes; checks the key's role and version compatibility |
 | Hermes (bundled) | No | None | None | Yes; `hermes memory status` lists environment overrides |
 | ov CLI | No | The CLI itself | None | `ov config` |
 
-Claude Code, Cursor, TRAE, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, Antigravity, OpenCode, DSH, and pi also install a **URI guard**: a file tool whose path is a `viking://` URI is denied with a hint to use the OpenViking tools; on hosts that check shell tools, a shell command that contains one runs with a notice attached. Which tools are checked differs by host and is listed in [Notes by integration](#notes-by-integration).
+Claude Code, Cursor, TRAE, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, Antigravity, OpenCode, DSH, and pi also install a **URI guard**: a file tool whose path is a `viking://` URI is denied with a hint to use the OpenViking tools; on hosts that check shell tools, a shell command that contains one runs with a notice attached. Which tools are checked differs by host and is listed in [Notes by integration](#notes-by-integration).
 
 <a id="_4-harness-profile-cards"></a>
 
 ## Notes by integration
 
-Each note covers what is specific to one integration. Shared behavior is in the sections above, and each host's events are in [Host events](#host-events). The hook hosts, Claude Code and Codex included, ship from one plugin directory, `examples/agent-hook-plugin/` (plugin version 1.0.0 for all of them), with one hook entry (`scripts/hook.mjs <event> <host>`), one MCP proxy, and one copy of the skills.
+Each note covers what is specific to one integration. Shared behavior is in the sections above, and each host's events are in [Host events](#host-events). The hook hosts, Claude Code and Codex included, ship from one plugin directory, `examples/agent-hook-plugin/` (plugin version 1.0.1 for all of them), with one hook entry (`scripts/hook.mjs <event> <host>`), one MCP proxy, and one copy of the skills.
 
 ### Claude Code
 
@@ -655,6 +663,17 @@ Each note covers what is specific to one integration. Shared behavior is in the 
 - Injected context is written into the transcript as attachment records. Capture reads only the conversation records, so recalled memories are not captured back.
 - The URI guard denies file tools whose path is a `viking://` URI, and the denial reaches the model as the failed tool result, with an example `mcp_call` to the matching OpenViking tool. A Bash command that contains such a URI still runs, with a notice pointing at the same tools.
 - MCP tools load lazily through `mcp_call`. In a headless run with the default permission mode, they need a permission rule or a permissive mode.
+
+### GitHub Copilot
+
+[GitHub Copilot](./22-copilot.md). Hook and MCP configuration plus 5 skills, written by the unified installer under `$COPILOT_HOME` (default `~/.copilot`). Verified with Copilot CLI; VS Code and the GitHub Copilot app share its hook format according to GitHub but are not verified.
+
+- The session-start context reaches the model as a separate leading user message, and recall is appended to the prompt inside `<system_reminder>`. Capture reads the prompt as the user typed it, so recalled memories are not captured back.
+- Captured turns come from `$COPILOT_HOME/session-state/<session id>/events.jsonl`. In a headless `-p` run Copilot writes the turn there only after `agentStop` fires, so the reply goes with the `sessionEnd` capture; nothing waits for that final write.
+- Under `--acp`, `sessionEnd` fires after every prompt, so each prompt commits.
+- A resumed session runs without the profile: Copilot replaces the earlier session-start context, and an unchanged profile is not sent again.
+- The URI guard denies `view`, `create`, `edit`, `grep`, and `glob` on a `viking://` URI, with an example call to the matching `openviking-<tool>`. Shell commands are not checked and get no notice. Copilot denies these tools when the hook command itself fails, so a broken install blocks them until it is repaired.
+- The model passes the session to `session_history` itself.
 
 ### Antigravity
 
