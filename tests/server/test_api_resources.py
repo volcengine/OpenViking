@@ -15,6 +15,7 @@ import pytest
 from openviking.server.identity import RequestContext, Role
 from openviking.server.routers.resources import AddResourceRequest
 from openviking.storage.queuefs.named_queue import QueueError, QueueStatus
+from openviking.utils.resource_processor import ResourceProcessor
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.vlm_config import VLMConfig
 
@@ -677,28 +678,51 @@ async def test_add_resource_rejects_direct_local_path(client: httpx.AsyncClient)
     assert body["error"]["code"] == "PERMISSION_DENIED"
 
 
-async def test_add_resource_accepts_temp_uploaded_file(client: httpx.AsyncClient, upload_temp_dir):
+async def test_temp_upload_can_import_normally_after_failed_item_preparation(
+    client: httpx.AsyncClient, service, upload_temp_dir, monkeypatch
+):
     content = "# Uploaded resource"
-    uploaded = await client.post(
-        "/api/v1/resources/temp_upload",
-        files={"file": ("sample.md", content, "text/markdown")},
-    )
-    assert uploaded.status_code == 200, uploaded.text
-    body = uploaded.json()
-    assert body["status"] == "ok"
-    assert "telemetry" not in body
-    temp_file_id = body["result"]["temp_file_id"]
-    assert temp_file_id.endswith(".md")
-    assert "/" not in temp_file_id
+    target = "viking://resources/sample"
+
+    async def upload_sample():
+        uploaded = await client.post(
+            "/api/v1/resources/temp_upload",
+            files={"file": ("sample.md", content, "text/markdown")},
+        )
+        assert uploaded.status_code == 200, uploaded.text
+        body = uploaded.json()
+        assert body["status"] == "ok"
+        assert "telemetry" not in body
+        file_id = body["result"]["temp_file_id"]
+        assert file_id.endswith(".md") and "/" not in file_id
+        return file_id
+
+    temp_file_id = await upload_sample()
+    sanitize = AsyncMock(side_effect=OSError("synthetic artifact read failure"))
+    with monkeypatch.context() as patch:
+        patch.setattr(ResourceProcessor, "_sanitize_parse_artifact", sanitize)
+        failed = await client.post(
+            "/api/v1/resources",
+            json={"temp_file_id": temp_file_id, "to": target, "as_item": True, "wait": True},
+        )
+    assert failed.status_code >= 400, failed.text
+    sanitize.assert_awaited_once()
+    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
+    assert not await service.viking_fs.exists(target, ctx=ctx)
 
     imported = await client.post(
-        "/api/v1/resources", json={"temp_file_id": temp_file_id, "wait": True}
+        "/api/v1/resources", json={"temp_file_id": await upload_sample(), "wait": True}
     )
     assert imported.status_code == 200, imported.text
     root = imported.json()["result"]["root_uri"]
+    assert root == target
     read = await client.get("/api/v1/content/read", params={"uri": f"{root}/sample.md"})
     assert read.status_code == 200, read.text
     assert read.json()["result"].strip() == content
+    resolved = await service.vikingdb_manager.catalog_execute(
+        {"op": "declare_item", "uri": root}, ctx=ctx
+    )
+    assert "item_uuid" not in resolved
 
 
 async def test_shared_temp_upload_can_be_added_repeatedly(

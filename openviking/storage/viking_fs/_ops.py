@@ -40,6 +40,11 @@ from openviking.storage.abstract_overview import (
     rewrite_abstract_overview_for_transfer,
 )
 from openviking.storage.acl import AclAction, is_acl_uri
+from openviking.storage.catalog import (
+    delete_catalog_subtree,
+    move_catalog_subtree,
+    restore_catalog_move,
+)
 from openviking.storage.expr import And, Eq, PathScope, RawDSL
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
@@ -314,6 +319,8 @@ class _OpsMixin:
         async def _finish_missing_delete() -> Dict[str, Any]:
             """Clean orphan index records for an idempotent delete."""
             estimated_count = await _delete_vectors()
+            if recursive:
+                await delete_catalog_subtree(self, target_uri, ctx)
             logger.info("rm target not found, cleaned orphan index: %s", safe_uri_for_log(str(uri)))
             return {"estimated_deleted_count": estimated_count}
 
@@ -390,6 +397,8 @@ class _OpsMixin:
                 raise
             # Add estimated_deleted_count to the result
             emit_file_change(target_uri, ctx, "deleted", is_dir=is_dir)
+            if is_dir:
+                await delete_catalog_subtree(self, target_uri, ctx)
             if isinstance(result, dict):
                 result["estimated_deleted_count"] = estimated_count
             else:
@@ -769,6 +778,10 @@ class _OpsMixin:
             recursive=is_dir,
             fs_ctx=self._pathlock_fs_ctx(ctx, lease_ref),
         )
+        if is_dir:
+            await delete_catalog_subtree(
+                self, self._path_to_uri(path, ctx=ctx), self._ctx_or_default(ctx)
+            )
 
     async def mv(
         self,
@@ -921,7 +934,10 @@ class _OpsMixin:
                 raise
 
             # Update or remove source VectorDB records before deleting the source.
+            catalog_undo = None
             try:
+                if is_dir:
+                    catalog_undo = await move_catalog_subtree(self, old_uri, new_uri, ctx)
                 vector_result = None
                 if vector_mode == "transfer":
                     if prepared_vectors is not None:
@@ -935,6 +951,16 @@ class _OpsMixin:
                 elif vector_mode != "none":
                     raise ValueError(f"unsupported move vector mode: {vector_mode}")
             except Exception:
+                if catalog_undo is not None:
+                    try:
+                        await restore_catalog_move(self, catalog_undo, ctx)
+                    except Exception as _log_error:
+                        logger.warning(
+                            "Failed to restore Catalog after move failure: %s -> %s error_type=%s",
+                            safe_uri_for_log(str(old_uri)),
+                            safe_uri_for_log(str(new_uri)),
+                            type(_log_error).__name__,
+                        )
                 try:
                     await self._cleanup_transfer_target(
                         new_path, is_dir=is_dir, ctx=ctx, lease_ref=lease
@@ -947,10 +973,12 @@ class _OpsMixin:
                     )
                 raise
 
-            # Old mv semantics: source deletion is the last step, with no copy-back on failure.
+            # Remove the source only after the target and its vectors are ready.
             await self._async_agfs.rm(
                 old_path, recursive=is_dir, fs_ctx=self._pathlock_fs_ctx(ctx, lease)
             )
+            if is_dir and vector_mode == "delete_source":
+                await delete_catalog_subtree(self, old_uri, ctx)
             result: Dict[str, Any] = {
                 "operation_id": operation_id,
                 "operation": "move",

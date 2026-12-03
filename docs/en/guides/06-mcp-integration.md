@@ -128,6 +128,8 @@ The built-in MCP tools are listed below. Use the connected server's `tools/list`
 
 <div v-pre>
 
+In list mode, pass `search_as_item=true` to `find` or `search` to return [Item roots](../api/06-retrieval.md#item-search-preview). `add_resource` accepts `as_item` and `item_attrs`.
+
 | Tool | Description | Key Parameters |
 |------|-------------|----------------|
 | `find_mcp_tools` | Semantically discover registered upstream MCP tools for an intent. Returns ranked candidates with `uri`, `score`, and the complete MCP `tool` definition, including `inputSchema` and annotations. Use the returned `uri` directly as `invoke_mcp_tool.tool_uri`; no additional `read` is required | `query`, `limit` (default 10) |

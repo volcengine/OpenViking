@@ -59,6 +59,37 @@ async def _add_skill(client, name: str = "api-skill", description: str = "API sk
     return response.json()["result"]
 
 
+async def test_new_skill_declares_before_writing_and_can_retry(client, service, monkeypatch):
+    fs = service.viking_fs
+    storage = service.vikingdb_manager
+    execute = storage.catalog_execute
+    declarations = []
+
+    async def fail_first_declaration(request, *, ctx):
+        if request["op"] == "declare_item":
+            root = request["uri"]
+            assert not await fs.exists(f"{root}/SKILL.md", ctx=ctx)
+            declarations.append((root, ctx))
+            if len(declarations) == 1:
+                raise OSError("synthetic declaration failure")
+        return await execute(request, ctx=ctx)
+
+    monkeypatch.setattr(storage, "catalog_execute", fail_first_declaration)
+    failed = await client.post(
+        "/api/v1/skills",
+        json={"data": _skill_md("declaration-retry", "Retry declaration"), "wait": True},
+    )
+    assert failed.status_code >= 400, failed.text
+    assert len(declarations) == 1
+    root, ctx = declarations[0]
+    assert not await fs.exists(f"{root}/SKILL.md", ctx=ctx)
+
+    skill = await _add_skill(client, "declaration-retry", "Retry declaration")
+    assert skill["uri"] == root
+    assert [uri for uri, _ in declarations] == [root, root]
+    assert (await execute({"op": "declare_item", "uri": root}, ctx=ctx))["item_uuid"]
+
+
 async def test_system_compile_skill_includes_script_integrity(client):
     root = "viking://system/compile/example-skills"
     response = await client.get(

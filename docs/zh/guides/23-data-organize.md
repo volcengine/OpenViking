@@ -44,7 +44,7 @@ OpenViking `user` 是经过认证的上下文所有者，可以代表人、Agent
 | `inbox/` | 当前身份尚未归类的 Resource | 仅建议位于 `viking://~/resources/`，不作为 account 共享空间的长期分类 |
 | `projects/<project>/` | 项目协作上下文 | 可选容器；确有项目需要时，在其下继续使用本表中的分类目录 |
 
-`items/` 和 `people/` 是实体集合目录的示例，不是保留名称。Agent 可以根据领域使用 `companies/`、`positions/` 或其他明确的复数名词。此类目录当前仍是普通 Resource 目录，用于与后续 Item 检索能力对齐；当前版本不提供专门的 Item 检索语义。
+实体集合目录可按业务命名，例如 `items/`、`people/` 或 `companies/`。要按单个对象返回结果，可用 `as_item=true` 声明该对象的目录，再用 [Item Search](../api/06-retrieval.md#item-search-preview) 检索。
 
 时间序列资料（日报、邮件归档、定期报告等）在分类目录下按日期分层即可，不要再为日期新建分类。URI 中可以直接使用服务端路径变量，例如 `viking://resources/docs/{calendar:ym}/` 会渲染为 `docs/2026/05/`；常用变量包括 `{calendar:today}`、`{calendar:ym}`、`{calendar:yq}`、`{calendar:yw}`，CLI、SDK 和 MCP 原样传递模板，由服务端解析。详见 [Viking URI 路径变量](../concepts/04-viking-uri.md#路径变量)。
 

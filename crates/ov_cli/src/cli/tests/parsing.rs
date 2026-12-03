@@ -160,6 +160,27 @@ fn cli_parses_search_image_with_query() {
 }
 
 #[test]
+fn item_flags_require_opt_in() {
+    assert!(Cli::try_parse_from(["ov", "find", "beach", "--aggregation", "sum"]).is_err());
+    let cli = Cli::try_parse_from([
+        "ov",
+        "find",
+        "beach",
+        "--search-as-item",
+        "--aggregation",
+        "sum",
+    ])
+    .expect("Item ranking options");
+    assert!(matches!(
+        cli.command,
+        Commands::Find {
+            item: crate::cli::ItemSearchArgs { search_as_item: true, aggregation: Some(ref value), .. },
+            ..
+        } if value == "sum"
+    ));
+}
+
+#[test]
 fn cli_parses_grep_context_lines() {
     let cli = Cli::try_parse_from([
         "ov",

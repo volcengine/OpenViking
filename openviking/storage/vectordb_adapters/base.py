@@ -104,6 +104,7 @@ class CollectionAdapter(ABC):
     # Remote glob can use this adapter's random-search post-processing path.
     # Used when enable_path_glob is unspecified in VectorDB configuration.
     enable_path_glob: bool = False
+    supports_partition_scope: bool = False
     _URI_FIELD_NAMES = {"uri", "parent_uri"}
 
     # Only derived fields may be shortened silently. An oversized abstract is
@@ -454,22 +455,28 @@ class CollectionAdapter(ABC):
             coll.upsert_data(normalized)
         return ids
 
-    def get(self, ids: list[str]) -> list[Dict[str, Any]]:
+    def get(self, ids: list[str], *, partition_by: str | None = None) -> list[Dict[str, Any]]:
         if not ids:
             return []
         coll = self.get_collection()
         batch_size = self._DATA_BATCH_SIZE
 
         if not batch_size or len(ids) <= batch_size:
-            return self._fetch_and_normalize(coll, ids)
+            return self._fetch_and_normalize(coll, ids, partition_by=partition_by)
 
         records: list[Dict[str, Any]] = []
         for i in range(0, len(ids), batch_size):
-            records.extend(self._fetch_and_normalize(coll, ids[i : i + batch_size]))
+            records.extend(
+                self._fetch_and_normalize(coll, ids[i : i + batch_size], partition_by=partition_by)
+            )
         return records
 
-    def _fetch_and_normalize(self, coll: Collection, ids: list[str]) -> list[Dict[str, Any]]:
-        result = coll.fetch_data(ids)
+    def _fetch_and_normalize(
+        self, coll: Collection, ids: list[str], *, partition_by: str | None = None
+    ) -> list[Dict[str, Any]]:
+        result = coll.fetch_data(
+            ids, **({"partition_by": partition_by} if partition_by is not None else {})
+        )
         records: list[Dict[str, Any]] = []
         if isinstance(result, FetchDataInCollectionResult):
             for item in result.items:
@@ -484,6 +491,40 @@ class CollectionAdapter(ABC):
                     record["id"] = record_id
                 records.append(self._normalize_record_for_read(record))
         return records
+
+    def catalog_execute(self, request: Dict[str, Any]) -> Dict[str, Any]:
+        """Translate URI encoding only; Catalog semantics belong to the backend."""
+        request = dict(request)
+        collection = self.get_collection()
+        for field in ("uri", "from_uri", "to_uri"):
+            if field in request:
+                request[field] = self._encode_uri_field_value(request[field])
+        if "uris" in request:
+            request["uris"] = [self._encode_uri_field_value(uri) for uri in request["uris"]]
+        return self._normalize_record_for_read(collection.catalog_execute(request))
+
+    def search_item_groups(
+        self,
+        *,
+        query_vector: Optional[list[float]] = None,
+        sparse_query_vector: Optional[Dict[str, float]] = None,
+        filter: Optional[Dict[str, Any] | FilterExpr] = None,
+        **options: Any,
+    ) -> Dict[str, Any]:
+        result = self.get_collection().search_item_groups(
+            self._index_name,
+            dense_vector=query_vector,
+            sparse_vector=sparse_query_vector,
+            filters=self._compile_filter(filter),
+            **options,
+        )
+        for group in result["groups"]:
+            group["entity_uri"] = self._decode_uri_field_value(group["entity_uri"])
+            if "candidate_members_uri" in group:
+                group["candidate_members_uri"] = [
+                    self._decode_uri_field_value(uri) for uri in group["candidate_members_uri"]
+                ]
+        return result
 
     def query(
         self,
@@ -623,39 +664,63 @@ class CollectionAdapter(ABC):
         *,
         ids: Optional[list[str]] = None,
         filter: Optional[Dict[str, Any] | FilterExpr] = None,
+        partition_by: str | None = None,
+        preserve_item_root_id: str | None = None,
     ) -> int:
         """Submit IDs for deletion in batches, without waiting for index visibility."""
         coll = self.get_collection()
         batch_size = self._DATA_BATCH_SIZE or 100
         if ids is not None:
             for start in range(0, len(ids), batch_size):
-                coll.delete_data(ids[start : start + batch_size])
+                coll.delete_data(
+                    ids[start : start + batch_size],
+                    **({"partition_by": partition_by} if partition_by is not None else {}),
+                )
             return len(ids)
         if filter is None:
             return 0
 
+        output_fields = ["id", "item_uuids"] if preserve_item_root_id is not None else ["id"]
         # Enumerate before deleting so our own deletes cannot shift offset pages.
         # Spool only IDs to disk to keep memory bounded for large accounts.
         with TemporaryFile(mode="w+t", encoding="utf-8") as pending_ids:
             offset = 0
+            deleted_count = 0
             while True:
                 matched = self.query(
                     filter=filter,
                     limit=batch_size,
                     offset=offset,
-                    output_fields=["id"],
+                    output_fields=output_fields,
                     order_by="updated_at",
                     order_desc=False,
                 )
                 if not matched:
                     break
-                pending_ids.write(json.dumps([record["id"] for record in matched]) + "\n")
                 offset += len(matched)
+                batch_ids = [record["id"] for record in matched]
+                if preserve_item_root_id is not None and any(
+                    row["id"] == preserve_item_root_id and row.get("item_uuids") for row in matched
+                ):
+                    # The scalar index can return an inherited UUID. Check the stored root.
+                    root = self.get([preserve_item_root_id], partition_by=partition_by)
+                    if any(row.get("item_uuids") for row in root):
+                        batch_ids = [
+                            record_id
+                            for record_id in batch_ids
+                            if record_id != preserve_item_root_id
+                        ]
+                if batch_ids:
+                    pending_ids.write(json.dumps(batch_ids) + "\n")
+                    deleted_count += len(batch_ids)
 
             pending_ids.seek(0)
             for batch in pending_ids:
-                coll.delete_data(json.loads(batch))
-            return offset
+                coll.delete_data(
+                    json.loads(batch),
+                    **({"partition_by": partition_by} if partition_by is not None else {}),
+                )
+            return deleted_count
 
     @staticmethod
     def _coerce_int(value: Any) -> Optional[int]:

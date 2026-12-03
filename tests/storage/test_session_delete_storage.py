@@ -14,6 +14,7 @@ from openviking.server.identity import RequestContext, Role
 from openviking.service.fs_service import FSService
 from openviking.storage.collection_schemas import CollectionSchemas
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
+from openviking.storage.queuefs.semantic_ops.freshness_policy import FreshnessAction
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
@@ -350,10 +351,14 @@ async def test_resource_rm_authorizes_the_whole_subtree_at_its_root(storage, all
             ),
         ]
     )
+    backend.catalog_execute = AsyncMock(return_value={})
     storage.fs.vector_store = backend
     storage.fs.acl_manager = backend.acl_manager
     service = FSService(viking_fs=storage.fs)
-    monkeypatch.setattr("openviking.service.fs_service.enqueue_directory_refresh", AsyncMock())
+    monkeypatch.setattr(
+        "openviking.service.fs_service.enqueue_directory_refresh",
+        AsyncMock(return_value=(FreshnessAction.NOOP, None)),
+    )
 
     if allowed:
         # Direct deletion still checks the child; FSService authorizes the subtree at its root.
@@ -365,8 +370,14 @@ async def test_resource_rm_authorizes_the_whole_subtree_at_its_root(storage, all
         await service._rm(RESOURCE_URI, ctx=storage.ctx, recursive=True)
         assert not backend.records
         storage.agfs.rm.assert_awaited_once()
+        backend.catalog_execute.assert_awaited_once()
+        assert backend.catalog_execute.await_args.args == (
+            {"op": "delete_subtree", "uri": RESOURCE_URI},
+        )
+        assert backend.catalog_execute.await_args.kwargs["ctx"].account_id == storage.ctx.account_id
     else:
         with pytest.raises(PermissionDeniedError):
             await service._rm(RESOURCE_URI, ctx=storage.ctx, recursive=True)
         assert set(backend.records) == {"root", "child"}
         storage.agfs.rm.assert_not_awaited()
+        backend.catalog_execute.assert_not_awaited()

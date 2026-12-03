@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -13,6 +14,7 @@ async def test_mv_preserves_canonical_user_uris_for_vector_update(monkeypatch):
     fs = VikingFS.__new__(VikingFS)
     fs.acl_manager = None
     fs._async_agfs = AsyncMock()
+    fs.vector_store = SimpleNamespace(catalog_execute=AsyncMock(return_value={}))
 
     async def stat(path):
         if path.endswith("/peers/vaka/memories/profile.md"):
@@ -48,6 +50,7 @@ async def test_mv_preserves_canonical_user_uris_for_vector_update(monkeypatch):
         fs._prepare_vector_store_uris.return_value,
         ctx=ctx,
     )
+    fs.vector_store.catalog_execute.assert_not_awaited()
 
 
 @pytest.mark.asyncio

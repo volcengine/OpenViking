@@ -19,7 +19,32 @@ Reranking applies per path:
 - `search(mode="list")` reranks text queries when a usable `rerank` config exists.
 - `search(mode="context")` reranks only when the server sets `retrieval.apply_rerank_to_context=true` (default `false`) and a usable `rerank` config exists. It reranks once per assembly, over the merged candidate pool before quotas and the token budget apply, for text queries only, and falls back to vector scores if the rerank call fails.
 
-Score thresholds follow one rule: a request `score_threshold` overrides everything and filters whatever scores the path produces. Without it, `rerank.threshold` (default `0.1`) filters only scores the reranker produced; vector-only paths, including `find()` and a failed rerank fallback, default to `0`.
+For ordinary retrieval, `score_threshold` sets the minimum returned score. Without it, `rerank.threshold` (default `0.1`) applies to reranked scores. Vector-only paths, including `find()` and a failed rerank fallback, default to `0`.
+
+## Item Search (preview)
+
+Item Search groups file hits by declared directory. When a video's subtitles and shot notes both match, the video directory appears once.
+
+Declare the directory with `as_item=true` in [`mkdir`](03-filesystem.md#mkdir) or [`add_resource`](02-resources.md#add-resource). `item_attrs` is an optional string map on the root. Backends with Item support declare newly installed Skills by default. An Item keeps its UUID on reimport or when moved between indexed directories. Moving it to `viking://system` clears the source subtree's declarations.
+
+Pass `search_as_item=true` to `find` or list-mode `search` over HTTP, SDK, or MCP. The CLI uses `--search-as-item` and `--aggregation`. After indexing both files under the declared video directory, send this body to `POST /api/v1/search/find`.
+
+```json
+{
+  "query": "harbor at sunset",
+  "target_uri": "viking://resources/videos/harbor",
+  "level": [2],
+  "search_as_item": true
+}
+```
+
+`level: [2]` matches files. The result is the Item root at `level=0`. `args.aggregation` takes the highest member score (`max`, the default) or adds the scores (`sum`). `score_threshold` applies after aggregation for text or image queries. Filter-only results score zero. Item Search uses engine scores directly, skips session context, and requires the defaults for `read_content`, `include_provenance`, and `events_time_decay_protection`.
+
+In Item mode, each requested tag can match a member search tag or an attribute of its own Item root. All requested tags must match. Root attributes match the literal `key=value` stored on the root. VikingDB currently supports root-attribute tag matching for filter-only queries. Vector and BM25 queries depend on platform support for root-aware filtering.
+
+For VikingDB, shard the collection by `account_id` and use a path field for `uri`. Both Item fields use `list<string>`. Inherit `item_uuids` by `uri` in `union` mode and store `item_attrs` on roots. The first Item import must build L0 with `semantic_and_vectors`. Filters on `item_attrs` use `key=value` conditions. The local engine checks Item roots. VikingDB checks candidate records, so root attributes can exclude matching L2 files.
+
+Filter-only Item Search on VikingDB pages through all matching members. `limit` caps the number of Items returned. Even with `limit=1`, more pages of matching members require more requests.
 
 ## Retrieval Pipeline
 
@@ -64,6 +89,8 @@ The `find()` method runs one global vector similarity search in QUICK mode for s
 | query | str | No | "" | Search query string. May be omitted for an image query or a filter-only lookup |
 | image_url | str or list[str] | No | None | One image URI or an ordered list of image URIs, each as a `data:image/...;base64,...`, `http(s)://`, or `viking://` URI. Requires a multimodal embedding model |
 | target_uri | str \| List[str] | No | "" | Limit search to specific URI prefix |
+| search_as_item | boolean | No | false | Set `true` to enable [Item Search](#item-search-preview) |
+| args | object | No | null | Optional Item score aggregation, e.g. `{"aggregation":"sum"}`. Defaults to `max`. |
 | events_time_decay_protection | str \| null | No | null | Omit or pass `null` to disable decay. Pass `"0"` to decay immediately, or a duration such as `"7d"` to preserve the original score during that period and decay afterward. Supports non-negative integer `Xm`/`Xh`/`Xd` |
 | context_type | str \| List[str] | No | None | Limit results to one or more `ContextType` values: `memory`, `resource`, or `skill` |
 | tags | List[str] | No | None | Explicit retrieval tags in strict `k=v` form. Multiple tags are combined with AND; a result must contain every requested tag |
@@ -115,6 +142,9 @@ class MatchedContext:
     category: str                    # Category
     score: float                     # Relevance score; scale depends on the retrieval pipeline
     match_reason: str                # Why this matched
+    item_uuid: Optional[str]         # Returned only for Item hits
+    item_attrs: Optional[Dict[str, str]]  # Item root attributes
+    item_extra_info: Optional[Dict]  # Candidate evidence for this aggregation
 ```
 
 `score` is not universally bounded to `[0, 1]`: its scale depends on the backend, metric and postprocessing. See [observer.vikingdb](18-observer.md#observer-vikingdb) for the runtime metric, pure-dense scale and its scope.
@@ -401,18 +431,19 @@ Semantic retrieval with optional session-aware query planning.
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| query | str | No | "" | Search query string. Required unless `image_url` is provided |
+| query | str | No | "" | Search query string; may be omitted for image queries or list queries with a filter, including Item queries |
 | image_url | str or list[str] | No | None | One image URI or an ordered list of image URIs, each as a `data:image/...;base64,...`, `http(s)://`, or `viking://` URI. Requires a multimodal embedding model |
 | search_type | `"semantic"` \| `"keywords"` | No | `"semantic"` | Retrieval type. `semantic` uses embeddings and vector recall; `keywords` uses BM25 keyword recall |
 | mode | `"list"` \| `"context"` | No | `"list"` | Return ranked hits or assembled context. CLI `--mode` maps to this field; context-specific parameters are described below |
 | target_uri | str \| List[str] | No | "" | Limit search to specific URI prefix |
 | session | Session | No | None | Session for context-aware search (SDK) |
-| session_id | str | No | None | Session ID for context-aware search (HTTP) |
+| session_id | str | No | None | Session ID for context-aware search (HTTP); ignored without loading the session in Item mode |
+| search_as_item | boolean | No | false | Set `true` to enable [Item Search](#item-search-preview) in list mode |
 | events_time_decay_protection | str \| null | No | null | Omit or pass `null` to disable decay. Pass `"0"` to decay immediately, or a duration such as `"7d"` to preserve the original score during that period and decay afterward. Supports non-negative integer `Xm`/`Xh`/`Xd` |
-| args | Dict | No | null | Advanced engine options for `search_type="keywords"` in `mode="list"`. Supported keys: `bm25_k1` (float > 0), `bm25_b` (float in `[0, 1]`), `post_process_input_limit` (int from the effective `limit`/`node_limit` up to `2000000`). Unknown keys are rejected |
+| args | Dict | No | null | Item aggregation (`max` or `sum`) or advanced engine options for `search_type="keywords"` in `mode="list"`. Supported keys: `bm25_k1` (float > 0), `bm25_b` (float in `[0, 1]`), `post_process_input_limit` (int from the effective `limit`/`node_limit` up to `2000000`). Unknown keys are rejected |
 | context_type | str \| List[str] | No | None | Limit results to one or more `ContextType` values: `memory`, `resource`, or `skill` |
 | tags | List[str] | No | None | Explicit retrieval tags in strict `k=v` form. Multiple tags are combined with AND; a result must contain every requested tag |
-| limit | int | No | 10 | Maximum results per planned query; list mode concatenates the results, so its total may exceed this value |
+| limit | int | No | 10 | Ordinary list retrieval: maximum per planned query, so the total may exceed it. Item mode: maximum total Items before classification |
 | node_limit | int | No | None | Optional HTTP alias; overrides `limit` when provided |
 | score_threshold | float | No | None | Minimum relevance score threshold |
 | filter | Dict | No | None | Metadata filter |
@@ -424,7 +455,9 @@ Semantic retrieval with optional session-aware query planning.
 | read_content | bool | No | False | Read each final matched URI with the visible-content read semantics and inline the result as `content`. Individual read failures leave the hit unchanged. Only supported by `mode="list"`. |
 | telemetry | bool \| object | No | False | Attach telemetry data to response |
 
-`search()` uses the same target resolution and explicit tag filtering rules as `find()`, including the peer collection filter selected by `X-OpenViking-Actor-Peer` or SDK `actor_peer_id`. When `image_url` is provided, `search()` uses direct image retrieval and skips session query planning. `keywords` requires a non-empty text query, does not support images, and requires a remote VikingDB backend with a full-text index. `args` is accepted only with `search_type="keywords"` in `mode="list"`; it keeps engine tuning options in one map instead of adding a top-level parameter per knob.
+Ordinary `search()` requires a text query or image. Use `find()` for filter-only content retrieval.
+
+`search()` uses the same target resolution and explicit tag filtering rules as `find()`, including the peer collection filter selected by `X-OpenViking-Actor-Peer` or SDK `actor_peer_id`. When `image_url` is provided, `search()` uses direct image retrieval and skips session query planning. `keywords` requires a non-empty text query and a remote VikingDB backend with a full-text index. `args` accepts engine tuning options for `search_type="keywords"` in `mode="list"`. Keyword queries reject image input.
 
 Event time decay applies to results tagged `memory_type=events` in semantic `find()` and both `search(mode="list")` and `search(mode="context")`. Memory extraction writes this tag on user/peer event L2 records; retrieval identifies events by the tag rather than inferring the type from a URI or level. Untagged/non-event results, query-less filter-only `find()`, `recall`, `grep`, and `glob` are unaffected. During event recall, the vector engine multiplies the original vector score by `time_score`. List responses expose this recall-stage vector score as `origin_score` and the factor as `time_score`; `score` is the final retrieval score, which may come from model rerank. Context mode assembles its candidates with vector scores, or with the model score when `retrieval.apply_rerank_to_context` is on. The CLI labels list-result scores as semantic, time, and final scores. Inside the protection period `time_score` is 1, so the original score is unchanged. Time distance follows the VikingDB exponential decay operator, using the absolute difference from the request time. Time is read from the existing indexed `updated_at` field; no reindex or timestamp rewrite is required. Local fusion preserves the original score for missing or invalid timestamps; cloud fusion uses the indexed date-time field and the backend operator. The curve is owned by the server; callers only provide the per-request protection period. No `ov.conf` or `ovcli.conf` change is required.
 

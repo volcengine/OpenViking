@@ -124,6 +124,8 @@ claude mcp add --transport http openviking \
 
 <div v-pre>
 
+列表模式的 `find` 和 `search` 可传 `search_as_item=true` 返回 [Item 根](../api/06-retrieval.md#item-search-preview)。`add_resource` 支持 `as_item` 和 `item_attrs`。
+
 | 工具 | 说明 | 主要参数 |
 |------|------|----------|
 | `find_mcp_tools` | 按用户意图语义检索已注册的上游 MCP 工具。返回按相关度排序的候选项，包含 `uri`、`score` 和完整 MCP `tool` 定义（含 `inputSchema` 与 annotations）。可直接将返回的 `uri` 作为 `invoke_mcp_tool.tool_uri`，无需额外调用 `read` | `query`, `limit`（默认 10） |

@@ -127,6 +127,12 @@ class IIndex(ABC):
         """
         raise NotImplementedError
 
+    def aggregate_items(
+        self, catalog: Any, store: Any, request: Dict[str, Any]
+    ) -> Dict[str, Any] | None:
+        """Aggregate Item candidates, returning None when the snapshot must be retried."""
+        raise NotImplementedError("This index does not support native Item filter scans")
+
     @abstractmethod
     def aggregate(
         self,

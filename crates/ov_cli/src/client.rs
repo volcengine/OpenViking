@@ -772,6 +772,8 @@ impl HttpClient {
         &self,
         uri: &str,
         description: Option<&str>,
+        as_item: bool,
+        item_attrs: Option<Value>,
         acl: Option<Value>,
     ) -> Result<serde_json::Value> {
         let mut body = match description {
@@ -781,7 +783,27 @@ impl HttpClient {
         if let Some(acl) = acl {
             body["acl"] = acl;
         }
-        self.post("/api/v1/fs/mkdir", &body).await
+        if as_item {
+            body["as_item"] = Value::Bool(true);
+        }
+        if let Some(item_attrs) = item_attrs {
+            body["item_attrs"] = item_attrs;
+        }
+        let result: Value = self.post("/api/v1/fs/mkdir", &body).await?;
+        if as_item
+            && result
+                .get("item_uuid")
+                .and_then(Value::as_str)
+                .is_none_or(|value| value.trim().is_empty())
+        {
+            return Err(Error::Api {
+                code: Some("FAILED_PRECONDITION".to_string()),
+                message: "Server did not confirm the Item declaration. Upgrade the server and check the target URI; an ordinary directory may already have been created.".to_string(),
+                details: Some(serde_json::json!({"uri": uri, "stage": "item_declaration_confirmation"})),
+                status: None,
+            });
+        }
+        Ok(result)
     }
 
     pub async fn rm(
@@ -847,6 +869,9 @@ impl HttpClient {
         tags: Option<Vec<String>>,
         read_content: bool,
         events_time_decay_protection: Option<String>,
+        filter: Option<&Value>,
+        search_as_item: bool,
+        args: Option<&Map<String, Value>>,
     ) -> Result<serde_json::Value> {
         let image_url = normalize_image_input(image)?;
         let mut body = serde_json::json!({
@@ -860,9 +885,12 @@ impl HttpClient {
             "time_field": time_field,
             "level": level,
             "context_type": context_type,
+            "filter": filter,
             "tags": tags,
             "read_content": read_content.then_some(true),
             "events_time_decay_protection": events_time_decay_protection,
+            "args": args,
+            "search_as_item": search_as_item.then_some(true),
         });
         compact_request_body(&mut body);
         self.post("/api/v1/search/find", &body).await
@@ -886,6 +914,8 @@ impl HttpClient {
         tags: Option<Vec<String>>,
         read_content: bool,
         events_time_decay_protection: Option<String>,
+        filter: Option<&Value>,
+        search_as_item: bool,
         args: Option<&Map<String, Value>>,
     ) -> Result<serde_json::Value> {
         let image_url = normalize_image_input(image)?;
@@ -904,10 +934,12 @@ impl HttpClient {
             "time_field": time_field,
             "level": level,
             "context_type": context_type,
+            "filter": filter,
             "tags": tags,
             "read_content": read_content.then_some(true),
             "events_time_decay_protection": events_time_decay_protection,
             "args": args,
+            "search_as_item": search_as_item.then_some(true),
         });
         compact_request_body(&mut body);
         self.post("/api/v1/search/search", &body).await
@@ -987,6 +1019,8 @@ impl HttpClient {
         resource_args: Option<Map<String, Value>>,
         tags: Vec<String>,
         tag_mode: String,
+        as_item: bool,
+        item_attrs: Option<Value>,
         acl: Option<Value>,
         show_progress: bool,
         verbose: bool,
@@ -1011,6 +1045,12 @@ impl HttpClient {
                 body["acl"] = acl.clone();
             }
             add_resource_tag_fields(&mut body, &tags, &tag_mode);
+            if as_item {
+                body["as_item"] = Value::Bool(true);
+            }
+            if let Some(item_attrs) = &item_attrs {
+                body["item_attrs"] = item_attrs.clone();
+            }
             if create_parent {
                 body.as_object_mut()
                     .expect("add_resource request body must be an object")
@@ -2896,6 +2936,8 @@ mod tests {
                     args,
                     tags,
                     tag_mode.to_string(),
+                    false,
+                    None,
                     None,
                     false,
                     false,
@@ -2941,6 +2983,8 @@ mod tests {
                 false,
                 None,
                 None,
+                false,
+                None,
             )
             .await
             .expect("list search should succeed");
@@ -2976,6 +3020,8 @@ mod tests {
                 Some(vec!["project=openviking".to_string()]),
                 false,
                 Some("7d".to_string()),
+                None,
+                false,
                 None,
             )
             .await
