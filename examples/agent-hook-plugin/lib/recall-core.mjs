@@ -499,6 +499,18 @@ function looksLikeUnknownField(res) {
   return text.includes("extra") || text.includes("mode") || text.includes("unexpected");
 }
 
+// The kernel reports every request-validation failure with the location named
+// `body.extra_scopes...`, so the location alone cannot tell the cases apart.
+// Its marker for an unknown field — pydantic type `extra_forbidden`, message
+// "Extra inputs are not permitted" — is what says the field itself is not
+// permitted; a rejected value inside our own payload lacks the marker and is a
+// configuration error that must keep failing loudly.
+function looksLikeExtraScopesUnknownField(res) {
+  const text = JSON.stringify(res?.error ?? res?.result ?? res?.detail ?? "").toLowerCase();
+  return text.includes("extra_scopes")
+    && (text.includes("extra_forbidden") || text.includes("extra inputs are not permitted"));
+}
+
 // Recalled text is the user's own history. Without a provenance boundary a model
 // may cite an internal decision as external evidence or industry practice.
 export const RECALL_CONTEXT_TEMPLATE = [
@@ -568,9 +580,8 @@ export async function fetchAssembledContext(fetchJSON, cfg, query, options = {})
 
   let res = await post();
   if (!res.ok && body.extra_scopes && (res.status === 400 || res.status === 422)
-    && looksLikeUnknownField(res)) {
-    // Only an unknown-field rejection means "this server predates extra_scopes";
-    // the memo lets the turns that follow skip the doomed request.
+    && looksLikeExtraScopesUnknownField(res)) {
+    // Unknown field: remember the downgrade so the turns that follow skip the request.
     const status = res.status || 0;
     await markDowngradeMemo(memoPath, "extra_scopes", status);
     log("recall_extra_scopes_downgrade", { status });

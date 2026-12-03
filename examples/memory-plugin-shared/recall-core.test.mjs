@@ -139,15 +139,21 @@ test("context requests clamp the extra scope quota and omit it while unset", () 
   }
 });
 
-test("context recall retries an unknown extra_scopes field once and later turns skip it", async () => {
+test("context recall retries a field-not-permitted extra_scopes 400 once and later turns skip it", async () => {
   const memoPath = await tempPath("extra-scopes.json");
   const cfg = { recallExtraScopeUri: "viking://user/acme-team/standards" };
+  const message = "Invalid request parameters: body.extra_scopes: Extra inputs are not permitted";
+  const kernelUnknownField = {
+    ok: false,
+    status: 400,
+    error: { code: "INVALID_ARGUMENT", message, details: { validation_errors: [
+      { loc: ["body", "extra_scopes"], message: "Extra inputs are not permitted", type: "extra_forbidden" },
+    ] } },
+  };
   const firstCalls = [];
   const block = await buildRecallBlock(async (_path, init) => {
     firstCalls.push(JSON.parse(init.body));
-    if (firstCalls.length === 1) {
-      return { ok: false, status: 400, error: "extra fields not permitted: extra_scopes" };
-    }
+    if (firstCalls.length === 1) return kernelUnknownField;
     return { ok: true, result: { rendered: "assembled body", entries: [{ uri: "viking://a" }], stats: {} } };
   }, cfg, "hello", { extraScopesMemoPath: memoPath });
 
@@ -164,6 +170,30 @@ test("context recall retries an unknown extra_scopes field once and later turns 
   }, cfg, "hello", { extraScopesMemoPath: memoPath });
   assert.equal(laterCalls.length, 1);
   assert.equal(laterCalls[0].extra_scopes, undefined);
+});
+
+test("context recall keeps a rejected extra_scopes value failing loudly", async () => {
+  const memoPath = await tempPath("extra-scopes.json");
+  const calls = [];
+  // Same kernel shape and the same `body.extra_scopes...` location as the
+  // unknown field, but the marker names a rejected value, not the field.
+  const message = "Invalid request parameters: body.extra_scopes.0.target_uri: Value error, target URI is not reachable";
+  const result = await buildRecallBlockDetailed(async (_path, init) => {
+    calls.push(JSON.parse(init.body));
+    return {
+      ok: false,
+      status: 400,
+      error: { code: "INVALID_ARGUMENT", message, details: { validation_errors: [
+        { loc: ["body", "extra_scopes", 0, "target_uri"], message, type: "value_error" },
+      ] } },
+    };
+  }, { recallExtraScopeUri: "viking://user/acme-team/standards" }, "hello", { extraScopesMemoPath: memoPath });
+
+  assert.equal(calls.length, 1);
+  assert.ok(Array.isArray(calls[0].extra_scopes));
+  assert.equal(result.stage, "request_rejected");
+  assert.equal(result.error, `OpenViking auto recall failed (HTTP 400): ${message}`);
+  assert.equal(await readDowngradeMemo(memoPath), null);
 });
 
 test("context recall returns an unrelated 400 without dropping the extra scope", async () => {
