@@ -17,9 +17,10 @@
  * Exit code 1 when any check fails, 0 otherwise. Never prints a full api key.
  */
 
-import { readFileSync, readdirSync, realpathSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve as resolvePath } from "node:path";
+import { basename, dirname, join, relative, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadAgentHookConfig } from "../../lib/agent-hook-runtime.mjs";
@@ -52,7 +53,14 @@ const LEGACY_MARKETPLACE = "openviking-plugins-local";
 const CODEX_DIR = join(homedir(), ".codex");
 const CODEX_CONFIG = process.env.CODEX_CONFIG_FILE || join(CODEX_DIR, "config.toml");
 const CACHE_DIR = join(CODEX_DIR, "plugins", "cache", MARKETPLACE, PLUGIN_NAME);
-const HOOK_EVENTS = ["session_start", "user_prompt_submit", "stop", "session_end", "pre_compact"];
+const HOOK_EVENT_LABELS = {
+  SessionStart: "session_start",
+  UserPromptSubmit: "user_prompt_submit",
+  Stop: "stop",
+  SessionEnd: "session_end",
+  PreCompact: "pre_compact",
+  PostToolUse: "post_tool_use",
+};
 const HOOKS_PATH = "hosts/codex/hooks.json";
 const REQUIRED_PLUGIN_FILES = [".codex-plugin/plugin.json", HOOKS_PATH, "hosts/codex/.mcp.json", "servers/mcp-proxy.mjs", "scripts/hook.mjs", "hosts/codex/host.mjs"];
 
@@ -171,6 +179,151 @@ export function assessHooksFeature(features, cliFeatures = null) {
   };
 }
 
+export function hookEventLabel(eventName) {
+  return HOOK_EVENT_LABELS[eventName]
+    || String(eventName).replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+}
+
+export function hookTrustEntries(hooksFile) {
+  const hooks = hooksFile?.hooks;
+  if (!hooks || typeof hooks !== "object" || Array.isArray(hooks)) return [];
+  const entries = [];
+  for (const [eventName, groups] of Object.entries(hooks)) {
+    if (!Array.isArray(groups)) continue;
+    for (const [groupIndex, group] of groups.entries()) {
+      if (!Array.isArray(group?.hooks)) continue;
+      for (const [handlerIndex, handler] of group.hooks.entries()) {
+        if (!handler || typeof handler !== "object") continue;
+        const event = hookEventLabel(eventName);
+        entries.push({
+          key: `${PLUGIN_ID}:${HOOKS_PATH}:${event}:${groupIndex}:${handlerIndex}`,
+          label: `${event}:${groupIndex}:${handlerIndex}`,
+        });
+      }
+    }
+  }
+  return entries;
+}
+
+// Match Codex's codex-plugin-bundle-v1 fingerprint. Codex stores this value as
+// trusted_content_hash when a plugin's hooks are approved. Comparing it here is
+// what distinguishes a current approval from a stale record left by an older
+// plugin version.
+export function pluginContentHash(root) {
+  const hash = createHash("sha256");
+  hash.update("codex-plugin-bundle-v1");
+  const pending = [root];
+  while (pending.length) {
+    const path = pending.pop();
+    const relativePath = relative(root, path);
+    const base = basename(path);
+    if (base === "__pycache__" || base === ".venv" || base.endsWith(".pyc") || base.endsWith(".egg-info")) {
+      continue;
+    }
+    const name = Buffer.from(relativePath, "utf8");
+    const nameLength = Buffer.alloc(8);
+    nameLength.writeBigUInt64LE(BigInt(name.length));
+    hash.update(nameLength);
+    hash.update(name);
+    const stat = lstatSync(path);
+    if (stat.isDirectory()) {
+      hash.update("directory");
+      const entries = readdirSync(path).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+      for (let i = entries.length - 1; i >= 0; i -= 1) pending.push(join(path, entries[i]));
+    } else if (stat.isFile()) {
+      hash.update("file");
+      const bytes = readFileSync(path);
+      const contentLength = Buffer.alloc(8);
+      contentLength.writeBigUInt64LE(BigInt(bytes.length));
+      hash.update(contentLength);
+      hash.update(bytes);
+    } else {
+      throw new Error(`unsupported plugin entry type: ${path}`);
+    }
+  }
+  return `sha256:${hash.digest("hex")}`;
+}
+
+export function assessHookTrust(toml, hooksFile, currentContentHash) {
+  const entries = hookTrustEntries(hooksFile);
+  if (!entries.length) {
+    return {
+      status: "info",
+      message: `no hook handlers found in ${HOOKS_PATH}`,
+      detail: "the plugin manifest is present but its hook declaration is empty or unreadable",
+    };
+  }
+
+  const missing = [];
+  const disabled = [];
+  const stale = [];
+  const declarationOnly = [];
+  for (const entry of entries) {
+    const section = toml?.[`hooks.state."${entry.key}"`];
+    if (!section) {
+      missing.push(entry.label);
+      continue;
+    }
+    if (section.enabled === false) {
+      disabled.push(entry.label);
+      continue;
+    }
+    if (!section.trusted_content_hash) {
+      declarationOnly.push(entry.label);
+      continue;
+    }
+    if (currentContentHash && section.trusted_content_hash !== currentContentHash) {
+      stale.push(entry.label);
+    }
+  }
+
+  const fix = "open Codex Settings → Hooks and choose Trust all for OpenViking Memory (CLI: /hooks), then restart Codex";
+  if (disabled.length) {
+    return {
+      status: "fail",
+      message: `hooks disabled in [hooks.state]: ${disabled.join(", ")}`,
+      detail: "disabled hooks never run",
+      fix: `remove enabled = false from those [hooks.state] sections in ~/.codex/config.toml`,
+    };
+  }
+  if (stale.length) {
+    return {
+      status: "fail",
+      message: `hook trust is stale for ${stale.length}/${entries.length} hooks`,
+      detail: `Codex will skip hooks whose trusted_content_hash does not match the installed plugin (current ${currentContentHash})`,
+      fix,
+    };
+  }
+  if (missing.length) {
+    return {
+      status: "warn",
+      message: `hooks without a trust record yet: ${missing.join(", ")}`,
+      detail: "Codex records trust when a hook is approved; a changed plugin bundle needs re-approval",
+      fix,
+    };
+  }
+  if (declarationOnly.length) {
+    return {
+      status: "warn",
+      message: `hook trust is declaration-only for ${declarationOnly.length}/${entries.length} hooks`,
+      detail: "this doctor cannot verify the installed plugin contents from these legacy records",
+      fix,
+    };
+  }
+  if (!currentContentHash) {
+    return {
+      status: "warn",
+      message: "could not compute the plugin content hash",
+      detail: "trust records exist, but their freshness cannot be verified",
+      fix,
+    };
+  }
+  return {
+    status: "ok",
+    message: `all ${entries.length} hooks have current trust records in config.toml`,
+  };
+}
+
 function checkInstall(report, { cliOnPath }) {
   report.section("Plugin install");
   const manifest = tryJson(join(PLUGIN_ROOT, ".codex-plugin", "plugin.json"));
@@ -266,18 +419,23 @@ function checkInstall(report, { cliOnPath }) {
     const mktSection = toml[`marketplaces.${MARKETPLACE}`];
     if (mktSection?.source) report.info(`[marketplaces.${MARKETPLACE}] ${mktSection.source_type || ""} ${mktSection.source} ref=${mktSection.ref || "?"}`);
 
-    const trusted = [];
-    const untrusted = [];
-    const disabled = [];
-    for (const event of HOOK_EVENTS) {
-      const section = toml[`hooks.state."${PLUGIN_ID}:${HOOKS_PATH}:${event}:0:0"`];
-      if (!section) untrusted.push(event);
-      else if (section.enabled === false) disabled.push(event);
-      else trusted.push(event);
+    const hooksFile = tryJson(join(PLUGIN_ROOT, HOOKS_PATH));
+    let currentContentHash = null;
+    try {
+      currentContentHash = pluginContentHash(PLUGIN_ROOT);
+    } catch (err) {
+      report.warn("could not fingerprint plugin contents", err?.message || String(err));
     }
-    if (disabled.length) report.fail(`hooks disabled in [hooks.state]: ${disabled.join(", ")}`, "", `remove enabled = false from those [hooks.state] sections in ${homeShort(CODEX_CONFIG)}`);
-    if (untrusted.length) report.info(`hooks without a trust record yet: ${untrusted.join(", ")} (Codex records trusted_hash the first time a hook is approved; a changed hooks.json — including a newly added event — needs re-approval)`);
-    if (trusted.length === HOOK_EVENTS.length) report.ok(`all ${HOOK_EVENTS.length} hooks have trust records in config.toml`);
+    const hookTrust = assessHookTrust(toml, hooksFile, currentContentHash);
+    if (hookTrust.status === "ok") {
+      report.ok(hookTrust.message);
+    } else if (hookTrust.status === "warn") {
+      report.warn(hookTrust.message, hookTrust.detail, hookTrust.fix?.replace("~/.codex/config.toml", homeShort(CODEX_CONFIG)));
+    } else if (hookTrust.status === "info") {
+      report.info(hookTrust.message, hookTrust.detail, hookTrust.fix?.replace("~/.codex/config.toml", homeShort(CODEX_CONFIG)));
+    } else {
+      report.fail(hookTrust.message, hookTrust.detail, hookTrust.fix?.replace("~/.codex/config.toml", homeShort(CODEX_CONFIG)));
+    }
     const legacyKeys = Object.keys(toml).filter((k) => k.includes(LEGACY_MARKETPLACE));
     if (legacyKeys.length) report.info(`config.toml still has ${legacyKeys.length} section(s) for the legacy id ${LEGACY_MARKETPLACE} (harmless)`);
   }
