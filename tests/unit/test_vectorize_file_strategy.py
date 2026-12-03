@@ -1038,8 +1038,7 @@ async def test_fulltext_source_is_preserved_until_backend_content_preparation(mo
     from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig
 
     original = "中文" * (VIKINGDB_CONTENT_MAX_SIZE + 17)
-    queue = DummyQueue()
-    fs = DummyFS(original)
+    queue, fs = DummyQueue(), DummyFS(original)
     monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
     monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: fs)
     monkeypatch.setattr(
@@ -1064,20 +1063,13 @@ async def test_fulltext_source_is_preserved_until_backend_content_preparation(mo
     content = await TextEmbeddingHandler._materialize_content(msg, ctx, trim=False)
     assert content == original
 
-    writes = []
-    prepared_inputs = []
+    writes, prepared_inputs = [], []
     prepared_content = "中文" * 10922
-
-    def prepare_content_for_write(value):
-        # The integration contract is that the adapter receives the full source
-        # and its prepared output, not the source, reaches the write operation.
-        prepared_inputs.append(value)
-        return prepared_content
 
     adapter = types.SimpleNamespace(
         mode="bytedviking",
         USE_CONTENT_FIELD=True,
-        prepare_content_for_write=prepare_content_for_write,
+        prepare_content_for_write=lambda value: prepared_inputs.append(value) or prepared_content,
         get_collection=lambda: types.SimpleNamespace(
             get_meta_data=lambda: {
                 "Fields": [{"FieldName": name} for name in ("id", "content", "account_id")]
@@ -1085,20 +1077,16 @@ async def test_fulltext_source_is_preserved_until_backend_content_preparation(mo
         ),
         upsert=lambda data: writes.append(data) or [data["id"]],
     )
-    backend = _SingleAccountBackend(
-        VectorDBBackendConfig(backend="local", dimension=2), "default", adapter
-    )
-    assert await backend.upsert({"id": "record", "content": content}) == "record"
+    for mode, expected in [
+        ("bytedviking", prepared_content), ("volcengine", original[:VIKINGDB_CONTENT_MAX_SIZE]),
+    ]:
+        adapter.mode = mode
+        backend = _SingleAccountBackend(
+            VectorDBBackendConfig(backend="local", dimension=2), "default", adapter,
+        )
+        assert await backend.upsert({"id": "record", "content": content}) == "record"
+        assert writes[-1]["content"] == expected
     assert prepared_inputs == [original]
-    assert writes[0]["content"] == prepared_content
-
-    # The legacy backend keeps its established truncation at the final write.
-    adapter.mode = "volcengine"
-    legacy = _SingleAccountBackend(
-        VectorDBBackendConfig(backend="local", dimension=2), "default", adapter
-    )
-    assert await legacy.upsert({"id": "record", "content": content}) == "record"
-    assert writes[1]["content"] == original[:VIKINGDB_CONTENT_MAX_SIZE]
 
 
 @pytest.mark.asyncio

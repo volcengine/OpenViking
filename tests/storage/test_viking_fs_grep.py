@@ -1204,12 +1204,15 @@ async def test_grep_maps_agfs_matches_to_viking_uris(monkeypatch, fs):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("node_limit, matched_files", [(None, 2), (1, 1)])
+@pytest.mark.parametrize(
+    "node_limit,empty,matched_files,match_count",
+    [(None, False, 2, 3), (1, False, 1, 1), (None, True, 0, 0)],
+)
 async def test_native_grep_counts_distinct_files_after_result_limit(
-    monkeypatch, fs, node_limit, matched_files
+    monkeypatch, fs, node_limit, empty, matched_files, match_count
 ):
     monkeypatch.setattr(fs._async_agfs, "grep", AsyncMock(return_value={
-        "matches": [
+        "matches": [] if empty else [
             {"file": "a.md", "line": 1, "content": "needle"},
             {"file": "a.md", "line": 2, "content": "needle"},
             {"file": "b.md", "line": 1, "content": "needle"},
@@ -1220,20 +1223,9 @@ async def test_native_grep_counts_distinct_files_after_result_limit(
     result = await fs.grep("viking://resources", "needle", node_limit=node_limit)
 
     assert result["files_scanned"] == matched_files
-    assert result["count"] == (3 if node_limit is None else 1)
+    assert result["count"] == match_count
+    assert len(result["matches"]) == match_count
     assert result["limit_reached"] is (node_limit == 1)
-
-
-@pytest.mark.asyncio
-async def test_native_grep_with_no_matches_reports_zero_matching_files(monkeypatch, fs):
-    monkeypatch.setattr(fs._async_agfs, "grep", AsyncMock(return_value={
-        "matches": [], "files_scanned": 40,
-    }))
-
-    result = await fs.grep("viking://resources", "needle")
-
-    assert result["matches"] == []
-    assert result["files_scanned"] == 0
 
 
 @pytest.mark.asyncio
