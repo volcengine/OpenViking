@@ -1,14 +1,15 @@
-import { Button } from '../../../shared/primitives/button/button.js';
 import type { AclText } from './acl-labels.js';
 
 export function AclPrincipalTabs({
+  supported,
   type,
   text,
   onChange,
 }: {
+  supported: readonly ('user' | 'group')[];
   type: 'user' | 'group';
   text: AclText;
-  onChange: (type: 'user' | 'group') => void;
+  onChange: (_type: 'user' | 'group') => void;
 }) {
   return (
     <div
@@ -16,16 +17,16 @@ export function AclPrincipalTabs({
       role="group"
       aria-label={text.addPrincipal}
     >
-      {(['user', 'group'] as const).map((value) => (
-        <Button
+      {supported.map((value) => (
+        <button
           key={value}
-          size="small"
-          type={type === value ? 'primary' : 'secondary'}
+          className="ov-file-browser-acl__type"
+          type="button"
           aria-pressed={type === value}
           onClick={() => onChange(value)}
         >
           {value === 'user' ? text.users : text.groups}
-        </Button>
+        </button>
       ))}
     </div>
   );

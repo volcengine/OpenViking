@@ -8,7 +8,7 @@ from threading import Lock
 from typing import Any, Dict, List, Literal, Optional
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, ValidationError, model_validator
 
 from openviking_cli.session.user_id import UserIdentifier
 
@@ -30,7 +30,7 @@ from .consts import (
 )
 from .embedding_config import EmbeddingConfig
 from .encryption_config import EncryptionConfig
-from .expiry_config import ExpiryConfig
+from .expiry_config import ExpiryConfig, ExpirySQLiteConfig
 from .git_config import GitConfig
 from .glob_config import GlobConfig
 from .grep_config import GrepConfig
@@ -56,7 +56,6 @@ from .parser_config import (
 )
 from .prompts_config import PromptsConfig
 from .queue_worker_config import QueueWorkersConfig
-from .reindex_config import ReindexConfig
 from .rerank_config import RerankConfig
 from .retrieval_config import RetrievalConfig
 from .rules_config import RulesConfig
@@ -201,9 +200,9 @@ class CompileApiConfig(BaseModel):
     gateway_token: str = ""
     http_timeout_seconds: float = 10.0
     poll_interval_ms: int = 30000
-    # Run Redis-backed Compile scheduling on this instance.
+    # Run durable Compile scheduling on this instance.
     scheduler_enabled: bool = False
-    scheduler_backend: Literal["redis"] = "redis"
+    scheduler_backend: Literal["redis", "sqlite"] = "redis"
 
     @model_validator(mode="after")
     def _validate(self) -> "CompileApiConfig":
@@ -227,6 +226,32 @@ class RuntimeConfigSettings(BaseModel):
 
 class OpenVikingConfig(BaseModel):
     """Main configuration for OpenViking."""
+
+    _expiry_sqlite_path_derived: bool = PrivateAttr(default=False)
+
+    enable_default_resources: bool = Field(
+        default=True,
+        strict=True,
+        description="Create default local Embedding/VectorDB resources and initialize the default account",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _prepare_default_resources(cls, data: Any) -> Any:
+        if not isinstance(data, dict) or data.get("enable_default_resources", True):
+            return data
+        data = dict(data)
+        embedding = data.get("embedding", {})
+        if embedding is None:
+            embedding = {}
+        if isinstance(embedding, dict):
+            data["embedding"] = EmbeddingConfig.model_validate(
+                embedding, context={"enable_default_resources": False}
+            )
+        storage = data.get("storage", {})
+        if isinstance(storage, dict):
+            data["storage"] = {**storage, "vectordb": storage.get("vectordb") or None}
+        return data
 
     default_account: Optional[str] = Field(
         default="default", description="Default account identifier"
@@ -353,11 +378,6 @@ class OpenVikingConfig(BaseModel):
         description="Queue worker runtime configuration",
     )
 
-    reindex: ReindexConfig = Field(
-        default_factory=ReindexConfig,
-        description="Admin reindex runtime configuration",
-    )
-
     parser_api: ParserApiConfig = Field(
         default_factory=ParserApiConfig,
         description="Third-party parser API configuration (files/responses)",
@@ -457,7 +477,8 @@ class OpenVikingConfig(BaseModel):
             )
         coordination = self.storage.agfs.coordination
         uses_cache = self.watch_leader_provider == "cache" or (
-            self.watch_leader_provider == "auto" and self.storage.watch_store.provider != "file"
+            self.watch_leader_provider == "auto"
+            and self.storage.watch_store.provider in {"mysql", "postgres"}
         )
         if uses_cache and "provider" not in coordination.model_fields_set:
             self.storage.agfs.coordination = coordination.model_copy(update={"provider": "cache"})
@@ -563,28 +584,82 @@ class OpenVikingConfig(BaseModel):
 
     @model_validator(mode="after")
     def _validate_watch_store(self) -> "OpenVikingConfig":
-        if self.storage.watch_store.provider == "mysql":
+        if self.storage.watch_store.provider in {"mysql", "sqlite"}:
             if not self.storage.watch_store.params.get("credential_encryption_key"):
                 raise ValueError(
-                    "storage.watch_store.provider='mysql' requires "
+                    f"storage.watch_store.provider='{self.storage.watch_store.provider}' requires "
                     "storage.watch_store.params.credential_encryption_key"
                 )
         return self
 
     def _check_expiry_backend(self) -> None:
-        if self.uses_redis_expiry():
-            self.expiry.validate_for_runtime()
+        backends = self.expiry_backends()
+        if len(backends) > 1:
+            raise ValueError("Expiry-backed features must use the same scheduler backend")
+        configured_backend = self.expiry.storage_backend()
+        backend = next(iter(backends)) if backends else configured_backend
+        if backend is None:
+            if self.uses_expiry():
+                if not self.expiry.service_name:
+                    self.expiry.service_name = self.service_name
+                self.expiry.validate_for_runtime()
+            return
+        if configured_backend is not None and configured_backend != backend:
+            field = "cache" if backend == "redis" else "sqlite"
+            raise ValueError(
+                f"Expiry backend '{backend}' requires expiry.{field} configuration"
+            )
+        if not self.expiry.service_name:
+            self.expiry.service_name = self.service_name
+        if backend == "sqlite":
+            sqlite = self.expiry.sqlite or ExpirySQLiteConfig()
+            if sqlite.path is None:
+                sqlite = sqlite.model_copy(
+                    update={
+                        "path": str(
+                            Path(self.storage.workspace)
+                            / "_system"
+                            / "expiry"
+                            / "expiry.db"
+                        )
+                    }
+                )
+                self._expiry_sqlite_path_derived = True
+            self.expiry.sqlite = sqlite
+        elif self.expiry.cache is None:
+            raise ValueError("Expiry backend 'redis' requires expiry.cache configuration")
+        self.expiry.validate_for_runtime()
 
     def uses_redis_session_expiry(self) -> bool:
         idle = self.memory.session_auto_commit
         return idle.enabled and idle.idle_backend == "redis"
 
     def uses_redis_compile_schedule(self) -> bool:
-        return self.compile_api.scheduler_enabled
+        return (
+            self.compile_api.scheduler_enabled
+            and self.compile_api.scheduler_backend == "redis"
+        )
+
+    def uses_snapshot_gc_expiry(self) -> bool:
+        gc = self.git.snapshot.gc
+        return self.git.enabled and gc.enabled and gc.scheduler == "expiry"
 
     def uses_redis_expiry(self) -> bool:
-        """Whether any feature needs the distributed ExpiryScheduler."""
-        return self.uses_redis_session_expiry() or self.uses_redis_compile_schedule()
+        """Whether any feature selects Redis expiry scheduling."""
+        return self.uses_expiry() and self.expiry.storage_backend() == "redis"
+
+    def expiry_backends(self) -> set[Literal["redis", "sqlite"]]:
+        backends: set[Literal["redis", "sqlite"]] = set()
+        idle = self.memory.session_auto_commit
+        if idle.enabled and idle.idle_backend != "local":
+            backends.add(idle.idle_backend)
+        if self.compile_api.scheduler_enabled:
+            backends.add(self.compile_api.scheduler_backend)
+        return backends
+
+    def uses_expiry(self) -> bool:
+        """Whether any configured feature needs the shared ExpiryScheduler."""
+        return bool(self.expiry_backends()) or self.uses_snapshot_gc_expiry()
 
     agent_evolution: AgentEvolutionConfig = RuntimeField(
         default_factory=AgentEvolutionConfig,
@@ -625,6 +700,11 @@ class OpenVikingConfig(BaseModel):
         try:
             # Make a copy to avoid modifying the original
             config_copy = config.copy()
+            expiry = config_copy.get("expiry")
+            if isinstance(expiry, dict) and "redis" in expiry:
+                raise ValueError(
+                    "expiry.redis is no longer supported; use expiry.cache.instance"
+                )
 
             parser_types = [
                 "pdf",
@@ -688,20 +768,10 @@ class OpenVikingConfig(BaseModel):
                 log_config_data = config_copy.pop("log")
 
             # Handle memory configuration from nested "memory" section
-            memory_config_data = None
             if "memory" in config_copy:
                 memory_config_data = config_copy.pop("memory")
-
-            instance = cls(**config_copy)
-
-            # Apply log configuration
-            if log_config_data is not None:
-                instance.log = LogConfig.from_dict(log_config_data)
-
-            # Apply memory configuration
-            if memory_config_data is not None:
                 try:
-                    instance.memory = MemoryConfig.from_dict(memory_config_data)
+                    config_copy["memory"] = MemoryConfig.from_dict(memory_config_data)
                 except ValidationError as e:
                     raise ValueError(
                         format_validation_error(
@@ -710,6 +780,13 @@ class OpenVikingConfig(BaseModel):
                             path_prefix="memory",
                         )
                     ) from None
+
+            instance = cls(**config_copy)
+
+            # Apply log configuration
+            if log_config_data is not None:
+                instance.log = LogConfig.from_dict(log_config_data)
+
             instance._check_expiry_backend()
 
             # Apply parser configurations
@@ -752,7 +829,19 @@ class OpenVikingConfig(BaseModel):
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert configuration to dictionary."""
-        return self.model_dump()
+        config = self.model_dump()
+        if config["cache"] is None:
+            config.pop("cache")
+        agfs = config["storage"]["agfs"]
+        if agfs["queuefs"]["backend"] != "cache":
+            agfs["queuefs"].pop("instance", None)
+        if agfs["cachefs"]["backend"] != "cache":
+            agfs["cachefs"].pop("instance", None)
+        if agfs["pathlock"]["provider"] != "cache":
+            agfs["pathlock"].pop("instance", None)
+        if agfs["coordination"]["provider"] != "cache":
+            agfs["coordination"].pop("instance", None)
+        return config
 
     def get_query_planner(self) -> VLMConfig:
         """Return the model config used for retrieval intent analysis and query planning."""
@@ -950,7 +1039,6 @@ def is_valid_openviking_config(config: OpenVikingConfig) -> bool:
     # Validate account identifier
     if not config.default_account or not config.default_account.strip():
         errors.append("Default account identifier cannot be empty")
-
     if errors:
         error_message = "Invalid OpenViking configuration:\n" + "\n".join(
             f"  - {e}" for e in errors
@@ -992,7 +1080,8 @@ def initialize_openviking_config(
     if path:
         # Explicit local workspace override
         config.storage.agfs.backend = config.storage.agfs.backend or "local"
-        config.storage.vectordb.backend = config.storage.vectordb.backend or "local"
+        if config.storage.vectordb is not None:
+            config.storage.vectordb.backend = config.storage.vectordb.backend or "local"
         # Resolve and update workspace + dependent paths (model_validator won't
         # re-run on attribute assignment, so sync agfs.path / vectordb.path here).
         workspace_path = Path(path).expanduser().resolve()
@@ -1000,9 +1089,19 @@ def initialize_openviking_config(
         resolved = str(workspace_path)
         config.storage.workspace = resolved
         config.storage.agfs.path = resolved
-        config.storage.vectordb.path = resolved
+        if config.storage.vectordb is not None:
+            config.storage.vectordb.path = resolved
+        if config._expiry_sqlite_path_derived and config.expiry.sqlite is not None:
+            config.expiry.sqlite = config.expiry.sqlite.model_copy(
+                update={
+                    "path": str(
+                        workspace_path / "_system" / "expiry" / "expiry.db"
+                    )
+                }
+            )
 
-    config.storage.vectordb.apply_resolved_dimension(config.embedding.dimension)
+    if config.storage.vectordb is not None:
+        config.storage.vectordb.apply_resolved_dimension(config.embedding.dimension)
 
     # Validate configuration
     if not is_valid_openviking_config(config):

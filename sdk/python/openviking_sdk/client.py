@@ -1,9 +1,10 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
+# SPDX-License-Identifier: Apache-2.0
 
 from __future__ import annotations
 
 import base64
+import copy
 import inspect
 import mimetypes
 import os
@@ -59,6 +60,7 @@ from .options import (
     AddResourceOptions,
     AddSkillOptions,
     BatchAddMessagesOptions,
+    BatchWriteOperation,
     BatchWriteOptions,
     CommitSessionOptions,
     CompileOptions,
@@ -399,10 +401,14 @@ class AsyncHTTPClient:
         self._event_hooks = {event: list(hooks) for event, hooks in (event_hooks or {}).items()}
         self._http_limits: Optional[httpx.Limits] = None
         self._http: Optional[httpx.AsyncClient] = None
+        self._request_id: Optional[str] = None
+        self._owns_http = True
         self._observer: Optional[_HTTPObserver] = None
         self._snapshot: Optional["AsyncHTTPSnapshotNamespace"] = None
 
     async def initialize(self) -> None:
+        if not self._owns_http:
+            raise RuntimeError("Request-scoped clients share an initialized parent client")
         headers: Dict[str, str] = {}
         if self._api_key:
             headers["X-API-Key"] = self._api_key
@@ -489,6 +495,8 @@ class AsyncHTTPClient:
 
         request_kwargs = dict(kwargs)
         headers = _request_actor_peer_headers()
+        if self._request_id:
+            headers["X-Request-ID"] = self._request_id
         headers.update(dict(request_kwargs.pop("headers", {}) or {}))
         has_explicit_gateway_header = self._has_explicit_gateway_header(headers)
 
@@ -515,7 +523,27 @@ class AsyncHTTPClient:
         retry_headers[GATEWAY_TOKEN_HEADER] = self._gateway_token
         return await self._send_http_request(method, url, retry_headers, request_kwargs)
 
+    def with_options(self, *, request_id: Optional[str] = None) -> "AsyncHTTPClient":
+        """Return a request-scoped view that shares this client's HTTP connection pool.
+
+        A missing, empty, or whitespace-only request ID leaves the parent
+        client's default headers unchanged.
+        """
+        if self._http is None:
+            raise RuntimeError("Client must be initialized before creating a request-scoped view")
+
+        normalized_request_id = request_id.strip() if request_id is not None else ""
+        scoped = copy.copy(self)
+        scoped._request_id = normalized_request_id or None
+        scoped._owns_http = False
+        scoped._observer = None
+        scoped._snapshot = None
+        return scoped
+
     async def close(self) -> None:
+        if not self._owns_http:
+            self._http = None
+            return
         if self._http:
             try:
                 await self._http.aclose()
@@ -593,8 +621,7 @@ class AsyncHTTPClient:
         extra = dict(option_values.pop("extra", {}) or {})
         payload = dict(fixed or {})
         protected_fields = set(payload) | set(protected or ())
-        official_fields = allowed - {"extra"}
-        conflicts = sorted(set(extra) & (official_fields | protected_fields))
+        conflicts = sorted(set(extra) & (set(option_values) | protected_fields))
         if conflicts:
             raise ValueError(f"extra cannot override '{conflicts[0]}'")
 
@@ -1627,7 +1654,7 @@ class AsyncHTTPClient:
     async def batch_write(
         self,
         root_uri: str,
-        operations: List[Dict[str, Any]],
+        operations: Sequence[Union[BatchWriteOperation, Mapping[str, Any]]],
         wait: bool = True,
         timeout: Optional[float] = None,  # Deprecated and ignored.
         options: Optional[BatchWriteOptions] = None,
@@ -1729,7 +1756,9 @@ class AsyncHTTPClient:
         return self._handle_response_data(response).get("result", {})
 
     async def acl_get(self, uri: str) -> Dict[str, Any]:
-        response = await self._http.get("/api/v1/acl", params={"uri": VikingURI.normalize(uri)})
+        response = await self._request(
+            "GET", "/api/v1/acl", params={"uri": VikingURI.normalize(uri)}
+        )
         return self._handle_response_data(response).get("result", {})
 
     async def acl_set(
@@ -1746,14 +1775,16 @@ class AsyncHTTPClient:
             payload["entries"] = entries
         if acl_mode is not None:
             payload["acl_mode"] = acl_mode
-        response = await self._http.put(
+        response = await self._request(
+            "PUT",
             "/api/v1/acl",
             json=payload,
         )
         return self._handle_response_data(response).get("result", {})
 
     async def acl_grant(self, uri: str, principal: str, level: str) -> Dict[str, Any]:
-        response = await self._http.post(
+        response = await self._request(
+            "POST",
             "/api/v1/acl/grant",
             json={
                 "uri": VikingURI.normalize(uri),
@@ -1764,14 +1795,15 @@ class AsyncHTTPClient:
         return self._handle_response_data(response).get("result", {})
 
     async def acl_revoke(self, uri: str, principal: str) -> Dict[str, Any]:
-        response = await self._http.post(
+        response = await self._request(
+            "POST",
             "/api/v1/acl/revoke",
             json={"uri": VikingURI.normalize(uri), "principal": principal},
         )
         return self._handle_response_data(response).get("result", {})
 
     async def acl_delete(self, uri: str) -> Dict[str, Any]:
-        response = await self._http.request(
+        response = await self._request(
             "DELETE", "/api/v1/acl", params={"uri": VikingURI.normalize(uri)}
         )
         return self._handle_response_data(response).get("result", {})
@@ -1852,7 +1884,7 @@ class AsyncHTTPClient:
 
     async def grep(
         self,
-        uri: str,
+        uri: Union[str, List[str]],
         pattern: str,
         case_insensitive: bool = False,
         node_limit: int = 256,
@@ -1862,7 +1894,7 @@ class AsyncHTTPClient:
         level_limit: Optional[int] = None,
     ) -> Dict[str, Any]:
         request_json = {
-            "uri": VikingURI.normalize(uri),
+            "uri": self._normalize_target_uri(uri),
             "pattern": pattern,
             "case_insensitive": case_insensitive,
             "node_limit": node_limit,
@@ -1881,7 +1913,7 @@ class AsyncHTTPClient:
     async def glob(
         self,
         pattern: str,
-        uri: str = "viking://",
+        uri: Union[str, List[str]] = "viking://",
         node_limit: int = 256,
         extra_fields: Optional[List[str]] = None,
         tags: Optional[List[str]] = None,
@@ -1889,7 +1921,7 @@ class AsyncHTTPClient:
     ) -> Dict[str, Any]:
         json_body: Dict[str, Any] = {
             "pattern": pattern,
-            "uri": VikingURI.normalize(uri),
+            "uri": self._normalize_target_uri(uri),
             "node_limit": node_limit,
         }
         if extra_fields is not None:
@@ -1978,19 +2010,61 @@ class AsyncHTTPClient:
             return None
         return self._handle_response(response)
 
-    async def compile(
+    async def create_compile_task(
         self,
         from_uris: List[str],
         to: str,
         skill: str,
         options: Optional[CompileOptions] = None,
+        *,
+        compile_name: str,
     ) -> Dict[str, Any]:
-        """Return a queued task, or saved settings when args explicitly configure scheduling."""
+        """Save a persistent Compile configuration without starting an execution.
+
+        compile_name is unique for the caller within the account and is returned unchanged.
+        Scheduling controls belong in options.args; no execution is started.
+        """
+        if not compile_name:
+            raise ValueError("compile_name is required")
         payload = self._build_options_payload(
             options,
             CompileOptions,
-            fixed={"from": list(from_uris), "to": to, "skill": skill},
+            fixed={"compile_name": compile_name, "from": list(from_uris), "to": to, "skill": skill},
         )
+        response = await self._request("POST", "/api/v1/compile/create", json=payload)
+        return self._handle_response(response)
+
+    async def compile(
+        self,
+        from_uris: Optional[List[str]] = None,
+        to: Optional[str] = None,
+        skill: Optional[str] = None,
+        options: Optional[CompileOptions] = None,
+        *,
+        compile_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Queue saved or full inputs and return a task_id for querying or cancellation.
+
+        Named runs use only options.args.owner_user_id; other args are ignored.
+        """
+        if compile_name is not None:
+            if not compile_name:
+                raise ValueError("compile_name must not be empty")
+            if from_uris is not None or to is not None or skill is not None:
+                raise ValueError("compile_name cannot be combined with Compile inputs")
+            payload = self._build_options_payload(
+                options, CompileOptions, fixed={"compile_name": compile_name}
+            )
+            if set(payload) - {"compile_name", "args"}:
+                raise ValueError("compile_name cannot be combined with Compile inputs")
+        else:
+            if not skill or not to or (skill != "memory" and not from_uris):
+                raise ValueError("Full Compile requires to, skill and non-memory from_uris")
+            payload = self._build_options_payload(
+                options,
+                CompileOptions,
+                fixed={"from": list(from_uris or []), "skill": skill, **({"to": to} if to else {})},
+            )
         response = await self._request("POST", "/api/v1/compile", json=payload)
         return self._handle_response(response)
 
@@ -2466,23 +2540,26 @@ class AsyncHTTPClient:
         return self._handle_response(response)
 
     async def admin_create_group(self, account_id: str, group_id: str) -> Dict[str, Any]:
-        response = await self._http.post(
+        response = await self._request(
+            "POST",
             f"/api/v1/admin/accounts/{account_id}/groups",
             json={"group_id": group_id},
         )
         return self._handle_response(response)
 
     async def admin_list_groups(self, account_id: str) -> List[Any]:
-        response = await self._http.get(f"/api/v1/admin/accounts/{account_id}/groups")
+        response = await self._request("GET", f"/api/v1/admin/accounts/{account_id}/groups")
         return self._handle_response(response)
 
     async def admin_delete_group(self, account_id: str, group_id: str) -> Dict[str, Any]:
-        response = await self._http.delete(f"/api/v1/admin/accounts/{account_id}/groups/{group_id}")
+        response = await self._request(
+            "DELETE", f"/api/v1/admin/accounts/{account_id}/groups/{group_id}"
+        )
         return self._handle_response(response)
 
     async def admin_list_group_members(self, account_id: str, group_id: str) -> Dict[str, Any]:
-        response = await self._http.get(
-            f"/api/v1/admin/accounts/{account_id}/groups/{group_id}/members"
+        response = await self._request(
+            "GET", f"/api/v1/admin/accounts/{account_id}/groups/{group_id}/members"
         )
         return self._handle_response(response)
 
@@ -2661,7 +2738,7 @@ class AsyncHTTPClient:
 
         # Binary branch: server sets application/octet-stream + X-Snapshot-* headers.
         content_type = response.headers.get("content-type", "")
-        if content_type.startswith("application/octet-stream"):
+        if response.is_success and content_type.startswith("application/octet-stream"):
             return {
                 "oid": response.headers.get("x-snapshot-oid", ""),
                 "size": int(response.headers.get("x-snapshot-size", "0")),
@@ -2675,10 +2752,11 @@ class AsyncHTTPClient:
         *,
         branch: str = "main",
         limit: int = 20,
+        offset: int = 0,
         paths: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
-        """Walk commit history newest-first."""
-        params: Dict[str, Any] = {"branch": branch, "limit": limit}
+        """Walk commit history newest-first, skipping ``offset`` matches."""
+        params: Dict[str, Any] = {"branch": branch, "limit": limit, "offset": offset}
         if paths:
             params["paths"] = paths
         response = await self._request(
@@ -2765,6 +2843,14 @@ class SyncHTTPClient:
     def close(self) -> None:
         run_async(self._async_client.close())
         self._initialized = False
+
+    def with_options(self, *, request_id: Optional[str] = None) -> "SyncHTTPClient":
+        """Return a request-scoped view that shares this client's HTTP connection pool."""
+        scoped = object.__new__(type(self))
+        scoped.__dict__ = self.__dict__.copy()
+        scoped._async_client = self._async_client.with_options(request_id=request_id)
+        scoped._snapshot = None
+        return scoped
 
     def session(self, session_id: Optional[str] = None, must_exist: bool = False) -> SyncSession:
         if session_id and must_exist:
@@ -3319,7 +3405,7 @@ class SyncHTTPClient:
     def batch_write(
         self,
         root_uri: str,
-        operations: List[Dict[str, Any]],
+        operations: Sequence[Union[BatchWriteOperation, Mapping[str, Any]]],
         wait: bool = True,
         timeout: Optional[float] = None,  # Deprecated and ignored.
         options: Optional[BatchWriteOptions] = None,
@@ -3455,7 +3541,7 @@ class SyncHTTPClient:
 
     def grep(
         self,
-        uri: str,
+        uri: Union[str, List[str]],
         pattern: str,
         case_insensitive: bool = False,
         node_limit: int = 256,
@@ -3480,7 +3566,7 @@ class SyncHTTPClient:
     def glob(
         self,
         pattern: str,
-        uri: str = "viking://",
+        uri: Union[str, List[str]] = "viking://",
         node_limit: int = 256,
         extra_fields: Optional[List[str]] = None,
         tags: Optional[List[str]] = None,
@@ -3529,14 +3615,35 @@ class SyncHTTPClient:
     def get_task(self, task_id: str) -> Optional[Dict[str, Any]]:
         return run_async(self._async_client.get_task(task_id))
 
-    def compile(
+    def create_compile_task(
         self,
         from_uris: List[str],
         to: str,
         skill: str,
         options: Optional[CompileOptions] = None,
+        *,
+        compile_name: str,
     ) -> Dict[str, Any]:
-        return run_async(self._async_client.compile(from_uris, to, skill, options))
+        """Save a Compile configuration and return its compile_name without executing it."""
+        return run_async(
+            self._async_client.create_compile_task(
+                from_uris, to, skill, options, compile_name=compile_name
+            )
+        )
+
+    def compile(
+        self,
+        from_uris: Optional[List[str]] = None,
+        to: Optional[str] = None,
+        skill: Optional[str] = None,
+        options: Optional[CompileOptions] = None,
+        *,
+        compile_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Queue a persistent execution by name or an independent full compilation."""
+        return run_async(
+            self._async_client.compile(from_uris, to, skill, options, compile_name=compile_name)
+        )
 
     def rule_compile(
         self,
@@ -3895,9 +4002,10 @@ class AsyncHTTPSnapshotNamespace:
         *,
         branch: str = "main",
         limit: int = 20,
+        offset: int = 0,
         paths: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
-        return await self._client.git_log(branch=branch, limit=limit, paths=paths)
+        return await self._client.git_log(branch=branch, limit=limit, offset=offset, paths=paths)
 
     async def diff(
         self,
@@ -4001,9 +4109,10 @@ class SyncHTTPSnapshotNamespace:
         *,
         branch: str = "main",
         limit: int = 20,
+        offset: int = 0,
         paths: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
-        return run_async(self._ns().log(branch=branch, limit=limit, paths=paths))
+        return run_async(self._ns().log(branch=branch, limit=limit, offset=offset, paths=paths))
 
     def diff(
         self,

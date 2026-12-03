@@ -1,6 +1,7 @@
+import { Exposure } from '../../shared/analytics/exposure.js';
 import type { ReactNode } from 'react';
 import { Button } from '../../shared/primitives/button/button.js';
-import EditIcon from '../../../../icons/svg/file-preview/edit.svg?react';
+import { EditIcon } from '../../icons/index.js';
 import { useFilePreviewCommands } from './file-preview-command-state.js';
 import { FilePreviewActionList } from './file-preview-action-list.js';
 import { normalizeFilePreviewActions } from './normalize-file-preview-actions.js';
@@ -25,30 +26,12 @@ export function FilePreviewToolbar({
   extraActions?: ReactNode;
 }) {
   const commands = useFilePreviewCommands();
-  const groups = normalizeFilePreviewActions(
-    typeof actionItems === 'function'
-      ? actionItems(actions)
-      : (actionItems ?? []),
-  );
-  const pinned = groups.flat().filter((action) => action.pinned);
-  const items = groups.map((group) => group.filter((action) => !action.pinned));
-  const switchVisible = actions.canSwitchView && options?.viewSwitch !== false;
-  const editVisible = actions.canEdit && options?.edit !== false;
-  const hasItems = items.some(
-    (item) => !Array.isArray(item) || item.length > 0,
-  );
-  if (
-    !actions.editing &&
-    !switchVisible &&
-    !editVisible &&
-    !hasItems &&
-    !pinned.length &&
-    !extraActions
-  )
-    return null;
-  return (
-    <div className="ov-file-preview__toolbar">
-      {actions.editing ? (
+  // Hosts also receive draft updates through the action source while editing.
+  const entries =
+    typeof actionItems === 'function' ? actionItems(actions) : actionItems;
+  if (actions.editing) {
+    return (
+      <div className="ov-file-preview__toolbar">
         <div className="ov-file-preview__edit-actions">
           <Button
             size="small"
@@ -65,24 +48,44 @@ export function FilePreviewToolbar({
           >
             {text.leaveEditing}
           </Button>
-          <Button
-            size="small"
-            type="primary"
-            className="ov-file-preview__edit-action"
-            icon={
-              <span
-                aria-hidden="true"
-                className="ov-file-preview__edit-icon ov-file-preview__edit-icon--save"
-              />
-            }
-            loading={actions.busy}
-            onClick={() => void actions.saveEditing()}
-          >
-            {text.save}
-          </Button>
+          <Exposure name="file_preview_save_show">
+            <Button
+              size="small"
+              type="primary"
+              className="ov-file-preview__edit-action"
+              icon={
+                <span
+                  aria-hidden="true"
+                  className="ov-file-preview__edit-icon ov-file-preview__edit-icon--save"
+                />
+              }
+              loading={actions.busy}
+              onClick={() => void actions.saveEditing()}
+            >
+              {text.save}
+            </Button>
+          </Exposure>
         </div>
-      ) : null}
+      </div>
+    );
+  }
 
+  const groups = normalizeFilePreviewActions(entries ?? []);
+  const pinned = groups.flat().filter((action) => action.pinned);
+  const items = groups.map((group) => group.filter((action) => !action.pinned));
+  const switchVisible = actions.canSwitchView && options?.viewSwitch !== false;
+  const editVisible = actions.canEdit && options?.edit !== false;
+  const hasItems = items.some((group) => group.length > 0);
+  if (
+    !switchVisible &&
+    !editVisible &&
+    !hasItems &&
+    !pinned.length &&
+    !extraActions
+  )
+    return null;
+  return (
+    <div className="ov-file-preview__toolbar">
       {switchVisible ? (
         <div
           className="ov-file-preview__switch"
@@ -95,7 +98,7 @@ export function FilePreviewToolbar({
               type="button"
               className="ov-file-preview__switch-item"
               aria-pressed={actions.viewMode === mode}
-              disabled={actions.busy || actions.editing}
+              disabled={actions.busy}
               onClick={() => actions.setViewMode(mode)}
             >
               {mode === 'preview' ? text.previewMode : text.sourceMode}
@@ -127,19 +130,14 @@ export function FilePreviewToolbar({
           text={text}
         />
       ))}
-      {!actions.editing ? (
-        <>
-          <FilePreviewActionList
-            items={items}
-            pending={commands.pending}
-            failure={commands.failure}
-            execute={(action) => commands.execute(action, actions.busy)}
-            disabled={actions.busy}
-            text={text}
-          />
-          {extraActions}
-        </>
-      ) : null}
+      <FilePreviewActionList
+        items={items}
+        pending={commands.pending}
+        execute={(action) => commands.execute(action, actions.busy)}
+        disabled={actions.busy}
+        text={text}
+      />
+      {extraActions}
     </div>
   );
 }

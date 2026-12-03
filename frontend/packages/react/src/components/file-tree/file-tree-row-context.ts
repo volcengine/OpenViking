@@ -6,6 +6,7 @@ import type {
   FileTreeInfoLabels,
   FileTreeLabels,
   FileTreeLoadMoreRow,
+  FileTreeProps,
   FileTreeRow,
 } from './types.js';
 
@@ -26,6 +27,9 @@ export interface FileTreeRowContext {
   infoLabels?: FileTreeInfoLabels;
   /** 当前选中的行 id。Currently selected row id. */
   selectedId?: string | null;
+  selectedIds?: readonly string[];
+  renderRowLeading?: (row: FileTreeEntryRow) => ReactNode;
+  rowTrailingPosition?: FileTreeProps['rowTrailingPosition'];
   /** 当前展示浮层的行 id。Row whose tooltip is showing. */
   /** 为行追加属性。Extra attributes for a row. */
   getRowAttributes?: (row: FileTreeRow) => HTMLAttributes<HTMLDivElement>;
@@ -39,6 +43,8 @@ export interface FileTreeRowContext {
   renderSpinner?: () => ReactNode;
   /** 选中。Selects a row. */
   onSelect?: (row: FileTreeEntryRow) => void;
+  /** 不可选目录行的整行点击是否切换展开。Whether an unselectable row click toggles expansion. */
+  expandOnUnselectableClick?: boolean;
   /** 展开或折叠。Expands or collapses a directory. */
   onToggleExpand?: (row: FileTreeEntryRow) => void;
   /** 加载下一页。Loads the next page. */

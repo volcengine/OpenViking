@@ -59,7 +59,21 @@ export const LOG_KINDS = [
 ] as const
 export type LogKind = (typeof LOG_KINDS)[number]
 
-export type CaptureStatus = 'active' | 'disabled' | 'retrying' | 'paused'
+/** `retrying`, `paused` and `lost` appear only on records from earlier versions. */
+export type CaptureStatus =
+  | 'active'
+  | 'disabled'
+  | 'failed'
+  | 'retrying'
+  | 'paused'
+  | 'lost'
+
+export type ModelPrice = {
+  input: number
+  output: number
+  cache_read?: number | null
+  cache_write?: number | null
+}
 
 type UpstreamSettings = {
   name: string
@@ -74,6 +88,7 @@ type UpstreamSettings = {
   aliases: Record<string, string>
   priority: number
   enabled: boolean
+  failover?: boolean
   vendor: Vendor
   allow_gateway_tools: boolean
   /**
@@ -86,6 +101,9 @@ type UpstreamSettings = {
   cache_min_tokens: number
   /** Upstream model name → context window in tokens. */
   context_windows: Record<string, number>
+  /** Model prices per million tokens; omitted cache prices use the input price. */
+  prices?: Record<string, ModelPrice>
+  currency?: string
 }
 
 /** An upstream as listed by the gateway; secrets are never returned. */
@@ -101,7 +119,9 @@ export type Upstream = UpstreamSettings & {
  * header with a blank value keeps its stored value; omitted headers are retained.
  * Changing base_url clears retained API-key and header secrets.
  */
-export type UpstreamInput = UpstreamSettings & {
+export type UpstreamInput = Omit<UpstreamSettings, 'priority'> & {
+  /** Omit to preserve the stored routing position; new upstreams default to 0. */
+  priority?: number
   api_key: string
   headers: Record<string, string>
 }
@@ -111,6 +131,7 @@ export type ProfileSettings = {
   name: string
   recall: boolean
   profile: boolean
+  soul: boolean
   profile_max_tokens: number
   capture: boolean
   context_types: ContextType[]
@@ -142,6 +163,11 @@ export type ProfileSettings = {
   tool_result_bytes: number
   tool_total_seconds: number | null
   tool_total_tokens: number | null
+  /** Registered secrets reach the model only as references, and what cannot be sealed
+   * fails; clients cannot override it. */
+  seal_secrets: boolean
+  /** With `seal_secrets`, new tokens in tool results and attached blocks are enrolled too. */
+  enroll_tool_secrets: boolean
   /** Clients may override the other settings with `X-OpenViking-Context`. */
   client_overrides: boolean
 }
@@ -249,7 +275,26 @@ export type CacheAlerts = {
   unreported: string[]
 }
 
+export type CostAmount = { currency: string; amount: number }
+
+export type EstimatedCost = {
+  totals: CostAmount[]
+  partial: boolean
+  includes_summary: boolean
+}
+
+export type OverviewCost = {
+  scope: 'today' | 'recent'
+  since: number
+  request_count: number
+  totals: CostAmount[]
+  models: Array<CostAmount & { model: string }>
+  usage_reported: number
+  usage_eligible: number
+}
+
 export type Overview = {
+  cost?: OverviewCost | null
   /** Model requests in the sample (memory-sync events excluded). */
   requests: number
   /** Epoch seconds of the newest model request, or null. */
@@ -263,8 +308,8 @@ export type Overview = {
   recall_requests: number
   /** Average recall time in ms over `recall_requests`. */
   recall_ms: number
-  /** Conversations whose latest saving status is retrying or paused. */
-  capture_issues: { retrying: number; paused: number }
+  /** Conversations whose latest finished turn was not saved. */
+  capture_issues: { failed: number }
   sample_limit: number
   /** Days the request log keeps records. */
   log_retention_days: number
@@ -274,6 +319,8 @@ export type Overview = {
 
 /** One request-log record (metadata only); every field but `time` is optional. */
 export type LogRecord = {
+  /** Absent when pricing is disabled; null when this request cannot be priced. */
+  estimated_cost?: EstimatedCost | null
   /** Epoch seconds. */
   time: number
   request_id?: string
@@ -281,6 +328,12 @@ export type LogRecord = {
   model?: string
   status?: number
   upstream_id?: string
+  failover?: {
+    upstream_id: string
+    status: number | null
+    reason: string
+    kind?: 'summary'
+  }[]
   session?: string
   protocol?: Protocol
   credential_id?: string
@@ -290,8 +343,10 @@ export type LogRecord = {
   recall_reason?: string
   capture_status?: CaptureStatus
   capture_reason?: string
-  /** Epoch seconds or null. */
-  capture_retry_at?: number | null
+  /** Messages this request wrote to OpenViking. */
+  capture_messages?: number
+  /** OpenViking session the messages were written to. */
+  openviking_session?: string
   tool_skip_reason?: string
   tool_stop_reason?: string
   hidden_rounds?: number
@@ -371,6 +426,17 @@ export type UpstreamTestResult = {
     body: string
     truncated?: boolean
   }
+}
+
+/** Model IDs offered by the upstream's saved connection settings. */
+export type UpstreamModelsResult = {
+  ok: boolean
+  kind: 'models'
+  models: string[]
+  url: string
+  reason: string
+  status?: number
+  truncated?: boolean
 }
 
 /** Conversation to resync, taken from a log record. */
@@ -580,8 +646,13 @@ export async function getAccess(
 export const importVlm = (connection: GatewayConnection) =>
   send<VlmImportResult>(connection, 'POST', ['upstreams', 'import-vlm'])
 
-export const getOverview = (connection: GatewayConnection) =>
-  send<Overview>(connection, 'GET', ['overview'])
+export const getOverview = (
+  connection: GatewayConnection,
+  todayStart?: number,
+) =>
+  send<Overview>(connection, 'GET', ['overview'], {
+    query: { today_start: todayStart },
+  })
 
 /** Newest-first request log; the gateway caps `limit` at 1,000. */
 export const listLogs = (connection: GatewayConnection, limit = 200) =>
@@ -614,6 +685,11 @@ export const testUpstream = (
   send<UpstreamTestResult>(connection, 'POST', ['upstreams', id, 'test'], {
     body: model ? { model } : {},
   })
+
+export const fetchUpstreamModels = (
+  connection: GatewayConnection,
+  id: string,
+) => send<UpstreamModelsResult>(connection, 'POST', ['upstreams', id, 'models'])
 
 export const listProfiles = (connection: GatewayConnection) =>
   send<Profile[]>(connection, 'GET', ['policies'])

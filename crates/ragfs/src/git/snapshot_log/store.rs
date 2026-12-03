@@ -19,8 +19,8 @@ pub struct SnapshotLogLimits {
 impl Default for SnapshotLogLimits {
     fn default() -> Self {
         Self {
-            account_bytes: 255,
-            branch_bytes: 512,
+            account_bytes: 64,
+            branch_bytes: 128,
             path_bytes: 2048,
             max_rows_per_commit: SNAPSHOT_LOG_MAX_ROWS_PER_COMMIT,
         }
@@ -90,7 +90,7 @@ impl SnapshotLogError {
 
 /// Async storage trait used by `GitService`.
 #[async_trait]
-pub trait SnapshotLogStore: Send + Sync {
+pub trait SnapshotLogStore: super::PathHistoryGeneration {
     /// Return provider limits used for safe query/write bypass decisions.
     fn limits(&self) -> SnapshotLogLimits;
 
@@ -108,6 +108,19 @@ pub trait SnapshotLogStore: Send + Sync {
         branch: &str,
         parent_commit_oid: Option<&str>,
         rows: &[SnapshotLogRow],
+    ) -> Result<(), SnapshotLogError> {
+        self.append_rows_at_generation(account, branch, parent_commit_oid, rows, None)
+            .await
+    }
+
+    /// Keep an older backfill from inserting stale path changes after repair.
+    async fn append_rows_at_generation(
+        &self,
+        account: &str,
+        branch: &str,
+        parent_commit_oid: Option<&str>,
+        rows: &[SnapshotLogRow],
+        generation: Option<&str>,
     ) -> Result<(), SnapshotLogError>;
 
     /// Query matching commits for any path, de-duplicated by commit oid.
@@ -117,16 +130,32 @@ pub trait SnapshotLogStore: Send + Sync {
         branch: &str,
         paths: &[String],
         max_id: i64,
+        offset: usize,
         limit: usize,
     ) -> Result<Vec<SnapshotLogHit>, SnapshotLogError>;
 }
 
+/// Maximum service_name length in bytes.
+pub const SNAPSHOT_LOG_SERVICE_NAME_BYTES: usize = 64;
+
+/// Validate the deployment-scoped service_name used for shared-DB isolation.
+pub fn validate_service_name(service_name: &str) -> Result<(), SnapshotLogError> {
+    if service_name.is_empty()
+        || service_name.len() > SNAPSHOT_LOG_SERVICE_NAME_BYTES
+        || !service_name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    {
+        return Err(SnapshotLogError::Config(
+            "snapshot log service_name must be 1..=64 ASCII letters, digits, '.', '_' or '-'"
+                .to_string(),
+        ));
+    }
+    Ok(())
+}
+
 /// Return whether an account and branch fit provider index limits.
-pub fn can_index_account_branch(
-    limits: SnapshotLogLimits,
-    account: &str,
-    branch: &str,
-) -> bool {
+pub fn can_index_account_branch(limits: SnapshotLogLimits, account: &str, branch: &str) -> bool {
     account.len() <= limits.account_bytes && branch.len() <= limits.branch_bytes
 }
 

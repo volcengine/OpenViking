@@ -1,4 +1,5 @@
 import { Button } from '../primitives/button/button.js';
+import { Empty, type EmptyIllustration } from '../primitives/empty/empty.js';
 
 export interface DashboardStatus {
   loading?: boolean;
@@ -15,7 +16,8 @@ export interface DashboardStatus {
  * The state of one section: loading, empty, or failed with a retry.
  *
  * The retry is a secondary button: it is the only thing to click in the section, and a
- * text-only form reads as plain copy in that much whitespace.
+ * text-only form reads as plain copy in that much whitespace. The empty case uses the
+ * shared compact illustration.
  */
 export function DashboardState({
   state = {},
@@ -23,18 +25,29 @@ export function DashboardState({
   loading,
   failed,
   retry,
+  illustration = 'chart',
 }: {
   state?: DashboardStatus;
   empty: string;
   loading: string;
   failed: string;
   retry: string;
+  illustration?: EmptyIllustration;
 }) {
+  if (!state.loading && !state.error) {
+    return (
+      <div className="ov-dashboard-state">
+        <Empty
+          size={illustration === 'documents' ? 'default' : 'compact'}
+          illustration={illustration}
+          title={empty}
+        />
+      </div>
+    );
+  }
   return (
     <div className="ov-dashboard-state" aria-busy={state.loading}>
-      <p aria-live="polite">
-        {state.loading ? loading : state.error ? failed : empty}
-      </p>
+      <p aria-live="polite">{state.loading ? loading : failed}</p>
       {state.error ? (
         <>
           <p>{state.error.message}</p>

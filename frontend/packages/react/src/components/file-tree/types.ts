@@ -79,17 +79,7 @@ export interface FileTreeEntryRow extends FileTreeRowBase {
    * 节点类型：目录或文件。
    * Node type: directory or file.
    */
-  type:
-    /**
-     * 目录。
-     * Directory.
-     */
-    | 'directory'
-    /**
-     * 文件。
-     * File.
-     */
-    | 'file';
+  type: 'directory' | 'file';
   /**
    * 是否还有可加载的子节点。目录行未提供该字段时按「可以展开」处理，
    * 因此宿主在展开前无法得知子节点时无需传值；明确没有子节点时传 `false`。
@@ -111,7 +101,9 @@ export interface FileTreeEntryRow extends FileTreeRowBase {
   disabled?: boolean;
   /** 允许展开但不选中，例如仅能遍历的目录。Allows expansion without selection. */
   selectable?: boolean;
-  /** 权限状态的纯展示标签，不执行鉴权。Display-only permission status. */
+  /** 搜索结果里被查询直接命中的行，祖先行不带；默认选中等优先级据此排序。 */
+  matched?: boolean;
+  /** 权限元数据，不展示标记或执行鉴权。Permission metadata; no badge or authorization. */
   access?: 'read-only' | 'denied' | 'container';
   /**
    * 名称右侧的次要说明，例如摘要或行内描述。
@@ -372,8 +364,8 @@ export type FileTreeInfoKey =
  */
 export interface FileTreeInfoLabels {
   /**
-   * 说明，显示在浮层的「说明」一行，部分键也显示在行内。
-   * Description, shown in the tooltip and, for some keys, inline.
+   * 说明，显示在浮层标题下方，部分键也显示在文件树行内。
+   * Description shown below the tooltip title and, for some keys, inline.
    */
   description?: Partial<Record<FileTreeInfoKey, string>>;
   /**
@@ -387,8 +379,8 @@ export interface FileTreeInfoLabels {
    */
   field?: {
     /**
-     * 「说明」字段名。
-     * Label of the description row.
+     * 可选的说明标签，显示在浮层说明正文前。
+     * Optional label shown before the tooltip description.
      */
     description?: string;
     /**
@@ -409,9 +401,6 @@ export interface FileTreeInfoLabels {
  * Replaceable copy with built-in Chinese and English defaults.
  */
 export interface FileTreeLabels {
-  readOnly?: string;
-  noAccess?: string;
-  traverseOnly?: string;
   /** 搜索入口文案。Search trigger label. */
   search?: string;
   /** 刷新按钮的无障碍名称。Accessible refresh button label. */
@@ -421,6 +410,12 @@ export interface FileTreeLabels {
    * Empty tree message.
    */
   empty?: string;
+  /** 展开空目录后的提示。Message inside an expanded empty directory. */
+  emptyDirectory?: string;
+  /** 共享资源及 Agent 根目录的标签。Label on the shared resources and agent roots. */
+  shared?: string;
+  /** 系统根目录的标签。Label on the system root. */
+  system?: string;
   /**
    * 加载失败提示。
    * Load failure message.
@@ -536,10 +531,9 @@ export interface FileTreeOperations {
  * import and permission flows belong to the page layer and are injected
  * through the `toolbar` slot.
  */
-export interface FileTreeProps extends Omit<
-  HTMLAttributes<HTMLDivElement>,
-  'children' | 'onSelect'
-> {
+type RootProps = Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'onSelect'>;
+
+export interface FileTreeProps extends RootProps {
   /**
    * 按渲染顺序排列的可见行。
    * Visible rows in render order.
@@ -562,6 +556,15 @@ export interface FileTreeProps extends Omit<
    * Selected row id, owned by the host.
    */
   selectedId?: string | null;
+  /** 受控多选；父子节点独立。Controlled independent multiple selection. */
+  selectedIds?: readonly string[];
+  /**
+   * 行尾插槽的位置，默认 `viewport-end` 吸附树的可视区域右侧；
+   * `row-end` 位于完整行末尾并随内容横向滚动。
+   * Positions the trailing slot. Defaults to `viewport-end`, pinned to the
+   * tree's visible right edge; `row-end` scrolls with the full row content.
+   */
+  rowTrailingPosition?: 'row-end' | 'viewport-end';
   /**
    * 显示内置搜索入口；默认显示，未提供 operations.search 时禁用。
    * Shows the built-in search trigger. Visible by default; disabled without operations.search.
@@ -596,6 +599,14 @@ export interface FileTreeProps extends Omit<
    */
   emptyFallback?: ReactNode;
   /**
+   * 不可选目录行的整行点击切换展开。默认关闭，点击保持忽略；
+   * 引用选择器等需要点击反馈的场景开启。
+   * Toggles expansion when an unselectable directory row is clicked. Off by
+   * default so such clicks stay inert; the reference picker turns it on for
+   * click feedback.
+   */
+  expandOnUnselectableClick?: boolean;
+  /**
    * 为行元素追加属性。返回的 `className` 会与组件自身的类名合并，
    * 其余属性覆盖到行元素上，用于一次性高亮、埋点或自定义 `data-*`。
    * Extra attributes for a row element. The returned `className` is merged with
@@ -603,16 +614,16 @@ export interface FileTreeProps extends Omit<
    * the row element, for one-off highlights, analytics or custom `data-*`.
    */
   getRowAttributes?: (row: FileTreeRow) => HTMLAttributes<HTMLDivElement>;
+  /** 展开箭头与文件图标之间的内容。Content between the toggle and icon. */
+  renderRowLeading?: (row: FileTreeEntryRow) => ReactNode;
   /**
    * 渲染行尾标记，例如看板入口、状态角标或数量。返回 `null` 时该行不显示标记。
-   * 内容与交互都由宿主决定，包括点击行为。标记显示在行右端；行内已有层级、权限
-   * 等行尾标记时，它紧跟在这些标记之后。
+   * 内容与交互都由宿主决定，包括点击行为，位置由 `rowTrailingPosition` 控制。
    *
    * Renders a trailing marker at the end of a row, such as a board entry, a status
    * badge or a count. Returning `null` shows no marker. Both the content and its
-   * interaction belong to the host, including the click behaviour. The marker sits
-   * at the right edge of the row; when the row also shows trailing markers such as
-   * the level or access, it follows them directly.
+   * interaction belong to the host, including the click behaviour.
+   * `rowTrailingPosition` controls its position.
    */
   renderRowTrailing?: (row: FileTreeEntryRow) => ReactNode;
   /**

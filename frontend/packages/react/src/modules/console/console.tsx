@@ -1,163 +1,50 @@
-import { TaskTrackingProvider } from '../../shared/task-tracking/context.js';
-import { ConsoleTaskNotifications } from './task-notifications.js';
-import { LocaleProvider, useLocale } from '../../shared/locale-context.js';
-import { useId, useRef } from 'react';
-import { CommandConsole } from '../../components/command-console/index.js';
+import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
+import { NotificationScope } from '../../shared/feedback/notification-scope.js';
+import { useRenderErrors } from './labels.js';
+import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 import {
-  VikingBot,
-  VikingBotSessionActions,
-} from '../../components/viking-bot/index.js';
-import { useConsole } from './use-console.js';
-import { useConversation } from './use-conversation.js';
-import { consoleCommandGroups, consoleQuickCommands } from './commands.js';
-import { consoleLabels } from './labels.js';
-import { ConsoleToolbar } from './console-toolbar.js';
+  TaskTrackingProvider,
+  useTaskTrackerContext,
+} from '../../shared/task-tracking/context.js';
 import type { ConsoleProps } from './types.js';
+import { ConsoleView } from './console-view.js';
 
-function ConsoleView({
-  mode,
-  modes,
-  defaultMode,
-  locale: localeProp,
-  quickCommands,
-  scopeKey,
-  requestOptions,
-  onModeChange,
-  onOpenUri,
-  conversation,
-  command,
-  chatOptions,
-  taskService,
-  slots,
-  labels: overrides,
-  className,
-  ...rest
-}: ConsoleProps) {
-  const locale = useLocale(localeProp);
-  const state = useConsole({
-    mode,
-    modes,
-    defaultMode,
-    locale,
-    scopeKey,
-    requestOptions,
-    taskService,
-    onModeChange,
-  });
-  const labels = consoleLabels(locale, overrides);
-  const managedConversation = useConversation(
-    { conversation, chatOptions, scopeKey, requestOptions, locale, modes },
-    state.setConversationDraft,
-  );
-  const { sessions, headerActions, ...conversationProps } = managedConversation;
-  const botLocale = conversationProps.locale ?? locale;
-  const botLabels = {
-    ...consoleLabels(botLocale, overrides).vikingBot,
-    ...conversationProps.labels,
-  };
-  const id = useId();
-  const commandPanel = useRef<HTMLDivElement>(null);
-  const fillCommand = (command: string) => {
-    state.setCommand(command);
-    commandPanel.current
-      ?.querySelector('textarea')
-      ?.focus({ preventScroll: true });
-  };
+function ConsoleMonitoredView(props: ConsoleProps) {
   return (
-    <LocaleProvider locale={locale}>
-      <div
-        {...rest}
-        className={['ov-console', className].filter(Boolean).join(' ')}
-      >
-        <ConsoleTaskNotifications locale={locale} />
-        {state.mode ? (
-          <ConsoleToolbar
-            mode={state.mode}
-            modes={modes ?? ['conversation', 'command']}
-            panelId={id}
-            locale={locale}
-            labels={labels}
-            records={state.records}
-            isExecuting={state.isExecuting}
-            onModeChange={(next) => state.setMode(next)}
-            onClear={() => {
-              state.clear();
-              fillCommand('');
-            }}
-            onRecall={fillCommand}
-            conversationActions={
-              <VikingBotSessionActions
-                sessions={sessions}
-                extra={headerActions}
-                onOpenUri={conversationProps.onOpenUri ?? onOpenUri}
-                onCopy={conversationProps.onCopy}
-                labels={botLabels}
-                locale={botLocale}
-              />
-            }
-          >
-            {slots?.toolbar}
-          </ConsoleToolbar>
-        ) : null}
-        {modes === undefined || modes.includes('conversation') ? (
-          <div
-            id={`${id}-conversation`}
-            className="ov-console__panel"
-            hidden={state.mode !== 'conversation'}
-          >
-            {state.mode === 'conversation' ? (
-              <VikingBot
-                {...conversationProps}
-                onOpenUri={conversationProps.onOpenUri ?? onOpenUri}
-                messages={conversationProps.messages ?? []}
-                draft={conversationProps.draft ?? state.conversationDraft}
-                onDraftChange={
-                  conversationProps.draft === undefined
-                    ? (value) => {
-                        state.setConversationDraft(value);
-                        conversationProps.onDraftChange?.(value);
-                      }
-                    : conversationProps.onDraftChange
-                }
-                footer={slots?.conversationContext ?? conversationProps.footer}
-                locale={botLocale}
-                labels={botLabels}
-              />
-            ) : null}
-          </div>
-        ) : null}
-        {modes === undefined || modes.includes('command') ? (
-          <div
-            id={`${id}-command`}
-            ref={commandPanel}
-            className="ov-console__panel"
-            hidden={state.mode !== 'command'}
-          >
-            {slots?.commandHelp}
-            <CommandConsole
-              records={state.records}
-              value={state.command}
-              commands={state.commands}
-              commandGroups={consoleCommandGroups(locale)}
-              locale={locale}
-              disabled={state.isExecuting}
-              quickCommands={quickCommands ?? consoleQuickCommands(locale)}
-              onValueChange={state.setCommand}
-              onSubmit={(next) => void state.execute(next)}
-              onOpenUri={command?.onOpenUri ?? onOpenUri}
-              labels={labels.commandConsole}
-            />
-          </div>
-        ) : null}
-      </div>
-    </LocaleProvider>
+    <ErrorBoundary
+      fallback={props.slots?.errorFallback}
+      message={useRenderErrors(props.locale).console}
+      locale={props.locale}
+      resetKeys={[props.scopeKey]}
+    >
+      <ConsoleTracking {...props}>
+        <NotificationScope locale={props.locale} isolateRequests>
+          <ConsoleView {...props} />
+        </NotificationScope>
+      </ConsoleTracking>
+    </ErrorBoundary>
   );
 }
 
-export function Console(props: ConsoleProps) {
+/**
+ * 页面级已有调度中心时复用它，避免出现两个 tracker 各轮询一遍、同一条通知渲染两处。
+ * 没有外层调度时才自建，保持 Console 单独使用也能工作。
+ *
+ * Reuses a page-level scheduler when one exists, so two trackers never poll the same tasks
+ * or render one notice twice. Creates its own only when nothing outer provides one, which
+ * keeps a standalone Console working.
+ */
+function ConsoleTracking({
+  children,
+  ...props
+}: ConsoleProps & { children: React.ReactNode }) {
+  const inherited = useTaskTrackerContext();
+  if (inherited) return <>{children}</>;
   return (
     <TaskTrackingProvider service={props.taskService}>
-      <ConsoleView {...props} />
+      {children}
     </TaskTrackingProvider>
   );
 }
+
+export const Console = withMonitoring(ConsoleMonitoredView, 'Console');

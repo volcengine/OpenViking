@@ -1,4 +1,12 @@
 const requests = {
+  cost: {
+    label: '估算费用',
+    estimate: '估算 {{value}}',
+    partial: '部分',
+    partialHint: '部分调用缺少价格或用量；估算仅包含已计价的用量。',
+    includesSummary: '含压缩摘要调用。',
+    unavailable: '无法估算：缺少价格或用量，或调用使用订阅账号。',
+  },
   description:
     '经过网关的模型请求，以及每次请求中记忆的处理情况。这里只记录元数据，不保存提示词、回复或记忆内容。',
   filters: {
@@ -50,6 +58,15 @@ const requests = {
     replayed_other: '此前 {{count}} 条消息补充的记忆仍保留在历史中',
     recallFailed: '召回失败',
   },
+  failover: {
+    badge: '已转移',
+    from: '转移自',
+    transition: '从 {{name}}（{{reason}}）转移',
+    reasons: {
+      upstream_unreachable: '连接失败',
+      upstream_disconnected: '连接断开',
+    },
+  },
   details: {
     show: '展开详情',
     hide: '收起详情',
@@ -88,7 +105,10 @@ const requests = {
     window: '第 {{number}} 个窗口，由模型管理',
     windowReset: '模型开启了新窗口',
     saving: '保存到 OpenViking',
-    nextRetry: '下次重试时间：{{time}}',
+    savedMessages_one: '写入了 {{count}} 条消息',
+    savedMessages_other: '写入了 {{count}} 条消息',
+    openvikingSession: 'OpenViking 会话',
+    copyOpenvikingSession: '复制 OpenViking 会话 ID',
     tools: 'OpenViking 工具',
     toolsSkipped: '未提供：{{reason}}',
     toolRounds:
@@ -102,13 +122,13 @@ const requests = {
   },
   resync: {
     action: '重新同步对话…',
-    hint: '在新的 OpenViking 会话中重新保存这段对话。保存一直处于暂停状态时可以使用。',
+    hint: '为这段对话开启新的 OpenViking 会话，下一轮结束时把完整历史写入新会话。需要一份干净的对话副本时使用。',
     keyRevoked: '这段对话使用的网关密钥已被吊销，无法重新同步。',
     title: '为这段对话开启新的 OpenViking 会话？',
     description:
-      '用户下次在这段对话中发消息时，网关会把完整历史写入新会话。已保存的内容仍留在旧会话中，因此 OpenViking 可能会重复提取部分记忆。',
+      '这段对话的下一轮结束时，网关会把完整历史写入新会话。已保存的内容仍留在旧会话中，因此 OpenViking 可能会重复提取部分记忆。',
     confirm: '重新同步',
-    done: '这段对话会在下一条消息时重新保存。',
+    done: '这段对话会在下一轮结束时重新保存。',
   },
 }
 

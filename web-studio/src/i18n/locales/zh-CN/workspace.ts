@@ -47,6 +47,9 @@ const workspace = {
       selectUserDescription: '请先选择具备有效数据凭据的 User，再进入工作台。',
       unavailable: '无法访问管理模式',
       unavailableDescription: '当前连接未提供管理权限，请检查连接凭据。',
+      devUnavailable: 'dev 模式不支持管理后台',
+      devUnavailableDescription:
+        '当前服务使用 dev 认证模式。如需管理 Account、User 和服务配置，请在 ov.conf 中启用 api_key 模式。',
       checking: '正在校验权限…',
       makeDefault: '设为默认入口',
       isDefault: '默认入口',
@@ -68,6 +71,8 @@ const workspace = {
       github: 'GitHub',
       sdkApi: 'SDK 与 API',
       users: '用户与权限',
+      version: 'v{{version}}',
+      versionTitle: 'OpenViking 版本',
     },
     header: {
       backToConfig: '返回工作区配置',
@@ -1243,9 +1248,8 @@ const workspace = {
       idHint: '当前 Account 内唯一的标识，创建后不可修改。',
       manage: '管理成员',
       delete: '删除用户组',
-      deleteHint: '请先移除组内所有成员，再删除用户组。',
       deleteDescription:
-        '确定删除 {{group}}？资源中的 ACL 引用不会被清理，重新创建相同 ID 可能恢复原有授权。',
+        '确定删除 {{group}} 并移除该组的成员关系？用户本身会保留。资源中的 ACL 引用不会被清理，重新创建相同 ID 可能恢复原有授权。',
       empty: '暂无用户组。',
       notJoined: '未加入用户组',
       search: '搜索用户组',

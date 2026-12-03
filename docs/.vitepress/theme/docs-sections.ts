@@ -96,7 +96,7 @@ export const sections: DocSection[] = [
   },
   {
     id: 'agent-integrations', en: 'Agents', zh: '接入 Agent',
-    enNote: 'Choose an integration, connect it, and verify memory behavior.', zhNote: '选择集成，完成接入，验证记忆行为。',
+    enNote: 'Choose an integration, connect it, and verify recall and capture.', zhNote: '选择集成，完成接入，验证召回与捕获。',
     entry: 'agent-integrations/01-overview', aliases: [],
     groups: [
       g('Choose an integration', '选择接入方式', [
@@ -109,6 +109,8 @@ export const sections: DocSection[] = [
         p('agent-integrations/04-codex'),
         p('agent-integrations/12-cursor'),
         p('agent-integrations/13-trae'),
+        p('agent-integrations/20-codebuddy'),
+        p('agent-integrations/21-qoder'),
         p('agent-integrations/10-opencode'),
         p('agent-integrations/17-dsh')
       ]),
@@ -156,7 +158,8 @@ export const sections: DocSection[] = [
       ]),
       g('Memory and tools', '记忆与工具', [
         p('gateway/04-openviking-tools'),
-        p('gateway/05-long-conversations')
+        p('gateway/05-long-conversations'),
+        p('gateway/14-seal-secrets')
       ]),
       g('Manage in Studio', '在 Studio 中管理', [
         p('gateway/06-manage-in-studio'),
@@ -225,7 +228,9 @@ export const sections: DocSection[] = [
         p('guides/03-deployment'),
         p('getting-started/04-setup-for-agent'),
         p('guides/01-configuration'),
-        p('guides/02-volcengine-purchase-guide')
+        p('guides/02-volcengine-purchase-guide'),
+        p('guides/27-byteplus-setup'),
+        p('guides/28-byteplus-vikingdb')
       ]),
       g('Enterprise deployment', '企业私有化部署', [
         p('guides/19-deployment-checklist'),
@@ -247,6 +252,7 @@ export const sections: DocSection[] = [
       g('Storage and performance', '存储与性能', [
         p('guides/13-multi-write-storage'),
         p('guides/14-ragfs-cache'),
+        p('guides/15-postgres-queuefs'),
         p('guides/16-cuvs'),
         p('guides/25-pgvector'),
         p('guides/26-pgvector-directory-filtering')
@@ -262,6 +268,7 @@ export const sections: DocSection[] = [
         p('reference/01-overview'),
         p('api/01-overview'),
         p('configuration/01-server'),
+        p('configuration/03-server-roles'),
         p('configuration/02-client'),
         p('guides/06-mcp-integration')
       ]),

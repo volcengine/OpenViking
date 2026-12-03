@@ -1,123 +1,37 @@
+import { createTaskPolling } from './polling.js';
+import { normalizeTaskUri } from './resource-uri.js';
+import { retainTaskMonitoring } from './monitoring.js';
+import type { MonitoringBinding } from '../monitoring/binding.js';
+import type { MonitoringSpan } from '../monitoring/trace/span.js';
 import {
   isTaskTerminal,
-  taskStatuses,
   type TaskReference,
+  type TaskOrigin,
   type TaskService,
+  type TaskSnapshot,
   type TaskSource,
   type TrackedTask,
+  type TaskTrackerEntry,
 } from './types.js';
-
-class InvalidTaskResponse extends Error {}
-
-interface Entry {
-  source: TaskSource;
-  snapshot: TrackedTask;
-  due: number;
-  failures: number;
-  request?: AbortController;
-}
 
 /** One owner, one wake-up timer; sources partition endpoints and identities. */
 export function createTaskTracker({ interval = 3000, concurrency = 4 } = {}) {
-  const entries = new Map<string, Entry>();
+  const entries = new Map<string, TaskTrackerEntry>();
   const sources: TaskSource[] = [];
   const listeners = new Set<() => void>();
   let snapshot: readonly TrackedTask[] = [];
-  let active = false;
-  const running = new Set<AbortController>();
-  let timer: ReturnType<typeof setTimeout> | undefined;
   const publish = () => {
     snapshot = [...entries.values()].map((entry) => entry.snapshot);
     listeners.forEach((listener) => listener());
   };
-  const schedule = () => {
-    clearTimeout(timer);
-    timer = undefined;
-    if (!active || running.size >= concurrency) return;
-    const next = [...entries.values()].filter(
-      (entry) => !entry.request && !isTaskTerminal(entry.snapshot.status),
-    );
-    if (next.length)
-      timer = setTimeout(
-        tick,
-        Math.max(0, Math.min(...next.map((e) => e.due)) - Date.now()),
-      );
-  };
-  const query = async (entry: Entry) => {
-    const request = new AbortController();
-    entry.request = request;
-    running.add(request);
-    request.signal.addEventListener(
-      'abort',
-      () => {
-        running.delete(request);
-        schedule();
-      },
-      { once: true },
-    );
-    const current = () =>
-      active &&
-      !request.signal.aborted &&
-      entries.get(entry.snapshot.key) === entry;
-    try {
-      const result = await entry.source.service.getTask(
-        entry.snapshot.id,
-        request.signal,
-      );
-      if (!current()) return;
-      if (
-        result.id !== entry.snapshot.id ||
-        !taskStatuses.includes(result.status ?? '')
-      )
-        throw new InvalidTaskResponse();
-      entry.snapshot = { ...entry.snapshot, ...result, queryError: undefined };
-      entry.failures = 0;
-    } catch (error) {
-      if (!current()) return;
-      entry.failures++;
-      entry.snapshot = {
-        ...entry.snapshot,
-        queryError: {
-          code:
-            error instanceof InvalidTaskResponse
-              ? 'invalid-response'
-              : 'request',
-          message:
-            error instanceof InvalidTaskResponse
-              ? undefined
-              : error instanceof Error
-                ? error.message
-                : String(error),
-        },
-      };
-    } finally {
-      running.delete(request);
-      entry.request = undefined;
-      if (current()) {
-        entry.due =
-          Date.now() + Math.min(30000, interval * 2 ** entry.failures);
-        publish();
-      }
-      schedule();
-    }
-  };
-  function tick() {
-    timer = undefined;
-    const due = [...entries.values()]
-      .filter(
-        (e) =>
-          !e.request &&
-          !isTaskTerminal(e.snapshot.status) &&
-          e.due <= Date.now(),
-      )
-      .sort((a, b) => a.due - b.due);
-    for (const entry of due) {
-      if (running.size >= concurrency) break;
-      void query(entry);
-    }
-    schedule();
-  }
+  const { schedule, start } = createTaskPolling(
+    entries,
+    publish,
+    interval,
+    concurrency,
+  );
   return {
+    // eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- React receives this as a standalone callback.
     subscribe(this: void, listener: () => void) {
       listeners.add(listener);
       return () => {
@@ -125,7 +39,11 @@ export function createTaskTracker({ interval = 3000, concurrency = 4 } = {}) {
       };
     },
     getSnapshot: () => snapshot,
-    source(identity: readonly unknown[], service: TaskService): TaskSource {
+    source(
+      identity: readonly unknown[],
+      service: TaskService,
+      monitoring?: MonitoringBinding,
+    ): TaskSource {
       let source = sources.find(
         (item) =>
           item.identity.length === identity.length &&
@@ -137,6 +55,7 @@ export function createTaskTracker({ interval = 3000, concurrency = 4 } = {}) {
           identity,
           service,
           owners: 0,
+          monitoring,
         };
         sources.push(source);
       }
@@ -145,41 +64,135 @@ export function createTaskTracker({ interval = 3000, concurrency = 4 } = {}) {
     retain(source: TaskSource) {
       source.owners++;
       return () => {
-        if (--source.owners) return;
+        if (--source.owners) {
+          return;
+        }
         for (const [key, entry] of entries) {
-          if (entry.source !== source) continue;
+          if (entry.source !== source) {
+            continue;
+          }
           entry.request?.abort();
+          entry.monitoringRelease?.();
           entries.delete(key);
         }
         publish();
         schedule();
       };
     },
-    track(reference: TaskReference, source: TaskSource) {
+    track(
+      reference: TaskReference,
+      source: TaskSource,
+      monitoringOrigin?: MonitoringSpan,
+      taskOrigin: TaskOrigin = 'tool',
+      owner?: object,
+    ) {
       const key = `${source.key}:${reference.id}`;
-      if (!reference.id.trim()) return key;
+      if (!reference.id.trim()) {
+        return key;
+      }
       const existing = entries.get(key);
       if (!existing) {
-        entries.set(key, {
+        const { uri: submittedUri, ...task } = reference;
+        const uri = normalizeTaskUri(submittedUri);
+        const entry: TaskTrackerEntry = {
           source,
-          snapshot: { ...reference, key },
+          owners: owner ? new Set([owner]) : undefined,
+          observedAtStart:
+            !!source.monitoring?.active() &&
+            !!source.monitoring.controller.options,
+          snapshot: {
+            ...task,
+            key,
+            ...(uri && { uri }),
+            origins: [taskOrigin],
+          },
           due: Date.now(),
           failures: 0,
-        });
+        };
+        retainTaskMonitoring(entry, source.monitoring, monitoringOrigin);
+        entries.set(key, entry);
         publish();
         schedule();
+      } else {
+        if (owner) existing.owners?.add(owner);
+        else existing.owners = undefined;
+        if (!existing.snapshot.origins.includes(taskOrigin)) {
+          existing.snapshot = {
+            ...existing.snapshot,
+            origins: [...existing.snapshot.origins, taskOrigin],
+          };
+          publish();
+        }
       }
       return key;
     },
-    start() {
-      active = true;
-      schedule();
-      return () => {
-        active = false;
-        clearTimeout(timer);
-        for (const entry of entries.values()) entry.request?.abort();
+    /**
+     * 用宿主算好的快照更新一条任务。用于进度在宿主侧维护、不走轮询的任务（例如批量上传），
+     * 让它们和轮询任务共用同一套通知渲染与去重。终态不会被后到的非终态覆盖。
+     *
+     * Updates one task with a snapshot the host computed. For tasks whose progress the host
+     * owns and which are not polled, such as batch uploads, so they share the notice
+     * rendering and de-duplication with polled tasks. A late non-terminal snapshot never
+     * overwrites a terminal one.
+     */
+    update(key: string, snapshot: Partial<TaskSnapshot>) {
+      const entry = entries.get(key);
+      if (!entry) {
+        return;
+      }
+      if (
+        isTaskTerminal(entry.snapshot.status) &&
+        !isTaskTerminal(snapshot.status)
+      ) {
+        return;
+      }
+      entry.snapshot = {
+        ...entry.snapshot,
+        ...snapshot,
+        key,
+        origins: entry.snapshot.origins,
       };
+      entry.failures = 0;
+      publish();
     },
+    /** 移除一条已登记的任务，例如宿主不再提供它。 Removes one tracked task, e.g. when the host stops listing it. */
+    untrack(key: string, owner?: object) {
+      const entry = entries.get(key);
+      if (!entry) {
+        return;
+      }
+      if (owner) {
+        if (!entry.owners?.delete(owner) || entry.owners.size) return;
+      }
+      entry.request?.abort();
+      entry.monitoringRelease?.();
+      entries.delete(key);
+      publish();
+      schedule();
+    },
+    /**
+     * 立即重新查询一个任务，用于查询失败后用户手动重试。清掉失败计数与查询错误，
+     * 让调度重新接纳这条任务；终态任务的业务状态不受影响。
+     *
+     * Re-queries one task immediately, for a manual retry after a failed query. Clears the
+     * failure count and the query error so the scheduler accepts the task again; a terminal
+     * task keeps its business status.
+     */
+    requery(key: string) {
+      const entry = entries.get(key);
+      if (!entry) {
+        return;
+      }
+      entry.failures = 0;
+      entry.due = Date.now();
+      if (entry.snapshot.queryError) {
+        const { queryError: _discarded, ...rest } = entry.snapshot;
+        entry.snapshot = rest;
+      }
+      publish();
+      schedule();
+    },
+    start,
   };
 }
 

@@ -66,3 +66,108 @@ test('native conflict strings may contain CLI flags and Markdown separators', ()
   assert.equal(parsed.records[0].location.status, 'unique');
   assert.equal(parsed.records[0].reason, value.reason);
 });
+
+test('Wiki conflict anchors exclude YAML frontmatter closed with a document end marker', () => {
+  const header = '\uFEFF--- \r\npolicy: two approvals\r\n... \r\n';
+  const beforeAnchor = `${header}\r\n---\r\n`;
+  const body = 'two approvals';
+  const parsed = parseWikiFileConflicts(
+    `${beforeAnchor}${body}\n<!-- CONFLICTS_CONTENT\n${JSON.stringify(record)}\n-->`,
+  );
+  assert.deepEqual(parsed.records[0].location, {
+    status: 'unique',
+    start: beforeAnchor.length,
+    end: beforeAnchor.length + body.length,
+    line: 6,
+  });
+  assert.deepEqual(locateWikiConflict(`${header}# Body`, body), {
+    status: 'missing',
+  });
+});
+
+test('Wiki conflict anchors keep Markdown that only resembles YAML frontmatter', () => {
+  const matchText = 'two approvals';
+  for (const text of [
+    `This policy requires ${matchText}.`,
+    `policy: [${matchText}`,
+  ]) {
+    const markdown = `---\n${text}\n...\n# Body`;
+    const start = markdown.indexOf(matchText);
+    assert.deepEqual(locateWikiConflict(markdown, matchText), {
+      status: 'unique',
+      start,
+      end: start + matchText.length,
+      line: 2,
+    });
+  }
+});
+
+test('Wiki conflict anchors prefer exact hits and map soft wraps back to source offsets', () => {
+  const snippet = '金额\r\n> 上限';
+  const prefix = '# 规则\r\n\r\n> ';
+  const body = prefix + snippet;
+  assert.deepEqual(locateWikiConflict(body, '金额上限'), {
+    status: 'unique',
+    start: prefix.length,
+    end: body.length,
+    line: 3,
+  });
+  const joined = '金额上限';
+  assert.equal(
+    locateWikiConflict(`${body}\n\n${snippet}\n\n${joined}`, joined).line,
+    9,
+  );
+  assert.equal(
+    locateWikiConflict(`${body}\n\n金额\n上限`, joined).status,
+    'ambiguous',
+  );
+});
+
+test('Wiki conflict soft wraps preserve words, block boundaries and formatting', () => {
+  for (const [body, anchor, status] of [
+    ['Needs two\n  approvals', 'Needs two approvals', 'unique'],
+    ['Needs two\n  approvals', 'Needs twoapprovals', 'missing'],
+    ['За\nчем он следит?', 'Зачем он следит?', 'missing'],
+    ['> 金额\n    > 上限', '金额 > 上限', 'unique'],
+    ['法规\n\n更新', '法规更新', 'missing'],
+    ['法规  \n更新', '法规更新', 'missing'],
+    ['**法规\n更新**', '法规更新', 'missing'],
+    ['**法规\n更新**', '**法规更新**', 'unique'],
+    ['<i>法规\n更新</i>', '法规更新', 'missing'],
+    ['参考 [法\n规](</new url>)', '[法规](</new url>)', 'unique'],
+    ['参考 [法规](</new\nurl>)', '[法规](</new url>)', 'missing'],
+    ['参考 [法\n规]\n\n[法 规]: /new\n[法规]: /old', '[法规]', 'missing'],
+    ['配置 `键  \r\n 名` 已生效', '`键    名`', 'unique'],
+    ['配置 `键\n名` 已生效', '`键名`', 'missing'],
+  ]) {
+    assert.equal(locateWikiConflict(body, anchor).status, status, body);
+  }
+});
+
+test('Wiki metadata distinguishes trailing comments from Markdown examples', () => {
+  const body = 'two approvals';
+  const trailer = `<!-- CONFLICTS_CONTENT\n${JSON.stringify(record)}\n-->`;
+  for (const example of [
+    `\\${trailer}`,
+    `\`${trailer}\``,
+    `\n    ${trailer}`,
+    `>     ${trailer}`,
+    `\`\`\`text\n${trailer}`,
+    `\`\`\`md\n${trailer}\n\`\`\``,
+  ]) {
+    const document = `${body}\n\n${example}`;
+    assert.equal(parseWikiFileConflicts(document).status, 'missing', example);
+  }
+  const inline = parseWikiFileConflicts(`${body} ${trailer}`);
+  assert.equal(inline.document, `${body} `);
+  assert.equal(inline.records[0].location.status, 'unique');
+  assert.equal(
+    locateWikiConflict('\\<!-- 示例\n<!-- 审核中 -->\n已发布', '审核中').status,
+    'missing',
+  );
+  assert.equal(
+    locateWikiConflict('<textarea>\n<!-- 字面语法\n</textarea>', '字面语法')
+      .status,
+    'unique',
+  );
+});

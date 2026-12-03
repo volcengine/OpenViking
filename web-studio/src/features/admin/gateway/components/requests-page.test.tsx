@@ -126,6 +126,19 @@ const RECORDS: LogRecord[] = [
     capture_status: 'active',
   },
   {
+    time: NOW - 100,
+    request_id: 'req-unsaved',
+    kind: 'user',
+    model: 'unsaved-model',
+    status: 200,
+    session: SESSION,
+    protocol: 'chat',
+    credential_id: 'k1',
+    capture_status: 'failed',
+    capture_reason: 'openviking_http_503',
+  },
+  {
+    // Written by an earlier gateway version.
     time: NOW - 120,
     kind: 'capture',
     session: 'b'.repeat(64),
@@ -210,6 +223,39 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('RequestsPage', () => {
+  it('shows the failover badge and where the request failed over from', async () => {
+    api.listLogs.mockResolvedValue([
+      {
+        ...RECORDS[0],
+        failover: [
+          { upstream_id: 'u1', status: 429, reason: 'upstream_error' },
+          {
+            upstream_id: 'removed',
+            status: null,
+            reason: 'upstream_unreachable',
+          },
+        ],
+      },
+    ])
+    renderPage()
+    await screen.findByText('gpt-5')
+    expect(within(rowOf('gpt-5')).getByText('Failed over')).toBeTruthy()
+    expand('gpt-5')
+    expect(await screen.findByText('Failover from')).toBeTruthy()
+    expect(screen.getByText('From OpenAI production (429)')).toBeTruthy()
+    expect(
+      screen.getByText('From Deleted upstream (Connection failed)'),
+    ).toBeTruthy()
+  })
+
+  it('leaves the failover UI out when the request did not fail over', async () => {
+    renderPage()
+    await screen.findByText('gpt-5')
+    expect(screen.queryByText('Failed over')).toBeNull()
+    expand('gpt-5')
+    expect(screen.queryByText('Failover from')).toBeNull()
+  })
+
   it('loads the latest 1,000 records and summarizes each request', async () => {
     renderPage()
     expect(await screen.findByText('gpt-5')).toBeTruthy()
@@ -264,7 +310,9 @@ describe('RequestsPage', () => {
     const router = renderPage('/admin/gateway/requests?filter=issues')
     expect(await screen.findByText('deepseek-chat')).toBeTruthy()
     expect(screen.getByText('claude-sonnet')).toBeTruthy()
-    expect(screen.getByText('Paused')).toBeTruthy()
+    expect(within(rowOf('unsaved-model')).getByText('Failed')).toBeTruthy()
+    // Statuses from earlier versions are no longer flagged.
+    expect(screen.queryByText('Paused')).toBeNull()
     expect(screen.queryByText('gpt-5')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: /New messages/ }))
@@ -410,6 +458,46 @@ describe('RequestsPage', () => {
     ])
   })
 
+  it('explains a turn that was not saved and what a saved turn wrote', async () => {
+    api.listLogs.mockResolvedValue([
+      {
+        time: NOW - 30,
+        request_id: 'req-unsaved',
+        kind: 'user',
+        model: 'unsaved-model',
+        status: 200,
+        capture_status: 'failed',
+        capture_reason: 'save_timeout',
+      },
+      {
+        time: NOW - 60,
+        request_id: 'req-saved',
+        kind: 'user',
+        model: 'saved-model',
+        status: 200,
+        capture_status: 'active',
+        capture_messages: 4,
+        openviking_session: 'ov-session-0123456789abcdef',
+      },
+    ])
+    renderPage()
+    await screen.findByText('unsaved-model')
+
+    expand('saved-model')
+    expect(screen.getByText('4 messages written')).toBeTruthy()
+    expect(screen.getByText('ov-session-01234…')).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: 'Copy OpenViking session ID' }),
+    ).toBeTruthy()
+    expect(screen.queryByText('Learn more')).toBeNull()
+
+    expand('unsaved-model')
+    expect(screen.getByText('Saving to OpenViking timed out')).toBeTruthy()
+    expect(hrefsOf('Learn more')).toEqual([
+      gatewayDocsUrl('savingStatus', 'en'),
+    ])
+  })
+
   it('shows how full the context window was and what replaced earlier history', async () => {
     api.listLogs.mockResolvedValue([
       {
@@ -519,7 +607,7 @@ describe('RequestsPage', () => {
       { session: SESSION, protocol: 'chat' },
     )
     expect(toast.success).toHaveBeenCalledWith(
-      'The conversation will be saved again with its next message.',
+      'The conversation will be saved again when its next turn ends.',
     )
   })
 
@@ -536,7 +624,7 @@ describe('RequestsPage', () => {
         "The gateway key this conversation used has been revoked, so it can't be resynced.",
       ),
     ).toBeTruthy()
-    // Paused saving links the docs on saving states and resyncing.
+    // Saving states from earlier versions still link the docs on them.
     expect(hrefsOf('Learn more')).toEqual([
       gatewayDocsUrl('savingStatus', 'en'),
     ])
@@ -571,5 +659,65 @@ describe('RequestsPage', () => {
     expect(connect.closest('a')?.getAttribute('href')).toBe(
       '/admin/gateway/connect',
     )
+  })
+})
+
+describe('request estimated costs', () => {
+  it('keeps currencies separate and explains partial estimates and summary calls', async () => {
+    api.listLogs.mockResolvedValue([
+      {
+        ...RECORDS[0],
+        model: 'priced-model',
+        estimated_cost: {
+          totals: [
+            { currency: 'USD', amount: 0.012345 },
+            { currency: 'CNY', amount: 0.5 },
+          ],
+          partial: true,
+          includes_summary: true,
+        },
+      },
+    ])
+    renderPage()
+    await screen.findByText('priced-model')
+    const row = within(rowOf('priced-model'))
+    expect(row.getByText('Est. 0.0123 USD · 0.5 CNY')).toBeTruthy()
+    expect(row.getByText(/Partial/)).toBeTruthy()
+    expand('priced-model')
+    expect(screen.getByText('Estimated cost')).toBeTruthy()
+    expect(screen.getByText('Includes compression summary calls.')).toBeTruthy()
+    expect(
+      screen.getByText(
+        'Some calls have no price or no usage; the estimate includes only the priced usage.',
+      ),
+    ).toBeTruthy()
+  })
+
+  it('shows a dash for unpriced requests and preserves old rows when pricing is absent', async () => {
+    api.listLogs.mockResolvedValue([
+      { ...RECORDS[0], model: 'unknown-cost', estimated_cost: null },
+      { ...RECORDS[0], request_id: 'legacy', model: 'legacy-cost' },
+      {
+        ...RECORDS[0],
+        request_id: 'zero',
+        model: 'zero-cost',
+        estimated_cost: {
+          totals: [{ currency: 'USD', amount: 0 }],
+          partial: false,
+          includes_summary: false,
+        },
+      },
+    ])
+    renderPage()
+    await screen.findByText('unknown-cost')
+    expect(within(rowOf('unknown-cost')).getByText('Est. —')).toBeTruthy()
+    expect(within(rowOf('legacy-cost')).queryByText(/Est\./)).toBeNull()
+    expect(within(rowOf('zero-cost')).getByText('Est. 0 USD')).toBeTruthy()
+    expand('unknown-cost')
+    expect(
+      screen.getByText(
+        'No estimate: the price or usage is missing, or the call uses a subscription.',
+      ),
+    ).toBeTruthy()
   })
 })

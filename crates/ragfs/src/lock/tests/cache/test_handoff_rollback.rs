@@ -221,7 +221,7 @@ impl PathLockProvider for DelayedAdoptProvider {
         now: u128,
         stale_before: u128,
         source: Option<&str>,
-    ) -> PathLockResult<Option<AtomicAcquisitionResult>> {
+    ) -> PathLockResult<AtomicAcquisitionResult> {
         let result = self
             .inner
             .try_acquire_holders_atomic(requests, owner, holder, now, stale_before, source)
@@ -305,6 +305,7 @@ async fn late_adopt_rollback_keeps_producer_authorized_and_contender_blocked() {
     };
     let config = PathLockConfig {
         provider: "cache".into(),
+        instance: "default".to_string(),
         service_name: Some(provider.service_name.clone()),
         sqlite_path: None,
         postgres_dsn_env: None,

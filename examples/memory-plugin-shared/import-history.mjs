@@ -59,10 +59,9 @@ const BATCH_LIMIT = 100;
 
 // The id the live plugin gives a session, so `classify` can tell one it
 // already captured. The hook hosts (Cursor, TRAE, ZCode, Kimi Code, CodeBuddy
-// Code) take the host's id through safePart (lib/agent-hook-runtime.mjs);
+// Code, Qoder CLI, Antigravity) take the host's id through safePart (lib/agent-hook-runtime.mjs);
 // OpenCode and pi use it as is (deriveHarnessSessionId in lib/session-model.mjs).
 const hookLiveId = (prefix) => (id) => `${prefix}${String(id || "unknown").replace(/[^A-Za-z0-9._-]/g, "-")}`;
-const codexLiveId = (id) => `cx-${String(id || "unknown").replace(/[^A-Za-z0-9._-]/g, "_")}`;
 
 /** Copy of deriveDshSessionId in dsh-memory-plugin/session-id.mjs. */
 function dshLiveId(id) {
@@ -88,17 +87,19 @@ function openclawLiveId(id) {
 // cursor, opencode, openclaw, hermes), so the two importers skip each other's
 // sessions. `native` hosts are read from disk; the rest only with --input.
 const HARNESSES = {
-  claude_code: { label: "Claude Code", native: true, liveId: (id) => `cc-${id}` },
-  codex: { label: "Codex", native: true, liveId: codexLiveId },
+  claude_code: { label: "Claude Code", native: true, liveId: hookLiveId("cc-") },
+  codex: { label: "Codex", native: true, liveId: hookLiveId("cx-") },
   cursor: { label: "Cursor", liveId: hookLiveId("cu-") },
   trae: { label: "TRAE", liveId: hookLiveId("tr-") },
   trae_cn: { label: "TRAE CN", liveId: hookLiveId("trcn-") },
   // The installer sets TRAE CLI up as the Codex plugin run by traecli, so its
   // live sessions are Codex's (cx-). No ingest source reads its history.
-  trae_cli: { label: "TRAE CLI", liveId: codexLiveId },
+  trae_cli: { label: "TRAE CLI", liveId: hookLiveId("cx-") },
   zcode: { label: "ZCode", liveId: hookLiveId("zc-") },
   kimicode: { label: "Kimi Code", liveId: hookLiveId("kc-") },
   codebuddy: { label: "CodeBuddy Code", liveId: hookLiveId("cb-") },
+  qoder: { label: "Qoder CLI", liveId: hookLiveId("qd-") },
+  antigravity: { label: "Antigravity", liveId: hookLiveId("ag-") },
   // Sub-agent sessions are `oc-<parent>__subagent-<child>` live; --input skips them.
   opencode: { label: "OpenCode", liveId: (id) => `oc-${id}` },
   pi: { label: "pi", liveId: (id) => `pi-${id}` },
@@ -111,17 +112,18 @@ const HARNESSES = {
 const HARNESS_ALIASES = {
   claude: "claude_code", "claude-code": "claude_code", claude_code: "claude_code", codex: "codex",
   cursor: "cursor", trae: "trae", "trae-cn": "trae_cn", trae_cn: "trae_cn", "trae-cli": "trae_cli", trae_cli: "trae_cli",
-  zcode: "zcode", kimicode: "kimicode", codebuddy: "codebuddy", opencode: "opencode", pi: "pi", dsh: "dsh", openclaw: "openclaw",
-  hermes: "hermes",
+  zcode: "zcode", kimicode: "kimicode", codebuddy: "codebuddy", qoder: "qoder", antigravity: "antigravity", opencode: "opencode", pi: "pi", dsh: "dsh",
+  openclaw: "openclaw", hermes: "hermes",
 };
-const INPUT_NAMES = "claude, codex, cursor, trae, trae-cn, trae-cli, zcode, kimicode, codebuddy, opencode, pi, dsh, openclaw, hermes";
+const INPUT_NAMES = "claude, codex, cursor, trae, trae-cn, trae-cli, zcode, kimicode, codebuddy, qoder, antigravity, opencode, pi, dsh, openclaw, hermes";
 // The harness name the plugin passes to its config loader, for ov.conf's
 // legacy section and the `{harness}` peer template variable. OpenClaw and
 // Hermes do not use that loader and name their peers after the agent, not
 // the directory, so no peer is derived for them.
 const PLUGIN_HARNESS = {
   claude_code: "claude-code", codex: "codex", cursor: "cursor", trae: "trae", trae_cn: "trae-cn", trae_cli: "codex",
-  zcode: "zcode", kimicode: "kimicode", codebuddy: "codebuddy", opencode: "opencode", pi: "pi", dsh: "dsh",
+  zcode: "zcode", kimicode: "kimicode", codebuddy: "codebuddy", qoder: "qoder", antigravity: "antigravity", opencode: "opencode", pi: "pi",
+  dsh: "dsh",
 };
 
 const DEFAULTS = { since: "14d", maxSessions: 20, skipActive: "2h", maxMessageChars: 20000 };
@@ -137,8 +139,8 @@ file and --input imports that.
 
 Options:
   --harness <name>        claude (Claude Code) or codex; with --input also cursor, trae,
-                          trae-cn, trae-cli, zcode, kimicode, codebuddy, opencode, pi, dsh,
-                          openclaw, hermes
+                          trae-cn, trae-cli, zcode, kimicode, codebuddy, qoder, antigravity,
+                          opencode, pi, dsh, openclaw, hermes
   --input <file.jsonl>    import the sessions in this file instead of the agent's history
   --cwd <dir>             the project whose sessions to import (default: the current directory)
   --all-projects          import sessions from every project instead
@@ -1074,7 +1076,7 @@ export function sessionId(harness, nativeId) {
 }
 
 export function liveSessionId(harness, liveId) {
-  return (HARNESSES[harness]?.liveId || codexLiveId)(liveId);
+  return (HARNESSES[harness]?.liveId || hookLiveId("cx-"))(liveId);
 }
 
 const NO_DERIVED_PEER = Object.freeze({ peerId: "", origin: "not derived" });

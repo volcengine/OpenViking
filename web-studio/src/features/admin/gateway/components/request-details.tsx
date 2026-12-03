@@ -9,6 +9,7 @@ import { CopyButton } from '#/features/admin/gateway/components/copy-button'
 import { DocsLink } from '#/features/admin/gateway/components/docs-link'
 import { recallFailed } from '#/features/admin/gateway/components/memory-cell'
 import { Notice } from '#/features/admin/gateway/components/notice'
+import { RequestCost } from '#/features/admin/gateway/components/request-cost'
 import {
   CaptureStatusBadge,
   ProtocolBadge,
@@ -333,6 +334,28 @@ export function RequestDetails({
             )}
           </DetailItem>
         ) : null}
+        {record.failover?.length ? (
+          <DetailItem label={t('requests.failover.from')}>
+            <ul className="grid gap-1">
+              {record.failover.map((transition, index) => (
+                <li key={index} title={transition.upstream_id}>
+                  {t('requests.failover.transition', {
+                    name:
+                      upstreams?.get(transition.upstream_id)?.name ??
+                      (upstreams
+                        ? t('requests.details.upstreamDeleted')
+                        : shortenId(transition.upstream_id)),
+                    reason:
+                      transition.status ??
+                      t(`requests.failover.reasons.${transition.reason}`, {
+                        defaultValue: transition.reason,
+                      }),
+                  })}
+                </li>
+              ))}
+            </ul>
+          </DetailItem>
+        ) : null}
         {record.credential_id ? (
           <DetailItem label={t('requests.details.key')}>
             {gatewayKey ? (
@@ -372,6 +395,11 @@ export function RequestDetails({
             className="sm:col-span-2"
           >
             <TokenDetails record={record} />
+          </DetailItem>
+        ) : null}
+        {record.estimated_cost !== undefined ? (
+          <DetailItem label={t('requests.cost.label')}>
+            <RequestCost record={record} details />
           </DetailItem>
         ) : null}
         {record.cache_eligible !== undefined ? (
@@ -476,15 +504,32 @@ export function RequestDetails({
                 {captureReasonLabel(t, record.capture_reason)}
               </span>
             ) : null}
-            {record.capture_retry_at ? (
-              <span className="text-xs text-muted-foreground">
-                {t('requests.details.nextRetry', {
-                  time: formatDateTime(record.capture_retry_at, locale),
+            {record.capture_messages ? (
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {t('requests.details.savedMessages', {
+                  count: record.capture_messages,
                 })}
               </span>
             ) : null}
-            {record.capture_status === 'retrying' ||
-            record.capture_status === 'paused' ? (
+            {record.openviking_session ? (
+              <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+                <span className="shrink-0">
+                  {t('requests.details.openvikingSession')}
+                </span>
+                <span
+                  className="truncate font-mono"
+                  title={record.openviking_session}
+                >
+                  {shortenId(record.openviking_session, 16)}
+                </span>
+                <CopyButton
+                  value={record.openviking_session}
+                  label={t('requests.details.copyOpenvikingSession')}
+                />
+              </span>
+            ) : null}
+            {record.capture_status !== 'active' &&
+            record.capture_status !== 'disabled' ? (
               <DetailDocs section="savingStatus" />
             ) : null}
           </DetailItem>

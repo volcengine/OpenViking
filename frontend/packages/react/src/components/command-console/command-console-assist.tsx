@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { Empty } from '../../shared/primitives/empty/empty.js';
 import type { RefObject } from 'react';
 import type { ResolvedCommandConsoleLabels } from './command-console-labels.js';
 import { getCommandConsoleCommandInputText } from './command-input.js';
@@ -12,15 +13,17 @@ export interface CommandConsoleAssistProps {
   labels: ResolvedCommandConsoleLabels;
   completion: CommandConsoleCompletion;
   activeIndex: number;
-  onActiveIndexChange: (index: number) => void;
-  onPick: (value: string) => void;
-  onDismiss: (value: string) => void;
+  onActiveIndexChange: (_index: number) => void;
+  onPick: (_value: string) => void;
+  onDismiss: (_value: string) => void;
 }
 
 function Highlighted({ text, keyword }: { text: string; keyword: string }) {
   const normalized = keyword.trim().toLowerCase();
   const index = normalized ? text.toLowerCase().indexOf(normalized) : -1;
-  if (index < 0) return <>{text}</>;
+  if (index < 0) {
+    return <>{text}</>;
+  }
   return (
     <>
       {text.slice(0, index)}
@@ -43,8 +46,8 @@ export function CommandConsoleAssist({
   onPick,
   onDismiss,
 }: CommandConsoleAssistProps) {
-  const options = completion.options;
-  const keyword = completion.query.keyword;
+  const { options } = completion;
+  const { keyword } = completion.query;
   const selected = options[activeIndex];
   const command = selected;
   const open = completion.showSuggestions;
@@ -56,16 +59,22 @@ export function CommandConsoleAssist({
   useEffect(() => {
     const list = listRef.current;
     const option = list?.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (!list || !option) return;
+    if (!list || !option) {
+      return;
+    }
     const listBox = list.getBoundingClientRect();
     const optionBox = option.getBoundingClientRect();
-    if (optionBox.top < listBox.top)
+    if (optionBox.top < listBox.top) {
       list.scrollTop -= listBox.top - optionBox.top;
-    if (optionBox.bottom > listBox.bottom)
+    }
+    if (optionBox.bottom > listBox.bottom) {
       list.scrollTop += optionBox.bottom - listBox.bottom;
+    }
   }, [activeIndex, options]);
 
-  if (!open) return null;
+  if (!open) {
+    return null;
+  }
   return (
     <div
       ref={panelRef}
@@ -92,7 +101,7 @@ export function CommandConsoleAssist({
         >
           {completion.suggestions.map((section) => (
             <div
-              key={section.group.key}
+              key={`${section.group.key}:${section.commands[0]?.name ?? ''}`}
               className="ov-command-console__suggestion-group"
             >
               <div className="ov-command-console__suggestion-label">
@@ -134,9 +143,12 @@ export function CommandConsoleAssist({
           ))}
         </div>
       ) : !command ? (
-        <div className="ov-command-console__no-suggestions" role="status">
-          {labels.noSuggestions}
-        </div>
+        <Empty
+          size="compact"
+          illustration="search"
+          title={labels.noSuggestions}
+          className="ov-command-console__no-suggestions"
+        />
       ) : null}
     </div>
   );

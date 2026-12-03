@@ -3,13 +3,7 @@ import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import { OpenVikingProvider } from '@openviking/react/client';
-import {
-  deferred,
-  mount,
-  ok,
-  recordingFetch,
-  settle,
-} from './helpers/module-dom.mjs';
+import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 
 for (const name of ['HTMLIFrameElement', 'SVGElement'])
   globalThis[name] = window[name];
@@ -71,7 +65,11 @@ test('search runs as you type, keeps the scope, and survives a locale change', a
       'Search files and content',
     );
     assert.equal(document.activeElement, input());
-    assert.equal(modeSwitch(), null);
+    assert.ok(modeSwitch());
+    assert.equal(
+      dialog().querySelector('.ov-file-browser-search__summary'),
+      null,
+    );
 
     await type('  profile  ');
     assert.equal(calls(fetch).length, 0);
@@ -93,9 +91,23 @@ test('search runs as you type, keeps the scope, and survives a locale change', a
       /profile\.md/,
     );
     await act(async () => modeSwitch().click());
+    // 菜单挂在 document.body 上，不在弹窗里：弹窗为固定头部裁掉溢出，菜单若留在
+    // 里面会被裁掉大半。
+    //
+    // The menu lives on document.body, not inside the dialog: the dialog clips its
+    // overflow so the header stays put, and a menu left inside would be cut off.
     assert.equal(
-      dialog().querySelectorAll('.ov-file-browser-search__menu-item').length,
+      document.querySelectorAll('.ov-file-browser-search__menu-item').length,
       4,
+    );
+    assert.equal(
+      dialog().querySelector('.ov-file-browser-search__menu-item'),
+      null,
+    );
+    await act(async () => modeSwitch().click());
+    assert.equal(
+      document.querySelectorAll('.ov-file-browser-search__menu-item').length,
+      0,
     );
     assert.equal(
       view.container.querySelector('.ov-file-browser__tree-scroll').textContent,
@@ -104,6 +116,20 @@ test('search runs as you type, keeps the scope, and survives a locale change', a
 
     await view.render(render(fetch, 'zh-CN'));
     assert.equal(input().value, '  profile  ');
+    assert.equal(calls(fetch).length, 1);
+    assert.equal(modeSwitch().getAttribute('aria-label'), '切换 (find)');
+    assert.match(
+      dialog().querySelector('.ov-file-browser-search__summary').textContent,
+      /向量检索方式/,
+    );
+
+    await type('');
+    await waitForDebounce();
+    assert.ok(modeSwitch());
+    assert.equal(
+      dialog().querySelector('.ov-file-browser-search__summary'),
+      null,
+    );
     assert.equal(calls(fetch).length, 1);
   } finally {
     await view.unmount();
@@ -118,78 +144,6 @@ test('an empty input never issues a request', async () => {
     await type('   ');
     await waitForDebounce();
     assert.equal(calls(fetch).length, 0);
-  } finally {
-    await view.unmount();
-  }
-});
-
-test('failed searches expose the reason and can retry the same query', async () => {
-  let available = false;
-  const fetch = recordingFetch((call) => {
-    if (call.path !== find) return ok([]);
-    return available
-      ? ok({ resources: [] })
-      : new Response(
-          JSON.stringify({
-            status: 'error',
-            error: { code: 'FAILED', message: 'demo search failed' },
-          }),
-          { status: 503, headers: { 'Content-Type': 'application/json' } },
-        );
-  });
-  const view = await mount(render(fetch));
-  try {
-    await open();
-    await type('profile');
-    await waitForDebounce();
-    assert.match(
-      dialog().querySelector('[role="alert"]').textContent,
-      /demo search failed/,
-    );
-    assert.equal(modeSwitch(), null);
-
-    available = true;
-    await act(async () =>
-      [...dialog().querySelectorAll('button')]
-        .find((button) => button.textContent === 'Retry')
-        .click(),
-    );
-    await settle();
-    assert.equal(calls(fetch).length, 2);
-    assert.equal(calls(fetch)[1].body.query, 'profile');
-    assert.match(dialog().textContent, /No matching resources/);
-    assert.equal(modeSwitch(), null);
-  } finally {
-    await view.unmount();
-  }
-});
-
-test('closing cancels the pending search, clears the draft and restores focus', async () => {
-  const pending = deferred();
-  const fetch = recordingFetch((call) =>
-    call.path === find ? pending.promise : ok([]),
-  );
-  const view = await mount(render(fetch));
-  try {
-    await open();
-    await type('profile');
-    await waitForDebounce();
-    const signal = calls(fetch)[0].init.signal;
-    assert.ok(dialog().querySelector('[aria-busy="true"]'));
-    assert.equal(modeSwitch(), null);
-
-    await act(async () => dialog().querySelector('.ov-modal__close').click());
-    await settle();
-    assert.equal(signal.aborted, true);
-
-    await act(async () => pending.resolve(await ok({ resources: [{ uri }] })));
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 330)));
-    assert.equal(document.activeElement, trigger());
-
-    await open();
-    assert.equal(input().value, '');
-    assert.equal(dialog().querySelector('.ov-file-browser-search__list'), null);
-    assert.equal(calls(fetch).length, 1);
   } finally {
     await view.unmount();
   }

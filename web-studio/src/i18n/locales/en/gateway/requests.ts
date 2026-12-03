@@ -1,4 +1,14 @@
 const requests = {
+  cost: {
+    label: 'Estimated cost',
+    estimate: 'Est. {{value}}',
+    partial: 'Partial',
+    partialHint:
+      'Some calls have no price or no usage; the estimate includes only the priced usage.',
+    includesSummary: 'Includes compression summary calls.',
+    unavailable:
+      'No estimate: the price or usage is missing, or the call uses a subscription.',
+  },
   description:
     'Model requests that went through the gateway and what happened to memory in each. Only metadata is kept: no prompts, replies or memory text.',
   filters: {
@@ -53,6 +63,15 @@ const requests = {
       'Memory added to {{count}} earlier messages stayed in the history',
     recallFailed: 'Recall failed',
   },
+  failover: {
+    badge: 'Failed over',
+    from: 'Failover from',
+    transition: 'From {{name}} ({{reason}})',
+    reasons: {
+      upstream_unreachable: 'Connection failed',
+      upstream_disconnected: 'Connection closed',
+    },
+  },
   details: {
     show: 'Show details',
     hide: 'Hide details',
@@ -95,7 +114,10 @@ const requests = {
     window: 'Window {{number}}, managed by the model',
     windowReset: 'The model started a new window',
     saving: 'Saving to OpenViking',
-    nextRetry: 'Next retry at {{time}}',
+    savedMessages_one: '{{count}} message written',
+    savedMessages_other: '{{count}} messages written',
+    openvikingSession: 'OpenViking session',
+    copyOpenvikingSession: 'Copy OpenViking session ID',
     tools: 'OpenViking tools',
     toolsSkipped: 'Not offered: {{reason}}',
     toolRounds:
@@ -110,14 +132,14 @@ const requests = {
   },
   resync: {
     action: 'Resync conversation…',
-    hint: 'Starts saving this conversation again in a new OpenViking session. Use it when saving stays paused.',
+    hint: 'Starts a new OpenViking session for this conversation; the next finished turn writes the whole history to it. Use it to get a clean copy of the conversation.',
     keyRevoked:
       "The gateway key this conversation used has been revoked, so it can't be resynced.",
     title: 'Start a fresh OpenViking session for this conversation?',
     description:
-      'The gateway writes the full history to the new session the next time the user sends a message. What was already saved stays in the old session, so OpenViking may extract some memories twice.',
+      'The gateway writes the full history to the new session when the next turn of this conversation ends. What was already saved stays in the old session, so OpenViking may extract some memories twice.',
     confirm: 'Resync',
-    done: 'The conversation will be saved again with its next message.',
+    done: 'The conversation will be saved again when its next turn ends.',
   },
 }
 

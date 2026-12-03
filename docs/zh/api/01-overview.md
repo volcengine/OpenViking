@@ -91,6 +91,21 @@ const results = await client.search("部署文档", {
 它与 Python、Go HTTP Client 使用相同的身份请求头和响应信封。更多示例见
 [`sdk/typescript/README_CN.md`](https://github.com/volcengine/OpenViking/blob/main/sdk/typescript/README_CN.md)。
 
+#### 请求关联
+
+三个 SDK 都可以从共享基础 client 派生请求级视图：
+
+```text
+Python:     client.with_options(request_id=business_request_id)
+Go:         client.WithOptions(openviking.ClientOptions{RequestID: businessRequestID})
+TypeScript: client.withOptions({ requestId: businessRequestId })
+```
+
+通过该视图发出的调用会携带 `X-Request-ID`，且不会修改基础 client。视图与基础
+client 共享 transport 和连接池，因此应用可以在并发请求中使用不同 ID，而不需要为
+每个业务请求新建网络 client。Request ID 未传、为空串或纯空白时，不设置请求级
+覆盖，并保留基础 client 的 Header。
+
 Python HTTP 客户端从 `ovcli.conf` 读取连接信息，显式传入的构造参数覆盖对应配置。`ovcli.conf` 是 HTTP 客户端和 CLI 共享的配置文件，默认路径 `~/.openviking/ovcli.conf`，也可通过环境变量指定：
 
 ```bash
@@ -361,6 +376,9 @@ JSON 输出 - 错误：
 |------|------|------|
 | POST | `/api/v1/resources/temp_upload` | 上传后续导入所需的临时文件 |
 | POST | `/api/v1/resources` | 从 URL 或临时文件添加资源 |
+| POST | `/api/v1/resources/cp` | 在共享资源子树内复制资源 |
+| POST | `/api/v1/resources/mv` | 在共享资源子树内移动或重命名资源 |
+| DELETE | `/api/v1/resources` | 删除共享资源 |
 | GET | `/api/v1/fs/ls` | 列出目录 |
 | GET | `/api/v1/fs/tree` | 获取目录树 |
 | GET | `/api/v1/fs/stat` | 获取资源状态 |
@@ -405,6 +423,7 @@ JSON 输出 - 错误：
 | POST | `/api/v1/skills/find` | 搜索技能 |
 | POST | `/api/v1/skills/validate` | 校验技能数据 |
 | GET | `/api/v1/skills/{skill_name}` | 获取技能 |
+| GET | `/api/v1/skills/{skill_name}/audit` | 查询技能归属和修改历史 |
 | PUT | `/api/v1/skills/{skill_name}` | 更新技能 |
 | DELETE | `/api/v1/skills/{skill_name}` | 删除技能 |
 
@@ -440,6 +459,7 @@ JSON 输出 - 错误：
 | GET | `/api/v1/sessions/{session_id}/tool-results/{tool_result_id}/search` | 在工具结果内搜索 |
 | GET | `/api/v1/sessions/{session_id}/context` | 获取组装后的上下文 |
 | GET | `/api/v1/sessions/{session_id}/archives/{archive_id}` | 获取会话归档 |
+| POST | `/api/v1/sessions/history` | 搜索、读取或概览已保存的历史（面向模型的文本） |
 | DELETE | `/api/v1/sessions/{session_id}` | 删除会话 |
 | POST | `/api/v1/sessions/{session_id}/commit` | 归档会话并提取记忆 |
 | POST | `/api/v1/sessions/{session_id}/archives/{archive_id}/retry` | 重试失败或无主的会话归档 |
@@ -481,7 +501,7 @@ JSON 输出 - 错误：
 | POST | `/api/v1/watches/{task_id}/trigger` | 按任务 ID 触发 watch |
 | POST | `/api/v1/snapshot/commit` | 创建快照 |
 | GET | `/api/v1/snapshot/log` | 查看快照历史 |
-| GET | `/api/v1/snapshot/versions` | 列出 Compile 产出文件的版本 |
+| GET | `/api/v1/snapshot/versions` | 列出文件原生快照历史 |
 | POST | `/api/v1/snapshot/restore` | 恢复历史快照 |
 | GET | `/api/v1/snapshot/show` | 查看快照或其中的文件 |
 | GET | `/api/v1/snapshot/diff` | 对比快照 |
@@ -493,11 +513,13 @@ JSON 输出 - 错误：
 | POST | `/api/v1/pack/import` | 导入 `.ovpack` |
 | POST | `/api/v1/pack/backup` | 备份公开作用域 |
 | POST | `/api/v1/pack/restore` | 恢复备份包 |
+| GET | `/api/v1/pack/download/{task_id}` | 下载异步导出或备份生成的 `.ovpack` |
 
 ### [后台任务](17-tasks.md)、[运行观测](18-observer.md)与 [Metrics](09-metrics.md)
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
+| POST | `/api/v1/compile/create` | 创建持久配置并标记输出目录 |
 | POST | `/api/v1/compile` | 创建由 OV 托管的 Compile 任务 |
 | GET | `/api/v1/compile/capabilities` | 检查 Compile 可用性 |
 | GET | `/api/v1/compile/submissions/{key}` | 按提交键查询任务 |
@@ -546,6 +568,8 @@ JSON 输出 - 错误：
 | PATCH | `/api/v1/user-settings/add-locations` | 更新当前用户的添加位置（deprecated） |
 | DELETE | `/api/v1/user-settings/add-locations` | 清除当前用户的添加位置设置（deprecated） |
 | DELETE | `/api/v1/admin/accounts/{account_id}/users/{user_id}` | 移除用户 |
+| GET | `/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file` | 查询路径是否在目标 user 的冻结列表中；必填 query `path` |
+| PUT | `/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file` | 冻结或解冻 USER 文件 |
 | PUT | `/api/v1/admin/accounts/{account_id}/users/{user_id}/role` | 在 USER 与 ADMIN 之间变更用户角色 |
 | POST | `/api/v1/admin/accounts/{account_id}/users/{user_id}/key` | 重新生成用户 Key |
 | POST | `/api/v1/admin/accounts/{account_id}/groups` | 创建用户组 |
@@ -557,6 +581,7 @@ JSON 输出 - 错误：
 | GET | `/api/v1/privacy-configs` | 列出隐私配置分类 |
 | GET | `/api/v1/privacy-configs/tree` | 树形列出当前目标和字段元数据，不返回值 |
 | POST | `/api/v1/privacy-configs/scan` | 扫描或修复正文中的登记值 |
+| POST | `/api/v1/privacy-configs/seal` | 把文本中的登记值换成引用，可选登记新 token |
 | GET | `/api/v1/privacy-configs/{category}` | 列出分类目标 |
 | GET | `/api/v1/privacy-configs/{category}/{target_key}` | 获取生效配置 |
 | GET | `/api/v1/privacy-configs/{category}/{target_key}/fields` | 列出不含明文值的安全字段元数据 |
@@ -588,12 +613,13 @@ JSON 输出 - 错误：
 | GET | `/gateway/admin/upstreams` | 列出本账号的上游 |
 | PUT / DELETE | `/gateway/admin/upstreams/{identifier}` | 创建/替换或删除上游 |
 | POST | `/gateway/admin/upstreams/{identifier}/test` | 测试上游连接或模型 |
+| POST | `/gateway/admin/upstreams/{identifier}/models` | 使用已保存的上游设置拉取模型 ID |
 | POST | `/gateway/admin/upstreams/import-vlm` | 把 Server 的 VLM 配置导入为上游（仅嵌入部署） |
 | GET | `/gateway/admin/policies` | 列出本账号的上下文配置 |
 | PUT / DELETE | `/gateway/admin/policies/{identifier}` | 创建/替换或删除上下文配置 |
 | GET / POST | `/gateway/admin/keys` | 列出调用方可见的网关密钥，或签发新密钥 |
 | DELETE | `/gateway/admin/keys/{identifier}` | 吊销网关密钥 |
-| POST | `/gateway/admin/keys/{identifier}/capture/reset` | 让一段对话重新开始保存 |
+| POST | `/gateway/admin/keys/{identifier}/capture/reset` | 让一段对话改存到新的 OpenViking 会话，下一轮结束时写入完整历史 |
 | DELETE | `/gateway/admin/users/{user_id}/data` | admin 或 root：删除某个用户的网关数据 |
 | DELETE | `/gateway/admin/account/data` | root：删除整个账号的网关数据 |
 
@@ -610,13 +636,14 @@ JSON 输出 - 错误：
 | DELETE | `/webdav/resources`、`/webdav/resources/{resource_path}` | 删除文件或目录 |
 | MKCOL | `/webdav/resources`、`/webdav/resources/{resource_path}` | 创建目录 |
 | MOVE | `/webdav/resources`、`/webdav/resources/{resource_path}` | 移动或重命名资源 |
+| POST | `/api/v1/compile/create` | 创建持久配置并标记输出目录 |
 | POST | `/api/v1/compile` | 创建异步 Compile 任务 |
-| GET | `/api/v1/compile/config` | 读取目标配置 |
-| POST | `/api/v1/compile/config/update` | 更新目标配置 |
-| GET | `/api/v1/compile/configs` | 列出可见目标 |
-| GET | `/api/v1/compile/operations` | 列出目标操作记录 |
-| GET | `/api/v1/compile/operations/{operation_id}` | 读取单条操作详情 |
-| GET | `/api/v1/compile/operations/{operation_id}/outputs` | 列出操作产出及版本引用 |
+| GET | `/api/v1/compile/config` | 按 compile_name 读取配置 |
+| POST | `/api/v1/compile/config/update` | 按 compile_name 更新配置 |
+| GET | `/api/v1/compile/configs` | 列出可见配置 |
+| GET | `/api/v1/compile/runs` | 按 compile_name 列出运行记录 |
+| GET | `/api/v1/compile/runs/{task_id}` | 按 compile_name 和 task_id 读取 run |
+| GET | `/api/v1/compile/runs/{task_id}/outputs` | 由快照推导运行产出 |
 | POST | `/api/v1/compile/embeddings` | 生成 Compile 临时路由文本的向量 |
 | GET | `/api/v1/compile/capabilities` | 检查 Compile 可用性 |
 | GET | `/api/v1/compile/submissions/{key}` | 按提交键查询任务 |

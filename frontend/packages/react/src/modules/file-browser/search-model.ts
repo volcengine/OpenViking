@@ -10,11 +10,15 @@
 import type {
   FilterAvailability,
   ScopeOption,
+  RawFindResult,
+  RawHit,
+  RawGrepMatch,
   SearchFilters,
   SearchHit,
   SearchMode,
   SearchResult,
 } from './search-types.js';
+export type { RawFindResult } from './search-types.js';
 
 /** 语义检索的两种模式。The two semantic modes. */
 const SEMANTIC: readonly SearchMode[] = ['find', 'search'];
@@ -65,6 +69,7 @@ export function normalizeFilters(
     ...filters,
     scopes: a.scope === 'single' ? filters.scopes.slice(0, 1) : filters.scopes,
     levels: a.levels ? filters.levels : [],
+    timeField: a.time ? filters.timeField : '',
     since: a.time ? filters.since : '',
     until: a.time ? filters.until : '',
     caseInsensitive: a.caseInsensitive ? filters.caseInsensitive : false,
@@ -88,6 +93,7 @@ const HOME = 'viking://~';
 const ALL_SCOPES: readonly ScopeOption[] = [
   { uri: `${HOME}/resources` },
   { uri: 'viking://resources' },
+  { uri: `${HOME}/memories` },
   { uri: `${HOME}/skills` },
   { uri: 'viking://agent/skills' },
 ];
@@ -96,10 +102,27 @@ const ALL_SCOPES: readonly ScopeOption[] = [
 const covers = (root: string, uri: string): boolean =>
   uri === root || uri.startsWith(`${root}/`);
 
+export function setSearchScope(
+  scopes: readonly string[],
+  uri: string,
+  checked: boolean,
+): string[] {
+  return checked
+    ? [...scopes.filter((scope) => !covers(uri, scope)), uri]
+    : scopes.filter((scope) => scope !== uri);
+}
+
+export function isSearchScopeAllowed(
+  scopes: readonly ScopeOption[],
+  uri: string,
+): boolean {
+  return scopes.some((scope) => covers(scope.uri, uri));
+}
+
 /**
  * 按当前根算出可勾选的目录。
  *
- * `rootUri` 是 `viking://` 时给出全部四项。
+ * `rootUri` 是 `viking://` 时给出全部可检索目录。
  *
  * 更窄的根给出**它自己**，而不是覆盖它的祖先：宿主把浏览范围收敛到
  * `viking://resources/project-a` 时，候选若是祖先 `viking://resources`，勾选后
@@ -109,7 +132,7 @@ const covers = (root: string, uri: string): boolean =>
  *
  * Resolves the selectable scopes for the current root.
  *
- * A `viking://` root yields all four.
+ * A `viking://` root yields all searchable scopes.
  *
  * A narrower root yields **itself** rather than the scope that covers it: when a host
  * narrows browsing to `viking://resources/project-a`, offering the ancestor
@@ -119,7 +142,10 @@ const covers = (root: string, uri: string): boolean =>
  * `viking://agent` but outside `skills`) falls back to the scope covering it.
  */
 export function buildScopeOptions(rootUri: string): ScopeOption[] {
-  if (!rootUri || rootUri === 'viking://') return [...ALL_SCOPES];
+  if (!rootUri || rootUri === 'viking://') {
+    return [...ALL_SCOPES];
+  }
+  rootUri = rootUri.replace(/\/+$/, '');
   if (ALL_SCOPES.some((option) => covers(option.uri, rootUri))) {
     return [{ uri: rootUri }];
   }
@@ -146,13 +172,17 @@ function withFilters(
       ...(filters.levels.length > 0 ? { level: filters.levels } : {}),
       ...(filters.since ? { since: filters.since } : {}),
       ...(filters.until ? { until: filters.until } : {}),
-      ...(filters.since || filters.until
+      ...(filters.timeField && (filters.since || filters.until)
         ? { time_field: filters.timeField }
         : {}),
     };
   }
   return {
-    uri: filters.scopes[0] ?? rootUri,
+    uri:
+      filters.scopes[0] ??
+      (mode === 'grep' && (!rootUri || rootUri === 'viking://')
+        ? [...ALL_SCOPES.map(({ uri }) => uri), `${HOME}/peers`]
+        : rootUri),
     ...(availability.caseInsensitive
       ? { case_insensitive: filters.caseInsensitive }
       : {}),
@@ -204,27 +234,14 @@ export function normalizeGlobPattern(pattern: string): string {
 }
 
 /** 服务端语义检索返回的一条。One hit from the server's semantic search. */
-interface RawHit {
-  uri?: string;
-  abstract?: string;
-  context_type?: string;
-  level?: number;
-  score?: number;
-}
-
-/** 语义检索的分组响应。The grouped response of a semantic search. */
-export interface RawFindResult {
-  memories?: RawHit[];
-  resources?: RawHit[];
-  skills?: RawHit[];
-}
-
 const asHit = (
   raw: RawHit,
   fallback: SearchHit['contextType'],
 ): SearchHit | null => {
-  const uri = raw.uri;
-  if (!uri) return null;
+  const { uri } = raw;
+  if (!uri) {
+    return null;
+  }
   const type = raw.context_type;
   return {
     uri,
@@ -267,12 +284,6 @@ export function normalizeFindResult(raw: RawFindResult): SearchResult {
 }
 
 /** grep 的一条命中。One grep match. */
-interface RawGrepMatch {
-  uri?: string;
-  line?: number;
-  content?: string;
-}
-
 /**
  * 把 grep 的 `matches` 归一。命中行内容进 `abstract`，行号单独保留——结果行
  * 把行号接在文件名后面，摘要位显示命中内容。

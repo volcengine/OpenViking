@@ -1,19 +1,17 @@
 /**
- * 文件浏览模块的样式：左侧目录树，右侧详情区。
+ * 文件浏览模块的样式：目录树和详情区之间有可拖拽分隔条。
  *
  * 两栏之间是一条可拖拽的分隔条，树宽由 `--ov-file-browser-tree-width` 给出，
- * 默认 352px，拖动时由组件改这个变量。没有外层卡片——树与详情各自铺满，由
- * 宿主决定外框。颜色全部从包级主题基线派生；只有纯几何量（栏宽、行高、圆角）
- * 直接赋值。
+ * 组件根据语言和拖动位置设置这个变量，上下排列时使用树高。树与详情各自铺满，
+ * 由宿主决定外框。颜色全部从包级主题基线派生。
  *
  * Styles of the file browser module: the tree on the left, the detail pane on the
  * right.
  *
  * A draggable divider sits between them and the tree width comes from
- * `--ov-file-browser-tree-width`, 352px by default, which the component rewrites
- * while dragging. There is no outer card — the tree and the detail each fill their
- * side, leaving the frame to the host. Every colour derives from the package
- * baseline; only pure geometry is assigned here.
+ * `--ov-file-browser-tree-width`, which the component sets based on locale and
+ * resizing. Stacked panes use the tree height. Each pane fills its side, leaving
+ * the frame to the host. Colours derive from the package baseline.
  */
 .ov-file-browser {
   --ov-file-browser-tree-width: 352px;
@@ -42,6 +40,17 @@
   gap: 8px;
   box-sizing: border-box;
   padding: 8px 8px 12px;
+  background-color: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
+}
+
+/*
+ * 目录树、预览区或预览内容渲染失败时，兜底占满所在面板并垂直居中。宿主传入的预览操作区
+ * 由 FilePreview 自己的错误边界接住，兜底直接挂在 .ov-file-preview 下，因此单独列出。
+ */
+.ov-file-browser > .ov-error-boundary,
+.ov-file-browser__tree > .ov-error-boundary,
+.ov-file-browser .ov-file-preview > .ov-error-boundary {
+  flex: 1;
 }
 
 /* Only the line participates in layout; the hit area overlaps each pane's inset. */
@@ -62,6 +71,18 @@
     (var(--ov-ui-resizable-handle-line) - var(--ov-ui-resizable-handle-hit)) / 2
   );
   content: '';
+}
+
+.ov-file-browser__resizer[aria-orientation='horizontal'] {
+  width: auto;
+  height: var(--ov-ui-resizable-handle-line);
+}
+
+.ov-file-browser__resizer[aria-orientation='horizontal']::before {
+  inset-inline: 0;
+  inset-block: calc(
+    (var(--ov-ui-resizable-handle-line) - var(--ov-ui-resizable-handle-hit)) / 2
+  );
 }
 
 /* 搜索行：搜索框形态的入口 + 内嵌高级筛选 + 独立刷新，对齐设计稿的三段式。 */
@@ -286,8 +307,12 @@ html.dark .ov-file-browser__empty-art {
 }
 
 .ov-file-browser--stacked > .ov-file-browser__tree {
-  flex: 0 1 40%;
+  flex: 0 1 var(--ov-ui-file-browser-tree-height, 40%);
   width: 100%;
+}
+
+.ov-file-browser--stacked
+  > .ov-file-browser__tree:not(:has(+ .ov-file-browser__resizer)) {
   border-block-end: 1px solid
     var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
 }
@@ -448,6 +473,12 @@ html.dark .ov-file-browser__empty-art {
   overflow-wrap: anywhere;
 }
 
+.ov-file-browser__failure[data-tone='neutral'] .ov-file-browser__failure-title {
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+  font-size: 14px;
+  font-weight: 500;
+}
+
 /*
  * 失败态里重试按钮紧跟提示文字，两者之间留一点间距。
  * The retry button sits right after the message, with a little space between.
@@ -475,17 +506,64 @@ html.dark .ov-file-browser__empty-art {
   );
   cursor: pointer;
 }
+.ov-file-browser__dashboard--wiki {
+  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+}
 .ov-file-browser__dashboard--pending {
   color: var(
     --ov-ui-color-dashboard-warning,
     var(--ov-ui-dashboard-warning-default)
   );
 }
+.ov-file-browser__dashboard--unknown {
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+}
 .ov-file-browser__dashboard:focus-visible {
   outline: 2px solid var(--ov-ui-color-primary, var(--ov-ui-primary-default));
   outline-offset: 1px;
 }
 
-.ov-file-browser__preview-action--danger {
+.ov-file-preview__menu-item.ov-file-browser__preview-action--copy-content
+  .ov-file-preview__action-icon
+  > svg
+  path {
+  /* The overlapping outlines add weight at menu size. */
+  stroke-width: 1;
+}
+
+.ov-file-preview__menu-item:is(
+    .ov-file-browser__preview-action--history,
+    .ov-file-browser__preview-action--danger
+  )
+  .ov-file-preview__action-icon
+  > svg
+  path {
+  /* Bring the taller glyphs in line with the other 14px menu icons. */
+  transform-box: view-box;
+  transform-origin: center;
+  transform: scale(0.92);
+}
+
+.ov-dropdown__item.ov-file-browser__preview-action--danger:not(:disabled),
+.ov-dropdown__item.ov-file-browser__preview-action--danger:not(:disabled)
+  .ov-file-preview__action-icon {
   color: var(--ov-ui-color-danger, var(--ov-ui-danger-default));
+}
+.ov-file-browser__preview-pane .ov-file-preview__footer {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
+.ov-file-browser__preview-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  line-height: 20px;
+}
+
+.ov-file-browser__preview-model {
+  margin-inline-start: auto;
+  text-align: end;
+  line-height: 20px;
 }

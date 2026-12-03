@@ -1,7 +1,8 @@
+import { useExposure } from '../../shared/analytics/use-exposure.js';
 import { Button } from '../../shared/primitives/button/button.js';
 import { useState } from 'react';
 
-import CopyIcon from '../../../../icons/svg/agent-connect/copy.svg?react';
+import { CheckIcon, CopyIcon } from '../../icons/index.js';
 import { resolveAgentConnectLabels } from './agent-connect-copy.js';
 import { AgentConnectMarkdown } from './agent-connect-markdown.js';
 import type { AgentConnectLocale } from './types.js';
@@ -26,9 +27,11 @@ export function AgentConnectInstructionsView({
   onCopy,
 }: InstructionsViewProps) {
   const [visibleBlockId, onReveal] = useState<string | null>(null);
+  const exposure = useExposure('agent_connect_instructions_copy_show');
   const { status, setRoot, copy } = useAgentConnectCopy(
     instructions.copy,
     onCopy,
+    'instructions',
   );
   const controls = { locale, visibleBlockId, onReveal, onCopy };
   const command = instructions.command;
@@ -51,15 +54,22 @@ export function AgentConnectInstructionsView({
           {labels.instructions}
         </h4>
         <Button
-          size="mini"
-          type="text"
+          ref={exposure}
+          type="primary"
           className="ov-agent-connect__copy"
           htmlType="button"
-          disabled={status === 'pending'}
+          disabled={!instructions.copy.trim()}
+          aria-disabled={status === 'pending'}
+          aria-busy={status === 'pending'}
+          aria-label={copyLabel}
           onClick={() => void copy()}
         >
-          <CopyIcon aria-hidden="true" />
-          {status === 'copied' ? labels.copied : copyLabel}
+          {status === 'copied' ? (
+            <CheckIcon aria-hidden="true" />
+          ) : (
+            <CopyIcon aria-hidden="true" />
+          )}
+          <span role="status">{message || copyLabel}</span>
         </Button>
       </div>
       <div className="ov-agent-connect__body">
@@ -71,6 +81,7 @@ export function AgentConnectInstructionsView({
               language="bash"
               display={command.display}
               copyText={command.copy}
+              hasKey
             />
             {instructions.display.slice(commandOffset + command.display.length)}
           </>
@@ -83,13 +94,6 @@ export function AgentConnectInstructionsView({
           />
         )}
       </div>
-      <span
-        className={`ov-agent-connect__feedback${status === 'failed' ? ' ov-agent-connect__feedback--error' : ''}`}
-        role="status"
-        aria-live="polite"
-      >
-        {message}
-      </span>
       <p className="ov-agent-connect__footer">
         {labels.notice}
         {agreementUrl ? (

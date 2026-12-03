@@ -30,10 +30,12 @@ function StatePanel({
 /** 空文件态：严格长度为 0。The empty-file state, for a strictly zero-length body. */
 export function EmptyFileState({
   text,
+  label,
 }: {
   text: Required<FilePreviewLabels>;
+  label?: string;
 }) {
-  return <StatePanel title={text.fileEmpty} />;
+  return <StatePanel title={label ?? text.fileEmpty} />;
 }
 
 /** 无可见内容态：正文存在但没有可渲染的文本。 */
@@ -66,6 +68,15 @@ export function LoadingState({
       // still happening, and a longer wait then reads as a hang.
       icon={<span className="ov-file-preview__spinner" />}
     />
+  );
+}
+
+/** File preview loading treatment for a host-owned content area. */
+export function FilePreviewLoading({ label }: { label: string }) {
+  return (
+    <div className="ov-file-preview">
+      <LoadingState text={{ loading: label }} />
+    </div>
   );
 }
 

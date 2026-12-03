@@ -1,145 +1,221 @@
 # Agent Runtime API
 
-Agent Runtime Server 负责执行 Agent 任务，当前支持 Compile。应用通过 OpenViking 的 Compile API 提交任务，OpenViking 负责校验请求、持久化任务和管理生命周期，再调用 Runtime 执行接口；内置 VikingBot 也实现了同一执行协议，可用于本地部署。
+OpenViking 管理 Compile 配置、执行任务、快照和恢复。配置的 Agent Runtime 接收完整执行请求；内置 VikingBot 实现相同协议，用于本地部署。
 
-**代码入口**：
+## Compile 配置与执行
 
-- `openviking/server/routers/compile.py` - 创建 Compile 任务
-- `openviking/server/routers/tasks.py` - 查询和取消任务
-- `openviking/service/compile_service.py` - Runtime 调用与任务状态收敛
+`compile_name` 由调用者提供，标识持久配置及其成功增量基线。名称由汉字、ASCII 字母、数字、下划线或连字符组成，纯 ASCII 名称最多 64 个字符，含汉字的名称总长最多 32 个字符，首字符不能是连字符，区分大小写，在同一 account 的同一用户内唯一；不同用户或不同 account 可以使用相同名称。空白字符直接拒绝，不会自动去除。`task_id` 标识一次已受理的执行，使用 `cmp_` 前缀。同一个配置可以多次执行；多个配置可以指向同一个 `to`，各自维护独立基线和历史。
 
-## Compile 任务接口
+普通 Compile 在创建或更新配置、手动或定时提交新执行时，统一校验规范化后的目录 URI：
 
-### 创建任务
+- 每个 `from` 都不能与 `to` 相同，也不能互为祖先或后代。
+- `to` 的任何严格祖先或后代目录带有 `compile_target=true` 时拒绝请求；`to` 自身已有该 tag 时允许复用。
+- `to` 不能是 `viking://user/{user_id}/memories/experiences` 或其任意层级子目录。`~/` 别名和末尾斜杠不能绕过限制；`experiences2` 等相似名称不被这条规则拒绝。
 
-| 字段 | 类型 | 必填 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| `from` | string[] | 是 | - | 一个或多个来源目录 |
-| `to` | string | 是 | - | 目标 Resource 或 Memory 目录，或受支持的 Skill namespace |
-| `skill` | string | 是 | - | Skill 目录或其 `SKILL.md` URI |
-| `instruction` | string | 否 | Skill 驱动的默认值 | 本次 Compile 的补充指令 |
-| `args` | object | 否 | - | 执行端扩展参数和 Compile 调度控制字段 |
+目标标签尚未可查询时，Compile 也可能拒绝互为祖先或后代的目标。相同目标可以复用，任务依次执行。不传 `from` 的独立 `skill="memory"` 就地整理模式不使用这些目录约束和目标标签。
 
-调度控制字段 `auto_update` 和 `update_schedule` 由 OpenViking 处理。Python 示例使用 `SyncHTTPClient`；使用 `AsyncHTTPClient` 时需 `await compile()`。
+### 创建配置
 
-**HTTP API**
+```http
+POST /api/v1/compile/create
+```
+
+| 字段 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| `compile_name` | string | 是 | 调用者指定的配置名称，原样返回 |
+| `from` | string[] | 是 | 1 至 100 个来源目录，按 URI 解析后去重计数 |
+| `to` | string | 是 | 调用者可写、与来源不重叠的输出目录 |
+| `skill` | string | 是 | 可读的 Skill 目录或其 `SKILL.md` URI |
+| `instruction` | string | 否 | 补充指令；null 使用 Skill 默认行为 |
+| `args` | object | 否 | Runtime 参数，可附带 `owner_user_id` 和 `auto_update` / `update_schedule` 控制 |
+
+```bash
+curl -X POST http://localhost:1933/api/v1/compile/create \
+  -H 'Content-Type: application/json' -H 'X-API-Key: your-key' \
+  -d '{
+    "compile_name": "research-summary",
+    "from": ["viking://resources/research"],
+    "to": "viking://resources/research-wiki",
+    "skill": "viking://agent/skills/llm-wiki",
+    "instruction": "整理成保留证据引用的中文知识库。",
+    "args": {
+      "auto_update": true,
+      "update_schedule": {"frequency": "daily", "hour": 10, "minute": 0}
+    }
+  }'
+```
+
+返回 `200 OK`：
+
+```json
+{"status":"ok","result":{"compile_name":"research-summary"}}
+```
+
+缺少 `compile_name` 或名称非法时直接报错，服务端不会生成备用名称。同一 account 的同一用户重名创建（包括并发创建）返回冲突，不覆盖配置或增量基线；不同用户可以创建同名配置。配置名称不支持修改。
+
+`args.owner_user_id` 可选，用于选择当前 account 内的归属用户，省略时使用当前认证用户。创建、更新、按名称执行和一次性执行都使用该参数；一次性执行时它决定任务归属用户。它不改变文件访问权限，也不改变执行时使用的 Runtime 凭据，且不进入保存的 Runtime 参数。委托的一次性任务仅对归属用户可见并可取消，提交方看不到该任务。`args.owner_id` 不再用于选择配置归属用户。
+
+创建接口校验输入和权限，必要时创建 `to`，无需等待目标标签可查询。创建配置不会执行 Compile，也不会产生运行记录。
+
+调度控制与 Runtime 参数分开保存。非空计划默认开启自动更新，除非显式指定 `auto_update=false`。计划必填 `frequency`（`daily` 或 `weekly`），使用北京时间（`Asia/Shanghai`）。
+
+只传频率时，服务端在 00:00–03:59 中为计划分配固定时间。每周计划省略 `weekday` 时也会分配固定执行日（1 为周一，7 为周日）。只传 `hour`（0–23）时，在该小时内分配固定分钟，例如 `hour: 10` 对应 10:00–10:59。只传 `minute`（0–59）时，小时取 0。查询配置的 `update_schedule` 可查看分配结果。
+
+定时执行要求开启 `compile_api.scheduler_enabled=true`，并通过
+`expiry.cache.instance` 选择 Redis CacheRuntime。凭据加密保存，每次触发时重新验证
+凭据及当前用户组权限。调度未启用或不可用时返回错误，不会退化为立即执行。禁用计划后
+`next_triggered_slot` 为 null。
+
+### 执行编译
 
 ```http
 POST /api/v1/compile
 ```
 
-```bash
-curl -X POST http://localhost:1933/api/v1/compile \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -H "Idempotency-Key: studio-compile-001" \
-  -d '{
-    "from": ["viking://resources/research"],
-    "to": "viking://resources/research-wiki",
-    "skill": "viking://user/default/skills/research-compiler",
-    "instruction": "追踪历史进展，并保留支撑证据。"
-  }'
-```
+只接受以下两种互斥请求：
 
-未传调度控制字段时，接口立即将 Compile 任务入队，并返回 `202 Accepted` 和 OV TaskRecord：
+```json
+{"compile_name":"research-summary"}
+```
 
 ```json
 {
-  "status": "ok",
-  "result": {
-    "task_id": "cmp_01abc",
-    "task_type": "compile",
-    "status": "pending",
-    "stage": "queued",
-    "resource_id": "viking://resources/research"
+  "from":["viking://resources/research"],
+  "to":"viking://resources/research-wiki",
+  "skill":"viking://agent/skills/llm-wiki",
+  "instruction":"整理成保留证据引用的中文知识库。",
+  "args":{}
+}
+```
+
+执行 Compile 时传入 `compile_name`，会复用该配置中已保存的 `from`、`to`、`skill` 和 `instruction`。
+
+直接提交 `from`、`to` 和 Skill URI 的写法已弃用。受理时，`Deprecation` 和 `Link` 响应头提供弃用日期和迁移指南。请先将这些输入连同 `compile_name` 提交到 `POST /api/v1/compile/create`，再向 `POST /api/v1/compile` 仅提交 `compile_name`。
+
+传完整输入时始终执行一次性全量编译，即使同一输出目录已有配置，也不会修改配置或写入该配置的运行历史。`skill="memory"` 保留不传 `from` 的独立就地整理行为，不支持通过创建接口保存配置或开启定时执行。
+
+两种普通执行形式都会校验目标，必要时创建目录。受理成功不代表目标标签已经可查询。补标独立进行，失败不会使 Compile 失败。
+
+执行接口拒绝调度控制。`args.mode`、`last_compile_time`、`changes` 和 `operation_id` 不是公开执行参数；执行计划由 OpenViking 生成。
+
+每次成功受理均返回 `202 Accepted` 和通用 TaskRecord：
+
+```json
+{
+  "status":"ok",
+  "result":{
+    "task_id":"cmp_0123456789abcdef",
+    "task_type":"compile",
+    "status":"pending",
+    "stage":"queued",
+    "resource_id":"viking://resources/research-wiki"
   }
 }
 ```
 
-当 `args` 显式包含 `auto_update` 或 `update_schedule` 时，请求只保存目标配置并注册或移除调度。接口返回 `200 OK`，结果包含已保存配置和 `next_run_at`，不包含 `task_id`；到下一计划时间才创建 Compile 任务并调用 Runtime。例如：
+执行重试可使用 `Idempotency-Key`；查询和取消使用 `/api/v1/tasks/{task_id}`。手动执行使用当前调用者的权限和连接，不借用保存的调度凭据。一次性执行可通过 `args.owner_user_id` 指定其他用户作为任务归属；该任务仅对归属用户可见并可取消，文件访问和 Runtime 调用仍使用调用方凭据。
 
-```json
-{
-  "from": ["viking://resources/research"],
-  "to": "viking://resources/research-wiki",
-  "skill": "viking://user/default/skills/research-compiler",
-  "args": {
-    "auto_update": true,
-    "update_schedule": {"frequency": "daily", "hour": 0, "minute": 0}
-  }
-}
-```
+源目录被删除或移动后，新执行在创建任务前返回 HTTP `404` / `NOT_FOUND`。错误标明缺失的 Viking URI，`details.type="compile source directory"`，并提示修改配置中的源目录后重试；权限错误保持独立。使用相同 `Idempotency-Key` 恢复已有提交时，不重新校验源目录。
 
-传入非空 `update_schedule` 时会开启自动更新，除非显式指定 `auto_update=false`。关闭后返回 `next_run_at: null`。不传这两个调度控制字段时仍立即编译，即使目标已有定时策略。计划按 `to` 更新，不会创建供 `GET /api/v1/compile/submissions/{key}` 查询的任务提交记录。
-
-**CLI**
+### CLI 与 SDK
 
 ```bash
-ov compile \
-  --from viking://resources/research \
-  --to viking://resources/research-wiki \
-  --skill viking://user/default/skills/research-compiler \
-  --instruction "追踪历史进展，并保留支撑证据。"
+ov compile create --compile-name research-summary --from viking://resources/research \
+  --to viking://resources/research-wiki --skill viking://agent/skills/llm-wiki \
+  --args '{"auto_update":true,"update_schedule":{"frequency":"daily","hour":10}}'
+ov compile --compile-name research-summary
 ```
 
-`--args` 必须是 JSON object。立即编译返回 Task ID；保存计划返回下次执行时间。
-
-**SDK**
-
-Python、TypeScript 和 Go SDK 都通过各自的 Compile options 传递 `instruction` 和 `args`：
+`--args` 是 JSON 对象。创建必须传入 `--compile-name` 并返回该配置名称；两种执行方式都返回任务 ID。
 
 ::: code-group
 
 ```python [Python]
-task = client.compile(
+created = client.create_compile_task(
     ["viking://resources/research"],
     "viking://resources/research-wiki",
-    "viking://user/default/skills/research-compiler",
+    "viking://agent/skills/llm-wiki",
+    compile_name="research-summary",
 )
+task = client.compile(compile_name=created["compile_name"])
 ```
 
 ```ts [TypeScript]
-const task = await client.compile(
-  ["viking://resources/research"],
-  "viking://resources/research-wiki",
-  "viking://user/default/skills/research-compiler",
-);
+const created = await client.createCompileTask({
+  compile_name: "research-summary",
+  from: ["viking://resources/research"],
+  to: "viking://resources/research-wiki",
+  skill: "viking://agent/skills/llm-wiki",
+});
+const task = await client.compile({ compile_name: created.compile_name });
 ```
 
 ```go [Go]
-task, err := client.Compile(
-    ctx,
-    []string{"viking://resources/research"},
-    "viking://resources/research-wiki",
-    "viking://user/default/skills/research-compiler",
-    nil,
-)
+created, err := client.CreateCompileTask(ctx, "research-summary", openviking.CompileInput{
+    FromURIs: []string{"viking://resources/research"},
+    To: "viking://resources/research-wiki",
+    Skill: "viking://agent/skills/llm-wiki",
+})
+if err != nil { return err }
+task, err := client.Compile(ctx, openviking.CompileRequest{CompileName: created["compile_name"].(string)})
 ```
 
 :::
 
-### 目标配置与操作历史
+Python 示例使用 `SyncHTTPClient`；使用 `AsyncHTTPClient` 时添加 `await`。
 
-这些接口使用当前账号和认证上下文。`to` 为已注册目标的 `viking://` URI。查询配置、操作历史、操作详情或产出需要读权限；更新配置需要写权限。目标列表仅返回有访问权限的目标。
+### 配置与运行历史
 
-| HTTP API | 说明与返回结果（`status: "ok"`） |
-|----------|--------------------------|
-| `GET /api/v1/compile/config?to={to}` | `result` 包含目标配置和运行状态 |
-| `POST /api/v1/compile/config/update` | 请求体必填 `to`，指定要更新配置的已注册编译产物目录；`result` 包含更新后的配置和运行状态 |
-| `GET /api/v1/compile/configs` | 可选查询参数 `limit`（1–100，默认 20）和 `cursor`；`result.targets` 按 `sha256(to)` 升序返回本页有读取权限的 active 目标摘要，已删除目标在分页前排除；`result.next_cursor` 为本页最后一个目标 URI，原样作为下一页的 `cursor`，从其哈希之后继续读取，末页为 `null` |
-| `GET /api/v1/compile/operations?to={to}` | `result.operations` 按时间倒序返回操作记录；`result.next_cursor` 用于翻页 |
-| `GET /api/v1/compile/operations/{operation_id}?to={to}` | `result` 返回单条操作详情，字段与操作列表中的记录一致，包含 `params` 和公开的 `meta`，不包含私有执行检查点 |
-| `GET /api/v1/compile/operations/{operation_id}/outputs?to={to}` | `result.outputs` 按 URI 排序返回产出文件及冻结版本引用；`result.next_cursor` 用于翻页 |
+| HTTP API | 结果 |
+|----------|------|
+| `GET /api/v1/compile/config?compile_name={compile_name}` | 公开配置输入、调度、创建与执行时间 |
+| `POST /api/v1/compile/config/update` | 按请求体 `compile_name` 替换配置 |
+| `GET /api/v1/compile/configs` | `configs` 和 `next_cursor`；按配置名称的字典序划分页，每页内部按 `last_run_time` 倒序排列（null 置后） |
+| `GET /api/v1/compile/runs?compile_name={compile_name}` | `runs` 和 `next_cursor`，按 `created_at`、`task_id` 从新到旧排序 |
+| `GET /api/v1/compile/runs/{task_id}?compile_name={compile_name}` | 本次执行冻结的 run |
+| `GET /api/v1/compile/runs/{task_id}/outputs?compile_name={compile_name}` | 由本次快照推导的变更产出，包含 `outputs` 和 `next_cursor` |
 
-更新请求体必填 `to`、`from`（非空来源 URI 数组）、`skill` 和 `auto_update`（布尔值）。`auto_update=true` 时必须提供有效的 `update_schedule`；`auto_update=false` 时可省略或传 `null`，已保存的规则会清空，返回值为 `null`。新目标不设置默认规则，关闭后重新开启需要提供规则。可选 `instruction` 省略时保留已保存的值，传 `null` 或空字符串时清空。更新配置不提交 Compile 任务。
+配置列表默认使用 `scope=user`。账号管理员可以指定 `scope=account`，查看当前账号内各用户的配置。可传 `compile_name` 按名称筛选。
 
-`update_schedule` 必填 `frequency`（`daily` 或 `weekly`）。可选 `hour`（0–23）和 `minute`（0–59）默认均为 0。每周计划还接受 `weekday`（1 为周一，7 为周日，默认 1）。计划使用 `Asia/Shanghai` 时区。
+运行历史按当前账号、用户和 `compile_name` 查询。没有匹配的运行记录时返回空列表；指定运行记录不存在时，详情和产出接口返回 `404`。
 
-定时自动更新需要显式配置 `compile_api.scheduler_enabled=true`（默认 `false`），并提供有效的 `expiry.service_name` 和 `expiry.redis` 配置。`compile_api.scheduler_backend` 仅接受 `redis`（默认值），配置 `local` 无效。定时请求会同步校验：调度未启用或缺少配置时返回 HTTP 412（`COMPILE_SCHEDULER_DISABLED`），Redis 注册不可用时返回 HTTP 503。保存计划失败不会提交 Compile 任务。编译失败本身不会取消后续定时执行，包括首次编译失败。手动增量编译和版本管理不依赖 Redis。
+列表接受 `limit`（1–100，默认 20）及可选 `cursor`。原样传递 `next_cursor`；null 表示结束。产出项包含 `uri`、`snapshot_id`、`latest_snapshot_id`、`change_type`。`snapshot_id` 是本次运行的产出快照；`latest_snapshot_id` 为查询时该文件的最新变更版本，无历史时为 null。最近变更可能是后续删除，此时读取该版本正文返回 `404`。
 
-操作列表和产出列表接口均接受可选查询参数 `limit`（1–100，默认 20）和 `cursor`。翻页时原样传入返回的 `next_cursor`，其为 `null` 时表示最后一页。
+配置更新必填 `compile_name`、`from`、`skill` 和顶层 `auto_update`。可选的 `instruction` 和 `args` 替换已保存的值。省略 `to` 或传 null 时沿用已保存的目标目录；传入不同的目录会把配置切换到该目录。旧目录保留已生成的产物和 `compile_target=true` 标签，新目录不能是旧目录的祖先或后代。
 
-`operation_id` 包含固定宽度的创建时间前缀和唯一后缀，操作历史按该 ID 倒序分页；游标对应的记录被清理后仍可继续翻页。Compile 操作通过 `meta.task_id` 关联执行任务，`operation_id` 与 `task_id` 不同；任务查询和取消使用 `task_id`，操作详情和产出查询使用操作列表返回的 `operation_id`。
+省略顶层 `update_schedule` 或传 null 时保留已有计划。开启自动更新需要本次提供或已保存的计划；关闭自动更新会保留计划并清除下次触发时间。更新时不要在 `args` 中传调度参数。
+
+更新配置不会启动 Compile 或重置调用时间。除 `to` 外的输入变化会保留上次成功的增量基线；修改 `to` 会清空基线，下一次运行需要全量编译。指令、Skill、Skill 版本或 `model_name` 变化时，下一次运行需要全量编译。增量运行中新加入的来源目录会完整处理。
+
+配置列表返回 `updated_by`，初始值为配置归属用户的 ID。更新时可在请求体顶层传入字符串 `updated_by`，最多 255 个 Unicode 字符；省略时记录当前认证用户的 ID。
+
+嵌套 `args` 的私有字段在公开响应中脱敏并加密保存供执行使用：公开参数不变时保留私有值，修改含私有字段的嵌套子树时须重新传入这些私有字段，删除子树则同时删除其保存的私有值。
+
+创建与执行时间使用 Unix 秒。
+
+- `task_first_create_time` 记录 `POST /api/v1/compile/create` 保存配置的时间，保存后保持固定。
+- `last_run_time` 记录最近一次成功受理的新 task 的 `created_at`。首次受理前为 null。后续失败或取消不回退，幂等重放不刷新。
+
+手动与定时提交均更新 `last_run_time`。`last_triggered_slot`、`next_triggered_slot` 仅用于调度，手动执行不推进 slot。
+
+run 冻结保存 `task_id`、`actor`、`status`、`created_at`、`started_at`、`finished_at`、`params`、`result`、`error`、`meta`。`params` 是本次受理时的完整公开输入及调度配置；`result` 包含 `created`、`updated`、`deleted` 数量。`meta` 仅包含：
+
+| 字段 | 含义 |
+|------|------|
+| `trigger` | 配置的第一次受理运行为 `initial`，与触发来源和执行结果无关；后续运行为 `manual` 或 `scheduled` |
+| `mode` | 实际执行策略：`full` 或 `incremental` |
+| `base_snapshot` | 本次采用的成功源基线；完整重算时为 null |
+| `start_snapshot` | 执行开始时冻结的来源及目标状态 |
+| `finish_snapshot` | 发布或回滚完成后保留的目标快照；尚未提交时为 null |
+| `skill_snapshot_id` | Skill 快照；系统 Skill 为 null |
+
+无变化时可复用开始快照。失败、取消不推进成功源基线。公开的配置、运行记录和任务响应不返回执行凭据。
+
+VikingBot 在已知来源、worker 或写入失败仍未解决时返回 `result.completion_status: "partial"`。
+已确认输出会保留，命名 Compile 保留原成功源基线，使遗漏且未再次变化的输入仍能进入下一轮。
+其他结果省略该标记；没有标记不代表语义覆盖完整或索引成功。
+
+成功运行会发布产物快照。零变更的运行可能保留原增量基线。回滚后，恢复的文件可能需要一段时间才可检索。
 
 ### 检查 Compile 可用性
 
@@ -195,7 +271,7 @@ curl http://localhost:1933/api/v1/compile/submissions/studio-compile-001 \
 
 返回 `200 OK`，其中 `status` 为 `"ok"`，`result` 为已有的 OV 任务记录，结构与上方创建任务响应一致。查询范围限定为当前账号和用户，不会创建任务。提交不存在（包括键仅被其他用户使用）时返回 `404`；键格式不合法时返回 `400 INVALID_ARGUMENT`。
 
-需要安全重试创建请求时，应复用相同的 `Idempotency-Key` 和请求参数。使用同一键提交不同参数会返回 `409`。未传入该请求头的创建请求，不提供用于此查询的提交键。
+用任务归属用户的凭据查询提交键。重试创建请求时，复用相同的调用身份、`Idempotency-Key` 和请求参数。同一任务归属下，使用同一键提交不同参数会返回 `409`。未传入该请求头的创建请求，不提供用于此查询的提交键。
 
 ### 查询任务
 
@@ -222,7 +298,7 @@ POST /api/v1/tasks/{task_id}/cancel
 ov task cancel cmp_01abc
 ```
 
-运行中的 Compile 任务会先进入 `cancelling`，待执行端确认取消并完成清理后进入 `cancelled`。产物快照提交前取消时，回滚将 `to` 子树的文件恢复到该次 Compile 开始执行时的快照，期间其他操作及子任务在该范围内的修改也会撤销；`to` 范围外的路径不补偿。产物快照提交后，索引和标签收尾阶段的失败或取消会保留已提交产物，此时索引或标签可能尚未完整。重复取消已经 `cancelled` 的任务是幂等的。
+运行中的 Compile 任务进入 `cancelling`，直到执行停止并完成必要清理。恢复使用冻结的目标开始快照，只影响 `to`，不恢复来源目录。发布或回滚完成后才能收敛终态；失败或取消不推进成功增量基线。重复取消已经取消的任务是幂等的。
 
 | Status | 常见 Stage |
 |--------|------------|
@@ -268,7 +344,7 @@ Idempotency-Key: <OV task_id>
 }
 ```
 
-`task_type` 和 `payload` 均必填。当前只支持 `task_type="compile"`；`payload` 使用本页创建任务的字段及校验规则，`instruction`、`args` 可省略。不支持的类型或无效的 payload 返回 `4xx`，不创建执行任务。
+`task_type` 和 `payload` 均必填。当前只支持 `task_type="compile"`；`payload` 始终包含解析后的 `from`、`to`、`skill`，可选的 `instruction`、Runtime `args`，以及服务端生成的执行计划。Runtime 不解析 `compile_name`，也不接收调度控制；一次性全量计划不要求来源快照。不支持的类型或无效的 payload 返回 `4xx`，不创建执行任务。
 
 OV 通过 `X-API-Key` 传递当前用户的 OV API Key；配置 `compile_api.gateway_token` 时还会发送 `X-Gateway-Token`。这些凭证不能出现在公开任务结果中。
 
@@ -306,6 +382,16 @@ POST /runtime/v1/tasks/cancel
 ```
 
 `status` 可为 `pending`、`running`、`cancelling`、`completed`、`failed` 或 `cancelled`。取消请求可以先返回 `cancelling`，实际执行停止并完成清理后再返回 `cancelled`；重复取消已结束任务返回其当前终态。查询和取消均须校验任务归属。
+
+### 归档执行任务
+
+```http
+POST /runtime/v1/tasks/archive
+```
+
+请求体包含必填的 `session_id` 和可选的原始任务 `args`，沿用状态查询的鉴权和任务归属校验。该接口为空操作占位：返回 `200 OK` 和 `{}`，不修改或删除任务，允许重复调用。
+
+Compile 的 Runtime session 进入 `completed`、`failed` 或 `cancelled` 时，OV 调用该接口；没有 Runtime session 的任务不触发归档。归档采用尽力通知方式，请求失败不影响任务终态。
 
 ## 相关文档
 

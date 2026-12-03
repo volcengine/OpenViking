@@ -8,15 +8,13 @@ Multi-version management is powered by [gitoxide](https://github.com/Byron/gitox
 
 ## When to commit
 
-Ordinary `write` and `rm` operations change the live workspace directly. Enabling snapshots does not automatically create a version after every write. A prior file version is recoverable through snapshots only if a successful snapshot commit covered that path. Commit after an import, before and after a batch change, or at a business checkpoint, and retain the returned `commit_oid`.
-
 Snapshots version the file tree. They do not roll back current ACLs or preserve historical vector indexes. After restoring files, `restore` rebuilds indexes asynchronously when needed. It changes the workspace; inspect its plan with `dry_run` first.
 
 `client.snapshot.commit()` saves file versions, while a session's `commit()` archives conversation and processes memory. Some memory workflows call snapshot after updating experiences; this does not make snapshots automatic for every write.
 
 ## Commit scope and concurrency
 
-USER / ADMIN callers must supply `paths` for `commit` and `log`, `project_dir` for `restore`, and a file `path` for `show`. Only local ROOT mode may omit those scope parameters. Committing a project directory with write access keeps unrelated resources out of the change.
+USER / ADMIN callers must supply `paths` for `commit` and `log`, `project_dir` for `restore`, and a file `path` for `show`. Only local ROOT mode may omit those scope parameters. Committing a project directory with read access keeps unrelated resources out of the change.
 
 | `commit(paths=...)` input | Meaning |
 | --- | --- |
@@ -96,8 +94,15 @@ Configuration reference:
 | `git.author_name` | `viking-bot` | Default author name when callers omit `author_name` |
 | `git.author_email` | `bot@viking.local` | Default author email |
 | `git.local.base_dir` | `""` | Directory holding Git objects/refs. **When empty, defaults to `{storage.workspace}/.ovgit`** |
-| `git.snapshot.log.provider` | `sqlite` | Path history index provider for `snapshot/log?paths=...`: `sqlite`, `mysql`, or `none` |
+| `git.snapshot.gc.enabled` | `true` | Schedule physical reclamation of objects after snapshot deletion. On S3, use an unversioned bucket. Physical GC requires a successful `GetBucketVersioning` check confirming versioning was never enabled. If the check fails, inspect the warning, restore access and restart the instance to retry. |
+| `git.snapshot.gc.grace_seconds` | `3600` | Minimum age in seconds before reclamation. Must be at least 600. |
+| `git.snapshot.gc.scheduler` | `local` | Scans for an account are spaced at least one hour from the previous scan’s completion. Use `local` for per-instance scheduling or `expiry` for instances sharing an object store. Use the same grace period, synchronized clocks, expiry namespace and shared cache, and run the expiry publisher and a queue worker. |
+| `git.snapshot.log.provider` | `sqlite` | Path history index provider for `snapshot/log?paths=...`: `sqlite`, `mysql`, `postgres`, or `none` |
 | `git.snapshot.log.sqlite.path` | `{storage.workspace}/_system/snapshot/log/snapshot_log.db` | Optional absolute SQLite database path. When omitted, each workspace gets its own index DB |
+
+Upgrade all expiry publishers and queue workers before enabling `git.snapshot.gc.scheduler = "expiry"`. Older publishers discard unrecognized item types.
+
+Writers refresh reused objects older than 300 seconds so peers configured with the minimum grace period can collect safely during a configuration rollout. Refreshing a stale object on a versioned S3 bucket can create another object version, even when local collection is disabled.
 
 > Usually leave `git.local.base_dir` empty so snapshot data lands in `.ovgit` under the workspace, making it easy to back up and migrate alongside resource data.
 
@@ -153,10 +158,14 @@ Configuration reference:
 | `git.s3.access_key` / `git.s3.secret_key` | inherit the matching `storage.agfs.s3` fields, else `null` | Credentials read directly; empty falls back to the SDK default credentials chain |
 | `git.s3.use_path_style` | `true` | `true` uses path-style addressing (MinIO, etc.); `false` uses virtual-host style (TOS, etc.) |
 | `git.s3.cas_mode` | `native` | Ref CAS mode. `native` uses S3 conditional writes (If-Match) |
-| `git.snapshot.log.provider` | `sqlite` | Path history index provider for `snapshot/log?paths=...`. Use `mysql` for multi-instance deployments |
+| `git.snapshot.log.provider` | `sqlite` | Path history index provider for `snapshot/log?paths=...`. Use `mysql` or `postgres` for multi-instance deployments |
 | `git.snapshot.log.mysql.dsn_env` | `OPENVIKING_SNAPSHOT_LOG_DSN` | Environment variable containing the MySQL DSN |
 | `git.snapshot.log.mysql.max_connections` | `16` | Maximum MySQL pool connections |
 | `git.snapshot.log.mysql.connect_timeout_ms` | `3000` | MySQL connect timeout in milliseconds |
+| `git.snapshot.log.postgres.dsn_env` | `OPENVIKING_SNAPSHOT_LOG_POSTGRES_DSN` | Environment variable containing a PostgreSQL connection URL, including TLS options |
+| `git.snapshot.log.postgres.max_connections` | `16` | Maximum PostgreSQL pool connections |
+| `git.snapshot.log.postgres.connect_timeout_ms` | `3000` | PostgreSQL pool connection acquisition timeout in milliseconds |
+| `git.snapshot.log.postgres.operation_timeout_ms` | `3000` | Deadline for initialization and each complete index operation (including connection acquisition, lock waits and all write batches), in milliseconds |
 
 ### Path-Filtered Log Index
 
@@ -170,14 +179,89 @@ Provider choices:
 | Provider | Use case |
 | --- | --- |
 | `sqlite` | Single-node deployments. By default the DB is stored at `{storage.workspace}/_system/snapshot/log/snapshot_log.db`; override with an absolute `git.snapshot.log.sqlite.path` if needed |
-| `mysql` | Multi-instance deployments. Set the DSN in the environment variable named by `git.snapshot.log.mysql.dsn_env` |
+| `mysql` | Multi-instance deployments. Provision the tables first, then set the DSN in the environment variable named by `git.snapshot.log.mysql.dsn_env` |
+| `postgres` | Multi-instance deployments. Provision the schema first, then configure `git.snapshot.log.postgres.dsn_env` |
 | `none` | Disable the index and keep the original history scan path |
 
-For MySQL:
+For a new MySQL deployment or an upgrade from the single-table schema with `snapshot_log.service_name`, run the provisioning script with a migration account before starting any new service instances. On upgrade, the script adds `snapshot_commit`, `snapshot_log_generation`, and the `idx_snapshot_log_commit` index on the existing `snapshot_log` table.
+
+```bash
+mysql -h HOST -u MIGRATION_USER -p openviking < openviking/service/sql/snapshot_log_mysql_init.sql
+```
+
+Next, use an account with grant privileges to grant the following permissions to the runtime account. Substitute your database name and the runtime account’s MySQL user and host in the example.
+
+```sql
+GRANT SELECT, INSERT, UPDATE, DELETE ON openviking.snapshot_log TO 'runtime_user'@'app_host';
+GRANT SELECT, INSERT, UPDATE, DELETE ON openviking.snapshot_commit TO 'runtime_user'@'app_host';
+GRANT SELECT, INSERT, UPDATE ON openviking.snapshot_log_generation TO 'runtime_user'@'app_host';
+```
+
+Set the environment variable named by `git.snapshot.log.mysql.dsn_env` to the runtime DSN, then start the service or roll out the upgrade. At startup the service checks all three tables. If it cannot read one, it disables the index for that instance and falls back to scanning up to 1,000 candidate commits for path-filtered queries.
 
 ```bash
 export OPENVIKING_SNAPSHOT_LOG_DSN='mysql://user:password@host:3306/openviking'
 ```
+
+The top-level `service_name` scopes index data so multiple deployments can share a database.
+
+For PostgreSQL (14+), provision the schema once with a deployment role:
+
+```bash
+psql "$OV_POSTGRES_ADMIN_DSN" -v ON_ERROR_STOP=1 \
+  -f openviking/service/sql/snapshot_log_postgres_init.sql
+export OPENVIKING_SNAPSHOT_LOG_POSTGRES_DSN='postgresql://user:password@host:5432/openviking?sslmode=verify-full&sslrootcert=/etc/ssl/pg-ca.pem'
+```
+
+```json
+{
+  "git": {
+    "snapshot": {
+      "log": {
+        "provider": "postgres",
+        "postgres": {
+          "dsn_env": "OPENVIKING_SNAPSHOT_LOG_POSTGRES_DSN",
+          "max_connections": 16,
+          "connect_timeout_ms": 3000,
+          "operation_timeout_ms": 3000
+        }
+      }
+    }
+  }
+}
+```
+
+Runtime startup does not create or migrate PostgreSQL tables. The runtime role
+needs `SELECT`, `INSERT`, `UPDATE` and `DELETE` on both `snapshot_log` and `snapshot_commit`, `USAGE` on the `snapshot_log` identity sequence,
+and `SELECT`, `INSERT` and `UPDATE` on `snapshot_log_generation`. Reapply the provisioning SQL when upgrading.
+Rows, indexes and append locks are scoped by the top-level `service_name`,
+so deployments can share one database or schema. Use the same name for replicas
+of one deployment and distinct names for separate deployments.
+`service_name` accepts 1–64 ASCII letters, digits, `.`, `_` or `-`; `account` is
+limited to 64 bytes. A dedicated database or schema per deployment also works.
+When using a custom schema, set the URL's
+`options` parameter to a URL-encoded `-c search_path=your_schema`.
+No PostgreSQL extension or Python database extra is required: the driver is
+part of the Rust binding (`ragfs/postgres` for standalone Rust consumers).
+
+PostgreSQL index operations have a finite execution deadline. The provider also
+sets `statement_timeout` and `lock_timeout` on its connections. If initialization
+times out, startup continues with the Git history scan. If an append times out,
+commit or restore continues and queues best-effort backfill; queries fall back to
+Git when the index is unavailable. A write transaction that times out before
+commit is rolled back.
+Increase `operation_timeout_ms` if normal index operations exceed the default.
+
+Each service/account/branch append is serialized with a transaction advisory lock,
+including the first append to an empty index. All rows are committed atomically
+only when the latest indexed commit matches the expected parent.
+Path indexes use the complete path for lookups and uniqueness.
+PostgreSQL indexes branches up to 128 bytes and paths up to 2048 bytes.
+Switching providers does not copy an existing index. Path queries trigger
+background backfill from Git history when needed. An unavailable database or
+missing schema disables the index for that service instance at startup and
+falls back to history scanning; restart after restoring the backend.
+The fallback still has the 1,000-candidate-commit scan limit.
 
 After editing the server config, restart the OpenViking service. Reinitializing an HTTP SDK client does not reload server configuration.
 

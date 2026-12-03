@@ -155,6 +155,7 @@ jobs:
           cp "target/${{ matrix.target }}/release/ov" "$PKG_DIR/bin/ov"
           chmod +x "$PKG_DIR/bin/ov"
         fi
+        cp crates/LICENSE "$PKG_DIR/LICENSE"
 
         node -e "
           const pkg = {
@@ -163,7 +164,7 @@ jobs:
             description: 'OpenViking CLI native binary for ${{ matrix.npm_os }}-${{ matrix.npm_cpu }}',
             os: ['${{ matrix.npm_os }}'],
             cpu: ['${{ matrix.npm_cpu }}'],
-            files: ['bin'],
+            files: ['bin', 'LICENSE'],
             license: 'Apache-2.0',
             repository: { type: 'git', url: 'git+https://github.com/volcengine/openviking.git' },
             publishConfig: { access: 'public' }

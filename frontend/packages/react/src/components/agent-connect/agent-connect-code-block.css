@@ -2,8 +2,6 @@
   margin-bottom: 12px;
   overflow: hidden;
   border: 1px solid var(--ov-ui-agent-connect-border);
-  border-radius: 8px;
-  background: var(--ov-ui-agent-connect-bg);
   white-space: normal;
 }
 .ov-agent-connect__code-block:last-child {
@@ -23,6 +21,12 @@
   display: flex;
   align-items: center;
   gap: 12px;
+}
+.ov-agent-connect__code-actions .ov-button:not(:disabled) svg {
+  color: var(
+    --color-fill-3,
+    var(--ov-ui-color-text-2, var(--ov-ui-text-2-default))
+  );
 }
 .ov-agent-connect__code-actions button:not(.ov-button) {
   display: inline-flex;
@@ -47,6 +51,10 @@
 .ov-agent-connect__code-actions svg {
   width: 16px;
   height: 16px;
+}
+.ov-agent-connect__code-copy svg {
+  width: 14px;
+  height: 14px;
 }
 .ov-agent-connect .ov-agent-connect__code-block pre {
   margin: 0;

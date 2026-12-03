@@ -4,20 +4,37 @@
 
 from __future__ import annotations
 
-import asyncio
+import base64
+import json
 import re
 from dataclasses import dataclass
 from typing import Any, Mapping
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from openviking.concurrency import bounded_map
+from openviking.core.identifiers import MAX_IDENTIFIER_LENGTH, validate_user_id
 from openviking.core.namespace import classify_uri, uri_parts
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
-from openviking.server.identity import RequestContext
-from openviking.service.compile_targets import CompileLifecycle, UpdateSchedule, split_control_args
+from openviking.observability.log_safety import short_hash
+from openviking.pyagfs.exceptions import AGFSInternalError
+from openviking.server.identity import RequestContext, Role
+from openviking.service.compile_targets import (
+    CompileLifecycle,
+    CompileName,
+    UpdateSchedule,
+    execution_signature,
+    is_versioned,
+    new_record,
+    parse_schedule,
+    split_control_args,
+    validate_compile_name,
+)
 from openviking.service.external_task_service import (
+    ENQUEUE_FAILURE,
+    CompileDependencyFailure,
     ExternalTaskCancellation,
     ExternalTaskError,
     ExternalTaskRetryExhaustedError,
@@ -26,17 +43,19 @@ from openviking.service.external_task_service import (
 )
 from openviking.service.fs_service import FSService
 from openviking.service.memory_compile import MemoryCompileRunner
-from openviking.service.task_tracker import SENSITIVE_TASK_KEYS, TaskRecord
-from openviking.session.memory.utils.memory_fields import strip_memory_fields_trailer
+from openviking.service.task_domain import sanitize_task_result
+from openviking.service.task_tracker import TaskRecord
 from openviking.storage.acl import AclAction
+from openviking.utils.path_safety import normalize_storage_target_uri
 from openviking_cli.exceptions import (
-    ConflictError,
+    FailedPreconditionError,
     InvalidArgumentError,
     NotFoundError,
     PermissionDeniedError,
     UnauthenticatedError,
     UnavailableError,
 )
+from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.open_viking_config import CompileApiConfig
 from openviking_cli.utils.logger import get_logger
 
@@ -44,30 +63,39 @@ logger = get_logger(__name__)
 
 _ACTIVE_STATUSES = frozenset({"accepted", "pending", "running", "committing"})
 _TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
+_MAX_SOURCE_DIRECTORIES = 100
 
 # Sentinel --skill value that routes a Compile request to in-process memory
 # consolidation instead of the VikingBot agent path. It is not a real Skill URI.
 MEMORY_COMPILE_SKILL = "memory"
 
 
-class CompileConfigUpdate(BaseModel):
-    """Whole update settings for one Compile target (POST /compile/config/update)."""
+def _lost_state_lease(error: AGFSInternalError | ValueError) -> bool:
+    """Match lease loss, requiring chained write and release errors to name the same lease."""
+    release = None
+    write: BaseException = error
+    if isinstance(error, ValueError):
+        release = re.fullmatch(
+            r"invalid lock request: owned lease capability does not match ref '([^']+)'", str(error)
+        )
+        if release is None:
+            return False
+        if error.__context__ is None:
+            return True
+        write = error.__context__
+    if not isinstance(write, AGFSInternalError):
+        return False
+    lost = re.fullmatch(
+        r"internal error: (?:encrypted write lock context error|lock lease error): "
+        r"invalid lock request: unknown pathlock lease ref '([^']+)'",
+        str(write),
+    )
+    return lost is not None and (release is None or release[1] == lost[1])
 
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
-    to: str = Field(min_length=1)
-    from_: list[str] = Field(alias="from", min_length=1)
-    skill: str = Field(min_length=1)
-    instruction: str | None = None
-    auto_update: bool
-    update_schedule: UpdateSchedule | None = None
+class CompileInputs(BaseModel):
+    """Complete compile inputs; scheduling controls are accepted only when saving a configuration."""
 
-    @property
-    def instruction_sent(self) -> bool:
-        return "instruction" in self.model_fields_set
-
-
-class CompileRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
     from_: list[str] = Field(default_factory=list, alias="from")
@@ -75,47 +103,33 @@ class CompileRequest(BaseModel):
     skill: str = Field(min_length=1)
     instruction: str | None = None
     args: dict[str, Any] | None = None
-    # Explicit instruction/reason updates the saved instruction only when the
-    # request also configures scheduling; ordinary manual instructions are per-run.
-    _instruction_sent: bool = PrivateAttr(default=False)
 
     @property
     def is_memory_mode(self) -> bool:
         return self.skill == MEMORY_COMPILE_SKILL
 
-    @model_validator(mode="before")
-    @classmethod
-    def _accept_reason(cls, data: Any) -> Any:
-        if isinstance(data, dict) and "reason" in data:
-            data = dict(data)
-            data.setdefault("instruction", data.pop("reason"))
-        return data
-
-    @model_validator(mode="wrap")
-    @classmethod
-    def _track_instruction(cls, data: Any, handler: Any) -> "CompileRequest":
-        model = handler(data)
-        if isinstance(data, dict):
-            model._instruction_sent = "instruction" in data or "reason" in data
-        return model
-
     @model_validator(mode="after")
-    def _normalize(self) -> "CompileRequest":
-        sources: list[str] = []
+    def _normalize(self) -> "CompileInputs":
+        sources: dict[str, None] = {}
         for source in self.from_:
             normalized = source.strip().rstrip("/")
             if not normalized:
                 raise ValueError("from must not contain empty values")
-            if normalized not in sources:
-                sources.append(normalized)
-        self.from_ = sources
-        self.to = self.to.strip().rstrip("/")
+            sources[normalized] = None
+        self.from_ = list(sources)
+        if self.to is not None:
+            self.to = self.to.strip().rstrip("/")
         self.skill = self.skill.strip().rstrip("/")
         self.instruction = (
             self.instruction.strip() if self.instruction and self.instruction.strip() else None
         )
         self.args = dict(self.args) if self.args else None
-        if not self.to:
+        reserved = {"mode", "last_compile_time", "changes"}.intersection(self.args or {})
+        if reserved:
+            raise ValueError(
+                f"Compile execution controls are server-owned: {', '.join(sorted(reserved))}"
+            )
+        if self.to is not None and not self.to:
             raise ValueError("to must not be empty")
         if not self.skill:
             raise ValueError("skill must not be empty")
@@ -126,6 +140,101 @@ class CompileRequest(BaseModel):
         if self.is_memory_mode and self.from_:
             raise ValueError("--skill memory consolidates --to in place and takes no --from")
         return self
+
+
+class CompileCreateRequest(CompileInputs):
+    """Save complete inputs under a caller-supplied configuration name unique to its creator within the account."""
+
+    compile_name: CompileName = Field(
+        description="Case-sensitive name using Han characters, ASCII letters, digits, underscores or hyphens, with no leading hyphen. Maximum length: 64 characters for ASCII-only names, 32 for names containing Han characters.",
+    )
+
+
+class CompileRequest(BaseModel):
+    """Execute saved inputs for an optional owner, or full one-off inputs."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    compile_name: CompileName | None = Field(
+        default=None,
+        description="Saved configuration name; omit for a one-off execution with complete inputs.",
+    )
+    from_: list[str] = Field(default_factory=list, alias="from")
+    to: str | None = None
+    skill: str | None = None
+    instruction: str | None = None
+    args: dict[str, Any] | None = Field(
+        default=None,
+        description="Ordinary runs accept owner_user_id as the task owner. Named runs use only this argument.",
+    )
+
+    @property
+    def is_memory_mode(self) -> bool:
+        return self.skill == MEMORY_COMPILE_SKILL
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize(cls, data: Any) -> Any:
+        """Check the request shape before parsing fields and normalize one-off execution inputs."""
+        if not isinstance(data, Mapping):
+            return data
+        if "compile_name" in data:
+            if set(data) - {"compile_name", "args"}:
+                raise ValueError(
+                    "To run a saved configuration, send compile_name and optional args.owner_user_id "
+                    "to POST /api/v1/compile. "
+                    "Save the execution inputs with compile_name using POST /api/v1/compile/create. "
+                    "See https://docs.openviking.ai/en/api/23-agent-runtime"
+                )
+            if data["compile_name"] is None:
+                raise ValueError("compile_name must not be null")
+            args = data.get("args")
+            if args is not None:
+                if not isinstance(args, Mapping):
+                    raise ValueError("Named Compile args must be a JSON object")
+                data = {**data, "args": {k: args[k] for k in ("owner_user_id",) if k in args}}
+        else:
+            inputs = CompileInputs.model_validate(data)
+            args = inputs.args
+            if inputs.is_memory_mode and "owner_user_id" in (args or {}):
+                raise ValueError("args.owner_user_id requires compile_name")
+            scheduling = {"auto_update", "update_schedule"}.intersection(args or {})
+            if scheduling:
+                raise ValueError(
+                    f"ov compile (POST /api/v1/compile) does not accept scheduling options "
+                    f"{', '.join(sorted(scheduling))}. Remove them from args for a one-off run. "
+                    "To schedule a new configuration, use 'ov compile create --compile-name <name>' "
+                    "or POST /api/v1/compile/create with these options in args. "
+                    "For an existing configuration, send them as top-level fields "
+                    "to POST /api/v1/compile/config/update. "
+                    "See https://docs.openviking.ai/en/api/23-agent-runtime"
+                )
+            data = inputs.model_dump(by_alias=True)
+        if args is not None and "owner_user_id" in args:
+            error = validate_user_id(args["owner_user_id"])
+            if error:
+                raise ValueError(f"Invalid args.owner_user_id: {error}")
+        return data
+
+
+class CompileConfigUpdate(CompileCreateRequest):
+    """Replace a named configuration while keeping its execution timestamps."""
+
+    to: str | None = Field(
+        default=None,
+        min_length=1,
+        description=(
+            "Output directory; omission or null preserves the saved directory. "
+            "A different directory switches the configuration and resets its incremental baseline."
+        ),
+    )
+    auto_update: bool
+    update_schedule: UpdateSchedule | None = None
+    updated_by: str | None = Field(
+        default=None,
+        max_length=MAX_IDENTIFIER_LENGTH,
+        description="User credited with this update. Defaults to the requesting user.",
+    )
 
 
 class CompileErrorInfo(BaseModel):
@@ -241,6 +350,21 @@ class CompileAPIClient:
         )
         return self._validate(CompileSessionStatus, body)
 
+    async def archive(
+        self,
+        session_id: str,
+        *,
+        connection: Mapping[str, Any],
+        args: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Acknowledge archival with the original session args; propagate Runtime errors."""
+        await self._request(
+            "POST",
+            "/runtime/v1/tasks/archive",
+            json={"session_id": session_id, **({"args": dict(args)} if args is not None else {})},
+            headers=self._headers(connection),
+        )
+
     async def _request(
         self,
         method: str,
@@ -269,24 +393,40 @@ class CompileAPIClient:
         try:
             body = response.json()
         except ValueError as exc:
-            if not response.is_success:
+            if response.is_success:
                 raise ExternalTaskError(
-                    "UNAVAILABLE" if response.status_code >= 500 else "INVALID_ARGUMENT",
-                    "Compile API request failed",
-                    transient=response.status_code in {408, 425, 429}
-                    or response.status_code >= 500,
+                    "INVALID_RESPONSE", "Compile API returned a non-JSON response", transient=False
                 ) from exc
-            raise ExternalTaskError(
-                "INVALID_RESPONSE",
-                "Compile API returned a non-JSON response",
-                transient=False,
-            ) from exc
+            body = {}
         if response.is_success:
             return body
 
         detail = body.get("detail") if isinstance(body, dict) else None
         error = body.get("error") if isinstance(body, dict) else None
         source = detail if isinstance(detail, dict) else error if isinstance(error, dict) else {}
+        status = response.status_code
+        runtime_not_found = status == 404 and path in {
+            "/runtime/v1/tasks",
+            "/runtime/v1/tasks/status",
+            "/runtime/v1/tasks/cancel",
+        }
+        if status == 424 or runtime_not_found:
+            request_id = (
+                body.get("request_id") if isinstance(body, dict) else None
+            ) or headers.get("X-Tt-Logid")
+            detail_message = source.get("message") or (detail if isinstance(detail, str) else None)
+            default_message = (
+                "Compile Runtime resource not found"
+                if runtime_not_found
+                else "Compile dependency failed"
+            )
+            reason = f"HTTP {status} {path}: {detail_message or default_message}"
+            if request_id and str(request_id) not in reason:
+                reason += f" (request_id={request_id})"
+            default_code = "NOT_FOUND" if runtime_not_found else "CompileDependencyFailed"
+            raise CompileDependencyFailure(
+                str(source.get("code") or default_code), reason, http_status=status
+            )
         default_code = "UNAVAILABLE" if response.status_code >= 500 else "INVALID_ARGUMENT"
         code = str(source.get("code") or default_code)
         message = str(source.get("message") or detail or error or "Compile API request failed")
@@ -327,11 +467,10 @@ class CompileService:
         self._local_endpoint: _CompileEndpoint | None = None
         self._memory_runner: MemoryCompileRunner | None = None
         self._lifecycle: CompileLifecycle | None = None
-        # Keep submission history tasks alive until their storage operations finish.
-        self._history_tasks: set[asyncio.Task[None]] = set()
+        self._scheduler: Any = None
 
     def configure_lifecycle(self, lifecycle: CompileLifecycle) -> None:
-        """Enable target registry, incremental planning and scheduled updates."""
+        """Install persistent configurations and recoverable full/incremental execution."""
         self._lifecycle = lifecycle
 
     @property
@@ -367,7 +506,7 @@ class CompileService:
             base_url=base_url.rstrip("/"),
             gateway_token=gateway_token,
             http_timeout_seconds=10.0,
-            poll_interval_ms=30000,
+            poll_interval_ms=self._config.poll_interval_ms,
             local=True,
         )
 
@@ -398,164 +537,283 @@ class CompileService:
             "reason_code": None if allowed else "API_KEY_REQUIRED",
         }
 
+    def configure_scheduler(self, scheduler: Any) -> None:
+        """Install scheduling for saved configurations; execution remains available without it."""
+        self._scheduler = scheduler
+
+    async def _encrypt_private_args(
+        self, account_id: str, private: dict[str, Any]
+    ) -> dict[str, str]:
+        """Encrypt private input subtrees; configuration state contains only their ciphertext."""
+        try:
+            encrypted = await self._tasks._credential_encryptor().encrypt(
+                account_id, json.dumps(private, ensure_ascii=False).encode()
+            )
+        except Exception as exc:
+            raise FailedPreconditionError("Cannot encrypt Compile configuration inputs") from exc
+        return {"ciphertext": base64.b64encode(encrypted).decode("ascii")}
+
+    async def _private_args(self, account_id: str, value: Mapping[str, Any]) -> dict[str, Any]:
+        """Decrypt saved private inputs only for authenticated execution, never for public views."""
+        if not value:
+            return {}
+        try:
+            ciphertext = base64.b64decode(value["ciphertext"], validate=True)
+            plaintext = await self._tasks._credential_encryptor().decrypt(account_id, ciphertext)
+            decoded = json.loads(plaintext)
+            if not isinstance(decoded, dict) or not isinstance(decoded.get("args"), dict):
+                raise ValueError("Invalid private Compile inputs")
+            return decoded
+        except Exception as exc:
+            raise FailedPreconditionError("Cannot decrypt Compile configuration inputs") from exc
+
+    async def _configure_schedule(
+        self, record: dict[str, Any], ctx: RequestContext, auto_update: bool, schedule: dict | None
+    ) -> None:
+        """Validate credentials and calculate the first future slot without submitting work."""
+        from datetime import datetime
+
+        from openviking.service.compile_scheduler import TZ, next_slot
+
+        changed = auto_update != record["auto_update"] or schedule != record["update_schedule"]
+        if auto_update:
+            if schedule is None:
+                raise InvalidArgumentError("update_schedule is required when auto_update is true")
+            if self._scheduler is None or self._scheduler._expiry is None:
+                raise FailedPreconditionError("Scheduled Compile requires a configured scheduler")
+            record["execution_context"]["credential"] = await self._scheduler.save_credential(ctx)
+            if changed or record["next_triggered_slot"] is None:
+                record["next_triggered_slot"] = next_slot(schedule, datetime.now(TZ)).isoformat()
+                record["last_triggered_slot"] = None
+        else:
+            record["execution_context"]["credential"] = None
+            record["next_triggered_slot"] = None
+        record["auto_update"] = auto_update
+        record["update_schedule"] = schedule
+
+    @staticmethod
+    def _reject_nul(value: Any) -> None:
+        if isinstance(value, str):
+            if "\x00" in value:
+                raise InvalidArgumentError("PostgreSQL Compile settings cannot contain U+0000")
+        elif isinstance(value, Mapping):
+            for key, item in value.items():
+                CompileService._reject_nul(key)
+                CompileService._reject_nul(item)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                CompileService._reject_nul(item)
+
+    async def _settings(
+        self,
+        request: CompileInputs,
+        ctx: RequestContext,
+        owner_user_id: str,
+        compile_name: str,
+        updated_by: str | None = None,
+    ) -> dict[str, Any]:
+        """Save the caller's executor identity independently of scheduling."""
+        if request.is_memory_mode:
+            raise InvalidArgumentError("Persistent Compile does not support skill=memory")
+        normalized = await self._normalize_request(request, ctx)
+        CompileLifecycle.validate_layout(normalized.to, normalized.from_)
+        public, private = self._split_payload(normalized)
+        control, runtime_args = split_control_args(public.get("args"))
+        # Configuration ownership does not enter the Skill's execution arguments.
+        runtime_args.pop("owner_user_id", None)
+        schedule = control.get("update_schedule")
+        if schedule is not None:
+            schedule = parse_schedule(schedule, (ctx.account_id, owner_user_id, compile_name))
+        public["args"] = runtime_args
+        record = new_record(
+            public,
+            execution_context={
+                "executor": {
+                    "account_id": ctx.account_id,
+                    "user_id": ctx.user.user_id,
+                    "role": str(ctx.role),
+                    "group_ids": list(ctx.group_ids),
+                }
+            },
+        )
+        if getattr(self._require_lifecycle().store, "dialect", None) == "postgresql":
+            self._reject_nul((record, updated_by))
+        if private:
+            record["execution_context"]["private_args"] = await self._encrypt_private_args(
+                ctx.account_id, private
+            )
+        await self._configure_schedule(
+            record, ctx, control.get("auto_update", schedule is not None), schedule
+        )
+        return record
+
+    async def create_compile_task(
+        self, request: CompileCreateRequest, ctx: RequestContext
+    ) -> dict[str, str]:
+        """Save configuration and enqueue target tagging without executing Compile or snapshots."""
+        lifecycle = self._require_lifecycle()
+        compile_name = validate_compile_name(request.compile_name)
+        owner_user_id = (request.args or {}).get("owner_user_id", ctx.user.user_id)
+        record = await self._settings(request, ctx, owner_user_id, compile_name)
+
+        async def prepare_target_and_schedule() -> None:
+            await self._fs.ensure_compile_target(record["to"], ctx)
+            if self._scheduler is not None:
+                await self._scheduler.reschedule(
+                    ctx.account_id, owner_user_id, compile_name, record, raise_on_error=True
+                )
+
+        await lifecycle.create_config(
+            ctx.account_id,
+            owner_user_id,
+            compile_name,
+            record,
+            before_publish=prepare_target_and_schedule,
+        )
+        return {"compile_name": compile_name}
+
     async def create(
         self,
         request: CompileRequest,
-        *,
         connection: Mapping[str, Any],
         ctx: RequestContext,
         idempotency_key: str | None = None,
-    ) -> TaskRecord | dict[str, Any]:
-        """Save explicit update settings synchronously, or queue one immediate Compile run."""
-        control, _ = split_control_args(request.args)
-        configures_schedule = "auto_update" in control or "update_schedule" in control
+        trigger: str = "manual",
+        locked_record: dict[str, Any] | None = None,
+        scheduled_slot: str | None = None,
+    ) -> TaskRecord:
+        """Execute frozen configuration inputs or a full request; scheduled callers share this path.
+
+        ``locked_record`` is supplied only by the scheduler while it owns the configuration lock.
+        Submission retries recover the original task and do not refresh its invocation timestamps.
+        New executions require a search-visible target tag before task creation and enqueueing.
+        """
+        if trigger not in {"manual", "scheduled"}:
+            raise InvalidArgumentError("Invalid Compile trigger")
         if request.is_memory_mode:
-            if configures_schedule:
-                raise InvalidArgumentError("Scheduled updates do not support --skill memory")
             if self._memory_runner is None:
                 raise UnavailableError(
                     "memory compile", "memory consolidation runner is not configured"
                 )
             return await self._memory_runner.create(
-                target=request.to,
-                instruction=request.instruction,
-                ctx=ctx,
+                target=request.to, instruction=request.instruction, ctx=ctx
             )
-        request = self._normalize_request_uris(request, ctx)
-        CompileLifecycle.validate_layout(request.to, request.from_)
-        if configures_schedule:
+        compile_name = request.compile_name
+        owner_user_id = (request.args or {}).get("owner_user_id", ctx.user.user_id)
+        if compile_name and locked_record is None:
             lifecycle = self._require_lifecycle()
-            normalized = await self._normalize_request(request, ctx)
-            submitted, _ = self._split_payload(normalized)
-            control, runtime_args = split_control_args(submitted.get("args"))
-            record = await lifecycle.save_submission(
-                submitted, control, runtime_args, request._instruction_sent, ctx
+            if (
+                await lifecycle.get_config(ctx.account_id, owner_user_id, compile_name, fresh=True)
+                is None
+            ):
+                raise NotFoundError(compile_name, "compile name")
+            task = None
+            try:
+                async with lifecycle.edit_config(
+                    ctx.account_id, owner_user_id, compile_name
+                ) as record:
+                    await lifecycle._fs._ensure_access(record["to"], ctx, action=AclAction.WRITE)
+                    task = await self.create(
+                        request,
+                        connection=connection,
+                        ctx=ctx,
+                        idempotency_key=idempotency_key,
+                        trigger=trigger,
+                        locked_record=record,
+                        scheduled_slot=scheduled_slot,
+                    )
+            except (AGFSInternalError, ValueError) as exc:
+                if task is None or task.error == ENQUEUE_FAILURE or not _lost_state_lease(exc):
+                    raise
+                logger.info(
+                    "queued compile task state lease lost; retaining accepted task task_id=%s name_hash=%s error_type=%s",
+                    task.task_id,
+                    short_hash(str(compile_name)),
+                    type(exc).__name__,
+                    extra={"error_type": type(exc).__name__},
+                )
+            return task
+        if compile_name:
+            record = locked_record
+            inputs = CompileInputs.model_validate(
+                {key: record[key] for key in ("from", "to", "skill", "instruction", "args")}
             )
-            return self._config_view(record)
+            submitted, submitted_private = {"compile_name": compile_name}, {}
+        else:
+            record = None
+            inputs = self._normalize_request_uris(request, ctx)
+            if inputs.args and "owner_user_id" in inputs.args:
+                args = dict(inputs.args)
+                args.pop("owner_user_id")
+                inputs = inputs.model_copy(update={"args": args or None})
+            submitted, submitted_private = self._split_payload(inputs)
+
+        # Task storage and retries are owner-scoped. Filesystem admission uses the caller below.
+        task_ctx = ctx
+        task_connection = {**connection, "role": str(ctx.role), "group_ids": list(ctx.group_ids)}
+        if owner_user_id != ctx.user.user_id:
+            task_ctx = RequestContext(
+                user=UserIdentifier(ctx.account_id, owner_user_id), role=Role.USER
+            )
+            task_connection.update(
+                executor_user_id=ctx.user.user_id, task_owner_user_id=owner_user_id
+            )
         if idempotency_key:
-            payload, private_payload = self._split_payload(request)
+            if task_ctx is not ctx:
+                submitted["executor_user_id"] = ctx.user.user_id
             existing = await self._tasks.recover_submission(
-                self.task_type, payload, private_payload, ctx, idempotency_key
+                self.task_type, submitted, submitted_private, task_ctx, idempotency_key
             )
             if existing is not None:
-                self._schedule_history(existing)
+                if compile_name:
+                    await self._require_lifecycle().record_queued(
+                        existing, locked_record=locked_record, executor_user_id=ctx.user.user_id
+                    )
                 return existing
         endpoint = self._endpoint()
         if not endpoint.local and not str(connection.get("api_key") or "").strip():
             raise UnauthenticatedError("Compile requires a forwardable OpenViking API key")
-        normalized = await self._normalize_request(request, ctx)
-        submitted, private_payload = self._split_payload(normalized)
-        payload = submitted
-        preparation = None
-        if self._lifecycle is not None:
-            control, runtime_args = split_control_args(submitted.get("args"))
-            payload = {key: value for key, value in submitted.items() if key != "args"}
-            if runtime_args:
-                payload["args"] = runtime_args
-            payload["compile"] = {
-                "mode": control.get("mode", "incremental"),
-                "trigger": "manual",
-            }
-            preparation = asyncio.create_task(
-                self._lifecycle.prepare(submitted, ctx, instruction_set=request._instruction_sent)
+        normalized = await self._normalize_request(inputs, ctx)
+        assert normalized.to is not None
+        CompileLifecycle.validate_layout(normalized.to, normalized.from_)
+        payload, private_payload = self._split_payload(normalized)
+        payload["compile"] = {"trigger": trigger}
+        if trigger == "scheduled":
+            payload["compile"]["scheduled_slot"] = scheduled_slot
+        if record is not None:
+            private_payload = await self._private_args(
+                ctx.account_id, record["execution_context"].get("private_args") or {}
             )
-        return await self._create_task(
-            payload,
-            submitted,
-            private_payload,
-            normalized,
-            connection,
-            ctx,
-            idempotency_key,
-            preparation=preparation,
-        )
+            payload["compile"].update(
+                compile_name=compile_name,
+                owner_user_id=record["execution_context"]["owner_user_id"],
+                auto_update=record["auto_update"],
+                update_schedule=record["update_schedule"],
+                input_signature=execution_signature(record),
+            )
 
-    async def create_scheduled(
-        self,
-        record: dict[str, Any],
-        *,
-        ctx: RequestContext,
-        connection: Mapping[str, Any],
-        idempotency_key: str,
-    ) -> TaskRecord:
-        """Submit an incremental task from a locked target record (see CompileScheduler)."""
-        assert self._lifecycle is not None
-        request = CompileRequest.model_validate(
-            {
-                "from": record["from"],
-                "to": record["to"],
-                "skill": record["skill"],
-                "instruction": record["instruction"],
-                "args": {"mode": "incremental", **record["execution_context"]["args"]},
-            }
-        )
-        normalized = await self._normalize_request(self._normalize_request_uris(request, ctx), ctx)
-        submitted, private_payload = self._split_payload(normalized)
-        payload = await self._lifecycle.prepare(
-            submitted, ctx, instruction_set=False, scheduled_record=record
-        )
-        return await self._create_task(
-            payload,
-            submitted,
-            private_payload,
-            normalized,
-            connection,
-            ctx,
-            idempotency_key,
-            locked_record=record,
-        )
+        async def record_created(task: TaskRecord) -> None:
+            await self._require_lifecycle().record_queued(
+                task, locked_record=locked_record, executor_user_id=ctx.user.user_id
+            )
 
-    async def _create_task(
-        self,
-        payload: dict[str, Any],
-        submitted: dict[str, Any],
-        private_payload: dict[str, Any],
-        normalized: CompileRequest,
-        connection: Mapping[str, Any],
-        ctx: RequestContext,
-        idempotency_key: str | None,
-        *,
-        locked_record: dict[str, Any] | None = None,
-        preparation: asyncio.Task[Any] | None = None,
-    ) -> TaskRecord:
-        """Enqueue work, recording scheduled history before releasing its caller-owned state lock."""
-        task = await self._tasks.create(
+        await self._fs.ensure_compile_target(normalized.to, ctx)
+        # Private task state retains the authenticated executor for asynchronous filesystem access.
+        return await self._tasks.create(
             self.task_type,
             resource_id=", ".join(normalized.from_),
             payload=payload,
             private_payload=private_payload,
-            connection=connection,
-            ctx=ctx,
+            connection=task_connection,
+            ctx=task_ctx,
             idempotency_key=idempotency_key,
             submission_payload=submitted if idempotency_key else None,
+            submission_private_payload=submitted_private
+            if idempotency_key or compile_name
+            else None,
+            on_task_created=record_created if compile_name else None,
+            retry_enqueue=trigger == "scheduled",
         )
-        if locked_record is not None:
-            await self._require_lifecycle().record_queued(task, locked_record=locked_record)
-        else:
-            self._schedule_history(task, preparation=preparation)
-        return task
-
-    def _schedule_history(
-        self, task: TaskRecord, *, preparation: asyncio.Task[Any] | None = None
-    ) -> None:
-        """Record history after optional preparation, logging background failures."""
-        lifecycle = self._lifecycle
-        if lifecycle is None:
-            return
-
-        async def record_history() -> None:
-            try:
-                if preparation is not None:
-                    await preparation
-                await lifecycle.record_queued(task)
-            except Exception:
-                logger.exception(
-                    "Failed to record Compile submission history task_id=%s", task.task_id
-                )
-
-        background = asyncio.create_task(record_history())
-        self._history_tasks.add(background)
-        background.add_done_callback(self._history_tasks.discard)
 
     async def on_start(self, task: TaskRecord) -> str | ExternalTaskSnapshot | None:
         if self._lifecycle is None:
@@ -567,6 +825,31 @@ class CompileService:
         task: TaskRecord,
         snapshot: ExternalTaskSnapshot,
     ) -> ExternalTaskSnapshot:
+        """Finalize local output and skip archival after a Runtime session 404."""
+        session_id = task.auth.get("external_task_id")
+        if (
+            session_id
+            and snapshot.status in _TERMINAL_STATUSES
+            and task.meta.get("compile_runtime_http_status") != 404
+        ):
+            try:
+                await self._client().archive(
+                    session_id,
+                    connection={
+                        **(task.auth.get("openviking_connection") or {}),
+                        "account_id": task.account_id,
+                    },
+                    args=self._merge_args(
+                        task.meta.get("request"), task.auth.get("external_request_private")
+                    ),
+                )
+            except ExternalTaskError as exc:
+                logger.info(
+                    "compile session archive failed session_hash=%s error_code=%s",
+                    short_hash(str(session_id)),
+                    exc.code,
+                    extra={"degraded": True},
+                )
         if self._lifecycle is None:
             return snapshot
         return await self._lifecycle.on_finish(task, snapshot)
@@ -587,7 +870,12 @@ class CompileService:
         args = self._merge_args(payload, private_payload)
         if self._lifecycle is not None:
             changes = await self._lifecycle.runtime_changes(
-                payload, str(connection.get("account_id") or ""), ov_task_id
+                payload,
+                str(connection.get("account_id") or ""),
+                ov_task_id,
+                user_id=str(
+                    connection.get("task_owner_user_id") or connection.get("user_id") or ""
+                ),
             )
             if changes is not None:
                 args = {**(args or {}), "changes": changes}
@@ -660,7 +948,13 @@ class CompileService:
             and not isinstance(failure, ExternalTaskRetryExhaustedError)
             and not failure.transient
             and failure.code
-            in {"INVALID_ARGUMENT", "NOT_FOUND", "PERMISSION_DENIED", "UNAUTHENTICATED"}
+            in {
+                "INVALID_ARGUMENT",
+                "NOT_FOUND",
+                "PERMISSION_DENIED",
+                "UNAUTHENTICATED",
+                "OperationConflict",
+            }
         )
         if external_task_id is None and (task.stage in {None, "queued"} or rejected):
             return ExternalTaskCancellation(None, outcome)
@@ -683,255 +977,262 @@ class CompileService:
             terminal_snapshot=outcome if failure is not None else None,
         )
 
-    # ---------- update settings and run history ----------
+    # ---------- saved configurations and run history ----------
 
     def _require_lifecycle(self) -> CompileLifecycle:
         if self._lifecycle is None:
-            raise UnavailableError("compile settings", "Compile target registry is not configured")
+            raise UnavailableError("compile settings", "Compile lifecycle is not configured")
         return self._lifecycle
 
-    async def _target(
+    async def _configuration(
         self,
-        to: str,
+        compile_name: str,
         ctx: RequestContext,
-        *,
-        include_deleted: bool = False,
-        action: AclAction = AclAction.READ,
+        action: AclAction | None = AclAction.READ,
+        owner_user_id: str | None = None,
     ) -> dict[str, Any]:
-        """Resolve an account's registered target after checking the requested ACL action."""
+        """Load the selected owner's config. An action of None checks ownership scope only."""
+        validate_compile_name(compile_name)
         lifecycle = self._require_lifecycle()
-        target = validate_request_viking_uri(resolve_path_variables(to), ctx, field_name="to")
-        await lifecycle._fs._ensure_access(target.rstrip("/"), ctx, action=action)
-        record = await lifecycle.store.get_by_to(
-            ctx.account_id, target.rstrip("/"), include_deleted=include_deleted
+        record = await lifecycle.get_config(
+            ctx.account_id,
+            ctx.user.user_id if owner_user_id is None else owner_user_id,
+            compile_name,
         )
         if record is None:
-            raise NotFoundError(to, "compile target")
+            raise NotFoundError(compile_name, "compile configuration")
+        if action is not None:
+            await lifecycle._fs._ensure_access(record["to"], ctx, action=action)
         return record
 
     @staticmethod
-    def _config_view(record: Mapping[str, Any]) -> dict[str, Any]:
-        from openviking.service.compile_scheduler import next_run_at
-
-        return {
-            "status": record["status"],
-            "to": record["to"],
-            "initialized": record["initialized"],
-            "initial_actor": record.get("initial_actor"),
-            "from": record["from"],
-            "skill": record["skill"],
-            "instruction": record["instruction"],
-            "auto_update": record["auto_update"],
-            "update_schedule": record["update_schedule"],
-            "next_run_at": next_run_at(dict(record)),
-            "last_run": record["last_run"],
-            "last_error": record["last_error"],
-            "content_updated_at": record.get("content_updated_at"),
-            "first_compile_created_at": record.get("first_compile_created_at"),
-            "compile_type": record.get("compile_type", "compile"),
-            "conflicts_num": record.get("conflicts_num", 0),
-        }
-
-    async def get_config(self, to: str, ctx: RequestContext) -> dict[str, Any]:
-        return self._config_view(await self._target(to, ctx))
-
-    async def update_config(self, body: "CompileConfigUpdate", ctx: RequestContext) -> dict:
-        lifecycle = self._require_lifecycle()
-        record = await self._target(body.to, ctx, action=AclAction.WRITE)
-        identity = (record["to"], record["deleted_at"])
-        request = await self._normalize_request(
-            self._normalize_request_uris(
-                CompileRequest.model_validate(
-                    {"from": body.from_, "to": record["to"], "skill": body.skill}
-                ),
-                ctx,
-            ),
-            ctx,
+    def _config_view(compile_name: str, record: Mapping[str, Any]) -> dict[str, Any]:
+        """Expose configuration inputs and invocation/slot times without private execution context."""
+        fields = (
+            "from",
+            "to",
+            "skill",
+            "instruction",
+            "args",
+            "auto_update",
+            "update_schedule",
+            "task_first_create_time",
+            "last_run_time",
+            "last_triggered_slot",
+            "next_triggered_slot",
         )
-        lifecycle.validate_layout(record["to"], request.from_)
-        async with lifecycle.store.edit(ctx.account_id, record["to"]) as record:
-            if record["status"] != "active" or (record["to"], record["deleted_at"]) != identity:
-                raise ConflictError(
-                    "Compile target changed during configuration", resource="COMPILE_TARGET"
-                )
-            lifecycle.apply_sources(record, request.from_, request.skill)
-            if body.instruction_sent:
-                record["instruction"] = (body.instruction or "").strip() or None
-            await lifecycle.apply_schedule(
-                record,
-                ctx,
-                body.auto_update,
-                body.update_schedule.model_dump() if body.update_schedule is not None else None,
+        return {"compile_name": compile_name, **{key: record[key] for key in fields}}
+
+    async def get_config(self, compile_name: str, ctx: RequestContext) -> dict[str, Any]:
+        return self._config_view(
+            compile_name, await self._configuration(compile_name, ctx, action=None)
+        )
+
+    async def update_config(self, body: CompileConfigUpdate, ctx: RequestContext) -> dict[str, Any]:
+        """Replace mutable settings under the state lock; a new target resets the baseline."""
+        from copy import deepcopy
+
+        configuration = await self._configuration(
+            body.compile_name,
+            ctx,
+            action=AclAction.WRITE,
+            owner_user_id=(body.args or {}).get("owner_user_id", ctx.user.user_id),
+        )
+        if body.to is None:
+            body = body.model_copy(update={"to": configuration["to"]})
+        target = self._normalize_request_uris(body, ctx).to
+        owner_user_id = configuration["execution_context"]["owner_user_id"]
+        args = dict(body.args or {})
+        if {"auto_update", "update_schedule"}.intersection(args):
+            raise InvalidArgumentError(
+                "Use top-level scheduling fields when updating a configuration"
             )
-            if lifecycle.reschedule is not None:
-                await lifecycle.reschedule(ctx.account_id, record, raise_on_error=True)
-        return self._config_view(record)
+        args.update(
+            auto_update=body.auto_update,
+            update_schedule=body.update_schedule or configuration["update_schedule"],
+        )
+        inputs = CompileInputs.model_validate(
+            {
+                "from": body.from_,
+                "to": target,
+                "skill": body.skill,
+                "instruction": body.instruction,
+                "args": args,
+            }
+        )
+        replacement = await self._settings(
+            inputs, ctx, owner_user_id, body.compile_name, updated_by=body.updated_by
+        )
+        await self._fs.ensure_compile_target(replacement["to"], ctx)
+        lifecycle = self._require_lifecycle()
+        async with lifecycle.edit_config(
+            ctx.account_id, owner_user_id, body.compile_name
+        ) as record:
+            await lifecycle._fs._ensure_access(record["to"], ctx, action=AclAction.WRITE)
+            replacement = deepcopy(replacement)
+            replacement["updated_by"] = (
+                ctx.user.user_id if body.updated_by is None else body.updated_by
+            )
+            replacement["execution_context"]["owner_user_id"] = owner_user_id
+            old_private = await self._private_args(
+                ctx.account_id, record["execution_context"].get("private_args") or {}
+            )
+            new_private = await self._private_args(
+                ctx.account_id, replacement["execution_context"].get("private_args") or {}
+            )
+            retained = dict(new_private.get("args") or {})
+            for key, value in (old_private.get("args") or {}).items():
+                if key in retained:
+                    continue
+                if key in record["args"] and replacement["args"].get(key) != record["args"][key]:
+                    if key in replacement["args"]:
+                        raise InvalidArgumentError(
+                            f"Changing args.{key} requires resubmitting its private fields"
+                        )
+                    continue
+                retained[key] = value
+            merged_private = {"args": retained} if retained else {}
+            if merged_private == old_private:
+                replacement["execution_context"]["private_args"] = record["execution_context"].get(
+                    "private_args"
+                )
+            elif merged_private:
+                replacement["execution_context"]["private_args"] = await self._encrypt_private_args(
+                    ctx.account_id, merged_private
+                )
+            else:
+                replacement["execution_context"].pop("private_args", None)
+            for field in ("task_first_create_time", "last_run_time"):
+                replacement[field] = record[field]
+            if (record["auto_update"], record["update_schedule"]) == (
+                replacement["auto_update"],
+                replacement["update_schedule"],
+            ):
+                for field in ("last_triggered_slot", "next_triggered_slot"):
+                    replacement[field] = record[field]
+            # A new output directory invalidates the old target's incremental baseline.
+            replacement["progress"] = {} if target != record["to"] else record["progress"]
+            if self._scheduler is not None:
+                await self._scheduler.reschedule(
+                    ctx.account_id,
+                    owner_user_id,
+                    body.compile_name,
+                    replacement,
+                    raise_on_error=True,
+                )
+            record.clear()
+            record.update(replacement)
+        return self._config_view(body.compile_name, record)
 
     async def list_configs(
-        self, ctx: RequestContext, *, limit: int, cursor: str | None
+        self,
+        ctx: RequestContext,
+        limit: int,
+        cursor: str | None,
+        scope: str = "user",
+        compile_name: str | None = None,
     ) -> dict[str, Any]:
-        """Read active target states lazily in SHA256(to) order, with one readable lookahead."""
-        from openviking.service.compile_scheduler import next_run_at
-
+        """Page configurations by owner within the caller's account. Account scope requires ADMIN."""
+        if scope not in {"user", "account"}:
+            raise InvalidArgumentError("scope must be user or account")
+        if scope == "account" and ctx.role != Role.ADMIN:
+            raise PermissionDeniedError("Account Compile listing requires ADMIN")
+        if compile_name is not None:
+            validate_compile_name(compile_name)
+        if cursor is not None:
+            if scope == "user":
+                validate_compile_name(cursor)
+            elif ":" not in cursor:
+                raise InvalidArgumentError("Account Compile cursor must include an owner")
         lifecycle = self._require_lifecycle()
         items = []
-        async for item in lifecycle.store.iter_summaries(ctx.account_id, cursor=cursor):
-            if item["status"] == "deleted":
-                continue
-            try:
-                await lifecycle._fs._ensure_access(item["to"], ctx)
-            except PermissionDeniedError:
-                continue
+        async for _, name, record in lifecycle.store.list_configs(
+            ctx.account_id,
+            user_id=ctx.user.user_id if scope == "user" else None,
+            cursor=cursor,
+            compile_name=compile_name,
+            limit=limit + 1,
+        ):
+            context = record["execution_context"]
             items.append(
                 {
-                    "status": item["status"],
-                    "to": item["to"],
-                    "initialized": item["initialized"],
-                    "running": item["running"],
-                    "auto_update": item["auto_update"],
-                    "update_schedule": item["update_schedule"],
-                    "next_run_at": next_run_at(item),
-                    "content_updated_at": item.get("content_updated_at"),
-                    "first_compile_created_at": item.get("first_compile_created_at"),
-                    "compile_type": item.get("compile_type", "compile"),
-                    "conflicts_num": item.get("conflicts_num", 0),
+                    **self._config_view(name, record),
+                    "owner_user_id": context["owner_user_id"],
+                    "executor_user_id": (context.get("executor") or {}).get("user_id"),
+                    "updated_by": record.get("updated_by"),
                 }
             )
             if len(items) > limit:
                 break
         page = items[:limit]
+        next_cursor = None
+        if len(items) > limit:
+            next_cursor = page[-1]["compile_name"]
+            if scope == "account":
+                next_cursor += ":" + page[-1]["owner_user_id"]
+        # shortcut: time ordering is page-local, use time cursors when global ordering is required.
+        page.sort(
+            key=lambda item: (item["last_run_time"] is not None, item["last_run_time"]),
+            reverse=True,
+        )
         return {
-            "targets": page,
-            "next_cursor": page[-1]["to"] if len(items) > limit else None,
+            "configs": page,
+            "next_cursor": next_cursor,
         }
 
-    async def list_operations(
-        self, to: str, ctx: RequestContext, *, limit: int, cursor: str | None
+    async def list_runs(
+        self, compile_name: str, ctx: RequestContext, limit: int, cursor: str | None
     ) -> dict[str, Any]:
-        """Page authorized target operations with public Compile metadata only.
-
-        Common operation fields retain their stored structure. Compile checkpoints
-        remain private even when they share the persisted metadata dictionary.
-        """
-        record = await self._target(to, ctx, include_deleted=True)
-        operations = await self._require_lifecycle().store.list_operations(
-            ctx.account_id, record["to"], limit=limit + 1, cursor=cursor
+        """Page the caller's run history."""
+        runs = await self._require_lifecycle().store.list_runs(
+            ctx.account_id, ctx.user.user_id, compile_name, cursor=cursor, limit=limit + 1
         )
-        page = operations[:limit]
-        public = [self._operation_view(operation) for operation in page]
-        next_cursor = page[-1]["operation_id"] if len(operations) > limit else None
-        return {"operations": public, "next_cursor": next_cursor}
+        page = runs[:limit]
+        return {"runs": page, "next_cursor": page[-1]["task_id"] if len(runs) > limit else None}
 
-    @staticmethod
-    def _operation_view(operation: Mapping[str, Any]) -> dict[str, Any]:
-        """Expose operation fields and public metadata while excluding private checkpoints."""
-        return {
-            key: operation[key]
-            for key in (
-                "operation_id",
-                "operation_type",
-                "actor",
-                "created_at",
-                "status",
-                "started_at",
-                "finished_at",
-                "params",
-                "result",
-                "error",
-            )
-        } | {
-            "meta": {
-                key: operation["meta"][key]
-                for key in (
-                    "task_id",
-                    "trigger",
-                    "execution",
-                    "skill_snapshot",
-                    "base",
-                    "head",
-                    "changes",
-                )
-                if key in operation["meta"]
-            },
-        }
-
-    async def get_operation(
-        self,
-        to: str,
-        operation_id: str,
-        ctx: RequestContext,
-    ) -> dict[str, Any]:
-        """Read one authorized operation, including deleted targets and public metadata only."""
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,127}", operation_id):
-            raise InvalidArgumentError("Invalid operation_id")
-        record = await self._target(to, ctx, include_deleted=True)
-        operation = await self._require_lifecycle().store.get_operation(
-            ctx.account_id, record["to"], operation_id
+    async def get_run(self, compile_name: str, task_id: str, ctx: RequestContext) -> dict[str, Any]:
+        """Return the caller's frozen run, raising NotFoundError when the run is absent."""
+        run = await self._require_lifecycle().get_run(
+            ctx.account_id, ctx.user.user_id, compile_name, task_id
         )
-        if operation is None:
-            raise NotFoundError(operation_id, "operation")
-        return self._operation_view(operation)
+        if run is None:
+            raise NotFoundError(task_id, "compile run")
+        return run
 
-    async def operation_outputs(
+    async def run_outputs(
         self,
-        to: str,
-        operation_id: str,
+        compile_name: str,
+        task_id: str,
         ctx: RequestContext,
         *,
         limit: int,
         cursor: str | None,
     ) -> dict[str, Any]:
-        """Read one authorized operation's immutable-path version references, ordered by URI."""
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,127}", operation_id):
-            raise InvalidArgumentError("Invalid operation_id")
-        record = await self._target(to, ctx)
-        store = self._require_lifecycle().store
-        if await store.get_operation(ctx.account_id, record["to"], operation_id) is None:
-            raise NotFoundError(operation_id, "operation")
-        manifest = await store.get_outputs(ctx.account_id, record["to"], operation_id)
-        if manifest is None:
-            raise NotFoundError(operation_id, "operation outputs not recorded")
-        outputs = sorted(manifest["outputs"], key=lambda item: item["uri"])
-        if cursor:
-            outputs = [item for item in outputs if item["uri"] > cursor]
+        """Page authorized run outputs with each file's latest commit, or null for no history."""
+        run = await self.get_run(compile_name, task_id, ctx)
+        start, finish = run["meta"]["start_snapshot"], run["meta"]["finish_snapshot"]
+        if not start or not finish:
+            return {"outputs": [], "next_cursor": None}
+        fs = self._require_lifecycle()._fs
+        changes = await fs.diff_paths(dirs=[run["params"]["to"]], base=start, head=finish, ctx=ctx)
+        outputs = [
+            {"uri": item["uri"], "snapshot_id": finish, "change_type": item["change_type"]}
+            for item in sorted(changes, key=lambda item: item["uri"])
+            if item["change_type"] != "deleted"
+            and is_versioned(item["uri"])
+            and (not cursor or item["uri"] > cursor)
+        ]
+        allowed = await fs._can_access_many([item["uri"] for item in outputs], ctx)
+        outputs = [item for item in outputs if allowed.get(item["uri"], False)]
         page = outputs[:limit]
+
+        async def fill_latest_snapshot(item: dict[str, Any]) -> None:
+            """Set an output's latest commit in place, using None for no history; errors propagate."""
+            history = await fs.log(ctx=ctx, paths=[item["uri"]], limit=1)
+            item["latest_snapshot_id"] = history[0]["oid"] if history else None
+
+        await bounded_map(page, fill_latest_snapshot, concurrency=8)
         return {"outputs": page, "next_cursor": page[-1]["uri"] if len(outputs) > limit else None}
-
-    async def file_versions(
-        self, uri: str, ctx: RequestContext, *, limit: int, before: str | None
-    ) -> dict[str, Any]:
-        return await self._require_lifecycle().versions.versions(
-            uri, ctx, limit=limit, before=before
-        )
-
-    async def restore_file_version(
-        self, uri: str, restore_commit_id: str, current_commit_id: str, ctx: RequestContext
-    ) -> dict[str, Any]:
-        """Return restored version metadata; stale file commits or active Compile raise ConflictError."""
-
-        async def write(content: bytes, commit_content: Any) -> None:
-            # Use normal refresh while recording a restore version.
-            try:
-                body: str | bytes = content.decode("utf-8")
-            except UnicodeDecodeError:
-                body = content
-            if isinstance(body, str) and classify_uri(uri).is_memory:
-                body = strip_memory_fields_trailer(body)
-            await self._fs.write(
-                uri,
-                body,
-                ctx,
-                edit_source="compile",
-                commit_content=commit_content,
-            )
-
-        return await self._require_lifecycle().versions.restore(
-            uri=uri,
-            restore_commit_id=restore_commit_id,
-            current_commit_id=current_commit_id,
-            ctx=ctx,
-            write=write,
-        )
 
     @staticmethod
     def _merge_args(
@@ -953,9 +1254,9 @@ class CompileService:
         }
 
     def _normalize_request_uris(
-        self, request: CompileRequest, ctx: RequestContext
-    ) -> CompileRequest:
-        """Normalize identity-bound names without requiring live resources."""
+        self, request: CompileInputs | CompileRequest, ctx: RequestContext
+    ) -> CompileInputs | CompileRequest:
+        """Resolve identity-bound URIs and sanitize target whitespace before checks or persistence."""
         sources = list(
             dict.fromkeys(
                 validate_request_viking_uri(
@@ -972,19 +1273,50 @@ class CompileService:
             resolve_path_variables(skill), ctx, field_name="skill"
         ).rstrip("/")
         if not classify_uri(skill).is_skill_root:
-            raise InvalidArgumentError("skill must resolve to a Skill directory or SKILL.md")
-        target = validate_request_viking_uri(
-            resolve_path_variables(request.to), ctx, field_name="to"
-        ).rstrip("/")
+            raise InvalidArgumentError(
+                "The input skill is not in a supported location. "
+                "Select a Skill directory or its SKILL.md, "
+                "e.g. viking://user/<user_id>/skills/<skill_name>."
+            )
+        target = normalize_storage_target_uri(
+            validate_request_viking_uri(resolve_path_variables(request.to), ctx, field_name="to")
+        )
         self._validate_target(target)
         return request.model_copy(update={"from_": sources, "to": target, "skill": skill})
 
     async def _normalize_request(
-        self, request: CompileRequest, ctx: RequestContext
-    ) -> CompileRequest:
+        self, request: CompileInputs | CompileRequest, ctx: RequestContext
+    ) -> CompileInputs | CompileRequest:
+        """Validate inputs for new admissions without revalidating recovered submissions."""
         request = self._normalize_request_uris(request, ctx)
+        if len(request.from_) > _MAX_SOURCE_DIRECTORIES:
+            raise InvalidArgumentError(
+                f"Compile --from supports at most {_MAX_SOURCE_DIRECTORIES} distinct source directories. "
+                "Move the source directories into the same folder and use that folder's URI for --from."
+            )
+        assert request.to is not None
+        parts = uri_parts(request.to)
+        if parts[:1] == ["user"] and parts[2:4] == ["memories", "experiences"]:
+            raise InvalidArgumentError(
+                "Compile target must not be inside the user memories/experiences subtree"
+            )
+        if {"viking://resources", "viking://user"}.intersection(request.from_):
+            raise InvalidArgumentError(
+                "Compile --from rejects viking://resources and viking://user. Use a "
+                "subdirectory such as viking://resources/test or viking://user/default/resources."
+            )
         for uri in request.from_:
-            stat = await self._fs.stat(uri, ctx, skip_count=True)
+            try:
+                stat = await self._fs.stat(uri, ctx, skip_count=True)
+            except NotFoundError as exc:
+                raise NotFoundError(
+                    uri,
+                    "compile source directory",
+                    reason=(
+                        "The source directory is not found. "
+                        "Update the Compile configuration's source directories before retrying."
+                    ),
+                ) from exc
             if not stat.get("isDir"):
                 raise InvalidArgumentError(f"Compile source must be a directory: {uri}")
         skill_stat = await self._fs.stat(request.skill, ctx, skip_count=True)
@@ -1036,15 +1368,26 @@ class CompileService:
             raise InvalidArgumentError("Compile target must be inside a resource directory")
 
     @staticmethod
-    def _split_payload(request: CompileRequest) -> tuple[dict[str, Any], dict[str, Any]]:
-        payload = request.model_dump(mode="json", by_alias=True, exclude_none=True)
+    def _split_payload(
+        request: CompileInputs | CompileRequest,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        payload = request.model_dump(
+            mode="json", by_alias=True, exclude_none=True, exclude={"compile_name"}
+        )
         args = payload.get("args")
         if not isinstance(args, dict):
             return payload, {}
-        private_args = {key: args.pop(key) for key in SENSITIVE_TASK_KEYS if key in args}
+        public_args = sanitize_task_result(args)
+        private_args = {
+            key: value
+            for key, value in args.items()
+            if key not in public_args or value != public_args[key]
+        }
         if not private_args:
             return payload, {}
-        if not args:
+        if public_args:
+            payload["args"] = public_args
+        else:
             payload.pop("args", None)
         return payload, {"args": private_args}
 
@@ -1090,7 +1433,11 @@ class CompileService:
             status=status,
             stage=task.stage,
             result=task.result,
-            meta=task.meta,
+            meta={
+                key: value
+                for key, value in task.meta.items()
+                if key != "compile_runtime_http_status"
+            },
             error_code=error_code,
             error_message=error_message,
         )
@@ -1098,6 +1445,9 @@ class CompileService:
 
 __all__ = [
     "CompileAPIClient",
+    "CompileConfigUpdate",
+    "CompileCreateRequest",
+    "CompileInputs",
     "CompileRequest",
     "CompileService",
     "CompileSessionAccepted",

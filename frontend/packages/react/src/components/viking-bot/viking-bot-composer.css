@@ -32,24 +32,36 @@
   padding: 12px;
 }
 .ov-viking-bot__sender .ark-agentic-sender-richTextArea {
-  --ark-sender-rich-textarea-line-height: 22px;
   margin: 0;
   padding-top: 0;
-}
-.ov-viking-bot__sender .tiptap.ProseMirror {
-  outline: none;
   color: var(--ov-viking-bot-text);
   font-family: inherit;
   font-size: 14px;
   font-weight: 400;
   letter-spacing: 0.3px;
-  line-height: 22px;
+  line-height: var(--agentic-sender-rich-textarea-line-height);
+}
+.ov-viking-bot__sender .tiptap.ProseMirror {
+  outline: none;
+  font: inherit;
+}
+.ov-viking-bot__sender
+  .ark-agentic-sender-richTextArea
+  .tiptap.ProseMirror
+  .ark-agentic-sender-richTextArea-paragraph {
+  font: inherit;
 }
 .ov-viking-bot__sender .tiptap p {
   margin: 0;
 }
-.ov-viking-bot__sender .tiptap p.is-editor-empty:first-child::before {
-  color: var(--ov-viking-bot-text-muted);
+.ov-viking-bot__sender
+  .ark-agentic-sender-richTextArea
+  .tiptap
+  p.is-editor-empty:first-child::before,
+.ov-viking-bot__sender
+  .ark-agentic-sender-richTextArea
+  .ark-agentic-sender-richTextArea-placeholder::before {
+  color: var(--ov-ui-color-text-3, var(--ov-ui-conversation-meta-default));
   font: inherit;
 }
 
@@ -82,6 +94,25 @@
   font-size: 12px;
 }
 
+/* A failed attachment turns the whole tag into a warning: the name and the short status
+   word go red, the border and background stay light so a long list does not read as a
+   wall of red. The tint is mixed from the component's own danger colour, so it follows
+   the theme instead of depending on a token scoped to another component. */
+/* 失败的附件把整条标签变成警告态：文件名和短状态词转红，边框与底色保持浅色，
+   避免多条失败时整片发红。浅色由组件自己的 danger 色混合得出，跟随主题变化，
+   不依赖别的组件作用域里的变量。 */
+.ov-viking-bot__attachments > .ov-viking-bot__attachment-row--error {
+  border-color: var(--ov-viking-bot-danger);
+  background: color-mix(in srgb, var(--ov-viking-bot-danger) 8%, transparent);
+  color: var(--ov-viking-bot-danger);
+}
+
+.ov-viking-bot__attachments
+  > .ov-viking-bot__attachment-row--error
+  .ov-viking-bot__attachment-name {
+  color: var(--ov-viking-bot-danger);
+}
+
 .ov-viking-bot__attachments button:not(.ov-button) {
   border: none;
   background: none;
@@ -110,7 +141,7 @@
   min-height: 32px;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   margin-top: 10px;
 }
 .ov-viking-bot__composer-tools {
@@ -123,15 +154,62 @@
 .ov-viking-bot__submit {
   flex-shrink: 0;
 }
+/* Carries the tooltip for a disabled submit button, which dispatches no pointer events of
+   its own. The button keeps `pointer-events: none` so hover lands on this wrapper. */
+/* 为禁用的发送按钮承载提示：按钮自身不派发指针事件，悬停落在这层包装上。 */
+.ov-viking-bot__submit-wrap {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.ov-viking-bot__submit-wrap > .ov-button:disabled {
+  pointer-events: none;
+}
+.ov-viking-bot__attach-trigger {
+  display: inline-flex;
+}
+.ov-viking-bot__attach-trigger > .ov-button:disabled {
+  pointer-events: none;
+}
+.ov-viking-bot__submit.ov-button {
+  border-radius: 8px;
+}
+.ov-viking-bot__composer .ov-viking-bot__attach.ov-button {
+  --ov-ui-button-height: 32px;
+  border-radius: 6px;
+  /* 「@」是文字字形，16px 时与 14px 的「+」视觉等大。 */
+  font-size: 16px;
+  font-weight: 400;
+}
+.ov-viking-bot__composer .ov-viking-bot__attach.ov-button:not(:disabled),
+.ov-viking-bot__composer .ov-viking-bot__attach.ov-button:not(:disabled):hover,
+.ov-viking-bot__composer
+  .ov-viking-bot__attach.ov-button:not(:disabled):active {
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+}
+.ov-viking-bot__composer .ov-viking-bot__attach.ov-button:disabled {
+  color: var(--ov-ui-color-text-disabled, var(--ov-ui-text-disabled-default));
+}
+.ov-viking-bot__composer .ov-viking-bot__attach.ov-button:not(:disabled):hover {
+  background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
+}
 .ov-viking-bot__submit > svg {
   display: block;
   width: 9px;
   height: 10.3334px;
 }
+/* 「@」下半部有收尾弧线，几何居中时看起来偏高，下移 1px 与「+」视觉对齐。 */
+.ov-viking-bot__attach-glyph {
+  display: block;
+  translate: 0 1px;
+}
 .ov-viking-bot__attach > svg {
   display: block;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
+}
+/* 整个输入面板都可点击聚焦，光标与输入框一致；按钮保留各自的光标。 */
+.ov-viking-bot__sender {
+  cursor: text;
 }
 .ov-viking-bot__stop-icon {
   width: 10px;

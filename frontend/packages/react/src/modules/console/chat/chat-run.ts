@@ -1,16 +1,27 @@
+import { appendReplyError } from './reply-error-message.js';
+import {
+  reportReplyFailure,
+  type ReplyObservation,
+} from './reply-monitoring.js';
+import { startOperation } from '../../../shared/analytics/reporter.js';
 import type {
   VikingBotDraft,
   VikingBotMessage,
 } from '../../../components/viking-bot/model.js';
 import { createChatTimeline, type AppendInput } from './chat-timeline.js';
 import { OvClientError } from '../../../client/errors.js';
+import { recoverDraft } from './recover-draft.js';
 import type { VikingBotChatService, VikingBotChatState } from './types.js';
 
 /** One request owns its accumulator and snapshot, never a global conversation. */
 export async function runChat({
   service,
+  analytics,
+  monitoring,
   state,
   draft,
+  onDelivered,
+  undelivered,
   signal,
   current,
   update,
@@ -18,38 +29,101 @@ export async function runChat({
   attach,
 }: {
   service: VikingBotChatService;
+  monitoring?: ReplyObservation;
+  analytics?: import('react').RefObject<
+    | import('../../../shared/analytics/reporter.js').AnalyticsReporter
+    | undefined
+  >;
   state: VikingBotChatState;
   draft: VikingBotDraft;
+  onDelivered?: () => void;
+  undelivered: VikingBotDraft[];
   signal: AbortSignal;
   current: () => boolean;
   update: (patch: Partial<VikingBotChatState>) => void;
   attach: (append: AppendInput) => void;
   save: (sessionId: string, messages: VikingBotMessage[]) => void;
 }) {
+  const operation = analytics?.current && startOperation();
+  if (operation) {
+    analytics?.current?.emit('viking_bot_message_submit', () => ({
+      operation_id: operation.operation_id,
+    }));
+  }
   const timeline = createChatTimeline(state.messages, draft, current, update);
   attach(timeline.append);
   update({
     status: 'streaming',
+    responseComplete: false,
     error: undefined,
     persistenceError: undefined,
     isSubmitting: false,
   });
   timeline.publish();
-  let sessionId = state.sessionId;
+  let { sessionId } = state;
+  const recoveredDraft = recoverDraft(undelivered, draft);
+  const recovered = sessionId
+    ? []
+    : state.messages.filter((message) => message.role === 'user');
+  let started = false;
   let complete = false;
   let interrupted = false;
+  let delivered = false;
+  const accept = () => {
+    if (delivered || !current()) {
+      return;
+    }
+    delivered = true;
+    undelivered.length = 0;
+    if (!signal.aborted) {
+      onDelivered?.();
+    }
+  };
+  let renderer = false;
+  let stage:
+    | import('../../../shared/monitoring/trace/span.js').MonitoringSpan
+    | undefined;
   try {
     signal.throwIfAborted();
     if (!sessionId) {
       const session = await service.createSession(signal);
-      if (!current()) return false;
+      if (!current()) {
+        return false;
+      }
       sessionId = session.id;
       update({ sessionId });
+      save(sessionId, recovered);
     }
-    for await (const event of service.stream({ sessionId, ...draft }, signal)) {
+    for await (const event of service.stream(
+      { sessionId, ...recoveredDraft },
+      signal,
+      accept,
+    )) {
+      if (!current()) {
+        return false;
+      }
+      // A stream event acknowledges delivery; creating a session does not.
+      accept();
       signal.throwIfAborted();
-      if (!current()) return false;
+      if (
+        !started &&
+        (event.type === 'tool' ||
+          ((event.type === 'text' ||
+            event.type === 'reasoning' ||
+            event.type === 'complete') &&
+            Boolean(event.text)))
+      ) {
+        started = true;
+        monitoring?.first(event);
+        if (operation) {
+          analytics?.current?.emit('viking_bot_reply_start', operation.finish);
+        }
+      }
+      renderer = true;
+      stage = monitoring?.span.child('normalize-response');
       await timeline.apply(event);
+      stage?.finish();
+      renderer = false;
       signal.throwIfAborted();
       if (event.type === 'complete' || event.type === 'interrupted') {
         complete = true;
@@ -57,38 +131,71 @@ export async function runChat({
         break;
       }
     }
-    if (!current()) return false;
+    if (!current()) {
+      return false;
+    }
     signal.throwIfAborted();
-    if (!complete)
+    if (!complete) {
       throw new OvClientError({
         code: 'BOT_STREAM_TRUNCATED',
         message: 'VikingBot stream ended before a terminal event',
       });
-    const finished = await timeline.finish();
-    if (!current()) return false;
+    }
+    renderer = true;
+    stage = monitoring?.span.child('view-commit');
+    const finished = await timeline.finish({ interrupted });
+    if (!current()) {
+      return false;
+    }
+    save(sessionId, finished.added);
     update({
       messages: finished.messages,
       streaming: undefined,
       status: 'idle',
+      responseComplete: !interrupted,
       isSubmitting: false,
     });
-    save(sessionId, finished.added);
+    stage?.finish();
+    monitoring?.finish(interrupted);
+    if (operation) {
+      analytics?.current?.emit(
+        interrupted ? 'viking_bot_reply_cancel' : 'viking_bot_reply_success',
+        operation.finish,
+      );
+    }
     return !interrupted;
   } catch (error) {
-    if (!current()) return false;
-    const finished = await timeline.finish(signal.aborted);
-    if (!current()) return false;
+    stage?.finish(signal.aborted ? 'cancelled' : 'failed');
+    monitoring?.fail(error, renderer);
+    if (!current()) {
+      return false;
+    }
+    reportReplyFailure(analytics?.current, operation, signal.aborted, error);
+    if (!delivered) {
+      undelivered.push(draft);
+    }
+    const finished = await timeline.finish({
+      persistPartial: signal.aborted,
+      interrupted: signal.aborted,
+    });
+    if (!current()) {
+      return false;
+    }
+    const failure = error instanceof Error ? error : new Error(String(error));
+    const messages = signal.aborted
+      ? finished.messages
+      : appendReplyError(finished.messages, failure);
+    // Queue persisted history before announcing that the reply is idle.
+    if (sessionId) {
+      save(sessionId, finished.added);
+    }
     update({
-      messages: finished.messages,
+      messages,
       streaming: undefined,
       status: signal.aborted ? 'idle' : 'error',
       isSubmitting: false,
-      ...(!signal.aborted
-        ? { error: error instanceof Error ? error : new Error(String(error)) }
-        : {}),
+      ...(!signal.aborted ? { error: failure } : {}),
     });
-    // Preserve completed segments, accepted inputs without presenting an unfinished reply as complete history.
-    if (sessionId) save(sessionId, finished.added);
     return false;
   }
 }
