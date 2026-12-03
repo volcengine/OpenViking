@@ -6,13 +6,25 @@ from unittest.mock import AsyncMock
 import pytest
 
 
-@pytest.mark.parametrize("endpoint", ["find", "search"])
-async def test_local_index_rejects_item_search_before_embedding(client, monkeypatch, endpoint):
+@pytest.mark.parametrize(
+    ("endpoint", "payload"),
+    [
+        ("find", {"query": "test"}),
+        ("search", {"query": "test"}),
+        ("search", {"query": "test", "search_type": "keywords"}),
+        ("find", {"tags": ["kind=video"]}),
+        ("search", {"tags": ["kind=video"]}),
+    ],
+    ids=["find", "search", "keywords", "filter-only-find", "filter-only-search"],
+)
+async def test_local_index_rejects_item_search_before_embedding(
+    client, monkeypatch, endpoint, payload
+):
     embed = AsyncMock()
     monkeypatch.setattr("openviking.models.embedder.base.embed_compat", embed)
 
     response = await client.post(
-        f"/api/v1/search/{endpoint}", json={"query": "test", "search_as_item": True}
+        f"/api/v1/search/{endpoint}", json={**payload, "search_as_item": True}
     )
 
     assert response.status_code == 501, response.text

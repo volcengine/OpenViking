@@ -404,6 +404,15 @@ async def test_search_returns_scoped_hits_until_min_score_excludes_them(client_w
     assert filtered == "No matching context found."
 
 
+@pytest.mark.parametrize("tool_name", ["find", "search"])
+async def test_local_index_rejects_item_retrieval_tools(service, tool_name):
+    result = await mcp_endpoint.mcp.call_tool(tool_name, {"query": "test", "search_as_item": True})
+
+    assert isinstance(result, CallToolResult)
+    assert result.isError is True
+    assert result.structuredContent["error"]["code"] == "UNIMPLEMENTED"
+
+
 async def test_retrieval_tools_expose_filters_with_compatible_defaults():
     tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
 
