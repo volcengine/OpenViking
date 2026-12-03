@@ -13,6 +13,7 @@ OpenViking can act as the context backend (memories, resources and skills) for m
 | **TRAE / TRAE CN** | [TRAE Integration](./13-trae.md) — one installer configures prompt-time recall, turn capture, and OpenViking tools |
 | **CodeBuddy Code** | [CodeBuddy Code Integration](./20-codebuddy.md) — one installer adds lifecycle hooks, MCP tools, and skills as a native plugin |
 | **Qoder CLI** | [Qoder CLI Integration](./21-qoder.md) — one installer adds lifecycle hooks, MCP tools, and skills as a native plugin |
+| **GitHub Copilot** | [GitHub Copilot Integration](./22-copilot.md) — one installer writes Copilot's user hooks, MCP config, and skills |
 | **DeepSeek Harness (`dsh`) / DeepSeek Harness Desktop** | [DeepSeek Harness Bundle](./17-dsh.md) — in-process Cordis plugin with pre-step recall, event capture, and the OpenViking MCP tools |
 | **Hermes Agent** | [Hermes Agent](./05-hermes.md). Plugin with automatic capture and recall. Older releases include a built-in provider. |
 | **OpenCode** | [OpenCode Plugin](./10-opencode.md) — MCP tools plus lifecycle hooks for repo context, auto-recall, and capture |

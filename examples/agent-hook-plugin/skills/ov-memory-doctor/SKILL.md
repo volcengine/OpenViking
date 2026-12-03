@@ -7,9 +7,9 @@ allowed-tools: Bash(node *ov-memory-doctor.mjs*)
 
 # OpenViking Context Doctor
 
-Troubleshooting for the OpenViking context integration in Claude Code, Codex, Cursor, TRAE, TRAE CN, ZCode, Antigravity, Kimi Code, CodeBuddy Code, Qoder CLI, OpenCode, pi and DeepSeek Harness. Three things go wrong on a user's machine, each silently:
+Troubleshooting for the OpenViking context integration in Claude Code, Codex, Cursor, TRAE, TRAE CN, ZCode, Antigravity, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, OpenCode, pi and DeepSeek Harness. Three things go wrong on a user's machine, each silently:
 
-- **Install** — the plugin the host loads (Claude Code, Codex, Antigravity, Kimi Code, CodeBuddy Code, Qoder CLI, OpenCode, pi, DeepSeek Harness) or the hooks and MCP server the installer wrote into the host's configuration (Cursor, TRAE, ZCode), the runtime beside them, and the skills. When these are wrong, nothing runs and nothing is logged anywhere.
+- **Install** — the plugin the host loads (Claude Code, Codex, Antigravity, Kimi Code, CodeBuddy Code, Qoder CLI, OpenCode, pi, DeepSeek Harness) or the hooks and MCP server the installer wrote into the host's configuration (Cursor, TRAE, ZCode, GitHub Copilot), the runtime beside them, and the skills. When these are wrong, nothing runs and nothing is logged anywhere.
 - **Configuration** — `~/.openviking/ovcli.conf`, `~/.openviking/ov.conf` and `OPENVIKING_*` environment variables, resolved as env → ovcli.conf → ov.conf → defaults. A malformed file reads as "no config" and the integration silently falls back to `http://127.0.0.1:1933` with no key (Claude Code disables itself instead); a stray env var silently overrides the file.
 - **Connection** — on a self-hosted server `/health` answers 200 even with a bad key, so everything can look reachable while every real request 401s. On OpenViking Cloud the gateway authenticates `/health` and `/ready` too, so the same probe answers 401 without a key and says nothing about the url.
 
@@ -27,6 +27,7 @@ Run the one command for the host this session runs in:
 | TRAE CN | `node ~/.openviking/agent-integrations/trae-cn/scripts/ov-memory-doctor.mjs` |
 | ZCode | `node ~/.openviking/agent-integrations/zcode/scripts/ov-memory-doctor.mjs` |
 | Antigravity | `node ~/.openviking/agent-integrations/antigravity/scripts/ov-memory-doctor.mjs` |
+| GitHub Copilot | `node ~/.openviking/agent-integrations/copilot/scripts/ov-memory-doctor.mjs` |
 | Kimi Code | `node "${KIMI_CODE_HOME:-$HOME/.kimi-code}/plugins/managed/openviking-memory/agent-integrations/kimicode/scripts/ov-memory-doctor.mjs"` |
 | CodeBuddy Code | `node ~/.openviking/agent-integrations/codebuddy/marketplace/openviking-memory/agent-integrations/codebuddy/scripts/ov-memory-doctor.mjs` |
 | Qoder CLI | `node ~/.openviking/agent-integrations/qoder/marketplace/openviking-memory/agent-integrations/qoder/scripts/ov-memory-doctor.mjs` |
@@ -106,7 +107,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$URL/mcp" \
   -H "Authorization: Bearer $KEY" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-Prove a capture landed: the OpenViking session id is the host's own session id behind a prefix (`cc-` Claude Code, `cx-` Codex, `cu-` Cursor, `tr-` TRAE, `trcn-` TRAE CN, `zc-` ZCode, `ag-` Antigravity, `kc-` Kimi Code, `cb-` CodeBuddy Code, `qd-` Qoder CLI), and hook hosts keep session state in `~/.openviking/hook-state/<client>/`. `GET $URL/api/v1/sessions/<id>` (or `ov session get <id>`) should show the captured messages, and `commit_count > 0` proves extraction ran.
+Prove a capture landed: the OpenViking session id is the host's own session id behind a prefix (`cc-` Claude Code, `cx-` Codex, `cu-` Cursor, `tr-` TRAE, `trcn-` TRAE CN, `zc-` ZCode, `ag-` Antigravity, `kc-` Kimi Code, `cb-` CodeBuddy Code, `qd-` Qoder CLI, `cp-` GitHub Copilot), and hook hosts keep session state in `~/.openviking/hook-state/<client>/`. `GET $URL/api/v1/sessions/<id>` (or `ov session get <id>`) should show the captured messages, and `commit_count > 0` proves extraction ran.
 
 Second opinion from the CLI: `ov health` and `ov config validate` read the same `~/.openviking/ovcli.conf`. `ov config list` reveals whether a different profile was switched in with `ov config switch`, which also retargets the integration unless env vars win.
 

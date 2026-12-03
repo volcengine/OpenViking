@@ -650,6 +650,56 @@ async def test_import_ovpack_uploads_local_file_even_when_url_is_localhost(tmp_p
         },
     )
 
+    # Multi-part bundle directory auto-detects manifest.json and uploads manifest + all parts.
+    bundle_dir = tmp_path / "demo-bundle"
+    bundle_dir.mkdir()
+    part_path = bundle_dir / "part-0001.ovpack"
+    part_path.write_bytes(b"part1-bytes")
+    (bundle_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "kind": "openviking.ovpack.bundle",
+                "format_version": 3,
+                "parts": [{"part_index": 1, "filename": "part-0001.ovpack"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    uploaded_names: list[str] = []
+
+    async def fake_bundle_upload(path: str) -> str:
+        name = Path(path).name
+        uploaded_names.append(name)
+        return f"shared_{name}"
+
+    fake_http.post.reset_mock()
+    client._upload_temp_file = fake_bundle_upload
+    await client.import_ovpack(str(bundle_dir), parent="viking://resources/")
+    assert uploaded_names == ["manifest.json", "part-0001.ovpack"]
+    fake_http.post.assert_awaited_once_with(
+        "/api/v1/pack/import",
+        json={
+            "parent": "viking://resources/",
+            "manifest_temp_file_id": "shared_manifest.json",
+            "part_temp_file_ids": ["shared_part-0001.ovpack"],
+        },
+    )
+
+    # Path traversal in bundle manifest part filenames is rejected before uploading.
+    for bad_name in ("../demo.ovpack", "/etc/passwd", "sub/part-0001.ovpack"):
+        (bundle_dir / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "kind": "openviking.ovpack.bundle",
+                    "format_version": 3,
+                    "parts": [{"part_index": 1, "filename": bad_name}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match="Invalid OVPack bundle filename"):
+            await client.import_ovpack(str(bundle_dir), parent="viking://resources/")
+
 
 @pytest.mark.asyncio
 async def test_retrieval_preserves_scope_list_session_and_explicit_level(sdk_transport):

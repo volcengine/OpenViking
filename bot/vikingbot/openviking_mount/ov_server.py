@@ -688,6 +688,14 @@ class VikingClient:
             target_uri=target_uri,
         )
 
+    async def add_workspace_skill(
+        self, path: str, *, target_uri: str | None = None
+    ) -> Dict[str, Any]:
+        """Submit a local package to the given Skills root, using the server default when omitted."""
+        return await self.client.add_skill(
+            path, wait=False, options={"target_uri": target_uri} if target_uri is not None else None
+        )
+
     async def add_skill(
         self,
         path: str,
