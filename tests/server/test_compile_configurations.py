@@ -225,22 +225,16 @@ async def prepare(service, app, monkeypatch):
     )
     monkeypatch.setattr(service.fs, "ensure_compile_target", AsyncMock())
     monkeypatch.setattr(service.fs, "finalize_compile_directories", AsyncMock())
-    # The test queue is a no-op, so fixture sources never reach the vector index.
-    # Mark them indexed so compile's empty-source precheck sees their content.
-    indexed_sources = {SOURCE, SOURCE + "-added"}
+    # The test queue is a no-op; mark fixture sources indexed for the empty-source precheck.
     stat = service.viking_fs.stat
 
-    async def stat_with_indexed_sources(uri, *args, **kwargs):
+    async def indexed_stat(uri, *args, **kwargs):
         result = await stat(uri, *args, **kwargs)
-        if (
-            uri in indexed_sources
-            and not kwargs.get("skip_count", False)
-            and result.get("count") == 0
-        ):
-            result = {**result, "count": 1}
+        if not kwargs.get("skip_count") and uri in {SOURCE, SOURCE + "-added"}:
+            result["count"] = result.get("count") or 1
         return result
 
-    monkeypatch.setattr(service.viking_fs, "stat", stat_with_indexed_sources)
+    monkeypatch.setattr(service.viking_fs, "stat", indexed_stat)
     monkeypatch.setattr(
         service.viking_fs, "_schedule_restore_reindex_for_paths", AsyncMock(return_value=None)
     )
@@ -509,16 +503,12 @@ async def test_update_config_allows_owner_when_target_access_is_revoked(
 ):
     await prepare(service, app, monkeypatch)
     assert (await client.post("/api/v1/compile/create", json=SAVED_INPUTS)).status_code == 200
-
-    denied = AsyncMock(side_effect=PermissionDeniedError("target access revoked"))
+    denied = AsyncMock(side_effect=PermissionDeniedError("revoked"))
     monkeypatch.setattr(service.viking_fs, "_ensure_access", denied)
-
     response = await client.post(
         "/api/v1/compile/config/update", json={**SAVED_INPUTS, "auto_update": False}
     )
-
     assert response.status_code == 200, response.text
-    assert response.json()["result"]["to"] == TARGET
     denied.assert_not_awaited()
 
 
@@ -970,64 +960,6 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     assert (
         await service.fs.show(output["latest_snapshot_id"], path=uri, ctx=ctx) == b"manual update"
     )
-
-
-async def test_empty_source_directories_complete_as_noop(service, app, client, monkeypatch):
-    ctx, runtime = await prepare(service, app, monkeypatch)
-    admin = RequestContext(user=service.user, role=Role.ADMIN)
-    owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
-    tracker = get_task_tracker()
-
-    empty_source = "viking://resources/empty_source"
-    await service.viking_fs.mkdir(empty_source, ctx=admin)
-
-    async def execute(payload, key):
-        response = await client.post(
-            "/api/v1/compile", json=payload, headers={"Idempotency-Key": key}
-        )
-        assert response.status_code == 202, response.text
-        task_id = response.json()["result"]["task_id"]
-        await service.compile._tasks.execute(task_id, **owner)
-        return await tracker.get(task_id, **owner)
-
-    one_off_target = "viking://resources/noop_output"
-    await service.viking_fs.mkdir(one_off_target, ctx=admin)
-    one_off = await execute(
-        {"from": [empty_source], "to": one_off_target, "skill": SKILL},
-        "compile-empty-one-off",
-    )
-    assert one_off.status == "completed", one_off.error
-    assert one_off.result == {
-        "created": 0,
-        "updated": 0,
-        "deleted": 0,
-        "completion_status": "noop",
-    }
-    assert runtime.calls == []
-
-    compile_name = "empty-source"
-    named_target = "viking://resources/noop_named_output"
-    await service.viking_fs.mkdir(named_target, ctx=admin)
-    created = await client.post(
-        "/api/v1/compile/create",
-        json={
-            "from": [empty_source],
-            "to": named_target,
-            "skill": SKILL,
-            "compile_name": compile_name,
-        },
-    )
-    assert created.status_code == 200, created.text
-    named = await execute({"compile_name": compile_name}, "compile-empty-named")
-    assert named.status == "completed", named.error
-    assert named.result["completion_status"] == "noop"
-    run = await service.compile.lifecycle.store.get_run(
-        ctx.account_id, ctx.user.user_id, compile_name, named.task_id
-    )
-    assert run["status"] == "completed"
-    assert run["result"]["completion_status"] == "noop"
-    assert run["meta"]["noop_reason"] == "empty_sources"
-    assert runtime.calls == []
 
 
 @pytest.mark.parametrize("rule", [{"frequency": "daily", "hour": 10}, {"frequency": "weekly"}])

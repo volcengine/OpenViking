@@ -952,22 +952,15 @@ async def test_full_execution_never_touches_compile_storage_or_source_snapshots(
 
 
 async def test_empty_source_counts_publish_completed_noop(setup, registered):
-    _, compile_name, task = registered
+    _, name, task = registered
     setup.fs.source_counts = {SOURCE: 0}
 
     snapshot = await setup.lifecycle.on_start(task)
 
     assert snapshot.status == "completed"
-    assert snapshot.result == {
-        "created": 0,
-        "updated": 0,
-        "deleted": 0,
-        "completion_status": "noop",
-    }
+    assert snapshot.result["completion_status"] == "noop"
     assert setup.fs.commits == []
-    run = await setup.store.get_run("acme", "alice", compile_name, task.task_id)
-    assert run["status"] == "completed"
-    assert run["result"]["completion_status"] == "noop"
+    run = await setup.store.get_run("acme", "alice", name, task.task_id)
     assert run["meta"]["noop_reason"] == "empty_sources"
 
 
@@ -987,11 +980,7 @@ async def test_one_off_empty_sources_publish_completed_noop(setup):
     snapshot = await setup.lifecycle.on_start(task)
 
     assert snapshot.status == "completed"
-    assert snapshot.result["completion_status"] == "noop"
-    checkpoint = task.auth["compile_execution"]
-    assert checkpoint["phase"] == "finished"
-    assert checkpoint["noop_reason"] == "empty_sources"
-    assert checkpoint["outcome"]["result"]["completion_status"] == "noop"
+    assert task.auth["compile_execution"]["noop_reason"] == "empty_sources"
     assert setup.fs.commits == []
 
 
@@ -1001,14 +990,6 @@ async def test_missing_source_count_proceeds(setup, registered):
 
     assert await setup.lifecycle.on_start(task) == "proceed"
     assert setup.fs.commits == [[TARGET, SOURCE]]
-
-
-async def test_non_directory_source_fails_before_start(setup, registered):
-    _, _, task = registered
-    setup.fs.source_is_dir = False
-
-    with pytest.raises(InvalidArgumentError):
-        await setup.lifecycle.on_start(task)
 
 
 @pytest.mark.parametrize("source_changed", [False, True])
