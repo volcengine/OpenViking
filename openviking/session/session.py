@@ -3677,11 +3677,18 @@ class Session:
         # Reserve the existing output headroom using the complete, rendered request.
         material_limit = int(session_window_context * 0.7)
 
-        def limit_for(fixed_tokens: int) -> int:
-            if fixed_tokens < material_limit:
+        def limit_for(
+            overview: str, first_message: Message, requests: List[_CheckpointRequest] | None = None
+        ) -> int:
+            fixed_tokens = input_tokens([], overview, requests)
+            if fixed_tokens >= session_window_context - 1:
+                return 0
+            # Check the next message's framing as well as the fixed request overhead.
+            empty_message = replace(first_message, parts=[])
+            if input_tokens([empty_message], overview, requests) <= material_limit:
                 return material_limit
-            # The template, schema and prior summary can consume the usual input
-            # share on smaller windows. Reserve output from the space still available.
+            # The usual input share is too small for even the message frame.
+            # Reserve output from the space still available.
             return min(
                 session_window_context - 1,
                 fixed_tokens + int((session_window_context - fixed_tokens) * 0.7),
@@ -3691,7 +3698,7 @@ class Session:
             return await generate(messages, latest_archive_overview, checkpoint_requests)
         request_tokens = input_tokens(messages, latest_archive_overview, checkpoint_requests)
         if request_tokens <= material_limit or request_tokens <= limit_for(
-            input_tokens([], latest_archive_overview, checkpoint_requests)
+            latest_archive_overview, messages[0], checkpoint_requests
         ):
             return await generate(messages, latest_archive_overview, checkpoint_requests)
 
@@ -3700,8 +3707,7 @@ class Session:
             return await generate(messages, latest_archive_overview, checkpoint_requests)
         current_overview = latest_archive_overview
         remaining = deque(messages)
-        fixed_tokens = input_tokens([], current_overview)
-        if current_overview and fixed_tokens >= limit_for(fixed_tokens):
+        if current_overview and not limit_for(current_overview, remaining[0]):
             remaining.appendleft(
                 Message(id="previous-summary", role="assistant", parts=[TextPart(current_overview)])
             )
@@ -3713,9 +3719,8 @@ class Session:
 
         while remaining:
             segment_index += 1
-            fixed_tokens = input_tokens([], current_overview)
-            batch_limit = limit_for(fixed_tokens)
-            if fixed_tokens >= batch_limit:
+            batch_limit = limit_for(current_overview, remaining[0])
+            if not batch_limit:
                 raise ValueError("Generated summary exceeds the rolling material budget")
 
             # Bound the search so a long archive is only rendered once in full.

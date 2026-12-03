@@ -11,6 +11,7 @@ import pytest
 
 from openviking.message import Message, TextPart, ToolPart
 from openviking.models.vlm.base import ToolCall, VLMResponse
+from openviking.prompts import render_prompt
 from openviking.pyagfs import get_binding_client
 from openviking.pyagfs.exceptions import AGFSIoError
 from openviking.service.task_domain import TaskStatus
@@ -170,6 +171,63 @@ async def test_tool_dense_commit_splits_working_memory_requests(session, monkeyp
     if path == "checkpoint":
         assert "Keep this tail." not in prompts
         assert meta["checkpoints"][0]["abstract"] == overview
+
+
+@pytest.mark.parametrize("fixed_offset", [-1, 0, 1])
+async def test_short_working_memory_update_near_batch_threshold(session, monkeypatch, fixed_offset):
+    window = 8192
+    fixed_target = int(window * 0.7) + fixed_offset
+    schema_tokens = estimate_text_tokens(json.dumps([wm.WM_UPDATE_TOOL], ensure_ascii=False))
+
+    def fixed_tokens(overview):
+        prompt = render_prompt(
+            "compression.ov_wm_v2_update",
+            {
+                "messages": "",
+                "latest_archive_overview": overview,
+                "wm_section_reminders": wm.build_wm_section_reminders(overview),
+                "checkpoint_instructions": "",
+                "output_language": "en",
+            },
+        )
+        return estimate_text_tokens(prompt) + 4 + schema_tokens
+
+    # Keep the real UPDATE template and schema while placing the prior near the threshold.
+    overview = "## Current State\n" + "x" * 6200
+    overview += "x" * (4 * (fixed_target - fixed_tokens(overview)))
+    assert fixed_tokens(overview) == fixed_target
+    await _write_archive(session, 1, [], overview=overview, done={"enable_working_memory": True})
+
+    completion = AsyncMock(
+        return_value=VLMResponse(
+            tool_calls=[
+                ToolCall(
+                    id="1",
+                    name="update_working_memory",
+                    arguments={"sections": {"Current State": {"op": "UPDATE", "content": "Done."}}},
+                )
+            ]
+        )
+    )
+    vlm = SimpleNamespace(is_available=lambda: True, get_completion_async=completion)
+    monkeypatch.setattr(Session, "_get_vlm_config", AsyncMock(return_value=vlm))
+    monkeypatch.setattr(
+        "openviking.session.session.get_output_language_override", AsyncMock(return_value="en")
+    )
+    monkeypatch.setattr(get_openviking_config().memory, "extraction_enabled", False)
+    await session.add_message_async("user", [TextPart("Deploy.")])
+
+    result = await session.commit_async(enable_working_memory=True, session_window_context=window)
+    task = await _wait_for_task(result["task_id"])
+    assert task["status"] == "completed", task
+    completion.assert_awaited_once()
+    request = completion.await_args.kwargs
+    assert request["tools"] == [wm.WM_UPDATE_TOOL]
+    assert "[user]: Deploy." in request["prompt"]
+    assert overview in request["prompt"]
+    tokens = estimate_text_tokens(request["prompt"]) + 4 + schema_tokens
+    assert int(window * 0.7) < tokens < window
+    assert 0 < request["max_tokens"] <= window - tokens
 
 
 def test_checkpoint_record_respects_remaining_retained_budget():

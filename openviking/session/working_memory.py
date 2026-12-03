@@ -68,12 +68,18 @@ def redact_inline_images(text: str) -> str:
 def _redact_tool_input(value: Any, key: object = None) -> Any:
     """Build a prompt-only copy, redacting string values before JSON escaping."""
     if isinstance(value, dict):
-        return {
-            redact_inline_images(name) if isinstance(name, str) else name: _redact_tool_input(
-                child, name
-            )
-            for name, child in value.items()
-        }
+        redacted = {}
+        suffix = 1
+        for name, child in value.items():
+            prompt_key = redact_inline_images(name) if isinstance(name, str) else name
+            if isinstance(name, str) and prompt_key != name:
+                base = prompt_key
+                # Preserve ordinary keys and any entries already copied.
+                while prompt_key in value or prompt_key in redacted:
+                    suffix += 1
+                    prompt_key = f"{base} ({suffix})"
+            redacted[prompt_key] = _redact_tool_input(child, name)
+        return redacted
     if isinstance(value, (list, tuple)):
         return [_redact_tool_input(child) for child in value]
     if isinstance(value, str):

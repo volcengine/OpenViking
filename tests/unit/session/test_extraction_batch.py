@@ -163,6 +163,59 @@ async def test_summary_requests_keep_tool_inputs(monkeypatch, path, checkpoint):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("reserve_placeholder_keys", [False, True])
+async def test_summary_request_preserves_entries_with_colliding_redacted_image_keys(
+    reserve_placeholder_keys,
+):
+    image_one = "A" * 64
+    image_two = "B" * 64
+    first_key = f"data:image/png;base64,{image_one}"
+    second_key = f"data:image/png;base64,{image_two}"
+    placeholder = "[OpenViking inline image omitted: mime=image/png, base64_chars=64]"
+    literal_suffix = f"{placeholder} (2)"
+    original_descriptions = {
+        first_key: "First image description",
+        second_key: "Second image description",
+    }
+    ordinary = (
+        {
+            placeholder: "Ordinary key matching the placeholder",
+            literal_suffix: "Ordinary key matching a generated suffix",
+        }
+        if reserve_placeholder_keys
+        else {}
+    )
+    arguments = {"images": {**original_descriptions, **ordinary}}
+    completion = AsyncMock(return_value="Compact summary")
+    session = Session(viking_fs=None)
+    session._get_vlm_config = AsyncMock(
+        return_value=SimpleNamespace(is_available=lambda: True, get_completion_async=completion)
+    )
+    tool = ToolPart(
+        tool_name="caption",
+        tool_input=arguments,
+        tool_status="completed",
+        tool_output="ok",
+    )
+    message = Message(id="a1", role="assistant", parts=[tool])
+
+    await session._generate_archive_summary_async([message], output_language_override="en")
+
+    prompt = completion.await_args.kwargs["prompt"]
+    assert image_one not in prompt
+    assert image_two not in prompt
+    serialized = prompt.split("[tool:caption (completed)] input=", 1)[1]
+    actual, _ = json.JSONDecoder().raw_decode(serialized)
+    images = actual["images"]
+    assert {key: images[key] for key in ordinary} == ordinary
+    descriptions = {key: value for key, value in images.items() if key not in ordinary}
+    assert len(descriptions) == 2
+    assert all(key.startswith(placeholder) for key in descriptions)
+    assert set(descriptions.values()) == set(original_descriptions.values())
+    assert tool.tool_input == {"images": {**original_descriptions, **ordinary}}
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("failover", [False, True])
 @pytest.mark.parametrize("configured_limit", [None, 128, 20000])
 @pytest.mark.parametrize("path", ["create", "update", "fallback", "retry"])
