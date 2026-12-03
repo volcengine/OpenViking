@@ -241,8 +241,7 @@ class NamedQueue:
 
         Must be called after the dequeue handler finishes processing a message.
         Middleware can provisionally settle application state before deletion.
-        If not called (e.g. process crashes), the message will be automatically
-        re-queued on the next startup via RecoverStale.
+        The storage backend determines when unacknowledged deliveries are recovered.
         """
         if not msg_id:
             return
@@ -274,6 +273,12 @@ class NamedQueue:
         else:
             await self.ack(msg_id, message)
 
+    async def _process_and_settle_dequeued(self, message: Dict[str, Any]) -> ProcessResult:
+        """Run processing middleware before retrying or acknowledging the delivery."""
+        result = await self.process_dequeued(message)
+        await self.settle_dequeued(message, result)
+        return result
+
     async def _read_queue_message(self) -> Optional[Dict[str, Any]]:
         """Read and remove one message from the AGFS queue; return parsed dict or None.
 
@@ -300,29 +305,22 @@ class NamedQueue:
           2. Call on_dequeue()   → actual processing
           3. Settle the result   → ACK deletes it; RETRY returns it to pending
 
-        If the process crashes between steps 1 and 3, the backend's RecoverStale
-        on the next startup resets the message back to 'pending' for retry.
+        If the process crashes between steps 1 and 3, the storage backend determines
+        when the in-flight message becomes eligible for redelivery.
         """
         await self._ensure_initialized()
         try:
             data = await self._read_queue_message()
             if data is None:
                 return None
-            raw_data = data
-            if self._dequeue_handler:
-                result = await self.process_dequeued(raw_data)
-                data = result.value
-            else:
-                result = ProcessResult.success(data)
-            # Middleware persists Work before either native retry or final ACK.
-            await self.settle_dequeued(raw_data, result)
-            return data
+            result = await self._process_and_settle_dequeued(data)
+            return result.value
         except Exception as e:
             logger.debug("Dequeue failed for %s: %s", short_hash(str(self.name)), type(e).__name__)
             return None
 
     async def dequeue_raw(self) -> Optional[Dict[str, Any]]:
-        """Get and remove message from queue without invoking the handler."""
+        """Claim a delivery without invoking the handler or settling it."""
         await self._ensure_initialized()
         try:
             return await self._read_queue_message()

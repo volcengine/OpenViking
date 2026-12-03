@@ -8,12 +8,14 @@ import os
 import subprocess
 import sys
 import threading
+import uuid
+from contextlib import ExitStack
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 
-from openviking.pyagfs import AsyncAGFSClient
+from openviking.pyagfs import AsyncAGFSClient, get_binding_client
 from openviking.service.task_domain import WorkRecoveryMode
 from openviking.service.task_work_index import bind_task_context, record_enqueued_work
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase, NamedQueue
@@ -52,27 +54,26 @@ def test_queue_concurrency_uses_separate_configured_values() -> None:
     assert manager._max_concurrent_for_queue(manager.SESSION_COMMIT) == 5
 
 
-def test_queue_worker_closes_loop_scoped_clients_before_closing_its_loop() -> None:
+def test_queue_worker_closes_loop_scoped_clients_before_closing_its_loop(transport) -> None:
     cache = LoopScopedAsyncClientCache()
     stop_event = threading.Event()
-    loop_closed_at_close = []
+    loop_closed_at_close: list[bool] = []
 
     class Client:
         async def aclose(self):
             loop_closed_at_close.append(asyncio.get_running_loop().is_closed())
 
-    class Queue:
-        name = "Test"
+    async def read(path):
+        cache.get(Client)
+        stop_event.set()
+        return b"{}"
 
-        async def size(self):
-            cache.get(Client)
-            stop_event.set()
-            return 0
-
-        def has_dequeue_handler(self):
-            return False
-
-    QueueManager(agfs=object())._queue_worker_loop(Queue(), stop_event)
+    transport.read.side_effect = read
+    manager = QueueManager(agfs=object())
+    queue = manager.get_queue(
+        "Test", dequeue_handler=Mock(spec=DequeueHandlerBase), allow_create=True
+    )
+    manager._queue_worker_loop(queue, stop_event)
 
     assert loop_closed_at_close == [False]
     assert not cache.has_clients()
@@ -98,7 +99,7 @@ async def test_skill_shutdown_releases_lock_after_embedding_worker_exits(
         _task_work_id="semantic",
     )
     started, queued, release = threading.Event(), threading.Event(), threading.Event()
-    events = []
+    events: list[str] = []
     tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
     monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
     task = await tracker.create(
@@ -142,7 +143,7 @@ async def test_skill_shutdown_releases_lock_after_embedding_worker_exits(
         def get_stats(self):
             return SemanticTreeStats()
 
-    async def write(data):
+    async def process_embedding(data):
         async def finish():
             started.set()
             while not release.is_set():
@@ -158,35 +159,22 @@ async def test_skill_shutdown_releases_lock_after_embedding_worker_exits(
         await run_to_completion(finish)
         return ProcessResult.success()
 
-    class Queue:
-        def __init__(self, name, handler):
-            self.name, self.handler, self.dispatched = name, handler, False
+    messages = {
+        name: json.dumps({"id": name, "data": msg.to_json()}).encode()
+        for name in (QueueManager.EMBEDDING, QueueManager.SEMANTIC)
+    }
 
-        def has_dequeue_handler(self):
-            return True
+    async def read(path):
+        name, operation = path.rsplit("/", 2)[-2:]
+        assert operation == "dequeue"
+        return messages.pop(name, b"{}")
 
-        async def size(self):
-            return int(not self.dispatched)
+    async def ack(path, payload):
+        assert path.endswith("/ack")
+        events.append(f"ack-{payload.decode()}")
 
-        async def dequeue_raw(self):
-            if self.dispatched:
-                return None
-            self.dispatched = True
-            return {"id": self.name, "data": msg.to_json()}
-
-        async def process_dequeued(self, data):
-            if self.name == QueueManager.SEMANTIC:
-                with bind_task_context("skill-task", "acc", "alice", enqueued_work=[]):
-                    return await self.handler(data)
-            return await self.handler(data)
-
-        async def ack(self, *args):
-            events.append(f"ack-{self.name}")
-
-        async def dequeue(self):
-            data = await self.dequeue_raw()
-            await self.process_dequeued(data)
-            await self.ack(data)
+    transport.read.side_effect = read
+    transport.write.side_effect = ack
 
     monkeypatch.setattr("openviking.storage.queuefs.semantic_processor.SemanticTreeExecutor", Dag)
     monkeypatch.setattr(
@@ -206,11 +194,17 @@ async def test_skill_shutdown_releases_lock_after_embedding_worker_exits(
     manager._poll_interval = 0.001
     manager.set_vlm_resolver(SimpleNamespace(get_vlm=AsyncMock(return_value=SimpleNamespace())))
     manager.setup_standard_queues(object(), start=False)
-    semantic = manager._queues[manager.SEMANTIC]._dequeue_handler
-    manager._queues = {
-        manager.EMBEDDING: Queue(manager.EMBEDDING, write),
-        manager.SEMANTIC: Queue(manager.SEMANTIC, semantic.on_dequeue),
-    }
+    embedding_queue = manager.get_queue(manager.EMBEDDING)
+    semantic_queue = manager.get_queue(manager.SEMANTIC)
+    semantic = semantic_queue._dequeue_handler
+    assert semantic is not None
+
+    async def process_semantic(data):
+        with bind_task_context("skill-task", "acc", "alice", enqueued_work=[]):
+            return await semantic.on_dequeue(data)
+
+    monkeypatch.setattr(embedding_queue, "process_dequeued", process_embedding)
+    monkeypatch.setattr(semantic_queue, "process_dequeued", process_semantic)
     manager.start()
     threads = list(manager._queue_threads.values())
     stopping = None
@@ -229,6 +223,7 @@ async def test_skill_shutdown_releases_lock_after_embedding_worker_exits(
         assert all(not thread.is_alive() for thread in threads)
         assert events.index("write-finished") < events.index("lock-released")
         assert f"ack-{manager.SEMANTIC}" not in events
+        assert (f"ack-{manager.EMBEDDING}" in events) == (concurrency == 1)
         assert await tracker.has_work(task.task_id, account_id="acc", user_id="alice")
     finally:
         release.set()
@@ -257,6 +252,96 @@ async def test_status_waits_for_processing_messages_from_other_workers(monkeypat
     assert status.pending == 0
     assert status.in_progress == 1
     assert not status.is_complete
+
+
+@pytest.mark.parametrize("queue_name", [QueueManager.DATA_CLEANUP, QueueManager.PACK])
+async def test_serial_worker_recovers_expired_postgres_delivery(queue_name, monkeypatch):
+    dsn = os.environ.get("OV_TEST_PG_DSN")
+    if not dsn:
+        pytest.skip("set OV_TEST_PG_DSN to a disposable database with the QueueFS schema")
+    import psycopg
+
+    namespace = f"queue-manager-{uuid.uuid4().hex}"
+    config = {
+        "backend": "postgres",
+        "service_name": namespace,
+        "postgres_dsn_env": "OV_TEST_PG_DSN",
+    }
+    client_type, _ = get_binding_client()
+    received: list[str] = []
+
+    class Handler(DequeueHandlerBase):
+        async def on_dequeue(self, data):
+            received.append(data["id"])
+            return ProcessResult.success()
+
+    with psycopg.connect(dsn, autocommit=True) as db, ExitStack() as cleanup:
+        cleanup.callback(
+            db.execute, "DELETE FROM public.ov_queuefs_workers WHERE namespace = %s", (namespace,)
+        )
+        cleanup.callback(
+            db.execute, "DELETE FROM public.ov_queuefs_queues WHERE namespace = %s", (namespace,)
+        )
+        previous = client_type()
+        cleanup.callback(previous.close)
+        previous.mount("queuefs", "/queue", config)
+        replacement = client_type()
+        cleanup.callback(replacement.close)
+        replacement.mount("queuefs", "/queue", config)
+
+        previous_queue = NamedQueue(previous, "/queue", queue_name)
+        await previous_queue.enqueue("{}")
+        delivery = await previous_queue.dequeue_raw()
+        assert delivery is not None
+        message_id = delivery["id"]
+        status = await previous_queue.get_status()
+        assert (status.pending, status.in_progress) == (0, 1)
+
+        manager = QueueManager(replacement)
+        cleanup.callback(manager.stop)
+        queue = manager.get_queue(queue_name, dequeue_handler=Handler(), allow_create=True)
+        first_poll = threading.Event()
+        first_poll_reads: list[tuple[str, bytes]] = []
+        read = queue._async_agfs.read
+
+        async def observe_read(path):
+            value = await read(path)
+            if path.rsplit("/", 1)[-1] in {"size", "dequeue"} and not first_poll.is_set():
+                first_poll_reads.append((path, value))
+                first_poll.set()
+            return value
+
+        monkeypatch.setattr(queue._async_agfs, "read", observe_read)
+        manager.start()
+        assert await asyncio.to_thread(first_poll.wait, 3), "the replacement worker never polled"
+        assert received == []
+        status = await queue.get_status()
+        assert (status.pending, status.in_progress) == (0, 1)
+
+        updated = db.execute(
+            """
+            UPDATE public.ov_queuefs_workers AS worker
+            SET lease_expires_at = clock_timestamp() - interval '1 second'
+            FROM public.ov_queuefs_messages AS message
+            WHERE worker.namespace = message.namespace AND worker.owner = message.owner
+              AND message.namespace = %s AND message.queue_name = %s AND message.message_id = %s
+              AND worker.lease_expires_at > clock_timestamp()
+            """,
+            (namespace, queue_name, message_id),
+        )
+        assert updated.rowcount == 1
+
+        async def wait_for_ack():
+            while not (await queue.get_status()).is_complete:
+                await asyncio.sleep(0.01)
+
+        try:
+            await asyncio.wait_for(wait_for_ack(), timeout=3)
+        except asyncio.TimeoutError:
+            pytest.fail(f"Expired delivery was not ACKed after first poll {first_poll_reads}")
+        assert first_poll_reads == [(f"/queue/{queue_name}/dequeue", b"{}")]
+
+    assert received == [message_id]
 
 
 @pytest.fixture
@@ -309,9 +394,78 @@ async def test_initialized_manager_preserves_middleware_for_each_new_queue(tmp_p
         client.close()
 
 
-@pytest.mark.parametrize("fail", [False, True])
-async def test_concurrent_worker_uses_process_and_ack_middleware(transport, fail):
-    events = []
+@pytest.mark.parametrize("mode", ["empty", "handlerless", "read_error"])
+def test_serial_worker_waits_between_empty_polls(transport, mode):
+    manager = QueueManager(object())
+    handler = None if mode == "handlerless" else Mock(spec=DequeueHandlerBase)
+    queue = manager.get_queue("Test", dequeue_handler=handler, allow_create=True)
+    stop = Mock(spec=threading.Event)
+    stop.is_set.side_effect = [False, False, True]
+    events: list[str] = []
+
+    async def read(path):
+        events.append(path)
+        if mode == "read_error":
+            raise OSError("queue read failed")
+        return b"{}"
+
+    def wait(interval):
+        assert interval == manager._poll_interval
+        events.append("wait")
+
+    transport.read.side_effect = read
+    stop.wait.side_effect = wait
+    manager._queue_worker_loop(queue, stop)
+
+    expected_poll = ["wait"] if mode == "handlerless" else ["/queue/Test/dequeue", "wait"]
+    assert events == expected_poll * 2
+    transport.write.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "queue_name", ["Test", QueueManager.SESSION_COMMIT, QueueManager.EXTERNAL_TASK]
+)
+def test_serial_worker_polls_after_success_without_value(transport, queue_name):
+    manager = QueueManager(object())
+    stop = Mock(spec=threading.Event)
+    stop.is_set.side_effect = [False, False, False, True]
+    events: list[str | float] = []
+    message_ids = ["message-1", "message-2"]
+    deliveries = iter([json.dumps({"id": key, "data": "{}"}).encode() for key in message_ids])
+
+    class Handler(DequeueHandlerBase):
+        async def on_dequeue(self, data):
+            events.append(data["id"])
+            return ProcessResult.success()
+
+    async def read(path):
+        assert path == f"/queue/{queue_name}/dequeue"
+        events.append("poll")
+        return next(deliveries, b"{}")
+
+    def wait(interval):
+        events.append(interval)
+
+    transport.read.side_effect = read
+    stop.wait.side_effect = wait
+    queue = manager.get_queue(queue_name, dequeue_handler=Handler(), allow_create=True)
+    manager._queue_worker_loop(queue, stop)
+
+    if queue_name == "Test":
+        assert events == ["poll", "message-1", "poll", "message-2", "poll", manager._poll_interval]
+    else:
+        assert events == ["poll", "message-1", 1.0, "poll", "message-2", 1.0, "poll", 1.0]
+    assert transport.write.await_args_list == [
+        call(f"/queue/{queue_name}/ack", key.encode()) for key in message_ids
+    ]
+
+
+@pytest.mark.parametrize("concurrency", [1, 2])
+@pytest.mark.parametrize(
+    "outcome", ["success", "error", "cancel", "retry", "ack_error", "retry_error"]
+)
+def test_workers_use_process_and_ack_middleware(transport, concurrency, outcome):
+    events: list[str] = []
     stop = threading.Event()
 
     class Recorder(QueueMiddleware):
@@ -326,11 +480,16 @@ async def test_concurrent_worker_uses_process_and_ack_middleware(transport, fail
     class Handler(DequeueHandlerBase):
         async def on_dequeue(self, data):
             stop.set()
-            if fail:
+            if outcome == "error":
                 raise RuntimeError("worker failure")
+            if outcome == "cancel":
+                raise asyncio.CancelledError
+            if outcome in {"retry", "retry_error"}:
+                return ProcessResult.retry()
             return ProcessResult.success(data)
 
     manager = QueueManager(object(), middlewares=[Recorder()])
+    manager._poll_interval = 0.001
     queue = manager.get_queue("Test", dequeue_handler=Handler(), allow_create=True)
     reads = [b'{"id":"message-1","data":"{}"}']
 
@@ -338,13 +497,20 @@ async def test_concurrent_worker_uses_process_and_ack_middleware(transport, fail
         return reads.pop(0) if reads else b"{}"
 
     transport.read.side_effect = read
-    await manager._worker_async_concurrent(queue, stop, 2)
-    assert queue._processed == (not fail)
-    assert queue._error_count == fail
-    assert events == (["process"] if fail else ["process", "ack"])
-    if fail:
+    if outcome in {"ack_error", "retry_error"}:
+        transport.write.side_effect = OSError("settlement failed")
+    manager._queue_worker_loop(queue, stop, concurrency)
+
+    assert queue._processed == (outcome not in {"error", "cancel"})
+    assert queue._error_count == (outcome == "error")
+    if outcome in {"error", "cancel"}:
+        assert events == ["process"]
         transport.write.assert_not_awaited()
+    elif outcome in {"retry", "retry_error"}:
+        assert events == ["process"]
+        transport.write.assert_awaited_once_with("/queue/Test/retry", b"message-1")
     else:
+        assert events == ["process", "ack"]
         transport.write.assert_awaited_once_with("/queue/Test/ack", b"message-1")
 
 

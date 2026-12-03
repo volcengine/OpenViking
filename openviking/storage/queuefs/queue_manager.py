@@ -337,11 +337,8 @@ class QueueManager:
         """
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
-        poll_interval = (
-            self._REQUEUE_POLL_INTERVAL
-            if queue.name in {self.SESSION_COMMIT, self.EXTERNAL_TASK}
-            else self._poll_interval
-        )
+        throttle = queue.name in {self.SESSION_COMMIT, self.EXTERNAL_TASK}
+        poll_interval = self._REQUEUE_POLL_INTERVAL if throttle else self._poll_interval
         try:
             if max_concurrent > 1:
                 loop.run_until_complete(
@@ -350,17 +347,18 @@ class QueueManager:
             else:
                 while not stop_event.is_set():
                     try:
-                        queue_size = loop.run_until_complete(queue.size())
-                        if queue.has_dequeue_handler() and queue_size > 0:
-                            data = loop.run_until_complete(queue.dequeue())
-                            if data is not None:
-                                logger.debug(
-                                    "Dequeued message from %s", short_hash(str(queue.name))
-                                )
-                            if queue.name in {self.SESSION_COMMIT, self.EXTERNAL_TASK}:
-                                stop_event.wait(poll_interval)
-                        else:
-                            stop_event.wait(poll_interval)
+                        # A claim can recover an expired delivery even when nothing is pending.
+                        data = (
+                            loop.run_until_complete(queue.dequeue_raw())
+                            if queue.has_dequeue_handler()
+                            else None
+                        )
+                        if data is not None:
+                            loop.run_until_complete(queue._process_and_settle_dequeued(data))
+                            logger.debug("Dequeued message from %s", short_hash(str(queue.name)))
+                            if not throttle:
+                                continue
+                        stop_event.wait(poll_interval)
                     except asyncio.CancelledError:
                         if not stop_event.is_set():
                             raise
@@ -412,8 +410,7 @@ class QueueManager:
         async def process_one(data: Dict[str, Any]) -> None:
             async with sem:
                 try:
-                    result = await queue.process_dequeued(data)
-                    await queue.settle_dequeued(data, result)
+                    await queue._process_and_settle_dequeued(data)
                 except Exception as e:
                     # The message remains in processing and will be recovered.
                     logger.info(
