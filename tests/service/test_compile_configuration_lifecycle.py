@@ -971,6 +971,15 @@ async def test_empty_source_counts_publish_completed_noop(setup, registered):
     assert run["meta"]["noop_reason"] == "empty_sources"
 
 
+async def test_empty_sources_with_baseline_proceed(setup, registered):
+    _, name, task = registered
+    await setup.store.update_config(
+        "acme", "alice", name, {"progress": {"source_commit": "a" * 40}}
+    )
+    setup.fs.source_counts = {SOURCE: 0}
+    assert await setup.lifecycle.on_start(task) == "proceed"
+
+
 async def test_one_off_empty_sources_publish_completed_noop(setup):
     task = make_task(setup)
     setup.fs.source_counts = {SOURCE: 0}

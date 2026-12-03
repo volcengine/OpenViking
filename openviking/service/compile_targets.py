@@ -1269,6 +1269,18 @@ class CompileLifecycle:
                 return False
         return True
 
+    def _has_incremental_baseline(self, task: Any, record: Optional[dict]) -> bool:
+        """Return whether a saved successful source snapshot can drive an incremental diff."""
+        baseline = self._checkpoint(task).get("baseline") or {}
+        if baseline.get("source_commit"):
+            return True
+        if record is None:
+            return False
+        compile_meta = task.meta["request"].get("compile") or {}
+        if execution_signature(record) != compile_meta.get("input_signature"):
+            return False
+        return bool((record.get("progress") or {}).get("source_commit"))
+
     async def _noop_start(self, task: Any, run: dict) -> ExternalTaskSnapshot:
         """Publish a completed no-op run without creating snapshots or calling Runtime."""
         from openviking.service.task_tracker import get_task_tracker
@@ -1328,7 +1340,9 @@ class CompileLifecycle:
                         status=checkpoint["terminal_status"], error_message=run.get("error")
                     )
                 if not checkpoint.get("plan"):
-                    if await self._sources_are_empty(task):
+                    if not self._has_incremental_baseline(
+                        task, record
+                    ) and await self._sources_are_empty(task):
                         return await self._noop_start(task, run)
                     await self._begin_run(task, run, record)
                 if self._checkpoint(task).get("noop"):
