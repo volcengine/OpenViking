@@ -1379,3 +1379,125 @@ async def test_complex_resume_across_map_and_reduce_failures(
     assert result.created == [b] and result.unchanged == [a]
     assert calls == [("map", "b.md"), "route", ("reduce", "b.md")]
     assert targets[b].endswith(b"Updated source fact")
+
+
+async def test_compile_task_parameters_carry_team_standards(pipeline, agent_loop, monkeypatch):
+    from vikingbot.compile.models import CompileSessionRequest
+
+    service = BotCompileService.__new__(BotCompileService)
+    service.limits = CompileLimits()
+    client = SimpleNamespace(
+        stat=AsyncMock(return_value={"isDir": True}),
+        read_raw=AsyncMock(return_value="# Skill"),
+        close=AsyncMock(),
+    )
+    monkeypatch.setattr(service, "_build_client", lambda connection: client)
+
+    sanitized = await service._sanitize_request(
+        CompileSessionRequest.model_validate(
+            {
+                "from": ["viking://resources/source"],
+                "to": "viking://resources/wiki",
+                "skill": "viking://agent/skills/wiki",
+                "instruction": "Compile",
+                "args": {
+                    "team_standards": [
+                        "viking://resources/team/style.md",
+                        "  viking://resources/team/terms.md  ",
+                    ]
+                },
+            }
+        ),
+        connection=None,
+    )
+    assert sanitized.team_standards == [
+        "viking://resources/team/style.md",
+        "viking://resources/team/terms.md",
+    ]
+    _, user = service._build_prompts(request=sanitized, draft_root=None, skill_text="# Skill")
+    assert json.loads(user)["team_standards"] == [
+        "viking://resources/team/style.md",
+        "viking://resources/team/terms.md",
+    ]
+
+    plain = await service._sanitize_request(
+        CompileSessionRequest.model_validate(
+            {
+                "from": ["viking://resources/source"],
+                "to": "viking://resources/wiki",
+                "skill": "viking://agent/skills/wiki",
+                "instruction": "Compile",
+                "args": {"team_standards": []},
+            }
+        ),
+        connection=None,
+    )
+    assert plain.team_standards is None
+    _, plain_user = service._build_prompts(request=plain, draft_root=None, skill_text="# Skill")
+    assert "team_standards" not in json.loads(plain_user)
+
+    captured = []
+
+    async def fake_run_agent_loop(*, messages, **kwargs):
+        captured.append(json.loads(messages[1]["content"]))
+        return "Done", [], [], {}, None
+
+    monkeypatch.setattr(agent_loop, "_run_agent_loop", fake_run_agent_loop)
+    await simple.run(
+        agent_loop,
+        pipeline.client,
+        sanitized,
+        sanitized.from_,
+        "# Skill",
+        SessionKey(type="compile", channel_id="t1", chat_id="t1"),
+        {},
+        AsyncMock(),
+        {},
+    )
+    await simple.run(
+        agent_loop,
+        pipeline.client,
+        plain,
+        plain.from_,
+        "# Skill",
+        SessionKey(type="compile", channel_id="t2", chat_id="t2"),
+        {},
+        AsyncMock(),
+        {},
+    )
+    assert captured[0]["team_standards"] == [
+        "viking://resources/team/style.md",
+        "viking://resources/team/terms.md",
+    ]
+    assert "team_standards" not in captured[1]
+
+
+@pytest.mark.parametrize(
+    "standards",
+    [
+        "viking://resources/team/style.md",
+        ["viking://resources/team/style.md", ""],
+        ["viking://resources/team/style.md", 42],
+        ["x" * 513],
+        [f"viking://resources/team/standard-{index}" for index in range(51)],
+    ],
+    ids=["not-a-list", "blank-entry", "non-string-entry", "overlong-entry", "too-many"],
+)
+async def test_compile_rejects_invalid_team_standards(standards):
+    from vikingbot.compile.models import CompileSessionRequest
+
+    service = BotCompileService.__new__(BotCompileService)
+    with pytest.raises(CompileFailure, match="team_standards") as caught:
+        await service._sanitize_request(
+            CompileSessionRequest.model_validate(
+                {
+                    "from": ["viking://resources/source"],
+                    "to": "viking://resources/wiki",
+                    "skill": "viking://agent/skills/wiki",
+                    "instruction": "Compile",
+                    "args": {"team_standards": standards},
+                }
+            ),
+            connection=None,
+        )
+    assert caught.value.code == "INVALID_ARGUMENT" and caught.value.stage == "queued"

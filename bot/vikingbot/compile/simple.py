@@ -615,6 +615,8 @@ async def run(
         "skill_uri": request.skill,
         "skill": skill,
     }
+    if request.team_standards:
+        assignment["team_standards"] = request.team_standards
     registry = ToolRegistry(config=loop.config)
     # Bind file paths to the same task workspace that exec uses.
     registry.register(CompileChildTool(WriteFileTool(), ".", merge_only=True))
