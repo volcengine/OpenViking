@@ -248,8 +248,10 @@ class TestContextDeriveCategory:
         """Category-like names outside an exact memory segment stay empty."""
         cases = {
             "viking://resources/events/guide.md": "",
+            "viking://user/alice/resources/memories/events/guide.md": "",
             "viking://user/alice/skills/profile/demo/SKILL.md": "",
             "viking://user/alice/memories/events_archive/item.md": "",
+            "viking://user/alice/memories/profile.md": "profile",
             "viking://user/memories/memories/events/item.md": "events",
         }
 

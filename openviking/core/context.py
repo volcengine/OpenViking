@@ -7,7 +7,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
-from openviking.core.namespace import context_type_for_uri, owner_fields_for_uri
+from openviking.core.namespace import context_type_for_uri, owner_fields_for_uri, uri_parts
 from openviking.utils.time_utils import format_iso8601, parse_iso_datetime
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.uri import VikingURI
@@ -124,10 +124,21 @@ class Context:
 
     def _derive_category(self) -> str:
         """Derive a memory category from an exact ``memories`` path segment."""
-        parts = self.uri.split("/")
+        parts = uri_parts(self.uri)
         for index, segment in enumerate(parts[:-1]):
+            if segment != "memories":
+                continue
+            is_legacy_memory_root = (
+                index == 0
+                or (index == 1 and parts[0] == "~")
+                or (index == 3 and parts[:2] == ["~", "peers"])
+            )
+            if self.context_type != "memory" and not is_legacy_memory_root:
+                continue
             category = parts[index + 1]
-            if segment == "memories" and category in _MEMORY_CATEGORIES:
+            if category == "profile.md":
+                return "profile"
+            if category in _MEMORY_CATEGORIES:
                 return category
         return ""
 

@@ -13,7 +13,12 @@ from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from openviking.core.directories import preset_directory_uris
-from openviking.core.namespace import AGENT_SKILLS_ROOT, canonical_user_root
+from openviking.core.namespace import (
+    AGENT_SKILLS_ROOT,
+    canonical_user_root,
+    classify_uri,
+    uri_parts,
+)
 from openviking.core.retrieval_targets import default_target_directories
 from openviking.core.retrieval_types import SearchType
 from openviking.retrieve.context_assembler.params import (
@@ -156,16 +161,37 @@ def category_for(item: Any, bucket: Optional[str]) -> str:
     if bucket:
         return bucket
     uri = _uri(item)
-    marker = "/memories/"
-    if marker in uri:
-        segment = uri.split(marker, 1)[1].split("/", 1)[0]
+    try:
+        classification = classify_uri(uri)
+    except ValueError:
+        classification = None
+    if classification and classification.content_index is not None:
+        if classification.context_type == "skill":
+            return "skills"
+        if classification.context_type == "resource":
+            return "resources"
+        if classification.context_type == "memory":
+            parts = uri_parts(uri)
+            category_index = classification.content_index + 1
+            if category_index < len(parts) and parts[category_index] in MEMORY_CATEGORIES:
+                return parts[category_index]
+            return OTHER_MEMORY_CATEGORY
+    try:
+        parts = uri_parts(uri)
+    except ValueError:
+        parts = []
+    root_parts = parts[1:] if parts[:1] == ["~"] else parts
+    if root_parts[:1] == ["skills"]:
+        return "skills"
+    if root_parts[:1] == ["resources"]:
+        return "resources"
+    for index, segment in enumerate(root_parts[:-1]):
+        if segment != "memories":
+            continue
+        segment = root_parts[index + 1]
         if segment in MEMORY_CATEGORIES:
             return segment
         return OTHER_MEMORY_CATEGORY
-    if "/skills/" in uri:
-        return "skills"
-    if "/resources/" in uri or uri.startswith("viking://resources"):
-        return "resources"
     declared = str(_get_attr(item, "category", "") or "")
     if declared in REPORTED_CATEGORY_KEYS:
         return declared
