@@ -322,7 +322,7 @@ pub(crate) enum Commands {
             help_heading = "Advanced options"
         )]
         abs_limit: i32,
-        /// Include directory L0 abstracts (defaults to the selected output mode)
+        /// Include directory L0 abstracts and file abstracts (defaults to the selected output mode)
         #[arg(
             long = "include-abstract",
             default_missing_value = "true",
@@ -427,7 +427,7 @@ pub(crate) enum Commands {
             help_heading = "Advanced options"
         )]
         abs_limit: i32,
-        /// Include directory L0 abstracts (defaults to the selected output mode)
+        /// Include directory L0 abstracts and file abstracts (defaults to the selected output mode)
         #[arg(
             long = "include-abstract",
             default_missing_value = "true",

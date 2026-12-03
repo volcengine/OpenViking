@@ -1214,14 +1214,20 @@ class AsyncHTTPClient:
         self,
         tool_uri: str,
         arguments: Optional[Mapping[str, Any]] = None,
+        *,
+        timeout_seconds: Optional[float] = None,
     ) -> Dict[str, Any]:
+        """Invoke a discovered or Live Context-referenced tool with explicit arguments."""
+        payload: Dict[str, Any] = {
+            "uri": VikingURI.normalize(tool_uri),
+            "arguments": dict(arguments or {}),
+        }
+        if timeout_seconds is not None:
+            payload["timeout_seconds"] = timeout_seconds
         response = await self._request(
             "POST",
             "/api/v1/mcps/invoke",
-            json={
-                "uri": VikingURI.normalize(tool_uri),
-                "arguments": dict(arguments or {}),
-            },
+            json=payload,
         )
         return self._handle_response(response)
 
@@ -1316,11 +1322,13 @@ class AsyncHTTPClient:
 
     async def list_mcp_mounts(
         self,
-        mcp: str,
+        mcp: Optional[str] = None,
         tool: Optional[str] = None,
         target_uri: Optional[str] = None,
     ) -> Dict[str, Any]:
-        params: Dict[str, Any] = {"mcp": mcp}
+        params: Dict[str, Any] = {}
+        if mcp is not None:
+            params["mcp"] = mcp
         if tool is not None:
             params["tool"] = tool
         if target_uri is not None:
@@ -3337,8 +3345,14 @@ class SyncHTTPClient:
         self,
         tool_uri: str,
         arguments: Optional[Mapping[str, Any]] = None,
+        *,
+        timeout_seconds: Optional[float] = None,
     ) -> Dict[str, Any]:
-        return run_async(self._async_client.invoke_mcp_tool(tool_uri, arguments=arguments))
+        return run_async(
+            self._async_client.invoke_mcp_tool(
+                tool_uri, arguments=arguments, timeout_seconds=timeout_seconds
+            )
+        )
 
     def mount_mcp_tool(
         self,
@@ -3385,7 +3399,7 @@ class SyncHTTPClient:
 
     def list_mcp_mounts(
         self,
-        mcp: str,
+        mcp: Optional[str] = None,
         tool: Optional[str] = None,
         target_uri: Optional[str] = None,
     ) -> Dict[str, Any]:
