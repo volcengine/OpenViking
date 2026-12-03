@@ -48,11 +48,10 @@ DIRECTORY_SELECTION_RULES = (
     "source independently. Avoid catch-all categories. If a name genuinely needs clarification "
     "after merging, propose one rename to an unused sibling with the same scope, after the "
     "merges into that destination. A language change alone does not warrant a rename.\n"
-    "- For preferences, merge only clear equivalents of a user name, including a recognizable "
-    "nickname with the same surname (bob_smith into robert_smith), a clear spelling variant, "
-    "translation, or transliteration. Keep similar or ambiguous names separate, such as alice "
-    "and alicia. Prefer the existing canonical name. For case-only variants use the existing "
-    "lowercase destination, such as Alice into alice. Do not rename preferences directories.\n"
+    "- For preferences, merge only user directory names that differ solely in letter case, "
+    "such as Alice into alice. Use the existing lowercase directory as the destination. "
+    "Keep nicknames, translations, transliterations, and other spelling variants separate. "
+    "Do not rename preferences directories.\n"
     'Return only a JSON array of operations, with "operation" ("merge" or "rename"), '
     '"source_uri", and "target_uri". Build each URI from its root and the directory name. '
     "Return [] when no directories qualify. For several sources, return one merge per source."
@@ -97,9 +96,7 @@ DIRECTORY_PREFERENCE_RULES = (
     "and delete the duplicate with that surviving card as its replacement. Leave uncertain collisions "
     "untouched. Preserve the surviving card's stored `user` and `topic` fields.",
     "- The directory merge alone transfers cards without collisions. Do not emit card creates or "
-    "deletes to transfer them. For an alias merge, the service sets each moved card's `user` to "
-    "the destination's stored name and preserves its `topic`. Submit the merge even when it is "
-    "the only change needed.",
+    "deletes to transfer them. Submit the merge even when it is the only change needed.",
 )
 PYTHON_DIRECTORY_MERGE_RULE = "- Use sdk.merge_dirs(source_uri='...', target_uri='...') for merges."
 PYTHON_DIRECTORY_RENAME_RULE = (
