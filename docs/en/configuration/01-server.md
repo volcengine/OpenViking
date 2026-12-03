@@ -338,8 +338,8 @@ does not provide scheduling, locks, leader election or reliable message delivery
 and does not make a process-local storage backend safe to share.
 
 Publishing retains the selected Redis instance's connection and command
-timeouts; `command_timeout_ms=0` remains supported and disables the command
-socket deadline. A separate subscription connection waits indefinitely for
+timeouts; `command_timeout_ms` defaults to `5000` and must be positive.
+A separate subscription connection waits indefinitely for
 messages without periodic idle reads. Connecting and confirming SUBSCRIBE have
 a total deadline of `connect_timeout_ms + command_timeout_ms`; disconnects
 trigger reconnection, and shutdown cancels the waiting read.
