@@ -135,10 +135,10 @@ export class OVRecall {
   // A cached read, a missing value too; a failure is not cached.
   async cached(key, load, directory) {
     let entry = this.cache.get(key);
-    const pending = entry?.pending.get(directory);
-    if (pending) return pending;
     const hit = entry?.result;
     if (hit && this.clock() - hit.atMs < CACHE_TTL_MS) return hit.value;
+    const pending = entry?.pending.get(directory);
+    if (pending) return pending;
 
     if (!entry) {
       entry = { pending: new Map(), result: null };

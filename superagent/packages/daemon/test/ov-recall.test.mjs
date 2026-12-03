@@ -247,7 +247,7 @@ test('two renamed people share the preferences directory scan and get their own 
   assert.deepEqual(uris.filter((uri) => uri.endsWith('/rules.md')).sort(), [firstTopic, secondTopic].sort());
 });
 
-test('a mail sender can use a different preferred directory while their first read is scanning', async (t) => {
+test('mail aliases can read their preferred directory and share the cached result during a scan', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const oldName = mailEvent({ from: 'bob@example.com', name: 'Robert' });
   const newDirectory = `${PREFERENCES}/${personDirectory(bob)}`;
@@ -267,6 +267,10 @@ test('a mail sender can use a different preferred directory while their first re
     assert.deepEqual((await Promise.all(reads)).map(({ requester }) => requester), [
       '## rules\nCURRENT', '## rules\nCURRENT',
     ]);
+    const cached = recall.preferencesFor(oldName);
+    await setImmediate();
+    t.mock.timers.tick(3_000);
+    assert.equal((await cached).requester, '## rules\nCURRENT');
     assert.equal((await first).requester, null);
     assert.deepEqual(requestedUris(ov), [
       OWNER_DIRECTORY, `${PREFERENCES}/${personDirectory(oldName)}`, PREFERENCES, newDirectory, topic,
