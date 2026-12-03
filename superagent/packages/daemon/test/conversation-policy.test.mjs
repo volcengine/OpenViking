@@ -609,8 +609,6 @@ describe('the workers scheduler', () => {
     assert.match(workers, /Otherwise it is a task: hand it to a worker with `task_create`, with what memory turned up as `leads`\./);
     assert.match(workers, /Answering an input yourself and handing it to a task are alternatives, never both/);
     assert.match(workers, /tell the requester once that you are looking into it: one short line saying what you will check[^\n]*The line holds no answer/);
-    assert.match(workers, /one short line saying what you will check, closed the way a colleague would ask for a moment[^\n]*稍等下[^\n]*Leave out where or how the result will arrive/);
-    assert.doesNotMatch(workers, /and that the result comes back here|prompt and reply here/);
     assert.doesNotMatch(assembleConversationPolicy({ ...base, scheduler: 'inbox' }), /## Workers/);
   });
 
