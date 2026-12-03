@@ -251,6 +251,8 @@ class TestContextDeriveCategory:
             "viking://user/alice/resources/memories/events/guide.md": "",
             "viking://user/alice/skills/profile/demo/SKILL.md": "",
             "viking://user/alice/memories/events_archive/item.md": "",
+            "viking://user/alice/memories/events_archive/memories/events/note.md": "",
+            "viking://user/alice/peers/demo/memories/events_archive/memories/events/note.md": "",
             "viking://user/alice/memories/profile.md": "profile",
             "viking://user/memories/memories/events/item.md": "events",
         }
