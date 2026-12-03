@@ -13,14 +13,12 @@ from tests.server.offline.conftest import reject_external_network
 
 
 @pytest.fixture
-def network_delegate(monkeypatch):
-    """Replace underlying network operations, then install the real guard."""
+def socket_delegate(monkeypatch):
+    """Replace underlying socket operations, then install the real guard."""
     delegate = Mock(return_value=0)
     with monkeypatch.context() as patch:
         patch.setattr(socket.socket, "connect", delegate)
         patch.setattr(socket.socket, "connect_ex", delegate)
-        patch.setattr(httpx.HTTPTransport, "handle_request", delegate)
-        patch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", delegate)
         reject_external_network.__wrapped__(patch)
         yield delegate
 
@@ -33,10 +31,10 @@ def network_delegate(monkeypatch):
         (socket.AF_INET6, ("::1", 12345, 0, 0)),
     ],
 )
-def test_loopback_socket_delegates(network_delegate, method, family, address):
+def test_loopback_socket_delegates(socket_delegate, method, family, address):
     with socket.socket(family, socket.SOCK_STREAM) as sock:
         assert getattr(sock, method)(address) == 0
-        network_delegate.assert_called_once_with(sock, address)
+        socket_delegate.assert_called_once_with(sock, address)
 
 
 @pytest.mark.parametrize("method", ["connect", "connect_ex"])
@@ -49,11 +47,11 @@ def test_loopback_socket_delegates(network_delegate, method, family, address):
         (socket.AF_INET, ("127.0.0.1.example.org", 443)),
     ],
 )
-def test_external_socket_rejected(network_delegate, method, family, address):
+def test_external_socket_rejected(socket_delegate, method, family, address):
     with socket.socket(family, socket.SOCK_STREAM) as sock:
         with pytest.raises(pytest.fail.Exception, match="external network request"):
             getattr(sock, method)(address)
-    network_delegate.assert_not_called()
+    socket_delegate.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -63,12 +61,16 @@ def test_external_socket_rejected(network_delegate, method, family, address):
         (httpx.AsyncHTTPTransport, "handle_async_request"),
     ],
 )
-async def test_http_transport_rejected(network_delegate, transport_type, method):
+async def test_http_transport_rejected(monkeypatch, transport_type, method):
     transport = transport_type()
     try:
-        with pytest.raises(pytest.fail.Exception, match="external network request"):
-            getattr(transport, method)(httpx.Request("GET", "https://example.org/"))
-        network_delegate.assert_not_called()
+        with monkeypatch.context() as patch:
+            delegate = Mock()
+            patch.setattr(transport_type, method, delegate)
+            reject_external_network.__wrapped__(patch)
+            with pytest.raises(pytest.fail.Exception, match="external network request"):
+                getattr(transport, method)(httpx.Request("GET", "https://example.org/"))
+            delegate.assert_not_called()
     finally:
         if isinstance(transport, httpx.AsyncHTTPTransport):
             await transport.aclose()
