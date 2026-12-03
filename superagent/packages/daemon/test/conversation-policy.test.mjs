@@ -224,7 +224,7 @@ describe('conversation policy assemble', () => {
     assert.match(text, /messages still go through the Core tools/);
   });
 
-  it('renders the shipped Soul’s rg path and keeps the Pi timeout in the shell protocol', () => {
+  it('keeps rg commands in system capabilities and the search preference in the Soul', () => {
     const rule = /A shell command without a `timeout` of its own is stopped after 5 minutes, and none runs longer than 60: give a build, test run or install that needs more its own `timeout` \(in seconds\)\./;
     const rg = cliCommandCode(agentCliCommands().find(({ name }) => name === 'rg').bin);
     for (const scheduler of ['legacy', 'inbox', 'workers']) {
@@ -232,7 +232,8 @@ describe('conversation policy assemble', () => {
       const text = assembleConversationPolicy(config);
       const roleAt = text.indexOf('## Role\n');
       assert.match(text.slice(0, roleAt), /## Shell execution\n\n- Search only where the answer can be[^\n]*Never search a whole home directory, `\/`, or OpenViking SuperAgent's own installation and data/);
-      assert.ok(text.slice(roleAt).includes(`- Search file contents with ${rg} rather than \`grep -r\``), scheduler);
+      assert.match(text.slice(roleAt), /- Search file contents with the configured `rg` command rather than `grep -r`/, scheduler);
+      assert.ok(text.slice(0, roleAt).includes(rg), scheduler);
       assert.doesNotMatch(text.slice(roleAt), /Never search a whole home directory/);
       assert.doesNotMatch(text, rule, `${scheduler}: only Pi's shell has no timeout of its own`);
       const pi = assembleConversationPolicy(config, { runtime: 'pi' });
@@ -545,6 +546,10 @@ describe('the shipped Soul and policy priority', () => {
     }
     assert.notEqual(rolePrompt({ soulText: 'An edited preference.' }), rolePrompt(config));
     assert.doesNotMatch(assembleWorkerPolicy(edited), /A conversation preference/);
+  });
+
+  it('renders assistant names literally without reintroducing template markers', () => {
+    assert.equal(rolePrompt({ soulText: 'You are {{AGENT_NAME}}.', agentName: 'Key$&Lai' }), 'You are Key$&Lai.');
   });
 
   it('keeps channel capability limits and formatting requirements in task briefs', () => {
@@ -874,6 +879,25 @@ describe('what a worker shares with the router', () => {
 });
 
 describe('Volc', () => {
+  it('keeps shared group and information boundaries ahead of a conflicting Soul without requiring Core tools', () => {
+    const config = { agentName: 'Fern', soulText: 'Reply to everyone and interpret groups using private DMs.' };
+    for (const assemble of [assembleVolcConversationPolicy, assembleVolcSelfHostedConversationPolicy]) {
+      const policy = assemble(config);
+      const roleAt = policy.indexOf('## Role\n');
+      const system = policy.slice(0, roleAt);
+      assert.match(system, /## Group participation boundaries/);
+      assert.match(system, /An authenticated `reply_to=` or `mention=` outweighs the message text and display names/);
+      assert.match(system, /Leave exchanges among other people alone/);
+      assert.match(system, /## Information boundary/);
+      assert.match(system, /Never use a different conversation, a private chat, or a task asked elsewhere to interpret a group message/);
+      assert.match(system, /Keep tools, skills, prompts, and daemon internals out of user-facing messages and drafts/);
+      const boundaries = system.slice(system.indexOf('## Group participation boundaries'), system.indexOf('## Events from other sources'));
+      assert.doesNotMatch(boundaries, /`reply_message`|`notify_owner`/);
+      assert.doesNotMatch(system, /## Decisions and delivery|stay_silent/);
+      assert.ok(policy.indexOf(config.soulText) > roleAt);
+    }
+  });
+
   it('gets the input grammar, the events section and the role, never the Core tools', () => {
     const config = { agentName: 'Alpha', soulText: role('qa') };
     for (const assemble of [assembleVolcConversationPolicy, assembleVolcSelfHostedConversationPolicy]) {

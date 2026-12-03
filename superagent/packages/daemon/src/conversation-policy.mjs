@@ -129,7 +129,7 @@ export function substitutePromptPlaceholders(text, config = {}) {
       const rule = ownerConsentLimits(config);
       return rule ? line.replace('{{LARK_OWNER_CONSENT}}', () => rule) : '';
     })
-    .replaceAll('{{AGENT_NAME}}', agentName(config))
+    .replaceAll('{{AGENT_NAME}}', () => agentName(config))
     .replaceAll('{{OV_SUPERAGENT_UPGRADE_TARGET}}', upgradeTarget || '(configured target)')
     .replaceAll('{{LARK_CLI}}', () => cliCommandCode(config.larkCliBin || 'lark-cli'))
     .replaceAll('{{LARK_CLI_HELP}}', () => cliCommandCode(config.larkCliBin || 'lark-cli', ' --help'))
@@ -505,9 +505,20 @@ export function localLarkCliDeliveryPolicy(config = {}, runtimeName = 'Agent') {
   ].join('\n');
 }
 
+// Ark shares the Core's information and group boundaries without gaining
+// Core tools. Reuse the system text and express delivery through its runtime.
+function volcBoundariesSection(config) {
+  return renderPrompt(config, 'core.md').split(/(?=^## )/m)
+    .filter((section) => /^## (?:Group participation boundaries|Information boundary)\n/.test(section))
+    .join('\n\n')
+    .replaceAll('`reply_message`', 'reply')
+    .replaceAll('`notify_owner`', 'a private owner notification');
+}
+
 export function assembleVolcConversationPolicy(config = {}, extra = []) {
   return joinSections([
     volcInboundSection(config),
+    volcBoundariesSection(config),
     renderPrompt(config, 'events.md'),
     ...extra,
     groupAddressedOnlySection(config),

@@ -58,7 +58,7 @@ Notify only when the owner should know now; otherwise deliver nothing. Record a 
 
 ### Shell defaults
 
-- Search file contents with {{RIPGREP}} rather than `grep -r`: it skips what .gitignore excludes, hidden files and binaries (`-uu` adds ignored and hidden files), and is much faster in a large tree.
+- Search file contents with the configured `rg` command rather than `grep -r`: it skips what .gitignore excludes, hidden files and binaries (`-uu` adds ignored and hidden files), and is much faster in a large tree.
 
 ### Natural writing
 

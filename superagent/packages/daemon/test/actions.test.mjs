@@ -1812,6 +1812,23 @@ describe('staged replies', () => {
     assert.doesNotMatch(react.description, /idle=/);
   });
 
+  it('keeps a direct reply burst on one decision without imposing task-report settlement', async (t) => {
+    const { service, call, store, connectors, inbound } = setup(t, { run: reactions() });
+    inbound({ messageId: 'om_burstAudit123', chatId: 'oc_burstAudit123' });
+    const decision = { chat_id: 'oc_burstAudit123', decision_id: 'message:om_burstAudit123' };
+    await call('send_message', { ...decision, markdown: 'First point', idempotency_key: 'burst-audit-1' });
+    await call('send_message', { ...decision, markdown: 'Second point', idempotency_key: 'burst-audit-2' });
+    assert.equal(connectors.calls.filter((call) => call.action === 'message.send').length, 2);
+    assert.equal(outcome(store, decision.decision_id), 'delivered');
+    for (const name of ['send_message', 'reply_message']) {
+      const description = service.tools().find((tool) => tool.name === name).description;
+      assert.match(description, /decision and task-report delivery protocols/);
+      assert.doesNotMatch(description, /One final delivery per decision/);
+    }
+    const write = TOOLS.find((tool) => tool.name === 'openviking_write');
+    assert.match(write.description, /next \/new, restart or runtime switch/);
+  });
+
   it('an interim finding keeps the OnIt and decides nothing; the final delivery clears it and decides', async (t) => {
     const { store, service, call, inbound, logs } = setup(t, { run: reactions() });
     inbound({ messageId: 'om_task123456789', chatId: 'oc_task123456789' });

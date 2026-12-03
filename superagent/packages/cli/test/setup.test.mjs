@@ -218,7 +218,9 @@ test('a first setup: Feishu + Weixin, Codex, OpenViking; scans run only after ev
   assert.deepEqual(JSON.parse(fs.readFileSync(manifest.agents[0].ovConfig, 'utf8')), { url: 'https://ov.example', api_key: 'k' });
   // The empty soul in OpenViking is seeded with the role, as the instance's own OV user.
   const soul = { configPath: manifest.agents[0].ovConfig, uri: OV_SOUL_URI };
-  assert.deepEqual(h.souls, [['read', soul], ['write', { ...soul, content: rolePresetText('colleague') }]]);
+  assert.deepEqual(h.souls, [['read', soul], ['write', { ...soul, content: rolePresetText('colleague').replaceAll('{{AGENT_NAME}}', manifest.agents[0].displayName) }]]);
+  assert.match(h.souls[1][1].content, /You are 小V, the owner's AI counterpart/);
+  assert.doesNotMatch(h.souls[1][1].content, /<!--|\{\{[^}]+\}\}/);
   assert.match(h.written(), /角色已写入 viking:\/\/~\/SOUL\.md/);
   assert.match(h.written(), /OpenViking 已就绪，接下来接入 IM（这个实例在 OpenViking 里是用户 amy）/);
   assert.ok(fs.statSync(manifest.agents[0].workspace).isDirectory());
@@ -873,7 +875,7 @@ test('a new instance takes a shipped role by what it is for', async (t) => {
   const h = harness(t, ['',  '2',     '',        '1',    '2', 'y']);
   assert.equal(await setupCommand(h.options), 0);
   assert.equal(h.manifest().agents[0].role, undefined);
-  assert.deepEqual(h.souls.map(([kind, { content }]) => [kind, content]), [['read', undefined], ['write', rolePresetText('qa')]]);
+  assert.deepEqual(h.souls.map(([kind, { content }]) => [kind, content]), [['read', undefined], ['write', rolePresetText('qa').replaceAll('{{AGENT_NAME}}', h.manifest().agents[0].displayName)]]);
   assert.match(h.souls[1][1].content, /### Off-topic questions[\s\S]*### Conversation defaults/);
   assert.match(h.written(), /1\) AI 同事  你的 AI 分身[^\n]*\n  2\) 答疑助手  [^\n]*\n  3\) 保持现在的  不写入预设/);
   assert.doesNotMatch(h.written(), /个人助理/);
@@ -899,7 +901,7 @@ test('a soul with text is shown and kept unless the owner replaces it; keeping t
   const replaced = harness(t, ['2', '2', '2', '11', '2'], { soulText });
   existing(replaced, {});
   assert.equal(await setupCommand(replaced.options), 0);
-  assert.deepEqual(replaced.souls.map(([kind, { content }]) => [kind, content]), [['read', undefined], ['write', rolePresetText('qa')]]);
+  assert.deepEqual(replaced.souls.map(([kind, { content }]) => [kind, content]), [['read', undefined], ['write', rolePresetText('qa').replaceAll('{{AGENT_NAME}}', replaced.manifest().agents[0].displayName)]]);
 
   // Keep current is no change: nothing is read or written.
   const idle = harness(t, ['2', '2', '3', '11'], { soulText });

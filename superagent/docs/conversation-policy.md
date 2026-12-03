@@ -1,10 +1,11 @@
 # Conversation policy priority
 
 At runtime, the router and Ark assemble system protocols followed by the active
-instance Soul. Workers assemble a fixed execution policy without loading that
+instance Soul. Ark reuses the shared information and group participation
+boundaries without gaining Core tools. Workers assemble a fixed execution policy without loading that
 Soul. These are separate responsibilities: the router handles conversations,
-routing and delivery; workers execute authorized tasks and report outcomes. This separation preserves
-the existing execution, draft, retrieval and writing defaults; it changes their
+routing and delivery; workers execute authorized tasks and report outcomes.
+This separation preserves the existing execution, draft, retrieval and writing defaults; it changes their
 source and customization boundary, not task routing or delivery mechanisms.
 Workers append per-turn task preferences after the static policy so a preference
 change can reuse the preceding cache prefix.
@@ -15,7 +16,9 @@ not repeated for each message. Runtime switches rebuild the applicable policy;
 `/new` reloads SOUL and rebuilds the backend when its effective text or URI changes.
 
 Setup combines the bundled template and the selected persona into one initial
-SOUL.md, then writes it to the instance's existing OpenViking Soul address.
+SOUL.md, resolves the selected assistant name, then writes plain Markdown to
+the instance's existing OpenViking Soul address. Template placeholders and
+system projection markers are not stored in the seeded Soul.
 Setup asks before replacing an existing Soul. A package upgrade only changes
 what future setups can seed. At runtime there is no automatic merge or fallback
 to the bundled template, including when the configured Soul is missing or empty.
@@ -66,6 +69,11 @@ instance Soul calls for an acknowledgement, send at most one. The bundled Soul
 sets a brief acknowledgement after creating or reopening a task. A temporary
 OnIt marks work the agent will handle. Unsolicited progress follows the active
 Soul.
+
+The `react_to_message` and `openviking_find` tool descriptions retain their
+original working-indicator and memory-first instructions. These are explicit
+exceptions to consolidation: removing those preferences from SOUL does not
+remove the same instructions from the tool descriptions.
 
 Workers write complete drafts and questions under the fixed `agent/worker.md`
 execution, memory, shell, draft and writing rules, with channel requirements from the task
