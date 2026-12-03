@@ -89,9 +89,11 @@ ov privacy upsert credential mcp.agent.weather \
 
 缺失目标或字段时返回 `NOT_FOUND`，不会回退使用 Alice 的凭证。本版本不支持共享用户凭证；公共工具的调用仍遵循工具 ACL。无认证 MCP 无需配置 Privacy。`sync` 和 `remove` 根据目录 ACL 校验写权限。
 
-自动提取沿用 Skills 的 Privacy 写入流程：保留已有其他字段，相同值不产生新版本，拒绝用已轮换的历史值覆盖当前凭证。`headers` 也可以使用 Skills 同款 `{{ov_privacy:<当前用户>:viking://~/privacy/<category>/<target>#/values/<field>}}` 引用，或在引用前加 `Bearer `；注册时检查引用所属用户，再转换为相对引用。公共 MCP 的其他用户仍需在自己的同名目标和字段中配置凭证。
+自动提取沿用 Skills 的 Privacy 写入流程：保留已有其他字段，相同值不产生新版本，拒绝用已轮换的历史值覆盖当前凭证。`headers` 也可以使用 Skills 同款 <code v-pre>{{ov_privacy:&lt;当前用户&gt;:viking://~/privacy/&lt;category&gt;/&lt;target&gt;#/values/&lt;field&gt;}}</code> 引用，或在引用前加 `Bearer `；注册时检查引用所属用户，再转换为相对引用。公共 MCP 的其他用户仍需在自己的同名目标和字段中配置凭证。
 
-所有 Header 统一保存在 `headers` 中，例如机密值替换为 `{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather#/values/Authorization}}`，普通值保持原样。`mcps show` 返回这些安全的 Header 值和引用，连接时才按调用者解析；引用前后的文本会保留。
+所有 Header 统一保存在 `headers` 中，例如机密值替换为 <code v-pre>{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather#/values/Authorization}}</code>，普通值保持原样。`mcps show` 返回这些安全的 Header 值和引用，连接时才按调用者解析；引用前后的文本会保留。
+
+历史注册且使用明文 `headers` 的公共 MCP 若需启用按调用者的 Privacy 凭证隔离，应先移除再重新注册。
 
 URL 查询参数也会自动提取凭证：非空的 `key`、名称包含 `api_key`、`token`、`secret`、`password` 等认证字段，或值被识别为机密的参数，保存至 `credential/mcp.user.<name>.query`（个人 MCP）或 `credential/mcp.agent.<name>.query`（公共 MCP），字段名为查询参数名。注册后的 `url` 不含查询串，参数单独保存在 `query_params` 中，机密值使用相对 Privacy 引用，普通值保持原样；连接时再解析并拼回 URL。`query_params` 是返回字段，不是注册请求参数，仍通过 `url` 传入查询参数。
 
