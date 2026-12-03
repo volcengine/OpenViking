@@ -758,7 +758,7 @@ async def find(
     args: Optional[dict[str, Any]] = None,
     filter: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Fast semantic retrieval without session context. Returns ranked memories, resources, and skills with URI, abstract, tags, and score. Pass search_as_item=true to return declared Item roots without summary/content reads; aggregation supports max (default) and sum. Item mode rejects read_content and event-time decay. Outside Item mode, context_type="skill" returns one hit per skill package, pointing at its SKILL.md. Without target_uri, skill-only queries search both the user's own and the account-shared skills. read_content only expands stored content; use read explicitly to execute a Live Context node."""
+    """Fast semantic retrieval without session context. Returns ranked memories, resources, and skills with URI, abstract, tags, and score. On commercial VikingDB, pass search_as_item=true to return declared Item roots without summary/content reads; aggregation supports max (default) and sum. Item mode rejects read_content and event-time decay. Outside Item mode, context_type="skill" returns one hit per skill package, pointing at its SKILL.md. Without target_uri, skill-only queries search both the user's own and the account-shared skills. read_content only expands stored content; use read explicitly to execute a Live Context node."""
     try:
         validate_event_time_decay_request(events_time_decay_protection)
         args = validate_search_args(
@@ -921,7 +921,7 @@ async def search(
     context does not expose tag metadata.
     ``target_uri`` is only supported in list mode. ``read_content`` only expands
     stored content; use ``read`` explicitly to execute a Live Context node.
-    In list mode, ``search_as_item=true`` returns Item roots with max scores.
+    On commercial VikingDB, list mode with ``search_as_item=true`` returns Item roots with max scores.
     Item mode supports sum aggregation and skips session context and content reads.
     """
     try:
@@ -2166,7 +2166,7 @@ async def add_resource(
             and entries with principal (user:<id>, group:<id>, user:*) and level
             (read/write/manage). Requires manage on the existing target or parent
             for a new target. Omit to preserve existing ACL or inherit on creation.
-        as_item: Declare the resolved import root as an Item. Omitted means false.
+        as_item: Declare the import root as an Item on commercial VikingDB. Defaults to false.
         item_attrs: Optional flat string map stored on the Item root. Requires
             ``as_item=true``; attributes are not inherited.
         args: Parser-specific options, e.g. {"auth_config": {"token": "..."}}
@@ -2341,6 +2341,11 @@ async def add_resource(
         return message
 
     # Branch 4: local path — mint token, return upload instruction
+    if as_item:
+        try:
+            await service.resources.require_item_support(ctx)
+        except OpenVikingError as exc:
+            return _mcp_failure(exc)
     server_config = get_server_config()
     ttl_seconds = (
         server_config.upload_signed_ttl_seconds

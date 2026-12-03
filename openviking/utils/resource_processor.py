@@ -590,7 +590,7 @@ class ResourceProcessor:
                     source_metadata=source_metadata,
                     root_is_file=root_is_file,
                 )
-            if target_preexisting and (vectorize or as_item):
+            if target_preexisting and as_item:
                 removed_directories = [
                     root_uri.rstrip("/") + "/" + action.relative_path
                     for action in context_plan.content_tree_actions
@@ -603,8 +603,6 @@ class ResourceProcessor:
                         self.vikingdb,
                         root_uri,
                         ctx,
-                        as_item=as_item,
-                        is_dir=not root_is_file,
                         directory_uris=removed_directories,
                     )
         except Exception:

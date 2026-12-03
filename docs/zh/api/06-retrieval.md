@@ -23,6 +23,8 @@ OpenViking 提供多种检索方法，包括简单的向量相似度搜索、关
 
 ## Item Search（预览） {#item-search-preview}
 
+Item Search 仅商业版 VikingDB 支持，且需要配置 Item 字段。本地索引收到 Item 请求时返回 HTTP 501。
+
 Item Search 按声明的目录归并文件命中。字幕和镜头说明同时命中时，同一视频目录只出现一次。
 
 通过 [`mkdir`](03-filesystem.md#mkdir) 或 [`add_resource`](02-resources.md#add-resource) 的 `as_item=true` 声明目录。`item_attrs` 可附加根目录的字符串键值对。支持 Item 的后端会默认声明首次安装的 Skill。Item 重导或在可索引目录之间移动时保留 UUID，移入 `viking://system` 时清理源子树的声明。
@@ -42,7 +44,7 @@ HTTP、SDK 和 MCP 的 `find` 或列表模式 `search` 传 `search_as_item=true`
 
 Item 模式下，每个 tag 可以命中正文的检索标签或本组 Item 根上的属性，多个 tag 同时满足才返回该 Item。根属性用写入时的 `key=value` 原文匹配。VikingDB 的纯过滤已支持根属性，向量和 BM25 的根属性匹配依赖平台分组支持。
 
-VikingDB 集合需按 `account_id` 分片，`uri` 为 path 类型。两个 Item 字段均为 `list<string>`，`item_uuids` 按 `uri` 以 `union` 模式继承，`item_attrs` 仅存根。首次以 Item 导入需用 `semantic_and_vectors` 构建 L0。显式传 `filter` 的 `item_attrs` 条件时，值用 `key=value`。本地引擎检查 Item 根。VikingDB 检查候选记录，按根属性筛选时可能漏掉命中的 L2 文件。
+VikingDB 集合需按 `account_id` 分片，`uri` 为 path 类型。两个 Item 字段均为 `list<string>`，`item_uuids` 按 `uri` 以 `union` 模式继承，`item_attrs` 仅存根。首次以 Item 导入需用 `semantic_and_vectors` 构建 L0。显式传 `filter` 的 `item_attrs` 条件时，值用 `key=value`。VikingDB 检查候选记录，按根属性筛选时可能漏掉命中的 L2 文件。
 
 VikingDB 纯过滤 Item 检索会分页扫描所有匹配成员，`limit` 只限制最终返回的 Item 数。即使 `limit=1`，匹配成员跨越更多页时，请求数也会增加。
 

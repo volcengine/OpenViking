@@ -13,7 +13,7 @@ import re
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
@@ -402,6 +402,15 @@ async def test_search_returns_scoped_hits_until_min_score_excludes_them(client_w
 
     filtered = await search(**arguments, min_score=1.0)
     assert filtered == "No matching context found."
+
+
+@pytest.mark.parametrize("tool_name", ["find", "search"])
+async def test_local_index_rejects_item_retrieval_tools(service, tool_name):
+    result = await mcp_endpoint.mcp.call_tool(tool_name, {"query": "test", "search_as_item": True})
+
+    assert isinstance(result, CallToolResult)
+    assert result.isError is True
+    assert result.structuredContent["error"]["code"] == "UNIMPLEMENTED"
 
 
 async def test_retrieval_tools_expose_filters_with_compatible_defaults():
@@ -1832,6 +1841,18 @@ async def test_add_resource_local_path_returns_upload_instruction(service):
     assert "openviking_name" in lower or "extra request headers" in lower
     assert "replay" in lower or "same headers" in lower
     upload_token_store.clear()
+
+
+async def test_add_resource_item_on_local_index_does_not_issue_upload_token(service, monkeypatch):
+    issue = Mock()
+    monkeypatch.setattr(mcp_endpoint.upload_token_store, "issue", issue)
+    result = await mcp_endpoint.mcp.call_tool(
+        "add_resource", {"path": "/tmp/item.md", "as_item": True}
+    )
+    assert isinstance(result, CallToolResult)
+    assert result.isError is True
+    assert result.structuredContent["error"]["code"] == "UNIMPLEMENTED"
+    issue.assert_not_called()
 
 
 async def test_add_resource_local_path_uses_env_var_when_set(service, monkeypatch):

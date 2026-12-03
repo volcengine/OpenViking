@@ -1,11 +1,10 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Item declarations backed by the collection-owned Catalog engine."""
+"""Item declarations backed by VikingDB directory records."""
 
 from __future__ import annotations
 
 import uuid
-from contextlib import suppress
 from typing import Any, Mapping
 
 from openviking.core.namespace_policy import is_system_uri
@@ -15,7 +14,6 @@ from openviking_cli.exceptions import (
     InvalidArgumentError,
     NotInitializedError,
     OpenVikingError,
-    UnimplementedError,
 )
 
 ITEM_ATTRS_OMITTED = object()
@@ -127,54 +125,15 @@ async def declare_item(
 
 
 async def validate_resource_item_update(
-    storage,
-    uri: str,
-    ctx,
-    *,
-    as_item: bool,
-    is_dir: bool | None = None,
-    directory_uris: list[str] | None = None,
+    storage, uri: str, ctx, *, directory_uris: list[str]
 ) -> None:
     """Check a replacement before committing bytes under its resource lease."""
-    execute = getattr(storage, "catalog_execute", None)
-    if execute is None:
-        if as_item:
-            raise UnimplementedError("Item declarations require Catalog support")
-        return
-    request: dict[str, Any] = {"op": "validate_resource_update", "uri": uri, "as_item": as_item}
-    if is_dir is not None:
-        request["node_type"] = "dir" if is_dir else "file"
-    if directory_uris:
-        request["uris"] = directory_uris
-    try:
-        await execute(request, ctx=ctx)
-    except UnimplementedError:
-        if as_item:
-            raise
-
-
-async def _catalog_lifecycle(fs, request: dict[str, Any], ctx) -> dict[str, Any]:
-    execute = getattr(fs._get_vector_store(), "catalog_execute", None)
-    if execute is not None:
-        with suppress(UnimplementedError):
-            return await execute(request, ctx=ctx)
-    return {}
-
-
-async def delete_catalog_subtree(fs, uri: str, ctx) -> None:
-    if not is_system_uri(uri):
-        await _catalog_lifecycle(fs, {"op": "delete_subtree", "uri": uri}, ctx)
-
-
-async def move_catalog_subtree(fs, from_uri: str, to_uri: str, ctx) -> dict[str, Any] | None:
-    if is_system_uri(from_uri) or is_system_uri(to_uri):
-        return None
-    result = await _catalog_lifecycle(
-        fs, {"op": "move_subtree", "from_uri": from_uri, "to_uri": to_uri}, ctx
+    await storage.catalog_execute(
+        {
+            "op": "validate_resource_update",
+            "uri": uri,
+            "uris": directory_uris,
+            "as_item": True,
+        },
+        ctx=ctx,
     )
-    return result.get("undo")
-
-
-async def restore_catalog_move(fs, undo: dict[str, Any], ctx) -> None:
-    """Restore both source and pre-existing target metadata after a failed move."""
-    await fs._get_vector_store().catalog_execute({"op": "restore_move", "undo": undo}, ctx=ctx)

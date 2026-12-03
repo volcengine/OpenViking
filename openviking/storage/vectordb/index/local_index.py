@@ -1165,43 +1165,6 @@ class LocalIndex(IIndex):
                 "Failed to record cuVS search telemetry error_type=%s", type(_log_error).__name__
             )
 
-    def aggregate_items(
-        self,
-        catalog: Any,
-        store: Any,
-        request: Dict[str, Any],
-        matches: tuple[list[int], list[float]] | None = None,
-        *,
-        dense_vector: list[float] | None = None,
-        sparse_vector: dict[str, float] | None = None,
-    ) -> Dict[str, Any] | None:
-        if not self.engine_proxy or not self.engine_proxy.index_engine:
-            raise RuntimeError("Index engine not initialized")
-        request = dict(request)
-        if self.field_type_converter and "filter" in request:
-            request["filter"] = self.field_type_converter.convert_filter_for_index(
-                request["filter"]
-            )
-        query = None
-        if dense_vector is not None:
-            query = engine.SearchRequest()
-            query.query = (
-                normalize_vector(dense_vector)
-                if self.engine_proxy.normalize_vector_flag
-                else dense_vector
-            )
-            if sparse_vector:
-                query.sparse_raw_terms = list(sparse_vector)
-                query.sparse_values = list(sparse_vector.values())
-        return catalog.aggregate_filter(
-            self.engine_proxy.index_engine,
-            store.storage_engine,
-            CandidateData.bytes_row,
-            request,
-            matches,
-            query=query,
-        )
-
     def aggregate(
         self,
         filters: Optional[Dict[str, Any]] = None,

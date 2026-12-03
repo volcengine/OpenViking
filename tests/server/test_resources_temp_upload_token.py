@@ -103,7 +103,9 @@ async def test_token_upload_auto_ingests_and_returns_result(
         imported.append(Path(path).read_bytes())
         return {"root_uri": to}
 
-    service = SimpleNamespace(resources=SimpleNamespace(add_resource=ingest))
+    service = SimpleNamespace(
+        resources=SimpleNamespace(add_resource=ingest, require_item_support=AsyncMock())
+    )
     monkeypatch.setattr(mcp_endpoint, "get_service", lambda: service)
     monkeypatch.setattr(mcp_endpoint, "get_server_config", lambda: config)
     monkeypatch.setattr(resource_ingest, "get_service", lambda: service)

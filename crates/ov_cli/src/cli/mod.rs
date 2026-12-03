@@ -39,7 +39,7 @@ pub(crate) struct ItemSearchArgs {
         help_heading = "Advanced options"
     )]
     pub(crate) filter: Option<serde_json::Value>,
-    /// Group matching chunks by their declared Item root
+    /// Group matching chunks by Item root (commercial VikingDB only)
     #[arg(
         long = "search-as-item",
         conflicts_with_all = ["read_content", "events_time_decay_protection"],
@@ -348,7 +348,7 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         tag_mode: String,
-        /// Declare the imported resource root as an Item
+        /// Declare the imported resource root as an Item (commercial VikingDB only)
         #[arg(
             long = "as-item",
             conflicts_with = "manifest",
@@ -611,7 +611,7 @@ pub(crate) enum Commands {
         /// Initial directory description
         #[arg(long, value_name = "text", help_heading = "Common options")]
         description: Option<String>,
-        /// Declare this directory as an Item
+        /// Declare this directory as an Item (commercial VikingDB only)
         #[arg(long = "as-item", help_heading = "Common options")]
         as_item: bool,
         /// Immutable Item attributes as a flat JSON string map

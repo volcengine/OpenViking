@@ -616,6 +616,9 @@ class FSService:
                     "Item declarations are not supported for the system namespace"
                 )
 
+        if as_item:
+            await viking_fs._get_vector_store().require_item_support(ctx)
+
         # Ordinary mkdir rejects occupied targets before the Tree lock can scan
         # their subtree. Item replay must validate its declaration under the lock.
         path = viking_fs._uri_to_path(directory_uri, ctx=ctx)
