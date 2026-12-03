@@ -42,7 +42,8 @@ jobs:
           vars.CI_LINUX_BUILDS_ENABLED == 'true' &&
           (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) &&
           '["self-hosted","Linux","X64","ci-linux-builds"]' || '["ubuntu-24.04"]') }}
-    timeout-minutes: 5
+    # Allow self-hosted startup and completion reporting within the job budget.
+    timeout-minutes: 15
     outputs:
       api_changed: ${{ steps.plan.outputs.api_changed }}
       cuvs_changed: ${{ steps.plan.outputs.cuvs_changed }}

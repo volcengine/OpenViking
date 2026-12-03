@@ -124,6 +124,7 @@ jobs:
         artifact: ${{ inputs.native_artifact || '' }}
 
     - name: Check Jev formatting and lint
+      shell: bash
       run: |
         uv tool run ruff@0.15.5 format --check \
           openviking/models/jev.py \
@@ -131,6 +132,7 @@ jobs:
           openviking_cli/utils/jev.py \
           openviking_cli/utils/config/rerank_config.py \
           tests/server/offline/conftest.py \
+          tests/server/offline/test_network_guard.py \
           tests/unit/models/rerank/test_jev_rerank.py
         uv tool run ruff@0.15.5 check \
           openviking/models/jev.py \
@@ -138,18 +140,22 @@ jobs:
           openviking_cli/utils/jev.py \
           openviking_cli/utils/config/rerank_config.py \
           tests/server/offline/conftest.py \
+          tests/server/offline/test_network_guard.py \
           tests/unit/models/rerank/test_jev_rerank.py
 
     - name: Run rerank and rule-matcher regression tests
+      shell: bash
       run: |
         uv run --no-sync pytest -q -o addopts='' \
           tests/unit/models/rerank \
           tests/unit/test_cohere_rerank.py \
           tests/unit/config/test_rerank_extra_headers_config.py \
           tests/service/test_rule_jev.py \
-          tests/unit/config/test_rules_config.py
+          tests/unit/config/test_rules_config.py \
+          tests/server/offline/test_network_guard.py
 
     - name: Run cuVS CPU-only regression tests
+      shell: bash
       run: |
         uv run --no-sync pytest -q -o addopts='' \
           tests/vectordb/test_cuvs_config.py \
