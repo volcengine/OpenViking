@@ -49,6 +49,17 @@ for (const backend of ['sqlite', 'ov']) {
       advance: () => { clock += 300_000; } };
   }
 
+  it(`${backend} names the input a timer was set up on in its events, also once a one-shot timer is gone`, async (context) => {
+    const state = await setup(context);
+    assert.equal(state.repository.get('tm_test'), null);
+    state.advance();
+    await state.connector.fireDueOnce();
+    assert.deepEqual(state.events.map((event) => [event.id, event.data.timer.created_from]), [
+      [`timer:tm_test:${nowMs}`, { source: 'lark', event_id: 'evt-test' }],
+      [`timer-check:tm_test:${nowMs}:1`, { source: 'lark', event_id: 'evt-test' }],
+    ]);
+  });
+
   it(`${backend} stops scheduling after five completion checks`, async (context) => {
     const state = await setup(context);
     for (let attempt = 1; attempt <= 5; attempt += 1) {

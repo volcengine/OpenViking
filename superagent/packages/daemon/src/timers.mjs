@@ -468,6 +468,10 @@ function eventForTimer(timer, nowMs) {
         timezone: timer.timezone,
         occurrence_id: occurrenceId,
         delivery: timer.delivery,
+        // The input the timer was set up on: who asked for it, for a task
+        // started from this event (one-shot timers are gone once they fire).
+        created_from: timer.createdFromEventId
+          ? { source: timer.createdFromSource, event_id: timer.createdFromEventId } : null,
       },
     },
   };
