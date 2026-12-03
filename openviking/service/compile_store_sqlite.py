@@ -66,3 +66,16 @@ class SQLiteCompileStore(SQLCompileStore):
             async with connection.begin():
                 await connection.execute(text("BEGIN IMMEDIATE"))
                 await connection.run_sync(self._configs.metadata.create_all)
+                # create_all does not add columns to existing tables.
+                table = self._configs.name
+                columns = {
+                    row[1]
+                    for row in (await connection.execute(text(f"PRAGMA table_info({table})"))).all()
+                }
+                if "exclude_patterns" not in columns:
+                    await connection.execute(
+                        text(
+                            f"ALTER TABLE {table} ADD COLUMN exclude_patterns "
+                            "JSON NOT NULL DEFAULT '[]'"
+                        )
+                    )

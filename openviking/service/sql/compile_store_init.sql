@@ -13,6 +13,7 @@ CREATE TABLE `ov_compile_configs` (
     target_uri TEXT NOT NULL,
     skill_uri TEXT NOT NULL,
     instruction LONGTEXT NULL,
+    exclude_patterns JSON NOT NULL,
     args JSON NOT NULL,
     auto_update BOOLEAN NOT NULL,
     schedule_frequency ENUM('daily', 'weekly') NULL,
