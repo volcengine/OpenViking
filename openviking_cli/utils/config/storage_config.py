@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from openviking_cli.utils.logger import get_logger
 
-from .agfs_config import AGFSConfig
+from .agfs_config import AGFSConfig, RedisCacheConfig
 from .cache_config import CacheConfig, validate_cache_instance_name
 from .parse_output_config import ParseOutputConfig
 from .transaction_config import TransactionConfig
@@ -40,6 +40,11 @@ class TaskNotificationsConfig(BaseModel):
             raise ValueError(
                 "Redis task notifications require a Redis entry at "
                 f"cache.instances.{self.cache_instance}"
+            )
+        if RedisCacheConfig.model_validate(instance.params).mode == "cluster":
+            raise ValueError(
+                "Redis task notifications do not support mode=cluster; "
+                f"cache.instances.{self.cache_instance} must use standalone or sentinel"
             )
         return dict(instance.params)
 

@@ -323,6 +323,10 @@ Search 和 Find 请求的默认 `limit` 为 `10`，可以在每次 API 或 SDK �
 连接、认证和 TLS 参数复用所选 Redis cache 实例。参与进程应使用相同的
 `service_name`、同一 Redis 服务和共享的持久化 Task/Work 存储。
 Redis Pub/Sub 频道不按 Redis DB 编号隔离，独立部署应使用不同的服务名。
+Task 通知支持 `standalone` 和 `sentinel` 模式。通知选择的 Redis cache 实例
+若配置 `mode=cluster`，会在配置校验时拒绝，因为 redis-py 6.4.0 的
+异步 Cluster 客户端没有 `pubsub()` API。其他 Redis 功能仍可
+使用 Cluster 实例，包括通知通道使用 `local` 的场景。
 
 通知是持久化成功后发送的尽力投递提示。等待者先登记通知，再读取状态，
 收到提示后重新查询存储；Redis 不可用或消息丢失时仍由轮询兜底。

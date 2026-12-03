@@ -330,6 +330,11 @@ into `storage`. Connection, authentication and TLS settings come from the select
 Redis cache instance. Participating processes must share the same `service_name`,
 Redis service and durable Task/Work store. Redis Pub/Sub channels are not isolated
 by Redis database number; use different service names for independent deployments.
+Task notifications support `standalone` and `sentinel` modes. Selecting a Redis
+cache instance with `mode=cluster` for notifications is rejected during configuration
+validation because redis-py 6.4.0's async Cluster client has no `pubsub()` API.
+Other Redis features can still use Cluster instances,
+including when the notification transport is `local`.
 
 Notifications are best-effort hints published after successful persistence.
 Waiters subscribe before reading state and recheck the store when notified.

@@ -191,6 +191,33 @@ def test_notification_config_reuses_named_redis_only():
             TaskNotificationsConfig(**{field: 0})
 
 
+@pytest.mark.parametrize("mode", [None, "standalone", "sentinel", "cluster"])
+def test_notification_rejects_only_selected_cluster_instance(mode):
+    params = {} if mode is None else {"mode": mode}
+    if mode == "sentinel":
+        params["master_name"] = "main"
+    cache = CacheConfig(
+        instances={
+            "default": {"provider": "redis", "params": {"mode": "cluster"}},
+            "signals": {"provider": "redis", "params": params},
+        }
+    )
+    settings = {"cache": cache.model_dump()}
+    assert OpenVikingConfig.from_dict(settings).storage.task_notifications.provider == "local"
+    notification = TaskNotificationsConfig(provider="redis", cache_instance="signals")
+    settings["storage"] = {"task_notifications": notification.model_dump()}
+    if mode == "cluster":
+        for validate in (
+            lambda: notification.redis_params(cache),
+            lambda: OpenVikingConfig.from_dict(settings),
+        ):
+            with pytest.raises(ValueError, match="do not support mode=cluster"):
+                validate()
+    else:
+        assert notification.redis_params(cache) == params
+        assert OpenVikingConfig.from_dict(settings).storage.task_notifications.provider == "redis"
+
+
 def test_global_config_validates_transport_and_retains_local_default():
     assert OpenVikingConfig.from_dict({}).storage.task_notifications.provider == "local"
     settings = {"storage": {"task_notifications": {"provider": "redis"}}}
