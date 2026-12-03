@@ -281,10 +281,11 @@ class CompileWriteTool(Tool):
                 old = strip_memory_fields_trailer(old)
             candidate = (old or "") + content if mode == "append" else content
             if classify_uri(uri).context_type == "resource":
-                candidate = normalize_okf_markdown(uri, candidate.encode("utf-8")).decode("utf-8")
-                validate_declared_okf_markdown(uri, candidate.encode("utf-8"))
-                if mode != "append":
-                    content = candidate
+                # Persist the normalized full document so append cannot pass
+                # validation while writing an unnormalized chunk.
+                content = normalize_okf_markdown(uri, candidate.encode("utf-8")).decode("utf-8")
+                validate_declared_okf_markdown(uri, content.encode("utf-8"))
+                mode = "replace"
             if old is not None and (content == old if mode == "replace" else not content):
                 outcome = "unchanged"
             else:

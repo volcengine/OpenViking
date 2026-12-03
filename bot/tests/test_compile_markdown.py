@@ -1408,3 +1408,25 @@ async def test_compile_write_tool_repairs_colon_in_title_frontmatter():
     written = client.write.await_args.args[1]
     assert "Foo: bar" in written
     assert 'title: "Foo: bar"' in written or "title: 'Foo: bar'" in written
+
+
+async def test_compile_write_tool_append_persists_normalized_full_document():
+    from vikingbot.compile.simple import CompileWriteTool
+
+    uri = "viking://resources/distill/selection-rules.md"
+    existing = "---\ntype: concept\ntitle: Keep\ndescription: ok\n---\n\nBody\n"
+    client = SimpleNamespace(
+        read_raw=AsyncMock(return_value=existing),
+        write=AsyncMock(return_value={"uri": uri, "content_updated": True}),
+    )
+    tool = CompileWriteTool(client, "viking://resources/distill", AsyncMock())
+    ctx = ToolContext(session_key=SessionKey(type="cli", channel_id="test", chat_id="fm-append"))
+
+    outcome = await tool.execute(ctx, path="selection-rules.md", content="\nMore\n", mode="append")
+    assert outcome == f"updated: {uri}"
+    assert client.write.await_args.kwargs.get("mode") == "replace"
+    written = client.write.await_args.args[1]
+    assert written.startswith("---\n")
+    assert "type: concept" in written
+    assert "Body" in written
+    assert "More" in written
