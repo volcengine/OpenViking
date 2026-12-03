@@ -1558,3 +1558,28 @@ async def test_worker_rollback_and_planned_links(pipeline):
         await w.execute(ctx, path="bad.md", content="# B\n[[s99]]\n")
     with pytest.raises(FileNotFoundError):
         await sb.read_file("bad.md")
+
+
+def test_normalize_okf_markdown_quotes_colon_in_title():
+    from vikingbot.compile.renderer import normalize_okf_markdown, validate_declared_okf_markdown
+
+    raw = b"---\ntype: concept\ntitle: Foo: bar\ndescription: ok\n---\n\nBody\n"
+    assert validate_declared_okf_markdown("page.md", raw) == "concept"
+    normalized = normalize_okf_markdown("page.md", raw).decode("utf-8")
+    assert 'title: "Foo: bar"' in normalized or "title: 'Foo: bar'" in normalized
+    assert validate_declared_okf_markdown("page.md", normalized.encode()) == "concept"
+
+
+@pytest.mark.asyncio
+async def test_stored_page_tool_repairs_colon_in_title_frontmatter(pipeline):
+    sb = pipeline.files.sandbox
+    pipeline.target = "viking://resources/distill"
+    ctx = ToolContext(
+        session_key=pipeline.session_key, sandbox_manager=pipeline.loop.sandbox_manager
+    )
+    tool = StoredPageTool(WriteFileTool(), sb, pipeline.target)
+    content = "---\ntype: concept\ntitle: Foo: bar\ndescription: Valid after repair\n---\n\nBody\n"
+    await tool.execute(ctx, path="selection-rules.md", content=content)
+    written = await sb.read_file("selection-rules.md")
+    assert "Foo: bar" in written
+    assert 'title: "Foo: bar"' in written or "title: 'Foo: bar'" in written
