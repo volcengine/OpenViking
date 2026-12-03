@@ -748,31 +748,25 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
 
     def resolve_directory_merges(
         self, operations: list[DirectoryOperation]
-    ) -> tuple[list[DirectoryOperation], list[str]]:
+    ) -> list[DirectoryOperation]:
         requested = {
             (plan.operation, plan.source_uri.rstrip("/"), plan.target_uri.rstrip("/"))
             for plan in operations
         }
         ready = []
-        unlisted = set()
         deferred_targets = set()
         for plan in self._selected_directory_operations:
             if (plan.operation, plan.source_uri, plan.target_uri) not in requested:
                 continue
             directories = self._directories_to_inspect(plan)
-            missing = directories - self._directory_inventory.keys()
-            if (
-                plan.source_uri in deferred_targets
-                or any(self._directory_inventory[uri]["truncated"] for uri in directories - missing)
+            if plan.source_uri in deferred_targets or any(
+                uri not in self._directory_inventory or self._directory_inventory[uri]["truncated"]
+                for uri in directories
             ):
                 deferred_targets.add(plan.target_uri)
                 continue
-            if missing:
-                unlisted.update(missing)
-                deferred_targets.add(plan.target_uri)
-            else:
-                ready.append(plan.model_copy(deep=True))
-        return ready, sorted(unlisted)
+            ready.append(plan.model_copy(deep=True))
+        return ready
 
     async def prefetch(self) -> List[Dict]:
         """

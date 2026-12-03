@@ -223,7 +223,6 @@ class ExtractLoop:
         self._format_retry_count = 0
         patch_repair_count = 0
         resolution_repair_count = 0
-        directory_inspection_retried = False
         directory_read_turn_added = False
         pending_resolution_repair: Optional[Tuple[ResolvedOperations, List]] = None
         resolution_repair_ranges_only = True
@@ -382,31 +381,7 @@ class ExtractLoop:
                 directory_merges = []
                 requests = getattr(operations, "directory_merges", ())
                 if requests and self._output_context.supports_directory_merges:
-                    directory_merges, unlisted = self.context_provider.resolve_directory_merges(
-                        requests
-                    )
-                    if unlisted and not directory_inspection_retried:
-                        directory_inspection_retried = True
-                        # Allow a listing round, a read round, and a revised decision.
-                        max_iterations = max(max_iterations, iteration + 3)
-                        self._disable_tools_for_iteration = False
-                        messages.append(
-                            {
-                                "role": "user",
-                                "content": (
-                                    "Before finalizing the proposed directory operations, use native "
-                                    "ls with recursive=false on these candidates whose file listings "
-                                    f"are missing: {json.dumps(unlisted, ensure_ascii=False)}. "
-                                    "Request the listings together when possible. Use them to find "
-                                    "filename collisions, and read only colliding cards whose complete "
-                                    "body is missing. Return the complete result, keeping ordinary "
-                                    "card changes unless collision handling requires an edit. "
-                                    "Omit directory operations with failed "
-                                    "or incomplete listings and any card changes that depend on them."
-                                ),
-                            }
-                        )
-                        continue
+                    directory_merges = self.context_provider.resolve_directory_merges(requests)
                 candidate_operations, candidate_links = await self.resolve_operations(
                     operations, directory_merges=directory_merges
                 )
