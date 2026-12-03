@@ -86,9 +86,7 @@ def create_redis_client(raw_params: dict[str, object], **options: Any) -> RedisC
     common: dict[str, Any] = {
         "decode_responses": True,
         "socket_connect_timeout": config.connect_timeout_ms / 1000,
-        # The config uses zero for no timeout; redis-py uses None (zero would
-        # immediately expire response reads, including connection setup).
-        "socket_timeout": config.command_timeout_ms / 1000 or None,
+        "socket_timeout": config.command_timeout_ms / 1000,
         "username": config.username or None,
         "password": password,
         "max_connections": config.pool_size,
@@ -126,7 +124,7 @@ def create_redis_client(raw_params: dict[str, object], **options: Any) -> RedisC
     sentinel_common = {
         "decode_responses": True,
         "socket_connect_timeout": config.connect_timeout_ms / 1000,
-        "socket_timeout": config.command_timeout_ms / 1000 or None,
+        "socket_timeout": config.command_timeout_ms / 1000,
         **_tls_options(config, scheme, include_ssl_flag=True),
     }
     sentinel = Sentinel(

@@ -516,7 +516,7 @@ async def redis_pair(tmp_path, params):
             await tracker.close()
 
 
-@pytest.mark.parametrize("command_timeout_ms", [0, 100])
+@pytest.mark.parametrize("command_timeout_ms", [50, 100])
 async def test_real_redis_subscription_survives_idle_command_timeout(
     redis_server, tmp_path, monkeypatch, command_timeout_ms
 ):
@@ -534,7 +534,6 @@ async def test_real_redis_subscription_survives_idle_command_timeout(
     async with redis_pair(tmp_path, params) as (reader, writer):
         task = await writer.create("add_resource", **OWNER)
         # Exceed the positive command deadline and several former 100 ms polls.
-        # Zero remains a supported setting that disables command timeouts.
         await asyncio.sleep(0.35)
         # One SUBSCRIBE acknowledgement and one still-pending message read.
         assert [len(calls) for calls in reads.values()] == [2, 2]

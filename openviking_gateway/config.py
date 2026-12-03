@@ -88,7 +88,7 @@ class StorageConfig(BaseModel):
 
         if unknown := set(value) - set(RedisCacheConfig.model_fields):
             raise ValueError(f"unknown redis settings: {', '.join(sorted(unknown))}")
-        return RedisCacheConfig.model_validate({"command_timeout_ms": 5000, **value}).model_dump()
+        return RedisCacheConfig.model_validate(value).model_dump()
 
 
 class GatewayConfig(BaseModel):
@@ -120,6 +120,7 @@ class GatewayConfig(BaseModel):
     session_ttl_seconds: int = Field(default=86400, ge=3600)
     response_ttl_seconds: int = Field(default=30 * 86400, ge=60)
     request_log_sink: Literal["store", "stdout", "file"] = "store"
+    request_log_limit: int = Field(default=10000, ge=1)
     # The file sink's JSON lines, rotated in UTC like the server's usage log.
     request_log_path: str = ""
     request_log_rotation_interval_hours: int = Field(default=1, gt=0)
@@ -129,7 +130,7 @@ class GatewayConfig(BaseModel):
     # Record X-OpenViking-Resource-Id and X-OpenViking-Request-Source from a fronting service.
     trusted_host_headers: bool = False
     log_retention_days: int = Field(default=30, ge=1)
-    max_body_bytes: int = Field(default=32 * 1024 * 1024, ge=1024)
+    max_body_bytes: int = Field(default=256 * 1024**2, ge=1024)
     upstream_timeout_seconds: float = Field(default=600, gt=0)
     # Memory preparation past this many seconds is dropped and the request forwarded as it
     # came; a compaction summary call does not count. 0 means no limit.

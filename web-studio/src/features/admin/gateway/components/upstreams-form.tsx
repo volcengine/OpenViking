@@ -25,6 +25,7 @@ import {
 import { KeyValueEditor } from '#/features/admin/gateway/components/key-value-editor'
 import { Notice } from '#/features/admin/gateway/components/notice'
 import { NumberInput } from '#/features/admin/gateway/components/number-input'
+import { PriceEditor } from '#/features/admin/gateway/components/price-editor'
 import { useReadOnly } from '#/features/admin/gateway/components/read-only'
 import { SettingField } from '#/features/admin/gateway/components/setting-field'
 import { SettingSection } from '#/features/admin/gateway/components/setting-section'
@@ -92,6 +93,8 @@ export const UPSTREAM_FIELD_LABELS: Partial<Record<UpstreamField, string>> = {
   headers: 'headers',
   aliases: 'aliases',
   context_windows: 'contextWindows',
+  prices: 'prices',
+  currency: 'currency',
   cache_min_tokens: 'cacheMinTokens',
 }
 
@@ -648,6 +651,37 @@ export function UpstreamForm({
             onChange={(windows) => onChange('context_windows', windows)}
           />
         </SettingField>
+        <SettingField
+          label={t('upstreams.form.prices.label')}
+          description={t('upstreams.form.prices.description')}
+          error={error('prices')}
+        >
+          <PriceEditor
+            value={draft.prices ?? UPSTREAM_DEFAULTS.prices!}
+            aria-invalid={Boolean(error('prices'))}
+            onChange={(prices) => onChange('prices', prices)}
+          />
+        </SettingField>
+        <SettingField
+          label={t('upstreams.form.currency.label')}
+          htmlFor="upstream-currency"
+          description={t('upstreams.form.currency.description')}
+          error={error('currency')}
+        >
+          <Input
+            {...PLAIN_INPUT_PROPS}
+            id="upstream-currency"
+            value={draft.currency ?? ''}
+            maxLength={16}
+            className="sm:max-w-xs"
+            aria-invalid={Boolean(error('currency'))}
+            onChange={(event) => onChange('currency', event.target.value)}
+            onBlur={() => onBlur('currency')}
+          />
+        </SettingField>
+        {draft.coding_plan ? (
+          <Notice tone="info">{t('upstreams.form.prices.codingPlan')}</Notice>
+        ) : null}
       </SettingSection>
 
       <SettingSection
@@ -662,6 +696,13 @@ export function UpstreamForm({
           description={t('upstreams.form.enabled.description')}
           checked={draft.enabled}
           onCheckedChange={(enabled) => onChange('enabled', enabled)}
+        />
+        <ToggleRow
+          id="upstream-failover"
+          label={t('upstreams.form.failover.label')}
+          description={t('upstreams.form.failover.description')}
+          checked={draft.failover ?? false}
+          onCheckedChange={(failover) => onChange('failover', failover)}
         />
         <ToggleRow
           id="upstream-gateway-tools"

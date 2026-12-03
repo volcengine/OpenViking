@@ -48,10 +48,11 @@ An embedded and a standalone gateway share most fields; they differ in which fil
 | `request_log_path` | Both | empty | File path | File for the `file` sink; required with it |
 | `request_log_rotation_interval_hours` | Both | `1` | 1 or more | Hours after which the `file` sink rotates its file, as the server's [usage log](../guides/01-configuration.md#usage-reporter) does; old files are named after the UTC hour they started, such as `requests.jsonl.2026-01-31_13`. The parent directory is created if missing |
 | `request_log_backup_count` | Both | `168` | 0 or more | Old `file` sink files kept; `0` keeps all |
+| `request_log_limit` | Both | `10000` | 1 or more | Maximum records read for an overview; also Redis's retained request-log count per account. SQLite writes are not trimmed by this count. Each overview read scans the loaded records. For capacity planning, roughly 10 MB per 10,000 Redis records is a starting estimate; actual size depends on per-call metadata. Does not retain stdout/file logs |
 | `snapshot_interval_seconds` | Both | `0` | 0 or more | Seconds between [status lines](../guides/22-gateway-operations.md#status-line) with this process's counters. `0` writes none |
 | `trusted_host_headers` | Both | `false` | `true`, `false` | Record `X-OpenViking-Resource-Id` and `X-OpenViking-Request-Source` from a service in front of the gateway as `resource_id` and `request_source`; see [Host integration contract](../guides/22-gateway-operations.md#host-integration-contract). Turn it on only when clients cannot reach the gateway directly; see [Headers from a host](11-security-and-data.md#headers-from-a-host) |
 | `log_retention_days` | Both | `30` | 1 or more | Days to keep request logs in storage; stdout and file retention is managed by the log collector |
-| `max_body_bytes` | Both | `33554432` (32 MiB) | 1,024 or more | Size limit for requests and uploads, in bytes |
+| `max_body_bytes` | Both | `268435456` (256 MiB) | 1,024 or more | Size limit for requests and uploads, in bytes |
 | `upstream_timeout_seconds` | Both | `600` | More than 0 | Seconds the gateway waits on the provider: for a reply to start (connecting, sending the request, receiving the headers), and then for each further part of the reply. A reply that keeps arriving is not cut off, however long it runs. When the wait runs out the client gets 504 `upstream_timeout`, or an error event at the end of a stream that has started |
 | `prepare_timeout_seconds` | Both | `0` | 0 or more | Seconds the gateway may spend adding memory to a request (session lookup, recall, profile, tools) before it forwards the request without memory, flagged `prepare_timeout`. A compaction summary call does not count. `0` means no limit |
 | `summary_timeout_seconds` | Both | `0` | 0 or more | Total seconds for one compaction summary call; see [How the summary is written](05-long-conversations.md#how-the-summary-is-written). `0` means `upstream_timeout_seconds` |
@@ -107,7 +108,7 @@ The default is local SQLite, with no external service. `storage.kernel` and `sto
 
 `OPENVIKING_GATEWAY_STORAGE` accepts the same `storage` object as JSON. Inject the password through the named environment variable, for example from a Kubernetes Secret. `key_prefix` defaults to `ovgw:` and cannot contain `{`, `}`, `*`, `?`, `[`, `]` or `\`; every key starts with that prefix plus `v1:`. Give separate deployments different prefixes.
 
-`storage.redis` reuses OpenViking's `RedisCacheConfig`: `mode`, `endpoints`, `username`, `password_env`, legacy `password`, `db`, `pool_size`, `connect_timeout_ms`, `command_timeout_ms`, `default_ttl_seconds`, `tls_insecure_skip_verify`, and the Sentinel fields `master_name`, `sentinel_username`, `sentinel_password_env`, `sentinel_password`. The gateway overrides the command timeout default from 20 to 5000 ms for large conversation values; `default_ttl_seconds` does not set gateway retention. URLs contain only a scheme, host and port; use the dedicated credentials and `db` fields. For Cluster use `mode: "cluster"`, multiple seed endpoints and `db: 0`. TLS follows the `rediss://` scheme. For a private CA, mount its certificate and set `SSL_CERT_FILE` to its path (with Helm, use `extraVolumes` and `extraVolumeMounts`).
+`storage.redis` reuses OpenViking's `RedisCacheConfig`: `mode`, `endpoints`, `username`, `password_env`, legacy `password`, `db`, `pool_size`, `connect_timeout_ms`, `command_timeout_ms`, `default_ttl_seconds`, `tls_insecure_skip_verify`, and the Sentinel fields `master_name`, `sentinel_username`, `sentinel_password_env`, `sentinel_password`. The shared command timeout defaults to 5000 ms and must be greater than zero; `default_ttl_seconds` does not set gateway retention. URLs contain only a scheme, host and port; use the dedicated credentials and `db` fields. For Cluster use `mode: "cluster"`, multiple seed endpoints and `db: 0`. TLS follows the `rediss://` scheme. For a private CA, mount its certificate and set `SSL_CERT_FILE` to its path (with Helm, use `extraVolumes` and `extraVolumeMounts`).
 
 Give the gateway its own Redis instance with `volatile-lru` eviction and AOF; the `redis.conf` settings and what to monitor are in [Redis memory policy](../guides/22-gateway-operations.md#redis-memory-policy).
 
@@ -222,8 +223,8 @@ Explained in [Save conversations](08-context-profiles.md#save-conversations). Wi
 | Studio label | API name | Default | Range | Meaning |
 | --- | --- | --- | --- | --- |
 | Save conversations | `capture` | `true` | | Save finished turns to OpenViking. |
-| Commit when idle for | `idle_seconds` | `600` (seconds) | 1 or more; with `openviking_auto_commit`, values below 300 count as 300 | Time after the conversation's last finished turn at which everything left in the session is committed. With `openviking_auto_commit`, needs `memory.session_auto_commit.enabled: true` on the OpenViking server. |
-| Commit after | `commit_tokens` | `20000` | 1 or more; with `openviking_auto_commit`, values above 1,000,000 count as 1,000,000 | Uncommitted tokens at the end of a turn at which the session is committed at once. |
+| Commit when idle for | `idle_seconds` | `1800` (seconds) | 1 or more; with `openviking_auto_commit`, values below 300 count as 300 | Time after the conversation's last finished turn at which everything left in the session is committed. With `openviking_auto_commit`, needs `memory.session_auto_commit.enabled: true` on the OpenViking server. |
+| Commit after | `commit_tokens` | `100000` | 1 or more; with `openviking_auto_commit`, values above 1,000,000 count as 1,000,000 | Uncommitted tokens at the end of a turn at which the session is committed at once. |
 | Keep recent messages | `keep_recent_messages` | `10` | 0–1,000 | Latest messages a **Commit after** commit leaves in the session. |
 | (API only) | `capture_memory_types` | `null` (inherit the user's policy on Server 0.5.0+) | Memory type names, such as `preferences` or `events`; `[]` extracts none | Memory types OpenViking extracts from saved conversations. An explicit list sets a session policy. |
 
@@ -293,11 +294,32 @@ In Studio: **Upstreams** → an upstream. The tables follow the editor's four se
 | Model aliases | `aliases` | `{}` | Name clients use → model sent to the upstream | |
 | Context windows | `context_windows` | `{}` | Model → tokens, each at least 1,024 | Each model's context window; see [Set the model's context window](05-long-conversations.md#context-window). |
 
+### Prices {#upstream-prices}
+
+These fields are accepted both by the upstream API and in `default_upstreams`. See [Prices](07-upstreams.md#prices) for model lookup, authentication exclusions and the upgrade order.
+
+| Studio label | API name | Default | Accepted values | Meaning |
+| --- | --- | --- | --- | --- |
+| Prices | `prices` | `{}` | Nonempty model name → price object | All prices are per million tokens; estimates use current prices when logs are read. |
+| Currency | `currency` | `""` | Free label, at most 16 characters | For example `USD` or `CNY`; labels are not converted or added together. |
+
+Each price object requires `input` and `output`. Optional `cache_read` and `cache_write` default to `null`, meaning use `input`. All supplied numeric prices must be finite and at least zero; unknown fields are rejected. For example, an upstream can include:
+
+```json
+{
+  "prices": {
+    "example-model": {"input": 2, "output": 8, "cache_read": 0.2}
+  },
+  "currency": "USD"
+}
+```
+
 ### Routing {#upstream-routing}
 
 | Studio label | API name | Default | Accepted values | Meaning |
 | --- | --- | --- | --- | --- |
 | List position | `priority` | `0` | Integer | Higher values come first for new conversations; ties use ascending upstream ID order. In Studio, set this by moving rows in the upstream list. |
+| Use the next upstream on failure | `failover` | `false` | `true`, `false` | Allows leaving this upstream on eligible failures before the client response starts; applies separately to each hop. See [Failover](07-upstreams.md#failover) for triggers, target restrictions and rolling upgrades. |
 | Enabled | `enabled` | `true` | | A turned-off upstream receives no requests. |
 | Allow OpenViking tools | `allow_gateway_tools` | `true` | | Whether OpenViking tools can be offered through this upstream. |
 | Restore reasoning the client drops | `replay_reasoning` | `null` (follows the provider) | `null`, `true`, `false` | Puts reasoning the client dropped back on earlier replies. `null` means on for `deepseek`, `ark` and `byteplus` and off for other providers; `true` or `false` overrides that. Studio saves `null` while the switch matches the provider default. |

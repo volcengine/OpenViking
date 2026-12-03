@@ -15,8 +15,8 @@ from tests.server.account_store_fakes import InMemoryAGFS
 
 
 @pytest.mark.parametrize("mode", ["standalone", "cluster", "sentinel"])
-@pytest.mark.parametrize("command_timeout_ms", [0, 800])
-def test_redis_factory_preserves_socket_timeout_semantics(monkeypatch, mode, command_timeout_ms):
+@pytest.mark.parametrize("params,timeout", [({}, 5.0), ({"command_timeout_ms": 800}, 0.8)])
+def test_redis_factory_uses_positive_command_timeout(monkeypatch, mode, params, timeout):
     redis = pytest.importorskip("redis.asyncio")
     sentinel = pytest.importorskip("redis.asyncio.sentinel")
     constructor = Mock()
@@ -25,21 +25,14 @@ def test_redis_factory_preserves_socket_timeout_semantics(monkeypatch, mode, com
     monkeypatch.setattr(redis.Redis, "from_url", constructor)
     monkeypatch.setattr("openviking.scheduling.redis_cluster.SeededRedisCluster", constructor)
     monkeypatch.setattr(sentinel, "Sentinel", constructor)
-    create_redis_client(
-        {
-            "mode": mode,
-            "master_name": "main",
-            "connect_timeout_ms": 2700,
-            "command_timeout_ms": command_timeout_ms,
-        }
-    )
+    create_redis_client({"mode": mode, "master_name": "main", "connect_timeout_ms": 2700, **params})
     kwargs = constructor.call_args.kwargs
     assert kwargs["socket_connect_timeout"] == 2.7
-    assert kwargs["socket_timeout"] == (0.8 if command_timeout_ms else None)
+    assert kwargs["socket_timeout"] == timeout
     if mode == "sentinel":
-        for params in (kwargs["sentinel_kwargs"], master.call_args.kwargs):
-            assert params["socket_connect_timeout"] == 2.7
-            assert params["socket_timeout"] == kwargs["socket_timeout"]
+        for options in (kwargs["sentinel_kwargs"], master.call_args.kwargs):
+            assert options["socket_connect_timeout"] == 2.7
+            assert options["socket_timeout"] == timeout
 
 
 async def test_account_store_cluster_client_recovers_after_an_outage(monkeypatch):

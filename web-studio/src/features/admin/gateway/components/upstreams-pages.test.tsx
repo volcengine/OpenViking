@@ -508,6 +508,7 @@ describe('UpstreamsPage', () => {
 
   it('deletes an unused upstream after confirmation', async () => {
     api.deleteUpstream.mockResolvedValue({ deleted: true })
+    const invalidated = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
     renderAt('/admin/gateway/upstreams')
     await screen.findByText('Ark')
 
@@ -519,6 +520,16 @@ describe('UpstreamsPage', () => {
     await waitFor(() => expect(api.deleteUpstream).toHaveBeenCalledTimes(1))
     expect(api.deleteUpstream.mock.lastCall?.[1]).toBe('u3')
     expect(toast.success).toHaveBeenCalledWith('upstreams.toast.deleted Ark')
+    // Cost estimates are priced from upstreams, so they refresh with the list.
+    await waitFor(() => {
+      const resources = invalidated.mock.calls.map(
+        ([filters]) => filters?.queryKey?.[2],
+      )
+      expect(resources).toEqual(
+        expect.arrayContaining(['upstreams', 'overview', 'logs']),
+      )
+    })
+    invalidated.mockRestore()
   })
 
   it('explains deleting an upstream that keys use', async () => {
@@ -762,6 +773,20 @@ describe('UpstreamEditor', () => {
         .getByRole('button', { name: 'actions.save' })
         .hasAttribute('disabled'),
     ).toBe(true)
+  })
+
+  it('saves the failover switch for an upstream stored without it', async () => {
+    const { failover: _, ...legacy } = openai
+    api.listUpstreams.mockResolvedValue([legacy])
+    renderAt('/admin/gateway/upstreams/u1')
+    const toggle = await screen.findByRole('switch', {
+      name: 'upstreams.form.failover.label',
+    })
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(toggle)
+    fireEvent.click(screen.getByRole('button', { name: 'actions.save' }))
+    await waitFor(() => expect(api.saveUpstream).toHaveBeenCalledTimes(1))
+    expect(lastSavedBody().failover).toBe(true)
   })
 
   it('keeps stored secrets and previews the endpoint while editing', async () => {
@@ -1487,5 +1512,62 @@ describe('upstream access and import', () => {
       ).toBeNull(),
     )
     expect(api.getAccess).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('upstream prices', () => {
+  it('loads and saves model prices and their currency without filling optional cache rates', async () => {
+    api.listUpstreams.mockResolvedValue([
+      {
+        ...openai,
+        prices: { 'gpt-5': { input: 1.25, output: 8, cache_read: 0.125 } },
+        currency: 'USD',
+      },
+    ])
+    renderAt('/admin/gateway/upstreams/u1')
+    const model = await screen.findByLabelText('upstreams.form.prices.model')
+    expect((model as HTMLInputElement).value).toBe('gpt-5')
+    expect(
+      screen.getByLabelText<HTMLInputElement>('upstreams.form.prices.input')
+        .value,
+    ).toBe('1.25')
+    expect(
+      screen.getByLabelText<HTMLInputElement>(
+        'upstreams.form.prices.cache_write',
+      ).value,
+    ).toBe('')
+    fireEvent.change(screen.getByLabelText('upstreams.form.prices.output'), {
+      target: { value: '9.5' },
+    })
+    fireEvent.change(screen.getByLabelText('upstreams.form.currency.label'), {
+      target: { value: 'CNY' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'actions.save' }))
+    await waitFor(() => expect(api.saveUpstream).toHaveBeenCalledTimes(1))
+    expect(lastSavedBody()).toMatchObject({
+      prices: { 'gpt-5': { input: 1.25, output: 9.5, cache_read: 0.125 } },
+      currency: 'CNY',
+    })
+    expect(lastSavedBody().prices?.['gpt-5']).not.toHaveProperty('cache_write')
+  })
+
+  it('removes a model price and explains Coding Plan exclusion', async () => {
+    api.listUpstreams.mockResolvedValue([
+      {
+        ...openai,
+        coding_plan: true,
+        prices: { 'gpt-5': { input: 1, output: 2 } },
+      },
+    ])
+    renderAt('/admin/gateway/upstreams/u1')
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'upstreams.form.prices.remove',
+      }),
+    )
+    expect(screen.getByText('upstreams.form.prices.codingPlan')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'actions.save' }))
+    await waitFor(() => expect(api.saveUpstream).toHaveBeenCalledTimes(1))
+    expect(lastSavedBody().prices).toEqual({})
   })
 })

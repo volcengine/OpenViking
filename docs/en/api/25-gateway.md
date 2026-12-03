@@ -31,7 +31,7 @@ Read-only views of upstreams leave out the API key, header values and header nam
 | Method | Path | Returns |
 | --- | --- | --- |
 | GET | `/gateway/admin/access` | The caller's permissions: `managed`, `can_write_objects`, `can_import_vlm`, `can_issue_for_others`, `role`, `account_id`, `user_id`, `warnings` |
-| GET | `/gateway/admin/overview` | A summary of the latest 10,000 log records the caller can see: usage, cache hits, recall, saving problems, OpenViking status and log retention |
+| GET | `/gateway/admin/overview` | A summary of visible log records up to `request_log_limit` (default 10,000): usage, cache hits, recall, saving problems, OpenViking status, log retention and estimated cost. Optional `today_start`: the viewer's local midnight in epoch seconds; see [Cost estimates](#cost-estimates). |
 | GET | `/gateway/admin/logs` | A JSON array of the newest log records the caller can see, newest first; `limit` defaults to 200, range 1–1000. See [Log records](#log-records). |
 | GET | `/gateway/admin/guides` | The client address `base_url`, plus `public_url_configured`; `base_url` is `public_url` followed by `/gateway`, or the request's origin followed by `/gateway` when `public_url` is empty |
 | GET | `/gateway/admin/tools` | The OpenViking tools available to the caller, with names, descriptions and annotations, read with the caller's own OpenViking key (root: with the OpenViking key of a gateway key issued in this account, or the last catalog read, since OpenViking refuses root on `/mcp`) |
@@ -76,6 +76,8 @@ The log holds metadata only, never message content, keys or error messages. Ever
 | `upstream_error_code` | The `code` (else `type`) of the provider's error body, or of an error event inside its stream, when it is a short identifier; never its message |
 | `stream_error`, `client_disconnected` | Why a response body that had started did not end normally (`upstream_timeout`, `upstream_disconnected`, `upstream_event` for an error event the provider sent, `client_disconnected`, a `tool_*` reason or `internal_error`), and `true` when the client went away |
 | `upstream_id`, `credential_id`, `openviking_account` | The upstream that served the request, the gateway key that sent it, and the OpenViking account behind that key |
+| `failover` | Present only when an upstream switch occurred: an ordered array of `{upstream_id, status, reason}` for upstreams left behind. `status` is the HTTP status of that attempt, or `null` without a response; `reason` is `upstream_error`, `upstream_unreachable` or `upstream_disconnected`. A switch during a compaction summary also has `kind: "summary"`; main-request switches omit `kind`. The top-level `upstream_id` names the final upstream. |
+| `upstream_calls` | Separate billing-evidence entries for each model and compaction summary attempt, including failed attempts. A failed attempt records its status and error, without usage. |
 | `session`, `protocol` | The conversation and its protocol; use them to [reset saving](#gateway-keys) |
 | `peer` | The request's [peer](../gateway/03-connect-clients.md#peer), from `X-OpenViking-Actor-Peer` or the key's default |
 | `degradation` | Issue code; see [Issues on degraded requests](../gateway/12-troubleshooting.md#issues-on-degraded-requests) |
@@ -91,6 +93,8 @@ The log holds metadata only, never message content, keys or error messages. Ever
 | `compaction_failed` | Why compaction failed (with `still_over_threshold` the summary was kept); see [Long conversations hit the context limit](../gateway/12-troubleshooting.md#long-conversations-hit-the-context-limit) |
 | `context_tokens`, `context_window` | Estimated context size, and the window it was compared with |
 | `input_tokens`, `output_tokens`, `cached_tokens`, `cache_write_tokens` | Token usage summed over every provider call of the request, OpenViking tool rounds included. `input_tokens` includes cached and cache-write tokens. |
+| `upstream_calls` | Per-call metadata, including `kind` (`model`, `tool_continuation`, `summary`), `upstream_id`, `model`, `auth_mode`, original provider `usage`, status and error identifiers. Usage retains provider details, including cache counters; it never contains message text or credentials. |
+| `estimated_cost` | Added by `/logs` when an upstream has prices; an object with `totals`, `partial` and `includes_summary`, or `null` when this row cannot be estimated. Not stored in the original log; see [Cost estimates](#cost-estimates). |
 | `duration_ms` | Time from sending the request to the provider until the reply finished |
 | `read_ms`, `auth_ms`, `route_ms`, `prepare_ms` | Time spent reading the body, checking the key (with OpenViking), choosing the upstream, and preparing memory (recall and compaction included) |
 | `added_ms`, `upstream_ttfb_ms`, `first_chunk_ms`, `total_ms` | Time from receipt until the provider request started, from that start until the provider's response headers, from receipt until the first streamed chunk reached the client, and from receipt until the record was written |
@@ -100,6 +104,51 @@ The log holds metadata only, never message content, keys or error messages. Ever
 Fields that start with `first_upstream_` and `hidden_upstream_` split the token usage between the first provider call and the OpenViking tool rounds; the first-call cache hit rate uses the first group.
 
 `/overview` aggregates these records. Besides usage and cache figures, it returns `degradations` (issue code → count), `capture_issues` (`{"failed": n}`: conversations whose latest record says a finished turn was not saved), `cache_alerts`, `openviking` (OpenViking's `status`, plus `reason` when degraded) and `log_retention_days`.
+
+### Cost estimates {#cost-estimates}
+
+Configure optional upstream [`prices` and `currency`](../gateway/13-configuration.md#upstream-prices) to estimate charges from recorded token usage. `/logs` and `/overview` use current prices on each read and the same account/user visibility as the underlying logs. Currency labels remain separate; no currency conversion is performed. Estimates cover API-key calls with usable evidence, including main calls, tool continuations and summaries. See [calculation and exclusions](../gateway/07-upstreams.md#cost-calculation).
+
+`/logs` omits `estimated_cost` when no upstream has prices. With prices configured, a row with no calculable cost gets `estimated_cost: null`. A calculable row has this shape, including separate totals if calls used different currencies:
+
+```json
+{
+  "estimated_cost": {
+    "totals": [{"currency": "USD", "amount": 0.012}, {"currency": "CNY", "amount": 0.04}],
+    "partial": true,
+    "includes_summary": true
+  }
+}
+```
+
+`partial` means at least one eligible call lacked a price or usage. Failed calls without usage contribute zero and do not cause partial estimates; failed calls with usage are estimated. `includes_summary` is true when a priced summary call contributed, including when the main request later failed. If a call lacks `upstream_id`, its request's ID is used; if neither identifies an available upstream, that call cannot be priced. Records written before per-call usage evidence existed have no `upstream_calls` and get `estimated_cost: null`.
+
+`/overview` adds `cost`, which is `null` if there are no configured prices or no loaded records. Otherwise its shape is:
+
+```json
+{
+  "cost": {
+    "scope": "recent",
+    "since": 1796000400,
+    "request_count": 12,
+    "totals": [{"currency": "USD", "amount": 0.24}],
+    "models": [{"model": "example-model", "currency": "USD", "amount": 0.24}],
+    "usage_reported": 8,
+    "usage_eligible": 10
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `scope`, `since` | With a finite `today_start` query value, `today` only if the oldest loaded record is at or before that time; includes records from that time onward and sets `since` to it. Otherwise `recent`, with `since` equal to the oldest loaded record's epoch seconds. Omitting `today_start` selects `recent`. |
+| `request_count` | Requests in the selected cost range, including ones with no calculable cost. |
+| `totals` | Array of `{currency, amount}` totals; empty if no selected call can be priced. |
+| `models` | Array of `{model, currency, amount}` subtotals. `model` is the name whose configured price matched, including an alias fallback. |
+| `usage_eligible` | Successful (2xx) Messages, Chat Completions and Responses requests whose final main call is recorded as API-key authentication. |
+| `usage_reported` | Eligible requests whose main call reported token counters. Summary-only usage does not count; this measures usage availability, not price coverage. |
+
+The server does not infer the viewer's timezone: Studio supplies local midnight as `today_start`. The cost range does not change the other overview aggregates. Historical records missing `endpoint` are excluded from usage coverage. Missing Chat streaming usage, unpriced models, retention and the configured sample limit can all leave amounts below the actual bill. SQLite applies `request_log_limit` when reading the overview; Redis also uses it as a per-account retention cap.
 
 ### Status line {#status-line}
 
@@ -151,6 +200,8 @@ With `snapshot_interval_seconds` above zero, each gateway process writes one JSO
 | DELETE | `/gateway/admin/policies/{identifier}` | Delete a context profile no key uses |
 
 The caller chooses the IDs. `PUT` takes the complete object, and unknown fields fail validation. When an upstream `PUT` omits `priority`, it preserves the stored value, or uses `0` for a new upstream. Sending `priority` explicitly changes it. This lets other edits preserve the [routing order](../gateway/07-upstreams.md#routing) set in Studio. The meaning, default and range of every field are in the [Configuration reference](../gateway/13-configuration.md#configuration-reference).
+
+Upstreams accept `failover: true` to enable [failover](../gateway/07-upstreams.md#failover) from that upstream; the default is `false`. It is also supported in `default_upstreams`. Each hop checks the setting on the upstream being left. Upgrade every gateway instance before sending this field, including `false`, because older instances reject it.
 
 An upstream's `api_key` and `headers` are write-only:
 
@@ -221,7 +272,7 @@ Coding Plan approval does not block fetching model IDs, just as it does not bloc
 
 `POST /gateway/admin/upstreams/import-vlm` turns OpenViking Server's VLM credentials into upstreams in the selected account. It is available only in embedded deployments; a standalone gateway returns 404 `vlm_import_unavailable`.
 
-Each imported upstream gets the fixed ID `vlm-<credential id>`, so importing again does not create duplicates. A repeat import refreshes the fields that come from the server (`base_url`, `api_key`, `headers`, `protocol`, `vendor`, `coding_plan`, `append_endpoint_path`, `key_header`) and keeps every other field as it was edited in the gateway, including `name`, `enabled`, `priority`, `models`, `aliases`, `context_windows` and `allow_coding_plan`. Upstreams whose path has a `coding` or `plan` segment are marked as Coding Plan and listed under `needs_confirmation` until `allow_coding_plan` is set.
+Each imported upstream gets the fixed ID `vlm-<credential id>`, so importing again does not create duplicates. A repeat import refreshes the fields that come from the server (`base_url`, `api_key`, `headers`, `protocol`, `vendor`, `coding_plan`, `append_endpoint_path`, `key_header`) and keeps every other field as it was edited in the gateway, including `name`, `enabled`, `priority`, `models`, `aliases`, `context_windows`, `allow_coding_plan`, `failover`, `prices` and `currency`. Upstreams whose path has a `coding` or `plan` segment are marked as Coding Plan and listed under `needs_confirmation` until `allow_coding_plan` is set.
 
 ```json
 {

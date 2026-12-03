@@ -68,6 +68,13 @@ export type CaptureStatus =
   | 'paused'
   | 'lost'
 
+export type ModelPrice = {
+  input: number
+  output: number
+  cache_read?: number | null
+  cache_write?: number | null
+}
+
 type UpstreamSettings = {
   name: string
   protocol: Protocol
@@ -81,6 +88,7 @@ type UpstreamSettings = {
   aliases: Record<string, string>
   priority: number
   enabled: boolean
+  failover?: boolean
   vendor: Vendor
   allow_gateway_tools: boolean
   /**
@@ -93,6 +101,9 @@ type UpstreamSettings = {
   cache_min_tokens: number
   /** Upstream model name → context window in tokens. */
   context_windows: Record<string, number>
+  /** Model prices per million tokens; omitted cache prices use the input price. */
+  prices?: Record<string, ModelPrice>
+  currency?: string
 }
 
 /** An upstream as listed by the gateway; secrets are never returned. */
@@ -264,7 +275,26 @@ export type CacheAlerts = {
   unreported: string[]
 }
 
+export type CostAmount = { currency: string; amount: number }
+
+export type EstimatedCost = {
+  totals: CostAmount[]
+  partial: boolean
+  includes_summary: boolean
+}
+
+export type OverviewCost = {
+  scope: 'today' | 'recent'
+  since: number
+  request_count: number
+  totals: CostAmount[]
+  models: Array<CostAmount & { model: string }>
+  usage_reported: number
+  usage_eligible: number
+}
+
 export type Overview = {
+  cost?: OverviewCost | null
   /** Model requests in the sample (memory-sync events excluded). */
   requests: number
   /** Epoch seconds of the newest model request, or null. */
@@ -289,6 +319,8 @@ export type Overview = {
 
 /** One request-log record (metadata only); every field but `time` is optional. */
 export type LogRecord = {
+  /** Absent when pricing is disabled; null when this request cannot be priced. */
+  estimated_cost?: EstimatedCost | null
   /** Epoch seconds. */
   time: number
   request_id?: string
@@ -296,6 +328,12 @@ export type LogRecord = {
   model?: string
   status?: number
   upstream_id?: string
+  failover?: {
+    upstream_id: string
+    status: number | null
+    reason: string
+    kind?: 'summary'
+  }[]
   session?: string
   protocol?: Protocol
   credential_id?: string
@@ -608,8 +646,13 @@ export async function getAccess(
 export const importVlm = (connection: GatewayConnection) =>
   send<VlmImportResult>(connection, 'POST', ['upstreams', 'import-vlm'])
 
-export const getOverview = (connection: GatewayConnection) =>
-  send<Overview>(connection, 'GET', ['overview'])
+export const getOverview = (
+  connection: GatewayConnection,
+  todayStart?: number,
+) =>
+  send<Overview>(connection, 'GET', ['overview'], {
+    query: { today_start: todayStart },
+  })
 
 /** Newest-first request log; the gateway caps `limit` at 1,000. */
 export const listLogs = (connection: GatewayConnection, limit = 200) =>

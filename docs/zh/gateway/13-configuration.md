@@ -48,10 +48,11 @@ description: 查询 OpenViking 网关的配置字段、环境变量、上下文�
 | `request_log_path` | 两者 | 空 | 文件路径 | `file` 输出写入的文件；使用 `file` 时必填 |
 | `request_log_rotation_interval_hours` | 两者 | `1` | 1 及以上 | `file` 输出每隔这么多小时轮转一次文件，与服务端的[用量日志](../guides/01-configuration.md#usage-reporter)相同；旧文件以开始时的 UTC 小时命名，如 `requests.jsonl.2026-01-31_13`。父目录不存在时自动创建 |
 | `request_log_backup_count` | 两者 | `168` | 0 及以上 | `file` 输出保留的旧文件数；`0` 表示全部保留 |
+| `request_log_limit` | 两者 | `10000` | 1 及以上 | 概览读取的记录上限，也是 Redis 每个账号保留的请求日志条数；SQLite 写入不按此条数裁剪。每次读取概览都会扫描已加载记录。容量规划可先按 Redis 每 10,000 条约 10 MB 估计，实际大小取决于逐次调用元数据。不负责 stdout/file 日志的保留 |
 | `snapshot_interval_seconds` | 两者 | `0` | 0 及以上 | 写一行本进程计数的[状态行](../guides/22-gateway-operations.md#status-line)的间隔秒数。`0` 表示不写 |
 | `trusted_host_headers` | 两者 | `false` | `true`, `false` | 把网关前置服务发来的 `X-OpenViking-Resource-Id` 和 `X-OpenViking-Request-Source` 记为 `resource_id` 和 `request_source`；见[宿主集成约定](../guides/22-gateway-operations.md#host-integration-contract)。只有客户端无法直接访问网关时才打开，见[来自宿主的请求头](11-security-and-data.md#headers-from-a-host) |
 | `log_retention_days` | 两者 | `30` | 1 及以上 | 存储中的请求日志保留天数；stdout 和文件的保留期限由日志采集系统管理 |
-| `max_body_bytes` | 两者 | `33554432`（32 MiB） | 1,024 及以上 | 请求和上传的大小上限，单位为字节 |
+| `max_body_bytes` | 两者 | `268435456`（256 MiB） | 1,024 及以上 | 请求和上传的大小上限，单位为字节 |
 | `upstream_timeout_seconds` | 两者 | `600` | 大于 0 | 网关等待服务商的秒数：等回复开始（建立连接、发送请求、收到响应头），以及之后等回复的每一部分。持续有数据的回复不会被切断，无论持续多久。等待超时时，客户端收到 504 `upstream_timeout`；已经开始的流以一条错误事件结束 |
 | `prepare_timeout_seconds` | 两者 | `0` | 0 及以上 | 网关为请求补充记忆（查找会话、召回、画像、工具）最多花费的秒数，超过后不带记忆转发请求，并标记 `prepare_timeout`。压缩摘要请求的时间不计入。`0` 表示不限制 |
 | `summary_timeout_seconds` | 两者 | `0` | 0 及以上 | 一次压缩摘要请求的总秒数，见[摘要怎么生成](05-long-conversations.md#how-the-summary-is-written)。`0` 表示使用 `upstream_timeout_seconds` |
@@ -107,7 +108,7 @@ description: 查询 OpenViking 网关的配置字段、环境变量、上下文�
 
 `OPENVIKING_GATEWAY_STORAGE` 接受相同 `storage` 对象的 JSON。密码通过指定的环境变量注入，例如来自 Kubernetes Secret。`key_prefix` 默认为 `ovgw:`，不能包含 `{`、`}`、`*`、`?`、`[`、`]` 或 `\`；所有键都以该前缀加 `v1:` 开头。不同部署使用不同前缀。
 
-`storage.redis` 复用 OpenViking 的 `RedisCacheConfig`：`mode`、`endpoints`、`username`、`password_env`、旧式 `password`、`db`、`pool_size`、`connect_timeout_ms`、`command_timeout_ms`、`default_ttl_seconds`、`tls_insecure_skip_verify`，以及 Sentinel 字段 `master_name`、`sentinel_username`、`sentinel_password_env`、`sentinel_password`。为容纳较大的对话值，网关把命令超时默认值从 20 改为 5000 毫秒；`default_ttl_seconds` 不控制网关保留期限。URL 只包含协议、主机和端口，凭据和数据库使用专门字段。Cluster 使用 `mode: "cluster"`、多个种子地址和 `db: 0`。TLS 由 `rediss://` 协议决定；私有 CA 通过证书卷和指向证书的 `SSL_CERT_FILE` 配置（Helm 使用 `extraVolumes`、`extraVolumeMounts`）。
+`storage.redis` 复用 OpenViking 的 `RedisCacheConfig`：`mode`、`endpoints`、`username`、`password_env`、旧式 `password`、`db`、`pool_size`、`connect_timeout_ms`、`command_timeout_ms`、`default_ttl_seconds`、`tls_insecure_skip_verify`，以及 Sentinel 字段 `master_name`、`sentinel_username`、`sentinel_password_env`、`sentinel_password`。共享命令超时默认值为 5000 毫秒，必须大于零；`default_ttl_seconds` 不控制网关保留期限。URL 只包含协议、主机和端口，凭据和数据库使用专门字段。Cluster 使用 `mode: "cluster"`、多个种子地址和 `db: 0`。TLS 由 `rediss://` 协议决定；私有 CA 通过证书卷和指向证书的 `SSL_CERT_FILE` 配置（Helm 使用 `extraVolumes`、`extraVolumeMounts`）。
 
 为网关单独准备 Redis 实例，使用 `volatile-lru` 驱逐策略并启用 AOF；`redis.conf` 设置和监控项见 [Redis 内存策略](../guides/22-gateway-operations.md#redis-memory-policy)。
 
@@ -222,8 +223,8 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 | Studio 名称 | API 名称 | 默认值 | 取值范围 | 含义 |
 | --- | --- | --- | --- | --- |
 | 保存对话 | `capture` | `true` | | 把完成的轮次保存到 OpenViking。 |
-| 空闲提交时间 | `idle_seconds` | `600`（秒） | 1 及以上 | 最后一轮结束后多久没有新的一轮结束，就提交剩下的全部消息。开启 `openviking_auto_commit` 时由 OpenViking 计时：低于 300 的值按 300 处理，超过 604,800（7 天）的值按 604,800 处理，并且需要 Server 开启 `memory.session_auto_commit.enabled`。 |
-| 提交阈值 | `commit_tokens` | `20000` | 1 及以上 | 一轮结束时待提交的 token 数达到这个值就提交一次。开启 `openviking_auto_commit` 时由 OpenViking 检查，超过 1,000,000 的值按 1,000,000 处理。 |
+| 空闲提交时间 | `idle_seconds` | `1800`（秒） | 1 及以上 | 最后一轮结束后多久没有新的一轮结束，就提交剩下的全部消息。开启 `openviking_auto_commit` 时由 OpenViking 计时：低于 300 的值按 300 处理，超过 604,800（7 天）的值按 604,800 处理，并且需要 Server 开启 `memory.session_auto_commit.enabled`。 |
+| 提交阈值 | `commit_tokens` | `100000` | 1 及以上 | 一轮结束时待提交的 token 数达到这个值就提交一次。开启 `openviking_auto_commit` 时由 OpenViking 检查，超过 1,000,000 的值按 1,000,000 处理。 |
 | 保留最近消息 | `keep_recent_messages` | `10` | 0–1,000 | 按提交阈值提交时，会话中保留的消息数。 |
 | （仅 API） | `capture_memory_types` | `null`（Server 0.5.0 及以上继承用户策略） | 记忆类型名称，例如 `preferences`、`events`；`[]` 表示不提取 | OpenViking 从保存的对话中提取哪些记忆类型。显式列表设置会话策略。 |
 
@@ -293,11 +294,32 @@ API 请求省略 `disabled_tools` 时使用空列表，`gateway_tools` 开启时
 | 模型别名 | `aliases` | `{}` | 客户端使用的名称 → 发给上游的模型 | |
 | 上下文窗口 | `context_windows` | `{}` | 模型 → token 数，每项至少 1,024 | 各模型的上下文窗口，见[设置模型的上下文窗口](05-long-conversations.md#context-window)。 |
 
+### 价格 {#upstream-prices}
+
+上游 API 和 `default_upstreams` 都接受这些字段。模型名查找、鉴权排除规则和升级顺序见[价格](07-upstreams.md#prices)。
+
+| Studio 名称 | API 字段 | 默认值 | 接受值 | 含义 |
+| --- | --- | --- | --- | --- |
+| 价格 | `prices` | `{}` | 非空模型名 → 价格对象 | 单位均为每百万 token，读取日志时使用当前价格估算。 |
+| 币种 | `currency` | `""` | 自由标签，最多 16 个字符 | 例如 `USD`、`CNY`，不同标签不换算、不相加。 |
+
+每个价格对象必须填写 `input`、`output`。`cache_read`、`cache_write` 可选，默认 `null`，表示使用 `input`。所有填写的数值必须有限且不小于零，未知字段会被拒绝。例如，上游对象可以包含：
+
+```json
+{
+  "prices": {
+    "example-model": {"input": 2, "output": 8, "cache_read": 0.2}
+  },
+  "currency": "USD"
+}
+```
+
 ### 路由 {#upstream-routing}
 
 | Studio 名称 | API 名称 | 默认值 | 可选值 | 含义 |
 | --- | --- | --- | --- | --- |
 | 列表位置 | `priority` | `0` | 整数 | 数值越大，新对话越优先使用；相同时按上游 ID 升序排列。Studio 中通过移动上游列表中的行设置。 |
+| 失败时改用下一个上游 | `failover` | `false` | `true`、`false` | 在客户端响应开始前遇到符合条件的故障时，允许离开这个上游；每次转移分别检查。触发条件、目标限制和滚动升级要求见[故障转移](07-upstreams.md#failover)。 |
 | 启用 | `enabled` | `true` | | 停用的上游不接收请求。 |
 | 允许 OpenViking 工具 | `allow_gateway_tools` | `true` | | 能否通过这个上游提供 OpenViking 工具。 |
 | 补全推理内容回传 | `replay_reasoning` | `null`（跟随服务商） | `null`、`true`、`false` | 把客户端丢掉的推理内容补回之前的回复。`null` 时 `deepseek`、`ark` 和 `byteplus` 开启，其他服务商关闭；`true` 或 `false` 覆盖服务商默认值。Studio 中开关与服务商默认值一致时保存为 `null`。 |

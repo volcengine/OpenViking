@@ -192,6 +192,25 @@ const upstreams = {
     },
   },
   form: {
+    prices: {
+      label: '价格（可选）',
+      description:
+        '每百万 token 的单价。输入价和输出价必填；缓存价格留空时使用输入价。估算使用当前价格，也适用于旧请求。仅对 API Key 调用计价。',
+      model: '计价模型名',
+      input: '输入单价',
+      output: '输出单价',
+      cache_read: '缓存读取单价',
+      cache_write: '缓存写入单价',
+      inputDefault: '使用输入单价',
+      add: '添加模型价格',
+      remove: '删除模型价格',
+      codingPlan: 'Coding Plan 和订阅调用不计算费用，仅显示 token 用量。',
+    },
+    currency: {
+      label: '币种标签',
+      description:
+        '例如 USD 或 CNY，最多 16 个字符。各币种分别展示，不进行换算。',
+    },
     name: {
       label: '名称',
       placeholder: '例如：OpenAI 生产环境',
@@ -309,6 +328,11 @@ const upstreams = {
       label: '启用',
       description:
         '停用的上游不再接收请求。正在使用它的对话会转到其他提供该模型的上游，前提是客户端的密钥允许使用。',
+    },
+    failover: {
+      label: '失败时改用下一个上游',
+      description:
+        '在开始回复前，连接失败、HTTP 429、5xx、402，或因账号欠费、订阅失效导致的 403 会转移到下一个匹配的上游。超时不转移。目标上游必须存有密钥；透传鉴权的上游不能作为转移目标。',
     },
     gatewayTools: {
       label: '允许 OpenViking 工具',

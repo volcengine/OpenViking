@@ -208,6 +208,26 @@ const upstreams = {
     },
   },
   form: {
+    prices: {
+      label: 'Prices (optional)',
+      description:
+        'Per million tokens. Input and output prices are required; blank cache prices use the input price. Estimates use current prices, including for older requests. Only API-key calls are priced.',
+      model: 'Price model name',
+      input: 'Input price',
+      output: 'Output price',
+      cache_read: 'Cache read price',
+      cache_write: 'Cache write price',
+      inputDefault: 'Input price',
+      add: 'Add model price',
+      remove: 'Remove model price',
+      codingPlan:
+        'Coding Plan and subscription calls are not priced; only token usage is shown.',
+    },
+    currency: {
+      label: 'Currency label',
+      description:
+        'For example USD or CNY, up to 16 characters. Currencies are shown separately and never converted.',
+    },
     name: {
       label: 'Name',
       placeholder: 'e.g. OpenAI production',
@@ -329,6 +349,11 @@ const upstreams = {
       label: 'Enabled',
       description:
         "A turned-off upstream receives no requests. Conversations on it move to another upstream that serves the model, if the client's key allows one.",
+    },
+    failover: {
+      label: 'Use the next upstream on failure',
+      description:
+        'Before a reply starts, try the next matching upstream on connection failures, HTTP 429, 5xx, 402, or a 403 caused by an overdue account or invalid subscription. Timeouts do not trigger failover. Targets must have a stored key; upstreams using passthrough authentication cannot be targets.',
     },
     gatewayTools: {
       label: 'Allow OpenViking tools',
