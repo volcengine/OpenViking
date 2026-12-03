@@ -3,6 +3,7 @@
 
 """Isolated model-free tests using the parent fixtures' real service and ASGI API."""
 
+import ipaddress
 import json
 import socket
 
@@ -67,11 +68,36 @@ def reject_external_network(monkeypatch):
     def reject_request(*args, **kwargs):
         pytest.fail("Offline API tests must not send an external network request")
 
+    original_connect = socket.socket.connect
+    original_connect_ex = socket.socket.connect_ex
+
+    def is_loopback(sock, address):
+        if (
+            sock.family not in (socket.AF_INET, socket.AF_INET6)
+            or not isinstance(address, tuple)
+            or len(address) < 2
+        ):
+            return False
+        try:
+            return ipaddress.ip_address(address[0]).is_loopback
+        except (TypeError, ValueError):
+            return False
+
+    def connect(sock, address):
+        if not is_loopback(sock, address):
+            reject_request()
+        return original_connect(sock, address)
+
+    def connect_ex(sock, address):
+        if not is_loopback(sock, address):
+            reject_request()
+        return original_connect_ex(sock, address)
+
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", reject_request)
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", reject_request)
-    # Catch other clients as well; ASGITransport needs no socket connections.
-    monkeypatch.setattr(socket.socket, "connect", reject_request)
-    monkeypatch.setattr(socket.socket, "connect_ex", reject_request)
+    # Windows asyncio uses a loopback TCP connection to create its socketpair.
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
 
 
 @pytest_asyncio.fixture
