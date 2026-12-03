@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Transfer regressions using real RAGFS locking and local filesystem I/O."""
 
+import asyncio
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -19,7 +20,7 @@ from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb import engine as vectordb_engine
 from openviking.storage.viking_fs import VikingFS
 from openviking.utils.agfs_utils import RagfsBindingConfig, mount_agfs_backend
-from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
+from openviking_cli.exceptions import ConflictError, InvalidArgumentError, PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.agfs_config import AGFSConfig
 from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig
@@ -44,6 +45,38 @@ def binding_fs(tmp_path):
 
 def root_ctx():
     return RequestContext(user=UserIdentifier.the_default_user(), role=Role(Role.ROOT))
+
+
+@pytest.mark.asyncio
+async def test_compile_admission_with_independent_native_clients(binding_fs, tmp_path):
+    from openviking.service.compile_target_registry import CompileTargetRegistry
+
+    client_type, _ = get_binding_client()
+    config = RagfsBindingConfig(agfs=AGFSConfig(path=str(tmp_path), backend="local"))
+    client = client_type(None, config=config.to_binding_dict())
+    mount_agfs_backend(client, config)
+    other_fs = VikingFS(agfs=client)
+    first, second = CompileTargetRegistry(binding_fs), CompileTargetRegistry(other_fs)
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def submit():
+        entered.set()
+        await release.wait()
+        return "accepted"
+
+    accepted = asyncio.create_task(first.admit("viking://resources/wiki", [], root_ctx(), submit))
+    await entered.wait()
+    conflict = asyncio.create_task(
+        second.admit(
+            "viking://resources/wiki/child",
+            [],
+            root_ctx(),
+            AsyncMock(),
+        )
+    )
+    release.set()
+    results = await asyncio.gather(accepted, conflict, return_exceptions=True)
+    assert results[0] == "accepted" and isinstance(results[1], ConflictError)
 
 
 @pytest_asyncio.fixture

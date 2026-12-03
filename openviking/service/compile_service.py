@@ -14,6 +14,7 @@ from openviking.core.namespace import classify_uri, uri_parts
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.server.identity import RequestContext
+from openviking.service.compile_target_registry import CompileTargetRegistry
 from openviking.service.external_task_service import (
     ExternalTaskError,
     ExternalTaskService,
@@ -367,14 +368,20 @@ class CompileService:
             raise UnauthenticatedError("Compile requires a forwardable OpenViking API key")
         normalized = await self._normalize_request(request, ctx)
         payload, private_payload = self._split_payload(normalized)
-        return await self._tasks.create(
-            self.task_type,
-            resource_id=", ".join(normalized.from_),
-            payload=payload,
-            private_payload=private_payload,
-            connection=connection,
-            ctx=ctx,
-            **({"idempotency_key": idempotency_key} if idempotency_key else {}),
+
+        async def submit():
+            return await self._tasks.create(
+                self.task_type,
+                resource_id=", ".join(normalized.from_),
+                payload=payload,
+                private_payload=private_payload,
+                connection=connection,
+                ctx=ctx,
+                **({"idempotency_key": idempotency_key} if idempotency_key else {}),
+            )
+
+        return await CompileTargetRegistry(self._fs._ensure_initialized()).admit(
+            normalized.to, normalized.from_, ctx, submit
         )
 
     async def submit(
