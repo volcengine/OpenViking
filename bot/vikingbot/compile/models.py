@@ -45,6 +45,8 @@ class CompileLimits(BaseModel):
     # Per-task Reduce workers, also used for consolidating same-path candidate files.
     merge_concurrency: int = Field(default=10, ge=1)
     salvage_grace_seconds: float = 120
+    # Draft preservation happens before a resumable terminal state is exposed
+    preserve_grace_seconds: float = 180
     cleanup_grace_seconds: float = 40
     terminal_task_retention_seconds: float = 24 * 60 * 60
     terminal_task_records: int = 1000

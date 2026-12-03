@@ -80,7 +80,9 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
             {
                 "role": "system",
                 "content": system + "\nRead assignment.json with read_file. "
-                "Read all assigned materials. assignment.json and assigned inputs/ paths "
+                "Read all assigned materials. For large files, read in pages with read_file "
+                "or openviking_multi_read using offset and limit; continue from the next offset. "
+                "assignment.json and assigned inputs/ paths "
                 "are read-only. Use write_file and edit_file for deliverable Markdown, "
                 "with paths relative to the publication destination. Read and edit your "
                 "outputs using the same paths. Write only deliverables, without scratch files. "

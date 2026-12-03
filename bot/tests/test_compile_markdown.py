@@ -537,6 +537,56 @@ async def test_service_publishes_final_markdown_with_batch_write_and_honors_canc
             assert any("line 4, column 13" in warning for warning in task.result.warnings)
 
 
+@pytest.mark.parametrize("copy_error", ["raise", "timeout"])
+async def test_service_copy_failure_keeps_result_and_marks_partial(
+    pipeline, monkeypatch, copy_error
+):
+    await configure_pipeline(pipeline, monkeypatch)
+    task = SimpleNamespace(status="running", meta={}, result=None)
+    service = compile_service_for_test(pipeline, task)
+    if copy_error == "raise":
+        service._preserve_workspace_drafts = AsyncMock(side_effect=OSError("copy failed"))
+    else:
+
+        async def never_finishes(**kwargs):
+            await asyncio.sleep(60)
+
+        service.limits = service.limits.model_copy(update={"preserve_grace_seconds": 0.01})
+        service._preserve_workspace_drafts = never_finishes
+
+    await service._run_pipeline("test", pipeline, [pipeline.request.from_[0] + "/one.md"])
+
+    assert task.status == "completed"
+    assert task.result.created
+    assert task.result.completion_status == "partial"
+    assert task.meta["drafts_preserved"] is False
+    assert any("regenerate missing drafts" in warning for warning in task.result.warnings)
+
+
+async def test_service_exposes_completed_only_after_drafts_are_preserved(pipeline, monkeypatch):
+    await configure_pipeline(pipeline, monkeypatch)
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def delayed_copy(**kwargs):
+        started.set()
+        await release.wait()
+
+    task = SimpleNamespace(status="running", meta={}, result=None)
+    service = compile_service_for_test(pipeline, task)
+    service._preserve_workspace_drafts = delayed_copy
+
+    runner = asyncio.create_task(
+        service._run_pipeline("test", pipeline, [pipeline.request.from_[0] + "/one.md"])
+    )
+    await started.wait()
+    assert task.status != "completed"
+    release.set()
+    await runner
+    assert task.status == "completed"
+    assert task.meta["drafts_preserved"] is True
+
+
 async def test_unread_skill_file_skips_the_whole_package(pipeline):
     pipeline.target = pipeline.request.to = "viking://agent/skills"
     pipeline.skill_target = True

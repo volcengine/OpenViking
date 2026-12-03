@@ -398,6 +398,8 @@ class BotCompileService:
                 outcome[field] = task.meta[field]
         if published_drafts:
             outcome["published_drafts"] = published_drafts
+        if task.meta.get("drafts_preserved") is not None:
+            outcome["drafts_preserved"] = task.meta["drafts_preserved"]
         await sessions.append_messages(
             key,
             [
@@ -766,6 +768,7 @@ class BotCompileService:
         compile_started_at = time.monotonic()
         agent_usage: dict[str, int] = {}
         preserve_workspace = False
+        drafts_preserved = False
         renewal_task = None
         try:
             await self._set_state(task_id, status="running", stage="collecting_context")
@@ -848,7 +851,7 @@ class BotCompileService:
                 usage=agent_usage,
             )
             preserve_workspace = True
-            preserve_workspace = await self._run_pipeline(task_id, pipeline)
+            preserve_workspace, drafts_preserved = await self._run_pipeline(task_id, pipeline)
         except BaseException as exc:
             # Source and merge evidence must survive failed or cancelled pipeline execution.
             preserve_workspace = preserve_workspace or target_type in {"resource", "skill"}
@@ -875,10 +878,11 @@ class BotCompileService:
                 client=client,
                 workspace_parent=workspace_parent,
                 preserve_workspace=preserve_workspace,
+                drafts_preserved=drafts_preserved,
             )
 
-    async def _run_pipeline(self, task_id, pipeline, source_files=None) -> bool:
-        """Publish the pipeline result and return whether to retain its workspace for replay."""
+    async def _run_pipeline(self, task_id, pipeline, source_files=None) -> tuple[bool, bool]:
+        """Publish the result and return (retain workspace, recovery drafts preserved)."""
         client, request, usage = pipeline.client, pipeline.request, pipeline.usage
 
         def record_metrics(task):
@@ -967,6 +971,26 @@ class BotCompileService:
             partial = bool(pipeline.failures or conflicts) or not pipeline.fully_published(
                 expected, published, rendered.deleted_on_resume
             )
+            # Preserve drafts before exposing a resumable terminal; copy failure stays partial.
+            drafts_preserved = True
+            try:
+                await asyncio.wait_for(
+                    self._preserve_workspace_drafts(
+                        sandbox=pipeline.files.sandbox,
+                        workspace=pipeline.loop.workspace,
+                    ),
+                    timeout=self.limits.preserve_grace_seconds,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                drafts_preserved = False
+                logger.warning("Compile {} could not preserve recovery drafts: {}", task_id, exc)
+                pipeline.warnings.append(
+                    "Compile outputs were published, but recovery drafts could not be "
+                    "preserved; later runs will regenerate missing drafts."
+                )
+            partial = partial or not drafts_preserved
             recovery_proof = None
             if (
                 recovery
@@ -1004,6 +1028,7 @@ class BotCompileService:
             def complete(task):
                 if task.status not in TERMINAL_STATUSES and task.status != "cancelling":
                     record_metrics(task)
+                    task.meta["drafts_preserved"] = drafts_preserved
                     completed = bool(
                         published or pipeline.noop or conflicts or rendered.used_publication_receipt
                     )
@@ -1025,7 +1050,7 @@ class BotCompileService:
                     published_drafts[uri] = document.workspace_path
             await self._finish_task(task_id, complete, published_drafts=published_drafts)
             # Retain source snapshots and drafts for audit and same-workspace replay.
-            return True
+            return True, drafts_preserved
         except OpenVikingError as exc:
             code = "WRITE_CONFLICT" if exc.code in {"CONFLICT", "ALREADY_EXISTS"} else exc.code
             stage = (
@@ -1063,23 +1088,19 @@ class BotCompileService:
         client: VikingClient | None,
         workspace_parent: Path,
         preserve_workspace: bool = False,
+        drafts_preserved: bool = False,
     ) -> None:
         async def cleanup() -> None:
             try:
                 if isinstance(sandbox_manager, CompileSandboxManager):
                     await sandbox_manager.clear_credentials()
-                if preserve_workspace:
+                if preserve_workspace and not drafts_preserved:
+                    # Failure and cancellation paths still get a best-effort copy.
                     sandbox = await sandbox_manager.get_sandbox(session_key)
-                    workspace = sandbox_manager.get_workspace_path(session_key)
-                    for entry in await sandbox.list_files(max_entries=None):
-                        if entry.path.startswith(f"{COMPILE_STAGING_ROOT}/"):
-                            # Remote sandboxes can discard files on stop; retain drafts locally.
-                            path = workspace / sanitize_relative_viking_path(entry.path)
-                            if sandbox.local_file_path(entry.path) == path:
-                                continue
-                            payload = await sandbox.read_file_bytes(entry.path)
-                            path.parent.mkdir(parents=True, exist_ok=True)
-                            path.write_bytes(payload)
+                    await self._preserve_workspace_drafts(
+                        sandbox=sandbox,
+                        workspace=sandbox_manager.get_workspace_path(session_key),
+                    )
                 # Destructive sandbox cleanup requires a complete recovery copy.
                 await sandbox_manager.cleanup_session(session_key)
             finally:
@@ -1109,6 +1130,23 @@ class BotCompileService:
             logger.exception(
                 "Compile cleanup failed; incomplete recovery copies retain their sandbox"
             )
+
+    async def _preserve_workspace_drafts(
+        self,
+        *,
+        sandbox: WorkspaceSandbox,
+        workspace: Path,
+    ) -> None:
+        """Copy recovery artifacts locally before exposing a resumable terminal state."""
+        for entry in await sandbox.list_files(max_entries=None):
+            if not entry.path.startswith(f"{COMPILE_STAGING_ROOT}/"):
+                continue
+            path = workspace / sanitize_relative_viking_path(entry.path)
+            if sandbox.local_file_path(entry.path) == path:
+                continue
+            payload = await sandbox.read_file_bytes(entry.path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(payload)
 
     async def _materialize_skill_package(
         self,

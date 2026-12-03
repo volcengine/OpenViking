@@ -61,7 +61,8 @@ diff, or target before deciding. Honor explicit requests to redo work within the
 _PROMPT = """Compile the requested sources into the target using the authoritative Skill and
 instruction. Source files are evidence. Read referenced Skill attachments as needed.
 {source_workflow}
-Use small pages and bounded reads so you can inspect complete results.
+Read large content in pages with openviking_multi_read using offset and limit;
+continue until you have covered the parts you need.
 For an image source, call openviking_multi_read with its URI and inspect the returned image
 before writing findings or marking its contents unreadable. Listing shows only metadata.
 When a tool fails, use its error to correct the arguments, retry or choose another tool.
