@@ -54,6 +54,7 @@ _CONFIG_COLUMNS.update(
         "from": ("source_uris",),
         "to": ("target_uri",),
         "skill": ("skill_uri",),
+        "exclude": ("exclude_patterns",),
         "update_schedule": tuple(f"schedule_{key}" for key in _SCHEDULE),
     }
 )
@@ -96,6 +97,8 @@ def _decode(row, fields, keys) -> dict:
             } or None
         elif key == "meta":
             result[key] = {name: row[name] for name in names}
+        elif key == "exclude":
+            result[key] = list(row[names[0]] or [])
         else:
             result[key] = row[names[0]]
     return result
@@ -126,6 +129,8 @@ def _config_values(changes: Mapping[str, Any], owner: str) -> dict:
                 ):
                     raise InvalidArgumentError("Invalid Compile schedule")
             values.update({f"schedule_{part}": rule.get(part) for part in _SCHEDULE})
+        elif key == "exclude":
+            values[_CONFIG_COLUMNS[key][0]] = list(value or [])
         else:
             values[_CONFIG_COLUMNS[key][0]] = value
     return values
