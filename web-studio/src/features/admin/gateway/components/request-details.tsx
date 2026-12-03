@@ -11,6 +11,10 @@ import { recallFailed } from '#/features/admin/gateway/components/memory-cell'
 import { Notice } from '#/features/admin/gateway/components/notice'
 import { RequestCost } from '#/features/admin/gateway/components/request-cost'
 import {
+  SealDetails,
+  sealFailure,
+} from '#/features/admin/gateway/components/request-sealing'
+import {
   CaptureStatusBadge,
   ProtocolBadge,
 } from '#/features/admin/gateway/components/status-badges'
@@ -39,6 +43,10 @@ import {
   toolStopReasonLabel,
   windowReminderLabel,
 } from '#/features/admin/gateway/lib/localize'
+import {
+  sealingOn,
+  shownDegradation,
+} from '#/features/admin/gateway/lib/sealing'
 
 /** A conversation to resync and the key that used it. */
 export type ResyncRequest = ResyncTarget & { keyId: string }
@@ -242,11 +250,11 @@ export function RequestDetails({
     : undefined
   const keyRevoked = Boolean(keys && record.credential_id && !gatewayKey)
   const isCapture = record.kind === 'capture'
-  const degradation = record.degradation
-    ? degradationInfo(t, record.degradation)
-    : undefined
+  const seal = sealFailure(t, record)
+  const shown = shownDegradation(record)
+  const degradation = shown ? degradationInfo(t, shown) : undefined
   const httpError =
-    !degradation && record.status !== undefined && record.status >= 400
+    !degradation && !seal && record.status !== undefined && record.status >= 400
   const resync = resyncRequest(record)
   const hasTools = Boolean(
     record.tool_skip_reason ||
@@ -562,6 +570,12 @@ export function RequestDetails({
             ) : null}
           </DetailItem>
         ) : null}
+        {seal || sealingOn(record) ? (
+          <DetailItem label={t('requests.sealing.label')}>
+            <SealDetails record={record} />
+            <DetailDocs section="sealRequestLog" />
+          </DetailItem>
+        ) : null}
         {record.context_override?.length ? (
           <DetailItem label={t('requests.details.contextOverride')}>
             <span className="font-mono text-xs">
@@ -570,6 +584,15 @@ export function RequestDetails({
           </DetailItem>
         ) : null}
       </dl>
+      {seal ? (
+        <Callout
+          tone="danger"
+          title={seal.label}
+          happened={seal.happened}
+          action={seal.action}
+          docs="sealFailure"
+        />
+      ) : null}
       {degradation ? (
         <Callout
           tone="warning"
