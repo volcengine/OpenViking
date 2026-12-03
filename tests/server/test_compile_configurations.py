@@ -177,7 +177,15 @@ def test_execution_rejects_invalid_owner(owner, payload):
 def test_named_execution_keeps_supported_args():
     selection = {"owner_user_id": "alice", "session-id": "cmp_first", "loop_turn": 300}
     request = CompileRequest.model_validate(
-        {"compile_name": "wiki", "args": {**selection, "model_name": "ignored", "mode": "full"}}
+        {
+            "compile_name": "wiki",
+            "args": {
+                **selection,
+                "model_name": "ignored",
+                "mode": "full",
+                "team_standards": ["viking://resources/wiki/standards"],
+            },
+        }
     )
     assert request.args == selection
 
@@ -552,7 +560,12 @@ async def test_delegated_execution_owner_actor_and_retries(
                 json={
                     **SAVED_INPUTS,
                     "instruction": user,
-                    "args": {"owner_user_id": user, "model_name": "saved", "loop_turn": 200},
+                    "args": {
+                        "owner_user_id": user,
+                        "model_name": "saved",
+                        "loop_turn": 200,
+                        "team_standards": ["viking://resources/wiki/standards"],
+                    },
                 },
             )
             assert created.status_code == 200, created.text
@@ -583,6 +596,7 @@ async def test_delegated_execution_owner_actor_and_retries(
         assert runtime.calls[0]["args"]["model_name"] == "saved"
         assert runtime.calls[0]["args"]["session-id"] == "cmp_first"
         assert runtime.calls[0]["args"]["loop_turn"] == 300
+        assert runtime.calls[0]["args"]["team_standards"] == ["viking://resources/wiki/standards"]
         saved_args = (await store.get(ctx.account_id, "alice", name))["args"]
         assert "session-id" not in saved_args and saved_args["loop_turn"] == 200
     connection = runtime.create.await_args.kwargs["connection"]
@@ -994,8 +1008,11 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     )
     service.compile.configure_scheduler(scheduler)
     rule = {"frequency": "daily", "hour": 10}
+    standards = ["viking://resources/wiki/standards"]
     result = await service.compile.create_compile_task(
-        CompileCreateRequest.model_validate({**SAVED_INPUTS, "args": {"update_schedule": rule}}),
+        CompileCreateRequest.model_validate(
+            {**SAVED_INPUTS, "args": {"update_schedule": rule, "team_standards": standards}}
+        ),
         ctx=ctx,
     )
     compile_name = result["compile_name"]
@@ -1020,6 +1037,7 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     assert after["next_triggered_slot"] == (due + timedelta(days=1)).isoformat()
     runs = await store.list_runs(ctx.account_id, ctx.user.user_id, compile_name)
     assert len(runs) == 1 and runs[0]["meta"]["trigger"] == "initial"
+    assert runs[0]["params"]["args"]["team_standards"] == standards
     assert after["last_run_time"] == runs[0]["created_at"]
     assert runs[0]["actor"] == executor.user.user_id
     assert await store.get(ctx.account_id, executor.user.user_id, compile_name) is None
