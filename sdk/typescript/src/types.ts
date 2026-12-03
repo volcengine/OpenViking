@@ -45,6 +45,11 @@ export interface ClientOptions {
 /** A Node.js local path or remote URL accepted by resource APIs. */
 export type UploadSource = string;
 
+/** Options shared by OVPack export and backup operations. */
+export interface ExportPackOptions extends RequestOptions {
+  maxPartSize?: number;
+}
+
 /** Options shared by OVPack import and restore operations. */
 export interface ImportPackOptions {
   onConflict?: PackConflictPolicy;

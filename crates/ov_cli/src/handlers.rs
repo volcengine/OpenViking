@@ -345,6 +345,7 @@ pub async fn handle_export(
     uri: String,
     to: Option<String>,
     include_vectors: bool,
+    max_part_size: Option<u64>,
     wait: bool,
     ctx: CliContext,
 ) -> Result<()> {
@@ -354,6 +355,7 @@ pub async fn handle_export(
         &uri,
         to.as_deref(),
         include_vectors,
+        max_part_size,
         wait,
         ctx.output_format,
         ctx.compact,
@@ -364,6 +366,7 @@ pub async fn handle_export(
 pub async fn handle_backup(
     to: Option<String>,
     include_vectors: bool,
+    max_part_size: Option<u64>,
     wait: bool,
     ctx: CliContext,
 ) -> Result<()> {
@@ -372,6 +375,7 @@ pub async fn handle_backup(
         &client,
         to.as_deref(),
         include_vectors,
+        max_part_size,
         wait,
         ctx.output_format,
         ctx.compact,
