@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 // A DeepSeek Harness runtime with no route that serves a model, reached through
-// `ov-superagent setup`. The wizard adds one route, the draft stays in memory until the
+// `ovsa setup`. The wizard adds one route, the draft stays in memory until the
 // instance is saved, and the manifest names the route fully qualified.
 //
 // The probe and the draft check are the only pieces faked: no real `dsh` and no
@@ -266,7 +266,7 @@ test('without a terminal, setup prints the hint and refuses to save a model-less
   // On Windows the command is the batch launcher, so the hint names
   // `ov-superagent.cmd`; the arguments after it are the same.
   assert.match(h.written(), /ov-superagent(?:\.cmd)? dsh model --instance/);
-  assert.doesNotMatch(h.written(), /ov-superagent dsh model add /);
+  assert.doesNotMatch(h.written(), /ovsa dsh model add /);
   assert.equal(fs.existsSync(path.join(h.home, '.ov-superagent', 'config.json')), false);
 });
 

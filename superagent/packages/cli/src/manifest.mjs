@@ -155,7 +155,7 @@ export function withChangedInstance(manifest, agent, env = {}) {
 export function writeManifest(filePath, value, options) {
   try { return saveManifest(filePath, value, options); } catch (error) {
     if (error.code === 'manifest_conflict') {
-      error.message = t('实例配置已被其他操作修改，请重新运行 ov-superagent setup。', 'The instance configuration changed elsewhere; run ov-superagent setup again.');
+      error.message = t('实例配置已被其他操作修改，请重新运行 ovsa setup。', 'The instance configuration changed elsewhere; run ovsa setup again.');
     }
     throw error;
   }

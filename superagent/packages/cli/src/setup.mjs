@@ -52,13 +52,13 @@ import { connectOneBot, groupDefault, policyPath } from './onebot.mjs';
 import { connectDingTalk } from './dingtalk.mjs';
 import { askPrivacyConsent, consentOutdated, consentShown } from './privacy-consent.mjs';
 
-// `ov-superagent setup`: add, change or remove an instance. A new instance is asked
+// `ovsa setup`: add, change or remove an instance. A new instance is asked
 // question by question; a change is a list of every setting with its current
 // value, where the owner opens the ones to change and saves. Then the QR scans
 // (only for a newly connected IM), then the manifest is written and the
 // instance (re)started. A new instance's OV config is prepared and checked
 // before IM setup, then removed on cancellation until its manifest is saved.
-// It is also the one place that connects an IM; `ov-superagent login` only renews.
+// It is also the one place that connects an IM; `ovsa login` only renews.
 
 const PERMISSIONS = new URL('../../../permission.json', import.meta.url);
 
@@ -1157,9 +1157,9 @@ export async function connectLark({
   await confirmUnshared({ prompter, larkCli, appId: app.appId, others });
   if (inspected && lacksAny(reportApp(prompter, scopes, inspected, { manual }))) {
     prompter.info(manual
-      ? t('缺的在飞书开放平台给应用补上；你是应用的所有者或管理员的话，也可以之后运行 ov-superagent setup 扫码补齐',
-        'Add what is missing in the developer console; if you own or administer the app, ov-superagent setup can add it with a scan later')
-      : t('之后运行 ov-superagent setup 可以扫码补齐', 'ov-superagent setup can add it with a scan later'));
+      ? t('缺的在飞书开放平台给应用补上；你是应用的所有者或管理员的话，也可以之后运行 ovsa setup 扫码补齐',
+        'Add what is missing in the developer console; if you own or administer the app, ovsa setup can add it with a scan later')
+      : t('之后运行 ovsa setup 可以扫码补齐', 'ovsa setup can add it with a scan later'));
   }
   if (scopes.user.length === 0) {
     // Skipping a new OAuth flow is not enough when setup reuses a profile:
@@ -1212,7 +1212,7 @@ const readInstanceApp = (larkCli, agent) => readApp((pathname, query) => larkCli
 
 // The user scopes the app has that the owner's login does not carry yet: a
 // release that asks for more needs the owner to authorize again. None when
-// the login cannot be read (`ov-superagent login lark` is for that).
+// the login cannot be read (`ovsa login lark` is for that).
 async function loginLacks(larkCli, agent, scopes, inspected) {
   const granted = await larkCli.userScopes({ profile: agent.profile }).catch(() => null);
   if (!granted || !inspected) return [];
@@ -1661,9 +1661,9 @@ function dshModelHint({ env, state }) {
   return t(
     `补一个 model route：${cli} dsh model${instance}\n`
     + `  在菜单里选「添加 model」，按提示填网关地址、protocol、model id 和 credential`
-    + `（和 ov-superagent setup 一样，写入前先用临时 DSH 验证）`,
+    + `（和 ovsa setup 一样，写入前先用临时 DSH 验证）`,
     `Add a model route: ${cli} dsh model${instance}\n`
-    + `  pick "Add a model" in the menu and answer the same questions ov-superagent setup asks`
+    + `  pick "Add a model" in the menu and answer the same questions ovsa setup asks`
     + ` (gateway URL, protocol, model id, credential; checked against a temporary DSH first)`);
 }
 
@@ -1687,7 +1687,7 @@ function instanceRouteNote(route) {
 }
 
 // Re-read one existing instance's DSH routes from its own home, the way
-// `ov-superagent dsh model list` starts a control process against it. Detection probed a
+// `ovsa dsh model list` starts a control process against it. Detection probed a
 // throwaway home, so without this a configured instance would report "no route"
 // even though its turns work.
 async function refreshDshRoutes({ prompter, env, homeDir, detect, current, runtimes }) {
@@ -2408,7 +2408,7 @@ async function setupFlow({
     if (env.SSH_CONNECTION) {
       next.push(['', t(`远程机器：本地 ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} 再打开`, `Remote machine: ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} first, then open it`)]);
     }
-    next.push([t('常用命令', 'Commands'), 'ov-superagent status · ov-superagent logs · ov-superagent setup']);
+    next.push([t('常用命令', 'Commands'), 'ovsa status · ovsa logs · ovsa setup']);
   }
   // Where starting at login stands, whether it was asked in this run or an
   // earlier one, and how to change it. What setup just did decides, not the
@@ -2429,8 +2429,8 @@ async function setupFlow({
     out(`\n${title}${t('。', '.')}\n${next.map(([key, value]) => `  ${key ? `${key}${t('：', ': ')}` : ''}${value}\n`).join('')}`);
   }
   if (cli !== 'ov-superagent' && !current) {
-    prompter.info(t(`这个终端还找不到 ov-superagent：新开一个终端就行（安装时已加进 shell 配置），或先用 ${cli}`,
-      `This terminal does not know ov-superagent yet: open a new one (the installer added it to your shell setup), or use ${cli} for now`));
+    prompter.info(t(`这个终端还找不到 ovsa：新开一个终端就行（安装时已加进 shell 配置），或先用 ${cli}`,
+      `This terminal does not know ovsa yet: open a new one (the installer added it to your shell setup), or use ${cli} for now`));
   }
   return 0;
 }

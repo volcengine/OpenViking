@@ -8,7 +8,7 @@
 #   sh scripts/install.sh --file dist/superagent-<version>-<platform>.tar.gz   # a local build
 #
 # Installs the release for this machine under ~/.ov-superagent (releases/<version>,
-# the `current` link, bin/ov-superagent) and then runs `ov-superagent setup` when the machine
+# the `current` link, bin/ov-superagent) and then runs `ovsa setup` when the machine
 # has no instance yet. Needs only sh, curl, tar and sha256sum or shasum: the
 # desktop release brings its own Node, pm2 and lark-cli. Native Termux arm64
 # reuses the linux-arm64 archive with Node >=22.19 and lark-cli from PATH;
@@ -431,7 +431,7 @@ else
   CHANGED=1
 fi
 
-# --lang is kept, as `ov-superagent --lang` keeps it.
+# --lang is kept, as `ovsa --lang` keeps it.
 if [ -n "$LANG_FLAG" ]; then printf '%s\n' "$LANG_FLAG" > "$OV_SUPERAGENT_HOME/language"; fi
 
 mkdir -p "$OV_SUPERAGENT_HOME/bin"
@@ -473,7 +473,7 @@ LOCK=""
 # however often the installer has run.
 if [ -f "$CONFIG_FILE" ]; then
   if [ "$CHANGED" = 1 ] && [ -n "$PREVIOUS" ]; then
-    note "$(m "运行中的实例还在旧版本上：执行 ${BOLD}ov-superagent restart${RESET} 换到 ${VERSION}" "running instances are on the old release: ${BOLD}ov-superagent restart${RESET} moves them to ${VERSION}")"
+    note "$(m "运行中的实例还在旧版本上：执行 ${BOLD}ovsa restart${RESET} 换到 ${VERSION}" "running instances are on the old release: ${BOLD}ovsa restart${RESET} moves them to ${VERSION}")"
   fi
 elif [ "$SETUP_NEXT" = 1 ]; then
   cleanup

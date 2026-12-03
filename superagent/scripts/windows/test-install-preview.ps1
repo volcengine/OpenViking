@@ -247,7 +247,7 @@ if (`$command.CommandType -eq 'Alias' -and `$command.Definition -eq (Join-Path `
     $third = New-Fixture 'third' -Version '0.7.0-windows-preview-test'
     $run = Invoke-Installer -Arguments @('-File', $third, '-Lang', 'en')
     if ($run.Code -ne 0) { throw "installing over an instance failed:`n$($run.Output)" }
-    if ($run.Output -notmatch 'ov-superagent restart') { throw "the running instance is not mentioned:`n$($run.Output)" }
+    if ($run.Output -notmatch 'ovsa restart') { throw "the running instance is not mentioned:`n$($run.Output)" }
     if ($run.Output -match 'next: ') { throw "a configured machine is told to set up again:`n$($run.Output)" }
 
     # -NoSetup never enters setup, and the next step is still named (as install.sh

@@ -790,7 +790,7 @@ if ($Isolated) {
     catch { $detail = $_.Exception.Message; Die (M "装不到 $(Short $SuperAgentHome)：$detail" "cannot install to $(Short $SuperAgentHome)`: $detail") }
     $changed = $result.Changed
     $previous = $result.Previous
-    # -Lang is kept, as `ov-superagent --lang` keeps it.
+    # -Lang is kept, as `ovsa --lang` keeps it.
     if ($Lang) { Set-Content -LiteralPath (Join-Path $SuperAgentHome 'language') -Value $Lang -Encoding ascii }
     if ($nodeRelative) {
         $binDir = Write-Launcher $nodeRelative ([IO.Path]::Combine('packages', 'cli', 'bin', 'ov-superagent.mjs'))
@@ -809,7 +809,7 @@ if ($Isolated) {
     Note (M "下一步：按 docs\windows-preview.md 写好 manifest，然后运行 $isolatedStart -Action start" "next: write the manifest as docs\windows-preview.md describes, then run $isolatedStart -Action start")
 } elseif (Test-Path -LiteralPath $configFile) {
     if ($changed -and $previous) {
-        Note (M "运行中的实例还在旧版本上：执行 ov-superagent restart 换到 $version" "running instances are on the old release: ov-superagent restart moves them to $version")
+        Note (M "运行中的实例还在旧版本上：执行 ovsa restart 换到 $version" "running instances are on the old release: ovsa restart moves them to $version")
     }
 } elseif ($setupNext) {
     # As install.sh does: the first install goes straight into setup, in the
@@ -819,9 +819,9 @@ if ($Isolated) {
     # did not get through, is not an install failure: name what is left to do
     # instead of throwing a stack trace over the advice.
     if ($LASTEXITCODE) {
-        Note (M "安装已完成，setup 没有跑完（退出码 $LASTEXITCODE）：之后运行 $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ov-superagent.cmd') setup 继续；新开的终端里可以直接用 ov-superagent setup" "Installed; setup did not finish (exit $LASTEXITCODE). Run $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ov-superagent.cmd') setup later to continue; a new terminal can use ov-superagent setup")
+        Note (M "安装已完成，setup 没有跑完（退出码 $LASTEXITCODE）：之后运行 $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ov-superagent.cmd') setup 继续；新开的终端里可以直接用 ovsa setup" "Installed; setup did not finish (exit $LASTEXITCODE). Run $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ov-superagent.cmd') setup later to continue; a new terminal can use ovsa setup")
     }
 } else {
-    Note (M "下一步：运行 $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ov-superagent.cmd') setup（新开的终端里可以简写为 ov-superagent setup）" "next: run $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ov-superagent.cmd') setup (a new terminal can use ov-superagent setup)")
+    Note (M "下一步：运行 $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ov-superagent.cmd') setup（新开的终端里可以简写为 ovsa setup）" "next: run $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ov-superagent.cmd') setup (a new terminal can use ovsa setup)")
 }
 } finally { Cleanup }

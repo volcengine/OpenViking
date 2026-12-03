@@ -324,11 +324,11 @@ posixTest('installs a release under ~/.ov-superagent, adds the launcher and PATH
   const second = m.install('--file', m.archive('0.6.0'));
   assert.equal(second.status, 0, second.stderr);
   assert.equal(fs.realpathSync(path.join(m.superagent, 'rollback')), fs.realpathSync(path.join(m.superagent, 'releases', '0.5.0')));
-  assert.match(second.stderr, /ov-superagent restart/);
+  assert.match(second.stderr, /ovsa restart/);
   assert.doesNotMatch(second.stderr, /下一步/);
   const again = m.install('--file', m.archive('0.6.0'));
   assert.match(again.stderr, /已经是 OpenViking SuperAgent 0\.6\.0/);
-  assert.doesNotMatch(again.stderr, /ov-superagent restart|下一步/);
+  assert.doesNotMatch(again.stderr, /ovsa restart|下一步/);
   assert.equal(fs.readFileSync(bashRc, 'utf8').match(/\.ov-superagent\/bin/g).length, 1, 'PATH is added once');
   assert.equal(m.pm2Calls(), false);
 });
