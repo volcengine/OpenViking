@@ -12,6 +12,7 @@ import json
 import mimetypes
 import os
 import tempfile
+from contextlib import suppress
 from enum import Enum
 from pathlib import Path
 from typing import (
@@ -563,11 +564,9 @@ class AsyncHTTPClient:
                                 f"expected {expected_sha256}, got {actual}"
                             )
                     os.replace(tmp_name, target_path)
-                except Exception:
-                    try:
+                except BaseException:
+                    with suppress(OSError):
                         os.unlink(tmp_name)
-                    except OSError:
-                        pass
                     raise
                 return True
 

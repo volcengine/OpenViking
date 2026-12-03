@@ -19,6 +19,7 @@ from queue import Full, Queue
 from threading import Lock, Thread
 from typing import TYPE_CHECKING, Any, Optional, Sequence
 
+from openviking.resource.shared_source import copy_shared_upload_to_file
 from openviking.server.config import ServerConfig, TempUploadConfig
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
@@ -64,11 +65,6 @@ logger = logging.getLogger(__name__)
 def _write_json(path: Path, data: dict[str, Any]) -> None:
     with path.open("w", encoding="utf-8") as f:
         json.dump(data, f)
-
-
-def _write_bytes(path: str, content: bytes) -> None:
-    with open(path, "wb") as f:
-        f.write(content)
 
 
 def _open_binary_for_write(path: str | Path):
@@ -121,29 +117,6 @@ async def write_shared_upload_from_file(
     finally:
         await asyncio.to_thread(_close_file, f)
     return chunk_index
-
-
-async def copy_shared_upload_to_file(
-    vfs: Any,
-    content_uri: str,
-    local_path: str | Path,
-    ctx: RequestContext,
-    *,
-    chunk_count: int = 0,
-) -> None:
-    """Stream shared upload content from VikingFS into a local file."""
-    if chunk_count <= 0:
-        content = await vfs.read_file_bytes(content_uri, ctx=ctx)
-        await asyncio.to_thread(_write_bytes, str(local_path), content)
-        return
-
-    f = await asyncio.to_thread(_open_binary_for_write, local_path)
-    try:
-        for index in range(chunk_count):
-            chunk = await vfs.read_file_bytes(f"{content_uri}/{index}", ctx=ctx)
-            await asyncio.to_thread(f.write, chunk)
-    finally:
-        await asyncio.to_thread(_close_file, f)
 
 
 def _create_temp_file(*, prefix: str, suffix: str) -> str:
