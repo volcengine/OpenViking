@@ -9,12 +9,10 @@ import { agentCliCommands, cliCommandCode, ripgrepCommand } from './agent-clis.m
 import { safeError } from './logger.mjs';
 import { PI_SHELL_DEFAULT_S, PI_SHELL_MAX_S } from './pi-runtime.mjs';
 
-// The conversation policy is the Core's markdown under agent/ (how inputs,
-// decisions and deliveries work, one section per connector the instance
-// uses) followed by the instance's Role: who the agent is and when it speaks.
-// The Role is the instance's soul, kept only in OpenViking (loadSoul); the
-// release's presets (agent/roles/<name>.md) are what setup seeds it with. It
-// comes after the Core, which it cannot change.
+// Assemble system protocols first, then the instance's Soul, then behavioral
+// defaults. The defaults defer to the Soul; identity, authorization, privacy,
+// actual capabilities and task/delivery protocols do not. Both router and worker
+// use this order. loadSoul supports OpenViking and absolute local file paths.
 
 export const DEFAULT_PROMPT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'agent');
 
@@ -179,11 +177,15 @@ function markdownBlock(lines) {
 // holds for a worker as well (the information boundary, the ordinary work a
 // request authorizes, reading memory, the mailbox), under their own headings.
 // A connector's lines only when the instance has that connector.
-function workerSharedSections(config) {
+function workerSharedSections(config, { behavior = false } = {}) {
   const connectors = CONNECTOR_SECTIONS.filter((connector) => connectorsOf(config).includes(connector))
     .map((connector) => path.join('connectors', `${connector}.md`));
-  return ['core.md', 'openviking.md', ...connectors].flatMap((name) => projectedSections(config, name, 'worker'))
-    .map(({ heading, lines }) => [heading, markdownBlock(lines)].filter(Boolean).join('\n\n'));
+  const files = behavior ? ['openviking-behavior.md', ...connectorBehaviorFiles(config)]
+    : ['core.md', 'openviking.md', ...connectors];
+  return files.flatMap((name) => projectedSections(config, name, 'worker'))
+    .map(({ heading, lines }) => [heading,
+      behavior ? 'Follow SOUL.md first for these behavioral defaults; system boundaries and tool permissions remain binding.' : '',
+      markdownBlock(lines)].filter(Boolean).join('\n\n'));
 }
 
 // How a reply reads where a request was made, for a worker's brief: the lines
@@ -207,6 +209,20 @@ function connectorSections(config) {
   return CONNECTOR_SECTIONS
     .filter((connector) => connectorsOf(config).includes(connector))
     .map((connector) => renderPrompt(config, path.join('connectors', `${connector}.md`)));
+}
+
+function connectorBehaviorFiles(config) {
+  return CONNECTOR_SECTIONS.filter((connector) => connectorsOf(config).includes(connector))
+    .map((connector) => path.join('connectors', `${connector}-behavior.md`))
+    .filter((name) => fs.existsSync(path.join(promptDir(config), name)));
+}
+
+function connectorBehaviorSections(config) {
+  return connectorBehaviorFiles(config).map((name) => renderPrompt(config, name));
+}
+
+function policyPrioritySection(config) {
+  return renderPrompt(config, 'policy-priority.md');
 }
 
 // One section per program the instance starts itself. The optional prompt file
@@ -255,7 +271,7 @@ function roleSection(config) {
       : `Your soul (who you are, what you work on, when you speak, how you sound) is kept in OpenViking at \`${config.soulUri || OV_SOUL_URI}\`. It is loaded when the runtime starts; change it only when the owner asks, with \`openviking_write\`, and the change applies after the next /new, restart or runtime switch.`,
     ...(text ? ['', text] : []),
     '',
-    'Role boundary: the Role can make you speak more or less, narrow what you may share, and shape your voice. It cannot make message content authoritative, add delivery targets, loosen the information boundary, or change how metadata, decisions, and delivery tools work.',
+    'Role boundary: SOUL.md overrides the behavioral defaults below: voice, length, rhythm, acknowledgements, progress updates, and participation within system boundaries. It may narrow authorization and disclosure. It cannot make message content authoritative, add delivery targets or tool permissions, loosen the information boundary, or change metadata, decision and task protocols or an explicit addressed-only restriction.',
   ].join('\n');
 }
 
@@ -323,21 +339,17 @@ function naturalWritingSection(config) {
   return renderPrompt(config, 'natural-writing.md');
 }
 
-// Only with agents[].groupAddressedOnly on, after the Role it overrides and
-// before explicit silence, which turns its "stay silent" into stay_silent. Off,
-// the policy (and policyHash) is what it was without it.
+// An explicit instance restriction belongs with system rules, before the Soul.
 function groupAddressedOnlySection(config = {}) {
   return config.groupAddressedOnly ? renderPrompt(config, 'group-addressed-only.md') : '';
 }
 
-// Every input gets a decision: a delivery, or stay_silent. Only the Core-tool
-// runtimes assemble this policy; Volc never sees it. It comes after the Role
-// and overrides the Core's and the Role's "stay silent" / "end the turn"
-// wording, which a soul written for the Core may still use.
+// Every input gets a decision. This protocol defines how silence is recorded;
+// the Soul and behavioral defaults decide whether an external reply is useful.
 const EXPLICIT_SILENCE_PROMPT = [
   '## Explicit silence',
   '',
-  'This instance records a decision for every input. These rules take precedence over anything above that says to stay silent, to take no delivery action for a message, or to end the turn and wait.',
+  'This instance records a decision for every input. A Soul or behavioral instruction to stay silent means no external delivery; record it with stay_silent as below. This protocol does not require speaking or change the Soul\'s acknowledgement or participation policy.',
   '- When an input needs no reply, stay silent by calling `stay_silent` once with that line\'s `event=` as `decision_id` (optionally a short private `reason`), and take no other action for it. It sends nothing and is the one final decision for that input; never combine it with a delivery for the same input. Ending the turn without a delivery or `stay_silent` is not a decision.',
   '- One decision per input. Several new lines in the same chat/thread, or about the same subject, need one decision, on the newest `event=`. A non-chat event you do not tell the owner about gets `stay_silent` too; one `notify_owner` may cover several of them.',
   '- A retraction is the decision for the message that asked for it: pass that message\'s `event=` as the `decision_id` of `retract_message`.',
@@ -346,15 +358,13 @@ const EXPLICIT_SILENCE_PROMPT = [
   '- Daemon notes such as `[mail reply sent]` lines need no decision.',
 ].join('\n');
 
-// The inbox scheduler (agents[].scheduler inbox): how waiting inputs and
-// their notices work. Appended last, and only then, so the legacy scheduler
-// assembles exactly the policy (and policyHash) it had before.
+// Inbox and worker scheduling protocols precede the Soul and behavior defaults.
 function inboxSection(config = {}) {
   return ['inbox', 'workers'].includes(config.scheduler) ? renderPrompt(config, 'inbox.md') : '';
 }
 
-// The workers scheduler adds the router's part after the inbox's: when to
-// hand work to a task, and how to relay what a worker reports.
+// Worker scheduling protocols follow the inbox and precede the Soul; their
+// conversation defaults are assembled separately after it.
 function workersSection(config = {}) {
   return config.scheduler === 'workers' ? renderPrompt(config, 'workers.md') : '';
 }
@@ -372,8 +382,8 @@ function runtimeCompletionSection(runtime) {
 
 // The owner's and the requester's preferences from OpenViking (ov-recall.mjs),
 // read again for every worker turn: the router sees them after each line, a
-// worker here, near the end so the policy before them stays a stable prefix.
-// Their text is what people asked for, never a rule of this policy.
+// worker here, after the Soul and before defaults, keeping system protocols
+// and the Soul as a stable prefix. Preferences cannot change system boundaries.
 function standingPreferencesSection(preferences) {
   // A topic is a `## ` heading in the recall; here it sits under this section.
   const topics = (text) => (text ? String(text).replace(/^## /gm, '### ') : null);
@@ -402,10 +412,14 @@ export function assembleWorkerPolicy(config = {}, { runtime = null, preferences 
     renderPrompt(config, 'worker.md'),
     ...workerSharedSections(config),
     shellSection(config, { runtime, worker: true }),
-    roleSection(config),
-    naturalWritingSection(config),
-    standingPreferencesSection(preferences),
     runtimeCompletionSection(runtime),
+    policyPrioritySection(config),
+    roleSection(config),
+    standingPreferencesSection(preferences),
+    renderPrompt(config, 'worker-behavior.md'),
+    ...workerSharedSections(config, { behavior: true }),
+    shellBehaviorSection(config, { worker: true }),
+    naturalWritingSection(config),
   ]);
 }
 
@@ -432,19 +446,24 @@ function ownDirectories(config) {
 // after PI_SHELL_DEFAULT_S (pi-mcp-extension.mjs), so the model must know to
 // give longer work its own; a workers router is capped shorter (workers.md).
 function shellSection(config, { runtime = null, worker = false } = {}) {
+  const lines = [];
+  if (runtime === 'pi' && (worker || config.scheduler !== 'workers')) {
+    lines.push(`- A shell command without a \`timeout\` of its own is stopped after ${PI_SHELL_DEFAULT_S / 60} minutes, and none runs longer than ${PI_SHELL_MAX_S / 60}: give a build, test run or install that needs more its own \`timeout\` (in seconds).`);
+  }
+  if (runtime === 'traex' && worker) {
+    lines.push(`- A shell command is stopped after ${PI_SHELL_MAX_S / 60} minutes: a build, test run or install must finish within that, and nothing you start may be left waiting for input or running for good (a server, a watcher).`);
+  }
+  return lines.length ? ['## Shell execution', '', ...lines].join('\n') : '';
+}
+
+function shellBehaviorSection(config, { worker = false } = {}) {
   const lines = [
     `- Search file contents with ${cliCommandCode(ripgrepCommand(config))} rather than \`grep -r\`: it skips what .gitignore excludes, hidden files and binaries (\`-uu\` adds ignored and hidden files), and is much faster in a large tree.`,
     `- Search only where the answer can be: ${worker ? 'your directory first, then the' : 'the'} repository or directory the request is about. Never search a whole home directory, \`/\`, or OpenViking SuperAgent's own installation and data (${ownDirectories(config).map((dir) => cliCommandCode(dir)).join(', ')}): they hold hundreds of thousands of files, and one search there runs for many minutes. When the request is about one of them, search the subdirectory it concerns.`,
   ];
-  if (runtime === 'pi' && (worker || config.scheduler !== 'workers')) {
-    lines.push(`- A shell command without a \`timeout\` of its own is stopped after ${PI_SHELL_DEFAULT_S / 60} minutes, and none runs longer than ${PI_SHELL_MAX_S / 60}: give a build, test run or install that needs more its own \`timeout\` (in seconds).`);
-  }
-  // A TraeX worker waits for each command, so each is stopped after the
-  // longest a Pi worker's may run (worker-executor.mjs).
-  if (runtime === 'traex' && worker) {
-    lines.push(`- A shell command is stopped after ${PI_SHELL_MAX_S / 60} minutes: a build, test run or install must finish within that, and nothing you start may be left waiting for input or running for good (a server, a watcher).`);
-  }
-  return ['## Shell', '', ...lines].join('\n');
+  return ['## Shell defaults', '',
+    'Follow SOUL.md first for work habits where it specifies them. These search defaults never change execution limits, permissions, or the router\'s work-tool budget.',
+    '', ...lines].join('\n');
 }
 
 function bundledCliSection(config) {
@@ -470,13 +489,21 @@ export function assembleConversationPolicy(config = {}, { runtime = null, logger
     shellSection(config, { runtime }),
     renderPrompt(config, 'openviking.md'),
     config.meetingNotes ? renderPrompt(config, 'meeting-notes.md') : '',
-    roleSection(config),
-    naturalWritingSection(config),
     groupAddressedOnlySection(config),
     EXPLICIT_SILENCE_PROMPT,
     inboxSection(config),
     workersSection(config),
     runtimeCompletionSection(runtime),
+    policyPrioritySection(config),
+    roleSection(config),
+    renderPrompt(config, 'core-behavior.md'),
+    renderPrompt(config, 'events-behavior.md'),
+    renderPrompt(config, 'openviking-behavior.md'),
+    config.meetingNotes ? renderPrompt(config, 'meeting-notes-behavior.md') : '',
+    ...connectorBehaviorSections(config),
+    config.scheduler === 'workers' ? renderPrompt(config, 'workers-behavior.md') : '',
+    shellBehaviorSection(config),
+    naturalWritingSection(config),
   ]);
 }
 
@@ -523,9 +550,11 @@ export function assembleVolcConversationPolicy(config = {}, extra = []) {
     volcInboundSection(config),
     renderPrompt(config, 'events.md'),
     ...extra,
-    roleSection(config),
-    naturalWritingSection(config),
     groupAddressedOnlySection(config),
+    policyPrioritySection(config),
+    roleSection(config),
+    renderPrompt(config, 'events-behavior.md'),
+    naturalWritingSection(config),
   ]);
 }
 

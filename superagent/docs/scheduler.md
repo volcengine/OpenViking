@@ -614,7 +614,8 @@ the reply text, so a rewritten reply is a new message).
 
 ### Interplay with the Core
 
-- **OnIt.** The router acknowledges a task with a temporary OnIt. A turn's end
+- **OnIt.** Whether the router acknowledges a task follows the Soul. An optional
+  acknowledgement may use a temporary OnIt. A turn's end
   takes OnIt reactions down except in a scope where a task is still `queued` or
   `running`; the relayed result takes those down.
 - **Router tools.** With workers scheduling, each router turn gets six native
