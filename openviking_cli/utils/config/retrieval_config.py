@@ -34,3 +34,14 @@ class RetrievalConfig(BaseModel):
             "config; false keeps context mode on vector scores."
         ),
     )
+    lexical_fallback_enabled: bool = Field(
+        default=True,
+        description=(
+            "Whether find() adds a lexical pass when the best semantic hit is weak. The local "
+            "vector backend has no keyword index, so queries made of symbols (a path, a "
+            "filename, a command, a commit hash) come back with unrelated neighbours; below "
+            "the trigger score the same query also runs against filenames (glob) and file "
+            "bodies (grep), and the exact matches are merged into the result. false keeps "
+            "find() on the vector path only."
+        ),
+    )
