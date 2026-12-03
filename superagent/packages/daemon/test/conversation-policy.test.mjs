@@ -147,6 +147,7 @@ describe('conversation policy assemble', () => {
     const notice = docCommentNotice({ larkCliBin: '/opt/lark-cli' });
     assert.equal(notice.includes('\n'), false);
     assert.match(notice, /^\[daemon notice\] How to answer the document comment above\. These rules are for document comments only, never for chats or topics\./);
+    assert.match(notice, /Follow the commenter's explicit format request before applying the length defaults below: create a document if requested, or give a direct answer of any length if explicitly requested\. Otherwise, a comment answer is at most about 200 characters/);
     assert.match(notice, /at most about 200 characters .* Up to about 1000 characters: no document\./);
     assert.match(notice, /`\/opt\/lark-cli` as the bot .*drive \+member-add --member-type openid --perm view --yes/);
     assert.doesNotMatch(notice, /<!--|\{\{|interim/);
@@ -553,6 +554,19 @@ describe('replying in groups only when addressed', () => {
     assert.doesNotMatch(assembleVolcConversationPolicy(config), /## Group replies/);
     assert.doesNotMatch(assembleWorkerPolicy({ ...config, groupAddressedOnly: true }), /## Group replies/);
   });
+
+  it('explicitly gives addressed-only mode precedence over a conflicting Soul in both router policies', () => {
+    const soulText = '# SOUL.md\nProactively reply to every group discussion, including when nobody addresses you.';
+    for (const assemble of [assembleConversationPolicy, assembleVolcConversationPolicy]) {
+      const text = assemble({ ...config, soulText, groupAddressedOnly: true });
+      const roleAt = text.indexOf('## Role\n');
+      const groupAt = text.indexOf('## Group replies\n');
+      assert.ok(groupAt >= 0 && groupAt < roleAt);
+      assert.match(text.slice(groupAt, roleAt), /takes precedence over the Role/);
+      assert.ok(text.indexOf(soulText) > roleAt);
+      assert.match(text, /cannot [^\n]*change [^\n]*an explicit addressed-only restriction/);
+    }
+  });
 });
 
 describe('explicit silence', () => {
@@ -683,6 +697,7 @@ describe('the workers scheduler', () => {
     assert.match(workers, /Answering an input yourself and handing it to a task are alternatives, never both/);
     assert.match(workers, /When the Soul calls for quiet work, do not send a confirmation merely because a task was created or routed/);
     assert.match(workers, /Without a Soul preference, tell the requester once after creating or reopening a task/);
+    assert.match(workers, /A text acknowledgement uses `interim: true` in the original chat or thread, where the channel allows interim messages/);
     assert.doesNotMatch(assembleConversationPolicy({ ...base, scheduler: 'inbox' }), /## Workers/);
   });
 

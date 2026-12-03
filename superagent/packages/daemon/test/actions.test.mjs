@@ -2091,6 +2091,11 @@ describe('workers scheduler', () => {
     const [report] = reports().slice(-1);
     assert.match(report, /^\[task report\] task=t1 round=2 state=done /);
     assert.match(report, /\norigin: chat=\S+ source=lark msg=om_followMore1234 event=message:om_followMore1234\n/);
+    await call('reply_message', {
+      message_id: 'om_followMore1234', markdown: '我来处理', interim: true, decision_id: 'message:om_followMore1234',
+    });
+    assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM task_report_deliveries WHERE settled_at_ms IS NULL').get().n, 1,
+      'a late acknowledgement does not settle the worker report');
     await call('reply_message', { message_id: 'om_followMore1234', markdown: 'PR 已提', decision_id: 'message:om_followMore1234' });
     assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM task_report_deliveries WHERE settled_at_ms IS NULL').get().n, 0,
       'answering where the round was asked settles its report');
