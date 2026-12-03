@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Literal, Mapping, Optional, Sequence, Tuple, Union
 
 from openviking.core.retrieval_types import SearchType
+from openviking_cli.exceptions import InvalidArgumentError
 
 Detail = Literal["abstract", "overview", "full"]
 # "auto" no longer selects a strategy; it is accepted as a synonym for "unset".
@@ -109,6 +110,9 @@ DEFAULT_QUOTAS: Dict[str, int] = {
     "experiences": 0,
 }
 
+MAX_EXTRA_SCOPES = 5
+MAX_EXTRA_SCOPE_LIMIT = 10
+
 DEFAULT_OTHER_PEER_PENALTIES: Dict[str, float] = {
     "events": 0.1,
     "entities": 0.1,
@@ -143,11 +147,22 @@ class AssembleParams:
     exclude_uris: Sequence[str] = field(default_factory=tuple)
     peer_scope: Literal["actor", "all"] = "all"
     other_peer_penalty: Any = None
+    extra_scopes: Sequence[ExtraScope] = field(default_factory=tuple)
 
     rewrite: Any = False
     rewrite_max_bullets: int = 6
 
     render: bool = True
+
+
+@dataclass(frozen=True)
+class ExtraScope:
+    """One caller-declared retrieval scope that owns its quota instead of
+    competing with the category buckets."""
+
+    target_uri: str
+    limit: int
+    min_score: Optional[float] = None
 
 
 def normalize_quotas(
@@ -197,6 +212,61 @@ def normalize_penalties(value: Any = None) -> Dict[str, float]:
 
 def normalize_exclude_uris(values: Optional[Sequence[str]]) -> set[str]:
     return {str(uri).strip() for uri in (values or ())[:MAX_EXCLUDE_URIS] if str(uri).strip()}
+
+
+def normalize_extra_scopes(values: Optional[Sequence[Any]]) -> Tuple[ExtraScope, ...]:
+    """Resolve raw ``extra_scopes`` request items into ``ExtraScope`` entries.
+
+    The REST request model and the MCP tool share these bounds, so both faces
+    reject a violation with the same error.
+    """
+    if not values:
+        return ()
+    items = list(values)
+    if len(items) > MAX_EXTRA_SCOPES:
+        raise InvalidArgumentError(
+            f"extra_scopes accepts at most {MAX_EXTRA_SCOPES} items; got {len(items)}"
+        )
+    scopes: list[ExtraScope] = []
+    for index, item in enumerate(items):
+        if not isinstance(item, Mapping):
+            raise InvalidArgumentError(
+                f"extra_scopes[{index}] must be an object with target_uri and limit"
+            )
+        unknown = sorted(set(item) - {"target_uri", "limit", "min_score"})
+        if unknown:
+            raise InvalidArgumentError(
+                f"extra_scopes[{index}] has unknown keys: {', '.join(unknown)}; "
+                "allowed: limit, min_score, target_uri"
+            )
+        target_uri = item.get("target_uri")
+        if not isinstance(target_uri, str) or not target_uri.strip():
+            raise InvalidArgumentError(
+                f"extra_scopes[{index}].target_uri must be a non-blank string"
+            )
+        limit = item.get("limit")
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            raise InvalidArgumentError(f"extra_scopes[{index}].limit must be an integer")
+        if not 1 <= limit <= MAX_EXTRA_SCOPE_LIMIT:
+            raise InvalidArgumentError(
+                f"extra_scopes[{index}].limit must be between 1 and {MAX_EXTRA_SCOPE_LIMIT}"
+            )
+        min_score = item.get("min_score")
+        if min_score is not None:
+            if isinstance(min_score, bool) or not isinstance(min_score, (int, float)):
+                raise InvalidArgumentError(f"extra_scopes[{index}].min_score must be a number")
+            if not 0.0 <= float(min_score) <= 1.0:
+                raise InvalidArgumentError(
+                    f"extra_scopes[{index}].min_score must be between 0 and 1"
+                )
+        scopes.append(
+            ExtraScope(
+                target_uri=target_uri,
+                limit=limit,
+                min_score=None if min_score is None else float(min_score),
+            )
+        )
+    return tuple(scopes)
 
 
 @dataclass(frozen=True)
