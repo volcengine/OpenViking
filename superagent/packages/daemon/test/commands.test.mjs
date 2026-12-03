@@ -197,6 +197,19 @@ describe('matchPrefix', () => {
 });
 
 describe('executeCommand', () => {
+  it('shows current settings and distinct selectable and refused model IDs in tables', async () => {
+    const runtime = fakeCodex({ model: 'model-a', listModels: async () => [
+      { id: 'model-a', displayName: 'Model A', efforts: ['medium', 'high'] },
+      { id: 'invalid?model' },
+    ] });
+    const model = await executeCommand(parseCommand('/model'), runtime);
+    const tables = model.card.body.elements.filter(({ tag }) => tag === 'table');
+    assert.deepEqual(tables[1].rows, [{ model: 'model-a', details: 'Model A' }]);
+    assert.equal(tables[2].rows[0].model, 'invalid?model');
+    const effort = await executeCommand(parseCommand('/effort'), runtime);
+    assert.deepEqual(effort.card.body.elements[1].rows, [{ level: 'medium', status: '当前' }, { level: 'high', status: '可切换' }]);
+  });
+
   it('dispatches primary commands without reading or changing the runtime', async () => {
     const command = parseCommand('/primary status');
     const outcome = { ok: true, text: '当前主 IM：飞书（lark）' };
@@ -259,6 +272,7 @@ describe('executeCommand', () => {
     const outcome = await executeCommand({ name: 'new', arg: '' }, codex);
     assert.equal(outcome.ok, true);
     assert.match(outcome.text, /th-new/);
+    assert.deepEqual(outcome.card.body.elements[0].rows, [{ label: '状态', value: '已开启' }, { label: '会话 ID', value: 'th-new' }]);
     assert.deepEqual(codex.calls, [['interrupt'], ['rotate', { resume: false }]]);
   });
 

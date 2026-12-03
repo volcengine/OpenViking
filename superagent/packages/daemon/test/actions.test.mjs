@@ -613,6 +613,18 @@ describe('agent tools', () => {
     assert.deepEqual(await service.replyToEvent(chatEvent({ replyRoute: null }), 'x', 'p'), { ok: false, stage: 'no-target' });
   });
 
+  it('keeps the command text if the connector refuses its card', async (t) => {
+    const { service, connectors, inbound } = setup(t, { run: (_connector, _action, input) => {
+      if (input.content.type === 'card') throw new Error('invalid card');
+      return { message_id: 'om_delivered123456' };
+    } });
+    const event = inbound({ messageId: 'om_cmdfallback123', chatId: 'oc_chat12345678' });
+    const card = { schema: '2.0', body: { elements: [] } };
+    assert.deepEqual(await service.replyToEvent(event, '模型列表暂不可用', 'command-reply', { card }), { ok: true });
+    assert.deepEqual(connectors.calls.map(({ input }) => input.content),
+      [{ type: 'card', card }, { type: 'markdown', text: '模型列表暂不可用' }]);
+  });
+
   it('sends daemon runtime notices only to the owner without settling the input', async (t) => {
     const { store, service, connectors, inbound } = setup(t);
     const event = inbound({ messageId: 'om_runtimeFail123', chatId: 'oc_group12345678' });

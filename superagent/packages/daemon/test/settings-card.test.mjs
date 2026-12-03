@@ -68,6 +68,14 @@ const ONE_MACHINE = {
 };
 
 describe('runtime settings card', () => {
+  it('keeps setting scope and action labels without explaining the dropdown mechanics', () => {
+    const card = settingsCard({ snapshot: snapshotFor(), settings: settingsOn({ runtime: 'pi', model: 'pi', effort: 'max' }) });
+    assert.equal(card.header.subtitle, undefined);
+    const json = JSON.stringify(card);
+    assert.doesNotMatch(json, /改选后|刷新下面|①|②/);
+    assert.match(json, /复开任务/);
+    assert.match(json, /"content":"应用"/);
+  });
   it('never offers the runtime default selector as a model', () => {
     // Pi with no model chosen reports "pi", its canonical default: the
     // manifest's runtime selector, not an id (agent-runtime model getter).
