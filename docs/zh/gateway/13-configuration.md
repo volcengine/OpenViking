@@ -52,7 +52,7 @@ description: 查询 OpenViking 网关的配置字段、环境变量、上下文�
 | `snapshot_interval_seconds` | 两者 | `0` | 0 及以上 | 写一行本进程计数的[状态行](../guides/22-gateway-operations.md#status-line)的间隔秒数。`0` 表示不写 |
 | `trusted_host_headers` | 两者 | `false` | `true`, `false` | 把网关前置服务发来的 `X-OpenViking-Resource-Id` 和 `X-OpenViking-Request-Source` 记为 `resource_id` 和 `request_source`；见[宿主集成约定](../guides/22-gateway-operations.md#host-integration-contract)。只有客户端无法直接访问网关时才打开，见[来自宿主的请求头](11-security-and-data.md#headers-from-a-host) |
 | `log_retention_days` | 两者 | `30` | 1 及以上 | 存储中的请求日志保留天数；stdout 和文件的保留期限由日志采集系统管理 |
-| `max_body_bytes` | 两者 | `33554432`（32 MiB） | 1,024 及以上 | 请求和上传的大小上限，单位为字节 |
+| `max_body_bytes` | 两者 | `268435456`（256 MiB） | 1,024 及以上 | 请求和上传的大小上限，单位为字节 |
 | `upstream_timeout_seconds` | 两者 | `600` | 大于 0 | 网关等待服务商的秒数：等回复开始（建立连接、发送请求、收到响应头），以及之后等回复的每一部分。持续有数据的回复不会被切断，无论持续多久。等待超时时，客户端收到 504 `upstream_timeout`；已经开始的流以一条错误事件结束 |
 | `prepare_timeout_seconds` | 两者 | `0` | 0 及以上 | 网关为请求补充记忆（查找会话、召回、画像、工具）最多花费的秒数，超过后不带记忆转发请求，并标记 `prepare_timeout`。压缩摘要请求的时间不计入。`0` 表示不限制 |
 | `summary_timeout_seconds` | 两者 | `0` | 0 及以上 | 一次压缩摘要请求的总秒数，见[摘要怎么生成](05-long-conversations.md#how-the-summary-is-written)。`0` 表示使用 `upstream_timeout_seconds` |
@@ -108,7 +108,7 @@ description: 查询 OpenViking 网关的配置字段、环境变量、上下文�
 
 `OPENVIKING_GATEWAY_STORAGE` 接受相同 `storage` 对象的 JSON。密码通过指定的环境变量注入，例如来自 Kubernetes Secret。`key_prefix` 默认为 `ovgw:`，不能包含 `{`、`}`、`*`、`?`、`[`、`]` 或 `\`；所有键都以该前缀加 `v1:` 开头。不同部署使用不同前缀。
 
-`storage.redis` 复用 OpenViking 的 `RedisCacheConfig`：`mode`、`endpoints`、`username`、`password_env`、旧式 `password`、`db`、`pool_size`、`connect_timeout_ms`、`command_timeout_ms`、`default_ttl_seconds`、`tls_insecure_skip_verify`，以及 Sentinel 字段 `master_name`、`sentinel_username`、`sentinel_password_env`、`sentinel_password`。为容纳较大的对话值，网关把命令超时默认值从 20 改为 5000 毫秒；`default_ttl_seconds` 不控制网关保留期限。URL 只包含协议、主机和端口，凭据和数据库使用专门字段。Cluster 使用 `mode: "cluster"`、多个种子地址和 `db: 0`。TLS 由 `rediss://` 协议决定；私有 CA 通过证书卷和指向证书的 `SSL_CERT_FILE` 配置（Helm 使用 `extraVolumes`、`extraVolumeMounts`）。
+`storage.redis` 复用 OpenViking 的 `RedisCacheConfig`：`mode`、`endpoints`、`username`、`password_env`、旧式 `password`、`db`、`pool_size`、`connect_timeout_ms`、`command_timeout_ms`、`default_ttl_seconds`、`tls_insecure_skip_verify`，以及 Sentinel 字段 `master_name`、`sentinel_username`、`sentinel_password_env`、`sentinel_password`。共享命令超时默认值为 5000 毫秒，必须大于零；`default_ttl_seconds` 不控制网关保留期限。URL 只包含协议、主机和端口，凭据和数据库使用专门字段。Cluster 使用 `mode: "cluster"`、多个种子地址和 `db: 0`。TLS 由 `rediss://` 协议决定；私有 CA 通过证书卷和指向证书的 `SSL_CERT_FILE` 配置（Helm 使用 `extraVolumes`、`extraVolumeMounts`）。
 
 为网关单独准备 Redis 实例，使用 `volatile-lru` 驱逐策略并启用 AOF；`redis.conf` 设置和监控项见 [Redis 内存策略](../guides/22-gateway-operations.md#redis-memory-policy)。
 
@@ -223,8 +223,8 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 | Studio 名称 | API 名称 | 默认值 | 取值范围 | 含义 |
 | --- | --- | --- | --- | --- |
 | 保存对话 | `capture` | `true` | | 把完成的轮次保存到 OpenViking。 |
-| 空闲提交时间 | `idle_seconds` | `600`（秒） | 1 及以上 | 最后一轮结束后多久没有新的一轮结束，就提交剩下的全部消息。开启 `openviking_auto_commit` 时由 OpenViking 计时：低于 300 的值按 300 处理，超过 604,800（7 天）的值按 604,800 处理，并且需要 Server 开启 `memory.session_auto_commit.enabled`。 |
-| 提交阈值 | `commit_tokens` | `20000` | 1 及以上 | 一轮结束时待提交的 token 数达到这个值就提交一次。开启 `openviking_auto_commit` 时由 OpenViking 检查，超过 1,000,000 的值按 1,000,000 处理。 |
+| 空闲提交时间 | `idle_seconds` | `1800`（秒） | 1 及以上 | 最后一轮结束后多久没有新的一轮结束，就提交剩下的全部消息。开启 `openviking_auto_commit` 时由 OpenViking 计时：低于 300 的值按 300 处理，超过 604,800（7 天）的值按 604,800 处理，并且需要 Server 开启 `memory.session_auto_commit.enabled`。 |
+| 提交阈值 | `commit_tokens` | `100000` | 1 及以上 | 一轮结束时待提交的 token 数达到这个值就提交一次。开启 `openviking_auto_commit` 时由 OpenViking 检查，超过 1,000,000 的值按 1,000,000 处理。 |
 | 保留最近消息 | `keep_recent_messages` | `10` | 0–1,000 | 按提交阈值提交时，会话中保留的消息数。 |
 | （仅 API） | `capture_memory_types` | `null`（Server 0.5.0 及以上继承用户策略） | 记忆类型名称，例如 `preferences`、`events`；`[]` 表示不提取 | OpenViking 从保存的对话中提取哪些记忆类型。显式列表设置会话策略。 |
 

@@ -2488,7 +2488,7 @@ async def test_edit_user_root_file_via_canonical_uri(service):
 async def test_write_user_managed_subtree_rejected(service):
     with pytest.raises(InvalidArgumentError, match="user root"):
         await write(uri="viking://user/test_user/sessions/fake-session.md", content="x")
-    with pytest.raises(InvalidArgumentError, match="user root"):
+    with pytest.raises(InvalidArgumentError, match="use the Skill API"):
         await write(uri="viking://user/test_user/skills/demo/SKILL.md", content="x")
 
 

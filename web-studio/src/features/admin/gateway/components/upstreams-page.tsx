@@ -342,7 +342,8 @@ export function UpstreamsPage() {
               upstream={upstream}
               readOnly={readOnly}
               usedBy={keysUsing(keys.data, { upstreamId: upstream.id })}
-              toggling={toggling.has(upstream.id)}
+              // A reorder saves rows in full, so a switch flipped meanwhile could be undone.
+              toggling={toggling.has(upstream.id) || reorder.isPending}
               shadowing={mayShadow(rows, index)}
               canMoveUp={!orderingDisabled && index > 0}
               canMoveDown={!orderingDisabled && index < rows.length - 1}

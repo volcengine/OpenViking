@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "openviking": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "__OPENVIKING_PLUGIN_ROOT__/servers/mcp-proxy.mjs"
+      ],
+      "tools": [
+        "*"
+      ]
+    }
+  }
+}

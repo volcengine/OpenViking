@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -69,6 +69,44 @@ describe("OpenVikingClient", () => {
       limit: 5,
       events_time_decay_protection: "2d",
     });
+  });
+
+  it("creates request-scoped views without mutating shared client headers", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => ok({}));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      headers: { "X-Request-ID": "client-default" },
+      fetch: fetcher,
+    });
+    const first = client.withOptions({ requestId: " business-request-a " });
+    const second = client.withOptions({ requestId: "business-request-b" });
+    const unset = client.withOptions({});
+    const empty = client.withOptions({ requestId: "" });
+    const whitespace = client.withOptions({ requestId: "   " });
+
+    await client.health();
+    await first.health();
+    await second.health();
+    await unset.health();
+    await empty.health();
+    await whitespace.health();
+    await client.health();
+
+    expect(
+      fetcher.mock.calls.map(([, init]) =>
+        new Headers(init?.headers).get("X-Request-ID"),
+      ),
+    ).toEqual([
+      "client-default",
+      "business-request-a",
+      "business-request-b",
+      "client-default",
+      "client-default",
+      "client-default",
+      "client-default",
+    ]);
   });
 
   it("assembles context with dedicated options and rejects mode override", async () => {
@@ -809,6 +847,104 @@ describe("OpenVikingClient", () => {
         uri: "viking://resources/docs",
         include_vectors: true,
       });
+
+      // Multi-part bundle export + auto-detected bundle import.
+      const bundleDir = join(directory, "docs-bundle");
+      const manifestJson = JSON.stringify({
+        kind: "openviking.ovpack.bundle",
+        format_version: 3,
+        parts: [{ part_index: 1, filename: "part-0001.ovpack" }],
+      });
+      let uploadCount = 0;
+      const bundleFetcher = vi.fn<typeof fetch>(async (input, reqInit) => {
+        const pathname = new URL(String(input)).pathname;
+        if (pathname === "/api/v1/pack/export")
+          return new Response(
+            JSON.stringify({ status: "ok", result: { task_id: "t1", status: "accepted" } }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        if (pathname === "/api/v1/tasks/t1")
+          return new Response(
+            JSON.stringify({
+              status: "ok",
+              result: {
+                status: "completed",
+                result: {
+                  manifest: {
+                    filename: "manifest.json",
+                    download_path: "/api/v1/pack/download/t1/manifest",
+                  },
+                  parts: [
+                    {
+                      filename: "part-0001.ovpack",
+                      download_path: "/api/v1/pack/download/t1/parts/1",
+                    },
+                  ],
+                },
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        if (pathname === "/api/v1/pack/download/t1/parts/1")
+          return new Response(new Uint8Array([9, 8, 7]), { status: 200 });
+        if (pathname === "/api/v1/pack/download/t1/manifest")
+          return new Response(manifestJson, { status: 200 });
+        if (pathname === "/api/v1/resources/temp_upload")
+          return new Response(
+            JSON.stringify({
+              status: "ok",
+              result: { temp_file_id: `shared_${++uploadCount}` },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        if (pathname === "/api/v1/pack/import") {
+          expect(JSON.parse(String(reqInit?.body))).toEqual({
+            parent: "viking://resources/imported",
+            manifest_temp_file_id: "shared_1",
+            part_temp_file_ids: ["shared_2"],
+          });
+          return new Response(
+            JSON.stringify({
+              status: "ok",
+              result: { uri: "viking://resources/imported/docs" },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        throw new Error(`Unexpected path: ${pathname}`);
+      });
+      const bundleClient = new OpenVikingClient({
+        baseUrl: "https://example.com",
+        fetch: bundleFetcher,
+      });
+      const exportedBundleDir = await bundleClient.exportOVPack(
+        "resources/docs",
+        bundleDir,
+        false,
+        { maxPartSize: 1024 },
+      );
+      expect(exportedBundleDir).toBe(bundleDir);
+      expect(await readFile(join(bundleDir, "part-0001.ovpack"))).toEqual(
+        Buffer.from([9, 8, 7]),
+      );
+      expect(
+        await bundleClient.importOVPack(bundleDir, "resources/imported"),
+      ).toBe("viking://resources/imported/docs");
+
+      // Path traversal in manifest.json must be rejected before uploading.
+      for (const badName of ["../docs.ovpack", "/etc/passwd", "sub/part-0001.ovpack"]) {
+        await writeFile(
+          join(bundleDir, "manifest.json"),
+          JSON.stringify({
+            kind: "openviking.ovpack.bundle",
+            format_version: 3,
+            parts: [{ part_index: 1, filename: badName }],
+          }),
+        );
+        await expect(
+          bundleClient.importOVPack(bundleDir, "resources/imported"),
+        ).rejects.toThrow("invalid OVPack bundle filename");
+      }
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

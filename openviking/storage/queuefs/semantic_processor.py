@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0
 """SemanticProcessor: Processes messages from SemanticQueue, generates .abstract.md and .overview.md."""
 
+from __future__ import annotations
+
 import asyncio
 import json
 import re
@@ -13,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping,
 import yaml
 
 from openviking.core.context import ContextLevel
-from openviking.core.namespace import classify_uri
+from openviking.core.namespace import classify_uri, context_type_for_uri
 from openviking.models.model_error import ModelErrorKind, model_error_kind
 from openviking.observability.context import (
     bind_root_observability_context,
@@ -71,7 +73,9 @@ from openviking.storage.queuefs.process_result import ProcessResult
 from openviking.storage.queuefs.semantic_executor import SemanticTreeExecutor, SemanticTreeStats
 from openviking.storage.queuefs.semantic_lock import SemanticLockScope
 from openviking.storage.queuefs.semantic_msg import SemanticMsg
-from openviking.storage.queuefs.semantic_ops.directory_refresh import enqueue_directory_refresh
+from openviking.storage.queuefs.semantic_ops.directory_refresh import (
+    enqueue_directory_refresh,
+)
 from openviking.storage.queuefs.semantic_queue import is_semantic_msg_stale
 from openviking.storage.queuefs.semantic_work import SemanticMessageWork, SkillSemanticMessageWork
 from openviking.storage.viking_fs import SyncDiff, get_viking_fs
@@ -82,6 +86,7 @@ from openviking.telemetry import (
 from openviking.telemetry.span_models import create_root_span_attributes
 from openviking.utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpen
 from openviking.utils.ingest_options import IngestOptions
+from openviking_cli.exceptions import UnavailableError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import VikingURI
 from openviking_cli.utils.config import get_openviking_config
@@ -89,6 +94,8 @@ from openviking_cli.utils.logger import get_logger
 
 if TYPE_CHECKING:
     from openviking.config.vlm import VLMHandle, VLMResolver
+    from openviking.storage.context_update_plan import FileRefreshIntent
+    from openviking.utils.embedding_utils import EmbeddingWriter
 
 logger = get_logger(__name__)
 
@@ -168,6 +175,7 @@ class SemanticProcessor(DequeueHandlerBase):
         embedding_worker_stopped: Optional[Callable[[], bool]] = None,
         vlm_resolver: Optional["VLMResolver"] = None,
         runtime_config_manager: Any = None,
+        write_embedding: EmbeddingWriter | None = None,
     ):
         """
         Initialize SemanticProcessor.
@@ -181,7 +189,60 @@ class SemanticProcessor(DequeueHandlerBase):
         self._breaker_lock = threading.Lock()
         self._embedding_worker_stopped = embedding_worker_stopped
         self._vlm_resolver = vlm_resolver
+        self._write_embedding = write_embedding
         self._runtime_config_manager = runtime_config_manager
+
+    def set_vlm_resolver(self, resolver: VLMResolver) -> None:
+        self._vlm_resolver = resolver
+
+    @property
+    def inline_embedding_writer(self) -> EmbeddingWriter:
+        if self._write_embedding is None:
+            raise RuntimeError("Inline embedding writer is not initialized")
+        return self._write_embedding
+
+    async def refresh_file(
+        self,
+        parent: str,
+        refresh: FileRefreshIntent,
+        *,
+        created: bool,
+        options: IngestOptions,
+        ctx: RequestContext,
+        lease: dict,
+    ) -> None:
+        uri = refresh.file_uri
+        executor = SemanticTreeExecutor(
+            processor=self,
+            context_type=context_type_for_uri(uri),
+            max_concurrent_llm=self.max_concurrent_llm,
+            ctx=ctx,
+            recursive=False,
+            incremental_update=True,
+            write_embedding=self.inline_embedding_writer,
+            target_uri=parent,
+            lock=lease,
+            aggregate_directory=False,
+            generation_trigger="content_write",
+            changes={"added" if created else "modified": [uri]},
+            file_md5s={uri: refresh.md5},
+            file_vector_actions={uri: "upsert"} if created else {},
+            ingest_options=options,
+            file_ingest_options={uri: options},
+        )
+
+        breaker = self._account_breaker(ctx.account_id)
+        try:
+            breaker.check()
+        except CircuitBreakerOpen as exc:
+            raise UnavailableError("semantic model", "circuit breaker is open") from exc
+        try:
+            await executor.run_file(parent, uri)
+        except Exception as exc:
+            if model_error_kind(exc) is not None:
+                breaker.record_failure(exc)
+            raise
+        breaker.record_success()
 
     def _account_breaker(self, account_id: str) -> CircuitBreaker:
         with self._breaker_lock:
@@ -1481,6 +1542,7 @@ class SemanticProcessor(DequeueHandlerBase):
         include_overview: bool = True,
         telemetry_id: str | None = None,
         md5s: Optional[Dict[int, str]] = None,
+        write_embedding: EmbeddingWriter | None = None,
     ) -> set[int]:
         """Create directory Context and enqueue to EmbeddingQueue."""
 
@@ -1514,6 +1576,7 @@ class SemanticProcessor(DequeueHandlerBase):
             include_overview=include_overview,
             telemetry_id=telemetry_id,
             md5s=md5s,
+            write_embedding=write_embedding,
         )
 
     async def _load_indexed_file_summaries(
@@ -1540,6 +1603,7 @@ class SemanticProcessor(DequeueHandlerBase):
         field_patch: FieldPatch,
         ctx: RequestContext,
         telemetry_id: str | None = None,
+        write_embedding: EmbeddingWriter | None = None,
     ) -> bool:
         from openviking.storage.queuefs import get_queue_manager
         from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
@@ -1559,6 +1623,8 @@ class SemanticProcessor(DequeueHandlerBase):
                 get_current_telemetry().telemetry_id if telemetry_id is None else telemetry_id
             ),
         )
+        if write_embedding is not None:
+            return await write_embedding(embedding_msg)
         queue_manager = get_queue_manager()
         embedding_queue = queue_manager.get_queue(queue_manager.EMBEDDING, allow_create=True)
         return await _enqueue_embedding_message(
@@ -1583,6 +1649,7 @@ class SemanticProcessor(DequeueHandlerBase):
         field_patch: FieldPatch | None = None,
         action: str = "merge",
         telemetry_id: str | None = None,
+        write_embedding: EmbeddingWriter | None = None,
     ) -> bool:
         """Vectorize a single file using its content or summary."""
         from openviking.utils.embedding_utils import vectorize_file
@@ -1603,5 +1670,6 @@ class SemanticProcessor(DequeueHandlerBase):
             scalar_override=scalar_override,
             field_patch=field_patch,
             action=action,
+            write_embedding=write_embedding,
             telemetry_id=telemetry_id,
         )

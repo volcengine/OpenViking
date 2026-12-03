@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.dialects import mysql, postgresql
 from sqlalchemy.schema import CreateTable
 
@@ -129,7 +129,7 @@ def pg_database():
         admin.execute(script, prepare=False)
         migration = (
             Path(__file__).parents[2]
-            / "openviking/server/account_stores/sql/changes/0002_account_frozen_files.sql"
+            / "openviking/server/account_stores/sql/changes/0002_user_frozen_files.sql"
         ).read_text()
         admin.execute(migration, prepare=False)
         admin.execute(
@@ -285,6 +285,29 @@ async def test_pg_credentials_groups_rotation_and_service_isolation(pg_database,
             {"account_id_hint": "missing", "user_id_hint": "alice"},
         ):
             assert await peer._store.get_auth_snapshot(user_key, **hints) is None
+
+        queries = []
+
+        def count_query(conn, cursor, statement, parameters, context, executemany):
+            queries.append(statement)
+
+        engine = peer._store._engine.sync_engine
+        event.listen(engine, "before_cursor_execute", count_query)
+        try:
+            trusted = await peer.get_trusted_auth_snapshot("acme", "alice")
+            assert len(queries) == 1
+            assert trusted["user"]["role"] == Role.ADMIN
+            assert trusted["group_ids"] == ("engineering",)
+            assert trusted["deletion"] is None
+            queries.clear()
+            missing = await peer.get_trusted_auth_snapshot("acme", "missing")
+            assert len(queries) == 1
+            assert missing["user"] is None and missing["group_ids"] == ()
+        finally:
+            event.remove(engine, "before_cursor_execute", count_query)
+        isolated = await other.get_trusted_auth_snapshot("acme", "alice")
+        assert isolated["user"] is None and isolated["deletion"] is None
+
         page = await peer.list_users_page("acme", name_filter="ali*", limit=1)
         assert page["total"] == 1 and page["account_total"] == 2
         assert page["manager_count"] == 2 and page["key_count"] == 2
@@ -312,6 +335,15 @@ async def test_pg_credentials_groups_rotation_and_service_isolation(pg_database,
         await writer._store.revoke_active_api_keys("acme", "alice")
         with pytest.raises(UnauthenticatedError):
             await peer.resolve_identity(new_key)
+        owner = {"owner_account_id": "acme", "owner_user_id": "admin"}
+        await writer.begin_deletion("acme", "alice", task_id="delete-user", **owner)
+        assert (await peer.get_trusted_auth_snapshot("acme", "alice"))["deletion"][
+            "task_id"
+        ] == "delete-user"
+        await writer.begin_deletion("acme", None, task_id="delete-account", **owner)
+        assert (await peer.get_trusted_auth_snapshot("acme", "missing"))["deletion"][
+            "task_id"
+        ] == "delete-account"
     finally:
         await asyncio.gather(writer.close(), peer.close(), other.close())
 
@@ -480,3 +512,49 @@ async def test_pg_missing_schema_fails_without_ddl_or_runtime_lease(pg_database)
         await store.load()
     assert store._engine is None and not store._sql_lease
     await store.close()
+
+
+async def test_pg_frozen_files_use_independent_user_rows(pg_manager, monkeypatch):
+    from openviking_cli.exceptions import InvalidArgumentError
+
+    manager = pg_manager
+    await manager.create_account("frozen-users", "admin")
+    for user_id in ("alice", "bob"):
+        await manager.register_user("frozen-users", user_id)
+        for i in range(10):
+            await manager.set_frozen_file("frozen-users", user_id, f"resources/{i}.md", True)
+        with pytest.raises(InvalidArgumentError):
+            await manager.set_frozen_file("frozen-users", user_id, "resources/overflow.md", True)
+        assert len(await manager.get_frozen_files("frozen-users", user_id)) == 10
+    assert set(await manager.list_frozen_files("frozen-users")) == {"alice", "bob"}
+
+    entered, release = threading.Event(), threading.Event()
+    store = manager._store
+    original_lock = store._lock_user
+
+    async def hold_alice(session, account, user_id):
+        user = await original_lock(session, account, user_id)
+        if user_id == "alice":
+            entered.set()
+            if not await asyncio.to_thread(release.wait, 10):
+                raise TimeoutError("Alice row lock was not released")
+        return user
+
+    monkeypatch.setattr(store, "_lock_user", hold_alice)
+    alice = asyncio.create_task(
+        manager.set_frozen_file("frozen-users", "alice", "resources/0.md", True)
+    )
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        assert (
+            len(
+                await asyncio.wait_for(
+                    manager.set_frozen_file("frozen-users", "bob", "resources/0.md", True), 5
+                )
+            )
+            == 10
+        )
+        assert not alice.done()
+    finally:
+        release.set()
+        await alice

@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
+# SPDX-License-Identifier: Apache-2.0
 
 import json
 from pathlib import Path
@@ -139,6 +139,79 @@ async def test_async_http_client_initialize_forwards_event_hooks(sdk_transport):
         await client.close()
 
     assert calls == ["/health"]
+
+
+@pytest.mark.asyncio
+async def test_async_client_request_scoped_view_shares_transport_and_isolates_request_id(
+    sdk_transport,
+):
+    request_ids = []
+
+    def handle(request):
+        request_ids.append(request.headers.get("X-Request-ID"))
+        return httpx.Response(200, json={"status": "ok"})
+
+    sdk_transport(handle)
+    client = AsyncHTTPClient(
+        url="http://localhost:1933",
+        extra_headers={"X-Request-ID": "client-default"},
+    )
+    await client.initialize()
+    first = client.with_options(request_id=" business-request-a ")
+    second = client.with_options(request_id="business-request-b")
+    unset = client.with_options()
+    empty = client.with_options(request_id="")
+    whitespace = client.with_options(request_id="   ")
+    try:
+        assert first._http is client._http
+        assert second._http is client._http
+        assert unset._http is client._http
+        assert empty._http is client._http
+        assert whitespace._http is client._http
+        assert await client.health()
+        assert await first.health()
+        assert await second.health()
+        assert await unset.health()
+        assert await empty.health()
+        assert await whitespace.health()
+        assert await first.acl_get("viking://resources/docs") == {}
+        await first.close()
+        assert await client.health()
+    finally:
+        await client.close()
+
+    assert request_ids == [
+        "client-default",
+        "business-request-a",
+        "business-request-b",
+        "client-default",
+        "client-default",
+        "client-default",
+        "business-request-a",
+        "client-default",
+    ]
+
+
+def test_sync_client_request_scoped_view_shares_transport(sdk_transport):
+    request_ids = []
+
+    def handle(request):
+        request_ids.append(request.headers.get("X-Request-ID"))
+        return httpx.Response(200, json={"status": "ok"})
+
+    sdk_transport(handle)
+    client = SyncHTTPClient(url="http://localhost:1933")
+    client.initialize()
+    scoped = client.with_options(request_id="sync-request")
+    try:
+        assert scoped._async_client._http is client._async_client._http
+        assert scoped.health()
+        scoped.close()
+        assert client.health()
+    finally:
+        client.close()
+
+    assert request_ids == ["sync-request", None]
 
 
 def test_sync_http_client_batch_add_messages_posts_payload_to_escaped_session(sdk_transport):
@@ -576,6 +649,56 @@ async def test_import_ovpack_uploads_local_file_even_when_url_is_localhost(tmp_p
             "temp_file_id": "upload_pack.ovpack",
         },
     )
+
+    # Multi-part bundle directory auto-detects manifest.json and uploads manifest + all parts.
+    bundle_dir = tmp_path / "demo-bundle"
+    bundle_dir.mkdir()
+    part_path = bundle_dir / "part-0001.ovpack"
+    part_path.write_bytes(b"part1-bytes")
+    (bundle_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "kind": "openviking.ovpack.bundle",
+                "format_version": 3,
+                "parts": [{"part_index": 1, "filename": "part-0001.ovpack"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    uploaded_names: list[str] = []
+
+    async def fake_bundle_upload(path: str) -> str:
+        name = Path(path).name
+        uploaded_names.append(name)
+        return f"shared_{name}"
+
+    fake_http.post.reset_mock()
+    client._upload_temp_file = fake_bundle_upload
+    await client.import_ovpack(str(bundle_dir), parent="viking://resources/")
+    assert uploaded_names == ["manifest.json", "part-0001.ovpack"]
+    fake_http.post.assert_awaited_once_with(
+        "/api/v1/pack/import",
+        json={
+            "parent": "viking://resources/",
+            "manifest_temp_file_id": "shared_manifest.json",
+            "part_temp_file_ids": ["shared_part-0001.ovpack"],
+        },
+    )
+
+    # Path traversal in bundle manifest part filenames is rejected before uploading.
+    for bad_name in ("../demo.ovpack", "/etc/passwd", "sub/part-0001.ovpack"):
+        (bundle_dir / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "kind": "openviking.ovpack.bundle",
+                    "format_version": 3,
+                    "parts": [{"part_index": 1, "filename": bad_name}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match="Invalid OVPack bundle filename"):
+            await client.import_ovpack(str(bundle_dir), parent="viking://resources/")
 
 
 @pytest.mark.asyncio

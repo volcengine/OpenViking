@@ -37,8 +37,8 @@ impl ProgressGuard {
         Self(Some(progress_spinner(message)), failure_message)
     }
 
-    pub(crate) fn set_message(&self, message: &'static str) {
-        self.0.as_ref().unwrap().set_message(message);
+    pub(crate) fn set_message(&self, message: impl Into<String>) {
+        self.0.as_ref().unwrap().set_message(message.into());
     }
 
     pub(crate) fn finish(mut self, message: &'static str) {
@@ -1057,6 +1057,31 @@ impl<'a> FileUploader<'a> {
         Ok(temp_file)
     }
 
+    async fn stream_file_part(file_path: &Path, file_name: &str) -> Result<(reqwest::multipart::Part, u64)> {
+        let file_size = tokio::fs::metadata(file_path).await?.len();
+        let file = tokio::fs::File::open(file_path).await?;
+        let stream = futures::stream::unfold(
+            (file, vec![0u8; 256 * 1024]),
+            |(mut file, mut buf)| async move {
+                use tokio::io::AsyncReadExt;
+                match file.read(&mut buf).await {
+                    Ok(0) => None,
+                    Ok(n) => {
+                        let chunk = bytes::Bytes::copy_from_slice(&buf[..n]);
+                        Some((Ok::<bytes::Bytes, std::io::Error>(chunk), (file, buf)))
+                    }
+                    Err(err) => Some((Err(err), (file, buf))),
+                }
+            },
+        );
+        let body = reqwest::Body::wrap_stream(stream);
+        let part = reqwest::multipart::Part::stream_with_length(body, file_size)
+            .file_name(file_name.to_string())
+            .mime_str("application/octet-stream")
+            .map_err(|e| Error::from_reqwest("Failed to set mime type", e))?;
+        Ok((part, file_size))
+    }
+
     pub async fn upload_temp_file(&self, file_path: &Path) -> Result<String> {
         let url = format!("{}/api/v1/resources/temp_upload", self.client.base_url);
         let file_name = file_path
@@ -1064,13 +1089,7 @@ impl<'a> FileUploader<'a> {
             .and_then(|n| n.to_str())
             .unwrap_or("temp_upload.zip");
 
-        let file_content = tokio::fs::read(file_path).await?;
-
-        let part = reqwest::multipart::Part::bytes(file_content).file_name(file_name.to_string());
-
-        let part = part
-            .mime_str("application/octet-stream")
-            .map_err(|e| Error::from_reqwest("Failed to set mime type", e))?;
+        let (part, _) = Self::stream_file_part(file_path, file_name).await?;
 
         let mut form = reqwest::multipart::Form::new().part("file", part);
         if let Some(upload_mode) = &self.upload_mode {
@@ -1112,8 +1131,7 @@ impl<'a> FileUploader<'a> {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("temp_upload.zip");
-        let file_content = tokio::fs::read(file_path).await?;
-        let file_size = file_content.len() as u64;
+        let (part, file_size) = Self::stream_file_part(file_path, file_name).await?;
 
         if verbose {
             eprintln!(
@@ -1131,11 +1149,6 @@ impl<'a> FileUploader<'a> {
             ),
             "Upload failed",
         );
-
-        let part = reqwest::multipart::Part::bytes(file_content).file_name(file_name.to_string());
-        let part = part
-            .mime_str("application/octet-stream")
-            .map_err(|e| Error::from_reqwest("Failed to set mime type", e))?;
 
         let mut form = reqwest::multipart::Form::new().part("file", part);
         if let Some(upload_mode) = &self.upload_mode {
