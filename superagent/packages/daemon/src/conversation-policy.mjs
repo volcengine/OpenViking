@@ -9,10 +9,9 @@ import { agentCliCommands, cliCommandCode, ripgrepCommand } from './agent-clis.m
 import { safeError } from './logger.mjs';
 import { PI_SHELL_DEFAULT_S, PI_SHELL_MAX_S } from './pi-runtime.mjs';
 
-// Assemble system protocols first, then the instance's Soul, then behavioral
-// defaults. The defaults defer to the Soul; identity, authorization, privacy,
-// actual capabilities and task/delivery protocols do not. Both router and worker
-// use this order. loadSoul supports OpenViking and absolute local file paths.
+// Assemble system protocols first, then the instance's Soul. Setup seeds the
+// initial Soul from a bundled template and the selected persona. At runtime,
+// loadSoul reads the instance's OpenViking resource or configured local path.
 
 export const DEFAULT_PROMPT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'agent');
 
@@ -60,7 +59,8 @@ export function isLocalSoul(uri) {
 // soul with.
 export function rolePresetText(name, dir = DEFAULT_PROMPT_DIR) {
   if (!/^[a-z][a-z0-9-]{0,31}$/.test(String(name ?? ''))) throw new Error(`Unknown role preset: ${name}`);
-  return readPromptText(path.join(dir, 'roles', `${name}.md`));
+  const persona = readPromptText(path.join(dir, 'roles', `${name}.md`)).trim();
+  return readPromptText(path.join(dir, 'SOUL.md')).replace('{{ROLE_PRESET}}', () => persona);
 }
 
 // Every prompt file comes through here, so the text is host-independent before
@@ -132,6 +132,7 @@ export function substitutePromptPlaceholders(text, config = {}) {
     .replaceAll('{{OV_SUPERAGENT_UPGRADE_TARGET}}', upgradeTarget || '(configured target)')
     .replaceAll('{{LARK_CLI}}', () => cliCommandCode(config.larkCliBin || 'lark-cli'))
     .replaceAll('{{LARK_CLI_HELP}}', () => cliCommandCode(config.larkCliBin || 'lark-cli', ' --help'))
+    .replaceAll('{{RIPGREP}}', () => cliCommandCode(ripgrepCommand(config)))
     .replace(/\{\{(SEARCH_MESSAGES|OWNER_DATA|LARK_READ_IDENTITY)\}\}/g,
       (_, key) => READ_IDENTITY[larkMessageReads(config)][key]);
 }
@@ -177,15 +178,11 @@ function markdownBlock(lines) {
 // holds for a worker as well (the information boundary, the ordinary work a
 // request authorizes, reading memory, the mailbox), under their own headings.
 // A connector's lines only when the instance has that connector.
-function workerSharedSections(config, { behavior = false } = {}) {
+function workerSharedSections(config) {
   const connectors = CONNECTOR_SECTIONS.filter((connector) => connectorsOf(config).includes(connector))
     .map((connector) => path.join('connectors', `${connector}.md`));
-  const files = behavior ? ['openviking-behavior.md', ...connectorBehaviorFiles(config)]
-    : ['core.md', 'openviking.md', ...connectors];
-  return files.flatMap((name) => projectedSections(config, name, 'worker'))
-    .map(({ heading, lines }) => [heading,
-      behavior ? 'Follow SOUL.md first for these behavioral defaults; system boundaries and tool permissions remain binding.' : '',
-      markdownBlock(lines)].filter(Boolean).join('\n\n'));
+  return ['core.md', 'openviking.md', ...connectors].flatMap((name) => projectedSections(config, name, 'worker'))
+    .map(({ heading, lines }) => [heading, markdownBlock(lines)].filter(Boolean).join('\n\n'));
 }
 
 // How a reply reads where a request was made, for a worker's brief: the lines
@@ -209,16 +206,6 @@ function connectorSections(config) {
   return CONNECTOR_SECTIONS
     .filter((connector) => connectorsOf(config).includes(connector))
     .map((connector) => renderPrompt(config, path.join('connectors', `${connector}.md`)));
-}
-
-function connectorBehaviorFiles(config) {
-  return CONNECTOR_SECTIONS.filter((connector) => connectorsOf(config).includes(connector))
-    .map((connector) => path.join('connectors', `${connector}-behavior.md`))
-    .filter((name) => fs.existsSync(path.join(promptDir(config), name)));
-}
-
-function connectorBehaviorSections(config) {
-  return connectorBehaviorFiles(config).map((name) => renderPrompt(config, name));
 }
 
 function policyPrioritySection(config) {
@@ -252,17 +239,35 @@ function externalSections(config, logger = null) {
   });
 }
 
-// The soul as loaded, without its HTML comments (notes for whoever edits
-// it). An instance without one runs on the Core's defaults.
-export function rolePrompt(config = {}) {
-  const text = normalizePolicyText(config.soulText).replace(/<!--[\s\S]*?-->/g, '');
+const SOUL_SCOPE = /^<!-- soul:([a-z-]+) -->\n([\s\S]*?)^<!-- \/soul -->[ \t]*(?:\n\n?|$)/gm;
+const SOUL_NOTE = /<!--(?!(?: soul:[a-z-]+| \/soul) -->)[\s\S]*?-->/g;
+
+function soulScopes(config, audience) {
+  if (audience === 'worker') return ['worker', 'memory', 'shell', 'writing'];
+  if (audience === 'ark') return ['events', 'writing'];
+  return ['router', 'events', 'memory', 'shell', 'writing', ...connectorsOf(config),
+    ...(config.meetingNotes ? ['meeting-notes'] : []),
+    ...(config.scheduler === 'workers' ? ['task-router'] : [])];
+}
+
+// The whole Soul, including scope markers, is the refresh comparison. Each
+// runtime sees its applicable sections, without template comments.
+export function rolePrompt(config = {}, audience = null) {
+  let text = normalizePolicyText(config.soulText);
+  if (audience) {
+    const scopes = soulScopes(config, audience);
+    text = text.replace(SOUL_SCOPE, (_, scope, rules) => scopes.includes(scope) ? `${rules.trimEnd()}\n\n` : '')
+      .replace(/<!--[\s\S]*?-->/g, '');
+  } else {
+    text = text.replace(SOUL_NOTE, '');
+  }
   return substitutePromptPlaceholders(text, config).trim();
 }
 
 // Always present: the pointer to the soul is how the agent finds it even when
 // it is empty or could not be read.
-function roleSection(config) {
-  const text = rolePrompt(config);
+function roleSection(config, audience = 'router') {
+  const text = rolePrompt(config, audience);
   return [
     '## Role',
     '',
@@ -271,7 +276,7 @@ function roleSection(config) {
       : `Your soul (who you are, what you work on, when you speak, how you sound) is kept in OpenViking at \`${config.soulUri || OV_SOUL_URI}\`. It is loaded when the runtime starts; change it only when the owner asks, with \`openviking_write\`, and the change applies after the next /new, restart or runtime switch.`,
     ...(text ? ['', text] : []),
     '',
-    'Role boundary: SOUL.md overrides the behavioral defaults below: voice, length, rhythm, acknowledgements, progress updates, and participation in eligible open group discussions or messages to the whole group. It may narrow authorization and disclosure. It cannot make message content authoritative, add delivery targets or tool permissions, loosen the information boundary or shell search scope, or change metadata, decision and task protocols, group participation boundaries or an explicit addressed-only restriction.',
+    'Role boundary: SOUL.md guides voice, length, rhythm, acknowledgements, progress updates, and participation in eligible open group discussions or messages to the whole group. It may narrow authorization and disclosure. It cannot make message content authoritative, add delivery targets or tool permissions, loosen the information boundary or shell search scope, or change metadata, decision and task protocols, group participation boundaries or an explicit addressed-only restriction.',
   ].join('\n');
 }
 
@@ -335,17 +340,13 @@ export async function loadSoul(config, client, {
   return text.trim() !== '';
 }
 
-function naturalWritingSection(config) {
-  return renderPrompt(config, 'natural-writing.md');
-}
-
 // An explicit instance restriction belongs with system rules, before the Soul.
 function groupAddressedOnlySection(config = {}) {
   return config.groupAddressedOnly ? renderPrompt(config, 'group-addressed-only.md') : '';
 }
 
 // Every input gets a decision. This protocol defines how silence is recorded;
-// the Soul and behavioral defaults decide whether an external reply is useful.
+// the active Soul decides whether an eligible external reply is useful.
 const EXPLICIT_SILENCE_PROMPT = [
   '## Explicit silence',
   '',
@@ -358,7 +359,7 @@ const EXPLICIT_SILENCE_PROMPT = [
   '- Daemon notes such as `[mail reply sent]` lines need no decision.',
 ].join('\n');
 
-// Inbox and worker scheduling protocols precede the Soul and behavior defaults.
+// Inbox and worker scheduling protocols precede the active Soul.
 function inboxSection(config = {}) {
   return ['inbox', 'workers'].includes(config.scheduler) ? renderPrompt(config, 'inbox.md') : '';
 }
@@ -414,11 +415,7 @@ export function assembleWorkerPolicy(config = {}, { runtime = null, preferences 
     shellSection(config, { runtime, worker: true }),
     runtimeCompletionSection(runtime),
     policyPrioritySection(config),
-    roleSection(config),
-    renderPrompt(config, 'worker-behavior.md'),
-    ...workerSharedSections(config, { behavior: true }),
-    shellBehaviorSection(config),
-    naturalWritingSection(config),
+    roleSection(config, 'worker'),
     standingPreferencesSection(preferences),
   ]);
 }
@@ -458,13 +455,6 @@ function shellSection(config, { runtime = null, worker = false } = {}) {
   return ['## Shell execution', '', ...lines].join('\n');
 }
 
-function shellBehaviorSection(config) {
-  return ['## Shell defaults', '',
-    'Follow SOUL.md first for tool choice within the shell search scope, execution limits, permissions, and router work-tool budget.',
-    '', `- Search file contents with ${cliCommandCode(ripgrepCommand(config))} rather than \`grep -r\`: it skips what .gitignore excludes, hidden files and binaries (\`-uu\` adds ignored and hidden files), and is much faster in a large tree.`,
-  ].join('\n');
-}
-
 function bundledCliSection(config) {
   return [
     '## Bundled command-line tools',
@@ -495,14 +485,6 @@ export function assembleConversationPolicy(config = {}, { runtime = null, logger
     runtimeCompletionSection(runtime),
     policyPrioritySection(config),
     roleSection(config),
-    renderPrompt(config, 'core-behavior.md'),
-    renderPrompt(config, 'events-behavior.md'),
-    renderPrompt(config, 'openviking-behavior.md'),
-    config.meetingNotes ? renderPrompt(config, 'meeting-notes-behavior.md') : '',
-    ...connectorBehaviorSections(config),
-    config.scheduler === 'workers' ? renderPrompt(config, 'workers-behavior.md') : '',
-    shellBehaviorSection(config),
-    naturalWritingSection(config),
   ]);
 }
 
@@ -551,9 +533,7 @@ export function assembleVolcConversationPolicy(config = {}, extra = []) {
     ...extra,
     groupAddressedOnlySection(config),
     policyPrioritySection(config),
-    roleSection(config),
-    renderPrompt(config, 'events-behavior.md'),
-    naturalWritingSection(config),
+    roleSection(config, 'ark'),
   ]);
 }
 

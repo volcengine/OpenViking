@@ -398,9 +398,9 @@ function soulExcerpt(text, { lines = 12, chars = 800 } = {}) {
   return shown.split('\n').map((line) => `    ${line}`).join('\n');
 }
 
-// The chosen role goes into the soul in OpenViking, read and written as the
-// instance's own OV user. An empty or missing soul is seeded; one with text is
-// shown and replaced only when the owner says so. Nothing here stops a save.
+// The chosen persona and bundled habits seed one Soul as the instance's OV
+// user. A Soul with text is shown and replaced only when the owner says so.
+// Nothing here stops a save.
 async function seedSoul({ prompter, soul }, { role, configPath, uri }) {
   if (!role) return;
   const label = ROLE_CHOICES()[role].label;

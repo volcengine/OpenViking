@@ -2081,7 +2081,7 @@ describe('workers scheduler', () => {
     store.ingest(chatEvent({ messageId: 'om_followMore1234', chatType: 'group', content: '那你提个 PR 修一下' }));
     const routed = await call('task_route', { task_id: 't1', trigger_ids: ['message:om_followMore1234'], role: 'owner' });
     assert.match(routed.text, /^Reopened t1 for round 2: its worker takes this request on in its own session and directory\./);
-    assert.match(routed.text, /Acknowledge at most once if the Soul or the acknowledgement defaults call for it/);
+    assert.match(routed.text, /Acknowledge at most once if the active Soul calls for it/);
     assert.equal(routed.data.round, 2);
     assert.equal(tasks.get('t1').status, 'running');
     assert.match(turns[1].prompt, /^\[task t1\] Round 2: a new request on this task, from /);
@@ -2105,7 +2105,7 @@ describe('workers scheduler', () => {
     store.ingest(chatEvent({ messageId: 'om_followDoc12345', chatType: 'group', content: '基于这个分析写份 oncall 手册' }));
     const created = await call('task_create', { trigger_ids: ['message:om_followDoc12345'], title: '写 oncall 手册', follows: 't1' });
     assert.match(created.text, /^Created t2, following t1: a worker is on it\./);
-    assert.match(created.text, /Acknowledge at most once if the Soul or the acknowledgement defaults call for it/);
+    assert.match(created.text, /Acknowledge at most once if the active Soul calls for it/);
     assert.match(turns[2].prompt, /This task follows t1 "查 X" \(done\)[\s\S]*Its last request, round 2:\n\| line \d+[\s\S]*Its last answer to the requester:\n\| PR 已提/);
     await assert.rejects(call('task_create', { trigger_ids: ['message:om_followDoc12345'], title: 'x', follows: 't9' }),
       (error) => ['task_exists', 'unknown_task'].includes(error.code));

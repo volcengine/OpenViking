@@ -10,6 +10,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { FORK_MAX_BYTES, WorkerExecutor } from '../src/worker-executor.mjs';
 import { PI_MCP_EXTENSION } from '../src/pi-runtime.mjs';
+import { rolePresetText } from '../src/conversation-policy.mjs';
 import { localSocketPath } from '../src/platform/index.mjs';
 import { installNodeCommand } from './fake-executable.mjs';
 
@@ -108,6 +109,7 @@ describe('WorkerExecutor', () => {
   });
   it('runs a Pi worker turn in json print mode in its own session, with the worker authority and policy', async (t) => {
     const { dir, config, task } = setup(t);
+    config.soulText = rolePresetText('colleague');
     config.piBin = fakeCli(dir, 'pi', [
       { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'looking' }], usage: { input: 100, output: 5, cacheRead: 50 } } },
       { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '原因是 A' }], usage: { input: 200, output: 20, cacheRead: 150 } } },
@@ -132,7 +134,7 @@ describe('WorkerExecutor', () => {
     // but a command that never ends cannot hold the task, and the policy says so.
     assert.deepEqual([call.shellDefault, call.shellMax], ['300', '3600']);
     const policy = fs.readFileSync(arg('--append-system-prompt'), 'utf8');
-    assert.match(policy, /\n## Shell defaults\n\nFollow SOUL.md first[^\n]*\n\n- Search file contents with .*rg.* rather than `grep -r`/);
+    assert.match(policy, /\n### Shell defaults\n\n- Search file contents with .*rg.* rather than `grep -r`/);
     assert.match(policy, /A shell command without a `timeout` of its own is stopped after 5 minutes, and none runs longer than 60/);
   });
 
@@ -319,6 +321,7 @@ describe('WorkerExecutor', () => {
 
   it('runs Codex with exec --json, resuming the thread it named on the first turn', async (t) => {
     const { dir, config, task } = setup(t);
+    config.soulText = rolePresetText('colleague');
     config.codexBin = fakeCli(dir, 'codex', [
       { type: 'thread.started', thread_id: 'th_123' },
       { type: 'item.completed', item: { type: 'agent_message', text: 'done it' } },
@@ -333,7 +336,7 @@ describe('WorkerExecutor', () => {
     assert.deepEqual(one.argv.slice(0, 3), ['exec', '--json', '--skip-git-repo-check']);
     assert.ok(!one.argv.includes('resume'));
     assert.match(one.argv.join(' '), /developer_instructions="## Worker/);
-    assert.match(one.argv.join(' '), /## Shell defaults\\n\\nFollow SOUL.md first[^\n]*Search file contents with /);
+    assert.match(one.argv.join(' '), /### Shell defaults\\n\\n- Search file contents with /);
     assert.doesNotMatch(one.argv.join(' '), /stopped after 5 minutes/, 'Pi\'s timeout rule is Pi\'s');
     assert.equal(one.shellDefault, null);
     assert.match(one.argv.join(' '), /mcp_servers\.personal_agent\.args=\[.*"--authority","tok"\]/);

@@ -28,7 +28,7 @@ export class RouterToolBudget {
   check(name) {
     if (!(this.limit > 0) || !isRouterWorkTool(name)) return null;
     if (this.used >= this.limit) {
-      return `You have used your own tools ${this.limit} times in this turn: what still needs work is a task. Hand it to a worker with task_create. Acknowledge at most once if the Soul or the acknowledgement defaults call for it, then go on with your other inputs.`;
+      return `You have used your own tools ${this.limit} times in this turn: what still needs work is a task. Hand it to a worker with task_create. Acknowledge at most once if the active Soul calls for it, then go on with your other inputs.`;
     }
     this.used += 1;
     return null;

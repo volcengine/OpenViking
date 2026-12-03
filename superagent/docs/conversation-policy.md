@@ -1,15 +1,15 @@
 # Conversation policy priority
 
-The router and workers assemble system protocols first, the instance's Soul
-next, and behavioral defaults after it. Each default section defers to SOUL.md.
-The priority statements define which rules may override which others. Workers
-append per-turn standing preferences after the static prompt so a preference
-change can reuse the preceding cache prefix.
+At runtime, the router, workers, and Ark assemble the system protocols followed
+by the active instance Soul. Workers append per-turn standing preferences after
+the static prompt so a preference change can reuse the preceding cache prefix.
 
-The project ships the shared protocols and defaults. Each instance loads its own
-Role from the existing `soulUri` mechanism. An instance with no Soul text, or
-whose Soul does not specify a behavior, uses the project defaults for it. A
-personal Soul affects only the instance that loads it.
+Setup combines the bundled template and the selected persona into one initial
+SOUL.md, then writes it to the instance's existing OpenViking Soul address.
+Setup asks before replacing an existing Soul. A package upgrade only changes
+what future setups can seed. At runtime there is no automatic merge or fallback
+to the bundled template, including when the configured Soul is missing or empty.
+The protocol and the pointer to the Soul remain present in that case.
 
 Within system boundaries, the owner's explicit instructions and valid standing
 preferences take priority over the Soul. The Soul controls personality, language,
@@ -25,32 +25,30 @@ A task brief never expands authorization.
 
 ## Template map
 
-| System protocols | Behavioral defaults after the Soul |
+| Source | Purpose |
 |---|---|
-| `agent/core.md` | `agent/core-behavior.md` |
-| `agent/events.md` | `agent/events-behavior.md` |
-| `agent/openviking.md` | `agent/openviking-behavior.md` |
-| `agent/meeting-notes.md`, when configured | `agent/meeting-notes-behavior.md` |
-| `agent/connectors/<connector>.md` | Optional `agent/connectors/<connector>-behavior.md` |
-| `agent/workers.md`, for a workers router | `agent/workers-behavior.md` |
-| `agent/worker.md`, for a worker | `agent/worker-behavior.md` |
-| Shell search scope and execution limits | Shell tool choice |
-| Explicit silence, inbox and TraeX internal completion | `agent/natural-writing.md` |
+| `agent/core.md`, `agent/events.md`, `agent/openviking.md` and connector files | Shared system protocols and capabilities |
+| `agent/workers.md`, `agent/worker.md`, scheduler and runtime sections | Task routing, reporting, shell boundaries, and runtime integration |
+| `agent/policy-priority.md` | Priority statements before the Role |
+| `agent/SOUL.md` and `agent/roles/<preset>.md` | Setup seed with the selected persona and editable habits |
 
-`agent/policy-priority.md` closes the system section before the Role containing
-the Soul. Worker policy projects shared lines marked `<!-- worker -->` from both
-system and behavior files; projected behavior gets the same Soul-first preamble.
-Channel draft rules marked `<!-- draft -->` carry channel limits and rendering
-requirements into the task brief. These rules keep Lark text compatible with
-its renderer and email drafts editable during approval.
+The seed uses HTML comment pairs such as `<!-- soul:worker -->` and
+`<!-- /soul -->` to scope behavior to the relevant process, scheduler, or
+connector. Text outside these blocks goes to every process. Existing Souls
+can use ordinary Markdown. Template comments are omitted from model prompts.
+
+Worker policy projects shared system lines marked `<!-- worker -->`.
+Channel draft rules marked `<!-- draft -->` carry channel limits and
+rendering requirements into the task brief. They keep Lark text compatible
+with its renderer and email drafts editable during approval.
 
 ## Acknowledgements and worker drafts
 
 Creating or routing a task is already the decision on its inputs. When the
-instance Soul specifies an acknowledgement preference, use it. Otherwise keep
-the existing default of one brief acknowledgement after creating or reopening a
-task. A temporary OnIt marks work the agent will handle. Unsolicited progress
-follows the same Soul-first rule.
+instance Soul calls for an acknowledgement, send at most one. The bundled Soul
+sets a brief acknowledgement after creating or reopening a task. A temporary
+OnIt marks work the agent will handle. Unsolicited progress follows the active
+Soul.
 
 Workers write user-facing drafts and questions in the Soul's voice and response
 budget, including its exceptions for detailed requests and complete deliverables.
@@ -80,8 +78,7 @@ The selected `soulUri` is read at daemon start, on `/new`, and before a runtime
 switch. An absolute file path must be readable on the host running the daemon.
 Editing a local file does not update a Soul stored in OpenViking.
 
-`/new` rebuilds the backend when the Soul text or URI changes. A protocol or
-behavior-template edit alone does not trigger that comparison; restart to
-guarantee a changed assembled policy is loaded, then verify the running policy.
+`/new` rebuilds the backend when the Soul text or URI changes. Restart after a
+packaged protocol change to ensure the runtime loads the new policy. To change a seeded habit in an existing instance, edit its active Soul.
 The assembled policy hash changes with its text, so the new policy does not
 reuse an incompatible persisted runtime session.
