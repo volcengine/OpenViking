@@ -118,7 +118,6 @@ class SessionExtractContextProvider(ExtractContextProvider):
         self._vision_vlm = None
         self._directory_roots: set[str] = set()
         self._directory_inventory: dict[str, dict[str, Any]] = {}
-        self._directory_inspections: dict[str, set[str]] = {}
         self._selected_directory_operations: list[DirectoryOperation] = []
 
     @property
@@ -595,6 +594,12 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             return root
         return None
 
+    @staticmethod
+    def _directories_to_inspect(plan: DirectoryOperation) -> set[str]:
+        if plan.operation == "merge":
+            return {plan.source_uri, plan.target_uri}
+        return {plan.source_uri}
+
     async def _execute_directory_ls(self, arguments: dict[str, Any]) -> dict[str, Any]:
         if arguments.get("recursive"):
             return {"error": "Session memory directory listing is shallow"}
@@ -602,14 +607,20 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             uri = validate_request_viking_uri(arguments.get("uri"), self._ctx).rstrip("/")
         except InvalidURIError:
             return {"error": "Invalid memory directory URI"}
-        if not any(uri in directories for directories in self._directory_inspections.values()):
+        if not any(
+            uri in self._directories_to_inspect(plan)
+            for plan in self._selected_directory_operations
+        ):
             return {"error": "List only the directories requested for a proposed merge or rename"}
         return await self._directory_listing(uri)
 
     def _unread_directory_collisions(self) -> set[str]:
         """Find unread cards with matching filenames within each proposed merge group."""
+        by_target: dict[str, set[str]] = {}
+        for plan in self._selected_directory_operations:
+            by_target.setdefault(plan.target_uri, set()).update(self._directories_to_inspect(plan))
         unread = set()
-        for target, directories in self._directory_inspections.items():
+        for target, directories in by_target.items():
             target_listing = self._directory_inventory.get(target)
             if not target_listing or target_listing["truncated"]:
                 continue
@@ -661,7 +672,6 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
     ) -> list[dict[str, Any]]:
         """Select directory operations without sending any card or conversation context."""
         self._selected_directory_operations = []
-        self._directory_inspections.clear()
         inventory = {}
         for root in sorted(self._directory_roots):
             entries = self._directory_inventory.get(root, {}).get("entries", ())
@@ -701,11 +711,6 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             for plan in self._validate_directory_operations(operations)
             if plan.source_uri.rpartition("/")[0] in inventory
         ]
-        for plan in self._selected_directory_operations:
-            directories = self._directory_inspections.setdefault(plan.target_uri, set())
-            directories.add(plan.source_uri)
-            if plan.operation == "merge":
-                directories.add(plan.target_uri)
         if not self._selected_directory_operations:
             return []
         return [
@@ -754,9 +759,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         for plan in self._selected_directory_operations:
             if (plan.operation, plan.source_uri, plan.target_uri) not in requested:
                 continue
-            directories = {plan.source_uri}
-            if plan.operation == "merge":
-                directories.add(plan.target_uri)
+            directories = self._directories_to_inspect(plan)
             missing = directories - self._directory_inventory.keys()
             if (
                 plan.source_uri in deferred_targets
@@ -955,8 +958,8 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             if self._eager_prefetch and self._unread_directory_collisions():
                 tools.append("read")
             if any(
-                directories - self._directory_inventory.keys()
-                for directories in self._directory_inspections.values()
+                self._directories_to_inspect(plan) - self._directory_inventory.keys()
+                for plan in self._selected_directory_operations
             ):
                 tools.append("ls")
         return tools
