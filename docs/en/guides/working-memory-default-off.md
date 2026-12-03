@@ -49,7 +49,7 @@ upgrade if no post-upgrade WM generation is acceptable.
 
 ## Explicit per-commit generation
 
-`POST /api/v1/sessions/{id}/commit` accepts `enable_working_memory`:
+`POST /api/v1/sessions/{session_id}/commit` accepts `enable_working_memory`:
 
 - Omitted or `null`: use the resolved session/user/server policy.
 - `true` or `false`: override **only WM for this commit**, without changing
@@ -65,14 +65,14 @@ back to native compaction instead of waiting for its timeout.
 
 ## What history APIs return
 
-`GET /sessions/{id}/context` is a bounded prompt view, not a complete transcript.
+`GET /sessions/{session_id}/context` is a bounded prompt view, not a complete transcript.
 An existing eligible summary can still be read after the generation policy is
 turned off. Once a newer WM-off archive completes, its boundary stops the view:
 the overview is empty and only retained/active messages and newer pending raw
 messages remain. It does not resurrect an older summary or replay all archives.
 A normal WM-off completion is not a failed archive.
 
-`GET /sessions/{id}/archives/{archive_id}` returns raw `messages` for a completed
+`GET /sessions/{session_id}/archives/{archive_id}` returns raw `messages` for a completed
 WM-off archive, with `overview: ""` and `abstract: ""`. Explicit archive tools
 continue to work. Pending, failed, missing, or corrupt archives retain their
 existing error behavior. Recall can still use eligible older summaries internally;

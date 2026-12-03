@@ -121,7 +121,7 @@ client = SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
 
 ```bash
 # 或使用 curl / 任意 HTTP 客户端
-curl http://localhost:1933/api/v1/search/find \
+curl -X POST http://localhost:1933/api/v1/search/find \
   -H "X-API-Key: your-key" \
   -H "Content-Type: application/json" \
   -d '{"query": "how to use openviking"}'

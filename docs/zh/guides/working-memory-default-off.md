@@ -26,7 +26,7 @@ Pi 的实验性上下文管理扩展不在本次 WM 关闭适配范围内，请�
 
 ## 按次显式生成
 
-`POST /api/v1/sessions/{id}/commit` 接受 `enable_working_memory`：
+`POST /api/v1/sessions/{session_id}/commit` 接受 `enable_working_memory`：
 
 - 省略或 `null`：使用解析后的会话/用户/服务端策略。
 - `true` 或 `false`：**仅覆盖本次 commit 的 WM**，不改变 `self`、`peer`、`memory_types` 或已保存的策略。
@@ -36,9 +36,9 @@ Pi 的实验性上下文管理扩展不在本次 WM 关闭适配范围内，请�
 
 ## 历史 API 的返回内容
 
-`GET /sessions/{id}/context` 返回的是有边界的 prompt 视图，不是完整的对话记录。关闭生成策略后，仍可读取已有的合格摘要。一旦更新的 WM 关闭归档完成，其边界会截断该视图：overview 为空，只保留 retained/active 消息和更新的待处理原始消息。它不会恢复更早的摘要，也不会回放所有归档。WM 关闭下的正常完成不算归档失败。
+`GET /sessions/{session_id}/context` 返回的是有边界的 prompt 视图，不是完整的对话记录。关闭生成策略后，仍可读取已有的合格摘要。一旦更新的 WM 关闭归档完成，其边界会截断该视图：overview 为空，只保留 retained/active 消息和更新的待处理原始消息。它不会恢复更早的摘要，也不会回放所有归档。WM 关闭下的正常完成不算归档失败。
 
-`GET /sessions/{id}/archives/{archive_id}` 对已完成的 WM 关闭归档返回原始 `messages`，其中 `overview: ""`、`abstract: ""`。显式的归档工具仍可使用。待处理、失败、缺失或损坏的归档保持原有的错误行为。Recall 内部仍可使用合格的旧摘要；关闭生成不会删除已存储的历史。
+`GET /sessions/{session_id}/archives/{archive_id}` 对已完成的 WM 关闭归档返回原始 `messages`，其中 `overview: ""`、`abstract: ""`。显式的归档工具仍可使用。待处理、失败、缺失或损坏的归档保持原有的错误行为。Recall 内部仍可使用合格的旧摘要；关闭生成不会删除已存储的历史。
 
 ## 应用与旧会话
 
