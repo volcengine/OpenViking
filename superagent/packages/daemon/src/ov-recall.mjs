@@ -133,24 +133,34 @@ export class OVRecall {
   }
 
   // A cached read, a missing value too; a failure is not cached.
-  async cached(key, load) {
-    const hit = this.cache.get(key);
-    if (hit?.promise) return hit.promise;
+  async cached(key, load, directory) {
+    let entry = this.cache.get(key);
+    const pending = entry?.pending.get(directory);
+    if (pending) return pending;
+    const hit = entry?.result;
     if (hit && this.clock() - hit.atMs < CACHE_TTL_MS) return hit.value;
 
-    // Publish the pending entry before loading so other callers can join it.
-    // Invalidation removes it, leaving only the current entry able to settle the cache.
-    const pending = {
-      promise: Promise.resolve().then(load).then((value) => {
-        if (this.cache.get(key) === pending) this.cache.set(key, { value, atMs: this.clock() });
+    if (!entry) {
+      entry = { pending: new Map(), result: null };
+      this.cache.set(key, entry);
+    }
+    entry.result = null;
+
+    // Publish the promise before loading. Invalidation detaches the entry and
+    // all of its pending reads.
+    const isCurrent = () => this.cache.get(key) === entry;
+    const promise = Promise.resolve()
+      .then(() => load(isCurrent))
+      .then((value) => {
+        if (isCurrent()) entry.result = { value, atMs: this.clock() };
         return value;
-      }).catch((error) => {
-        if (this.cache.get(key) === pending) this.cache.delete(key);
-        throw error;
-      }),
-    };
-    this.cache.set(key, pending);
-    return pending.promise;
+      })
+      .finally(() => {
+        entry.pending.delete(directory);
+        if (isCurrent() && !entry.result && entry.pending.size === 0) this.cache.delete(key);
+      });
+    entry.pending.set(directory, promise);
+    return promise;
   }
 
   async read(uri) {
@@ -170,15 +180,20 @@ export class OVRecall {
   preferences(person) {
     const key = person.owner ? 'owner' : person.id;
     if (!key) return Promise.resolve(null);
-    return this.cached(`preferences:${key}`, async () => {
+    // Display names can differ for the same identity. Each preferred directory
+    // gets its own direct lookup on a cache miss.
+    return this.cached(`preferences:${key}`, async (isCurrent) => {
       const json = (route) => this.connection.json(route);
-      const found = await findPersonDirectory(json, person, () => this.cached('preferences:', () => scanPeople(json)));
+      const scan = () => scanPeople(json);
+      const found = await findPersonDirectory(json, person, () => (
+        isCurrent() ? this.cached('preferences:', scan) : scan()
+      ));
       if (!found) return null;
       const files = found.entries
         .filter((entry) => !entry?.isDir && /\.md$/.test(entry?.uri ?? '') && !leaf(entry.uri).startsWith('.'))
         .sort((a, b) => String(b.modTime ?? '').localeCompare(String(a.modTime ?? '')));
       return this.within(files, person.owner ? OWNER_CHARS : PERSON_CHARS, `${OV_PREFERENCES}/${found.name}/`);
-    });
+    }, person.directory);
   }
 
   // Topics newest first, each whole, while they fit; the rest by name, so the

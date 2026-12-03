@@ -247,6 +247,54 @@ test('two renamed people share the preferences directory scan and get their own 
   assert.deepEqual(uris.filter((uri) => uri.endsWith('/rules.md')).sort(), [firstTopic, secondTopic].sort());
 });
 
+test('a mail sender can use a different preferred directory while their first read is scanning', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const oldName = mailEvent({ from: 'bob@example.com', name: 'Robert' });
+  const newDirectory = `${PREFERENCES}/${personDirectory(bob)}`;
+  const topic = `${ROOT}/preferences/${personDirectory(bob)}/rules.md`;
+  const ov = fakeOV({ files: { [topic]: 'CURRENT' } });
+  const recall = new OVRecall({ configPath: configFile(t), fetchImpl: ov.fetchImpl, logger });
+  const scan = ov.holdResponse(PREFERENCES);
+  const first = recall.preferencesFor(oldName);
+  await scan.started;
+  t.mock.timers.tick(1_000);
+
+  const reads = [recall.preferencesFor(bob), recall.preferencesFor(bob)];
+  try {
+    await setImmediate();
+    t.mock.timers.tick(3_000);
+
+    assert.deepEqual((await Promise.all(reads)).map(({ requester }) => requester), [
+      '## rules\nCURRENT', '## rules\nCURRENT',
+    ]);
+    assert.equal((await first).requester, null);
+    assert.deepEqual(requestedUris(ov), [
+      OWNER_DIRECTORY, `${PREFERENCES}/${personDirectory(oldName)}`, PREFERENCES, newDirectory, topic,
+    ]);
+  } finally {
+    scan.release();
+  }
+});
+
+test('a detached preference load cannot cache a fallback scan it starts after invalidation', async (t) => {
+  const renamed = mailEvent({ from: 'bob@example.com', name: 'Robert' });
+  const topic = `${ROOT}/preferences/${personDirectory(bob)}/rules.md`;
+  const tree = { [topic]: 'OLD' };
+  const ov = fakeOV({ files: tree });
+  const recall = new OVRecall({ configPath: configFile(t), fetchImpl: ov.fetchImpl, logger });
+  const direct = ov.holdResponse(`${PREFERENCES}/${personDirectory(renamed)}`);
+  const beforeUpdate = recall.preferencesFor(renamed);
+  await direct.started;
+
+  tree[topic] = 'NEW';
+  recall.forgetPreferences();
+  direct.release();
+
+  assert.equal((await beforeUpdate).requester, '## rules\nNEW');
+  assert.equal((await recall.preferencesFor(renamed)).requester, '## rules\nNEW');
+  assert.equal(requestedUris(ov).filter((uri) => uri === PREFERENCES).length, 2);
+});
+
 test('callers sharing a preference load keep their own deadlines', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { ov, readOwner } = ownerRecall(t);
