@@ -15,7 +15,7 @@ import { sanitizeAgentChildEnv, terminateProcessTree } from './process-utils.mjs
 import { agentCliCommands } from './agent-clis.mjs';
 import { agentToolEnv, agentToolServer } from './actions/api.mjs';
 import { assembleConversationPolicy, policyHashOf } from './conversation-policy.mjs';
-import { assertPiVersion, piCommand, piShellTimeoutEnv, piToolArgs, PI_MCP_EXTENSION, PI_MCP_STATUS } from './pi-runtime.mjs';
+import { assertPiHelp, assertPiVersion, piCommand, piShellTimeoutEnv, piToolArgs, PI_MCP_EXTENSION, PI_MCP_STATUS } from './pi-runtime.mjs';
 import { piIsolationArgs } from './ov-isolation.mjs';
 import { deliveryItem, receiptIds, withReceiptIds, withTurnNotice } from './runtime-input.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
@@ -40,11 +40,6 @@ export const PI_EFFORTS = PI_RUNTIME.efforts;
 const SKIPPABLE_OVERSIZED_EVENTS = new Set([
   'message_start', 'message_end', 'tool_execution_update', 'tool_execution_end', 'turn_end', 'agent_end',
 ]);
-
-const PREFLIGHT_FLAGS = [
-  '--mode', '--append-system-prompt', '--thinking',
-  '--session-id', '--session-dir', '--model', '--extension', '--approve', '--no-extensions',
-];
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -240,14 +235,7 @@ export class PiAgent {
     // Pi loads every extension it discovers to list their flags, OpenViking's
     // own included (ov-isolation.mjs): the core flags are all that is checked.
     const help = await this._probe(['-ne', '--help']);
-    for (const flag of PREFLIGHT_FLAGS) {
-      if (!help.stdout.includes(flag)) {
-        throw new Error(`pi preflight is missing required flag ${flag}`);
-      }
-    }
-    if (!help.stdout.includes('rpc')) {
-      throw new Error('pi preflight is missing required flag --mode rpc');
-    }
+    assertPiHelp(help.stdout);
   }
 
   _spawnPi(args, options) {

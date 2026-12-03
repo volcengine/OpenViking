@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { updateManifest } from './deployment-manifest.mjs';
+import { commandSummary } from './command-cards.mjs';
 
 // Only channels that can address an owner in a direct chat are eligible.
 const IM_NAMES = { lark: '飞书', weixin: '微信', telegram: 'Telegram', slack: 'Slack', qq: 'QQ', onebot: 'QQ' };
@@ -21,7 +22,10 @@ export function executePrimaryCommand(command, { event, config, connectors }) {
   const target = event.connectorInstance;
   const arg = command.arg.trim().toLowerCase();
   if (arg === 'status') {
-    return { ok: true, text: `当前主 IM：${label(config.channel)}\n当前聊天所在 IM：${label(target)}\n主 IM 用于主动通知和新的邮件审批。\n${USAGE}` };
+    return { ok: true, text: `当前主 IM：${label(config.channel)}\n当前聊天所在 IM：${label(target)}\n主 IM 用于主动通知和新的邮件审批。\n${USAGE}`,
+      card: commandSummary('主 IM', [['当前主 IM', label(config.channel)], ['本次会话', label(target)]], {
+        footer: '主动通知与新邮件审批会发到主 IM。在目标平台私聊发送 /primary 可切换。',
+      }) };
   }
   if (arg) return { ok: false, text: `用法：\n${USAGE}\n请在要设为主 IM 的平台私聊机器人。` };
 
@@ -58,5 +62,10 @@ export function executePrimaryCommand(command, { event, config, connectors }) {
   const text = previous === target
     ? `当前主 IM 已是${label(target)}。`
     : `主 IM 已从${label(previous)}切换为${label(target)}，已保存并立即生效，无需重启。\n后续主动通知和新的邮件审批将发到这里；已有待审批消息仍在原 IM 处理。`;
-  return { ok: true, text: text + (PRIMARY_NOTES[target] ?? '') };
+  return { ok: true, text: text + (PRIMARY_NOTES[target] ?? ''),
+    card: commandSummary('主 IM', [['结果', previous === target ? '已在使用' : '已切换，立即生效'],
+      ...(previous === target ? [] : [['原主 IM', label(previous)]]), ['当前主 IM', label(target)]], {
+      template: previous === target ? 'blue' : 'green',
+      detail: PRIMARY_NOTES[target]?.trim(), footer: previous === target ? undefined : '已有待审批消息仍在原 IM 处理。',
+    }) };
 }

@@ -15,10 +15,11 @@ import { formatInboundLine, resolveReplyTarget } from './runtime-input.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
 import { executeCommand, statusHeadline } from './commands.mjs';
+import { commandFeedback } from './command-cards.mjs';
 import { settingsModels } from './settings-models.mjs';
 import { SETTINGS_CARD, applySettings, redrawn, settingsCard, settledCard, soulStatusLine, statusCard, workerStatusLine } from './settings-card.mjs';
 import { executePrimaryCommand } from './primary-channel.mjs';
-import { executeTasksCommand, refreshesCard, taskStatusLine } from './task-commands.mjs';
+import { executeTasksCommand, executeWorkerCommand, refreshesCard, taskStatusLine } from './task-commands.mjs';
 import { applyWorkerSetting } from './worker-settings-actions.mjs';
 import { ConnectorManager } from './connectors/process.mjs';
 import { ActionService } from './actions/service.mjs';
@@ -540,7 +541,7 @@ export class PersonalAgentDaemon {
       void this.refreshCard({ command, event, inbound, label, at: Date.now() });
       return;
     }
-    await this.replyCommand(await this.runCommand(command, event, inbound, label), event, inbound);
+    await this.replyCommand(await this.runCommand(command, event, inbound, label), event, inbound, command);
   }
 
   async runCommand(command, event, inbound, label) {
@@ -554,11 +555,12 @@ export class PersonalAgentDaemon {
           event, config: this.config, connectors: this.connectors,
         }),
         tasks: (parsed) => executeTasksCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, publicView }),
+        worker: (parsed) => executeWorkerCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, settings: this.workerSettings }),
         statusExtra: () => [soulStatusLine(this.config.soulLoad), workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks)].filter(Boolean).join('\n'),
         // The status card is shared by groups and direct chats; settings stay private.
         runtimeCard: publicView ? null : async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime, this.workerSettings?.preferred()], this.config), settings: this.connectors.isOwner(event) ? this.workerSettings ?? null : null,
           saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() }),
-        statusCard: (snapshot) => statusCard({ ...statusHeadline(snapshot), snapshot, settings: this.workerSettings ?? null,
+        statusCard: (snapshot) => statusCard({ ...statusHeadline(snapshot), snapshot, soulLoad: this.config.soulLoad, settings: this.workerSettings ?? null,
           tasksLine: taskStatusLine(this.tasks), slots: this.tasks?.overview({ recent: 0 }).slots ?? null }),
         availability: this.runtimesAvailableHere(),
       });
@@ -576,9 +578,9 @@ export class PersonalAgentDaemon {
     return outcome;
   }
 
-  // A command may answer with a card too (/tasks); the text goes where it cannot.
-  async replyCommand(outcome, event, inbound) {
-    const sent = await this.actions.replyToEvent({ ...event, seq: inbound?.seq }, outcome.text, 'command-reply', { card: outcome.card ?? null });
+  async replyCommand(outcome, event, inbound, command) {
+    const card = outcome.card ?? commandFeedback(command, outcome);
+    const sent = await this.actions.replyToEvent({ ...event, seq: inbound?.seq }, outcome.text, 'command-reply', { card });
     if (!sent.ok) {
       this.recordSystemActivity('command.reply_failed', {
         summary: safeChatLookupError(sent.error),
@@ -624,7 +626,7 @@ export class PersonalAgentDaemon {
     const { command, event, inbound, label } = press;
     const outcome = await this.runCommand(command, event, inbound, label);
     if (!outcome.card) {
-      await this.replyCommand(outcome, event, inbound);
+      await this.replyCommand(outcome, event, inbound, command);
       return this.logRefresh(press, 'replied');
     }
     try {
@@ -634,7 +636,7 @@ export class PersonalAgentDaemon {
       const reason = safeError(error);
       const tooOld = CARD_TOO_OLD.test(reason);
       this.logRefresh(press, CARD_BUSY.test(reason) ? 'busy' : tooOld ? 'too_old' : 'failed', { error: reason });
-      if (tooOld) await this.replyCommand(outcome, event, inbound);
+      if (tooOld) await this.replyCommand(outcome, event, inbound, command);
     }
   }
 

@@ -22,6 +22,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { note, plain, table } from './command-cards.mjs';
 import { RUNTIME_IDS, compatibleModelEffort, currentModelEntry, getRuntimeDefinition, isRuntimeDefaultModel, modelIdPattern, staticModelEntries } from './runtime-catalog.mjs';
 import { isWorkerRuntime } from './worker-settings.mjs';
 import { WORKER_RUNTIMES } from './worker-executor.mjs';
@@ -33,20 +34,7 @@ const DEFAULT = 'default';
 // The workers follow the router's runtime.
 const FOLLOW = 'router';
 
-function plain(content, style = {}) {
-  return { tag: 'plain_text', content: String(content ?? ''), ...style };
-}
-
 const NOTE = { text_size: 'notation', text_color: 'grey' };
-const note = (text) => ({ tag: 'div', text: plain(text, NOTE) });
-
-function table(columns, rows) {
-  return {
-    tag: 'table', page_size: 10, row_height: 'low', header_style: { background_style: 'grey', bold: true },
-    columns: columns.map(([name, display_name, width]) => ({ name, display_name, data_type: 'text', ...(width ? { width } : {}) })),
-    rows,
-  };
-}
 
 function select(options, initial, extra = {}) {
   const values = new Set(options.map(([value]) => value));
@@ -230,9 +218,9 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
 
   const elements = [
     { tag: 'markdown', content: '**当前**' }, nowTable(snapshot, settings),
-    { tag: 'markdown', content: '**① Runtime**<font color="grey">（改选后卡片会刷新下面的选项）</font>' },
+    { tag: 'markdown', content: '**Runtime**' },
     row(runtimes),
-    { tag: 'markdown', content: '**② 模型与推理档位**' },
+    { tag: 'markdown', content: '**模型与推理档位**' },
     {
       tag: 'form', name: 'settings',
       elements: [...rows, ...notes.map(note), row([[1, [{
@@ -243,12 +231,12 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
         behaviors: [{ type: 'callback', value: { [SETTINGS_CARD]: 'cancel' } }],
       }]], [3, []]])],
     },
-    ...(now.worker ? [note('worker 的设置只影响之后新建的任务')] : []),
+    ...(now.worker ? [note('Worker 设置用于新任务，以及无法续接原会话的复开任务。')] : []),
   ];
 
   return {
     schema: '2.0', config: { update_multi: true },
-    header: { template: 'blue', title: plain('Runtime 与模型'), subtitle: plain(now.worker ? 'router 与 worker 各自的 Runtime、模型和推理档位' : 'router 的 Runtime、模型和推理档位') },
+    header: { template: 'blue', title: plain('Runtime 与模型') },
     body: { elements },
   };
 }
@@ -322,9 +310,10 @@ export function settledCard({ stale = false, cancelled = false, steps = [], snap
 }
 
 // /status as a card: what the agent is doing, what it runs on, its tasks.
-export function statusCard({ headline, snapshot, settings = null, queued = 0, tasksLine = '', slots = null }) {
+export function statusCard({ headline, snapshot, soulLoad, settings = null, queued = 0, tasksLine = '', slots = null }) {
+  const roleStatus = soulStatusLine(soulLoad);
   const working = /工作中|切换/.test(headline);
-  const facts = [['状态', headline.replace(/^状态：/, '')], ...(queued > 0 ? [['排队消息', String(queued)]] : [])];
+  const facts = queued > 0 ? [['排队消息', String(queued)]] : [];
   if (settings) {
     facts.push(['后台任务', tasksLine.replace(/^后台任务：/, '').replace(/（\/tasks 查看）$/, '') || '无'],
       ...(slots ? [['worker 槽位', `${slots.used}/${slots.of}（跟进预留 ${slots.reserved}/${slots.reservedOf}）`]] : []));
@@ -333,9 +322,10 @@ export function statusCard({ headline, snapshot, settings = null, queued = 0, ta
     schema: '2.0', config: { update_multi: true },
     header: { template: /未连接/.test(headline) ? 'red' : working ? 'blue' : 'green', title: plain('状态'), subtitle: plain(headline.replace(/^状态：/, '')) },
     body: { elements: [
-      table([['key', '项目', '110px'], ['value', '内容']], facts.map(([key, val]) => ({ key, value: val }))),
+      ...(roleStatus ? [note(roleStatus)] : []),
+      ...(facts.length ? [table([['key', '项目', '110px'], ['value', '内容']], facts.map(([key, val]) => ({ key, value: val })))] : []),
       { tag: 'markdown', content: '**Runtime 与模型**' }, nowTable(snapshot, settings),
-      note(`/runtime 修改 Runtime 与模型${settings ? ' · /tasks 查看任务' : ''}`),
+      note(`私聊 /runtime 修改配置${settings ? ' · /tasks 查看任务' : ''}`),
     ] },
   };
 }
