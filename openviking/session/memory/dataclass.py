@@ -411,18 +411,6 @@ class DirectoryOperation(BaseModel):
         return parent.rsplit("/", 1)[-1]
 
     @property
-    def is_preference_merge(self) -> bool:
-        source = self.source_uri.rstrip("/")
-        target = self.target_uri.rstrip("/")
-        root = source.rpartition("/")[0]
-        return (
-            self.operation == "merge"
-            and root.endswith("/memories/preferences")
-            and root == target.rpartition("/")[0]
-            and source != target
-        )
-
-    @property
     def is_case_only_merge(self) -> bool:
         source_root, _, source = self.source_uri.rpartition("/")
         target_root, _, target = self.target_uri.rpartition("/")

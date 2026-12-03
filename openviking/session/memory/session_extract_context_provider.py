@@ -644,9 +644,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         plan = operation.model_copy(update={"source_uri": source, "target_uri": target})
         if source == target:
             return None
-        if plan.memory_type == "preferences" and (
-            not plan.is_preference_merge or not plan.is_case_only_merge
-        ):
+        if plan.memory_type == "preferences" and not plan.is_case_only_merge:
             return None
         if plan.is_case_only_merge and target_name != target_name.lower():
             return None

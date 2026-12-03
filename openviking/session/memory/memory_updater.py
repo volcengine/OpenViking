@@ -1029,20 +1029,14 @@ class MemoryUpdater:
             operations, ctx, extract_context
         )
         guarded_sources = {
-            plan.source_uri: plan
-            for plan in operations.directory_merges
-            if plan.is_preference_merge or plan.is_case_only_merge
+            plan.source_uri: plan for plan in operations.directory_merges if plan.is_case_only_merge
         }
         for file in operations.delete_file_contents:
             plan = guarded_sources.get((file.uri or "").rpartition("/")[0])
             if plan is None:
                 continue
             target = operations.delete_replacements.get(file.uri)
-            if (
-                not plan.is_preference_merge
-                and target
-                and target.rpartition("/")[0] != plan.target_uri
-            ):
+            if target and target.rpartition("/")[0] != plan.target_uri:
                 continue
             if (file.uri, target) not in directory_replacements:
                 result.add_error(
@@ -1577,22 +1571,12 @@ class MemoryUpdater:
                     target_card = MemoryFileUtils.read(
                         await fs.read_file(target, ctx=ctx), uri=target
                     )
-                    source_topic = source_card.extra_fields.get("topic")
-                    target_topic = target_card.extra_fields.get("topic")
                     if (
                         not memory_matches_uri_ignoring_case(
                             target_card, schema, user_space, extract_context
                         )
                         or source.rsplit("/", 1)[-1].casefold()
                         != target.rsplit("/", 1)[-1].casefold()
-                        or (
-                            plan.is_preference_merge
-                            and (
-                                not isinstance(source_topic, str)
-                                or not isinstance(target_topic, str)
-                                or source_topic.strip().lower() != target_topic.strip().lower()
-                            )
-                        )
                         or target_card.plain_content() != old.plain_content()
                     ):
                         continue

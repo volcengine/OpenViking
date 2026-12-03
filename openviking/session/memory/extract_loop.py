@@ -1067,20 +1067,6 @@ class ExtractLoop:
         if directory_merges:
             self._stage_directory_rename_writes(upsert_operations, directory_merges)
 
-        preference_pairs = {
-            (plan.source_uri, plan.target_uri)
-            for plan in directory_merges
-            if plan.is_preference_merge
-        }
-        proposed_preference_sources = {
-            plan.source_uri.rstrip("/")
-            for plan in getattr(operations, "directory_merges", ()) or ()
-            if plan.is_preference_merge
-        }
-        maintains_directories = getattr(
-            getattr(self, "_output_context", None), "supports_directory_merges", False
-        )
-        rejected_preference_targets: set[str] = set()
         delete_replacements: dict[str, str] = {}
         delete_ids = self._normalize_delete_ids(getattr(operations, "delete_ids", []) or [])
         for delete_id in delete_ids:
@@ -1147,39 +1133,10 @@ class ExtractLoop:
                             f"Delete references its own URI without a surviving update: {delete_uri}"
                         )
                     continue
-            if maintains_directories and old_content.memory_type == "preferences":
-                source_dir = delete_uri.rpartition("/")[0]
-                if replacement_uri:
-                    target_dir = replacement_uri.rpartition("/")[0]
-                    if (
-                        source_dir != target_dir
-                        and target_dir.rpartition("/")[0].endswith("/memories/preferences")
-                        and (source_dir, target_dir) not in preference_pairs
-                    ):
-                        rejected_preference_targets.add(replacement_uri)
-                        continue
-                elif source_dir in proposed_preference_sources:
-                    continue
-
             if all(file.uri != old_content.uri for file in delete_file_contents):
                 delete_file_contents.append(old_content)
             if replacement_uri and replacement_uri != delete_uri:
                 delete_replacements[delete_uri] = replacement_uri
-
-        if rejected_preference_targets:
-            upsert_operations = [
-                op for op in upsert_operations if rejected_preference_targets.isdisjoint(op.uris)
-            ]
-            delete_file_contents = [
-                file
-                for file in delete_file_contents
-                if delete_replacements.get(file.uri) not in rejected_preference_targets
-            ]
-            delete_replacements = {
-                source: target
-                for source, target in delete_replacements.items()
-                if target not in rejected_preference_targets
-            }
 
         raw_links = getattr(operations, "links", None) or []
         if invalid_reference_page_ids:
@@ -1293,7 +1250,7 @@ class ExtractLoop:
             schema = schemas[plan.memory_type]
             occupied = {name.casefold() for name in (*physical.get(target, {}), *entries[target])}
             target_identity = (
-                {} if plan.is_preference_merge else {"category": target.rsplit("/", 1)[-1]}
+                {"category": target.rsplit("/", 1)[-1]} if plan.memory_type == "entities" else {}
             )
             user_space = source.partition("/memories/")[0].removeprefix("viking://user/")
             try:
