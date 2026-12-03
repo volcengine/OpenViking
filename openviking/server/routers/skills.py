@@ -7,9 +7,8 @@ import hashlib
 import json
 import shutil
 import uuid
-from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, AsyncIterator, Dict, Optional
+from typing import Any, Dict, Optional
 
 import yaml
 from fastapi import APIRouter, Depends, Request
@@ -39,6 +38,8 @@ from openviking.server.skill_source_metadata import (
 )
 from openviking.server.telemetry import run_operation
 from openviking.server.temp_upload_store import TempUploadStore
+from openviking.service.skill_snapshot import list_skill_files as _list_skill_files
+from openviking.service.skill_snapshot import skill_snapshot_lock as _skill_snapshot_lock
 from openviking.service.skill_sources import resolve_skill_source
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.telemetry import TelemetryRequest
@@ -314,51 +315,6 @@ async def _require_skill(
     raise NotFoundError(_skill_root_uri(ctx, skill_name), "skill")
 
 
-async def _list_skill_files(
-    service,
-    ctx: RequestContext,
-    root_uri: str,
-    *,
-    node_limit: int = 10000,
-    level_limit: int = 10,
-) -> list[Dict[str, Any]]:
-    entries: list[Dict[str, Any]] = []
-    queue: list[tuple[str, int]] = [(root_uri, 0)]
-    visited_dirs = {root_uri.rstrip("/")}
-
-    while queue and len(entries) < node_limit:
-        current_uri, depth = queue.pop(0)
-        child_limit = max(node_limit - len(entries), 0)
-        if child_limit <= 0:
-            break
-        page = await service.fs.ls(
-            current_uri,
-            ctx=ctx,
-            output="agent",
-            abs_limit=1024,
-            show_all_hidden=True,
-            node_limit=child_limit,
-        )
-        children = page.entries
-        for entry in children:
-            if not isinstance(entry, dict):
-                continue
-            entry_uri = entry.get("uri", "")
-            if not entry_uri:
-                continue
-            entries.append(entry)
-            if len(entries) >= node_limit:
-                break
-            if not entry.get("isDir", False) or depth + 1 >= level_limit:
-                continue
-            normalized_uri = entry_uri.rstrip("/")
-            if normalized_uri in visited_dirs:
-                continue
-            visited_dirs.add(normalized_uri)
-            queue.append((entry_uri, depth + 1))
-    return entries
-
-
 async def _skill_manifest_with_integrity(
     service,
     ctx: RequestContext,
@@ -452,27 +408,6 @@ async def _skill_manifest_with_integrity(
         json.dumps(revision_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
     return files, revision
-
-
-@asynccontextmanager
-async def _skill_snapshot_lock(
-    service,
-    ctx: RequestContext,
-    root_uri: str,
-) -> AsyncIterator[None]:
-    """Hold the storage tree lock while one content-addressed Skill view is read."""
-    viking_fs = service.fs._ensure_initialized()  # noqa: SLF001
-    await viking_fs._ensure_access(root_uri, ctx)  # noqa: SLF001
-    path = viking_fs._uri_to_path(root_uri, ctx=ctx)  # noqa: SLF001
-    fs_ctx = {"account_id": ctx.account_id}
-    lease = await viking_fs._async_agfs.pathlock_acquire_tree(  # noqa: SLF001
-        path,
-        fs_ctx=fs_ctx,
-    )
-    try:
-        yield
-    finally:
-        await viking_fs._async_agfs.pathlock_release(lease, fs_ctx=fs_ctx)  # noqa: SLF001
 
 
 async def _read_skill_detail(
