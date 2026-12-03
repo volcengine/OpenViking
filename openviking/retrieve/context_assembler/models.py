@@ -20,6 +20,7 @@ class AssembledEntry:
     detail: Tier
     text: str = ""
     origin: str = ""
+    tags: List[str] = field(default_factory=list)
     tokens: int = 0
 
     def to_dict(self) -> Dict[str, Any]:
@@ -32,6 +33,7 @@ class AssembledEntry:
         }
         if self.origin:
             data["origin"] = self.origin
+        data["tags"] = list(self.tags)
         return data
 
 

@@ -9,7 +9,7 @@ keeps the peer-origin ranking rules that recall v1 established.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from openviking.core.directories import preset_directory_uris
@@ -52,6 +52,7 @@ class Candidate:
     origin: str
     is_directory: bool
     read_ctx: RequestContext
+    tags: List[str] = field(default_factory=list)
 
 
 def _get_attr(obj: Any, name: str, default: Any = None) -> Any:
@@ -296,6 +297,7 @@ async def gather_candidates(
                     origin=origin,
                     is_directory=is_directory,
                     read_ctx=open_ctx if origin == "other_peer" else ctx,
+                    tags=list(_get_attr(item, "search_tags", ()) or ()),
                 )
             )
         return built
