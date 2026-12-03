@@ -141,7 +141,7 @@ The release-process guide is currently in Chinese.
 | Adding message sources | [Connector protocol](docs/connector-protocol.md) |
 | Durable models and recovery | [Durable runtime](docs/pi-durable-runtime.md) |
 | DSH model routes, credentials, and limits | [DSH runtime](docs/dsh-runtime.md) |
-| Reliability and acceptance checks | [Reliability limits](docs/usage-reference.md#reliability-limits) · [Feishu acceptance](docs/usage-reference.md#feishu-acceptance-checks) |
+| Reliability and acceptance checks | [Reliability limits](docs/usage-reference.md#reliability-limits) · [Feishu acceptance](docs/usage-reference.md#feishu-acceptance-checks) · [A2A test](tests/a2a/README.md) |
 
 ---
 
