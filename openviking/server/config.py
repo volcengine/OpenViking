@@ -447,6 +447,13 @@ class TempUploadConfig(BaseModel):
     cleanup_invalid_dirs: bool = False
 
 
+class PackConfig(BaseModel):
+    """OVPack export/backup sizing configuration."""
+
+    max_single_file_bytes: int = Field(256 * 1024 * 1024, gt=0)
+    default_part_size_bytes: int = Field(256 * 1024 * 1024, gt=0)
+
+
 class ToolOutputExternalizationConfig(BaseModel):
     """External storage controls for oversized tool outputs."""
 
@@ -539,6 +546,7 @@ class ServerConfig(BaseModel):
     public_base_url: Optional[str] = None
     upload_signed_ttl_seconds: int = 600
     temp_upload: TempUploadConfig = Field(default_factory=TempUploadConfig)
+    pack: PackConfig = Field(default_factory=PackConfig)
     user_config_defaults: UserConfigDefaults = Field(default_factory=UserConfigDefaults)
     agent_evolution: AgentEvolutionConfig = Field(default_factory=AgentEvolutionConfig)
     tool_output_externalization: ToolOutputExternalizationConfig = Field(

@@ -604,6 +604,7 @@ class OpenVikingService:
         self._session_service.set_tool_output_externalization_config(
             self._server_config.tool_output_externalization
         )
+        self._pack_service.set_pack_config(self._server_config.pack)
         self._usage_reporter = build_usage_reporter(self._server_config.usage_reporter)
         self._session_service.set_usage_reporter(self._usage_reporter)
         self.set_agent_evolution_config(self._server_config.agent_evolution)

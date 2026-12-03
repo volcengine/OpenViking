@@ -1014,17 +1014,27 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         action: Box<PrivacyCommands>,
     },
-    /// [Data] Export context as .ovpack
+    /// [Data] Export context as .ovpack (single file or multi-part bundle)
     Export {
         /// Source URI
         #[arg(value_name = "uri")]
         uri: String,
-        /// Output .ovpack file path
-        #[arg(value_name = "output.ovpack", required_if_eq("wait", "true"))]
+        /// Output .ovpack file path (or bundle directory when --max-part-size is set)
+        #[arg(value_name = "output", required_if_eq("wait", "true"))]
         to: Option<String>,
         /// Include dense vector snapshot when compatible metadata is available
         #[arg(long, default_value_t = false, help_heading = "Common options")]
         include_vectors: bool,
+        /// Maximum part size for multi-part OVPack export (e.g. 256MB; default 256MB when flag has no value)
+        #[arg(
+            long,
+            num_args = 0..=1,
+            default_missing_value = "256MB",
+            value_parser = parse_byte_size,
+            value_name = "size",
+            help_heading = "Common options"
+        )]
+        max_part_size: Option<u64>,
         /// Wait for OVPack processing to complete
         #[arg(
             long,
@@ -1037,12 +1047,22 @@ pub(crate) enum Commands {
     },
     /// [Data] Back up public OpenViking scopes as a restore-only .ovpack
     Backup {
-        /// Output .ovpack file path
-        #[arg(value_name = "output.ovpack", required_if_eq("wait", "true"))]
+        /// Output .ovpack file path (or bundle directory when --max-part-size is set)
+        #[arg(value_name = "output", required_if_eq("wait", "true"))]
         to: Option<String>,
         /// Include dense vector snapshot when compatible metadata is available
         #[arg(long, default_value_t = false, help_heading = "Common options")]
         include_vectors: bool,
+        /// Maximum part size for multi-part OVPack backup (e.g. 256MB; default 256MB when flag has no value)
+        #[arg(
+            long,
+            num_args = 0..=1,
+            default_missing_value = "256MB",
+            value_parser = parse_byte_size,
+            value_name = "size",
+            help_heading = "Common options"
+        )]
+        max_part_size: Option<u64>,
         /// Wait for OVPack processing to complete
         #[arg(
             long,
@@ -1053,10 +1073,10 @@ pub(crate) enum Commands {
         )]
         wait: bool,
     },
-    /// [Data] Import .ovpack into target URI
+    /// [Data] Import .ovpack file or multi-part bundle into target URI
     Import {
-        /// Input .ovpack file path
-        #[arg(value_name = "file.ovpack")]
+        /// Input .ovpack file, bundle directory, or manifest.json path
+        #[arg(value_name = "path")]
         file_path: String,
         /// Target parent URI
         #[arg(value_name = "target-uri")]
@@ -1087,10 +1107,10 @@ pub(crate) enum Commands {
         )]
         wait: bool,
     },
-    /// [Data] Restore a backup .ovpack to original public scope roots
+    /// [Data] Restore a backup .ovpack file or multi-part bundle to original public scope roots
     Restore {
-        /// Input backup .ovpack file path
-        #[arg(value_name = "backup.ovpack")]
+        /// Input backup .ovpack file, bundle directory, or manifest.json path
+        #[arg(value_name = "path")]
         file_path: String,
         /// Conflict policy: fail, overwrite, or skip
         #[arg(
@@ -1177,7 +1197,7 @@ pub(crate) enum Commands {
         /// Additional instructions for this Compile task
         #[arg(long, value_name = "text")]
         instruction: Option<String>,
-        /// JSON args; named runs use only owner_user_id
+        /// Optional run arguments as a JSON object
         #[arg(long, value_name = "json")]
         args: Option<String>,
     },
@@ -1335,6 +1355,37 @@ impl Commands {
     pub(crate) fn allows_invalid_runtime_config(&self) -> bool {
         matches!(self, Commands::Config { .. })
     }
+}
+
+pub(crate) fn parse_byte_size(raw: &str) -> std::result::Result<u64, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Byte size must not be empty".to_string());
+    }
+    let split_idx = trimmed
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(trimmed.len());
+    let (num_part, suffix_part) = trimmed.split_at(split_idx);
+    if num_part.is_empty() {
+        return Err(format!("Invalid byte size '{raw}'"));
+    }
+    let value: u64 = num_part
+        .parse()
+        .map_err(|_| format!("Invalid byte size '{raw}'"))?;
+    let multiplier: u64 = match suffix_part.trim().to_ascii_lowercase().as_str() {
+        "" | "b" => 1,
+        "k" | "kb" | "kib" => 1024,
+        "m" | "mb" | "mib" => 1024 * 1024,
+        "g" | "gb" | "gib" => 1024 * 1024 * 1024,
+        _ => return Err(format!("Unsupported byte size unit in '{raw}'")),
+    };
+    let bytes = value
+        .checked_mul(multiplier)
+        .ok_or_else(|| format!("Byte size '{raw}' is too large"))?;
+    if bytes == 0 {
+        return Err("Byte size must be greater than zero".to_string());
+    }
+    Ok(bytes)
 }
 
 #[cfg(test)]

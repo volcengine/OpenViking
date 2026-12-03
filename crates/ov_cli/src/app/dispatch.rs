@@ -358,13 +358,15 @@ pub(super) async fn dispatch(
             uri,
             to,
             include_vectors,
+            max_part_size,
             wait,
-        } => handlers::handle_export(uri, to, include_vectors, wait, ctx).await,
+        } => handlers::handle_export(uri, to, include_vectors, max_part_size, wait, ctx).await,
         Commands::Backup {
             to,
             include_vectors,
+            max_part_size,
             wait,
-        } => handlers::handle_backup(to, include_vectors, wait, ctx).await,
+        } => handlers::handle_backup(to, include_vectors, max_part_size, wait, ctx).await,
         Commands::Import {
             file_path,
             target_uri,

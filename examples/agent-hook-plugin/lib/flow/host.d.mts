@@ -28,6 +28,8 @@ export interface HostFacts {
   profileAt?: "start" | "firstPrompt";
   /** The host's compaction drops the profile the session started with. */
   compactionDropsProfile?: boolean;
+  /** A resume replaces what the session's start answered with, so the profile and the session-history note go out again with it. */
+  resumeDropsStart?: boolean;
   /** After a compaction the host no longer hands over the turns before it, so nothing waits for a later capture. */
   compactionDropsTranscript?: boolean;
   /** "default": the plugin fills session_history's `session`; "explicit": the model must pass it. */

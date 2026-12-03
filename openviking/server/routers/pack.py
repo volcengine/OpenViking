@@ -9,6 +9,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import Response as FastAPIResponse
 from pydantic import BaseModel, ConfigDict
 from starlette.background import BackgroundTask
 
@@ -24,6 +25,9 @@ from openviking.server.error_mapping import map_exception
 from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
 from openviking.server.temp_upload_store import TempUploadStore
+from openviking.service.pack_tasks import build_store_part_resolver
+from openviking.storage.ovpack.format import normalize_max_part_size
+from openviking_cli.exceptions import InvalidArgumentError
 
 router = APIRouter(prefix="/api/v1/pack", tags=["pack"])
 
@@ -36,6 +40,7 @@ class ExportRequest(BaseModel):
     uri: str
     include_vectors: bool = False
     wait: bool = True
+    max_part_size: Optional[int] = None
 
 
 class BackupRequest(BaseModel):
@@ -45,20 +50,21 @@ class BackupRequest(BaseModel):
 
     include_vectors: bool = False
     wait: bool = True
+    max_part_size: Optional[int] = None
 
 
 class ImportRequest(BaseModel):
     """Request model for import.
 
-    Attributes:
-        temp_file_id: Temporary upload id returned by /api/v1/resources/temp_upload.
-        parent: Parent URI under which the imported pack will be placed.
-        on_conflict: Conflict policy: fail, overwrite, or skip.
+    Provide either ``temp_file_id`` (single-file .ovpack) or
+    ``manifest_temp_file_id`` with ``part_temp_file_ids`` (multi-part v3 bundle).
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    temp_file_id: str
+    temp_file_id: Optional[str] = None
+    manifest_temp_file_id: Optional[str] = None
+    part_temp_file_ids: Optional[list[str]] = None
     parent: str
     on_conflict: Optional[Literal["fail", "overwrite", "skip"]] = None
     vector_mode: Optional[Literal["auto", "recompute", "require"]] = None
@@ -70,10 +76,39 @@ class RestoreRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    temp_file_id: str
+    temp_file_id: Optional[str] = None
+    manifest_temp_file_id: Optional[str] = None
+    part_temp_file_ids: Optional[list[str]] = None
     on_conflict: Optional[Literal["fail", "overwrite", "skip"]] = None
     vector_mode: Optional[Literal["auto", "recompute", "require"]] = None
     wait: bool = True
+
+
+def _validate_pack_upload_input(body: ImportRequest | RestoreRequest) -> bool:
+    """Validate single-file vs multi-part upload fields; returns True for multi-part."""
+    has_single = body.temp_file_id is not None
+    has_manifest = body.manifest_temp_file_id is not None
+    has_parts = body.part_temp_file_ids is not None
+
+    if has_single and not has_manifest and not has_parts:
+        if not body.temp_file_id or not body.temp_file_id.strip():
+            raise InvalidArgumentError("temp_file_id must be a non-empty string.")
+        return False
+
+    if not has_single and has_manifest and has_parts:
+        if not body.manifest_temp_file_id or not body.manifest_temp_file_id.strip():
+            raise InvalidArgumentError("manifest_temp_file_id must be a non-empty string.")
+        if not body.part_temp_file_ids or any(
+            not isinstance(item, str) or not item.strip() for item in body.part_temp_file_ids
+        ):
+            raise InvalidArgumentError(
+                "part_temp_file_ids must be a non-empty list of temp_file_id strings."
+            )
+        return True
+
+    raise InvalidArgumentError(
+        "Provide either temp_file_id or both manifest_temp_file_id and part_temp_file_ids."
+    )
 
 
 @router.post("/export")
@@ -83,23 +118,33 @@ async def export_ovpack(
     body: ExportRequest,
     ctx: RequestContext = Depends(get_request_context),
 ):
-    """Export context as .ovpack file and stream it to client."""
+    """Export context as a single .ovpack stream or multi-part OVPack bundle."""
     service = get_service()
 
-    # Resolve path variables
     uri = validate_request_viking_uri(resolve_path_variables(body.uri), ctx)
+    max_part_size = normalize_max_part_size(body.max_part_size)
+    if max_part_size is not None:
+        args = {
+            "uri": uri,
+            "include_vectors": body.include_vectors,
+            "max_part_size": max_part_size,
+        }
+        if not body.wait:
+            result = await service.pack_tasks.submit("export", args, ctx)
+            return Response(status="ok", result=result)
+        result = await service.pack_tasks.run_archive_sync("export", args, ctx)
+        return Response(status="ok", result=result)
+
     if not body.wait:
         result = await service.pack_tasks.submit(
             "export", {"uri": uri, "include_vectors": body.include_vectors}, ctx
         )
         return Response(status="ok", result=result)
 
-    # Create temp file for export
     temp_dir = tempfile.gettempdir()
     temp_file = os.path.join(temp_dir, f"export_{os.urandom(16).hex()}.ovpack")
 
     try:
-        # Export to temp file
         await service.pack.export_ovpack(
             uri,
             temp_file,
@@ -107,18 +152,15 @@ async def export_ovpack(
             include_vectors=body.include_vectors,
         )
 
-        # Determine filename from URI
         base_name = uri.strip().rstrip("/").split("/")[-1]
         if not base_name:
             base_name = "export"
         filename = f"{base_name}.ovpack"
 
-        # Create background task for cleanup
         def cleanup():
             if os.path.exists(temp_file):
                 os.unlink(temp_file)
 
-        # Stream file back to client with cleanup
         return FileResponse(
             path=temp_file,
             media_type="application/zip",
@@ -126,7 +168,6 @@ async def export_ovpack(
             background=BackgroundTask(cleanup),
         )
     except Exception as exc:
-        # Clean up temp file on error
         if os.path.exists(temp_file):
             os.unlink(temp_file)
         mapped = map_exception(exc, resource=uri, resource_type="resource")
@@ -142,13 +183,26 @@ async def backup_ovpack(
     body: BackupRequest | None = None,
     ctx: RequestContext = Depends(get_request_context),
 ):
-    """Back up the current account as a restore-only .ovpack file."""
+    """Back up the current account as a single .ovpack stream or multi-part OVPack bundle."""
     service = get_service()
-    if body is not None and not body.wait:
+    include_vectors = bool(body.include_vectors) if body is not None else False
+    wait = body.wait if body is not None else True
+    max_part_size = normalize_max_part_size(body.max_part_size) if body is not None else None
+
+    if max_part_size is not None:
+        args = {"include_vectors": include_vectors, "max_part_size": max_part_size}
+        if not wait:
+            result = await service.pack_tasks.submit("backup", args, ctx)
+            return Response(status="ok", result=result)
+        result = await service.pack_tasks.run_archive_sync("backup", args, ctx)
+        return Response(status="ok", result=result)
+
+    if not wait:
         result = await service.pack_tasks.submit(
-            "backup", {"include_vectors": body.include_vectors}, ctx
+            "backup", {"include_vectors": include_vectors}, ctx
         )
         return Response(status="ok", result=result)
+
     temp_dir = tempfile.gettempdir()
     temp_file = os.path.join(temp_dir, f"backup_{os.urandom(16).hex()}.ovpack")
 
@@ -156,7 +210,7 @@ async def backup_ovpack(
         await service.pack.backup_ovpack(
             temp_file,
             ctx=ctx,
-            include_vectors=bool(body.include_vectors) if body is not None else False,
+            include_vectors=include_vectors,
         )
 
         def cleanup():
@@ -185,22 +239,40 @@ async def import_ovpack(
     body: ImportRequest,
     ctx: RequestContext = Depends(get_request_context),
 ):
-    """Import .ovpack file."""
+    """Import single .ovpack file or multi-part OVPack bundle."""
     service = get_service()
     store = TempUploadStore.build(request.app.state.config)
 
-    # Validate the target before materializing the upload. A shared upload is
-    # copied into the server's temp directory by resolve_for_consume(); if the
-    # parent URI is rejected afterwards, that copy would never be cleaned up.
+    is_bundle = _validate_pack_upload_input(body)
     parent = validate_request_viking_uri(
         resolve_path_variables(body.parent), ctx, field_name="parent"
     )
     if not body.wait:
-        args = body.model_dump(exclude={"wait"})
+        args = body.model_dump(exclude={"wait"}, exclude_none=True)
         args["parent"] = parent
         result = await service.pack_tasks.submit("import", args, ctx)
         return Response(status="ok", result=result)
 
+    if is_bundle:
+        assert body.manifest_temp_file_id is not None
+        assert body.part_temp_file_ids is not None
+        manifest_resolved = await store.resolve_for_consume(body.manifest_temp_file_id, ctx)
+        try:
+            part_resolver = build_store_part_resolver(store, body.part_temp_file_ids, ctx)
+            result = await service.pack.import_ovpack_bundle(
+                manifest_resolved.local_path,
+                parent,
+                ctx=ctx,
+                resolve_part=part_resolver,
+                expected_part_count=len(body.part_temp_file_ids),
+                on_conflict=body.on_conflict,
+                vector_mode=body.vector_mode,
+            )
+        finally:
+            await manifest_resolved.cleanup()
+        return Response(status="ok", result={"uri": result})
+
+    assert body.temp_file_id is not None
     resolved = await store.resolve_for_consume(body.temp_file_id, ctx)
     try:
         result = await service.pack.import_ovpack(
@@ -223,14 +295,35 @@ async def restore_ovpack(
     body: RestoreRequest,
     ctx: RequestContext = Depends(get_request_context),
 ):
-    """Restore a backup .ovpack file."""
+    """Restore single backup .ovpack file or multi-part backup OVPack bundle."""
     service = get_service()
+    is_bundle = _validate_pack_upload_input(body)
     if not body.wait:
-        result = await service.pack_tasks.submit("restore", body.model_dump(exclude={"wait"}), ctx)
+        args = body.model_dump(exclude={"wait"}, exclude_none=True)
+        result = await service.pack_tasks.submit("restore", args, ctx)
         return Response(status="ok", result=result)
-    store = TempUploadStore.build(request.app.state.config)
-    resolved = await store.resolve_for_consume(body.temp_file_id, ctx)
 
+    store = TempUploadStore.build(request.app.state.config)
+    if is_bundle:
+        assert body.manifest_temp_file_id is not None
+        assert body.part_temp_file_ids is not None
+        manifest_resolved = await store.resolve_for_consume(body.manifest_temp_file_id, ctx)
+        try:
+            part_resolver = build_store_part_resolver(store, body.part_temp_file_ids, ctx)
+            result = await service.pack.restore_ovpack_bundle(
+                manifest_resolved.local_path,
+                ctx=ctx,
+                resolve_part=part_resolver,
+                expected_part_count=len(body.part_temp_file_ids),
+                on_conflict=body.on_conflict,
+                vector_mode=body.vector_mode,
+            )
+        finally:
+            await manifest_resolved.cleanup()
+        return Response(status="ok", result={"uri": result})
+
+    assert body.temp_file_id is not None
+    resolved = await store.resolve_for_consume(body.temp_file_id, ctx)
     try:
         result = await service.pack.restore_ovpack(
             resolved.local_path,
@@ -238,8 +331,6 @@ async def restore_ovpack(
             on_conflict=body.on_conflict,
             vector_mode=body.vector_mode,
         )
-    except Exception:
-        raise
     finally:
         await resolved.cleanup()
 
@@ -252,6 +343,41 @@ async def download_ovpack(
     request: Request, task_id: str, ctx: RequestContext = Depends(get_request_context)
 ):
     filename, size, stream = await get_service().pack_tasks.download(task_id, ctx)
+    return StreamingResponse(
+        stream,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
+            "Content-Length": str(size),
+        },
+    )
+
+
+@router.get("/download/{task_id}/manifest")
+@require_auth_role(Role.ROOT, Role.ADMIN, Role.USER)
+async def download_ovpack_manifest(
+    request: Request, task_id: str, ctx: RequestContext = Depends(get_request_context)
+):
+    filename, size, data = await get_service().pack_tasks.download_manifest(task_id, ctx)
+    return FastAPIResponse(
+        content=data,
+        media_type="application/json",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
+            "Content-Length": str(size),
+        },
+    )
+
+
+@router.get("/download/{task_id}/parts/{part_index}")
+@require_auth_role(Role.ROOT, Role.ADMIN, Role.USER)
+async def download_ovpack_part(
+    request: Request,
+    task_id: str,
+    part_index: int,
+    ctx: RequestContext = Depends(get_request_context),
+):
+    filename, size, stream = await get_service().pack_tasks.download_part(task_id, part_index, ctx)
     return StreamingResponse(
         stream,
         media_type="application/zip",

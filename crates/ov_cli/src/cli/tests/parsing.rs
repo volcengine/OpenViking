@@ -672,6 +672,38 @@ fn cli_import_rejects_removed_force_flag() {
         result.is_err(),
         "removed import force flag should not parse"
     );
+
+    let default_part = Cli::try_parse_from(["ov", "backup", "./out", "--max-part-size"])
+        .expect("--max-part-size without value should default to 256MB");
+    assert!(matches!(
+        default_part.command,
+        Commands::Backup {
+            max_part_size: Some(268_435_456),
+            ..
+        }
+    ));
+
+    let custom_part = Cli::try_parse_from([
+        "ov",
+        "export",
+        "viking://resources/demo",
+        "./out",
+        "--max-part-size",
+        "128MB",
+    ])
+    .expect("--max-part-size 128MB should parse");
+    assert!(matches!(
+        custom_part.command,
+        Commands::Export {
+            max_part_size: Some(134_217_728),
+            ..
+        }
+    ));
+
+    assert!(
+        Cli::try_parse_from(["ov", "backup", "./out", "--max-part-size", "0"]).is_err(),
+        "zero max-part-size must be rejected"
+    );
 }
 
 #[test]
