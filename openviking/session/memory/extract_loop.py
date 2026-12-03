@@ -52,7 +52,7 @@ from openviking.session.memory.tools import (
 )
 from openviking.session.memory.utils.json_parser import JsonUtils
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
-from openviking.session.memory.utils.uri import generate_uri, preference_matches_uri
+from openviking.session.memory.utils.uri import generate_uri, memory_matches_uri_ignoring_case
 from openviking.storage.acl import AclAction
 from openviking.storage.viking_fs import VikingFS, get_viking_fs
 from openviking.telemetry import bind_telemetry_stage, tracer
@@ -1239,17 +1239,21 @@ class ExtractLoop:
 
         entries = {uri: dict(physical.get(uri, {})) for uri in directories}
         writes = {}
-        preference_merges = {plan.source_uri: plan for plan in plans if plan.is_preference_merge}
+        guarded_merges = {
+            plan.source_uri: plan
+            for plan in plans
+            if plan.is_preference_merge or plan.is_case_only_merge
+        }
         retained_deletes = []
         for file in operations.delete_file_contents:
             parent, _, name = file.uri.rpartition("/")
-            if plan := preference_merges.get(parent):
+            if plan := guarded_merges.get(parent):
                 replacement = operations.delete_replacements.get(file.uri, "")
                 replacement_parent, _, replacement_name = replacement.rpartition("/")
                 if (
                     replacement_parent != plan.target_uri
                     or replacement_name.casefold() != name.casefold()
-                    or file.memory_type != "preferences"
+                    or file.memory_type != plan.memory_type
                 ):
                     operations.delete_replacements.pop(file.uri, None)
                     continue
@@ -1275,6 +1279,7 @@ class ExtractLoop:
             source, target = plan.source_uri, plan.target_uri
             rename = plan.operation == "rename"
             preference_merge = plan.is_preference_merge
+            legacy_paths = preference_merge or plan.is_case_only_merge
             if rename and source in incomplete:
                 plan._status = "skipped_incomplete_merge"
                 continue
@@ -1311,7 +1316,7 @@ class ExtractLoop:
                 remaining = False
                 for name, is_dir in sorted(entries[source].items()):
                     uri = f"{source}/{name}"
-                    destination_name = name.lower() if preference_merge else name
+                    destination_name = name.lower() if legacy_paths else name
                     destination = f"{target}/{destination_name}"
                     if is_dir or name.startswith(".") or not name.endswith(".md"):
                         if not is_dir and await discardable_memory_directory_file(
@@ -1332,7 +1337,7 @@ class ExtractLoop:
                             remaining = True
                             continue
                         fields = card.extra_fields
-                        if not preference_merge and (
+                        if not legacy_paths and (
                             generate_uri(schema, fields, user_space) != uri
                             or generate_uri(schema, fields | target_identity, user_space)
                             != destination
@@ -1348,11 +1353,11 @@ class ExtractLoop:
                     if op.memory_type != plan.memory_type or op.uris != [uri]:
                         remaining = True
                         continue
-                    if preference_merge:
+                    if legacy_paths:
                         card = op.old_memory_file_content
                         if (
                             card is None
-                            or not preference_matches_uri(card, schema, user_space)
+                            or not memory_matches_uri_ignoring_case(card, schema, user_space)
                             or generate_uri(schema, card.extra_fields | target_identity, user_space)
                             != destination
                         ):
@@ -1419,7 +1424,7 @@ class ExtractLoop:
             uri = f"{target}/{name}"
             raw = await self.viking_fs.read_file(uri, ctx=self.ctx)
             card = MemoryFileUtils.read(raw, uri=uri)
-            if preference_matches_uri(card, schema, user_space):
+            if memory_matches_uri_ignoring_case(card, schema, user_space):
                 return card.extra_fields["user"]
         return None
 

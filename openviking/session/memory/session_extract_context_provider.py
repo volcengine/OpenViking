@@ -642,13 +642,9 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         if not root or target_root != root or target_name.startswith("."):
             return None
         plan = operation.model_copy(update={"source_uri": source, "target_uri": target})
-        if plan.memory_type == "preferences":
-            if not plan.is_preference_merge or root != self._visible_directory_root(target):
-                return None
-            if source.lower() == target.lower():
-                return plan if target_name == target_name.lower() else None
-            return plan
-        if source.casefold() == target.casefold():
+        if source == target or (plan.memory_type == "preferences" and not plan.is_preference_merge):
+            return None
+        if plan.is_case_only_merge and target_name != target_name.lower():
             return None
         if operation.operation == "rename":
             entries = self._directory_inventory[root]["entries"]
@@ -975,7 +971,10 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                 listed_name = entry["name"]
                 if not entry["isDir"] and (
                     listed_name == name
-                    or (plan.is_preference_merge and listed_name.casefold() == name.casefold())
+                    or (
+                        (plan.is_preference_merge or plan.is_case_only_merge)
+                        and listed_name.casefold() == name.casefold()
+                    )
                 ):
                     return entry["uri"]
         return None

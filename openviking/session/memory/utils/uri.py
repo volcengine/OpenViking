@@ -206,21 +206,22 @@ def generate_uri(
     return _render_portable_uri_template(uri_template, context, extract_context)
 
 
-def preference_matches_uri(
+def memory_matches_uri_ignoring_case(
     card: MemoryFile,
     schema: MemoryTypeSchema,
     user_space: str,
     extract_context: Any = None,
 ) -> bool:
-    """Match a preference's stored identity to its path, including legacy uppercase paths."""
-    if not card.uri or card.memory_type != "preferences":
+    """Match the stored identity of a card to its legacy path."""
+    if not card.uri or card.memory_type != schema.memory_type:
         return False
     fields = card.extra_fields
-    if any(
-        not isinstance(fields.get(key), str) or not fields[key].strip() for key in ("user", "topic")
-    ):
+    keys = ("user", "topic") if card.memory_type == "preferences" else ("category", "name")
+    if any(not isinstance(fields.get(key), str) or not fields[key].strip() for key in keys):
         return False
-    return generate_uri(schema, fields, user_space, extract_context).lower() == card.uri.lower()
+    return (
+        generate_uri(schema, fields, user_space, extract_context).casefold() == card.uri.casefold()
+    )
 
 
 def validate_uri_template(memory_type: MemoryTypeSchema) -> bool:

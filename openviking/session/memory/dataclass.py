@@ -421,6 +421,17 @@ class DirectoryOperation(BaseModel):
             and self.source_uri != self.target_uri
         )
 
+    @property
+    def is_case_only_merge(self) -> bool:
+        source_root, _, source = self.source_uri.rpartition("/")
+        target_root, _, target = self.target_uri.rpartition("/")
+        return (
+            self.operation == "merge"
+            and source_root == target_root
+            and source != target
+            and source.casefold() == target.casefold()
+        )
+
 
 class ResolvedOperations(BaseModel):
     upsert_operations: List[ResolvedOperation]
