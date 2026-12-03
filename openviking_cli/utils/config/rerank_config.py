@@ -1,8 +1,9 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 from typing import Dict, Optional
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class RerankConfig(BaseModel):
@@ -27,6 +28,10 @@ class RerankConfig(BaseModel):
         default=None, description="API key for Cohere, OpenAI-compatible, or Jev providers"
     )
     api_base: Optional[str] = Field(default=None, description="Custom endpoint URL")
+    api_url: Optional[str] = Field(
+        default=None,
+        description="Jev only: complete request URL, used unchanged instead of api_base",
+    )
     model: Optional[str] = Field(
         default=None, description="Model name for OpenAI-compatible, LiteLLM, or Jev providers"
     )
@@ -75,6 +80,28 @@ class RerankConfig(BaseModel):
             "Query, document and response content are never logged. Disabled by default."
         ),
     )
+
+    @field_validator("api_url")
+    @classmethod
+    def validate_api_url(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        try:
+            url = urlsplit(value)
+            if (
+                url.scheme not in {"http", "https"}
+                or not url.hostname
+                or any(character.isspace() for character in value)
+            ):
+                raise ValueError
+            # Accessing port also rejects malformed or out-of-range port values.
+            _ = url.port
+        except ValueError:
+            raise ValueError(
+                "Rerank api_url must be a complete http:// or https:// URL "
+                "with a host and valid port, without whitespace"
+            ) from None
+        return value
 
     def _effective_provider(self) -> Optional[str]:
         """Auto-detect provider from config fields when not explicitly set."""

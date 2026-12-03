@@ -20,7 +20,8 @@ def resolve_jev_target(config) -> Tuple[str, str, Dict[str, str]]:
         )
 
     api_base = config.api_base or DEFAULT_SYSTEM_ONE_API_BASE
-    default_model = "typesafe-ai/jev" if "ai-gateway.vercel.sh" in api_base else "jev-latest"
+    model_target = getattr(config, "api_url", None) or api_base
+    default_model = "typesafe-ai/jev" if "ai-gateway.vercel.sh" in model_target else "jev-latest"
     return api_base, config.model or default_model, dict(config.extra_headers or {})
 
 

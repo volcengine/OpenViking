@@ -1273,6 +1273,27 @@ Account 已配置时，远端认证失败不会回退到 Cluster Key。普通 ad
 - `api_base` 必须带 `/typesafe` 后缀；`https://ai-gateway.vercel.sh/v1` 是
   Vercel 自有的 evaluate 协议，适配器不支持。
 
+对于路径不同的 System One 兼容服务，用 `api_url` 配置完整请求地址。
+它优先于 `api_base`，并原样保留尾斜杠和查询参数。未配置或设为 `null` 时，
+保留现有 `api_base` 行为：缺少 `/v1/systemone` 时自动追加。
+`api_url` 必须是包含主机名、不含空白字符的 HTTP 或 HTTPS 完整地址。
+未指定 `model` 时，默认模型按实际请求地址推断：Vercel AI Gateway 使用
+`typesafe-ai/jev`，其他地址使用 `jev-latest`；显式指定的 `model` 始终优先。
+接入 OpenRouter Decisions 时，显式设置 `"provider": "jev"` 并指定模型：
+
+```json
+{
+  "rerank": {
+    "provider": "jev",
+    "api_key": "your-openrouter-api-key",
+    "api_url": "https://openrouter.ai/api/alpha/decisions",
+    "model": "perplexity/pplx-decider-v1.3:free",
+    "mode": "choice",
+    "threshold": 0
+  }
+}
+```
+
 Jev 适配器支持两种评分模式：
 
 - `noul`（默认）：为每篇文档提出独立的相关性问题，返回的 yes 概率作为分数。
@@ -1310,7 +1331,8 @@ Choice 不受这个 Noul 专用开关影响，始终将全部候选放入共享 
 | `sk` | str | VikingDB Secret Key（仅 `vikingdb` 提供方使用） |
 | `model_name` | str | 模型名称（仅 `vikingdb` 提供方使用，默认：`doubao-seed-rerank`） |
 | `api_key` | str | API Key（用于 `openai`、`cohere` 或 `jev` 提供方） |
-| `api_base` | str | 完整接口地址（用于 `openai` 或 `jev`；Jev 默认为 `https://api.typesafe.ai/v1/systemone`，Vercel 使用 `https://ai-gateway.vercel.sh/typesafe/v1/systemone`；自定义 Jev URL 会原样使用） |
+| `api_base` | str | 接口基础地址（用于 `openai` 或 `jev`；Jev 默认为 `https://api.typesafe.ai`，缺少 `/v1/systemone` 时自动追加；Vercel 使用 `https://ai-gateway.vercel.sh/typesafe/v1/systemone`） |
+| `api_url` | str 或 `null` | 仅用于 Jev：完整请求地址，原样使用并优先于 `api_base`；未配置或 `null` 时保留 `api_base` 行为 |
 | `model` | str | 模型名称（用于 OpenAI 兼容、LiteLLM 或 `jev` 提供方） |
 | `mode` | `"noul"`、`"choice"` 或 `null` | Jev Rerank 模式；省略或 `null` 时使用 `"noul"` |
 | `candidates_visible` | bool | 仅用于 Jev Noul；默认 `false`，每个候选隔离到自己的问题中。显式 `true` 可共享候选上下文；Choice 忽略此选项。 |

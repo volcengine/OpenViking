@@ -571,3 +571,173 @@ class TestJevDispatch:
         client = RerankClient.from_config(config)
         assert client.model_name == "typesafe-ai/jev"
         assert client.api_url == "https://ai-gateway.vercel.sh/typesafe/v1/systemone"
+
+
+class TestJevEndpoints:
+    @pytest.mark.parametrize(
+        ("api_base", "api_url", "expected_model"),
+        [
+            (None, "https://ai-gateway.vercel.sh/typesafe/v1/systemone", "typesafe-ai/jev"),
+            (
+                "https://api.typesafe.ai",
+                "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+                "typesafe-ai/jev",
+            ),
+            (
+                "https://ai-gateway.vercel.sh/typesafe",
+                "https://api.typesafe.ai/v1/systemone",
+                "jev-latest",
+            ),
+            (None, "https://api.typesafe.ai/v1/systemone", "jev-latest"),
+            ("https://ai-gateway.vercel.sh/typesafe", None, "typesafe-ai/jev"),
+        ],
+    )
+    @pytest.mark.parametrize("model", [None, "explicit-model"])
+    @patch("openviking.models.rerank.jev_rerank.httpx.Client")
+    def test_request_model_follows_effective_endpoint(
+        self, mock_client_class, api_base, api_url, expected_model, model
+    ):
+        config = RerankConfig(
+            provider="jev", api_key="key", api_base=api_base, api_url=api_url, model=model
+        )
+        client = RerankClient.from_config(config)
+        mock_client_class.return_value.post.return_value = _mock_response(_systemone_payload([0.8]))
+
+        assert client.rerank_batch("query", ["document"]) == [0.8]
+        request_model = mock_client_class.return_value.post.call_args.kwargs["json"]["model"]
+        assert request_model == (model or expected_model)
+        client.close()
+
+    @pytest.mark.parametrize(
+        "endpoint",
+        [
+            "",
+            "   ",
+            "/api/alpha/decisions",
+            "openrouter.ai/api/alpha/decisions",
+            "//openrouter.ai/api/alpha/decisions",
+            "ftp://gateway.example.com/decisions",
+            "https:///decisions",
+            "https://",
+            "https://gateway.example.com:not-a-port/decisions",
+            "https://gateway.example.com:65536/decisions",
+            "https://gateway.example.com/deci sions",
+            "https://gateway.example.com/decisions\n",
+        ],
+    )
+    def test_invalid_api_url_rejected_during_config_loading(self, endpoint):
+        with pytest.raises(ValueError, match="api_url"):
+            RerankConfig.model_validate_json(
+                json.dumps({"provider": "jev", "api_key": "key", "api_url": endpoint})
+            )
+
+    @pytest.mark.parametrize(
+        "endpoint",
+        [
+            None,
+            "https://gateway.example.com/decisions/",
+            "https://gateway.example.com/decisions?version=alpha&value=a%20b",
+            "http://localhost:8080/decisions",
+            "http://[::1]:8080/decisions",
+        ],
+    )
+    def test_valid_api_url_is_preserved(self, endpoint):
+        config = RerankConfig(provider="jev", api_key="key", api_url=endpoint)
+        assert config.api_url == endpoint
+
+    @pytest.mark.parametrize(
+        ("api_base", "expected_url"),
+        [
+            (None, "https://api.typesafe.ai/v1/systemone"),
+            ("https://api.typesafe.ai/", "https://api.typesafe.ai/v1/systemone"),
+            ("https://api.typesafe.ai/v1/systemone", "https://api.typesafe.ai/v1/systemone"),
+            ("https://api.typesafe.ai/v1/systemone/", "https://api.typesafe.ai/v1/systemone"),
+            (
+                "https://ai-gateway.vercel.sh/typesafe",
+                "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+            ),
+        ],
+    )
+    @patch("openviking.models.rerank.jev_rerank.httpx.Client")
+    def test_legacy_api_base_with_null_api_url(self, mock_client_class, api_base, expected_url):
+        config = RerankConfig(provider="jev", api_key="key", api_base=api_base, api_url=None)
+        client = RerankClient.from_config(config)
+        mock_client_class.return_value.post.return_value = _mock_response(_systemone_payload([0.8]))
+
+        assert client.rerank_batch("query", ["document"]) == [0.8]
+        assert mock_client_class.return_value.post.call_args.args == (expected_url,)
+        client.close()
+
+    @pytest.mark.parametrize("api_base", [None, "https://api.typesafe.ai"])
+    @pytest.mark.parametrize("mode", [MODE_NOUL, MODE_CHOICE])
+    def test_custom_endpoint_request_from_serialized_config(self, monkeypatch, api_base, mode):
+        endpoint = "https://openrouter.ai/api/alpha/decisions"
+        model = "perplexity/pplx-decider-v1.3:free"
+        requests = []
+
+        def handle(request):
+            requests.append(request)
+            assert str(request.url) == endpoint
+            assert request.method == "POST"
+            assert request.headers["Authorization"] == "Bearer test-key"
+            body = json.loads(request.content)
+            assert body["model"] == model
+            assert set(body) == {"model", "state", "questions"}
+            if mode == MODE_CHOICE:
+                assert body["state"]["candidate_documents"] == ["first", "second"]
+                assert body["questions"]["relevance"]["type"] == MODE_CHOICE
+                payload = {
+                    "answers": {
+                        "relevance": {
+                            "type": MODE_CHOICE,
+                            "probabilities": {"candidate_1": 0.001, "candidate_0": 0.999},
+                        }
+                    }
+                }
+            else:
+                assert body["state"] == {"query": "query"}
+                assert body["questions"]["relevance_0"]["type"] == MODE_NOUL
+                payload = _systemone_payload([0.999, 0.001])
+            return httpx.Response(200, json=payload)
+
+        make_client = httpx.Client
+        transport = httpx.MockTransport(handle)
+        monkeypatch.setattr(
+            "openviking.models.rerank.jev_rerank.httpx.Client",
+            lambda **kwargs: make_client(transport=transport, **kwargs),
+        )
+        config = RerankConfig.model_validate_json(
+            json.dumps(
+                {
+                    "provider": "jev",
+                    "api_key": "test-key",
+                    "api_base": api_base,
+                    "api_url": endpoint,
+                    "model": model,
+                    "mode": mode,
+                    "threshold": 0,
+                }
+            )
+        )
+        client = RerankClient.from_config(config)
+        try:
+            assert client.rerank_batch("query", ["first", "second"]) == [0.999, 0.001]
+            assert len(requests) == 1
+        finally:
+            client.close()
+
+    @pytest.mark.parametrize(
+        "endpoint",
+        [
+            "https://gateway.example.com/decisions/",
+            "https://gateway.example.com/decisions?version=alpha",
+        ],
+    )
+    @patch("openviking.models.rerank.jev_rerank.httpx.Client")
+    def test_constructor_preserves_explicit_endpoint(self, mock_client_class, endpoint):
+        client = JevRerankClient(api_key="key", api_url=endpoint)
+        mock_client_class.return_value.post.return_value = _mock_response(_systemone_payload([0.8]))
+
+        assert client.rerank_batch("query", ["document"]) == [0.8]
+        assert mock_client_class.return_value.post.call_args.args == (endpoint,)
+        client.close()

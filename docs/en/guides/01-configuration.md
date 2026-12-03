@@ -1265,6 +1265,29 @@ Notes for Vercel:
 - `api_base` must include the `/typesafe` suffix. `https://ai-gateway.vercel.sh/v1`
   is Vercel's own evaluate protocol and is not supported by the adapter.
 
+For a System One-compatible service with a different path, set `api_url` to the
+complete request URL. It takes precedence over `api_base` and is used unchanged,
+including trailing slashes and query parameters. Without `api_url` (or with `null`),
+the existing `api_base` behavior is retained: `/v1/systemone` is appended when absent.
+`api_url` must be an absolute HTTP or HTTPS URL with a host and no whitespace.
+When `model` is omitted, its default follows the effective request address:
+`typesafe-ai/jev` for Vercel AI Gateway, otherwise `jev-latest`.
+An explicit `model` always takes precedence.
+For OpenRouter Decisions, explicitly set `"provider": "jev"` and specify the model:
+
+```json
+{
+  "rerank": {
+    "provider": "jev",
+    "api_key": "your-openrouter-api-key",
+    "api_url": "https://openrouter.ai/api/alpha/decisions",
+    "model": "perplexity/pplx-decider-v1.3:free",
+    "mode": "choice",
+    "threshold": 0
+  }
+}
+```
+
 The Jev adapter supports two scoring modes:
 
 - `noul` (default): one independent relevance question per document, using its returned yes
@@ -1305,7 +1328,8 @@ using Choice through MCP.
 | `sk` | str | VikingDB Secret Key (vikingdb provider only) |
 | `model_name` | str | Model name (vikingdb provider only, default: `doubao-seed-rerank`) |
 | `api_key` | str | API key (for `openai`, `cohere`, or `jev` providers) |
-| `api_base` | str | Complete endpoint URL (for `openai` or `jev`; Jev defaults to `https://api.typesafe.ai/v1/systemone`, Vercel uses `https://ai-gateway.vercel.sh/typesafe/v1/systemone`; custom Jev URLs are used unchanged) |
+| `api_base` | str | Endpoint base (for `openai` or `jev`; Jev defaults to `https://api.typesafe.ai` and appends `/v1/systemone` when absent; Vercel uses `https://ai-gateway.vercel.sh/typesafe/v1/systemone`) |
+| `api_url` | str or `null` | Jev only: complete request URL, used unchanged and taking precedence over `api_base`. Omission or `null` retains `api_base` behavior |
 | `model` | str | Model name for OpenAI-compatible, LiteLLM, or Jev providers |
 | `mode` | `"noul"`, `"choice"`, or `null` | Jev rerank mode. `null` and omission use `"noul"` |
 | `candidates_visible` | bool | Jev Noul only. Default: `false`, isolating each candidate in its own question. Explicit `true` shares candidates in state. Choice ignores this option. |

@@ -11,6 +11,7 @@ option and always compares the full candidate set.
 Speaks only the TypeSafe System One protocol. Vercel AI Gateway exposes a
 TypeSafe-compatible endpoint (https://ai-gateway.vercel.sh/typesafe/v1/systemone),
 so routing through Vercel is just a different api_base and model id.
+Set api_url to use a complete System One-compatible endpoint with a different path.
 
 Same interface as the other rerank clients:
 rerank_batch(query, documents) -> List[float]
@@ -136,6 +137,7 @@ class JevRerankClient(RerankBase):
         mode: str = MODE_NOUL,
         extra_headers: Optional[Dict[str, str]] = None,
         candidates_visible: bool = False,
+        api_url: Optional[str] = None,
     ):
         super().__init__()
         if mode not in (MODE_NOUL, MODE_CHOICE):
@@ -150,11 +152,14 @@ class JevRerankClient(RerankBase):
         self.api_key = api_key
         self.model_name = model_name
         self.api_base = api_base.rstrip("/")
-        self.api_url = (
-            self.api_base
-            if self.api_base.endswith("/v1/systemone")
-            else f"{self.api_base}/v1/systemone"
-        )
+        if api_url is not None:
+            self.api_url = api_url
+        else:
+            self.api_url = (
+                self.api_base
+                if self.api_base.endswith("/v1/systemone")
+                else f"{self.api_base}/v1/systemone"
+            )
         self.timeout = timeout
         self.log_payloads = log_payloads
         self.provider = "jev"
@@ -270,4 +275,5 @@ class JevRerankClient(RerankBase):
             mode=getattr(config, "mode", None) or MODE_NOUL,
             extra_headers=extra_headers,
             candidates_visible=config.candidates_visible,
+            api_url=getattr(config, "api_url", None),
         )
