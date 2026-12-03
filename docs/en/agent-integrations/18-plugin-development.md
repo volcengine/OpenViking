@@ -92,7 +92,7 @@ examples/agent-hook-plugin/
 examples/memory-plugin-shared/ Installer (install.sh), sync.mjs, release tooling, and their tests
 ```
 
-Host directories: `claude-code`, `codex`, `cursor`, `trae` (also serves `trae-cn`), `antigravity`, `zcode`, `kimicode`, `codebuddy`, `qoder`. Claude Code's directory also holds its statusline state, compressor, doctor, seal, and skill-experience code; Codex's holds its compressor, usage, and doctor code.
+Host directories: `claude-code`, `codex`, `cursor`, `trae` (also serves `trae-cn`), `antigravity`, `zcode`, `kimicode`, `codebuddy`, `qoder`, `copilot`. Claude Code's directory also holds its statusline state, compressor, doctor, seal, and skill-experience code; Codex's holds its compressor, usage, and doctor code.
 
 `hook.mjs` loads the host, resolves the config, decides whether a write event may detach (`mayDetach`), reads stdin, calls `runStage(host, event, payload)`, and prints `host.emit(...)`. There is no per-host dispatcher.
 
@@ -106,7 +106,7 @@ Host directories: `claude-code`, `codex`, `cursor`, `trae` (also serves `trae-cn
 | `events` | Host event name, as the hook entry passes it, to stage: `start`, `prompt`, `turnEnd`, `compactSoon`, `end`, `compacted`, `toolCall`, `toolResult` |
 | `budgets` | Milliseconds every request of one event shares |
 | `canDetach`, `syncEvents`, `detachEvents` | Whether write events may answer first and work in a detached process; which must stay in the hook; which always detach because the host gives too little time |
-| `facts` | `profileAt` (`"start"` or `"firstPrompt"`), `compactionDropsProfile`, `compactionDropsTranscript`, `historySession`, `historyTool`, `transcript` (`false` or `"optional"`), `replayLimit` |
+| `facts` | `profileAt` (`"start"` or `"firstPrompt"`), `compactionDropsProfile`, `resumeDropsStart`, `compactionDropsTranscript`, `historySession`, `historyTool`, `transcript` (`false` or `"optional"`), `replayLimit` |
 | `config` | `logFile` where it is not `<id>-hooks.log`; `rootKeyFallback` |
 | `toolHints` | Replacement tools and example calls the URI guard names |
 | `read(event, payload, io)` | What one event's payload says: session, cwd, prompt, transcript reference, `resumed`, `defer`, `child`, `skip`, `note`. Pure; `io.text` is the only way to look at a file |

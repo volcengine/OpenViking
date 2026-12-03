@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const EXAMPLES = join(dirname(fileURLToPath(import.meta.url)), "..");
-const HOOK_HOSTS = ["claude-code", "codex", "cursor", "trae", "antigravity", "zcode", "kimicode", "codebuddy", "qoder"];
+const HOOK_HOSTS = ["claude-code", "codex", "cursor", "trae", "antigravity", "zcode", "kimicode", "codebuddy", "qoder", "copilot"];
 const MODULES = [
   ...HOOK_HOSTS.map((id) => join("agent-hook-plugin", "hosts", id, "host.mjs")),
   join("opencode-plugin", "host.mjs"),

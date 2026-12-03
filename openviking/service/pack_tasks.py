@@ -8,7 +8,7 @@ import asyncio
 import json
 import tempfile
 import time
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, AsyncIterator, Awaitable, Callable, Iterable
 from zipfile import BadZipFile
@@ -20,6 +20,13 @@ from openviking.service.task_domain import DeletedTask, TaskPatch, TaskStatus
 from openviking.service.task_tracker import get_task_tracker
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.service.task_work_index import bind_task_context, extract_task_metadata
+from openviking.storage.ovpack.format import (
+    OVPACK_BUNDLE_KIND,
+    OVPACK_FORMAT_VERSION,
+    OVPACK_MANIFEST_FILENAME,
+    normalize_max_part_size,
+    sha256_hex,
+)
 from openviking.storage.ovpack.policy import validate_export_source_uri, validate_public_scope
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase
@@ -44,6 +51,50 @@ _ARCHIVE_TASK_TYPES = {"pack_export", "pack_backup"}
 _UPLOAD_OPERATIONS = {"import", "restore"}
 
 
+def build_store_part_resolver(
+    store: Any,
+    part_temp_file_ids: list[str],
+    ctx: RequestContext,
+):
+    """Build a lazy per-part temp-upload resolver that materializes at most one part at a time."""
+
+    @asynccontextmanager
+    async def resolve_part(part_index: int) -> AsyncIterator[str]:
+        if part_index < 1 or part_index > len(part_temp_file_ids):
+            raise InvalidArgumentError(
+                "ovpack bundle part_temp_file_ids is missing requested part",
+                details={"part_index": part_index, "provided": len(part_temp_file_ids)},
+            )
+        resolved = await store.resolve_for_consume(part_temp_file_ids[part_index - 1], ctx)
+        try:
+            yield resolved.local_path
+        finally:
+            await resolved.cleanup()
+
+    return resolve_part
+
+
+def _upload_ids_from_args(args: dict[str, Any]) -> list[str]:
+    if "manifest_temp_file_id" in args:
+        return [args["manifest_temp_file_id"], *args["part_temp_file_ids"]]
+    return [args["temp_file_id"]]
+
+
+async def _write_file_chunks_to_vfs(
+    vfs: Any,
+    local_path: str | Path,
+    dest_prefix: str,
+    ctx: RequestContext,
+) -> int:
+    size = Path(local_path).stat().st_size
+    with open(local_path, "rb") as archive:
+        index = 0
+        while chunk := await asyncio.to_thread(archive.read, _CHUNK_SIZE):
+            await vfs.write_file_bytes(f"{dest_prefix}/{index}", chunk, ctx=ctx)
+            index += 1
+    return size
+
+
 class PackTasks(DequeueHandlerBase):
     def __init__(self, pack: PackService) -> None:
         self._pack = pack
@@ -60,6 +111,9 @@ class PackTasks(DequeueHandlerBase):
         elif operation == "export":
             validate_export_source_uri(args["uri"])
             await self._pack._ensure_initialized().stat(args["uri"], ctx=ctx, skip_count=True)
+            normalize_max_part_size(args.get("max_part_size"))
+        elif operation == "backup":
+            normalize_max_part_size(args.get("max_part_size"))
 
         tracker = get_task_tracker()
         queue = get_queue_manager()
@@ -67,11 +121,16 @@ class PackTasks(DequeueHandlerBase):
         store = self.upload_store
 
         async def dispatch(
-            upload_dir: str | None = None, lease_ref: dict | None = None
+            upload_leases: list[tuple[str, dict | None]] | None = None,
         ) -> dict[str, str]:
+            resource_id = (
+                ",".join(uri for uri, _ in upload_leases)
+                if upload_leases
+                else args.get("uri")
+            )
             task = await tracker.create(
                 f"pack_{operation}",
-                resource_id=upload_dir if upload_dir is not None else args.get("uri"),
+                resource_id=resource_id,
                 **owner,
             )
             payload = {
@@ -84,8 +143,11 @@ class PackTasks(DequeueHandlerBase):
                 **owner,
             }
             try:
-                if upload_dir is not None:
-                    await store.record_pack_task(upload_dir, task.task_id, ctx, lease_ref=lease_ref)
+                if upload_leases:
+                    for upload_dir, lease_ref in upload_leases:
+                        await store.record_pack_task(
+                            upload_dir, task.task_id, ctx, lease_ref=lease_ref
+                        )
                 with bind_task_context(task.task_id, task_type=task.task_type, **owner):
                     await queue.enqueue(QueueManager.PACK, payload)
             except Exception:
@@ -97,9 +159,39 @@ class PackTasks(DequeueHandlerBase):
         if operation in _UPLOAD_OPERATIONS:
             if store is None:
                 raise NotInitializedError("OVPack upload storage")
-            async with store.hold_pack_upload(args["temp_file_id"], ctx) as (upload_dir, lease):
-                return await run_to_completion(lambda: dispatch(upload_dir, lease))
+            upload_ids = _upload_ids_from_args(args)
+            async with store.hold_pack_uploads(upload_ids, ctx) as upload_leases:
+                return await run_to_completion(lambda: dispatch(upload_leases))
         return await run_to_completion(dispatch)
+
+    async def run_archive_sync(
+        self, operation: str, args: dict[str, Any], ctx: RequestContext
+    ) -> dict[str, Any]:
+        """Run an archive job synchronously while storing downloadable artifacts under a durable task."""
+        if operation == "export":
+            validate_export_source_uri(args["uri"])
+            await self._pack._ensure_initialized().stat(args["uri"], ctx=ctx, skip_count=True)
+        normalize_max_part_size(args.get("max_part_size"))
+
+        tracker = get_task_tracker()
+        owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
+        task = await tracker.create(
+            f"pack_{operation}",
+            resource_id=args.get("uri"),
+            **owner,
+        )
+        try:
+            result = await self._archive(task.task_id, operation, dict(args), ctx)
+            await tracker.complete(task.task_id, result, **owner)
+            return {"task_id": task.task_id, **result}
+        except Exception as exc:
+            error = map_exception(exc)
+            message = str(error) if error else "OVPack task failed"
+            fail_result: dict[str, Any] = {"code": error.code if error else "INTERNAL"}
+            if error and error.details:
+                fail_result["details"] = error.details
+            await tracker.fail(task.task_id, message, result=fail_result, **owner)
+            raise
 
     async def on_dequeue(self, data: dict | None) -> ProcessResult:
         if not data:
@@ -161,19 +253,42 @@ class PackTasks(DequeueHandlerBase):
                 guard = PathLockGuard(agfs)
                 try:
                     await guard.acquire(lambda: agfs.pathlock_acquire_exact(lock_path))
-                    source = await store.resolve_for_consume(args.pop("temp_file_id"), ctx)
-                    try:
-                        apply_pack = (
-                            self._pack.import_ovpack
-                            if operation == "import"
-                            else self._pack.restore_ovpack
-                        )
-                        uri = await apply_pack(
-                            source.local_path, ctx=ctx, on_write=record_write, **args
-                        )
-                        result["uri"] = uri
-                    finally:
-                        await source.cleanup()
+                    if "manifest_temp_file_id" in args:
+                        manifest_id = args.pop("manifest_temp_file_id")
+                        part_ids = list(args.pop("part_temp_file_ids"))
+                        manifest_source = await store.resolve_for_consume(manifest_id, ctx)
+                        try:
+                            part_resolver = build_store_part_resolver(store, part_ids, ctx)
+                            apply_bundle = (
+                                self._pack.import_ovpack_bundle
+                                if operation == "import"
+                                else self._pack.restore_ovpack_bundle
+                            )
+                            uri = await apply_bundle(
+                                manifest_source.local_path,
+                                ctx=ctx,
+                                resolve_part=part_resolver,
+                                expected_part_count=len(part_ids),
+                                on_write=record_write,
+                                **args,
+                            )
+                            result["uri"] = uri
+                        finally:
+                            await manifest_source.cleanup()
+                    else:
+                        source = await store.resolve_for_consume(args.pop("temp_file_id"), ctx)
+                        try:
+                            apply_pack = (
+                                self._pack.import_ovpack
+                                if operation == "import"
+                                else self._pack.restore_ovpack
+                            )
+                            uri = await apply_pack(
+                                source.local_path, ctx=ctx, on_write=record_write, **args
+                            )
+                            result["uri"] = uri
+                        finally:
+                            await source.cleanup()
                 finally:
                     await guard.close()
             else:
@@ -206,7 +321,13 @@ class PackTasks(DequeueHandlerBase):
         root = self._archive_uri(task_id, ctx)
         with suppress(AGFSNotFoundError):
             await vfs.remove_files(root, recursive=True, ctx=ctx)
+
+        max_part_size = args.pop("max_part_size", None)
         try:
+            if max_part_size is not None:
+                return await self._archive_bundle(
+                    task_id, operation, args, max_part_size, root, ctx
+                )
             with tempfile.TemporaryDirectory(prefix="ovpack-") as directory:
                 if operation == "export":
                     uri = args.pop("uri")
@@ -219,12 +340,7 @@ class PackTasks(DequeueHandlerBase):
                     path = await self._pack.backup_ovpack(
                         f"{directory}/archive.ovpack", ctx=ctx, **args
                     )
-                size = Path(path).stat().st_size
-                with open(path, "rb") as archive:
-                    index = 0
-                    while chunk := await asyncio.to_thread(archive.read, _CHUNK_SIZE):
-                        await vfs.write_file_bytes(f"{root}/{index}", chunk, ctx=ctx)
-                        index += 1
+                size = await _write_file_chunks_to_vfs(vfs, path, root, ctx)
         except Exception:
             await vfs.delete_temp(root, ctx=ctx)
             raise
@@ -234,9 +350,71 @@ class PackTasks(DequeueHandlerBase):
             "download_path": f"/api/v1/pack/download/{task_id}",
         }
 
-    async def download(
-        self, task_id: str, ctx: RequestContext
-    ) -> tuple[str, int, AsyncIterator[bytes]]:
+    async def _archive_bundle(
+        self,
+        task_id: str,
+        operation: str,
+        args: dict[str, Any],
+        max_part_size: int,
+        root: str,
+        ctx: RequestContext,
+    ) -> dict[str, Any]:
+        vfs = self._pack._ensure_initialized()
+
+        async def on_part_ready(part_record: dict[str, Any], part_path: str) -> None:
+            part_index = part_record["part_index"]
+            await _write_file_chunks_to_vfs(vfs, part_path, f"{root}/parts/{part_index}", ctx)
+
+        if operation == "export":
+            uri = args.pop("uri")
+            bundle_manifest = await self._pack.export_ovpack_bundle(
+                uri,
+                ctx=ctx,
+                max_part_size=max_part_size,
+                on_part_ready=on_part_ready,
+                **args,
+            )
+        else:
+            bundle_manifest = await self._pack.backup_ovpack_bundle(
+                ctx=ctx,
+                max_part_size=max_part_size,
+                on_part_ready=on_part_ready,
+                **args,
+            )
+
+        manifest_bytes = json.dumps(
+            bundle_manifest, ensure_ascii=False, sort_keys=True, indent=2
+        ).encode("utf-8")
+        await vfs.write_file_bytes(
+            f"{root}/{OVPACK_MANIFEST_FILENAME}", manifest_bytes, ctx=ctx
+        )
+        total_size = sum(part["size"] for part in bundle_manifest["parts"]) + len(manifest_bytes)
+        return {
+            "kind": OVPACK_BUNDLE_KIND,
+            "format_version": OVPACK_FORMAT_VERSION,
+            "bundle_id": bundle_manifest["bundle_id"],
+            "root_name": bundle_manifest["root"]["name"],
+            "max_part_size": bundle_manifest["max_part_size"],
+            "total_parts": bundle_manifest["total_parts"],
+            "total_files": bundle_manifest["total_files"],
+            "total_bytes": bundle_manifest["total_bytes"],
+            "total_size": total_size,
+            "manifest": {
+                "filename": OVPACK_MANIFEST_FILENAME,
+                "size": len(manifest_bytes),
+                "sha256": sha256_hex(manifest_bytes),
+                "download_path": f"/api/v1/pack/download/{task_id}/manifest",
+            },
+            "parts": [
+                {
+                    **part,
+                    "download_path": f"/api/v1/pack/download/{task_id}/parts/{part['part_index']}",
+                }
+                for part in bundle_manifest["parts"]
+            ],
+        }
+
+    async def _load_completed_archive_task(self, task_id: str, ctx: RequestContext):
         tracker = get_task_tracker()
         task = await tracker.get(task_id, account_id=ctx.account_id, user_id=ctx.user.user_id)
         if task is None or task.task_type not in _ARCHIVE_TASK_TYPES:
@@ -247,17 +425,60 @@ class PackTasks(DequeueHandlerBase):
             raise FailedPreconditionError("OVPack archive is available after the task completes.")
         if time.time() >= task.updated_at + tracker.TTL_COMPLETED:
             raise NotFoundError(task_id, "OVPack archive")
-        root = self._archive_uri(task_id, ctx)
+        return task
+
+    async def _stream_vfs_chunks(
+        self, prefix: str, size: int, ctx: RequestContext
+    ) -> AsyncIterator[bytes]:
         vfs = self._pack._ensure_initialized()
-        size = task.result["size"]
-        first = await vfs.read_file_bytes(f"{root}/0", ctx=ctx)
+        first = await vfs.read_file_bytes(f"{prefix}/0", ctx=ctx)
 
         async def stream() -> AsyncIterator[bytes]:
             yield first
             for index in range(1, (size + _CHUNK_SIZE - 1) // _CHUNK_SIZE):
-                yield await vfs.read_file_bytes(f"{root}/{index}", ctx=ctx)
+                yield await vfs.read_file_bytes(f"{prefix}/{index}", ctx=ctx)
 
-        return task.result["filename"], size, stream()
+        return stream()
+
+    async def download(
+        self, task_id: str, ctx: RequestContext
+    ) -> tuple[str, int, AsyncIterator[bytes]]:
+        task = await self._load_completed_archive_task(task_id, ctx)
+        if task.result.get("kind") == OVPACK_BUNDLE_KIND:
+            raise InvalidArgumentError(
+                "Multi-part OVPack archives must be downloaded via manifest and part endpoints."
+            )
+        root = self._archive_uri(task_id, ctx)
+        size = task.result["size"]
+        stream = await self._stream_vfs_chunks(root, size, ctx)
+        return task.result["filename"], size, stream
+
+    async def download_manifest(
+        self, task_id: str, ctx: RequestContext
+    ) -> tuple[str, int, bytes]:
+        task = await self._load_completed_archive_task(task_id, ctx)
+        if task.result.get("kind") != OVPACK_BUNDLE_KIND:
+            raise NotFoundError(f"{task_id}/manifest", "OVPack bundle manifest")
+        root = self._archive_uri(task_id, ctx)
+        vfs = self._pack._ensure_initialized()
+        data = await vfs.read_file_bytes(f"{root}/{OVPACK_MANIFEST_FILENAME}", ctx=ctx)
+        manifest_meta = task.result["manifest"]
+        return manifest_meta["filename"], len(data), data
+
+    async def download_part(
+        self, task_id: str, part_index: int, ctx: RequestContext
+    ) -> tuple[str, int, AsyncIterator[bytes]]:
+        task = await self._load_completed_archive_task(task_id, ctx)
+        if task.result.get("kind") != OVPACK_BUNDLE_KIND:
+            raise NotFoundError(f"{task_id}/parts/{part_index}", "OVPack bundle part")
+        parts = task.result.get("parts") or []
+        part_info = next((item for item in parts if item.get("part_index") == part_index), None)
+        if part_info is None:
+            raise NotFoundError(f"{task_id}/parts/{part_index}", "OVPack bundle part")
+        root = self._archive_uri(task_id, ctx)
+        size = part_info["size"]
+        stream = await self._stream_vfs_chunks(f"{root}/parts/{part_index}", size, ctx)
+        return part_info["filename"], size, stream
 
     async def cleanup_expired(self, task: DeletedTask) -> None:
         if task.task_type in _ARCHIVE_TASK_TYPES:

@@ -21,6 +21,9 @@ cpSync(resolve(dirname(fileURLToPath(import.meta.url)), ".."), join(checkout, "e
 writeFileSync(join(checkout, ".git"), "gitdir: .\n");
 
 const installer = join(checkout, "examples", "memory-plugin-shared", "install.sh");
+// Copilot's home follows COPILOT_HOME, not HOME, so a value from the machine
+// running the suite would send these installs into the real one.
+delete process.env.COPILOT_HOME;
 const installedNode = spawnSync("bash", ["-c", "command -v node"], { encoding: "utf8" }).stdout.trim();
 
 /** Every `command` string a hooks configuration holds, at any depth. */
@@ -763,7 +766,7 @@ test("combined hook-host install preserves unrelated hooks and is idempotent", (
 // Installing the thin harnesses together lets one client's verification pass
 // against a directory another client happened to create, so each is installed
 // into a HOME of its own.
-for (const client of ["cursor", "trae", "trae-cn", "zcode"]) {
+for (const client of ["cursor", "trae", "trae-cn", "zcode", "copilot"]) {
   test(`${client} installs and verifies on its own`, () => {
     const home = mkdtempSync(join(tmpdir(), `openviking-solo-${client}-`));
     try {
@@ -795,10 +798,53 @@ for (const client of ["cursor", "trae", "trae-cn", "zcode"]) {
   });
 }
 
+test("copilot honours COPILOT_HOME, keeps foreign entries, warns about another OpenViking hook file, uninstalls only its own", () => {
+  const home = mkdtempSync(join(tmpdir(), "openviking-copilot-"));
+  const copilotHome = join(home, "copilot-home");
+  const hooksPath = join(copilotHome, "hooks", "openviking-copilot.json");
+  const mcpPath = join(copilotHome, "mcp-config.json");
+  const otherHooks = join(copilotHome, "hooks", "other.json");
+  const foreignServer = { type: "stdio", command: "foreign-mcp", args: [], tools: ["*"] };
+  const otherHookFile = { version: 1, hooks: { sessionStart: [{ type: "command", command: "node ~/openviking/old-hook.mjs" }] } };
+  try {
+    writeJson(mcpPath, { mcpServers: { foreign: foreignServer } });
+    writeJson(otherHooks, otherHookFile);
+    const args = ["--harness", "copilot", "--source", "dev", "--lang", "en", "--url", "http://127.0.0.1:9", "--api-key", "", "--yes"];
+    const installed = runInstaller(home, args, { COPILOT_HOME: copilotHome });
+    assert.equal(installed.status, 0, `${installed.stdout}\n${installed.stderr}`);
+    assert.match(installed.stdout, /Another OpenViking hook file is loaded by Copilot: .*other\.json\. Remove it, or both run\./u);
+
+    const { hooks } = JSON.parse(readFileSync(hooksPath, "utf8"));
+    assert.deepEqual(Object.keys(hooks), ["sessionStart", "userPromptSubmitted", "preToolUse", "agentStop", "preCompact", "sessionEnd"]);
+    for (const [event, [entry]] of Object.entries(hooks)) {
+      assert.equal(entry.timeoutSec, event === "preToolUse" ? 5 : 30, event);
+      assert.match(entry.command, /OPENVIKING_HOOK_SOURCE='copilot'/u, event);
+      assert.ok(entry.command.includes(`'${installedNode}'`), event);
+    }
+    assert.equal(hooks.preToolUse[0].matcher, "view|create|edit|grep|glob|bash|powershell");
+    const servers = JSON.parse(readFileSync(mcpPath, "utf8")).mcpServers;
+    assert.deepEqual(servers.foreign, foreignServer);
+    assert.equal(servers.openviking.type, "stdio");
+    assert.deepEqual(servers.openviking.tools, ["*"]);
+    for (const skill of HOST_SKILLS) assert.ok(existsSync(join(copilotHome, "skills", skill, "SKILL.md")), skill);
+    assert.equal(existsSync(join(home, ".copilot")), false);
+
+    const removed = runInstaller(home, ["--harness", "copilot", "--uninstall", "--yes"], { COPILOT_HOME: copilotHome });
+    assert.equal(removed.status, 0, `${removed.stdout}\n${removed.stderr}`);
+    assert.equal(existsSync(hooksPath), false);
+    assert.deepEqual(JSON.parse(readFileSync(mcpPath, "utf8")).mcpServers, { foreign: foreignServer });
+    assert.deepEqual(JSON.parse(readFileSync(otherHooks, "utf8")), otherHookFile);
+    assert.equal(existsSync(join(copilotHome, "skills", "openviking-memory")), false);
+    assert.equal(existsSync(join(home, ".openviking", "agent-integrations", "copilot")), false);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("validation fails a hook host whose files are missing or whose hook does not run", () => {
   const home = mkdtempSync(join(tmpdir(), "openviking-validate-hooks-"));
   try {
-    runInstall(home);
+    runInstall(home, "cursor,trae,trae-cn,zcode,copilot");
     const source = readFileSync(installer, "utf8");
     const prelude = source.slice(0, source.indexOf("# ---------------------------------------------------------------------------\n# Main\n"));
     const validate = (client) => spawnSync("bash", [], {
@@ -807,7 +853,7 @@ test("validation fails a hook host whose files are missing or whose hook does no
       encoding: "utf8",
     });
 
-    for (const client of ["cursor", "trae", "trae-cn", "zcode"]) {
+    for (const client of ["cursor", "trae", "trae-cn", "zcode", "copilot"]) {
       const result = validate(client);
       assert.equal(result.status, 0, `${client}: ${result.stdout}\n${result.stderr}`);
       assert.match(result.stdout, new RegExp(`${client}: hooks, MCP and skills are configured`));
