@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { Harness } from '../src/harness.mjs';
 import { OVRecall } from '../src/ov-recall.mjs';
 import { directoryPerson, personDirectory, personId } from '../src/ov-person.mjs';
@@ -28,19 +29,18 @@ function configFile(t) {
 // the files and directories directly under it.
 function fakeOV({ entries = [], files = {}, times = {}, delayMs = 0, fail = false } = {}) {
   const calls = [];
-  const fetchImpl = async (url, init) => {
-    const call = { url, headers: init.headers, body: init.body ? JSON.parse(init.body) : null };
-    calls.push(call);
+  const heldResponses = new Map();
+  const respond = async ({ pathname, searchParams }, init) => {
     if (delayMs) await new Promise((resolve, reject) => {
       const timer = setTimeout(resolve, delayMs);
       init.signal?.addEventListener('abort', () => { clearTimeout(timer); reject(init.signal.reason); });
     });
     if (fail) return Response.json({ status: 'error' }, { status: 500 });
-    const uri = new URL(url).searchParams.get('uri');
-    if (url.includes('/api/v1/content/read')) {
+    const uri = searchParams.get('uri');
+    if (pathname === '/api/v1/content/read') {
       return uri in files ? Response.json({ status: 'ok', result: files[uri] }) : Response.json({ status: 'error' }, { status: 404 });
     }
-    if (url.includes('/api/v1/fs/ls')) {
+    if (pathname === '/api/v1/fs/ls') {
       const prefix = `${uri.replace('viking://~/', 'viking://user/owner.asd/')}/`;
       const children = new Map();
       for (const file of Object.keys(files)) {
@@ -51,17 +51,39 @@ function fakeOV({ entries = [], files = {}, times = {}, delayMs = 0, fail = fals
       }
       if (!children.size) return Response.json({ status: 'error' }, { status: 404 });
       // Like OV: at most node_limit (default 1000) a page, from offset.
-      const offset = Number(new URL(url).searchParams.get('offset') ?? 0);
-      const limit = Number(new URL(url).searchParams.get('node_limit') ?? 1000);
+      const offset = Number(searchParams.get('offset') ?? 0);
+      const limit = Number(searchParams.get('node_limit') ?? 1000);
       const all = [...children].map(([child, isDir]) => ({ uri: child, isDir, ...(times[child] ? { modTime: times[child] } : {}) }));
       return Response.json({ status: 'ok', result: all.slice(offset, offset + limit), has_more: offset + limit < all.length });
     }
     return Response.json({ status: 'ok', result: { entries, rendered: '', stats: {} } });
   };
-  return { calls, fetchImpl };
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, headers: init.headers, body: init.body ? JSON.parse(init.body) : null });
+    const request = new URL(url);
+    const uri = request.searchParams.get('uri');
+    const gate = heldResponses.get(uri);
+    if (gate) heldResponses.delete(uri);
+    const response = await respond(request, init);
+    if (!gate) return response;
+    gate.started.resolve();
+    return (await gate.response.promise) ?? response;
+  };
+  // Hold the next response for a URI after taking its snapshot of the tree.
+  const holdResponse = (uri) => {
+    const started = Promise.withResolvers();
+    const response = Promise.withResolvers();
+    heldResponses.set(uri, { started, response });
+    return { started: started.promise, release: response.resolve };
+  };
+  return { calls, fetchImpl, holdResponse };
 }
 
 const ROOT = 'viking://user/owner.asd/memories';
+const PREFERENCES = 'viking://~/memories/preferences';
+const OWNER_DIRECTORY = `${PREFERENCES}/owner`;
+const OWNER_TOPIC = `${ROOT}/preferences/owner/rules.md`;
+const ownerRequests = [OWNER_DIRECTORY, OWNER_TOPIC];
 const KNOWN = { ou_owner: '刘维汉', ou_zhiheng: '刘智恒', ou_zhiheng2: '刘智恒', ou_zuwei: '黄祖尉', ou_owner_lookalike: 'owner' };
 const zhiheng = chatEvent({ senderId: 'ou_zhiheng', chatId: 'oc-group', messageId: 'om-9', content: '评审格式？' });
 const bob = mailEvent({ from: 'Bob@Example.com', name: 'Bob Smith', text: '周四开会？' });
@@ -101,6 +123,148 @@ const entries = () => [
 
 // The mirrored session, once OV has it.
 const sessionStore = (session = null) => ({ ovSessionFor: () => session, getCognitionState: () => ({ epoch: 1 }) });
+
+const requestedUris = (ov) => ov.calls.map(({ url }) => new URL(url).searchParams.get('uri'));
+
+function ownerRecall(t, { clock } = {}) {
+  const tree = { [OWNER_TOPIC]: 'OLD' };
+  const ov = fakeOV({ files: tree });
+  const recall = new OVRecall({ configPath: configFile(t), fetchImpl: ov.fetchImpl, logger, clock });
+  const event = chatEvent({ senderId: 'ou_owner' });
+  const readOwner = async () => (await recall.preferencesFor(event, { owner: true })).owner;
+  return { tree, ov, recall, event, readOwner };
+}
+
+test('an updated preference stays fresh after a pre-update read finishes', async (t) => {
+  const { tree, ov, recall, readOwner } = ownerRecall(t);
+  const oldBody = ov.holdResponse(OWNER_TOPIC);
+  const beforeUpdate = readOwner();
+  await oldBody.started;
+
+  tree[OWNER_TOPIC] = 'NEW';
+  recall.forgetPreferences();
+  const afterUpdate = await readOwner();
+  oldBody.release();
+
+  assert.equal(afterUpdate, '## rules\nNEW');
+  assert.equal(await beforeUpdate, '## rules\nOLD');
+  assert.equal(await readOwner(), '## rules\nNEW');
+  assert.deepEqual(requestedUris(ov), [...ownerRequests, ...ownerRequests]);
+});
+
+test('a withdrawn preference is absent even if a pre-withdrawal read finishes first', async (t) => {
+  const { tree, ov, recall, readOwner } = ownerRecall(t);
+  const oldBody = ov.holdResponse(OWNER_TOPIC);
+  const beforeWithdrawal = readOwner();
+  await oldBody.started;
+
+  delete tree[OWNER_TOPIC];
+  recall.forgetPreferences();
+  oldBody.release();
+
+  assert.equal(await beforeWithdrawal, '## rules\nOLD');
+  assert.equal(await readOwner(), null);
+  assert.equal(await readOwner(), null);
+  assert.deepEqual(requestedUris(ov), [...ownerRequests, OWNER_DIRECTORY]);
+});
+
+test('router and worker share an owner preference read cached for ten minutes from completion', async (t) => {
+  let now = 0;
+  const { tree, ov, recall, event, readOwner } = ownerRecall(t, { clock: () => now });
+  const directory = ov.holdResponse(OWNER_DIRECTORY);
+  const router = recall.forEvent(event, { owner: true });
+  await directory.started;
+  const worker = readOwner();
+  now += 60_000;
+  directory.release();
+
+  assert.match(await router, /<memory who="owner" type="preferences">\n## rules\nOLD\n<\/memory>/);
+  assert.equal(await worker, '## rules\nOLD');
+  assert.deepEqual(requestedUris(ov), ownerRequests);
+
+  tree[OWNER_TOPIC] = 'NEW';
+  now += 599_999;
+  assert.equal(await readOwner(), '## rules\nOLD');
+  assert.deepEqual(requestedUris(ov), ownerRequests);
+  now += 1;
+  assert.equal(await readOwner(), '## rules\nNEW');
+  assert.deepEqual(requestedUris(ov), [...ownerRequests, ...ownerRequests]);
+});
+
+test('callers share a failed preference read and the next caller can retry', async (t) => {
+  const { ov, readOwner } = ownerRecall(t);
+  const body = ov.holdResponse(OWNER_TOPIC);
+  const first = readOwner();
+  await body.started;
+  const second = readOwner();
+  body.release(Response.json({ status: 'error' }, { status: 500 }));
+
+  assert.deepEqual(await Promise.all([first, second]), [null, null]);
+  assert.deepEqual(requestedUris(ov), ownerRequests);
+  assert.equal(await readOwner(), '## rules\nOLD');
+  assert.equal(await readOwner(), '## rules\nOLD');
+  assert.deepEqual(requestedUris(ov), [...ownerRequests, ...ownerRequests]);
+});
+
+test('a failed pre-update read leaves the new preference load available to other callers', async (t) => {
+  const { tree, ov, recall, readOwner } = ownerRecall(t);
+  const oldBody = ov.holdResponse(OWNER_TOPIC);
+  const beforeUpdate = readOwner();
+  await oldBody.started;
+
+  tree[OWNER_TOPIC] = 'NEW';
+  recall.forgetPreferences();
+  const newBody = ov.holdResponse(OWNER_TOPIC);
+  const afterUpdate = readOwner();
+  await newBody.started;
+  oldBody.release(Response.json({ status: 'error' }, { status: 500 }));
+  const beforeResult = await beforeUpdate;
+  const joined = readOwner();
+  newBody.release();
+
+  assert.equal(beforeResult, null);
+  assert.deepEqual(await Promise.all([afterUpdate, joined]), ['## rules\nNEW', '## rules\nNEW']);
+  assert.deepEqual(requestedUris(ov), [...ownerRequests, ...ownerRequests]);
+});
+
+test('two renamed people share the preferences directory scan and get their own preferences', async (t) => {
+  const first = chatEvent({ senderId: 'ou_renamed_one' });
+  const second = chatEvent({ senderId: 'ou_renamed_two' });
+  const firstTopic = `${ROOT}/preferences/旧名一~${personId(first)}/rules.md`;
+  const secondTopic = `${ROOT}/preferences/旧名二~${personId(second)}/rules.md`;
+  const ov = fakeOV({ files: { [firstTopic]: 'FIRST', [secondTopic]: 'SECOND' } });
+  const recall = new OVRecall({ configPath: configFile(t), fetchImpl: ov.fetchImpl, logger });
+  const directory = ov.holdResponse(PREFERENCES);
+  const reads = [recall.preferencesFor(first), recall.preferencesFor(second)];
+  await directory.started;
+  await setImmediate();
+  directory.release();
+
+  const results = await Promise.all(reads);
+  assert.deepEqual(results.map(({ requester }) => requester), ['## rules\nFIRST', '## rules\nSECOND']);
+  const uris = requestedUris(ov);
+  assert.equal(uris.filter((uri) => uri === PREFERENCES).length, 1);
+  assert.deepEqual(uris.filter((uri) => uri.endsWith('/rules.md')).sort(), [firstTopic, secondTopic].sort());
+});
+
+test('callers sharing a preference load keep their own deadlines', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { ov, readOwner } = ownerRecall(t);
+  const body = ov.holdResponse(OWNER_TOPIC);
+  const first = readOwner();
+  await body.started;
+
+  t.mock.timers.tick(1_000);
+  const second = readOwner();
+  t.mock.timers.tick(2_000);
+  const firstResult = await first;
+  body.release();
+
+  assert.equal(firstResult, null);
+  assert.equal(await second, '## rules\nOLD');
+  assert.equal(await readOwner(), '## rules\nOLD');
+  assert.deepEqual(requestedUris(ov), ownerRequests);
+});
 
 test('a line from someone else shows the owner\'s standing preferences and the sender\'s, by key; found memories say whose', async (t) => {
   names(t);

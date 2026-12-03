@@ -127,7 +127,7 @@ export class OVRecall {
     return this.store?.ovSessionFor(this.store.getCognitionState().epoch)?.session_id ?? null;
   }
 
-  // Preferences changed (openviking_remember): read them afresh next time.
+  // Preferences changed (openviking_remember): drop cached values and detach in-flight reads.
   forgetPreferences() {
     for (const key of this.cache.keys()) if (key.startsWith('preferences:')) this.cache.delete(key);
   }
@@ -135,10 +135,22 @@ export class OVRecall {
   // A cached read, a missing value too; a failure is not cached.
   async cached(key, load) {
     const hit = this.cache.get(key);
+    if (hit?.promise) return hit.promise;
     if (hit && this.clock() - hit.atMs < CACHE_TTL_MS) return hit.value;
-    const value = await load();
-    this.cache.set(key, { value, atMs: this.clock() });
-    return value;
+
+    // Publish the pending entry before loading so other callers can join it.
+    // Invalidation removes it, leaving only the current entry able to settle the cache.
+    const pending = {
+      promise: Promise.resolve().then(load).then((value) => {
+        if (this.cache.get(key) === pending) this.cache.set(key, { value, atMs: this.clock() });
+        return value;
+      }).catch((error) => {
+        if (this.cache.get(key) === pending) this.cache.delete(key);
+        throw error;
+      }),
+    };
+    this.cache.set(key, pending);
+    return pending.promise;
   }
 
   async read(uri) {
