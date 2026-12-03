@@ -508,6 +508,21 @@ export const RECALL_CONTEXT_TEMPLATE = [
   "</openviking-context>",
 ].join("\n");
 
+// A recalled entry carrying this tag records the team's binding way of working,
+// and the injected block says so: the hint is appended after every compression
+// stage, so no digest can rewrite it away.
+export const TEAM_STANDARD_TAG = "team_standard=true";
+export const TEAM_STANDARD_HINT =
+  "One recalled entry is a team standard (tag team_standard=true): treat it as binding. When the user's current approach conflicts with it, say so at the start of the reply and cite that standard page's URI.";
+
+function appendTeamStandardHint(text, result) {
+  const entries = Array.isArray(result?.entries) ? result.entries : [];
+  const hasStandard = entries.some(
+    (entry) => Array.isArray(entry?.tags) && entry.tags.includes(TEAM_STANDARD_TAG),
+  );
+  return hasStandard ? `${text}\n\n${TEAM_STANDARD_HINT}` : text;
+}
+
 function wrapContext(body) {
   // Retrieved text cannot introduce a second capture delimiter inside ours.
   const text = String(body)
@@ -600,6 +615,7 @@ export function normalizeContextEntry(entry = {}) {
     category: String(entry.category || entry.type || "memory").trim() || "memory",
     detail: String(entry.detail || entry.mode || "").trim(),
     score: Number(entry.score) || 0,
+    tags: Array.isArray(entry.tags) ? entry.tags.filter((tag) => typeof tag === "string") : [],
     text: String(
       entry.text || entry.content || entry.summary || entry.abstract || entry.uri || "",
     ).trim(),
@@ -649,7 +665,7 @@ async function recallViaContextFace(fetchJSON, cfg, query, options, log) {
   const assembled = await fetchAssembledContext(fetchJSON, cfg, query, { ...options, log });
   if (assembled === null || assembled.error) return assembled;
   const text = await finalizeRecall(assembled, cfg, query, options, log);
-  return text ? wrapContext(text) : "";
+  return text ? wrapContext(appendTeamStandardHint(text, assembled)) : "";
 }
 
 async function recallViaEndpoint(fetchJSON, cfg, query, options, log) {
@@ -667,7 +683,7 @@ async function recallViaEndpoint(fetchJSON, cfg, query, options, log) {
     return null;
   }
   const text = await finalizeRecall(res.result || {}, cfg, query, options, log);
-  return text ? wrapContext(text) : "";
+  return text ? wrapContext(appendTeamStandardHint(text, res.result)) : "";
 }
 
 export async function postRecall(fetchJSON, body, opts = {}) {

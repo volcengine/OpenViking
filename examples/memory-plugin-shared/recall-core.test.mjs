@@ -11,9 +11,11 @@ import {
   buildRecallBlockDetailed,
   contextRequestTimeoutMs,
   estimateTokens,
+  normalizeContextEntry,
   postRecall,
   readDowngradeMemo,
   readPeerScopeDowngrade,
+  TEAM_STANDARD_HINT,
 } from "../agent-hook-plugin/lib/recall-core.mjs";
 
 async function tempPath(name) {
@@ -176,6 +178,89 @@ test("context recall returns an unrelated 400 without dropping the extra scope",
   assert.ok(Array.isArray(calls[0].extra_scopes));
   assert.equal(result.stage, "request_rejected");
   assert.equal(await readDowngradeMemo(memoPath), null);
+});
+
+test("normalizeContextEntry keeps only string tags", () => {
+  assert.deepEqual(
+    normalizeContextEntry({ uri: "viking://a", tags: ["team_standard=true", 3, null, "other"] }).tags,
+    ["team_standard=true", "other"],
+  );
+  assert.deepEqual(normalizeContextEntry({ uri: "viking://a" }).tags, []);
+});
+
+test("a recalled team standard carries the fixed binding hint", async () => {
+  const block = await buildRecallBlock(async () => ({
+    ok: true,
+    result: {
+      rendered: '<memory uri="viking://user/default/standards/replies.md">body</memory>',
+      entries: [{ uri: "viking://user/default/standards/replies.md", tags: ["team_standard=true"] }],
+      stats: {},
+    },
+  }), {}, "hello");
+
+  assert.match(block, /^<openviking-context>/);
+  assert.ok(block.includes(TEAM_STANDARD_HINT));
+  // The hint is appended after every compression stage, inside the wrapper.
+  assert.ok(block.indexOf(TEAM_STANDARD_HINT) > block.indexOf("</memory>"));
+  assert.ok(block.indexOf(TEAM_STANDARD_HINT) < block.lastIndexOf("</openviking-context>"));
+});
+
+test("the team standard hint is absent without the tag or without a block", async () => {
+  const withoutTag = await buildRecallBlock(async () => ({
+    ok: true,
+    result: {
+      rendered: '<memory uri="viking://a">body</memory>',
+      entries: [{ uri: "viking://a", tags: ["source=handbook"] }],
+      stats: {},
+    },
+  }), {}, "hello");
+  assert.ok(!withoutTag.includes("team standard"));
+
+  const nothingRelevant = await buildRecallBlock(async () => ({
+    ok: true,
+    result: {
+      rendered: "irrelevant body",
+      entries: [{ uri: "viking://a", tags: ["team_standard=true"] }],
+      stats: { rewrite: "no_relevant" },
+    },
+  }), {}, "hello");
+  assert.equal(nothingRelevant, null);
+});
+
+test("the team standard hint survives local compression", async () => {
+  const digestCachePath = await tempPath("recall-digest.json");
+  const block = await buildRecallBlock(async () => ({
+    ok: true,
+    result: {
+      rendered: `<memory uri="viking://user/default/standards/reviews.md">${"x".repeat(2000)}</memory>`,
+      entries: [{ uri: "viking://user/default/standards/reviews.md", tags: ["team_standard=true"] }],
+      stats: {},
+    },
+  }), { recallRewrite: "client" }, "hello", {
+    digestCachePath,
+    runCompressor: async () => "- compressed fact 来源：viking://user/default/standards/reviews.md",
+  });
+
+  assert.match(block, /compressed fact/);
+  assert.ok(block.includes(TEAM_STANDARD_HINT));
+});
+
+test("the endpoint fallback appends the team standard hint too", async () => {
+  const block = await buildRecallBlock(async (path) => {
+    if (path === "/api/v1/search/search") return { ok: false, status: 404 };
+    if (path === "/api/v1/search/recall") {
+      return {
+        ok: true,
+        result: {
+          rendered: '<memory uri="viking://user/default/standards/naming.md">body</memory>',
+          entries: [{ uri: "viking://user/default/standards/naming.md", tags: ["team_standard=true"] }],
+        },
+      };
+    }
+    return { ok: false, status: 404 };
+  }, {}, "hello");
+
+  assert.ok(block.includes(TEAM_STANDARD_HINT));
 });
 
 test("coding-agent fallback recall explicitly uses the 0.35 threshold", () => {
