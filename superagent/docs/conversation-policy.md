@@ -9,6 +9,11 @@ source and customization boundary, not task routing or delivery mechanisms.
 Workers append per-turn task preferences after the static policy so a preference
 change can reuse the preceding cache prefix.
 
+System sections are selected when a runtime backend is built, using its runtime,
+configured connectors, scheduler and enabled capabilities. These selections are
+not repeated for each message. Runtime switches rebuild the applicable policy;
+`/new` reloads SOUL and rebuilds the backend when its effective text or URI changes.
+
 Setup combines the bundled template and the selected persona into one initial
 SOUL.md, then writes it to the instance's existing OpenViking Soul address.
 Setup asks before replacing an existing Soul. A package upgrade only changes
@@ -37,11 +42,17 @@ A task brief never expands authorization.
 | `agent/policy-priority.md` | Router priority statements before the Role |
 | `agent/SOUL.md` and `agent/roles/<preset>.md` | Setup seed with the selected persona and editable habits |
 
-The seed uses HTML comment pairs such as `<!-- soul:router -->` and
-`<!-- /soul -->` to scope behavior to the relevant conversation process,
-scheduler, or connector. Unscoped text goes to the router and Ark. Existing
-Souls can use ordinary Markdown. Template comments are omitted from prompts.
-No Soul text, including legacy Worker-scoped blocks, enters Worker policy.
+SOUL is ordinary Markdown. Router and Ark load its full text after their system
+protocols, without filtering sections by runtime, connector, or scheduler.
+System policy defines the applicable inputs and available capabilities for
+channel- and tool-specific preferences; these constraints are not editable
+SOUL content. Channel protocols, tool permissions, and delivery settlement
+remain in system policy. Worker does not load SOUL.
+
+HTML comments are omitted from the prompt and runtime-refresh comparison.
+Existing comment wrappers are treated as ordinary comments: their enclosed
+text is retained, and they no longer select which runtime receives a section.
+This changes prompt assembly without rewriting an existing SOUL in OpenViking.
 
 Worker policy projects shared system lines marked `<!-- worker -->`.
 Channel draft rules marked `<!-- draft -->` carry channel limits and

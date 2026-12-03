@@ -153,10 +153,12 @@ describe('conversation policy assemble', () => {
     assert.doesNotMatch(notice, /<!--|\{\{|interim/);
   });
 
-  it('adds the meeting notes and their Soul guidance only on the instance that stores them', () => {
+  it('adds the meeting-note protocol only when enabled and keeps the Soul preference conditional', () => {
     const config = { connectors: ['lark'], soulText: role('colleague') };
     const off = assembleConversationPolicy(config);
-    assert.doesNotMatch(off, /## Meeting notes|### Meeting lookup defaults/);
+    assert.doesNotMatch(off.slice(0, off.indexOf('## Role\n')), /## Meeting notes/);
+    assert.match(off, /### Meeting lookup defaults/);
+    assert.match(off.slice(0, off.indexOf('## Role\n')), /When a capability is unavailable, skip instructions that require it/);
     const on = assembleConversationPolicy({ ...config, meetingNotes: true });
     assert.ok(on.indexOf('## Meeting notes') > on.indexOf('## OpenViking memory'));
     assert.match(on, /`read_meeting_note`/);
@@ -472,7 +474,8 @@ describe('the shipped Soul and policy priority', () => {
     }
     const ark = assembleVolcConversationPolicy(config);
     assert.match(ark, /### Event notification defaults/);
-    assert.doesNotMatch(ark, /### Conversation defaults|### Shell defaults|### Memory lookup defaults/);
+    assert.match(ark, /### Conversation defaults/);
+    assert.match(ark.slice(0, ark.indexOf('## Role\n')), /Channel- and tool-specific preferences in the Role apply only to the corresponding inputs and capabilities the daemon actually provides/);
   });
 
   it('keeps scheduling, silence and runtime completion protocols ahead of a custom Soul', () => {
@@ -503,7 +506,7 @@ describe('the shipped Soul and policy priority', () => {
     }
   });
 
-  it('includes only the seeded sections each process can use', () => {
+  it('loads the full seeded Soul for main conversations and keeps Worker independent', () => {
     const config = { ...base, soulText: role('colleague'), scheduler: 'workers' };
     const router = assembleConversationPolicy(config);
     assert.match(router, /### Conversation defaults/);
@@ -512,7 +515,12 @@ describe('the shipped Soul and policy priority', () => {
     assert.match(router, /### Workers conversation defaults/);
     assert.doesNotMatch(router, /### Worker draft defaults/);
     const plain = assembleConversationPolicy({ ...config, connectors: ['lark'], scheduler: 'legacy' });
-    assert.doesNotMatch(plain, /### (?:Email conversation|Telegram conversation|Workers conversation) defaults/);
+    for (const heading of ['### Email conversation defaults', '### Telegram conversation defaults', '### Workers conversation defaults']) {
+      assert.ok(plain.includes(heading));
+    }
+    const system = plain.slice(0, plain.indexOf('## Role\n'));
+    assert.match(system, /A section mentioning a connector, tool, or task scheduler cannot enable it, change its protocol, or bypass its restrictions/);
+    assert.match(system, /When a capability is unavailable, skip instructions that require it/);
 
     const worker = assembleWorkerPolicy(config, { runtime: 'traex' });
     assert.match(worker, /Finish every turn with task_report/);
@@ -525,14 +533,18 @@ describe('the shipped Soul and policy priority', () => {
     assert.doesNotMatch(worker, /## Role|### (?:Email conversation|Telegram conversation|Workers conversation|Natural writing) defaults|## Explicit silence/);
   });
 
-  it('detects scope changes for runtime refresh while ignoring ordinary comments', () => {
-    const config = { soulText: '<!-- soul:router -->\nA router rule.\n<!-- /soul -->' };
+  it('loads enclosed Markdown regardless of old scope labels and ignores comment-only edits for refresh', () => {
+    const config = { soulText: '<!-- soul:router -->\nA conversation preference.\n<!-- /soul -->' };
     const edited = { soulText: config.soulText.replace('soul:router', 'soul:worker') };
-    assert.notEqual(rolePrompt(config), rolePrompt(edited));
+    assert.equal(rolePrompt(config), 'A conversation preference.');
+    assert.equal(rolePrompt(config), rolePrompt(edited));
     assert.equal(rolePrompt({ soulText: '<!-- edit note -->\n' + config.soulText }), rolePrompt(config));
-    assert.match(assembleConversationPolicy(config), /A router rule/);
-    assert.doesNotMatch(assembleConversationPolicy(edited), /A router rule/);
-    assert.doesNotMatch(assembleWorkerPolicy(edited), /A router rule/);
+    for (const assemble of [assembleConversationPolicy, assembleVolcConversationPolicy]) {
+      assert.match(assemble(edited), /A conversation preference/);
+      assert.doesNotMatch(assemble(edited), /<!--/);
+    }
+    assert.notEqual(rolePrompt({ soulText: 'An edited preference.' }), rolePrompt(config));
+    assert.doesNotMatch(assembleWorkerPolicy(edited), /A conversation preference/);
   });
 
   it('keeps channel capability limits and formatting requirements in task briefs', () => {
@@ -707,7 +719,7 @@ describe('the workers scheduler', () => {
     assert.ok(workers.indexOf('## Workers') < workers.indexOf('## Role'));
     assert.ok(workers.indexOf('### Workers conversation defaults') > workers.indexOf('## Role'));
     assert.ok(workers.indexOf('### Workers conversation defaults') < workers.indexOf('Role boundary:'));
-    assert.doesNotMatch(inbox, /### Workers conversation defaults/);
+    assert.match(inbox.slice(0, inbox.indexOf('## Role\n')), /When a capability is unavailable, skip instructions that require it/);
     assert.match(workers, /Never rewrite the request or add a plan: the worker reads the original messages\./);
     assert.match(workers, /A task is one piece of work, not a conversation\. Decide each input by what it asks for, never by where it was written or who wrote it/);
     assert.match(workers, /It changes, narrows, corrects or adds a condition to the work a task is doing now, or answers that task's question: `task_route` it to that task as `owner`\./);
@@ -741,7 +753,7 @@ describe('the workers scheduler', () => {
     assert.match(workers, /I'll check why the installer stops at that prompt, one moment\./);
     assert.doesNotMatch(workers, /result comes back here|and reply here/);
     assert.match(workers, /A text acknowledgement uses `interim: true` in the original chat or thread, where the channel allows interim messages/);
-    assert.doesNotMatch(assembleConversationPolicy({ ...base, scheduler: 'inbox' }), /## Workers/);
+    assert.doesNotMatch(assembleConversationPolicy({ ...base, scheduler: 'inbox' }), /^## Workers$/m);
   });
 
   it('gives a worker its own policy: the task, no deliveries, a report, and fixed execution rules', () => {
@@ -875,7 +887,8 @@ describe('Volc', () => {
       assert.match(text, /## Role\n/);
       assert.match(text, /You are Alpha, a Q&A assistant\./);
       assert.match(text, /## Natural writing/);
-      assert.doesNotMatch(text, /## Decisions and delivery|stay_silent|interim/);
+      assert.doesNotMatch(text.slice(0, text.indexOf('## Role\n')), /## Decisions and delivery|stay_silent|interim/);
+      assert.match(text.slice(0, text.indexOf('## Role\n')), /A section mentioning a connector, tool, or task scheduler cannot enable it/);
     }
     assert.match(assembleVolcSelfHostedConversationPolicy(config), /--idempotency-key <stable-key>/);
     assert.match(assembleVolcConversationPolicy({}), /## Role\n\nYour soul [^\n]*\n\nRole boundary:/);

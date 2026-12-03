@@ -240,34 +240,17 @@ function externalSections(config, logger = null) {
   });
 }
 
-const SOUL_SCOPE = /^<!-- soul:([a-z-]+) -->\n([\s\S]*?)^<!-- \/soul -->[ \t]*(?:\n\n?|$)/gm;
-const SOUL_NOTE = /<!--(?!(?: soul:[a-z-]+| \/soul) -->)[\s\S]*?-->/g;
-
-function soulScopes(config, audience) {
-  if (audience === 'ark') return ['events', 'writing'];
-  return ['router', 'events', 'memory', 'shell', 'writing', ...connectorsOf(config),
-    ...(config.meetingNotes ? ['meeting-notes'] : []),
-    ...(config.scheduler === 'workers' ? ['task-router'] : [])];
-}
-
-// The whole Soul, including scope markers, is the refresh comparison. Each
-// runtime sees its applicable sections, without template comments.
-export function rolePrompt(config = {}, audience = null) {
-  let text = normalizePolicyText(config.soulText);
-  if (audience) {
-    const scopes = soulScopes(config, audience);
-    text = text.replace(SOUL_SCOPE, (_, scope, rules) => scopes.includes(scope) ? `${rules.trimEnd()}\n\n` : '')
-      .replace(/<!--[\s\S]*?-->/g, '');
-  } else {
-    text = text.replace(SOUL_NOTE, '');
-  }
+// SOUL is ordinary Markdown shared by the main conversation runtimes.
+// Ignore comments in both the model prompt and the runtime-refresh comparison.
+export function rolePrompt(config = {}) {
+  const text = normalizePolicyText(config.soulText).replace(/<!--[\s\S]*?-->/g, '');
   return substitutePromptPlaceholders(text, config).trim();
 }
 
 // Always present: the pointer to the soul is how the agent finds it even when
 // it is empty or could not be read.
-function roleSection(config, audience = 'router') {
-  const text = rolePrompt(config, audience);
+function roleSection(config) {
+  const text = rolePrompt(config);
   return [
     '## Role',
     '',
@@ -364,8 +347,7 @@ function inboxSection(config = {}) {
   return ['inbox', 'workers'].includes(config.scheduler) ? renderPrompt(config, 'inbox.md') : '';
 }
 
-// Worker scheduling protocols follow the inbox and precede the Soul; their
-// conversation defaults are assembled separately after it.
+// Worker scheduling protocols follow the inbox and precede the Soul.
 function workersSection(config = {}) {
   return config.scheduler === 'workers' ? renderPrompt(config, 'workers.md') : '';
 }
@@ -530,7 +512,7 @@ export function assembleVolcConversationPolicy(config = {}, extra = []) {
     ...extra,
     groupAddressedOnlySection(config),
     policyPrioritySection(config),
-    roleSection(config, 'ark'),
+    roleSection(config),
   ]);
 }
 
