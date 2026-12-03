@@ -18,7 +18,7 @@
     "preToolUse": [
       {
         "type": "command",
-        "matcher": "view|create|edit|grep|glob",
+        "matcher": "view|create|edit|grep|glob|bash|powershell",
         "command": "node __OPENVIKING_PLUGIN_ROOT__/scripts/uri-guard.mjs __OPENVIKING_CLIENT_ID__",
         "timeoutSec": 5
       }

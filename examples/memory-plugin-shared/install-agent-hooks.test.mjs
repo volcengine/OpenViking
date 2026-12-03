@@ -821,7 +821,7 @@ test("copilot honours COPILOT_HOME, keeps foreign entries, warns about another O
       assert.match(entry.command, /OPENVIKING_HOOK_SOURCE='copilot'/u, event);
       assert.ok(entry.command.includes(`'${installedNode}'`), event);
     }
-    assert.equal(hooks.preToolUse[0].matcher, "view|create|edit|grep|glob");
+    assert.equal(hooks.preToolUse[0].matcher, "view|create|edit|grep|glob|bash|powershell");
     const servers = JSON.parse(readFileSync(mcpPath, "utf8")).mcpServers;
     assert.deepEqual(servers.foreign, foreignServer);
     assert.equal(servers.openviking.type, "stdio");
@@ -831,7 +831,7 @@ test("copilot honours COPILOT_HOME, keeps foreign entries, warns about another O
 
     const removed = runInstaller(home, ["--harness", "copilot", "--uninstall", "--yes"], { COPILOT_HOME: copilotHome });
     assert.equal(removed.status, 0, `${removed.stdout}\n${removed.stderr}`);
-    assert.deepEqual(JSON.parse(readFileSync(hooksPath, "utf8")).hooks, {});
+    assert.equal(existsSync(hooksPath), false);
     assert.deepEqual(JSON.parse(readFileSync(mcpPath, "utf8")).mcpServers, { foreign: foreignServer });
     assert.deepEqual(JSON.parse(readFileSync(otherHooks, "utf8")), otherHookFile);
     assert.equal(existsSync(join(copilotHome, "skills", "openviking-memory")), false);

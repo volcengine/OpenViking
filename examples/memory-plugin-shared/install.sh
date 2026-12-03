@@ -3033,6 +3033,8 @@ NODE
   fi
   if contains_harness copilot; then
     agent_remove_json_configs "$(copilot_hooks_path)" "$(copilot_mcp_path)"
+    # The hooks file's name is ours and nothing else writes it, so no emptied copy stays.
+    rm -f "$(copilot_hooks_path)"
     uninstall_host_skills copilot "$(copilot_skills_dir)"
     rm -rf "$OV_HOME/agent-integrations/copilot"
     info "$(t 'Removed GitHub Copilot OpenViking hooks, MCP config and skills.' '已移除 GitHub Copilot OpenViking hooks、MCP 配置与 skill。')"
@@ -3139,12 +3141,11 @@ install_zcode() {
 
 install_copilot() {
   step_heading "$(t 'GitHub Copilot integration' 'GitHub Copilot 集成')"
-  local root adopt other
-  adopt="$(skills_predate_ownership copilot)"
+  local root other
   ensure_bundle
   root="$(assemble_agent_integration copilot copilot)" || return 1
   agent_write_json_configs copilot "$(copilot_hooks_path)" "$(copilot_mcp_path)" "$root" copilot "$NODE_BIN"
-  install_host_skills copilot "$root/skills" "$(copilot_skills_dir)" "$adopt" || return 1
+  install_host_skills copilot "$root/skills" "$(copilot_skills_dir)" || return 1
   info "$(t 'GitHub Copilot hooks installed:' 'GitHub Copilot hooks 已安装：') $(copilot_hooks_path)"
   info "$(t 'GitHub Copilot MCP installed:' 'GitHub Copilot MCP 已安装：') $(copilot_mcp_path)"
   info "$(t 'GitHub Copilot skills installed:' 'GitHub Copilot skill 已安装：') $(copilot_skills_dir)"

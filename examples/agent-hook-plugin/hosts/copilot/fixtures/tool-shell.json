@@ -1,5 +1,5 @@
 {
-  "what": "a bash command that carries a viking:// URI prints nothing: preToolUse has no advisory channel",
+  "what": "a bash command that carries a viking:// URI runs, with a notice the model reads",
   "tool": {
     "payload": {
       "sessionId": "c285a019-a144-4f74-8b8f-fb04514beea2",
@@ -12,5 +12,7 @@
       }
     }
   },
-  "expect": null
+  "expect": {
+    "additionalContext": "[OpenViking context plugin] URI guard: this shell command contains the viking:// URI viking://user/me/memories/x.md.\nviking:// URIs are OpenViking virtual paths, not local files, so cat, ls, grep and other file commands cannot open them.\nIf you meant to read or search OpenViking content, use OpenViking MCP read or search instead.\nExample: openviking-read(uri=\"viking://user/me/memories/x.md\")\nIf the URI is intentional data (an ov CLI argument, an HTTP payload, a search pattern), ignore this notice."
+  }
 }

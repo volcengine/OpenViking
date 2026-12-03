@@ -14,10 +14,13 @@ import { decode } from "./decode.mjs";
 // reason names `openviking-read(...)`.
 const viaServer = (example) => String(example || "").replace(/^(\w+)\(/, "openviking-$1(");
 
-// Copilot's file tools by the shared hint they map to. The shell tools have no
-// hint: preToolUse has no observed advisory channel, so a notice could not land.
+// Copilot's file and shell tools by the shared hint they map to. A shell
+// command still runs and gets a notice: preToolUse additionalContext reaches
+// the model (DESIGN.md §5).
 const toolHints = Object.fromEntries(
-  Object.entries({ view: "read", create: "write", edit: "edit", grep: "grep", glob: "glob" }).map(([name, base]) => {
+  Object.entries({
+    view: "read", create: "write", edit: "edit", grep: "grep", glob: "glob", bash: "bash", powershell: "bash",
+  }).map(([name, base]) => {
     const { tool, example } = DEFAULT_TOOL_HINTS[base];
     return [name, { tool, example: (uri, input) => viaServer(example(uri, input)) }];
   }),
@@ -54,6 +57,10 @@ export default {
     // /compact removes the sessionStart context message, and no sessionStart
     // follows it, so the profile waits for the next prompt (DESIGN.md §8).
     compactionDropsProfile: true,
+    // --resume / --continue put the new sessionStart answer in place of the
+    // earlier one, so the profile and the session-history note have to come
+    // with it again (DESIGN.md §5).
+    resumeDropsStart: true,
   },
   toolHints,
   read(event, payload) {
@@ -81,6 +88,7 @@ export default {
   // uri-guard.mjs calls emit with no event, so a deny must not depend on it.
   emit(event, output) {
     if (output.deny) return { permissionDecision: "deny", permissionDecisionReason: output.deny };
+    if (output.notice) return { additionalContext: output.notice };
     return INJECTS.has(event) && output.context ? { additionalContext: output.context } : null;
   },
 };

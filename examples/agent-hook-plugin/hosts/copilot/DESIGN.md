@@ -4,7 +4,7 @@ Established facts for the GitHub Copilot host, per the CLI's own help text (`cop
 
 **Verified against**: Copilot CLI **1.0.119** (npm `@github/copilot`, build `ca4468e6599`), linux-x64, 2026-12-03. An earlier record of 1.0.118 (PR #8773, not merged) found the same events, payloads and transcript records.
 
-**Method**: no Copilot login and no GitHub token. Every run used a scratch `HOME` / `COPILOT_HOME` and the CLI's signed-out provider mode: `COPILOT_OFFLINE=true` with `COPILOT_PROVIDER_BASE_URL` pointing at a local stub OpenAI-compatible server that answers canned text and tool calls. In runs 1–6 the hooks were a recording script (stdin, env, transcript size over time) that answered marker strings, and one stdio MCP server was a dummy; in run 8 they were this plugin's, as the installer writes them. The real conversation logs and hook payloads of these runs are the fixtures beside this file.
+**Method**: no Copilot login and no GitHub token. Every run used a scratch `HOME` / `COPILOT_HOME` and the CLI's signed-out provider mode: `COPILOT_OFFLINE=true` with `COPILOT_PROVIDER_BASE_URL` pointing at a local stub OpenAI-compatible server that answers canned text and tool calls. In runs 1–6 the hooks were a recording script (stdin, env, transcript size over time) that answered marker strings, and one stdio MCP server was a dummy; in runs 8–10 they were this plugin's, as the installer writes them. The real conversation logs and hook payloads of these runs are the fixtures beside this file.
 
 | Run | Command | Purpose |
 | --- | --- | --- |
@@ -16,6 +16,8 @@ Established facts for the GitHub Copilot host, per the CLI's own help text (`cop
 | 6 | TUI over a pty: prompt, `/compact`, prompt; the sessionStart hook answers a marker | whether compaction drops the sessionStart context |
 | 7 | the adapter's own `scripts/hook.mjs` / `scripts/uri-guard.mjs` fed run 1–3 payloads and logs, against a mock OpenViking (no CLI) | read, locate, capture, commit, guard |
 | 8 | `install.sh --harness copilot --source dev` into a scratch `HOME` and a separate `COPILOT_HOME`, a recording mock OpenViking, then the real CLI: 18 `-p` runs (plain, `view` of a local file and of a `viking://` URI, `bash`, `grep`, `--resume`), 6 TUI sessions over a pty (3 prompts each, one with `/compact`), a probe `preToolUse` hook file beside ours; then `--uninstall` | the installed plugin end to end |
+| 9 | as run 8, re-installed with a resume fact that covered the profile only: a fresh `-p` run, `--resume` of it twice, a TUI session with `/compact` between prompts; the stub provider's requests recorded | a resume sends the profile again; fresh and `/compact` sessions unchanged |
+| 10 | as run 8, re-installed with `resumeDropsStart`, the shell hints and matcher `view\|create\|edit\|grep\|glob\|bash\|powershell`: `-p` runs of a `bash` command carrying a `viking://` URI, a plain `bash` command and a `viking://` `view`; a fresh `-p` run and `--resume` of it twice; a TUI session with `/compact` between prompts; the stub provider's requests recorded; then `--uninstall` | the shell notice reaches the model; every resume sends the profile and the note; a call's result is a turn of its own; uninstall removes the hook file |
 
 Legend: **verified** = observed in a run above · *documented* = only in the help text, the docs or the SDK types · **pending** = not reproduced (see §10).
 
@@ -73,12 +75,12 @@ Inside a subagent, `userPromptSubmitted`, `agentStop` and the tool hooks fire to
 | --- | --- |
 | `sessionStart` | `{sessionId, timestamp, cwd, source, initialPrompt}` |
 | `userPromptSubmitted` | `{sessionId, timestamp, cwd, prompt}` |
-| `preToolUse` | `{sessionId, timestamp, cwd, toolCallId, toolName, toolArgs}`; file tools `view` (`path`), `create` (`path`, `file_text`), `edit` (`path`, `old_str`, `new_str`), `grep` / `glob` (`pattern`, `paths`); shells `bash` / `powershell`; MCP tools `<server>-<tool>` |
+| `preToolUse` | `{sessionId, timestamp, cwd, toolCallId, toolName, toolArgs}`; file tools `view` (`path`), `create` (`path`, `file_text`), `edit` (`path`, `old_str`, `new_str`), `grep` / `glob` (`pattern`, `paths`); shells `bash` (`command`, `description`, …) / `powershell`; MCP tools `<server>-<tool>` |
 | `agentStop` | `{sessionId, timestamp, cwd, transcriptPath, stopReason:"end_turn", stop_hook_active}` (`stop_hook_active` is snake_case even here) |
 | `preCompact` | `{sessionId, timestamp, cwd, transcriptPath, trigger, customInstructions}` |
 | `sessionEnd` | `{sessionId, timestamp, cwd, reason}`; **no `transcriptPath`** |
 
-The file tools' argument names come from the tool definitions the CLI sent the stub; the `preToolUse` stdin above was recorded on 1.0.119 by a probe hook (run 8), `toolArgs` an object.
+The file tools' and `bash`'s argument names come from the tool definitions the CLI sent the stub (`powershell` is offered only on Windows; the guard looks for a URI in every argument but file content, so its argument names do not matter); the `preToolUse` stdin above was recorded on 1.0.119 by a probe hook (run 8), `toolArgs` an object.
 
 **Consequences for the adapter**
 
@@ -92,21 +94,22 @@ Top-level keys, not Claude Code's `hookSpecificOutput`.
 
 | Behaviour | Result |
 | --- | --- |
-| `sessionStart` `{"additionalContext"}` | **verified**: reaches the model as a separate leading user message. On `--resume` the new answer **replaces** the earlier one (runs 3 and 8): see below |
+| `sessionStart` `{"additionalContext"}` | **verified**: reaches the model as a separate leading user message. On `--resume` the new answer **replaces** the earlier one (runs 3, 8 and 9): see below |
 | `userPromptSubmitted` `{"additionalContext"}` | **verified**: appended to the prompt as `\n\n<system_reminder>\n…\n</system_reminder>`; the log keeps it only in `transformedContent` |
 | `userPromptSubmitted` `{"modifiedPrompt"}` | **verified** honoured by command hooks (the hooks reference says otherwise); not used |
 | `preToolUse` `{"permissionDecision":"deny","permissionDecisionReason"}` | **verified**: the call does not run; the model reads `Denied by preToolUse hook: <reason>` |
-| `preToolUse` `additionalContext`, `modifiedArgs`, `"ask"` | *documented* (SDK types, hooks reference); not used, so a shell command carrying `viking://` gets no notice |
+| `preToolUse` `{"additionalContext"}` | **verified** on 1.0.119: a probe `preToolUse` hook that answered `{"additionalContext":"<marker>"}` (two separate runs), and in run 10 the adapter's notice: the call runs, and the model's next request holds, after the tool result, a user message `Additional context from preToolUse hook:\n<text>`. Used for the shell notice |
+| `preToolUse` `modifiedArgs`, `"ask"` | *documented* (SDK types, hooks reference); not used |
 | `postToolUse` `{"additionalContext"}` | **verified**: appended to the tool result; not used |
 | `agentStop` | only `decision:"block"` + `reason` (*documented*); `{}` stops normally (**verified**) |
 | `preCompact`, `sessionEnd` | output ignored (**verified**: `hook.end` recorded none) |
-
-**A resume loses the profile** (**verified**, run 8). The flow sends an unchanged profile only once per session (`lib/flow/start.mjs`, on the premise that a resumed transcript still holds it), so on `--resume` the adapter's `sessionStart` answer is the session-history note alone. Copilot puts that answer in place of the first one, and the request after the resume held no profile. Prompt-time recall is unaffected. No host fact covers this today; one that makes a resume send the profile again is a follow-up in the shared contract (§10).
 | Empty stdout | **verified** (run 8): the adapter prints nothing on write events and on a guard pass-through; each such `hook.end` records `success:true` with no output, and the CLI's log has no hook error |
+
+**A resume replaces the session-start context** (**verified**, runs 3, 8, 9 and 10). Copilot puts the resume's `sessionStart` answer in place of the earlier one, so the session no longer holds the profile or the session-history note it was given. The flow otherwise sends an unchanged profile only once per session (`lib/flow/start.mjs`) and a resume note only when none was sent (`lib/flow/pointer.mjs`); the adapter sets `resumeDropsStart`, and every resume sends both again. In run 8, without the fact, the request after `--resume` held the note and no profile; in run 9, with a fact that covered the profile only, the first resume held both and the second the profile alone; in run 10 each of two resumes held both, once each, in the one leading message.
 
 ## 6. Exit codes
 
-*documented*: `0` parses stdout as JSON; `2` is a warning, or a deny for `preToolUse` / `permissionRequest`; any other non-zero fails open, **except `preToolUse`, which fails closed**. A broken install (node moved, a syntax error) therefore denies `view`, `create`, `edit`, `grep` and `glob`, the five tools the `preToolUse` matcher names.
+*documented*: `0` parses stdout as JSON; `2` is a warning, or a deny for `preToolUse` / `permissionRequest`; any other non-zero fails open, **except `preToolUse`, which fails closed**. A broken install (node moved, a syntax error) therefore denies `view`, `create`, `edit`, `grep`, `glob`, `bash` and `powershell`, the seven tools the `preToolUse` matcher names.
 
 ## 7. Time limits and async writes
 
@@ -140,28 +143,29 @@ The adapter sets `canDetach`: a write event answers at once and a detached worke
 
 ## 10. Remaining unknowns
 
-1. **End-to-end through the real CLI with the installed plugin** (run 8):
+1. **End-to-end through the real CLI with the installed plugin** (runs 8–10):
 
    | Check | Status |
    | --- | --- |
    | sessionStart context and recall reach the model | **verified**: both in every logged model request of a fresh session |
    | `-p` turn: the final assistant text reaches OpenViking before `commit` | **verified**: 18 of 18 runs |
-   | `matcher` limits `preToolUse` to the five file tools | **verified**: a probe hook with the same matcher ran for `view`, not for `bash`; one without a matcher ran for both |
-   | a `viking://` `view` is denied with the reason shown to the model; a local `view` runs | **verified** |
+   | a call's result reaches OpenViking as a turn of its own | **verified** (run 10): the `bash` run's batch held the call (`running`, with its input) and then the result (`bash`, `completed`, with the output), each under its own event's uuid |
+   | `matcher` limits `preToolUse` to the tools it names | **verified**: in run 8 a probe hook with the file-tool matcher ran for `view`, not for `bash`, and one without a matcher ran for both; in run 10 the guard ran for `bash` once the matcher named it |
+   | a `viking://` `view` is denied with the reason shown to the model; a local `view` runs | **verified** (runs 8 and 10) |
+   | a `bash` command carrying a `viking://` URI runs with the notice; a plain one gets none | **verified** (run 10): the command ran, and the next request held the notice after the tool result; a plain `echo` held nothing |
    | empty stdout accepted on every event | **verified** |
    | `preToolUse` stdin field names on 1.0.119 | **verified** |
    | `sessionEnd` locates the log through `COPILOT_HOME` | **verified**: `COPILOT_HOME` was not `~/.copilot`, and the `sessionEnd` worker sent the reply the `agentStop` worker had not seen |
    | the detached worker outlives `copilot -p` | **verified** |
    | `/compact`: `preCompact` commits; the profile goes out again with the next prompt | **verified** |
-   | `--uninstall` leaves no OpenViking entry in `COPILOT_HOME` | **verified**: an empty `hooks` object, an empty `mcpServers`, no skills |
-   | a resume keeps the profile | **no**: see §5 |
+   | `--uninstall` leaves no OpenViking entry in `COPILOT_HOME` | **verified**: in run 10 the hook file is gone, `mcpServers` is empty, no skills (in run 8 an emptied hook file stayed) |
+   | every resume keeps the profile and the note | **verified** (run 10): the requests after a first and a second `--resume` each hold the profile and the session-history note in the leading message, once each; a fresh session holds the profile and no note; after `/compact` the leading message is gone and the next prompt carries the profile and the note, as in runs 8 and 9 |
 
 2. VS Code and the Copilot app: hook directory, `COPILOT_HOME`, MCP file.
 3. Windows / PowerShell; process-group kill on timeout.
 4. `/clear` and `/new` hook behaviour.
 5. Records a real model writes (reasoning text, other `toolRequests` keys): the stub writes none.
 6. No settle guarantee: if a detached `sessionEnd` worker ever read before Copilot's final write, the last turn would wait for the session to be resumed, and is lost if it never is. Not observed: in `-p` the reply always reached OpenViking through `sessionEnd` (18 of 18), and in the TUI through its own `agentStop` (14 of 14). When the log is unreadable at `sessionEnd`, nothing is committed and the server's idle commit covers what earlier events sent.
-7. A resume loses the profile (§5); the fix belongs in the shared contract, not in this adapter.
 
 ## 11. Adapter mapping and v1 scope
 
@@ -169,20 +173,21 @@ The adapter sets `canDetach`: a write event answers at once and a detached worke
 | --- | --- |
 | `host.mjs` | prefix `cp-`; `sessionStart` → start, `userPromptSubmitted` → prompt, `agentStop` → turnEnd, `preCompact` → compactSoon, `sessionEnd` → end; harness key `copilot` (`plugin.copilot.*`) |
 | `decode.mjs` | §8 into the turns the flow sends |
-| `hooks.json` | the five events through `scripts/hook.mjs`, plus `preToolUse` through `scripts/uri-guard.mjs` with matcher `view\|create\|edit\|grep\|glob`; `timeoutSec` everywhere |
+| `hooks.json` | the five events through `scripts/hook.mjs`, plus `preToolUse` through `scripts/uri-guard.mjs` with matcher `view\|create\|edit\|grep\|glob\|bash\|powershell`; `timeoutSec` everywhere |
 | `.mcp.json` | stdio `openviking` → `servers/mcp-proxy.mjs`, merged into `$COPILOT_HOME/mcp-config.json` |
 | installer | config files (`$COPILOT_HOME/hooks/openviking-copilot.json`, `mcp-config.json`, `skills/`), no `copilot` binary needed; a native plugin is a follow-up |
 
 Measured facts that shape the adapter and are not visible in the code:
 
 - `read` skips subagent payloads (§3); the decoder skips events with a top-level `agentId`. Subagents get no recall and are not captured.
-- The decoder reads only `user.message` (`content`, never `transformedContent`), `assistant.message` and `tool.execution_complete`. A response's text and tool calls are one assistant turn, and the results that follow fold into it; a call goes out `running` with its input, a result `completed` (or `error` when `success:false`) with `result.content` or `error.message`. MCP calls are named `mcp__<server>__<tool>`. A turn's id is the uuid of the event that opened it, its `created_at` that event's timestamp.
-- The late flush (§8) needs no wait in the adapter: the cursor only moves past settled turns, so a turn not yet on disk at `agentStop` goes out with the next `agentStop`, `preCompact` or `sessionEnd`.
+- The decoder reads only `user.message` (`content`, never `transformedContent`), `assistant.message` and `tool.execution_complete`. A response's text and tool calls are one assistant turn, and each result is an assistant turn of its own, named after its call; a call goes out `running` with its input, a result `completed` (or `error` when `success:false`) with `result.content` or `error.message`. MCP calls are named `mcp__<server>__<tool>`. A turn's id is the uuid of its one event, its `created_at` that event's timestamp.
+- The late flush (§8) needs no wait in the adapter: the cursor only moves past settled turns, and no turn grows once written, so whatever was not yet on disk at `agentStop`, a whole turn or a call's result, goes out with the next `agentStop`, `preCompact` or `sessionEnd`. A result kept in its call's turn would be lost to a capture that read the call alone, since the cursor never re-reads a turn id it has passed.
 - `compactionDropsProfile`: the profile is sent again with the next prompt after `/compact` (runs 6 and 8).
-- `emit` answers top-level `additionalContext` on `sessionStart` / `userPromptSubmitted`, a top-level deny from the guard, and nothing otherwise.
+- `emit` answers top-level `additionalContext` on `sessionStart` / `userPromptSubmitted`, a top-level deny or, for a shell command, a top-level `additionalContext` notice from the guard, and nothing otherwise.
+- `resumeDropsStart`: every resume sends the profile and the session-history note again (§5).
 - Under `--acp` each prompt ends with `sessionEnd`, so each prompt commits; `reason` cannot tell ACP from `-p`.
 
-v1 scope: no subagent capture, no shell-command notice, no native plugin, no history importer.
+v1 scope: no subagent capture, no native plugin, no history importer.
 
 ## 12. `session_history`
 

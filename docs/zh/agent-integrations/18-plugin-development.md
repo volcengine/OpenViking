@@ -106,7 +106,7 @@ examples/memory-plugin-shared/ 安装器（install.sh）、sync.mjs、发布工�
 | `events` | hook 入口传入的宿主事件名到阶段的映射：`start`、`prompt`、`turnEnd`、`compactSoon`、`end`、`compacted`、`toolCall`、`toolResult` |
 | `budgets` | 同一事件所有请求共享的毫秒数 |
 | `canDetach`、`syncEvents`、`detachEvents` | 写事件能否先应答、在脱离的进程里干活；哪些必须留在 hook 内完成；哪些因宿主给的时间太短而总是脱离 |
-| `facts` | `profileAt`（`"start"` 或 `"firstPrompt"`）、`compactionDropsProfile`、`compactionDropsTranscript`、`historySession`、`historyTool`、`transcript`（`false` 或 `"optional"`）、`replayLimit` |
+| `facts` | `profileAt`（`"start"` 或 `"firstPrompt"`）、`compactionDropsProfile`、`resumeDropsStart`、`compactionDropsTranscript`、`historySession`、`historyTool`、`transcript`（`false` 或 `"optional"`）、`replayLimit` |
 | `config` | 日志文件名不是 `<id>-hooks.log` 时的 `logFile`；`rootKeyFallback` |
 | `toolHints` | URI guard 给出的替代工具和示例调用 |
 | `read(event, payload, io)` | 一个事件的 payload 说了什么：会话、cwd、prompt、transcript 引用、`resumed`、`defer`、`child`、`skip`、`note`。纯函数；`io.text` 是查看文件的唯一途径 |

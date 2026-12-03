@@ -46,16 +46,16 @@ hook 与 MCP 从 `~/.openviking/ovcli.conf` 读取同一份凭据。`OPENVIKING_
 
 ## 宿主特有的行为
 
-Copilot 注册 `sessionStart`、`userPromptSubmitted`、`agentStop`、`preCompact`、`sessionEnd`，外加作用于 `view|create|edit|grep|glob` 的 `preToolUse` URI 保护。捕获、提交、召回、离线队列等共享行为见[能力参考](./16-capability-reference.md)。
+Copilot 注册 `sessionStart`、`userPromptSubmitted`、`agentStop`、`preCompact`、`sessionEnd`，外加作用于 `view|create|edit|grep|glob|bash|powershell` 的 `preToolUse` URI 保护。捕获、提交、召回、离线队列等共享行为见[能力参考](./16-capability-reference.md)。
 
 - 会话开场上下文作为一条独立的前置用户消息送达模型。召回内容放在 `<system_reminder>` 中追加到提问之后。捕获读取用户原样输入的提问，召回的记忆不会被再次捕获。
-- `agentStop` 只捕获不提交。`preCompact` 捕获并提交，Copilot 在 hook 返回后才压缩；由于压缩会移除会话开场消息，profile 与会话历史提示会随下一次提问重新发出。`sessionEnd` 捕获并提交，默认在分离的 worker 中进行，hook 可以立即返回。两者之间按服务端的自动提交策略提交。
+- `agentStop` 只捕获不提交。`preCompact` 与 `sessionEnd` 捕获并提交，默认在分离的 worker 中进行，hook 可以立即返回。因此 Copilot 可能在 `preCompact` 的提交完成之前就发出压缩摘要请求；这不会丢失内容，因为 Copilot 只向 transcript 追加。由于压缩会移除会话开场消息，profile 与会话历史提示会随下一次提问重新发出。两者之间按服务端的自动提交策略提交。
 - Copilot 在 `agentStop` 触发后稍晚才把这一轮写进 transcript。交互式 TUI 中，分离的捕获进程读取时这一轮已经完整；headless `-p` 运行中，回复随 `sessionEnd` 的捕获发出，在提交之前。插件不等待 Copilot 的最后一次写入：如果 `sessionEnd` 的捕获在 Copilot 写完之前读取 transcript（测试中未出现），最后一轮要等会话被恢复后才会捕获。
 - `sessionEnd` 在 `/exit` 和 headless `-p` 运行结束时触发。在 `--acp` 下它在每次提问之后都会触发，所以每次提问都会提交。在第一次提问之前就关闭的会话没有 `sessionEnd`。
 - `sessionEnd` 不带 transcript 路径；插件读取 `$COPILOT_HOME/session-state/<session id>/events.jsonl`，这是在 Copilot CLI 上观察到的目录布局，不是公开接口。
-- URI 保护拒绝对 `viking://` URI 调用 `view`、`create`、`edit`、`grep`、`glob`，并给出调用对应 `openviking-<tool>` 的示例。Shell 命令（`bash`、`powershell`）不做检查，也不附加提示。
-- Copilot 对 `preToolUse` hook 按失败即拒绝处理：hook 命令本身失败时（例如运行时被删除），Copilot 会拒绝这五个工具。hook 超时则放行该调用。
-- 恢复的会话（`--resume`、`--continue`）没有 profile：Copilot 用新的会话开场上下文替换之前的那一条，而插件不会重复发送没有变化的 profile。提问时的召回不受影响。
+- URI 保护拒绝对 `viking://` URI 调用 `view`、`create`、`edit`、`grep`、`glob`，并给出调用对应 `openviking-<tool>` 的示例。带有 `viking://` URI 的 Shell 命令（`bash`、`powershell`）照常运行，模型会收到一条指明 OpenViking 工具的提示。
+- Copilot 对 `preToolUse` hook 按失败即拒绝处理：hook 命令本身失败时（例如运行时被删除），Copilot 会拒绝这七个工具。hook 超时则放行该调用。
+- 恢复会话（`--resume`、`--continue`）时，Copilot 用新的会话开场上下文替换之前的那一条，所以每次恢复会话时插件都随它重新发送 profile 与会话历史提示，即使 profile 没有变化。
 - 模型自己把会话传给 `session_history`。
 - 子代理不注入召回，也不被捕获。
 
@@ -76,7 +76,7 @@ curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harnes
 | 现象 | 原因与处理 |
 |------|------------|
 | hook 没有运行 | 新建会话。如果设置了 `COPILOT_HOME`，运行安装器时使用相同的值，文件才会写到 Copilot 读取的位置。 |
-| `view`、`create`、`edit`、`grep`、`glob` 全部被拒绝 | URI 保护的 hook 命令执行失败，Copilot 将其视为拒绝。运行体检，然后重新运行安装器。 |
+| `view`、`create`、`edit`、`grep`、`glob`、`bash`、`powershell` 全部被拒绝 | URI 保护的 hook 命令执行失败，Copilot 将其视为拒绝。运行体检，然后重新运行安装器。 |
 | 安装器提示无法安全更新 `mcp-config.json` | Copilot 允许该文件中有注释，但安装器只编辑纯 JSON。删除注释后重新运行安装器。 |
 | 安装器警告存在另一个 OpenViking hook 文件 | Copilot 会加载 `$COPILOT_HOME/hooks/` 下的所有文件，两个文件都会运行。删除警告中指出的那个文件。 |
 | skill 列出两次 | 未设置 `COPILOT_HOME` 时，Copilot 还会读取 `~/.agents/skills`。删除那里的重复副本。 |

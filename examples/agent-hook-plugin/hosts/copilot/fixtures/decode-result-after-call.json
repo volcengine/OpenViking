@@ -1,0 +1,40 @@
+{
+  "what": "a capture that read a call before its result sends the result on the next read",
+  "decode": {
+    "transcript": "tooluse.jsonl",
+    "cursor": {
+      "lastTurnId": "a08a3206-5e64-414f-a75b-9beafb9cc9a9",
+      "capturedTurnIds": [
+        "65b2b84c-d53a-486f-84ae-0a0c7776aa98:user",
+        "a08a3206-5e64-414f-a75b-9beafb9cc9a9:assistant"
+      ]
+    }
+  },
+  "messages": [
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "call_4",
+          "tool_name": "view",
+          "tool_status": "completed",
+          "tool_output": "hi\n\n\nTool \"view\" succeeded. Additional guidance from postToolUse hooks:\nPTU_CTX_MARKER from postToolUse"
+        }
+      ],
+      "turn_id": "7dd7d849-d898-4edb-8859-488449246829",
+      "created_at": "2026-12-03T04:23:46.348Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "All done. MARKER_FINAL"
+        }
+      ],
+      "turn_id": "1a108915-4c3c-4aa0-9bab-e8912d66c6bc",
+      "created_at": "2026-12-03T04:23:46.360Z"
+    }
+  ]
+}

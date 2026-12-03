@@ -26,7 +26,14 @@
           "tool_input": {
             "path": "/home/dev/proj/a.txt"
           }
-        },
+        }
+      ],
+      "turn_id": "632e0c6f-1fbd-455b-9651-765affe51327",
+      "created_at": "2026-12-03T04:24:03.274Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
         {
           "type": "tool",
           "tool_id": "call_6",
@@ -35,8 +42,8 @@
           "tool_output": "hi\n\n\nTool \"view\" succeeded. Additional guidance from postToolUse hooks:\nPTU_CTX_MARKER from postToolUse"
         }
       ],
-      "turn_id": "632e0c6f-1fbd-455b-9651-765affe51327",
-      "created_at": "2026-12-03T04:24:03.274Z"
+      "turn_id": "49762181-0c57-4bd9-a90c-1e9440cf7a62",
+      "created_at": "2026-12-03T04:24:03.359Z"
     },
     {
       "role": "assistant",
@@ -71,7 +78,14 @@
           "tool_input": {
             "path": "/home/dev/proj/deny.txt"
           }
-        },
+        }
+      ],
+      "turn_id": "6cfaa492-08b4-493e-8dff-14d59aa20505",
+      "created_at": "2026-12-03T04:24:30.514Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
         {
           "type": "tool",
           "tool_id": "call_2",
@@ -80,8 +94,8 @@
           "tool_output": "Denied by preToolUse hook: DENY_REASON_MARKER"
         }
       ],
-      "turn_id": "6cfaa492-08b4-493e-8dff-14d59aa20505",
-      "created_at": "2026-12-03T04:24:30.514Z"
+      "turn_id": "cf6cde71-abaa-4742-bd31-c44dfdabde6c",
+      "created_at": "2026-12-03T04:24:30.556Z"
     },
     {
       "role": "assistant",

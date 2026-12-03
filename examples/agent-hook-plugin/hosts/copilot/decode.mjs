@@ -10,16 +10,19 @@
  * - `assistant.message`: the text, then one tool call per `toolRequests` entry.
  *   An MCP call names its server and tool, and goes out as
  *   `mcp__<server>__<tool>` so the server knows its own tools.
- * - `tool.execution_complete`: a call's result, folded into the assistant turn
- *   it follows. `result.content` is what the model read (`detailedContent` is a
- *   display diff); a denied or failed call has only `error.message`.
+ * - `tool.execution_complete`: a call's result, an assistant turn of its own,
+ *   named after the call it answers. `result.content` is what the model read
+ *   (`detailedContent` is a display diff); a denied or failed call has only
+ *   `error.message`.
  *
  * A subagent's events are written to the same file with a top-level `agentId`
  * and are skipped, as are session, hook, usage and turn-marker events.
  *
- * A turn's id is the uuid `id` of the event that opened it: `data.turnId`
- * restarts at "0" with every prompt, and the file is append-only across
- * resume and compaction, so the uuid is a durable cursor.
+ * A turn's id is the uuid `id` of its one event: `data.turnId` restarts at "0"
+ * with every prompt, and the file is append-only across resume and compaction,
+ * so the uuid is a durable cursor. A turn is one event and never grows once
+ * read: the cursor does not go back to an id it has passed, so a result added
+ * to its call's turn would be lost to a capture that read the call alone.
  */
 
 import { parseJsonl, resumeTurns, turnsFromBlocks } from "../../lib/flow/turns.mjs";
@@ -68,7 +71,7 @@ export function extractCopilotTurns(records) {
       open("assistant", record);
       current.blocks.push(...blocks);
     } else if (record.type === "tool.execution_complete" && data.toolCallId) {
-      if (current?.role !== "assistant") open("assistant", record);
+      open("assistant", record);
       current.blocks.push(toolResult(data));
     }
   }

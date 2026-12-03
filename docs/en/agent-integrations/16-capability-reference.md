@@ -281,7 +281,7 @@ Budgets and limits:
 - The catalog comes from one `GET /api/v1/skills` request. The user's own skills come first, and an account skill with the same name as a user skill is left out. Each description is cut to about 40 tokens. If descriptions do not fit, the catalog lists names only; if names do not fit, it ends with `... +N more`, or shrinks to a one-line count. Servers without that endpoint get no catalog.
 - `sessionStartMaxBytes` caps the whole block in UTF-8 bytes: 9,500 for Claude Code and Codex, whose hosts move hook output above about 10,000 characters into a file and show only a preview; 20,000 for ZCode, which drops output above 32 KB; no cap elsewhere. Above the cap, the memory index is dropped first, then the skill catalog.
 
-On a resume, a session whose profile has not changed is not sent it again. With `resumeArchiveInject` (off by default), a compaction or a resume also adds the session's latest archive overview to the block, taking up to half of `sessionStartMaxBytes`. After a compaction or a resume, the session-history note (`sessionHistoryPointer`, on by default) tells the model that OpenViking holds the full session and how to look things up in it; the first event whose answer reaches the model delivers it.
+On a resume, a session whose profile has not changed is not sent it again, except where a resume replaces the earlier session-start context (GitHub Copilot): there every resume sends the profile and the session-history note again. With `resumeArchiveInject` (off by default), a compaction or a resume also adds the session's latest archive overview to the block, taking up to half of `sessionStartMaxBytes`. After a compaction or a resume, the session-history note (`sessionHistoryPointer`, on by default) tells the model that OpenViking holds the full session and how to look things up in it; the first event whose answer reaches the model delivers it.
 
 <a id="_3-2-4-timeout-and-budget-chain"></a>
 
@@ -363,7 +363,7 @@ The host's events for each stage are in [Host events](#host-events). Differences
 | Cursor, TRAE, TRAE CN, ZCode, Antigravity | No session-end commit; see [What happens at exit](#what-happens-at-exit). TRAE, TRAE CN, ZCode, and Antigravity also have no pre-compaction event |
 | Kimi Code | `Interrupt`, which Kimi Code fires instead of `Stop` after a cancelled turn, captures and commits like `SessionEnd`, inside the hook with a 2-second budget |
 | CodeBuddy Code | `SessionEnd` fires only in the interactive TUI |
-| GitHub Copilot | Under `--acp`, `sessionEnd` fires after every prompt, so each prompt commits. In a headless `-p` run Copilot writes the turn to its transcript only after `agentStop`, so the `sessionEnd` capture sends the reply |
+| GitHub Copilot | Under `--acp`, `sessionEnd` fires after every prompt, so each prompt commits. Copilot writes each turn to its transcript a moment after `agentStop`: in the interactive TUI the detached capture still finds it; in a headless `-p` run the reply goes out with the `sessionEnd` capture |
 | pi | `/viking commit` commits at once. With takeover on, takeover owns the commits: the plugin sets no server policy, and takeover commits at its own token threshold |
 | OpenClaw | After a turn, at `tokenBudget × commitTokenThresholdRatio` (128,000 × 0.5 by default). `/new`, `/reset`, and `memory_store` commit and wait. `compact()` commits and waits up to 5 minutes for extraction |
 | Hermes (bundled) | No commits during a session. Session end, session switch (`/new`, `/resume`, `/branch`, fork-style compaction), gateway cache eviction, and an exit handler commit; `/undo` and in-place compaction do not |
@@ -669,10 +669,10 @@ Each note covers what is specific to one integration. Shared behavior is in the 
 [GitHub Copilot](./22-copilot.md). Hook and MCP configuration plus 5 skills, written by the unified installer under `$COPILOT_HOME` (default `~/.copilot`). Verified with Copilot CLI; VS Code and the GitHub Copilot app share its hook format according to GitHub but are not verified.
 
 - The session-start context reaches the model as a separate leading user message, and recall is appended to the prompt inside `<system_reminder>`. Capture reads the prompt as the user typed it, so recalled memories are not captured back.
-- Captured turns come from `$COPILOT_HOME/session-state/<session id>/events.jsonl`. In a headless `-p` run Copilot writes the turn there only after `agentStop` fires, so the reply goes with the `sessionEnd` capture; nothing waits for that final write.
+- Captured turns come from `$COPILOT_HOME/session-state/<session id>/events.jsonl`. Copilot writes each turn there a moment after `agentStop` fires: in the interactive TUI the detached capture still finds it; in a headless `-p` run the reply goes out with the `sessionEnd` capture. Nothing waits for that final write.
 - Under `--acp`, `sessionEnd` fires after every prompt, so each prompt commits.
-- A resumed session runs without the profile: Copilot replaces the earlier session-start context, and an unchanged profile is not sent again.
-- The URI guard denies `view`, `create`, `edit`, `grep`, and `glob` on a `viking://` URI, with an example call to the matching `openviking-<tool>`. Shell commands are not checked and get no notice. Copilot denies these tools when the hook command itself fails, so a broken install blocks them until it is repaired.
+- A resume replaces the earlier session-start context with the new one, so on every resume the plugin sends the profile and the session-history note again with it, even when the profile has not changed.
+- The URI guard denies `view`, `create`, `edit`, `grep`, and `glob` on a `viking://` URI, with an example call to the matching `openviking-<tool>`. A shell command (`bash`, `powershell`) that contains one runs with a notice. Copilot denies these seven tools when the hook command itself fails, so a broken install blocks them until it is repaired.
 - The model passes the session to `session_history` itself.
 
 ### Antigravity

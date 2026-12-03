@@ -46,16 +46,16 @@ Hooks and MCP read the same credentials from `~/.openviking/ovcli.conf`. `OPENVI
 
 ## Host-specific behaviour
 
-Copilot registers `sessionStart`, `userPromptSubmitted`, `agentStop`, `preCompact`, and `sessionEnd`, plus a `preToolUse` URI guard on `view|create|edit|grep|glob`. Capture, commits, recall, the offline queue, and everything else shared are described in the [Capability Reference](./16-capability-reference.md).
+Copilot registers `sessionStart`, `userPromptSubmitted`, `agentStop`, `preCompact`, and `sessionEnd`, plus a `preToolUse` URI guard on `view|create|edit|grep|glob|bash|powershell`. Capture, commits, recall, the offline queue, and everything else shared are described in the [Capability Reference](./16-capability-reference.md).
 
 - The session-start context reaches the model as a separate leading user message. Recall is appended to the prompt inside `<system_reminder>`. Capture reads the prompt as the user typed it, so recalled memories are never captured back.
-- `agentStop` captures without committing. `preCompact` captures and commits, and Copilot compacts after the hook returns; the profile and the session-history note go out again with the next prompt, because compaction removes the session-start message. `sessionEnd` captures and commits, by default in a detached worker so the hook answers at once. In between, the server's auto-commit policy applies.
+- `agentStop` captures without committing. `preCompact` and `sessionEnd` capture and commit, by default in a detached worker so the hook answers at once. Copilot may therefore send its compaction summary request before the `preCompact` commit lands; nothing is lost, because Copilot only appends to the transcript. Compaction removes the session-start message, so the profile and the session-history note go out again with the next prompt. In between, the server's auto-commit policy applies.
 - Copilot writes a turn to its transcript a moment after `agentStop` fires. In the interactive TUI the detached capture still finds the whole turn; in a headless `-p` run the reply goes out with the `sessionEnd` capture, before the commit. Nothing waits for Copilot's final write: if the `sessionEnd` capture ever read the transcript before Copilot finished writing it (not observed in testing), the last turn would wait until the session is resumed.
 - `sessionEnd` fires on `/exit` and at the end of a headless `-p` run. Under `--acp` it fires after every prompt, so each prompt commits. A session that closes before its first prompt gets no `sessionEnd`.
 - `sessionEnd` carries no transcript path; the plugin reads `$COPILOT_HOME/session-state/<session id>/events.jsonl`, a layout observed in Copilot CLI, not a published interface.
-- The URI guard denies `view`, `create`, `edit`, `grep`, and `glob` on a `viking://` URI, with an example call to the matching `openviking-<tool>`. Shell commands (`bash`, `powershell`) are not checked and get no notice.
-- Copilot fails a `preToolUse` hook closed: if the hook command itself fails, for example because the runtime was deleted, Copilot denies those five tools. A hook that times out lets the call run.
-- A resumed session (`--resume`, `--continue`) runs without the profile: Copilot replaces the earlier session-start context with the new one, and the plugin does not send a profile that has not changed again. Prompt-time recall is unaffected.
+- The URI guard denies `view`, `create`, `edit`, `grep`, and `glob` on a `viking://` URI, with an example call to the matching `openviking-<tool>`. A shell command (`bash`, `powershell`) that carries a `viking://` URI runs, and the model gets a notice that names the OpenViking tools.
+- Copilot fails a `preToolUse` hook closed: if the hook command itself fails, for example because the runtime was deleted, Copilot denies those seven tools. A hook that times out lets the call run.
+- On a resume (`--resume`, `--continue`) Copilot replaces the earlier session-start context with the new one, so on every resume the plugin sends the profile and the session-history note again with it, even when the profile has not changed.
 - The model passes the session to `session_history` itself.
 - Subagents get no recall and are not captured.
 
@@ -76,7 +76,7 @@ Uninstall removes only the OpenViking hooks, the `openviking` MCP server, the sk
 | Symptom | Cause and fix |
 |---------|---------------|
 | Hooks do not run | Start a new session. If you set `COPILOT_HOME`, run the installer with the same value, so the files land where Copilot reads them. |
-| `view`, `create`, `edit`, `grep`, and `glob` are all denied | The URI guard's hook command fails, which Copilot treats as a denial. Run the doctor, then re-run the installer. |
+| `view`, `create`, `edit`, `grep`, `glob`, `bash`, and `powershell` are all denied | The URI guard's hook command fails, which Copilot treats as a denial. Run the doctor, then re-run the installer. |
 | The installer cannot safely update `mcp-config.json` | Copilot accepts comments in the file, but the installer only edits plain JSON. Remove the comments and re-run the installer. |
 | The installer warns about another OpenViking hook file | Copilot loads every file under `$COPILOT_HOME/hooks/`, so both files run. Remove the one the warning names. |
 | Skills are listed twice | Without `COPILOT_HOME`, Copilot also reads `~/.agents/skills`. Remove the duplicate copies there. |

@@ -281,7 +281,7 @@ skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` �
 - 清单来自一次 `GET /api/v1/skills` 请求。用户自己的 skill 排在前面，与用户 skill 同名的账户 skill 不再列出。每条描述截到约 40 token。描述放不下时只列名称；名称也放不下时以 `... +N more` 结尾，或缩成一行数量。服务端没有该接口时不注入清单。
 - `sessionStartMaxBytes` 按 UTF-8 字节限制整个块：Claude Code 和 Codex 为 9,500，因为这两个宿主会把超过约 10,000 字符的 hook 输出存成文件，只显示预览；ZCode 为 20,000，因为它会丢弃超过 32 KB 的输出；其他集成不设上限。超出上限时，先去掉记忆索引，再去掉 skill 清单。
 
-恢复会话时，profile 没有变化的会话不会再次收到它。开启 `resumeArchiveInject`（默认关闭）后，压缩或恢复会话时还会把该会话最近一次归档的概览加入这个块，最多占 `sessionStartMaxBytes` 的一半。压缩或恢复会话之后，会话历史提示（`sessionHistoryPointer`，默认开启）告诉模型 OpenViking 保存着完整会话以及如何在其中查找；第一个答复能到达模型的事件会送出它。
+恢复会话时，profile 没有变化的会话不会再次收到它；恢复会话会替换之前会话开场上下文的宿主（GitHub Copilot）除外，那里每次恢复会话都会重新发送 profile 与会话历史提示。开启 `resumeArchiveInject`（默认关闭）后，压缩或恢复会话时还会把该会话最近一次归档的概览加入这个块，最多占 `sessionStartMaxBytes` 的一半。压缩或恢复会话之后，会话历史提示（`sessionHistoryPointer`，默认开启）告诉模型 OpenViking 保存着完整会话以及如何在其中查找；第一个答复能到达模型的事件会送出它。
 
 <a id="_3-2-4-timeout-and-budget-chain"></a>
 
@@ -363,7 +363,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 | Cursor、TRAE、TRAE CN、ZCode、Antigravity | 没有会话结束提交，见[退出时会发生什么](#退出时会发生什么)。TRAE、TRAE CN、ZCode 和 Antigravity 也没有压缩前事件 |
 | Kimi Code | `Interrupt`（Kimi Code 在取消的轮次后触发它而不是 `Stop`）像 `SessionEnd` 一样捕获并提交，在 hook 内运行，预算 2 秒 |
 | CodeBuddy Code | `SessionEnd` 只在交互式 TUI 触发 |
-| GitHub Copilot | `--acp` 下 `sessionEnd` 在每次提问后都触发，所以每次提问都会提交。headless `-p` 运行中 Copilot 在 `agentStop` 之后才把这一轮写进 transcript，所以回复由 `sessionEnd` 的捕获发出 |
+| GitHub Copilot | `--acp` 下 `sessionEnd` 在每次提问后都触发，所以每次提问都会提交。Copilot 在 `agentStop` 之后稍晚才把每一轮写进 transcript：交互式 TUI 中分离的捕获进程仍能读到它；headless `-p` 运行中回复随 `sessionEnd` 的捕获发出 |
 | pi | `/viking commit` 立即提交。开启 takeover 时由 takeover 负责提交：插件不设服务端策略，takeover 按自己的 token 阈值提交 |
 | OpenClaw | 每轮结束后达到 `tokenBudget × commitTokenThresholdRatio`（默认 128,000 × 0.5）。`/new`、`/reset` 和 `memory_store` 提交并等待。`compact()` 提交，并最多等待 5 分钟完成抽取 |
 | Hermes（内置） | 会话中不提交。会话结束、会话切换（`/new`、`/resume`、`/branch`、fork 型压缩）、gateway 缓存驱逐，以及退出处理器会提交；`/undo` 和原地压缩不提交 |
@@ -669,10 +669,10 @@ Claude Code、Cursor、TRAE、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、G
 [GitHub Copilot](./22-copilot.md)。hook 与 MCP 配置外加 5 个 skill，由统一安装器写入 `$COPILOT_HOME`（默认 `~/.copilot`）。已在 Copilot CLI 上实测；据 GitHub 文档，VS Code 和 GitHub Copilot 应用使用同一套 hook 格式，但未经实测。
 
 - 会话开场上下文作为一条独立的前置用户消息送达模型，召回内容放在 `<system_reminder>` 中追加到提问之后。捕获读取用户原样输入的提问，召回的记忆不会被再次捕获。
-- 捕获的轮次来自 `$COPILOT_HOME/session-state/<session id>/events.jsonl`。headless `-p` 运行中 Copilot 在 `agentStop` 触发后才把这一轮写进去，所以回复随 `sessionEnd` 的捕获发出；插件不等待这最后一次写入。
+- 捕获的轮次来自 `$COPILOT_HOME/session-state/<session id>/events.jsonl`。Copilot 在 `agentStop` 触发后稍晚才把每一轮写进去：交互式 TUI 中分离的捕获进程仍能读到它；headless `-p` 运行中回复随 `sessionEnd` 的捕获发出。插件不等待这最后一次写入。
 - `--acp` 下 `sessionEnd` 在每次提问后都会触发，所以每次提问都会提交。
-- 恢复的会话没有 profile：Copilot 替换之前的会话开场上下文，而没有变化的 profile 不会重复发送。
-- URI guard 拒绝对 `viking://` URI 调用 `view`、`create`、`edit`、`grep`、`glob`，并给出调用对应 `openviking-<tool>` 的示例。Shell 命令不做检查，也不附加提示。hook 命令本身失败时 Copilot 会拒绝这些工具，所以安装损坏会阻断它们，直到修复为止。
+- 恢复会话会用新的会话开场上下文替换之前的那一条，所以每次恢复会话时插件都随它重新发送 profile 与会话历史提示，即使 profile 没有变化。
+- URI guard 拒绝对 `viking://` URI 调用 `view`、`create`、`edit`、`grep`、`glob`，并给出调用对应 `openviking-<tool>` 的示例。带有这类 URI 的 Shell 命令（`bash`、`powershell`）照常运行，并附加提示。hook 命令本身失败时 Copilot 会拒绝这七个工具，所以安装损坏会阻断它们，直到修复为止。
 - 模型自己把会话传给 `session_history`。
 
 ### Antigravity
