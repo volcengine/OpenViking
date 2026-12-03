@@ -1,12 +1,13 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
-from openviking.message import Message, TextPart
+from openviking.message import Message, TextPart, ToolPart
 from openviking.models.vlm.base import ToolCall, VLMResponse
 from openviking.session.checkpoints import CheckpointRequest
 from openviking.session.compressor_v3 import SessionCompressorV3
@@ -21,6 +22,129 @@ from openviking.utils.token_estimation import estimate_text_tokens
 
 def _message(message_id: str, role: str = "user", text: str = "content") -> Message:
     return Message(id=message_id, role=role, parts=[TextPart(text)])
+
+
+def _summary_input_tokens(kwargs):
+    prompt = kwargs.get("prompt")
+    input_tokens = estimate_text_tokens(prompt) + (4 if prompt else 0)
+    input_tokens += sum(
+        estimate_text_tokens(message["content"]) + 4 for message in kwargs.get("messages") or []
+    )
+    if kwargs.get("tools"):
+        input_tokens += estimate_text_tokens(json.dumps(kwargs["tools"], ensure_ascii=False))
+    return input_tokens
+
+
+@pytest.mark.parametrize(
+    ("path", "checkpoint"),
+    [("create", False), ("update", False), ("create", True), ("update", True), ("batched", True)],
+)
+@pytest.mark.asyncio
+async def test_summary_requests_keep_tool_inputs(monkeypatch, path, checkpoint):
+    monkeypatch.setattr(
+        "openviking.session.session.get_openviking_config",
+        lambda: SimpleNamespace(memory=SimpleNamespace(summary_budget_retry_enabled=True)),
+    )
+    overview = "## Current State\nCompact"
+    checkpoint_summary = "Checkpoint summary"
+    window = 8192
+    batched = path == "batched"
+    request = CheckpointRequest(
+        turn_anchor_message_id="u1",
+        source_message_ids=("a1",),
+        retained_message_token_budget=100,
+        estimated_active_tokens=100,
+    )
+    image_data = "A" * 64
+    arguments = [
+        {"path": "config/a.toml", "content": "a" * 12000 + "\nmode = 'safe'"},
+        {"path": "config/b.toml", "content": "b" * 12000 + "\nmode = 'fast'"},
+    ]
+
+    def response_for(name, **args):
+        return VLMResponse(tool_calls=[ToolCall(id="1", name=name, arguments=args)])
+
+    if path == "update":
+        args = {"sections": {"Current State": {"op": "KEEP"}}}
+        if checkpoint:
+            args["checkpoint_summaries"] = [checkpoint_summary]
+        responses = [response_for("update_working_memory", **args)]
+    elif batched:
+        responses = [
+            overview,
+            response_for("update_working_memory", sections={"Current State": {"op": "KEEP"}}),
+            checkpoint_summary,
+        ]
+    elif checkpoint:
+        responses = [
+            response_for(
+                "create_working_memory",
+                working_memory=overview,
+                checkpoint_summaries=[checkpoint_summary],
+            )
+        ]
+    else:
+        responses = [overview]
+
+    materials = []
+    for args in arguments:
+        completion = AsyncMock(side_effect=responses)
+        session = Session(viking_fs=None)
+        session._get_vlm_config = AsyncMock(
+            return_value=SimpleNamespace(is_available=lambda: True, get_completion_async=completion)
+        )
+        messages = [
+            _message("u1", text="outside checkpoint source " + ("x" * 12000 if batched else "")),
+            Message(
+                id="a1",
+                role="assistant",
+                parts=[
+                    ToolPart(
+                        tool_name="write_file",
+                        tool_input={**args, "image": f"data:image/png;base64,{image_data}"},
+                        tool_status="completed",
+                        tool_output="ok",
+                    )
+                ],
+            ),
+        ]
+        generate = (
+            session._generate_archive_summary_with_batching
+            if batched
+            else session._generate_archive_summary_async
+        )
+        result = await generate(
+            messages,
+            latest_archive_overview=overview if path == "update" else "",
+            checkpoint_requests=[request] if checkpoint else None,
+            session_window_context=window,
+            output_language_override="en",
+        )
+
+        assert completion.await_count == len(responses)
+        for call in completion.await_args_list:
+            assert 0 < call.kwargs["max_tokens"] <= window - _summary_input_tokens(call.kwargs)
+        prompt = completion.await_args.kwargs["prompt"]
+        if checkpoint:
+            assert result.checkpoint_summaries == (checkpoint_summary,)
+            if not batched:
+                prompt = prompt.split('<checkpoint_source index="0">', 1)[1].split(
+                    "</checkpoint_source>", 1
+                )[0]
+            assert "outside checkpoint source" not in prompt
+        materials.append(prompt)
+
+    assert materials[0] != materials[1]
+    for material, expected in zip(materials, arguments, strict=True):
+        assert image_data not in material
+        tool_record = material.split("[tool:write_file (completed)]", 1)[1]
+        serialized_input = tool_record.split("input=", 1)[1].lstrip()
+        actual, end = json.JSONDecoder().raw_decode(serialized_input)
+        assert actual == {
+            **expected,
+            "image": "[OpenViking inline image omitted: mime=image/png, base64_chars=64]",
+        }
+        assert serialized_input[end:].splitlines()[0].strip() == "output=ok"
 
 
 @pytest.mark.asyncio
@@ -81,15 +205,7 @@ async def test_summary_output_budget_respects_configured_limit(
     assert completion.await_count == len(responses[path])
     for index, call in enumerate(completion.await_args_list):
         kwargs = call.kwargs
-        input_tokens = estimate_text_tokens(kwargs.get("prompt")) + sum(
-            estimate_text_tokens(message["content"]) + 4 for message in kwargs.get("messages") or []
-        )
-        if kwargs.get("prompt"):
-            input_tokens += 4
-        if kwargs.get("tools"):
-            import json
-
-            input_tokens += estimate_text_tokens(json.dumps(kwargs["tools"], ensure_ascii=False))
+        input_tokens = _summary_input_tokens(kwargs)
         automatic_limit = 2500 if path == "retry" and index == 2 else 10000 - input_tokens
         expected_limit = (
             automatic_limit if configured_limit is None else min(automatic_limit, configured_limit)
@@ -286,16 +402,7 @@ async def test_update_fallback_and_checkpoint_check_final_summary_budget(monkeyp
     assert (result.overview if checkpoint else result) == "compact"
     for call in completion.await_args_list:
         kwargs = call.kwargs
-        input_tokens = estimate_text_tokens(kwargs.get("prompt")) + sum(
-            estimate_text_tokens(message["content"]) + 4 for message in kwargs.get("messages") or []
-        )
-        if kwargs.get("prompt"):
-            input_tokens += 4
-        if kwargs.get("tools"):
-            import json
-
-            input_tokens += estimate_text_tokens(json.dumps(kwargs["tools"], ensure_ascii=False))
-        assert kwargs["max_tokens"] == 10000 - input_tokens
+        assert kwargs["max_tokens"] == 10000 - _summary_input_tokens(kwargs)
     if checkpoint:
         assert result.checkpoint_summaries == ("checkpoint",)
     assert completion.await_args_list[-1].kwargs["messages"][0]["role"] == "system"

@@ -206,7 +206,7 @@ WM_CREATE_WITH_CHECKPOINTS_TOOL: Dict[str, Any] = {
 def format_message_for_wm(m: Message) -> str:
     """Format a single message for WM generation, including all parts.
 
-    Includes TextPart, ToolPart (name + status + full output), and
+    Includes TextPart, ToolPart (name, status, inputs, and output), and
     ContextPart so the WM LLM sees the complete conversation.
     """
     lines: List[str] = []
@@ -216,7 +216,12 @@ def format_message_for_wm(m: Message) -> str:
         elif isinstance(p, ToolPart) and p.tool_name:
             status = p.tool_status or "completed"
             output = redact_inline_images(p.tool_output or "")
-            lines.append(f"[tool:{p.tool_name} ({status})] {output}")
+            tool = f"[tool:{p.tool_name} ({status})]"
+            if p.tool_input:
+                input_json = redact_inline_images(json.dumps(p.tool_input, ensure_ascii=False))
+                lines.append(f"{tool} input={input_json} output={output}")
+            else:
+                lines.append(f"{tool} {output}")
         elif isinstance(p, ContextPart) and p.abstract:
             lines.append(f"[context] {p.abstract}")
     body = "\n".join(lines) if lines else "(no content)"
