@@ -338,7 +338,7 @@ describe('DurableAgent host protocol', () => {
 
   it('refuses a host that reports the wrong pi-durable version', async () => {
     const { agent } = fakeHarness({ version: '9.9.9' });
-    await assert.rejects(agent.start(), /pi-durable 1\.4\.0 is required/);
+    await assert.rejects(agent.start(), (error) => String(error?.message).includes(`pi-durable ${DURABLE_VERSION} is required`));
   });
 
   it('queues input while the host is disconnected and drains after reconnect', async () => {
