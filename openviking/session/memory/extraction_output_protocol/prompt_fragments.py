@@ -37,8 +37,10 @@ PYTHON_COMMIT_RULE = (
 )
 PYTHON_METHODS_HEADER = ("", "Available write methods for this extraction:")
 DIRECTORY_SELECTION_RULES = (
-    "Choose memory directory operations using only the supplied directory names, grouped by "
-    "root URI. Consider only sibling directories.\n"
+    "\n- Along with your ordinary card changes, propose directory operations using only the "
+    "first-level names in Prefetched Memory Directory Inventory. Consider only sibling "
+    "directories. Build each URI from its root and directory name. Omit directory operations "
+    "if no directories qualify. For several sources, propose one merge per source.\n"
     "- For entities, merge equivalent category names such as synonyms, translations, or "
     "abbreviations (deployment_instructions into deployment_guides). Merge case-only variants "
     "into the existing lowercase directory, such as Tools into tools. Merge a clearly contained "
@@ -53,15 +55,12 @@ DIRECTORY_SELECTION_RULES = (
     "such as Alice into alice. Use the existing lowercase directory as the destination. "
     "Keep nicknames, translations, transliterations, and other spelling variants separate. "
     "Do not rename preferences directories.\n"
-    'Return only a JSON array of operations, with "operation" ("merge" or "rename"), '
-    '"source_uri", and "target_uri". Build each URI from its root and the directory name. '
-    "Return [] when no directories qualify. For several sources, return one merge per source."
 )
 DIRECTORY_INSPECTION_RULES = (
     "\n- Inspect only the directory operations supplied in Selected Directory Operations. "
     "For each merge, use native `ls` on the source and existing destination, together when "
-    "possible. For a rename, list only its existing source. If no operations are supplied, "
-    "continue ordinary extraction. "
+    "possible. For a rename, list only its existing source. Propose candidates in your output "
+    "before inspecting them. "
     "Use the listings to check for filename collisions. Use any complete card bodies already "
     "in context. For directory maintenance, use `read` only for colliding cards whose complete "
     "body is missing from context, after you have listed both directories. "
@@ -69,12 +68,13 @@ DIRECTORY_INSPECTION_RULES = (
     "path fields, delete the source with the existing destination card as its replacement. "
     "The destination card needs no edit in that case. "
     "After inspection, return the complete set of operations, including any confirmed "
-    "merges and card changes. Omit a directory operation if a required listing is missing, "
+    "directory operations. Keep your ordinary card changes unless resolving a conflict "
+    "requires revising them. Omit a directory operation if a required listing is missing, "
     "failed, or truncated."
 )
 DIRECTORY_CATEGORY_RULES = (
     "- Both endpoints of a merge must be whole existing sibling directory URIs from the "
-    "selected operations. An `.md` URI identifies a card. Handle duplicate cards in a single directory "
+    "directory inventory. An `.md` URI identifies a card. Handle duplicate cards in a single directory "
     "with ordinary card edits and replacement deletes.",
     "- Check whether the same-name cards describe the same entity. Match each read card "
     "object to its full URI. When merging `A` into `B` and both contain `x.md` for the "

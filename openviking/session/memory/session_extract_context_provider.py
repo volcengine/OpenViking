@@ -10,12 +10,11 @@ import json
 import re
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field, ValidationError, create_model
+from pydantic import BaseModel, Field, create_model
 
 from openviking.core.namespace import classify_uri
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.message.part import TextPart, ToolPart
-from openviking.models.vlm.llm import parse_json_from_response
 from openviking.server.identity import RequestContext, ToolContext
 from openviking.session.memory.core import ExtractContextProvider
 from openviking.session.memory.dataclass import (
@@ -56,7 +55,6 @@ from openviking_cli.utils.config import get_openviking_config
 
 if TYPE_CHECKING:
     from openviking.config.vlm import VLMHandle
-    from openviking.models.vlm.base import VLMBase
     from openviking.session.memory.memory_updater import ExtractContext
 
 logger = get_logger(__name__)
@@ -235,7 +233,9 @@ class SessionExtractContextProvider(ExtractContextProvider):
         output_language = self._output_language
         tools = "the available tools (read/search)"
         tool_rule = "ONLY read and search tools are available - DO NOT use write tool"
-        edit_rule = "Before editing ANY existing memory file, you MUST first read its complete content"
+        edit_rule = (
+            "Before editing ANY existing memory file, you MUST first read its complete content"
+        )
         directory_maintenance = bool(self.directory_memory_types)
         directory_inspection = ""
         if directory_maintenance:
@@ -245,7 +245,7 @@ class SessionExtractContextProvider(ExtractContextProvider):
                 "Use the complete content of an existing memory file before editing it. "
                 "Use a complete pre-fetched record directly."
             )
-            directory_inspection = DIRECTORY_INSPECTION_RULES
+            directory_inspection = DIRECTORY_SELECTION_RULES + DIRECTORY_INSPECTION_RULES
         contains_resource_uri = self._conversation_contains_resource_uri()
         resource_uri_handling = (
             """
@@ -663,75 +663,23 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             return None
         if operation.operation == "rename":
             entries = self._directory_inventory[root]["entries"]
-            if any(entry["name"].casefold() == target_name.casefold() for entry in entries):
+            if sum(entry["isDir"] for entry in entries) <= 1 or any(
+                entry["name"].casefold() == target_name.casefold() for entry in entries
+            ):
                 return None
         elif root != self._visible_directory_root(target):
             return None
         return plan
 
-    async def select_directory_operations(
-        self, vlm: "VLMBase", *, thinking: bool | None, max_tokens: int
-    ) -> list[dict[str, Any]]:
-        """Select directory operations without sending any card or conversation context."""
-        self._selected_directory_operations = []
-        inventory = {}
-        for root in sorted(self._directory_roots):
-            entries = self._directory_inventory.get(root, {}).get("entries", ())
-            names = [entry["name"] for entry in entries if entry["isDir"]]
-            if len(names) <= 1:
-                continue
-            if root.endswith("/preferences"):
-                existing_names = set(names)
-                if not any(
-                    name != name.lower() and name.lower() in existing_names for name in names
-                ):
-                    continue
-            inventory[root] = names
-        if not inventory:
-            return []
-
-        try:
-            response = await vlm.get_completion_async(
-                messages=[
-                    {"role": "system", "content": DIRECTORY_SELECTION_RULES},
-                    {"role": "user", "content": json.dumps(inventory, ensure_ascii=False)},
-                ],
-                tools=[],
-                thinking=thinking,
-                max_tokens=max_tokens,
-            )
-        except Exception as exc:
-            logger.info("Directory selection unavailable error_type=%s", type(exc).__name__)
-            return []
-        if getattr(response, "finish_reason", None) == "length":
-            return []
-        output = parse_json_from_response(response)
-        if not isinstance(output, list):
-            return []
-        operations = []
-        for item in output:
-            try:
-                operations.append(DirectoryOperation.model_validate(item))
-            except ValidationError:
-                continue
-
-        self._selected_directory_operations = [
-            plan
-            for plan in self._validate_directory_operations(operations)
-            if plan.source_uri.rpartition("/")[0] in inventory
-        ]
+    def select_directory_operations(self, operations: list[DirectoryOperation]) -> str:
+        """Limit further inspection to candidates proposed in the extraction output."""
+        self._selected_directory_operations = self._validate_directory_operations(operations)
         if not self._selected_directory_operations:
-            return []
-        return [
-            {
-                "role": "user",
-                "content": "## Selected Directory Operations\n"
-                + json.dumps(
-                    [plan.model_dump() for plan in self._selected_directory_operations],
-                    ensure_ascii=False,
-                ),
-            }
-        ]
+            return ""
+        return "## Selected Directory Operations\n" + json.dumps(
+            [plan.model_dump() for plan in self._selected_directory_operations],
+            ensure_ascii=False,
+        )
 
     def _validate_directory_operations(
         self, operations: list[DirectoryOperation]

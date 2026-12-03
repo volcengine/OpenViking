@@ -223,6 +223,8 @@ class ExtractLoop:
         self._format_retry_count = 0
         patch_repair_count = 0
         resolution_repair_count = 0
+        directory_candidates = None
+        directory_inspection_fallback: Optional[Tuple[ResolvedOperations, List]] = None
         directory_read_turn_added = False
         pending_resolution_repair: Optional[Tuple[ResolvedOperations, List]] = None
         resolution_repair_ranges_only = True
@@ -308,15 +310,6 @@ class ExtractLoop:
 
         # Pre-fetch context via provider
         tool_call_messages = await self.context_provider.prefetch()
-        if self._output_context.supports_directory_merges:
-            with bind_telemetry_stage("memory_extract"):
-                messages.extend(
-                    await self.context_provider.select_directory_operations(
-                        self.vlm,
-                        thinking=self.thinking,
-                        max_tokens=self._effective_max_output_tokens,
-                    )
-                )
         prefetch_messages = self._output_protocol.render_prefetch_messages(
             tool_call_messages, self._output_context
         )
@@ -382,10 +375,16 @@ class ExtractLoop:
                         pending_resolution_repair[0],
                         ranges_only=resolution_repair_ranges_only,
                     )
+                elif directory_inspection_fallback is not None and operations.is_empty():
+                    final_operations, raw_links = directory_inspection_fallback
+                    break
                 directory_merges = []
                 requests = getattr(operations, "directory_merges", ())
-                if requests and self._output_context.supports_directory_merges:
-                    directory_merges = self.context_provider.resolve_directory_merges(requests)
+                if self._output_context.supports_directory_merges:
+                    if directory_candidates is None:
+                        directory_candidates = requests
+                    if requests and directory_inspection_fallback is not None:
+                        directory_merges = self.context_provider.resolve_directory_merges(requests)
                 candidate_operations, candidate_links = await self.resolve_operations(
                     operations, directory_merges=directory_merges
                 )
@@ -453,6 +452,17 @@ class ExtractLoop:
                         console=True,
                     )
                     continue
+                if directory_candidates and not patch_errors and not resolution_issues:
+                    inspection = self.context_provider.select_directory_operations(
+                        directory_candidates
+                    )
+                    directory_candidates = ()
+                    if inspection:
+                        directory_inspection_fallback = (final_operations, raw_links)
+                        self._disable_tools_for_iteration = False
+                        max_iterations = max(max_iterations, iteration + 2)
+                        messages.append({"role": "user", "content": inspection})
+                        continue
                 break
             # If no tool calls either, continue to next iteration (don't break!)
             failure_kind = self._last_llm_failure_kind or "unknown"
@@ -468,6 +478,9 @@ class ExtractLoop:
                         "keeping the validated first-pass operations",
                         console=True,
                     )
+                    break
+                if directory_inspection_fallback is not None:
+                    final_operations, raw_links = directory_inspection_fallback
                     break
                 # Truncation is not an ordinary format mistake: a same-cap format
                 # retry would only hit the budget again, and replaying the
@@ -513,6 +526,9 @@ class ExtractLoop:
                         "keeping the first-pass operations",
                         console=True,
                     )
+                    break
+                if directory_inspection_fallback is not None:
+                    final_operations, raw_links = directory_inspection_fallback
                     break
                 if failure_kind == "parse_error":
                     logger.info(
