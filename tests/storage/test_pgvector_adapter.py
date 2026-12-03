@@ -542,6 +542,19 @@ def test_ttl_rejected_without_writes(adapter):
 
 
 @pytest.mark.parametrize("adapter", ["hnsw"], indirect=True)
+def test_hnsw_search_does_not_wait_for_collection_lock(adapter):
+    seed(adapter)
+    collection = adapter.get_collection()._Collection__collection
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        collection._lock.acquire()
+        try:
+            future = executor.submit(adapter.query, query_vector=[1, 0, 0], limit=1)
+            assert future.result(timeout=5)[0]["id"] == "a"
+        finally:
+            collection._lock.release()
+
+
+@pytest.mark.parametrize("adapter", ["hnsw"], indirect=True)
 def test_hnsw_physical_plan_and_missing_index(adapter):
     seed(adapter)
     meta = adapter.get_collection().get_index_meta_data("default")
