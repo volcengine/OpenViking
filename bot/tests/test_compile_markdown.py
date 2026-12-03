@@ -1379,3 +1379,32 @@ async def test_complex_resume_across_map_and_reduce_failures(
     assert result.created == [b] and result.unchanged == [a]
     assert calls == [("map", "b.md"), "route", ("reduce", "b.md")]
     assert targets[b].endswith(b"Updated source fact")
+
+
+def test_normalize_okf_markdown_quotes_colon_in_title():
+    from vikingbot.compile.renderer import normalize_okf_markdown, validate_declared_okf_markdown
+
+    raw = b"---\ntype: concept\ntitle: Foo: bar\ndescription: ok\n---\n\nBody\n"
+    assert validate_declared_okf_markdown("page.md", raw) == "concept"
+    normalized = normalize_okf_markdown("page.md", raw).decode("utf-8")
+    assert 'title: "Foo: bar"' in normalized or "title: 'Foo: bar'" in normalized
+    assert validate_declared_okf_markdown("page.md", normalized.encode()) == "concept"
+
+
+async def test_compile_write_tool_repairs_colon_in_title_frontmatter():
+    from vikingbot.compile.simple import CompileWriteTool
+
+    uri = "viking://resources/distill/selection-rules.md"
+    client = SimpleNamespace(
+        read_raw=AsyncMock(side_effect=NotFoundError("not found")),
+        write=AsyncMock(return_value={"uri": uri, "content_updated": True}),
+    )
+    tool = CompileWriteTool(client, "viking://resources/distill", AsyncMock())
+    ctx = ToolContext(session_key=SessionKey(type="cli", channel_id="test", chat_id="fm-colon"))
+    content = "---\ntype: concept\ntitle: Foo: bar\ndescription: Valid after repair\n---\n\nBody\n"
+
+    outcome = await tool.execute(ctx, path="selection-rules.md", content=content)
+    assert outcome == f"created: {uri}"
+    written = client.write.await_args.args[1]
+    assert "Foo: bar" in written
+    assert 'title: "Foo: bar"' in written or "title: 'Foo: bar'" in written

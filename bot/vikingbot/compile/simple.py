@@ -36,6 +36,7 @@ from vikingbot.agent.tools.ov_file import (
 from vikingbot.agent.tools.registry import ToolRegistry
 from vikingbot.compile.models import CompileFailure, CompileResult
 from vikingbot.compile.renderer import (
+    normalize_okf_markdown,
     validate_declared_okf_markdown,
     validate_relative_file_path,
 )
@@ -280,7 +281,10 @@ class CompileWriteTool(Tool):
                 old = strip_memory_fields_trailer(old)
             candidate = (old or "") + content if mode == "append" else content
             if classify_uri(uri).context_type == "resource":
+                candidate = normalize_okf_markdown(uri, candidate.encode("utf-8")).decode("utf-8")
                 validate_declared_okf_markdown(uri, candidate.encode("utf-8"))
+                if mode != "append":
+                    content = candidate
             if old is not None and (content == old if mode == "replace" else not content):
                 outcome = "unchanged"
             else:
