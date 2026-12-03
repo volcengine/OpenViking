@@ -1249,8 +1249,16 @@ class CompileLifecycle:
         finally:
             await self._fs._async_agfs.pathlock_release(lease)
 
+    async def _source_has_files(self, uri: str, ctx: RequestContext) -> bool:
+        """Confirm a zero vector count against the filesystem before skipping a run."""
+        path = self._fs._uri_to_path(uri, ctx=ctx)
+        entries = await self._fs._async_agfs.tree_directory(
+            path, show_hidden=False, node_limit=1
+        )
+        return bool(entries)
+
     async def _sources_are_empty(self, task: Any) -> bool:
-        """Return True only when every source directory has zero indexed level-2 records."""
+        """Return True only when every source directory has no indexed or stored files."""
         from_dirs = task.meta["request"].get("from") or []
         if not from_dirs:
             return False
@@ -1266,6 +1274,16 @@ class CompileLifecycle:
             # A missing count cannot prove the directory is empty (for example an
             # actor-peer view or a transient vector-store error). Fail open.
             if count is None or count > 0:
+                return False
+            # A zero count can also mean files exist but are not indexed yet, so
+            # confirm against the filesystem before treating the source as empty.
+            try:
+                if await self._source_has_files(uri, ctx):
+                    return False
+            except Exception as exc:
+                logger.info(
+                    "Failed to confirm empty Compile source %s: %s", uri, type(exc).__name__
+                )
                 return False
         return True
 

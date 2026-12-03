@@ -237,11 +237,12 @@ class CompileRequest(BaseModel):
 class CompileConfigUpdate(CompileCreateRequest):
     """Replace a named configuration while keeping its execution timestamps."""
 
-    to: str = Field(
+    to: str | None = Field(
+        default=None,
         min_length=1,
         description=(
-            "Output directory. When it differs from the saved directory, the "
-            "configuration switches and its incremental baseline resets."
+            "Output directory; omission or null preserves the saved directory. "
+            "A different directory switches the configuration and resets its incremental baseline."
         ),
     )
     auto_update: bool
@@ -1071,57 +1072,8 @@ class CompileService:
             action=None,
             owner_user_id=owner_user_id,
         )
+        owner_user_id = configuration["execution_context"]["owner_user_id"]
 
-        normalized = self._normalize_request_uris(body, ctx)
-        target = normalized.to
-        saved_executor = configuration["execution_context"].get("executor") or {}
-        is_owner = owner_user_id == ctx.user.user_id
-        is_executor = (
-            saved_executor.get("account_id") == ctx.account_id
-            and saved_executor.get("user_id") == ctx.user.user_id
-        )
-        if not (is_owner or is_executor):
-            raise PermissionDeniedError(
-                "Only the configuration owner or its saved executor can update it"
-            )
-
-        target_unchanged = target == configuration["to"]
-        saved_sources = set(configuration["from"])
-        reuse_sources = (
-            frozenset(saved_sources) if set(normalized.from_) == saved_sources else frozenset()
-        )
-        reuse_skill = normalized.skill == configuration["skill"]
-
-        args = dict(body.args or {})
-        if {"auto_update", "update_schedule"}.intersection(args):
-            raise InvalidArgumentError(
-                "Use top-level scheduling fields when updating a configuration"
-            )
-        args.update(
-            auto_update=body.auto_update,
-            update_schedule=body.update_schedule or configuration["update_schedule"],
-        )
-        inputs = CompileInputs.model_validate(
-            {
-                "from": body.from_,
-                "to": target,
-                "skill": body.skill,
-                "instruction": body.instruction,
-                "args": args,
-            }
-        )
-        replacement = await self._settings(
-            inputs,
-            ctx,
-            owner_user_id,
-            body.compile_name,
-            updated_by=body.updated_by,
-            reuse_target=target_unchanged,
-            reuse_sources=reuse_sources,
-            reuse_skill=reuse_skill,
-        )
-        if not target_unchanged:
-            await self._fs.ensure_compile_target(replacement["to"], ctx)
         lifecycle = self._require_lifecycle()
         async with lifecycle.edit_config(
             ctx.account_id, owner_user_id, body.compile_name
@@ -1137,6 +1089,48 @@ class CompileService:
                 raise PermissionDeniedError(
                     "Only the configuration owner or its saved executor can update it"
                 )
+
+            if body.to is None:
+                body = body.model_copy(update={"to": record["to"]})
+
+            normalized = self._normalize_request_uris(body, ctx)
+            target = normalized.to
+            target_unchanged = target == record["to"]
+            saved_sources = set(record["from"])
+            reuse_sources = frozenset(saved_sources.intersection(normalized.from_))
+            reuse_skill = normalized.skill == record["skill"]
+
+            args = dict(body.args or {})
+            if {"auto_update", "update_schedule"}.intersection(args):
+                raise InvalidArgumentError(
+                    "Use top-level scheduling fields when updating a configuration"
+                )
+            args.update(
+                auto_update=body.auto_update,
+                update_schedule=body.update_schedule or record["update_schedule"],
+            )
+            inputs = CompileInputs.model_validate(
+                {
+                    "from": body.from_,
+                    "to": target,
+                    "skill": body.skill,
+                    "instruction": body.instruction,
+                    "args": args,
+                }
+            )
+            replacement = await self._settings(
+                inputs,
+                ctx,
+                owner_user_id,
+                body.compile_name,
+                updated_by=body.updated_by,
+                reuse_target=target_unchanged,
+                reuse_sources=reuse_sources,
+                reuse_skill=reuse_skill,
+            )
+            if not target_unchanged:
+                await self._fs.ensure_compile_target(replacement["to"], ctx)
+
             replacement = deepcopy(replacement)
             replacement["updated_by"] = (
                 ctx.user.user_id if body.updated_by is None else body.updated_by

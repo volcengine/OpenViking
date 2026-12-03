@@ -87,6 +87,16 @@ class AsyncFiles:
                 names[name] = {"name": name, "isDir": "/" in rest}
         return list(names.values())
 
+    async def tree_directory(self, path, *, show_hidden=False, node_limit=None, **kwargs):
+        prefix = path.rstrip("/") + "/"
+        names = [
+            filename[len(prefix) :]
+            for filename in sorted(self.files)
+            if filename.startswith(prefix)
+            and (show_hidden or not filename.rsplit("/", 1)[-1].startswith("."))
+        ]
+        return [{"info": {"name": name}} for name in names[:node_limit]]
+
     async def rm(self, path, **kwargs):
         self.files.pop(path, None)
 
@@ -954,6 +964,7 @@ async def test_full_execution_never_touches_compile_storage_or_source_snapshots(
 async def test_empty_source_counts_publish_completed_noop(setup, registered):
     _, name, task = registered
     setup.fs.source_counts = {SOURCE: 0}
+    setup.files.files[f"{setup.fs._uri_to_path(SOURCE)}/.abstract.md"] = "body"
 
     snapshot = await setup.lifecycle.on_start(task)
 
@@ -984,9 +995,11 @@ async def test_one_off_empty_sources_publish_completed_noop(setup):
     assert setup.fs.commits == []
 
 
-async def test_missing_source_count_proceeds(setup, registered):
+@pytest.mark.parametrize("count", [None, 0])
+async def test_missing_or_zero_source_count_with_files_proceeds(setup, registered, count):
     _, _, task = registered
-    setup.fs.source_counts = {SOURCE: None}
+    setup.fs.source_counts = {SOURCE: count}
+    setup.files.files[f"{setup.fs._uri_to_path(SOURCE)}/note.md"] = "body"
 
     assert await setup.lifecycle.on_start(task) == "proceed"
     assert setup.fs.commits == [[TARGET, SOURCE]]
