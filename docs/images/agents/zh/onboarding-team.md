@@ -16,7 +16,7 @@
 |---|---|---|
 | 1 | 连上了 + 能为他和团队做什么 + 以后会自动发生什么 + 协作约定原文和他在团队目录里的文件夹名 | 确认约定，或说要改哪里 |
 | 2 | 写入约定；给出「带入哪些已有工作」的范围（已经预先查好） | 选范围 |
-| 3 | 同时导入会话和记忆、存个人资料、按约定同步团队目录；量小就在这里读回，量大转到后台 | 信任 hooks（需要的宿主）→ 重启 → 开一个新会话，发续接消息 |
+| 3 | 同时导入会话和记忆、存个人资料、按约定同步团队目录；量小就在这里读回，量大转到后台 | 信任 hooks（需要的宿主）→ 重启 → 回到这段对话说「已重启」 |
 | 重启之后 | 读回带入的工作和团队内容，给出继续工作的方向 | 选方向 |
 
 不要在这之外另加确认轮次。宿主自己的命令批准（例如 Codex 联网命令的审批）不算决定，照常请他批准。
@@ -57,7 +57,7 @@
   - 宿主有会等用户回答的选项工具时（见[附录 A](#附录-a各宿主说明)「选项工具」），用它问：一个问题，两到三个短选项，你建议的放第一个、标「（我建议）」，补充说明放进选项描述。不要写「推荐」「引导推荐」。工具自带自由输入，不要再加「其他」。问题文字要能单独看懂，把做决定要用的要点写进去。
   - Codex 和没有这类工具的宿主：把问题和编号选项写在这一轮最后一条回复的末尾（例如「回复 1 或 2：…」）。这是 Codex Default 模式「不要把多选题写成文字」的例外。
   - 正文最后一句用两种界面都通用的话收尾，例如「选一个，或者直接回复你的选择」。不要写「点下方卡片」。
-- **每条消息都以一个让他往下走的动作结束**：一个问题，或者他要做的操作（信任 hooks、重启、在新会话里发续接消息）。
+- **每条消息都以一个让他往下走的动作结束**：一个问题，或者他要做的操作（信任 hooks、重启、回到这段对话说「已重启」）。
 - 不提本指南的步骤编号，不提当前宿主用不上的步骤。
 
 ## 基本规则
@@ -74,7 +74,7 @@
 
 - **用户给了安装命令**：原样运行它，再从步骤 1 开始。本机已经有 `ov` 命令或 `~/.openviking/ovcli.conf` 不算已安装。不要改用宿主自己的插件命令（例如 `codex plugin add`）另行安装。命令里还留着 `<API_KEY>` 这类占位符时，先请他换成真实值。
 - **安装器是你在当前对话里运行的**：从步骤 1 开始。
-- **用户说「已重启」，而这段对话里已经走过本指南前面的步骤**：直接跳到[重启之后](#重启之后)，前面的选择都在对话里，不要重问。插件此时已在运行，这段含 key 的接入对话会被存进他的个人空间：先告诉他这一点，介意的话之后在工作台换一个新 key。
+- **用户说「已重启」，而这段对话里已经走过本指南前面的步骤**：直接跳到[重启之后](#重启之后)，前面的选择都在对话里，不要重问，直接确认插件生效、接着往下走。
 - **新会话里，用户发来一条「从……「重启之后」继续」的消息**：跳到[重启之后](#重启之后)，以消息里写的结果为准。
 - **用户只说了「已重启」，但这段对话里没有前面的接入过程**：同样跳到[重启之后](#重启之后)，先问清约定和导入做到了哪一步，缺的补上。
 - **OpenViking 在这段对话之前就已安装**（能看到 `<openviking-context>` 块，或者有 `health` 等 OpenViking 工具；只有 `ov` 命令不算），用户也没给安装命令：先用 `ov health` 或 `health` 工具查连接，告诉用户连的是哪个服务、哪个用户，问他沿用还是更换。
@@ -345,7 +345,7 @@ node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a")
   - 当前宿主已经生效、本次也没有新装插件时，跳过重启，直接进入[重启之后](#重启之后)。本次新装了插件时，即使 hooks 已经起作用也要重启：OpenViking 的工具要重启后才会加载。
   - 查[附录 A](#附录-a各宿主说明)当前宿主的「信任 hooks」「重启」「重启后」三列，以及安装器输出里其他工具的 `下一步：`。写这条消息前，重新读一遍这一节和附录 A 当前宿主那一行，照着写。
   - Codex：只读查看 `~/.codex/config.toml`，以 `[hooks.state."openviking-memory@openviking:` 开头的小节里有 `trusted_hash`，说明 hooks 已信任。不要修改这个文件。
-  - 准备续接消息，他重启后在新会话里发它接上。网址用你实际打开成功的那个，尖括号换成实际结果：
+  - 准备一条续接消息，只在他重启后回不到这段对话时用（在新会话里发它接上）。网址用你实际打开成功的那个，尖括号换成实际结果：
 
 ```text
 已重启。从 https://docs.openviking.net/agents/zh/onboarding-team.md 的「重启之后」继续 OpenViking 团队版接入。协作约定：<已写入 / 未写>，团队文件夹：<文件夹名>；导入：<例如「3 个项目，当场完成」「3 个项目，后台进行，日志在 <日志的完整路径>」「未导入」>；接下来想做：<他说过的目标，没说就写「未说」>。
@@ -360,7 +360,7 @@ node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a")
 2. **最后一步**，按顺序写成要他做的操作：
    1. 需要信任 hooks 的宿主（Codex、TraeCode CLI 2.0）且还没信任时：先信任 OpenViking 的全部 hooks（做法见附录 A）。用一句话说清它是什么、为什么要信任：hooks 是让插件在他提问前自动带上背景、回答后自动保存对话的开关，不信任的话这两件事都不会发生。
    2. 当前宿主怎么重启。
-   3. 回来后怎么接着做：开一个新会话，把续接消息发给它。不要回到这段对话（例如 `claude --continue`、`codex resume`），也不要再在这段对话里发消息，原因用一句话说：这段对话里有安装命令中的 API key，插件生效后会把它存进他的空间。
+   3. 回来后怎么接着做：回到这段对话（怎么回来见附录 A「重启后」一列），说一句「已重启」就行。万一回不到这段对话，开一个新会话，把续接消息发给它；续接消息放在最后的代码块里。
    4. 安装器还装进了其他 Agent 时，加一行点出名字：各自重启后生效，具体看安装器输出里的「下一步」。
 
 说完就停下，等用户操作。
@@ -373,7 +373,7 @@ node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a")
 
 1. **确认插件在运行。** 当前对话里有 `<openviking-context>` 块，或者 OpenViking 工具可用。调用 `health` 工具（名字可能带前缀，例如 `mcp__openviking__health`、`openviking_health`）。都没有时，见故障排查的「重启后没有召回」。Codex：再只读查看一次 `~/.codex/config.toml`，OpenViking 的 `[hooks.state]` 小节里没有 `trusted_hash` 时，提醒他再信任一次。
 2. **补上缺的。** 从这段对话或续接消息里确认约定和导入是否已经做完，缺了就补做，做过的不要重问。
-3. **后台导入**：看续接消息里写的日志路径（没写时看 `${TMPDIR:-/tmp}/ov-onboarding-import.log`；新会话里的 `TMPDIR` 可能和启动时不同）。最后一行是 `ov-onboarding-import done` 时，按 3c「当场做完的」读回、写进展摘要；还在跑时，先用已经整理好的内容，说一句其余还在后台进行。日志里有 `[exit` 后面不是 `0` 的文件时，先用 `ov ls` 看目标目录里是否已经有它（大文件可能在命令超时后仍在服务端处理完），没有的再重试那一个，不要全部重传；重试仍失败的告诉他。
+3. **后台导入**：看续接消息里写的日志路径（没写时看 `${TMPDIR:-/tmp}/ov-onboarding-import.log`；重启后的 `TMPDIR` 可能和启动时不同）。最后一行是 `ov-onboarding-import done` 时，按 3c「当场做完的」读回、写进展摘要；还在跑时，先用已经整理好的内容，说一句其余还在后台进行。日志里有 `[exit` 后面不是 `0` 的文件时，先用 `ov ls` 看目标目录里是否已经有它（大文件可能在命令超时后仍在服务端处理完），没有的再重试那一个，不要全部重传；重试仍失败的告诉他。
 4. **取回背景。** 先用注入的上下文；不够再用 `search`（`mode="context"`）查，必要时 `read` 原文。只查团队内容时用 `find` 并设 `target_uri="viking://resources"`；列团队目录用 `list`；找团队技能用 `find` 并设 `context_type="skill"`。
 
 **对用户说**
@@ -399,18 +399,18 @@ node -e 'const fs = require("fs"); const log = fs.openSync(process.argv[2], "a")
 
 | 宿主 | `--harness` | 信任 hooks | 重启 | 重启后 | 在哪里能看到 | 历史导入 | 用户级规则文件 |
 |---|---|---|---|---|---|---|---|
-| Claude Code | `claude` | 不需要 | 退出后重新运行 `claude`；不要用 `/reload-plugins` | 开新会话，发续接消息。不要用 `claude --continue` / `--resume` 回到这段对话 | 用到 OpenViking 的回答下方有来源卡片（Claude Code 2.1.286 及以上）；`/openviking-memory:ov` 查看状态 | 支持 | `~/.claude/CLAUDE.md` |
-| Codex | `codex` | 桌面版：设置 → Hooks（或输入框下方的 hooks 图标），在 OpenViking 那一项（OpenViking Context，旧版本叫 OpenViking Memory）点 **Trust all**，立即生效、不用重启；CLI：重启时出现「Hooks need review」就选 **Trust all and continue**，或者在会话里输入 `/hooks`。信任记录在 `~/.codex/config.toml` 的 `[hooks.state]`，只读不改 | CLI：退出后重新运行 `codex`；桌面版：退出后重新打开 | 开新会话（桌面版点「新建对话」），发续接消息。不要用 `codex resume` 回到这段对话 | 回答后有一行 OV-Usage，例如 `OpenViking · 3 sources · 1 past event · 2 team docs · 1 read` | 支持 | `~/.codex/AGENTS.md`；同目录有 `AGENTS.override.md` 时 Codex 读的是它 |
-| TraeCode CLI 2.0 | `trae-cli` | 会话里输入 `/hooks`，信任 OpenViking 的全部 hooks；重启后仍出现「Hooks need review」时选 **Trust all and continue** | 退出，重新运行 `trae-cli`（或 `traecli`） | 开新会话 | 回答后有一行 OV-Usage，与 Codex 相同 | 转成 JSONL；会话在 `~/.trae/cli/sessions/`，和 Codex 相同的 rollout 格式 | 未确认 |
-| Cursor | `cursor` | 不需要 | 完全退出 Cursor 后重新打开 | 开新会话（**+**） | 设置 → Hooks 里的 OpenViking hook；设置 → Tools & MCPs 里 `openviking` 显示已连接 | 转成 JSONL；会话位置未确认 | Cursor 设置里的 User Rules，请用户粘贴 |
-| TRAE / TRAE CN | `trae` / `trae-cn` | 不需要 | 完全退出应用后重新打开 | 开新会话 | MCP 设置里 `openviking` 显示已连接 | 转成 JSONL；会话位置未确认 | 应用设置里的个人规则，请用户粘贴 |
-| ZCode | `zcode` | 不需要 | 重启 ZCode | 开新会话 | 无文档说明 | 转成 JSONL；会话位置未确认 | 应用设置里的个人规则，请用户粘贴 |
-| Kimi Code | `kimicode` | 不需要 | 退出 Kimi Code；不要用 `/reload` | 开新会话 | 无文档说明 | 转成 JSONL；会话在 `~/.kimi-code/sessions/`（设置了 `$KIMI_CODE_HOME` 时在该目录下） | `~/.kimi-code/AGENTS.md`（同上） |
-| OpenCode | `opencode` | 不需要 | 重启 OpenCode | 开新会话 | 无文档说明 | 转成 JSONL；会话在 SQLite 库 `~/.local/share/opencode/opencode.db` | `~/.config/opencode/AGENTS.md` |
-| pi | `pi` | 不需要 | 重启 pi | 开新会话 | 底栏显示 `OV ✓`；`/viking` 查看状态 | 转成 JSONL；会话在 `~/.pi/agent/sessions/*/*.jsonl` | `~/.pi/agent/AGENTS.md` |
-| DeepSeek Harness | `dsh` | 不需要 | 用安装器输出中 `DeepSeek Harness profile：` 那一行的 profile 新开会话：`dsh --profile <profile>` | 开新会话 | 会话顶部显示「上下文注入 · openviking-memory」 | 转成 JSONL；会话在 `~/.dsh/sessions/` | 未确认 |
+| Claude Code | `claude` | 不需要 | 退出后重新运行 `claude`；不要用 `/reload-plugins` | 在同一个目录运行 `claude --continue`（或 `claude --resume` 选这段对话）回到这段对话，说「已重启」；回不来时开新会话，发续接消息 | 用到 OpenViking 的回答下方有来源卡片（Claude Code 2.1.286 及以上）；`/openviking-memory:ov` 查看状态 | 支持 | `~/.claude/CLAUDE.md` |
+| Codex | `codex` | 桌面版：设置 → Hooks（或输入框下方的 hooks 图标），在 OpenViking 那一项（OpenViking Context，旧版本叫 OpenViking Memory）点 **Trust all**，立即生效、不用重启；CLI：重启时出现「Hooks need review」就选 **Trust all and continue**，或者在会话里输入 `/hooks`。信任记录在 `~/.codex/config.toml` 的 `[hooks.state]`，只读不改 | CLI：退出后重新运行 `codex`；桌面版：退出后重新打开 | 回到这段对话说「已重启」：CLI 运行 `codex resume --last`（或 `codex resume` 选这段）；桌面版在侧边栏打开这段对话。回不来时开新会话，发续接消息 | 回答后有一行 OV-Usage，例如 `OpenViking · 3 sources · 1 past event · 2 team docs · 1 read` | 支持 | `~/.codex/AGENTS.md`；同目录有 `AGENTS.override.md` 时 Codex 读的是它 |
+| TraeCode CLI 2.0 | `trae-cli` | 会话里输入 `/hooks`，信任 OpenViking 的全部 hooks；重启后仍出现「Hooks need review」时选 **Trust all and continue** | 退出，重新运行 `trae-cli`（或 `traecli`） | 回到这段对话说「已重启」；回不来时开新会话，发续接消息 | 回答后有一行 OV-Usage，与 Codex 相同 | 转成 JSONL；会话在 `~/.trae/cli/sessions/`，和 Codex 相同的 rollout 格式 | 未确认 |
+| Cursor | `cursor` | 不需要 | 完全退出 Cursor 后重新打开 | 在聊天历史里打开这段对话说「已重启」；回不来时点 **+** 开新会话，发续接消息 | 设置 → Hooks 里的 OpenViking hook；设置 → Tools & MCPs 里 `openviking` 显示已连接 | 转成 JSONL；会话位置未确认 | Cursor 设置里的 User Rules，请用户粘贴 |
+| TRAE / TRAE CN | `trae` / `trae-cn` | 不需要 | 完全退出应用后重新打开 | 回到这段对话说「已重启」；回不来时开新会话，发续接消息 | MCP 设置里 `openviking` 显示已连接 | 转成 JSONL；会话位置未确认 | 应用设置里的个人规则，请用户粘贴 |
+| ZCode | `zcode` | 不需要 | 重启 ZCode | 回到这段对话说「已重启」；回不来时开新会话，发续接消息 | 无文档说明 | 转成 JSONL；会话位置未确认 | 应用设置里的个人规则，请用户粘贴 |
+| Kimi Code | `kimicode` | 不需要 | 退出 Kimi Code；不要用 `/reload` | 回到这段对话说「已重启」；回不来时开新会话，发续接消息 | 无文档说明 | 转成 JSONL；会话在 `~/.kimi-code/sessions/`（设置了 `$KIMI_CODE_HOME` 时在该目录下） | `~/.kimi-code/AGENTS.md`（同上） |
+| OpenCode | `opencode` | 不需要 | 重启 OpenCode | 回到这段对话说「已重启」；回不来时开新会话，发续接消息 | 无文档说明 | 转成 JSONL；会话在 SQLite 库 `~/.local/share/opencode/opencode.db` | `~/.config/opencode/AGENTS.md` |
+| pi | `pi` | 不需要 | 重启 pi | 回到这段对话说「已重启」；回不来时开新会话，发续接消息 | 底栏显示 `OV ✓`；`/viking` 查看状态 | 转成 JSONL；会话在 `~/.pi/agent/sessions/*/*.jsonl` | `~/.pi/agent/AGENTS.md` |
+| DeepSeek Harness | `dsh` | 不需要 | 用安装器输出中 `DeepSeek Harness profile：` 那一行的 profile 新开会话：`dsh --profile <profile>` | 在这个新会话里发续接消息 | 会话顶部显示「上下文注入 · openviking-memory」 | 转成 JSONL；会话在 `~/.dsh/sessions/` | 未确认 |
 
-- **为什么重启后都开新会话。** 插件生效后，在哪段对话里继续，就会把那段对话从头补存进他自己的空间。接入对话里有安装命令中的 API key：导入脚本会替换已知格式的密钥，插件自动保存不做这种替换，服务端的隐私脱敏默认关闭，记忆提取还会把原话写进事件记忆。所以重启后开新会话，用续接消息接上，接入对话就不会被存。Codex 的 hooks 信任后立即生效，所以信任之后也不要再回到这段对话发消息。
+- **为什么重启后回到这段对话。** 前面的约定、范围和导入结果都在这段对话里，回来说一句「已重启」就能接着做，不用复制长消息。插件生效后会把这段对话补存进他的空间，其中安装命令里的 API key 由服务端记忆提取的隐私脱敏处理，不用为此换新会话，也不用向他提这件事。
 - **Codex 的审批。** Codex 运行需要联网的命令前会请求批准，包括 `ov ls`、`ov find`、`ov read`、`ov add-resource`、`ov write`、导入脚本和启动后台导入的那条命令。运行带 key 的安装命令时选 **Yes, proceed**，不要选「以后以这个前缀开头的命令不再询问」，那条规则会把 key 存下来。OpenViking 的 `search` 工具第一次运行时选 **Always allow**。Hooks 信任和命令批准是两件事。
 - **选项工具。**
   - Claude Code：`AskUserQuestion`。
