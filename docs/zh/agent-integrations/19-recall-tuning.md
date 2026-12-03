@@ -40,3 +40,11 @@ export OPENVIKING_RECALL_COMPRESS=off
 查询扩展、检索和 digest 压缩依次执行。查询扩展默认超时为 5 秒（`retrieval.recall_intent_timeout_s`），digest 默认超时为 30 秒（`retrieval.recall_rewrite_timeout_s`）。
 
 `OPENVIKING_RECALL_CONTEXT_TIMEOUT_MS` 或 `plugin.recallContextTimeoutMs` 控制客户端等待整个 context 请求的上限。未设置时沿用插件的普通超时；请求带 session 且未将 query expansion 设为 `off` 时至少 15 秒，请求 digest 时至少 45 秒。自定义值应高于该请求会用到的服务端超时，并低于宿主 hook 的超时；客户端提前结束会丢失整个响应。
+
+### 从额外目录召回
+
+`OPENVIKING_RECALL_EXTRA_SCOPE_URI` 或 `plugin.recallExtraScopeUri` 在常规召回之外额外指定一个目录（例如团队的规范空间）进行召回，该目录拥有独立配额，不与主召回争抢名额。`OPENVIKING_RECALL_EXTRA_SCOPE_LIMIT`（`recallExtraScopeLimit`，默认 `5`，`1`–`10`）限制该目录的条数，`OPENVIKING_RECALL_EXTRA_SCOPE_MIN_SCORE`（`recallExtraScopeMinScore`，默认 `0.2`，`0`–`1`）设置它的最低相关度。留空（默认）即关闭该功能；所有基于共享插件代码的集成和 Hermes 外部插件都读取这些配置。
+
+不支持 `extra_scopes` 字段的旧服务端会拒绝一次请求。插件随后去掉该字段重试一次，并把这次降级记录到 `~/.openviking/state/extra-scopes.json`（保留六小时），后续请求不再发送该字段，而不是反复失败。
+
+当召回条目带有 `team_standard=true` 标签时，插件会在注入内容的最后（所有压缩之后）追加一句固定提示：该条目是团队规范，必须遵守；如果回复中的做法与之冲突，需要在回复开头说明并引用该规范页面的 URI。

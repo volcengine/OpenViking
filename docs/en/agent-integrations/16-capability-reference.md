@@ -607,6 +607,7 @@ Settings that apply only to some integrations:
 - `OPENVIKING_WRITE_PATH_ASYNC`: hosts whose writes can finish in the background, that is, those marked "yes" under "Writes may detach" in the [Host event reference](#host-events).
 - `OPENVIKING_RECALL_COMPRESS=client`: Claude Code and Codex. `server` and `auto` work for every integration listed under [Recall digest](#recall-digest).
 - `OPENVIKING_SEAL_SECRETS` (`sealSecrets`): Claude Code and pi; see [seal secrets for Claude Code](./02-claude-code.md#seal-secrets) and [for pi](./11-pi.md#seal-secrets).
+- The extra-scope recall settings (`OPENVIKING_RECALL_EXTRA_SCOPE_URI`, `OPENVIKING_RECALL_EXTRA_SCOPE_LIMIT`, `OPENVIKING_RECALL_EXTRA_SCOPE_MIN_SCORE`): every integration built on the shared plugin code, plus the Hermes external plugin; see [Tune recall latency](./19-recall-tuning.md#recall-from-an-extra-scope).
 - Workspace and `ovcli.conf` plugin layers apply to coding hosts. OpenClaw, Hermes, and magpie map their own settings to the flow; shared lifecycle behavior does not make every shared environment variable a supported host setting.
 
 <a id="_3-7-additional-ux-comparison"></a>
