@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { setImmediate as yieldToDaemon } from 'node:timers/promises';
 import { draftRules } from './conversation-policy.mjs';
 import { chatTag, metadataTag, oneLine } from './runtime-input.mjs';
 import { safeError } from './logger.mjs';
@@ -64,6 +65,7 @@ export const RECENT_ENDED = 32;
 // Task list limits for one requester and for explicit global history.
 export const ASKER_TASKS = 10;
 const GLOBAL_TASKS = 200;
+const TASK_SEARCH_BATCH = 64;
 // Worker turns in a row that may run to catch up with inputs that arrived
 // during the previous one before its report is relayed anyway (while_working).
 const CATCH_UP_TURNS = 3;
@@ -323,6 +325,13 @@ function similarity(query, document) {
   return shared / Math.sqrt([...query.values()].reduce((a, b) => a + b, 0) * [...document.values()].reduce((a, b) => a + b, 0));
 }
 
+function requesterRoundFilter({ id, chatId, direct }) {
+  return {
+    sql: `requester_id = ?${direct ? '' : ' AND origin_chat = ?'}`,
+    args: direct ? [id] : [id, chatId],
+  };
+}
+
 export class TaskManager {
   constructor({
     db,
@@ -568,18 +577,7 @@ export class TaskManager {
       const task = this.get(taskId);
       return task ? [this.card(task, { detail: true })] : [];
     }
-    if (query) {
-      const grams = bigrams(query);
-      if (grams.size === 0) return [];
-      const history = requester ? this.askedBy(requester)
-        : this.db.prepare('SELECT * FROM tasks ORDER BY created_at_ms DESC, rowid DESC').all();
-      // The stable score sort keeps the history's recency order for ties.
-      return history.map((task) => ({ task, score: similarity(grams, bigrams(`${task.title} ${task.summary}`)) }))
-        .filter(({ score }) => score > 0.15)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, requester ? ASKER_TASKS : GLOBAL_TASKS)
-        .map(({ task }) => this.card(task));
-    }
+    if (query) return this.searchHistory(query, requester);
     const rows = requester
       ? this.askedBy(requester, ASKER_TASKS)
       : includeEnded ? this.db.prepare('SELECT * FROM tasks ORDER BY created_at_ms DESC LIMIT ?').all(GLOBAL_TASKS)
@@ -594,12 +592,55 @@ export class TaskManager {
     return lines;
   }
 
+  async searchHistory(query, requester) {
+    const title = query.trim().toLowerCase();
+    if (!title) return [];
+    const grams = bigrams(title);
+    const limit = requester ? ASKER_TASKS : GLOBAL_TASKS;
+    const scope = requester ? requesterRoundFilter(requester) : null;
+    // Bound the number of rows SQLite visits in each chunk, even for a
+    // requester with few tasks. No cursor or transaction is held across yields.
+    const { last } = this.db.prepare('SELECT MAX(rowid) AS last FROM tasks').get();
+    const batchEnd = this.db.prepare(`SELECT MAX(rowid) AS last FROM (
+      SELECT rowid FROM tasks WHERE rowid > ? AND rowid <= ? ORDER BY rowid LIMIT ?
+    )`);
+    const candidates = this.db.prepare(`SELECT rowid AS position, id, title, summary,
+      ${requester ? 'updated_at_ms' : 'created_at_ms'} AS recency
+      FROM tasks WHERE rowid > ? AND rowid <= ?
+      ${scope ? `AND EXISTS (SELECT 1 FROM task_rounds WHERE task_id = tasks.id AND ${scope.sql})` : ''}`);
+    const matches = [];
+    let after = 0;
+    while (after < last) {
+      const end = batchEnd.get(after, last, TASK_SEARCH_BATCH).last;
+      if (end === null) break;
+      for (const { id, title: candidateTitle, summary, position, recency } of candidates.all(after, end, ...(scope?.args ?? []))) {
+        // A full title outranks every fuzzy score, even without any bigrams.
+        const score = candidateTitle.trim().toLowerCase() === title ? 2
+          : grams.size ? similarity(grams, bigrams(`${candidateTitle} ${summary}`)) : 0;
+        if (score > 0.15) matches.push({ id, score, recency, position });
+      }
+      matches.sort((a, b) => b.score - a.score || b.recency - a.recency || b.position - a.position);
+      if (matches.length > limit) matches.length = limit;
+      after = end;
+      if (after < last) await yieldToDaemon();
+    }
+    // Only the ranked results need full records for card rendering.
+    const lines = [];
+    for (const [index, { id }] of matches.entries()) {
+      if (index && index % TASK_SEARCH_BATCH === 0) await yieldToDaemon();
+      const task = this.get(id);
+      if (task) lines.push(this.card(task));
+    }
+    return lines;
+  }
+
   // The tasks a person asked for, newest first: in a direct chat all of
   // theirs, in a group only those asked there (a group hears only of its own).
   askedBy(requester, limit = -1) {
+    const { sql, args } = requesterRoundFilter(requester);
     return this.db.prepare(`SELECT * FROM tasks WHERE id IN (SELECT task_id FROM task_rounds
-        WHERE requester_id = ?${requester.direct ? '' : ' AND origin_chat = ?'})
-      ORDER BY updated_at_ms DESC, rowid DESC LIMIT ?`).all(...[requester.id, ...(requester.direct ? [] : [requester.chatId]), limit]);
+        WHERE ${sql})
+      ORDER BY updated_at_ms DESC, rowid DESC LIMIT ?`).all(...args, limit);
   }
 
   // Whose tasks a worker may look up: what the requester of its current round

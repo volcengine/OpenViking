@@ -2101,6 +2101,36 @@ describe('workers scheduler', () => {
     assert.equal(listed.text, 'No such task asked for by your requester here.');
   });
 
+  it('keeps a complete task title with a long summary ahead of older partial matches', async (t) => {
+    const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+    const { tasks } = attachTasks(service, store, workspace);
+    for (let number = 1; number <= 11; number += 1) {
+      const messageId = `om_rankTask${number}`;
+      inbound({ messageId, threadId: 'original-thread' });
+      const title = number === 11 ? 'Star Ledger Migration' : 'Star Ledger';
+      const task = tasks.create({ rows: store.acceptedEvents(`message:${messageId}`), title, runtime: 'pi' });
+      if (number === 11) {
+        tasks.report(task.id, { state: 'done', summary: 'Database changes and approvals recorded. '.repeat(20) });
+        tasks.setStatus(task.id, 'done');
+      }
+    }
+    inbound({ messageId: 'om_rankFollowUp', threadId: 'follow-up-thread' });
+    const listed = await call('task_list', { for_event: 'message:om_rankFollowUp', query: 'Star Ledger Migration' });
+    assert.equal(listed.data.count, 10);
+    assert.match(listed.text, /^t11 \[done\] "Star Ledger Migration"/);
+  });
+
+  it('finds a complete one-character task title', async (t) => {
+    const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+    const { tasks } = attachTasks(service, store, workspace);
+    inbound({ messageId: 'om_singleCharTitle', threadId: 'original-thread' });
+    tasks.create({ rows: store.acceptedEvents('message:om_singleCharTitle'), title: '账', runtime: 'pi' });
+    inbound({ messageId: 'om_singleCharFollowUp', threadId: 'follow-up-thread' });
+    const listed = await call('task_list', { for_event: 'message:om_singleCharFollowUp', query: '账' });
+    assert.equal(listed.data.count, 1);
+    assert.match(listed.text, /^t1 \[running\] "账"/);
+  });
+
   it('searches older global tasks before applying the task_list result limit', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     let now = 1_000;
@@ -2154,6 +2184,39 @@ describe('workers scheduler', () => {
     assert.equal(recent.data.count, 200);
     assert.doesNotMatch(recent.text, /^t2 \[/m);
     assert.match((await call('task_list', { task_id: 't2', query: 'wwwwww' })).text, /\nsummary: fuzzy kangaroo\n/);
+  });
+
+  it('serves another action while ranking 10,000 ended tasks', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    attachTasks(service, store, workspace);
+    store.db.prepare(`
+      WITH RECURSIVE history(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM history WHERE n < 10000)
+      INSERT INTO tasks (id, title, status, session_id, workdir, created_at_ms, updated_at_ms, ended_at_ms, summary, draft)
+      SELECT 't' || n, 'audit', 'done', 'session-' || n, ?, n, n, n,
+        CASE WHEN n = 1 THEN 'lunar phase archive audit'
+          WHEN n > 9800 THEN 'lunar phase' ELSE ? END, ?
+      FROM history
+    `).run(workspace, 'database backup log '.repeat(40), 'archive draft notes '.repeat(240));
+
+    const started = performance.now();
+    let searchFinished = false;
+    const otherAction = new Promise((resolve) => setTimeout(resolve, 0)).then(async () => {
+      const delay = performance.now() - started;
+      const result = await call('task_list', { task_id: 't1' });
+      return { delay, result, searchFinished };
+    });
+    const search = call('task_list', { query: 'lunar phase archive audit' }).then((result) => {
+      searchFinished = true;
+      return result;
+    });
+    const [listed, other] = await Promise.all([search, otherAction]);
+    t.diagnostic(`queued timer ran after ${other.delay.toFixed(1)} ms`);
+    assert.equal(listed.data.count, 200);
+    const ids = listed.text.split('\n').map((line) => line.split(' ')[0]);
+    assert.deepEqual(ids.slice(0, 2), ['t1', 't10000']);
+    assert.equal(ids.at(-1), 't9802');
+    assert.match(other.result.text, /^t1 \[done\] "audit"/);
+    assert.equal(other.searchFinished, false);
   });
 
   it('task_create hands the named inputs to a worker and counts as the decision on them', async (t) => {

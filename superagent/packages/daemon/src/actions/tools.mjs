@@ -243,7 +243,7 @@ export const TOOLS = [
     inputSchema: schema({
       task_id: { type: 'string', pattern: '^t[0-9]{1,6}$' },
       for_event: { type: 'string', pattern: REF, maxLength: REF_MAX_LENGTH, description: 'event= of a message. Scope the list or search to tasks its sender asked for in that group, or all of theirs in a direct chat. Without query, list up to 10, most recently updated first.' },
-      query: { type: 'string', maxLength: 200, description: 'Title or summary keywords. Search the full history in scope, including ended and dormant tasks. Return up to 10 matches in requester scope (for_event or a worker\'s current requester), or 200 across the instance, most relevant first.' },
+      query: { type: 'string', maxLength: 200, description: 'Full title or keywords from the title or summary. Search the full history in scope, including ended and dormant tasks. Return up to 10 matches in requester scope (for_event or a worker\'s current requester), or 200 across the instance, with full title matches first.' },
       include_ended: { type: 'boolean', default: false, description: 'For a global list without query, show up to 200 tasks by creation time, newest first.' },
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
