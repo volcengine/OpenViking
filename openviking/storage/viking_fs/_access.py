@@ -16,6 +16,7 @@ from openviking.core.namespace import (
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
     may_include_hidden_actor_peers,
+    uri_parts,
 )
 from openviking.core.namespace_policy import (
     is_system_compile_global_uri,
@@ -38,6 +39,7 @@ from openviking.storage.acl import (
     acl_permission,
     has_implicit_manage,
     is_acl_uri,
+    is_agent_skills_uri,
     normalize_acl_level,
     normalize_acl_principal,
 )
@@ -362,7 +364,16 @@ class _AccessMixin:
         )
         for uri in remaining:
             if not acl_enabled or not is_acl_uri(uri) or is_watch_task_control_uri(uri):
-                result[uri] = AclLevel.MANAGE if self._is_accessible(uri, real_ctx) else None
+                if not self._is_accessible(uri, real_ctx):
+                    result[uri] = None
+                elif (
+                    is_agent_skills_uri(uri)
+                    and not real_ctx.bypass_acl
+                    and real_ctx.role not in {Role.ROOT, Role.ADMIN}
+                ):
+                    result[uri] = AclLevel.READ
+                else:
+                    result[uri] = AclLevel.MANAGE
             elif real_ctx.bypass_acl or has_implicit_manage(real_ctx, uri):
                 result[uri] = AclLevel.MANAGE
             else:
@@ -566,7 +577,8 @@ class _AccessMixin:
     ) -> AclUpdate:
         """Authorize an explicit ACL against the permissions before the write."""
         spec = AclSpec.model_validate(acl)
-        if len(acl_ancestors(uri)) == 1:
+        acl_ancestors(uri)
+        if uri_parts(uri) == ["resources"]:
             raise InvalidArgumentError("ACL cannot be set on viking://resources")
         await self._ensure_acl_manage(uri, ctx)
         if spec.entries is not None:

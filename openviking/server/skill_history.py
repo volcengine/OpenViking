@@ -7,11 +7,13 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from openviking.core.namespace import uri_parts
 from openviking.server.identity import RequestContext
+from openviking.storage.acl import AclAction
 from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 
 SKILL_HISTORY_DIRECTORY = ".skill-history"
@@ -51,11 +53,23 @@ def _empty_history(root_uri: str) -> Dict[str, Any]:
 
 
 async def read_skill_history(
-    viking_fs, ctx: RequestContext, root_uri: str
+    viking_fs, ctx: RequestContext, root_uri: str, *, _authorized: bool = False
 ) -> Optional[Dict[str, Any]]:
     """Read history without inventing ownership for pre-existing installations."""
+    if not _authorized:
+        storage = (
+            viking_fs
+            if hasattr(viking_fs, "_can_access_many")
+            else viking_fs._ensure_initialized()  # noqa: SLF001
+            if hasattr(viking_fs, "_ensure_initialized")
+            else None
+        )
+        if storage is not None and hasattr(storage, "_can_access_many"):
+            access = await storage._can_access_many([root_uri], ctx, action=AclAction.READ)  # noqa: SLF001
+            if not access.get(root_uri, False):
+                return None
     try:
-        raw = await viking_fs.read(_history_uri(root_uri), ctx=ctx)
+        raw = await viking_fs.read(_history_uri(root_uri), ctx=replace(ctx, bypass_acl=True))
     except NotFoundError:
         return None
     try:
@@ -119,7 +133,9 @@ async def record_skill_change(
     """Append one event while preserving the original creator and owner."""
     if operation not in {"create", "update", "delete"}:
         raise ValueError(f"Unsupported Skill history operation: {operation}")
-    record = await read_skill_history(viking_fs, ctx, root_uri) or _empty_history(root_uri)
+    record = await read_skill_history(
+        viking_fs, ctx, root_uri, _authorized=True
+    ) or _empty_history(root_uri)
     occurred_at = _now()
     actor = ctx.user.user_id
     if record.get("created_by") is None and operation == "create":
@@ -148,7 +164,7 @@ async def record_skill_change(
     await storage.write_file(
         _history_uri(root_uri),
         json.dumps(record, ensure_ascii=False, indent=2, sort_keys=True),
-        ctx=ctx,
+        ctx=replace(ctx, bypass_acl=True),
         **({"lease_ref": lease_ref} if lease_ref is not None else {}),
     )
     return record

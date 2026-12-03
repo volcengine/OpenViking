@@ -42,6 +42,7 @@ from openviking.server.telemetry import run_operation
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service.skill_sources import resolve_skill_source
 from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.storage.acl import AclAction
 from openviking.telemetry import TelemetryRequest
 from openviking.utils.skill_processor import validate_skill_name
 from openviking_cli.exceptions import (
@@ -773,6 +774,9 @@ async def update_skill(
     """Replace an existing agent skill with new content."""
     service = get_service()
     root_uri = await _require_skill(service, _ctx, skill_name, request.target_uri)
+    await service.fs._ensure_initialized()._ensure_access(  # noqa: SLF001
+        root_uri, _ctx, action=AclAction.WRITE
+    )
     before_hash = None
 
     data = request.data

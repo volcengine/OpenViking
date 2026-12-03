@@ -178,6 +178,11 @@ _RESOURCES_ROOT_ACL = EffectiveAcl(
     DirectAcl((AclEntry("user:*", AclLevel.MANAGE),)),
     DirectAcl(),
 )
+_AGENT_SKILLS_ROOT_ACL = EffectiveAcl(
+    AclMode.INHERIT,
+    DirectAcl(),
+    DirectAcl((AclEntry("user:*", AclLevel.READ),)),
+)
 
 
 def normalize_acl_principal(principal: Any) -> str:
@@ -290,20 +295,41 @@ def _normalize_entries(entries: Iterable[AclEntry | Mapping[str, Any]]) -> list[
     return [AclEntry(principal, highest[principal]) for principal in sorted(highest)]
 
 
+def is_agent_skills_uri(uri: str) -> bool:
+    return uri_parts(uri)[:2] == ["agent", "skills"]
+
+
 def is_acl_uri(uri: str) -> bool:
-    return uri_parts(uri)[:1] == ["resources"]
+    parts = uri_parts(uri)
+    return parts[:1] == ["resources"] or parts[:2] == ["agent", "skills"]
+
+
+def may_contain_acl_uris(uri: str) -> bool:
+    """Return whether *uri* is an ACL URI or an ancestor container of one."""
+    parts = uri_parts(uri)
+    return is_acl_uri(uri) or parts in ([], ["agent"])
 
 
 def acl_ancestors(uri: str) -> list[str]:
-    """Return ACL-bearing ancestors from the resource root through *uri*."""
+    """Return ACL-bearing ancestors from the shared namespace root through *uri*."""
     parts = uri_parts(uri)
-    if parts[:1] != ["resources"]:
-        raise InvalidArgumentError("ACL is only supported for viking://resources")
-    return [f"viking://{'/'.join(parts[:depth])}" for depth in range(1, len(parts) + 1)]
+    if parts[:1] == ["resources"]:
+        return [f"viking://{'/'.join(parts[:depth])}" for depth in range(1, len(parts) + 1)]
+    if parts[:2] == ["agent", "skills"]:
+        return [f"viking://{'/'.join(parts[:depth])}" for depth in range(2, len(parts) + 1)]
+    raise InvalidArgumentError(
+        "ACL is only supported for viking://resources and viking://agent/skills"
+    )
+
+
+def _default_root_base_acl(uri: str) -> EffectiveAcl:
+    if is_agent_skills_uri(uri):
+        return _AGENT_SKILLS_ROOT_ACL
+    return EffectiveAcl(AclMode.NONE, DirectAcl(), DirectAcl())
 
 
 def has_implicit_manage(ctx: RequestContext, uri: str) -> bool:
-    return is_acl_uri(uri) and ctx.role == Role.ADMIN
+    return is_acl_uri(uri) and ctx.role in {Role.ROOT, Role.ADMIN}
 
 
 def acl_permission(acl: EffectiveAcl, ctx: RequestContext) -> AclLevel | None:
@@ -515,7 +541,7 @@ class AclManager:
             }
             acl_map["viking://resources"] = _RESOURCES_ROOT_ACL
             for uri in unresolved_uris:
-                effective = EffectiveAcl(AclMode.NONE, DirectAcl(), DirectAcl())
+                effective = _default_root_base_acl(uri)
                 for ancestor in ancestors_by_uri[uri]:
                     stored = acl_map.get(ancestor)
                     direct = stored.direct if stored is not None else DirectAcl()
@@ -587,11 +613,7 @@ class AclManager:
 
         root_ancestors = acl_ancestors(root_uri)
         parent = root_ancestors[-2] if len(root_ancestors) > 1 else None
-        base = (
-            await self.resolve(parent, ctx)
-            if parent
-            else EffectiveAcl(AclMode.NONE, DirectAcl(), DirectAcl())
-        )
+        base = await self.resolve(parent, ctx) if parent else _default_root_base_acl(root_uri)
         effective_by_uri: dict[str, EffectiveAcl] = {}
         root_depth = len(root_ancestors)
         for uri in sorted(grouped, key=lambda value: len(acl_ancestors(value))):

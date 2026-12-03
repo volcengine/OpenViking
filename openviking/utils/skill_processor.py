@@ -50,6 +50,7 @@ from openviking.server.identity import RequestContext
 from openviking.server.local_input_guard import deny_direct_local_skill_input
 from openviking.server.user_config import ResolvedPrivacyConfig
 from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.storage.acl import AclAction
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.vikingdb_manager import VikingDBManager
@@ -231,6 +232,8 @@ class SkillProcessor:
         try:
             effective_root_uri = self._resolve_skill_root_uri(ctx, target_uri)
             skill_dir_uri = f"{effective_root_uri}/{skill_dict['name']}"
+            if hasattr(viking_fs, "_ensure_access"):
+                await viking_fs._ensure_access(skill_dir_uri, ctx, action=AclAction.WRITE)
 
             async def acquire_package_lock() -> None:
                 nonlocal lease
