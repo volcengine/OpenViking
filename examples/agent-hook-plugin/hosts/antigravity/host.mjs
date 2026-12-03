@@ -34,6 +34,7 @@ function promptRead(payload, io) {
   if (Number(payload.invocationNum || 0) !== 0) return { skip: "tool-loop invocation" };
   const prompt = sanitizeCapturedText(payload.lastUserInput);
   if (!prompt) return { prompt: "" };
+  if (/^\/(?:compact|clear)(?:\s|$)/.test(prompt)) return { skip: "session control command" };
   const jsonl = payload.transcriptPath ? io.text(payload.transcriptPath) : null;
   const turnStep = jsonl === null ? undefined : resolveTurnStep(jsonl, payload.initialNumSteps, prompt);
   if (turnStep === null) return { skip: "wakeup" };

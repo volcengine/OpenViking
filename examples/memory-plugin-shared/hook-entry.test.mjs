@@ -1,7 +1,7 @@
-/** `scripts/hook.mjs` and `scripts/uri-guard.mjs` as a host runs them, through one real host. */
+/** `scripts/hook.mjs` and `scripts/uri-guard.mjs` as a host runs them, through real hosts. */
 
 import assert from "node:assert/strict";
-import { copyFileSync, rmSync } from "node:fs";
+import { appendFileSync, copyFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -77,6 +77,59 @@ test("an injection event prints the host's envelope", async (t) => {
     const { hookSpecificOutput } = JSON.parse(start.stdout);
     assert.equal(hookSpecificOutput.hookEventName, "SessionStart");
     assert.match(hookSpecificOutput.additionalContext, /source="session-history"/);
+  });
+});
+
+test("Antigravity PreInvocation skips recall for session control commands", async (t) => {
+  const files = await writeCredentialFiles("ov-antigravity-hook-entry-");
+  t.after(() => rmSync(files.dir, { recursive: true, force: true }));
+  const transcriptPath = join(files.dir, "transcript_full.jsonl");
+  copyFileSync(join(PLUGIN, "hosts", "antigravity", "fixtures", "first-turn.jsonl"), transcriptPath);
+  const queries = [];
+  await withMockOpenViking(async (req, res) => {
+    queries.push((await readRequestBody(req))?.query);
+    writeJson(res, { status: "ok", result: { rendered: "antigravity memory" } });
+  }, async (url, requests) => {
+    let stepIndex = 5;
+    const invoke = async (lastUserInput) => {
+      appendFileSync(transcriptPath, JSON.stringify({
+        step_index: stepIndex++,
+        status: "DONE",
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        content: `<USER_REQUEST>\n${lastUserInput}\n</USER_REQUEST>`,
+      }) + "\n");
+      const run = expectExit(await runHookScript(HOOK, {
+        argv: ["pre-invocation", "antigravity"],
+        cwd: files.dir,
+        inheritOpenVikingEnv: false,
+        input: {
+          conversationId: "compact-session",
+          cwd: files.dir,
+          transcriptPath,
+          invocationNum: 0,
+          initialNumSteps: stepIndex,
+          lastUserInput,
+        },
+        env: {
+          ...files.env,
+          OPENVIKING_URL: url,
+          OPENVIKING_HOOK_STATE_DIR: join(files.dir, "hook-state"),
+          OPENVIKING_STATE_DIR: join(files.dir, "state"),
+        },
+      }));
+      return JSON.parse(run.stdout);
+    };
+
+    for (const command of ["/compact ", "/compact keep the retry decision", "/clear"]) {
+      assert.deepEqual(await invoke(command), {}, command);
+      assert.equal(requests.length, 0, command);
+    }
+
+    const pathPrompt = "/compact/notes.md contains the retry decision";
+    const output = await invoke(pathPrompt);
+    assert.match(output.injectSteps?.[0]?.systemMessage?.systemMessage ?? "", /antigravity memory/);
+    assert.deepEqual(queries, [pathPrompt]);
   });
 });
 
