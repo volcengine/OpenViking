@@ -72,7 +72,13 @@ test('every IM switches live through ingress/outbox and survive config reload wi
   assert.equal(fs.readFileSync(f.manifestPath, 'utf8'), initial);
   for (const source of ['telegram', 'slack', 'qq', 'onebot', 'weixin', 'lark']) {
     const result = await f.receive(source, source === 'slack' ? ' /primary' : '/primary');
-    assert.match(result.text, /立即生效，无需重启/);
+    if (source === 'lark') {
+      assert.equal(result.reply.input.content.type, 'card');
+      assert.deepEqual(result.reply.input.content.card.body.elements[0].rows.map(({ value }) => value),
+        ['已切换，立即生效', '微信（weixin）', '飞书（lark）']);
+    } else {
+      assert.match(result.text, /立即生效，无需重启/);
+    }
     assert.equal(result.reply.connector, source);
     assert.equal(f.daemon.config.channel, source);
     assert.deepEqual(f.saved(), { ...f.manifest,
@@ -80,7 +86,10 @@ test('every IM switches live through ingress/outbox and survive config reload wi
     const restarted = {};
     applyDeploymentAgentEnv(restarted, loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: f.manifestPath }), 'second');
     assert.equal(restarted.OV_SUPERAGENT_CHANNEL, source);
-    assert.match((await f.receive(source, '/primary STATUS')).text, new RegExp(`当前主 IM：.*（${source}）`));
+    const status = await f.receive(source, '/primary STATUS');
+    if (source === 'lark') assert.deepEqual(status.reply.input.content.card.body.elements[0].rows,
+      [{ label: '当前主 IM', value: '飞书（lark）' }, { label: '本次会话', value: '飞书（lark）' }]);
+    else assert.match(status.text, new RegExp(`当前主 IM：.*（${source}）`));
 
     const notice = subjectEvent({ eventId: `notice-${source}` });
     f.store.ingest(notice);

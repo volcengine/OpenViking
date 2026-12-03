@@ -100,8 +100,11 @@ Send these slash commands in a direct chat with your agent:
 
 - `/help` — list available commands
 - `/status` — inspect runtime, model, and session status
+- `/worker` — see preferences for new worker tasks, fallback runtime, and slot usage in the owner's direct chat
 - `/model` and `/effort` — inspect or switch model settings
 - `/new` — start a new session
+
+Lark presents command replies as cards. Connectors without card support receive text.
 
 ### In Your Terminal
 
