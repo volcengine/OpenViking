@@ -1161,6 +1161,7 @@ async def test_configuration_update_preserves_times_and_retry_payload(service, a
             {
                 "compile_name": compile_name,
                 "from": [source],
+                "to": TARGET,
                 "skill": "viking://system/compile/example-skills/daily-report",
                 "instruction": "changed",
                 "auto_update": False,

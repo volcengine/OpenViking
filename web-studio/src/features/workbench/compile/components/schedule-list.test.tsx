@@ -271,6 +271,7 @@ it('turns off directly from the list, preserves fresh compilation settings, and 
     expect(mocks.updateCompileConfig).toHaveBeenCalledWith({
       compile_name: daily.compile_name,
       from: freshConfig.from,
+      to: freshConfig.to,
       skill: freshConfig.skill,
       instruction: freshConfig.instruction,
       args: freshConfig.args,
@@ -392,6 +393,7 @@ it('enables a weekly plan in place and refetches current source settings before 
     expect(mocks.updateCompileConfig).toHaveBeenCalledWith({
       compile_name: unscheduled.compile_name,
       from: freshConfig.from,
+      to: freshConfig.to,
       skill: freshConfig.skill,
       instruction: freshConfig.instruction,
       args: freshConfig.args,

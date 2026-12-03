@@ -237,12 +237,11 @@ class CompileRequest(BaseModel):
 class CompileConfigUpdate(CompileCreateRequest):
     """Replace a named configuration while keeping its execution timestamps."""
 
-    to: str | None = Field(
-        default=None,
+    to: str = Field(
         min_length=1,
         description=(
-            "Output directory; omission or null preserves the saved directory. "
-            "A different directory switches the configuration and resets its incremental baseline."
+            "Output directory. When it differs from the saved directory, the "
+            "configuration switches and its incremental baseline resets."
         ),
     )
     auto_update: bool
@@ -1072,8 +1071,6 @@ class CompileService:
             action=None,
             owner_user_id=owner_user_id,
         )
-        if body.to is None:
-            body = body.model_copy(update={"to": configuration["to"]})
 
         normalized = self._normalize_request_uris(body, ctx)
         target = normalized.to
