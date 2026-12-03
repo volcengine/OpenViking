@@ -1270,8 +1270,10 @@ complete request URL. It takes precedence over `api_base` and is used unchanged,
 including trailing slashes and query parameters. Without `api_url` (or with `null`),
 the existing `api_base` behavior is retained: `/v1/systemone` is appended when absent.
 `api_url` must be an absolute HTTP or HTTPS URL with a host and no whitespace.
+It is supported only when the effective provider is `jev`; other providers are
+rejected during configuration loading. Set `"provider": "jev"` explicitly when using it.
 When `model` is omitted, its default follows the effective request address:
-`typesafe-ai/jev` for Vercel AI Gateway, otherwise `jev-latest`.
+`typesafe-ai/jev` for the host `ai-gateway.vercel.sh`, otherwise `jev-latest`.
 An explicit `model` always takes precedence.
 For OpenRouter Decisions, explicitly set `"provider": "jev"` and specify the model:
 

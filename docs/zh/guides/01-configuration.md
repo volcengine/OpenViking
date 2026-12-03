@@ -1277,8 +1277,11 @@ Account 已配置时，远端认证失败不会回退到 Cluster Key。普通 ad
 它优先于 `api_base`，并原样保留尾斜杠和查询参数。未配置或设为 `null` 时，
 保留现有 `api_base` 行为：缺少 `/v1/systemone` 时自动追加。
 `api_url` 必须是包含主机名、不含空白字符的 HTTP 或 HTTPS 完整地址。
-未指定 `model` 时，默认模型按实际请求地址推断：Vercel AI Gateway 使用
-`typesafe-ai/jev`，其他地址使用 `jev-latest`；显式指定的 `model` 始终优先。
+仅当实际 provider 为 `jev` 时支持该字段；其他 provider 会在配置加载阶段报错。
+使用该字段时，请显式设置 `"provider": "jev"`。
+未指定 `model` 时，默认模型按实际请求地址推断：主机名为
+`ai-gateway.vercel.sh` 时使用 `typesafe-ai/jev`，其他地址使用
+`jev-latest`；显式指定的 `model` 始终优先。
 接入 OpenRouter Decisions 时，显式设置 `"provider": "jev"` 并指定模型：
 
 ```json

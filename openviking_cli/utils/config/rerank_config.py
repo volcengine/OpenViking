@@ -1,9 +1,10 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 from typing import Dict, Optional
-from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+from openviking_cli.utils.jev import validate_jev_api_url
 
 
 class RerankConfig(BaseModel):
@@ -86,22 +87,7 @@ class RerankConfig(BaseModel):
     def validate_api_url(cls, value: Optional[str]) -> Optional[str]:
         if value is None:
             return None
-        try:
-            url = urlsplit(value)
-            if (
-                url.scheme not in {"http", "https"}
-                or not url.hostname
-                or any(character.isspace() for character in value)
-            ):
-                raise ValueError
-            # Accessing port also rejects malformed or out-of-range port values.
-            _ = url.port
-        except ValueError:
-            raise ValueError(
-                "Rerank api_url must be a complete http:// or https:// URL "
-                "with a host and valid port, without whitespace"
-            ) from None
-        return value
+        return validate_jev_api_url(value)
 
     def _effective_provider(self) -> Optional[str]:
         """Auto-detect provider from config fields when not explicitly set."""
@@ -123,6 +109,8 @@ class RerankConfig(BaseModel):
             raise ValueError("Rerank max_input_tokens must be 0 or at least 128")
 
         provider = self._effective_provider()
+        if self.api_url is not None and provider != "jev":
+            raise ValueError('Rerank api_url is only supported with provider="jev"')
         if provider == "jev" and self.mode is not None:
             self.mode = self.mode.strip().lower()
             if self.mode not in ("noul", "choice"):
