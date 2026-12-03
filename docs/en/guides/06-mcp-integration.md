@@ -122,6 +122,12 @@ Enable `oauth.enabled` on the server and configure HTTPS as described in the OAu
 - Token model (`ovat_` / `ovrt_` / `ovac_` prefixes) and revocation
 
 
+### Forwarding Peer to Upstream MCP Servers
+
+Clients can identify the current interaction partner with the request header `X-OpenViking-Actor-Peer: alice`. When executing a registered MCP tool, OpenViking sends the Peer from the request context to the upstream MCP server as the same HTTP header. Tool calls triggered by live context reads follow the same rule. This overrides any case-insensitive matching header in the registration configuration; when the request has no Peer, the header is omitted.
+
+Peer does not change the authenticated OpenViking user and is not automatically inferred from session messages. If the upstream MCP server uses this header for authorization, a trusted Bot backend should set the Peer from the actual caller, and the upstream server should authenticate OpenViking's service identity.
+
 ## Available MCP Tools
 
 The built-in MCP tools are listed below. Use the connected server's `tools/list` response to determine which tools are available:

@@ -118,6 +118,12 @@ claude mcp add --transport http openviking \
 - Token 模型（`ovat_` / `ovrt_` / `ovac_` 前缀）与撤销
 
 
+### 向上游 MCP 传递 Peer
+
+客户端可通过请求头 `X-OpenViking-Actor-Peer: alice` 指定当前交互对象。执行已注册的 MCP 工具时，OpenViking 将请求上下文中的 Peer 作为同名 HTTP Header 发送给上游 MCP；读取实时上下文触发的工具调用也遵循此规则。注册配置中的同名 Header（不区分大小写）会被覆盖；请求未指定 Peer 时，不发送该 Header。
+
+Peer 不改变 OpenViking 的认证用户，也不会自动从会话消息推导。若上游 MCP 使用该 Header 判断权限，应由可信 Bot 后端根据实际调用者设置 Peer，并由上游认证 OpenViking 的服务身份。
+
 ## 可用的 MCP 工具
 
 以下列出内置 MCP 工具。实际可用工具以所连接服务的 `tools/list` 响应为准：

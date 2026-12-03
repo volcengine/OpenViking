@@ -1918,6 +1918,13 @@ class MCPService:
             )
         self._validate_tool_arguments(tool_document, arguments)
         headers = await self._connection_headers(server, ctx)
+        # Only the current request may supply the downstream peer identity.
+        peer_header = "X-OpenViking-Actor-Peer"
+        headers = {
+            name: value for name, value in headers.items() if name.lower() != peer_header.lower()
+        }
+        if ctx.actor_peer_id:
+            headers[peer_header] = ctx.actor_peer_id
         connection = await self._connection_server(server, ctx)
 
         async with self._session(connection, headers, timeout_seconds) as session:
