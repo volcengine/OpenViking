@@ -168,10 +168,23 @@ class PrivacyConfig(BaseModel):
         return value
 
 
+class McpUserConfig(BaseModel):
+    """Per-user MCP surface overrides."""
+
+    visible_tools: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "User allowlist of MCP tool names. Null keeps the deployment default "
+            "(server.mcp.visible_tools); an empty list hides every tool."
+        ),
+    )
+
+
 class UserConfig(BaseModel):
     """User configuration values that can be defaulted or initialized."""
 
     add_targets: AddTargetsConfig = Field(default_factory=AddTargetsConfig)
+    mcp: McpUserConfig = Field(default_factory=McpUserConfig)
     memory_policy: Optional[UserMemoryPolicy] = None
     ttl: Optional[TTLConfig] = None
     privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
@@ -186,6 +199,7 @@ class UserConfig(BaseModel):
         """Restore persisted values without applying configuration input validators."""
         config = cls.model_construct(**payload)
         config.add_targets = AddTargetsConfig.model_construct(**payload.get("add_targets", {}))
+        config.mcp = McpUserConfig.model_construct(**payload.get("mcp", {}))
         if config.ttl is not None:
             config.ttl = TTLConfig.model_construct(**payload["ttl"])
         config.privacy = PrivacyConfig.model_construct(**payload.get("privacy", {}))
@@ -202,6 +216,7 @@ class UserSettingsPatch(BaseModel):
     model_config = {"extra": "forbid"}
 
     add_targets: Optional[AddTargetsConfig] = None
+    mcp: Optional[McpUserConfig] = None
     memory_policy: Optional[UserMemoryPolicy] = None
     ttl: Optional[TTLConfig] = None
     privacy: Optional[PrivacyConfig] = None
@@ -382,9 +397,7 @@ class TTLAdapterConfig(BaseModel):
     """
 
     enabled: bool = False
-    cache: ExpiryCacheConfig = Field(
-        default_factory=lambda: ExpiryCacheConfig(instance="default")
-    )
+    cache: ExpiryCacheConfig = Field(default_factory=lambda: ExpiryCacheConfig(instance="default"))
     config: Dict[str, object] = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -478,6 +491,19 @@ class AccountStoreConfig(BaseModel):
         return normalized
 
 
+class McpConfig(BaseModel):
+    """MCP endpoint surface options for ``/mcp``."""
+
+    visible_tools: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Allowlist of MCP tool names exposed through /mcp. Omitted or null "
+            "exposes every registered tool; an empty list exposes none. Unknown "
+            "names are ignored with a startup warning."
+        ),
+    )
+
+
 class ServerConfig(BaseModel):
     host: str = "127.0.0.1"
     port: int = 1933
@@ -516,6 +542,7 @@ class ServerConfig(BaseModel):
     cors_origins: List[str] = Field(default_factory=lambda: ["*"])
     with_bot: bool = False  # Enable Bot API proxy to Vikingbot
     bot_api_url: str = "http://localhost:18790"  # Vikingbot OpenAPIChannel URL (default port)
+    mcp: McpConfig = Field(default_factory=McpConfig)
     encryption_enabled: bool = False  # Whether file-level AES encryption is enabled
     api_key_hashing_enabled: bool = False  # Whether API key Argon2id hashing is enabled (default: false, rely on file encryption)
     # When true, poll the shared key store and reload the in-memory index on change so

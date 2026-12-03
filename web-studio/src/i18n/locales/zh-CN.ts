@@ -3,6 +3,7 @@ import arranger from './zh-CN/arranger'
 import compile from './zh-CN/compile'
 import dataManagement from './zh-CN/data-management'
 import gateway from './zh-CN/gateway'
+import mcpTools from './zh-CN/mcp-tools'
 import memoryTemplates from './zh-CN/memory-templates'
 import onboarding from './zh-CN/onboarding'
 import resources from './zh-CN/resources'
@@ -19,6 +20,7 @@ const zhCN = {
   dataManagement,
   compile,
   vikingbot,
+  mcpTools,
   ...workspace,
   ...resources,
   ...activity,

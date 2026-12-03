@@ -645,6 +645,31 @@ schema 当前为 v2。已有预览版 v1 时，先停止全部 writer，由管�
 | `upload_signed_ttl_seconds` | integer | `600` | 签名上传、下载 URL 有效期 |
 | `temp_upload.default_mode` | `"local"` / `"shared"` | `"local"` | 临时上传存储模式 |
 
+### MCP 工具可见性
+
+`server.mcp.visible_tools` 是 `/mcp` 工具面的部署默认允许清单。每个用户可在
+Studio（**MCP 工具**页）或通过 `GET/PATCH/DELETE /api/v1/user-settings/mcp`
+设置自己的清单并整体替换部署默认；空清单表示隐藏全部工具。两者均未设置时
+暴露全部已注册工具。
+该过滤在请求时生效：被隐藏的工具不会出现在 `tools/list` 中，对它们的调用会返回
+`Unknown tool` 工具错误。
+
+```json
+{
+  "server": {
+    "mcp": {
+      "visible_tools": ["find", "search", "read", "list", "tree", "health"]
+    }
+  }
+}
+```
+
+| 字段 | 类型 / 可选值 | 默认值 | 作用 |
+|---|---|---|---|
+| `mcp.visible_tools` | string[] / `null` | `null` | MCP 工具名允许清单；省略或 `null` 表示暴露全部已注册工具，`[]` 表示全部隐藏。未知名称会被忽略并在启动时记录警告 |
+
+部署默认在启动时从 `ov.conf` 读取；用户覆盖立即生效。
+
 ### 文件加密与 API Key 哈希
 
 文件加密和 API Key 哈希在顶层 `encryption` 中配置，不属于 `server`：

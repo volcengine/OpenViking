@@ -33,9 +33,12 @@ from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import (
     AudioContent,
+    CallToolRequest,
     CallToolResult,
     ContentBlock,
     ImageContent,
+    ListToolsRequest,
+    ServerResult,
     TextContent,
     ToolAnnotations,
 )
@@ -90,6 +93,7 @@ from openviking.server.routers.search import context_only_fields_error, resolve_
 from openviking.server.skill_ingest import install_skills
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.server.upload_token_store import download_token_store, upload_token_store
+from openviking.server.user_config import read_user_config, resolve_user_mcp_visible_tools
 from openviking.service.rule_service import RuleSearchRequest
 from openviking.service.skill_sources import GIT_SKILL_SOURCE_PREFIXES
 from openviking.session import history as _history
@@ -2962,12 +2966,79 @@ async def mcp_lifespan():
         yield
 
 
+async def _effective_visible_tool_names() -> Optional[set[str]]:
+    """Resolve the caller's tool allowlist: user override, then deployment default.
+
+    ``None`` means no restriction. User settings live in the caller's
+    ``user_config.json``; the deployment default is ``server.mcp.visible_tools``.
+    """
+    server_config = get_server_config()
+    ctx = _mcp_ctx.get()
+    visible: Optional[list[str]] = None
+    if ctx is not None:
+        try:
+            viking_fs = getattr(get_service(), "viking_fs", None)
+            if viking_fs is not None:
+                user_config = await read_user_config(viking_fs, ctx)
+                visible = resolve_user_mcp_visible_tools(user_config, server_config)
+            elif server_config is not None:
+                visible = server_config.mcp.visible_tools
+        except Exception:
+            logger.warning("MCP tool visibility fell back to deployment default", exc_info=True)
+            visible = server_config.mcp.visible_tools if server_config is not None else None
+    elif server_config is not None:
+        visible = server_config.mcp.visible_tools
+    return set(visible) if visible is not None else None
+
+
+_visibility_handlers_installed = False
+
+
+def _install_tool_visibility_handlers() -> None:
+    """Gate the SDK tool handlers with the caller's effective allowlist.
+
+    Every ``/mcp`` request funnels through these low-level handlers, so the
+    filter applies uniformly no matter how the client talks to the server.
+    """
+    global _visibility_handlers_installed
+    if _visibility_handlers_installed:
+        return
+    handlers = mcp._mcp_server.request_handlers
+    original_list_tools = handlers[ListToolsRequest]
+    original_call_tool = handlers[CallToolRequest]
+
+    async def list_tools_with_visibility(request):
+        result = await original_list_tools(request)
+        allowed = await _effective_visible_tool_names()
+        if allowed is not None:
+            result.root.tools = [tool for tool in result.root.tools if tool.name in allowed]
+        return result
+
+    async def call_tool_with_visibility(request):
+        allowed = await _effective_visible_tool_names()
+        name = request.params.name
+        if allowed is not None and name not in allowed:
+            return ServerResult(
+                CallToolResult(
+                    content=[TextContent(type="text", text=f"Unknown tool: {name}")],
+                    isError=True,
+                )
+            )
+        return await original_call_tool(request)
+
+    handlers[ListToolsRequest] = list_tools_with_visibility
+    handlers[CallToolRequest] = call_tool_with_visibility
+    _visibility_handlers_installed = True
+
+
 def create_mcp_app() -> ASGIApp:
     """Create the MCP ASGI app with identity middleware.
 
     IMPORTANT: call `mcp_lifespan()` inside the FastAPI lifespan BEFORE
     serving requests. The session manager task group must be initialized.
     """
+    _install_tool_visibility_handlers()
+
     starlette_app = mcp.streamable_http_app()
     handler = starlette_app.routes[0].app
     return _IdentityASGIMiddleware(handler)

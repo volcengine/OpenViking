@@ -676,6 +676,33 @@ When `base_url` is configured, OV sends the current user's OV API key in `X-API-
 | `upload_signed_ttl_seconds` | integer | `600` | Signed upload and download URL lifetime |
 | `temp_upload.default_mode` | `"local"` / `"shared"` | `"local"` | Temporary upload storage |
 
+### MCP tool visibility
+
+`server.mcp.visible_tools` is the deployment-default allowlist for the `/mcp`
+tool surface. Each user can replace it with their own allowlist from Studio
+(**MCP tools**) or via `GET/PATCH/DELETE /api/v1/user-settings/mcp`; the
+per-user override replaces the deployment default wholesale, and an empty
+user allowlist hides every tool. When neither is set, every registered tool
+is exposed. The filter applies at request time: hidden tools are absent from
+`tools/list` and calls to them return an `Unknown tool` tool error.
+
+```json
+{
+  "server": {
+    "mcp": {
+      "visible_tools": ["find", "search", "read", "list", "tree", "health"]
+    }
+  }
+}
+```
+
+| Field | Type / values | Default | Purpose |
+|---|---|---|---|
+| `mcp.visible_tools` | string[] / `null` | `null` | Allowlist of MCP tool names; omitted or `null` exposes every registered tool, `[]` exposes none. Unknown names are ignored with a startup warning |
+
+The deployment default is read from `ov.conf` at startup; user overrides take
+effect immediately.
+
 ### Encryption and API Key Hashing
 
 File encryption and API key hashing are configured in the top-level `encryption` section, not under `server`:

@@ -25,6 +25,7 @@ import { Route as RetrievalRouteRouteImport } from './routes/retrieval/route'
 import { Route as RequestLogsRouteRouteImport } from './routes/request-logs/route'
 import { Route as PermissionsRouteRouteImport } from './routes/permissions/route'
 import { Route as MonitoringRouteRouteImport } from './routes/monitoring/route'
+import { Route as McpToolsRouteRouteImport } from './routes/mcp-tools/route'
 import { Route as HomeRouteRouteImport } from './routes/home/route'
 import { Route as FilesystemRouteRouteImport } from './routes/filesystem/route'
 import { Route as DirectoryRouteRouteImport } from './routes/directory/route'
@@ -150,6 +151,11 @@ const PermissionsRouteRoute = PermissionsRouteRouteImport.update({
 const MonitoringRouteRoute = MonitoringRouteRouteImport.update({
   id: '/monitoring',
   path: '/monitoring',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const McpToolsRouteRoute = McpToolsRouteRouteImport.update({
+  id: '/mcp-tools',
+  path: '/mcp-tools',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HomeRouteRoute = HomeRouteRouteImport.update({
@@ -400,6 +406,7 @@ export interface FileRoutesByFullPath {
   '/directory': typeof DirectoryRouteRoute
   '/filesystem': typeof FilesystemRouteRoute
   '/home': typeof HomeRouteRoute
+  '/mcp-tools': typeof McpToolsRouteRoute
   '/monitoring': typeof MonitoringRouteRoute
   '/permissions': typeof PermissionsRouteRoute
   '/request-logs': typeof RequestLogsRouteRoute
@@ -462,6 +469,7 @@ export interface FileRoutesByTo {
   '/directory': typeof DirectoryRouteRoute
   '/filesystem': typeof FilesystemRouteRoute
   '/home': typeof HomeRouteRoute
+  '/mcp-tools': typeof McpToolsRouteRoute
   '/monitoring': typeof MonitoringRouteRoute
   '/permissions': typeof PermissionsRouteRoute
   '/request-logs': typeof RequestLogsRouteRoute
@@ -522,6 +530,7 @@ export interface FileRoutesById {
   '/directory': typeof DirectoryRouteRoute
   '/filesystem': typeof FilesystemRouteRoute
   '/home': typeof HomeRouteRoute
+  '/mcp-tools': typeof McpToolsRouteRoute
   '/monitoring': typeof MonitoringRouteRoute
   '/permissions': typeof PermissionsRouteRoute
   '/request-logs': typeof RequestLogsRouteRoute
@@ -588,6 +597,7 @@ export interface FileRouteTypes {
     | '/directory'
     | '/filesystem'
     | '/home'
+    | '/mcp-tools'
     | '/monitoring'
     | '/permissions'
     | '/request-logs'
@@ -650,6 +660,7 @@ export interface FileRouteTypes {
     | '/directory'
     | '/filesystem'
     | '/home'
+    | '/mcp-tools'
     | '/monitoring'
     | '/permissions'
     | '/request-logs'
@@ -709,6 +720,7 @@ export interface FileRouteTypes {
     | '/directory'
     | '/filesystem'
     | '/home'
+    | '/mcp-tools'
     | '/monitoring'
     | '/permissions'
     | '/request-logs'
@@ -774,6 +786,7 @@ export interface RootRouteChildren {
   DirectoryRouteRoute: typeof DirectoryRouteRoute
   FilesystemRouteRoute: typeof FilesystemRouteRoute
   HomeRouteRoute: typeof HomeRouteRoute
+  McpToolsRouteRoute: typeof McpToolsRouteRoute
   MonitoringRouteRoute: typeof MonitoringRouteRoute
   PermissionsRouteRoute: typeof PermissionsRouteRoute
   RequestLogsRouteRoute: typeof RequestLogsRouteRoute
@@ -912,6 +925,13 @@ declare module '@tanstack/react-router' {
       path: '/monitoring'
       fullPath: '/monitoring'
       preLoaderRoute: typeof MonitoringRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mcp-tools': {
+      id: '/mcp-tools'
+      path: '/mcp-tools'
+      fullPath: '/mcp-tools'
+      preLoaderRoute: typeof McpToolsRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/home': {
@@ -1393,6 +1413,7 @@ const rootRouteChildren: RootRouteChildren = {
   DirectoryRouteRoute: DirectoryRouteRoute,
   FilesystemRouteRoute: FilesystemRouteRoute,
   HomeRouteRoute: HomeRouteRoute,
+  McpToolsRouteRoute: McpToolsRouteRoute,
   MonitoringRouteRoute: MonitoringRouteRoute,
   PermissionsRouteRoute: PermissionsRouteRoute,
   RequestLogsRouteRoute: RequestLogsRouteRoute,

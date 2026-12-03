@@ -154,6 +154,8 @@ async def patch_user_config(
     if patch.add_targets is not None:
         resolved = resolve_add_targets(patch.add_targets, ctx=ctx)
         changes["add_targets"] = resolved.model_dump(include=patch.add_targets.model_fields_set)
+    if patch.mcp is not None:
+        changes["mcp"] = patch.mcp.model_dump(include=patch.mcp.model_fields_set)
     uri = user_config_uri(ctx)
     async with _user_config_lock(viking_fs, uri, ctx) as handle:
         current = await read_user_config(viking_fs, ctx)
@@ -162,7 +164,7 @@ async def patch_user_config(
             current.model_dump(by_alias=True, exclude_none=True),
             {
                 field: changes[field]
-                for field in ("add_targets", "ttl", "privacy")
+                for field in ("add_targets", "mcp", "ttl", "privacy")
                 if field in changes
             },
         )
@@ -313,6 +315,17 @@ async def effective_skill_add_target(
     ).skill_uri
     if configured:
         return await validate_skill_add_target(configured, ctx=ctx, viking_fs=viking_fs)
+    return None
+
+
+def resolve_user_mcp_visible_tools(
+    user_config: UserConfig, server_config: Optional[ServerConfig]
+) -> Optional[list[str]]:
+    """Apply the deployment default only where the user has no MCP override."""
+    if user_config.mcp.visible_tools is not None:
+        return list(user_config.mcp.visible_tools)
+    if server_config is not None:
+        return server_config.mcp.visible_tools
     return None
 
 

@@ -574,6 +574,9 @@ This catalog follows the routes actually mounted by the server. Each group headi
 | GET | `/api/v1/user-settings/add-locations` | Get current-user add locations (deprecated) |
 | PATCH | `/api/v1/user-settings/add-locations` | Update current-user add locations (deprecated) |
 | DELETE | `/api/v1/user-settings/add-locations` | Clear current-user add-location overrides (deprecated) |
+| GET | `/api/v1/user-settings/mcp` | Get the caller's MCP tool override and the effective allowlist |
+| PATCH | `/api/v1/user-settings/mcp` | Set the caller's MCP tool allowlist; `visible_tools: null` clears the override |
+| DELETE | `/api/v1/user-settings/mcp` | Clear the caller's MCP tool allowlist override |
 | DELETE | `/api/v1/admin/accounts/{account_id}/users/{user_id}` | Remove a user |
 | GET | `/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file` | Get membership in the account frozen file list; required query `path` |
 | PUT | `/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file` | Freeze or unfreeze a USER file |

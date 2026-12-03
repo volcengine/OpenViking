@@ -567,6 +567,9 @@ JSON 输出 - 错误：
 | GET | `/api/v1/user-settings/add-locations` | 读取当前用户的添加位置（deprecated） |
 | PATCH | `/api/v1/user-settings/add-locations` | 更新当前用户的添加位置（deprecated） |
 | DELETE | `/api/v1/user-settings/add-locations` | 清除当前用户的添加位置设置（deprecated） |
+| GET | `/api/v1/user-settings/mcp` | 读取当前用户的 MCP 工具覆盖设置与生效清单 |
+| PATCH | `/api/v1/user-settings/mcp` | 设置当前用户的 MCP 工具允许清单；`visible_tools: null` 清除覆盖 |
+| DELETE | `/api/v1/user-settings/mcp` | 清除当前用户的 MCP 工具允许清单覆盖 |
 | DELETE | `/api/v1/admin/accounts/{account_id}/users/{user_id}` | 移除用户 |
 | GET | `/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file` | 查询路径是否在目标 user 的冻结列表中；必填 query `path` |
 | PUT | `/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file` | 冻结或解冻 USER 文件 |

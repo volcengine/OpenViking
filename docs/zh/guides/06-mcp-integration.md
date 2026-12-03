@@ -12,6 +12,10 @@ OpenViking Server 内置 [MCP (Model Context Protocol)](https://modelcontextprot
 
 MCP 端点位于 `http://<server>:1933/mcp`，与 REST API 同进程、同端口。
 
+## 限制可见工具
+
+在 `ov.conf` 中配置 `server.mcp.visible_tools` 可设置 `/mcp` 的部署默认允许清单；每个用户可在 Studio（**MCP 工具**页）或通过 `/api/v1/user-settings/mcp` 整体替换该清单。两者均省略时暴露全部已注册工具。该过滤在请求时生效：被隐藏的工具不会出现在 `tools/list`，调用会返回 `Unknown tool` 工具错误。详见 [MCP 工具可见性](../configuration/01-server.md)。
+
 ## 客户端接入
 
 下表列出已有接入配置。连接后，用当前客户端版本确认能发现工具，并读取一项有权限的数据：

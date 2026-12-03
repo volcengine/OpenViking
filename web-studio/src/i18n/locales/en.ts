@@ -3,6 +3,7 @@ import arranger from './en/arranger'
 import compile from './en/compile'
 import dataManagement from './en/data-management'
 import gateway from './en/gateway'
+import mcpTools from './en/mcp-tools'
 import memoryTemplates from './en/memory-templates'
 import onboarding from './en/onboarding'
 import resources from './en/resources'
@@ -19,6 +20,7 @@ const en = {
   dataManagement,
   compile,
   vikingbot,
+  mcpTools,
   ...workspace,
   ...resources,
   ...activity,
