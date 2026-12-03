@@ -581,6 +581,7 @@ std::optional<std::string> CatalogEngine::aggregate_filter(
     SearchRequest recall_query = *query;
     recall_query.dsl = json_stringify(compiled);
 
+    // The group limit applies after aggregation. Exact counts and sums need every matching member.
     const auto count_response = index.search(count_query);
     JsonDoc counts;
     counts.Parse(count_response.extra_json.c_str());
@@ -646,6 +647,7 @@ std::optional<std::string> CatalogEngine::aggregate_filter(
       }
       for (size_t i = 0; i < records.size(); ++i) {
         const auto& record = records[i];
+        // Scored recall can overlap a deletion. A scalar scan expects every row in its snapshot.
         if (record.empty()) {
           if (labels) continue;
           throw std::runtime_error("Item candidate missing from Store snapshot");
@@ -717,6 +719,7 @@ std::string CatalogEngine::execute(const std::string& request_json) {
                                 : std::vector<std::string>{};
     const auto item_key = key(scope, uri);
     const auto existing_item = declarations_.find(item_key);
+    // A retry may supply a fresh UUID. Return the UUID from the first declaration at this URI.
     if (existing_item != declarations_.end()) {
       if (attrs_supplied) {
         require_unchanged_attrs(std::move(attrs), existing_item->second.item_attrs);
@@ -757,7 +760,8 @@ std::string CatalogEngine::execute(const std::string& request_json) {
           "Catalog move source and target subtrees must not overlap");
     }
 
-    // Snapshot changed Item declarations for rollback if the transfer fails.
+    // Save both ends of each move for rollback. A null destination records that the move
+    // created that declaration, so restore_move can remove it.
     const auto source_keys = subtree_keys(scope, from_uri);
     Changes changes;
     JsonValue previous(rapidjson::kObjectType);
@@ -801,6 +805,7 @@ std::string CatalogEngine::execute(const std::string& request_json) {
       throw std::invalid_argument("Catalog restore_move undo is invalid");
     }
 
+    // Validate the entire undo record before committing changes to either subtree.
     Changes changes;
     for (const auto& entry : undo["previous"].GetObject()) {
       const auto uri = canonical(std::string(entry.name.GetString(), entry.name.GetStringLength()));
