@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import posixpath
 import shlex
 import uuid
@@ -18,11 +19,18 @@ from openviking_cli.exceptions import OpenVikingError
 from vikingbot.compile.hashing import content_hash, digest
 from vikingbot.compile.models import COMPILE_DRAFT_ROOT, COMPILE_STAGING_ROOT
 from vikingbot.compile.results import Document
+from vikingbot.sandbox.winpath import extended_path
 
 T = TypeVar("T")
 ROOT = f"{COMPILE_STAGING_ROOT}/pipeline"
 # Total attempts per operator job or routing record, including the initial execution.
 MAX_JOB_ATTEMPTS = 4
+
+
+def _read_bytes(path: Path) -> bytes:
+    """Read a retained host file through the extended-length path helper."""
+    with open(extended_path(path), "rb") as stream:
+        return stream.read()
 
 
 class TaskFiles:
@@ -44,9 +52,8 @@ class TaskFiles:
         local_path = self.sandbox.local_file_path(temporary)
         if local_path is not None:
             # Both names share the sandbox-validated parent; only the suffix differs.
-            await asyncio.to_thread(
-                local_path.replace, local_path.with_name(posixpath.basename(reference))
-            )
+            published = local_path.with_name(posixpath.basename(reference))
+            await asyncio.to_thread(os.replace, extended_path(local_path), extended_path(published))
             return reference
         paths = [
             shlex.quote(posixpath.join(self.sandbox.sandbox_cwd, p)) for p in (temporary, reference)
@@ -190,7 +197,7 @@ class PipelineResume:
             for name in row["outputs"]:
                 relative = f"{root}/{sanitize_relative_viking_path(name)}"
                 path = self.path(row["task_id"], relative)
-                body = (await asyncio.to_thread(path.read_bytes)).decode()
+                body = (await asyncio.to_thread(_read_bytes, path)).decode()
                 if not name.lower().endswith(".md") or not body.strip():
                     return None
                 hashes[name] = content_hash(body)
