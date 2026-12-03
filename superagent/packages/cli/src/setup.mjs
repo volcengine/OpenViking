@@ -2428,7 +2428,7 @@ async function setupFlow({
   } else {
     out(`\n${title}${t('。', '.')}\n${next.map(([key, value]) => `  ${key ? `${key}${t('：', ': ')}` : ''}${value}\n`).join('')}`);
   }
-  if (cli !== 'ov-superagent' && !current) {
+  if (cli !== 'ovsa' && cli !== 'ov-superagent' && !current) {
     prompter.info(t(`这个终端还找不到 ovsa：新开一个终端就行（安装时已加进 shell 配置），或先用 ${cli}`,
       `This terminal does not know ovsa yet: open a new one (the installer added it to your shell setup), or use ${cli} for now`));
   }

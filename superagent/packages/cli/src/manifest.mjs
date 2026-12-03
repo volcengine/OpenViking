@@ -70,8 +70,11 @@ export function superagentCommand(env = process.env, implementation = platform) 
   const same = (entry) => implementation.environmentCaseSensitive
     ? entry === bin
     : entry.toLowerCase() === bin.toLowerCase();
-  if (entries.some(same)) return 'ov-superagent';
-  return implementation.supportsShellScripts ? '~/.ov-superagent/bin/ov-superagent' : path.join(bin, 'ov-superagent.cmd');
+  // `ovsa` is the short name; a home whose launchers predate it (upgraded in
+  // place, installer not rerun) only has the ov-superagent one.
+  const name = fs.existsSync(path.join(bin, implementation.supportsShellScripts ? 'ovsa' : 'ovsa.cmd')) ? 'ovsa' : 'ov-superagent';
+  if (entries.some(same)) return name;
+  return implementation.supportsShellScripts ? `~/.ov-superagent/bin/${name}` : path.join(bin, `${name}.cmd`);
 }
 
 export function manifestPath(env = process.env) {

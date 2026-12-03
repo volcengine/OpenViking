@@ -181,7 +181,10 @@ try {
     $one = [IO.Path]::GetFullPath((Join-Path $releases '0.5.0-windows-preview-test'))
     if ((Resolve-LinkOrFile (Join-Path $testHome 'current')) -ne $one) { throw 'current does not point at the release' }
     $launcher = [IO.Path]::Combine($testHome, 'bin', 'ov-superagent.cmd')
-    foreach ($gone in @('vika.cmd', 'ovsa.cmd')) { if (Test-Path -LiteralPath ([IO.Path]::Combine($testHome, 'bin', $gone))) { throw "a removed compatibility launcher was written: $gone" } }
+    $short = [IO.Path]::Combine($testHome, 'bin', 'ovsa.cmd')
+    if (-not (Test-Path -LiteralPath $short)) { throw 'no bin\ovsa.cmd was written' }
+    if ((Get-Content -LiteralPath $short -Raw) -ne (Get-Content -LiteralPath $launcher -Raw)) { throw 'bin\ovsa.cmd differs from bin\ov-superagent.cmd' }
+    foreach ($gone in @('vika.cmd')) { if (Test-Path -LiteralPath ([IO.Path]::Combine($testHome, 'bin', $gone))) { throw "a removed compatibility launcher was written: $gone" } }
     if (-not (Test-Path -LiteralPath $launcher)) { throw 'no bin\ov-superagent.cmd was written' }
     $launcherText = Get-Content -LiteralPath $launcher -Raw
     if ($launcherText -notmatch 'current') { throw 'the launcher does not go through current' }
@@ -193,12 +196,12 @@ try {
     if ($launcherText -notmatch '%~dp0') { throw "the launcher does not resolve its own location:`n$launcherText" }
     # Redirected output uses the console code page, which can turn the arrow into ?/^Z.
     if ($run.Output -notmatch 'OpenViking SuperAgent 0\.5\.0-windows-preview-test \S+ ') { throw "the install line is missing:`n$($run.Output)" }
-    if ($run.Output -notmatch 'next: run .*ov-superagent(?:\.cmd)? setup') { throw "no next step is named:`n$($run.Output)" }
+    if ($run.Output -notmatch 'next: run .*ovsa(?:\.cmd)? setup') { throw "no next step is named:`n$($run.Output)" }
     if (Test-Path -LiteralPath (Join-Path $testHome 'deploy.lock')) { throw 'the lock was not released' }
     if (-not (Test-Path -LiteralPath (Join-Path $testHome 'language'))) { throw '-Lang was not saved for later commands' }
     if ((Get-Content -LiteralPath (Join-Path $testHome 'language') -Raw).Trim() -ne 'en') { throw 'the saved language is not the one asked for' }
 
-    # The shell that ran the installer already knows ov-superagent: a .ps1 run with &
+    # The shell that ran the installer already knows ovsa: a .ps1 run with &
     # shares its environment, which is why setup can be started from here.
     $probe = Join-Path $work 'session.ps1'
     Set-Content -LiteralPath $probe -Encoding ascii -Value @"
@@ -206,14 +209,14 @@ try {
 `$env:NO_COLOR = '1'
 & '$installer' -File '$first' -Lang en -NoSetup
 if ((`$env:PATH -split [IO.Path]::PathSeparator) -contains (Join-Path `$env:OV_SUPERAGENT_HOME 'bin')) { 'SESSION-PATH-OK' } else { "MISSING: `$env:PATH" }
-`$command = Get-Command ov-superagent -ErrorAction Stop
-if (`$command.CommandType -eq 'Alias' -and `$command.Definition -eq (Join-Path `$env:OV_SUPERAGENT_HOME 'bin\ov-superagent.cmd')) { 'SESSION-COMMAND-OK' } else { "MISSING COMMAND: `$(`$command | Out-String)" }
+`$command = Get-Command ovsa -ErrorAction Stop
+if (`$command.CommandType -eq 'Alias' -and `$command.Definition -eq (Join-Path `$env:OV_SUPERAGENT_HOME 'bin\ovsa.cmd')) { 'SESSION-COMMAND-OK' } else { "MISSING COMMAND: `$(`$command | Out-String)" }
 "@
     $sessionResult = Invoke-TestProcess -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $probe)
     $session = $sessionResult.Output
     if ($sessionResult.Code -ne 0) { throw "session probe failed: $session" }
-    if ($session -notmatch 'SESSION-PATH-OK') { throw "the current terminal was not given ov-superagent:`n$session" }
-    if ($session -notmatch 'SESSION-COMMAND-OK') { throw "the current terminal cannot resolve ov-superagent after setup exits:`n$session" }
+    if ($session -notmatch 'SESSION-PATH-OK') { throw "the current terminal was not given ovsa:`n$session" }
+    if ($session -notmatch 'SESSION-COMMAND-OK') { throw "the current terminal cannot resolve ovsa after setup exits:`n$session" }
 
     # A second run of the same package is a no-op that still names the version.
     # English output: redirected streams use the console code page, which turns CJK into ?.
@@ -257,7 +260,7 @@ if (`$command.CommandType -eq 'Alias' -and `$command.Definition -eq (Join-Path `
     $quiet = New-Fixture 'quiet' -Version '0.8.0-windows-preview-test'
     $run = Invoke-Installer -Arguments @('-File', $quiet, '-Lang', 'en', '-NoSetup') -Root $quietHome
     if ($run.Code -ne 0) { throw "-NoSetup failed:`n$($run.Output)" }
-    if ($run.Output -notmatch 'next: run .*ov-superagent(?:\.cmd)? setup') { throw "-NoSetup did not name the next step:`n$($run.Output)" }
+    if ($run.Output -notmatch 'next: run .*ovsa(?:\.cmd)? setup') { throw "-NoSetup did not name the next step:`n$($run.Output)" }
 
     # ---- the home is HOME when it is set, not %USERPROFILE% -----------------
     # OpenViking SuperAgent explicitly prefers HOME; Windows Node os.homedir() does not.

@@ -312,13 +312,16 @@ posixTest('installs a release under ~/.ov-superagent, adds the launcher and PATH
   const launcher = fs.readFileSync(path.join(m.superagent, 'bin', 'ov-superagent'), 'utf8');
   assert.equal(fs.statSync(path.join(m.superagent, 'bin', 'ov-superagent')).mode & 0o111, 0o111);
   assert.match(launcher, /exec "\$HOME\/\.ov-superagent\/current\/node\/bin\/node" "\$HOME\/\.ov-superagent\/current\/packages\/cli\/bin\/ov-superagent\.mjs" "\$@"/);
-  for (const gone of ['vika', 'ovsa']) assert.equal(fs.existsSync(path.join(m.superagent, 'bin', gone)), false);
+  // `ovsa` is the short command; it is the same launcher as the ov-superagent alias.
+  assert.equal(fs.readFileSync(path.join(m.superagent, 'bin', 'ovsa'), 'utf8'), launcher);
+  assert.equal(fs.statSync(path.join(m.superagent, 'bin', 'ovsa')).mode & 0o111, 0o111);
+  assert.equal(fs.existsSync(path.join(m.superagent, 'bin', 'vika')), false);
   assert.match(fs.readFileSync(bashRc, 'utf8'), /export PATH="\$HOME\/\.ov-superagent\/bin:\$PATH"/);
   assert.equal(fs.existsSync(path.join(m.superagent, 'deploy.lock')), false, 'the lock is released');
-  assert.match(first.stderr, /下一步：运行 ~\/\.ov-superagent\/bin\/ov-superagent setup/);
+  assert.match(first.stderr, /下一步：运行 ~\/\.ov-superagent\/bin\/ovsa setup/);
   // Without an instance, running the installer again still leads to setup.
   const retried = m.install('--file', m.archive('0.5.0'));
-  assert.match(retried.stderr, /已经是 OpenViking SuperAgent 0\.5\.0[\s\S]*下一步：运行 ~\/\.ov-superagent\/bin\/ov-superagent setup/);
+  assert.match(retried.stderr, /已经是 OpenViking SuperAgent 0\.5\.0[\s\S]*下一步：运行 ~\/\.ov-superagent\/bin\/ovsa setup/);
 
   fs.writeFileSync(path.join(m.superagent, 'config.json'), '{}');
   const second = m.install('--file', m.archive('0.6.0'));
@@ -398,7 +401,7 @@ posixTest('the installer speaks the language the ov-superagent command would: --
   const m = machine(t);
   const english = m.install('--file', m.archive('0.5.0'), { LANG: 'en_US.UTF-8', OV_SUPERAGENT_LANG: 'en' });
   assert.equal(english.status, 0, english.stderr);
-  assert.match(english.stderr, /^Installing OpenViking SuperAgent superagent-0\.5\.0-[\s\S]*Verify +SHA-256 matches[\s\S]*next: run ~\/\.ov-superagent\/bin\/ov-superagent setup\n$/);
+  assert.match(english.stderr, /^Installing OpenViking SuperAgent superagent-0\.5\.0-[\s\S]*Verify +SHA-256 matches[\s\S]*next: run ~\/\.ov-superagent\/bin\/ovsa setup\n$/);
   assert.doesNotMatch(english.stderr, /[一-鿿]/);
   const flagged = m.install('--lang', 'en', '--file', m.archive('0.6.0'));
   assert.match(flagged.stderr, /^Installing OpenViking SuperAgent superagent-0\.6\.0-/);
@@ -428,7 +431,7 @@ posixTest('a legacy home is left untouched and does not block a fresh install', 
     assert.equal(fs.readFileSync(path.join(m.home, name, 'secrets.env'), 'utf8'), 'TEST_SECRET=keep-me');
   }
   assert.equal(m.pm2Calls(), false, 'no legacy pm2 home, so pm2 is not run');
-  assert.deepEqual(fs.readdirSync(path.join(m.superagent, 'bin')), ['ov-superagent']);
+  assert.deepEqual(fs.readdirSync(path.join(m.superagent, 'bin')), ['ov-superagent', 'ovsa']);
 });
 
 for (const userspace of ['bionic', 'glibc']) {
@@ -554,7 +557,7 @@ posixTest('a legacy install has its pm2 apps deleted and its autostart disabled,
   const units = path.join(m.home, '.config', 'systemd', 'user');
   fs.mkdirSync(units, { recursive: true });
   fs.writeFileSync(path.join(units, 'vika.service'), 'ExecStart=/x/.vika/bin/vika start');
-  fs.writeFileSync(path.join(units, 'superagent.service'), 'ExecStart=/x/.ov-superagent/bin/ov-superagent start');
+  fs.writeFileSync(path.join(units, 'superagent.service'), 'ExecStart=/x/.ov-superagent/bin/ovsa start');
   const agents = path.join(m.home, 'Library', 'LaunchAgents');
   fs.mkdirSync(agents, { recursive: true });
   fs.writeFileSync(path.join(agents, 'com.vika.agent.plist'), '<plist/>');
