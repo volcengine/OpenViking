@@ -12,6 +12,7 @@ export type ContextSearchBody = {
   query_expansion?: "off" | "auto";
   dedup_turns?: number;
   exclude_uris?: string[];
+  extra_scopes?: Array<{ target_uri: string; limit: number; min_score: number }>;
   rewrite?: boolean | "auto";
   rewrite_max_bullets?: number;
 };

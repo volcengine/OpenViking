@@ -304,3 +304,22 @@ test("shared compression settings reach the HTTP request", () => {
     }
   });
 });
+
+test("the extra recall scope defaults off and its quota and threshold clamp to the declared range", () => {
+  withFixture({}, ({ otherDir }) => {
+    const load = () => buildPluginConfig("codex", { cwd: otherDir });
+    const defaults = load();
+    assert.equal(defaults.recallExtraScopeUri, "");
+    assert.equal(defaults.recallExtraScopeLimit, 5);
+    assert.equal(defaults.recallExtraScopeMinScore, 0.2);
+    assert.equal(buildContextSearchBody(defaults).extra_scopes, undefined);
+
+    process.env.OPENVIKING_RECALL_EXTRA_SCOPE_URI = "viking://user/acme-team/standards";
+    process.env.OPENVIKING_RECALL_EXTRA_SCOPE_LIMIT = "99";
+    process.env.OPENVIKING_RECALL_EXTRA_SCOPE_MIN_SCORE = "-1";
+    const overridden = buildContextSearchBody(load());
+    assert.deepEqual(overridden.extra_scopes, [
+      { target_uri: "viking://user/acme-team/standards", limit: 10, min_score: 0 },
+    ]);
+  });
+});

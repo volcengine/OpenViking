@@ -88,6 +88,24 @@ test("the schema is internally consistent", () => {
   }
 });
 
+test("the extra scope knobs resolve through every layer and clamp out-of-range values", () => {
+  const { settings } = resolveKnobs({
+    layers: [{
+      name: "file",
+      data: { recallExtraScopeUri: "  ", recallExtraScopeLimit: "0", recallExtraScopeMinScore: "2" },
+    }],
+    env: {
+      OPENVIKING_RECALL_EXTRA_SCOPE_URI: "viking://user/acme-team/standards",
+      OPENVIKING_RECALL_EXTRA_SCOPE_LIMIT: "3",
+      OPENVIKING_RECALL_EXTRA_SCOPE_MIN_SCORE: "0.4",
+    },
+  });
+
+  assert.equal(settings.recallExtraScopeUri, "viking://user/acme-team/standards");
+  assert.equal(settings.recallExtraScopeLimit, 3);
+  assert.equal(settings.recallExtraScopeMinScore, 0.4);
+});
+
 // A file may carry both spellings — a plugin that renamed a knob leaves the old
 // one behind — and which one wins has to be the newer, not whichever the loop
 // happened to reach last.

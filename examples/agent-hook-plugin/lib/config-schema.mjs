@@ -105,6 +105,13 @@ export const KNOBS = [
     env: "OPENVIKING_RECALL_EXCLUDE_URIS",
     capability: "recall",
   },
+  // One extra directory (a team's standards space, say) recalled with its own
+  // quota, on top of the ordinary recall. The empty URI keeps it off. A server
+  // that predates `extra_scopes` rejects the field once; the client retries
+  // without it and memoises the downgrade in state/extra-scopes.json.
+  { name: "recallExtraScopeUri", type: "string", default: "", env: "OPENVIKING_RECALL_EXTRA_SCOPE_URI", capability: "recall" },
+  { name: "recallExtraScopeLimit", type: "int", default: 5, min: 1, max: 10, env: "OPENVIKING_RECALL_EXTRA_SCOPE_LIMIT", capability: "recall" },
+  { name: "recallExtraScopeMinScore", type: "number", default: 0.2, min: 0, max: 1, env: "OPENVIKING_RECALL_EXTRA_SCOPE_MIN_SCORE", capability: "recall" },
 
   // Digest compression, off unless asked for. Claude Code reads this as the
   // tri-state off/client/server/auto through `normalizeRewriteMode`; Codex reads
