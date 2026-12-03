@@ -223,9 +223,8 @@ class ExtractLoop:
         self._format_retry_count = 0
         patch_repair_count = 0
         resolution_repair_count = 0
-        directory_candidates = None
-        directory_inspection_fallback: Optional[Tuple[ResolvedOperations, List]] = None
-        directory_read_turn_added = False
+        directory_candidates: list[DirectoryOperation] | None = None
+        directory_inspection_base: Optional[Tuple[ResolvedOperations, List]] = None
         pending_resolution_repair: Optional[Tuple[ResolvedOperations, List]] = None
         resolution_repair_ranges_only = True
 
@@ -322,17 +321,17 @@ class ExtractLoop:
             iteration += 1
             if self._output_context.supports_directory_merges:
                 tools = tuple(self.context_provider.get_tools())
-                if tools != self._output_context.available_tools:
-                    if (
-                        "read" in tools
-                        and "read" not in self._output_context.available_tools
-                        and not directory_read_turn_added
-                        and not self._disable_tools_for_iteration
-                        and iteration >= max_iterations
-                    ):
-                        # Reserve a read turn and a final response after sequential ls calls.
+                if directory_inspection_base is not None:
+                    # Reserve the last two turns for a batch of reads and confirmation.
+                    if "ls" in tools and iteration < max_iterations - 1:
+                        tools = ("ls",)
+                    elif "read" in tools and iteration < max_iterations:
+                        tools = ("read",)
                         max_iterations = iteration + 1
-                        directory_read_turn_added = True
+                    else:
+                        tools = ()
+                        max_iterations = iteration
+                if tools != self._output_context.available_tools:
                     self._set_tool_schemas(tools)
                     self._output_context.available_tools = tools
             tracer.info(f"ReAct iteration {iteration}/{max_iterations}")
@@ -354,7 +353,7 @@ class ExtractLoop:
             # not re-dump them here (avoids duplicate, oversized span events).
             tool_calls, operations = await self._call_llm(messages)
 
-            if tool_calls:
+            if tool_calls and (directory_inspection_base is None or not is_last_iteration):
                 has_unknown_tool = await self._execute_tool_calls(messages, tool_calls, tools_used)
                 # If model called an unknown tool, disable tools in next iteration
                 if has_unknown_tool:
@@ -367,27 +366,25 @@ class ExtractLoop:
                     tracer.info(f"Extended max_iterations to {max_iterations} for tool call")
                 continue
 
+            if directory_inspection_base is not None:
+                final_operations, raw_links = directory_inspection_base
+                if operations is not None:
+                    final_operations = await self._resolve_directory_confirmation(
+                        operations, final_operations
+                    )
+                break
+
             # If model returned final operations, check if refetch is needed
             if operations is not None:
+                if self._output_context.supports_directory_merges and directory_candidates is None:
+                    directory_candidates = list(getattr(operations, "directory_merges", ()))
                 if pending_resolution_repair is not None:
                     operations = self._event_resolution_repair_subset(
                         operations,
                         pending_resolution_repair[0],
                         ranges_only=resolution_repair_ranges_only,
                     )
-                elif directory_inspection_fallback is not None and operations.is_empty():
-                    final_operations, raw_links = directory_inspection_fallback
-                    break
-                directory_merges = []
-                requests = getattr(operations, "directory_merges", ())
-                if self._output_context.supports_directory_merges:
-                    if directory_candidates is None:
-                        directory_candidates = requests
-                    if requests and directory_inspection_fallback is not None:
-                        directory_merges = self.context_provider.resolve_directory_merges(requests)
-                candidate_operations, candidate_links = await self.resolve_operations(
-                    operations, directory_merges=directory_merges
-                )
+                candidate_operations, candidate_links = await self.resolve_operations(operations)
                 if pending_resolution_repair is not None:
                     base_operations, base_links = pending_resolution_repair
                     final_operations = self._merge_event_resolution_repair(
@@ -432,7 +429,6 @@ class ExtractLoop:
                         f"Extended max_iterations to {max_iterations} for retry patch repair"
                     )
                     continue
-                # Only cache a fallback after reads and patch validation have completed.
                 resolution_issues = self._retryable_resolution_issues(final_operations)
                 if not patch_errors and resolution_issues and resolution_repair_count == 0:
                     resolution_repair_count += 1
@@ -456,11 +452,14 @@ class ExtractLoop:
                     inspection = self.context_provider.select_directory_operations(
                         directory_candidates
                     )
-                    directory_candidates = ()
                     if inspection:
-                        directory_inspection_fallback = (final_operations, raw_links)
+                        directories = self.context_provider.directory_inspection_paths()
+                        directory_inspection_base = (final_operations, raw_links)
                         self._disable_tools_for_iteration = False
-                        max_iterations = max(max_iterations, iteration + 2)
+                        max_iterations = iteration + len(directories) + 2
+                        inspection += self._directory_inspection_card_changes(
+                            final_operations, directories
+                        )
                         messages.append({"role": "user", "content": inspection})
                         continue
                 break
@@ -478,9 +477,6 @@ class ExtractLoop:
                         "keeping the validated first-pass operations",
                         console=True,
                     )
-                    break
-                if directory_inspection_fallback is not None:
-                    final_operations, raw_links = directory_inspection_fallback
                     break
                 # Truncation is not an ordinary format mistake: a same-cap format
                 # retry would only hit the budget again, and replaying the
@@ -526,9 +522,6 @@ class ExtractLoop:
                         "keeping the first-pass operations",
                         console=True,
                     )
-                    break
-                if directory_inspection_fallback is not None:
-                    final_operations, raw_links = directory_inspection_fallback
                     break
                 if failure_kind == "parse_error":
                     logger.info(
@@ -887,9 +880,7 @@ class ExtractLoop:
 
         return assigned_page_ids, page_id_assignments
 
-    async def resolve_operations(
-        self, operations, *, directory_merges: list[DirectoryOperation] | None = None
-    ) -> tuple[ResolvedOperations, List]:
+    async def resolve_operations(self, operations) -> tuple[ResolvedOperations, List]:
         tracer.info(f"operations={JsonUtils.dumps(operations)}")
         upsert_operations: List[ResolvedOperation] = []
         delete_file_contents: List[MemoryFile] = []
@@ -1058,10 +1049,6 @@ class ExtractLoop:
                     raise ValueError(f"Cannot create {memory_type} without original messages")
                 upsert_operations.append(resolved_op)
 
-        directory_merges = directory_merges or []
-        if directory_merges:
-            self._stage_directory_rename_writes(upsert_operations, directory_merges)
-
         delete_replacements: dict[str, str] = {}
         delete_ids = self._normalize_delete_ids(getattr(operations, "delete_ids", []) or [])
         for delete_id in delete_ids:
@@ -1151,7 +1138,6 @@ class ExtractLoop:
             delete_file_contents=delete_file_contents,
             errors=errors,
             delete_replacements=delete_replacements,
-            directory_merges=directory_merges,
         )
 
         for op in upsert_operations:
@@ -1161,17 +1147,123 @@ class ExtractLoop:
                     op.old_memory_file_content = old_content
                     break
 
-        if directory_merges:
-            await self._expand_directory_operations(
-                resolved, {schema.memory_type: schema for schema in schemas}
-            )
-
         return resolved, raw_links
+
+    @staticmethod
+    def _directory_inspection_card_changes(
+        operations: ResolvedOperations, directories: set[str]
+    ) -> str:
+        """Show validated changes near the selected directories without replaying the draft."""
+        writes = []
+        for op in operations.upsert_operations:
+            old = op.old_memory_file_content
+            old_uri = old.uri if old else None
+            if op.resolution_skip is None and any(
+                uri and uri.rpartition("/")[0] in directories for uri in [old_uri, *op.uris]
+            ):
+                writes.append({"uri": old_uri, "write_uris": op.uris, "fields": op.memory_fields})
+        deletes = [
+            file.uri
+            for file in operations.delete_file_contents
+            if file.uri and file.uri.rpartition("/")[0] in directories
+        ]
+        if not writes and not deletes:
+            return ""
+        return "\n\n## Validated Ordinary Card Changes\n" + JsonUtils.dumps(
+            {"writes": writes, "deleted_uris": deletes}
+        )
+
+    async def _resolve_directory_confirmation(
+        self, operations: Any, ordinary: ResolvedOperations
+    ) -> ResolvedOperations:
+        """Add confirmed moves and same-name card changes to the validated ordinary writes."""
+        plans = self.context_provider.resolve_directory_merges(
+            getattr(operations, "directory_merges", ())
+        )
+
+        unavailable = {file.uri for file in ordinary.delete_file_contents if file.uri}
+        deleted_from = {uri.rpartition("/")[0] for uri in unavailable}
+        # Case-only merge validation reserves source deletes for verified replacements.
+        # Defer those merges so they cannot drop a delete from ordinary extraction.
+        deferred = {
+            plan.source_uri: plan.target_uri
+            for plan in plans
+            if plan.is_case_only_merge and plan.source_uri in deleted_from
+        }
+        if deferred:
+            plans = [
+                plan
+                for plan in plans
+                if plan.source_uri not in deferred
+                and not (plan.operation == "rename" and plan.source_uri in deferred.values())
+            ]
+        if not plans:
+            return ordinary
+
+        for op in ordinary.upsert_operations:
+            old = op.old_memory_file_content
+            if old and old.uri and op.uris != [old.uri]:
+                unavailable.update([old.uri, *op.uris])
+        observed = self.context_provider.read_file_contents.keys() - unavailable
+        collisions = [
+            group & observed for group in self.context_provider.directory_collision_groups(plans)
+        ]
+        collision_uris = {uri for group in collisions if len(group) > 1 for uri in group}
+        combined = ordinary.model_copy(deep=True)
+        if collision_uris:
+            changes, _ = await self.resolve_operations(operations)
+            page_id_map = self._extract_context.page_id_map
+            replacements = {
+                source: target
+                for source, target in changes.delete_replacements.items()
+                if any({source, target} <= group for group in collisions)
+            }
+            edits = {
+                op.old_memory_file_content.uri: op
+                for op in changes.upsert_operations
+                if op.old_memory_file_content is not None
+                and op.old_memory_file_content.uri in collision_uris
+                and op.uris == [op.old_memory_file_content.uri]
+                and op.page_id is not None
+                and page_id_map.resolve(op.page_id) == op.uris[0]
+                and op.old_memory_file_content.uri not in replacements
+                and op.resolution_skip is None
+            }
+            touched = edits.keys() | replacements.keys()
+            upserts = []
+            for prior in combined.upsert_operations:
+                if touched.isdisjoint(prior.uris):
+                    upserts.append(prior)
+                    continue
+                if len(prior.uris) == 1 and (edit := edits.get(prior.uris[0])) is not None:
+                    edit.memory_fields = prior.memory_fields | edit.memory_fields
+                prior.uris = [uri for uri in prior.uris if uri not in touched]
+                if prior.uris:
+                    upserts.append(prior)
+            combined.upsert_operations = upserts + list(edits.values())
+            combined.delete_file_contents = [
+                file for file in combined.delete_file_contents if file.uri not in touched
+            ] + [file for file in changes.delete_file_contents if file.uri in replacements]
+            for uri in touched:
+                combined.delete_replacements.pop(uri, None)
+            combined.delete_replacements.update(replacements)
+            if edits and await self._validate_patch_operations(
+                changes.model_copy(update={"upsert_operations": list(edits.values())})
+            ):
+                return ordinary
+
+        combined.directory_merges = plans
+        self._stage_directory_rename_writes(combined.upsert_operations, plans)
+        schemas = self.context_provider.get_memory_schemas(self.ctx)
+        await self._expand_directory_operations(
+            combined, {schema.memory_type: schema for schema in schemas}
+        )
+        return combined
 
     async def _expand_directory_operations(
         self, operations: ResolvedOperations, schemas: dict[str, MemoryTypeSchema]
     ) -> None:
-        """Resolve directory declarations against the card operations in this response."""
+        """Resolve directory declarations against the card operations in this commit."""
         fs, ctx = self.viking_fs, self.ctx
         plans = operations.directory_merges
         directories = {uri for plan in plans for uri in (plan.source_uri, plan.target_uri)}
@@ -1682,8 +1774,6 @@ class ExtractLoop:
                     )
                     return (None, None)
 
-                if getattr(operations, "directory_merges", ()):
-                    messages.append({"role": "assistant", "content": content})
                 return (None, operations)
             except Exception as e:
                 self._last_parse_error = str(e)
@@ -1712,19 +1802,7 @@ class ExtractLoop:
     async def _check_unread_existing_files(self, operations: ResolvedOperations) -> Dict:
         refetch_uris = {}
         for operation in operations.upsert_operations:
-            # Backend-generated moves already have the source card and no model page ID.
-            if operation.directory_migration and operation.page_id is None:
-                continue
-            uris = operation.uris
-            if operations.directory_merges:
-                uris = list(uris)
-                for uri in operation.uris:
-                    source_uri = self.context_provider.directory_merge_source_for_target(
-                        uri, operations.directory_merges
-                    )
-                    if source_uri and source_uri not in uris:
-                        uris.append(source_uri)
-            for uri in uris:
+            for uri in operation.uris:
                 if uri in self.context_provider.read_file_contents:
                     continue
                 try:
@@ -1874,9 +1952,16 @@ class ExtractLoop:
             call_id_seq += 1
 
         # Add reminder message for the model
+        instruction = (
+            "Note: The files above were automatically read because they exist and you didn't "
+            "read them before deciding to write. Please consider the existing content when "
+            "making write decisions. You can now output updated operations."
+        )
+        if self._output_context.supports_directory_merges:
+            instruction += " Return only ordinary card operations for this revision."
         messages.append(
             {
                 "role": "user",
-                "content": "Note: The files above were automatically read because they exist and you didn't read them before deciding to write. Please consider the existing content when making write decisions. You can now output updated operations.",
+                "content": instruction,
             }
         )

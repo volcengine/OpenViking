@@ -602,6 +602,13 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             return {plan.source_uri, plan.target_uri}
         return {plan.source_uri}
 
+    def directory_inspection_paths(self) -> set[str]:
+        return {
+            uri
+            for plan in self._selected_directory_operations
+            for uri in self._directories_to_inspect(plan)
+        }
+
     async def _execute_directory_ls(self, arguments: dict[str, Any]) -> dict[str, Any]:
         if arguments.get("recursive"):
             return {"error": "Session memory directory listing is shallow"}
@@ -616,12 +623,15 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             return {"error": "List only the directories requested for a proposed merge or rename"}
         return await self._directory_listing(uri)
 
-    def _unread_directory_collisions(self) -> set[str]:
-        """Find unread cards with matching filenames within each proposed merge group."""
+    def directory_collision_groups(self, plans: list[DirectoryOperation]) -> list[set[str]]:
+        """Group cards with matching filenames within each merge destination."""
         by_target: dict[str, set[str]] = {}
-        for plan in self._selected_directory_operations:
-            by_target.setdefault(plan.target_uri, set()).update(self._directories_to_inspect(plan))
-        unread = set()
+        for plan in plans:
+            if plan.operation == "merge":
+                by_target.setdefault(plan.target_uri, set()).update(
+                    self._directories_to_inspect(plan)
+                )
+        groups = []
         for target, directories in by_target.items():
             target_listing = self._directory_inventory.get(target)
             if not target_listing or target_listing["truncated"]:
@@ -635,14 +645,20 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                     name = entry["name"]
                     if not entry["isDir"] and name.endswith(".md"):
                         by_name.setdefault(name.casefold(), []).append(entry["uri"])
-            unread.update(
-                uri
+            groups.extend(
+                set(uris)
                 for uris in by_name.values()
                 if len({uri.rpartition("/")[0] for uri in uris}) > 1
-                for uri in uris
-                if uri not in self.read_file_contents
             )
-        return unread
+        return groups
+
+    def _unread_directory_collisions(self) -> set[str]:
+        return {
+            uri
+            for group in self.directory_collision_groups(self._selected_directory_operations)
+            for uri in group
+            if uri not in self.read_file_contents
+        }
 
     def _resolve_directory_merge(self, operation: DirectoryOperation) -> DirectoryOperation | None:
         try:
@@ -873,8 +889,8 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         if (
             tool_call.name == "read"
             and tool_call.id
-            and self._eager_prefetch
             and self.directory_memory_types
+            and (self._eager_prefetch or self._selected_directory_operations)
         ):
             if not isinstance(arguments, dict):
                 return {"error": "Read tool arguments must be an object"}
@@ -900,33 +916,14 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
 
     def get_tools(self) -> List[str]:
         """获取可用的工具列表"""
-        tools = [] if self._eager_prefetch else ["read"]
-        if self.directory_memory_types:
-            if self._eager_prefetch and self._unread_directory_collisions():
-                tools.append("read")
-            if any(
-                self._directories_to_inspect(plan) - self._directory_inventory.keys()
-                for plan in self._selected_directory_operations
-            ):
-                tools.append("ls")
+        if not self._selected_directory_operations:
+            return [] if self._eager_prefetch else ["read"]
+        tools = []
+        if self.directory_inspection_paths() - self._directory_inventory.keys():
+            tools.append("ls")
+        if self._unread_directory_collisions():
+            tools.append("read")
         return tools
-
-    def directory_merge_source_for_target(
-        self, uri: str, plans: list[DirectoryOperation]
-    ) -> str | None:
-        parent, _, name = uri.rpartition("/")
-        for plan in plans:
-            if plan.target_uri != parent:
-                continue
-            listing = self._directory_inventory.get(plan.source_uri, {})
-            for entry in listing.get("entries", []):
-                listed_name = entry["name"]
-                if not entry["isDir"] and (
-                    listed_name == name
-                    or (plan.is_case_only_merge and listed_name.casefold() == name.casefold())
-                ):
-                    return entry["uri"]
-        return None
 
     def extend_operations_model(
         self, operations_model: type[BaseModel], schemas: list[MemoryTypeSchema]

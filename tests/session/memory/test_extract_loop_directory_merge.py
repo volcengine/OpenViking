@@ -192,6 +192,7 @@ def extraction(monkeypatch, request):
         requests=requests,
         run=run,
         plan=partial(_plan, output_format),
+        output_format=output_format,
     )
 
 
@@ -225,7 +226,14 @@ async def test_valid_candidate_only_lists_its_directories_and_confirms_merge(ext
     )
 
     assert [tools for _, tools in extraction.requests] == [[], ["ls"], []]
-    assert {"role": "assistant", "content": proposal} in extraction.requests[1][0]
+    inspection = extraction.requests[1][0]
+    assert {"role": "assistant", "content": proposal} not in inspection
+    assert any(
+        "Selected Directory Operations" in message.get("content", "")
+        and SOURCE in message["content"]
+        and TARGET in message["content"]
+        for message in inspection
+    )
     assert set(extraction.fs.listed) == {ROOT, SOURCE, TARGET}
     rejected = next(call for call in calls if call["params"]["uri"] == UNRELATED)
     assert "error" in rejected["result"]
@@ -261,6 +269,32 @@ async def test_case_only_replacement_carries_the_observed_target_without_an_edit
     assert observed_target.uri == TARGET_CARD
     assert observed_target.content == target_content
     assert "_replacement_targets" not in merge.model_dump()
+
+
+@pytest.mark.parametrize("extraction", ["json"], indirect=True)
+async def test_case_only_merge_defers_when_ordinary_extraction_deletes_a_source_card(extraction):
+    source_dir = f"{ROOT}/Tools"
+    source_card = f"{source_dir}/probe.md"
+    extraction.fs.directories[ROOT]["Tools"] = True
+    extraction.fs.add_card(source_card, PRELOADED_CONTENT)
+    extraction.fs.add_card(TARGET_CARD, COLLIDING_CONTENT)
+    extraction.search_files.return_value = [source_card, TARGET_CARD]
+    plan = {
+        "directory_merges": [
+            {"source_uri": source_dir, "target_uri": TARGET},
+            {"source_uri": TARGET, "target_uri": f"{ROOT}/renamed_tools", "operation": "rename"},
+        ],
+    }
+    draft = {**plan, "delete_ids": [{"delete_page_id": 1, "replacement_page_id": None}]}
+
+    operations, _ = await extraction.run(
+        json.dumps(draft), _tool_request("ls", source_dir, TARGET), json.dumps(plan)
+    )
+
+    assert set(extraction.fs.listed) == {ROOT, source_dir, TARGET}
+    assert [file.uri for file in operations.delete_file_contents] == [source_card]
+    assert operations.delete_replacements == {}
+    assert operations.directory_merges == []
 
 
 @pytest.mark.parametrize("followup", ["incomplete_listing", "empty", "truncated"])
@@ -299,29 +333,32 @@ async def test_inspection_exposes_read_only_for_unread_filename_collision(extrac
     assert _write_uris(operations) == {ORDINARY_CARD}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="A listing on the last iteration disables the newly available collision read.",
-)
 async def test_separate_listings_leave_a_read_turn_for_filename_collision(extraction):
     extraction.fs.add_card(TARGET_CARD, COLLIDING_CONTENT)
     proposal = extraction.plan(TARGET)
-    await extraction.run(
+    confirmation = _probe_plan(
+        extraction, TARGET, f"{COLLIDING_CONTENT}\n{PRELOADED_CONTENT}", replace_source=True
+    )
+    operations, calls = await extraction.run(
         proposal,
         _tool_request("ls", SOURCE),
         _tool_request("ls", TARGET),
-        proposal,
+        _tool_request("read", TARGET_CARD),
+        confirmation,
+        max_iterations=1,
     )
 
-    assert [tools for _, tools in extraction.requests] == [[], ["ls"], ["ls"], ["read"]]
+    assert [tools for _, tools in extraction.requests] == [[], ["ls"], ["ls"], ["read"], []]
+    [read] = [call for call in calls if call["tool_name"] == "read"]
+    assert read["params"]["uri"] == TARGET_CARD
+    assert COLLIDING_CONTENT in read["result"]["content"]
+    assert [(merge.source_uri, merge.target_uri) for merge in operations.directory_merges] == [
+        (SOURCE, TARGET)
+    ]
+    assert operations.delete_replacements == {SOURCE_CARD: TARGET_CARD}
+    assert _write_uris(operations) == {ORDINARY_CARD, TARGET_CARD}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="A merge-only confirmation drops the ordinary changes from the first response.",
-)
 async def test_merge_only_confirmation_preserves_first_pass_ordinary_changes(extraction):
     operations, _ = await extraction.run(
         extraction.plan(TARGET),
@@ -335,13 +372,100 @@ async def test_merge_only_confirmation_preserves_first_pass_ordinary_changes(ext
     assert _write_uris(operations) == {ORDINARY_CARD, TARGET_CARD}
 
 
+async def test_directory_confirmation_ignores_unrelated_card_changes(extraction):
+    extraction.fs.add_card(TARGET_CARD, COLLIDING_CONTENT)
+    extraction.search_files.return_value = [SOURCE_CARD, TARGET_CARD]
+    confirmation = extraction.plan(TARGET).replace(CONVERSATION, "Discard this unrelated edit.")
+    operations, _ = await extraction.run(
+        extraction.plan(TARGET),
+        _tool_request("ls", SOURCE, TARGET),
+        confirmation,
+    )
+
+    ordinary = next(op for op in operations.upsert_operations if ORDINARY_CARD in op.uris)
+    assert ordinary.memory_fields["content"] == CONVERSATION
+    assert _write_uris(operations) == {ORDINARY_CARD}
+    assert operations.directory_merges
+
+
+def _probe_plan(extraction, destination, content, *, ordinary=False, replace_source=False):
+    proposal = extraction.plan(destination, ordinary=ordinary)
+    if extraction.output_format == "python":
+        commands = [
+            proposal.removesuffix("sdk.commit()"),
+            f"entities_2.content.update({content!r})",
+        ]
+        if replace_source:
+            commands.append("entities_1.delete(replacement=entities_2)")
+        return "\n".join([*commands, "sdk.commit()"])
+
+    payload = json.loads(proposal)
+    payload.setdefault("entities", []).append(
+        {"page_id": 2, "category": "tools", "name": "probe", "content": content}
+    )
+    if replace_source:
+        payload["delete_ids"] = [{"delete_page_id": 1, "replacement_page_id": 2}]
+    return json.dumps(payload)
+
+
+@pytest.mark.parametrize("confirmed", [True, False], ids=["confirmed", "withdrawn"])
+async def test_directory_collision_can_revise_only_its_first_pass_card(extraction, confirmed):
+    extraction.fs.add_card(TARGET_CARD, COLLIDING_CONTENT)
+    extraction.search_files.return_value = [SOURCE_CARD, TARGET_CARD]
+    first_content = f"{COLLIDING_CONTENT}\nIt now also exports logs."
+    merged_content = f"{first_content}\n{PRELOADED_CONTENT}"
+    proposal = _probe_plan(extraction, TARGET, first_content, ordinary=True)
+    confirmation = _probe_plan(
+        extraction, TARGET if confirmed else None, merged_content, replace_source=True
+    )
+    operations, _ = await extraction.run(
+        proposal, _tool_request("ls", SOURCE, TARGET), confirmation
+    )
+
+    inspection = extraction.requests[-1][0]
+    assert {"role": "assistant", "content": proposal} not in inspection
+    assert "It now also exports logs." in json.dumps(inspection)
+    assert _write_uris(operations) == {ORDINARY_CARD, TARGET_CARD}
+    [target] = [op for op in operations.upsert_operations if TARGET_CARD in op.uris]
+    assert target.memory_fields["content"] == (merged_content if confirmed else first_content)
+    assert operations.delete_replacements == ({SOURCE_CARD: TARGET_CARD} if confirmed else {})
+    assert [file.uri for file in operations.delete_file_contents] == (
+        [SOURCE_CARD] if confirmed else []
+    )
+    assert [(merge.source_uri, merge.target_uri) for merge in operations.directory_merges] == (
+        [(SOURCE, TARGET)] if confirmed else []
+    )
+
+
+async def test_directory_replacement_preserves_a_first_pass_move(extraction):
+    extraction.fs.add_card(TARGET_CARD, COLLIDING_CONTENT)
+    extraction.search_files.return_value = [SOURCE_CARD, TARGET_CARD]
+    proposal = extraction.plan(TARGET)
+    if extraction.output_format == "python":
+        proposal = proposal.replace(
+            "sdk.commit()", "entities_1.update(category='products')\nsdk.commit()"
+        )
+    else:
+        payload = json.loads(proposal)
+        payload["entities"].append({"page_id": 1, "category": "products", "name": "probe"})
+        proposal = json.dumps(payload)
+    confirmation = _probe_plan(
+        extraction, TARGET, f"{COLLIDING_CONTENT}\n{PRELOADED_CONTENT}", replace_source=True
+    )
+    operations, _ = await extraction.run(
+        proposal, _tool_request("ls", SOURCE, TARGET), confirmation
+    )
+
+    assert _write_uris(operations) == {ORDINARY_CARD, f"{ROOT}/products/probe.md"}
+    assert operations.delete_replacements == {}
+    assert operations.delete_file_contents == []
+    assert [(merge.source_uri, merge.target_uri) for merge in operations.directory_merges] == [
+        (SOURCE, TARGET)
+    ]
+
+
 @pytest.mark.parametrize(
     "extraction", [("json", ("entities", "events"))], indirect=True, ids=["json"]
-)
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Completed event repair still filters the later directory confirmation",
 )
 async def test_completed_event_repair_allows_directory_confirmation(extraction):
     draft = json.loads(extraction.plan(TARGET))
@@ -368,25 +492,35 @@ async def test_completed_event_repair_allows_directory_confirmation(extraction):
     ]
 
 
-@pytest.mark.parametrize("withdrawn", [False, True], ids=["proposed-later", "withdrawn"])
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Directory candidates are frozen before automatic refetch revises the draft",
+@pytest.mark.parametrize(
+    "initial_candidate", [False, True], ids=["ignore-late-proposal", "keep-first-proposal"]
 )
-async def test_directory_candidates_follow_draft_after_refetch(extraction, withdrawn):
-    extraction.fs.add_card(ORDINARY_CARD, "Previously saved product facts.")
-    initial = extraction.plan(TARGET if withdrawn else None)
-    revised = extraction.plan(None if withdrawn else TARGET)
-    operations, _ = await extraction.run(
-        initial, revised, _tool_request("ls", SOURCE, TARGET), revised
+async def test_directory_candidates_stay_fixed_during_ordinary_refetch(
+    extraction, initial_candidate
+):
+    previous_content = "Previously saved product facts."
+    extraction.fs.add_card(ORDINARY_CARD, previous_content)
+    initial = extraction.plan(TARGET if initial_candidate else None)
+    revised_content = f"{previous_content} {CONVERSATION}"
+    revised = extraction.plan(None if initial_candidate else TARGET).replace(
+        CONVERSATION, revised_content
     )
+    responses = [initial, revised]
+    if initial_candidate:
+        responses.extend(
+            [_tool_request("ls", SOURCE, TARGET), extraction.plan(TARGET, ordinary=False)]
+        )
+    operations, _ = await extraction.run(*responses)
 
-    assert ORDINARY_CARD in _write_uris(operations)
-    assert "Previously saved product facts." in json.dumps(extraction.requests[1][0])
-    expected_tools = [[], []] if withdrawn else [[], [], ["ls"], []]
+    ordinary = next(op for op in operations.upsert_operations if ORDINARY_CARD in op.uris)
+    assert ordinary.memory_fields["content"] == revised_content
+    refetch = extraction.requests[1][0]
+    assert previous_content in json.dumps(refetch)
+    assert {"role": "assistant", "content": initial} not in refetch
+    assert not any("## Selected Directory Operations" in m.get("content", "") for m in refetch)
+    expected_tools = [[], [], ["ls"], []] if initial_candidate else [[], []]
     assert [tools for _, tools in extraction.requests] == expected_tools
     assert [(merge.source_uri, merge.target_uri) for merge in operations.directory_merges] == (
-        [] if withdrawn else [(SOURCE, TARGET)]
+        [(SOURCE, TARGET)] if initial_candidate else []
     )
-    assert {"role": "assistant", "content": initial} not in extraction.requests[1][0]
+    assert extraction.fs.listed == ([ROOT, SOURCE, TARGET] if initial_candidate else [ROOT])
