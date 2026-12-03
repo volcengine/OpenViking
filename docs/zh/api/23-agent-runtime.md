@@ -27,6 +27,7 @@ POST /api/v1/compile/create
 | `to` | string | 是 | 调用者可写、与来源不重叠的输出目录 |
 | `skill` | string | 是 | 可读的 Skill 目录或其 `SKILL.md` URI |
 | `instruction` | string | 否 | 补充指令；null 使用 Skill 默认行为 |
+| `exclude` | string[] | 否 | 相对每个 `from` 根目录的 glob；省略或 `[]` 表示不过滤。以 `/` 结尾为路径前缀；无 `/` 时按文件名 fnmatch；含 `/` 或 `**` 时匹配相对路径 |
 | `args` | object | 否 | Runtime 参数，可附带 `owner_user_id` 和 `auto_update` / `update_schedule` 控制 |
 
 ```bash

@@ -27,6 +27,7 @@ POST /api/v1/compile/create
 | `to` | string | Yes | Output directory, writable by the caller and disjoint from the sources |
 | `skill` | string | Yes | Readable Skill directory or its `SKILL.md` URI |
 | `instruction` | string | No | Additional instructions; null uses the Skill's default behavior |
+| `exclude` | string[] | No | Globs relative to each `from` root; omitted or `[]` keeps all files. Prefix patterns end with `/`; basename patterns use fnmatch; patterns with `/` or `**` match the relative path |
 | `args` | object | No | Runtime arguments and optional `owner_user_id`, `auto_update` / `update_schedule` controls |
 
 ```bash

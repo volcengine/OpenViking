@@ -121,7 +121,7 @@ SNAPSHOT_BUSY_SECONDS = 30.0
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
 _NULL_OID = "0" * 40
 _RESULT_KEYS = {"added": "created", "modified": "updated", "deleted": "deleted"}
-_INPUT_FIELDS = ("from", "to", "skill", "instruction", "args")
+_INPUT_FIELDS = ("from", "to", "skill", "instruction", "exclude", "args")
 STATE_FIELDS = frozenset(
     (
         *_INPUT_FIELDS,
@@ -167,6 +167,7 @@ def new_record(payload: Mapping[str, Any], execution_context: Optional[dict] = N
         "to": payload["to"],
         "skill": payload["skill"],
         "instruction": payload.get("instruction"),
+        "exclude": list(payload.get("exclude") or []),
         "args": deepcopy(payload.get("args") or {}),
         "auto_update": bool(payload.get("auto_update", False)),
         "update_schedule": deepcopy(payload.get("update_schedule")),
@@ -183,6 +184,7 @@ def execution_signature(record: Mapping[str, Any]) -> str:
     """Identify execution inputs, including encrypted private args, excluding scheduling."""
     inputs = {key: record.get(key) for key in _INPUT_FIELDS}
     inputs["args"] = inputs["args"] or {}
+    inputs["exclude"] = list(inputs.get("exclude") or [])
     inputs["private_args"] = (record.get("execution_context") or {}).get("private_args")
     return hashlib.sha256(
         json.dumps(inputs, sort_keys=True, ensure_ascii=False).encode()
