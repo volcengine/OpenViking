@@ -21,6 +21,7 @@ from openviking.session.memory.core import ExtractContextProvider
 from openviking.session.memory.dataclass import (
     DirectoryOperation,
     MemoryFile,
+    MemoryTypeSchema,
 )
 from openviking.session.memory.extraction_output_protocol.prompt_fragments import (
     DIRECTORY_INSPECTION_RULES,
@@ -116,6 +117,7 @@ class SessionExtractContextProvider(ExtractContextProvider):
         self._link_enabled = config.memory.link_enabled if config.memory else False
         self._vision_messages_prepared = False
         self._vision_vlm = None
+        self.directory_memory_types: frozenset[str] = frozenset()
         self._directory_roots: set[str] = set()
         self._directory_inventory: dict[str, dict[str, Any]] = {}
         self._selected_directory_operations: list[DirectoryOperation] = []
@@ -234,7 +236,7 @@ class SessionExtractContextProvider(ExtractContextProvider):
         tools = "the available tools (read/search)"
         tool_rule = "ONLY read and search tools are available - DO NOT use write tool"
         edit_rule = "Before editing ANY existing memory file, you MUST first read its complete content"
-        directory_maintenance = self.supports_directory_merges()
+        directory_maintenance = bool(self.directory_memory_types)
         directory_inspection = ""
         if directory_maintenance:
             tools = "the native tools supplied with this request"
@@ -676,8 +678,15 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         for root in sorted(self._directory_roots):
             entries = self._directory_inventory.get(root, {}).get("entries", ())
             names = [entry["name"] for entry in entries if entry["isDir"]]
-            if len(names) > 1:
-                inventory[root] = names
+            if len(names) <= 1:
+                continue
+            if root.endswith("/preferences"):
+                existing_names = set(names)
+                if not any(
+                    name != name.lower() and name.lower() in existing_names for name in names
+                ):
+                    continue
+            inventory[root] = names
         if not inventory:
             return []
 
@@ -786,13 +795,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         pre_fetch_messages.append(self._build_conversation_message())
 
         # 触发 registry 加载，过滤掉 agent stage 的 schema（trajectory/experience 由执行提取处理）
-        schemas = [
-            s
-            for s in self._get_registry().list_all(include_disabled=False)
-            if getattr(s, "stage", "user") == "user"
-        ]
-        if self._isolation_handler:
-            schemas = [s for s in schemas if self._isolation_handler.allows_schema(s)]
+        schemas = self.get_memory_schemas(self._ctx)
 
         # Step 1: Separate schemas into multi-file (ls) and single-file (direct read)
         ls_dirs = set()  # directories to ls (for multi-file schemas)
@@ -800,7 +803,6 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
 
         rolescope: RoleScope = self._isolation_handler.get_read_scope()
 
-        maintain_directories = self.supports_directory_merges()
         for schema in schemas:
             if not schema.directory:
                 continue
@@ -828,7 +830,10 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             if schema.filename_has_variables():
                 for dir_path in schema_dirs:
                     ls_dirs.add(dir_path)
-                    if maintain_directories and schema.memory_type in {"entities", "preferences"}:
+                    if (
+                        self.directory_memory_types
+                        and schema.memory_type in self.directory_memory_types
+                    ):
                         self._register_directory_root(dir_path)
             else:
                 for dir_path in schema_dirs:
@@ -905,7 +910,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         self,
         tool_call,
     ) -> Any:
-        if tool_call.name == "ls" and self.supports_directory_merges():
+        if tool_call.name == "ls" and self.directory_memory_types:
             arguments = tool_call.arguments or {}
             if not isinstance(arguments, dict):
                 return {"error": "Directory tool arguments must be an object"}
@@ -921,7 +926,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             tool_call.name == "read"
             and tool_call.id
             and self._eager_prefetch
-            and self.supports_directory_merges()
+            and self.directory_memory_types
         ):
             if not isinstance(arguments, dict):
                 return {"error": "Read tool arguments must be an object"}
@@ -948,7 +953,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
     def get_tools(self) -> List[str]:
         """获取可用的工具列表"""
         tools = [] if self._eager_prefetch else ["read"]
-        if self.supports_directory_merges():
+        if self.directory_memory_types:
             if self._eager_prefetch and self._unread_directory_collisions():
                 tools.append("read")
             if any(
@@ -975,8 +980,25 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                     return entry["uri"]
         return None
 
-    def extend_operations_model(self, operations_model: type[BaseModel]) -> type[BaseModel]:
-        if not self.supports_directory_merges():
+    def extend_operations_model(
+        self, operations_model: type[BaseModel], schemas: list[MemoryTypeSchema]
+    ) -> type[BaseModel]:
+        self.directory_memory_types = frozenset()
+        # Specialized providers define their own tools and prefetch flows.
+        if (
+            type(self) is not SessionExtractContextProvider
+            or self._isolation_handler is None
+            or "directory_merges" in operations_model.model_fields
+        ):
+            return operations_model
+        self.directory_memory_types = frozenset(
+            schema.memory_type
+            for schema in schemas
+            if schema.memory_type in {"entities", "preferences"}
+            and schema.operation_mode != "add_only"
+            and schema.filename_has_variables()
+        )
+        if not self.directory_memory_types:
             return operations_model
         extended_model = create_model(
             operations_model.__name__,
@@ -996,19 +1018,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         extended_model.is_empty = is_empty
         return extended_model
 
-    def supports_directory_merges(self) -> bool:
-        # Specialized providers define their own tools and prefetch flows.
-        if type(self) is not SessionExtractContextProvider or self._isolation_handler is None:
-            return False
-        schemas = self.get_memory_schemas(self._ctx)
-        return all(schema.memory_type != "directory_merges" for schema in schemas) and any(
-            schema.memory_type in {"entities", "preferences"}
-            and schema.operation_mode != "add_only"
-            and schema.filename_has_variables()
-            for schema in schemas
-        )
-
-    def get_memory_schemas(self, ctx: RequestContext) -> List[Any]:
+    def get_memory_schemas(self, ctx: RequestContext) -> List[MemoryTypeSchema]:
         """获取需要参与的 memory schemas（内部自动加载）"""
         schemas = [
             s

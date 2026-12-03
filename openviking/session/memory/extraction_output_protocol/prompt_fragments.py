@@ -65,6 +65,9 @@ DIRECTORY_INSPECTION_RULES = (
     "Use the listings to check for filename collisions. Use any complete card bodies already "
     "in context. For directory maintenance, use `read` only for colliding cards whose complete "
     "body is missing from context, after you have listed both directories. "
+    "If the same-name cards have identical content and fields apart from case in their "
+    "path fields, delete the source with the existing destination card as its replacement. "
+    "The destination card needs no edit in that case. "
     "After inspection, return the complete set of operations, including any confirmed "
     "merges and card changes. Omit a directory operation if a required listing is missing, "
     "failed, or truncated."
@@ -75,7 +78,7 @@ DIRECTORY_CATEGORY_RULES = (
     "with ordinary card edits and replacement deletes.",
     "- Check whether the same-name cards describe the same entity. Match each read card "
     "object to its full URI. When merging `A` into `B` and both contain `x.md` for the "
-    "same entity, edit `B/x.md` in place to add the distinct facts, then delete `A/x.md` "
+    "same entity, add any missing facts to `B/x.md` in place, then delete `A/x.md` "
     "with `B/x.md` as its replacement. When only source directories have the duplicate, "
     "choose one source card to keep and use it as the replacement for the others. Keep the "
     "survivor's name and category unchanged in these edits. Leave same-name cards in place "

@@ -242,10 +242,6 @@ class ExtractLoop:
         )
         self.schema_model_generator.generate_all_models()
 
-        # 预计算工具 schemas
-        allowed_tools = tuple(self.context_provider.get_tools())
-        self._set_tool_schemas(allowed_tools)
-
         # Resolve global link support before generating the operations model.
         config = get_openviking_config()
         self._link_enabled = config.memory.link_enabled if config.memory else False
@@ -263,9 +259,16 @@ class ExtractLoop:
         self._operations_model = self.schema_model_generator.create_structured_operations_model(
             role_scope
         )
+        directory_memory_types: frozenset[str] = frozenset()
         extend_model = getattr(type(self.context_provider), "extend_operations_model", None)
         if extend_model is not None:
-            self._operations_model = extend_model(self.context_provider, self._operations_model)
+            self._operations_model = extend_model(
+                self.context_provider, self._operations_model, schemas
+            )
+            directory_memory_types = self.context_provider.directory_memory_types
+
+        allowed_tools = tuple(self.context_provider.get_tools())
+        self._set_tool_schemas(allowed_tools)
 
         output_format = getattr(config.memory, "extraction_output_format", "python")
         self._output_protocol = create_extraction_output_protocol(output_format)
@@ -279,6 +282,7 @@ class ExtractLoop:
             role_scope=role_scope,
             available_tools=allowed_tools,
             template_context={"language": output_language},
+            directory_memory_types=directory_memory_types,
         )
         tracer.set("memory.extraction.output_format", output_format)
 

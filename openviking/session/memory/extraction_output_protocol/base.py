@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from openviking.session.memory.dataclass import DirectoryOperation, MemoryFile, MemoryTypeSchema
+from openviking.session.memory.dataclass import MemoryFile, MemoryTypeSchema
 from openviking.session.memory.extraction_output_protocol import prompt_fragments as prompts
 from openviking.session.memory.merge_op import FieldType, MergeOp
 
@@ -36,6 +36,7 @@ class ExtractionOutputContext:
     available_tools: tuple[str, ...] = ()
     template_context: dict[str, Any] = field(default_factory=dict)
     consolidation: bool = False
+    directory_memory_types: frozenset[str] = frozenset()
 
     def validate_creates(self, payload: dict[str, Any]) -> None:
         """Reject a candidate before tolerant parsing can drop its replacement."""
@@ -66,20 +67,7 @@ class ExtractionOutputContext:
 
     @property
     def supports_directory_merges(self) -> bool:
-        field_info = self.operations_model.model_fields.get("directory_merges")
-        return field_info is not None and field_info.annotation == list[DirectoryOperation]
-
-    @property
-    def directory_memory_types(self) -> frozenset[str]:
-        if not self.supports_directory_merges:
-            return frozenset()
-        return frozenset(
-            schema.memory_type
-            for schema in self.schemas
-            if schema.memory_type in {"entities", "preferences"}
-            and schema.operation_mode != "add_only"
-            and schema.filename_has_variables()
-        )
+        return bool(self.directory_memory_types)
 
     @property
     def add_only(self) -> bool:

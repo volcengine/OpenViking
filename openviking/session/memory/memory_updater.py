@@ -29,6 +29,7 @@ from openviking.session.memory.agent_file import is_static_agent_memory
 from openviking.session.memory.dataclass import (
     MemoryFile,
     MemoryOperationSkipCode,
+    MemoryTypeSchema,
     ResolvedOperation,
     ResolvedOperations,
     SkippedMemoryOperation,
@@ -906,6 +907,22 @@ def _same_batch_delete_conflict_key(uri: str) -> str:
     return str(uri or "").rstrip("/").casefold()
 
 
+def _directory_card_contents(
+    card: MemoryFile, schema: MemoryTypeSchema
+) -> tuple[str, dict[str, Any]]:
+    """Keep substantive fields and authored links when comparing duplicate cards."""
+    identity_fields = schema.identity_fields(include_peer_id=False)
+    fields = {}
+    for field in schema.fields:
+        if field.name == "content":
+            continue
+        value = card.extra_fields.get(field.name)
+        if field.name in identity_fields and isinstance(value, str):
+            value = value.lower()
+        fields[field.name] = value
+    return card.content, fields
+
+
 class MemoryUpdater:
     """
     Applies MemoryOperations to storage.
@@ -1207,6 +1224,7 @@ class MemoryUpdater:
         invalid_replacement_sources = await self._invalid_replacement_sources(
             active_uri_remap,
             directory_replacements=directory_replacements,
+            planned_upsert_uris=planned_upsert_uris,
             successful_upsert_uris=set(result.written_uris + result.edited_uris),
             scheduled_delete_uris={
                 file.uri for file in operations.delete_file_contents if file.uri
@@ -1425,6 +1443,7 @@ class MemoryUpdater:
         uri_remap: Dict[str, str],
         *,
         directory_replacements: set[tuple[str, str]],
+        planned_upsert_uris: set[str],
         successful_upsert_uris: set[str],
         scheduled_delete_uris: set[str],
         result: MemoryUpdateResult,
@@ -1445,7 +1464,11 @@ class MemoryUpdater:
                 invalid_sources.add(source_uri)
                 continue
             directory_replacement = (source_uri, target_uri) in directory_replacements
-            if directory_replacement and target_uri not in successful_upsert_uris:
+            if (
+                directory_replacement
+                and target_uri in planned_upsert_uris
+                and target_uri not in successful_upsert_uris
+            ):
                 result.add_error(
                     source_uri,
                     ConflictError("Directory replacement was not written", resource=target_uri),
@@ -1526,22 +1549,27 @@ class MemoryUpdater:
             source_dir, _, _ = source.rpartition("/")
             target_dir, _, _ = target.rpartition("/")
             plan = plans.get((source_dir, target_dir))
+            target_upserts = upserts.get(target, ())
             if (
                 plan is None
                 or source not in deletes
                 or source in upserts
                 or target in deletes
-                or len(upserts.get(target, ())) != 1
+                or len(target_upserts) > 1
             ):
                 continue
-            op = upserts[target][0]
-            old = op.old_memory_file_content
             schema = self._registry.get(plan.memory_type)
-            if schema is None or op.memory_type != plan.memory_type or old is None:
+            if schema is None:
                 continue
-            migrating = op.directory_migration and old.uri == source
-            if not migrating and (old.uri != target or not op.memory_fields.get("content")):
-                continue
+            op = target_upserts[0] if target_upserts else None
+            old = op.old_memory_file_content if op is not None else None
+            migrating = False
+            if op is not None:
+                if op.memory_type != plan.memory_type or old is None:
+                    continue
+                migrating = op.directory_migration and old.uri == source
+                if not migrating and (old.uri != target or not op.memory_fields.get("content")):
+                    continue
             root, _, source_name = source_dir.rpartition("/")
             target_name = target_dir.rsplit("/", 1)[-1]
             user_space = root.partition("/memories/")[0].removeprefix("viking://user/")
@@ -1577,8 +1605,16 @@ class MemoryUpdater:
                         )
                         or source.rsplit("/", 1)[-1].casefold()
                         != target.rsplit("/", 1)[-1].casefold()
-                        or target_card.plain_content() != old.plain_content()
                     ):
+                        continue
+                    if old is None:
+                        contents = _directory_card_contents(target_card, schema)
+                        if (
+                            _directory_card_contents(source_card, schema) != contents
+                            or _directory_card_contents(deletes[source], schema) != contents
+                        ):
+                            continue
+                    elif target_card.plain_content() != old.plain_content():
                         continue
             except Exception as exc:
                 logger.debug("Could not verify directory merge paths: %s", type(exc).__name__)
