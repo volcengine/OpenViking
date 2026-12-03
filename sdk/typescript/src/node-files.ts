@@ -141,6 +141,48 @@ export async function packOutputPath(
   return output;
 }
 
+/** Validate a single-segment OVPack bundle filename and resolve it strictly within baseDir. */
+export async function resolveBundleChildPath(
+  baseDir: string,
+  filename: unknown,
+  options: { requireContainedFile?: boolean } = {},
+): Promise<string> {
+  if (
+    typeof filename !== "string" ||
+    !filename ||
+    filename === "." ||
+    filename === ".." ||
+    filename.includes("/") ||
+    filename.includes("\\") ||
+    filename.includes("\0") ||
+    filename.includes(":")
+  ) {
+    throw new TypeError(`OpenViking: invalid OVPack bundle filename ${String(filename)}`);
+  }
+  const [fs, paths] = await Promise.all([nodeFs(), nodePath()]);
+  if (paths.isAbsolute(filename) || paths.basename(filename) !== filename) {
+    throw new TypeError(`OpenViking: invalid OVPack bundle filename ${filename}`);
+  }
+  const resolvedDir = paths.resolve(baseDir);
+  const candidate = paths.resolve(resolvedDir, filename);
+  if (paths.dirname(candidate) !== resolvedDir) {
+    throw new TypeError(`OpenViking: OVPack bundle filename escapes target directory ${filename}`);
+  }
+  if (options.requireContainedFile) {
+    if (!(await statOrUndefined(candidate))?.isFile()) {
+      throw new TypeError(`OpenViking: missing OVPack bundle part file ${candidate}`);
+    }
+    const [realDir, realFile] = await Promise.all([
+      fs.realpath(resolvedDir),
+      fs.realpath(candidate),
+    ]);
+    if (paths.dirname(realFile) !== realDir) {
+      throw new TypeError(`OpenViking: OVPack bundle part escapes bundle directory ${filename}`);
+    }
+  }
+  return candidate;
+}
+
 /** Detect a local multi-part OVPack v3 bundle directory or manifest.json. */
 export async function detectNodePackBundle(
   source: string,
@@ -181,10 +223,9 @@ export async function detectNodePackBundle(
     if (typeof part?.filename !== "string" || !part.filename) {
       throw new TypeError(`OpenViking: invalid part entry in ${manifestPath}`);
     }
-    const partPath = paths.join(bundleDir, part.filename);
-    if (!(await statOrUndefined(partPath))?.isFile()) {
-      throw new TypeError(`OpenViking: missing OVPack bundle part file ${partPath}`);
-    }
+    const partPath = await resolveBundleChildPath(bundleDir, part.filename, {
+      requireContainedFile: true,
+    });
     parts.push({
       blob: await fileAsStreamBlob(partPath),
       filename: part.filename,

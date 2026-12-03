@@ -724,7 +724,7 @@ async def _write_single_archive(
 
             await builder.finalize(vector_config_resolver, ctx)
             return to
-        except Exception:
+        except BaseException:
             builder.close()
             with suppress(FileNotFoundError):
                 os.unlink(to)
@@ -1027,7 +1027,7 @@ async def _write_bundle_archive(
                 current_builder.add_directory(entry, records)
 
         await seal_part(part_index, current_temp_dir, current_builder, current_part_path)
-    except Exception:
+    except BaseException:
         current_builder.close()
         current_temp_dir.cleanup()
         raise

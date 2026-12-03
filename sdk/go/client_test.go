@@ -1156,6 +1156,17 @@ func TestExportOVPackWritesFile(t *testing.T) {
 	if importBody["manifest_temp_file_id"] != "shared_1" {
 		t.Fatalf("importBody = %#v", importBody)
 	}
+
+	// Path traversal in manifest.json must be rejected before uploading.
+	for _, badName := range []string{"../docs.ovpack", "/etc/passwd", "sub/part-0001.ovpack"} {
+		badManifest := []byte(`{"kind":"openviking.ovpack.bundle","format_version":3,"parts":[{"part_index":1,"filename":"` + badName + `"}]}`)
+		if err := os.WriteFile(filepath.Join(bundleDir, "manifest.json"), badManifest, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.ImportOVPack(context.Background(), bundleDir, "resources/imported", nil); err == nil {
+			t.Fatalf("expected path traversal rejection for %q", badName)
+		}
+	}
 }
 
 func TestBackupOVPackDoesNotPublishInterruptedDownload(t *testing.T) {

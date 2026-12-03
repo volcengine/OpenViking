@@ -8,6 +8,7 @@ import {
   nodePathToBlob,
   packBundleOutputDir,
   packOutputPath,
+  resolveBundleChildPath,
   writeResponseToFile,
 } from "./node-files.js";
 import { OpenVikingTransport, type TransportOptions } from "./transport.js";
@@ -1255,7 +1256,6 @@ export class OpenVikingClient {
     if (!Number.isInteger(maxPartSize) || maxPartSize <= 0)
       throw new TypeError("OpenViking: maxPartSize must be a positive integer");
     const outputDir = await packBundleOutputDir(to);
-    const paths = await import("node:path");
     const submission = await this.request<{ task_id: string }>(
       "POST",
       endpoint,
@@ -1271,9 +1271,10 @@ export class OpenVikingClient {
       download_path: string;
     }>;
     for (const part of parts) {
+      const partPath = await resolveBundleChildPath(outputDir, part.filename);
       await this.downloadGetToFile(
         part.download_path,
-        paths.join(outputDir, part.filename),
+        partPath,
         part.sha256,
         signal,
       );
@@ -1283,9 +1284,13 @@ export class OpenVikingClient {
       sha256?: string;
       download_path: string;
     };
+    const manifestPath = await resolveBundleChildPath(
+      outputDir,
+      manifest.filename ?? "manifest.json",
+    );
     await this.downloadGetToFile(
       manifest.download_path,
-      paths.join(outputDir, manifest.filename ?? "manifest.json"),
+      manifestPath,
       manifest.sha256,
       signal,
     );

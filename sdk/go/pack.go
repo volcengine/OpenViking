@@ -230,6 +230,41 @@ func (c *Client) waitForPackTask(ctx context.Context, taskID string) (*packBundl
 	}
 }
 
+func resolveBundleChildPath(baseDir, filename string, requireContainedFile bool) (string, error) {
+	if filename == "" || filename == "." || filename == ".." ||
+		strings.ContainsAny(filename, "/\\\x00:") ||
+		filepath.IsAbs(filename) ||
+		filepath.Base(filename) != filename {
+		return "", fmt.Errorf("openviking: invalid OVPack bundle filename %q", filename)
+	}
+	absDir, err := filepath.Abs(baseDir)
+	if err != nil {
+		return "", err
+	}
+	candidate := filepath.Join(absDir, filename)
+	if filepath.Dir(candidate) != absDir {
+		return "", fmt.Errorf("openviking: OVPack bundle filename %q escapes target directory", filename)
+	}
+	if requireContainedFile {
+		partInfo, err := os.Stat(candidate)
+		if err != nil || partInfo.IsDir() {
+			return "", fmt.Errorf("openviking: missing OVPack bundle part file %s", candidate)
+		}
+		realDir, err := filepath.EvalSymlinks(absDir)
+		if err != nil {
+			return "", err
+		}
+		realFile, err := filepath.EvalSymlinks(candidate)
+		if err != nil {
+			return "", err
+		}
+		if filepath.Dir(realFile) != realDir {
+			return "", fmt.Errorf("openviking: OVPack bundle part %q escapes bundle directory", filename)
+		}
+	}
+	return candidate, nil
+}
+
 func (c *Client) downloadPackBundle(ctx context.Context, endpoint string, payload map[string]any, to string) (string, error) {
 	if to == "" {
 		to = "."
@@ -252,7 +287,11 @@ func (c *Client) downloadPackBundle(ctx context.Context, endpoint string, payloa
 		return "", err
 	}
 	for _, part := range bundle.Parts {
-		if err := c.downloadPackArtifactWithRetry(ctx, part.DownloadPath, filepath.Join(to, part.Filename), part.SHA256); err != nil {
+		partPath, err := resolveBundleChildPath(to, part.Filename, false)
+		if err != nil {
+			return "", err
+		}
+		if err := c.downloadPackArtifactWithRetry(ctx, part.DownloadPath, partPath, part.SHA256); err != nil {
 			return "", err
 		}
 	}
@@ -260,7 +299,11 @@ func (c *Client) downloadPackBundle(ctx context.Context, endpoint string, payloa
 	if manifestName == "" {
 		manifestName = "manifest.json"
 	}
-	if err := c.downloadPackArtifactWithRetry(ctx, bundle.Manifest.DownloadPath, filepath.Join(to, manifestName), bundle.Manifest.SHA256); err != nil {
+	manifestPath, err := resolveBundleChildPath(to, manifestName, false)
+	if err != nil {
+		return "", err
+	}
+	if err := c.downloadPackArtifactWithRetry(ctx, bundle.Manifest.DownloadPath, manifestPath, bundle.Manifest.SHA256); err != nil {
 		return "", err
 	}
 	return to, nil
@@ -308,10 +351,9 @@ func detectPackBundle(filePath string) (string, []string, bool, error) {
 		if part.Filename == "" {
 			return "", nil, false, fmt.Errorf("openviking: missing part filename in %s", manifestPath)
 		}
-		partPath := filepath.Join(bundleDir, part.Filename)
-		partInfo, err := os.Stat(partPath)
-		if err != nil || partInfo.IsDir() {
-			return "", nil, false, fmt.Errorf("openviking: missing OVPack bundle part file %s", partPath)
+		partPath, err := resolveBundleChildPath(bundleDir, part.Filename, true)
+		if err != nil {
+			return "", nil, false, err
 		}
 		partPaths = append(partPaths, partPath)
 	}

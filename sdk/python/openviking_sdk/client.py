@@ -2381,6 +2381,37 @@ class AsyncHTTPClient:
                 )
             await asyncio.sleep(0.2)
 
+    @staticmethod
+    def _resolve_bundle_child_path(
+        base_dir: Path,
+        filename: Any,
+        *,
+        require_contained_file: bool = False,
+    ) -> Path:
+        if (
+            not isinstance(filename, str)
+            or not filename
+            or filename in {".", ".."}
+            or any(sep in filename for sep in ("/", "\\", "\x00", ":"))
+        ):
+            raise ValueError(f"Invalid OVPack bundle filename: {filename!r}")
+        rel = Path(filename)
+        if rel.is_absolute() or rel.parts != (filename,):
+            raise ValueError(f"Invalid OVPack bundle filename: {filename!r}")
+        resolved_dir = base_dir.resolve()
+        candidate = base_dir / filename
+        if require_contained_file:
+            if not candidate.is_file():
+                raise FileNotFoundError(f"Missing OVPack bundle part file: {candidate}")
+            resolved_candidate = candidate.resolve()
+            if resolved_candidate.parent != resolved_dir:
+                raise ValueError(f"OVPack bundle part escapes bundle directory: {filename!r}")
+            return candidate
+        resolved_target = (resolved_dir / filename).resolve()
+        if resolved_target.parent != resolved_dir:
+            raise ValueError(f"OVPack bundle filename escapes target directory: {filename!r}")
+        return candidate
+
     async def _export_pack_bundle(
         self,
         endpoint: str,
@@ -2403,15 +2434,20 @@ class AsyncHTTPClient:
         bundle_result = await self._wait_for_pack_task(task_id)
 
         for part in bundle_result["parts"]:
+            part_path = self._resolve_bundle_child_path(out_dir, part.get("filename"))
             await self._download_pack_artifact_with_retry(
                 part["download_path"],
-                out_dir / part["filename"],
+                part_path,
                 expected_sha256=part.get("sha256"),
             )
         manifest_meta = bundle_result["manifest"]
+        manifest_path = self._resolve_bundle_child_path(
+            out_dir,
+            manifest_meta.get("filename", "manifest.json"),
+        )
         await self._download_pack_artifact_with_retry(
             manifest_meta["download_path"],
-            out_dir / manifest_meta.get("filename", "manifest.json"),
+            manifest_path,
             expected_sha256=manifest_meta.get("sha256"),
         )
         return str(out_dir)
@@ -2442,9 +2478,11 @@ class AsyncHTTPClient:
             filename = part.get("filename") if isinstance(part, dict) else None
             if not isinstance(filename, str) or not filename:
                 raise ValueError(f"Invalid part entry in OVPack bundle manifest: {manifest_path}")
-            part_path = manifest_path.parent / filename
-            if not part_path.is_file():
-                raise FileNotFoundError(f"Missing OVPack bundle part file: {part_path}")
+            part_path = AsyncHTTPClient._resolve_bundle_child_path(
+                manifest_path.parent,
+                filename,
+                require_contained_file=True,
+            )
             part_paths.append(part_path)
         return manifest_path, part_paths
 

@@ -930,6 +930,21 @@ describe("OpenVikingClient", () => {
       expect(
         await bundleClient.importOVPack(bundleDir, "resources/imported"),
       ).toBe("viking://resources/imported/docs");
+
+      // Path traversal in manifest.json must be rejected before uploading.
+      for (const badName of ["../docs.ovpack", "/etc/passwd", "sub/part-0001.ovpack"]) {
+        await writeFile(
+          join(bundleDir, "manifest.json"),
+          JSON.stringify({
+            kind: "openviking.ovpack.bundle",
+            format_version: 3,
+            parts: [{ part_index: 1, filename: badName }],
+          }),
+        );
+        await expect(
+          bundleClient.importOVPack(bundleDir, "resources/imported"),
+        ).rejects.toThrow("invalid OVPack bundle filename");
+      }
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

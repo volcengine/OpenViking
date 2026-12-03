@@ -1711,6 +1711,57 @@ impl HttpClient {
         }
     }
 
+    fn resolve_bundle_child_path(
+        base_dir: &Path,
+        filename: &str,
+        require_contained_file: bool,
+    ) -> Result<PathBuf> {
+        if filename.is_empty()
+            || filename == "."
+            || filename == ".."
+            || filename.contains('/')
+            || filename.contains('\\')
+            || filename.contains('\0')
+            || filename.contains(':')
+        {
+            return Err(Error::Client(format!(
+                "Invalid OVPack bundle filename: {filename}"
+            )));
+        }
+        let mut components = Path::new(filename).components();
+        if !matches!(
+            (components.next(), components.next()),
+            (Some(std::path::Component::Normal(_)), None)
+        ) {
+            return Err(Error::Client(format!(
+                "Invalid OVPack bundle filename: {filename}"
+            )));
+        }
+
+        let candidate = base_dir.join(filename);
+        if candidate.parent() != Some(base_dir) {
+            return Err(Error::Client(format!(
+                "OVPack bundle filename escapes target directory: {filename}"
+            )));
+        }
+        if require_contained_file {
+            if !candidate.is_file() {
+                return Err(Error::Client(format!(
+                    "Missing OVPack bundle part file: {}",
+                    candidate.display()
+                )));
+            }
+            let canonical_dir = std::fs::canonicalize(base_dir)?;
+            let canonical_file = std::fs::canonicalize(&candidate)?;
+            if canonical_file.parent() != Some(canonical_dir.as_path()) {
+                return Err(Error::Client(format!(
+                    "OVPack bundle part escapes bundle directory: {filename}"
+                )));
+            }
+        }
+        Ok(candidate)
+    }
+
     async fn request_pack_bundle(
         &self,
         endpoint: &str,
@@ -1758,7 +1809,7 @@ impl HttpClient {
                     total_parts
                 ));
             }
-            let part_path = out_dir.join(filename);
+            let part_path = Self::resolve_bundle_child_path(&out_dir, filename, false)?;
             self.download_pack_artifact_with_retry(download_path, &part_path, expected_sha)
                 .await?;
             downloaded_parts.push(part_path.to_string_lossy().into_owned());
@@ -1769,7 +1820,7 @@ impl HttpClient {
         let manifest_download_path = manifest_meta["download_path"]
             .as_str()
             .ok_or_else(|| Error::Parse("Missing manifest download_path".into()))?;
-        let manifest_path = out_dir.join(manifest_filename);
+        let manifest_path = Self::resolve_bundle_child_path(&out_dir, manifest_filename, false)?;
         if let Some(progress) = &progress {
             progress.set_message("Downloading OVPack manifest.json");
         }
@@ -1972,13 +2023,7 @@ impl HttpClient {
             let filename = part["filename"]
                 .as_str()
                 .ok_or_else(|| Error::Client("Missing filename in OVPack bundle manifest part".into()))?;
-            let part_path = bundle_dir.join(filename);
-            if !part_path.is_file() {
-                return Err(Error::Client(format!(
-                    "Missing OVPack bundle part file: {}",
-                    part_path.display()
-                )));
-            }
+            let part_path = Self::resolve_bundle_child_path(bundle_dir, filename, true)?;
             part_paths.push(part_path);
         }
         Ok(Some((manifest_path, part_paths)))
@@ -3129,6 +3174,28 @@ mod tests {
         assert!(matches!(error, crate::error::Error::Api { status: Some(500), .. }));
         assert!(progress.is_finished());
         assert_eq!(progress.message(), "OVPack download failed");
+
+        // Bundle filename resolution rejects traversal and absolute paths on both upload and download.
+        for bad in ["../escape.ovpack", "/etc/passwd", "sub/part-0001.ovpack", r"sub\part.ovpack"] {
+            assert!(
+                HttpClient::resolve_bundle_child_path(destination.path(), bad, false).is_err(),
+                "expected download path rejection for {bad}"
+            );
+            std::fs::write(
+                destination.path().join("manifest.json"),
+                serde_json::json!({
+                    "kind": "openviking.ovpack.bundle",
+                    "format_version": 3,
+                    "parts": [{"part_index": 1, "filename": bad}],
+                })
+                .to_string(),
+            )
+            .unwrap();
+            assert!(
+                HttpClient::detect_pack_bundle(destination.path()).is_err(),
+                "expected manifest path rejection for {bad}"
+            );
+        }
     }
 
     #[tokio::test]

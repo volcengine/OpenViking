@@ -685,6 +685,21 @@ async def test_import_ovpack_uploads_local_file_even_when_url_is_localhost(tmp_p
         },
     )
 
+    # Path traversal in bundle manifest part filenames is rejected before uploading.
+    for bad_name in ("../demo.ovpack", "/etc/passwd", "sub/part-0001.ovpack"):
+        (bundle_dir / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "kind": "openviking.ovpack.bundle",
+                    "format_version": 3,
+                    "parts": [{"part_index": 1, "filename": bad_name}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match="Invalid OVPack bundle filename"):
+            await client.import_ovpack(str(bundle_dir), parent="viking://resources/")
+
 
 @pytest.mark.asyncio
 async def test_retrieval_preserves_scope_list_session_and_explicit_level(sdk_transport):
