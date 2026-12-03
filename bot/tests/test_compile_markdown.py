@@ -1583,3 +1583,24 @@ async def test_stored_page_tool_repairs_colon_in_title_frontmatter(pipeline):
     written = await sb.read_file("selection-rules.md")
     assert "Foo: bar" in written
     assert 'title: "Foo: bar"' in written or "title: 'Foo: bar'" in written
+
+
+@pytest.mark.asyncio
+async def test_stored_page_tool_edit_persists_normalized_full_document(pipeline):
+    from vikingbot.agent.tools.filesystem import EditFileTool
+
+    sb = pipeline.files.sandbox
+    pipeline.target = "viking://resources/distill"
+    existing = "---\ntype: concept\ntitle: Foo: bar\ndescription: ok\n---\n\nBody\n"
+    await sb.write_file("selection-rules.md", existing)
+    ctx = ToolContext(
+        session_key=pipeline.session_key, sandbox_manager=pipeline.loop.sandbox_manager
+    )
+    tool = StoredPageTool(EditFileTool(), sb, pipeline.target)
+    await tool.execute(ctx, path="selection-rules.md", old_text="Body\n", new_text="Body\n\nMore\n")
+    written = await sb.read_file("selection-rules.md")
+    assert written.startswith("---\n")
+    assert "type: concept" in written
+    assert 'title: "Foo: bar"' in written or "title: 'Foo: bar'" in written
+    assert "Body" in written
+    assert "More" in written
