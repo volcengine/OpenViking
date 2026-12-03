@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -9,6 +10,7 @@ import yaml
 
 from openviking.core.context import ContextLevel
 from openviking.server.identity import RequestContext, Role
+from openviking.service.fs_service import FSService
 from openviking.session.memory.account_templates import memory_template_data
 from openviking.session.memory.memory_type_registry import get_default_registry
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
@@ -19,7 +21,7 @@ from openviking.storage.abstract_overview import (
 from openviking.storage.content_write import ContentWriteCoordinator
 from openviking.storage.context_update_plan import ContextUpdatePlan
 from openviking.utils.ingest_options import IngestOptions
-from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -73,6 +75,50 @@ class _FakeVikingFS:
 
     async def _ensure_access(self, uri, ctx, action):
         del uri, ctx, action
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("enqueue_error", "expected_status"),
+    [(None, "queued"), (OSError("Semantic queue unavailable"), "failed")],
+)
+async def test_resource_parent_refresh_reports_submission_result(
+    monkeypatch, ctx, enqueue_error, expected_status
+):
+    """A parent queue error does not hide the outcome of the completed file write."""
+    uri = "viking://resources/demo/note.md"
+    fake_fs: Any = _FakeVikingFS()
+    fake_fs.stat = AsyncMock(side_effect=NotFoundError(uri))
+    fake_fs.read_file = AsyncMock(side_effect=NotFoundError(uri))
+    semantic: Any = SimpleNamespace(refresh_file=AsyncMock())
+    queue = SimpleNamespace(enqueue=AsyncMock(side_effect=enqueue_error))
+    manager = SimpleNamespace(SEMANTIC="Semantic", get_queue=lambda *args, **kwargs: queue)
+
+    async def submit_refresh(*args, operation, **kwargs):
+        return await operation()
+
+    monkeypatch.setattr("openviking.storage.viking_fs.get_viking_fs", lambda: fake_fs)
+    monkeypatch.setattr("openviking.storage.queuefs.get_queue_manager", lambda: manager)
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.semantic_ops.directory_refresh.get_openviking_config",
+        lambda: SimpleNamespace(
+            semantic=SimpleNamespace(overview_sample_limit=32, freshness_refresh_ratio=0.1)
+        ),
+    )
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.semantic_ops.directory_refresh.run_tracked_operation",
+        submit_refresh,
+    )
+
+    service = FSService(viking_fs=fake_fs, semantic_processor=semantic)
+    result = await service.write(uri, "Updated paragraph", ctx, wait=True)
+
+    assert fake_fs.write_file_bytes.await_args.args == (uri, b"Updated paragraph")
+    semantic.refresh_file.assert_awaited_once()
+    assert queue.enqueue.await_args.args[0].uri == "viking://resources/demo"
+    assert result["semantic_status"] == result["vector_status"] == "complete"
+    assert "task_id" not in result
+    assert result.get("overview_status") == expected_status
 
 
 @pytest.mark.asyncio
