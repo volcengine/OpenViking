@@ -490,8 +490,9 @@ class _SingleAccountBackend:
         # that doesn't need ``content`` requires no extra code.
         if self._adapter.USE_CONTENT_FIELD:
             content = result.get("content")
-            if self._mode == "bytedviking" and "content" in result:
-                result["content"] = self._adapter.prepare_content_for_write(content)
+            prepare_content = getattr(self._adapter, "prepare_content_for_write", None)
+            if callable(prepare_content) and "content" in result:
+                result["content"] = prepare_content(content)
             elif isinstance(content, (str, bytes)):
                 result["content"] = content[:VIKINGDB_CONTENT_MAX_SIZE]
         else:
@@ -515,8 +516,9 @@ class _SingleAccountBackend:
             )
         if self._adapter.USE_CONTENT_FIELD:
             content = payload.get("content")
-            if self._mode == "bytedviking" and "content" in payload:
-                payload["content"] = self._adapter.prepare_content_for_write(content)
+            prepare_content = getattr(self._adapter, "prepare_content_for_write", None)
+            if callable(prepare_content) and "content" in payload:
+                payload["content"] = prepare_content(content)
             elif isinstance(content, (str, bytes)):
                 payload["content"] = content[:VIKINGDB_CONTENT_MAX_SIZE]
         else:
@@ -661,6 +663,10 @@ class _SingleAccountBackend:
         """Probe actual full-text capability through the account-bound adapter."""
         probe = getattr(self._adapter, "fulltext_available", None)
         return bool(await self._async_adapter.run(probe)) if callable(probe) else False
+
+    @property
+    def fulltext_capabilities(self):
+        return getattr(self._adapter, "fulltext_capabilities", None)
 
     @_backend_operation
     async def get_collection_meta(
@@ -1427,6 +1433,10 @@ class VikingVectorIndexBackend:
         """Use the effective account's data-plane probe, never expected schema."""
         backend = await self._get_backend_for_context(ctx) if ctx else self._get_default_backend()
         return await backend.fulltext_available()
+
+    @property
+    def fulltext_capabilities(self):
+        return self._get_default_backend().fulltext_capabilities
 
     async def get_collection_meta(
         self,

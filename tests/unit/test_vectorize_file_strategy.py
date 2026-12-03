@@ -1081,6 +1081,9 @@ async def test_fulltext_source_is_preserved_until_backend_content_preparation(mo
         ("bytedviking", prepared_content), ("volcengine", original[:VIKINGDB_CONTENT_MAX_SIZE]),
     ]:
         adapter.mode = mode
+        if mode == "volcengine":
+            # Existing adapters without a content hook retain default truncation.
+            del adapter.prepare_content_for_write
         backend = _SingleAccountBackend(
             VectorDBBackendConfig(backend="local", dimension=2), "default", adapter,
         )

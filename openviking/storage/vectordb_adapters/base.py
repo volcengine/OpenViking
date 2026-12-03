@@ -9,6 +9,7 @@ import math
 import random
 import uuid
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from tempfile import TemporaryFile
 from typing import Any, Dict, Iterable, Optional
 from urllib.parse import urlparse
@@ -88,6 +89,18 @@ def _normalize_result_score(value: Any) -> float:
     return 0.0
 
 
+@dataclass(frozen=True)
+class FullTextCapabilities:
+    """Optional backend contract for the existing full-text Grep route.
+
+    Availability probing and its cache belong to the backend. ``enabled`` is
+    read live so a disabled read switch takes effect without waiting for cache expiry.
+    """
+
+    enabled: bool
+    max_candidates: int
+
+
 class CollectionAdapter(ABC):
     """Backend-specific adapter for single-collection operations.
 
@@ -133,6 +146,15 @@ class CollectionAdapter(ABC):
     @property
     def collection_name(self) -> str:
         return self._collection_name
+
+    @property
+    def fulltext_capabilities(self) -> FullTextCapabilities | None:
+        """Return None to retain the existing metadata-based capability check."""
+        return None
+
+    def fulltext_available(self) -> bool:
+        """Extensions advertising capabilities override this serving probe."""
+        return False
 
     @property
     def supports_event_time_decay(self) -> bool:

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 
 import time
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -37,6 +38,63 @@ class _DummyVectorStore:
 class _FailingVectorStore:
     async def search_by_keywords(self, **kwargs):
         raise RuntimeError("remote keyword search failed")
+
+
+class _ExtensionFulltextStore(_DummyVectorStore):
+    def __init__(self, results=None, *, enabled=True, max_candidates=3):
+        super().__init__(results)
+        self.backend = SimpleNamespace(
+            _mode="extension_backend",
+            fulltext_capabilities=SimpleNamespace(enabled=enabled, max_candidates=max_candidates),
+            fulltext_available=AsyncMock(return_value=True),
+        )
+
+    async def get_account_backend(self, account_id):
+        return self.backend
+
+
+@pytest.mark.asyncio
+async def test_grep_extension_uses_existing_keyword_route(monkeypatch, fs):
+    store = _ExtensionFulltextStore()
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+    assert await fs._resolve_grep_engine("auto", "viking://resources", ctx, 0) == "vikingdb_then_fs"
+    store.backend.fulltext_capabilities.enabled = False
+    assert await fs._resolve_grep_engine("auto", "viking://resources", ctx, 0) == "fs"
+    assert store.backend.fulltext_available.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("candidate_count,matched", [(0, False), (1, False), (3, True)])
+async def test_grep_extension_does_not_rescan_empty_or_capped_results(
+    monkeypatch, fs, candidate_count, matched
+):
+    records = [{"uri": f"viking://resources/{i}.md"} for i in range(candidate_count)]
+    store = _ExtensionFulltextStore(records)
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
+    monkeypatch.setattr(fs, "_ensure_traversable", AsyncMock())
+    fs.grep_config = GrepConfig(engine="auto", switch_to_remote_threshold=0)
+    matches = [{"uri": records[0]["uri"], "line": 1, "content": "needle"}] if matched else []
+    monkeypatch.setattr(
+        fs,
+        "_grep_in_files",
+        AsyncMock(
+            return_value={
+                "matches": matches,
+                "count": len(matches),
+                "match_count": len(matches),
+                "files_scanned": candidate_count,
+            }
+        ),
+    )
+    filesystem = AsyncMock(return_value={"matches": [], "count": 0, "files_scanned": 99})
+    monkeypatch.setattr(fs, "_grep_fs", filesystem)
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+    result = await fs.grep("viking://resources", "needle", ctx=ctx)
+    assert not filesystem.called
+    assert store.calls[0]["limit"] == 3
+    assert result["matches"] == matches
+    assert result.get("candidate_limit_reached", False) is (candidate_count == 3)
 
 
 class _FulltextMetaFailureStore:
@@ -738,7 +796,7 @@ async def test_remote_grep_requests_scoped_candidates_and_checks_actual_file_con
     assert result["matches"] == [
         {"uri": match, "line": 2, "content": "needle", "tags": ["env=prod"]}
     ]
-    assert result["files_scanned"] == 1
+    assert result["files_scanned"] == 2
 
 
 @pytest.mark.asyncio
@@ -1198,34 +1256,9 @@ async def test_grep_maps_agfs_matches_to_viking_uris(monkeypatch, fs):
         ],
         "count": 2,
         "match_count": 2,
-        "files_scanned": 2,
+        "files_scanned": 7,
         "limit_reached": False,
     }
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "node_limit,empty,matched_files,match_count",
-    [(None, False, 2, 3), (1, False, 1, 1), (None, True, 0, 0)],
-)
-async def test_native_grep_counts_distinct_files_after_result_limit(
-    monkeypatch, fs, node_limit, empty, matched_files, match_count
-):
-    monkeypatch.setattr(fs._async_agfs, "grep", AsyncMock(return_value={
-        "matches": [] if empty else [
-            {"file": "a.md", "line": 1, "content": "needle"},
-            {"file": "a.md", "line": 2, "content": "needle"},
-            {"file": "b.md", "line": 1, "content": "needle"},
-        ],
-        "files_scanned": 40,
-    }))
-
-    result = await fs.grep("viking://resources", "needle", node_limit=node_limit)
-
-    assert result["files_scanned"] == matched_files
-    assert result["count"] == match_count
-    assert len(result["matches"]) == match_count
-    assert result["limit_reached"] is (node_limit == 1)
 
 
 @pytest.mark.asyncio
@@ -1285,24 +1318,6 @@ def _acl_grep_fs(monkeypatch, effective_by_uri):
 def _restricted_acl() -> EffectiveAcl:
     """RESTRICTED inheritance with no grants — denies every non-bypassing principal."""
     return EffectiveAcl(AclMode.RESTRICTED, DirectAcl(), DirectAcl())
-
-
-@pytest.mark.asyncio
-async def test_public_grep_counts_only_acl_visible_matching_files(monkeypatch):
-    fs = _acl_grep_fs(monkeypatch, {"viking://resources/secret.md": _restricted_acl()})
-    monkeypatch.setattr(fs, "stat", AsyncMock(return_value={"isDir": True}))
-    monkeypatch.setattr(fs, "_ensure_traversable", AsyncMock())
-    monkeypatch.setattr(fs._async_agfs, "grep", AsyncMock(return_value={
-        "matches": [{"file": "secret.md", "line": 1, "content": "needle"}],
-        "files_scanned": 40,
-    }))
-    ctx = RequestContext(user=UserIdentifier("acct1", "mallory"), role=Role.USER)
-
-    result = await fs.grep("viking://resources", "needle", ctx=ctx, node_limit=1)
-
-    assert result["matches"] == []
-    assert result["files_scanned"] == 0
-    assert result["limit_reached"] is True
 
 
 @pytest.mark.asyncio

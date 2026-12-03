@@ -3,7 +3,6 @@
 """Grep and search-backend mixin for VikingFS."""
 
 import asyncio
-import re
 import sys
 import time
 from typing import Any, Callable, Dict, List, Optional, Set
@@ -22,43 +21,6 @@ from openviking_cli.utils.uri import VikingURI
 
 _GREP_LS_PAGE_SIZE = 1000
 _FULLTEXT_UNSUPPORTED_CACHE_TTL = 60.0
-_STATION_FULLTEXT_CACHE_MAX_SIZE = 1024
-
-
-def _station_pattern_supported(pattern: str) -> bool:
-    """Only recall literal words for which token-based search is conservative."""
-    words = pattern.split("|")
-    return 1 <= len(words) <= 20 and all(
-        re.fullmatch(r"[A-Za-z0-9\u3400-\u9fff\U00020000-\U0002fa1f]+", word)
-        and (len(word) >= 2 or not word.isascii())
-        for word in words
-    )
-
-
-def _station_candidate_in_scope(
-    candidate: Any, uri: str, depth: Optional[int], excluded: Optional[str]
-) -> bool:
-    """Treat untrusted recall URIs as hints, never as authority to expand scope."""
-    if not isinstance(candidate, str) or not candidate.startswith("viking://"):
-        return False
-    if any(char in candidate for char in ("%", "\\", "?", "#")) or any(
-        ord(char) < 32 for char in candidate
-    ):
-        return False
-    try:
-        parsed = VikingURI(candidate)
-    except ValueError:
-        return False
-    if not parsed.full_path or any(part in ("", ".", "..") for part in parsed.full_path.split("/")):
-        return False
-    root = uri.rstrip("/") if uri != "viking://" else uri
-    prefix = root if root == "viking://" else root + "/"
-    if candidate != root and not candidate.startswith(prefix):
-        return False
-    relative = candidate[len(prefix) :] if candidate != root else ""
-    if depth is not None and depth >= 0 and relative and len(relative.split("/")) > depth:
-        return False
-    return not excluded or (candidate != excluded and not candidate.startswith(excluded + "/"))
 
 
 def _pkg():
@@ -151,9 +113,7 @@ class _GrepMixin:
             min(node_limit * 5, 100000); when node_limit is unset, use 100000.
 
         Returns:
-            Dict with matches, count, match_count, files_scanned.
-            files_scanned counts distinct file URIs in the returned matches,
-            after permission filtering and result limits.
+            Dict with matches, count, match_count, files_scanned
         """
         ctx = await self._validate_grep_scope(uri, ctx)
 
@@ -173,8 +133,6 @@ class _GrepMixin:
             or is_session_uri(uri)
             else await self._resolve_grep_engine(engine, uri, ctx, switch_to_remote_threshold)
         )
-        if resolved_engine == "bytedviking_then_fs" and not _station_pattern_supported(pattern):
-            resolved_engine = "fs"
         tags_by_uri: Dict[str, List[str]] = {}
         if tag_filter is not None and resolved_engine in {"fs", "opengauss_fs"}:
             vector_store = self._get_vector_store()
@@ -215,9 +173,7 @@ class _GrepMixin:
             )
         else:  # BM25 candidates followed by precise filesystem matching.
             route_kwargs = (
-                {"engine": resolved_engine}
-                if resolved_engine in {"opengauss_then_fs", "bytedviking_then_fs"}
-                else {}
+                {"engine": resolved_engine} if resolved_engine == "opengauss_then_fs" else {}
             )
             result = await self._grep_vikingdb_then_fs(
                 uri=uri,
@@ -234,9 +190,7 @@ class _GrepMixin:
                 after_context=after_context,
                 **route_kwargs,
             )
-        result = self._attach_grep_tags(result, tags_by_uri)
-        matched_uris = {match["uri"] for match in result.get("matches", []) if match.get("uri")}
-        return {**result, "files_scanned": len(matched_uris)}
+        return self._attach_grep_tags(result, tags_by_uri)
 
     async def _resolve_grep_engine(
         self, engine: GrepEngine, uri: str, ctx, switch_to_remote_threshold: int = 10000
@@ -252,26 +206,25 @@ class _GrepMixin:
 
         account_id = getattr(ctx, "account_id", None) if ctx is not None else None
         if account_id and hasattr(vector_store, "get_account_backend"):
-            backend_type = (await vector_store.get_account_backend(account_id))._mode
+            backend = await vector_store.get_account_backend(account_id)
+            backend_type = backend._mode
         else:
+            backend = vector_store
             backend_type = getattr(vector_store, "_backend_type", "unknown")
+        capabilities = getattr(backend, "fulltext_capabilities", None)
         # Keep this set consistent with ``CollectionAdapter.USE_CONTENT_FIELD``:
         # only these backends store the ``content`` field required for full-text grep.
-        if backend_type not in ("volcengine", "vikingdb", "opengauss", "bytedviking"):
+        if capabilities is None and backend_type not in ("volcengine", "vikingdb", "opengauss"):
             return "fs"
 
         fallback_engine = "opengauss_fs" if backend_type == "opengauss" else "fs"
-        remote_engine = {
-            "opengauss": "opengauss_then_fs",
-            "bytedviking": "bytedviking_then_fs",
-        }.get(backend_type, "vikingdb_then_fs")
         # Check collection has content field and FullText config
         if not await self._collection_has_fulltext(vector_store, ctx):
             return fallback_engine
 
         # switch_to_remote_threshold=0 means always use vikingdb
         if switch_to_remote_threshold == 0:
-            return remote_engine
+            return "opengauss_then_fs" if backend_type == "opengauss" else "vikingdb_then_fs"
 
         # Check data volume threshold
         try:
@@ -285,7 +238,7 @@ class _GrepMixin:
             )
             return fallback_engine
 
-        return remote_engine
+        return "opengauss_then_fs" if backend_type == "opengauss" else "vikingdb_then_fs"
 
     async def _collection_has_fulltext(
         self, vector_store, ctx, supported_modes=None, raise_on_error: bool = False
@@ -309,32 +262,18 @@ class _GrepMixin:
         )
         if supported_modes is not None and getattr(backend, "_mode", None) not in supported_modes:
             return False
-        if getattr(backend, "_mode", None) == "bytedviking":
-            # Expected metadata cannot establish a station index's actual readiness.
-            # Check the live switch before a positive cache entry so rollback is immediate.
-            adapter = getattr(backend, "_adapter", None)
-            cache_key = (*cache_key, id(adapter))
-            config = getattr(adapter, "config", {})
-            if not isinstance(config, dict) or not config.get("enable_fulltext_read", False):
-                self._fulltext_available.pop(cache_key, None)
+        capability_backend = backend if backend is not None else vector_store
+        capabilities = getattr(capability_backend, "fulltext_capabilities", None)
+        if capabilities is not None:
+            # Extension backends own serving readiness and cache policy.
+            if not capabilities.enabled:
                 return False
-            cached = self._fulltext_available.get(cache_key)
-            if cached is not None and time.monotonic() < cached[1]:
-                return cached[0]
             try:
-                probe = getattr(backend, "fulltext_available", None)
-                result = bool(await probe()) if callable(probe) else False
+                return await capability_backend.fulltext_available()
             except Exception:
                 if raise_on_error:
                     raise
-                result = False
-            if len(self._fulltext_available) >= _STATION_FULLTEXT_CACHE_MAX_SIZE:
-                self._fulltext_available.pop(next(iter(self._fulltext_available)))
-            self._fulltext_available[cache_key] = (
-                result,
-                time.monotonic() + _FULLTEXT_UNSUPPORTED_CACHE_TTL,
-            )
-            return result
+                return False
         cached = self._fulltext_available.get(cache_key)
         if cached is not None:
             supported, expires_at = cached
@@ -499,20 +438,45 @@ class _GrepMixin:
         # Auto-adapt bm25 recall limit: recall up to 5x requested matches
         # while capping at VikingDB's max limit. If node_limit is unset,
         # use the maximum limit to avoid truncation.
-        station = engine == "bytedviking_then_fs"
-        remote_return_limit = (
-            (min(max(node_limit * 5, 1000), 10000) if node_limit else 10000)
-            if station
-            else (min(node_limit * 5, 100000) if node_limit else 100000)
+        remote_return_limit = min(node_limit * 5, 100000) if node_limit else 100000
+        account_id = getattr(ctx, "account_id", None)
+        backend = (
+            await vector_store.get_account_backend(account_id)
+            if account_id and hasattr(vector_store, "get_account_backend")
+            else vector_store
         )
+        capabilities = getattr(backend, "fulltext_capabilities", None)
+        if capabilities is not None:
+            remote_return_limit = min(remote_return_limit, capabilities.max_candidates)
 
-        async def filesystem_fallback():
-            nonlocal allowed_uris, tags_by_uri
+        # Step 1: vikingdb recall candidate files
+        try:
+            logger.debug(
+                "Vector keyword search prepared query_length=%d limit=%d has_filter=%s",
+                len(query),
+                remote_return_limit,
+                bool(filter_expr),
+            )
+            result = await vector_store.search_by_keywords(
+                query=query,
+                mode="bm25",
+                fields=["content"],
+                limit=remote_return_limit,
+                filter=filter_expr,
+                output_fields=output_fields,
+                ctx=ctx,
+            )
+        except Exception as e:
+            logger.info("grep vikingdb step failed, falling back to fs: %s", type(e).__name__)
             if tag_filter is not None and allowed_uris is None:
                 try:
                     records = await self._grep_tag_records(
                         vector_store,
-                        _build_grep_scope_filter(uri, level_limit, tag_filter=tag_filter),
+                        _build_grep_scope_filter(
+                            uri,
+                            level_limit,
+                            tag_filter=tag_filter,
+                        ),
                         ctx,
                         ordered=engine in {"opengauss_then_fs", "opengauss_fs"},
                     )
@@ -543,53 +507,10 @@ class _GrepMixin:
             }
             if allowed_uris is not None:
                 fallback_kwargs["allowed_uris"] = allowed_uris
-            fallback_result = self._attach_grep_tags(
-                await self._grep_fs(**fallback_kwargs), tags_by_uri
-            )
-            if station:
-                fallback_result = {**fallback_result, "candidate_limit": remote_return_limit}
-            return fallback_result
-
-        if station and not _station_pattern_supported(pattern):
-            return await filesystem_fallback()
-
-        # Step 1: vikingdb recall candidate files
-        try:
-            logger.debug(
-                "Vector keyword search prepared query_length=%d limit=%d has_filter=%s",
-                len(query),
-                remote_return_limit,
-                bool(filter_expr),
-            )
-            result = await vector_store.search_by_keywords(
-                query=query,
-                mode="bm25",
-                fields=["content"],
-                limit=remote_return_limit,
-                filter=filter_expr,
-                output_fields=output_fields,
-                ctx=ctx,
-            )
-            if station:
-                if not isinstance(result, list) or any(
-                    not isinstance(record, dict)
-                    or not _station_candidate_in_scope(
-                        record.get("uri"), uri, level_limit, excluded_prefix
-                    )
-                    for record in result
-                ):
-                    raise ValueError("Station full-text recall returned invalid candidate scope")
-        except Exception as e:
-            logger.info("grep vikingdb step failed, falling back to fs: %s", type(e).__name__)
-            return await filesystem_fallback()
+            return self._attach_grep_tags(await self._grep_fs(**fallback_kwargs), tags_by_uri)
 
         # The backend returns a page of candidates, so a full page may be incomplete.
         candidate_limit_reached = len(result) >= remote_return_limit
-        if station and (not result or candidate_limit_reached):
-            fallback_result = await filesystem_fallback()
-            if candidate_limit_reached:
-                fallback_result["candidate_limit_reached"] = True
-            return fallback_result
         candidate_uris = [r["uri"] for r in result if r.get("uri")]
         if allowed_uris is not None:
             candidate_uris = [
@@ -601,8 +522,6 @@ class _GrepMixin:
                 for u in candidate_uris
                 if u != excluded_prefix and not u.startswith(excluded_prefix + "/")
             ]
-        if station:
-            candidate_uris = list(dict.fromkeys(candidate_uris))
         # Step 2: local fs precise matching on candidate files
         if candidate_uris:
             grep_result = await self._grep_in_files(
@@ -613,15 +532,10 @@ class _GrepMixin:
                 ctx,
                 before_context,
                 after_context,
-                **({"fs_semantics": True} if station else {}),
             )
         else:
             grep_result = {"matches": [], "count": 0, "match_count": 0, "files_scanned": 0}
 
-        if station:
-            if not grep_result.get("matches"):
-                return await filesystem_fallback()
-            grep_result["candidate_limit"] = remote_return_limit
         if candidate_limit_reached:
             grep_result["candidate_limit_reached"] = True
         if not candidate_uris or (tag_filter is None and not include_tags):
@@ -682,38 +596,12 @@ class _GrepMixin:
         ctx: Optional[RequestContext],
         before_context: int = 0,
         after_context: int = 0,
-        *,
-        fs_semantics: bool = False,
     ) -> Dict:
         """Execute regex matching in specified file list (vikingdb_then_fs Step 2)."""
         compiled_pattern = await _compile_grep_pattern(pattern, case_insensitive)
 
         results = []
         files_scanned = 0
-
-        if fs_semantics:
-            # Station candidates must use the same newline/context handling as FS.
-            for file_uri in file_uris:
-                remaining_limit = node_limit - len(results) if node_limit else None
-                matches, scanned_count = await self._grep_single_file(
-                    file_uri,
-                    compiled_pattern,
-                    ctx,
-                    node_limit=remaining_limit,
-                    before_context=before_context,
-                    after_context=after_context,
-                )
-                results.extend(matches)
-                files_scanned += scanned_count
-                if node_limit and len(results) >= node_limit:
-                    break
-            return {
-                "matches": results,
-                "count": len(results),
-                "match_count": len(results),
-                "files_scanned": files_scanned,
-                "limit_reached": bool(node_limit and len(results) >= node_limit),
-            }
 
         for file_uri in file_uris:
             files_scanned += 1
