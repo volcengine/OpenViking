@@ -6,36 +6,39 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
-import tempfile
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing, contextmanager
 from dataclasses import astuple, dataclass
 from pathlib import Path
-from typing import AsyncIterator
+from typing import AsyncIterator, Iterator
 
-from openviking.pyagfs import AGFSNotFoundError
 from openviking.server.identity import RequestContext
-from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import NotInitializedError, OpenVikingError
 
+_DATABASE_RELATIVE_PATH = Path("_system") / "live_context" / "live_context_nodes.db"
+_RECORD_COLUMNS = (
+    "node_uri, mcp_name, tool_name, tool_uri, input_revision, args_json, data, created_at, user_id"
+)
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS live_context_nodes (
-    node_uri TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    node_uri TEXT NOT NULL,
     mcp_name TEXT NOT NULL,
     tool_name TEXT NOT NULL,
     tool_uri TEXT NOT NULL,
     input_revision TEXT NOT NULL,
     args_json TEXT NOT NULL,
     data TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    user_id TEXT,
+    PRIMARY KEY (account_id, node_uri)
 );
 CREATE INDEX IF NOT EXISTS idx_live_context_nodes_tool
-ON live_context_nodes (mcp_name, tool_name);
+ON live_context_nodes (account_id, mcp_name, tool_name);
 """
-_UPSERT = """
-INSERT INTO live_context_nodes (
-    node_uri, mcp_name, tool_name, tool_uri, input_revision, args_json, data, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(node_uri) DO UPDATE SET
+_UPSERT = f"""
+INSERT INTO live_context_nodes (account_id, {_RECORD_COLUMNS})
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(account_id, node_uri) DO UPDATE SET
     mcp_name = excluded.mcp_name,
     tool_name = excluded.tool_name,
     tool_uri = excluded.tool_uri,
@@ -44,6 +47,10 @@ ON CONFLICT(node_uri) DO UPDATE SET
     data = excluded.data,
     created_at = excluded.created_at
 """
+
+
+def resolve_mount_database_path(workspace: str | Path) -> Path:
+    return Path(workspace).expanduser().resolve() / _DATABASE_RELATIVE_PATH
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,92 +63,65 @@ class LiveContextMountRecord:
     args_json: str
     data: str
     created_at: str
+    user_id: str | None
 
 
 class LiveContextMountStore:
-    """Own mount records and serialize their mutation before filesystem path locks.
+    """Store account-isolated mount records in one shared SQLite database.
 
-    Mutation callers hold lock() across their file operation and record updates.
-    This coordinates in-process writers; it is not a cross-storage transaction.
+    Callers use lock() to coordinate account operations that also change files.
+    SQLite serializes database writes across accounts and processes.
     """
 
-    def __init__(self, viking_fs: VikingFS | None = None) -> None:
-        self._viking_fs = viking_fs
+    def __init__(self, db_path: Path | None = None) -> None:
+        self._db_path = db_path
         self._locks: dict[str, asyncio.Lock] = {}
 
-    def set_dependencies(self, viking_fs: VikingFS) -> None:
-        self._viking_fs = viking_fs
+    async def initialize(self) -> None:
+        await asyncio.to_thread(self._initialize_sync)
 
-    def _fs(self) -> VikingFS:
-        if self._viking_fs is None:
+    def _initialize_sync(self) -> None:
+        path = self._db_path
+        if path is None:
             raise NotInitializedError("LiveContextMountStore")
-        return self._viking_fs
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(path)) as connection:
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.executescript(_SCHEMA)
 
     @asynccontextmanager
     async def lock(self, ctx: RequestContext) -> AsyncIterator[None]:
         async with self._locks.setdefault(ctx.account_id, asyncio.Lock()):
             yield
 
-    @staticmethod
-    def _path(ctx: RequestContext) -> str:
-        return f"/local/{ctx.account_id}/_system/live_context_nodes.dat"
-
-    @asynccontextmanager
-    async def _database(self, ctx: RequestContext) -> AsyncIterator[sqlite3.Connection]:
-        path = self._path(ctx)
-        try:
-            raw = await self._fs()._async_agfs.read(path)
-        except (AGFSNotFoundError, FileNotFoundError):
-            raw = b""
-        if not isinstance(raw, (bytes, str)):
-            raw = getattr(raw, "content", None)
-        if isinstance(raw, str):
-            raw = raw.encode("utf-8")
-        if not isinstance(raw, bytes):
-            raise ValueError("Live context mount database must be bytes")
-        with tempfile.TemporaryDirectory(prefix="openviking-mounts-") as directory:
-            database_path = Path(directory) / "mounts.sqlite3"
-            database_path.write_bytes(raw)
-            connection = sqlite3.connect(database_path)
+    @contextmanager
+    def _database(self) -> Iterator[sqlite3.Connection]:
+        if self._db_path is None:
+            raise NotInitializedError("LiveContextMountStore")
+        uri = f"{self._db_path.as_uri()}?mode=rw"
+        with closing(sqlite3.connect(uri, uri=True)) as connection, connection:
             connection.row_factory = sqlite3.Row
-            try:
-                try:
-                    connection.executescript(_SCHEMA)
-                except sqlite3.DatabaseError as exc:
-                    raise RuntimeError(f"Invalid live context mount database: {path}") from exc
+            yield connection
+
+    @contextmanager
+    def _mutation(self, uri: str) -> Iterator[sqlite3.Connection]:
+        try:
+            # Do not suspend between executing the statement and committing it.
+            with self._database() as connection:
                 yield connection
-            finally:
-                connection.close()
-
-    async def _write_database(self, connection: sqlite3.Connection, ctx: RequestContext) -> None:
-        connection.commit()
-        database_path = connection.execute("PRAGMA database_list").fetchone()[2]
-        agfs = self._fs()._async_agfs
-        path = self._path(ctx)
-        await agfs.ensure_parent_dirs(path)
-        await agfs.write(path, Path(database_path).read_bytes())
-
-    async def _persist(self, connection: sqlite3.Connection, ctx: RequestContext) -> None:
-        try:
-            await self._write_database(connection, ctx)
-        except Exception:
-            await self._write_database(connection, ctx)
-
-    @asynccontextmanager
-    async def _after_content_change(self, uri: str) -> AsyncIterator[None]:
-        try:
-            yield
-        except Exception as exc:
+        except sqlite3.Error as exc:
             raise OpenVikingError(
-                "Could not update live context mount records; filesystem changes were retained",
+                "Could not update live context mount records",
                 code="PROCESSING_ERROR",
-                details={"node_uri": uri, "reconciliation_required": True},
+                details={"node_uri": uri},
             ) from exc
 
     async def get(self, uri: str, ctx: RequestContext) -> LiveContextMountRecord | None:
-        async with self._database(ctx) as connection:
+        with self._database() as connection:
             row = connection.execute(
-                "SELECT * FROM live_context_nodes WHERE node_uri = ?", (uri,)
+                f"SELECT {_RECORD_COLUMNS} FROM live_context_nodes "
+                "WHERE account_id = ? AND node_uri = ?",
+                (ctx.account_id, uri),
             ).fetchone()
             return LiveContextMountRecord(**dict(row)) if row is not None else None
 
@@ -155,17 +135,20 @@ class LiveContextMountStore:
     ) -> list[LiveContextMountRecord]:
         if not tools_roots:
             return []
-        conditions = ["(" + " OR ".join("instr(tool_uri, ?) = 1" for _ in tools_roots) + ")"]
-        parameters = [root.rstrip("/") + "/" for root in tools_roots]
+        conditions = [
+            "account_id = ?",
+            "(" + " OR ".join("instr(tool_uri, ?) = 1" for _ in tools_roots) + ")",
+        ]
+        parameters = [ctx.account_id, *(root.rstrip("/") + "/" for root in tools_roots)]
         if mcp_name is not None:
             conditions.append("mcp_name = ?")
             parameters.append(mcp_name)
         if tool_name is not None:
             conditions.append("tool_name = ?")
             parameters.append(tool_name)
-        async with self._database(ctx) as connection:
+        with self._database() as connection:
             rows = connection.execute(
-                "SELECT * FROM live_context_nodes WHERE "
+                f"SELECT {_RECORD_COLUMNS} FROM live_context_nodes WHERE "
                 + " AND ".join(conditions)
                 + " ORDER BY mcp_name, tool_name, node_uri",
                 parameters,
@@ -173,10 +156,8 @@ class LiveContextMountStore:
         return [LiveContextMountRecord(**dict(row)) for row in rows]
 
     async def upsert(self, record: LiveContextMountRecord, ctx: RequestContext) -> None:
-        async with self._after_content_change(record.node_uri):
-            async with self._database(ctx) as connection:
-                connection.execute(_UPSERT, astuple(record))
-                await self._persist(connection, ctx)
+        with self._mutation(record.node_uri) as connection:
+            connection.execute(_UPSERT, (ctx.account_id, *astuple(record)))
 
     @staticmethod
     def _scope(uri: str, recursive: bool) -> tuple[str, list[str | int]]:
@@ -190,11 +171,9 @@ class LiveContextMountStore:
         return condition, parameters
 
     async def remove(self, uri: str, ctx: RequestContext, *, recursive: bool) -> None:
-        async with self._after_content_change(uri):
-            async with self._database(ctx) as connection:
-                condition, parameters = self._scope(uri, recursive)
-                deleted = connection.execute(
-                    "DELETE FROM live_context_nodes WHERE " + condition, parameters
-                ).rowcount
-                if deleted:
-                    await self._persist(connection, ctx)
+        condition, parameters = self._scope(uri, recursive)
+        with self._mutation(uri) as connection:
+            connection.execute(
+                f"DELETE FROM live_context_nodes WHERE account_id = ? AND ({condition})",
+                [ctx.account_id, *parameters],
+            )

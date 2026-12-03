@@ -2439,6 +2439,10 @@ async def test_write_and_live_context_read_roundtrip(service, monkeypatch):
         wait=True,
     )
 
+    mount_record = await service._live_context_mount_store.get(uri, DEFAULT_CTX)
+    assert mount_record is not None
+    assert mount_record.user_id == DEFAULT_CTX.user.user_id
+
     definition = await service.fs.read_visible(uri, ctx=DEFAULT_CTX)
     live_read = await read(uris=uri)
     assert live_read.startswith(definition)

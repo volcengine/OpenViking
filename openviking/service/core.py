@@ -49,7 +49,10 @@ from openviking.storage.acl import AclManager
 from openviking.storage.collection_schemas import init_context_collection
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.index_consistency import check_index_consistency
-from openviking.storage.live_context_mount_store import LiveContextMountStore
+from openviking.storage.live_context_mount_store import (
+    LiveContextMountStore,
+    resolve_mount_database_path,
+)
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.add_resource_processor import AddResourceProcessor
 from openviking.storage.queuefs.compile_target_tag_processor import CompileTargetTagProcessor
@@ -158,7 +161,9 @@ class OpenVikingService:
         self._data_dir_lock_path: Optional[str] = None
 
         # Sub-services
-        self._live_context_mount_store = LiveContextMountStore()
+        self._live_context_mount_store = LiveContextMountStore(
+            resolve_mount_database_path(config.storage.workspace)
+        )
         self._fs_service = FSService()
         self._pack_service = PackService()
         self._pack_tasks = PackTasks(self._pack_service)
@@ -806,7 +811,7 @@ class OpenVikingService:
         )
 
         # Wire up sub-services
-        self._live_context_mount_store.set_dependencies(self._viking_fs)
+        await self._live_context_mount_store.initialize()
         self._fs_service.set_dependencies(
             viking_fs=self._viking_fs,
             vikingdb=self._vikingdb_manager,
