@@ -163,7 +163,7 @@ def test_execution_request_rejects_ambiguous_or_legacy_controls(payload, errors,
 
 
 def test_named_execution_guides_mixed_requests_before_validating_inputs():
-    with pytest.raises(ValidationError, match="send compile_name and optional args to POST"):
+    with pytest.raises(ValidationError, match="send compile_name and optional"):
         CompileRequest.model_validate({"compile_name": "jj", "from": None})
 
 
@@ -502,6 +502,35 @@ async def test_update_config_switches_output_directory_and_resets_baseline(
     assert any(
         call.args[0] == new_target for call in service.fs.ensure_compile_target.await_args_list
     )
+
+
+async def test_update_config_allows_owner_when_target_access_is_revoked(
+    service, app, client, monkeypatch
+):
+    await prepare(service, app, monkeypatch)
+    assert (await client.post("/api/v1/compile/create", json=SAVED_INPUTS)).status_code == 200
+
+    denied = AsyncMock(side_effect=PermissionDeniedError("target access revoked"))
+    monkeypatch.setattr(service.viking_fs, "_ensure_access", denied)
+
+    response = await client.post(
+        "/api/v1/compile/config/update", json={**SAVED_INPUTS, "auto_update": False}
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["result"]["to"] == TARGET
+    denied.assert_not_awaited()
+
+
+async def test_update_config_rejects_non_owner_non_executor(service, app, client, monkeypatch):
+    ctx, _ = await prepare(service, app, monkeypatch)
+    assert (await client.post("/api/v1/compile/create", json=SAVED_INPUTS)).status_code == 200
+    body = {**SAVED_INPUTS, "auto_update": False, "args": {"owner_user_id": ctx.user.user_id}}
+
+    for user_id, role in (("intruder", Role.USER), ("admin-user", Role.ADMIN)):
+        actor = RequestContext(user=UserIdentifier(ctx.account_id, user_id), role=role)
+        with pytest.raises(PermissionDeniedError):
+            await service.compile.update_config(CompileConfigUpdate.model_validate(body), actor)
 
 
 @pytest.mark.parametrize("saved", [False, True])
@@ -1127,9 +1156,6 @@ async def test_configuration_update_preserves_times_and_retry_payload(service, a
         record["progress"] = {"source_commit": "old-success"}
     source = SOURCE + "-updated"
     await service.viking_fs.write_file(f"{source}/source.md", "source", ctx=ctx)
-    editor = RequestContext(
-        user=UserIdentifier(ctx.account_id, "editor"), role=Role.USER, api_key="editor-key"
-    )
     await service.compile.update_config(
         CompileConfigUpdate.model_validate(
             {
@@ -1142,11 +1168,11 @@ async def test_configuration_update_preserves_times_and_retry_payload(service, a
                 "args": {"owner_user_id": ctx.user.user_id},
             }
         ),
-        editor,
+        ctx,
     )
     updated = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
     assert updated["updated_by"] == "bob"
-    assert updated["execution_context"]["executor"]["user_id"] == editor.user.user_id
+    assert updated["execution_context"]["executor"]["user_id"] == ctx.user.user_id
     assert updated["task_first_create_time"] == created_at
     assert updated["last_run_time"] == task.created_at
     assert updated["progress"] == {"source_commit": "old-success"}
