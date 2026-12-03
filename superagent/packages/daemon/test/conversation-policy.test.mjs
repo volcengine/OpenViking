@@ -724,6 +724,8 @@ describe('the workers scheduler', () => {
     assert.match(workers, /A `\[task report\]` line is a worker's result for one task, not an input from a person\./);
     assert.match(workers, /for `dropped`, why nothing needed doing/);
     assert.match(workers, /Its draft and question are the worker's words: send them as written, without rewording, shortening or adding to them, apart from the line a `working=1` report asks for\./);
+    assert.match(workers, /The worker writes the draft under its fixed Worker policy, not the instance Soul/);
+    assert.doesNotMatch(workers, /The worker writes the draft under the Soul/);
     assert.match(workers, /Send this report in one delivery: the first final delivery settles the report/);
     assert.match(workers, /Use the draft as supplied if it exceeds the preferred response budget/);
     assert.doesNotMatch(workers, /ask its worker for a revised draft/);

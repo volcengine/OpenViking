@@ -76,6 +76,15 @@ describe('agent tools', () => {
     assert.ok(names(lark.service).includes('stay_silent'));
   });
 
+  it('offers memory retrieval without a mandatory lookup for every input', (t) => {
+    const { service } = setup(t, { ovClient: {} });
+    const find = service.tools().find((tool) => tool.name === 'openviking_find');
+    assert.match(find.description, /Search OpenViking events, entities/);
+    assert.match(find.description, /returns ranked abstracts and URIs/);
+    assert.match(find.description, /Apply privacy constraints already available, and look up missing ones before disclosure/);
+    assert.doesNotMatch(find.description, /Start here for every|before answering|before.*research|Greetings and banter/);
+  });
+
   it('keeps a bot-only Lark instance inside the chats the bot has joined: no owner identity, and search as the bot', async (t) => {
     const empty = async () => ({ messages: [], has_more: false });
     const { service, call, connectors } = setup(t, { larkMessageAccess: 'bot', run: empty });
@@ -1800,7 +1809,7 @@ describe('staged replies', () => {
   const interimRows = (store) => store.db.prepare(`SELECT text FROM cognition_journal
     WHERE kind = 'outbound' AND json_extract(detail_json, '$.interim') = 1 ORDER BY seq`).all().map((row) => row.text);
 
-  it('offers interim on send_message and reply_message, and an OnIt for taking on real work', async (t) => {
+  it('offers interim and describes the OnIt protocol without prescribing acknowledgements', async (t) => {
     const { service } = setup(t);
     for (const name of ['send_message', 'reply_message']) {
       const tool = service.tools().find((candidate) => candidate.name === name);
@@ -1808,8 +1817,9 @@ describe('staged replies', () => {
       assert.equal(tool.inputSchema.required.includes('interim'), false, name);
     }
     const react = service.tools().find((tool) => tool.name === 'react_to_message');
-    assert.match(react.description, /Set temporary=true \(OnIt\) when you take on a request that needs real work first/);
-    assert.doesNotMatch(react.description, /idle=/);
+    assert.match(react.description, /With temporary=true, use emoji_type=OnIt only for a request you are handling/);
+    assert.match(react.description, /it is not a final delivery/);
+    assert.doesNotMatch(react.description, /Prefer it over|Set temporary=true.*when you take on|needs real work first|idle=/);
   });
 
   it('an interim finding keeps the OnIt and decides nothing; the final delivery clears it and decides', async (t) => {

@@ -146,7 +146,7 @@ export const TOOLS = [
     name: 'react_to_message',
     action: 'message.react',
     title: 'React to a message',
-    description: 'Add one emoji reaction as the bot. Prefer it over a short text reply when acknowledgement is useful but you have nothing new to add; normally it is the final delivery for that decision. Set temporary=true (OnIt) when you take on a request that needs real work first: it shows you are on it and is not a final delivery; the daemon removes it after your final delivery in the same chat/thread, or when your turn ends.',
+    description: 'Add one emoji reaction as the bot. A non-temporary reaction is a final delivery for its decision. With temporary=true, use emoji_type=OnIt only for a request you are handling: it is not a final delivery; the daemon removes it after your final delivery in the same chat/thread, or when your turn ends.',
     inputSchema: schema({
       source: SOURCE,
       message_id: { type: 'string', pattern: ID, description: 'Full message id to react to.' },
@@ -498,7 +498,7 @@ export const TOOLS = [
     workerShared: true,
     openviking: true,
     title: 'Find in OpenViking',
-    description: 'Start here for every question or request you take up, other than greetings and banter: search for earlier answers and relevant context before answering from what you know, researching elsewhere or asking someone to repeat it. Reuse evidence already retrieved for this question. Searches events, entities, people\'s preferences, stored resources and skills; returns ranked abstracts and URIs to expand with openviking_read. Apply privacy constraints already available, and look up missing ones before disclosure. Greetings and banter need no search.',
+    description: 'Search OpenViking events, entities, people\'s preferences, stored resources and skills; returns ranked abstracts and URIs that openviking_read can expand. Apply privacy constraints already available, and look up missing ones before disclosure.',
     inputSchema: schema({
       query: { type: 'string', minLength: 1, maxLength: 1000, description: 'The thing itself, not a question: its names, numbers, commands, paths or accounts, and the attribute you want (who owns it, who may change it, which branch); a spoken question as who + action + object ("Alice asked me fix issue open PR repository", not "which repo did Alice want fixed?"). Exact names, numbers and commands go to openviking_search with keywords.' },
       limit: LIMIT(50, 10),
