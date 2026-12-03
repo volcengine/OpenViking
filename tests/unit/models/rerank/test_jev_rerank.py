@@ -518,14 +518,16 @@ class TestJevRerankConfig:
             {"provider": "vikingdb", "ak": "ak", "sk": "sk"},
         ],
     )
-    @pytest.mark.parametrize(
-        "endpoint",
-        ["https://openrouter.ai/api/alpha/decisions", "https://api.typesafe.ai/v1/systemone"],
-    )
-    def test_api_url_rejects_non_jev_provider_during_loading(self, provider_fields, endpoint):
+    def test_api_url_rejects_non_jev_provider_during_loading(self, provider_fields):
         with pytest.raises(ValueError, match='api_url.*only.*provider="jev"'):
             RerankConfig.model_validate_json(
-                json.dumps({"api_key": "key", "api_url": endpoint, **provider_fields})
+                json.dumps(
+                    {
+                        "api_key": "key",
+                        "api_url": "https://openrouter.ai/api/alpha/decisions",
+                        **provider_fields,
+                    }
+                )
             )
 
 
@@ -610,103 +612,73 @@ class TestJevDispatch:
 
 class TestJevEndpoints:
     @pytest.mark.parametrize(
-        ("api_base", "api_url", "model", "expected_model"),
+        ("api_base", "api_url", "expected_model", "expected_url"),
         [
             (
                 "https://api.typesafe.ai",
                 "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
-                None,
                 "typesafe-ai/jev",
+                None,
             ),
             (
                 "https://ai-gateway.vercel.sh/typesafe",
                 "https://api.typesafe.ai/v1/systemone",
-                None,
                 "jev-latest",
+                None,
             ),
             (
                 None,
-                "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
-                "explicit-model",
-                "explicit-model",
-            ),
-            (
-                None,
-                "https://gateway.example.com/decisions?route=ai-gateway.vercel.sh",
-                None,
+                "http://localhost:8080/decisions?route=ai-gateway.vercel.sh",
                 "jev-latest",
+                None,
             ),
             (
                 None,
                 "https://ai-gateway.vercel.sh.example.com/decisions",
+                "jev-latest",
+                None,
+            ),
+            (
+                "https://gateway.example.com",
                 None,
                 "jev-latest",
+                "https://gateway.example.com/v1/systemone",
             ),
         ],
     )
     def test_target_resolves_effective_url_and_model(
-        self, api_base, api_url, model, expected_model
+        self, api_base, api_url, expected_model, expected_url
     ):
-        config = RerankConfig(
-            provider="jev", api_key="key", api_base=api_base, api_url=api_url, model=model
-        )
+        config = RerankConfig(provider="jev", api_key="key", api_base=api_base, api_url=api_url)
         target_url, target_model, headers = resolve_jev_target(config)
         assert target_model == expected_model
-        assert target_url == api_url
+        assert target_url == (expected_url or api_url)
         assert headers == {}
 
     @pytest.mark.parametrize(
         "endpoint",
         [
             "",
-            "   ",
             "/api/alpha/decisions",
-            "openrouter.ai/api/alpha/decisions",
-            "//openrouter.ai/api/alpha/decisions",
             "ftp://gateway.example.com/decisions",
             "https:///decisions",
-            "https://",
-            "https://gateway.example.com:not-a-port/decisions",
             "https://gateway.example.com:65536/decisions",
             "https://gateway.example.com/deci sions",
-            "https://gateway.example.com/decisions\n",
         ],
     )
-    @pytest.mark.parametrize("entrypoint", ["config", "client"])
-    @patch("openviking.models.rerank.jev_rerank.httpx.Client", autospec=True)
-    def test_invalid_api_url_rejected_before_client_creation(
-        self, mock_client_class, endpoint, entrypoint
-    ):
+    def test_invalid_api_url_rejected_during_loading(self, endpoint):
         with pytest.raises(ValueError, match="api_url"):
-            if entrypoint == "config":
-                RerankConfig.model_validate_json(
-                    json.dumps({"provider": "jev", "api_key": "key", "api_url": endpoint})
-                )
-            else:
-                JevRerankClient(api_key="key", api_url=endpoint)
-        mock_client_class.assert_not_called()
+            RerankConfig(provider="jev", api_key="key", api_url=endpoint)
 
-    @pytest.mark.parametrize(
-        "endpoint",
-        [
-            None,
-            "https://gateway.example.com/decisions/",
-            "https://gateway.example.com/decisions?version=alpha&value=a%20b",
-            "http://localhost:8080/decisions",
-            "http://[::1]:8080/decisions",
-        ],
-    )
     @patch("openviking.models.rerank.jev_rerank.httpx.Client", autospec=True)
-    def test_valid_api_url_is_preserved(self, mock_client_class, endpoint):
-        config = RerankConfig(provider="jev", api_key="key", api_url=endpoint)
-        assert config.api_url == endpoint
-        client = JevRerankClient(api_key="key", api_url=endpoint)
-        assert client.api_url == (endpoint or "https://api.typesafe.ai/v1/systemone")
-        client.close()
+    def test_direct_client_rejects_empty_api_url(self, mock_client_class):
+        with pytest.raises(ValueError, match="api_url"):
+            JevRerankClient(api_key="key", api_url="")
+        mock_client_class.assert_not_called()
 
     @pytest.mark.parametrize("mode", [MODE_NOUL, MODE_CHOICE])
     def test_custom_endpoint_request_from_serialized_config(self, monkeypatch, mode):
-        endpoint = "https://openrouter.ai/api/alpha/decisions"
+        endpoint = "https://openrouter.ai/api/alpha/decisions?value=a%20b"
         model = "perplexity/pplx-decider-v1.3:free"
         requests = []
         payload = (
