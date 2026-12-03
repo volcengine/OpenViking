@@ -83,10 +83,17 @@ class CompileTargetRegistry:
             await run_to_completion(lambda: self.agfs.pathlock_release(lease))
 
     @staticmethod
-    def _validate(targets, target):
+    def _validate(targets, target, uri=None):
         if any(p != target and (_contains(p, target) or _contains(target, p)) for p in targets):
             # 不向调用者暴露不可见的其他用户目标路径。
-            raise ConflictError("Compile target overlaps another registered target")
+            error = ConflictError(
+                "Compile target is busy or its parent/child is already a Compile target. "
+                "Choose another directory or retry later.",
+                resource=uri,
+            )
+            if uri is not None:
+                error.details.update(uri=uri, conflict_type="compile_target_busy", retryable=True)
+            raise error
 
     async def admit(self, uri, sources, ctx, submit):
         """Register an authorized target and submit while retaining the admission lock."""
@@ -99,7 +106,7 @@ class CompileTargetRegistry:
 
         async def execute():
             async with self._locked(ctx) as (path, state, lease):
-                self._validate(state["targets"], target)
+                self._validate(state["targets"], target, uri)
                 previous = list(state["targets"])
                 if target not in previous:
                     # 授权已由CompileService完成；登记先于任务，崩溃时保守保留目标。

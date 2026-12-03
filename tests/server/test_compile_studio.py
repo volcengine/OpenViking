@@ -553,8 +553,16 @@ async def test_compile_target_admission_survives_task_completion_and_restart(
     assert await registry.admit(uri(first), [], ctx, submit) == "accepted"
     # A new service instance must consult persisted targets, not live task history.
     restarted = CompileTargetRegistry(fs)
-    with pytest.raises(ConflictError):
+    with pytest.raises(ConflictError) as conflict:
         await restarted.admit(uri(second), [], ctx, submit)
+    assert "Compile target is busy" in str(conflict.value)
+    assert "parent/child is already a Compile target" in str(conflict.value)
+    assert conflict.value.details == {
+        "resource": uri(second),
+        "uri": uri(second),
+        "conflict_type": "compile_target_busy",
+        "retryable": True,
+    }
     assert submit.await_count == 1
     assert await restarted.admit(uri(first), [], ctx, submit) == "accepted"
     assert await restarted.admit(uri("wiki-other"), [], ctx, submit) == "accepted"
