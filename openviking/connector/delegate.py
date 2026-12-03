@@ -22,7 +22,6 @@ import json
 import re
 import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple
-from urllib.parse import urlsplit
 
 import httpx
 
@@ -86,38 +85,21 @@ def _validate_tos_uri(
     *,
     allow_bucket_without_slash: bool = False,
 ) -> None:
-    """Validate a Connector TOS URI without exposing it in client errors."""
+    """Validate the bucket and URI shape while preserving the literal object key."""
     error = InvalidArgumentError(f"{field} must be a valid TOS URI.")
     if (
         not isinstance(value, str)
-        or value != value.strip()
         or not value.startswith("tos://")
-        or any(
-            char in "?#%" or ord(char) < 0x20 or ord(char) == 0x7F
-            for char in value
-        )
+        or any(ord(char) < 0x20 or ord(char) == 0x7F for char in value)
     ):
         raise error
 
-    try:
-        parsed = urlsplit(value)
-        hostname = parsed.hostname
-        port = parsed.port
-    except ValueError:
-        raise error from None
+    # TOS keys are literal names: do not URL-decode them or reinterpret '?' and '#'.
+    bucket, separator, key = value[len("tos://") :].partition("/")
     if (
-        parsed.scheme != "tos"
-        or parsed.username is not None
-        or parsed.password is not None
-        or port is not None
-        or not hostname
-        or hostname != parsed.netloc
-        or not _TOS_BUCKET_PATTERN.fullmatch(hostname)
-        or (not parsed.path and not allow_bucket_without_slash)
-        or (parsed.path and not parsed.path.startswith("/"))
-        or parsed.path.startswith("//")
-        or parsed.query
-        or parsed.fragment
+        not _TOS_BUCKET_PATTERN.fullmatch(bucket)
+        or (not separator and not allow_bucket_without_slash)
+        or key.startswith("/")
     ):
         raise error
 
