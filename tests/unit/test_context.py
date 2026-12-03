@@ -244,6 +244,18 @@ class TestContextDeriveCategory:
 
         assert ctx.category == ""
 
+    def test_derive_category_requires_exact_memory_segment(self):
+        """Category-like names outside an exact memory segment stay empty."""
+        cases = {
+            "viking://resources/events/guide.md": "",
+            "viking://user/alice/skills/profile/demo/SKILL.md": "",
+            "viking://user/alice/memories/events_archive/item.md": "",
+            "viking://user/memories/memories/events/item.md": "events",
+        }
+
+        for uri, expected in cases.items():
+            assert Context(uri=uri).category == expected
+
     def test_explicit_category_overrides(self):
         """Test explicit category overrides derivation."""
         ctx = Context(uri="viking://resources/docs/test.md", category="custom")

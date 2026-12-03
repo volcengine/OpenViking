@@ -12,6 +12,10 @@ from openviking.utils.time_utils import format_iso8601, parse_iso_datetime
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.uri import VikingURI
 
+_MEMORY_CATEGORIES = frozenset(
+    {"patterns", "cases", "profile", "preferences", "entities", "events"}
+)
+
 
 class ResourceContentType(str, Enum):
     """Resource content type"""
@@ -119,19 +123,12 @@ class Context:
         self.vectorize = Vectorize(abstract)
 
     def _derive_category(self) -> str:
-        """Derive category from URI using substring matching."""
-        if "/patterns" in self.uri:
-            return "patterns"
-        elif "/cases" in self.uri:
-            return "cases"
-        elif "/profile" in self.uri:
-            return "profile"
-        elif "/preferences" in self.uri:
-            return "preferences"
-        elif "/entities" in self.uri:
-            return "entities"
-        elif "/events" in self.uri:
-            return "events"
+        """Derive a memory category from an exact ``memories`` path segment."""
+        parts = self.uri.split("/")
+        for index, segment in enumerate(parts[:-1]):
+            category = parts[index + 1]
+            if segment == "memories" and category in _MEMORY_CATEGORIES:
+                return category
         return ""
 
     def get_context_type(self) -> str:

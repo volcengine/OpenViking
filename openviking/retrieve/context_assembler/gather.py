@@ -162,13 +162,13 @@ def category_for(item: Any, bucket: Optional[str]) -> str:
         if segment in MEMORY_CATEGORIES:
             return segment
         return OTHER_MEMORY_CATEGORY
-    declared = str(_get_attr(item, "category", "") or "")
-    if declared in REPORTED_CATEGORY_KEYS:
-        return declared
     if "/skills/" in uri:
         return "skills"
     if "/resources/" in uri or uri.startswith("viking://resources"):
         return "resources"
+    declared = str(_get_attr(item, "category", "") or "")
+    if declared in REPORTED_CATEGORY_KEYS:
+        return declared
     return OTHER_MEMORY_CATEGORY
 
 
