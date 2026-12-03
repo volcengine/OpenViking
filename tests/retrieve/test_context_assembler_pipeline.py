@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking.privacy.reference import build_privacy_field_reference
 from openviking.retrieve.context_assembler import pipeline as pipeline_module
 from openviking.retrieve.context_assembler import rewrite as rewrite_module
 from openviking.retrieve.context_assembler.budget import (
@@ -30,7 +31,9 @@ from openviking.retrieve.context_assembler.pipeline import assemble_context
 from openviking.retrieve.context_assembler.render import render_context, render_entry
 from openviking.retrieve.context_assembler.tiers import tier_window
 from openviking.retrieve.rerank_scoring import Reranker
+from openviking.server.config import UserSettingsPatch
 from openviking.server.identity import RequestContext, Role
+from openviking.server.user_config import patch_user_config
 from openviking.utils.token_estimation import estimate_text_tokens
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
@@ -454,6 +457,39 @@ async def test_rewrite_receives_only_served_uris(monkeypatch):
     assert [entry.uri for entry in result.entries] == [served]
     assert result.digest == f"OpenViking memory digest:\n- Prefers short answers 来源：{served}"
     assert result.stats["rewrite"] == "ok"
+
+
+async def test_recall_keeps_skill_placeholders_and_masks_stored_memories(service, monkeypatch):
+    ctx = _ctx()
+    skill_uri = f"{DEPLOY}/SKILL.md"
+    event_uri = f"{USER_ROOT}/memories/events/garden.md"
+    skill_ref = "{{ov_privacy:skill:deploy:label}}"
+    event_ref = build_privacy_field_reference(ctx.user.user_id, "credential", "garden", "label")
+    # Store both bodies before enabling read-time masking.
+    await service.viking_fs.write_file(skill_uri, skill_ref, ctx=ctx)
+    await service.viking_fs.write_file(
+        event_uri, "iris-yellow\n\n<!-- MEMORY_FIELDS\n{}\n-->", ctx=ctx
+    )
+    await service.privacy_configs.upsert(ctx, "skill", "deploy", {"label": "orchid-blue"})
+    await service.privacy_configs.upsert(ctx, "credential", "garden", {"label": "iris-yellow"})
+    await patch_user_config(
+        service.viking_fs,
+        ctx,
+        UserSettingsPatch.model_validate({"privacy": {"mode": "auto_strict", "restore": True}}),
+    )
+    assert "orchid-blue" in await service.fs.read(skill_uri, ctx=ctx)
+
+    hits = _FakeFindResult(memories=[_hit(event_uri, 0.8)], skills=[_skill_hit(skill_uri, 0.9)])
+    monkeypatch.setattr(service.search, "find", AsyncMock(return_value=hits))
+    result = await _assemble_flat(service, detail={"skills": "full"})
+
+    assert {(entry.uri, entry.detail): entry.text for entry in result.entries} == {
+        (skill_uri, "full"): skill_ref,
+        (event_uri, "full"): event_ref,
+    }
+    assert skill_ref in result.rendered and event_ref in result.rendered
+    assert "orchid-blue" not in result.rendered and "iris-yellow" not in result.rendered
+    assert "MEMORY_FIELDS" not in result.rendered
 
 
 async def test_only_candidates_that_can_deepen_are_read():
@@ -1541,109 +1577,3 @@ async def test_context_rerank_keeps_the_other_peer_penalty():
     )
 
     assert [(entry.uri, entry.score) for entry in result.entries] == [(own, 0.85)]
-
-
-async def test_deepened_skill_recall_does_not_restore_privacy_placeholders():
-    from openviking.server.user_config import ResolvedPrivacyConfig
-    from openviking.service.fs_service import FSService
-    from openviking.storage.viking_fs import VikingFS
-
-    ctx = _ctx()
-    secret = "sk-REAL-SECRET-999999"
-    placeholder = "{{ov_privacy:skill:deploy:api_key}}"
-    skill_md_uri = f"{DEPLOY}/SKILL.md"
-    skill_body = f"# Deploy\n\nAuthorization: Bearer {placeholder}\n"
-
-    viking_fs = VikingFS(agfs=SimpleNamespace())
-    viking_fs._async_agfs = SimpleNamespace(
-        stat=AsyncMock(return_value={"isDir": False, "size": len(skill_body.encode())}),
-        read=AsyncMock(return_value=skill_body.encode()),
-    )
-    viking_fs.abstract = AsyncMock(return_value="name: deploy")
-    privacy_configs = SimpleNamespace(
-        get_settings=AsyncMock(return_value=ResolvedPrivacyConfig(mode="off", restore=True)),
-        get_current=AsyncMock(return_value=SimpleNamespace(values={"api_key": secret})),
-    )
-    fs_service = FSService(
-        viking_fs=viking_fs,
-        privacy_config_service=privacy_configs,
-        privacy_sanitizer=SimpleNamespace(
-            max_content_bytes=1024 * 1024,
-            settings_for_uri=AsyncMock(return_value=None),
-            sanitize=AsyncMock(),
-        ),
-    )
-    assert secret in await fs_service.read(skill_md_uri, ctx=ctx)
-
-    async def fake_find_skills(**kwargs):
-        del kwargs
-        return _FakeFindResult(skills=[_skill_hit(skill_md_uri, 0.9, "name: deploy")])
-
-    service = SimpleNamespace(
-        search=SimpleNamespace(find_skills=fake_find_skills),
-        fs=fs_service,
-        sessions=SimpleNamespace(),
-        viking_fs=viking_fs,
-    )
-    result = await _assemble_skills(service, detail={"skills": "full"})
-
-    assert len(result.entries) == 1
-    assert result.entries[0].detail == "full"
-    assert placeholder in result.entries[0].text
-    assert secret not in result.entries[0].text
-    assert secret not in result.rendered
-
-
-async def test_context_assembly_applies_read_visible_sanitization_and_memory_projection():
-    from openviking.privacy.reference import build_privacy_field_reference
-    from openviking.server.user_config import ResolvedPrivacyConfig
-    from openviking.service.fs_service import FSService
-    from openviking.storage.viking_fs import VikingFS
-
-    ctx = _ctx()
-    uri = f"{USER_ROOT}/memories/events/incident.md"
-    secret = "sk-RAW-SECRET-123456"
-    ref = build_privacy_field_reference(ctx.user.user_id, "credential", "prod", "api_key")
-    raw_body = (
-        f'# Summary\nRotated token {secret}.\n\n<!-- MEMORY_FIELDS\n{{"internal":"hidden"}}\n-->'
-    )
-    sanitized_body = f"# Summary\nRotated token {ref}."
-
-    viking_fs = VikingFS(agfs=SimpleNamespace())
-    viking_fs._async_agfs = SimpleNamespace(
-        stat=AsyncMock(return_value={"isDir": False, "size": len(raw_body.encode())}),
-        read=AsyncMock(return_value=raw_body.encode()),
-    )
-    sanitize = AsyncMock(return_value=SimpleNamespace(content=sanitized_body))
-    fs_service = FSService(
-        viking_fs=viking_fs,
-        privacy_sanitizer=SimpleNamespace(
-            max_content_bytes=1024 * 1024,
-            settings_for_uri=AsyncMock(return_value=ResolvedPrivacyConfig(mode="auto_strict")),
-            sanitize=sanitize,
-        ),
-    )
-    service = SimpleNamespace(
-        search=SimpleNamespace(
-            find=AsyncMock(return_value=_FakeFindResult(memories=[_hit(uri, 0.9, "incident")]))
-        ),
-        fs=fs_service,
-        sessions=SimpleNamespace(),
-        viking_fs=viking_fs,
-    )
-
-    result = await assemble_context(
-        service=service,
-        ctx=ctx,
-        params=AssembleParams(query="incident", quotas={"events": 1}, peer_scope="actor"),
-    )
-
-    sanitize.assert_awaited_once()
-    assert "MEMORY_FIELDS" not in sanitize.await_args.args[0]
-    assert sanitize.await_args.kwargs["uri"] == uri
-    assert [(entry.uri, entry.detail, entry.text) for entry in result.entries] == [
-        (uri, "full", sanitized_body)
-    ]
-    assert ref in result.rendered
-    assert secret not in result.rendered
-    assert "MEMORY_FIELDS" not in result.rendered
