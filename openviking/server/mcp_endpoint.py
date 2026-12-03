@@ -68,6 +68,7 @@ from openviking.retrieve.context_assembler import (
     MAX_EXCLUDE_URIS,
     AssembleParams,
     assemble_context,
+    normalize_extra_scopes,
 )
 from openviking.retrieve.skill_results import skill_root_uri
 from openviking.server.auth import (
@@ -678,6 +679,11 @@ _EXCLUDE_URIS_DESCRIPTION = (
     "In mode='context', URIs to leave out of the assembled context, such as ones already "
     "served; a directory URI excludes its whole subtree."
 )
+_EXTRA_SCOPES_DESCRIPTION = (
+    "In mode='context', up to 5 auxiliary scopes searched with their own quota, each "
+    '{"target_uri": uri, "limit": 1..10, "min_score": 0..1}; their entries do not '
+    "compete with the category quotas."
+)
 _REWRITE_MAX_BULLETS_DESCRIPTION = (
     "In mode='context' with rewrite='auto', maximum number of bullets in the digest."
 )
@@ -882,6 +888,10 @@ async def search(
         Optional[List[str]],
         Field(max_length=MAX_EXCLUDE_URIS, description=_EXCLUDE_URIS_DESCRIPTION),
     ] = None,
+    extra_scopes: Annotated[
+        Optional[List[Dict[str, Any]]],
+        Field(description=_EXTRA_SCOPES_DESCRIPTION),
+    ] = None,
     peer_scope: Annotated[
         Literal["actor", "all"],
         Field(description=_PEER_SCOPE_DESCRIPTION),
@@ -962,10 +972,15 @@ async def search(
             raise InvalidArgumentError(
                 "other_peer_penalty cannot be combined with other_peer_penalties in mode='context'"
             )
-        # Resolve exclusions with the same strictness as the REST search router,
-        # so alias URIs match the canonical URIs they are compared against.
+        # Resolve exclusions and scope targets with the same strictness as the
+        # REST search router, so alias URIs match the canonical URIs they are
+        # compared against.
         resolved_exclude_uris = [
             _resolve_mcp_workspace_uri(exclude_uri, ctx) for exclude_uri in (exclude_uris or ())
+        ]
+        resolved_extra_scopes = [
+            dataclasses.replace(scope, target_uri=_resolve_mcp_workspace_uri(scope.target_uri, ctx))
+            for scope in normalize_extra_scopes(extra_scopes)
         ]
         result = await assemble_context(
             service=service,
@@ -985,6 +1000,7 @@ async def search(
                 detail=detail_by_category or (None if detail == "auto" else detail),
                 dedup_turns=dedup_turns,
                 exclude_uris=resolved_exclude_uris,
+                extra_scopes=resolved_extra_scopes,
                 peer_scope=peer_scope,
                 other_peer_penalty=other_peer_penalties or other_peer_penalty,
                 # The assembler resolves "auto" per account, as it does for the REST API;
@@ -1019,6 +1035,7 @@ async def search(
             "detail_by_category": (detail_by_category, None),
             "dedup_turns": (dedup_turns, 0),
             "exclude_uris": (exclude_uris, None),
+            "extra_scopes": (extra_scopes, None),
             "peer_scope": (peer_scope, "all"),
             "other_peer_penalty": (other_peer_penalty, None),
             "other_peer_penalties": (other_peer_penalties, None),

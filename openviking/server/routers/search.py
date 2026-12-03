@@ -198,6 +198,7 @@ CONTEXT_ONLY_FIELDS = (
     "exclude_uris",
     "peer_scope",
     "other_peer_penalty",
+    "extra_scopes",
     "rewrite",
     "rewrite_max_bullets",
 )
