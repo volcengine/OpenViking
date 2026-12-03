@@ -1,6 +1,15 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  checkReference,
+  curlUrlPattern,
+  findRoute,
+  httpMethods,
+  inlineHttpReferences,
+  localCurlReferences,
+  normalizePath,
+} from './api-route-matching.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const routerDir = path.join(repoRoot, 'openviking/server/routers')
@@ -16,12 +25,6 @@ const apiDocs = allApiDocs.filter(
 const overviewDocs = locales.map((locale) =>
   path.join(repoRoot, 'docs', locale, 'api', '01-overview.md')
 )
-const httpMethods = 'GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|PROPFIND|MKCOL|MOVE'
-
-function normalizePath(value) {
-  const pathname = value.split('?')[0].replace(/\/$/, '') || '/'
-  return pathname.replace(/\{[^}:]+(?::[^}]+)?\}/g, '{}')
-}
 
 function closingDelimiter(source, openingIndex, opening = '(', closing = ')') {
   let depth = 0
@@ -73,7 +76,6 @@ function splitTopLevel(source) {
   return parts
 }
 
-const routes = new Map()
 const middlewareQueryParameters = new Set(['profile'])
 // Studio management routes are internal UI APIs, not part of the public HTTP reference.
 const internalRouterFiles = new Set([
@@ -93,92 +95,141 @@ routerFiles.push(gatewayManagement)
 const gatewayMount = fs
   .readFileSync(path.join(repoRoot, 'openviking_gateway/config.py'), 'utf8')
   .match(/^MOUNT_PATH\s*=\s*["']([^"']+)["']/m)[1]
-for (const routerFile of routerFiles) {
-  const file = path.basename(routerFile)
-  const isGateway = routerFile === gatewayManagement
+
+// A router file is described either by its path alone or by an object that adds
+// the prefix the application mounts it at, or stops reading before a second
+// router that the same file builds for a different mount.
+function routerSource(routerFile, entry) {
   const source = fs.readFileSync(routerFile, 'utf8')
-  const prefixConstant = source.match(/^PREFIX\s*=\s*["']([^"']+)["']/m)?.[1]
-  const routerPrefix =
-    source.match(/router\s*=\s*APIRouter\([^)]*prefix=["']([^"']+)/s)?.[1] ??
-    (source.match(/router\s*=\s*APIRouter\([^)]*prefix=PREFIX\b/s) ? prefixConstant : '') ?? ''
-  const mountPrefix = file === 'bot.py' ? '/bot/v1' : isGateway ? gatewayMount : ''
-  // Gateway upstreams and policies share the handlers that object_routes(kind) registers.
-  const objectKinds = Array.from(source.matchAll(/object_routes\(\s*["']([^"']+)["']/g),
-    (match) => match[1])
-  const decorators = [
-    ...Array.from(
-      source.matchAll(/@router\.(get|post|put|patch|delete)\(\s*f?["']([^"']*)/g),
-      (match) => ({
-        index: match.index,
-        methods: [match[1].toUpperCase()],
-        // Unescape f-string braces.
-        path: match[2].replaceAll('{{', '{').replaceAll('}}', '}'),
-        sourceLength: match[0].length,
-      })
-    ),
-    ...Array.from(
-      source.matchAll(
-        /@router\.api_route\(\s*["']([^"']*)["']\s*,\s*methods\s*=\s*\[([^\]]+)\]/g
-      ),
-      (match) => ({
-        index: match.index,
-        methods: Array.from(match[2].matchAll(/["']([A-Z]+)["']/g), (item) => item[1]),
-        path: match[1],
-        sourceLength: match[0].length,
-      })
-    ),
-  ].sort((a, b) => a.index - b.index)
+  const truncateAt = typeof entry === 'string' ? undefined : entry.truncateAt
+  const cut = truncateAt ? source.indexOf(truncateAt) : -1
+  return cut < 0 ? source : source.slice(0, cut)
+}
 
-  for (const decorator of decorators) {
-    const definition = source.indexOf('def ', decorator.index + decorator.sourceLength)
-    const opening = source.indexOf('(', definition)
-    const closing = closingDelimiter(source, opening)
-    const signature = closing < 0 ? '' : source.slice(opening + 1, closing)
-    const routePath = mountPrefix + routerPrefix + decorator.path
-    const pathParameters = new Set(
-      Array.from(routePath.matchAll(/\{([^}:]+)(?::[^}]+)?\}/g), (item) => item[1])
-    )
-    const query = new Map()
-    for (const parameter of splitTopLevel(signature)) {
-      // Annotated Query declarations preserve constraints carried by shared parameter types.
-      const annotatedQuery = parameter.match(
-        /^([A-Za-z_]\w*)\s*:\s*Annotated\[[\s\S]*,\s*Query\(([\s\S]*)\)\s*,?\s*\](?:\s*=\s*([\s\S]+))?$/
-      )
-      if (annotatedQuery) {
-        const alias = annotatedQuery[2].match(/\balias\s*=\s*["']([^"']+)["']/)?.[1]
-        query.set(alias ?? annotatedQuery[1], annotatedQuery[3] === undefined)
-        continue
-      }
-      const queryMatch = parameter.match(/^([A-Za-z_]\w*)\s*:[\s\S]*?=\s*Query\(([\s\S]*)\)$/)
-      if (queryMatch) {
-        const alias = queryMatch[2].match(/\balias\s*=\s*["']([^"']+)["']/)?.[1]
-        query.set(alias ?? queryMatch[1], /^\s*\.\.\.(?:\s*,|\s*$)/.test(queryMatch[2]))
-        continue
-      }
+function entryMountPrefix(entry, file, isGateway) {
+  const explicit = typeof entry === 'string' ? undefined : entry.mount
+  if (explicit !== undefined) return explicit
+  if (file === 'bot.py') return '/bot/v1'
+  return isGateway ? gatewayMount : ''
+}
 
-      const defaultMatch = parameter.match(/^([A-Za-z_]\w*)\s*:[\s\S]*?=\s*([\s\S]+)$/)
-      if (!defaultMatch || pathParameters.has(defaultMatch[1])) continue
-      if (
-        /^(?:Path|Depends|Body|Header|Cookie|File|Form|Security)\s*\(/.test(defaultMatch[2])
-      ) continue
-      query.set(defaultMatch[1], false)
-    }
-    // The caller dependency consumes account_id directly from query_params.
-    if (isGateway) query.set('account_id', false)
-    const concretePaths = routePath.includes('{kind}')
-      ? objectKinds.map((kind) => routePath.replace('{kind}', kind))
-      : [routePath]
-    for (const concretePath of concretePaths) {
-      const concreteParameters = new Set(
-        Array.from(concretePath.matchAll(/\{([^}:]+)(?::[^}]+)?\}/g), (item) => item[1])
-      )
-      for (const method of decorator.methods) {
-        routes.set(`${method} ${normalizePath(concretePath)}`, {
-          query, pathParameters: concreteParameters,
+function buildRoutes(entries) {
+  const built = new Map()
+  for (const entry of entries) {
+    const routerFile = typeof entry === 'string' ? entry : entry.file
+    const file = path.basename(routerFile)
+    const isGateway = routerFile === gatewayManagement
+    const source = routerSource(routerFile, entry)
+    const prefixConstant = source.match(/^PREFIX\s*=\s*["']([^"']+)["']/m)?.[1]
+    const routerPrefix =
+      source.match(/router\s*=\s*APIRouter\([^)]*prefix=["']([^"']+)/s)?.[1] ??
+      (source.match(/router\s*=\s*APIRouter\([^)]*prefix=PREFIX\b/s) ? prefixConstant : '') ?? ''
+    const mountPrefix = entryMountPrefix(entry, file, isGateway)
+    // Gateway upstreams and policies share the handlers that object_routes(kind) registers.
+    const objectKinds = Array.from(source.matchAll(/object_routes\(\s*["']([^"']+)["']/g),
+      (match) => match[1])
+    const decorators = [
+      ...Array.from(
+        source.matchAll(/@router\.(get|post|put|patch|delete)\(\s*f?["']([^"']*)/g),
+        (match) => ({
+          index: match.index,
+          methods: [match[1].toUpperCase()],
+          // Unescape f-string braces.
+          path: match[2].replaceAll('{{', '{').replaceAll('}}', '}'),
+          sourceLength: match[0].length,
         })
+      ),
+      ...Array.from(
+        source.matchAll(
+          /@router\.api_route\(\s*["']([^"']*)["']\s*,\s*methods\s*=\s*\[([^\]]+)\]/g
+        ),
+        (match) => ({
+          index: match.index,
+          methods: Array.from(match[2].matchAll(/["']([A-Z]+)["']/g), (item) => item[1]),
+          path: match[1],
+          sourceLength: match[0].length,
+        })
+      ),
+    ].sort((a, b) => a.index - b.index)
+
+    for (const decorator of decorators) {
+      const definition = source.indexOf('def ', decorator.index + decorator.sourceLength)
+      const opening = source.indexOf('(', definition)
+      const closing = closingDelimiter(source, opening)
+      const signature = closing < 0 ? '' : source.slice(opening + 1, closing)
+      const routePath = mountPrefix + routerPrefix + decorator.path
+      const pathParameters = new Set(
+        Array.from(routePath.matchAll(/\{([^}:]+)(?::[^}]+)?\}/g), (item) => item[1])
+      )
+      const query = new Map()
+      for (const parameter of splitTopLevel(signature)) {
+        // Annotated Query declarations preserve constraints carried by shared parameter types.
+        const annotatedQuery = parameter.match(
+          /^([A-Za-z_]\w*)\s*:\s*Annotated\[[\s\S]*,\s*Query\(([\s\S]*)\)\s*,?\s*\](?:\s*=\s*([\s\S]+))?$/
+        )
+        if (annotatedQuery) {
+          const alias = annotatedQuery[2].match(/\balias\s*=\s*["']([^"']+)["']/)?.[1]
+          query.set(alias ?? annotatedQuery[1], annotatedQuery[3] === undefined)
+          continue
+        }
+        const queryMatch = parameter.match(/^([A-Za-z_]\w*)\s*:[\s\S]*?=\s*Query\(([\s\S]*)\)$/)
+        if (queryMatch) {
+          const alias = queryMatch[2].match(/\balias\s*=\s*["']([^"']+)["']/)?.[1]
+          query.set(alias ?? queryMatch[1], /^\s*\.\.\.(?:\s*,|\s*$)/.test(queryMatch[2]))
+          continue
+        }
+
+        const defaultMatch = parameter.match(/^([A-Za-z_]\w*)\s*:[\s\S]*?=\s*([\s\S]+)$/)
+        if (!defaultMatch || pathParameters.has(defaultMatch[1])) continue
+        if (
+          /^(?:Path|Depends|Body|Header|Cookie|File|Form|Security)\s*\(/.test(defaultMatch[2])
+        ) continue
+        query.set(defaultMatch[1], false)
+      }
+      // The caller dependency consumes account_id directly from query_params.
+      if (isGateway) query.set('account_id', false)
+      const concretePaths = routePath.includes('{kind}')
+        ? objectKinds.map((kind) => routePath.replace('{kind}', kind))
+        : [routePath]
+      for (const concretePath of concretePaths) {
+        const concreteParameters = new Set(
+          Array.from(concretePath.matchAll(/\{([^}:]+)(?::[^}]+)?\}/g), (item) => item[1])
+        )
+        for (const method of decorator.methods) {
+          built.set(`${method} ${normalizePath(concretePath)}`, {
+            query, pathParameters: concreteParameters,
+          })
+        }
       }
     }
   }
+  return built
+}
+
+const routes = buildRoutes(routerFiles)
+
+// The pages outside `docs/<locale>/api` still name HTTP routes, so they get their
+// own wider route table: the Studio and debug routers the public reference hides,
+// the OAuth router that lives outside `routers/`, and the standalone vikingbot
+// service that serves `/bot/v1` from `bot/`.
+const siteRoutes = new Map(routes)
+const siteOnlyRouterFiles = fs.readdirSync(routerDir)
+  .filter((name) => internalRouterFiles.has(name))
+  .map((name) => path.join(routerDir, name))
+for (const [route, contract] of buildRoutes(siteOnlyRouterFiles)) {
+  if (!siteRoutes.has(route)) siteRoutes.set(route, contract)
+}
+for (const [route, contract] of buildRoutes([
+  path.join(repoRoot, 'openviking/server/oauth/router.py'),
+  // The gateway router in the same module reuses `/health` and proxies `/api/v1`,
+  // so only the channel router before it belongs to this mount.
+  {
+    file: path.join(repoRoot, 'bot/vikingbot/channels/openapi.py'),
+    mount: '/bot/v1',
+    truncateAt: 'def _create_gateway_router',
+  },
+])) {
+  if (!siteRoutes.has(route)) siteRoutes.set(route, contract)
 }
 
 const clientSource = fs.readFileSync(path.join(repoRoot, 'sdk/typescript/src/client.ts'), 'utf8')
@@ -204,28 +255,7 @@ for (const match of clientSource.matchAll(/^  (?:async )?([A-Za-z][A-Za-z0-9]*)\
 const errors = []
 let httpExamples = 0
 let typescriptCalls = 0
-const curlUrlPattern = String.raw`["']?https?:\/\/[^/\s"']+(\/[A-Za-z0-9_{}<>?=&./:%+-]+)`
 const detailCoverage = new Map(locales.map((locale) => [locale, new Set()]))
-
-function findRoute(method, documentedPath) {
-  const normalizedPath = normalizePath(documentedPath)
-  const exact = routes.get(`${method} ${normalizedPath}`)
-  if (exact) return exact
-  for (const [candidate, candidateContract] of routes) {
-    const separator = candidate.indexOf(' ')
-    const candidateMethod = candidate.slice(0, separator)
-    const candidatePath = candidate.slice(separator + 1)
-    if (candidateMethod !== method) continue
-    const placeholderPattern = candidatePath.startsWith('/webdav/resources/{}')
-      ? '.+'
-      : '[^/]+'
-    const pattern = candidatePath
-      .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      .replace(/\\\{\\\}/g, placeholderPattern)
-    if (new RegExp(`^${pattern}$`).test(normalizedPath)) return candidateContract
-  }
-  return undefined
-}
 
 function tableReferences(source) {
   const references = []
@@ -284,16 +314,7 @@ for (const file of apiDocs) {
   const relative = path.relative(repoRoot, file)
   const locale = relative.split(path.sep)[1]
   const httpReferences = [
-    ...Array.from(
-      source.matchAll(
-        new RegExp(
-          `\\b(${httpMethods})\\s+((?:\\/api\\/|\\/webdav\\/|\\/bot\\/|\\/(?:health|ready|metrics)\\b)` +
-          `[A-Za-z0-9_{}?=&./:-]*)`,
-          'g'
-        )
-      ),
-      (match) => [match[1], match[2]]
-    ),
+    ...inlineHttpReferences(source),
     ...curlReferences(source),
     ...tableReferences(source),
   ]
@@ -302,7 +323,7 @@ for (const file of apiDocs) {
     const route = `${method} ${normalizedPath}`
     detailCoverage.get(locale).add(route)
     httpExamples++
-    const contract = findRoute(method, documentedPath)
+    const contract = findRoute(method, documentedPath, routes)
     if (!contract) {
       errors.push(`${relative}: unknown HTTP route ${route}`)
       continue
@@ -405,7 +426,7 @@ for (const file of overviewDocs) {
       for (const documentedPath of documentedPaths) {
         const route = `${method} ${normalizePath(documentedPath)}`
         coverage.add(route)
-        if (!findRoute(method, documentedPath)) {
+        if (!findRoute(method, documentedPath, routes)) {
           errors.push(`${relative}: overview contains unknown HTTP route ${route}`)
         }
       }
@@ -461,6 +482,35 @@ for (const file of allApiDocs) {
   }
 }
 
+// Pages outside `docs/<locale>/api` name routes too, but they also mention URLs of
+// other services, so only local HTTP references are checked: an inline
+// `METHOD /path` or a curl whose origin is this machine. Everything else (a
+// provider's docs, an OAuth callback on a demo server) is not ours to resolve.
+const siteDocs = locales.flatMap((locale) => {
+  const docs = []
+  const walk = (directory) => {
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      const full = path.join(directory, entry.name)
+      if (entry.isDirectory()) walk(full)
+      else if (entry.name.endsWith('.md')) docs.push(full)
+    }
+  }
+  walk(path.join(repoRoot, 'docs', locale))
+  return docs.filter((file) => !file.includes(`${path.sep}api${path.sep}`))
+})
+
+let siteExamples = 0
+for (const file of siteDocs) {
+  const source = fs.readFileSync(file, 'utf8')
+  const relative = path.relative(repoRoot, file)
+  const references = [...inlineHttpReferences(source), ...localCurlReferences(source)]
+  for (const [method, documentedPath] of references) {
+    siteExamples++
+    const problem = checkReference(method, documentedPath, siteRoutes)
+    if (problem) errors.push(`${relative}: ${problem}`)
+  }
+}
+
 if (errors.length) {
   console.error(errors.join('\n'))
   process.exitCode = 1
@@ -468,6 +518,7 @@ if (errors.length) {
   console.log(
     `API reference check passed: ${httpExamples} HTTP examples with query contracts, ` +
     `${typescriptCalls} TypeScript SDK calls with signature contracts, ` +
-    `${routes.size} mounted routes covered by overview and detail docs`
+    `${routes.size} mounted routes covered by overview and detail docs, ` +
+    `${siteExamples} routes referenced by the other pages`
   )
 }
