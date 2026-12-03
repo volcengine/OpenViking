@@ -18,6 +18,7 @@ import pytest
 from openviking.pyagfs import AsyncAGFSClient, get_binding_client
 from openviking.service.task_domain import WorkRecoveryMode
 from openviking.service.task_work_index import bind_task_context, record_enqueued_work
+from openviking.storage.queuefs import queue_manager as queue_module
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase, NamedQueue
 from openviking.storage.queuefs.process_result import ProcessResult
 from openviking.storage.queuefs.queue_manager import QueueManager
@@ -64,9 +65,10 @@ def test_queue_worker_closes_loop_scoped_clients_before_closing_its_loop(transpo
             loop_closed_at_close.append(asyncio.get_running_loop().is_closed())
 
     async def read(path):
+        assert path == "/queue/Test/status"
         cache.get(Client)
         stop_event.set()
-        return b"{}"
+        return b'{"pending":0,"processing":0}'
 
     transport.read.side_effect = read
     manager = QueueManager(agfs=object())
@@ -166,6 +168,8 @@ async def test_skill_shutdown_releases_lock_after_embedding_worker_exits(
 
     async def read(path):
         name, operation = path.rsplit("/", 2)[-2:]
+        if operation == "status":
+            return b'{"pending":%d,"processing":0}' % (name in messages)
         assert operation == "dequeue"
         return messages.pop(name, b"{}")
 
@@ -306,9 +310,10 @@ async def test_serial_worker_recovers_expired_postgres_delivery(queue_name, monk
 
         async def observe_read(path):
             value = await read(path)
-            if path.rsplit("/", 1)[-1] in {"size", "dequeue"} and not first_poll.is_set():
+            if not first_poll.is_set():
                 first_poll_reads.append((path, value))
-                first_poll.set()
+                if path.endswith("/dequeue"):
+                    first_poll.set()
             return value
 
         monkeypatch.setattr(queue._async_agfs, "read", observe_read)
@@ -339,7 +344,10 @@ async def test_serial_worker_recovers_expired_postgres_delivery(queue_name, monk
             await asyncio.wait_for(wait_for_ack(), timeout=3)
         except asyncio.TimeoutError:
             pytest.fail(f"Expired delivery was not ACKed after first poll {first_poll_reads}")
-        assert first_poll_reads == [(f"/queue/{queue_name}/dequeue", b"{}")]
+        assert [(path, json.loads(value)) for path, value in first_poll_reads] == [
+            (f"/queue/{queue_name}/status", {"pending": 0, "processing": 1}),
+            (f"/queue/{queue_name}/dequeue", {}),
+        ]
 
     assert received == [message_id]
 
@@ -394,19 +402,37 @@ async def test_initialized_manager_preserves_middleware_for_each_new_queue(tmp_p
         client.close()
 
 
-@pytest.mark.parametrize("mode", ["empty", "handlerless", "read_error"])
-def test_serial_worker_waits_between_empty_polls(transport, mode):
+@pytest.mark.parametrize(
+    "mode", ["idle", "empty_claim", "handlerless", "status_error", "claim_error"]
+)
+def test_serial_worker_waits_between_empty_polls(transport, mode, caplog, monkeypatch):
     manager = QueueManager(object())
-    handler = None if mode == "handlerless" else Mock(spec=DequeueHandlerBase)
-    queue = manager.get_queue("Test", dequeue_handler=handler, allow_create=True)
     stop = Mock(spec=threading.Event)
-    stop.is_set.side_effect = [False, False, True]
+    stop.is_set.side_effect = [False, False, False, False, True]
     events: list[str] = []
+    delivery = b'{"id":"message-1","data":"{}"}'
+    read_attempts = 0
+
+    class Handler(DequeueHandlerBase):
+        async def on_dequeue(self, data):
+            events.append(data["id"])
+            return ProcessResult.success()
+
+    handler = None if mode == "handlerless" else Handler()
+    queue = manager.get_queue("Test", dequeue_handler=handler, allow_create=True)
 
     async def read(path):
+        nonlocal read_attempts
         events.append(path)
-        if mode == "read_error":
-            raise OSError("queue read failed")
+        operation = path.rsplit("/", 1)[-1]
+        if (mode, operation) in {("status_error", "status"), ("claim_error", "dequeue")}:
+            read_attempts += 1
+            if read_attempts <= 3:
+                raise OSError("queue read failed")
+        if operation == "status":
+            return b'{"pending":0,"processing":%d}' % (mode != "idle")
+        if mode in {"status_error", "claim_error"}:
+            return delivery
         return b"{}"
 
     def wait(interval):
@@ -415,11 +441,29 @@ def test_serial_worker_waits_between_empty_polls(transport, mode):
 
     transport.read.side_effect = read
     stop.wait.side_effect = wait
-    manager._queue_worker_loop(queue, stop)
+    logger = queue_module.logger
+    monkeypatch.setattr(logger, "handlers", [*logger.handlers, caplog.handler])
+    with caplog.at_level("INFO", logger=logger.name):
+        manager._queue_worker_loop(queue, stop)
 
-    expected_poll = ["wait"] if mode == "handlerless" else ["/queue/Test/dequeue", "wait"]
-    assert events == expected_poll * 2
-    transport.write.assert_not_awaited()
+    failures = [record for record in caplog.records if record.name == logger.name]
+    status, claim = "/queue/Test/status", "/queue/Test/dequeue"
+    if mode in {"status_error", "claim_error"}:
+        assert len(failures) == 1
+        assert failures[0].levelname == "INFO"
+        assert "OSError" in failures[0].getMessage()
+        failed_poll = [status] if mode == "status_error" else [status, claim]
+        assert events == [*([*failed_poll, "wait"] * 3), status, claim, "message-1"]
+        transport.write.assert_awaited_once_with("/queue/Test/ack", b"message-1")
+    else:
+        assert failures == []
+        expected_poll = {
+            "idle": [status, "wait"],
+            "empty_claim": [status, claim, "wait"],
+            "handlerless": ["wait"],
+        }
+        assert events == expected_poll[mode] * 4
+        transport.write.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
@@ -431,7 +475,7 @@ def test_serial_worker_polls_after_success_without_value(transport, queue_name):
     stop.is_set.side_effect = [False, False, False, True]
     events: list[str | float] = []
     message_ids = ["message-1", "message-2"]
-    deliveries = iter([json.dumps({"id": key, "data": "{}"}).encode() for key in message_ids])
+    deliveries = [json.dumps({"id": key, "data": "{}"}).encode() for key in message_ids]
 
     class Handler(DequeueHandlerBase):
         async def on_dequeue(self, data):
@@ -439,9 +483,11 @@ def test_serial_worker_polls_after_success_without_value(transport, queue_name):
             return ProcessResult.success()
 
     async def read(path):
+        if path == f"/queue/{queue_name}/status":
+            events.append("poll")
+            return b'{"pending":%d,"processing":0}' % len(deliveries)
         assert path == f"/queue/{queue_name}/dequeue"
-        events.append("poll")
-        return next(deliveries, b"{}")
+        return deliveries.pop(0)
 
     def wait(interval):
         events.append(interval)
@@ -494,6 +540,8 @@ def test_workers_use_process_and_ack_middleware(transport, concurrency, outcome)
     reads = [b'{"id":"message-1","data":"{}"}']
 
     async def read(path):
+        if path.endswith("/status"):
+            return b'{"pending":%d,"processing":0}' % len(reads)
         return reads.pop(0) if reads else b"{}"
 
     transport.read.side_effect = read

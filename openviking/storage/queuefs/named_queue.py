@@ -273,12 +273,6 @@ class NamedQueue:
         else:
             await self.ack(msg_id, message)
 
-    async def _process_and_settle_dequeued(self, message: Dict[str, Any]) -> ProcessResult:
-        """Run processing middleware before retrying or acknowledging the delivery."""
-        result = await self.process_dequeued(message)
-        await self.settle_dequeued(message, result)
-        return result
-
     async def _read_queue_message(self) -> Optional[Dict[str, Any]]:
         """Read and remove one message from the AGFS queue; return parsed dict or None.
 
@@ -297,6 +291,19 @@ class NamedQueue:
             raw = str(content).encode("utf-8")
         return json.loads(raw.decode("utf-8"))
 
+    async def _poll_serial(self) -> bool:
+        """Claim and process at most one delivery, propagating poll errors to the worker."""
+        status = await self._read_backend_status()
+        if not (status["pending"] or status["processing"]):
+            return False
+        # Claiming can recover an expired delivery even when nothing is pending.
+        message = await self._read_queue_message()
+        if message is None:
+            return False
+        result = await self.process_dequeued(message)
+        await self.settle_dequeued(message, result)
+        return True
+
     async def dequeue(self) -> Optional[Dict[str, Any]]:
         """Dequeue and process a message, then ACK or retry its original delivery.
 
@@ -313,8 +320,15 @@ class NamedQueue:
             data = await self._read_queue_message()
             if data is None:
                 return None
-            result = await self._process_and_settle_dequeued(data)
-            return result.value
+            raw_data = data
+            if self._dequeue_handler:
+                result = await self.process_dequeued(raw_data)
+                data = result.value
+            else:
+                result = ProcessResult.success(data)
+            # Middleware persists Work before either native retry or final ACK.
+            await self.settle_dequeued(raw_data, result)
+            return data
         except Exception as e:
             logger.debug("Dequeue failed for %s: %s", short_hash(str(self.name)), type(e).__name__)
             return None

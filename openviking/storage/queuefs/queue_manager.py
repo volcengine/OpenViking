@@ -8,6 +8,7 @@ All queues are managed through NamedQueue.
 import asyncio
 import atexit
 import threading
+import time
 from typing import TYPE_CHECKING, Any, Dict, Optional, Sequence, Set, Union
 
 from openviking.observability.log_safety import safe_path_for_log, short_hash
@@ -107,6 +108,7 @@ class QueueManager:
     DATA_CLEANUP = "UserDeletion"
     # Deferred work re-enqueues itself; throttle the next scheduling round.
     _REQUEUE_POLL_INTERVAL = 1.0
+    _POLL_FAILURE_LOG_INTERVAL = 30.0
 
     def __init__(
         self,
@@ -345,29 +347,44 @@ class QueueManager:
                     self._worker_async_concurrent(queue, stop_event, max_concurrent)
                 )
             else:
+                failed_polls = 0
+                next_failure_log = None
                 while not stop_event.is_set():
                     try:
-                        # A claim can recover an expired delivery even when nothing is pending.
-                        data = (
-                            loop.run_until_complete(queue.dequeue_raw())
-                            if queue.has_dequeue_handler()
-                            else None
+                        claimed = queue.has_dequeue_handler() and loop.run_until_complete(
+                            queue._poll_serial()
                         )
-                        if data is not None:
-                            loop.run_until_complete(queue._process_and_settle_dequeued(data))
-                            logger.debug("Dequeued message from %s", short_hash(str(queue.name)))
-                            if not throttle:
-                                continue
-                        stop_event.wait(poll_interval)
                     except asyncio.CancelledError:
                         if not stop_event.is_set():
                             raise
                         break
                     except Exception as e:
-                        logger.info(
-                            "Worker error for %s: %s", short_hash(str(queue.name)), type(e).__name__
-                        )
-                        stop_event.wait(poll_interval)
+                        failed_polls += 1
+                        now = time.monotonic()
+                        if next_failure_log is None or now >= next_failure_log:
+                            error_type = type(e).__name__
+                            logger.info(
+                                "queue poll failed for %s; retrying in %.3fs error_type=%s",
+                                short_hash(str(queue.name)),
+                                poll_interval,
+                                error_type,
+                                extra={
+                                    "operation": "queue_poll",
+                                    "error_type": error_type,
+                                    "degraded": True,
+                                    "failed": failed_polls,
+                                },
+                            )
+                            next_failure_log = now + self._POLL_FAILURE_LOG_INTERVAL
+                            failed_polls = 0
+                    else:
+                        failed_polls = 0
+                        next_failure_log = None
+                        if claimed:
+                            logger.debug("dequeued message from %s", short_hash(str(queue.name)))
+                            if not throttle:
+                                continue
+                    stop_event.wait(poll_interval)
         finally:
             # Consumers may own timers and async generators in addition to
             # their active queue deliveries. Finish them on the worker loop.
@@ -410,7 +427,8 @@ class QueueManager:
         async def process_one(data: Dict[str, Any]) -> None:
             async with sem:
                 try:
-                    await queue._process_and_settle_dequeued(data)
+                    result = await queue.process_dequeued(data)
+                    await queue.settle_dequeued(data, result)
                 except Exception as e:
                     # The message remains in processing and will be recovered.
                     logger.info(
