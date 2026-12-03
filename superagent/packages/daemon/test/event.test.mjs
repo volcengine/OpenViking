@@ -120,6 +120,35 @@ describe('normalizeEvent', () => {
     assert.equal(event.content, '结论\n已经完成');
   });
 
+  it('surfaces files attached to a post with the file marker', () => {
+    const event = normalizeEvent({
+      type: 'im.message.receive_v1',
+      message_id: 'om-post-files',
+      chat_id: 'oc-post-files',
+      chat_type: 'group',
+      message_type: 'post',
+      content: JSON.stringify({
+        title: '',
+        content: [[{ tag: 'text', text: '你比较懂我，你有什么建议？' }],
+          [{ tag: 'text', text: '“”' }, { tag: 'at', user_id: '@_user_1', user_name: '刘智恒' },
+            { tag: 'text', text: ' 怎么感觉像一个功能介绍”' }]],
+        files: [
+          { file_key: 'file_v3_00181_5414fdfa', file_name: 'OpenViking_AICon北京2026_v6.pptx', is_folder: false },
+          { file_key: 'file_v3_00181_folder01', file_name: 'slides', is_folder: true },
+        ],
+      }),
+      sender_id: 'ou-post',
+      timestamp: String(Date.now()),
+    });
+    const lines = event.content.split('\n');
+    assert.deepEqual(lines.slice(-2), [
+      '[file file_key=file_v3_00181_5414fdfa file_name=OpenViking_AICon北京2026_v6.pptx]',
+      '[file file_key=file_v3_00181_folder01 file_name=slides is_folder=true]',
+    ]);
+    assert.ok(lines.includes('你比较懂我，你有什么建议？'));
+    assert.equal(lines.filter((line) => line.includes('OpenViking_AICon')).length, 1);
+  });
+
   it('surfaces the image_key so view_lark_image can fetch the picture', () => {
     const event = normalizeEvent({
       type: 'im.message.receive_v1',

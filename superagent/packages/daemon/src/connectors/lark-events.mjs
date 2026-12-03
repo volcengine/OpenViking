@@ -328,8 +328,18 @@ export function humanizeContent(messageType, rawContent) {
     return `[${messageType} file_key=${parsed.file_key}${name}]`;
   }
   const parts = [];
-  collectText(parsed, parts);
+  // A post with attachments lists them in a top-level files array beside the
+  // body. Read as plain text only the file name would survive, so each one is
+  // surfaced with the same marker a file message carries, after the text.
+  const postFiles = messageType === 'post' && Array.isArray(parsed?.files) ? parsed.files : [];
+  collectText(postFiles.length ? { ...parsed, files: undefined } : parsed, parts);
   const unique = [...new Set(parts)];
+  for (const file of postFiles) {
+    if (typeof file?.file_key !== 'string' || !file.file_key) continue;
+    const name = typeof file.file_name === 'string' && file.file_name ? ` file_name=${file.file_name}` : '';
+    const marker = `[file file_key=${file.file_key}${name}${file.is_folder === true ? ' is_folder=true' : ''}]`;
+    if (!unique.includes(marker)) unique.push(marker);
+  }
   if (unique.length > 0) return unique.join('\n').trim();
   // Lark emits call invitations and call lifecycle notices as video_chat IM
   // messages. They often carry no human-readable body, but still need to wake
