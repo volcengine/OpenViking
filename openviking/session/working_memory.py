@@ -46,6 +46,7 @@ _B64_JSON_RE = re.compile(
     r"(([\"'])b64_json\2\s*:\s*)([\"'])([a-z0-9+/_=-]+)\3",
     re.IGNORECASE,
 )
+_BASE64_IMAGE_RE = re.compile(r"[a-z0-9+/_=-]+", re.IGNORECASE)
 
 
 def _inline_image_placeholder(mime: str, base64_chars: int) -> str:
@@ -62,6 +63,24 @@ def redact_inline_images(text: str) -> str:
         return f"{match.group(1)}{quote}{placeholder}{quote}"
 
     return _B64_JSON_RE.sub(replace_b64_json, _INLINE_IMAGE_DATA_URL_RE.sub(replace_data_url, text))
+
+
+def _redact_tool_input(value: Any, key: object = None) -> Any:
+    """Build a prompt-only copy, redacting string values before JSON escaping."""
+    if isinstance(value, dict):
+        return {
+            redact_inline_images(name) if isinstance(name, str) else name: _redact_tool_input(
+                child, name
+            )
+            for name, child in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [_redact_tool_input(child) for child in value]
+    if isinstance(value, str):
+        if isinstance(key, str) and key.lower() == "b64_json" and _BASE64_IMAGE_RE.fullmatch(value):
+            return _inline_image_placeholder("image/*", len(value))
+        return redact_inline_images(value)
+    return value
 
 
 def redact_inline_images_from_tool_outputs(messages: List[Message]) -> List[Message]:
@@ -218,7 +237,7 @@ def format_message_for_wm(m: Message) -> str:
             output = redact_inline_images(p.tool_output or "")
             tool = f"[tool:{p.tool_name} ({status})]"
             if p.tool_input:
-                input_json = redact_inline_images(json.dumps(p.tool_input, ensure_ascii=False))
+                input_json = json.dumps(_redact_tool_input(p.tool_input), ensure_ascii=False)
                 lines.append(f"{tool} input={input_json} output={output}")
             else:
                 lines.append(f"{tool} {output}")

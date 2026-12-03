@@ -26,7 +26,10 @@ from openviking.session.checkpoints import (
 from openviking.session.memory.constants import AGENT_EVOLUTION_MEMORY_TYPES
 from openviking.session.session import Session, _ArchiveSummaryResult
 from openviking.storage.viking_fs import VikingFS
+from openviking.utils.token_estimation import estimate_text_tokens
 from openviking_cli.exceptions import InternalError, UnavailableError
+from openviking_cli.utils.config import get_openviking_config
+from tests.session.test_session_commit import _wait_for_task
 
 
 async def _write_archive(
@@ -73,6 +76,100 @@ async def _write_archive(
 
 def _text_message(message_id: str, role: str, text: str) -> Message:
     return Message(id=message_id, role=role, parts=[TextPart(text)])
+
+
+@pytest.mark.parametrize("path", ["create", "update", "checkpoint"])
+async def test_tool_dense_commit_splits_working_memory_requests(session, monkeypatch, path):
+    window = 8192
+    overview = "## Current State\nEdited configuration."
+    calls = []
+
+    async def complete(**kwargs):
+        calls.append(kwargs)
+        if not kwargs["tools"]:
+            return overview
+        name = kwargs["tools"][0]["function"]["name"]
+        assert name == "update_working_memory"
+        return VLMResponse(
+            tool_calls=[
+                ToolCall(
+                    id="1", name=name, arguments={"sections": {"Current State": {"op": "KEEP"}}}
+                )
+            ]
+        )
+
+    vlm = SimpleNamespace(is_available=lambda: True, get_completion_async=complete)
+    monkeypatch.setattr(Session, "_get_vlm_config", AsyncMock(return_value=vlm))
+    monkeypatch.setattr(get_openviking_config().memory, "extraction_enabled", False)
+    if path == "update":
+        await _write_archive(
+            session, 1, [], overview=overview, done={"enable_working_memory": True}
+        )
+
+    image = "B" * 64
+    json_body = json.dumps({"b64_json": image, "enabled": False})
+    # The UPDATE fixture fits the old generic estimate but overflows its actual request.
+    payload = {"mode": 0} if path == "update" else {"content": "setting = " + "a" * 50}
+    arguments = [{"path": f"config/{index:03}.json", **payload} for index in range(196)]
+    arguments[0]["content"] = json_body
+    messages = [{"role": "user", "parts": [TextPart("Update these settings")]}]
+    messages.extend(
+        {
+            "role": "assistant",
+            "parts": [
+                ToolPart(
+                    tool_name="write_file",
+                    tool_input=tool_input,
+                    tool_output="ok",
+                    tool_status="completed",
+                )
+            ],
+        }
+        for tool_input in arguments
+    )
+    retention = {}
+    if path == "checkpoint":
+        messages.append({"role": "assistant", "parts": [TextPart("Keep this tail.")]})
+        retention = {
+            "retention_mode": "turn_budget",
+            "keep_recent_turn_count": 1,
+            "retained_message_token_budget": 32,
+            "min_raw_tail_steps": 1,
+        }
+    await session.add_messages_async(messages)
+
+    result = await session.commit_async(
+        enable_working_memory=True, session_window_context=window, **retention
+    )
+    task = await _wait_for_task(result["task_id"])
+    assert task["status"] == "completed", task
+    assert len(calls) > 1
+    assert bool(calls[0]["tools"]) == (path == "update")
+    for call in calls:
+        tokens = estimate_text_tokens(call["prompt"]) + 4
+        if call["tools"]:
+            tokens += estimate_text_tokens(json.dumps(call["tools"], ensure_ascii=False))
+        assert tokens <= int(window * 0.7)
+        assert 0 < call["max_tokens"] <= window - tokens
+    prompts = "\n".join(call["prompt"] for call in calls)
+    assert image not in prompts
+    assert "[OpenViking inline image omitted:" in prompts
+    copies = 2 if path == "checkpoint" else 1
+    for tool_input in arguments:
+        assert prompts.count(f'"path": "{tool_input["path"]}"') == copies
+    assert prompts.count(" output=ok") == copies * len(arguments)
+
+    uri = result["archive_uri"]
+    archived = await session._archives.read_messages(uri)
+    archived_arguments = [
+        part.tool_input for msg in archived for part in msg.parts if isinstance(part, ToolPart)
+    ]
+    assert archived_arguments == arguments
+    meta = await session._archives.read_meta(uri)
+    assert bool(meta.get("checkpoints")) == (path == "checkpoint")
+    if path == "checkpoint":
+        assert "Keep this tail." not in prompts
+        assert meta["checkpoints"][0]["abstract"] == overview
 
 
 def test_checkpoint_record_respects_remaining_retained_budget():

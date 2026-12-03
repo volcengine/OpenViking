@@ -35,6 +35,10 @@ def _summary_input_tokens(kwargs):
     return input_tokens
 
 
+def _render_small_summary(_template, variables):
+    return variables["latest_archive_overview"] + "\n" + variables["messages"]
+
+
 @pytest.mark.parametrize(
     ("path", "checkpoint"),
     [("create", False), ("update", False), ("create", True), ("update", True), ("batched", True)],
@@ -56,9 +60,12 @@ async def test_summary_requests_keep_tool_inputs(monkeypatch, path, checkpoint):
         estimated_active_tokens=100,
     )
     image_data = "A" * 64
+    json_image = "B" * 64
+    image_placeholder = "[OpenViking inline image omitted: mime=image/*, base64_chars=64]"
+    json_body = json.dumps({"data": [{"b64_json": json_image}], "enabled": False})
     arguments = [
-        {"path": "config/a.toml", "content": "a" * 12000 + "\nmode = 'safe'"},
-        {"path": "config/b.toml", "content": "b" * 12000 + "\nmode = 'fast'"},
+        {"path": "config/a.toml", "content": "a" * 6000 + "\nmode = 'safe'"},
+        {"path": "config/b.toml", "content": "b" * 6000 + "\nmode = 'fast'"},
     ]
 
     def response_for(name, **args):
@@ -94,14 +101,19 @@ async def test_summary_requests_keep_tool_inputs(monkeypatch, path, checkpoint):
             return_value=SimpleNamespace(is_available=lambda: True, get_completion_async=completion)
         )
         messages = [
-            _message("u1", text="outside checkpoint source " + ("x" * 12000 if batched else "")),
+            _message("u1", text="outside checkpoint source " + ("x" * 16500 if batched else "")),
             Message(
                 id="a1",
                 role="assistant",
                 parts=[
                     ToolPart(
                         tool_name="write_file",
-                        tool_input={**args, "image": f"data:image/png;base64,{image_data}"},
+                        tool_input={
+                            **args,
+                            "image": f"data:image/png;base64,{image_data}",
+                            "attachments": [{"b64_json": image_data}],
+                            "json_body": json_body,
+                        },
                         tool_status="completed",
                         tool_output="ok",
                     )
@@ -137,12 +149,15 @@ async def test_summary_requests_keep_tool_inputs(monkeypatch, path, checkpoint):
     assert materials[0] != materials[1]
     for material, expected in zip(materials, arguments, strict=True):
         assert image_data not in material
+        assert json_image not in material
         tool_record = material.split("[tool:write_file (completed)]", 1)[1]
         serialized_input = tool_record.split("input=", 1)[1].lstrip()
         actual, end = json.JSONDecoder().raw_decode(serialized_input)
         assert actual == {
             **expected,
             "image": "[OpenViking inline image omitted: mime=image/png, base64_chars=64]",
+            "attachments": [{"b64_json": image_placeholder}],
+            "json_body": json_body.replace(json_image, image_placeholder),
         }
         assert serialized_input[end:].splitlines()[0].strip() == "output=ok"
 
@@ -238,11 +253,11 @@ async def test_session_context_reserves_summary_before_active_messages():
 @pytest.mark.asyncio
 async def test_rolling_summary_stops_when_generated_summary_fills_material_window(monkeypatch):
     monkeypatch.setattr(
-        "openviking.session.session._estimate_summary_template_tokens", lambda *args: 0
+        "openviking.session.session._load_render_prompt", lambda: _render_small_summary
     )
     session = Session(viking_fs=None)
     session._get_vlm_config = AsyncMock(return_value=SimpleNamespace(is_available=lambda: True))
-    generate = AsyncMock(return_value="x" * 280)
+    generate = AsyncMock(return_value="x" * 400)
     session._generate_archive_summary_async = generate
     with pytest.raises(ValueError, match="summary exceeds the rolling material budget"):
         await session._generate_archive_summary_with_batching(
@@ -256,7 +271,7 @@ async def test_rolling_summary_stops_when_generated_summary_fills_material_windo
 @pytest.mark.asyncio
 async def test_rolling_summary_splits_a_single_oversized_message(monkeypatch):
     monkeypatch.setattr(
-        "openviking.session.session._estimate_summary_template_tokens", lambda *args: 0
+        "openviking.session.session._load_render_prompt", lambda: _render_small_summary
     )
     session = Session(viking_fs=None)
     session._get_vlm_config = AsyncMock(return_value=SimpleNamespace(is_available=lambda: True))
@@ -284,21 +299,31 @@ async def test_rolling_summary_splits_a_single_oversized_message(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_rolling_summary_includes_compression_template_in_material_budget(monkeypatch):
-    from openviking.session.session import _estimate_summary_template_tokens
+async def test_rolling_summary_includes_compression_template_in_material_budget():
+    from openviking.prompts import render_prompt
+    from openviking.session import working_memory as wm
 
     session = Session(viking_fs=None)
     session._get_vlm_config = AsyncMock(return_value=SimpleNamespace(is_available=lambda: True))
-    prior = "## Current State\n" + "x" * 8000
+    prior = "## Current State\n" + "x" * 4000
     source = "x" * 14000
     chunks = []
 
     async def generate(messages, latest_archive_overview="", **kwargs):
         chunks.extend(message.content for message in messages)
-        material_tokens = sum(message.estimated_tokens for message in messages)
-        material_tokens += estimate_text_tokens(latest_archive_overview)
-        material_tokens += _estimate_summary_template_tokens(latest_archive_overview)
-        assert material_tokens <= int(8192 * 0.7)
+        prompt = render_prompt(
+            "compression.ov_wm_v2_update",
+            {
+                "messages": wm.format_messages_for_wm(messages, []),
+                "latest_archive_overview": latest_archive_overview,
+                "wm_section_reminders": wm.build_wm_section_reminders(latest_archive_overview),
+                "checkpoint_instructions": "",
+                "output_language": "en",
+            },
+        )
+        assert _summary_input_tokens({"prompt": prompt, "tools": [wm.WM_UPDATE_TOOL]}) <= int(
+            8192 * 0.7
+        )
         return "## Current State\ncompact"
 
     session._generate_archive_summary_async = AsyncMock(side_effect=generate)
@@ -306,6 +331,7 @@ async def test_rolling_summary_includes_compression_template_in_material_budget(
         [_message("u1", text=source)],
         latest_archive_overview=prior,
         session_window_context=8192,
+        output_language_override="en",
     )
     assert len(chunks) > 1
     assert "".join(chunks) == source
@@ -343,7 +369,9 @@ async def test_rolling_summary_with_real_update_template_fits_small_window(monke
         session_window_context=8192,
     )
     assert completion.await_count > 1
-    assert all(call.kwargs["max_tokens"] > 0 for call in completion.await_args_list)
+    for call in completion.await_args_list:
+        assert call.kwargs["tools"][0]["function"]["name"] == "update_working_memory"
+        assert 0 < call.kwargs["max_tokens"] <= 8192 - _summary_input_tokens(call.kwargs)
 
 
 @pytest.mark.asyncio
@@ -547,7 +575,7 @@ def test_phase2_batches_keep_a_turn_together_when_it_fits():
 @pytest.mark.asyncio
 async def test_working_memory_batches_carry_the_previous_summary_forward(monkeypatch):
     monkeypatch.setattr(
-        "openviking.session.session._estimate_summary_template_tokens", lambda *args: 0
+        "openviking.session.session._load_render_prompt", lambda: _render_small_summary
     )
     vlm = type("VLM", (), {"is_available": lambda self: True})()
     session = Session(
@@ -576,7 +604,7 @@ async def test_working_memory_batches_carry_the_previous_summary_forward(monkeyp
     result = await session._generate_archive_summary_with_batching(
         messages,
         latest_archive_overview="previous",
-        session_window_context=50,
+        session_window_context=60,
     )
 
     assert result == "previous|u1|u2|u3"
@@ -590,7 +618,7 @@ async def test_working_memory_batches_carry_the_previous_summary_forward(monkeyp
 @pytest.mark.asyncio
 async def test_working_memory_batches_reserve_room_for_rolling_summary(monkeypatch):
     monkeypatch.setattr(
-        "openviking.session.session._estimate_summary_template_tokens", lambda *args: 0
+        "openviking.session.session._load_render_prompt", lambda: _render_small_summary
     )
     vlm = type("VLM", (), {"is_available": lambda self: True})()
     session = Session(
@@ -601,22 +629,13 @@ async def test_working_memory_batches_reserve_room_for_rolling_summary(monkeypat
             {"get_vlm": AsyncMock(return_value=vlm)},
         )(),
     )
-    messages = [_message("u1"), _message("u2"), _message("u3")]
-    token_by_id = {"u1": 40, "u2": 40, "u3": 40}
+    messages = [_message(f"u{index}", text="x" * 90) for index in range(1, 5)]
     calls = []
-
-    monkeypatch.setattr(
-        "openviking.session.session.estimate_extraction_message_tokens",
-        lambda batch: sum(token_by_id[message.id] for message in batch),
-    )
-    monkeypatch.setattr(
-        "openviking.session.session.estimate_text_tokens",
-        lambda text: {"summary1": 45, "summary2": 45}.get(text, 0),
-    )
+    summaries = [f"summary{index}".ljust(48, "x") for index in range(1, 4)]
 
     async def generate(batch, latest_archive_overview="", checkpoint_requests=None, **kwargs):
         calls.append(([message.id for message in batch], latest_archive_overview))
-        return f"summary{len(calls)}"
+        return summaries[len(calls) - 1]
 
     session._generate_archive_summary_async = AsyncMock(side_effect=generate)
 
@@ -626,11 +645,11 @@ async def test_working_memory_batches_reserve_room_for_rolling_summary(monkeypat
         session_window_context=100,
     )
 
-    assert result == "summary3"
+    assert result == summaries[2]
     assert calls == [
-        (["u1"], ""),
-        (["u2"], "summary1"),
-        (["u3"], "summary2"),
+        (["u1", "u2"], ""),
+        (["u3"], summaries[0]),
+        (["u4"], summaries[1]),
     ]
 
 
