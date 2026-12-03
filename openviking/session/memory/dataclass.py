@@ -412,24 +412,27 @@ class DirectoryOperation(BaseModel):
 
     @property
     def is_preference_merge(self) -> bool:
-        root = self.source_uri.rpartition("/")[0]
-        target_root = self.target_uri.rpartition("/")[0]
+        source = self.source_uri.rstrip("/")
+        target = self.target_uri.rstrip("/")
+        root = source.rpartition("/")[0]
         return (
             self.operation == "merge"
             and root.endswith("/memories/preferences")
-            and root == target_root
-            and self.source_uri != self.target_uri
+            and root == target.rpartition("/")[0]
+            and source != target
         )
 
     @property
     def is_case_only_merge(self) -> bool:
         source_root, _, source = self.source_uri.rpartition("/")
         target_root, _, target = self.target_uri.rpartition("/")
+        # Preference paths render user with |lower; moving a card must preserve that field.
+        normalize = str.lower if source_root.endswith("/memories/preferences") else str.casefold
         return (
             self.operation == "merge"
             and source_root == target_root
             and source != target
-            and source.casefold() == target.casefold()
+            and normalize(source) == normalize(target)
         )
 
 

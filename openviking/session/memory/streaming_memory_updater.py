@@ -275,7 +275,7 @@ class StreamingMemoryUpdater:
                             timeout_secs=_MEMORY_APPLY_LOCK_TIMEOUT_SECONDS,
                         )
                         try:
-                            if plan.is_preference_merge or plan.is_case_only_merge:
+                            if plan.is_case_only_merge:
                                 names = await memory_directory_entries(fs, root, ctx)
                                 if not names.get(source.rsplit("/", 1)[-1]) or not names.get(
                                     target.rsplit("/", 1)[-1]
@@ -896,7 +896,7 @@ def split_request_by_merge_group(
                         directory_merges=[
                             plan
                             for plan in operations.directory_merges
-                            if (plan.is_preference_merge or plan.is_case_only_merge)
+                            if plan.is_case_only_merge
                             and group_key.memory_type == plan.memory_type
                             and group_key.peer_id == _peer_id_from_uri(plan.source_uri)
                         ],

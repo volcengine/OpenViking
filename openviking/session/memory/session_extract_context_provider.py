@@ -642,7 +642,11 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         if not root or target_root != root or target_name.startswith("."):
             return None
         plan = operation.model_copy(update={"source_uri": source, "target_uri": target})
-        if source == target or (plan.memory_type == "preferences" and not plan.is_preference_merge):
+        if source == target:
+            return None
+        if plan.memory_type == "preferences" and (
+            not plan.is_preference_merge or not plan.is_case_only_merge
+        ):
             return None
         if plan.is_case_only_merge and target_name != target_name.lower():
             return None
@@ -971,10 +975,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                 listed_name = entry["name"]
                 if not entry["isDir"] and (
                     listed_name == name
-                    or (
-                        (plan.is_preference_merge or plan.is_case_only_merge)
-                        and listed_name.casefold() == name.casefold()
-                    )
+                    or (plan.is_case_only_merge and listed_name.casefold() == name.casefold())
                 ):
                     return entry["uri"]
         return None

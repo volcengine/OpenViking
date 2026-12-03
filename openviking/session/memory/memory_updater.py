@@ -1510,13 +1510,13 @@ class MemoryUpdater:
         ctx: RequestContext,
         extract_context: ExtractContext | None,
     ) -> set[tuple[str, str]]:
-        """Verify replacements for preference and case-only directory merges."""
+        """Verify replacements for case-only directory merges."""
         if self._transaction_handle is None:
             return set()
         plans = {
             (plan.source_uri, plan.target_uri): plan
             for plan in operations.directory_merges
-            if (plan.is_preference_merge or plan.is_case_only_merge) and plan._status == "pending"
+            if plan.is_case_only_merge and plan._status == "pending"
         }
         if not plans or not operations.delete_replacements:
             return set()
@@ -1548,10 +1548,6 @@ class MemoryUpdater:
             migrating = op.directory_migration and old.uri == source
             if not migrating and (old.uri != target or not op.memory_fields.get("content")):
                 continue
-            if migrating and not plan.is_case_only_merge:
-                # Directory expansion already validated the source and destination URIs.
-                verified.add((source, target))
-                continue
             root, _, source_name = source_dir.rpartition("/")
             target_name = target_dir.rsplit("/", 1)[-1]
             user_space = root.partition("/memories/")[0].removeprefix("viking://user/")
@@ -1572,10 +1568,9 @@ class MemoryUpdater:
                 ):
                     continue
                 if migrating:
-                    identity_field = "user" if plan.is_preference_merge else "category"
-                    fields = dict(source_card.extra_fields)
-                    if identity_field in op.memory_fields:
-                        fields[identity_field] = op.memory_fields[identity_field]
+                    fields = source_card.extra_fields
+                    if plan.memory_type == "entities" and "category" in op.memory_fields:
+                        fields = fields | {"category": op.memory_fields["category"]}
                     if generate_uri(schema, fields, user_space, extract_context) != target:
                         continue
                 else:
@@ -1880,14 +1875,6 @@ class MemoryUpdater:
                         and patch_value == uri.rsplit("/", 2)[1]
                     ):
                         # Directory migration sets category to the verified destination name.
-                        continue
-                    if (
-                        directory_migration
-                        and directory_replacement
-                        and memory_type == "preferences"
-                        and field.name == "user"
-                    ):
-                        # Alias migration uses the verified destination's stored name.
                         continue
                     # Get current value for this URI
                     if old_content is None:

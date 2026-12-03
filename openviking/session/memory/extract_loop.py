@@ -1239,11 +1239,7 @@ class ExtractLoop:
 
         entries = {uri: dict(physical.get(uri, {})) for uri in directories}
         writes = {}
-        guarded_merges = {
-            plan.source_uri: plan
-            for plan in plans
-            if plan.is_preference_merge or plan.is_case_only_merge
-        }
+        guarded_merges = {plan.source_uri: plan for plan in plans if plan.is_case_only_merge}
         retained_deletes = []
         for file in operations.delete_file_contents:
             parent, _, name = file.uri.rpartition("/")
@@ -1278,8 +1274,7 @@ class ExtractLoop:
         for plan in plans:
             source, target = plan.source_uri, plan.target_uri
             rename = plan.operation == "rename"
-            preference_merge = plan.is_preference_merge
-            legacy_paths = preference_merge or plan.is_case_only_merge
+            legacy_paths = plan.is_case_only_merge
             if rename and source in incomplete:
                 plan._status = "skipped_incomplete_merge"
                 continue
@@ -1297,21 +1292,13 @@ class ExtractLoop:
 
             schema = schemas[plan.memory_type]
             occupied = {name.casefold() for name in (*physical.get(target, {}), *entries[target])}
-            target_identity = {} if preference_merge else {"category": target.rsplit("/", 1)[-1]}
+            target_identity = (
+                {} if plan.is_preference_merge else {"category": target.rsplit("/", 1)[-1]}
+            )
             user_space = source.partition("/memories/")[0].removeprefix("viking://user/")
             try:
                 await fs._ensure_access(source, ctx, action=AclAction.MANAGE)
                 await fs._ensure_access(target, ctx, action=AclAction.WRITE)
-                if preference_merge and source.lower() != target.lower():
-                    canonical_user = await self._preference_target_user(
-                        target, physical[target], schema, user_space
-                    )
-                    if canonical_user is None:
-                        plan._status = "blocked"
-                        incomplete.add(target)
-                        continue
-                    target_identity = {"user": canonical_user}
-
                 moves = []
                 remaining = False
                 for name, is_dir in sorted(entries[source].items()):
@@ -1405,28 +1392,6 @@ class ExtractLoop:
             while target in uri_changes:
                 target = uri_changes[target]
             operations.delete_replacements[source] = target
-
-    async def _preference_target_user(
-        self,
-        target: str,
-        entries: dict[str, bool],
-        schema: MemoryTypeSchema,
-        user_space: str,
-    ) -> str | None:
-        cards = sorted(
-            name
-            for name, is_dir in entries.items()
-            if not is_dir and not name.startswith(".") and name.endswith(".md")
-        )
-        if not cards:
-            return target.rsplit("/", 1)[-1]
-        for name in cards:
-            uri = f"{target}/{name}"
-            raw = await self.viking_fs.read_file(uri, ctx=self.ctx)
-            card = MemoryFileUtils.read(raw, uri=uri)
-            if memory_matches_uri_ignoring_case(card, schema, user_space):
-                return card.extra_fields["user"]
-        return None
 
     @staticmethod
     def _stage_directory_rename_writes(
