@@ -661,3 +661,63 @@ describe('RequestsPage', () => {
     )
   })
 })
+
+describe('request estimated costs', () => {
+  it('keeps currencies separate and explains partial estimates and summary calls', async () => {
+    api.listLogs.mockResolvedValue([
+      {
+        ...RECORDS[0],
+        model: 'priced-model',
+        estimated_cost: {
+          totals: [
+            { currency: 'USD', amount: 0.012345 },
+            { currency: 'CNY', amount: 0.5 },
+          ],
+          partial: true,
+          includes_summary: true,
+        },
+      },
+    ])
+    renderPage()
+    await screen.findByText('priced-model')
+    const row = within(rowOf('priced-model'))
+    expect(row.getByText('Est. 0.0123 USD · 0.5 CNY')).toBeTruthy()
+    expect(row.getByText(/Partial/)).toBeTruthy()
+    expand('priced-model')
+    expect(screen.getByText('Estimated cost')).toBeTruthy()
+    expect(screen.getByText('Includes compression summary calls.')).toBeTruthy()
+    expect(
+      screen.getByText(
+        'Some calls have no price or no usage; the estimate includes only the priced usage.',
+      ),
+    ).toBeTruthy()
+  })
+
+  it('shows a dash for unpriced requests and preserves old rows when pricing is absent', async () => {
+    api.listLogs.mockResolvedValue([
+      { ...RECORDS[0], model: 'unknown-cost', estimated_cost: null },
+      { ...RECORDS[0], request_id: 'legacy', model: 'legacy-cost' },
+      {
+        ...RECORDS[0],
+        request_id: 'zero',
+        model: 'zero-cost',
+        estimated_cost: {
+          totals: [{ currency: 'USD', amount: 0 }],
+          partial: false,
+          includes_summary: false,
+        },
+      },
+    ])
+    renderPage()
+    await screen.findByText('unknown-cost')
+    expect(within(rowOf('unknown-cost')).getByText('Est. —')).toBeTruthy()
+    expect(within(rowOf('legacy-cost')).queryByText(/Est\./)).toBeNull()
+    expect(within(rowOf('zero-cost')).getByText('Est. 0 USD')).toBeTruthy()
+    expand('unknown-cost')
+    expect(
+      screen.getByText(
+        'No estimate: the price or usage is missing, or the call uses a subscription.',
+      ),
+    ).toBeTruthy()
+  })
+})

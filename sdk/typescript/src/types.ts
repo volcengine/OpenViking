@@ -33,6 +33,15 @@ export interface ClientConfig {
   uploadMode?: UploadMode;
 }
 
+/** Options applied to a request-scoped client view. */
+export interface ClientOptions {
+  /**
+   * Correlation identifier sent as X-Request-ID. Empty or whitespace-only
+   * values leave the base client's headers unchanged.
+   */
+  requestId?: string;
+}
+
 /** A Node.js local path or remote URL accepted by resource APIs. */
 export type UploadSource = string;
 

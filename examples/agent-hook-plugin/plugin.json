@@ -1,7 +1,7 @@
 {
   "name": "agent-hook-plugin",
-  "version": "0.5.40",
-  "description": "Long-term semantic memory for Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI and Antigravity — powered by OpenViking. Auto-recall relevant memories and capture the conversation as it happens.",
+  "version": "1.0.0",
+  "description": "Persistent context for Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI and Antigravity — powered by OpenViking. Auto-recall relevant context (memories, resources and skills) and capture the conversation as it happens.",
   "author": {
     "name": "OpenViking",
     "url": "https://github.com/volcengine/OpenViking"
@@ -9,6 +9,7 @@
   "repository": "https://github.com/volcengine/OpenViking",
   "license": "Apache-2.0",
   "keywords": [
+    "context",
     "memory",
     "openviking",
     "semantic-search",

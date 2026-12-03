@@ -7,7 +7,9 @@ Common logic for creating Context objects and enqueuing them to EmbeddingQueue.
 """
 
 import os
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -30,6 +32,7 @@ from openviking.service.task_work_index import TaskWorkRejected
 from openviking.storage.abstract_overview import body_for_preview, embedding_text_for_body
 from openviking.storage.index_action import FieldPatch, IndexAction
 from openviking.storage.queuefs import get_queue_manager
+from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
 from openviking.storage.queuefs.embedding_msg_converter import EmbeddingMsgConverter
 from openviking.storage.resource_rnfv import NON_PORTABLE_VECTOR_RECORD_FIELDS
 from openviking.storage.viking_fs import LS_ALL_NODES, get_viking_fs
@@ -129,6 +132,14 @@ def _apply_ingest_options(
         )
     embedding_msg.context_data["search_tags"] = incoming_tags
     embedding_msg.context_data.setdefault("_upsert_options", {})["search_tag_mode"] = tag_mode
+
+
+EmbeddingWriter = Callable[[EmbeddingMsg], Awaitable[bool]]
+
+
+def queued_embedding_writer() -> EmbeddingWriter:
+    manager = get_queue_manager()
+    return partial(_enqueue_embedding_message, manager.get_queue(manager.EMBEDDING))
 
 
 async def _enqueue_embedding_message(
@@ -400,6 +411,7 @@ async def vectorize_directory_meta(
     field_patches: Optional[Dict[int, FieldPatch]] = None,
     telemetry_id: str | None = None,
     md5s: Optional[Dict[int, str]] = None,
+    write_embedding: EmbeddingWriter | None = None,
 ) -> set[int]:
     """
     Vectorize directory metadata (.abstract.md and .overview.md).
@@ -423,8 +435,7 @@ async def vectorize_directory_meta(
             )
             return enqueued_levels
 
-        queue_manager = get_queue_manager()
-        embedding_queue = queue_manager.get_queue(queue_manager.EMBEDDING)
+        submit = write_embedding or queued_embedding_writer()
 
         parent_uri = VikingURI(uri).parent.uri
         owner_space = owner_space_for_uri(uri)
@@ -478,10 +489,7 @@ async def vectorize_directory_meta(
             _apply_ingest_options(msg_abstract, ingest_options)
             if msg_abstract:
                 try:
-                    enqueued = await _enqueue_embedding_message(
-                        embedding_queue,
-                        msg_abstract,
-                    )
+                    enqueued = await submit(msg_abstract)
                     if enqueued:
                         enqueued_levels.add(int(ContextLevel.ABSTRACT.value))
                         logger.debug(
@@ -545,10 +553,7 @@ async def vectorize_directory_meta(
             _apply_ingest_options(msg_overview, ingest_options)
             if msg_overview:
                 try:
-                    enqueued = await _enqueue_embedding_message(
-                        embedding_queue,
-                        msg_overview,
-                    )
+                    enqueued = await submit(msg_overview)
                     if enqueued:
                         enqueued_levels.add(int(ContextLevel.OVERVIEW.value))
                         logger.debug(
@@ -596,6 +601,7 @@ async def vectorize_file(
     materialize_content: bool = False,
     action: str = "merge",
     telemetry_id: str | None = None,
+    write_embedding: EmbeddingWriter | None = None,
 ) -> bool:
     """
     Vectorize a single file.
@@ -612,8 +618,7 @@ async def vectorize_file(
             )
             return False
 
-        queue_manager = get_queue_manager()
-        embedding_queue = queue_manager.get_queue(queue_manager.EMBEDDING)
+        submit = write_embedding or queued_embedding_writer()
         viking_fs = get_viking_fs()
 
         file_name = summary_dict.get("name") or os.path.basename(file_path)
@@ -787,10 +792,7 @@ async def vectorize_file(
                 file_content
             )[:VIKINGDB_CONTENT_MAX_SIZE]
         _apply_planned_field_patch(embedding_msg, field_patch)
-        enqueued = await _enqueue_embedding_message(
-            embedding_queue,
-            embedding_msg,
-        )
+        enqueued = await submit(embedding_msg)
         if not enqueued:
             return False
         logger.debug("file vectorization enqueued uri=%s", safe_uri_for_log(file_path))

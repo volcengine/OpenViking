@@ -62,6 +62,8 @@ HISTORY_TOOL = mcp_tool(
 
 
 class FakeViking:
+    base_url = "http://ov.test"
+
     def __init__(self):
         self.catalog = copy.deepcopy(MCP_TOOLS)
         self.tool_keys = []
