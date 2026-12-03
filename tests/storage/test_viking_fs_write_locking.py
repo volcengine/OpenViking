@@ -408,22 +408,22 @@ async def test_directory_mv_locks_source_and_destination_subtrees(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_directory_mv_reuses_target_tree_for_vector_failure_cleanup(monkeypatch):
-    """Vector failure cleans the target under the existing destination Tree lease."""
+    """Vector failure removes copied files under the existing destination Tree lease."""
     fake = _AsyncMoveAGFS(source_is_dir=True)
     fs = VikingFS(agfs=_FakeAGFS())
     fs._async_agfs = fake  # type: ignore[assignment]
     monkeypatch.setattr(fs, "_prepare_vector_store_uris", AsyncMock(return_value=object()))
 
     monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
-    monkeypatch.setattr(
-        fs,
-        "_uri_to_path",
-        lambda uri, **_kwargs: (
-            "/local/default/temp/source"
-            if uri == "viking://temp/source"
-            else "/local/default/resources/target"
-        ),
-    )
+    stat = fake.stat
+
+    async def stat_with_source_file(path):
+        if path == "/local/default/temp/source/added.md":
+            return {"isDir": False}
+        return await stat(path)
+
+    monkeypatch.setattr(fake, "stat", stat_with_source_file)
+    monkeypatch.setattr(fake, "ls", AsyncMock(return_value=[{"name": "added.md", "isDir": False}]))
     monkeypatch.setattr(fs, "_delete_from_vector_store", AsyncMock())
     monkeypatch.setattr(
         fs,
@@ -440,7 +440,13 @@ async def test_directory_mv_reuses_target_tree_for_vector_failure_cleanup(monkey
         )
 
     assert fake.tree_calls == []
-    assert fake.rm_calls[0][2]["lease_ref"] == "operation-ref"
+    assert fake.rm_calls == [
+        (
+            "/local/default/resources/target/added.md",
+            False,
+            {"account_id": "default", "lease_ref": "operation-ref"},
+        )
+    ]
     assert fake.release_calls == [
         {
             "lease_ref": "operation-ref",

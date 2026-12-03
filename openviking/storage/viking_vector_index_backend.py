@@ -165,6 +165,7 @@ class _PreparedVectorTransfer:
     source_records: tuple[Dict[str, Any], ...]
     batches: int
     affected_target_ids: tuple[str, ...] = ()
+    directory_acl_ids: Dict[str, str] = field(default_factory=dict)
     target_acl_fields: Dict[str, Dict[str, Any]] = field(default_factory=dict)
 
 
@@ -3373,11 +3374,23 @@ class VikingVectorIndexBackend:
                     entry_uris=target_entries[offset : offset + 100],
                 )
                 target_records.extend(records)
+        # Only the filesystem manifest identifies directories. Their ACLs can
+        # protect destination-only descendants, even after transfer failure.
+        target_directories = {
+            rewrite_transfer_uri(uri, source_uri, target_uri)
+            for uri, levels in (source_expected_levels or {}).items()
+            if levels == {0, 1}
+        }
+        directory_acl_ids: Dict[str, str] = {}
         for record in target_records:
-            if record["uri"] not in preserved_acl_uris and not await is_independent_target(
-                str(record["uri"])
-            ):
-                affected_target_ids.append(str(record["id"]))
+            uri = str(record["uri"])
+            if uri in preserved_acl_uris or await is_independent_target(uri):
+                continue
+            record_id = str(record["id"])
+            if self.acl_manager is not None and uri in target_directories and is_acl_uri(uri):
+                directory_acl_ids[record_id] = uri
+            else:
+                affected_target_ids.append(record_id)
         target_acl_fields: Dict[str, Dict[str, Any]] = {}
         if self.acl_manager is not None and replacement_target_uris:
             acl_target_uris = {uri for uri in replacement_target_uris if is_acl_uri(uri)}
@@ -3395,6 +3408,7 @@ class VikingVectorIndexBackend:
             source_records=tuple(source_records),
             batches=batches,
             affected_target_ids=tuple(affected_target_ids),
+            directory_acl_ids=directory_acl_ids,
             target_acl_fields=target_acl_fields,
         )
 
@@ -3455,11 +3469,16 @@ class VikingVectorIndexBackend:
         if not target_payloads:
             return result
 
+        directory_acl_uris = set(prepared.directory_acl_ids.values())
         attempted_target_ids: List[str] = []
         try:
             for offset in range(0, len(target_payloads), 100):
                 payload_batch = target_payloads[offset : offset + 100]
-                attempted_target_ids.extend(str(payload["id"]) for payload in payload_batch)
+                attempted_target_ids.extend(
+                    str(payload["id"])
+                    for payload in payload_batch
+                    if payload["uri"] not in directory_acl_uris
+                )
                 written_ids = (
                     await self._upsert_many_raw(payload_batch, ctx=ctx)
                     if target_acl_fields
@@ -3470,6 +3489,9 @@ class VikingVectorIndexBackend:
                         f"Vector copy wrote {len(written_ids)} of {len(payload_batch)} records"
                     )
                 result.written += len(written_ids)
+            await self._remove_obsolete_directory_acl_ids(
+                ctx, prepared.directory_acl_ids, target_payloads
+            )
         except Exception as transfer_error:
             try:
                 await self._delete_vector_transfer_ids(ctx, attempted_target_ids)
@@ -3525,8 +3547,15 @@ class VikingVectorIndexBackend:
         source_uri, target_uri = prepared.source_uri, prepared.target_uri
         source_records = prepared.source_records
         target_acl_fields = dict(prepared.target_acl_fields)
-        if prepared.affected_target_ids:
-            await self._delete_vector_transfer_ids(ctx, list(prepared.affected_target_ids))
+        directory_acl_ids = prepared.directory_acl_ids
+        delete_before_write = list(prepared.affected_target_ids)
+        if restore_acl is not None:
+            # Explicit ACL restoration uses the original vector transfer path.
+            delete_before_write.extend(directory_acl_ids)
+            directory_acl_ids = {}
+        if delete_before_write:
+            await self._delete_vector_transfer_ids(ctx, delete_before_write)
+        directory_acl_uris = set(directory_acl_ids.values())
         result = VectorTransferResult(
             scanned=len(source_records),
             batches=prepared.batches,
@@ -3560,12 +3589,20 @@ class VikingVectorIndexBackend:
             if acl_fields is not None:
                 payload.update(acl_fields)
             target_payloads.append(payload)
-        target_ids = [str(payload["id"]) for payload in target_payloads]
+        target_ids = [
+            str(payload["id"])
+            for payload in target_payloads
+            if payload["uri"] not in directory_acl_uris
+        ]
         attempted_target_ids: List[str] = []
         try:
             for offset in range(0, len(target_payloads), 100):
                 payload_batch = target_payloads[offset : offset + 100]
-                attempted_target_ids.extend(str(payload["id"]) for payload in payload_batch)
+                attempted_target_ids.extend(
+                    str(payload["id"])
+                    for payload in payload_batch
+                    if payload["uri"] not in directory_acl_uris
+                )
                 written_ids = (
                     await self._upsert_many_raw(payload_batch, ctx=ctx)
                     if target_acl_fields
@@ -3576,6 +3613,7 @@ class VikingVectorIndexBackend:
                         f"Vector move wrote {len(written_ids)} of {len(payload_batch)} records"
                     )
                 result.written += len(written_ids)
+            await self._remove_obsolete_directory_acl_ids(ctx, directory_acl_ids, target_payloads)
         except Exception as transfer_error:
             try:
                 await self._delete_vector_transfer_ids(ctx, attempted_target_ids)
@@ -3628,6 +3666,20 @@ class VikingVectorIndexBackend:
                 ) from transfer_error
             raise
         return result
+
+    async def _remove_obsolete_directory_acl_ids(
+        self,
+        ctx: RequestContext,
+        previous_ids: Dict[str, str],
+        payloads: List[Dict[str, Any]],
+    ) -> None:
+        if previous_ids:
+            written_ids = {str(payload["id"]) for payload in payloads}
+            # Replacement rows already carry the same target ACL; keep them
+            # on subsequent failures, including a source deletion failure.
+            obsolete_ids = [record_id for record_id in previous_ids if record_id not in written_ids]
+            if obsolete_ids:
+                await self._delete_vector_transfer_ids(ctx, obsolete_ids)
 
     def _build_scope_filter(
         self,
