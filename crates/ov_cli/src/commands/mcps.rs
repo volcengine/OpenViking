@@ -184,7 +184,7 @@ fn validate_server_name(name: &str) -> Result<()> {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
     {
-        return Err(Error::Parse(
+        return Err(Error::Client(
             "MCP server name must contain only letters, numbers, '_' or '-' (max 64)".to_string(),
         ));
     }
@@ -197,9 +197,9 @@ fn parse_add_config(raw: &str) -> Result<McpConfig> {
 
 fn parse_mcp_config<T: DeserializeOwned>(raw: &str) -> Result<McpConfig<T>> {
     let config: McpConfig<T> = serde_json::from_str(raw)
-        .map_err(|error| Error::Parse(format!("Invalid MCP configuration JSON: {error}")))?;
+        .map_err(|error| Error::Client(format!("Invalid MCP configuration JSON: {error}")))?;
     if config.mcp_servers.is_empty() {
-        return Err(Error::Parse(
+        return Err(Error::Client(
             "MCP configuration must contain at least one entry in 'mcpServers'".to_string(),
         ));
     }
@@ -211,11 +211,11 @@ fn parse_mcp_config<T: DeserializeOwned>(raw: &str) -> Result<McpConfig<T>> {
 
 fn parse_arguments(raw: &str) -> Result<Map<String, Value>> {
     let value: Value = serde_json::from_str(raw)
-        .map_err(|error| Error::Parse(format!("Invalid JSON for --args: {error}")))?;
+        .map_err(|error| Error::Client(format!("Invalid JSON for --args: {error}")))?;
     value
         .as_object()
         .cloned()
-        .ok_or_else(|| Error::Parse("--args must be a JSON object".to_string()))
+        .ok_or_else(|| Error::Client("--args must be a JSON object".to_string()))
 }
 
 fn print_response(response: &Value, output_format: OutputFormat, compact: bool) {
@@ -854,7 +854,7 @@ pub async fn invoke(
     let mut payload = json!({"uri": uri, "arguments": arguments});
     if let Some(timeout) = timeout_seconds {
         if !timeout.is_finite() || timeout <= 0.0 {
-            return Err(Error::Parse(
+            return Err(Error::Client(
                 "--timeout-seconds must be a positive finite number".to_string(),
             ));
         }

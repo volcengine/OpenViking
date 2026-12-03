@@ -154,6 +154,18 @@ mod tests {
     use std::error::Error as _;
 
     #[test]
+    fn client_error_maps_to_invalid_argument() {
+        let error = Error::Client("Invalid MCP configuration JSON: missing field `url`".to_string());
+        assert_eq!(error.code(), "INVALID_ARGUMENT");
+    }
+
+    #[test]
+    fn parse_error_still_maps_to_internal_for_response_parsing() {
+        let error = Error::Parse("Missing temp_file_id in response".to_string());
+        assert_eq!(error.code(), "INTERNAL");
+    }
+
+    #[test]
     fn source_chain_format_avoids_duplicate_suffixes() {
         #[derive(Debug, thiserror::Error)]
         #[error("{message}")]
