@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking.core.context import Context
 from openviking.retrieve.context_assembler import pipeline as pipeline_module
 from openviking.retrieve.context_assembler import rewrite as rewrite_module
 from openviking.retrieve.context_assembler.budget import (
@@ -31,7 +32,10 @@ from openviking.retrieve.context_assembler.render import render_context, render_
 from openviking.retrieve.context_assembler.tiers import tier_window
 from openviking.retrieve.rerank_scoring import Reranker
 from openviking.server.identity import RequestContext, Role
+from openviking.storage.queuefs.embedding_msg_converter import EmbeddingMsgConverter
+from openviking.storage.viking_fs._base import build_matched_context_from_record
 from openviking.utils.token_estimation import estimate_text_tokens
+from openviking_cli.retrieve import FindResult
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 
@@ -1028,6 +1032,33 @@ async def test_flat_retrieval_collapses_skills_and_leaves_other_hits_alone():
     assert result.stats["candidates"] == 3
     assert [entry.uri for entry in result.entries] == [f"{DEPLOY}/SKILL.md", events_dir]
     assert result.stats["deduped"] == 1
+
+
+async def test_flat_retrieval_keeps_resource_category():
+    uri = "viking://resources/events/guide.md"
+    body = "A guide to local events."
+    message = EmbeddingMsgConverter.from_context(Context(uri=uri, is_leaf=True, abstract=body))
+    assert message is not None
+    hit = build_matched_context_from_record(message.context_data)
+    assert hit is not None
+    service = _service(hits=[], bodies={uri: body})
+    service.search.find = AsyncMock(
+        return_value=FindResult(memories=[], resources=[hit], skills=[])
+    )
+
+    result = await assemble_context(
+        service=service,
+        ctx=_ctx(),
+        params=AssembleParams(
+            query="",
+            filter={"op": "must", "field": "context_type", "conds": ["resource"]},
+            peer_scope="actor",
+        ),
+    )
+
+    assert [(entry.uri, entry.category) for entry in result.entries] == [(uri, "resources")]
+    # Flat assembly carries the owning bucket. Exercise the fallback separately.
+    assert category_for(hit, None) == "resources"
 
 
 def _hit(uri, score, abstract=None):
