@@ -1205,6 +1205,9 @@ class ExtractLoop:
                 ):
                     operations.delete_replacements.pop(file.uri, None)
                     continue
+                target_card = self.context_provider.read_file_contents.get(replacement)
+                if target_card is not None:
+                    plan._replacement_targets[file.uri] = target_card.model_copy(deep=True)
             retained_deletes.append(file)
             if parent in entries:
                 entries[parent].pop(name, None)

@@ -64,9 +64,10 @@ DIRECTORY_INSPECTION_RULES = (
     "Use the listings to check for filename collisions. Use any complete card bodies already "
     "in context. For directory maintenance, use `read` only for colliding cards whose complete "
     "body is missing from context, after you have listed both directories. "
-    "If the same-name cards have identical content and fields apart from case in their "
-    "path fields, delete the source with the existing destination card as its replacement. "
-    "The destination card needs no edit in that case. "
+    "Compare both complete cards before replacing a source card. If they describe the "
+    "same entity or preference topic and the destination already preserves all facts "
+    "and relevant fields from the source, use only a replacement delete pointing to the "
+    "existing destination card. Keep any additional facts already in the destination. "
     "After inspection, return the complete set of operations, including any confirmed "
     "directory operations. Keep your ordinary card changes unless resolving a conflict "
     "requires revising them. Omit a directory operation if a required listing is missing, "
@@ -78,7 +79,7 @@ DIRECTORY_CATEGORY_RULES = (
     "with ordinary card edits and replacement deletes.",
     "- Check whether the same-name cards describe the same entity. Match each read card "
     "object to its full URI. When merging `A` into `B` and both contain `x.md` for the "
-    "same entity, add any missing facts to `B/x.md` in place, then delete `A/x.md` "
+    "same entity, add any missing facts to `B/x.md` in place if needed, then delete `A/x.md` "
     "with `B/x.md` as its replacement. When only source directories have the duplicate, "
     "choose one source card to keep and use it as the replacement for the others. Keep the "
     "survivor's name and category unchanged in these edits. Leave same-name cards in place "
@@ -96,8 +97,8 @@ DIRECTORY_PREFERENCE_RULES = (
     "filenames ignoring case. Compare complete bodies only for these collisions, reusing any "
     "already in context. Call `read` only for a missing body. Verify each card's `user` against "
     "its directory and verify both cards have the same `topic` ignoring case and surrounding "
-    "whitespace. If confirmed, add every distinct valid fact to the existing destination card "
-    "and delete the duplicate with that surviving card as its replacement. Leave uncertain collisions "
+    "whitespace. If confirmed, add any missing valid facts to the destination card, "
+    "then delete the duplicate with that surviving card as its replacement. Leave uncertain collisions "
     "untouched. Preserve the surviving card's stored `user` and `topic` fields.",
     "- The directory merge alone transfers cards without collisions. Do not emit card creates or "
     "deletes to transfer them. Submit the merge even when it is the only change needed.",

@@ -188,6 +188,7 @@ def extraction(monkeypatch, request):
 
     return SimpleNamespace(
         fs=fs,
+        search_files=provider.search_files,
         requests=requests,
         run=run,
         plan=partial(_plan, output_format),
@@ -235,6 +236,31 @@ async def test_valid_candidate_only_lists_its_directories_and_confirms_merge(ext
     migration = next(op for op in operations.upsert_operations if op.directory_migration)
     assert migration.old_memory_file_content.uri == SOURCE_CARD
     assert migration.memory_fields["category"] == "tools"
+
+
+@pytest.mark.parametrize("extraction", ["json"], indirect=True)
+async def test_case_only_replacement_carries_the_observed_target_without_an_edit(extraction):
+    source_dir = f"{ROOT}/Tools"
+    source_card = f"{source_dir}/probe.md"
+    extraction.fs.directories[ROOT]["Tools"] = True
+    extraction.fs.add_card(source_card, PRELOADED_CONTENT)
+    target_content = f"{PRELOADED_CONTENT}\nIt also exports logs."
+    extraction.fs.add_card(TARGET_CARD, target_content)
+    extraction.search_files.return_value = [source_card, TARGET_CARD]
+    proposal = {"directory_merges": [{"source_uri": source_dir, "target_uri": TARGET}]}
+    final = {**proposal, "delete_ids": [{"delete_page_id": 1, "replacement_page_id": 2}]}
+
+    operations, _ = await extraction.run(
+        json.dumps(proposal), _tool_request("ls", source_dir, TARGET), json.dumps(final)
+    )
+
+    assert operations.upsert_operations == []
+    assert operations.delete_replacements == {source_card: TARGET_CARD}
+    [merge] = operations.directory_merges
+    observed_target = merge._replacement_targets[source_card]
+    assert observed_target.uri == TARGET_CARD
+    assert observed_target.content == target_content
+    assert "_replacement_targets" not in merge.model_dump()
 
 
 @pytest.mark.parametrize("followup", ["incomplete_listing", "empty", "truncated"])

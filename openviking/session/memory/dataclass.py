@@ -196,6 +196,7 @@ class MemoryOperationSkipCode(str, Enum):
     NO_WRITABLE_TARGET = "no_writable_target"
     PAGE_ID_TYPE_MISMATCH = "page_id_type_mismatch"
     INVALID_URI_TEMPLATE_VARS = "invalid_uri_template_vars"
+    DIRECTORY_REPLACEMENT_UNVERIFIED = "directory_replacement_unverified"
 
 
 class MemoryOperationSkip(BaseModel):
@@ -399,10 +400,11 @@ class DirectoryOperation(BaseModel):
     target_uri: StrictStr = Field(min_length=1)
     operation: Literal["merge", "rename"] = "merge"
 
-    # Runtime state for the archive, excluded from the model output schema.
+    # Runtime state, excluded from the model output schema.
     _status: str = PrivateAttr(default="pending")
     _conflicts: list[str] = PrivateAttr(default_factory=list)
     _moved_sources: set[str] = PrivateAttr(default_factory=set)
+    _replacement_targets: dict[str, MemoryFile] = PrivateAttr(default_factory=dict)
 
     @property
     def memory_type(self) -> str:

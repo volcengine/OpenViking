@@ -246,6 +246,12 @@ class StreamingMemoryUpdater:
         reports = []
         deleted = set(result.deleted_uris)
         written_directories = {uri.rsplit("/", 1)[0] for uri in result.written_uris}
+        unverified_sources = {
+            skip.uri.rpartition("/")[0]
+            for skip in result.skipped_operations
+            if skip.uri
+            and skip.reason_code == MemoryOperationSkipCode.DIRECTORY_REPLACEMENT_UNVERIFIED
+        }
         plans = request.operations.directory_merges
         directory_groups: dict[str, str] = {}
         for plan in plans:
@@ -298,7 +304,12 @@ class StreamingMemoryUpdater:
                                     remaining.append(uri)
                             if not stat.get("isDir"):
                                 remaining.append(source)
-                            if not remaining and not errors and moved == len(plan._moved_sources):
+                            if (
+                                not remaining
+                                and not errors
+                                and source not in unverified_sources
+                                and moved == len(plan._moved_sources)
+                            ):
                                 if rename and target not in written_directories:
                                     await fs.mkdir(target, ctx=ctx, lease_ref=lease)
                                 await fs.rm(source, recursive=True, ctx=ctx, lease_ref=lease)
@@ -847,6 +858,9 @@ def split_request_by_merge_group(
     and applied.
     """
     operations = request.operations
+    case_merge_targets = {
+        plan.target_uri for plan in operations.directory_merges if plan.is_case_only_merge
+    }
     upsert_groups: dict[MemoryMergeGroupKey, list[ResolvedOperation]] = {}
     delete_groups: dict[MemoryMergeGroupKey, list[MemoryFile]] = {}
     passthrough_upserts: list[ResolvedOperation] = []
@@ -896,7 +910,13 @@ def split_request_by_merge_group(
                         directory_merges=[
                             plan
                             for plan in operations.directory_merges
-                            if plan.is_case_only_merge
+                            if (
+                                plan.is_case_only_merge
+                                or (
+                                    plan.operation == "rename"
+                                    and plan.source_uri in case_merge_targets
+                                )
+                            )
                             and group_key.memory_type == plan.memory_type
                             and group_key.peer_id == _peer_id_from_uri(plan.source_uri)
                         ],
