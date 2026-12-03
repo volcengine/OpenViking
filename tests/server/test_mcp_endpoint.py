@@ -1837,8 +1837,12 @@ async def test_add_resource_local_path_returns_upload_instruction(service):
 async def test_add_resource_item_on_local_index_does_not_issue_upload_token(service, monkeypatch):
     issue = Mock()
     monkeypatch.setattr(mcp_endpoint.upload_token_store, "issue", issue)
-    result = await add_resource(path="/tmp/item.md", as_item=True)
-    assert result.error.code == "UNIMPLEMENTED"
+    result = await mcp_endpoint.mcp.call_tool(
+        "add_resource", {"path": "/tmp/item.md", "as_item": True}
+    )
+    assert isinstance(result, CallToolResult)
+    assert result.isError is True
+    assert result.structuredContent["error"]["code"] == "UNIMPLEMENTED"
     issue.assert_not_called()
 
 
