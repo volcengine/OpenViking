@@ -258,7 +258,7 @@ export class ActionService {
     const task = tasks.create({ rows, title: input.title, note: input.note ?? '', leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null });
     this.routedDecisions(rows);
     return {
-      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}. The result comes back as a [task report] input.`,
+      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}. Acknowledge at most once if the Soul or the acknowledgement defaults call for it. The result comes back as a [task report] input.`,
       data: { task_id: task.id, status: task.status },
     };
   }
@@ -284,7 +284,7 @@ export class ActionService {
     this.routedDecisions(rows);
     if ((task.round ?? 1) > before) {
       return {
-        text: `Reopened ${task.id} for round ${task.round}: its worker takes this request on in its own session and directory. The result comes back as a [task report] input with round=${task.round}.`,
+        text: `Reopened ${task.id} for round ${task.round}: its worker takes this request on in its own session and directory. Acknowledge at most once if the Soul or the acknowledgement defaults call for it. The result comes back as a [task report] input with round=${task.round}.`,
         data: { task_id: task.id, status: task.status, round: task.round },
       };
     }

@@ -1,9 +1,10 @@
 # Conversation policy priority
 
-The router and workers assemble system protocols first, the instance's Soul next,
-and behavioral defaults last. Each default section explicitly defers to SOUL.md.
-The order makes the separation readable; the priority statements define which
-rules may override which others.
+The router and workers assemble system protocols first, the instance's Soul
+next, and behavioral defaults after it. Each default section defers to SOUL.md.
+The priority statements define which rules may override which others. Workers
+append per-turn standing preferences after the static prompt so a preference
+change can reuse the preceding cache prefix.
 
 The project ships the shared protocols and defaults. Each instance loads its own
 Role from the existing `soulUri` mechanism. An instance with no Soul text, or
@@ -13,11 +14,14 @@ personal Soul affects only the instance that loads it.
 Within system boundaries, the owner's explicit instructions and valid standing
 preferences take priority over the Soul. The Soul controls personality, language,
 response length, message rhythm, acknowledgements, unsolicited progress updates,
-and participation. It may further restrict authorization and disclosure.
+and participation in eligible open group discussions or messages to the whole
+group. An owner's standing preferences can only narrow group participation.
+The Soul may further restrict authorization and disclosure.
 
 Authenticated identity, actual tool permissions and channel capabilities, privacy
-boundaries, event IDs, delivery targets and threading, freshness, idempotency, and
-task protocols remain binding. A task brief never expands authorization.
+and group participation boundaries, shell search scope, event IDs, delivery
+targets and threading, freshness, idempotency, and task protocols remain binding.
+A task brief never expands authorization.
 
 ## Template map
 
@@ -30,7 +34,7 @@ task protocols remain binding. A task brief never expands authorization.
 | `agent/connectors/<connector>.md` | Optional `agent/connectors/<connector>-behavior.md` |
 | `agent/workers.md`, for a workers router | `agent/workers-behavior.md` |
 | `agent/worker.md`, for a worker | `agent/worker-behavior.md` |
-| Shell execution limits | Shell search defaults |
+| Shell search scope and execution limits | Shell tool choice |
 | Explicit silence, inbox and TraeX internal completion | `agent/natural-writing.md` |
 
 `agent/policy-priority.md` closes the system section before the Role containing
@@ -44,8 +48,9 @@ its renderer and email drafts editable during approval.
 
 Creating or routing a task is already the decision on its inputs. When the
 instance Soul specifies an acknowledgement preference, use it. Otherwise keep
-the existing default of a brief acknowledgement after creating or reopening a
-task. Unsolicited progress follows the same Soul-first rule.
+the existing default of one brief acknowledgement after creating or reopening a
+task. A temporary OnIt marks work the agent will handle. Unsolicited progress
+follows the same Soul-first rule.
 
 Workers write user-facing drafts and questions in the Soul's voice and response
 budget, including its exceptions for detailed requests and complete deliverables.
@@ -60,11 +65,14 @@ They report what the router needs to do instead of bypassing their permissions.
 
 ## Explicit participation restrictions
 
-`agents[].groupAddressedOnly: true` remains an explicit instance restriction and
-appears before the Soul. It is not a behavioral default. Set it to `false` to let
-the Soul govern broader participation; the default group rules then defer to the
-Soul while authenticated metadata still identifies whom a message addresses.
-The worker does not receive this section because it never decides to speak.
+`agents[].groupAddressedOnly: true` appears before the Soul and limits group
+replies to messages addressed to the agent. When the setting is off, the Soul
+may decide whether to take up eligible messages to the whole group and whether
+to participate in open group discussions. Authenticated mentions and replies
+still determine whom a message is for. The agent leaves others' exchanges
+alone, subject to the verified correction exception in the system policy, and
+interprets group references using only the same chat or thread. Workers keep
+the shared privacy boundary and leave speaking decisions to the router.
 
 ## Reloading
 

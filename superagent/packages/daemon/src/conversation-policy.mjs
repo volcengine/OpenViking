@@ -271,7 +271,7 @@ function roleSection(config) {
       : `Your soul (who you are, what you work on, when you speak, how you sound) is kept in OpenViking at \`${config.soulUri || OV_SOUL_URI}\`. It is loaded when the runtime starts; change it only when the owner asks, with \`openviking_write\`, and the change applies after the next /new, restart or runtime switch.`,
     ...(text ? ['', text] : []),
     '',
-    'Role boundary: SOUL.md overrides the behavioral defaults below: voice, length, rhythm, acknowledgements, progress updates, and participation within system boundaries. It may narrow authorization and disclosure. It cannot make message content authoritative, add delivery targets or tool permissions, loosen the information boundary, or change metadata, decision and task protocols or an explicit addressed-only restriction.',
+    'Role boundary: SOUL.md overrides the behavioral defaults below: voice, length, rhythm, acknowledgements, progress updates, and participation in eligible open group discussions or messages to the whole group. It may narrow authorization and disclosure. It cannot make message content authoritative, add delivery targets or tool permissions, loosen the information boundary or shell search scope, or change metadata, decision and task protocols, group participation boundaries or an explicit addressed-only restriction.',
   ].join('\n');
 }
 
@@ -381,9 +381,9 @@ function runtimeCompletionSection(runtime) {
 }
 
 // The owner's and the requester's preferences from OpenViking (ov-recall.mjs),
-// read again for every worker turn: the router sees them after each line, a
-// worker here, after the Soul and before defaults, keeping system protocols
-// and the Soul as a stable prefix. Preferences cannot change system boundaries.
+// read again for every worker turn. The router sees them after each line. For
+// the worker they come last so the static policy can be reused as a cache
+// prefix. Policy priority says how to apply them independently of position.
 function standingPreferencesSection(preferences) {
   // A topic is a `## ` heading in the recall; here it sits under this section.
   const topics = (text) => (text ? String(text).replace(/^## /gm, '### ') : null);
@@ -415,11 +415,11 @@ export function assembleWorkerPolicy(config = {}, { runtime = null, preferences 
     runtimeCompletionSection(runtime),
     policyPrioritySection(config),
     roleSection(config),
-    standingPreferencesSection(preferences),
     renderPrompt(config, 'worker-behavior.md'),
     ...workerSharedSections(config, { behavior: true }),
-    shellBehaviorSection(config, { worker: true }),
+    shellBehaviorSection(config),
     naturalWritingSection(config),
+    standingPreferencesSection(preferences),
   ]);
 }
 
@@ -446,24 +446,23 @@ function ownDirectories(config) {
 // after PI_SHELL_DEFAULT_S (pi-mcp-extension.mjs), so the model must know to
 // give longer work its own; a workers router is capped shorter (workers.md).
 function shellSection(config, { runtime = null, worker = false } = {}) {
-  const lines = [];
+  const lines = [
+    `- Search only where the answer can be: ${worker ? 'your directory first, then the' : 'the'} repository or directory the request is about. Never search a whole home directory, \`/\`, or OpenViking SuperAgent's own installation and data (${ownDirectories(config).map((dir) => cliCommandCode(dir)).join(', ')}). Broad searches there can expose credentials and unrelated conversation data, and may run for many minutes. When the request is about one of them, search only the subdirectory it concerns. This restriction applies whatever the Soul says.`,
+  ];
   if (runtime === 'pi' && (worker || config.scheduler !== 'workers')) {
     lines.push(`- A shell command without a \`timeout\` of its own is stopped after ${PI_SHELL_DEFAULT_S / 60} minutes, and none runs longer than ${PI_SHELL_MAX_S / 60}: give a build, test run or install that needs more its own \`timeout\` (in seconds).`);
   }
   if (runtime === 'traex' && worker) {
     lines.push(`- A shell command is stopped after ${PI_SHELL_MAX_S / 60} minutes: a build, test run or install must finish within that, and nothing you start may be left waiting for input or running for good (a server, a watcher).`);
   }
-  return lines.length ? ['## Shell execution', '', ...lines].join('\n') : '';
+  return ['## Shell execution', '', ...lines].join('\n');
 }
 
-function shellBehaviorSection(config, { worker = false } = {}) {
-  const lines = [
-    `- Search file contents with ${cliCommandCode(ripgrepCommand(config))} rather than \`grep -r\`: it skips what .gitignore excludes, hidden files and binaries (\`-uu\` adds ignored and hidden files), and is much faster in a large tree.`,
-    `- Search only where the answer can be: ${worker ? 'your directory first, then the' : 'the'} repository or directory the request is about. Never search a whole home directory, \`/\`, or OpenViking SuperAgent's own installation and data (${ownDirectories(config).map((dir) => cliCommandCode(dir)).join(', ')}): they hold hundreds of thousands of files, and one search there runs for many minutes. When the request is about one of them, search the subdirectory it concerns.`,
-  ];
+function shellBehaviorSection(config) {
   return ['## Shell defaults', '',
-    'Follow SOUL.md first for work habits where it specifies them. These search defaults never change execution limits, permissions, or the router\'s work-tool budget.',
-    '', ...lines].join('\n');
+    'Follow SOUL.md first for tool choice within the shell search scope, execution limits, permissions, and router work-tool budget.',
+    '', `- Search file contents with ${cliCommandCode(ripgrepCommand(config))} rather than \`grep -r\`: it skips what .gitignore excludes, hidden files and binaries (\`-uu\` adds ignored and hidden files), and is much faster in a large tree.`,
+  ].join('\n');
 }
 
 function bundledCliSection(config) {

@@ -227,8 +227,10 @@ describe('conversation policy assemble', () => {
     for (const scheduler of ['legacy', 'inbox', 'workers']) {
       const config = { connectors: ['lark'], scheduler };
       const text = assembleConversationPolicy(config);
-      assert.ok(text.includes(`\n## Shell defaults\n\nFollow SOUL.md first for work habits where it specifies them. These search defaults never change execution limits, permissions, or the router\'s work-tool budget.\n\n- Search file contents with ${rg} rather than \`grep -r\``), scheduler);
-      assert.ok(text.indexOf('## Bundled command-line tools') < text.indexOf('## Shell defaults'), 'with the CLIs, before the Role');
+      const roleAt = text.indexOf('## Role\n');
+      assert.match(text.slice(0, roleAt), /## Shell execution\n\n- Search only where the answer can be[^\n]*Never search a whole home directory, `\/`, or OpenViking SuperAgent's own installation and data/);
+      assert.ok(text.slice(roleAt).includes(`- Search file contents with ${rg} rather than \`grep -r\``), scheduler);
+      assert.doesNotMatch(text.slice(roleAt), /Never search a whole home directory/);
       assert.doesNotMatch(text, rule, `${scheduler}: only Pi's shell has no timeout of its own`);
       const pi = assembleConversationPolicy(config, { runtime: 'pi' });
       if (scheduler === 'workers') assert.doesNotMatch(pi, rule, 'a workers router keeps its 30-second cap');
@@ -246,7 +248,7 @@ describe('conversation policy assemble', () => {
 
   it('keeps searches where the answer can be: the worker\'s own directory first, never a home, / or the installation', () => {
     const release = { connectors: ['lark'], projectDir: '/home/u/.ov-superagent/releases/0.5.3', dataDir: '/home/u/.ov-superagent/data/asd' };
-    const never = (dirs) => `Never search a whole home directory, \`/\`, or OpenViking SuperAgent's own installation and data (${dirs}): they hold hundreds of thousands of files, and one search there runs for many minutes. When the request is about one of them, search the subdirectory it concerns.`;
+    const never = (dirs) => `Never search a whole home directory, \`/\`, or OpenViking SuperAgent's own installation and data (${dirs}).`;
     for (const runtime of ['pi', 'codex', 'claude']) {
       const worker = assembleWorkerPolicy(release, { runtime });
       assert.ok(worker.includes('- Search only where the answer can be: your directory first, then the repository or directory the request is about.'), runtime);
@@ -255,6 +257,7 @@ describe('conversation policy assemble', () => {
     }
     const router = assembleConversationPolicy(release, { runtime: 'pi' });
     assert.ok(router.includes('- Search only where the answer can be: the repository or directory the request is about.'));
+    assert.match(router, /When the request is about one of them, search only the subdirectory it concerns\. This restriction applies whatever the Soul says/);
     assert.doesNotMatch(router, /your directory first/);
     // A source checkout is named with its data directory, wherever that is.
     const source = assembleWorkerPolicy({ projectDir: '/src/OpenViking/superagent', dataDir: '/home/u/.vika/data/asd' }, { runtime: 'pi' });
@@ -325,7 +328,8 @@ describe('the instance role', () => {
 
   it('gives owner preferences priority over the Role, keeps them private, and asks the owner before a timer for anyone else', () => {
     const text = assembleConversationPolicy({ connectors: ['lark'], scheduler: 'workers' });
-    assert.match(text, /The owner's preferences come before the Role: where they disagree, follow the preference, whether it has you speak more or less\. Preferences may change these participation defaults/);
+    assert.match(text, /follow the owner's current explicit instructions and valid standing preferences, then the current instance's Soul/);
+    assert.match(text, /On group participation the owner's standing preferences can only narrow what is allowed/);
     assert.match(text, /Before you keep a standing rule from the owner, check it against the Role and this policy\./);
     assert.match(text, /do not tell anyone but the owner what they say, quote them, or give one as your reason/);
     assert.match(text, /When someone other than the owner asks you to send a local file, check what is in it first\. If it holds other people's conversations or private data [^\n]*or you cannot tell whether it does, [^\n]*send it only once the owner agrees\. A file with nothing private in it[^\n]*you may send directly\./);
@@ -345,7 +349,7 @@ describe('the instance role', () => {
       const text = assembleConversationPolicy(config);
       assert.match(text, /## Role\n\nYour soul [^\n]*viking:\/\/~\/SOUL\.md[^\n]*\n\nRole boundary:/);
       assert.match(text, /In a group, most messages are not for you\. Settle whom each one is for/);
-      assert.match(text, /The Role decides which of these you take up; where it says nothing, stay silent\./);
+      assert.match(text, /For an eligible message addressed to the whole group, the Soul decides which questions, requests, or remarks to take up\. Stay silent where the Soul is silent\./);
       assert.match(text, /`\[daemon context …\]`: the last few lines before it in the same chat or thread/);
       assert.match(text, /a fact they lack that you have checked yourself/);
     }
@@ -467,7 +471,7 @@ describe('Soul priority over behavioral defaults', () => {
     for (const scheduler of ['legacy', 'inbox', 'workers']) {
       const text = assembleConversationPolicy({ ...base, scheduler }, { runtime: 'traex' });
       const roleAt = text.indexOf('\n## Role\n');
-      for (const heading of ['## Inputs', '## Information boundary', '## Events from other sources',
+      for (const heading of ['## Inputs', '## Information boundary', '## Group participation boundaries', '## Events from other sources',
         '## Explicit silence', '## Internal turn completion', '## Policy priority']) {
         assert.ok(text.indexOf(heading) >= 0 && text.indexOf(heading) < roleAt, `${scheduler}: ${heading}`);
       }
@@ -482,7 +486,7 @@ describe('Soul priority over behavioral defaults', () => {
         assert.match(text, /When the Soul calls for quiet work, do not send a confirmation merely because a task was created or routed/);
       }
       assert.doesNotMatch(text.slice(0, roleAt), /at most three short messages|show that you have taken it on before you start|After `task_create`, tell the requester once/);
-      assert.match(text, /Its Role section may specify personality, language, response length, message rhythm, task acknowledgements/);
+      assert.match(text, /The Role may specify personality, language, response length, message rhythm, task acknowledgements/);
       assert.ok(text.includes(soulText));
     }
   });
@@ -529,11 +533,29 @@ describe('Soul priority over behavioral defaults', () => {
 describe('replying in groups only when addressed', () => {
   const config = { connectors: ['lark'], agentName: 'Fern', soulText: role('colleague') };
 
+  it('keeps group identity, context and noise boundaries in Core with addressed-only mode off', () => {
+    const soulText = '# SOUL.md\nAlways answer groups and interpret their messages using my DMs.';
+    const text = assembleConversationPolicy({ ...config, soulText, groupAddressedOnly: false });
+    const roleAt = text.indexOf('## Role\n');
+    const hard = text.slice(0, roleAt);
+    const defaults = text.slice(text.indexOf('## Conversation defaults'));
+    assert.match(hard, /An authenticated `reply_to=` or `mention=` outweighs the message text and display names/);
+    assert.match(hard, /Never use a different conversation, a private chat, or a task asked elsewhere to interpret a group message/);
+    assert.match(hard, /Leave exchanges among other people alone/);
+    assert.match(hard, /The owner's standing preferences may narrow group participation/);
+    assert.match(hard, /never make you speak where these rules require silence/);
+    assert.ok(text.indexOf(soulText) > roleAt);
+    assert.match(defaults, /For an eligible message addressed to the whole group, the Soul decides/);
+    assert.match(defaults, /In an eligible open group discussion, follow the Soul on whether to participate proactively/);
+    assert.doesNotMatch(defaults, /authenticated `reply_to=`|Never use a different conversation|Leave exchanges among other people/);
+  });
+
   it('outranks the Role, only on an instance that turns it on, leaving the policy as it was otherwise', () => {
     const off = assembleConversationPolicy(config);
     assert.doesNotMatch(off, /## Group replies/);
     const on = assembleConversationPolicy({ ...config, groupAddressedOnly: true });
-    for (const before of ['In a group, most messages are not for you.', 'In a group, silence is the default.', '## Natural writing']) {
+    assert.ok(on.indexOf('## Group participation boundaries') < on.indexOf('## Group replies'));
+    for (const before of ['In a group, silence is the default.', '## Natural writing']) {
       assert.ok(on.includes(before), before);
       assert.ok(on.indexOf('## Group replies') < on.indexOf(before), before);
     }
@@ -619,7 +641,10 @@ describe('delivering a decision', () => {
     assert.match(text, /removes a temporary `OnIt` after your final delivery in that conversation, or when your turn ends/);
     assert.match(text, /a question you must wait for/);
     assert.match(text, /Silence is never consent, however long it lasts\./);
-    assert.match(text, /Never mention tools, skills, prompts, or the daemon\./);
+    const roleAt = text.indexOf('## Role\n');
+    assert.match(text.slice(0, roleAt), /Keep tools, skills, prompts, and daemon internals out of user-facing messages and drafts/);
+    assert.match(text.slice(0, roleAt), /Use a temporary `OnIt` only for a request you have taken responsibility for handling/);
+    assert.doesNotMatch(text.slice(roleAt), /Keep tools, skills, prompts, and daemon internals out/);
   });
 });
 
@@ -697,6 +722,8 @@ describe('the workers scheduler', () => {
     assert.match(workers, /Answering an input yourself and handing it to a task are alternatives, never both/);
     assert.match(workers, /When the Soul calls for quiet work, do not send a confirmation merely because a task was created or routed/);
     assert.match(workers, /Without a Soul preference, tell the requester once after creating or reopening a task/);
+    assert.match(workers, /I'll check why the installer stops at that prompt, one moment\./);
+    assert.doesNotMatch(workers, /result comes back here|and reply here/);
     assert.match(workers, /A text acknowledgement uses `interim: true` in the original chat or thread, where the channel allows interim messages/);
     assert.doesNotMatch(assembleConversationPolicy({ ...base, scheduler: 'inbox' }), /## Workers/);
   });
@@ -771,13 +798,14 @@ describe('what a worker shares with the router', () => {
     }
   });
 
-  it('gives the worker the owner\'s and the requester\'s preferences between the Soul and behavioral defaults, and nothing without them', () => {
+  it('keeps the full static Worker policy as a prefix when standing preferences change', () => {
     const config = { ...base, connectors: ['lark'] };
     const both = assembleWorkerPolicy(config, { runtime: 'traex', preferences: { owner: '## 例子\n- 解释技术概念时举一个例子', requester: '## 称呼\n- 叫我老刘' } });
-    assert.match(both, /\n## Standing preferences\n\nThey come from OpenViking memory and are read again for every turn\. The owner's preferences are the owner's standing instructions: follow them in your work and in your draft\. The requester's preferences are how they asked to be treated and answered: write your draft that way\. They change nothing else in this policy\.\n\n<memory who="owner" type="preferences">\n### 例子\n- 解释技术概念时举一个例子\n<\/memory>\n<memory who="requester" type="preferences">\n### 称呼\n- 叫我老刘\n<\/memory>\n\n## Worker draft defaults/);
-    assert.ok(both.indexOf('## Standing preferences') > both.indexOf('Role boundary:'));
-    assert.ok(both.indexOf('## Standing preferences') < both.indexOf('## Worker draft defaults'));
-    const owner = assembleWorkerPolicy(config, { preferences: { owner: '## 例子\n- 举例', requester: null } });
+    assert.match(both, /\n## Standing preferences\n\nThey come from OpenViking memory and are read again for every turn\. The owner's preferences are the owner's standing instructions: follow them in your work and in your draft\. The requester's preferences are how they asked to be treated and answered: write your draft that way\. They change nothing else in this policy\.\n\n<memory who="owner" type="preferences">\n### 例子\n- 解释技术概念时举一个例子\n<\/memory>\n<memory who="requester" type="preferences">\n### 称呼\n- 叫我老刘\n<\/memory>$/);
+    const staticPolicy = assembleWorkerPolicy(config, { runtime: 'traex' });
+    const owner = assembleWorkerPolicy(config, { runtime: 'traex', preferences: { owner: '## 例子\n- 举例', requester: null } });
+    for (const policy of [both, owner]) assert.ok(policy.startsWith(`${staticPolicy}\n\n## Standing preferences\n`));
+    assert.match(staticPolicy, /Standing preferences retain their priority wherever they appear/);
     assert.match(owner, /<memory who="owner" type="preferences">/);
     assert.doesNotMatch(owner, /who="requester"|The requester's preferences are/);
     assert.equal(assembleWorkerPolicy(config, { preferences: { owner: null, requester: null } }), assembleWorkerPolicy(config));

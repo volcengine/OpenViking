@@ -19,7 +19,7 @@ it('shares the six-call budget across native work tools, leaving routing and tra
   for (const name of ['Bash', 'Edit', 'ls', 'WebFetch']) {
     const reason = budget.check(name);
     assert.match(reason, /used your own tools 6 times/);
-    assert.doesNotMatch(reason, /tell the requester/i);
+    assert.match(reason, /Acknowledge at most once if the Soul or the acknowledgement defaults call for it/);
   }
   for (const name of ['mcp__personal_agent__task_create', 'mcp__personal_agent__reply_message', 'mcp__personal_agent__search_messages',
     'mcp__other__lookup', 'functions.exec', 'exec', 'write_stdin', 'update_plan']) assert.equal(budget.check(name), null);
