@@ -125,7 +125,7 @@ def cache_alerts(requests, now):
     }
 
 
-def overview_summary(logs, now):
+def overview_summary(logs, now, *, sample_limit=10000):
     """Aggregate newest-first request-log records into the management overview."""
     requests = [log for log in logs if log.get("kind") != "capture"]
     groups = {}
@@ -171,5 +171,5 @@ def overview_summary(logs, now):
         # Conversations whose latest attempt to save a finished turn failed.
         "capture_issues": {"failed": sum(1 for value in capture.values() if value == "failed")},
         "cache_alerts": cache_alerts(requests, now),
-        "sample_limit": 10000,
+        "sample_limit": sample_limit,
     }

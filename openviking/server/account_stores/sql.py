@@ -36,6 +36,7 @@ from openviking.server.account_stores.models import (
     AuthSnapshot,
     DeletionRecord,
     GroupSummary,
+    TrustedAuthSnapshot,
     UsersPage,
     UserSummary,
     frozen_file_uri,
@@ -88,10 +89,12 @@ def _validate_length(value: str, name: str) -> None:
         )
 
 
-def _validate(value: str, validator, name: str) -> None:
+def _validate(value: str, validator, name: str, max_length: int = 64) -> None:
+    """Validate named value with validator and max_length; return None or raise."""
     if error := validator(value):
         raise InvalidArgumentError(error)
-    _validate_length(value, name)
+    if len(value) > max_length:
+        raise InvalidArgumentError(f"{name} must not exceed {max_length} characters.")
 
 
 def _validate_role(role: str) -> Role:
@@ -856,9 +859,9 @@ class SQLAccountStore(AccountStore):
 
     async def ensure_trusted_identities(self, identities: dict[str, set[str]]) -> dict[str, int]:
         for account_id, user_ids in identities.items():
-            _validate(account_id, validate_account_id, "account_id")
+            _validate(account_id, validate_account_id, "account_id", _SQL_IDENTIFIER_MAX_LENGTH)
             for user_id in user_ids:
-                _validate(user_id, validate_user_id, "user_id")
+                _validate(user_id, validate_user_id, "user_id", _SQL_IDENTIFIER_MAX_LENGTH)
         created_accounts = 0
         created_users = 0
         for account_id, user_ids in identities.items():
@@ -875,6 +878,7 @@ class SQLAccountStore(AccountStore):
                     .with_for_update()
                 )
                 if account is None:
+                    _validate(account_id, validate_account_id, "account_id")
                     try:
                         async with session.begin_nested():
                             account = Account(
@@ -901,6 +905,7 @@ class SQLAccountStore(AccountStore):
                 )
                 new_users = sorted(user_ids - existing)
                 for user_id in new_users:
+                    _validate(user_id, validate_user_id, "user_id")
                     session.add(
                         User(
                             service_name=self._service_name,
@@ -1081,6 +1086,7 @@ class SQLAccountStore(AccountStore):
             group_id,
             lambda value: validate_identifier_part(value, "group_id"),
             "group_id",
+            _SQL_IDENTIFIER_MAX_LENGTH,
         )
         try:
             async with self._transaction() as session:
@@ -1413,6 +1419,57 @@ class SQLAccountStore(AccountStore):
                         Credential.credential_id.in_(old_credentials),
                     )
                 )
+
+    async def get_trusted_auth_snapshot(self, account_id: str, user_id: str) -> TrustedAuthSnapshot:
+        """Read user, groups and both deletion fences in one current SELECT."""
+        statement = (
+            select(Account, User, Group.group_id)
+            .select_from(Account)
+            .outerjoin(
+                User,
+                and_(
+                    User.service_name == Account.service_name,
+                    User.account_pk == Account.account_pk,
+                    User.user_id == user_id,
+                ),
+            )
+            .outerjoin(
+                GroupMember,
+                and_(
+                    GroupMember.service_name == User.service_name,
+                    GroupMember.account_pk == User.account_pk,
+                    GroupMember.user_pk == User.user_pk,
+                ),
+            )
+            .outerjoin(
+                Group,
+                and_(
+                    Group.service_name == GroupMember.service_name,
+                    Group.account_pk == GroupMember.account_pk,
+                    Group.group_pk == GroupMember.group_pk,
+                ),
+            )
+            .where(
+                Account.service_name == self._service_name,
+                Account.account_id == account_id,
+            )
+        )
+        async with self._session_factory() as session:
+            rows = (await session.execute(statement)).all()
+        user = None
+        deletion = None
+        if rows:
+            account, record, _ = rows[0]
+            deletion = _deletion(account) or (_deletion(record) if record is not None else None)
+            if record is not None:
+                user = UserSummary(user_id=record.user_id, role=record.role)
+        return TrustedAuthSnapshot(
+            account_id=account_id,
+            user_id=user_id,
+            user=user,
+            group_ids=tuple(sorted({row[2] for row in rows if row[2] is not None})),
+            deletion=deletion,
+        )
 
     async def get_auth_snapshot(
         self,

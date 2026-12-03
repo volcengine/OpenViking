@@ -975,6 +975,14 @@ def test_validate_with_key_any_host_passes():
         validate_server_config(config)  # should not raise
 
 
+def test_validate_rejects_unresolved_env_root_key():
+    """A root_api_key that still looks like ${NAME} or $NAME must not start the server."""
+    for key in ("${OV_MISSING_ROOT_KEY}", "$OV_MISSING_ROOT_KEY"):
+        with pytest.raises(SystemExit) as exit_info:
+            validate_server_config(ServerConfig(host="127.0.0.1", root_api_key=key))
+        assert exit_info.value.code == 1
+
+
 def test_validate_trusted_mode_requires_root_key_on_every_host():
     """Trusted mode without root_api_key should fail on every host."""
     for host in ("127.0.0.1", "localhost", "::1", "0.0.0.0"):

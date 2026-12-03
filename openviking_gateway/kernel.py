@@ -12,7 +12,14 @@ from dataclasses import dataclass, field, replace
 import async_timeout
 import orjson
 
-from .blocks import RECALL_PROVENANCE_NOTE, block, gateway_note, history_hint, token_estimate
+from .blocks import (
+    RECALL_PROVENANCE_NOTE,
+    block,
+    database_line,
+    gateway_note,
+    history_hint,
+    token_estimate,
+)
 from .capture import CapturePipeline, lineage
 from .capture_store import Document
 from .client import VikingError, peer_argument
@@ -666,7 +673,16 @@ class MemoryKernel:
                 credential["user_id"], lineage(request.capture.value), tools, policy.capture
             )
             note = gateway_note(
-                policy, tools, "soul" in profile["parts"], SESSION_NOTE if request.sealed else ""
+                policy,
+                tools,
+                "soul" in profile["parts"],
+                sealed=SESSION_NOTE if request.sealed else "",
+                database=database_line(
+                    self.viking.base_url,
+                    credential.get("openviking_account", credential["account"]),
+                    credential["user_id"],
+                    tools,
+                ),
             )
             text = block(
                 "gateway-session-start",

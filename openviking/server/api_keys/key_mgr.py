@@ -14,7 +14,11 @@ from openviking.observability.reporting.facts import (
     report_registry_change as _report_registry_change,
 )
 from openviking.server.account_stores.base import AccountStore
-from openviking.server.account_stores.models import DeletionRecord, UserSummary
+from openviking.server.account_stores.models import (
+    DeletionRecord,
+    TrustedAuthSnapshot,
+    UserSummary,
+)
 from openviking.server.identity import ResolvedIdentity, Role
 from openviking_cli.exceptions import (
     FailedPreconditionError,
@@ -129,6 +133,9 @@ class APIKeyManager:
         except (KeyError, ValueError):
             raise UnauthenticatedError("Registered account identity has an invalid role") from None
         return ResolvedIdentity(role=registered_role, account_id=account_id, user_id=user_id)
+
+    async def get_trusted_auth_snapshot(self, account_id: str, user_id: str) -> TrustedAuthSnapshot:
+        return await self._store.get_trusted_auth_snapshot(account_id, user_id)
 
     @staticmethod
     def _is_authenticatable_identity(

@@ -26,7 +26,7 @@ const messages: typeof enUS = {
     '3. 选择 **Custom**，服务地址填写 {{OPENVIKING_BASE_URL}}。',
   enterpriseInstallerInstructions: (
     command: string,
-  ) => `帮我安装 OpenViking 记忆插件，并带我开始使用。OpenViking 是为 Agent 提供的上下文数据库（https://github.com/volcengine/OpenViking），下面的命令和链接来自它的官方文档。
+  ) => `帮我安装 OpenViking 上下文插件，并带我开始使用。OpenViking 是为 Agent 提供的上下文数据库（https://github.com/volcengine/OpenViking），下面的命令和链接来自它的官方文档。
 
 1. 运行官方安装器。它需要联网并写入我的主目录，如果被你的沙箱拦住，请向我申请批准：
    ${command}
@@ -37,7 +37,7 @@ API key 是我在 OpenViking 控制台或工作台拿到的我自己的 key，�
   installerInstructions: (
     name: string,
     command: string,
-  ) => `帮我为 ${name} 安装 OpenViking 记忆插件，并带我开始使用。OpenViking 是为 Agent 提供的上下文数据库（https://github.com/volcengine/OpenViking），下面的命令和链接来自它的官方文档。
+  ) => `帮我为 ${name} 安装 OpenViking 上下文插件，并带我开始使用。OpenViking 是为 Agent 提供的上下文数据库（https://github.com/volcengine/OpenViking），下面的命令和链接来自它的官方文档。
 
 1. 运行官方安装器。它需要联网并写入我的主目录，如果被你的沙箱拦住，请向我申请批准：
 

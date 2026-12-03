@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -69,6 +69,44 @@ describe("OpenVikingClient", () => {
       limit: 5,
       events_time_decay_protection: "2d",
     });
+  });
+
+  it("creates request-scoped views without mutating shared client headers", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => ok({}));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      headers: { "X-Request-ID": "client-default" },
+      fetch: fetcher,
+    });
+    const first = client.withOptions({ requestId: " business-request-a " });
+    const second = client.withOptions({ requestId: "business-request-b" });
+    const unset = client.withOptions({});
+    const empty = client.withOptions({ requestId: "" });
+    const whitespace = client.withOptions({ requestId: "   " });
+
+    await client.health();
+    await first.health();
+    await second.health();
+    await unset.health();
+    await empty.health();
+    await whitespace.health();
+    await client.health();
+
+    expect(
+      fetcher.mock.calls.map(([, init]) =>
+        new Headers(init?.headers).get("X-Request-ID"),
+      ),
+    ).toEqual([
+      "client-default",
+      "business-request-a",
+      "business-request-b",
+      "client-default",
+      "client-default",
+      "client-default",
+      "client-default",
+    ]);
   });
 
   it("assembles context with dedicated options and rejects mode override", async () => {
