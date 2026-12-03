@@ -1725,7 +1725,7 @@ class _OpsMixin:
         abs_limit: int,
         ctx: Optional[RequestContext] = None,
     ) -> None:
-        """Batch fetch abstracts for directory entries."""
+        """Load directory summaries and indexed L2 abstracts for visible files."""
         await self._batch_fetch_directory_summaries(
             entries,
             field="abstract",
@@ -1733,6 +1733,32 @@ class _OpsMixin:
             fallback="[.abstract.md is not ready]",
             ctx=ctx,
         )
+        real_ctx = self._ctx_or_default(ctx)
+        file_entries = [
+            entry
+            for entry in entries
+            if not entry.get("isDir", False)
+            and entry.get("access") not in {"denied", "container"}
+            and (real_ctx.data_access is None or self._is_accessible(entry["uri"], real_ctx))
+        ]
+        if not file_entries:
+            return
+        vector_store = self._get_vector_store()
+        if vector_store is None:
+            return
+        try:
+            abstracts = await vector_store.get_l2_abstracts_by_uris(
+                list(dict.fromkeys(entry["uri"] for entry in file_entries)),
+                ctx=real_ctx,
+            )
+        except Exception as exc:
+            logger.warning("Failed to load listing file abstracts: %s", exc)
+            return
+        for entry in file_entries:
+            abstract = abstracts.get(entry["uri"], "")
+            if len(abstract) > abs_limit:
+                abstract = "." * abs_limit if abs_limit <= 3 else abstract[: abs_limit - 3] + "..."
+            entry["abstract"] = abstract
 
     async def _batch_fetch_overviews(
         self,
@@ -2359,7 +2385,7 @@ class _OpsMixin:
             uri: Viking URI
             output: str = "original"
             abs_limit: Maximum returned abstract length
-            include_abstract: Include directory L0 abstracts; defaults to the output format
+            include_abstract: Include directory L0 abstracts and file abstracts; defaults to the output format
             include_overview: Include directory L1 overviews
             overview_limit: Maximum returned overview length
             show_all_hidden: bool = False (list all hidden files, like -a)

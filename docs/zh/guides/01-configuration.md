@@ -1525,6 +1525,7 @@ Task 表结构变更通过 `openviking/service/sql/changes/` 下的独立文件�
 File 后端沿用原有配置和 Run 路径。命名执行的快照和结果保存在选定的
 Compile 存储中，一次性执行在 Task 中保留私有恢复检查点。
 切换 provider 不会自动迁移已有配置或运行记录。
+删除用户或账号时，所有 provider 都会清理对应身份的 Compile 配置和运行历史。
 
 | `provider` | 部署方式 |
 |------------|----------|
@@ -2004,6 +2005,7 @@ Python 的 `cache_runtime()` 仅能取得由这些消费者创建的 Runtime；
 | `use_ssl` | bool | 为 S3 连接启用/禁用 SSL（HTTPS）。也用于决定 `endpoint` 仅填主机名时自动补的协议前缀 | true |
 | `use_path_style` | bool | true 表示对 MinIO 和某些 S3 兼容服务使用 PathStyle；false 表示对 TOS 和某些 S3 兼容服务使用 VirtualHostStyle | true |
 | `auto_detect_content_type` | bool | 上传时根据 object key / 文件名后缀自动推断 MIME 类型，并写入 S3 对象的 `Content-Type` | false |
+| `cache_enabled` | bool | 启用原生 S3 目录和 stat 缓存；多个进程共享可写对象且要求即时可见时设为 false | true |
 | `directory_marker_mode` | str | 目录 marker 的持久化方式，可选 `none`、`empty`、`nonempty` | `"empty"` |
 | `normalize_encoding_chars` | str | 需要在 S3 object key 中转义为 `!HH` 十六进制字节的字符集合；空字符串表示关闭编码 | `"?#%+@"` |
 

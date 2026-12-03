@@ -1,0 +1,253 @@
+# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+# SPDX-License-Identifier: AGPL-3.0
+"""Shared mount database persistence, account isolation, and concurrency."""
+
+import asyncio
+import json
+import sqlite3
+import subprocess
+import sys
+from contextlib import closing
+from dataclasses import astuple, replace
+from pathlib import Path
+
+import pytest
+
+from openviking.server.identity import RequestContext, Role
+from openviking.storage.live_context_mount_store import (
+    LiveContextMountRecord,
+    LiveContextMountStore,
+    resolve_mount_database_path,
+)
+from openviking_cli.session.user_id import UserIdentifier
+from scripts.maintenance.live_context_mount_store.migrate_to_shared import migrate
+
+URI = "viking://resources/live.md"
+TOOL = "viking://agent/tools/weather/current.json"
+
+
+@pytest.fixture
+def db_path(tmp_path):
+    return resolve_mount_database_path(tmp_path / "agfs")
+
+
+@pytest.fixture
+async def store(db_path):
+    store = LiveContextMountStore(db_path)
+    await store.initialize()
+    return store
+
+
+async def test_reads_shared_mount_database(store, db_path):
+    ctx = RequestContext(user=UserIdentifier("default", "alice"), role=Role.ROOT)
+    assert db_path.parts[-3:] == ("_system", "live_context", "live_context_nodes.db")
+    with closing(sqlite3.connect(db_path)) as connection, connection:
+        assert connection.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        connection.execute(
+            "INSERT INTO live_context_nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                ctx.account_id,
+                URI,
+                "weather",
+                "current",
+                TOOL,
+                "v1",
+                '{"city":"北京"}',
+                '{"title":"Weather"}',
+                "original",
+                "alice",
+            ),
+        )
+    record = await store.get(URI, ctx)
+    assert record is not None
+    assert record.created_at == "original"
+    assert record.args_json == '{"city":"北京"}'
+    assert record.user_id == "alice"
+    editor = RequestContext(user=UserIdentifier("default", "bob"), role=Role.ROOT)
+    async with store.lock(editor):
+        await store.upsert(replace(record, input_revision="v2", user_id="bob"), editor)
+    reopened = LiveContextMountStore(db_path)
+    await reopened.initialize()
+    assert await reopened.get(URI, ctx) == replace(record, input_revision="v2")
+
+
+async def test_same_uri_is_isolated_by_account(store):
+    first = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
+    second = RequestContext(user=UserIdentifier("second", "alice"), role=Role.ROOT)
+    record = LiveContextMountRecord(
+        URI, "weather", "current", TOOL, "v1", "{}", "{}", "original", "alice"
+    )
+    for ctx in (first, second):
+        async with store.lock(ctx):
+            await store.upsert(record, ctx)
+    await store.upsert(replace(record, input_revision="v2"), first)
+    assert (await store.get(URI, first)).input_revision == "v2"
+    assert await store.get(URI, second) == record
+    for ctx in (first, second):
+        records = await store.list(
+            ctx, tools_roots=("viking://agent/tools",), mcp_name="weather", tool_name="current"
+        )
+        assert len(records) == 1
+        assert records[0].input_revision == ("v2" if ctx == first else "v1")
+        assert records[0].user_id == "alice"
+    async with store.lock(first):
+        await store.remove(URI, first, recursive=False)
+    assert await store.get(URI, first) is None
+    assert await store.get(URI, second) == record
+
+
+async def test_recursive_remove_is_scoped_to_account(store):
+    first = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
+    second = RequestContext(user=UserIdentifier("second", "alice"), role=Role.ROOT)
+    root = "viking://resources/live_%"
+    uris = (root, root + "/nested/live.md", root + "-sibling/live.md")
+    for ctx in (first, second):
+        for uri in uris:
+            await store.upsert(
+                LiveContextMountRecord(
+                    uri, "weather", "current", TOOL, "v1", "{}", "{}", "old", "alice"
+                ),
+                ctx,
+            )
+    await store.remove(root, first, recursive=True)
+    assert await store.get(uris[0], first) is None
+    assert await store.get(uris[1], first) is None
+    assert await store.get(uris[2], first) is not None
+    assert len(await store.list(second, tools_roots=("viking://agent/tools",))) == 3
+
+
+async def test_concurrent_accounts_and_store_instances_preserve_all_records(store, db_path):
+    second = LiveContextMountStore(db_path)
+    await second.initialize()
+    stores = (store, second)
+
+    async def write(index):
+        ctx = RequestContext(user=UserIdentifier(f"account-{index}", "alice"), role=Role.ROOT)
+        record = LiveContextMountRecord(
+            URI, "weather", "current", TOOL, str(index), "{}", "{}", "original", "alice"
+        )
+        await asyncio.to_thread(lambda: asyncio.run(stores[index % 2].upsert(record, ctx)))
+        return ctx, record
+
+    records = await asyncio.gather(*(write(index) for index in range(8)))
+    for ctx, record in records:
+        assert await store.get(URI, ctx) == record
+    with closing(sqlite3.connect(db_path)) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM live_context_nodes").fetchone()[0] == 8
+        columns = connection.execute("PRAGMA index_info(idx_live_context_nodes_tool)").fetchall()
+        assert [column[2] for column in columns] == ["account_id", "mcp_name", "tool_name"]
+
+
+async def _seed_legacy_database(watch_vfs, tmp_path, account, record):
+    database = tmp_path / f"{account}.sqlite3"
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute(
+            """CREATE TABLE live_context_nodes (
+                node_uri TEXT PRIMARY KEY, mcp_name TEXT NOT NULL, tool_name TEXT NOT NULL,
+                tool_uri TEXT NOT NULL, input_revision TEXT NOT NULL, args_json TEXT NOT NULL,
+                data TEXT NOT NULL, created_at TEXT NOT NULL
+            )"""
+        )
+        connection.execute(
+            "INSERT INTO live_context_nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            astuple(record)[:-1],
+        )
+    path = f"/local/{account}/_system/live_context_nodes.dat"
+    raw = database.read_bytes()
+    await watch_vfs._async_agfs.ensure_parent_dirs(path)
+    await watch_vfs._async_agfs.write(path, raw)
+    return path, raw
+
+
+async def test_migration_checks_then_merges_accounts_and_retains_sources(
+    watch_vfs, tmp_path, db_path
+):
+    record = LiveContextMountRecord(
+        URI, "weather", "current", TOOL, "v1", "{}", "{}", "original", None
+    )
+    accounts = ("first", "second")
+    sources = [
+        await _seed_legacy_database(watch_vfs, tmp_path, account, record) for account in accounts
+    ]
+    agfs = watch_vfs._async_agfs
+    assert await migrate(agfs, db_path, list(accounts), execute=False) == {"first": 1, "second": 1}
+    assert not db_path.exists()
+    assert await migrate(agfs, db_path, list(accounts), execute=True) == {"first": 1, "second": 1}
+    assert await migrate(agfs, db_path, list(accounts), execute=True) == {"first": 1, "second": 1}
+    store = LiveContextMountStore(db_path)
+    for account in accounts:
+        ctx = RequestContext(user=UserIdentifier(account, "alice"), role=Role.ROOT)
+        assert await store.get(URI, ctx) == record
+    for path, raw in sources:
+        assert await agfs.read(path) == raw
+
+
+async def test_migration_conflict_leaves_shared_database_unchanged(
+    watch_vfs, tmp_path, store, db_path
+):
+    record = LiveContextMountRecord(
+        URI, "weather", "current", TOOL, "v1", "{}", "{}", "original", None
+    )
+    for account in ("first", "second"):
+        await _seed_legacy_database(watch_vfs, tmp_path, account, record)
+    second = RequestContext(user=UserIdentifier("second", "alice"), role=Role.ROOT)
+    current = replace(record, input_revision="current")
+    await store.upsert(current, second)
+    for execute in (False, True):
+        with pytest.raises(ValueError, match="conflicts with source"):
+            await migrate(watch_vfs._async_agfs, db_path, ["first", "second"], execute=execute)
+    first = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
+    assert await store.get(URI, first) is None
+    assert await store.get(URI, second) == current
+
+
+async def test_migration_cli_loads_config_and_writes_shared_database(watch_vfs, tmp_path, db_path):
+    record = LiveContextMountRecord(
+        URI, "weather", "current", TOOL, "v1", "{}", "{}", "original", None
+    )
+    await _seed_legacy_database(watch_vfs, tmp_path, "first", record)
+    config = tmp_path / "ov.conf"
+    config.write_text(
+        json.dumps(
+            {
+                "storage": {"workspace": str(tmp_path / "agfs"), "agfs": {"backend": "local"}},
+                "vlm": {"provider": "openai", "model": "test-vlm", "api_key": "test-key"},
+                "embedding": {
+                    "dense": {
+                        "provider": "openai",
+                        "model": "test-embedder",
+                        "api_key": "test-key",
+                        "dimension": 1024,
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    command = [
+        sys.executable,
+        "-m",
+        "scripts.maintenance.live_context_mount_store.migrate_to_shared",
+        "--config",
+        str(config),
+        "--account-id",
+        "first",
+    ]
+    ctx = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
+    store = LiveContextMountStore(db_path)
+    for execute in (False, True):
+        result = await asyncio.to_thread(
+            subprocess.run,
+            command + (["--execute"] if execute else []),
+            cwd=Path(__file__).resolve().parents[2],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "first: 1 mount records" in result.stdout
+        assert str(db_path) in result.stdout
+        if execute:
+            assert await store.get(URI, ctx) == record
+        else:
+            assert not db_path.exists()

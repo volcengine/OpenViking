@@ -49,7 +49,8 @@ async def ls(
     output: str = Query("agent", description="Output format: original or agent"),
     abs_limit: int = Query(256, description="Abstract limit (only for agent output)"),
     include_abstract: Optional[bool] = Query(
-        None, description="Include directory L0 abstracts; defaults to the output format"
+        None,
+        description="Include directory L0 abstracts and file abstracts; defaults to the output format",
     ),
     include_overview: Optional[bool] = Query(None, description="Include directory L1 overviews"),
     overview_limit: int = Query(4000, ge=1, description="Maximum overview length"),
@@ -111,7 +112,8 @@ async def tree(
     output: str = Query("agent", description="Output format: original or agent"),
     abs_limit: int = Query(256, description="Maximum returned abstract length"),
     include_abstract: Optional[bool] = Query(
-        None, description="Include directory L0 abstracts; defaults to the output format"
+        None,
+        description="Include directory L0 abstracts and file abstracts; defaults to the output format",
     ),
     include_overview: Optional[bool] = Query(None, description="Include directory L1 overviews"),
     overview_limit: int = Query(4000, ge=1, description="Maximum overview length"),

@@ -3,7 +3,6 @@
 
 """Service-level tests for content write coordination."""
 
-import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -39,15 +38,15 @@ async def test_global_write_indexes_shared_file_with_conflict_tags(service):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("overview_failure", [None, "enqueue", "write"])
+@pytest.mark.parametrize("overview_failure", [False, True])
 async def test_write_updates_memory_file_and_parent_overview(
     service, monkeypatch, overview_failure
 ):
+    import asyncio
+    import threading
+
     from openviking.observability.events import get_event_bus
     from openviking.observability.reporting import runtime
-    from openviking.service.task_store import TaskStatus
-    from openviking.service.task_tracker import get_task_tracker
-    from openviking.storage.queuefs import get_queue_manager
 
     load_model = AsyncMock(side_effect=AssertionError("memory write must not call a text model"))
     monkeypatch.setattr(
@@ -73,31 +72,21 @@ async def test_write_updates_memory_file_and_parent_overview(
 
     overview_uri = f"{memory_dir}/.overview.md"
     memory_id = vector_record_id(ctx.account_id, memory_uri, level=2)
-    manager = get_queue_manager()
-    semantic_queue = manager.get_queue(manager.SEMANTIC)
-    queue_storage_write = semantic_queue._async_agfs.write
-    l2_visible_on_refresh_submit = []
+    write_file = service.viking_fs.write_file
+    release_overview = threading.Event()
+    indexed_before_overview = []
 
-    async def observe_overview_enqueue(path, payload, *args, **kwargs):
-        if path == f"{semantic_queue.path}/enqueue" and json.loads(payload)["uri"] == memory_dir:
-            l2_visible_on_refresh_submit.append(
+    async def observe_overview_write(uri, *args, **kwargs):
+        if uri == overview_uri:
+            assert await asyncio.to_thread(release_overview.wait, 5)
+            indexed_before_overview.append(
                 await service.vikingdb_manager.exists(memory_id, ctx=ctx)
             )
-            if overview_failure == "enqueue":
-                raise OSError("semantic queue storage unavailable")
-        return await queue_storage_write(path, payload, *args, **kwargs)
-
-    monkeypatch.setattr(semantic_queue._async_agfs, "write", observe_overview_enqueue)
-    if overview_failure == "write":
-        write_file = service.viking_fs.write_file
-
-        async def reject_overview(uri, *args, **kwargs):
-            if uri == overview_uri:
+            if overview_failure:
                 raise OSError("overview storage unavailable")
-            return await write_file(uri, *args, **kwargs)
+        return await write_file(uri, *args, **kwargs)
 
-        monkeypatch.setattr(service.viking_fs, "write_file", reject_overview)
-
+    monkeypatch.setattr(service.viking_fs, "write_file", observe_overview_write)
     monkeypatch.setattr(runtime, "_reporter", object())
     events = []
     bus = get_event_bus()
@@ -117,12 +106,7 @@ async def test_write_updates_memory_file_and_parent_overview(
         e for e in events if e.event_name == "file_mutation" and e.payload["uri"] == memory_uri
     ]
     assert len(writes) == 1
-    task = await get_task_tracker().get(
-        writes[0].payload["task_id"], ctx.account_id, ctx.user.user_id
-    )
-    assert task is not None
-    assert task.status == TaskStatus.COMPLETED
-    assert task.resource_id == memory_uri
+    assert not writes[0].payload.get("task_id")
     assert "task_id" not in result
     assert writes[0].payload["memory_type"] == "preferences"
     assert writes[0].payload["change_type"] == "modified"
@@ -130,9 +114,11 @@ async def test_write_updates_memory_file_and_parent_overview(
     assert result["context_type"] == "memory"
     assert result["semantic_status"] == "skipped"
     assert result["vector_status"] == "complete"
-    assert result["overview_status"] == ("failed" if overview_failure == "enqueue" else "queued")
-    assert l2_visible_on_refresh_submit == [True]
+    assert result["overview_status"] == "queued"
+    assert not indexed_before_overview
+    release_overview.set()
     await service.resources.wait_processed()
+    assert indexed_before_overview == [True]
     assert await service.vikingdb_manager.exists(memory_id, ctx=ctx)
     stored = await service.viking_fs.read_file(memory_uri, ctx=ctx)
     assert visible_content(stored, uri=memory_uri) == "Updated preference"

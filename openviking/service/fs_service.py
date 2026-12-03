@@ -143,6 +143,7 @@ def _visible_grep_content(content: str, uri: str) -> str:
 if TYPE_CHECKING:
     from openviking.resource.watch_manager import WatchManager
     from openviking.storage import VikingDBManager
+    from openviking.storage.queuefs.semantic_processor import SemanticProcessor
 
 
 class FSService:
@@ -155,6 +156,7 @@ class FSService:
         privacy_config_service: Optional[UserPrivacyConfigService] = None,
         privacy_sanitizer: Optional[PrivacySanitizer] = None,
         watch_manager: Optional["WatchManager"] = None,
+        semantic_processor: Optional["SemanticProcessor"] = None,
     ):
         self._viking_fs = viking_fs
         self._vikingdb = vikingdb
@@ -163,6 +165,7 @@ class FSService:
             PrivacySanitizer(privacy_config_service) if privacy_config_service is not None else None
         )
         self._watch_manager = watch_manager
+        self._semantic_processor = semantic_processor
 
     def set_dependencies(
         self,
@@ -171,6 +174,7 @@ class FSService:
         privacy_config_service: Optional[UserPrivacyConfigService] = None,
         privacy_sanitizer: Optional[PrivacySanitizer] = None,
         watch_manager: Optional["WatchManager"] = None,
+        semantic_processor: Optional["SemanticProcessor"] = None,
     ) -> None:
         """Set service dependencies (for deferred initialization)."""
         self._viking_fs = viking_fs
@@ -180,6 +184,7 @@ class FSService:
             PrivacySanitizer(privacy_config_service) if privacy_config_service is not None else None
         )
         self._watch_manager = watch_manager
+        self._semantic_processor = semantic_processor
 
     def _ensure_initialized(self) -> VikingFS:
         """Ensure VikingFS is initialized."""
@@ -1872,6 +1877,7 @@ class FSService:
             vikingdb=self._vikingdb,
             privacy_sanitizer=self._privacy_sanitizer,
             commit_content=commit_content,
+            semantic_processor=self._semantic_processor,
         )
         write = partial(
             coordinator.write,

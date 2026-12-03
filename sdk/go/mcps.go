@@ -128,13 +128,16 @@ func (c *Client) GetMCPStatus(ctx context.Context, name string, targetURI ...str
 }
 
 // InvokeMCPTool invokes a registered MCP tool through OpenViking.
-func (c *Client) InvokeMCPTool(ctx context.Context, toolURI string, arguments map[string]any) (map[string]any, error) {
+func (c *Client) InvokeMCPTool(ctx context.Context, toolURI string, arguments map[string]any, timeoutSeconds ...float64) (map[string]any, error) {
 	if arguments == nil {
 		arguments = map[string]any{}
 	}
 	payload := map[string]any{
 		"uri":       NormalizeURI(toolURI),
 		"arguments": arguments,
+	}
+	if len(timeoutSeconds) > 0 {
+		payload["timeout_seconds"] = timeoutSeconds[0]
 	}
 	var result map[string]any
 	err := c.doJSON(ctx, http.MethodPost, "/api/v1/mcps/invoke", nil, payload, &result)
@@ -248,9 +251,12 @@ func (c *Client) BatchUnmountMCPTools(ctx context.Context, nodeURIs []string, op
 	return result, err
 }
 
-// ListMCPMounts lists live context mounts for one MCP server and optional tool.
+// ListMCPMounts lists live context mounts; empty mcp and tool strings omit those filters.
 func (c *Client) ListMCPMounts(ctx context.Context, mcp string, tool string, targetURI ...string) (map[string]any, error) {
-	query := url.Values{"mcp": []string{mcp}}
+	query := url.Values{}
+	if mcp != "" {
+		query.Set("mcp", mcp)
+	}
 	if tool != "" {
 		query.Set("tool", tool)
 	}
