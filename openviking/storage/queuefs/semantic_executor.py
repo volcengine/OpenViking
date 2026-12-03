@@ -18,6 +18,7 @@ from openviking.observability.reporting.token_sources import (
     get_dashboard_token_source_type,
 )
 from openviking.server.identity import RequestContext
+from openviking.service.task_domain import make_work_error
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.service.task_work_index import (
     bind_task_context,
@@ -40,6 +41,7 @@ from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.viking_fs import LS_ALL_NODES, get_viking_fs
 from openviking.telemetry import bind_ingestion_source_type, bind_telemetry, get_current_telemetry
 from openviking.utils.content_hash import content_md5
+from openviking.utils.exceptions import model_limit_error
 from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.log_correlation import log_correlation
 from openviking_cli.utils import VikingURI
@@ -98,7 +100,7 @@ class SemanticTreeStats:
     pending_nodes: int = 0
     in_progress_nodes: int = 0
     done_nodes: int = 0
-    failures: List[str] = field(default_factory=list)
+    failures: List[str | dict] = field(default_factory=list)
     indexed_records: int = 0
 
 
@@ -383,7 +385,17 @@ class SemanticTreeExecutor:
         if self._write_embedding is not None:
             raise error
         if self._context_type == "skill":
-            self._stats.failures.append(f"{uri}: {error}")
+            message = f"{uri}: {error}"
+            limited = model_limit_error(error)
+            self._stats.failures.append(
+                make_work_error(
+                    message,
+                    uri,
+                    model_limit=limited,
+                )
+                if limited
+                else message
+            )
 
     async def run_file(self, parent: str, uri: str) -> None:
         """Run just this file in the caller, with no directory traversal or scheduler."""
