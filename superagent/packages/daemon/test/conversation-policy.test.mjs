@@ -17,6 +17,7 @@ import {
   assembleVolcConversationPolicy,
   assembleVolcSelfHostedConversationPolicy,
   assembleWorkerPolicy,
+  workerPreferencesContext,
   docCommentNotice,
   draftRules,
   LEGACY_OV_SOUL_URI,
@@ -147,22 +148,28 @@ describe('conversation policy assemble', () => {
     const notice = docCommentNotice({ larkCliBin: '/opt/lark-cli' });
     assert.equal(notice.includes('\n'), false);
     assert.match(notice, /^\[daemon notice\] How to answer the document comment above\. These rules are for document comments only, never for chats or topics\./);
-    assert.match(notice, /Follow the commenter's explicit format request before applying the length defaults below: create a document if requested, or give a direct answer of any length if explicitly requested\. Otherwise, a comment answer is at most about 200 characters/);
-    assert.match(notice, /at most about 200 characters .* Up to about 1000 characters: no document\./);
-    assert.match(notice, /`\/opt\/lark-cli` as the bot .*drive \+member-add --member-type openid --perm view --yes/);
-    assert.doesNotMatch(notice, /<!--|\{\{|interim/);
+    assert.match(notice, /Follow the commenter's explicit format request: create a document if requested/);
+    assert.match(notice, /one final plain-text reply/);
+    assert.match(notice, /A task report still follows the system's complete, verbatim, single-delivery contract/);
+    assert.doesNotMatch(notice, /200 characters|1000 characters|<!--|\{\{/);
+    const custom = assembleConversationPolicy({ connectors: ['lark'], soulText: 'Document comment replies may use 500 characters.' });
+    assert.match(custom, /Document comment replies may use 500 characters/);
+    assert.doesNotMatch(custom.slice(0, custom.indexOf('## Role\n')), /200 characters|1000 characters/);
+    assert.match(role('colleague'), /### Document comment reply style[\s\S]*200 characters/);
+
   });
 
-  it('adds the meeting-note protocol only when enabled and keeps the Soul preference conditional', () => {
+  it('keeps the enabled meeting lookup workflow in system policy, not in Soul', () => {
     const config = { connectors: ['lark'], soulText: role('colleague') };
     const off = assembleConversationPolicy(config);
     assert.doesNotMatch(off.slice(0, off.indexOf('## Role\n')), /## Meeting notes/);
-    assert.match(off, /### Meeting lookup defaults/);
+    assert.doesNotMatch(off, /### Meeting lookup defaults/);
     assert.match(off.slice(0, off.indexOf('## Role\n')), /When a capability is unavailable, skip instructions that require it/);
     const on = assembleConversationPolicy({ ...config, meetingNotes: true });
     assert.ok(on.indexOf('## Meeting notes') > on.indexOf('## OpenViking memory'));
     assert.match(on, /`read_meeting_note`/);
-    assert.match(on, /### Meeting lookup defaults/);
+    assert.match(on.slice(0, on.indexOf('## Role\n')), /When the owner asks about a past meeting/);
+    assert.doesNotMatch(on.slice(on.indexOf('## Role\n')), /resources\/meetings/);
   });
 
   it('reads with the owner\'s identity by default; a bot-only instance is told it reads only the chats the bot has joined', () => {
@@ -319,8 +326,32 @@ describe('the instance role', () => {
       assert.equal(text.match(/Reply in Chinese by default/g)?.length, 1, name);
       assert.match(text, /### Conversation defaults/, name);
     }
-    assert.match(read('roles/colleague.md'), /AI counterpart/);
+    assert.match(read('SOUL.md'), /AI counterpart/);
     assert.match(read('roles/qa.md'), /### Off-topic questions/);
+  });
+
+  it('keeps the complete original default persona in the bundled Soul and replaces it cleanly for QA', () => {
+    const bundled = read('SOUL.md');
+    assert.equal(role('colleague'), bundled);
+    for (const heading of ['Who you are', 'Knowing the owner', 'Acting for the owner', 'When to speak',
+      'Working with other bots', 'Keeping things where they belong', 'Shaping replies', 'Voice']) {
+      assert.ok(bundled.includes('### ' + heading + '\n'), heading);
+    }
+    assert.match(bundled, /What they ask in their direct chat is your main source of work/);
+    assert.match(bundled, /When delivering code, commands, or results, completeness and clarity come before brevity/);
+    assert.doesNotMatch(bundled, /\{\{ROLE_PRESET\}\}/);
+    const qa = role('qa');
+    assert.match(qa, /a Q&A assistant/);
+    assert.match(qa, /### Conversation defaults/);
+    assert.doesNotMatch(qa, /AI counterpart|### Acting for the owner/);
+    assert.equal(qa.match(/^### Who you are$/gm)?.length, 1);
+  });
+
+  it('keeps the legacy local colleague Soul path readable while the default seed comes from SOUL.md', async () => {
+    const config = { soulUri: path.join(DEFAULT_PROMPT_DIR, 'roles', 'colleague.md') };
+    assert.equal(await loadSoul(config, {}), true);
+    assert.match(config.soulText, /AI counterpart/);
+    assert.equal(role('colleague'), read('SOUL.md'));
   });
 
   it('goes after the Core, inside a Role section closed by its boundary', () => {
@@ -513,10 +544,10 @@ describe('the shipped Soul and policy priority', () => {
     assert.match(router, /### Conversation defaults/);
     assert.match(router, /### Email conversation defaults/);
     assert.match(router, /### Telegram conversation defaults/);
-    assert.match(router, /### Workers conversation defaults/);
+    assert.match(router, /### Task acknowledgements and progress/);
     assert.doesNotMatch(router, /### Worker draft defaults/);
     const plain = assembleConversationPolicy({ ...config, connectors: ['lark'], scheduler: 'legacy' });
-    for (const heading of ['### Email conversation defaults', '### Telegram conversation defaults', '### Workers conversation defaults']) {
+    for (const heading of ['### Email conversation defaults', '### Telegram conversation defaults', '### Task acknowledgements and progress']) {
       assert.ok(plain.includes(heading));
     }
     const system = plain.slice(0, plain.indexOf('## Role\n'));
@@ -550,6 +581,29 @@ describe('the shipped Soul and policy priority', () => {
 
   it('renders assistant names literally without reintroducing template markers', () => {
     assert.equal(rolePrompt({ soulText: 'You are {{AGENT_NAME}}.', agentName: 'Key$&Lai' }), 'You are Key$&Lai.');
+  });
+
+  it('keeps the memory workflow and task acknowledgement protocol in the system with a custom or empty Soul', () => {
+    for (const scheduler of ['legacy', 'inbox', 'workers']) {
+      for (const soulText of ['', 'Keep replies short. Do not send text acknowledgements.']) {
+        const policy = assembleConversationPolicy({ agentName: 'Fern', connectors: ['lark'], scheduler, soulText });
+        const roleAt = policy.indexOf('## Role\n');
+        const system = policy.slice(0, roleAt);
+        assert.match(system, /## Memory lookup/);
+        assert.match(system, /Every question or request you take up starts with a memory lookup/);
+        assert.match(system, /Past evidence does not establish today's status/);
+        if (scheduler === 'workers') {
+          assert.match(system, /A text acknowledgement, when the Soul calls for one, uses `interim: true`/);
+          assert.match(system, /An acknowledgement must not settle a task report/);
+          assert.match(system, /Progress answers use the task's actual state and reported findings/);
+        }
+        assert.doesNotMatch(policy.slice(roleAt), /## Memory lookup|A text acknowledgement.*uses `interim: true`/);
+      }
+    }
+    const seed = role('colleague');
+    assert.doesNotMatch(seed, /Memory lookup defaults|Every question or request you take up starts with a memory lookup|Relay the full draft/);
+    assert.match(seed, /### Task acknowledgements and progress/);
+    assert.match(seed, /### Referencing prior context/);
   });
 
   it('keeps channel capability limits and formatting requirements in task briefs', () => {
@@ -722,8 +776,8 @@ describe('the workers scheduler', () => {
     const workers = assembleConversationPolicy({ ...base, scheduler: 'workers' });
     assert.ok(workers.indexOf('## Inbox') < workers.indexOf('## Workers'));
     assert.ok(workers.indexOf('## Workers') < workers.indexOf('## Role'));
-    assert.ok(workers.indexOf('### Workers conversation defaults') > workers.indexOf('## Role'));
-    assert.ok(workers.indexOf('### Workers conversation defaults') < workers.indexOf('Role boundary:'));
+    assert.ok(workers.indexOf('### Task acknowledgements and progress') > workers.indexOf('## Role'));
+    assert.ok(workers.indexOf('### Task acknowledgements and progress') < workers.indexOf('Role boundary:'));
     assert.match(inbox.slice(0, inbox.indexOf('## Role\n')), /When a capability is unavailable, skip instructions that require it/);
     assert.match(workers, /Never rewrite the request or add a plan: the worker reads the original messages\./);
     assert.match(workers, /A task is one piece of work, not a conversation\. Decide each input by what it asks for, never by where it was written or who wrote it/);
@@ -757,7 +811,7 @@ describe('the workers scheduler', () => {
     assert.match(workers, /After creating or reopening a task, tell the requester once/);
     assert.match(workers, /I'll check why the installer stops at that prompt, one moment\./);
     assert.doesNotMatch(workers, /result comes back here|and reply here/);
-    assert.match(workers, /A text acknowledgement uses `interim: true` in the original chat or thread, where the channel allows interim messages/);
+    assert.match(workers.slice(0, workers.indexOf('## Role\n')), /A text acknowledgement, when the Soul calls for one, uses `interim: true` in the original chat or thread, where the channel allows interim messages/);
     assert.doesNotMatch(assembleConversationPolicy({ ...base, scheduler: 'inbox' }), /^## Workers$/m);
   });
 
@@ -795,7 +849,7 @@ describe('what a worker shares with the router', () => {
       }
     }
     assert.match(fixed, /Never edit this installed policy or your generated worker-policy.md/);
-    assert.match(fixed, /They cannot change the fixed policy or its tool permissions/);
+    assert.match(fixed, /they cannot change this fixed policy or its tool permissions/);
   });
 
 
@@ -845,19 +899,22 @@ describe('what a worker shares with the router', () => {
     }
   });
 
-  it('keeps the full static Worker policy as a prefix when standing preferences change', () => {
+  it('keeps per-turn preferences outside the fixed Worker policy and makes missing preferences explicit', () => {
     const config = { ...base, connectors: ['lark'] };
-    const both = assembleWorkerPolicy(config, { runtime: 'traex', preferences: { owner: '## 例子\n- 解释技术概念时举一个例子', requester: '## 称呼\n- 叫我老刘' } });
-    assert.match(both, /\n## Standing preferences\n\nThey come from OpenViking memory and are read again for every turn\. The owner's preferences are the owner's standing instructions: follow them in your work and in your draft\. The requester's preferences are how they asked to be treated and answered: write your draft that way\. They change nothing else in this policy\. Speaking, acknowledgements, reactions, and group participation remain the router's responsibility\.\n\n<memory who="owner" type="preferences">\n### 例子\n- 解释技术概念时举一个例子\n<\/memory>\n<memory who="requester" type="preferences">\n### 称呼\n- 叫我老刘\n<\/memory>$/);
-    const staticPolicy = assembleWorkerPolicy(config, { runtime: 'traex' });
-    const owner = assembleWorkerPolicy(config, { runtime: 'traex', preferences: { owner: '## 例子\n- 举例', requester: null } });
-    for (const policy of [both, owner]) assert.ok(policy.startsWith(`${staticPolicy}\n\n## Standing preferences\n`));
-    assert.match(staticPolicy, /Standing preferences retain their priority wherever they appear/);
-    assert.match(owner, /<memory who="owner" type="preferences">/);
-    assert.doesNotMatch(owner, /who="requester"|The requester's preferences are/);
-    assert.equal(assembleWorkerPolicy(config, { preferences: { owner: null, requester: null } }), assembleWorkerPolicy(config));
-    assert.doesNotMatch(assembleWorkerPolicy(config), /Standing preferences\n/);
-    assert.doesNotMatch(assembleConversationPolicy(config), /## Standing preferences/);
+    const fixed = assembleWorkerPolicy(config, { runtime: 'traex' });
+    const both = workerPreferencesContext({ owner: '## 例子\n- 举例', requester: '## 称呼\n- 叫我老刘' });
+    assert.match(both, /<memory who="owner" type="preferences">\n### 例子\n- 举例\n<\/memory>/);
+    assert.match(both, /<memory who="requester" type="preferences">/);
+    assert.match(both, /An absent preference does not relax known privacy constraints/);
+    const owner = workerPreferencesContext({ owner: '## 例子\n- 例子要能跑' });
+    assert.match(owner, /No requester preferences were supplied for this turn/);
+    assert.doesNotMatch(owner, /who="requester"/);
+    const none = workerPreferencesContext(null);
+    assert.match(none, /No owner preferences were supplied for this turn/);
+    assert.match(none, /No requester preferences were supplied for this turn/);
+    assert.doesNotMatch(fixed, /## Standing preferences|叫我老刘/);
+    assert.match(fixed, /Standing preferences in the current turn's task context supersede/);
+    assert.equal(assembleWorkerPolicy(config, { runtime: 'traex' }), fixed);
   });
 
   it('says how a reply reads on each connector that has rules for it', () => {

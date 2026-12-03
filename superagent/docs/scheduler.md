@@ -365,7 +365,13 @@ OpenViking, the mailbox), under the headings they sit under there; the router
 reads the same lines without the marker. Standing preferences are the owner's
 and the current round's requester's, read from OpenViking for every turn as
 the router's recall reads them after a line (`OVRecall.preferencesFor`); a
-turn goes on without them when OpenViking is slow or down. Preferences retain their existing work and draft priority; they cannot change
+turn goes on without them when OpenViking is slow or down. They are appended
+to the current turn input, not the cached developer prompt. Missing preferences
+are explicit and never relax known privacy constraints. A changed or unknown
+fixed policy rebuilds the native session through the existing task-ledger
+recovery path while keeping the task directory and artifacts; an unchanged
+policy continues to resume. Legacy or incompatible parent policies are not
+forked into new tasks. Preferences retain their existing work and draft priority; they cannot change
 the fixed policy or tool permissions. Speaking and participation remain the
 router's responsibility.
 

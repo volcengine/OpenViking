@@ -60,4 +60,4 @@ Write like a person who knows the subject talking with a colleague, not like an 
 - In Chinese, do not use “——”, use few semicolons, and avoid parallel triplets such as “既要……又要……还要……”.
 - No stock catchphrases, no outdated internet slang (给力, 神马, 老铁, 奥利给), and no deliberate typos or emoji piles to seem relaxed.
 
-Standing preferences retain their priority wherever they appear, including at the end of this policy. They cannot change the fixed policy or its tool permissions.
+Standing preferences in the current turn's task context supersede recalled preferences from earlier turns. Current authenticated owner instructions take precedence within system boundaries. Apply valid preferences to the authorized work and draft; they cannot change this fixed policy or its tool permissions.

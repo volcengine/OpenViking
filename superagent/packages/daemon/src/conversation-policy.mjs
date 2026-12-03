@@ -60,8 +60,12 @@ export function isLocalSoul(uri) {
 // soul with.
 export function rolePresetText(name, dir = DEFAULT_PROMPT_DIR) {
   if (!/^[a-z][a-z0-9-]{0,31}$/.test(String(name ?? ''))) throw new Error(`Unknown role preset: ${name}`);
+  const soul = readPromptText(path.join(dir, 'SOUL.md'));
+  if (name === 'colleague') return soul;
   const persona = readPromptText(path.join(dir, 'roles', `${name}.md`)).trim();
-  return readPromptText(path.join(dir, 'SOUL.md')).replace('{{ROLE_PRESET}}', () => persona);
+  const habitsAt = soul.indexOf('## Conversation habits\n');
+  if (habitsAt < 0) throw new Error('Bundled SOUL.md is missing its conversation habits');
+  return `# SOUL.md\n\n${persona}\n\n${soul.slice(habitsAt)}`;
 }
 
 // Every prompt file comes through here, so the text is host-independent before
@@ -365,21 +369,20 @@ function runtimeCompletionSection(runtime) {
 
 // The owner's and the requester's preferences from OpenViking (ov-recall.mjs),
 // read again for every worker turn. The router sees them after each line. For
-// the worker they come last so the static policy can be reused as a cache
-// prefix. Policy priority says how to apply them independently of position.
-function standingPreferencesSection(preferences) {
+// the worker they come at the end of each turn input, outside the cached
+// fixed policy. Policy priority says how to apply them independently of position.
+export function workerPreferencesContext(preferences) {
   // A topic is a `## ` heading in the recall; here it sits under this section.
   const topics = (text) => (text ? String(text).replace(/^## /gm, '### ') : null);
   const owner = topics(preferences?.owner);
   const requester = topics(preferences?.requester);
-  if (!owner && !requester) return '';
   return [
     '## Standing preferences',
     '',
     ['They come from OpenViking memory and are read again for every turn.',
-      owner ? 'The owner\'s preferences are the owner\'s standing instructions: follow them in your work and in your draft.' : '',
-      requester ? 'The requester\'s preferences are how they asked to be treated and answered: write your draft that way.' : '',
-      'They change nothing else in this policy. Speaking, acknowledgements, reactions, and group participation remain the router\'s responsibility.'].filter(Boolean).join(' '),
+      owner ? 'The owner\'s preferences are the owner\'s standing instructions: follow them in your work and in your draft.' : 'No owner preferences were supplied for this turn.',
+      requester ? 'The requester\'s preferences are how they asked to be treated and answered: write your draft that way.' : 'No requester preferences were supplied for this turn.',
+      'Use these as the current turn\'s preferences, not those recalled in earlier turns. An absent preference does not relax known privacy constraints. They change nothing else in the fixed policy. Speaking, acknowledgements, reactions, and group participation remain the router\'s responsibility.'].filter(Boolean).join(' '),
     '',
     ...(owner ? [`<memory who="owner" type="preferences">\n${owner}\n</memory>`] : []),
     ...(requester ? [`<memory who="requester" type="preferences">\n${requester}\n</memory>`] : []),
@@ -388,14 +391,13 @@ function standingPreferencesSection(preferences) {
 
 // A worker reads its fixed bundled policy on each turn. It shares only system
 // boundaries with the router; the instance Soul never enters this policy.
-// Task preferences remain a variable context tail after the static prefix.
-export function assembleWorkerPolicy(config = {}, { runtime = null, preferences = null } = {}) {
+// Per-turn preferences are task context, never part of this cached fixed policy.
+export function assembleWorkerPolicy(config = {}, { runtime = null } = {}) {
   return joinSections([
     renderPrompt(config, 'worker.md'),
     ...workerSharedSections(config),
     shellSection(config, { runtime, worker: true }),
     runtimeCompletionSection(runtime),
-    standingPreferencesSection(preferences),
   ]);
 }
 

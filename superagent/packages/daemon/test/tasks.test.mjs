@@ -462,6 +462,30 @@ describe('TaskManager', () => {
     assert.equal(tasks.get('t1').status, 'done');
   });
 
+  it('rebuilds after a fixed-policy change without losing the task requests, result or artifacts', async (t) => {
+    const { tasks, executor } = setup(t);
+    tasks.create({ rows: [row({ content: '实现 slugify' })], title: 'slugify', runtime: 'claude' });
+    tasks.report('t1', { state: 'done', summary: 'Previous implementation', draft: 'Implemented', artifacts: ['result.js'] });
+    executor.turns[0].finish({ text: '' });
+    await settle();
+    const workdir = tasks.get('t1').workdir;
+    tasks.route('t1', [row({ content: '改个名' })], 'owner');
+    executor.turns[1].finish({ text: '', error: 'The fixed Worker policy changed; rebuild this session from the task record.', sessionLost: true, policyChanged: true });
+    await settle();
+    const fresh = executor.turns[2];
+    assert.equal(fresh.task.id, 't1');
+    assert.equal(fresh.task.workdir, workdir);
+    assert.equal(fresh.task.native_session, null);
+    assert.match(fresh.prompt, /实现 slugify/);
+    assert.match(fresh.prompt, /改个名/);
+    assert.match(fresh.prompt, /Previous implementation/);
+    assert.match(fresh.prompt, /result.js/);
+    tasks.report('t1', { state: 'done', draft: 'Renamed' });
+    fresh.finish({ text: '' });
+    await settle();
+    assert.equal(tasks.get('t1').status, 'done');
+  });
+
   it('lets a report of an earlier round go out while the task works on the next', async (t) => {
     const { tasks, executor } = setup(t);
     tasks.create({ rows: [row()], title: 'X', runtime: 'pi' });

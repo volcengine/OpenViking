@@ -7,16 +7,21 @@ Soul. These are separate responsibilities: the router handles conversations,
 routing and delivery; workers execute authorized tasks and report outcomes.
 This separation preserves the existing execution, draft, retrieval and writing defaults; it changes their
 source and customization boundary, not task routing or delivery mechanisms.
-Workers append per-turn task preferences after the static policy so a preference
-change can reuse the preceding cache prefix.
+Workers keep the fixed policy separate from per-turn task context. Current
+preferences are appended to each turn input, so native resume cannot retain
+stale preferences in its cached developer prompt.
 
 System sections are selected when a runtime backend is built, using its runtime,
 configured connectors, scheduler and enabled capabilities. These selections are
 not repeated for each message. Runtime switches rebuild the applicable policy;
 `/new` reloads SOUL and rebuilds the backend when its effective text or URI changes.
 
-Setup combines the bundled template and the selected persona into one initial
-SOUL.md, resolves the selected assistant name, then writes plain Markdown to
+The bundled `agent/SOUL.md` contains the complete default colleague persona and
+conversation habits. Setup uses it directly for the colleague preset; another
+preset replaces the persona while reusing those habits. The historical
+`roles/colleague.md` path remains readable for existing local `soulUri` settings;
+setup does not use that compatibility copy for the default seed. It resolves the selected
+assistant name, then writes plain Markdown to
 the instance's existing OpenViking Soul address. Template placeholders and
 system projection markers are not stored in the seeded Soul.
 Setup asks before replacing an existing Soul. A package upgrade only changes
@@ -43,7 +48,8 @@ A task brief never expands authorization.
 | `agent/core.md`, `agent/events.md`, `agent/openviking.md` and connector files | Shared system protocols and capabilities |
 | `agent/workers.md`, `agent/worker.md`, scheduler and runtime sections | Task routing, reporting, shell boundaries, and runtime integration |
 | `agent/policy-priority.md` | Router priority statements before the Role |
-| `agent/SOUL.md` and `agent/roles/<preset>.md` | Setup seed with the selected persona and editable habits |
+| `agent/SOUL.md` | Complete default colleague Soul with its identity, owner relationship, participation and writing habits |
+| `agent/roles/<preset>.md` | Alternative persona used at setup with the common habits from SOUL |
 
 SOUL is ordinary Markdown. Router and Ark load its full text after their system
 protocols, without filtering sections by runtime, connector, or scheduler.
@@ -70,6 +76,15 @@ sets a brief acknowledgement after creating or reopening a task. A temporary
 OnIt marks work the agent will handle. Unsolicited progress follows the active
 Soul.
 
+The memory lookup workflow is built into `agent/openviking.md`; Workers retain
+their fixed lookup rules. SOUL controls how prior context is expressed, not the
+retrieval workflow. Enabled meeting lookup is likewise a system workflow.
+Document-comment length and document-link presentation defaults belong to SOUL;
+plain-text, single-reply, permission and report-settlement requirements stay
+in the comment protocol. Task acknowledgement delivery flags, report settlement, and
+factual progress checks remain in `agent/workers.md`; SOUL controls whether to
+send a text acknowledgement and how to word acknowledgements or progress replies.
+
 The `react_to_message` and `openviking_find` tool descriptions retain their
 original working-indicator and memory-first instructions. These are explicit
 exceptions to consolidation: removing those preferences from SOUL does not
@@ -92,10 +107,20 @@ Changing report rewriting or settlement requires a separate protocol change.
 
 `assembleConversationPolicy` and `assembleWorkerPolicy` are explicit assembly
 entry points. Worker assembly reads the bundled `agent/worker.md` each turn,
-projects shared system boundaries, and adds shell/runtime rules and task context.
+projects shared system boundaries, and adds shell/runtime rules. Current
+preferences are supplied in the task input, outside that fixed policy.
 There is no Worker Soul or OpenViking policy configuration entry. The fixed
 policy prohibits replacing or editing installed/generated policy; this is a
 product and prompt boundary, not filesystem enforcement.
+
+Native runtimes may keep the original developer/system prompt when resuming.
+Before resume, the executor compares the cached generated policy with the
+current fixed policy. If it changed or its provenance is unavailable, the task
+uses the existing session-loss recovery path: rebuild from its ledger, keep
+the task directory, requests, reports and artifacts, and start a fresh native
+session. Compatible unchanged policies still resume normally. A followed task
+with an incompatible or unknown cached policy supplies context through its
+brief and artifacts instead of forking stale developer instructions.
 
 The existing tool catalog declares Worker-only tools with `worker: true` and
 shared tools with `workerShared: true`. Both discovery and execution use
