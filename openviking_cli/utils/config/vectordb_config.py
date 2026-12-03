@@ -36,6 +36,16 @@ class VolcengineConfig(BaseModel):
             "Used together with `api_key` for data-plane-only access."
         ),
     )
+    console_host: Optional[str] = Field(
+        default=None, description="Optional AK/SK management API hostname, without a URL scheme"
+    )
+    data_host: Optional[str] = Field(
+        default=None, description="Optional AK/SK data API hostname, without a URL scheme"
+    )
+    collection_meta: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Pre-created collection schema supplied by the provisioning service",
+    )
 
 
 class VikingDBConfig(BaseModel):
@@ -418,18 +428,15 @@ class PgvectorConfig(BaseModel):
     m: int = Field(default=16, ge=2, le=100)
     ef_construction: int = Field(default=64, ge=4, le=1000)
     ef_search: int = Field(default=100, ge=1, le=1000)
-    filtered_knn: Literal["off", "auto", "required"] = "off"
-    filtered_knn_options: FilteredKnnOptions = Field(default_factory=FilteredKnnOptions)
-    unfiltered_use_native: bool = Field(
-        default=False,
-        strict=True,
+    search_implementation: Literal["native", "enhanced"] = Field(
+        default="native",
         description=(
-            "With filtered_knn enabled, use native SQL for adaptive dense candidates "
-            "without an explicit filter; PostgreSQL chooses the execution plan. "
-            "Disable to test filtered traversal and recovery. "
-            "Explicit filtered_knn_options.mode='exact' still uses exact candidates."
+            "Dense search implementation: community pgvector SQL or ByteDance enhanced "
+            "search, independent of filters. Enhanced requires envelope v1 and a "
+            "supported HNSW index; unavailable capabilities raise an error."
         ),
     )
+    filtered_knn_options: FilteredKnnOptions = Field(default_factory=FilteredKnnOptions)
 
     @model_validator(mode="after")
     def validate_pool(self):
@@ -569,8 +576,11 @@ class VectorDBBackendConfig(BaseModel):
                 raise ValueError("VectorDB http backend requires 'url' to be set")
 
         elif self.backend == "volcengine":
-            if self.volcengine and self.volcengine.host:
-                self.volcengine.host = self.volcengine.host.strip().rstrip("/")
+            if self.volcengine:
+                for field_name in ("host", "console_host", "data_host"):
+                    host = getattr(self.volcengine, field_name)
+                    if host is not None:
+                        setattr(self.volcengine, field_name, host.strip().rstrip("/"))
 
             uses_api_key = bool(self.volcengine and self.volcengine.api_key)
             if uses_api_key:

@@ -6,11 +6,15 @@ async fn make_snapshot_log_store() -> Arc<dyn SnapshotLogStore> {
     #[cfg(feature = "postgres")]
     if let Ok(dsn) = std::env::var("SNAPSHOT_LOG_TEST_PG_DSN") {
         return Arc::new(
-            crate::git::PostgresSnapshotLogStore::connect(&dsn, 4, 5_000)
+            crate::git::PostgresSnapshotLogStore::connect("test-service", &dsn, 4, 5_000)
                 .await
                 .expect("PostgreSQL SnapshotLog schema must be provisioned"),
         );
     }
+    make_sqlite_snapshot_log_store().await
+}
+
+async fn make_sqlite_snapshot_log_store() -> Arc<SqliteSnapshotLogStore> {
     let dir = tempfile::tempdir().unwrap().keep();
     let db_path = dir.join("snapshot-log.db");
     Arc::new(
@@ -215,9 +219,11 @@ async fn test_snapshot_log_postgres_restore_completes_with_locked_index_and_back
     let account = uuid::Uuid::new_v4().simple().to_string();
     let (_dir, vfs, _object_store, _ref_store, svc) = make_service(&account);
     let store = Arc::new(
-        crate::git::PostgresSnapshotLogStore::connect_with_timeout(&dsn, 2, 5_000, 200)
-            .await
-            .unwrap(),
+        crate::git::PostgresSnapshotLogStore::connect_with_timeout(
+            "test-service", &dsn, 2, 5_000, 200,
+        )
+        .await
+        .unwrap(),
     );
     let svc = svc.with_snapshot_log(Some(store.clone()));
     vfs.put("proj/a.md", b"v1");
@@ -232,7 +238,7 @@ async fn test_snapshot_log_postgres_restore_completes_with_locked_index_and_back
         .unwrap();
     let mut lock = pool.begin().await.unwrap();
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-        .bind(format!("{}:{}main", account.len(), account))
+        .bind(format!("12:test-service|{}:{}main", account.len(), account))
         .execute(&mut *lock)
         .await
         .unwrap();
@@ -324,6 +330,69 @@ async fn test_snapshot_log_store_rejects_non_root_commit_when_empty() {
         .await
         .unwrap()
         .is_none());
+}
+
+#[tokio::test]
+async fn test_snapshot_log_index_matches_scan_after_middle_and_root_delete() {
+    use crate::git::DeleteRequest;
+    let account = "acct_log_delete";
+    let (_dir, vfs, _, _, svc) = make_service(account);
+    let store = make_snapshot_log_store().await;
+    let svc = svc.with_snapshot_log(Some(store.clone()));
+    vfs.put("dir/root-only", b"constant");
+    vfs.put("dir/reverted", b"0");
+    let a = make_commit(&svc, account, "main", "first").await;
+    vfs.put("dir/reverted", b"1");
+    vfs.put("dir/b-only", b"1");
+    let b = make_commit(&svc, account, "main", "second").await;
+    vfs.put("dir/reverted", b"0");
+    let c = make_commit(&svc, account, "main", "third").await;
+    vfs.put("other", b"1");
+    let _d = make_commit(&svc, account, "main", "fourth").await;
+
+    for target in [b, a] {
+        svc.delete_commits(DeleteRequest {
+            account: account.into(),
+            commit_ids: vec![target.to_string()],
+            dry_run: false,
+            expected_overlay_root: None,
+        })
+        .await
+        .unwrap();
+        let overlay = svc.overlay(account).await.unwrap();
+        for path in [
+            "dir/root-only",
+            "dir/b-only",
+            "dir/reverted",
+            "dir",
+            "other",
+        ] {
+            let req = LogRequest {
+                account: account.into(),
+                branch: "main".into(),
+                limit: 10,
+                offset: 0,
+                paths: Some(vec![path.into()]),
+            };
+            let indexed = svc
+                .log_with_snapshot_log(&req, &overlay)
+                .await
+                .unwrap()
+                .expect("repaired SQL fast path");
+            let indexed: Vec<_> = indexed.into_iter().map(|e| e.oid).collect();
+            let scanned: Vec<_> = svc
+                .log_with_scan_limit(req, 1000)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|e| e.oid)
+                .collect();
+            assert_eq!(indexed, scanned, "{path} after deleting {target}");
+            if target == a && path == "dir/root-only" {
+                assert_eq!(indexed, vec![c]);
+            }
+        }
+    }
 }
 
 /// Verify two services sharing one SQLite file keep independent index progress.

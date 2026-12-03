@@ -1,6 +1,6 @@
 {
   "name": "@openviking/magpie-plugin",
-  "version": "0.2.7",
+  "version": "0.2.9",
   "description": "OpenViking integration for Magpie: memory recall/capture and model switching with automatic restart.",
   "author": "OpenViking",
   "homepage": "https://github.com/volcengine/OpenViking/tree/main/examples/magpie-memory-plugin",
@@ -46,6 +46,7 @@
     "capture-worker.mjs",
     "shared/",
     "marketplace.json",
+    "LICENSE",
     "README.md",
     "README_CN.md",
     "models/"

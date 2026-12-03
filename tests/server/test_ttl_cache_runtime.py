@@ -41,6 +41,7 @@ async def test_ttl_runtime_wiring_selects_configured_cache_runtime(monkeypatch):
     viking_fs = Mock()
     service = SimpleNamespace(
         _viking_fs=viking_fs,
+        _privacy_config_service=SimpleNamespace(data_policies=Mock()),
         _compile_service=SimpleNamespace(lifecycle=SimpleNamespace(resolve_groups=None)),
         _compile_scheduler=None,
         _server_config=ServerConfig(
@@ -55,7 +56,7 @@ async def test_ttl_runtime_wiring_selects_configured_cache_runtime(monkeypatch):
         runtime_config_manager=object(),
         viking_fs=viking_fs,
     )
-    manager = SimpleNamespace(get_user_group_ids=Mock())
+    manager = SimpleNamespace(get_user_group_ids=Mock(), bind_data_policy_service=Mock())
     monkeypatch.setattr(wiring, "_adapter", None)
 
     OpenVikingService.wire_runtime(service, manager)

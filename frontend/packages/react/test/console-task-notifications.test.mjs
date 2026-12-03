@@ -15,7 +15,7 @@ const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 for (const [status, type] of [
   ['completed', 'success'],
   ['failed', 'error'],
-  ['cancelled', 'warning'],
+  ['cancelled', 'info'],
 ]) {
   test(`Bot tool task notification changes from loading to ${type} for ${status}`, async () => {
     let finish;

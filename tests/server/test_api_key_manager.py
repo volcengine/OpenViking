@@ -5,6 +5,7 @@
 
 import asyncio
 import hashlib
+import json
 import threading
 import uuid
 from types import SimpleNamespace
@@ -12,6 +13,8 @@ from types import SimpleNamespace
 import pytest
 import pytest_asyncio
 
+from openviking.observability.events import register_event_subscriber, unregister_event_subscriber
+from openviking.observability.reporting import runtime
 from openviking.pyagfs import AGFSNotFoundError
 from openviking.server.api_keys import APIKeyManager
 from openviking.server.identity import Role
@@ -61,12 +64,10 @@ async def _list_users(manager, account_id, **filters):
 # ---- Root key tests ----
 
 
-async def test_frozen_files_persist_merge_and_enforce_limit(manager, manager_service):
-    """Peer writers merge under the registry guard; failed changes preserve rules."""
-    from openviking_cli.exceptions import InvalidArgumentError
-
+async def test_frozen_files_persist_merge_and_enforce_per_user_limit(manager, manager_service):
     await manager.create_account("frozen-files", "admin")
-    await manager.register_user("frozen-files", "agent")
+    for user_id in ("agent", "bob"):
+        await manager.register_user("frozen-files", user_id)
     peer = build_api_key_manager(root_key=ROOT_KEY, viking_fs=manager_service.viking_fs)
     await peer.load()
     try:
@@ -74,17 +75,263 @@ async def test_frozen_files_persist_merge_and_enforce_limit(manager, manager_ser
             manager.set_frozen_file("frozen-files", "agent", "skills/a.md", True),
             peer.set_frozen_file("frozen-files", "agent", "skills/A.md", True),
         )
-        assert await manager.get_frozen_files("frozen-files") == (
+        assert await manager.get_frozen_files("frozen-files", "agent") == (
             "viking://user/agent/skills/A.md",
             "viking://user/agent/skills/a.md",
         )
         for i in range(8):
             await manager.set_frozen_file("frozen-files", "agent", f"memories/{i}.md", True)
-        with pytest.raises(InvalidArgumentError):
-            await manager.set_frozen_file("frozen-files", "agent", "skills/overflow.md", True)
-        assert len(await peer.get_frozen_files("frozen-files")) == 10
+        for i in range(10):
+            await peer.set_frozen_file("frozen-files", "bob", f"memories/{i}.md", True)
+        snapshots = await manager.list_frozen_files("frozen-files")
+        assert set(snapshots) == {"agent", "bob"}
+        for user_id in snapshots:
+            paths = snapshots[user_id]
+            assert len(paths) == 10
+            assert (
+                await manager.set_frozen_file("frozen-files", user_id, "memories/0.md", True)
+                == paths
+            )
+            with pytest.raises(InvalidArgumentError):
+                await peer.set_frozen_file("frozen-files", user_id, "skills/overflow.md", True)
+            assert await manager.get_frozen_files("frozen-files", user_id) == paths
+        await peer.close()
+        await peer.load()
+        assert await peer.list_frozen_files("frozen-files") == snapshots
+        remaining = await peer.set_frozen_file("frozen-files", "bob", "memories/0.md", False)
+        assert remaining == tuple(uri for uri in snapshots["bob"] if not uri.endswith("/0.md"))
+        assert (
+            await manager.set_frozen_file("frozen-files", "bob", "memories/0.md", True)
+            == snapshots["bob"]
+        )
+        assert await manager.get_frozen_files("frozen-files", "agent") == snapshots["agent"]
     finally:
         await peer.close()
+
+
+async def test_frozen_file_writers_cannot_exceed_one_user_quota(manager, manager_service):
+    await manager.create_account("freeze-race", "admin")
+    await manager.register_user("freeze-race", "alice")
+    for i in range(9):
+        await manager.set_frozen_file("freeze-race", "alice", f"resources/{i}.md", True)
+    peer = build_api_key_manager(root_key=ROOT_KEY, viking_fs=manager_service.viking_fs)
+    await peer.load()
+    try:
+        results = await asyncio.gather(
+            manager.set_frozen_file("freeze-race", "alice", "resources/a.md", True),
+            peer.set_frozen_file("freeze-race", "alice", "resources/b.md", True),
+            return_exceptions=True,
+        )
+        assert sum(isinstance(result, InvalidArgumentError) for result in results) == 1
+        assert sum(isinstance(result, tuple) for result in results) == 1
+        assert len(await peer.get_frozen_files("freeze-race", "alice")) == 10
+    finally:
+        await peer.close()
+
+
+async def test_frozen_file_reads_use_user_registry_without_account_refresh(
+    manager, manager_service, monkeypatch
+):
+    from openviking.server.account_stores.file import USERS_PATH_TEMPLATE
+
+    await manager.create_account("freeze-read", "admin")
+    for user_id in ("alice", "bob"):
+        await manager.register_user("freeze-read", user_id)
+        await manager.set_frozen_file("freeze-read", user_id, "resources/a.md", True)
+    agfs = manager_service.viking_fs.agfs
+    reads = []
+    original_read = agfs.read
+
+    def record_read(path, **kwargs):
+        reads.append(path)
+        return original_read(path, **kwargs)
+
+    monkeypatch.setattr(agfs, "read", record_read)
+    assert await manager.get_frozen_files("freeze-read", "alice") == (
+        "viking://user/alice/resources/a.md",
+    )
+    assert reads == [USERS_PATH_TEMPLATE.format(account_id="freeze-read")]
+    assert "frozen_files" not in original_read("/local/_system/accounts.json").decode()
+    reads.clear()
+    assert set(await manager.list_frozen_files("freeze-read")) == {"alice", "bob"}
+
+
+@pytest.mark.parametrize("transition", ["role", "user_deletion", "account_deletion"])
+async def test_frozen_file_updates_coordinate_with_lifecycle(
+    manager, manager_service, monkeypatch, transition
+):
+    from openviking.server.account_stores.file import (
+        USERS_PATH_TEMPLATE,
+    )
+
+    account_id = "freeze-lifecycle"
+    await manager.create_account(account_id, "admin")
+    for user_id in ("alice", "bob"):
+        await manager.register_user(account_id, user_id)
+    peer = build_api_key_manager(root_key=ROOT_KEY, viking_fs=manager_service.viking_fs)
+    await peer.load()
+    entered, release, attempting = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    alice_path = USERS_PATH_TEMPLATE.format(account_id=account_id)
+    original_write = manager._store._write_json
+
+    async def pause_alice(path, data, **kwargs):
+        if path == alice_path:
+            entered.set()
+            await release.wait()
+        return await original_write(path, data, **kwargs)
+
+    monkeypatch.setattr(manager._store, "_write_json", pause_alice)
+    locks = peer._store._async_agfs
+    method = "pathlock_acquire_exact"
+    watched_path = alice_path
+    original_acquire = getattr(locks, method)
+
+    async def record_attempt(path, *args, **kwargs):
+        if path == watched_path:
+            attempting.set()
+        return await original_acquire(path, *args, **kwargs)
+
+    monkeypatch.setattr(locks, method, record_attempt)
+    writer = asyncio.create_task(
+        manager.set_frozen_file(account_id, "alice", "resources/a.md", True)
+    )
+    lifecycle = None
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        if transition == "role":
+            operation = peer.set_role(account_id, "alice", "admin")
+        else:
+            operation = peer.begin_deletion(
+                account_id,
+                None if transition == "account_deletion" else "alice",
+                task_id="cleanup",
+                owner_account_id=account_id,
+                owner_user_id="admin",
+            )
+        lifecycle = asyncio.create_task(operation)
+        await asyncio.wait_for(attempting.wait(), 5)
+        assert not lifecycle.done()
+        release.set()
+        await asyncio.wait_for(asyncio.gather(writer, lifecycle), 5)
+        error = PermissionDeniedError if transition == "role" else FailedPreconditionError
+        with pytest.raises(error):
+            await manager.set_frozen_file(account_id, "alice", "resources/blocked.md", True)
+        assert await peer.get_frozen_files(account_id, "alice") == (
+            "viking://user/alice/resources/a.md",
+        )
+    finally:
+        release.set()
+        await asyncio.gather(
+            writer, *([lifecycle] if lifecycle is not None else []), return_exceptions=True
+        )
+        await peer.close()
+
+
+async def test_user_deletion_removes_frozen_metadata_before_recreation(manager):
+    await manager.create_account("freeze-recreate", "admin")
+    await manager.register_user("freeze-recreate", "alice")
+    await manager.set_frozen_file("freeze-recreate", "alice", "resources/a.md", True)
+    await manager.begin_deletion(
+        "freeze-recreate",
+        "alice",
+        task_id="cleanup",
+        owner_account_id="freeze-recreate",
+        owner_user_id="admin",
+    )
+    assert await manager.finish_deletion("freeze-recreate", "alice", "cleanup")
+    await manager.register_user("freeze-recreate", "alice")
+    assert await manager.get_frozen_files("freeze-recreate", "alice") == ()
+    assert await manager.list_frozen_files("freeze-recreate") == {}
+    await manager.set_frozen_file("freeze-recreate", "alice", "resources/a.md", True)
+    await manager.delete_account("freeze-recreate")
+    await manager.create_account("freeze-recreate", "admin")
+    await manager.register_user("freeze-recreate", "alice")
+    assert await manager.get_frozen_files("freeze-recreate", "alice") == ()
+
+
+@pytest.mark.parametrize("scope", ["user", "account", "account_users"])
+async def test_frozen_metadata_cleanup_failures_keep_deletion_retryable(
+    manager, manager_service, monkeypatch, scope
+):
+    from openviking.server.account_stores.file import (
+        ACCOUNTS_PATH,
+        USERS_PATH_TEMPLATE,
+    )
+
+    account_id = "freeze-retry"
+    await manager.create_account(account_id, "admin")
+    await manager.register_user(account_id, "alice")
+    await manager.set_frozen_file(account_id, "alice", "resources/a.md", True)
+    user_id = "alice" if scope == "user" else None
+    await manager.begin_deletion(
+        account_id,
+        user_id,
+        task_id="cleanup",
+        owner_account_id=account_id,
+        owner_user_id="admin",
+    )
+    store = manager._store
+    registry_path = (
+        USERS_PATH_TEMPLATE.format(account_id=account_id) if scope == "user" else ACCOUNTS_PATH
+    )
+    if scope == "account_users":
+        target, method = store._async_agfs, "rm"
+        failed_path = USERS_PATH_TEMPLATE.format(account_id=account_id)
+    else:
+        target, method, failed_path = store, "_write_json", registry_path
+    original = getattr(target, method)
+
+    async def fail_cleanup(path, *args, **kwargs):
+        if path == failed_path:
+            raise OSError("injected cleanup failure")
+        return await original(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(target, method, fail_cleanup)
+        with pytest.raises(OSError, match="injected cleanup failure"):
+            await manager.finish_deletion(account_id, user_id, "cleanup")
+
+    peer = build_api_key_manager(root_key=ROOT_KEY, viking_fs=manager_service.viking_fs)
+    await peer.load()
+    try:
+        assert (await peer.get_deletion(account_id, user_id))["task_id"] == "cleanup"
+        assert await peer.finish_deletion(account_id, user_id, "cleanup")
+        if scope != "user":
+            await peer.create_account(account_id, "admin")
+        await peer.register_user(account_id, "alice")
+        assert await peer.get_frozen_files(account_id, "alice") == ()
+    finally:
+        await peer.close()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        ["viking://user/bob/resources/a.md"],
+        ["viking://user/alice/resources/../a.md"],
+        ["viking://user/alice/resources/a.md"] * 11,
+        {"viking://user/alice/resources/a.md": True},
+    ],
+)
+def test_user_frozen_metadata_rejects_corrupt_or_foreign_paths(value):
+    from openviking.server.account_stores.models import validate_frozen_files
+
+    with pytest.raises(InvalidArgumentError):
+        validate_frozen_files(value, "alice")
+
+
+@pytest.mark.parametrize("content", [None, {}, ["viking://user/bob/resources/a.md"]])
+async def test_file_frozen_reads_reject_invalid_metadata(manager, manager_service, content):
+    from openviking.server.account_stores.file import USERS_PATH_TEMPLATE
+
+    await manager.create_account("freeze-invalid", "admin")
+    await manager.register_user("freeze-invalid", "alice")
+    path = USERS_PATH_TEMPLATE.format(account_id="freeze-invalid")
+    data = json.loads(manager_service.viking_fs.agfs.read(path))
+    data["users"]["alice"]["frozen_files"] = content
+    manager_service.viking_fs.agfs.write(path, json.dumps(data).encode())
+    with pytest.raises(InvalidArgumentError):
+        await manager.get_frozen_files("freeze-invalid", "alice")
 
 
 async def test_resolve_root_key(manager: APIKeyManager):
@@ -178,25 +425,65 @@ async def test_account_reads_and_mutations_cross_loops_after_waiter_cancellation
     }
 
 
-async def test_ensure_trusted_identities_creates_missing_users_once(
-    manager: APIKeyManager,
+async def test_trusted_registration_reports_committed_identities_once(
+    manager: APIKeyManager, manager_service, monkeypatch
 ):
-    """Trusted identity batches add only missing users and never mint keys."""
     acme = _uid()
     globex = _uid()
+    identities = {acme: {"alice", "bob"}, globex: {"eve"}}
+    agfs = manager_service.viking_fs.agfs
+    write = agfs.write
 
-    result = await manager.ensure_trusted_identities({acme: {"alice", "bob"}, globex: {"eve"}})
+    def fail_membership_write(path, content, ctx=None):
+        if path == f"/local/{globex}/_system/users.json":
+            raise OSError("membership write failed")
+        return write(path, content, ctx)
 
-    assert result == {"created_accounts": 2, "created_users": 3}
+    monkeypatch.setattr(runtime, "is_reporting_enabled", lambda: True)
+    rows = []
+    register_event_subscriber(
+        "trusted-registration", runtime.make_subscriber(SimpleNamespace(report=rows.append), {})
+    )
+    try:
+        with monkeypatch.context() as failure:
+            failure.setattr(agfs, "write", fail_membership_write)
+            with pytest.raises(OSError, match="membership write failed"):
+                await manager.ensure_trusted_identities(identities)
+        assert sorted(
+            (row["event_name"], row["ov_account_id"], row["ov_user_id"]) for row in rows
+        ) == sorted(
+            [
+                ("space_change", acme, ""),
+                ("space_change", globex, ""),
+                ("membership_change", acme, "alice"),
+                ("membership_change", acme, "bob"),
+            ]
+        )
+        rows.clear()
+
+        result = await manager.ensure_trusted_identities(identities)
+        repeat = await manager.ensure_trusted_identities(identities)
+    finally:
+        unregister_event_subscriber("trusted-registration")
+
+    assert result == {"created_accounts": 0, "created_users": 1}
+    assert repeat == {"created_accounts": 0, "created_users": 0}
+    (member,) = rows
+    assert (member["event_name"], member["ov_account_id"], member["ov_user_id"]) == (
+        "membership_change",
+        globex,
+        "eve",
+    )
+    assert (member["change_type"], member["registration_source"], member["role"]) == (
+        "created",
+        "trusted_auto",
+        "user",
+    )
     assert await manager.get_registered_user_role(acme, "alice") == Role.USER
     assert await _list_users(manager, acme, expose_key=True) == [
         {"user_id": "alice", "role": "user"},
         {"user_id": "bob", "role": "user"},
     ]
-
-    repeat = await manager.ensure_trusted_identities({acme: {"alice", "bob"}, globex: {"eve"}})
-
-    assert repeat == {"created_accounts": 0, "created_users": 0}
 
 
 async def test_management_writer_preserves_a_trusted_identity_from_another_instance(
@@ -428,22 +715,6 @@ async def test_account_mutation_preserves_registry_when_baseline_is_missing(
 # ---- User lifecycle tests ----
 
 
-async def test_register_user(manager: APIKeyManager):
-    """register_user should create a user with given role."""
-    from openviking.server.api_keys import parse_api_key
-
-    acct = _uid()
-    await manager.create_account(acct, "alice")
-    key = await manager.register_user(acct, "bob", "user")
-    assert parse_api_key(key)[:2] == (acct, "bob")
-
-    identity = await manager.resolve_identity(key)
-    assert identity.role == Role.USER
-    assert identity.account_id == acct
-    assert identity.user_id == "bob"
-    assert await manager.get_registered_user_role(acct, "bob") == Role.USER
-
-
 async def test_register_user_in_nonexistent_account_raises(manager: APIKeyManager):
     """Registering user in nonexistent account should raise NotFoundError."""
     with pytest.raises(NotFoundError):
@@ -516,7 +787,6 @@ async def test_regenerate_key(manager: APIKeyManager):
     old_key = await manager.register_user(account, "bob", Role.USER)
     original_fingerprint = hashlib.sha256(old_key.encode()).hexdigest()
     assert await manager.get_user_key_fingerprint(account, "bob") == original_fingerprint
-    assert await manager.get_user_key_fingerprint(account, "bob") == original_fingerprint
 
     new_key = await manager.regenerate_key(account, "bob")
     assert new_key != old_key
@@ -579,144 +849,74 @@ async def test_conditional_rotation_checks_persisted_key(manager_service, hashin
 
 
 async def test_set_role(manager: APIKeyManager):
-    """set_role should update user's role in both storage and index."""
+    """An issued key keeps its identity and sees the registered role change."""
+    from openviking.server.api_keys import parse_api_key
+
     acct = _uid()
     await manager.create_account(acct, "alice")
-    bob_key = await manager.register_user(acct, "bob", "user")
-
-    assert (await manager.resolve_identity(bob_key)).role == Role.USER
+    key = await manager.register_user(acct, "bob", "user")
+    assert parse_api_key(key)[:2] == (acct, "bob")
+    identity = await manager.resolve_identity(key)
+    assert (identity.account_id, identity.user_id, identity.role) == (acct, "bob", Role.USER)
+    assert await manager.get_registered_user_role(acct, "bob") == Role.USER
 
     await manager.set_role(acct, "bob", "admin")
-    assert (await manager.resolve_identity(bob_key)).role == Role.ADMIN
-
     with pytest.raises(PermissionDeniedError, match="server.root_api_key"):
         await manager.set_role(acct, "bob", Role.ROOT)
-    assert (await manager.resolve_identity(bob_key)).role == Role.ADMIN
-
-
-async def test_get_users(manager: APIKeyManager):
-    """list_users should list all users in an account."""
-    acct = _uid()
-    await manager.create_account(acct, "alice")
-    await manager.register_user(acct, "bob", "user")
-
-    users = await _list_users(manager, acct)
-    user_ids = {u["user_id"] for u in users}
-    assert user_ids == {"alice", "bob"}
-
-    roles = {u["user_id"]: u["role"] for u in users}
-    assert roles["alice"] == "admin"
-    assert roles["bob"] == "user"
-
-    await manager.begin_deletion(
-        acct,
-        "bob",
-        task_id="delete-bob",
-        owner_account_id=acct,
-        owner_user_id="alice",
-    )
-    users = await _list_users(manager, acct)
-    assert {u["user_id"] for u in users} == {"alice"}
-
-
-async def test_get_users_name_filter(manager: APIKeyManager):
-    """list_users name_filter uses fnmatch wildcard matching against user IDs."""
-    acct = _uid()
-    await manager.create_account(acct, "alice")
-    await manager.register_user(acct, "alan", "user")
-    await manager.register_user(acct, "bob", "user")
-
-    # Wildcard substring match
-    matched = {u["user_id"] for u in await _list_users(manager, acct, name_filter="al*")}
-    assert matched == {"alice", "alan"}
-
-    # Exact match (no wildcard) only hits the literal ID
-    assert {u["user_id"] for u in await _list_users(manager, acct, name_filter="alice")} == {
-        "alice"
-    }
-
-    # No match
-    assert await _list_users(manager, acct, name_filter="zzz*") == []
-
-    # No filter returns all
-    assert {u["user_id"] for u in await _list_users(manager, acct)} == {"alice", "alan", "bob"}
-
-
-async def test_get_accounts_filter(manager: APIKeyManager):
-    """list_accounts supports fnmatch name_filter, mirroring list_users."""
-    prefix = f"acme_{uuid.uuid4().hex[:8]}"
-    first = f"{prefix}_alpha"
-    second = f"{prefix}_beta"
-    other = f"other_{uuid.uuid4().hex[:8]}"
-    await manager.create_account(first, "u1")
-    await manager.create_account(second, "u2")
-    await manager.create_account(other, "u3")
-
-    # Wildcard match returns only the two prefixed accounts
-    matched = {a["account_id"] for a in await manager.list_accounts(name_filter=f"{prefix}*")}
-    assert matched == {first, second}
-
-    # Exact match (no wildcard) hits a single account
-    assert {a["account_id"] for a in await manager.list_accounts(name_filter=first)} == {first}
-
-    # No filter returns all accounts (including the default one)
-    all_ids = {a["account_id"] for a in await manager.list_accounts()}
-    assert {first, second, other} <= all_ids
+    assert (await manager.resolve_identity(key)).role == Role.ADMIN
+    assert await manager.get_registered_user_role(acct, "bob") == Role.ADMIN
 
 
 async def test_get_users_pagination_and_ordering(manager: APIKeyManager):
-    """list_users returns users in creation order and honors limit/page."""
     acct = _uid()
     await manager.create_account(acct, "alice")
-    # Register out of alphabetical order; creation order is alice, dave, bob, carol.
-    await manager.register_user(acct, "dave", "user")
-    await manager.register_user(acct, "bob", "user")
-    await manager.register_user(acct, "carol", "user")
+    for user in ("dave", "alan", "carol"):
+        await manager.register_user(acct, user, "user")
 
-    # No limit -> all users, in creation order.
-    ids = [u["user_id"] for u in await _list_users(manager, acct)]
-    assert ids == ["alice", "dave", "bob", "carol"]
+    users = await _list_users(manager, acct)
+    assert [(u["user_id"], u["role"]) for u in users] == [
+        ("alice", Role.ADMIN),
+        ("dave", Role.USER),
+        ("alan", Role.USER),
+        ("carol", Role.USER),
+    ]
+    for page, expected in enumerate((["alice", "dave"], ["alan", "carol"], []), start=1):
+        assert [
+            u["user_id"] for u in await _list_users(manager, acct, limit=2, page=page)
+        ] == expected
+    for pattern, expected in (("al*", ["alice", "alan"]), ("alice", ["alice"]), ("zzz*", [])):
+        assert [
+            u["user_id"] for u in await _list_users(manager, acct, name_filter=pattern)
+        ] == expected
 
-    # First page of 2 (creation order).
-    page1 = [u["user_id"] for u in await _list_users(manager, acct, limit=2, page=1)]
-    assert page1 == ["alice", "dave"]
-
-    # Second page of 2 (creation order).
-    page2 = [u["user_id"] for u in await _list_users(manager, acct, limit=2, page=2)]
-    assert page2 == ["bob", "carol"]
-
-    # Page past the end is empty.
-    assert await _list_users(manager, acct, limit=2, page=3) == []
+    await manager.begin_deletion(
+        acct,
+        "alan",
+        task_id="delete-alan",
+        owner_account_id=acct,
+        owner_user_id="alice",
+    )
+    assert [u["user_id"] for u in await _list_users(manager, acct, name_filter="al*")] == ["alice"]
 
 
 async def test_get_accounts_pagination_and_ordering(manager: APIKeyManager):
-    """list_accounts returns accounts in creation order and honors limit/page."""
-    prefix = f"page_{uuid.uuid4().hex[:8]}"
-    # Creation order matches this list.
+    prefix = _uid()
     ids = [f"{prefix}_{suffix}" for suffix in ("delta", "alpha", "charlie", "bravo")]
-    for account_id in ids:
+    unrelated = _uid()
+    for account_id in [*ids, unrelated]:
         await manager.create_account(account_id, "u")
 
-    # No limit -> all matches, in creation order.
-    got = [a["account_id"] for a in await manager.list_accounts(name_filter=f"{prefix}*")]
-    assert got == ids
-
-    # First page of 2 (creation order).
-    page1 = [
-        a["account_id"]
-        for a in await manager.list_accounts(name_filter=f"{prefix}*", limit=2, page=1)
-    ]
-    assert page1 == ids[:2]
-
-    # Second page of 2 (creation order).
-    page2 = [
-        a["account_id"]
-        for a in await manager.list_accounts(name_filter=f"{prefix}*", limit=2, page=2)
-    ]
-    assert page2 == ids[2:]
-
-    # Page past the end is empty.
-    assert await manager.list_accounts(name_filter=f"{prefix}*", limit=2, page=3) == []
+    all_ids = [account["account_id"] for account in await manager.list_accounts()]
+    assert all_ids == ["default", *ids, unrelated]
+    assert [
+        account["account_id"] for account in await manager.list_accounts(name_filter=ids[0])
+    ] == ids[:1]
+    assert [
+        account["account_id"] for account in await manager.list_accounts(name_filter=f"{prefix}_*")
+    ] == ids
+    for page, expected in enumerate((ids[:2], ids[2:], []), start=1):
+        accounts = await manager.list_accounts(name_filter=f"{prefix}_*", limit=2, page=page)
+        assert [account["account_id"] for account in accounts] == expected
 
 
 async def test_user_and_group_persistence_across_reload(manager_service):
@@ -798,24 +998,14 @@ async def test_seeded_api_keys_are_predictable(manager: APIKeyManager):
     assert secret1 == secret2 == _seed_secret("alice", seed)
     assert key1 != key2
 
-
-async def test_seeded_register_and_regenerate_key(manager: APIKeyManager):
-    from openviking.server.api_keys import parse_api_key
-
-    acct = _uid()
-    await manager.create_account(acct, "alice")
-    old_key = await manager.register_user(acct, "bob", "user", seed="first-seed")
-    _, _, old_secret = parse_api_key(old_key)
-    assert old_secret == _seed_secret("bob", "first-seed")
-
-    new_key = await manager.regenerate_key(acct, "bob", seed="second-seed")
-    _, _, new_secret = parse_api_key(new_key)
-    assert new_secret == _seed_secret("bob", "second-seed")
-    assert new_key != old_key
-
+    old_key = await manager.register_user(acct1, "bob", "user", seed=seed)
+    assert parse_api_key(old_key) == (acct1, "bob", _seed_secret("bob", seed))
+    new_key = await manager.regenerate_key(acct1, "bob", seed="rotated-seed")
+    assert parse_api_key(new_key) == (acct1, "bob", _seed_secret("bob", "rotated-seed"))
     with pytest.raises(UnauthenticatedError):
         await manager.resolve_identity(old_key)
-    assert (await manager.resolve_identity(new_key)).user_id == "bob"
+    identity = await manager.resolve_identity(new_key)
+    assert (identity.account_id, identity.user_id, identity.role) == (acct1, "bob", Role.USER)
 
 
 async def test_seed_must_not_be_empty(manager: APIKeyManager):

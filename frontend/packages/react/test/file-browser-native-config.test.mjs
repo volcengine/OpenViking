@@ -150,7 +150,7 @@ test('nearer target metadata wins over a catalog ancestor for configuration', as
   }
 });
 
-test('all three read-only compile paths expose their complete text through keyboard tooltips', async () => {
+test('read-only compile paths and instructions expose their complete text through keyboard tooltips', async () => {
   const fetch = fixture(
     target,
     true,
@@ -160,18 +160,19 @@ test('all three read-only compile paths expose their complete text through keybo
   const view = await mount(tree(fetch, target, { readOnly: true }));
   try {
     await openAction('Compile configuration');
-    const paths = [
+    const values = [
       ...document.querySelectorAll('.ov-compile-config__value[tabindex="0"]'),
     ];
-    assert.equal(paths.length, 3);
-    for (const [index, path] of paths.entries()) {
+    const expected = [config.from[0], target, config.skill, config.instruction];
+    assert.equal(values.length, expected.length);
+    for (const [index, value] of values.entries()) {
       await act(async () => {
-        path.focus();
+        value.focus();
         await new Promise((resolve) => setTimeout(resolve, 350));
       });
       assert.equal(
         document.querySelector('[role="tooltip"]').textContent,
-        [config.from[0], target, config.skill][index],
+        expected[index],
       );
     }
     assert.equal(fetch.countOf('/api/v1/compile/config/update'), 0);

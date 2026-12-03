@@ -1,6 +1,5 @@
 import { useId, useState } from 'react';
-import type { ReactNode } from 'react';
-import { Radio } from '../../../shared/primitives/radio/radio.js';
+import { ChoiceOption } from './choice-option.js';
 import { CustomChoiceInput } from './custom-choice-input.js';
 import type { VikingBotInteractionFieldContext } from './field-types.js';
 import type { Locale } from '../../../shared/locale.js';
@@ -11,20 +10,20 @@ interface Props {
   controlProps?: VikingBotInteractionFieldContext<string>['controlProps'];
   request: Extract<VikingBotInteractionRequest, { kind: 'choice' | 'repair' }>;
   value?: string;
-  selectedIcon?: ReactNode;
+  optionTooltip?: (_value: string) => string;
   labels: InteractionLabels;
   locale: Locale;
   disabled: boolean;
   invalid: boolean;
   errorId: string;
-  onChange: (value: string) => void;
+  onChange: (_value: string) => void;
 }
 
 export function ChoiceInput({
   request,
   controlProps,
   value,
-  selectedIcon,
+  optionTooltip,
   labels,
   locale,
   disabled,
@@ -40,6 +39,15 @@ export function ChoiceInput({
     value: 'value' in option ? option.value : option.id,
   }));
   const allowCustom = request.kind === 'choice' && request.allowCustomInput;
+  // A value outside the options — a directory the user typed, restored by
+  // "previous" — belongs to the custom entry, so that entry shows it. It also
+  // stands in for the draft, so picking a suggestion and coming back to "other"
+  // does not blank the input.
+  const outside =
+    value !== undefined && !options.some((option) => option.value === value)
+      ? value
+      : undefined;
+  const customValue = outside ?? customText;
   return (
     <div
       {...controlProps}
@@ -54,42 +62,26 @@ export function ChoiceInput({
       }
     >
       {options.map((option, index) => (
-        <Radio
+        <ChoiceOption
           key={option.value}
+          option={option}
+          index={index}
           name={id}
-          value={option.value}
           checked={!custom && value === option.value}
           disabled={disabled}
-          className="ov-viking-bot__interaction-option"
-          onChange={() => {
+          tooltip={optionTooltip?.(option.value)}
+          onSelect={() => {
             setCustom(false);
             onChange(option.value);
           }}
-        >
-          <span className="ov-viking-bot__interaction-index" aria-hidden="true">
-            {selectedIcon && !custom && value === option.value
-              ? selectedIcon
-              : index + 1}
-          </span>
-          <span className="ov-viking-bot__interaction-option-content">
-            <span>{option.label}</span>
-            {option.description ? (
-              <span className="ov-viking-bot__interaction-description">
-                {option.description}
-              </span>
-            ) : null}
-            {'code' in option && option.code ? (
-              <code>{option.code}</code>
-            ) : null}
-          </span>
-        </Radio>
+        />
       ))}
       {allowCustom ? (
         <CustomChoiceInput
-          key={String(disabled)}
           name={id}
-          selected={custom}
-          value={customText}
+          key={String(disabled)}
+          selected={custom || outside !== undefined}
+          value={customValue}
           labels={labels}
           locale={locale}
           disabled={disabled}

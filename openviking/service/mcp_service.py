@@ -8,14 +8,11 @@ import asyncio
 import hashlib
 import json
 import re
-import sqlite3
-import tempfile
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any, AsyncIterator
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 import httpx
 import yaml
@@ -27,41 +24,54 @@ from mcp.types import CallToolResult, InitializeResult, Tool
 from openviking.core.namespace import canonical_user_root
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
+from openviking.privacy.operations import require_privacy_owner, resolve_privacy_field
+from openviking.privacy.reference import PrivacyFieldReference, parse_privacy_field_selector
+from openviking.privacy.rules import prepare_privacy_extractor
+from openviking.privacy.validation import (
+    validate_privacy_field_name,
+    validate_privacy_identifier,
+    validate_privacy_values,
+)
 from openviking.pyagfs import AGFSNotFoundError, AsyncAGFSClient
 from openviking.server.identity import RequestContext
+from openviking.storage.live_context_mount_store import (
+    LiveContextMountRecord,
+    LiveContextMountStore,
+)
 from openviking_cli.exceptions import (
     AlreadyExistsError,
+    ConflictError,
     InvalidArgumentError,
     NotFoundError,
     OpenVikingError,
+    PermissionDeniedError,
     ProcessingError,
     UnavailableError,
 )
 
 _SERVER_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _TOOL_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
+_HEADER_NAME_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+_CREDENTIAL_HEADER_RE = re.compile(
+    r"authorization|proxy-authorization|cookie|set-cookie|"
+    r".*(?:api[-_]?key|token|secret|password|credential).*",
+    re.IGNORECASE,
+)
+_PRIVACY_PLACEHOLDER_RE = re.compile(r"\{\{[ \t]*ov_privacy:[^{}\r\n]*\}\}")
 _TOOL_URI_RE = re.compile(
     r"^viking://(?P<scope>agent|user/[^/]+)/tools/"
     r"(?P<server>[A-Za-z0-9_-]{1,64})/"
     r"(?P<tool>[A-Za-z0-9_.-]{1,128})\.json$"
 )
+_TOOL_REFERENCE_RE = re.compile(
+    r"^(?P<server>[A-Za-z0-9_-]{1,64})/"
+    r"(?P<tool>[A-Za-z0-9_.-]{1,128})\.json$"
+)
 _AGENT_TOOLS_ROOT = "viking://agent/tools"
 _REGISTRY_VERSION = 1
 _DEFAULT_TIMEOUT_SECONDS = 30.0
-_MOUNT_SCHEMA = """
-CREATE TABLE IF NOT EXISTS live_context_nodes (
-    node_uri TEXT PRIMARY KEY,
-    mcp_name TEXT NOT NULL,
-    tool_name TEXT NOT NULL,
-    tool_uri TEXT NOT NULL,
-    input_revision TEXT NOT NULL,
-    args_json TEXT NOT NULL,
-    data TEXT NOT NULL,
-    created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_live_context_nodes_tool
-ON live_context_nodes (mcp_name, tool_name);
-"""
+_DEFAULT_TOOL_TIMEOUT_SECONDS = 60.0
+_MOUNT_STATUSES = ("VALID", "REVIEW", "INVALID", "REMOVED", "UNKNOWN")
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,10 +105,11 @@ def _decode_read_result(result: Any) -> bytes:
 class MCPService:
     """Manage remote Streamable HTTP MCP servers for one OpenViking account."""
 
-    def __init__(self, service: Any) -> None:
+    def __init__(self, service: Any, mount_store: LiveContextMountStore | None = None) -> None:
         self._service = service
         self._async_agfs: AsyncAGFSClient | None = None
         self._locks: dict[str, asyncio.Lock] = {}
+        self._mount_store = mount_store if mount_store is not None else LiveContextMountStore()
 
     def _agfs(self) -> AsyncAGFSClient:
         if self._async_agfs is None:
@@ -116,10 +127,6 @@ class MCPService:
         if user_id is not None:
             return f"/local/{account_id}/_system/mcps/{user_id}.json"
         return f"/local/{account_id}/_system/mcps.json"
-
-    @staticmethod
-    def _mounts_path(account_id: str) -> str:
-        return f"/local/{account_id}/_system/live_context_nodes.dat"
 
     @staticmethod
     def _empty_document() -> dict[str, Any]:
@@ -146,55 +153,6 @@ class MCPService:
             indent=2,
             sort_keys=True,
         ).encode("utf-8")
-        await self._agfs().write(path, payload)
-
-    async def _open_mount_database(self, ctx: RequestContext) -> sqlite3.Connection:
-        path = self._mounts_path(ctx.account_id)
-        try:
-            raw = _decode_read_result(await self._agfs().read(path))
-        except (AGFSNotFoundError, FileNotFoundError):
-            raw = b""
-        temporary = tempfile.NamedTemporaryFile(
-            prefix="openviking-mounts-",
-            suffix=".sqlite3",
-            delete=False,
-        )
-        temporary_path = temporary.name
-        if raw:
-            temporary.write(raw)
-            temporary.flush()
-        temporary.close()
-        connection = sqlite3.connect(temporary_path)
-        connection.row_factory = sqlite3.Row
-        try:
-            connection.executescript(_MOUNT_SCHEMA)
-            return connection
-        except sqlite3.DatabaseError as exc:
-            connection.close()
-            Path(temporary_path).unlink(missing_ok=True)
-            raise RuntimeError(f"Invalid live context mount database: {path}") from exc
-
-    @staticmethod
-    def _close_mount_database(connection: sqlite3.Connection) -> None:
-        row = connection.execute("PRAGMA database_list").fetchone()
-        temporary_path = row[2] if row and len(row) > 2 else ""
-        connection.close()
-        if temporary_path:
-            Path(temporary_path).unlink(missing_ok=True)
-
-    async def _write_mount_database(
-        self,
-        connection: sqlite3.Connection,
-        ctx: RequestContext,
-    ) -> None:
-        connection.commit()
-        row = connection.execute("PRAGMA database_list").fetchone()
-        database_path = row[2] if row and len(row) > 2 else ""
-        if not database_path:
-            raise RuntimeError("Live context mount database has no backing file")
-        payload = Path(database_path).read_bytes()
-        path = self._mounts_path(ctx.account_id)
-        await self._agfs().ensure_parent_dirs(path)
         await self._agfs().write(path, payload)
 
     @staticmethod
@@ -271,6 +229,25 @@ class MCPService:
                 server.pop("tools", None)
         return registry
 
+    async def _resolve_server_registry(
+        self,
+        name: str,
+        ctx: RequestContext,
+        target_uri: str | None,
+    ) -> tuple[str, dict[str, Any]]:
+        """Resolve a server by name, preferring the user's registry unless scoped explicitly."""
+        name = self._validate_server_name(name)
+        roots = (
+            (self._resolve_tools_root(ctx, target_uri),)
+            if target_uri is not None
+            else self._tools_roots(ctx)
+        )
+        for tools_root in roots:
+            registry = await self._load(ctx, tools_root)
+            if name in registry["servers"]:
+                return tools_root, registry
+        raise NotFoundError(name, "MCP server")
+
     @staticmethod
     def _validate_server_name(name: str) -> str:
         if not _SERVER_NAME_RE.fullmatch(name):
@@ -290,19 +267,163 @@ class MCPService:
 
     @staticmethod
     def _validate_headers(headers: dict[str, str]) -> dict[str, str]:
-        normalized: dict[str, str] = {}
-        for raw_name, raw_value in headers.items():
-            name = raw_name.strip()
-            value = raw_value.strip()
+        for name, value in headers.items():
             if (
-                not name
-                or not value
-                or any(char in name for char in "\r\n:")
-                or any(char in value for char in "\r\n")
+                not isinstance(name, str)
+                or _HEADER_NAME_RE.fullmatch(name) is None
+                or not isinstance(value, str)
+                or not value.strip()
+                or any(ord(char) < 32 or ord(char) > 126 for char in value)
             ):
                 raise InvalidArgumentError("Invalid MCP HTTP header")
-            normalized[name] = value
-        return normalized
+        return dict(headers)
+
+    @classmethod
+    def _prepare_credentials(
+        cls,
+        name: str,
+        headers: dict[str, str],
+        ctx: RequestContext,
+        tools_root: str,
+    ) -> tuple[dict[str, str], dict[str, str], str]:
+        """Replace secret headers with caller-relative references without writing Privacy."""
+        shared_root = tools_root == _AGENT_TOOLS_ROOT
+        headers = cls._validate_headers(headers)
+        target = f"mcp.{'agent' if shared_root else 'user'}.{name}"
+        if len({header.lower() for header in headers}) != len(headers):
+            raise InvalidArgumentError("Duplicate MCP HTTP header")
+        prepared: dict[str, str] = {}
+        values: dict[str, str] = {}
+        find_matches = prepare_privacy_extractor()
+        for header, value in headers.items():
+            sensitive = "ov_privacy:" not in value and bool(
+                _CREDENTIAL_HEADER_RE.fullmatch(header) or find_matches(value)
+            )
+            prepared[header] = cls._prepare_credential_value(
+                value, header, target, ctx, sensitive=sensitive
+            )
+            if sensitive:
+                values[header] = value
+        validate_privacy_values(values, category="credential")
+        return prepared, values, target
+
+    @classmethod
+    def _prepare_credential_value(
+        cls,
+        value: str,
+        field: str,
+        target: str,
+        ctx: RequestContext,
+        *,
+        sensitive: bool,
+    ) -> str:
+        if "ov_privacy:" in value:
+            placeholders = list(_PRIVACY_PLACEHOLDER_RE.finditer(value))
+            if len(placeholders) != value.count("ov_privacy:"):
+                raise InvalidArgumentError("Invalid MCP Privacy credential reference")
+            return _PRIVACY_PLACEHOLDER_RE.sub(
+                lambda match: cls._relative_header_reference(
+                    cls._parse_header_reference(match.group(), ctx)
+                ),
+                value,
+            )
+        if sensitive:
+            return cls._relative_header_reference(
+                PrivacyFieldReference(ctx.user.user_id, "credential", target, field)
+            )
+        return value
+
+    @classmethod
+    def _prepare_query_params(
+        cls, url: str, target: str, ctx: RequestContext
+    ) -> tuple[str, dict[str, str], dict[str, str]]:
+        """Keep query parameters separate from the URL and extract their credentials."""
+        parsed = urlsplit(url)
+        params = dict(parse_qsl(parsed.query, keep_blank_values=True))
+        prepared: dict[str, str] = {}
+        values: dict[str, str] = {}
+        find_matches = prepare_privacy_extractor()
+        for name, value in params.items():
+            sensitive = (
+                bool(value)
+                and "ov_privacy:" not in value
+                and bool(
+                    name.lower() == "key"
+                    or _CREDENTIAL_HEADER_RE.fullmatch(name)
+                    or find_matches(value)
+                )
+            )
+            prepared[name] = cls._prepare_credential_value(
+                value, name, target, ctx, sensitive=sensitive
+            )
+            if sensitive:
+                values[name] = value
+        validate_privacy_values(values, category="credential")
+        return parsed._replace(query="").geturl(), prepared, values
+
+    @staticmethod
+    def _relative_header_reference(reference: PrivacyFieldReference) -> str:
+        return (
+            f"{{{{ov_privacy:viking://~/privacy/{quote(reference.category, safe='')}/"
+            f"{quote(reference.target_key, safe='')}#/values/{quote(reference.field, safe='')}}}}}"
+        )
+
+    @staticmethod
+    def _parse_header_reference(value: str, ctx: RequestContext) -> PrivacyFieldReference:
+        selector = value[2:-2].strip().removeprefix("ov_privacy:")
+        reference = parse_privacy_field_selector(
+            selector if selector.startswith("viking://") else value,
+            current_user_id=ctx.user.user_id,
+        )
+        if reference is None:
+            raise InvalidArgumentError("MCP header requires a field-level Privacy reference")
+        require_privacy_owner(reference.owner_user_id, ctx)
+        validate_privacy_identifier(reference.category, "category")
+        validate_privacy_identifier(reference.target_key, "target_key")
+        validate_privacy_field_name(reference.field)
+        return reference
+
+    async def _apply_credentials(
+        self, target: str, headers: dict[str, str], ctx: RequestContext
+    ) -> None:
+        """Preserve current fields and reject stale credential values, as Skill ingestion does."""
+        if not headers:
+            return
+        privacy = self._service.privacy_configs
+        if privacy is None:
+            raise InvalidArgumentError("MCP credentials require an initialized Privacy service")
+        async with privacy._config_lock(ctx, "credential", target) as lease:
+            current = await privacy.get_current(ctx, "credential", target)
+            existing_fields = set(current.values) if current is not None else set()
+            changed = {
+                field: value
+                for field, value in headers.items()
+                if current is not None
+                and field in current.values
+                and current.values[field] != value
+            }
+            if changed:
+                for number in await privacy.list_versions(ctx, "credential", target):
+                    previous = await privacy.get_version(ctx, "credential", target, number)
+                    if previous is None:
+                        continue
+                    for field, value in changed.items():
+                        if previous.values.get(field) == value:
+                            raise ConflictError(
+                                "MCP registration contains a previous value of a rotated field; "
+                                "use its current value or an explicit Privacy reference.",
+                                resource=f"credential/{target}/{field}",
+                            )
+            await privacy.upsert(
+                ctx=ctx,
+                category="credential",
+                target_key=target,
+                values=headers,
+                updated_by=ctx.user.user_id,
+                change_reason="auto-extracted from add_mcp",
+                owner_lease_ref=lease,
+                preserve_fields=existing_fields,
+            )
 
     @staticmethod
     def _public_server(
@@ -311,14 +432,63 @@ class MCPService:
         tools_root: str,
     ) -> dict[str, Any]:
         return {
-            key: value
-            for key, value in server.items()
-            if key not in {"header_names", "headers", "tools"}
+            key: value for key, value in server.items() if key not in {"header_names", "tools"}
         } | {
+            "url": urlsplit(server["url"])._replace(query="").geturl(),
             "root_uri": tools_root,
-            "header_names": sorted(server.get("headers", {})),
+            "header_names": sorted(server["headers"]),
             "tool_count": tool_count,
         }
+
+    async def _connection_headers(
+        self, server: dict[str, Any], ctx: RequestContext
+    ) -> dict[str, str]:
+        """Resolve current Privacy values only after checking the caller's resource access."""
+        headers = self._validate_headers(server["headers"])
+        for header, template in headers.items():
+            headers[header] = await self._resolve_credential_value(template, ctx)
+        return self._validate_headers(headers)
+
+    async def _resolve_credential_value(self, template: str, ctx: RequestContext) -> str:
+        chunks: list[str] = []
+        cursor = 0
+        placeholders = list(_PRIVACY_PLACEHOLDER_RE.finditer(template))
+        if len(placeholders) != template.count("ov_privacy:"):
+            raise InvalidArgumentError("Invalid MCP Privacy credential reference")
+        for placeholder in placeholders:
+            reference = self._parse_header_reference(placeholder.group(), ctx)
+            resolved = await resolve_privacy_field(
+                self._service.privacy_configs, ctx, reference.render()
+            )
+            value = resolved["value"]
+            if not isinstance(value, str) or not value.strip():
+                raise InvalidArgumentError(
+                    "MCP Privacy credential value must be a non-empty string"
+                )
+            chunks.extend((template[cursor : placeholder.start()], value))
+            cursor = placeholder.end()
+        chunks.append(template[cursor:])
+        return "".join(chunks)
+
+    async def _connection_server(
+        self, server: dict[str, Any], ctx: RequestContext
+    ) -> dict[str, Any]:
+        """Resolve query credentials into a temporary connection configuration."""
+        params = {
+            name: await self._resolve_credential_value(value, ctx)
+            for name, value in server.get("query_params", {}).items()
+        }
+        return {**server, "query_params": params}
+
+    async def _ensure_server_read(self, name: str, ctx: RequestContext, tools_root: str) -> None:
+        uri = f"{tools_root}/{name}"
+        if not (await self._service.fs.can_read_many([uri], ctx)).get(uri, False):
+            raise PermissionDeniedError("MCP server access denied", resource=uri)
+
+    async def _ensure_server_write(
+        self, server: dict[str, Any], ctx: RequestContext, tools_root: str
+    ) -> None:
+        await self._service.fs.ensure_write_access(f"{tools_root}/{server['name']}", ctx)
 
     @staticmethod
     def _input_revision(tool: dict[str, Any]) -> str:
@@ -364,10 +534,13 @@ class MCPService:
         timeout_seconds: float = _DEFAULT_TIMEOUT_SECONDS,
     ) -> AsyncIterator[ClientSession]:
         timeout = httpx.Timeout(timeout_seconds, read=timeout_seconds)
+        url = server["url"]
+        if server.get("query_params"):
+            url = urlsplit(url)._replace(query=urlencode(server["query_params"])).geturl()
         try:
             async with httpx.AsyncClient(headers=headers, timeout=timeout) as http_client:
                 async with streamable_http_client(
-                    server["url"],
+                    url,
                     http_client=http_client,
                 ) as (read, write, _):
                     async with ClientSession(
@@ -376,7 +549,7 @@ class MCPService:
                         read_timeout_seconds=timedelta(seconds=timeout_seconds),
                     ) as session:
                         yield session
-        except (InvalidArgumentError, NotFoundError, UnavailableError):
+        except OpenVikingError:
             raise
         except Exception as exc:
             raise UnavailableError(
@@ -594,16 +767,16 @@ class MCPService:
 
     async def _readable_mount_rows(
         self,
-        rows: list[sqlite3.Row],
+        rows: list[LiveContextMountRecord],
         ctx: RequestContext,
-    ) -> list[sqlite3.Row]:
+    ) -> list[LiveContextMountRecord]:
         if not rows:
             return []
         access = await self._service.fs.can_read_many(
-            [row["node_uri"] for row in rows],
+            [row.node_uri for row in rows],
             ctx,
         )
-        return [row for row in rows if access.get(row["node_uri"], False)]
+        return [row for row in rows if access.get(row.node_uri, False)]
 
     async def _affected_mounts(
         self,
@@ -612,69 +785,53 @@ class MCPService:
         ctx: RequestContext,
         tools_root: str = _AGENT_TOOLS_ROOT,
     ) -> list[dict[str, Any]]:
-        connection = await self._open_mount_database(ctx)
-        try:
-            rows = connection.execute(
-                """
-                SELECT * FROM live_context_nodes
-                WHERE mcp_name = ? AND tool_uri LIKE ?
-                ORDER BY tool_name, node_uri
-                """,
-                (server_name, f"{tools_root}/{server_name}/%"),
-            ).fetchall()
-        finally:
-            self._close_mount_database(connection)
+        rows = await self._mount_store.list(
+            ctx, tools_roots=(f"{tools_root}/{server_name}",), mcp_name=server_name
+        )
 
         rows = await self._readable_mount_rows(rows, ctx)
         affected: list[dict[str, Any]] = []
         for row in rows:
-            current = current_tools.get(row["tool_name"])
+            current = current_tools.get(row.tool_name)
             item = {
-                "node_uri": row["node_uri"],
-                "tool_uri": row["tool_uri"],
-                "tool": row["tool_name"],
-                "mounted_input_revision": row["input_revision"],
+                "node_uri": row.node_uri,
+                "tool_uri": row.tool_uri,
+                "tool": row.tool_name,
+                "mounted_input_revision": row.input_revision,
                 "current_input_revision": (
                     current["input_revision"] if current is not None else None
                 ),
             }
-            if current is None:
-                affected.append(
-                    {
-                        **item,
-                        "status": "REMOVED",
-                        "reason": "Tool is no longer provided by the MCP server",
-                    }
-                )
-                continue
-            if row["input_revision"] == current["input_revision"]:
-                continue
-
-            try:
-                arguments = json.loads(row["args_json"])
-                if not isinstance(arguments, dict):
-                    raise ValueError("mounted arguments are not a JSON object")
-                self._validate_tool_arguments(current, arguments)
-            except (InvalidArgumentError, RuntimeError, ValueError) as exc:
-                affected.append(
-                    {
-                        **item,
-                        "status": "INVALID",
-                        "reason": f"Tool input revision changed; {exc}",
-                    }
-                )
-            else:
-                affected.append(
-                    {
-                        **item,
-                        "status": "REVIEW",
-                        "reason": (
-                            "Tool input revision changed; mounted arguments remain valid "
-                            "under the current input schema"
-                        ),
-                    }
-                )
+            state = self._mount_status(row, current)
+            if state["status"] != "VALID":
+                affected.append({**item, **state})
         return affected
+
+    def _mount_status(
+        self, row: LiveContextMountRecord, current: dict[str, Any] | None
+    ) -> dict[str, str]:
+        """Classify a mount using the local tool definition, without contacting its server."""
+        if current is None:
+            return {"status": "REMOVED", "reason": "Tool is no longer provided by the MCP server"}
+        if row.input_revision == current["input_revision"]:
+            return {
+                "status": "VALID",
+                "reason": "Tool input revision matches the mounted definition",
+            }
+        try:
+            arguments = json.loads(row.args_json)
+            if not isinstance(arguments, dict):
+                raise ValueError("mounted arguments are not a JSON object")
+            self._validate_tool_arguments(current, arguments)
+        except (InvalidArgumentError, RuntimeError, ValueError) as exc:
+            return {"status": "INVALID", "reason": f"Tool input revision changed; {exc}"}
+        return {
+            "status": "REVIEW",
+            "reason": (
+                "Tool input revision changed; mounted arguments remain valid "
+                "under the current input schema"
+            ),
+        }
 
     @staticmethod
     def _validate_node_uri(uri: str, ctx: RequestContext) -> str:
@@ -741,9 +898,29 @@ class MCPService:
         tools_root = self._resolve_tools_root(ctx, target_uri)
         name = self._validate_server_name(name)
         url = self._validate_url(url)
-        headers = self._validate_headers(headers)
-        candidate = {"name": name, "url": url}
-        initialized, discovered = await self._discover(candidate, headers)
+        prepared_headers, values, privacy_target = self._prepare_credentials(
+            name,
+            headers,
+            ctx,
+            tools_root,
+        )
+        query_target = f"{privacy_target}.query"
+        raw_query_params = dict(parse_qsl(urlsplit(url).query, keep_blank_values=True))
+        url, query_params, query_values = self._prepare_query_params(url, query_target, ctx)
+        await self._service.fs.ensure_write_access(f"{tools_root}/{name}", ctx)
+        registry = await self._load(ctx, tools_root)
+        if name in registry["servers"]:
+            raise AlreadyExistsError(name, "MCP server")
+        candidate = {
+            "name": name,
+            "url": url,
+            "created_by": ctx.user.user_id,
+            "headers": {**prepared_headers, **values},
+            "query_params": raw_query_params,
+        }
+        resolved = await self._connection_headers(candidate, ctx)
+        connection = await self._connection_server(candidate, ctx)
+        initialized, discovered = await self._discover(connection, resolved)
         tools = [self._tool_document(candidate, tool) for tool in discovered]
         invalid_names = [
             tool["tool"]["name"]
@@ -763,10 +940,14 @@ class MCPService:
             server = {
                 "name": name,
                 "url": url,
-                "headers": headers,
+                "headers": prepared_headers,
+                "query_params": query_params,
+                "created_by": ctx.user.user_id,
                 "created_at": timestamp,
                 "updated_at": timestamp,
             }
+            await self._apply_credentials(privacy_target, values, ctx)
+            await self._apply_credentials(query_target, query_values, ctx)
             processing = await self._publish_catalog(
                 name,
                 tools,
@@ -796,12 +977,9 @@ class MCPService:
         *,
         target_uri: str | None = None,
     ) -> dict[str, Any]:
-        tools_root = self._resolve_tools_root(ctx, target_uri)
-        name = self._validate_server_name(name)
         async with self._lock(ctx.account_id):
-            registry = await self._load(ctx, tools_root)
-            if name not in registry["servers"]:
-                raise NotFoundError(name, "MCP server")
+            tools_root, registry = await self._resolve_server_registry(name, ctx, target_uri)
+            await self._ensure_server_write(registry["servers"][name], ctx, tools_root)
             await self._service.fs.rm(
                 f"{tools_root}/{name}",
                 ctx=ctx,
@@ -853,12 +1031,8 @@ class MCPService:
         *,
         target_uri: str | None = None,
     ) -> dict[str, Any]:
-        tools_root = self._resolve_tools_root(ctx, target_uri)
-        name = self._validate_server_name(name)
-        registry = await self._load(ctx, tools_root)
-        server = registry["servers"].get(name)
-        if server is None:
-            raise NotFoundError(name, "MCP server")
+        tools_root, registry = await self._resolve_server_registry(name, ctx, target_uri)
+        server = registry["servers"][name]
         tools = await self._catalog(name, ctx, tools_root)
         return {
             **self._public_server(server, len(tools), tools_root),
@@ -943,14 +1117,9 @@ class MCPService:
         *,
         target_uri: str | None = None,
     ) -> tuple[dict[str, Any], dict[str, str]]:
-        tools_root = self._resolve_tools_root(ctx, target_uri)
-        name = self._validate_server_name(name)
-        registry = await self._load(ctx, tools_root)
-        server = registry["servers"].get(name)
-        if server is None:
-            raise NotFoundError(name, "MCP server")
-        headers = server.get("headers", {})
-        return server, headers
+        _, registry = await self._resolve_server_registry(name, ctx, target_uri)
+        server = registry["servers"][name]
+        return server, server.get("headers", {})
 
     async def validate(
         self,
@@ -960,7 +1129,6 @@ class MCPService:
     ) -> dict[str, Any]:
         name = self._validate_server_name(name)
         server = {"name": name, "url": self._validate_url(url)}
-        headers = self._validate_headers(headers)
         initialized, tools = await self._discover(server, headers)
         return {
             "name": name,
@@ -978,10 +1146,14 @@ class MCPService:
         target_uri: str | None = None,
         wait: bool = False,
     ) -> dict[str, Any]:
-        tools_root = self._resolve_tools_root(ctx, target_uri)
         async with self._lock(ctx.account_id):
-            server, headers = await self._registered(name, ctx, target_uri=tools_root)
-            initialized, discovered = await self._discover(server, headers)
+            tools_root, registry = await self._resolve_server_registry(name, ctx, target_uri)
+            server = registry["servers"][name]
+            await self._ensure_server_write(server, ctx, tools_root)
+            await self._ensure_server_read(name, ctx, tools_root)
+            headers = await self._connection_headers(server, ctx)
+            connection = await self._connection_server(server, ctx)
+            initialized, discovered = await self._discover(connection, headers)
             tools = [self._tool_document(server, tool) for tool in discovered]
             invalid_names = [
                 tool["tool"]["name"]
@@ -1062,15 +1234,13 @@ class MCPService:
         *,
         target_uri: str | None = None,
     ) -> dict[str, Any]:
-        tools_root = self._resolve_tools_root(ctx, target_uri)
-        name = self._validate_server_name(name)
-        registry = await self._load(ctx, tools_root)
-        server = registry["servers"].get(name)
-        if server is None:
-            raise NotFoundError(name, "MCP server")
-        headers = server.get("headers", {})
+        tools_root, registry = await self._resolve_server_registry(name, ctx, target_uri)
+        server = registry["servers"][name]
+        await self._ensure_server_read(name, ctx, tools_root)
+        headers = await self._connection_headers(server, ctx)
         try:
-            initialized, tools = await self._discover(server, headers)
+            connection = await self._connection_server(server, ctx)
+            initialized, tools = await self._discover(connection, headers)
             return {
                 "name": name,
                 "root_uri": tools_root,
@@ -1087,6 +1257,43 @@ class MCPService:
                 "error": str(exc),
                 "tool_count": len(tool_names),
             }
+
+    async def _write_mount(
+        self,
+        record: LiveContextMountRecord,
+        previous: LiveContextMountRecord | None,
+        content: str,
+        ctx: RequestContext,
+        *,
+        wait: bool,
+        tags: list[str] | None,
+    ) -> None:
+        """Save metadata first and restore it on file errors under the store lock."""
+        try:
+            await self._mount_store.upsert(record, ctx)
+        except OpenVikingError as exc:
+            raise OpenVikingError(
+                "Could not save live context mount record; file writing was not attempted",
+                code=exc.code,
+                details=exc.details,
+            ) from exc
+        try:
+            await self._service.fs.write(
+                record.node_uri, content, ctx=ctx, mode="replace", wait=wait, tags=tags
+            )
+        except (Exception, asyncio.CancelledError):
+            try:
+                if previous is None:
+                    await self._mount_store.remove(record.node_uri, ctx, recursive=False)
+                else:
+                    await self._mount_store.upsert(previous, ctx)
+            except Exception as exc:
+                raise OpenVikingError(
+                    "File writing failed and the live context mount record could not be rolled back",
+                    code="PROCESSING_ERROR",
+                    details={"node_uri": record.node_uri, "reconciliation_required": True},
+                ) from exc
+            raise
 
     async def mount(
         self,
@@ -1111,12 +1318,8 @@ class MCPService:
             self._validate_tool_arguments(tool_document, arguments)
             tool_uri, _, server_name, tool_name = self._parse_tool_uri(tool_uri, ctx)
 
-            connection = await self._open_mount_database(ctx)
-            try:
-                existing = connection.execute(
-                    "SELECT * FROM live_context_nodes WHERE node_uri = ?",
-                    (node_uri,),
-                ).fetchone()
+            async with self._mount_store.lock(ctx):
+                existing = await self._mount_store.get(node_uri, ctx)
                 content = self._render_live_context_node(
                     tool_uri,
                     tool_document,
@@ -1126,48 +1329,30 @@ class MCPService:
                     arguments,
                 )
                 arguments_json = json.dumps(arguments, ensure_ascii=False, sort_keys=True)
-                created_at = existing["created_at"] if existing is not None else _now()
+                created_at = existing.created_at if existing is not None else _now()
                 mount_data = {
                     "title": title,
                     "description": description,
                     "timeout_seconds": timeout_seconds,
                 }
-                await self._service.fs.write(
-                    node_uri,
+                await self._write_mount(
+                    LiveContextMountRecord(
+                        node_uri=node_uri,
+                        mcp_name=server_name,
+                        tool_name=tool_name,
+                        tool_uri=tool_uri,
+                        input_revision=tool_document["input_revision"],
+                        args_json=arguments_json,
+                        data=json.dumps(mount_data, ensure_ascii=False, sort_keys=True),
+                        created_at=created_at,
+                        user_id=ctx.user.user_id,
+                    ),
+                    existing,
                     content,
-                    ctx=ctx,
-                    mode="replace",
+                    ctx,
                     wait=wait,
                     tags=tags,
                 )
-                connection.execute(
-                    """
-                    INSERT INTO live_context_nodes (
-                        node_uri, mcp_name, tool_name, tool_uri, input_revision, args_json,
-                        data, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(node_uri) DO UPDATE SET
-                        mcp_name = excluded.mcp_name,
-                        tool_name = excluded.tool_name,
-                        tool_uri = excluded.tool_uri,
-                        input_revision = excluded.input_revision,
-                        args_json = excluded.args_json,
-                        data = excluded.data
-                    """,
-                    (
-                        node_uri,
-                        server_name,
-                        tool_name,
-                        tool_uri,
-                        tool_document["input_revision"],
-                        arguments_json,
-                        json.dumps(mount_data, ensure_ascii=False, sort_keys=True),
-                        created_at,
-                    ),
-                )
-                await self._write_mount_database(connection, ctx)
-            finally:
-                self._close_mount_database(connection)
 
         return {
             "node_uri": node_uri,
@@ -1207,91 +1392,51 @@ class MCPService:
                     continue
                 prepared.append(item)
 
-            connection = await self._open_mount_database(ctx)
-            try:
-                for item in prepared:
-                    existing = connection.execute(
-                        "SELECT created_at FROM live_context_nodes WHERE node_uri = ?",
-                        (item["node_uri"],),
-                    ).fetchone()
-                    item["created_at"] = existing["created_at"] if existing is not None else _now()
+            async with self._mount_store.lock(ctx):
+                completed: list[dict[str, Any]] = []
+                for index, item in enumerate(prepared):
+                    existing = await self._mount_store.get(item["node_uri"], ctx)
+                    item["created_at"] = existing.created_at if existing is not None else _now()
                     item["data"] = {
                         "title": item["title"],
                         "description": item["description"],
                         "timeout_seconds": item["timeout_seconds"],
                     }
 
-                completed: list[dict[str, Any]] = []
-                for index, item in enumerate(prepared):
-                    write_error = None
                     try:
-                        await self._service.fs.write(
-                            item["node_uri"],
+                        await self._write_mount(
+                            LiveContextMountRecord(
+                                node_uri=item["node_uri"],
+                                mcp_name=item["server_name"],
+                                tool_name=item["tool_name"],
+                                tool_uri=item["tool_uri"],
+                                input_revision=item["tool_document"]["input_revision"],
+                                args_json=item["arguments_json"],
+                                data=json.dumps(item["data"], ensure_ascii=False, sort_keys=True),
+                                created_at=item["created_at"],
+                                user_id=ctx.user.user_id,
+                            ),
+                            existing,
                             item["content"],
-                            ctx=ctx,
-                            mode="replace",
+                            ctx,
                             wait=wait,
                             tags=item.get("tags"),
                         )
                     except Exception as exc:
-                        write_error = exc
-                        # Refresh/wait can fail after the content was persisted.
-                        # Register that node without rewriting its content or ACL.
-                        try:
-                            persisted = (
-                                await self._service.fs.read(
-                                    item["node_uri"], ctx=replace(ctx, bypass_acl=True)
-                                )
-                                == item["content"]
+                        if isinstance(exc, OpenVikingError) and exc.details.get(
+                            "reconciliation_required"
+                        ):
+                            self._annotate_batch_failure(
+                                exc,
+                                completed,
+                                failed,
+                                node_uris,
+                                [remaining["node_uri"] for remaining in prepared[index + 1 :]],
                             )
-                        except Exception:
-                            persisted = False
-                        if not persisted:
-                            failed.append(self._batch_item_failure(item["node_uri"], exc))
-                            continue
-                    connection.execute(
-                        """
-                        INSERT INTO live_context_nodes (
-                            node_uri, mcp_name, tool_name, tool_uri, input_revision, args_json,
-                            data, created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                        ON CONFLICT(node_uri) DO UPDATE SET
-                            mcp_name = excluded.mcp_name,
-                            tool_name = excluded.tool_name,
-                            tool_uri = excluded.tool_uri,
-                            input_revision = excluded.input_revision,
-                            args_json = excluded.args_json,
-                            data = excluded.data
-                        """,
-                        (
-                            item["node_uri"],
-                            item["server_name"],
-                            item["tool_name"],
-                            item["tool_uri"],
-                            item["tool_document"]["input_revision"],
-                            item["arguments_json"],
-                            json.dumps(item["data"], ensure_ascii=False, sort_keys=True),
-                            item["created_at"],
-                        ),
-                    )
-                    try:
-                        await self._persist_batch_mount_database(connection, ctx, item["node_uri"])
-                    except OpenVikingError as exc:
-                        self._annotate_batch_failure(
-                            exc,
-                            completed,
-                            failed,
-                            node_uris,
-                            [remaining["node_uri"] for remaining in prepared[index + 1 :]],
-                        )
-                        raise
+                            raise
+                        failed.append(self._batch_item_failure(item["node_uri"], exc))
+                        continue
                     completed.append(item)
-                    if write_error is not None:
-                        failed.append(
-                            self._batch_item_failure(item["node_uri"], write_error, applied=True)
-                        )
-            finally:
-                self._close_mount_database(connection)
 
         results = [
             {
@@ -1373,7 +1518,7 @@ class MCPService:
 
     @staticmethod
     def _batch_succeeded(
-        completed: list[dict[str, Any]] | list[sqlite3.Row], failed: list[dict[str, Any]]
+        completed: list[dict[str, Any]], failed: list[dict[str, Any]]
     ) -> list[str]:
         failed_uris = {item["node_uri"] for item in failed}
         return [item["node_uri"] for item in completed if item["node_uri"] not in failed_uris]
@@ -1388,7 +1533,7 @@ class MCPService:
     def _annotate_batch_failure(
         self,
         error: OpenVikingError,
-        completed: list[dict[str, Any]] | list[sqlite3.Row],
+        completed: list[dict[str, Any]],
         failed: list[dict[str, Any]],
         node_uris: list[str],
         not_attempted: list[str],
@@ -1413,21 +1558,31 @@ class MCPService:
             "applied": applied,
         }
 
-    async def _persist_batch_mount_database(
-        self, connection: sqlite3.Connection, ctx: RequestContext, node_uri: str
+    async def _remove_mount(
+        self, record: LiveContextMountRecord, ctx: RequestContext, *, wait: bool
     ) -> None:
-        """Retry only the current record snapshot, never the filesystem mutation."""
+        """Delete metadata first and restore it on file errors under the store lock."""
+        node_uri = record.node_uri
         try:
-            await self._write_mount_database(connection, ctx)
-        except Exception:
+            await self._mount_store.remove(node_uri, ctx, recursive=False)
+        except OpenVikingError as exc:
+            raise OpenVikingError(
+                "Could not remove live context mount record; file deletion was not attempted",
+                code=exc.code,
+                details=exc.details,
+            ) from exc
+        try:
+            await self._service.fs.rm(node_uri, ctx=ctx, wait=wait)
+        except (Exception, asyncio.CancelledError):
             try:
-                await self._write_mount_database(connection, ctx)
+                await self._mount_store.upsert(record, ctx)
             except Exception as exc:
                 raise OpenVikingError(
-                    "Could not persist live context mount records; filesystem changes were retained",
+                    "File removal failed and the live context mount record could not be restored",
                     code="PROCESSING_ERROR",
                     details={"node_uri": node_uri, "reconciliation_required": True},
                 ) from exc
+            raise
 
     async def unmount(
         self,
@@ -1437,43 +1592,16 @@ class MCPService:
         wait: bool = False,
     ) -> dict[str, Any]:
         node_uri = self._validate_node_uri(node_uri, ctx)
-        async with self._lock(ctx.account_id):
-            connection = await self._open_mount_database(ctx)
-            try:
-                row = connection.execute(
-                    "SELECT * FROM live_context_nodes WHERE node_uri = ?",
-                    (node_uri,),
-                ).fetchone()
-                if row is None:
-                    raise NotFoundError(node_uri, "live context mount")
-                try:
-                    content = await self._service.fs.read(node_uri, ctx=ctx)
-                except (AGFSNotFoundError, NotFoundError, FileNotFoundError):
-                    content = None
-                await self._service.fs.rm(node_uri, ctx=ctx, recursive=False, wait=wait)
-                connection.execute(
-                    "DELETE FROM live_context_nodes WHERE node_uri = ?",
-                    (node_uri,),
-                )
-                try:
-                    await self._write_mount_database(connection, ctx)
-                except Exception:
-                    if content is not None:
-                        await self._service.fs.write(
-                            node_uri,
-                            content,
-                            ctx=ctx,
-                            mode="create",
-                            wait=True,
-                        )
-                    raise
-            finally:
-                self._close_mount_database(connection)
+        async with self._mount_store.lock(ctx):
+            row = await self._mount_store.get(node_uri, ctx)
+            if row is None:
+                raise NotFoundError(node_uri, "live context mount")
+            await self._remove_mount(row, ctx, wait=wait)
         return {
             "node_uri": node_uri,
-            "mcp": row["mcp_name"],
-            "tool": row["tool_name"],
-            "tool_uri": row["tool_uri"],
+            "mcp": row.mcp_name,
+            "tool": row.tool_name,
+            "tool_uri": row.tool_uri,
             "unmounted": True,
         }
 
@@ -1489,85 +1617,39 @@ class MCPService:
 
         normalized_node_uris = self._batch_node_uris(node_uris, ctx)
 
-        async with self._lock(ctx.account_id):
-            connection = await self._open_mount_database(ctx)
+        completed: list[dict[str, Any]] = []
+        failed: list[dict[str, Any]] = []
+        for index, node_uri in enumerate(normalized_node_uris):
             try:
-                rows = []
-                failed = []
-                for node_uri in normalized_node_uris:
-                    try:
-                        self._validate_node_uri(node_uri, ctx)
-                        await self._service.fs.ensure_remove_access(node_uri, ctx)
-                    except Exception as exc:
-                        failed.append(self._batch_item_failure(node_uri, exc))
-                        continue
-                    row = connection.execute(
-                        "SELECT * FROM live_context_nodes WHERE node_uri = ?", (node_uri,)
-                    ).fetchone()
+                self._validate_node_uri(node_uri, ctx)
+                async with self._mount_store.lock(ctx):
+                    row = await self._mount_store.get(node_uri, ctx)
                     if row is None:
-                        failed.append(
-                            self._batch_item_failure(
-                                node_uri, NotFoundError(node_uri, "live context mount")
-                            )
-                        )
-                        continue
-                    rows.append(row)
-
-                completed = []
-                for index, row in enumerate(rows):
-                    node_uri = row["node_uri"]
-                    remove_error = None
-                    try:
-                        await self._service.fs.rm(
-                            node_uri,
-                            ctx=ctx,
-                            recursive=False,
-                            wait=wait,
-                        )
-                    except Exception as exc:
-                        remove_error = exc
-                        try:
-                            removed = not await self._service.viking_fs.exists(node_uri, ctx=ctx)
-                        except Exception:
-                            removed = False
-                        if not removed:
-                            failed.append(self._batch_item_failure(node_uri, exc))
-                            continue
-                    connection.execute(
-                        "DELETE FROM live_context_nodes WHERE node_uri = ?", (node_uri,)
+                        raise NotFoundError(node_uri, "live context mount")
+                    await self._remove_mount(row, ctx, wait=wait)
+                    completed.append(
+                        {
+                            "node_uri": row.node_uri,
+                            "mcp": row.mcp_name,
+                            "tool": row.tool_name,
+                            "tool_uri": row.tool_uri,
+                            "unmounted": True,
+                        }
                     )
-                    try:
-                        await self._persist_batch_mount_database(connection, ctx, node_uri)
-                    except OpenVikingError as exc:
-                        self._annotate_batch_failure(
-                            exc,
-                            completed,
-                            failed,
-                            normalized_node_uris,
-                            [remaining["node_uri"] for remaining in rows[index + 1 :]],
-                        )
-                        raise
-                    completed.append(row)
-                    if remove_error is not None:
-                        failed.append(
-                            self._batch_item_failure(node_uri, remove_error, applied=True)
-                        )
-            finally:
-                self._close_mount_database(connection)
-
-        results = [
-            {
-                "node_uri": row["node_uri"],
-                "mcp": row["mcp_name"],
-                "tool": row["tool_name"],
-                "tool_uri": row["tool_uri"],
-                "unmounted": True,
-            }
-            for row in completed
-        ]
+            except Exception as exc:
+                if isinstance(exc, OpenVikingError) and exc.details.get("reconciliation_required"):
+                    self._annotate_batch_failure(
+                        exc,
+                        completed,
+                        failed,
+                        normalized_node_uris,
+                        normalized_node_uris[index + 1 :],
+                    )
+                    raise
+                failed.append(self._batch_item_failure(node_uri, exc))
         return {
-            "unmounts": results,
-            "total": len(results),
+            "unmounts": completed,
+            "total": len(completed),
             "succeeded": self._batch_succeeded(completed, failed),
             "failed": self._batch_failures_in_order(failed, normalized_node_uris),
             "not_attempted": [],
@@ -1575,66 +1657,99 @@ class MCPService:
 
     async def mounts(
         self,
-        mcp_name: str,
+        mcp_name: str | None,
         tool_name: str | None,
         ctx: RequestContext,
         *,
         target_uri: str | None = None,
+        status: str | None = None,
     ) -> dict[str, Any]:
-        tools_root = self._resolve_tools_root(ctx, target_uri)
-        mcp_name = self._validate_server_name(mcp_name)
-        await self._registered(mcp_name, ctx, target_uri=tools_root)
+        statuses = (
+            None if status is None else {value.strip().upper() for value in status.split(",")}
+        )
+        if statuses is not None and not statuses.issubset(_MOUNT_STATUSES):
+            raise InvalidArgumentError(
+                "Invalid mount status; expected comma-separated values from "
+                + ", ".join(_MOUNT_STATUSES),
+                details={"field": "status", "allowed": list(_MOUNT_STATUSES)},
+            )
+        if mcp_name is not None:
+            tools_root, _ = await self._resolve_server_registry(mcp_name, ctx, target_uri)
+            roots = (tools_root,)
+        else:
+            roots = (
+                (self._resolve_tools_root(ctx, target_uri),)
+                if target_uri is not None
+                else self._tools_roots(ctx)
+            )
         if tool_name is not None and not self._valid_tool_name(tool_name):
             raise InvalidArgumentError("Invalid MCP tool name")
 
-        connection = await self._open_mount_database(ctx)
-        try:
-            query = "SELECT * FROM live_context_nodes WHERE mcp_name = ? AND tool_uri LIKE ?"
-            parameters: tuple[str, ...] = (
-                mcp_name,
-                f"{tools_root}/{mcp_name}/%",
-            )
-            if tool_name is not None:
-                query += " AND tool_name = ?"
-                parameters = (
-                    mcp_name,
-                    f"{tools_root}/{mcp_name}/%",
-                    tool_name,
-                )
-            query += " ORDER BY tool_name, node_uri"
-            rows = connection.execute(query, parameters).fetchall()
-        finally:
-            self._close_mount_database(connection)
+        rows = await self._mount_store.list(
+            ctx, tools_roots=roots, mcp_name=mcp_name, tool_name=tool_name
+        )
 
         rows = await self._readable_mount_rows(rows, ctx)
+        tools: dict[str, dict[str, Any] | None] = {}
+        errors: dict[str, str] = {}
+        for row in rows:
+            uri = row.tool_uri
+            if uri in tools or uri in errors:
+                continue
+            try:
+                tools[uri] = await self._read_tool_document(uri, row.mcp_name, row.tool_name, ctx)
+            except NotFoundError:
+                tools[uri] = None
+            except (OpenVikingError, RuntimeError, OSError) as exc:
+                errors[uri] = f"Cannot inspect the local tool definition ({type(exc).__name__})"
+
+        counts = dict.fromkeys(_MOUNT_STATUSES, 0)
+        selected: list[tuple[LiveContextMountRecord, dict[str, str]]] = []
+        for row in rows:
+            uri = row.tool_uri
+            state = (
+                {"status": "UNKNOWN", "reason": errors[uri]}
+                if uri in errors
+                else self._mount_status(row, tools[uri])
+            )
+            counts[state["status"]] += 1
+            if statuses is None or state["status"] in statuses:
+                selected.append((row, state))
         tags_by_uri = await self._service.fs.get_tags_many(
-            [row["node_uri"] for row in rows],
+            [row.node_uri for row, _ in selected],
             ctx,
             check_access=False,
         )
         items = []
-        for row in rows:
-            data = json.loads(row["data"])
+        for row, state in selected:
+            data = json.loads(row.data)
             items.append(
                 {
-                    "node_uri": row["node_uri"],
-                    "mcp": row["mcp_name"],
-                    "tool": row["tool_name"],
-                    "tool_uri": row["tool_uri"],
-                    "input_revision": row["input_revision"],
-                    "arguments": json.loads(row["args_json"]),
+                    "node_uri": row.node_uri,
+                    "mcp": row.mcp_name,
+                    "tool": row.tool_name,
+                    "tool_uri": row.tool_uri,
+                    "input_revision": row.input_revision,
+                    "arguments": json.loads(row.args_json),
                     "title": data["title"],
                     "description": data.get("description"),
                     "timeout_seconds": data["timeout_seconds"],
-                    "tags": tags_by_uri.get(row["node_uri"], []),
-                    "created_at": row["created_at"],
+                    "tags": tags_by_uri.get(row.node_uri, []),
+                    "created_at": row.created_at,
+                    **state,
                 }
             )
-        return {
-            "root_uri": tools_root,
+        result = {
             "mounts": items,
             "total": len(items),
+            "matched_total": len(rows),
+            "counts": counts,
         }
+        if len(roots) == 1:
+            result["root_uri"] = roots[0]
+        else:
+            result["root_uris"] = list(roots)
+        return result
 
     @staticmethod
     def _parse_live_context_node(content: str) -> tuple[str, dict[str, Any], int] | None:
@@ -1700,7 +1815,8 @@ class MCPService:
             timeout_seconds=timeout_seconds,
             require_read_only=True,
         )
-        return self._live_context_read_value(result, tool_uri)
+        live_content = self._live_context_read_value(result, tool_uri)
+        return f"{content}\n\n## Live Result\n\n{live_content}"
 
     @staticmethod
     def _live_context_read_value(
@@ -1743,17 +1859,46 @@ class MCPService:
             source=tool_uri,
         )
 
+    async def _resolve_invocation_uri(self, uri: str, ctx: RequestContext) -> str:
+        """Resolve an exact short reference without choosing between ambiguous tools."""
+        if uri.startswith("viking://"):
+            return uri
+        if _TOOL_REFERENCE_RE.fullmatch(uri) is None:
+            raise InvalidArgumentError(
+                "Tool reference must match <server>/<tool>.json or be a full Tool URI"
+            )
+        candidates: list[str] = []
+        for tools_root in self._tools_roots(ctx):
+            candidate = f"{tools_root}/{uri}"
+            try:
+                await self._tool(candidate, ctx)
+            except NotFoundError:
+                continue
+            candidates.append(candidate)
+        if not candidates:
+            raise NotFoundError(uri, "MCP tool")
+        if len(candidates) > 1:
+            raise ConflictError(
+                f"Ambiguous MCP tool reference; use a full Tool URI: {', '.join(candidates)}",
+                resource=uri,
+            )
+        return candidates[0]
+
     async def invoke(
         self,
         uri: str,
         arguments: dict[str, Any],
         ctx: RequestContext,
-        timeout_seconds: float = _DEFAULT_TIMEOUT_SECONDS,
+        timeout_seconds: float | None = _DEFAULT_TOOL_TIMEOUT_SECONDS,
         *,
         require_read_only: bool = False,
     ) -> dict[str, Any]:
+        uri = await self._resolve_invocation_uri(uri, ctx)
         uri, tools_root, server_name, tool_name = self._parse_tool_uri(uri, ctx)
-        server, headers = await self._registered(
+        timeout_seconds = (
+            _DEFAULT_TOOL_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds
+        )
+        server, _ = await self._registered(
             server_name,
             ctx,
             target_uri=tools_root,
@@ -1772,8 +1917,10 @@ class MCPService:
                 source=uri,
             )
         self._validate_tool_arguments(tool_document, arguments)
+        headers = await self._connection_headers(server, ctx)
+        connection = await self._connection_server(server, ctx)
 
-        async with self._session(server, headers, timeout_seconds) as session:
+        async with self._session(connection, headers, timeout_seconds) as session:
             await session.initialize()
             try:
                 result: CallToolResult = await session.call_tool(

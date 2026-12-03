@@ -257,6 +257,14 @@
   --code-bg: var(--ov-ui-color-bg-4, var(--ov-ui-bg-4-default));
 }
 
+/* Prism gives indented Markdown blocks a keyword alias even without a language. */
+/* TODO: Handle Markdown source token colors in Ark FileViewer and remove this override. */
+.ov-file-preview__viewer--source
+  .ark-agentic-file-viewer-code[data-language='markdown']
+  .token.code.keyword:not(.code-snippet, .code-block) {
+  color: inherit;
+}
+
 .ov-file-preview__toolbar-button.ov-button {
   border-radius: 6px;
 }

@@ -473,6 +473,12 @@ html.dark .ov-file-browser__empty-art {
   overflow-wrap: anywhere;
 }
 
+.ov-file-browser__failure[data-tone='neutral'] .ov-file-browser__failure-title {
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+  font-size: 14px;
+  font-weight: 500;
+}
+
 /*
  * 失败态里重试按钮紧跟提示文字，两者之间留一点间距。
  * The retry button sits right after the message, with a little space between.
@@ -517,51 +523,30 @@ html.dark .ov-file-browser__empty-art {
   outline-offset: 1px;
 }
 
-.ov-file-preview__edit-actions
-  ~ :is(
-    .ov-file-browser__preview-action--history,
-    .ov-file-browser__preview-action--copy-content
-  ).ov-button:not(:disabled) {
-  color: var(--ov-ui-file-preview-text-secondary);
-}
-
-.ov-file-preview__edit-actions
-  ~ .ov-file-browser__preview-action--history.ov-button {
-  border-radius: 8px;
-}
-
-.ov-file-preview__edit-actions
-  ~ .ov-file-browser__preview-action--history.ov-button:not(:hover):not(
-    :focus-visible
-  ) {
-  border-color: transparent;
-}
-
-.ov-file-preview__edit-actions
-  ~ .ov-file-browser__preview-action--history
-  .ov-file-preview__action-icon
-  > svg {
-  width: 12px;
-  height: 12px;
-}
-
-.ov-file-preview__edit-actions
-  ~ .ov-file-browser__preview-action--history
+.ov-file-preview__menu-item.ov-file-browser__preview-action--copy-content
   .ov-file-preview__action-icon
   > svg
   path {
-  /* Match the 1.2-unit stroke in the console's 14-unit viewBox. */
-  stroke-width: 1.37;
+  /* The overlapping outlines add weight at menu size. */
+  stroke-width: 1;
 }
 
-.ov-file-preview__edit-actions
-  ~ .ov-file-browser__preview-action--copy-content.ov-button:not(:disabled):not(
-    :hover
-  ) {
-  background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
+.ov-file-preview__menu-item:is(
+    .ov-file-browser__preview-action--history,
+    .ov-file-browser__preview-action--danger
+  )
+  .ov-file-preview__action-icon
+  > svg
+  path {
+  /* Bring the taller glyphs in line with the other 14px menu icons. */
+  transform-box: view-box;
+  transform-origin: center;
+  transform: scale(0.92);
 }
 
-.ov-dropdown__item.ov-file-browser__preview-action--danger:not(:disabled) {
+.ov-dropdown__item.ov-file-browser__preview-action--danger:not(:disabled),
+.ov-dropdown__item.ov-file-browser__preview-action--danger:not(:disabled)
+  .ov-file-preview__action-icon {
   color: var(--ov-ui-color-danger, var(--ov-ui-danger-default));
 }
 .ov-file-browser__preview-pane .ov-file-preview__footer {

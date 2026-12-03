@@ -4,6 +4,7 @@ import type { DirectorySummaryLabels } from './file-browser-labels.js';
 import type { ReactNode } from 'react';
 import type {
   FilePreviewActions,
+  FilePreviewHeaderSlots,
   FilePreviewActionItems,
 } from '../../components/file-preview/index.js';
 
@@ -33,6 +34,7 @@ export interface FileBrowserPreviewSlots {
   actions?:
     ReactNode | ((context: FileBrowserPreviewActionContext) => ReactNode);
   extraActions?: ReactNode;
+  hiddenPathMenu?: FilePreviewHeaderSlots['hiddenPathMenu'];
   /** Replace the command list; a factory can reuse or reorder defaultActions. */
   actionItems?:
     | FilePreviewActionItems
@@ -79,5 +81,6 @@ export interface UseFsPreviewOptions {
    * dependencies alone cannot express.
    */
   generation?: number;
+  onWikiIndexingTask?: (taskId: string) => void;
   requestOptions?: OvRequestOptions;
 }

@@ -247,7 +247,15 @@ html.dark .ov-directory-tour__artwork--dark {
   border-radius: 4px;
   background: var(
     --ov-ui-color-tour-highlight,
-    var(--ov-ui-tour-highlight-default)
+    color-mix(
+      in srgb,
+      var(
+          --ov-ui-directory-tour-primary,
+          var(--ov-ui-directory-tour-primary-fallback)
+        )
+        8%,
+      transparent
+    )
   );
 }
 .ov-directory-tour__card--custom {

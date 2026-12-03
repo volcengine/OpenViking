@@ -33,6 +33,7 @@ from openviking.service.task_domain import (
     SENSITIVE_TASK_KEYS,
     TERMINAL_TASK_STATUSES,
     TERMINAL_WORK_STATES,
+    DeletedTask,
     DeleteExpiredResult,
     QueueWorkSummary,
     TaskPatch,
@@ -339,12 +340,64 @@ class TaskTracker:
         self._cleanup_task: Optional[asyncio.Task[Any]] = None
         # Bound after Compile storage initialization; shares the cleanup clock and batch size.
         self.compile_history_cleanup: Optional[Callable[..., Awaitable[int]]] = None
+        self.pack_artifact_cleanup: Optional[Callable[[DeletedTask], Awaitable[None]]] = None
         self._cancel_poll_task: Optional[asyncio.Task[Any]] = None
         self._work_index = TaskWorkIndex()
         self._running: ContextVar[tuple[str, str, str, bool] | None] = ContextVar(
             "task_tracker_running_work", default=None
         )
         self._deletion_guard: Optional[Callable[[str, str], Any]] = None
+        self._waiters_lock = threading.Lock()
+        self._waiters: dict[
+            tuple[str, Optional[str], Optional[str]], set[asyncio.Future[None]]
+        ] = {}
+
+    @contextmanager
+    def _wait_notification(self, task_id, account_id, user_id):
+        """Subscribe before reading durable state so a concurrent finish is not lost."""
+        key = (task_id, account_id, user_id)
+        future = asyncio.get_running_loop().create_future()
+        with self._waiters_lock:
+            self._waiters.setdefault(key, set()).add(future)
+        try:
+            yield future
+        finally:
+            with self._waiters_lock:
+                waiters = self._waiters[key]
+                waiters.remove(future)
+                if not waiters:
+                    del self._waiters[key]
+            future.cancel()
+
+    def _notify_waiters(self, task_id, account_id, user_id):
+        with self._waiters_lock:
+            futures = [
+                future
+                for (tid, aid, uid), waiters in self._waiters.items()
+                if tid == task_id
+                and (account_id is None or aid is None or aid == account_id)
+                and (user_id is None or uid is None or uid == user_id)
+                for future in waiters
+            ]
+
+        def wake(future):
+            if not future.done():
+                future.set_result(None)
+
+        for future in futures:
+            try:
+                future.get_loop().call_soon_threadsafe(wake, future)
+            except RuntimeError:
+                # A caller's loop may have closed after it cancelled its wait.
+                pass
+
+    async def _wait_for_change(self, changed, delay):
+        try:
+            await asyncio.wait_for(changed, delay)
+        except asyncio.TimeoutError:
+            # No notification arrived within this poll interval. Let wait()
+            # re-read durable state and enforce its overall timeout deadline.
+            pass
 
     @staticmethod
     def _validate_owner(account_id: str, user_id: str) -> None:
@@ -489,6 +542,13 @@ class TaskTracker:
             limit=self.CLEANUP_BATCH,
         )
         for deleted in result.deleted:
+            if self.pack_artifact_cleanup is not None:
+                try:
+                    await self.pack_artifact_cleanup(deleted)
+                except Exception:
+                    logger.exception(
+                        "Failed to clean up pack artifact for task %s", deleted.task_id
+                    )
             logger.info(
                 "[TaskTracker] deleted expired task task_id=%s account_id=%s user_id=%s",
                 deleted.task_id,
@@ -702,7 +762,7 @@ class TaskTracker:
         account_id: Optional[str],
         user_id: Optional[str],
     ) -> None:
-        await run_to_completion(
+        mutation = await run_to_completion(
             lambda: self._store.record_outcome(
                 task_id,
                 result=result,
@@ -713,9 +773,14 @@ class TaskTracker:
                 user_id=user_id,
             )
         )
-        await self._emit_terminal(task_id, account_id, user_id)
+        await self._emit_terminal(task_id, account_id, user_id, mutation)
 
-    async def _emit_terminal(self, task_id, account_id, user_id):
+    async def _emit_terminal(self, task_id, account_id, user_id, mutation):
+        # Store metadata describes a committed aggregate transition, without
+        # another status query. Waiters still confirm durable terminal state.
+        if mutation.task_terminal_status not in TERMINAL_TASK_STATUSES:
+            return
+        self._notify_waiters(task_id, account_id, user_id)
         from openviking.observability.reporting.runtime import is_reporting_enabled
 
         if not is_reporting_enabled():
@@ -723,15 +788,6 @@ class TaskTracker:
         try:
             from openviking.observability.reporting.facts import emit_terminal
 
-            if account_id and user_id:
-                # Work completion is a hot path. MySQL get_task also reads all
-                # started Work intervals to compute processing_seconds, which
-                # telemetry does not need while the Task is still running.
-                status = await self._store.get_task_status(
-                    task_id, account_id=account_id, user_id=user_id
-                )
-                if status not in TERMINAL_TASK_STATUSES:
-                    return
             emit_terminal(await self.get(task_id, account_id=account_id, user_id=user_id))
         except Exception:
             logger.warning("Task terminal telemetry could not be projected")
@@ -794,7 +850,7 @@ class TaskTracker:
             )
         )
         if result.is_applied:
-            await self._emit_terminal(task_id, account_id, user_id)
+            await self._emit_terminal(task_id, account_id, user_id, result)
         return result
 
     async def register_running_task(
@@ -895,6 +951,12 @@ class TaskTracker:
         )
         return self._public(task) if task is not None else None
 
+    async def get_durable_task(
+        self, task_id: str, account_id: str, user_id: str
+    ) -> Optional[TaskRecord]:
+        """Read the persisted record, including private data needed for recovery."""
+        return await self._store.get_durable_task(task_id, account_id=account_id, user_id=user_id)
+
     async def get_task_status(
         self, task_id: str, *, account_id: str, user_id: str
     ) -> Optional[TaskStatus]:
@@ -917,35 +979,39 @@ class TaskTracker:
             deadline = None if remaining is None else time.monotonic() + remaining
             next_poll_interval = _WAIT_INITIAL_POLL_INTERVAL
             while True:
-                if account_id is not None and user_id is not None:
-                    status = await self.get_task_status(
-                        task_id,
-                        account_id=account_id,
-                        user_id=user_id,
-                    )
-                    if status is None:
-                        raise KeyError(f"Task not found: {task_id}")
-                    if status in TERMINAL_TASK_STATUSES:
-                        task = await self.get(
+                with self._wait_notification(task_id, account_id, user_id) as changed:
+                    if account_id is not None and user_id is not None:
+                        status = await self.get_task_status(
                             task_id,
                             account_id=account_id,
                             user_id=user_id,
                         )
+                        if status is None:
+                            raise KeyError(f"Task not found: {task_id}")
+                        if status in TERMINAL_TASK_STATUSES:
+                            task = await self.get(
+                                task_id,
+                                account_id=account_id,
+                                user_id=user_id,
+                            )
+                            if task is None:
+                                raise KeyError(f"Task not found: {task_id}")
+                            return task
+                    else:
+                        task = await self.get(task_id, account_id=account_id, user_id=user_id)
                         if task is None:
                             raise KeyError(f"Task not found: {task_id}")
-                        return task
-                else:
-                    task = await self.get(task_id, account_id=account_id, user_id=user_id)
-                    if task is None:
-                        raise KeyError(f"Task not found: {task_id}")
-                    if task.status in TERMINAL_TASK_STATUSES:
-                        return task
-                remaining = None if deadline is None else deadline - time.monotonic()
-                if remaining is not None and remaining <= 0:
-                    raise TimeoutError(f"Timed out waiting for Task {task_id}")
-                await asyncio.sleep(
-                    next_poll_interval if remaining is None else min(next_poll_interval, remaining)
-                )
+                        if task.status in TERMINAL_TASK_STATUSES:
+                            return task
+                    remaining = None if deadline is None else deadline - time.monotonic()
+                    if remaining is not None and remaining <= 0:
+                        raise TimeoutError(f"Timed out waiting for Task {task_id}")
+                    await self._wait_for_change(
+                        changed,
+                        next_poll_interval
+                        if remaining is None
+                        else min(next_poll_interval, remaining),
+                    )
                 next_poll_interval = min(_WAIT_MAX_POLL_INTERVAL, next_poll_interval * 2)
 
     async def list_tasks(
@@ -1105,12 +1171,12 @@ class TaskTracker:
     async def discard_work(
         self, task_id: str, work_id: str, *, account_id: str, user_id: str
     ) -> None:
-        await run_to_completion(
+        mutation = await run_to_completion(
             lambda: self._store.discard_work(
                 task_id, work_id, account_id=account_id, user_id=user_id
             )
         )
-        await self._emit_terminal(task_id, account_id, user_id)
+        await self._emit_terminal(task_id, account_id, user_id, mutation)
 
     async def reconcile_delivery(
         self,
@@ -1200,14 +1266,14 @@ class TaskTracker:
         account_id: str,
         user_id: str,
     ) -> None:
-        await self._store.requeue_work(
+        mutation = await self._store.requeue_work(
             task_id,
             work_id,
             delta=delta,
             account_id=account_id,
             user_id=user_id,
         )
-        await self._emit_terminal(task_id, account_id, user_id)
+        await self._emit_terminal(task_id, account_id, user_id, mutation)
 
     async def _finish_work(
         self,
@@ -1221,7 +1287,7 @@ class TaskTracker:
         account_id: str,
         user_id: str,
     ) -> None:
-        await run_to_completion(
+        mutation = await run_to_completion(
             lambda: self._store.finish_work(
                 task_id,
                 work_id,
@@ -1233,7 +1299,7 @@ class TaskTracker:
                 user_id=user_id,
             )
         )
-        await self._emit_terminal(task_id, account_id, user_id)
+        await self._emit_terminal(task_id, account_id, user_id, mutation)
 
     async def record_work_error(
         self,
@@ -1255,12 +1321,12 @@ class TaskTracker:
     async def settle_work(
         self, task_id: str, work_id: str, *, account_id: str, user_id: str
     ) -> None:
-        await run_to_completion(
+        mutation = await run_to_completion(
             lambda: self._store.settle_work(
                 task_id, work_id, account_id=account_id, user_id=user_id
             )
         )
-        await self._emit_terminal(task_id, account_id, user_id)
+        await self._emit_terminal(task_id, account_id, user_id, mutation)
 
     async def is_cancelling(
         self,

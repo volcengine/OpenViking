@@ -196,7 +196,8 @@ import '@openviking/react/components/file-tree/style.css';
 | refresh        | 刷新按钮的提示文案和无障碍名称              | `string`             | `刷新文件树`      |
 | empty          | 整棵树为空时的提示                          | `string`             | `暂无文件`        |
 | emptyDirectory | 展开空文件夹时的提示                        | `string`             | `该文件夹为空`    |
-| shared         | 共享资源根目录的标签，空字符串可隐藏        | `string`             | `共享`            |
+| shared         | 共享资源和 Agent 根目录标签，空字符串隐藏   | `string`             | `共享`            |
+| system         | 系统根目录的标签，空字符串可隐藏            | `string`             | `系统`            |
 | error          | 子节点或整树加载失败时的默认提示            | `string`             | `加载失败`        |
 | retry          | 「重试」按钮文案                            | `string`             | `重试`            |
 | loadMore       | 「加载更多」按钮文案                        | `string`             | `加载更多`        |
@@ -301,6 +302,7 @@ import '@openviking/react/components/file-tree/style.css';
 - 内置说明只覆盖固定层级：`viking://resources` 匹配 `sharedResources`，`viking://resources/docs` 不匹配，更深的节点由宿主决定。
 - 说明显示在名称后面。悬停行时在右侧弹出浮层，内容是标题、说明、触发行为和路径。长期记忆下的九个键（`profile` 到 `experiences`）只在浮层显示说明。
 - 行上的 `description` 优先于内置说明，空字符串表示不显示。`labels.info` 按键覆盖内置文案，空字符串同样表示不显示，没有覆盖的键使用当前语言的内置文案。
+- 说明正文默认直接显示在标题下方。设置 `labels.info.field.description` 可在说明正文前显示自定义标签。
 - `uri` 没有匹配任何键时，不显示内置浮层。提供 `renderRowTooltip` 后，浮层内容完全由它决定。
 
 ```tsx
@@ -310,7 +312,11 @@ import '@openviking/react/components/file-tree/style.css';
     info: {
       description: { userRoot: '当前用户' },
       triggerBehavior: { memories: '提交会话时自动沉淀' },
-      field: { description: '说明', triggerBehavior: '触发行为', path: '路径' },
+      field: {
+        description: '目录用途',
+        triggerBehavior: '触发行为',
+        path: '路径',
+      },
     },
   }}
 />

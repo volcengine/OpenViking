@@ -13,6 +13,8 @@ export interface WikiConflict {
   fixPlan: string;
   resolutionBasis: string;
   resolutionSource?: 'manual' | 'automatic';
+  conflictType?: 'fact' | 'opinion' | 'human_conclusion';
+  resolvedBy?: string;
   location:
     | { status: 'unique'; start: number; end: number; line: number }
     | { status: 'missing' | 'ambiguous' };
@@ -25,6 +27,7 @@ export interface WikiDirectoryData {
 }
 export interface WikiFileData {
   conflicts: readonly WikiConflict[];
+  currentVersion?: number | string;
   /** Identifies the document and enables its open-file action when no editor is configured. */
   path?: string;
 }
@@ -37,17 +40,24 @@ export interface WikiDashboardAction {
   onClick?: () => void;
 }
 export interface WikiDashboardLabels {
+  /** 看板区域的无障碍名称，留空时使用默认名称。Accessible region name, with a localized fallback for blank values. */
   title: string;
   pendingLabel: string;
   conflicts: string;
   conflictFiles: string;
   pending: string;
   all: string;
+  conflictStatusFilter?: string;
+  currentVersion?: string;
   severity: string;
   high: string;
   medium: string;
   low: string;
   fixed: string;
+  fact?: string;
+  opinion?: string;
+  human_conclusion?: string;
+  resolvedBy?: string;
   reason: string;
   file: string;
   empty: string;

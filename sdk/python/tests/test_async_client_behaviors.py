@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
+# SPDX-License-Identifier: Apache-2.0
 
 import json
 from pathlib import Path
@@ -18,6 +18,103 @@ from openviking_sdk import (
     ToolPart,
 )
 from openviking_sdk.errors import ConflictError, NotFoundError
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
+async def test_add_mcp_preserves_native_connection_payload(client_type):
+    headers = {"Authorization": "Bearer native-token", "Accept": "application/json"}
+
+    def handle(request):
+        expected = {
+            "name": "weather",
+            "url": "https://mcp.example.com",
+            "headers": headers,
+            "target_uri": "viking://agent/tools",
+            "wait": False,
+        }
+        assert request.url.path == "/api/v1/mcps"
+        assert json.loads(request.content) == expected
+        return httpx.Response(200, json={"status": "ok", "result": {"valid": True}})
+
+    client = client_type(url="http://localhost:1933")
+    async_client = client if client_type is AsyncHTTPClient else client._async_client
+    async_client._http = httpx.AsyncClient(
+        base_url="http://localhost:1933", transport=httpx.MockTransport(handle)
+    )
+    try:
+        result = client.add_mcp(
+            "weather",
+            "https://mcp.example.com",
+            headers=headers,
+            target_uri="agent/tools",
+        )
+        if client_type is AsyncHTTPClient:
+            result = await result
+        assert result == {"valid": True}
+    finally:
+        await async_client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
+async def test_validate_mcp_sends_only_native_connection_info(client_type):
+    headers = {"Authorization": "Bearer native-token"}
+
+    def handle(request):
+        assert request.url.path == "/api/v1/mcps/validate"
+        assert json.loads(request.content) == {
+            "name": "weather",
+            "url": "http://mcp.example.com",
+            "headers": headers,
+        }
+        return httpx.Response(200, json={"status": "ok", "result": {"valid": True}})
+
+    client = client_type(url="http://localhost:1933")
+    async_client = client if client_type is AsyncHTTPClient else client._async_client
+    async_client._http = httpx.AsyncClient(
+        base_url="http://localhost:1933", transport=httpx.MockTransport(handle)
+    )
+    try:
+        result = client.validate_mcp("weather", "http://mcp.example.com", headers=headers)
+        if client_type is AsyncHTTPClient:
+            result = await result
+        assert result == {"valid": True}
+    finally:
+        await async_client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
+@pytest.mark.parametrize("timeout_seconds", [None, 65.5])
+async def test_invoke_mcp_tool_timeout_payload(client_type, timeout_seconds):
+    def handle(request):
+        assert request.url.path == "/api/v1/mcps/invoke"
+        expected = {
+            "uri": "viking://agent/tools/weather/current.json",
+            "arguments": {"city": "Beijing"},
+        }
+        if timeout_seconds is not None:
+            expected["timeout_seconds"] = timeout_seconds
+        assert json.loads(request.content) == expected
+        return httpx.Response(200, json={"status": "ok", "result": {"content": []}})
+
+    client = client_type(url="http://localhost:1933")
+    async_client = client if client_type is AsyncHTTPClient else client._async_client
+    async_client._http = httpx.AsyncClient(
+        base_url="http://localhost:1933", transport=httpx.MockTransport(handle)
+    )
+    try:
+        result = client.invoke_mcp_tool(
+            "viking://agent/tools/weather/current.json",
+            {"city": "Beijing"},
+            timeout_seconds=timeout_seconds,
+        )
+        if client_type is AsyncHTTPClient:
+            result = await result
+        assert result == {"content": []}
+    finally:
+        await async_client.close()
 
 
 @pytest.mark.asyncio
@@ -139,6 +236,79 @@ async def test_async_http_client_initialize_forwards_event_hooks(sdk_transport):
         await client.close()
 
     assert calls == ["/health"]
+
+
+@pytest.mark.asyncio
+async def test_async_client_request_scoped_view_shares_transport_and_isolates_request_id(
+    sdk_transport,
+):
+    request_ids = []
+
+    def handle(request):
+        request_ids.append(request.headers.get("X-Request-ID"))
+        return httpx.Response(200, json={"status": "ok"})
+
+    sdk_transport(handle)
+    client = AsyncHTTPClient(
+        url="http://localhost:1933",
+        extra_headers={"X-Request-ID": "client-default"},
+    )
+    await client.initialize()
+    first = client.with_options(request_id=" business-request-a ")
+    second = client.with_options(request_id="business-request-b")
+    unset = client.with_options()
+    empty = client.with_options(request_id="")
+    whitespace = client.with_options(request_id="   ")
+    try:
+        assert first._http is client._http
+        assert second._http is client._http
+        assert unset._http is client._http
+        assert empty._http is client._http
+        assert whitespace._http is client._http
+        assert await client.health()
+        assert await first.health()
+        assert await second.health()
+        assert await unset.health()
+        assert await empty.health()
+        assert await whitespace.health()
+        assert await first.acl_get("viking://resources/docs") == {}
+        await first.close()
+        assert await client.health()
+    finally:
+        await client.close()
+
+    assert request_ids == [
+        "client-default",
+        "business-request-a",
+        "business-request-b",
+        "client-default",
+        "client-default",
+        "client-default",
+        "business-request-a",
+        "client-default",
+    ]
+
+
+def test_sync_client_request_scoped_view_shares_transport(sdk_transport):
+    request_ids = []
+
+    def handle(request):
+        request_ids.append(request.headers.get("X-Request-ID"))
+        return httpx.Response(200, json={"status": "ok"})
+
+    sdk_transport(handle)
+    client = SyncHTTPClient(url="http://localhost:1933")
+    client.initialize()
+    scoped = client.with_options(request_id="sync-request")
+    try:
+        assert scoped._async_client._http is client._async_client._http
+        assert scoped.health()
+        scoped.close()
+        assert client.health()
+    finally:
+        client.close()
+
+    assert request_ids == ["sync-request", None]
 
 
 def test_sync_http_client_batch_add_messages_posts_payload_to_escaped_session(sdk_transport):
@@ -576,6 +746,56 @@ async def test_import_ovpack_uploads_local_file_even_when_url_is_localhost(tmp_p
             "temp_file_id": "upload_pack.ovpack",
         },
     )
+
+    # Multi-part bundle directory auto-detects manifest.json and uploads manifest + all parts.
+    bundle_dir = tmp_path / "demo-bundle"
+    bundle_dir.mkdir()
+    part_path = bundle_dir / "part-0001.ovpack"
+    part_path.write_bytes(b"part1-bytes")
+    (bundle_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "kind": "openviking.ovpack.bundle",
+                "format_version": 3,
+                "parts": [{"part_index": 1, "filename": "part-0001.ovpack"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    uploaded_names: list[str] = []
+
+    async def fake_bundle_upload(path: str) -> str:
+        name = Path(path).name
+        uploaded_names.append(name)
+        return f"shared_{name}"
+
+    fake_http.post.reset_mock()
+    client._upload_temp_file = fake_bundle_upload
+    await client.import_ovpack(str(bundle_dir), parent="viking://resources/")
+    assert uploaded_names == ["manifest.json", "part-0001.ovpack"]
+    fake_http.post.assert_awaited_once_with(
+        "/api/v1/pack/import",
+        json={
+            "parent": "viking://resources/",
+            "manifest_temp_file_id": "shared_manifest.json",
+            "part_temp_file_ids": ["shared_part-0001.ovpack"],
+        },
+    )
+
+    # Path traversal in bundle manifest part filenames is rejected before uploading.
+    for bad_name in ("../demo.ovpack", "/etc/passwd", "sub/part-0001.ovpack"):
+        (bundle_dir / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "kind": "openviking.ovpack.bundle",
+                    "format_version": 3,
+                    "parts": [{"part_index": 1, "filename": bad_name}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match="Invalid OVPack bundle filename"):
+            await client.import_ovpack(str(bundle_dir), parent="viking://resources/")
 
 
 @pytest.mark.asyncio
