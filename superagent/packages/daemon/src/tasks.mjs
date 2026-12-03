@@ -604,10 +604,13 @@ export class TaskManager {
     const batchEnd = this.db.prepare(`SELECT MAX(rowid) AS last FROM (
       SELECT rowid FROM tasks WHERE rowid > ? AND rowid <= ? ORDER BY rowid LIMIT ?
     )`);
+    // Apply the scope after the task_id lookup. Separate WHERE terms can lead
+    // SQLite to scan a busy group's rounds again for every candidate.
     const candidates = this.db.prepare(`SELECT rowid AS position, id, title, summary,
       ${requester ? 'updated_at_ms' : 'created_at_ms'} AS recency
       FROM tasks WHERE rowid > ? AND rowid <= ?
-      ${scope ? `AND EXISTS (SELECT 1 FROM task_rounds WHERE task_id = tasks.id AND ${scope.sql})` : ''}`);
+      ${scope ? `AND EXISTS (SELECT 1 FROM task_rounds WHERE task_id = tasks.id
+        AND CASE WHEN ${scope.sql} THEN 1 ELSE 0 END)` : ''}`);
     const matches = [];
     let after = 0;
     while (after < last) {

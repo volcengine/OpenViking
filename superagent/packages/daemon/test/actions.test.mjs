@@ -2219,6 +2219,57 @@ describe('workers scheduler', () => {
     assert.equal(other.searchFinished, false);
   });
 
+  it('looks up rounds by task ID when only one of 10,000 group tasks is in scope', async (t) => {
+    const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+    attachTasks(service, store, workspace);
+    const title = 'Star Ledger Migration';
+    store.db.prepare(`
+      WITH RECURSIVE history(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM history WHERE n < 10001)
+      INSERT INTO tasks (id, title, status, session_id, workdir, origin_chat, created_at_ms, updated_at_ms, ended_at_ms)
+      SELECT 't' || n, ?, 'done', 'session-' || n, ?, CASE WHEN n = 10001 THEN 'oc-other-group' ELSE 'oc-chat' END, n, n, n
+      FROM history
+    `).run(title, workspace);
+    store.db.exec(`
+      INSERT INTO task_rounds (task_id, round, origin_chat, origin_thread, requester_id, opened_at_ms)
+      SELECT id, 1, origin_chat, 'original-thread', CASE WHEN id IN ('t1', 't10001') THEN 'ou-alice' ELSE 'ou-bob' END, created_at_ms
+      FROM tasks
+    `);
+    inbound({ messageId: 'om_largeGroupFollowUp', senderId: 'ou-alice', threadId: 'follow-up-thread' });
+
+    const plans = [];
+    const prepare = store.db.prepare.bind(store.db);
+    store.db.prepare = (sql) => {
+      if (/SELECT rowid AS position/.test(sql)) {
+        plans.push(prepare(`EXPLAIN QUERY PLAN ${sql}`).all().map((row) => row.detail).join(' '));
+      }
+      return prepare(sql);
+    };
+    const started = performance.now();
+    let lastTick = started;
+    let longestGap = 0;
+    const sample = () => {
+      const now = performance.now();
+      longestGap = Math.max(longestGap, now - lastTick);
+      lastTick = now;
+    };
+    const timer = setInterval(sample, 5);
+    let listed;
+    try {
+      listed = await call('task_list', { for_event: 'message:om_largeGroupFollowUp', query: title });
+    } finally {
+      clearInterval(timer);
+      sample();
+    }
+    const elapsed = lastTick - started;
+    t.diagnostic(`group search took ${elapsed.toFixed(1)} ms, longest timer gap ${longestGap.toFixed(1)} ms`);
+    t.diagnostic(plans.join('\n'));
+    assert.equal(listed.data.count, 1);
+    assert.match(listed.text, /^t1 \[done\] "Star Ledger Migration"/);
+    assert.equal(plans.length, 1);
+    assert.match(plans[0], /SEARCH task_rounds (?:EXISTS )?USING .*\(task_id=\?\)/);
+    assert.ok(elapsed < 2_000, 'the group search should finish within two seconds');
+  });
+
   it('task_create hands the named inputs to a worker and counts as the decision on them', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     const { turns } = attachTasks(service, store, workspace);
