@@ -12,6 +12,61 @@ Use a running OpenViking service and credentials for that service. For a new sel
 
 The MCP endpoint is at `http://<server>:1933/mcp`, sharing the same process and port as the REST API.
 
+## Skills over MCP
+
+Clients implementing the `io.modelcontextprotocol/skills` extension can discover
+and read skills at the same `/mcp` endpoint using protocol `2026-07-28`.
+Existing clients keep using the previous handshake and tools.
+
+Compatibility follows client capabilities, without depending on a particular
+product's configuration format or prompt assembly:
+
+| Client capability | Usage | Boundary |
+| --- | --- | --- |
+| Modern protocol and Skills extension | Use the skill methods below; the host loads and verifies skills | Subject to version, feature settings, and approval |
+| Ordinary MCP tools only, or skills disabled | `find(context_type="skill")` → `read(SKILL.md URI)`; `list` its directory, then `read` needed supporting files | Workflow content access; no promise of native skill menus, automatic activation, or manifest verification |
+| stdio proxy or MCP gateway | Verify tools first, then extension-method and modern-metadata forwarding | Use the ordinary tool path until forwarding is verified |
+
+Basic guidance is a plain string in legacy `initialize.result.instructions` or
+modern `server/discover.result.instructions`. Receiving it does not guarantee that
+the model sees the complete text: hosts may ignore, truncate, or defer it.
+The `find`, `read`, and `list` descriptions each contain the necessary skill-file
+and remote-URI guidance as well. No bootstrap skill or upfront loading of complete
+server instructions is required.
+
+The skill catalog contains the
+current user's private skills and account-shared skills. Installed skills retain
+their `viking://.../SKILL.md` URIs, so results of `find(context_type="skill")`
+can be passed directly to `skills/get`. Follow every `nextCursor`; an empty page
+does not imply that enumeration is finished.
+
+| Operation | Method |
+| --- | --- |
+| Discover support | `server/discover` |
+| Enumerate skill entries | `skills/list` |
+| Get a complete entry by `SKILL.md` URI | `skills/get` |
+| Read one definition or supporting file | `resources/read` |
+| List a skill directory | `resources/directory/read` |
+
+Entries contain full frontmatter and file digests/sizes. Files load individually
+on demand; there is no ZIP download or `skill://index.json` discovery contract.
+Reads preserve stored bytes and privacy placeholders rather than restoring secrets
+or evaluating Live Context. Generated summaries and source metadata are excluded.
+Oversized or nonconforming legacy packages remain usable with ordinary OV tools,
+but are not published as extension skills.
+
+The host controls skill activation, integrity checks, and execution approval.
+Connecting a server or reading a resource does not authorize script execution.
+Use each client's own HTTP connection configuration below. `protocol` is not a
+universal MCP configuration field; do not copy one client's version-selection
+setting into another product. MCP tools, local Agent Skills, and remote Skills
+extension support are distinct capabilities; none implies the others.
+
+For raw requests, send `MCP-Protocol-Version`, `Mcp-Method`, and `Mcp-Name` for
+resource reads/tool calls, plus the corresponding per-request `params._meta`.
+See the [design and implementation plan](../design/mcp-skills.md) for the version
+baseline, limits, and follow-up interoperability work.
+
 ## Client Connections
 
 The following table links the available connection configurations. Verify tool discovery and a permitted data read with your client version:

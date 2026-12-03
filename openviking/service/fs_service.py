@@ -1742,10 +1742,12 @@ class FSService:
 
         return {"matches": matches, "count": len(matches)}
 
-    async def read_file_bytes(self, uri: str, ctx: RequestContext) -> bytes:
+    async def read_file_bytes(
+        self, uri: str, ctx: RequestContext, max_bytes: Optional[int] = None
+    ) -> bytes:
         """Read file as raw bytes."""
         viking_fs = self._ensure_initialized()
-        return await viking_fs.read_file_bytes(uri, ctx=ctx)
+        return await viking_fs.read_file_bytes(uri, ctx=ctx, max_bytes=max_bytes)
 
     async def write(
         self,

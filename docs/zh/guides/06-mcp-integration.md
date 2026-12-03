@@ -12,6 +12,50 @@ OpenViking Server 内置 [MCP (Model Context Protocol)](https://modelcontextprot
 
 MCP 端点位于 `http://<server>:1933/mcp`，与 REST API 同进程、同端口。
 
+## Skills over MCP
+
+实现 `io.modelcontextprotocol/skills` 扩展的客户端可通过相同 `/mcp` 端点、
+`2026-07-28` 协议发现和读取技能。现有客户端继续使用原握手和工具。
+
+兼容性按客户端实际能力分层，不依赖某个产品的配置格式或提示词注入方式：
+
+| 客户端能力 | 使用方式 | 边界 |
+| --- | --- | --- |
+| 支持新协议与 Skills 扩展 | 使用下表的技能接口，由宿主加载、校验技能 | 以具体版本、功能开关和授权为准 |
+| 仅支持普通 MCP tools，或技能功能未启用 | `find(context_type="skill")` → `read(SKILL.md URI)`；用 `list` 浏览同目录，再 `read` 所需附件 | 可以读取工作流，不承诺原生技能菜单、自动激活或清单校验 |
+| 经过 stdio 代理或 MCP 网关 | 先验证 tools，再确认是否透传扩展方法和新协议 metadata | 未验证透传前使用普通工具路径 |
+
+基础指引通过旧协议 `initialize.result.instructions` 或新协议
+`server/discover.result.instructions` 返回普通字符串。收到该字段不等于模型会看到全文：
+客户端可能忽略、截断或延迟加载。`find`、`read`、`list` 的描述也各自包含技能读取和远程
+URI 的必要用法，因此不要求预先安装指引技能或先加载完整 server instructions。
+
+技能目录发布当前用户私有技能和账号共享技能。已安装技能保留 `viking://.../SKILL.md` URI，
+因此 `find(context_type="skill")`
+的结果可直接交给 `skills/get`。枚举时跟随所有 `nextCursor`，不能因当前页为空而提前结束。
+
+| 操作 | 方法 |
+| --- | --- |
+| 发现能力 | `server/discover` |
+| 枚举技能条目 | `skills/list` |
+| 按 `SKILL.md` URI 获取完整条目 | `skills/get` |
+| 读取正文或辅助文件 | `resources/read` |
+| 浏览技能目录 | `resources/directory/read` |
+
+条目包含完整 frontmatter 和逐文件摘要、大小；文件按需逐个读取，不使用 ZIP 或
+`skill://index.json` 发现协议。读取返回原始存储字节，保留隐私占位符，不自动还原秘密或
+执行 Live Context。生成的摘要和来源元数据不属于发布内容。超限或不符合标准的历史技能
+仍可用普通 OV 工具管理，但不会作为扩展技能发布。
+
+客户端负责激活、校验和执行授权；连接服务器或读取资源不构成脚本执行授权。
+各客户端使用自己的 HTTP 连接配置，见下文。`protocol` 不是通用 MCP 配置字段，
+不要将某个客户端的版本选择参数复制到其他产品。支持 MCP tools、本地 Agent Skills
+和远程 Skills 扩展是不同能力；不能互相推定。
+
+原始请求需传入 `MCP-Protocol-Version`、`Mcp-Method`，资源读取和工具调用还需
+`Mcp-Name`，并提供对应的 `params._meta`。版本基线、限制与后续互操作工作见
+[设计与实施计划](../design/mcp-skills.md)。
+
 ## 客户端接入
 
 下表列出已有接入配置。连接后，用当前客户端版本确认能发现工具，并读取一项有权限的数据：

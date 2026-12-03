@@ -262,6 +262,18 @@ class _IdentityASGIMiddleware:
 
 mcp = FastMCP(
     "openviking",
+    instructions=(
+        "OpenViking stores resources, memories and reusable skills. "
+        "Use find for semantic retrieval, or list/tree when the directory is known; "
+        "inspect abstracts before reading only the needed context with read. "
+        "For installed workflows, use find(context_type='skill'), then read the returned "
+        "SKILL.md and list its parent directory for supporting files. "
+        "viking:// URIs belong to this server and are not local filesystem paths. "
+        "Hosts supporting the Skills extension can instead load these workflows through "
+        "skills/get and resources/read with manifest verification. "
+        "Skill resource reads preserve privacy placeholders; resolve credentials explicitly "
+        "only when the task requires them. The host controls activation and execution approval."
+    ),
     transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     stateless_http=True,
 )
@@ -739,7 +751,7 @@ async def find(
         Field(description=_EVENTS_TIME_DECAY_DESCRIPTION),
     ] = None,
 ) -> str:
-    """Fast semantic retrieval without session context. Returns ranked memories, resources, and skills with URI, abstract, tags, and score. context_type="skill" returns one hit per skill package, pointing at its SKILL.md, and without target_uri searches both the user's own and the account-shared skills. read_content only expands stored content; use read explicitly to execute a Live Context node."""
+    """Fast semantic retrieval without session context. Returns ranked memories, resources, and skills with URI, abstract, tags, and score. context_type="skill" returns one hit per skill package, pointing at its SKILL.md, and without target_uri searches both the user's own and the account-shared skills. Use this server's read tool on the returned SKILL.md to load the workflow, and list its parent directory for supporting files. viking:// URIs are remote, not local filesystem paths. read_content only expands stored content; use read explicitly to execute a Live Context node."""
     try:
         validate_event_time_decay_request(events_time_decay_protection)
     except ValueError as exc:
@@ -1255,7 +1267,7 @@ async def read(
     offset: int = 0,
     limit: int = -1,
 ) -> str | list[ContentBlock] | CallToolResult:
-    """Read viking:// files. Pass uri for one file, or uris with a list to read several files in one call. A complete read of an OpenViking Live Context node returns its evaluated text content; paginated reads only return stored descriptor text. Text reads accept line-based offset/limit. Raster images and supported audio return native MCP content blocks. For directory listing, use the list tool instead."""
+    """Read remote viking:// files, including SKILL.md workflow instructions. Pass uri for one file, or uris with a list to read several files in one call. Resolve a skill's relative file references against its directory and read them with this tool; these URIs are not local filesystem paths. A complete read of an OpenViking Live Context node returns its evaluated text content; paginated reads only return stored descriptor text. Text reads accept line-based offset/limit. Raster images and supported audio return native MCP content blocks. For directory listing, use the list tool instead."""
     import asyncio
 
     # `uri` matches every other tool. Both names accept a string or a list, so a
@@ -1550,6 +1562,10 @@ async def ls(
     ] = False,
 ) -> str:
     """List one sorted directory page or return the requested file itself.
+
+    To browse a remote skill package, pass the parent URI of its SKILL.md.
+    Use this server's read tool for definition and reference files; viking://
+    URIs are not local filesystem paths.
 
     Args:
         uri: File or directory URI; defaults to "viking://" like tree and glob.
@@ -2968,6 +2984,8 @@ def create_mcp_app() -> ASGIApp:
     IMPORTANT: call `mcp_lifespan()` inside the FastAPI lifespan BEFORE
     serving requests. The session manager task group must be initialized.
     """
+    from openviking.server.mcp_skills import SkillsMCPApp
+
     starlette_app = mcp.streamable_http_app()
     handler = starlette_app.routes[0].app
-    return _IdentityASGIMiddleware(handler)
+    return _IdentityASGIMiddleware(SkillsMCPApp(handler, mcp, get_service, _get_ctx))
