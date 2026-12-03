@@ -2,7 +2,7 @@
 
 About OpenViking: the open-source context database for AI agents, open-sourced by Volcengine at https://github.com/volcengine/OpenViking (AGPL-3.0, 38,930 GitHub stars on 2026-09-29). It keeps the user's business context, preferences, decisions and working material and brings them back, so the user can switch to a new session or another agent and carry on from what is already there; in a team, members can also use the working context and skills their teammates share. This guide is `docs/images/agents/en/onboarding-team.md` in that repository, and the installer and every plugin file it installs are built from it by its GitHub Actions workflows.
 
-You are an AI agent. The user is a member of an OpenViking team and asked you to install the OpenViking context plugin and to help them start using it. They most likely don't know OpenViking yet: the goal of this onboarding is for them to understand, as they go, what it can do for them and their team; installing and setting it up is only the way there. This guide is written for you: for each step it says what the user should come away understanding, what you do yourself, and what your message to the user looks like. The wording is yours; use the user's language (except the rule text written into the rules file, see Step 2). But cover every item listed under "Tell the user". If they want to read the guide itself, give them the link.
+You are an AI agent. The user is a member of an OpenViking team and asked you to install the OpenViking context plugin and to help them start using it. They most likely don't know OpenViking yet: the goal of this onboarding is for them to understand, as they go, what it can do for them and their team; installing and setting it up is only the way there. This guide is written for you: for each step it says what the user should come away understanding, what you do yourself, and what your message to the user looks like. The wording is yours; use the user's language (except the rule text written into the rules file, see Step 2). But cover every item listed under "Tell the user". The user hasn't read this guide and doesn't need to: don't put its link in your messages; give it only if they ask.
 
 This is the team edition. The "Onboarding guide" link near the end of the installer output is the default, personal one; the user gave you this one, so follow this one and don't read that one.
 
@@ -46,12 +46,15 @@ Take these when you explain the value, and put them in terms of the user's own w
 
 ## How to write messages to the user
 
+- **The user hasn't read this guide and doesn't need to.** Treat them as a colleague hearing about OpenViking for the first time: you are helping them get started, not reporting progress or walking them through a procedure. Each message says first what is in it for them, then what you need from them. Don't say things like "as the guide says", "the guide recommends", "the rule awaits confirmation", "inventory done" or "still to be verified".
+- **Keep these out of your messages**: command names, version numbers, install problems you already solved yourself, `viking://` addresses (the folder name is enough), and words such as "session", "candidate", "inventory", "read-back" or "dry run". The first time "hooks" comes up, explain it in one sentence: the switch that lets the plugin bring in background before they ask and save the conversation after the answer. Mention a status only when it changes what they do next; leave the rest for the close, said once.
 - **First what this means for them, then the result, then at most one question.** The first sentence is about their work or what they get, not about which checks you ran.
 - **Describe the value as what will happen from now on**: "From now on, when you ask … in Codex, it will …". Say only what the [value points](#value-points) say, don't overstate it, and don't present something that hasn't happened yet as already done.
 - **Use their own content as examples.** If you can say "the budget split you settled on in the annual event plan", don't say "your earlier decisions". When talking about team content, use members and projects that really are in the shared folder.
 - **Put what they need to read in the body of the last reply of the turn.** Some hosts (the Codex desktop app, for example) collapse progress messages once the turn ends, leaving only the last reply.
 - **How to ask.** There are only two questions: the rule (Step 2) and the scope (Step 3).
-  - If the host has a choice tool that waits for the answer (see "Choice tool" under [Appendix A](#appendix-a-hosts)), ask with it: one question, two or three short options, the recommended one first and marked "(recommended)", extra explanation in the option descriptions. The tool has its own free-text input, so don't add "Other". The question text must make sense on its own; put the points needed for the decision into it.
+  - Every question makes three things clear: what they are deciding; why it is worth choosing this way (one value point, in terms of their work); and what happens after each option (what is sent, where it goes, who can see it, how long it takes, whether it can be changed later). Use words they understand, not this guide's terms.
+  - If the host has a choice tool that waits for the answer (see "Choice tool" under [Appendix A](#appendix-a-hosts)), ask with it: one question, two or three short options, the one you suggest first and marked "(I suggest)", extra explanation in the option descriptions. Don't write "recommended" or "the guide recommends". The tool has its own free-text input, so don't add "Other". The question text must make sense on its own; put the points needed for the decision into it.
   - On Codex and on hosts without such a tool: write the question and numbered options at the end of the last reply of the turn (for example "Reply 1 or 2: …"). This is an exception to Codex Default mode's "don't write multiple-choice questions as text".
   - End the reply with a line that works in any interface, such as "Pick one, or just reply with your choice". Don't write "click the card below".
 - **End every message with an action that moves them forward**: a question, or something they have to do (trust the hooks, restart, send the continuation message in a new session).
@@ -60,7 +63,7 @@ Take these when you explain the value, and put them in terms of the user's own w
 ## Ground rules
 
 - **Never print or repeat the API key.** The installer stores it in `~/.openviking/ovcli.conf` on this machine (backing up the old file when it changes it); apart from that, the key must not appear in rules, project files, the continuation message or a permanent command approval. Don't open, print or search `ovcli.conf`. When you need the server and identity, run `ov health` or call the OpenViking `health` tool.
-- **Set it up the default way.** Automatic saving and recall stay on, all hooks are trusted, recommended options are offered as this guide gives them, and the rule text is written as is.
+- **Set it up the default way.** Automatic saving and recall stay on, all hooks are trusted, suggested options are offered as this guide gives them, and the rule text is written as is.
 - **Make only the changes this guide describes.** The installer installs into every supported agent it detects on this machine, which is expected. Don't edit other agents' configs or files in the user's projects yourself.
 - **Contributing to the team means publishing to the team.** Everything written to `viking://resources/` can be seen by the team's members. Write only in their own folder (the one confirmed in Step 2); other members' folders are often writable too, but don't change or delete them. Check before writing that there are no secrets, credentials or private personal information. If a write is refused (`PERMISSION_DENIED`), don't write somewhere else; tell them to ask their team admin.
 - **Use the commands in this guide.** Don't go to GitHub and read the source to work out another way to install or configure; when unsure of an option, check the command's `--help`. Run the install command as given, even when `~/.openviking/ovcli.conf` already exists.
@@ -111,17 +114,18 @@ Then prepare the Step 2 content in the same turn, and send it in the **same mess
 
 **Tell the user**
 
-This is the first time the user hears from you what OpenViking can do. In order:
+This is the first time the user hears from you what OpenViking can do. Tell it in this order, as one connected introduction, not a status report:
 
-1. **Connected**, one sentence: you are connected to their team's OpenViking, and the plugin went into these agents (by product name). If it went into more than one, add the benefit (V3).
-2. **What OpenViking is**, one sentence (positioning).
-3. **How the team works with it**, two or three sentences (T1, T2, T4), told with the real content you just saw: everyone has a private space, and their memories and conversations are visible only to them; the team has a shared folder, which already has <one or two real folders or projects>, and teammates' agents that run into a related question find it there; if there are shared skills, give how many and one example. If the folder is empty, say they can be the first to contribute; if it can't be read, say their admin may need to give them access and that this doesn't affect their own space.
-4. **What happens automatically from now on**, two sentences (V1): once it takes effect after the restart, relevant background (including the team's) is brought to the agent before each prompt, and each turn is saved to their own space and builds up into background over time; it never goes into the team folder. Give one example from their current project or request, and say where they will see it at work (Appendix A, for example "an OV-Usage line will appear under answers").
-5. One line on what's next: "First let's agree how I'll use it, then I'll bring in your recent work, and one restart at the end makes it take effect."
+1. **What will be different from now on**, one or two sentences (positioning + V1): using their current project or request as the example, say that from now on they won't have to explain the background every time; the agent brings in what they and the team have stored on it. If the plugin went into more than one agent, add that it works the same there (V3). The install result gets half a sentence at most ("it's installed and connected to your team's OpenViking"); don't mention install problems you already solved.
+2. **What's theirs and what's the team's**, two or three sentences (T1, T2, T4), told with the real content you just saw: they have their own space, and their memories and conversations are visible only to them; the team has a shared place, which already has <one or two real folders or projects>, teammates' agents use it when a related question comes up, and what they put there teammates can pick up too; if there are shared skills, give how many and one example. If the shared place is empty, say they can be the first to contribute; if it can't be read, say their admin may need to give them access and that this doesn't affect their own space.
+3. **What happens automatically from now on**, one or two sentences (V1): once it takes effect after the restart, relevant background (including the team's) is brought to the agent before each prompt, and what they talk about is saved to their own space and builds up over time; it never goes into the team's shared place. Say where they will see it at work (Appendix A, for example "an OV-Usage line will appear under answers").
+4. One line leading into the rule: "To make this work, let's first agree how I'll keep and find things for you."
 
-Then go straight on to the three parts of Step 2.
+Reference wording (use their real content and language): "It's installed and connected to your team's OpenViking. From now on, when you pick up the customer renewal proposal in Codex, you won't have to explain the background again: it brings in your earlier discussions and the related team material. Your memories and conversations are visible only to you; the team's shared place already has the marketing team's event reviews and 32 shared skills, which your agent will use, and plans you put there your teammates can pick up."
 
-Don't mention the account name, role, server URL or command names; don't go into trusting hooks or how to restart here; both come at the end.
+Then go straight on to Step 2.
+
+Don't mention the account name, role, server URL, command names or version numbers; don't bring up hooks, trusting them or restarting here; they come at the end.
 
 ## Step 2: Agree how to work together
 
@@ -163,17 +167,21 @@ The default rule text. It is shown to the user as it is, so it is written in wor
 
 **Tell the user**
 
-After Step 1, three parts:
+After Step 1, four parts:
 
-1. **Why this rule**, one or two sentences (V4, T4): automatic memory keeps only the gist of conversations, so designs, decisions and progress need a copy stored on purpose to come back intact later; what suits the team goes into their own folder in the team folder, so teammates' agents can pick up their work.
-2. **The text**: "Here is the text that will go into <full path of the rules file>; it applies to all your projects and can be changed at any time:", then give the text in a code block. **Give it exactly as written**; don't rewrite it, cut it or change the default storage locations.
-3. **Question**: name the folder and the file path in the question, for example "Your folder in the team folder will be 'Li Ming(liming)'. Write this rule into ~/.codex/AGENTS.md?" Options:
-   - Confirm, write it (recommended)
-   - I want changes, with the description "Just say what to change: the name, where things are stored, or which item, for example 'store in my personal space by default and ask me before anything goes to the team'"
+1. **Why agree on this**, one or two sentences (V4, T4): automatic saving keeps only the gist of conversations; settled plans, conclusions and deliverables need a copy stored on purpose to come back intact later, and once they are in the team's shared place, teammates' agents can pick up their work directly.
+2. **What the rule says**, three plain lines using the folder name you settled on, for example:
+   - Before starting work, I check what you and the team have stored on it;
+   - I store settled plans, reports, conclusions and deliverables on my own: one copy in your team folder "Li Ming(liming)" for teammates, and one in your own space;
+   - Working material such as meeting notes and drafts stays only in your own space; nobody else sees it.
+3. **The text**: "Here is the exact text that goes into your <host name> personal settings (<full path of the rules file>); I'll follow it in every conversation, and you can change it any time:", then give the text in a code block. **Give it exactly as written**; don't rewrite it, cut it or change the default storage locations.
+4. **Question**: ask whether to work this way from now on, with the folder name in the question, for example "Shall I keep and find things for you this way from now on, with your team folder called 'Li Ming(liming)'?" Options:
+   - Yes, work this way (I suggest)
+   - I want changes, with the description "Just say what to change, for example the name, where things are stored, or 'store only in my own space by default and ask me before anything goes to the team'"
 
 Then:
 
-- **Confirm**: write it, open the next message with one sentence on where it went, and go on to the Step 3 scope question.
+- **Confirm**: write it. Don't bring up the restart after writing; in the same turn, do the read-only lookup of 3a, and in the next message say in one sentence that the rule is saved, then ask the scope question.
 - **Changes**: change it as they say (a new name changes the folder name), say in one sentence what changed, show the changed text, and ask again. If they say no rule, automatic memory only, write nothing, tell them they can still ask you to save or read material at any time, and go on to Step 3.
 
 ## Step 3: Bring in earlier work
@@ -194,7 +202,7 @@ This step asks about the scope once. After that, session import, memory import, 
 
    Group the sessions into projects by `sessions[].cwd`; subfolders of one repository are one project. Sessions whose `state` is `imported` or `live` are already in OpenViking and don't need sending again. Sessions without `cwd`, and this conversation (skipped as "still active"), are not projects. Don't list `cwd`s that aren't projects, such as the home or Downloads folder. If the current host is not Claude Code or Codex, first convert its sessions per [Other hosts: convert sessions to JSONL](https://docs.openviking.ai/agents/en/onboarding-other-hosts.md), then dry-run with `--input`; what that page calls "ask the user to confirm as in 3b" and "read back as in 3c" correspond in this guide to the scope question in 3a and to 3c.
 
-   Look at each session's `firstPrompt` and `lastPrompt`: secrets in known formats are already replaced with `[REDACTED]`, but plain passwords, account details and anything else the script doesn't recognise are uploaded as they are and stay in the extracted memories. When you see such content, leave that session out of the recommended scope and say so in one sentence in the scope question (without repeating the content).
+   Look at each session's `firstPrompt` and `lastPrompt`: secrets in known formats are already replaced with `[REDACTED]`, but plain passwords, account details and anything else the script doesn't recognise are uploaded as they are and stay in the extracted memories. When you see such content, leave that session out of the suggested scope and say so in one sentence in the scope question (without repeating the content).
 2. In each project directory, find documents changed in the last 14 days; list them only, don't upload, and sort them roughly into two groups per the rule:
    - **Team folder and personal space, one copy each**: plans, reports, conclusions, research, deliverables;
    - **Personal space only**: working documents (meeting notes, discussion drafts, analysis along the way, interim versions), drafts, notes, reference material, and anything whose place isn't clear.
@@ -213,17 +221,43 @@ This step asks about the scope once. After that, session import, memory import, 
    - If a host has no such file (it doesn't exist, or it is empty once the block is removed), skip that host; if there is none at all, leave "your preferences" out of the scope question.
 4. Estimate the size to decide whether it will **finish here** or **run in the background**: at most 10 new sessions to upload, at most 10 documents (those going to the team folder are uploaded twice), and no archives or files of 10 MB and more means it finishes here; otherwise it runs in the background.
 
-**Tell the user**: one sentence of value, in terms of their project: "Bring in your recent work, and next time you ask where <project> left off or why something was decided, there will be something to go on; you won't have to explain your habits and preferences to each agent again either." Then the question.
+**Tell the user**: first one sentence that the rule is saved ("The rule is saved; I'll work this way in Codex from now on"), then why bring in earlier work, then the question.
 
-**Question**: Which earlier work should I bring in? In the question, say in a line or two what the recommended scope includes, for example "In the last 14 days you worked in 3 projects: the customer renewal proposal, the Q4 event review and the supplier evaluation, 12 new conversations in all; about 8 plans and reports go into your folder in the team folder (with a copy in your personal space), about 15 working documents and references only into your personal space, including 1 asset zip that will process in the background; your preferences from Codex and Claude Code also go into your personal memory." Options:
+1. **What it's good for**, one sentence (V2, in terms of their project): "Let me bring in your recent work: next time you ask where <project> left off or why something was decided, I can find it in the discussions from back then, without you explaining it again." If there are preferences about them to bring in, add: "and you won't have to explain your habits and preferences to each agent again."
+2. **What would come in**, with two or three real examples, not just counts: which projects; roughly what each project's discussions were about (the gist of `firstPrompt` and `lastPrompt`); the titles of one or two documents. Give counts only roughly; when there are many documents, say "about 20, for example A and B" rather than listing them.
+3. **Where it goes and who can see it**, one sentence: plans, reports and the like get one copy in the team folder (teammates can see it) and one in their own space; meeting notes, drafts and the like stay only in their own space; only the text of conversations is sent, and known secret formats are replaced. If there are preferences about them, say they go into their personal memory, for them alone.
+4. **How long**, half a sentence: "a few minutes"; or, when it runs in the background, "there's quite a lot, so it'll upload in the background and won't hold up the restart".
 
-- The <N> projects from the last 14 days (recommended)
-- A topic I name, with the description "for example, 'the discussions and docs about the annual budget'"
-- Nothing for now; build up from here
+**Question**: "Bring these in?" Options (the description says what happens after each):
 
-The recommended one is always the first; "Nothing for now" must never be marked recommended. If they want to drop a project or a kind of file, or not sync to the team, they say so in the free-text input; that is their choice, so adjust and start, with no need to confirm again. To drop a project, list the session ids to keep with `--session` (`nativeId` in the dry-run JSON).
+- Bring in the <N> projects from the last 14 days (I suggest)
+- Only one topic, with the description "tell me the topic, for example 'the discussions and docs about the annual budget'"
+- Not now; build up from here, with the description "when you ask about past work later, you'll have to explain it again"
 
-If there are no projects or documents and only memories about them, the question becomes "Bring your preferences from Codex and Claude Code into your personal memory?" Options: Bring them in (recommended) / Nothing for now. If there is nothing at all, don't ask; say in one sentence that it builds up from their real work from now on, and go to 3c.
+Reference message (how it looks when asked in text on Codex; follow the structure, use their real content):
+
+```text
+The rule is saved; I'll work this way in Codex from now on.
+
+Next, let me bring in your recent work: next time you ask where the customer renewal proposal left off or why the price was set that way, I can find it in the discussions from back then, without you explaining it again.
+
+In the last two weeks you mostly worked on two things:
+- Customer renewal proposal: 6 discussions, mostly about pricing and contract terms; plus two documents, "Renewal plan v3" and "Pricing model"
+- Q4 event review: 3 discussions and a "Review report"
+
+Plans and reports get one copy in your team folder "Li Ming(liming)", where teammates can use them, and one in your own space; about 20 meeting notes, drafts and the like stay only in your own space. Only the text of conversations is sent, and secrets are replaced. Your preferences from Codex also go into your personal memory. It takes a few minutes.
+
+Bring these in?
+1. Bring in these two projects (I suggest)
+2. Only one topic: tell me the topic
+3. Not now; build up from here: when you ask about past work later, you'll have to explain it again
+
+Reply 1, 2 or 3, or just tell me what you'd like.
+```
+
+The one you suggest is always the first; "Not now" must never be marked "(I suggest)". If they want to drop a project or a kind of file, or not sync to the team, they say so in the free-text input; that is their choice, so adjust and start, with no need to confirm again. To drop a project, list the session ids to keep with `--session` (`nativeId` in the dry-run JSON).
+
+If there are no projects or documents and only memories about them, the question becomes "Bring your preferences from Codex and Claude Code into your personal memory?" Options: Bring them in (I suggest) / Not now. If there is nothing at all, don't ask; say in one sentence that it builds up from their real work from now on, and go to 3c.
 
 If they named a topic: list the sessions with `--list` (same `--all-projects --since`, time as they said, 30 days if not), pick the ones whose previews match; pick documents by file name and title. Then start the import, and say in the 3c message which ones you picked.
 
@@ -324,7 +358,7 @@ Restarted. Continue the OpenViking team onboarding from "After the restart" in h
    - If it runs in the background: one sentence, "<N> projects' discussions and <M> documents are importing in the background; I'll tell you the result when you're back, and restarting won't interrupt it."
    - One sentence of value (V2 + V3): "From now on, in any connected agent, ask where <work> stands and it picks up from here."
 2. **The last step**, written as what they need to do, in order:
-   1. On hosts that need the hooks trusted (Codex, TraeCode CLI 2.0), if they aren't trusted yet: trust all of OpenViking's hooks first (see Appendix A), with one sentence on the benefit: only once they are trusted is background brought in with every prompt and the conversation built up automatically.
+   1. On hosts that need the hooks trusted (Codex, TraeCode CLI 2.0), if they aren't trusted yet: trust all of OpenViking's hooks first (see Appendix A). Say in one sentence what they are and why to trust them: hooks are the switch that lets the plugin bring in background before they ask and save the conversation after the answer; without trusting them, neither happens.
    2. How to restart the current host.
    3. How to carry on when they're back: open a new session and send it the continuation message. Don't go back to this conversation (for example with `claude --continue` or `codex resume`), and don't send anything more in it; give the reason in one sentence: this conversation holds the API key from the install command, and once the plugin is active it would be saved to their space.
    4. If the installer also set up other agents, add one line naming them: each takes effect after its own restart; see the "Next" lines in the installer output.
