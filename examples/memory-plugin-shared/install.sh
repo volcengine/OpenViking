@@ -2,7 +2,8 @@
 #
 # OpenViking Memory Plugin shared installer for Claude Code, Codex, Cursor,
 # TRAE / TRAE CN, TraeCode CLI 2.0, ZCode, Kimi Code, CodeBuddy Code,
-# Qoder CLI, OpenCode, pi, DeepSeek Harness (dsh) and DeepSeek Harness Desktop.
+# Qoder CLI, GitHub Copilot CLI, OpenCode, pi, DeepSeek Harness (dsh) and
+# DeepSeek Harness Desktop.
 #
 # In short:
 #   - Open source. This script and every OpenViking file it installs are
@@ -62,6 +63,8 @@
 #   codebuddy  a local marketplace registered with codebuddy, installed from ~/.codebuddy/plugins
 #   qoder      a local marketplace registered with qodercli (or qoderclicn), installed from ~/.qoder/plugins (or ~/.qoder-cn/plugins)
 #   antigravity ~/.gemini/config/plugins/openviking-memory (the Antigravity app and agy)
+#   copilot    $COPILOT_HOME (default ~/.copilot): hooks/openviking-copilot.json,
+#              mcp-config.json, skills
 #   opencode   ~/.config/opencode/plugins/openviking, openviking.js, opencode.json(c)
 #   pi         ~/.pi/agent/extensions/openviking
 #   dsh        dsh plugin add into the chosen profile
@@ -69,7 +72,7 @@
 #              command inside DeepSeek Harness.app, while Desktop is quit
 #   cli        npm install -g @openviking/cli: ov in npm's global bin directory,
 #              or in ~/.local/bin when that needs sudo
-# Cursor, TRAE, TRAE CN, ZCode and Antigravity run their hooks from
+# Cursor, TRAE, TRAE CN, ZCode, Antigravity and GitHub Copilot run their hooks from
 # ~/.openviking/agent-integrations, where Kimi Code keeps its uninstall helper and
 # CodeBuddy Code and Qoder CLI their managed marketplaces.
 # The plugin bundle is unpacked to ~/.openviking/memory-plugin-marketplace when
@@ -87,7 +90,8 @@
 # neither a published build nor part of a checkout downloads and runs the
 # published copy of this script.
 #
-# Uninstall: Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code and Qoder CLI with
+# Uninstall: Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI and
+# GitHub Copilot with
 #   curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness <list>
 # The other harnesses with the commands the install prints at the end, such as
 #   claude plugin uninstall openviking-memory@openviking && claude plugin marketplace remove openviking
@@ -243,7 +247,7 @@ usage() {
 Usage: install.sh [options]
 
 Options:
-  --harness LIST     Comma-separated harnesses: claude, codex, cursor, trae, trae-cn, trae-cli, zcode, kimicode, codebuddy, qoder, antigravity, opencode, pi, dsh, dsh-desktop, cli.
+  --harness LIST     Comma-separated harnesses: claude, codex, cursor, trae, trae-cn, trae-cli, zcode, kimicode, codebuddy, qoder, antigravity, copilot, opencode, pi, dsh, dsh-desktop, cli.
                      Use trae-cli for TraeCode CLI 2.0 (installed through its Codex-compatible plugin format).
                      dsh is the dsh CLI from npm; dsh-desktop is DeepSeek Harness Desktop (macOS only).
                      cli is the OpenViking CLI (ov), installed from npm. Without --harness: the detected ones and cli.
@@ -261,7 +265,7 @@ Options:
   --user ID          Optional OpenViking user.
   --statusline       Register the Claude Code statusline without asking.
   --no-statusline    Skip the statusline prompt.
-  --uninstall        Remove the Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI and Antigravity integrations,
+  --uninstall        Remove the Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, Antigravity and GitHub Copilot integrations,
                      plus any legacy TraeCode CLI hook config. Claude Code, Codex, OpenCode,
                      pi, dsh and dsh-desktop are removed with the commands the install prints at the end.
   --yes, -y          Ask nothing: use defaults and install without asking for confirmation.
@@ -276,6 +280,7 @@ Environment:
   OPENVIKING_DSH_DESKTOP_CLI            The dsh command inside DeepSeek Harness.app to use for dsh-desktop
                                         (default: found under /Applications, ~/Applications or on PATH).
   DSH_HOME                              DeepSeek Harness home holding Desktop's profile (default: ~/.dsh).
+  COPILOT_HOME                          GitHub Copilot home for copilot (default: ~/.copilot).
   OPENVIKING_DOWNLOAD_BASE              Download locations, separated by spaces; the first to answer is used
                                         (default: https://docs.openviking.net/dl https://docs.openviking.ai/dl).
                                         OPENVIKING_TOS_BASE is read as well.
@@ -599,8 +604,24 @@ antigravity_plugin_dir() {
   printf '%s' "$(antigravity_config_dir)/plugins/openviking-memory"
 }
 
+copilot_home() {
+  printf '%s' "${COPILOT_HOME:-$HOME/.copilot}"
+}
+
+copilot_hooks_path() {
+  printf '%s' "$(copilot_home)/hooks/openviking-copilot.json"
+}
+
+copilot_mcp_path() {
+  printf '%s' "$(copilot_home)/mcp-config.json"
+}
+
+copilot_skills_dir() {
+  printf '%s' "$(copilot_home)/skills"
+}
+
 refresh_available_harnesses() {
-  HAVE_CLAUDE=0; HAVE_CODEX=0; HAVE_CURSOR=0; HAVE_TRAE=0; HAVE_TRAE_CN=0; HAVE_TRAE_CLI=0; HAVE_OPENCODE=0; HAVE_PI=0; HAVE_ZCODE=0; HAVE_KIMICODE=0; HAVE_CODEBUDDY=0; HAVE_QODER=0; HAVE_ANTIGRAVITY=0; HAVE_DSH=0; HAVE_DSH_DESKTOP=0
+  HAVE_CLAUDE=0; HAVE_CODEX=0; HAVE_CURSOR=0; HAVE_TRAE=0; HAVE_TRAE_CN=0; HAVE_TRAE_CLI=0; HAVE_OPENCODE=0; HAVE_PI=0; HAVE_ZCODE=0; HAVE_KIMICODE=0; HAVE_CODEBUDDY=0; HAVE_QODER=0; HAVE_ANTIGRAVITY=0; HAVE_COPILOT=0; HAVE_DSH=0; HAVE_DSH_DESKTOP=0
   has_available_bin "$CLAUDE_BINS" && HAVE_CLAUDE=1
   has_available_bin "$CODEX_BINS" && HAVE_CODEX=1
   { command -v cursor >/dev/null 2>&1 || command -v cursor-agent >/dev/null 2>&1 || [ -d "/Applications/Cursor.app" ] || [ -d "$HOME/.cursor" ]; } && HAVE_CURSOR=1
@@ -618,6 +639,8 @@ refresh_available_harnesses() {
   { command -v qodercli >/dev/null 2>&1 || command -v qoderclicn >/dev/null 2>&1; } && HAVE_QODER=1
   # Both the app and agy create the shared configuration directory on first run.
   { command -v agy >/dev/null 2>&1 || [ -d "$(antigravity_config_dir)" ]; } && HAVE_ANTIGRAVITY=1
+  # Not `command -v copilot`: the AWS Copilot CLI has the same name.
+  [ -d "$(copilot_home)" ] && HAVE_COPILOT=1
   return 0
 }
 
@@ -785,7 +808,7 @@ NODE
 CLAUDE_BINS="$(normalize_bin_list "$CLAUDE_BINS_ARG" claude)"
 CODEX_BINS="$(normalize_bin_list "$CODEX_BINS_ARG" codex)"
 
-HAVE_CLAUDE=0; HAVE_CODEX=0; HAVE_CURSOR=0; HAVE_TRAE=0; HAVE_TRAE_CN=0; HAVE_TRAE_CLI=0; HAVE_OPENCODE=0; HAVE_PI=0; HAVE_ZCODE=0; HAVE_ANTIGRAVITY=0; HAVE_DSH=0; HAVE_DSH_DESKTOP=0
+HAVE_CLAUDE=0; HAVE_CODEX=0; HAVE_CURSOR=0; HAVE_TRAE=0; HAVE_TRAE_CN=0; HAVE_TRAE_CLI=0; HAVE_OPENCODE=0; HAVE_PI=0; HAVE_ZCODE=0; HAVE_ANTIGRAVITY=0; HAVE_COPILOT=0; HAVE_DSH=0; HAVE_DSH_DESKTOP=0
 # DeepSeek Harness Desktop is released for macOS and Windows; of the systems
 # this script runs on, only macOS ever offers it.
 DSH_DESKTOP_OFFERED=0
@@ -810,6 +833,7 @@ SEL_KIMICODE=0
 SEL_CODEBUDDY=0
 SEL_QODER=0
 SEL_ANTIGRAVITY=0
+SEL_COPILOT=0
 SEL_CLI=0
 TUI_CURSOR=0; TUI_LINES=0
 
@@ -824,7 +848,7 @@ EOF
 }
 
 tui_selectable_count() {
-  printf '%s' $(( $(list_count "$TUI_CLAUDE_BINS") + $(list_count "$TUI_CODEX_BINS") + 12 + DSH_DESKTOP_OFFERED ))
+  printf '%s' $(( $(list_count "$TUI_CLAUDE_BINS") + $(list_count "$TUI_CODEX_BINS") + 13 + DSH_DESKTOP_OFFERED ))
 }
 
 tui_total_count() {
@@ -873,6 +897,8 @@ EOF
   i=$((i + 1))
   if [ "$i" -eq "$idx" ]; then printf 'antigravity|agy'; return 0; fi
   i=$((i + 1))
+  if [ "$i" -eq "$idx" ]; then printf 'copilot|copilot'; return 0; fi
+  i=$((i + 1))
   if [ "$i" -eq "$idx" ]; then printf 'cli|ov'; return 0; fi
   printf 'add|'
 }
@@ -911,6 +937,7 @@ tui_bin_label() {
     codebuddy:*) printf 'CodeBuddy Code' ;;
     qoder:*) printf 'Qoder CLI' ;;
     antigravity:*) printf 'Antigravity' ;;
+    copilot:*) printf 'GitHub Copilot' ;;
     cli:*) printf 'CLI (ov)' ;;
     claude:*) printf '%s %s' "$bin" "$(t '(Claude-format)' '（Claude 格式）')" ;;
     codex:*) printf '%s %s' "$bin" "$(t '(Codex-format)' '（Codex 格式）')" ;;
@@ -947,6 +974,8 @@ tui_bin_selected() {
     [ "$SEL_QODER" -eq 1 ]
   elif [ "$kind" = "antigravity" ]; then
     [ "$SEL_ANTIGRAVITY" -eq 1 ]
+  elif [ "$kind" = "copilot" ]; then
+    [ "$SEL_COPILOT" -eq 1 ]
   elif [ "$kind" = "cli" ]; then
     [ "$SEL_CLI" -eq 1 ]
   else
@@ -964,6 +993,7 @@ tui_bin_detected() { # tui_bin_detected <kind> <bin>
     codebuddy) [ "$HAVE_CODEBUDDY" -eq 1 ] ;;
     qoder) [ "$HAVE_QODER" -eq 1 ] ;;
     antigravity) [ "$HAVE_ANTIGRAVITY" -eq 1 ] ;;
+    copilot) [ "$HAVE_COPILOT" -eq 1 ] ;;
     dsh) [ "$HAVE_DSH" -eq 1 ] ;;
     dsh-desktop) [ "$HAVE_DSH_DESKTOP" -eq 1 ] ;;
     *) command -v "$2" >/dev/null 2>&1 ;;
@@ -985,6 +1015,7 @@ tui_set_all_bins() {
   SEL_CODEBUDDY=1
   SEL_QODER=1
   SEL_ANTIGRAVITY=1
+  SEL_COPILOT=1
   SEL_CLI=1
 }
 
@@ -1021,6 +1052,8 @@ tui_toggle_bin() {
     SEL_QODER=$((1 - SEL_QODER)); return 0
   elif [ "$kind" = "antigravity" ]; then
     SEL_ANTIGRAVITY=$((1 - SEL_ANTIGRAVITY)); return 0
+  elif [ "$kind" = "copilot" ]; then
+    SEL_COPILOT=$((1 - SEL_COPILOT)); return 0
   elif [ "$kind" = "cli" ]; then
     SEL_CLI=$((1 - SEL_CLI)); return 0
   else
@@ -1109,6 +1142,7 @@ tui_reset_bin_selection() {
   SEL_CODEBUDDY=0
   SEL_QODER=0
   SEL_ANTIGRAVITY=0
+  SEL_COPILOT=0
   SEL_CLI=$((1 - UNINSTALL))
   while IFS= read -r bin; do
     [ -n "$bin" ] || continue
@@ -1140,6 +1174,7 @@ EOF
   if [ "$HAVE_CODEBUDDY" -eq 1 ]; then SEL_CODEBUDDY=1; any=1; fi
   if [ "$HAVE_QODER" -eq 1 ]; then SEL_QODER=1; any=1; fi
   if [ "$HAVE_ANTIGRAVITY" -eq 1 ]; then SEL_ANTIGRAVITY=1; any=1; fi
+  if [ "$HAVE_COPILOT" -eq 1 ]; then SEL_COPILOT=1; any=1; fi
   if [ "$any" -ne 1 ]; then
     SEL_CLAUDE_BINS="$TUI_CLAUDE_BINS"
     SEL_CODEX_BINS="$TUI_CODEX_BINS"
@@ -1228,7 +1263,7 @@ tui_has_selection() {
   [ -n "$(list_words "$SEL_CLAUDE_BINS")" ] || [ -n "$(list_words "$SEL_CODEX_BINS")" ] \
     || [ "$SEL_OPENCODE" -eq 1 ] || [ "$SEL_PI" -eq 1 ] || [ "$SEL_DSH" -eq 1 ] || [ "$SEL_DSH_DESKTOP" -eq 1 ] || [ "$SEL_CURSOR_APP" -eq 1 ] \
     || [ "$SEL_TRAE" -eq 1 ] || [ "$SEL_TRAE_CN" -eq 1 ] || [ "$SEL_ZCODE" -eq 1 ] \
-    || [ "$SEL_KIMICODE" -eq 1 ] || [ "$SEL_CODEBUDDY" -eq 1 ] || [ "$SEL_QODER" -eq 1 ] || [ "$SEL_ANTIGRAVITY" -eq 1 ] || [ "$SEL_CLI" -eq 1 ]
+    || [ "$SEL_KIMICODE" -eq 1 ] || [ "$SEL_CODEBUDDY" -eq 1 ] || [ "$SEL_QODER" -eq 1 ] || [ "$SEL_ANTIGRAVITY" -eq 1 ] || [ "$SEL_COPILOT" -eq 1 ] || [ "$SEL_CLI" -eq 1 ]
 }
 
 tui_finish_selection() {
@@ -1249,6 +1284,7 @@ tui_finish_selection() {
   [ "$SEL_CODEBUDDY" -eq 1 ] && SELECTED_HARNESSES="${SELECTED_HARNESSES:+$SELECTED_HARNESSES,}codebuddy"
   [ "$SEL_QODER" -eq 1 ] && SELECTED_HARNESSES="${SELECTED_HARNESSES:+$SELECTED_HARNESSES,}qoder"
   [ "$SEL_ANTIGRAVITY" -eq 1 ] && SELECTED_HARNESSES="${SELECTED_HARNESSES:+$SELECTED_HARNESSES,}antigravity"
+  [ "$SEL_COPILOT" -eq 1 ] && SELECTED_HARNESSES="${SELECTED_HARNESSES:+$SELECTED_HARNESSES,}copilot"
   [ "$SEL_CLI" -eq 1 ] && SELECTED_HARNESSES="${SELECTED_HARNESSES:+$SELECTED_HARNESSES,}cli"
   return 0
 }
@@ -1327,6 +1363,7 @@ select_harnesses() {
   [ "$HAVE_CODEBUDDY" -eq 1 ] && detected="${detected:+$detected,}codebuddy"
   [ "$HAVE_QODER" -eq 1 ] && detected="${detected:+$detected,}qoder"
   [ "$HAVE_ANTIGRAVITY" -eq 1 ] && detected="${detected:+$detected,}antigravity"
+  [ "$HAVE_COPILOT" -eq 1 ] && detected="${detected:+$detected,}copilot"
 
   if [ -n "$REQUESTED_HARNESSES" ]; then
     SELECTED_HARNESSES="$REQUESTED_HARNESSES"
@@ -1588,7 +1625,7 @@ validate_selected_harnesses() {
   local h bad=0
   while IFS= read -r h; do
     case "$h" in
-      claude|codex|cursor|trae|trae-cn|opencode|pi|zcode|kimicode|codebuddy|qoder|antigravity|dsh|cli) ;;
+      claude|codex|cursor|trae|trae-cn|opencode|pi|zcode|kimicode|codebuddy|qoder|antigravity|copilot|dsh|cli) ;;
       dsh-desktop)
         [ "$DSH_DESKTOP_OFFERED" -eq 1 ] || {
           err "$(t 'DeepSeek Harness Desktop (dsh-desktop) is installed by this script on macOS only; on Windows, add the plugin from its Plugins page.' '本脚本仅在 macOS 上安装 DeepSeek Harness Desktop（dsh-desktop）；Windows 上请在其“插件”页添加。')"
@@ -1637,7 +1674,7 @@ EOF
   if contains_harness cli; then ok=1; fi
   # Cursor and TRAE are config-driven integrations. They may be installed
   # before the desktop app itself, so a CLI in PATH is not required.
-  if contains_harness cursor || contains_harness trae || contains_harness trae-cn || contains_harness trae-cli || contains_harness zcode || contains_harness kimicode || contains_harness codebuddy || contains_harness qoder || contains_harness antigravity; then ok=1; fi
+  if contains_harness cursor || contains_harness trae || contains_harness trae-cn || contains_harness trae-cli || contains_harness zcode || contains_harness kimicode || contains_harness codebuddy || contains_harness qoder || contains_harness antigravity || contains_harness copilot; then ok=1; fi
   if [ "$ok" -ne 1 ]; then
     err "$(t 'No selected compatible CLI command was found in PATH.' '未在 PATH 中找到任何已选择的兼容 CLI 命令。')"
     exit 2
@@ -2563,7 +2600,8 @@ remove_legacy_trae_cli_integration() {
     && [ ! -d "$OV_HOME/agent-integrations/kimicode" ] \
     && [ ! -d "$OV_HOME/agent-integrations/codebuddy" ] \
     && [ ! -d "$OV_HOME/agent-integrations/qoder" ] \
-    && [ ! -d "$OV_HOME/agent-integrations/antigravity" ]; then
+    && [ ! -d "$OV_HOME/agent-integrations/antigravity" ] \
+    && [ ! -d "$OV_HOME/agent-integrations/copilot" ]; then
     rm -rf "$OV_HOME/agent-integrations/memory-plugin-shared"
   fi
 }
@@ -2993,6 +3031,14 @@ NODE
     rm -rf "$OV_HOME/agent-integrations/antigravity"
     info "$(t 'Removed the Antigravity OpenViking plugin.' '已移除 Antigravity OpenViking 插件。')"
   fi
+  if contains_harness copilot; then
+    agent_remove_json_configs "$(copilot_hooks_path)" "$(copilot_mcp_path)"
+    # The hooks file's name is ours and nothing else writes it, so no emptied copy stays.
+    rm -f "$(copilot_hooks_path)"
+    uninstall_host_skills copilot "$(copilot_skills_dir)"
+    rm -rf "$OV_HOME/agent-integrations/copilot"
+    info "$(t 'Removed GitHub Copilot OpenViking hooks, MCP config and skills.' '已移除 GitHub Copilot OpenViking hooks、MCP 配置与 skill。')"
+  fi
   if [ ! -d "$OV_HOME/agent-integrations/cursor" ] \
     && [ ! -d "$OV_HOME/agent-integrations/trae" ] \
     && [ ! -d "$OV_HOME/agent-integrations/trae-cn" ] \
@@ -3001,7 +3047,8 @@ NODE
     && [ ! -d "$OV_HOME/agent-integrations/kimicode" ] \
     && [ ! -d "$OV_HOME/agent-integrations/codebuddy" ] \
     && [ ! -d "$OV_HOME/agent-integrations/qoder" ] \
-    && [ ! -d "$OV_HOME/agent-integrations/antigravity" ]; then
+    && [ ! -d "$OV_HOME/agent-integrations/antigravity" ] \
+    && [ ! -d "$OV_HOME/agent-integrations/copilot" ]; then
     rm -rf "$OV_HOME/agent-integrations/memory-plugin-shared"
   fi
   if contains_harness cli; then
@@ -3090,6 +3137,25 @@ install_zcode() {
   info "$(t 'ZCode hooks installed:' 'ZCode hooks 已安装：') $config_path (hooks.events)"
   info "$(t 'ZCode MCP installed:' 'ZCode MCP 已安装：') $config_path (mcp.servers)"
   info "$(t 'ZCode skills installed:' 'ZCode skill 已安装：') $HOME/.zcode/skills"
+}
+
+install_copilot() {
+  step_heading "$(t 'GitHub Copilot integration' 'GitHub Copilot 集成')"
+  local root other
+  ensure_bundle
+  root="$(assemble_agent_integration copilot copilot)" || return 1
+  agent_write_json_configs copilot "$(copilot_hooks_path)" "$(copilot_mcp_path)" "$root" copilot "$NODE_BIN"
+  install_host_skills copilot "$root/skills" "$(copilot_skills_dir)" || return 1
+  info "$(t 'GitHub Copilot hooks installed:' 'GitHub Copilot hooks 已安装：') $(copilot_hooks_path)"
+  info "$(t 'GitHub Copilot MCP installed:' 'GitHub Copilot MCP 已安装：') $(copilot_mcp_path)"
+  info "$(t 'GitHub Copilot skills installed:' 'GitHub Copilot skill 已安装：') $(copilot_skills_dir)"
+  # Copilot loads every file in hooks/, so another OpenViking hook file would capture twice.
+  for other in "$(copilot_home)"/hooks/*.json; do
+    [ -f "$other" ] && [ "$other" != "$(copilot_hooks_path)" ] || continue
+    if grep -qi openviking "$other"; then
+      warn "$(t 'Another OpenViking hook file is loaded by Copilot:' 'Copilot 还会加载另一个 OpenViking hook 文件：') $other. $(t 'Remove it, or both run.' '请删除它，否则两者都会运行。')"
+    fi
+  done
 }
 
 # Antigravity loads plugins from directories: a plugin.json, a hooks.json whose
@@ -3544,12 +3610,12 @@ install_pi() {
 # Validation
 # ---------------------------------------------------------------------------
 
-# Cursor, TRAE, TRAE CN and ZCode run the same hook runtime; they differ only
+# Cursor, TRAE, TRAE CN, ZCode and GitHub Copilot run the same hook runtime; they differ only
 # in where their hooks, MCP entries and skills live and in the session-start
 # event name.
 validate_hook_host() { # validate_hook_host <client>
   local client="$1" root="$OV_HOME/agent-integrations/$1" shared="$OV_HOME/agent-integrations/$1/lib"
-  local hooks mcp event file skill complete=1
+  local hooks mcp event skills_dir file skill complete=1
   set -- "$root/scripts/hook.mjs" "$root/scripts/uri-guard.mjs" "$root/integration.json" "$shared/agent-hook-runtime.mjs"
   case "$client" in
     cursor)
@@ -3557,10 +3623,11 @@ validate_hook_host() { # validate_hook_host <client>
       set -- "$@" "$root/plugin.json" "$shared/uri-guard.mjs" "$HOME/.cursor/rules/openviking-memory.mdc"
       ;;
     zcode) hooks="$HOME/.zcode/cli/config.json"; mcp="$hooks"; event=session-start ;;
+    copilot) hooks="$(copilot_hooks_path)"; mcp="$(copilot_mcp_path)"; event=sessionStart; skills_dir="$(copilot_skills_dir)" ;;
     *) hooks="$HOME/.$client/hooks.json"; mcp="$(trae_mcp_path "$client")"; event=session-start ;;
   esac
   for skill in $HOST_SKILLS; do
-    set -- "$@" "$HOME/.$client/skills/$skill/SKILL.md"
+    set -- "$@" "${skills_dir:-$HOME/.$client/skills}/$skill/SKILL.md"
   done
   for file in "$@"; do
     [ -f "$file" ] || complete=0
@@ -3624,7 +3691,7 @@ EOF
 $CODEX_BINS
 EOF
   fi
-  for client in cursor trae trae-cn zcode; do
+  for client in cursor trae trae-cn zcode copilot; do
     contains_harness "$client" || continue
     validate_hook_host "$client" || { ok=0; agent_fatal=1; }
   done
@@ -3870,7 +3937,7 @@ count_steps() {
   STEP_TOTAL=3
   if contains_harness claude; then STEP_TOTAL=$((STEP_TOTAL + $(list_count "$CLAUDE_BINS"))); fi
   if contains_harness codex; then STEP_TOTAL=$((STEP_TOTAL + $(list_count "$CODEX_BINS"))); fi
-  for h in cursor trae trae-cn zcode kimicode codebuddy qoder antigravity opencode pi dsh dsh-desktop cli; do
+  for h in cursor trae trae-cn zcode kimicode codebuddy qoder antigravity copilot opencode pi dsh dsh-desktop cli; do
     if contains_harness "$h"; then STEP_TOTAL=$((STEP_TOTAL + 1)); fi
   done
 }
@@ -3987,7 +4054,7 @@ $CODEX_BINS
 EOF
   fi
   if [ "$SOURCE_MODE" = "archive" ] && { contains_harness cursor || contains_harness trae || contains_harness trae-cn \
-    || contains_harness zcode || contains_harness kimicode || contains_harness codebuddy || contains_harness qoder || contains_harness antigravity || contains_harness opencode || contains_harness pi; }; then
+    || contains_harness zcode || contains_harness kimicode || contains_harness codebuddy || contains_harness qoder || contains_harness antigravity || contains_harness copilot || contains_harness opencode || contains_harness pi; }; then
     plan_item "$bundle ($(t 'plugin bundle download' '下载插件包'))"
   fi
   if contains_harness cursor; then
@@ -4006,10 +4073,14 @@ EOF
     plan_host_paths ZCode "$HOME/.zcode/skills" "$HOME/.zcode/cli/config.json" "$HOME/.zcode/hooks.json" \
       "$(zcode_mcp_path)" "$OV_HOME/agent-integrations/zcode"
   fi
+  if contains_harness copilot; then
+    plan_host_paths "GitHub Copilot" "$(copilot_skills_dir)" "$(copilot_hooks_path)" "$(copilot_mcp_path)" \
+      "$OV_HOME/agent-integrations/copilot"
+  fi
   if contains_harness antigravity; then
     plan_paths Antigravity "$(antigravity_plugin_dir)" "$OV_HOME/agent-integrations/antigravity"
   fi
-  if contains_harness cursor || contains_harness trae || contains_harness trae-cn || contains_harness zcode || contains_harness antigravity; then
+  if contains_harness cursor || contains_harness trae || contains_harness trae-cn || contains_harness zcode || contains_harness antigravity || contains_harness copilot; then
     plan_paths "$(t 'Shared hook runtime' '共享 hook 运行时')" "$OV_HOME/agent-integrations/memory-plugin-shared"
   fi
   if contains_harness kimicode; then
@@ -4163,6 +4234,10 @@ EOF
     doctor="node $(short_path "$OV_HOME/agent-integrations/antigravity/scripts/ov-memory-doctor.mjs")"
     next_steps Antigravity "$(t 'start a new conversation in the Antigravity app or agy' '在 Antigravity app 或 agy 中新开一个对话')" "$rerun" "$doctor" "$uninstall antigravity"
   fi
+  if contains_harness copilot; then
+    doctor="node $(short_path "$OV_HOME/agent-integrations/copilot/scripts/ov-memory-doctor.mjs")"
+    next_steps "$(tui_bin_label copilot copilot)" "$(t 'start a new Copilot session' '新建一个 Copilot 会话')" "$rerun" "$doctor" "$uninstall copilot"
+  fi
   if contains_harness codebuddy; then
     doctor="node $(short_path "$OV_HOME/agent-integrations/codebuddy/marketplace/openviking-memory/agent-integrations/codebuddy/scripts/ov-memory-doctor.mjs")"
     next_steps "CodeBuddy Code" "$(t 'run /reload-plugins or start a new session' '运行 /reload-plugins 或新建会话')" "$rerun" "$doctor" "$uninstall codebuddy"
@@ -4290,6 +4365,7 @@ if contains_harness cursor; then install_cursor; fi
 if contains_harness trae; then install_trae_variant trae; fi
 if contains_harness trae-cn; then install_trae_variant trae-cn; fi
 if contains_harness zcode; then install_zcode; fi
+if contains_harness copilot; then install_copilot; fi
 if contains_harness kimicode; then install_kimicode; fi
 if contains_harness codebuddy; then install_marketplace_host codebuddy "CodeBuddy Code" codebuddy plugin; fi
 if contains_harness qoder; then install_marketplace_host qoder "Qoder CLI" "$(qoder_clis)" plugins; fi
