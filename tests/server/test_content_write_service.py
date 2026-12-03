@@ -1376,3 +1376,134 @@ async def test_set_tags_does_not_return_write_queue_fields(monkeypatch):
     assert "semantic_status" not in result
     assert "vector_status" not in result
     assert "queue_status" not in result
+
+
+@pytest.mark.asyncio
+async def test_write_replaces_and_appends_existing_whitespace_memory_in_place(service, monkeypatch):
+    load_model = AsyncMock(side_effect=AssertionError("memory write must not call a text model"))
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.semantic_processor.SemanticProcessor._get_vlm_config",
+        load_model,
+    )
+    ctx = RequestContext(user=service.user, role=Role.USER)
+    parent_dir = f"viking://user/{ctx.user.user_space_name()}/memories/entities/ai模型"
+    memory_uri = f"{parent_dir}/claude opus 5.5.md"
+    sibling_uri = f"{parent_dir}/claude_opus_5.5.md"
+
+    await service.viking_fs.write_file(
+        memory_uri,
+        MemoryFileUtils.write(
+            MemoryFile(
+                uri=memory_uri,
+                memory_type="entities",
+                content="Original note",
+                extra_fields={"category": "ai模型", "name": "claude opus 5.5"},
+            )
+        ),
+        ctx=ctx,
+    )
+
+    replaced = await service.fs.write(
+        memory_uri,
+        content="Updated note",
+        ctx=ctx,
+        mode="replace",
+        wait=True,
+    )
+    assert replaced["uri"] == memory_uri
+    assert not await service.viking_fs.exists(sibling_uri, ctx=ctx)
+    assert (await service.fs.read_visible(memory_uri, ctx=ctx)).strip() == "Updated note"
+
+    appended = await service.fs.write(
+        memory_uri,
+        content="\nMore detail",
+        ctx=ctx,
+        mode="append",
+        wait=True,
+    )
+    assert appended["uri"] == memory_uri
+    assert not await service.viking_fs.exists(sibling_uri, ctx=ctx)
+    assert (
+        await service.fs.read_visible(memory_uri, ctx=ctx)
+    ).strip() == "Updated note\nMore detail"
+    await service.resources.wait_processed()
+
+
+@pytest.mark.asyncio
+async def test_write_creates_under_existing_whitespace_parent_directory(service, monkeypatch):
+    load_model = AsyncMock(side_effect=AssertionError("memory write must not call a text model"))
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.semantic_processor.SemanticProcessor._get_vlm_config",
+        load_model,
+    )
+    ctx = RequestContext(user=service.user, role=Role.USER)
+    prefs_root = f"viking://user/{ctx.user.user_space_name()}/memories/preferences"
+    existing_dir = f"{prefs_root}/jane doe"
+    forked_dir = f"{prefs_root}/jane_doe"
+    seed_uri = f"{existing_dir}/coffee.md"
+
+    await service.viking_fs.write_file(
+        seed_uri,
+        MemoryFileUtils.write(
+            MemoryFile(
+                uri=seed_uri,
+                memory_type="preferences",
+                content="Likes espresso",
+                extra_fields={"user": "jane doe", "topic": "coffee"},
+            )
+        ),
+        ctx=ctx,
+    )
+
+    created_clean = await service.fs.write(
+        f"{existing_dir}/tea.md",
+        content="Likes oolong",
+        ctx=ctx,
+        mode="create",
+        wait=True,
+    )
+    assert created_clean["uri"] == f"{existing_dir}/tea.md"
+    assert not await service.viking_fs.exists(forked_dir, ctx=ctx)
+
+    created_canonical_leaf = await service.fs.write(
+        f"{existing_dir}/iced tea.md",
+        content="No sugar",
+        ctx=ctx,
+        mode="create",
+        wait=True,
+    )
+    assert created_canonical_leaf["uri"] == f"{existing_dir}/iced_tea.md"
+    assert not await service.viking_fs.exists(forked_dir, ctx=ctx)
+    assert (
+        await service.fs.read_visible(f"{existing_dir}/iced_tea.md", ctx=ctx)
+    ).strip() == "No sugar"
+    await service.resources.wait_processed()
+
+
+@pytest.mark.asyncio
+async def test_write_canonicalizes_fresh_whitespace_resource_path(service):
+    ctx = RequestContext(user=service.user, role=Role.USER)
+    requested_uri = "viking://resources/team notes/final draft.md"
+    canonical_uri = "viking://resources/team_notes/final_draft.md"
+
+    created = await service.fs.write(
+        requested_uri,
+        content="# First draft\n",
+        ctx=ctx,
+        mode="create",
+        defer_processing=True,
+    )
+    assert created["uri"] == canonical_uri
+    assert not await service.viking_fs.exists("viking://resources/team notes", ctx=ctx)
+    assert await service.fs.read_visible(canonical_uri, ctx=ctx) == "# First draft\n"
+
+    updated = await service.fs.write(
+        requested_uri,
+        content="# Revised draft\n",
+        ctx=ctx,
+        mode="replace",
+        defer_processing=True,
+    )
+    assert updated["uri"] == canonical_uri
+    assert not await service.viking_fs.exists("viking://resources/team notes", ctx=ctx)
+    assert await service.fs.read_visible(canonical_uri, ctx=ctx) == "# Revised draft\n"

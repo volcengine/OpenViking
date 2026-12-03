@@ -3,6 +3,7 @@
 """Shared helpers for safe user-supplied path handling."""
 
 import re
+from collections.abc import Awaitable, Callable
 from urllib.parse import unquote
 
 from openviking_cli.utils.uri import VikingURI
@@ -17,9 +18,7 @@ def _reject_encoded_path_escape(path: str) -> None:
     # raw separator forms so encoded separators cannot create a new segment.
     for segment in path.replace("\\", "/").split("/"):
         decoded = unquote(segment)
-        if decoded != segment and (
-            decoded in {".", ".."} or "/" in decoded or "\\" in decoded
-        ):
+        if decoded != segment and (decoded in {".", ".."} or "/" in decoded or "\\" in decoded):
             raise ValueError(f"Unsafe relative path rejected: {path}")
 
 
@@ -72,6 +71,49 @@ def normalize_storage_target_uri(uri: str) -> str:
     prefix = f"{VikingURI.SCHEME}://"
     path = normalized[len(prefix) :]
     return f"{prefix}{normalize_storage_path_segments(path)}"
+
+
+async def resolve_storage_write_uri(
+    uri: str,
+    *,
+    exists: Callable[[str], Awaitable[bool]],
+) -> str:
+    """Keep existing storage segments literal and canonicalize only newly created segments."""
+    validated = validate_safe_viking_uri_path(uri)
+    canonical = normalize_storage_target_uri(validated)
+    if canonical == validated:
+        return validated
+
+    prefix = f"{VikingURI.SCHEME}://"
+    segments = validated[len(prefix) :].split("/")
+    last_index = len(segments) - 1
+    resolved: list[str] = []
+    creating_new = False
+
+    for index, segment in enumerate(segments):
+        canonical_segment = normalize_storage_path_segments(segment)
+        if canonical_segment == segment:
+            resolved.append(segment)
+            continue
+        if creating_new:
+            resolved.append(canonical_segment)
+            continue
+
+        base = "/".join(resolved)
+        literal_uri = f"{prefix}{base}/{segment}" if base else f"{prefix}{segment}"
+        if await exists(literal_uri):
+            resolved.append(segment)
+            continue
+
+        resolved.append(canonical_segment)
+        if index < last_index:
+            canonical_uri = (
+                f"{prefix}{base}/{canonical_segment}" if base else f"{prefix}{canonical_segment}"
+            )
+            if not await exists(canonical_uri):
+                creating_new = True
+
+    return f"{prefix}{'/'.join(resolved)}"
 
 
 def safe_join_viking_uri(base_uri: str, rel_path: str) -> str:

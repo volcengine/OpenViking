@@ -1788,6 +1788,7 @@ async def write(
     - mode="replace" (default): overwrite the file; creates it and any missing parent directories if needed.
     - mode="create": compatibility alias for replace; overwrite an existing file or create it if missing.
     - Any new file (whether created by "replace", "append", or "create") must end in one of: .md .txt .json .yaml .yml .toml .py .js .ts
+    - Existing files and parent directories whose names contain spaces are addressed literally; newly created path segments normalize whitespace to ``_``.
     - mode="append": append to the end of an existing file; use the supplied content as the initial body if it is missing.
     - resolve_conflicts: mark this edit as conflict resolution for an existing resource
       Markdown file in replace mode (including its create alias); defaults to false.
@@ -1816,9 +1817,9 @@ async def write(
         defer_processing=defer_processing,
     )
     written = result.get("written_bytes", 0)
-    message = (
-        f"Wrote {written} bytes to {result.get('uri', uri)} (mode={result.get('mode', mode)})."
-    )
+    stored_uri = result.get("uri")
+    message = f"Wrote {written} bytes to {stored_uri or uri} (mode={result.get('mode', mode)})."
+    message += _uri_normalization_note(uri, stored_uri)
     return message + _indexing_hint(result)
 
 
@@ -1879,8 +1880,19 @@ async def edit(
         wait=wait,
     )
     written = result.get("written_bytes", 0)
-    message = f"Edited {result.get('uri', uri)} ({written} bytes written)."
+    stored_uri = result.get("uri")
+    message = f"Edited {stored_uri or uri} ({written} bytes written)."
+    message += _uri_normalization_note(uri, stored_uri)
     return message + _indexing_hint(result)
+
+
+def _uri_normalization_note(requested_uri: str, stored_uri: Optional[str]) -> str:
+    if not stored_uri:
+        return ""
+    clean_requested = requested_uri.strip().rstrip("/")
+    if stored_uri != clean_requested:
+        return f" Requested URI whitespace was normalized from {clean_requested}."
+    return ""
 
 
 def _indexing_hint(result: Dict[str, Any]) -> str:
