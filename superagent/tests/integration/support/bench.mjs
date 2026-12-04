@@ -120,10 +120,14 @@ export async function createBench({ runtime, keep = false, scheduler = 'legacy' 
     let seen = -1;
     let changedAt = Date.now();
     return waitFor('the Core to go idle', async () => {
-      const size = activities.length + instance.ledger().length;
-      if (size !== seen) { seen = size; changedAt = Date.now(); }
+      const size = () => activities.length + instance.ledger().length;
+      if (size() !== seen) { seen = size(); changedAt = Date.now(); }
       const ready = await instance.http('/ready').catch(() => null);
-      return ready?.body.activeTurns === 0 && Date.now() - changedAt >= quietMs;
+      if (ready?.body.activeTurns !== 0 || Date.now() - changedAt < quietMs) return false;
+      // A turn can end between this round's read of the feed and the /ready
+      // answer: what it wrote as it ended is read before anyone looks for it.
+      await pump();
+      return size() === seen;
     }, timeoutMs);
   }
 
