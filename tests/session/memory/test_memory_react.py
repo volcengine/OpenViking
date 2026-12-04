@@ -314,7 +314,6 @@ directory: "viking://user/{{ user_space }}/memories/research_cards"
 filename_template: "{{ collection|lower }}/{{ key|lower }}.md"
 directory_maintenance:
   field: collection
-  mode: semantic
   instructions: Merge equivalent project note collections.
 fields:
   - {name: collection, type: string, merge_op: replace}
@@ -365,6 +364,64 @@ fields:
             and source in message["content"]
             for message in inspection
         )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("fmt", ["python", "json"])
+    @pytest.mark.parametrize(
+        ("operation", "destination", "allowed"),
+        [("merge", "alice", True), ("merge", "alicia", False), ("rename", "renamed", False)],
+    )
+    async def test_preferences_directory_uses_immutable_user(
+        self, monkeypatch, fmt, operation, destination, allowed
+    ):
+        ex = _make_directory_extraction(monkeypatch, fmt, ("preferences",))
+        root = "viking://user/u1/memories/preferences"
+        source, target = f"{root}/Alice", f"{root}/{destination}"
+        card = f"{source}/food.md"
+        ex.fs.directories.update(
+            {
+                root: {"Alice": True, "alice": True, "alicia": True},
+                f"{root}/alice": {},
+                f"{root}/alicia": {},
+            }
+        )
+        ex.fs.add_card(
+            card,
+            _DM_PRELOADED,
+            memory_type="preferences",
+            fields={"user": "Alice", "topic": "food"},
+        )
+        ex.search_files.return_value = [card]
+        if fmt == "python":
+            method = "merge_dirs" if operation == "merge" else "rename_dir"
+            proposal = f"sdk.{method}(source_uri={source!r}, target_uri={target!r})\nsdk.commit()"
+        else:
+            proposal = json.dumps(
+                {
+                    "directory_merges": [
+                        {"operation": operation, "source_uri": source, "target_uri": target}
+                    ]
+                }
+            )
+
+        responses = (proposal, _dm_tool("ls", source, target), proposal) if allowed else (proposal,)
+        operations, _ = await ex.run(*responses)
+
+        prompt = ex.requests[0][0][0]["content"]
+        if fmt == "python":
+            assert "sdk.merge_dirs(" in prompt and "sdk.rename_dir(" not in prompt
+        else:
+            assert "Use `merge` as the operation." in prompt
+        if allowed:
+            [merge] = operations.directory_merges
+            [migration] = operations.upsert_operations
+            assert (merge.source_uri, merge.target_uri) == (source, target)
+            assert migration.uris == [f"{target}/food.md"]
+            assert migration.old_memory_file_content.extra_fields["user"] == "Alice"
+            assert "user" not in migration.memory_fields
+        else:
+            assert len(ex.requests) == 1
+            assert operations.directory_merges == [] and operations.upsert_operations == []
 
     @pytest.mark.asyncio
     async def test_directory_merge_collision_read_budget_revisions_and_case_only_guards(

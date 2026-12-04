@@ -11,7 +11,6 @@ directory: "viking://user/{{ user_space }}/memories/entities"
 filename_template: "{{ category|lower }}/{{ name|lower }}.md"
 directory_maintenance:
   field: category
-  mode: semantic
   instructions: |
     - Match category names that are synonyms, translations, or abbreviations, such as
       deployment_instructions and deployment_guides. Merge case-only variants into the

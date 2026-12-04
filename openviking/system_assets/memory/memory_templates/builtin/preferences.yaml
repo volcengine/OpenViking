@@ -9,7 +9,6 @@ directory: "viking://user/{{ user_space }}/memories/preferences"
 filename_template: "{{ user|lower }}/{{ topic|lower }}.md"
 directory_maintenance:
   field: user
-  mode: case_only
   instructions: |
     - Merge only user names that differ solely in letter case, into the existing lowercase
       directory, such as Alice into alice. Keep nicknames, translations, transliterations, and

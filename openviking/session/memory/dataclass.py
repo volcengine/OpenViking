@@ -239,7 +239,6 @@ class DirectoryMaintenance(BaseModel):
     """Deployment rules for a memory type's first-level directories."""
 
     field: str = Field(min_length=1)
-    mode: Literal["semantic", "case_only"]
     instructions: str
 
 
@@ -304,14 +303,21 @@ class MemoryTypeSchema(BaseModel):
         identity.extend(field.name for field in self.fields if field.name in referenced)
         return tuple(dict.fromkeys(identity))
 
-    def directory_identity_updates(self, directory_name: str) -> dict[str, str]:
-        """Return the mutable grouping field to set when moving into a directory."""
+    @property
+    def mutable_directory_field(self) -> str | None:
+        """Return the configured grouping field if the schema allows changing it."""
         policy = self.directory_maintenance
         if policy and any(
             field.name == policy.field and field.merge_op != MergeOp.IMMUTABLE
             for field in self.fields
         ):
-            return {policy.field: directory_name}
+            return policy.field
+        return None
+
+    def directory_identity_updates(self, directory_name: str) -> dict[str, str]:
+        """Return the grouping field to set when moving into a directory."""
+        if field_name := self.mutable_directory_field:
+            return {field_name: directory_name}
         return {}
 
 

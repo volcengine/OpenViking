@@ -128,10 +128,7 @@ class SessionExtractContextProvider(ExtractContextProvider):
     def directory_operations(self) -> tuple[str, ...]:
         if not self._directory_schemas:
             return ()
-        if any(
-            schema.directory_maintenance.mode == "semantic"
-            for schema in self._directory_schemas.values()
-        ):
+        if any(schema.mutable_directory_field for schema in self._directory_schemas.values()):
             return ("merge", "rename")
         return ("merge",)
 
@@ -687,7 +684,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         schema = self._directory_roots[root]
         plan = operation.model_copy(update={"source_uri": source, "target_uri": target})
         plan._memory_type = schema.memory_type
-        if schema.directory_maintenance.mode == "case_only" and (
+        if schema.mutable_directory_field is None and (
             plan.operation != "merge" or source.rsplit("/", 1)[-1].lower() != target_name
         ):
             return None
