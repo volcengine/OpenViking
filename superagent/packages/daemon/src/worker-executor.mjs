@@ -17,6 +17,7 @@ import { AGENT_TERMINATED } from './agy-runtime.mjs';
 import { PI_MCP_EXTENSION, PI_SHELL_MAX_S, piCommand, piShellTimeoutEnv, piToolArgs } from './pi-runtime.mjs';
 import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs, prepareAgyGeminiDir, traexConfigFile } from './ov-isolation.mjs';
 import { safeError } from './logger.mjs';
+import { RUNTIME_CATALOG, RUNTIME_IDS } from './runtime-catalog.mjs';
 import { TASK_INPUT_EVENTS, taskInputHookCommand } from './task-input-hook.mjs';
 
 // The hooks that bring new task inputs into a running Claude Code or Codex
@@ -43,7 +44,7 @@ function codexTaskInputHookArgs() {
 // same MCP adapter as the router, with an authority that allows only its task
 // tools and reads (ActionService.workerTools).
 
-export const WORKER_RUNTIMES = Object.freeze(['pi', 'codex', 'traex', 'claude', 'agy']);
+export const WORKER_RUNTIMES = Object.freeze(RUNTIME_IDS.filter((id) => RUNTIME_CATALOG[id].capabilities.worker));
 const MAX_OUTPUT_BYTES = 20_000_000;
 const TRANSIENT = /\b(429|5\d\d)\b|rate.?limit|overloaded|ECONNRESET|ETIMEDOUT|ECONNREFUSED|socket hang up|timed? ?out|temporarily/i;
 // What Claude Code, Codex and agy say when the session a turn resumes is gone

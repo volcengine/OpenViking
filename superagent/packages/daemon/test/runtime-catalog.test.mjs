@@ -60,7 +60,9 @@ describe('runtime catalog', () => {
       effortControl: 'selectable',
       activeInput: 'steer',
       scopePolicy: 'any',
-      outputOwnership: 'runtime',
+      turnCancel: 'in-place',
+      usage: 'reported',
+      worker: true,
       sessionAuthority: 'preserve-process',
       agentTools: 'core',
     });
@@ -72,7 +74,9 @@ describe('runtime catalog', () => {
       effortControl: 'remote-managed',
       activeInput: 'queue-next-turn',
       scopePolicy: 'single-conversation',
-      outputOwnership: 'runtime',
+      turnCancel: 'none',
+      usage: 'none',
+      worker: false,
       sessionAuthority: 'rotate',
       agentTools: 'lark-cli',
     });
@@ -85,7 +89,9 @@ describe('runtime catalog', () => {
       effortControl: 'selectable',
       activeInput: 'steer',
       scopePolicy: 'any',
-      outputOwnership: 'runtime',
+      turnCancel: 'in-place',
+      usage: 'reported',
+      worker: true,
       sessionAuthority: 'preserve-process',
       agentTools: 'core',
     });
@@ -98,7 +104,9 @@ describe('runtime catalog', () => {
       effortControl: 'selectable',
       activeInput: 'steer',
       scopePolicy: 'any',
-      outputOwnership: 'runtime',
+      turnCancel: 'in-place',
+      usage: 'reported',
+      worker: false,
       sessionAuthority: 'preserve-process',
       agentTools: 'core',
     });
@@ -109,14 +117,17 @@ describe('runtime catalog', () => {
       effortControl: 'unsupported',
       activeInput: 'steer',
       scopePolicy: 'any',
-      outputOwnership: 'runtime',
+      turnCancel: 'in-place',
+      usage: 'none',
+      worker: false,
       sessionAuthority: 'preserve-process',
       agentTools: 'core',
     });
     assert.deepEqual(getRuntimeDefinition('agy').directAliases, ['agy', 'antigravity']);
     assert.deepEqual(getRuntimeDefinition('agy').models, []);
     assert.equal(getRuntimeDefinition('agy').ovIsolation, 'config-home');
-    assert.deepEqual(getRuntimeDefinition('agy').capabilities, getRuntimeDefinition('opencode').capabilities);
+    assert.deepEqual(getRuntimeDefinition('agy').capabilities,
+      { ...getRuntimeDefinition('opencode').capabilities, usage: 'reported', worker: true });
     assert.deepEqual(getRuntimeDefinition('copilot').directAliases, ['copilot', 'github-copilot']);
     assert.deepEqual(getRuntimeDefinition('copilot').efforts, ['low', 'medium', 'high', 'xhigh', 'max']);
     assert.equal(getRuntimeDefinition('copilot').ovIsolation, 'config-home');
@@ -131,7 +142,9 @@ describe('runtime catalog', () => {
       effortControl: 'selectable',
       activeInput: 'steer',
       scopePolicy: 'any',
-      outputOwnership: 'runtime',
+      turnCancel: 'in-place',
+      usage: 'none',
+      worker: false,
       sessionAuthority: 'preserve-process',
       agentTools: 'core',
     });
@@ -143,6 +156,22 @@ describe('runtime catalog', () => {
       ['agy', 'core'],
       ['copilot', 'core'],
       ['droid', 'core'],
+    ]);
+    assert.deepEqual(RUNTIME_IDS.map((id) => {
+      const { turnCancel, usage, worker } = getRuntimeDefinition(id).capabilities;
+      return [id, turnCancel, usage, worker];
+    }), [
+      ['codex', 'in-place', 'reported', true],
+      ['traex', 'in-place', 'reported', true],
+      ['claude', 'in-place', 'reported', true],
+      ['volc', 'none', 'none', false],
+      ['pi', 'in-place', 'reported', true],
+      ['durable', 'in-place', 'reported', false],
+      ['dsh', 'in-place', 'reported', false],
+      ['opencode', 'in-place', 'none', false],
+      ['agy', 'in-place', 'reported', true],
+      ['copilot', 'in-place', 'none', false],
+      ['droid', 'in-place', 'none', false],
     ]);
     assert.equal(Object.isFrozen(RUNTIME_CATALOG), true);
     assert.equal(Object.isFrozen(getRuntimeDefinition('codex').capabilities), true);

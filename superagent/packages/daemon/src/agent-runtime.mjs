@@ -789,7 +789,7 @@ export class AgentRuntime {
         const failingRoute = routeOf(target.model);
         // The runtime's own default, which is now non-empty for dsh (an empty
         // one was what made /runtime dsh unusable); '' keeps meaning "let the
-        // adapter pick its default" for runtimes that never catalog one. It is
+        // runtime pick its default" for runtimes that never catalog one. It is
         // only a candidate when the catalogue did not establish anything, or
         // when it really lists the default -- otherwise it is the very route
         // that just failed.
@@ -873,7 +873,7 @@ export class AgentRuntime {
             throw this._unknownModelError(target.model, target.runtime);
           }
         }
-        // Compare canonical ids: the adapter reports what it applied (dsh
+        // Compare canonical ids: the runtime reports what it applied (dsh
         // prefixes a bare alias with its route), the coordinator holds what was
         // requested. Canonicalizing both keeps a provider-qualified spelling
         // from failing the switch while still rejecting a different model.

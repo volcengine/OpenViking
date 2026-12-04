@@ -20,7 +20,7 @@ OpenViking SuperAgent sits between your messaging channels and your local coding
 
 - **Chat & Event Entry**: Connects Feishu / Lark, WeChat, Slack, Telegram, QQ, DingTalk, and email into one unified daemon.
 - **SuperAgent Daemon + OpenViking Brain**: Decides when to reply vs. stay silent, enforces freshness checks, dispatches subagents, and isolates multiple daemons on the same host. Backed by OpenViking (`SOUL.md` persona, long-term preferences/rules/resources, and continuous session context across restarts or runtime switches).
-- **Agent Harness**: Drives your chosen local runtime (Claude Code, Codex, TraeX, Pi, OpenCode, or DeepSeek Harness) directly inside your configured workspace.
+- **Agent Harness**: Drives your chosen local runtime (Claude Code, Codex, TraeX, Pi, OpenCode, Antigravity, GitHub Copilot, Factory Droid, or DeepSeek Harness) directly inside your configured workspace.
 
 ---
 

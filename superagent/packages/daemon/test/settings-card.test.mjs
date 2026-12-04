@@ -311,7 +311,7 @@ describe('runtime settings card', () => {
     // Catalogue order: the keep list is what the instance is set to, not where it is.
     assert.deepEqual(runtimeOptions(card).options.map((option) => option.value), ['codex', 'claude', 'pi', 'durable', 'dsh']);
     assert.equal(runtimeOptions(card).initial, 'claude');
-    assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['pi', 'codex', 'claude']);
+    assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['codex', 'claude', 'pi']);
     assert.equal(runtimeOptions(card, 'worker_runtime').initial, 'codex');
   });
 

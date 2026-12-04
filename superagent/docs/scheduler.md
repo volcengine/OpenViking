@@ -55,7 +55,7 @@ Connector event → Harness (validate, dedupe, ledger) → inbox_pending
   arrive there.
 - **`message_check`.** The model reads waiting inputs at a checkpoint in its
   work, oldest first, optionally from one chat or thread. They are delivered
-  through `AgentRuntime.submit`, so the adapter books them like any steered
+  through `AgentRuntime.submit`, so the runtime books them like any steered
   input: the cognition journal, the turn's inbound seqs (and so the decision
   check at turn end), and the `agent.steered` activity.
 - **Turn end.** Inputs still waiting when a turn ends start the next one.
@@ -78,10 +78,10 @@ Connector event → Harness (validate, dedupe, ledger) → inbox_pending
 - **Runtimes.** The inbox needs the Core tools (`message_check`). Ark has none,
   so a manifest with `scheduler: "inbox"` on Ark is rejected; switching to Ark
   at run time delivers everything waiting at once and routes new inputs the
-  legacy way. A runtime that cannot take input mid-turn (OpenCode,
-  `activeInput: queue-next-turn`) gets no notices; its waiting inputs start its
-  next turn. An `agy` older than 1.5.20 is still sent notices, but each one
-  waits for the current turn to end and runs as a turn of its own.
+  legacy way. A runtime that cannot take input mid-turn
+  (`activeInput: queue-next-turn` in its snapshot: an `agy` older than 1.5.20
+  reports it once connected) gets no notices; its waiting inputs start its
+  next turn.
 - **Slash commands, approvals, meeting notes.** Slash commands and approval
   replies are handled by the Core before the inbox. Daemon notes about a chat
   (`[mail reply sent]`) and undecided-line reminders wait in the inbox like
@@ -332,9 +332,11 @@ shared directory, and the router's are `personal_agent`'s) and its policy as
 always-on rules in `config/rules/`, split between sections to stay under agy's
 24 KB rule limit.
 
-No process runs between turns, so an idle task holds nothing; Durable,
-OpenCode and Ark have no worker mode, and `task_create` tells the router to
-handle the request itself when workers are set to run there. A task keeps its
+No process runs between turns, so an idle task holds nothing. Workers run
+only on the runtimes whose catalog entry declares `worker: true` (the five
+above); Durable, DSH, OpenCode, GitHub Copilot, Factory Droid and Ark have no
+worker mode, and `task_create` tells the router to handle the request itself
+when workers are set to run there. A task keeps its
 runtime while it works (see Runtime, model and effort).
 Three turns run at once by default, plus one slot only a follow-up to an
 existing task may take; both counts can be set in the daemon env and changed
