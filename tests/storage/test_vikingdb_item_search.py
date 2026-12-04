@@ -122,6 +122,56 @@ def test_filter_only_reuses_resolved_items_and_finds_new_roots(monkeypatch):
     assert fetch.call_count == 2
 
 
+@pytest.mark.parametrize(
+    "tags",
+    [
+        ["Topic=Harbor", "topic=Sunset"],
+        ["topic=Sunset", "Topic=Harbor"],
+    ],
+    ids=["upper-first", "lower-first"],
+)
+def test_filter_only_item_tags_preserve_case_distinct_attributes(tags, monkeypatch):
+    from openviking.utils.tags import item_tag_terms
+
+    collection = VolcengineApiKeyCollection("test-key", host="unused.invalid")
+    roots = {
+        "/resources/both": ("both", ["Topic=Harbor", "topic=Sunset"]),
+        "/resources/upper": ("upper", ["Topic=Harbor"]),
+        "/resources/lower": ("lower", ["topic=Sunset"]),
+    }
+    collection._data_post = Mock(
+        return_value={
+            "data": [
+                {
+                    "fields": {
+                        "uri": f"{root}/file.md",
+                        "item_uuids": [item_id],
+                    }
+                }
+                for root, (item_id, _) in roots.items()
+            ]
+        }
+    )
+    declarations = {
+        root: {"uri": root, "item_uuids": [item_id], "item_attrs": attrs}
+        for root, (item_id, attrs) in roots.items()
+    }
+    monkeypatch.setattr(
+        collection,
+        "_fetch_item_roots",
+        lambda scope, paths: {path: declarations[path] for path in paths if path in declarations},
+    )
+
+    result = collection.search_item_groups(
+        "default",
+        filters={"op": "must", "field": "account_id", "conds": ["a"]},
+        filter_only=True,
+        item_tags=item_tag_terms(tags),
+    )
+
+    assert [group["entity_id"] for group in result["groups"]] == ["both"]
+
+
 def test_ordinary_writes_do_not_fetch_catalog_rows():
     collection = VolcengineApiKeyCollection("test-key", host="unused.invalid")
     collection.data_client = Mock()
