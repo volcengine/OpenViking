@@ -3,11 +3,10 @@
 
 // The contract (contract.mjs) for the runtime classes that are not on the
 // engine yet. Each keeps its own protocol state machine and implements the
-// rest of the contract under the same names; what they spell differently is
-// named here once, over the fields every one of them keeps: `queue` (batches
-// of delivery items), `needsHistoryPrefix`, `model`, `effort`,
-// `cognitionEpoch`, `authorityToken`, `syncedThroughSeq`. Deleted when the last
-// of them moves to the engine.
+// rest of the contract under the contract's names; the three members they
+// spell differently are named here once, over fields every one of them
+// keeps: `needsHistoryPrefix`, `model`, `effort`. Deleted when the last of
+// them moves to the engine.
 export class LegacyRuntime {
   submit(items, { admission = 'enqueue' } = {}) {
     if (admission === 'claim-if-idle') {
@@ -21,8 +20,6 @@ export class LegacyRuntime {
       : { accepted: true, disposition: 'enqueued' };
   }
 
-  takeQueued() { return this.queue.splice(0).flat(); }
-
   // The flag is set before activateSession(), which may drain into a prompt.
   activate({ catchUp }) {
     if (!catchUp) this.needsHistoryPrefix = false;
@@ -35,17 +32,4 @@ export class LegacyRuntime {
     this.model = model;
     this.effort = effort;
   }
-
-  prepareSession() { return this.prepareSessionRotation(); }
-
-  // The store's compare-and-set has already published the session, hence
-  // `persist: false`.
-  commitSession(prepared, { cognition, catchUp }) {
-    this.cognitionEpoch = cognition.epoch;
-    this.authorityToken = cognition.authorityToken;
-    this.syncedThroughSeq = 0;
-    return this.commitSessionRotation(prepared, { persist: false, preserveContext: catchUp });
-  }
-
-  async cancelSession() { await this.cancelSessionRotation(); }
 }

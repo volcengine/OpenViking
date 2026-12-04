@@ -528,12 +528,12 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
 
       const initial = env.daemon.store.getCognitionState();
       await env.daemon.agentRuntime.transition({ kind: 'new-session' });
-      assert.equal(env.codexSpawnArgs().length, 1, 'unchanged soul uses the current app-server');
+      assert.equal(env.codexSpawnArgs().length, 2, 'a new session is a new app-server, with the same soul');
 
       marker = 'peridot-e2e-5183';
       const result = await env.daemon.agentRuntime.transition({ kind: 'new-session' });
       assert.equal(result.runtime, 'codex');
-      assert.equal(env.codexSpawnArgs().length, 2);
+      assert.equal(env.codexSpawnArgs().length, 3);
       const refreshed = process.platform === 'win32' ? env.codexThreadParams().at(-1).developerInstructions
         : env.codexSpawnArgs().at(-1).find((argument) => argument.startsWith('developer_instructions='));
       assert.match(refreshed, /You are Alpha\. Soul fixture marker: peridot-e2e-5183/);

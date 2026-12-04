@@ -4,8 +4,8 @@
 // Session boundary: the lifetime of the DSH child process and the root session it
 // owns. This module starts and reconnects that process (version probe, spawn,
 // initialize with its two downgrades, bridge hello, resume or fresh create),
-// records which pair the handshake really applied, persists and rotates the
-// session, handles the exit that invalidates it, and shuts it down. What a turn
+// records which pair the handshake really applied, persists the session,
+// handles the exit that invalidates it, and shuts it down. What a turn
 // does and which model it runs are decided elsewhere: this module only establishes
 // the process those decisions land in.
 import { randomUUID } from 'node:crypto';
@@ -338,11 +338,8 @@ export default {
         };
         const reselected = resumed ? await this._reselectSession(child, attempt) : null;
         const applied = reselected ?? initialized;
-        // The applied pair belongs to this session, and to this process: a
-        // session created later in the same process inherits the initialize
-        // route, so that pair is recorded separately (P1-4 ①).
+        // The applied pair belongs to this session (P1-4 ①).
         this._recordApplied({ ...applied, sessionId: this.sessionId });
-        this.processSelection = Object.freeze({ ...initialized });
         this.selectionUnresolved = false;
         // A refused re-assertion keeps the selection stale: the next boundary
         // asks once more, and its own failure path records the pair as refused.
@@ -676,7 +673,7 @@ export default {
    * route, a changed endpoint), which only a fresh process reads.
    */
   async restartWhenIdle(reason = 'model-settings-changed') {
-    if (this.stopping || this.restarting || this.settingsUpdate || this.sessionRotation) return false;
+    if (this.stopping || this.restarting || this.settingsUpdate) return false;
     if (!this.connected || this.turn || this.inflight.size > 0) return false;
     this.restarting = true;
     // This restart is the answer to the content read just now, so a failed
@@ -714,84 +711,6 @@ export default {
       }
     })();
     return this.settingsUpdate;
-  },
-
-  async prepareSessionRotation() {
-    while (this.settingsUpdate) await this.settingsUpdate;
-    if (this.turn || this.inflight.size > 0) throw new Error('dsh session rotation requires an idle runtime');
-    if (this.sessionRotation) throw new Error('dsh session rotation is already prepared');
-    if (!this.connected) {
-      const id = `pending-${randomUUID()}`;
-      this.sessionRotation = { id, deferred: true };
-      return Object.freeze({ id, sessionReady: false, deferred: true });
-    }
-    const id = randomUUID();
-    this.sessionRotation = { id, deferred: false };
-    try {
-      await this._request('session/working-directory/get', { sessionId: id });
-      return Object.freeze({ id, sessionReady: true });
-    } catch (error) {
-      this.sessionRotation = null;
-      throw error;
-    }
-  },
-
-  commitSessionRotation(prepared, { persist = true, preserveContext = false } = {}) {
-    if (!prepared?.id || this.sessionRotation?.id !== prepared.id) {
-      throw new Error('prepared dsh session is no longer current');
-    }
-    if (prepared.deferred) {
-      this.forceFreshSession = true;
-      this.sessionId = null;
-      this.sessionReady = false;
-    } else {
-      this.sessionId = prepared.id;
-      this.sessionReady = true;
-    }
-    // A new session inherits the initialize route, not the selection this one
-    // carried: the applied pair is bound to a session, so the pair the retired
-    // session ran is not evidence about this one. Recording the inherited pair
-    // is what keeps a refused re-selection from looking applied (P1-4 ①).
-    const inherited = this.processSelection ?? null;
-    this._recordApplied({
-      model: inherited?.model ?? null,
-      effort: inherited?.effort ?? null,
-      sessionId: this.sessionId,
-    });
-    // A refusal recorded for the retired session says nothing about the new
-    // one: it must be asked again rather than suppressed by a stale record.
-    this.rejectedSelection = null;
-    // A session created here inherits the initialize route, so the route is
-    // named again: an unconfirmed selection of the retired session no longer
-    // leaves this one unknown.
-    if (typeof inherited?.model === 'string') this.selectionUnresolved = false;
-    // The turn boundary re-asserts the selection before the next input.
-    this.selectionStale = true;
-    this.needsHistoryPrefix = preserveContext;
-    this.deliveredThroughSeq = this.syncedThroughSeq;
-    this.sessionRotation = null;
-    if (persist) this._persistSession();
-    this._recordActivity('agent.session_rotated', {
-      summary: '已开启新会话',
-      metadata: { runtime: this.runtime, resume: false },
-    });
-    this._drain();
-    this._notifyAvailable();
-    return this.sessionId;
-  },
-
-  cancelSessionRotation() {
-    this.sessionRotation = null;
-    this._drain();
-    this._notifyAvailable();
-  },
-
-  async rotateSession({ resume = false } = {}) {
-    while (this.settingsUpdate) await this.settingsUpdate;
-    if (this.turn || this.inflight.size > 0) throw new Error('dsh session rotation requires an idle runtime');
-    if (resume) return this.sessionId;
-    const prepared = await this.prepareSessionRotation();
-    return this.commitSessionRotation(prepared, { preserveContext: false });
   },
 
   _markSessionUnresumable() {

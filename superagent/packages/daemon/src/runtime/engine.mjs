@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { assembleConversationPolicy, policyHashOf } from '../conversation-policy.mjs';
 import { safeError as safe } from '../logger.mjs';
 import { compatibleModelEffort, currentModelEntry, getRuntimeDefinition } from '../runtime-catalog.mjs';
-import { deliveryItem, receiptIds, withReceiptIds } from '../runtime-input.mjs';
+import { deliveryItem, receiptIds, unstartedInfo, withReceiptIds } from '../runtime-input.mjs';
 import { RuntimeProcess } from './runtime-process.mjs';
 import { SessionLedger, inboundSeqsOf } from './session-ledger.mjs';
 import { Telemetry } from './telemetry.mjs';
@@ -15,9 +15,6 @@ const START_STABILITY_MS = 250;
 const CONTROL_TIMEOUT_MS = 15_000;
 const RECONNECT_BASE_MS = 1_000;
 const RECONNECT_CAP_MS = 30_000;
-
-// Phases a session rotation may start from: nothing is being written.
-const ROTATABLE_PHASES = new Set(['idle', 'settling', 'reconnecting']);
 
 // A live turn is { prompt, steers, acknowledged, cancelling }: the prompt that
 // opened it and the steers written into it since, each { prompt, taken }, where
@@ -116,7 +113,7 @@ function outcomeOf(items, error = null) {
 // that is the same for every coding-agent CLI. A driver speaks its CLI's
 // protocol and says what happened through the handles and the `host` it is
 // given; what follows from it is decided here, once: the queue, the live turn
-// and its steers, the settings gate, session rotation, reconnect, stop, and
+// and its steers, the settings gate, reconnect, stop, and
 // every fallback. A driver holds no queue, item, seq, store or owner.
 //
 // The engine is in exactly one phase:
@@ -127,8 +124,6 @@ function outcomeOf(items, error = null) {
 //   applying      the requested model or effort is being applied ahead of a turn
 //   turn          a prompt is written and its turn has not ended
 //   settling      the turn was abandoned and the CLI has not let go of it yet
-//   rotating      a replacement session is being prepared, or waits for its
-//                 commit or cancel
 //   reconnecting  the process exited; the next start is scheduled
 //   stopped
 // Only `idle` starts a turn and only `turn` steers. In every other phase but
@@ -205,11 +200,7 @@ export class SessionRuntime {
     this.phase = 'new';
     this.process = null;
     this.queue = [];
-    // After an interrupt the queue is held, until the Core goes on with this
-    // runtime or the session change it was held for has happened or is off.
-    this.holding = false;
     this.turn = null;
-    this.rotation = null;
     this.backoffMs = this.reconnectBaseMs;
     this.reconnectTimer = null;
     this.stopping = null;
@@ -244,22 +235,10 @@ export class SessionRuntime {
     }
     const batch = items.map(deliveryItem);
     // Never ahead of input that is already waiting.
-    if (this.queue.length === 0 && this._canSteer()) {
-      this._steer(batch);
-    } else if (this.holding) {
-      // The Core goes on with this runtime after an interrupt. What it hands
-      // in now is what the interrupt cut off, older than what was held.
-      this.holding = false;
-      this.queue.unshift(...batch);
-    } else {
-      this.queue.push(...batch);
-    }
+    if (this.queue.length === 0 && this._canSteer()) this._steer(batch);
+    else this.queue.push(...batch);
     this._advance();
     return { accepted: true, disposition: idle ? 'started' : 'enqueued' };
-  }
-
-  takeQueued() {
-    return this.queue.splice(0);
   }
 
 
@@ -301,8 +280,7 @@ export class SessionRuntime {
 
   // Starts a process and opens the session on it. The phase is the caller's:
   // it has set one in which input waits, and moves on when this resolves.
-  // `fresh`: a new session, whatever the ledger holds (a rotation).
-  async _connect({ fresh = false } = {}) {
+  async _connect() {
     await this.ledger.prepareCatchUp();
     if (this.phase === 'stopped') throw new Error(`${this.runtime} stopped during startup`);
     const runtimeProcess = new RuntimeProcess({
@@ -323,7 +301,7 @@ export class SessionRuntime {
           authorityToken: this.ledger.authorityToken,
           systemPrompt: this.systemPrompt,
         }),
-        async () => { opened = await this._handshake(runtimeProcess, fresh); },
+        async () => { opened = await this._handshake(runtimeProcess); },
       );
     } catch (error) {
       // Unless stop() has let this process go already.
@@ -349,7 +327,7 @@ export class SessionRuntime {
   // The protocol start of one process: who the CLI is, its session, its
   // settings. The ledger is not touched: this start can still fail, and the
   // next one resumes what the ledger held before.
-  async _handshake(runtimeProcess, fresh) {
+  async _handshake(runtimeProcess) {
     // A start that has failed (timed out, its child gone, stopped) goes no
     // further: the driver serves whichever process is attached now, maybe the
     // next start's, and this one's settings are not that one's.
@@ -363,12 +341,12 @@ export class SessionRuntime {
       systemPrompt: this.systemPrompt,
       authorityToken: this.ledger.authorityToken,
     };
-    const resumeId = fresh ? null : this.ledger.sessionId;
+    const resumeId = this.ledger.sessionId;
     let session = resumeId ? current(await this._resume(runtimeProcess, resumeId, params)) : null;
     const resumed = session !== null;
     // The catch-up became owed just now (the transcript is gone, or empty), so
     // nothing has fetched its context. One owed before was prepared ahead of
-    // the launch; a rotation's is the coordinator's.
+    // the launch.
     if (resumeId && (!resumed || session.empty) && !this.ledger.catchUpOwed) current(await this.ledger.prepareContext());
     session ??= current(await this.driver.open(params));
 
@@ -418,12 +396,9 @@ export class SessionRuntime {
   // needs. With nothing queued the runtime is free, and says so.
   _advance() {
     if (this.phase !== 'idle') return;
-    if (this.queue.length === 0) {
-      this._notify('onAvailable');
-    } else if (!this.holding) {
-      if (this._settingsPending()) this._gate();
-      else this._openTurn(this.queue.splice(0));
-    }
+    if (this.queue.length === 0) this._notify('onAvailable');
+    else if (this._settingsPending()) this._gate();
+    else this._openTurn(this.queue.splice(0));
   }
 
 
@@ -616,15 +591,24 @@ export class SessionRuntime {
     return true;
   }
 
+  // The runtime lets go of every input it holds. The live turn's (its prompt
+  // and every steer written into it, taken or not) end as abandoned; the
+  // queue is reported as unstarted and left empty, so nothing opens a turn
+  // behind the interrupt. The session stays: input submitted from here on
+  // runs in it once the CLI has let go of the abandoned turn.
   async interruptTurn() {
+    // Taken first: the settings gate must not open a turn from them.
+    const unstarted = this.queue.splice(0);
     while (this.applying) await this.applying;
-    if (this.phase !== 'turn') return;
+    unstarted.push(...this.queue.splice(0));
+    if (this.phase === 'turn') this._abandonTurn();
+    if (unstarted.length > 0) this._notify('onTurnAbandoned', unstartedInfo(unstarted));
+  }
+
+  _abandonTurn() {
     const abandoned = outcomeOf(itemsOf(promptsOf(this.turn)));
     this.turn = null;
     this.phase = 'settling';
-    // A session change usually follows: what is queued must not start a turn
-    // in the session that is about to be replaced.
-    this.holding = true;
     this.telemetry.turnAbandoned();
     // Best effort, and nothing new is written until the CLI has let go. What
     // bounds that is the CLI's (ACP: every prompt answered; Droid: its idle):
@@ -647,76 +631,6 @@ export class SessionRuntime {
     if (abandoned.inboundSeqs.length > 0 || abandoned.receiptIds) this._notify('onTurnAbandoned', abandoned);
   }
 
-  // ---- session rotation ------------------------------------------------------
-
-  // The process is replaced now, by one with a fresh session; nothing is
-  // published or drained until the coordinator's compare-and-set commits.
-  async prepareSession() {
-    while (this.applying) await this.applying;
-    if (!ROTATABLE_PHASES.has(this.phase)) {
-      throw new Error(`${this.runtime} session rotation requires an idle runtime`);
-    }
-    clearTimeout(this.reconnectTimer);
-    const previous = this.ledger.snapshot();
-    this.phase = 'rotating';
-    this.rotation = { previous, prepared: null };
-    try {
-      await this._dropProcess();
-      await this._connect({ fresh: true });
-    } catch (error) {
-      if (this.phase === 'rotating') await this._restoreSession(previous);
-      throw error;
-    }
-    this.rotation.prepared = Object.freeze({ id: this.ledger.sessionId, sessionReady: true });
-    return this.rotation.prepared;
-  }
-
-  // After the store's compare-and-set, which has published the session.
-  commitSession(prepared, { cognition, catchUp }) {
-    if (this.rotation?.prepared !== prepared) {
-      throw new Error(`prepared ${this.runtime} session is no longer current`);
-    }
-    this.rotation = null;
-    this.ledger.adoptCognition(cognition, { catchUp });
-    this.holding = false;
-    // The prepared process may have died while it waited for this.
-    if (this.process) this._enterIdle();
-    else this._reconnect();
-    return this.threadId;
-  }
-
-  // With nothing prepared (a switch or a /new replacement failed elsewhere),
-  // the session change is off all the same: what an interrupt held runs here.
-  async cancelSession() {
-    if (this.phase === 'rotating') {
-      await this._restoreSession(this.rotation.previous);
-    } else if (this.holding) {
-      this.holding = false;
-      this._advance();
-    }
-  }
-
-  // Fallback 8. The session from before the rotation is served again, and
-  // with the session change off, what an interrupt held runs in it.
-  async _restoreSession(previous) {
-    this.phase = 'connecting';
-    this.rotation = null;
-    this.holding = false;
-    await this._dropProcess();
-    this.ledger.restore(previous);
-    try {
-      await this._connect();
-    } catch (error) {
-      if (this.phase !== 'connecting') return;
-      this.logger.warn(`${this.runtime}_session_restore_failed`, { error: safe(error) });
-      this._connectionLost();
-      return;
-    }
-    // A reload that had to open a new session opened one nobody has published.
-    if (this.ledger.sessionId !== previous.sessionId) this.ledger.publish();
-    this._enterIdle();
-  }
-
   // ---- losing the process ----------------------------------------------------
 
   // Fallback 6. A process the engine had not let go is gone.
@@ -730,9 +644,7 @@ export class SessionRuntime {
     // session is never resumed, and a fresh one reads the journal again. An
     // idle session is resumed as it is.
     if (turn && this.ledger.published) this.ledger.loseSession();
-    // A rotation stays its owner's: commit reconnects into the prepared
-    // session, cancel reopens the previous one.
-    if (this.phase !== 'rotating') this._connectionLost();
+    this._connectionLost();
     if (turn) {
       this._reportTurn(itemsOf(promptsOf(turn)),
         error ?? new Error(`${this.runtime} connection lost (code ${code}, signal ${signal})`));

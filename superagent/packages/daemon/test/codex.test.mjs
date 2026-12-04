@@ -1118,82 +1118,27 @@ describe('CodexAgent turn/steer state machine', () => {
   });
 });
 
-describe('CodexAgent session rotation (slash commands)', () => {
-  it('prepares a non-resumable deferred session while disconnected', async () => {
-    const store = makeStore();
-    const { agent } = newAgent(store);
-    const before = store.getGlobalSession();
-    const prepared = await agent.prepareSessionRotation();
-    assert.equal(prepared.sessionReady, false);
-    assert.match(prepared.id, /^pending-/);
-    assert.equal(agent.commitSessionRotation(prepared, { persist: false }), null);
-    assert.deepEqual(store.getGlobalSession(), before);
-  });
-
-  it('prepares a thread without publishing it, then activates it synchronously', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
-    const before = store.getGlobalSession();
-
-    const preparing = agent.prepareSessionRotation();
-    await flush();
-    const start = child.ofMethod('thread/start').at(-1);
-    child.feed({ id: start.id, result: { thread: { id: 'th-candidate' } } });
-    const prepared = await preparing;
-    assert.equal(agent.threadId, 'th-1');
-    assert.deepEqual(store.getGlobalSession(), before);
-
-    assert.equal(agent.commitSessionRotation(prepared, { persist: false, preserveContext: true }), 'th-candidate');
-    assert.equal(agent.needsHistoryPrefix, true);
-    assert.equal(agent.threadId, 'th-candidate');
-    assert.deepEqual(store.getGlobalSession(), before);
-  });
-
-  it('/new interrupts the active turn, starts an empty thread, and skips the history prefix', async () => {
-    const store = makeStore({
-      history: [{
-        atMs: Date.UTC(2026, 0, 1), direction: 'inbound', actor: 'ou_past1234abcd',
-        chatId: 'oc_past1234abcd', threadId: null, text: 'earlier question',
-      }],
-    });
-    let cleared = false;
-    store.clearGlobalSession = () => { cleared = true; };
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
-
-    agent.deliver('a');
-    child.feed({ method: 'turn/started', params: { turn: { id: 't1' } } });
-
-    const rotating = agent.rotateSession({ resume: false });
-    await flush();
-    const interrupt = child.ofMethod('turn/interrupt').at(-1);
-    assert.equal(interrupt.params.threadId, 'th-1');
-    assert.equal(interrupt.params.turnId, 't1');
-    child.feed({ id: interrupt.id, result: {} });
-    await flush();
-    const start = child.ofMethod('thread/start').at(-1);
-    child.feed({ id: start.id, result: { thread: { id: 'th-2' } } });
-    assert.equal(await rotating, 'th-2');
-    assert.equal(agent.threadId, 'th-2');
-    assert.equal(cleared, true);
-    assert.equal(store.getGlobalSession().sessionId, 'th-2');
-
-    agent.deliver('after-new');
-    assert.equal(child.ofMethod('turn/start').at(-1).params.input[0].text, 'after-new');
-  });
-
-  it('interruptTurn abandons the active turn without waiting for turn/completed', async () => {
+describe('CodexAgent turn interruption and settings (slash commands)', () => {
+  it('an interrupt lets go of the turn with every steer, answered or not, and of what no turn had started, each once', async () => {
     const store = makeStore();
     const abandoned = [];
+    const succeeded = [];
     const { agent, children } = newAgent(store, {
       onTurnAbandoned: (info) => abandoned.push(info),
+      onTurnSucceeded: (info) => succeeded.push(info),
     });
     const child = await handshake(agent, children);
 
     agent.deliver('long-running request', 1);
     child.feed({ method: 'turn/started', params: { turn: { id: 't1' } } });
     assert.equal(agent.turnInProgress, true);
+    agent.deliver('a steer the app-server acknowledged', 2);
+    child.feed({ id: child.ofMethod('turn/steer').at(-1).id, result: {} });
+    await flush();
+    agent.deliver('a steer still on its way', 3);
+    const unanswered = child.ofMethod('turn/steer').at(-1);
+    // Held for a later turn, as while the thread is coming up.
+    agent.queue.push({ text: 'not started', seq: 4 });
 
     const interrupting = agent.interruptTurn();
     await flush();
@@ -1204,7 +1149,44 @@ describe('CodexAgent session rotation (slash commands)', () => {
     await interrupting;
 
     assert.equal(agent.turnInProgress, false);
-    assert.deepEqual(abandoned, [{ inboundSeqs: [1] }]);
+    assert.deepEqual(abandoned, [
+      { inboundSeqs: [1, 2, 3] },
+      { inboundSeqs: [4], unstarted: true, items: [{ text: 'not started', seq: 4 }] },
+    ]);
+    assert.equal(agent.state.queued, 0);
+
+    // What the app-server still says about the abandoned turn changes nothing:
+    // no steer falls back to a turn of its own, and its end is nobody's.
+    child.feed({ id: unanswered.id, error: { message: 'no active turn to steer' } });
+    child.feed({ method: 'turn/completed', params: { turn: { id: 't1', status: 'interrupted' } } });
+    await flush();
+    assert.equal(child.ofMethod('turn/start').length, 1);
+    assert.deepEqual(succeeded, []);
+    assert.equal(abandoned.length, 2);
+
+    // The thread is kept: what is handed back runs in it.
+    agent.deliver('long-running request, again', 1);
+    const again = child.ofMethod('turn/start').at(-1);
+    assert.equal(again.params.threadId, 'th-1');
+    assert.equal(again.params.input[0].text, 'long-running request, again');
+  });
+
+  it('fails the inputs of a turn the app-server died in the middle of', async () => {
+    const failures = [];
+    const { agent, children } = newAgent(makeStore(), {
+      reconnectBaseMs: 60_000,
+      onTurnFailed: (info) => failures.push(info),
+    });
+    const child = await handshake(agent, children);
+    agent.deliver('long-running request', 1);
+    child.feed({ method: 'turn/started', params: { turn: { id: 't1' } } });
+    agent.deliver('a steer the app-server acknowledged', 2);
+    child.feed({ id: child.ofMethod('turn/steer').at(-1).id, result: {} });
+    await flush();
+
+    child.simulateExit(1);
+    assert.deepEqual(failures, [{ inboundSeqs: [1, 2], error: 'codex connection lost' }]);
+    await agent.stop();
   });
 
   it('returns a receipt-only turn through the abandonment callback', async () => {
@@ -1227,22 +1209,6 @@ describe('CodexAgent session rotation (slash commands)', () => {
       inboundSeqs: [],
       receiptIds: ['receipt-abandoned'],
     }]);
-  });
-
-  it('queues messages arriving mid-rotate and delivers them to the new thread', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
-
-    const rotating = agent.rotateSession({ resume: false });
-    await flush();
-    agent.deliver('during-rotate');
-    const start = child.ofMethod('thread/start').at(-1);
-    child.feed({ id: start.id, result: { thread: { id: 'th-2' } } });
-    await rotating;
-    const turn = child.ofMethod('turn/start').at(-1);
-    assert.equal(turn.params.threadId, 'th-2');
-    assert.equal(turn.params.input[0].text, 'during-rotate');
   });
 
   it('/model and /effort apply to the next turn/start without touching the thread', async () => {

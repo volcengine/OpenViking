@@ -114,10 +114,10 @@ test('/new finalizes a short conversation once, including after daemon restart',
   await mirror.checkpoint(1);
   const old = row();
   assert.equal(remote.commits.length, 0, 'below the normal 24,000-token threshold');
-  const runtime = new AgentRuntime({}, store, logger);
+  const runtime = new AgentRuntime({}, store, logger, { codexFactory: (options) => fakeRuntime('codex', options) });
   runtime.runtime = 'codex';
   runtime.backend = fakeRuntime('codex');
-  await runtime._rotateSession();
+  await runtime.transition({ kind: 'new-session' });
   assert.equal(store.getCognitionState().epoch, 2);
   mirror.stop();
   const restarted = connect();

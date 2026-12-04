@@ -100,32 +100,6 @@ export class SessionLedger {
     this.catchUpOwed = true;
   }
 
-  // A rotation prepares a fresh session next to this one and may still be
-  // cancelled: `snapshot` is what `restore` brings back.
-  snapshot() {
-    return Object.freeze({
-      sessionId: this.sessionId,
-      syncedThroughSeq: this.syncedThroughSeq,
-      catchUpOwed: this.catchUpOwed,
-    });
-  }
-
-  restore({ sessionId, syncedThroughSeq, catchUpOwed }) {
-    this.sessionId = sessionId;
-    this.syncedThroughSeq = syncedThroughSeq;
-    this.catchUpOwed = catchUpOwed;
-  }
-
-  // A committed rotation: the store has already made the prepared session the
-  // published one under this cognition. It has read nothing; whether it is
-  // told the earlier context is the coordinator's decision.
-  adoptCognition({ epoch, authorityToken }, { catchUp }) {
-    this.epoch = epoch;
-    this.authorityToken = authorityToken;
-    this.syncedThroughSeq = 0;
-    this.catchUpOwed = catchUp;
-  }
-
   // ---- the store -------------------------------------------------------------
 
   publish() {

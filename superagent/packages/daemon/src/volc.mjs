@@ -6,7 +6,7 @@ import { cognitionHistoryPrefix, CognitionLimitError } from './cognition.mjs';
 import { assembleVolcSelfHostedConversationPolicy } from './conversation-policy.mjs';
 import { safeError as safe } from './logger.mjs';
 import { activityPayload } from './activity.mjs';
-import { deliveryItem, receiptIds, withReceiptIds } from './runtime-input.mjs';
+import { deliveryItem, receiptIds, unstartedInfo, withReceiptIds } from './runtime-input.mjs';
 import { getRuntimeDefinition, staticModelEntries } from './runtime-catalog.mjs';
 import { LegacyRuntime } from './runtime/legacy-runtime.mjs';
 
@@ -102,7 +102,6 @@ export class VolcAgent extends LegacyRuntime {
     this.turnActive = false;
     this.turnCompleting = false;
     this.completionPromise = null;
-    this.rotationPending = false;
     this.sessionPoisoned = false;
     this.poisonRecoveryPromise = null;
     this.poisonRecoveryTimer = null;
@@ -396,8 +395,7 @@ export class VolcAgent extends LegacyRuntime {
     if (this.stopping || !Array.isArray(items) || items.length === 0) return false;
     const batch = items.map(deliveryItem);
     if (!this.connected || this.sessionPoisoned || this.poisonRecoveryPromise
-      || this.turnActive || this.turnCompleting
-      || this.rotationPending || this.queue.length > 0) {
+      || this.turnActive || this.turnCompleting || this.queue.length > 0) {
       this.queue.push(batch);
       if (this.sessionPoisoned) void this._ensureFreshSession();
       this._drain();
@@ -410,7 +408,6 @@ export class VolcAgent extends LegacyRuntime {
   tryStartBatch(items) {
     if (this.stopping || !this.connected || this.sessionPoisoned || this.poisonRecoveryPromise
       || this.turnActive || this.turnCompleting
-      || this.rotationPending
       || this.queue.length > 0 || !Array.isArray(items) || items.length === 0) return false;
     this._startBatch(items.map(deliveryItem));
     return true;
@@ -877,14 +874,24 @@ export class VolcAgent extends LegacyRuntime {
 
   _drain() {
     if (this.stopping || !this.connected || this.sessionPoisoned || this.poisonRecoveryPromise
-      || this.turnActive || this.turnCompleting
-      || this.rotationPending) return;
+      || this.turnActive || this.turnCompleting) return;
     const next = this.queue.shift();
     if (next) this._startBatch(next);
   }
 
+  // Everything the runtime holds is let go. The live turn's inputs end as
+  // abandoned (a turn that is completing is left to complete); the batches
+  // waiting for the next turn are reported as unstarted. The remote session
+  // stays.
   async interruptTurn() {
-    this.rotationPending = true;
+    const unstarted = this.queue.splice(0).flat();
+    await this._abandonTurn();
+    if (unstarted.length > 0) {
+      try { this.onTurnAbandoned?.(unstartedInfo(unstarted)); } catch {}
+    }
+  }
+
+  async _abandonTurn() {
     if (this.turnCompleting && this.completionPromise) {
       try { await this.completionPromise; } catch {}
     }
@@ -923,41 +930,6 @@ export class VolcAgent extends LegacyRuntime {
     if ((inboundSeqs.length > 0 || receipts.length > 0) && this.onTurnAbandoned) {
       try { this.onTurnAbandoned(withReceiptIds({ inboundSeqs }, receipts)); } catch {}
     }
-  }
-
-  async prepareSessionRotation() {
-    if (this.turnActive || this.turnCompleting) throw new Error('Volc session rotation requires an idle runtime');
-    return await this._createSession();
-  }
-
-  commitSessionRotation(session, { persist = true } = {}) {
-    if (!session?.id) throw new Error('prepared Volc session is invalid');
-    this.sessionId = session.id;
-    this.syncedThroughSeq = 0;
-    this.deliveredThroughSeq = 0;
-    this.seenEventIds.clear();
-    this.transportPolicyInjected = false;
-    this.expectedUserEventId = null;
-    this.turnFenceSeen = false;
-    this.sessionPoisoned = false;
-    this._clearPoisonRecoveryTimer();
-    this.poisonRecoveryBackoffMs = this.reconnectBaseMs;
-    this.rotationPending = false;
-    if (persist) this._persistSession();
-    this._drain();
-    return this.sessionId;
-  }
-
-  async rotateSession({ resume = false } = {}) {
-    if (resume) return this.sessionId;
-    const session = await this.prepareSessionRotation();
-    return this.commitSessionRotation(session);
-  }
-
-  cancelSessionRotation() {
-    this.rotationPending = false;
-    this._drain();
-    this._notifyAvailable();
   }
 
   _poisonSession() {
@@ -1108,7 +1080,7 @@ export class VolcAgent extends LegacyRuntime {
 
 
   _notifyAvailable() {
-    if (this.turnActive || this.turnCompleting || this.rotationPending
+    if (this.turnActive || this.turnCompleting
       || this.sessionPoisoned || this.poisonRecoveryPromise
       || this.queue.length > 0 || !this.connected) return;
     try { this.onAvailable?.(); } catch (error) {

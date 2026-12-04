@@ -532,7 +532,7 @@ export class PersonalAgentDaemon {
   // runtime's connection state, then reply on the event's own route.
   // Local commands are a priority control plane: read-only commands such as
   // /help and /status answer alongside an active turn; session-mutating
-  // commands interrupt that turn inside executeCommand before rotating.
+  // commands interrupt that turn inside executeCommand before replacing the session.
   async handleSlashCommand(command, event, inbound) {
     if (this.shuttingDown) return;
     const label = command.name ? `/${command.name}` : String(event.content).trim().split(/\s+/)[0];

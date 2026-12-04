@@ -13,6 +13,9 @@ import { createOpencodeDriver } from '../src/runtime/drivers/opencode.mjs';
 import { createAgyDriver } from '../src/runtime/drivers/agy.mjs';
 import { resolveRuntimeModelTarget as parseRuntimeModelTarget } from '../src/runtime-catalog.mjs';
 import { fakeRuntime } from './helpers/fake-runtime.mjs';
+import { unstartedInfo } from '../src/runtime-input.mjs';
+import { DecisionPolicy } from '../src/decisions.mjs';
+import { Harness } from '../src/harness.mjs';
 import { ActionService } from '../src/actions/service.mjs';
 import { fakeConnectors } from './action-fixture.mjs';
 import { chatEvent } from './event-fixture.mjs';
@@ -984,16 +987,6 @@ describe('global Codex/Claude hard switch', () => {
           this.calls.push('interrupt');
           this.turnInProgress = false;
         };
-        instance.prepareSession = async function prepareSession() {
-          this.calls.push('prepare');
-          return { id: 'codex-fresh', sessionReady: true };
-        };
-        instance.commitSession = function commitSession(prepared, { catchUp }) {
-          assert.equal(catchUp, true);
-          this.calls.push('commit');
-          this.threadId = prepared.id;
-          return this.threadId;
-        };
         return instance;
       },
     });
@@ -1013,151 +1006,9 @@ describe('global Codex/Claude hard switch', () => {
       // Both native and logical sessions are preserved.
       assert.equal(store.getCognitionState().epoch, before.epoch);
       assert.equal(store.getSetting('codex_model'), 'gpt-5.6-sol');
-      // Codex keeps one MCP child across native thread rotation, so its process
-      // authority remains stable until that child is replaced.
       assert.equal(store.getCognitionState().authorityToken, before.authorityToken);
       assert.equal(authorities.length, 1);
       assert.equal(authorities.at(-1).authorityToken, store.getCognitionState().authorityToken);
-    } finally {
-      await runtime.stop();
-      store.close();
-      fs.rmSync(directory, { recursive: true, force: true });
-    }
-  });
-
-  it('rotates a prepared Ark session without waiting on queued next-turn input', async () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-ark-new-'));
-    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
-    store.initializeCognition('volc', 'old-token');
-    let instance;
-    const runtime = new AgentRuntime({ connectors: ['lark'] }, store, quietLogger, {
-      volcFactory: (options) => {
-        instance = fakeRuntime('volc', options);
-        instance.threadId = 'sesn-old123456';
-        instance.state.queued = 1;
-        instance.prepareSession = async () => ({ id: 'sesn-new123456' });
-        instance.commitSession = (prepared, commitOptions) => {
-          instance.threadId = prepared.id;
-          instance.commitOptions = commitOptions;
-          return prepared.id;
-        };
-        return instance;
-      },
-    });
-
-    try {
-      await runtime.start();
-      const before = store.getCognitionState();
-      store.setGlobalSession(instance.threadId, instance.sessionDescriptor.policyHash, {
-        runtime: 'volc',
-        epoch: before.epoch,
-      });
-      const { threadId: sessionId } = await runtime.transition({ kind: 'new-session' });
-      assert.equal(sessionId, 'sesn-new123456');
-      assert.equal(instance.commitOptions.catchUp, false);
-      assert.equal(store.getCognitionState().epoch, before.epoch + 1);
-      assert.notEqual(store.getCognitionState().authorityToken, before.authorityToken);
-      assert.equal(instance.commitOptions.cognition.authorityToken, store.getCognitionState().authorityToken);
-      assert.equal(store.getGlobalSession().sessionId, 'sesn-new123456');
-    } finally {
-      await runtime.stop();
-      store.close();
-      fs.rmSync(directory, { recursive: true, force: true });
-    }
-  });
-
-  it('keeps the current soul and session if its /new replacement fails, then can retry', async () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-soul-new-'));
-    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
-    const config = { connectors: ['lark'], soulText: 'original soul' };
-    const instances = [];
-    let failStart = true;
-    const runtime = new AgentRuntime(config, store, quietLogger, {
-      refreshPolicy: async (candidate) => { candidate.soulText = 'updated soul'; },
-      codexFactory: (options, candidate) => {
-        const instance = fakeRuntime('codex', options);
-        const previous = instances.at(-1);
-        instance.threadId = `codex-session-${instances.length}`;
-        instance.soulText = candidate.soulText;
-        instance.submit = (items) => {
-          instance.queue.push(...items);
-          return { accepted: true, disposition: 'enqueued' };
-        };
-        if (previous && failStart) instance.start = async () => { throw new Error('replacement failed'); };
-        instances.push(instance);
-        return instance;
-      },
-    });
-
-    try {
-      await runtime.start();
-      const original = instances[0];
-      const before = store.getCognitionState();
-      const queued = { text: 'queued input', seq: 123 };
-      original.queue.push(queued);
-      // The session change is off: what the interrupt held runs where it is.
-      let released = 0;
-      original.cancelSession = async () => { released += 1; };
-
-      await assert.rejects(runtime.transition({ kind: 'new-session' }), /replacement failed/);
-      assert.equal(released, 1);
-      assert.equal(original.state.connected, true);
-      assert.deepEqual(original.queue, [queued]);
-      assert.equal(config.soulText, 'original soul');
-      assert.deepEqual(store.getCognitionState(), before);
-
-      failStart = false;
-      const result = await runtime.transition({ kind: 'new-session' });
-      const replacement = instances.at(-1);
-      assert.equal(result.threadId, replacement.threadId);
-      assert.equal(replacement.soulText, 'updated soul');
-      assert.equal(config.soulText, 'updated soul');
-      assert.equal(original.state.connected, false);
-      assert.deepEqual(replacement.queue, [queued]);
-      assert.equal(store.getCognitionState().epoch, before.epoch + 1);
-      assert.notEqual(store.getCognitionState().authorityToken, before.authorityToken);
-    } finally {
-      await runtime.stop();
-      store.close();
-      fs.rmSync(directory, { recursive: true, force: true });
-    }
-  });
-
-  it('keeps cognition and the active session unchanged when the prepared-session CAS fails', async () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-cas-fail-'));
-    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
-    let instance;
-    let cancelled = 0;
-    let committed = 0;
-    const runtime = new AgentRuntime({}, store, quietLogger, {
-      codexFactory: (options) => {
-        instance = fakeRuntime('codex', options);
-        instance.prepareSession = async () => ({ id: 'codex-candidate', sessionReady: true });
-        instance.commitSession = () => { committed += 1; return 'codex-candidate'; };
-        instance.cancelSession = async () => { cancelled += 1; };
-        return instance;
-      },
-    });
-
-    try {
-      await runtime.start();
-      const before = store.getCognitionState();
-      store.setGlobalSession('codex-session', 'codex-policy', {
-        runtime: 'codex',
-        epoch: before.epoch,
-        syncedThroughSeq: 7,
-      });
-      const globalBefore = store.getGlobalSession();
-      store.commitCognitionSessionRotation = () => { throw new Error('sqlite CAS failed'); };
-
-      await assert.rejects(
-        () => runtime.transition({ kind: 'new-session' }),
-        /sqlite CAS failed/,
-      );
-      assert.deepEqual(store.getCognitionState(), before);
-      assert.deepEqual(store.getGlobalSession(), globalBefore);
-      assert.equal(cancelled, 1);
-      assert.equal(committed, 0);
     } finally {
       await runtime.stop();
       store.close();
@@ -1231,19 +1082,6 @@ describe('global Codex/Claude hard switch', () => {
     assert.equal(runtime.effort, 'medium');
     assert.equal(runtime.threadId, 'same-session');
     assert.equal(runtime.pendingTransitions, 0);
-  });
-
-  it('releases an Ark rotation fence when remote session preparation fails', async () => {
-    const runtime = new AgentRuntime({}, {
-      getCognitionState: () => ({ runtime: 'volc', epoch: 1, authorityToken: 'token' }),
-    }, quietLogger);
-    let cancelled = 0;
-    runtime.runtime = 'volc';
-    runtime.backend = fakeRuntime('volc');
-    runtime.backend.prepareSession = async () => { throw new Error('remote create failed'); };
-    runtime.backend.cancelSession = async () => { cancelled += 1; };
-    await assert.rejects(() => runtime.transition({ kind: 'new-session' }), /remote create failed/);
-    assert.equal(cancelled, 1);
   });
 
   it('rotates process authority on startup so a crash survivor loses read and write access', async () => {
@@ -1388,25 +1226,165 @@ describe('global Codex/Claude hard switch', () => {
   });
 });
 
+describe('a new session: a second instance of the same runtime', () => {
+  // Codex stand-ins, one per instance the coordinator builds. The first has a
+  // live turn on [1, 2] (2 steered into it) and holds line 3 and a task report
+  // no turn has started; its interrupt lets go of all of it.
+  function sessionRuntime(t, options = {}) {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-new-'));
+    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    const config = { connectors: ['lark'], soulText: 'original soul' };
+    const instances = [];
+    const seen = { abandoned: [], failed: [], stopped: [], authorities: [] };
+    const control = { startFails: false };
+    const unstarted = [{ text: 'line 3', seq: 3 }, { text: '[task report]', seq: null, receiptId: 'task-report:4' }];
+    const runtime = new AgentRuntime(config, store, quietLogger, {
+      onTurnAbandoned: (info) => seen.abandoned.push(info),
+      onTurnFailed: (info) => seen.failed.push(info),
+      onTurnStopped: (info) => seen.stopped.push(info),
+      onAuthorityChanged: (authority) => seen.authorities.push(authority),
+      codexFactory: (backendOptions, candidate) => {
+        const instance = fakeRuntime('codex', backendOptions);
+        instance.threadId = `codex-session-${instances.length}`;
+        instance.soulText = candidate.soulText;
+        instance.activate = (activation) => { instance.activation = activation; };
+        if (instances.length === 0) {
+          instance.turnInProgress = true;
+          instance.interruptTurn = async () => {
+            if (!instance.turnInProgress) return;
+            instance.turnInProgress = false;
+            backendOptions.onTurnAbandoned({ inboundSeqs: [1, 2] });
+            backendOptions.onTurnAbandoned(unstartedInfo(unstarted));
+          };
+        } else if (control.startFails) {
+          instance.start = async () => { throw new Error('replacement failed'); };
+        }
+        instances.push(instance);
+        return instance;
+      },
+      ...options,
+    });
+    t.after(async () => {
+      await runtime.stop();
+      store.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    });
+    return { runtime, store, config, instances, seen, control, unstarted };
+  }
+
+  for (const [prompt, refreshPolicy] of [
+    ['the prompt unchanged', undefined],
+    ['a changed prompt', async (candidate) => { candidate.soulText = 'updated soul'; }],
+  ]) {
+    it(`/new with ${prompt} opens the next epoch on a second instance and hands it only what no turn had started`, async (t) => {
+      const { runtime, store, config, instances, seen, unstarted } = sessionRuntime(t, { refreshPolicy });
+      await runtime.start();
+      const before = store.getCognitionState();
+      const result = await runtime.transition({ kind: 'new-session' });
+      const [original, replacement] = instances;
+      assert.equal(instances.length, 2);
+      assert.equal(runtime.backend, replacement);
+      assert.equal(result.threadId, 'codex-session-1');
+      // Staged beside the old one, for the epoch /new opens, and told to start clean.
+      const staged = replacement.options;
+      assert.deepEqual([staged.sessionPersistence, staged.allowResume, staged.cognitionEpoch], [false, false, before.epoch + 1]);
+      assert.deepEqual(replacement.activation, { catchUp: false });
+      assert.equal(original.state.connected, false, 'the old instance is stopped after the commit');
+      const after = store.getCognitionState();
+      assert.equal(after.epoch, before.epoch + 1);
+      assert.notEqual(after.authorityToken, before.authorityToken);
+      assert.equal(after.authorityToken, staged.authorityToken);
+      assert.equal(seen.authorities.at(-1).authorityToken, after.authorityToken);
+      assert.equal(store.getGlobalSession().sessionId, 'codex-session-1');
+      assert.equal(replacement.soulText, refreshPolicy ? 'updated soul' : 'original soul');
+      assert.equal(config.soulText, replacement.soulText);
+      // The interrupted turn is not continued. What no turn had started is.
+      assert.deepEqual(seen.abandoned, [{ inboundSeqs: [1, 2] }]);
+      assert.deepEqual(replacement.submitted, [unstarted]);
+      assert.deepEqual(original.submitted, []);
+    });
+  }
+
+  it('the loop breaker\'s reset goes the same way, in the same epoch, with the history and its notice', async (t) => {
+    const { runtime, store, instances, seen, unstarted } = sessionRuntime(t);
+    await runtime.start();
+    const before = store.getCognitionState();
+    // The stand-in cannot cancel in place.
+    assert.deepEqual(runtime.breakLoop({ tool: 'create_timer', count: 3 }), { action: 'new-session' });
+    await runtime.transitionBarrier;
+    const [original, replacement] = instances;
+    assert.equal(runtime.backend, replacement);
+    assert.equal(replacement.options.cognitionEpoch, before.epoch);
+    assert.deepEqual(replacement.activation, { catchUp: true });
+    assert.equal(original.state.connected, false);
+    const after = store.getCognitionState();
+    assert.equal(after.epoch, before.epoch);
+    assert.notEqual(after.authorityToken, before.authorityToken);
+    // The stopped turn is the decision ledger's to recover; the rest goes on behind the notice.
+    assert.deepEqual(seen.stopped, [{ inboundSeqs: [1, 2] }]);
+    assert.deepEqual(seen.abandoned, []);
+    assert.equal(replacement.submitted.length, 1);
+    assert.match(replacement.submitted[0][0].text, /^\[daemon notice\] The daemon stopped your previous turn.* You are now in a new session/);
+    assert.deepEqual(replacement.submitted[0].slice(1), unstarted);
+  });
+
+  for (const [failure, arrange] of [
+    ['cannot start', ({ control }) => { control.startFails = true; return () => { control.startFails = false; }; }],
+    ['is refused by the store', ({ store }) => {
+      store.commitCognitionSessionRotation = () => { throw new Error('sqlite CAS failed'); };
+      return () => { delete store.commitCognitionSessionRotation; };
+    }],
+  ]) {
+    it(`a replacement that ${failure} leaves the old instance, its session and the cognition as they were, and /new works again after`, async (t) => {
+      const context = sessionRuntime(t, { refreshPolicy: async (candidate) => { candidate.soulText = 'updated soul'; } });
+      const { runtime, store, config, instances, seen, unstarted } = context;
+      await runtime.start();
+      const original = instances[0];
+      const before = store.getCognitionState();
+      const session = store.getGlobalSession();
+      const repair = arrange(context);
+
+      await assert.rejects(runtime.transition({ kind: 'new-session' }), /replacement failed|sqlite CAS failed/);
+      assert.equal(runtime.backend, original);
+      assert.equal(original.state.connected, true);
+      assert.equal(instances[1].state.connected, false, 'the replacement is retired');
+      assert.deepEqual(store.getCognitionState(), before);
+      assert.deepEqual(store.getGlobalSession(), session);
+      assert.equal(config.soulText, 'original soul');
+      // What the interrupt found unstarted runs where it was.
+      assert.deepEqual(original.submitted, [unstarted]);
+      assert.deepEqual(seen.failed, []);
+
+      repair();
+      await runtime.transition({ kind: 'new-session' });
+      assert.equal(runtime.backend, instances[2]);
+      assert.equal(original.state.connected, false);
+      assert.equal(store.getCognitionState().epoch, before.epoch + 1);
+      assert.equal(config.soulText, 'updated soul');
+    });
+  }
+});
+
 describe('loop breaker', () => {
-  // A Codex stand-in with a live turn. `ended(kind, info)` plays the
-  // transport reporting that turn's end through its backend callbacks.
-  function loopRuntime(t, { cancels = true, decided = true, reportsAbandon = true, ...options } = {}) {
+  // Codex stand-ins; the first has a live turn. `ended(kind, info)` plays the
+  // runtime in use reporting that turn's end through its callbacks. A reset
+  // builds the next stand-in (activated with `catchUp`, recorded in `resets`).
+  function loopRuntime(t, { cancels = true, decided = true, reportsAbandon = true, sessionId = (index) => `codex-session-${index}`, ...options } = {}) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-loop-'));
     const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
-    const seen = { succeeded: [], failed: [], abandoned: [], stopped: [], activities: [], commits: [] };
-    let instance;
-    let callbacks;
+    const seen = { succeeded: [], failed: [], abandoned: [], stopped: [], activities: [], resets: [] };
+    const instances = [];
     const runtime = new AgentRuntime({}, store, quietLogger, {
       onTurnSucceeded: (info) => seen.succeeded.push(info),
       onTurnFailed: (info) => seen.failed.push(info),
       onTurnAbandoned: (info) => seen.abandoned.push(info),
       onTurnStopped: (info) => seen.stopped.push(info),
-      recordActivity: (kind, fields) => seen.activities.push({ kind, ...fields }),
+      // What the loop breaker records; a new session writes a row of its own.
+      recordActivity: (kind, fields) => { if (kind === 'agent.loop_stopped') seen.activities.push({ kind, ...fields }); },
       codexFactory: (backendOptions) => {
-        callbacks = backendOptions;
-        instance = fakeRuntime('codex', backendOptions);
-        instance.turnInProgress = true;
+        const instance = fakeRuntime('codex', backendOptions);
+        instance.threadId = sessionId(instances.length);
+        instance.turnInProgress = instances.length === 0;
         instance.cancelCalls = 0;
         instance.interrupts = 0;
         instance.cancelTurn = () => { instance.cancelCalls += 1; return cancels; };
@@ -1415,15 +1393,10 @@ describe('loop breaker', () => {
           if (!instance.turnInProgress) return;
           instance.turnInProgress = false;
           // A turn with no seq or receipt (a reminder line) reports nothing.
-          if (reportsAbandon) callbacks.onTurnAbandoned({ inboundSeqs: [7] });
+          if (reportsAbandon) backendOptions.onTurnAbandoned({ inboundSeqs: [7] });
         };
-        let fresh = 0;
-        instance.prepareSession = async () => ({ id: `codex-fresh-${fresh += 1}`, sessionReady: true });
-        instance.commitSession = (prepared, { catchUp }) => {
-          seen.commits.push({ catchUp });
-          instance.threadId = prepared.id;
-          return prepared.id;
-        };
+        instance.activate = (activation) => seen.resets.push(activation);
+        instances.push(instance);
         return instance;
       },
       ...options,
@@ -1434,13 +1407,13 @@ describe('loop breaker', () => {
       fs.rmSync(directory, { recursive: true, force: true });
     });
     const ended = (kind, info) => {
-      instance.turnInProgress = false;
-      callbacks[{ failed: 'onTurnFailed', succeeded: 'onTurnSucceeded', abandoned: 'onTurnAbandoned' }[kind]](info);
+      runtime.backend.turnInProgress = false;
+      runtime.backend.options[{ failed: 'onTurnFailed', succeeded: 'onTurnSucceeded', abandoned: 'onTurnAbandoned' }[kind]](info);
     };
     const looped = store.ingest(chatEvent({ messageId: 'om-looped', eventId: 'evt-looped', chatType: 'group' })).inbound;
     // The repeated call was a stay_silent or send on a decided input.
     if (decided) store.recordDecision({ row: store.acceptedEvents('evt-looped')[0], outcome: 'silent' });
-    return { runtime, store, seen, ended, looped, backend: () => instance };
+    return { runtime, store, seen, ended, looped, backend: () => runtime.backend };
   }
 
   it('cancels the looping turn in place and ends it as a normal turn, with a notice for the next prompt', async (t) => {
@@ -1464,7 +1437,7 @@ describe('loop breaker', () => {
     assert.deepEqual(seen.activities.map((row) => [row.kind, row.status, row.inboundSeq, row.metadata.action, row.metadata.endedAs]),
       [['agent.loop_stopped', 'CANCELLED', looped.seq, 'cancel', 'failed']]);
     assert.equal(current().interrupts, 0);
-    assert.deepEqual(seen.commits, [], 'same session');
+    assert.deepEqual(seen.resets, [], 'same session');
     // Later turn ends are reported as they are again.
     ended('failed', { inboundSeqs: [9], error: 'boom' });
     assert.deepEqual(seen.failed, [{ inboundSeqs: [9], error: 'boom' }]);
@@ -1488,15 +1461,16 @@ describe('loop breaker', () => {
   it('moves to a new session that keeps the history when the cancel does not end the turn in time', async (t) => {
     const { runtime, store, seen, looped, backend: current } = loopRuntime(t, { loopCancelGraceMs: 20 });
     await runtime.start();
+    const looping = current();
     const epoch = store.getCognitionState().epoch;
     assert.deepEqual(runtime.breakLoop({ tool: 'stay_silent', decisionSeq: looped.seq, count: 3 }), { action: 'cancel' });
     await new Promise((resolve) => setTimeout(resolve, 60));
     await runtime.transitionBarrier;
-    assert.equal(current().interrupts, 1);
+    assert.equal(looping.interrupts, 1);
     assert.deepEqual(seen.stopped, [{ inboundSeqs: [7] }]);
     assert.deepEqual(seen.abandoned, []);
-    assert.deepEqual(seen.commits, [{ catchUp: true }]);
-    assert.equal(runtime.threadId, 'codex-fresh-1');
+    assert.deepEqual(seen.resets, [{ catchUp: true }]);
+    assert.equal(runtime.threadId, 'codex-session-1');
     assert.equal(store.getCognitionState().epoch, epoch);
     assert.match(runtime.notice, /You are now in a new session; what came before is in the history above\./);
     assert.deepEqual(seen.activities.map((row) => [row.status, row.metadata.cancelTimedOut]), [['NEW_SESSION', true]]);
@@ -1506,11 +1480,12 @@ describe('loop breaker', () => {
     // A repeated timer leaves no decision: the notice does not call the input done.
     const { runtime, seen, looped, backend: current } = loopRuntime(t, { cancels: false, decided: false });
     await runtime.start();
+    const looping = current();
     assert.deepEqual(runtime.breakLoop({ tool: 'create_timer', decisionSeq: looped.seq, count: 3 }), { action: 'new-session' });
     await runtime.transitionBarrier;
-    assert.equal(current().cancelCalls, 1);
-    assert.equal(current().interrupts, 1);
-    assert.deepEqual(seen.commits, [{ catchUp: true }]);
+    assert.equal(looping.cancelCalls, 1);
+    assert.equal(looping.interrupts, 1);
+    assert.deepEqual(seen.resets, [{ catchUp: true }]);
     assert.deepEqual(seen.stopped, [{ inboundSeqs: [7] }]);
     assert.match(runtime.notice, /it called create_timer for event=evt-looped 3 times after that call had nothing left to change\. Do not repeat that call\. You are now in a new session/);
   });
@@ -1532,12 +1507,12 @@ describe('loop breaker', () => {
     current().turnInProgress = true;
     assert.equal(stop().action, 'new-session');
     await runtime.transitionBarrier;
-    assert.equal(runtime.threadId, 'codex-fresh-1');
+    assert.equal(runtime.threadId, 'codex-session-1');
     // That new session has no stop of its own yet.
     now += 1_000;
     current().turnInProgress = true;
     assert.equal(stop().action, 'cancel');
-    assert.equal(current().cancelCalls, 3);
+    assert.equal(current().cancelCalls, 1);
     assert.deepEqual(seen.activities.map((row) => row.metadata.action), ['cancel', 'cancel', 'new-session']);
   });
 
@@ -1546,9 +1521,10 @@ describe('loop breaker', () => {
     // session, and a cancelled turn that ends without any callback.
     const replaced = loopRuntime(t, { cancels: false, reportsAbandon: false });
     await replaced.runtime.start();
+    const looping = replaced.backend();
     assert.equal(replaced.runtime.breakLoop({ tool: 'stay_silent', decisionSeq: replaced.looped.seq, count: 3 }).action, 'new-session');
     await replaced.runtime.transitionBarrier;
-    assert.equal(replaced.backend().interrupts, 1);
+    assert.equal(looping.interrupts, 1);
     assert.deepEqual(replaced.seen.stopped, [{ inboundSeqs: [] }]);
     assert.equal(replaced.runtime.loopBreak, null);
 
@@ -1558,17 +1534,16 @@ describe('loop breaker', () => {
     quiet.backend().turnInProgress = false;
     await new Promise((resolve) => setTimeout(resolve, 60));
     assert.deepEqual(quiet.seen.stopped, [{ inboundSeqs: [] }]);
-    assert.deepEqual(quiet.seen.commits, [], 'nothing left to replace');
+    assert.deepEqual(quiet.seen.resets, [], 'nothing left to replace');
   });
 
   it('forgets earlier stops once the session is replaced, whatever id the transport reuses', async (t) => {
-    const { runtime, seen, ended, looped, backend: current } = loopRuntime(t);
+    // /new hands back a session under the very same id.
+    const { runtime, seen, ended, looped, backend: current } = loopRuntime(t, { sessionId: () => 'codex-session' });
     await runtime.start();
     const stop = () => runtime.breakLoop({ tool: 'stay_silent', decisionSeq: looped.seq, count: 3 });
     assert.equal(stop().action, 'cancel');
     ended('succeeded', { inboundSeqs: [looped.seq] });
-    // /new hands back a session under the very same id.
-    current().prepareSession = async () => ({ id: 'codex-session', sessionReady: true });
     await runtime.transition({ kind: 'new-session' });
     assert.equal(runtime.threadId, 'codex-session');
     current().turnInProgress = true;
@@ -1580,40 +1555,35 @@ describe('loop breaker', () => {
   it('skips with no live turn, and leaves a stop that /new already ended alone', async (t) => {
     const { runtime, seen, looped, backend: current } = loopRuntime(t, { loopCancelGraceMs: 20 });
     await runtime.start();
-    current().turnInProgress = false;
+    const looping = current();
+    looping.turnInProgress = false;
     assert.deepEqual(runtime.breakLoop({ tool: 'stay_silent', decisionSeq: looped.seq, count: 3 }),
       { action: 'skipped', reason: 'no-turn' });
-    current().turnInProgress = true;
+    looping.turnInProgress = true;
     assert.equal(runtime.breakLoop({ tool: 'stay_silent', decisionSeq: looped.seq, count: 3 }).action, 'cancel');
     await runtime.transition({ kind: 'new-session' });
     // The /new interrupt ended the stopped turn; its grace timer finds nothing to do.
     await new Promise((resolve) => setTimeout(resolve, 60));
     await runtime.transitionBarrier;
-    assert.equal(current().interrupts, 1);
+    assert.equal(looping.interrupts, 1);
     assert.deepEqual(seen.stopped, [{ inboundSeqs: [7] }]);
-    assert.deepEqual(seen.commits.length, 1);
+    assert.deepEqual(seen.resets, [{ catchUp: false }]);
     assert.equal(runtime.loopBreak, null);
   });
 });
 
 describe('a /runtime switch hands on what it cut off', () => {
-  // Codex with a live turn on [11, 12] and one queued line (13) plus a queued
-  // task report receipt, switching to a Claude stand-in that records what it
-  // is handed. The interrupt reports the turn as failed, as some transports
-  // do for a cancelled prompt. `resumeInterrupted` plays the decision ledger.
-  function switchRuntime(t, { targetFails = false, logger = quietLogger } = {}) {
+  // Codex with a live turn on [11, 12], and a line (13), a daemon line and a
+  // task report that no turn has started, switching to a Claude stand-in that
+  // records what it is handed. The interrupt reports the turn as failed, as
+  // some transports do for a cancelled prompt. `resumeInterrupted` plays the
+  // decision ledger.
+  function switchRuntime(t, { targetFails = false } = {}) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-cut-'));
     const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
     const seen = { failed: [], abandoned: [], resumed: [] };
     const backends = {};
-    const deliverable = (instance) => {
-      instance.delivered = [];
-      instance.submit = (items) => {
-        instance.delivered.push(items);
-        return { accepted: true, disposition: 'enqueued' };
-      };
-    };
-    const runtime = new AgentRuntime({}, store, logger, {
+    const runtime = new AgentRuntime({}, store, quietLogger, {
       onTurnFailed: (info) => seen.failed.push(info),
       onTurnAbandoned: (info) => seen.abandoned.push(info),
       resumeInterrupted: (cut) => {
@@ -1626,22 +1596,16 @@ describe('a /runtime switch hands on what it cut off', () => {
       codexFactory: (options) => {
         const instance = fakeRuntime('codex', options);
         backends.codex = instance;
-        deliverable(instance);
         instance.turnInProgress = true;
-        instance.queue = [{ text: 'queued line', seq: 13 }, { text: '[task report]', seq: null, receiptId: 'task-report:4' }];
         instance.interruptTurn = async () => {
           if (!instance.turnInProgress) return;
           instance.turnInProgress = false;
           options.onTurnFailed({ inboundSeqs: [12, 11], error: 'cancelled' });
-        };
-        // What Codex's stop() does with what is still queued: a receipt in
-        // it makes the whole queue a failed turn.
-        instance.stop = async () => {
-          const items = instance.queue.splice(0);
-          if (items.some((item) => item.receiptId)) {
-            options.onTurnFailed({ inboundSeqs: items.map((item) => item.seq).filter(Boolean), error: 'codex stopped before turn completion' });
-          }
-          instance.state.connected = false;
+          options.onTurnAbandoned(unstartedInfo([
+            { text: 'queued line', seq: 13 },
+            { text: '[daemon inbox] waiting=1', seq: null },
+            { text: '[task report]', seq: null, receiptId: 'task-report:4' },
+          ]));
         };
         return instance;
       },
@@ -1649,7 +1613,6 @@ describe('a /runtime switch hands on what it cut off', () => {
         const instance = fakeRuntime('claude', options);
         backends.claude = instance;
         instance.model = options.model;
-        deliverable(instance);
         if (targetFails) instance.start = async () => { throw new Error('claude would not start'); };
         return instance;
       },
@@ -1663,7 +1626,7 @@ describe('a /runtime switch hands on what it cut off', () => {
     return { runtime, seen, backends };
   }
 
-  it('gives the target the interrupted turn and the queue, in order, behind a notice', async (t) => {
+  it('gives the target the interrupted turn and what had not started, in order, behind a notice', async (t) => {
     const { runtime, seen, backends } = switchRuntime(t);
     await runtime.start();
     const result = await runtime.transition({ kind: 'select-runtime', runtime: 'claude', resumeInterrupted: true });
@@ -1671,52 +1634,141 @@ describe('a /runtime switch hands on what it cut off', () => {
     assert.deepEqual(seen.resumed, [{ inboundSeqs: [11, 12, 13], from: 'codex', to: 'claude', failed: false }]);
     // The notice leads the handed-on inputs, and nothing after them.
     runtime.submit([{ text: 'line 14', seq: 14 }]);
-    assert.deepEqual(backends.claude.delivered, [[
+    assert.deepEqual(backends.claude.submitted, [[
       { text: '[daemon notice] switched from codex to claude', seq: null },
       { text: 'line 11', seq: 11 }, { text: 'line 12', seq: 12 }, { text: 'line 13', seq: 13 },
-    ], [{ text: 'line 14', seq: 14 }]]);
+    ], [{ text: '[daemon inbox] waiting=1', seq: null }], [{ text: 'line 14', seq: 14 }]]);
     // The cut turn ends as abandoned although the transport said failed, and
-    // the queued task report goes back to its task: no failure notice.
+    // the unstarted task report goes back to its task: no failure notice.
     assert.deepEqual(seen.abandoned, [{ inboundSeqs: [12, 11], error: 'cancelled' }, { inboundSeqs: [], receiptIds: ['task-report:4'] }]);
     assert.deepEqual(seen.failed, []);
     assert.equal(runtime.cut, null);
   });
 
-  it('keeps the work on the old runtime, with its own notice, when the target cannot start', async (t) => {
+  it('hands the same work back to the old runtime, with its own notice, when the target cannot start', async (t) => {
     const { runtime, seen, backends } = switchRuntime(t, { targetFails: true });
     await runtime.start();
-    // The interrupt's hold goes once the cut work is back ahead of what it held.
-    let deliveredWhenReleased = null;
-    backends.codex.cancelSession = async () => { deliveredWhenReleased = backends.codex.delivered.length; };
     await assert.rejects(
       runtime.transition({ kind: 'select-runtime', runtime: 'claude', resumeInterrupted: true }),
-      (error) => /claude would not start/.test(error.message) && error.resumedInputs === 2,
+      (error) => /claude would not start/.test(error.message) && error.resumedInputs === 3,
     );
     assert.equal(runtime.runtime, 'codex');
-    // The queue never left Codex: only the interrupted turn is handed back.
-    assert.deepEqual(seen.resumed, [{ inboundSeqs: [11, 12], from: 'codex', to: 'claude', failed: true }]);
-    assert.deepEqual(backends.codex.delivered, [[
+    assert.equal(runtime.backend, backends.codex);
+    assert.deepEqual(seen.resumed, [{ inboundSeqs: [11, 12, 13], from: 'codex', to: 'claude', failed: true }]);
+    assert.deepEqual(backends.codex.submitted, [[
       { text: '[daemon notice] switched from codex to claude', seq: null },
-      { text: 'line 11', seq: 11 }, { text: 'line 12', seq: 12 },
-    ]]);
-    assert.equal(deliveredWhenReleased, 1);
+      { text: 'line 11', seq: 11 }, { text: 'line 12', seq: 12 }, { text: 'line 13', seq: 13 },
+    ], [{ text: '[daemon inbox] waiting=1', seq: null }]]);
+    assert.deepEqual(seen.failed, []);
     assert.equal(runtime.cut, null);
   });
 
-  it('reports why the switch failed when releasing the old runtime fails as well', async (t) => {
-    const warnings = [];
-    const logger = { ...quietLogger, warn: (event, fields) => warnings.push({ event, ...fields }) };
-    const { runtime, backends } = switchRuntime(t, { targetFails: true, logger });
+  it('without a hand-on (a fallback switch) still gives the target what no turn had started', async (t) => {
+    const { runtime, seen, backends } = switchRuntime(t);
     await runtime.start();
-    backends.codex.cancelSession = async () => { throw new Error('codex would not reopen'); };
+    await runtime.transition({ kind: 'select-runtime', runtime: 'claude', persistPreference: false });
+    assert.deepEqual(seen.resumed, []);
+    assert.deepEqual(seen.failed, [{ inboundSeqs: [12, 11], error: 'cancelled' }]);
+    assert.deepEqual(backends.claude.submitted, [[
+      { text: 'queued line', seq: 13 },
+      { text: '[daemon inbox] waiting=1', seq: null },
+      { text: '[task report]', seq: null, receiptId: 'task-report:4' },
+    ]]);
+  });
+
+  // The decision ledger for real: inputs of three conversations, some in the
+  // cut turn (one steered in, one already decided), some not started.
+  function ledgerSwitch(t, { target = 'claude', targetFails = false } = {}) {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-ledger-'));
+    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    store.getOVContext = () => ({ sessionId: 'test-ov-session', messages: [] });
+    const harness = new Harness({ config: {}, store, logger: quietLogger, recordActivity() {},
+      runtime: { snapshot: () => ({ session: { connected: true }, work: { turnInProgress: false } }), submit: () => ({ accepted: false }) } });
+    const policy = new DecisionPolicy({ store, harness, logger: quietLogger, recordActivity() {} });
+    const ingest = (fields) => store.ingest(chatEvent(fields)).inbound;
+    const rows = {
+      opened: ingest({ messageId: 'om-a1', chatId: 'oc-a' }),
+      steered: ingest({ messageId: 'om-b1', chatId: 'oc-b', chatType: 'group', threadId: 'omt-1' }),
+      decided: ingest({ messageId: 'om-b2', chatId: 'oc-b', chatType: 'group', threadId: 'omt-2' }),
+      unstarted: ingest({ messageId: 'om-c1', chatId: 'oc-c' }),
+      unstartedDecided: ingest({ messageId: 'om-a2', chatId: 'oc-d' }),
+    };
+    for (const row of [rows.decided, rows.unstartedDecided]) {
+      store.recordDecision({ row: store.db.prepare('SELECT * FROM connector_events WHERE seq = ?').get(row.seq), outcome: 'silent' });
+    }
+    const backends = {};
+    const seen = { failed: [], abandoned: [] };
+    const runtime = new AgentRuntime({ connectors: ['lark'] }, store, quietLogger, {
+      onTurnFailed: (info) => seen.failed.push(info),
+      onTurnAbandoned: (info) => seen.abandoned.push(info),
+      resumeInterrupted: (cut) => policy.resumeInterrupted(cut),
+      codexFactory: (options) => {
+        const instance = fakeRuntime('codex', options);
+        backends.codex = instance;
+        instance.turnInProgress = true;
+        instance.interruptTurn = async () => {
+          if (!instance.turnInProgress) return;
+          instance.turnInProgress = false;
+          options.onTurnAbandoned({ inboundSeqs: [rows.steered.seq, rows.decided.seq, rows.opened.seq] });
+          options.onTurnAbandoned(unstartedInfo([
+            { text: 'not started', seq: rows.unstarted.seq },
+            { text: 'not started, answered meanwhile', seq: rows.unstartedDecided.seq },
+          ]));
+        };
+        return instance;
+      },
+      [`${target}Factory`]: (options) => {
+        const instance = fakeRuntime(target, options);
+        backends[target] = instance;
+        instance.model = options.model;
+        if (targetFails) instance.start = async () => { throw new Error('target would not start'); };
+        return instance;
+      },
+    });
+    t.after(async () => {
+      await runtime.stop();
+      harness.stop();
+      store.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    });
+    const scopeOf = (seq) => store.inboundBySeq(seq).scopeKey;
+    return { runtime, store, rows, backends, seen, scopeOf };
+  }
+  const seqsOf = (batches) => batches.map((batch) => batch.map((item) => item.seq));
+
+  it('resumes every undecided input of every conversation once on the target, and no decided one', async (t) => {
+    const { runtime, rows, backends, seen } = ledgerSwitch(t);
+    await runtime.start();
+    const result = await runtime.transition({ kind: 'select-runtime', runtime: 'claude', resumeInterrupted: true });
+    assert.equal(result.resumedInputs, 3);
+    assert.deepEqual(seqsOf(backends.claude.submitted), [[null, rows.opened.seq, rows.steered.seq, rows.unstarted.seq]]);
+    const [notice, ...lines] = backends.claude.submitted[0];
+    assert.match(notice.text, /^\[daemon notice\] \/runtime switched from codex to you/);
+    assert.deepEqual(lines.map((item) => /msg=(om-\w+)/.exec(item.text)[1]), ['om-a1', 'om-b1', 'om-c1']);
+    assert.deepEqual(backends.codex.submitted, []);
+    assert.deepEqual(seen.failed, []);
+  });
+
+  it('gives a one-conversation runtime each conversation as a batch of its own', async (t) => {
+    const { runtime, rows, backends, scopeOf } = ledgerSwitch(t, { target: 'volc' });
+    await runtime.start();
+    await runtime.transition({ kind: 'select-runtime', runtime: 'volc', resumeInterrupted: true });
+    assert.deepEqual(seqsOf(backends.volc.submitted), [[null, rows.opened.seq], [rows.steered.seq], [rows.unstarted.seq]]);
+    for (const batch of backends.volc.submitted) {
+      assert.equal(new Set(batch.filter((item) => item.seq !== null).map((item) => scopeOf(item.seq))).size, 1);
+    }
+  });
+
+  it('resumes the same inputs on the old runtime when the target cannot start', async (t) => {
+    const { runtime, rows, backends } = ledgerSwitch(t, { targetFails: true });
+    await runtime.start();
     await assert.rejects(
       runtime.transition({ kind: 'select-runtime', runtime: 'claude', resumeInterrupted: true }),
-      /claude would not start/,
+      (error) => /target would not start/.test(error.message) && error.resumedInputs === 3,
     );
-    assert.equal(runtime.runtime, 'codex');
-    // Awaited and logged: left to itself the rejection would end the daemon
-    // (main.mjs shuts down on an unhandled rejection).
-    assert.deepEqual(warnings.filter((entry) => entry.event === 'runtime_switch_release_failed'),
-      [{ event: 'runtime_switch_release_failed', runtime: 'codex', error: 'codex would not reopen' }]);
+    assert.equal(runtime.backend, backends.codex);
+    assert.deepEqual(seqsOf(backends.codex.submitted), [[null, rows.opened.seq, rows.steered.seq, rows.unstarted.seq]]);
+    assert.match(backends.codex.submitted[0][0].text, /^\[daemon notice\] A \/runtime switch to claude failed, so you stay on codex\./);
+    assert.deepEqual(backends.claude.submitted, []);
   });
 });

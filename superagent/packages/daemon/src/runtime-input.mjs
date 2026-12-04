@@ -72,6 +72,14 @@ export function receiptIds(items) {
 export function withReceiptIds(fields, ids) {
   return ids.length > 0 ? { ...fields, receiptIds: ids } : fields;
 }
+
+// What interruptTurn() reports through onTurnAbandoned for the inputs no turn
+// had started: the items as they were submitted, for the coordinator to hand
+// on (runtime/contract.mjs).
+export function unstartedInfo(items) {
+  const inboundSeqs = [...new Set(items.map((item) => item.seq).filter((seq) => seq !== null && seq !== undefined))];
+  return withReceiptIds({ inboundSeqs, unstarted: true, items: items.map(deliveryItem) }, receiptIds(items));
+}
 export function shortenId(id) {
   if (!id) return 'unknown';
   const match = /^([a-z]{1,4}_)(.+)$/.exec(id);

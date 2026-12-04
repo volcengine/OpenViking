@@ -462,31 +462,6 @@ describe('a refused selection is versioned by the request it answers', () => {
     assert.deepEqual(context.failures[0].inboundSeqs, [7]);
     assert.equal(child.requests('session/steer').length, 0);
   });
-
-  it('a rotation names the route again, so input runs after /new', async (t) => {
-    const context = newAgent();
-    t.after(async () => { await context.agent.stop(); });
-    const child = await startAgent(context);
-    const { agent } = context;
-    agent.selectionUnresolved = true;
-    // A new session inherits the initialize route: that pair is known without
-    // asking DSH, so the unknown state ends with the rotation instead of
-    // blocking every later input.
-    const previous = agent.threadId;
-    agent.commitSessionRotation(await agent.prepareSessionRotation());
-    const rotated = agent.threadId;
-    assert.notEqual(rotated, previous);
-    assert.equal(agent.selectionUnresolved, false);
-    agent.deliver('after the rotation', 7);
-    await waitFor(() => child.requests('session/steer').length === 1, 'the input to run');
-    // The input ran on the new session, and the selection it was waiting for
-    // was asserted on that same session first.
-    const selectedAt = child.writes.findIndex((frame) => frame.method === 'superagent/session/model/select');
-    const steeredAt = child.writes.findIndex((frame) => frame.method === 'session/steer');
-    assert.ok(selectedAt >= 0 && selectedAt < steeredAt, `${selectedAt} < ${steeredAt}`);
-    assert.equal(child.requests('superagent/session/model/select')[0].params.sessionId, rotated);
-    assert.equal(child.requests('session/steer')[0].params.sessionId, rotated);
-  });
 });
 
 describe('runtime switches that are allowed to downgrade', () => {

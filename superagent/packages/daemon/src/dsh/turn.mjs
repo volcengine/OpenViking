@@ -9,7 +9,7 @@
 // settlement paths, so they live here too.
 import { cognitionHistoryPrefix, CognitionLimitError } from '../cognition.mjs';
 import { safeError as safe } from '../logger.mjs';
-import { deliveryItem, receiptIds, withReceiptIds } from '../runtime-input.mjs';
+import { deliveryItem, receiptIds, unstartedInfo, withReceiptIds } from '../runtime-input.mjs';
 import { turnErrorText } from '../codex.mjs';
 
 // session/wait rounds spent waiting for a steered message to be observed.
@@ -46,8 +46,7 @@ export default {
       this._queueOverflow(batch);
       return true;
     }
-    if (!this.connected || this.restarting || this.sessionRotation
-      || (!this.turn && this._selectionPending())) {
+    if (!this.connected || this.restarting || (!this.turn && this._selectionPending())) {
       this.queue.push(batch);
       // A pending model/effort change is applied at the turn boundary, never by
       // restarting the process; this only starts that application.
@@ -74,7 +73,7 @@ export default {
       void this.restartWhenIdle('model-settings-changed');
       return false;
     }
-    if (this.stopping || !this.connected || this.turnInProgress || this.sessionRotation
+    if (this.stopping || !this.connected || this.turnInProgress
       || this.queue.length > 0 || this._selectionPending()
       || !Array.isArray(items) || items.length === 0) {
       // The caller keeps ownership of the batch, so nothing is failed here; the
@@ -816,7 +815,7 @@ export default {
 
   _drain() {
     if (this.stopping || this.restarting || !this.connected || !this.child?.stdin?.writable) return;
-    if (this.sessionRotation || this.writeBlocked) return;
+    if (this.writeBlocked) return;
     // A turn boundary is the only place settings may change: the profile patch
     // first (it can add the route the selection names), then the selection. Both
     // are checked only when input is waiting, so a drain that has nothing to do
@@ -862,33 +861,42 @@ export default {
     return true;
   },
 
+  // Everything the runtime holds is let go. The live turn's inputs end as
+  // abandoned: the acknowledged steers and the ones DSH has not answered yet.
+  // The batches no turn had started are reported as unstarted. The process
+  // and the session stay.
   async interruptTurn() {
     while (this.settingsUpdate) await this.settingsUpdate;
-    if (!this.turn && this.inflight.size === 0 && this.deliveries.size === 0) return;
-    const turn = this.turn;
-    const open = [...this.deliveries.values()]
-      .filter((delivery) => !turn || delivery.turnGen === turn.gen);
-    const pendingItems = open
-      .filter((delivery) => delivery.state === 'pending')
-      .flatMap((delivery) => delivery.items);
-    const items = [...(turn?.items ?? []), ...pendingItems];
-    const seqs = [...new Set(items.map((item) => item.seq).filter((seq) => seq != null))];
-    const receipts = receiptIds(items);
-    for (const delivery of open) this._closeDelivery(delivery, 'abandoned');
-    for (const entry of this.inflight.values()) entry.abandoned = true;
-    this.inflight.clear();
-    this.generation += 1;
-    this.turn = null;
-    this.modelWorking = false;
-    this.toolStarts.clear();
-    this.deliveredThroughSeq = this.syncedThroughSeq;
-    if (items.length > 0 && this.onTurnAbandoned) {
-      try { this.onTurnAbandoned(withReceiptIds({ inboundSeqs: seqs }, receipts)); } catch (error) {
-        this.logger.warn('turn_abandoned_notify_failed', { error: safe(error) });
+    const unstarted = this.queue.splice(0).flat();
+    if (this.turn || this.inflight.size > 0 || this.deliveries.size > 0) {
+      const turn = this.turn;
+      const open = [...this.deliveries.values()]
+        .filter((delivery) => !turn || delivery.turnGen === turn.gen);
+      const pendingItems = open
+        .filter((delivery) => delivery.state === 'pending')
+        .flatMap((delivery) => delivery.items);
+      const items = [...(turn?.items ?? []), ...pendingItems];
+      const seqs = [...new Set(items.map((item) => item.seq).filter((seq) => seq != null))];
+      const receipts = receiptIds(items);
+      for (const delivery of open) this._closeDelivery(delivery, 'abandoned');
+      for (const entry of this.inflight.values()) entry.abandoned = true;
+      this.inflight.clear();
+      this.generation += 1;
+      this.turn = null;
+      this.modelWorking = false;
+      this.toolStarts.clear();
+      this.deliveredThroughSeq = this.syncedThroughSeq;
+      if (items.length > 0) this._notifyAbandoned(withReceiptIds({ inboundSeqs: seqs }, receipts));
+      if (this.connected && this.sessionId) {
+        this._request('session/cancel', { sessionId: this.sessionId, keepInbox: false }).catch(() => {});
       }
     }
-    if (this.connected && this.sessionId) {
-      this._request('session/cancel', { sessionId: this.sessionId, keepInbox: false }).catch(() => {});
+    if (unstarted.length > 0) this._notifyAbandoned(unstartedInfo(unstarted));
+  },
+
+  _notifyAbandoned(info) {
+    try { this.onTurnAbandoned?.(info); } catch (error) {
+      this.logger.warn('turn_abandoned_notify_failed', { error: safe(error) });
     }
   },
 

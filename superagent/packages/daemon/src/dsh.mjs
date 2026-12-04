@@ -152,9 +152,6 @@ export class DshAgent extends LegacyRuntime {
     // The session the applied pair was confirmed on: a pair recorded for another
     // session is not evidence about this one (P1-4 ①).
     this.appliedSessionId = null;
-    // The pair `initialize` applied for this process, which is what a session
-    // created later in it inherits (and therefore that session's applied pair).
-    this.processSelection = null;
     // Monotonic version of the desired pair: a refused select may roll the
     // desire back only when no newer intent arrived (P1-4 ②).
     this.selectionVersion = 0;
@@ -168,8 +165,8 @@ export class DshAgent extends LegacyRuntime {
     this.modelCatalog = [];
     // Content hash of the profile patch this process was started from.
     this.profilePatchHash = null;
-    // The applied selection belongs to one session: a resumed or freshly rotated
-    // session may run another route until it is re-asserted.
+    // The applied selection belongs to one session: a resumed session may run
+    // another route until it is re-asserted.
     this.selectionStale = false;
     // The model/effort pair DSH last refused, so the same request is not
     // resubmitted on every availability callback; setModel/setEffort and a fresh
@@ -177,7 +174,6 @@ export class DshAgent extends LegacyRuntime {
     this.rejectedSelection = null;
     this.modelWorking = false;
     this.toolStarts = new Map();
-    this.sessionRotation = null;
     this.activitySeq = 0;
     // Process-run generation: activity keys must stay distinct when two daemon
     // generations resume the same DSH session, while repeats inside one run are

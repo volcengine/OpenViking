@@ -601,11 +601,12 @@ describe('ClaudeAgent persistent stream-json runtime', () => {
     await agent.stop();
   });
 
-  it('interruptTurn kills the in-flight turn and keeps queued messages for the next session', async () => {
+  it('an interrupt lets go of the turn with what was steered into it and of what no turn had started, each once, and the session takes input again', async () => {
     const abandoned = [];
     const successes = [];
-    const { agent, persistent, failures } = harness({
+    const { agent, calls, persistent, failures } = harness({
       agentOptions: {
+        reconnectBaseMs: 1,
         onTurnAbandoned: (info) => abandoned.push(info),
         onTurnSucceeded: (info) => successes.push(info),
       },
@@ -614,69 +615,31 @@ describe('ClaudeAgent persistent stream-json runtime', () => {
     const child = persistent[0];
     agent.deliver('stuck request', 7);
     child.feed({ type: 'system', subtype: 'init', session_id: agent.sessionId });
-    assert.equal(agent.turnInProgress, true);
+    agent.deliver('live correction', 8);
+    // Held for a later turn, as while a settings change is being applied.
+    agent.queue.push([{ text: 'not started', seq: 9 }, { text: 'a task report', seq: null, receiptId: 'receipt-9' }]);
+    const sessionId = agent.sessionId;
 
     await agent.interruptTurn();
     assert.equal(agent.turnInProgress, false);
     assert.equal(failures.length, 0); // intentional abandonment is not a failure
-    assert.deepEqual(abandoned, [{ inboundSeqs: [7] }]);
+    assert.deepEqual(abandoned, [
+      { inboundSeqs: [7, 8] },
+      { inboundSeqs: [9], unstarted: true, receiptIds: ['receipt-9'],
+        items: [{ text: 'not started', seq: 9 }, { text: 'a task report', seq: null, receiptId: 'receipt-9' }] },
+    ]);
+    assert.deepEqual(agent.state, { connected: false, activeTurn: 0, queued: 0 });
+    assert.notEqual(child.exitCode, null, 'the turn\'s process is killed');
 
-    agent.deliver('queued while switching', 8, 'receipt-queued'); // disconnected: queued, not lost
-    const rotated = agent.rotateSession({ resume: false });
-    await waitFor(() => persistent.length === 2);
-    await rotated;
-    await waitFor(() => persistent[1].writes.length > 0);
-    const bodies = persistent[1].writes.map((line) => JSON.parse(line).message.content[0].text);
-    assert.ok(bodies.some((text) => text.includes('queued while switching')));
+    // Handed back (a switch that failed): a process comes back for the same session.
+    agent.deliver('stuck request, again', 7);
+    await waitFor(() => persistent.length === 2 && persistent[1].writes.length > 0);
+    const args = calls.filter((call) => call.args.includes('--print')).at(-1).args;
+    assert.equal(args[args.indexOf('--resume') + 1], sessionId);
+    assert.match(JSON.parse(persistent[1].writes[0]).message.content[0].text, /stuck request, again$/);
     persistent[1].feed({ type: 'result', subtype: 'success', result: 'handled' });
-    assert.deepEqual(successes, [{
-      inboundSeqs: [8],
-      receiptIds: ['receipt-queued'],
-    }]);
-    await agent.stop();
-  });
-
-  it('keeps a prepared process unpublished until session commit', async () => {
-    const { agent, persistent, store } = harness();
-    await agent.start();
-    const previousSessionId = agent.sessionId;
-    const previousGlobal = store.global();
-
-    const prepared = await agent.prepareSessionRotation();
-    assert.equal(persistent.length, 2);
-    assert.notEqual(prepared.id, previousSessionId);
-    assert.deepEqual(store.global(), previousGlobal);
-    assert.equal(persistent[1].writes.length, 0);
-
-    assert.equal(agent.commitSessionRotation(prepared, { persist: false }), prepared.id);
-    assert.deepEqual(store.global(), previousGlobal);
-    await agent.stop();
-  });
-
-  it('restores model and effort before draining queued work after a cancelled prepare', async () => {
-    const { agent, calls, persistent } = harness({
-      agentOptions: { reconnectBaseMs: 1, reconnectCapMs: 2 },
-    });
-    await agent.start();
-    agent.model = 'opus';
-    agent.effort = 'max';
-    agent.queue.push([{ text: 'queued during transition', seq: 7 }]);
-
-    await agent.prepareSessionRotation({
-      rollback: { model: 'sonnet', effort: 'medium' },
-    });
-    assert.equal(persistent[1].writes.length, 0);
-    await agent.cancelSessionRotation();
-
-    assert.equal(agent.model, 'sonnet');
-    assert.equal(agent.effort, 'medium');
-    const persistentCalls = calls.filter(({ args }) => args.includes('--print'));
-    const restoredArgs = persistentCalls.at(-1).args;
-    assert.equal(restoredArgs[restoredArgs.indexOf('--model') + 1], 'sonnet');
-    assert.equal(restoredArgs[restoredArgs.indexOf('--effort') + 1], 'medium');
-    await waitFor(() => persistent[2].writes.length > 0);
-    assert.match(persistent[2].writes[0], /queued during transition/);
-    persistent[2].feed({ type: 'result', subtype: 'success', result: 'handled' });
+    assert.deepEqual(successes, [{ inboundSeqs: [7] }]);
+    assert.equal(abandoned.length, 2);
     await agent.stop();
   });
 

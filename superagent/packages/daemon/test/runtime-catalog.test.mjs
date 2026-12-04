@@ -50,12 +50,10 @@ describe('runtime catalog', () => {
     assert.deepEqual(getRuntimeDefinition('codex').efforts, [
       'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra',
     ]);
-    assert.equal(getRuntimeDefinition('codex').capabilities.sessionAuthority, 'preserve-process');
     assert.deepEqual(getRuntimeDefinition('traex').directAliases, ['traex', 'trae', 'traecli', 'trae-cli']);
     assert.deepEqual(getRuntimeDefinition('traex').efforts, [
       'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max',
     ]);
-    assert.equal(getRuntimeDefinition('claude').capabilities.sessionAuthority, 'preserve-process');
     assert.deepEqual(getRuntimeDefinition('ark').models, ['ark']);
     assert.deepEqual(getRuntimeDefinition('volc').efforts, ['managed']);
     assert.deepEqual(getRuntimeDefinition('pi').directAliases, ['pi']);

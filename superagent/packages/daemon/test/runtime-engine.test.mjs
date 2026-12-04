@@ -552,31 +552,107 @@ describe('SessionRuntime: input during a live turn', () => {
     await env.runtime.stop();
   });
 
-  it('abandons an interrupted turn once and writes nothing until the CLI has let go', async () => {
+  it('an interrupt lets go of the turn and of the queue, and writes nothing until the CLI has let go', async () => {
     const env = newRuntime();
     await start(env);
     await env.runtime.interruptTurn();
+    assert.deepEqual(env.abandoned, [], 'nothing held, nothing reported');
     env.runtime.submit([{ text: 'one', seq: 1, receiptId: 'r-1' }]);
     const { turn } = await env.script.next('prompt');
-    env.script.steerable = false;
     env.runtime.submit([{ text: 'two', seq: 2 }]);
+    await env.script.next('steer');
+    // The CLI takes no further steer: this one waits for the next turn.
+    env.script.steerable = false;
+    env.runtime.submit([{ text: 'three', seq: 3 }, { text: 'a task report', receiptId: 'r-3' }]);
 
     await env.runtime.interruptTurn();
-    assert.deepEqual(env.abandoned, [{ inboundSeqs: [1], receiptIds: ['r-1'] }]);
-    assert.deepEqual(env.runtime.state, { connected: true, activeTurn: 0, queued: 1 });
+    assert.deepEqual(env.abandoned, [
+      { inboundSeqs: [1, 2], receiptIds: ['r-1'] },
+      { inboundSeqs: [3], unstarted: true, receiptIds: ['r-3'],
+        items: [{ text: 'three', seq: 3 }, { text: 'a task report', seq: null, receiptId: 'r-3' }] },
+    ]);
+    assert.deepEqual(env.runtime.state, { connected: true, activeTurn: 0, queued: 0 });
     assert.equal(env.runtime.turnInProgress, false);
     turn.ended({ error: new Error('the answer of a turn nobody waits for') });
     assert.deepEqual(env.failed, []);
 
-    // The Core goes on with this runtime: what it hands in runs first.
+    // The session is kept: what the Core hands back runs in it, once the CLI has let go.
     env.runtime.submit([{ text: 'one, again', seq: 1 }]);
     const cancel = await env.script.next('cancel');
     await flush();
     assert.equal(env.script.count('prompt'), 1);
     cancel.resolve();
-    assert.equal((await env.script.next('prompt')).body, 'one, again\ntwo');
-    assert.equal(env.abandoned.length, 1);
+    assert.equal((await env.script.next('prompt')).body, 'one, again');
+    assert.equal(env.runtime.threadId, 'ses-1');
+    assert.equal(env.children.length, 1);
     await env.runtime.stop();
+  });
+
+  it('an interrupt takes the inputs waiting behind the settings gate before it opens a turn', async () => {
+    const env = newRuntime();
+    await start(env, 'ses-1', { model: 'model-a' });
+    env.runtime.applySettings({ model: 'model-b' });
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const applying = await env.script.next('applySettings');
+    const interrupted = env.runtime.interruptTurn();
+    applying.resolve({ model: 'model-b' });
+    await interrupted;
+    assert.deepEqual(env.abandoned, [{ inboundSeqs: [1], unstarted: true, items: [{ text: 'one', seq: 1 }] }]);
+    assert.equal(env.script.count('prompt'), 0);
+    await env.runtime.stop();
+  });
+
+  // The contract's invariant (contract.mjs): however a turn ends, every input
+  // a submit() accepted is reported in exactly one callback.
+  it('settles every accepted input exactly once: steered, queued through a cancel, interrupted, lost with the process, stopped', async () => {
+    const env = newRuntime();
+    const settled = () => [
+      ...env.succeeded.map((info) => ['succeeded', info.inboundSeqs]),
+      ...env.failed.map((info) => ['failed', info.inboundSeqs]),
+      ...env.abandoned.map((info) => [info.unstarted ? 'unstarted' : 'abandoned', info.inboundSeqs]),
+    ];
+    const once = (seqs) => assert.deepEqual(settled().flatMap(([, reported]) => reported).sort((a, b) => a - b), seqs);
+    await start(env);
+
+    // Steered into the live turn: ends with it.
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const first = await env.script.next('prompt');
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    (await env.script.next('steer')).steer.taken();
+    // Arriving while a cancel settles: waits, then is the next turn.
+    assert.equal(env.runtime.cancelTurn(), true);
+    env.runtime.submit([{ text: 'three', seq: 3 }]);
+    first.turn.ended({});
+    (await env.script.next('cancel')).resolve();
+    once([1, 2]);
+    const second = await env.script.next('prompt');
+    assert.equal(second.body, 'three');
+
+    // Interrupted: the turn's inputs, a steer not taken yet, and what waits behind it.
+    env.runtime.submit([{ text: 'four', seq: 4 }]);
+    await env.script.next('steer');
+    env.script.steerable = false;
+    env.runtime.submit([{ text: 'five', seq: 5 }]);
+    await env.runtime.interruptTurn();
+    (await env.script.next('cancel')).resolve();
+    once([1, 2, 3, 4, 5]);
+    assert.deepEqual(settled().slice(-2), [['abandoned', [3, 4]], ['unstarted', [5]]]);
+
+    // The process exits in the middle of a turn: the turn's inputs fail, the queue waits for the next process.
+    env.runtime.submit([{ text: 'six', seq: 6 }]);
+    await env.script.next('prompt');
+    env.runtime.submit([{ text: 'seven', seq: 7 }]);
+    env.children.at(-1).exit(1, null);
+    once([1, 2, 3, 4, 5, 6]);
+    await open(env, 'ses-2');
+    const afterExit = await env.script.next('prompt');
+    assert.match(afterExit.body, /seven$/);
+
+    // Stopped: the live turn fails; an unstarted input is reported because it carries a receipt.
+    env.runtime.submit([{ text: 'eight', seq: 8, receiptId: 'r-8' }]);
+    await env.runtime.stop();
+    once([1, 2, 3, 4, 5, 6, 7, 8]);
+    assert.deepEqual(settled().filter(([kind]) => kind === 'failed').map(([, seqs]) => seqs), [[1, 2], [6], [8], [7]]);
   });
 });
 
@@ -697,112 +773,6 @@ describe('SessionRuntime: model and effort', () => {
     env.runtime.submit([{ text: 'two', seq: 2 }]);
     await env.script.next('prompt');
     assert.equal(env.script.count('applySettings'), 2);
-    await env.runtime.stop();
-  });
-});
-
-describe('SessionRuntime: session rotation', () => {
-  it('prepares a fresh session without publishing or draining, and commits it with or without the catch-up', async () => {
-    for (const catchUp of [false, true]) {
-      const env = newRuntime();
-      await start(env);
-      env.runtime.submit([{ text: 'one', seq: 1 }]);
-      await env.script.next('prompt');
-      env.script.steerable = false;
-      env.runtime.submit([{ text: 'two', seq: 2 }]);
-      await env.runtime.interruptTurn();
-      await answer(env.script, 'cancel');
-      await flush();
-      assert.equal(env.script.count('prompt'), 1, 'an interrupt holds the queue: a session change usually follows');
-
-      const preparing = env.runtime.prepareSession();
-      await open(env, 'ses-2');
-      const prepared = await preparing;
-      assert.deepEqual(prepared, { id: 'ses-2', sessionReady: true });
-      assert.equal(env.children[0].exitCode, 0, 'the process is replaced');
-      assert.equal(env.script.count('resume'), 0);
-      assert.equal(env.store.published.sessionId, 'ses-1');
-      assert.equal(env.script.count('prompt'), 1);
-
-      // The coordinator's compare-and-set, then the commit.
-      env.store.cognition = { ...env.store.cognition, epoch: 2 };
-      const threadId = env.runtime.commitSession(prepared, { cognition: env.store.cognition, catchUp });
-      assert.equal(threadId, 'ses-2');
-      const { epoch, syncedThroughSeq } = env.runtime.sessionDescriptor;
-      assert.deepEqual([epoch, syncedThroughSeq], [2, 0]);
-      const { body } = await env.script.next('prompt');
-      assert.equal(body.includes(CATCH_UP), catchUp);
-      assert.ok(body.endsWith('two'));
-      await env.runtime.stop();
-    }
-  });
-
-  it('reopens the previous session when the rotation is cancelled, and runs there what the interrupt held', async () => {
-    const env = newRuntime();
-    await start(env);
-    env.runtime.submit([{ text: 'one', seq: 1 }]);
-    await env.script.next('prompt');
-    await assert.rejects(env.runtime.prepareSession(), /agy session rotation requires an idle runtime/);
-    env.script.steerable = false;
-    env.runtime.submit([{ text: 'two', seq: 2 }]);
-    await env.runtime.interruptTurn();
-
-    // While the CLI has not let go of the abandoned turn yet.
-    const preparing = env.runtime.prepareSession();
-    await open(env, 'ses-2');
-    const prepared = await preparing;
-    const cancelling = env.runtime.cancelSession();
-    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
-    const resume = await env.script.next('resume');
-    assert.equal(resume.args[0], 'ses-1');
-    resume.resolve(session('ses-1'));
-    await cancelling;
-    assert.equal(env.runtime.threadId, 'ses-1');
-    assert.equal(env.children[1].exitCode, 0);
-    assert.throws(
-      () => env.runtime.commitSession(prepared, { cognition: env.store.cognition, catchUp: false }),
-      /prepared agy session is no longer current/,
-    );
-    assert.equal((await env.script.next('prompt')).body, 'two');
-    await env.runtime.stop();
-  });
-
-  it('runs what an interrupt held when the session change is off before anything was prepared', async () => {
-    const env = newRuntime();
-    await start(env);
-    env.runtime.submit([{ text: 'one', seq: 1 }]);
-    await env.script.next('prompt');
-    env.script.steerable = false;
-    env.runtime.submit([{ text: 'two', seq: 2 }]);
-    await env.runtime.interruptTurn();
-    await answer(env.script, 'cancel');
-    // A /runtime whose target would not start, a /new whose replacement would not.
-    await env.runtime.cancelSession();
-    await flush();
-    assert.equal(env.script.count('prompt'), 2);
-    const { body, turn } = await env.script.next('prompt');
-    assert.equal(body, 'two');
-    turn.ended({});
-    await flush();
-    await env.runtime.stop();
-  });
-
-  it('is back on a session, published if it had to be a new one, before a failed prepare rejects', async () => {
-    const env = newRuntime();
-    await start(env);
-    const preparing = env.runtime.prepareSession();
-    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
-    await refuse(env.script, 'open', new Error('quota exceeded'));
-    // The previous session is reopened; its transcript turns out to be gone.
-    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
-    await refuse(env.script, 'resume', new Error('session not found'));
-    await answer(env.script, 'open', session('ses-3'));
-    await assert.rejects(preparing, /quota exceeded/);
-    assert.equal(env.runtime.threadId, 'ses-3');
-    assert.equal(env.store.published.sessionId, 'ses-3');
-    assert.equal(env.runtime.state.connected, true);
-    await env.runtime.cancelSession();
-    assert.equal(env.children.length, 3, 'nothing is left to cancel');
     await env.runtime.stop();
   });
 });

@@ -658,57 +658,6 @@ describe('PiAgent persistent rpc runtime', () => {
     await agent.stop();
   });
 
-  it('keeps a prepared process unpublished until session commit', async () => {
-    const { agent, persistent, store } = harness();
-    await agent.start();
-    const previousSessionId = agent.sessionId;
-    const previousGlobal = store.global();
-
-    const prepared = await agent.prepareSessionRotation();
-    assert.equal(persistent.length, 2);
-    assert.notEqual(prepared.id, previousSessionId);
-    assert.deepEqual(store.global(), previousGlobal);
-    assert.equal(
-      parsedWrites(persistent[1]).some((message) => message.type === 'prompt' || message.type === 'steer'),
-      false,
-    );
-
-    assert.equal(agent.commitSessionRotation(prepared, { persist: false }), prepared.id);
-    assert.deepEqual(store.global(), previousGlobal);
-    await agent.stop();
-  });
-
-  it('restores model and effort before draining queued work after a cancelled prepare', async () => {
-    const { agent, calls, persistent } = harness({
-      agentOptions: { reconnectBaseMs: 1, reconnectCapMs: 2 },
-    });
-    await agent.start();
-    agent.model = 'google/gemini-pro';
-    agent.effort = 'max';
-    agent.queue.push([{ text: 'queued during transition', seq: 7 }]);
-
-    await agent.prepareSessionRotation({
-      rollback: { model: 'openai/gpt-4o', effort: 'medium' },
-    });
-    assert.equal(
-      parsedWrites(persistent[1]).some((message) => message.type === 'prompt'),
-      false,
-    );
-    await agent.cancelSessionRotation();
-
-    assert.equal(agent.model, 'openai/gpt-4o');
-    assert.equal(agent.effort, 'medium');
-    const persistentCalls = calls.filter(({ args }) => args.includes('--mode'));
-    const restoredArgs = persistentCalls.at(-1).args;
-    assert.equal(restoredArgs[restoredArgs.indexOf('--model') + 1], 'openai/gpt-4o');
-    assert.equal(restoredArgs[restoredArgs.indexOf('--thinking') + 1], 'medium');
-    await waitFor(() => parsedWrites(persistent[2]).some((message) => (
-      message.type === 'prompt' && String(message.message).includes('queued during transition')
-    )));
-    persistent[2].feed({ type: 'agent_settled' });
-    await agent.stop();
-  });
-
   it('maps get_available_models onto provider/id catalog entries', async () => {
     const { agent, persistent } = harness();
     await agent.start();

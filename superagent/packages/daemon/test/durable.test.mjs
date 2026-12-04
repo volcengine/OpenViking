@@ -274,40 +274,6 @@ describe('DurableAgent host protocol', () => {
     await agent.stop();
   });
 
-  it('rotates through a prepared session and restores it when cancelled', async () => {
-    const { agent, children, store } = fakeHarness();
-    await agent.start();
-    const child = children[0];
-    const before = agent.threadId;
-
-    const pending = agent.prepareSessionRotation({});
-    let request = lastWrite(child);
-    assert.equal(request.type, 'rotate');
-    child.feed({ id: request.id, ok: true, conversationId: 3 });
-    const prepared = await pending;
-    assert.match(prepared.id, /^[0-9a-f-]{36}$/);
-    assert.equal(agent.threadId, before);
-    agent.commitSessionRotation(prepared, { persist: true });
-    assert.equal(agent.threadId, prepared.id);
-    assert.equal(store.global().sessionId, prepared.id);
-
-    const next = agent.threadId;
-    const second = agent.prepareSessionRotation({});
-    request = lastWrite(child);
-    assert.equal(request.type, 'rotate');
-    child.feed({ id: request.id, ok: true, conversationId: 4 });
-    const preparedAgain = await second;
-    const cancel = agent.cancelSessionRotation();
-    request = lastWrite(child);
-    assert.equal(request.type, 'open');
-    assert.equal(request.sessionKey, next);
-    child.feed({ id: request.id, ok: true, conversationId: 2 });
-    await cancel;
-    assert.equal(agent.threadId, next);
-    assert.equal(preparedAgain.id !== next, true);
-    await agent.stop();
-  });
-
   it('lists models from the host and applies model and effort between turns', async () => {
     const { agent, children } = fakeHarness();
     await agent.start();
@@ -388,51 +354,6 @@ describe('DurableAgent host protocol', () => {
     assert.equal(second.store.global().nativeSessionId, 2, 'the host reports the replacement it opened');
     await second.agent.stop();
     assert.equal(resumed.sessionId, second.store.global().sessionId);
-  });
-
-  it('publishes a rotated conversation handle only when the session CAS commits', async () => {
-    const { agent, children, store } = fakeHarness();
-    await agent.start();
-    const child = children[0];
-    assert.equal(agent.nativeSessionId, 2);
-
-    const pending = agent.prepareSessionRotation();
-    const rotate = child.writes.map((line) => JSON.parse(line)).find((message) => message.type === 'rotate');
-    child.feed({ id: rotate.id, ok: true, conversationId: 5 });
-    const prepared = await pending;
-
-    assert.equal(prepared.nativeSessionId, 5);
-    // Prepared is not published: the session still owns conversation 2 until
-    // the daemon's transaction hands authority over.
-    assert.equal(agent.nativeSessionId, 2);
-    assert.equal(store.global().nativeSessionId, 2);
-    assert.equal(agent.sessionDescriptor.nativeSessionId, 2);
-
-    agent.commitSessionRotation(prepared, { persist: false });
-    assert.equal(agent.nativeSessionId, 5);
-    assert.equal(agent.sessionDescriptor.nativeSessionId, 5);
-    assert.equal(store.global().nativeSessionId, 2, 'persist:false leaves the CAS as the only writer');
-    await agent.stop();
-  });
-
-  it('restores the previous conversation handle when a rotation is cancelled', async () => {
-    const { agent, children } = fakeHarness();
-    await agent.start();
-    const child = children[0];
-
-    const pending = agent.prepareSessionRotation();
-    const rotate = child.writes.map((line) => JSON.parse(line)).find((message) => message.type === 'rotate');
-    child.feed({ id: rotate.id, ok: true, conversationId: 5 });
-    await pending;
-
-    const cancelled = agent.cancelSessionRotation();
-    const reopen = child.writes.map((line) => JSON.parse(line)).find((message) => message.type === 'open');
-    child.feed({ id: reopen.id, ok: true, conversationId: 2 });
-    await cancelled;
-
-    assert.equal(reopen.nativeSessionId, 2);
-    assert.equal(agent.nativeSessionId, 2);
-    await agent.stop();
   });
 });
 

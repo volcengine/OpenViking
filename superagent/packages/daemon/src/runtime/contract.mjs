@@ -1,9 +1,15 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// The one surface the Core (AgentRuntime) uses on an agent runtime. Every
-// runtime the factory builds has all of it; no member is optional. Constructed
-// as `new Runtime(config, store, logger, RuntimeOptions)`.
+// The one surface the Core (AgentRuntime) uses on an agent runtime, and all of
+// it is what the CLI behind the runtime can do: start and stop, take input,
+// end a turn, name its models and run on one. What the Core decides for
+// itself is not here: which input goes where after a switch, a new session
+// (a second runtime started beside the first), daemon notices, waiting for
+// idle, fetching the history a fresh session is owed.
+//
+// Every runtime the factory builds has all of it; no member is optional.
+// Constructed as `new Runtime(config, store, logger, RuntimeOptions)`.
 
 /**
  * @typedef {object} RuntimeOptions
@@ -19,14 +25,16 @@
  * @property {boolean} [allowModelFallback=false]  may adopt a route the caller did not name
  * @property {(info: TurnInfo) => void} onTurnSucceeded
  * @property {(info: TurnInfo & {error: string}) => void} onTurnFailed  also for inputs that never reached a turn
- * @property {(info: TurnInfo) => void} onTurnAbandoned
+ * @property {(info: TurnInfo | UnstartedInfo) => void} onTurnAbandoned
  * @property {() => void} onAvailable  connected, no turn, empty queue
  *
- * @typedef {{inboundSeqs: Array<number|null>, receiptIds?: string[]}} TurnInfo
+ * @typedef {{text: string, seq: number|null, receiptId?: string}} DeliveryItem
+ * @typedef {{inboundSeqs: number[], receiptIds?: string[]}} TurnInfo  the inputs of one turn
+ * @typedef {TurnInfo & {unstarted: true, items: DeliveryItem[]}} UnstartedInfo  inputs no turn had
+ *   started, as they were submitted
  * @typedef {{connected: boolean, activeTurn: 0|1, queued: number}} RuntimeState
  * @typedef {{runtime: string, sessionId: string|null, policyHash: string, epoch: number,
  *   syncedThroughSeq: number, sessionReady: boolean, nativeSessionId?: string}} SessionDescriptor
- * @typedef {{id: string, sessionReady: boolean, nativeSessionId?: string}} PreparedSession
  * @typedef {{accepted: true, disposition: 'started'|'enqueued'} | {accepted: false, reason: string}} SubmitResult
  * @typedef {{id: string, displayName?: string, isDefault?: boolean, resolvedModel?: string,
  *   effortsKnown: boolean, efforts: string[]}} ModelEntry
@@ -41,31 +49,51 @@ export const RUNTIME_PROPERTIES = Object.freeze({
   model: 'string',               // requested; '' = the CLI's default
   resolvedModel: 'string',       // in force; '' = unknown
   effort: 'string|null',         // requested; '' or null = no override
-  state: 'object',               // RuntimeState; connected = a prompt can be written now
+  state: 'object',               // RuntimeState; connected = a prompt can be written now, queued =
+                                 // inputs accepted that no turn has started
   turnInProgress: 'boolean',     // a turn is live, or settings are being applied ahead of the next one
   modelWorking: 'boolean',       // the model is sampling, not inside a tool
   turnStartedAtMs: 'number|null', // when the root turn began
-  sessionDescriptor: 'object',   // SessionDescriptor: what the store publishes
+  sessionDescriptor: 'object',   // SessionDescriptor: what the store publishes. syncedThroughSeq is
+                                 // how far the session has accepted the journal; 0 = nothing yet
 });
 
-// Section 2 of the runtime design gives each one's full semantics.
 export const RUNTIME_METHODS = Object.freeze([
-  'start',               // () -> Promise; rejects with the CLI's own error
-  'stop',                // () -> Promise; idempotent
-  'activate',            // ({catchUp}) -> void; a staged runtime becomes the published one
-  'submit',              // (items, {admission: 'enqueue'|'claim-if-idle'}) -> SubmitResult, synchronous
-  'takeQueued',          // () -> items held for a later turn, removed
-  'cancelTurn',          // () -> boolean; end the live turn in place
-  'interruptTurn',       // () -> Promise; abandon the live turn now
-  'prepareSession',      // () -> Promise<PreparedSession>; publishes and drains nothing
-  'commitSession',       // (prepared, {cognition, catchUp}) -> threadId, synchronous
-  'cancelSession',       // () -> Promise; reopen the previous session
-  'listModels',          // () -> Promise<ModelEntry[]>
-  'applySettings',       // ({model?, effort?}) -> void; desired state, applied before the next turn
+  // () -> Promise. The CLI is running with a session a prompt can be written to, under the
+  // requested model and effort. Resumes the published session when it may. Rejects with the
+  // CLI's own error.
+  'start',
+  // () -> Promise; idempotent. The CLI is gone and nothing is reported after it resolves. A live
+  // turn's inputs end as failed.
+  'stop',
+  // ({catchUp}) -> void. A staged runtime becomes the published one: the store has just named its
+  // session. `catchUp: false`: its first prompt carries no earlier history.
+  'activate',
+  // (items, {admission}) -> SubmitResult, synchronous. `accepted: true` hands the items over.
+  // 'enqueue': into the live turn when there is one (steer), else they open the next turn; refused
+  // only by a runtime that is stopping. 'claim-if-idle': only as a turn of their own, begun now.
+  'submit',
+  // () -> boolean. Asks the CLI to end the live turn in place; true when it was asked. The turn
+  // then ends through a turn-end callback, in the same session, and input goes on after it.
+  'cancelTurn',
+  // () -> Promise. The runtime lets go of every input it holds, now, without waiting for the
+  // turn: the live turn's inputs (what opened it and everything steered into it) end in
+  // onTurnAbandoned, the inputs no turn had started end in onTurnAbandoned({unstarted, items}),
+  // and its queue is empty. The session is kept and takes input again.
+  'interruptTurn',
+  // () -> Promise<ModelEntry[]>. What the CLI offers now; [] when it cannot say.
+  'listModels',
+  // ({model?, effort?}) -> void. Desired state: applied before the next turn starts, never to
+  // the live one.
+  'applySettings',
 ]);
 
-// The constructor callbacks. Every accepted input ends in exactly one of the
-// first three, is returned by takeQueued(), or is still queued without a
-// receipt at stop(). A turn-end callback runs before the queue drains into the
-// next turn, so a notice set inside it lands on that turn's prompt.
+// The constructor callbacks. Every input a submit() accepted ends in exactly
+// one of them: onTurnSucceeded or onTurnFailed with the turn it was in (or
+// onTurnFailed alone when it could not reach a turn), or onTurnAbandoned when
+// an interrupt let go of it, with its turn or as unstarted. The one exception
+// is stop(): an input no turn had started by then is owed a callback (failed)
+// only when it carries a receipt; without one it may simply stay in the
+// journal for the next start. A turn-end callback runs before the queue opens the next turn, so an
+// input submitted inside it is in that turn.
 export const RUNTIME_EVENTS = Object.freeze(['onTurnSucceeded', 'onTurnFailed', 'onTurnAbandoned', 'onAvailable']);

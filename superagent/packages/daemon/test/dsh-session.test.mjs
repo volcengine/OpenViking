@@ -215,9 +215,9 @@ describe('DshAgent reconnect, settings and rotation', () => {
     } });
     const { agent } = context;
     const child = await startAgent(context);
-    // /new: a fresh session inherits the initialize route, so the next boundary
-    // re-asserts the selection the session carried.
-    agent.commitSessionRotation(await agent.prepareSessionRotation());
+    // As on a resumed session, which may run another route than this process
+    // initialized: the next boundary re-asserts the selection.
+    agent.selectionStale = true;
     assert.equal(agent._selectionPending(), true);
     // The daemon's availability callback re-claims the group burst on every
     // signal: this is the path that used to resend a refused select forever.
@@ -333,97 +333,6 @@ describe('DshAgent reconnect, settings and rotation', () => {
     await acknowledge(child, child.requests('session/steer')[0], 'after-refusal');
     await settle(child, second.agent);
     await second.agent.stop();
-  });
-
-  it('keeps the applied pair bound to the session a rotation created', async () => {
-    const context = newAgent();
-    const { agent, store } = context;
-    const child = await startAgent(context);
-    // A model switch is applied on the session that is current at the boundary.
-    agent.setModel('deepseek-v4-pro');
-    agent.deliver('switch to v4-pro', 7);
-    await waitFor(() => agent.appliedModel === 'deepseek-official/deepseek-v4-pro', 2_000);
-    await acknowledge(child, child.requests('session/steer')[0]);
-    await settle(child, agent);
-    assert.equal(agent.appliedModel, 'deepseek-official/deepseek-v4-pro');
-
-    // /new: a fresh session has no recorded selection of its own, so it runs the
-    // route this process initialized with again. Keeping the retired session's
-    // pair as "applied" is what made a refused re-selection look applied while
-    // the next request really ran the initialize route.
-    agent.commitSessionRotation(await agent.prepareSessionRotation());
-    assert.equal(agent.appliedModel, 'deepseek-official/deepseek-flash',
-      'a new session inherits the initialize route, not the retired selection');
-    assert.equal(agent.appliedEffort, 'high');
-    assert.equal(agent._selectionPending(), true);
-
-    // The re-assertion on the new session is refused.
-    child.selectError = {
-      code: -32603,
-      message: 'does not support reasoning effort "high"',
-      data: { code: 'UNSUPPORTED_REASONING_EFFORT' },
-    };
-    agent.deliver('after /new', 8);
-    await waitFor(() => context.failures.length === 1, 2_000);
-    // The books now say what the session really runs: the refusal rolled the
-    // desire back to the pair the new session inherited, never to a pair from a
-    // session that no longer exists.
-    assert.equal(agent.model, 'deepseek-official/deepseek-flash');
-    assert.equal(agent.appliedModel, 'deepseek-official/deepseek-flash');
-    assert.equal(agent._selectionPending(), false);
-    // The persisted intent is untouched, so the next start tries it again.
-    assert.equal(store.settings.get('dsh_model'), 'deepseek-official/deepseek-v4-pro');
-
-    // The next input runs the route the books name, with no extra select.
-    agent.deliver('next turn', 9);
-    await waitFor(() => child.requests('session/steer').length === 2, 2_000);
-    assert.equal(child.requests('superagent/session/model/select').length, 2);
-    await acknowledge(child, child.requests('session/steer')[1], 'after-rotation');
-    await settle(child, agent);
-    await agent.stop();
-  });
-
-  it('prepares, commits, preserves context, cancels, and defers disconnected rotation', async () => {
-    const context = newAgent();
-    const { agent } = context;
-    const child = await startAgent(context);
-    const old = agent.threadId;
-    const preparing = agent.prepareSessionRotation();
-    await flush();
-    const prepared = await preparing;
-    assert.equal(child.requests('session/working-directory/get').at(-1).params.sessionId, prepared.id);
-    assert.equal(agent.threadId, old);
-    agent.commitSessionRotation(prepared, { persist: true, preserveContext: true });
-    assert.equal(agent.threadId, prepared.id);
-    assert.equal(agent.needsHistoryPrefix, true);
-    agent.deliver('new session input', 7);
-    // A new session inherits the initialize route, so the selection is
-    // re-asserted before its first input.
-    await waitFor(() => child.requests('session/steer').length === 1);
-    assert.deepEqual(child.requests('superagent/session/model/select').at(-1).params, {
-      sessionId: prepared.id, provider: 'deepseek-official', model: 'deepseek-flash',
-      reasoningEffort: 'high',
-    });
-    const steer = child.requests('session/steer')[0];
-    assert.equal(steer.params.sessionId, prepared.id);
-    assert.match(steer.params.contentBlocks[0].text, /earlier question/);
-    await acknowledge(child, steer);
-    await settle(child, agent);
-
-    const cancelling = agent.prepareSessionRotation();
-    const cancelled = await cancelling;
-    agent.cancelSessionRotation();
-    assert.notEqual(cancelled.id, prepared.id);
-    assert.equal(agent.threadId, prepared.id);
-    assert.equal(await agent.rotateSession({ resume: true }), prepared.id);
-    await agent.stop();
-
-    const offline = newAgent();
-    const deferred = await offline.agent.prepareSessionRotation();
-    assert.equal(deferred.sessionReady, false);
-    assert.equal(deferred.deferred, true);
-    assert.equal(offline.agent.commitSessionRotation(deferred, { persist: false }), null);
-    assert.equal(offline.agent.forceFreshSession, true);
   });
 
   it('cancels in place without changing the process or session', async () => {

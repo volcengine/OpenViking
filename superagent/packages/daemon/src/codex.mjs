@@ -5,7 +5,6 @@ import { spawnDetached } from './platform/index.mjs';
 import * as platform from './platform/index.mjs';
 
 import { spawn as nodeSpawn } from './platform/index.mjs';
-import { randomUUID } from 'node:crypto';
 import { sanitizeAgentChildEnv, terminateProcessTree } from './process-utils.mjs';
 import { agentCliCommands } from './agent-clis.mjs';
 import { agentToolEnv, agentToolServer } from './actions/api.mjs';
@@ -14,7 +13,7 @@ import { captureStartupStderr } from './runtime-diagnostics.mjs';
 import { activityPayload } from './activity.mjs';
 import { cognitionHistoryPrefix, CognitionLimitError } from './cognition.mjs';
 import { assembleConversationPolicy, policyHashOf } from './conversation-policy.mjs';
-import { deliveryItem, receiptIds, withReceiptIds } from './runtime-input.mjs';
+import { deliveryItem, receiptIds, unstartedInfo, withReceiptIds } from './runtime-input.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { codexConfigFile, codexIsolationArgs } from './ov-isolation.mjs';
 import { routerToolHookArgs } from './router-tool-hook.mjs';
@@ -267,6 +266,9 @@ export class CodexAgent extends LegacyRuntime {
     this.activeOwner = null;         // immutable session authority for the live turn
     this.activeInboundSeqs = [];     // inbound rows associated with the live app-server turn
     this.activeReceiptIds = [];      // opaque non-DB receipts associated with the live turn
+    this.steering = new Set();       // turn/steer requests the app-server has not answered: { items }
+    this.interrupts = 0;             // a turn/start sent before an interrupt is not this runtime's any more
+    this.abandonedStart = false;     // such a turn/start may still report turn/started
     this.needsHistoryPrefix = false; // fresh thread: prepend history to the first turn
     this.queue = [];                 // texts waiting for a live idle thread
     this.pending = new Map();        // rpc id -> { resolve, reject }
@@ -280,7 +282,6 @@ export class CodexAgent extends LegacyRuntime {
     this.drainTimer = null;
     this.activitySeq = 0;
     this.primeWaiter = null;
-    this.sessionRotation = null;
     this.forceFreshThread = false;
   }
 
@@ -447,7 +448,10 @@ export class CodexAgent extends LegacyRuntime {
       ...(this.model ? { model: this.model } : {}),
       ...(this.turnStartEffort ? { effort: this.effort || null } : {}),
     };
+    const interrupts = this.interrupts;
     this._request('turn/start', params).catch((error) => {
+      // Abandoned by an interrupt meanwhile: its items were reported then.
+      if (interrupts !== this.interrupts) return;
       this.startingTurn = false;
       this.turnStartedAtMs = null;
       this.modelWorking = false;
@@ -481,11 +485,16 @@ export class CodexAgent extends LegacyRuntime {
       items.map((item) => item.seq).filter((seq) => seq !== null && seq !== undefined),
     )];
     const receipts = receiptIds(items);
+    // Part of the live turn from here on: an interrupt reports it with the
+    // turn, and takes it out of this set so that its answer no longer counts.
+    const steer = { items };
+    this.steering.add(steer);
     this._request('turn/steer', {
       threadId: this.threadId,
       expectedTurnId,
       input: [{ type: 'text', text }],
     }).then(() => {
+      if (!this.steering.delete(steer)) return;
       for (const seq of seqs) {
         if (!this.activeInboundSeqs.includes(seq)) this.activeInboundSeqs.push(seq);
       }
@@ -500,6 +509,7 @@ export class CodexAgent extends LegacyRuntime {
         metadata: { runtime: this.runtime, input: text, inboundSeqs: [...this.activeInboundSeqs] },
       });
     }).catch((error) => {
+      if (!this.steering.delete(steer)) return;
       // Race: the turn ended just as we steered. Re-deliver so the message is not lost.
       this.logger.info(`${this.logPrefix}_steer_fell_back`, { error: safe(error) });
       this.deliverBatch(items);
@@ -508,6 +518,12 @@ export class CodexAgent extends LegacyRuntime {
 
   // turn/started: the in-flight turn/start is live; steer whatever queued meanwhile.
   _onTurnStarted(turnId) {
+    if (this.abandonedStart && !this.startingTurn) {
+      // The turn of a turn/start an interrupt abandoned before it had an id.
+      this.abandonedStart = false;
+      if (turnId) this._request('turn/interrupt', { threadId: this.threadId, turnId }).catch(() => {});
+      return;
+    }
     const owner = this.startingOwner;
     const journalThroughSeq = this.startingJournalThroughSeq;
     this.startingTurn = false;
@@ -565,6 +581,8 @@ export class CodexAgent extends LegacyRuntime {
   // turn/completed: idle again. Anything still queued (e.g. a very fast turn that never
   // emitted turn/started) is merged into one fresh turn/start.
   _onTurnCompleted(status, error, completedTurnId = null) {
+    // The end of a turn an interrupt abandoned: its inputs were reported then.
+    if (!this.turnInProgress || (completedTurnId && this.activeTurnId && completedTurnId !== this.activeTurnId)) return;
     const turnId = this.activeTurnId ?? completedTurnId;
     const turnStartedAtMs = this.turnStartedAtMs;
     const inboundSeqs = this._associatedInboundSeqs();
@@ -780,8 +798,8 @@ export class CodexAgent extends LegacyRuntime {
   }
 
   _handleNotification(method, params) {
-    // After a session rotate, the abandoned thread's dying turn may still emit
-    // notifications; never let them corrupt the new thread's turn state.
+    // A thread this connection has replaced by a fresh one may still emit
+    // notifications; never let them corrupt the current thread's turn state.
     const threadId = params.threadId ?? params.turn?.threadId ?? null;
     if (threadId && this.threadId && threadId !== this.threadId) return;
     switch (method) {
@@ -1034,55 +1052,6 @@ export class CodexAgent extends LegacyRuntime {
     this.forceFreshThread = false;
   }
 
-  // Prepare a fresh thread without publishing it as the active thread. The
-  // app-server RPC is the only fallible step; coordinator Store state, queued
-  // work and the live thread remain untouched until commitSessionRotation.
-  async prepareSessionRotation() {
-    if (this.turnInProgress) throw new Error(`${this.runtimeLabel} session rotation requires an idle runtime`);
-    if (this.sessionRotation) throw new Error(`${this.runtimeLabel} session rotation is already prepared`);
-    if (this.child && !this.threadId) {
-      throw new Error(`${this.runtimeLabel} connection is still starting`);
-    }
-    if (!this.child) {
-      // Preserve /new while a reconnect is already in progress. The placeholder
-      // is explicitly not resumable; the next handshake replaces it with the
-      // real app-server thread in the newly committed epoch.
-      const id = `pending-${randomUUID()}`;
-      this.sessionRotation = Object.freeze({ id, deferred: true });
-      return Object.freeze({ id, sessionReady: false, deferred: true });
-    }
-    const result = await this._request('thread/start', this._threadParams());
-    const id = result?.thread?.id;
-    if (!id) throw new Error('thread/start returned no thread id');
-    this.sessionRotation = Object.freeze({ id, model: result?.model ?? '' });
-    return Object.freeze({ id, sessionReady: true });
-  }
-
-  commitSessionRotation(prepared, { persist = true, preserveContext = false } = {}) {
-    if (!prepared?.id || this.sessionRotation?.id !== prepared.id) {
-      throw new Error(`prepared ${this.runtimeLabel} session is no longer current`);
-    }
-    this.threadId = prepared.deferred ? null : prepared.id;
-    this.sessionModel = this.sessionRotation.model ?? '';
-    this.storedThreadId = null;
-    this.needsHistoryPrefix = preserveContext;
-    this.sessionRotation = null;
-    if (persist) this._publishSession();
-    this._recordActivity('agent.session_rotated', {
-      summary: '已开启新会话',
-      metadata: { resume: false },
-    });
-    this._drain();
-    this._notifyAvailable();
-    return prepared.deferred ? null : this.threadId;
-  }
-
-  cancelSessionRotation() {
-    // The app-server has created an empty, unreachable thread only. Dropping the local
-    // candidate restores the exact pre-prepare state; no live thread was swapped.
-    this.sessionRotation = null;
-  }
-
   // Loop breaker: turn/interrupt on the live turn, keeping the thread, the
   // process and the turn's state. turn/completed (status interrupted, not
   // failed) then ends the turn as usual, draining the queue into the same
@@ -1095,25 +1064,34 @@ export class CodexAgent extends LegacyRuntime {
     return true;
   }
 
-  // /new and runtime switches must not wait for a stuck turn: best-effort turn/interrupt on the live
-  // turn, then abandon local turn state. The abandoned turn's inbound rows are
-  // already in the cognition journal and the queue keeps undelivered items, so
-  // no message is lost. Queued work is deliberately NOT flushed here — the
-  // caller rotates or switches sessions and drains onto the new one.
+  // A session change must not wait for a stuck turn: best-effort
+  // turn/interrupt on the live turn, then everything the runtime holds is let
+  // go. The turn's inputs end as abandoned: what opened it, what was steered
+  // in, and the steers the app-server has not answered yet. What no turn had
+  // started is reported as unstarted. The thread is kept and takes input again.
   async interruptTurn() {
-    if (!this.turnInProgress) return;
-    const inboundSeqs = this._associatedInboundSeqs();
-    const receipts = this._associatedReceiptIds();
+    const unstarted = this.queue.splice(0);
+    const steered = [...this.steering].flatMap((steer) => steer.items);
+    this.steering.clear();
+    this.interrupts += 1;
     if (this.activeTurnId && this.child && this.threadId) {
       try {
         await this._request('turn/interrupt', {
           threadId: this.threadId,
           turnId: this.activeTurnId,
         });
-      } catch { /* best effort; the session is being replaced */ }
+      } catch { /* best effort */ }
     }
-    // ponytail: an in-flight turn/start (startingTurn) has no id to interrupt
-    // yet; like rotateSession, that turn runs out abandoned.
+    // Read after the answer: a steer acknowledged meanwhile is in the turn,
+    // and a turn that ended by itself meanwhile has reported its own inputs.
+    const inboundSeqs = [...new Set([
+      ...this._associatedInboundSeqs(),
+      ...steered.map((item) => item.seq).filter((seq) => seq !== null && seq !== undefined),
+    ])];
+    const receipts = [...new Set([...this._associatedReceiptIds(), ...receiptIds(steered)])];
+    // A turn/start still in flight has no id to interrupt yet: its turn is
+    // interrupted when turn/started names it.
+    this.abandonedStart = this.startingTurn;
     this.activeTurnId = null;
     this.startingTurn = false;
     this.modelWorking = false;
@@ -1124,83 +1102,18 @@ export class CodexAgent extends LegacyRuntime {
     this.activeOwner = null;
     this.activeInboundSeqs = [];
     this.activeReceiptIds = [];
-    if ((inboundSeqs.length > 0 || receipts.length > 0) && this.onTurnAbandoned) {
-      try { this.onTurnAbandoned(withReceiptIds({ inboundSeqs }, receipts)); } catch (error) {
-        this.logger.warn('turn_abandoned_notify_failed', { error: safe(error) });
-      }
-    }
+    if (inboundSeqs.length > 0 || receipts.length > 0) this._notifyAbandoned(withReceiptIds({ inboundSeqs }, receipts));
+    if (unstarted.length > 0) this._notifyAbandoned(unstartedInfo(unstarted));
   }
 
-  // Rebuild the app-server thread without restarting the child (slash commands).
-  // resume=true re-opens the current thread under the current model/effort params
-  // (context kept, fresh-start fallback inside _startOrResumeThread); resume=false
-  // is /new: an empty thread with no history prefix. Returns the new thread id, or
-  // null while disconnected (the stored policy/settings apply on reconnect).
-  async rotateSession({ resume = false } = {}) {
-    if (!resume) {
-      this.storedThreadId = null;
-      this.store.clearGlobalSession?.();
+  _notifyAbandoned(info) {
+    try { this.onTurnAbandoned?.(info); } catch (error) {
+      this.logger.warn('turn_abandoned_notify_failed', { error: safe(error) });
     }
-    if (!this.child || !this.threadId) return null;
-    const previousThreadId = this.threadId;
-    const abandonedInboundSeqs = this._associatedInboundSeqs();
-    const abandonedReceiptIds = this._associatedReceiptIds();
-    if (this.activeTurnId) {
-      try {
-        await this._request('turn/interrupt', {
-          threadId: previousThreadId,
-          turnId: this.activeTurnId,
-        });
-      } catch { /* best effort; the thread is being replaced anyway */ }
-    }
-    // ponytail: a turn/start still in flight (startingTurn) cannot be interrupted by
-    // id yet; its turn runs out on the abandoned thread. Window is one RPC ack.
-    this.activeTurnId = null;
-    this.startingTurn = false;
-    this.modelWorking = false;
-    this.modelStartedAtMs = null;
-    this.startingItems = [];
-    this.startingJournalThroughSeq = 0;
-    this.startingOwner = null;
-    this.activeOwner = null;
-    this.activeInboundSeqs = [];
-    this.activeReceiptIds = [];
-    if ((abandonedInboundSeqs.length > 0 || abandonedReceiptIds.length > 0)
-      && this.onTurnAbandoned) {
-      try {
-        this.onTurnAbandoned(withReceiptIds(
-          { inboundSeqs: abandonedInboundSeqs },
-          abandonedReceiptIds,
-        ));
-      } catch (error) {
-        this.logger.warn('turn_abandoned_notify_failed', { error: safe(error) });
-      }
-    }
-    this.storedThreadId = resume ? previousThreadId : null;
-    this.threadId = null; // deliver() queues while the new thread comes up
-    try {
-      await this._startOrResumeThread();
-    } catch (error) {
-      // No usable thread: recycle the child so the reconnect loop rebuilds a clean
-      // connection instead of stranding the queue behind a null threadId.
-      this.logger.warn(`${this.logPrefix}_rotate_failed`, { error: safe(error) });
-      if (this.child) terminateProcessTree(this.child, 'SIGKILL');
-      throw error;
-    }
-    if (!resume) this.needsHistoryPrefix = false; // /new means a clean slate
-    this._publishSession();
-    this._recordActivity('agent.session_rotated', {
-      summary: resume ? '会话参数已更新' : '已开启新会话',
-      metadata: { resume },
-    });
-    this._drain();
-    this._notifyAvailable();
-    return this.threadId;
   }
 
   // Model/effort values ride on the next turn/start (see _startTurn) when the
-  // runtime supports them. Command policy decides whether to preserve or rotate
-  // the thread after updating them.
+  // runtime supports them.
   setModel(model, { persist = true } = {}) {
     if (persist) this.store.setSetting?.(this.modelSettingKey, model);
     this.model = model;
@@ -1247,7 +1160,7 @@ export class CodexAgent extends LegacyRuntime {
   _handleExit(child, code, signal) {
     if (this.child !== child) return; // a stale child from a prior connection
     // An unacknowledged turn/start rejects below and its closure requeues the
-    // original items. Only a receipt already owned by a live turn is terminal.
+    // original items. What a live turn owned ends with it: failed.
     const failedInboundSeqs = [...this.activeInboundSeqs];
     const failedReceiptIds = [...this.activeReceiptIds];
     if (this.startingTurn && this.startingItems.length > 0) {
@@ -1276,7 +1189,7 @@ export class CodexAgent extends LegacyRuntime {
       try { pending.reject(new Error(`${this.runtimeLabel} connection lost`)); } catch { /* ignore */ }
     }
     this.pending.clear();
-    if (!this.stopping && failedReceiptIds.length > 0 && this.onTurnFailed) {
+    if (!this.stopping && (failedInboundSeqs.length > 0 || failedReceiptIds.length > 0) && this.onTurnFailed) {
       try {
         this.onTurnFailed(withReceiptIds({
           inboundSeqs: failedInboundSeqs,

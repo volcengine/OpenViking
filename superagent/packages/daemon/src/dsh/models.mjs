@@ -135,7 +135,7 @@ export default {
   },
 
   // The pair this session really runs. The applied record is bound to the
-  // session it was confirmed on: a rotated or resumed session carries its own
+  // session it was confirmed on: a resumed session carries its own
   // route, so a value recorded on another one is never evidence about this one.
   // `stale` is a different question -- it says the *desired* pair has not been
   // asserted on this session yet, not that the applied one is unknown -- so it
@@ -162,7 +162,7 @@ export default {
     // the request stays the same: every availability callback asks this
     // question, so an unchanged refused pair would otherwise retry on each of
     // them without bound. The record is dropped by a new
-    // setModel/setEffort/applySettings, by a rotation, or by a fresh handshake.
+    // setModel/setEffort/applySettings, or by a fresh handshake.
     const rejected = this.rejectedSelection;
     if (rejected && rejected.model === desired.model
       && rejected.effort === desired.effort) return false;
@@ -300,7 +300,7 @@ export default {
   _applyPendingSelection() {
     if (this.settingsUpdate || this.stopping || this.restarting) return this.settingsUpdate;
     if (!this.connected || !this.sessionId || !this.child) return null;
-    if (this.turn || this.inflight.size > 0 || this.sessionRotation) return null;
+    if (this.turn || this.inflight.size > 0) return null;
     if (!this._selectionPending()) return null;
     const attempted = this._desiredSelection();
     // The request's own version: a refusal or a success may only speak for the
@@ -358,7 +358,7 @@ export default {
         }
         // Remember which pair was refused, so the same request is not
         // resubmitted on every availability callback. `applySettings` and a
-        // rotation drop the record.
+        // fresh handshake drop the record.
         this.rejectedSelection = { model: attempted.model, effort: attempted.effort };
         // An intent recorded after this request was sent is not answered by it:
         // rolling the desire back here would discard the newer choice (P1-4 ②).
@@ -422,7 +422,7 @@ export default {
   // that lands during the handshake has not been read by that child and must
   // keep counting as a change. A refused restart never moves the baseline.
   _profilePatchChanged() {
-    if (this.settingsUpdate || this.restarting || this.sessionRotation) return false;
+    if (this.settingsUpdate || this.restarting) return false;
     return dshProfilePatchHash({
       dataDir: this.config.dataDir,
       dshHomeMode: this.config.dshHomeMode,

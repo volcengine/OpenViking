@@ -16,7 +16,7 @@ import { sanitizeAgentChildEnv, terminateProcessTree } from './process-utils.mjs
 import { agentCliCommands } from './agent-clis.mjs';
 import { agentToolEnv, agentToolServer } from './actions/api.mjs';
 import { assembleConversationPolicy, policyHashOf } from './conversation-policy.mjs';
-import { deliveryItem, receiptIds, withReceiptIds } from './runtime-input.mjs';
+import { deliveryItem, receiptIds, unstartedInfo, withReceiptIds } from './runtime-input.mjs';
 import { getRuntimeDefinition, isModelUnavailableError } from './runtime-catalog.mjs';
 import { claudeIsolationSettings, isOpenViking } from './ov-isolation.mjs';
 import { BoundedLineReader, lineTypeFromPrefix, stringFieldFromPrefix } from './line-reader.mjs';
@@ -129,7 +129,6 @@ export class ClaudeAgent extends LegacyRuntime {
     this.activitySeq = 0;
     this.toolStarts = new Map(); // tool_use id -> name and Activity start time
     this.mcpTempDir = null;
-    this.sessionRotation = null;
     this.appliedModel = null;
     this.appliedEffort = null;
     this.settingsUpdate = null;
@@ -436,6 +435,7 @@ export class ClaudeAgent extends LegacyRuntime {
     const batch = items.map(deliveryItem);
     if (!this.connected || !this.child?.stdin?.writable) {
       this.queue.push(batch);
+      this._wake();
       return true;
     }
     this._writeBatch(batch);
@@ -443,6 +443,7 @@ export class ClaudeAgent extends LegacyRuntime {
   }
 
   tryStartBatch(items) {
+    this._wake();
     if (this.stopping || !this.connected || this.turnInProgress || this.queue.length > 0
       || !Array.isArray(items) || items.length === 0) return false;
     this._writeBatch(items.map(deliveryItem));
@@ -940,87 +941,12 @@ export class ClaudeAgent extends LegacyRuntime {
     this.reconnecting = false;
   }
 
-  async _replaceProcess({ fresh, persist = true, activate = true }) {
+  // A new process for the same session, under the model and effort requested now.
+  async _replaceProcess() {
     await this._terminateCurrent();
-    if (fresh) {
-      this.sessionId = randomUUID();
-      this.sessionInitialized = false;
-      this.resumeRequested = false;
-    } else {
-      this.resumeRequested = this.sessionInitialized;
-    }
+    this.resumeRequested = this.sessionInitialized;
     await this._spawnPersistent();
-    if (persist) this._persistSession();
-    if (activate) {
-      this._drain();
-      this._notifyAvailable();
-    }
-  }
-
-  async _restorePreparedSession(previous) {
-    await this._terminateCurrent();
-    this.sessionId = previous.sessionId;
-    this.sessionInitialized = previous.sessionInitialized;
-    this.resumeRequested = previous.resumeRequested;
-    this.needsHistoryPrefix = previous.needsHistoryPrefix;
-    this.syncedThroughSeq = previous.syncedThroughSeq;
-    this.deliveredThroughSeq = previous.deliveredThroughSeq;
-    this.model = previous.model;
-    this.effort = previous.effort;
-    if (previous.sessionId) await this._spawnPersistent();
-    this._drain();
-    this._notifyAvailable();
-  }
-
-  // Claude CLI assigns the session before the first input. Replace the idle
-  // process during prepare, but do not persist or drain until the coordinator's
-  // SQLite CAS publishes the new epoch/session. On CAS failure cancel restores
-  // the old session under the still-current authority token.
-  async prepareSessionRotation({ rollback = {} } = {}) {
-    while (this.settingsUpdate) await this.settingsUpdate;
-    if (this.turnActive) throw new Error('claude session rotation requires an idle runtime');
-    if (this.sessionRotation) throw new Error('claude session rotation is already prepared');
-    const previous = Object.freeze({
-      sessionId: this.sessionId,
-      sessionInitialized: this.sessionInitialized,
-      resumeRequested: this.resumeRequested,
-      needsHistoryPrefix: this.needsHistoryPrefix,
-      syncedThroughSeq: this.syncedThroughSeq,
-      deliveredThroughSeq: this.deliveredThroughSeq,
-      model: rollback.model ?? this.model,
-      effort: rollback.effort ?? this.effort,
-    });
-    this.sessionRotation = { id: null, previous };
-    try {
-      await this._replaceProcess({ fresh: true, persist: false, activate: false });
-      this.sessionRotation.id = this.sessionId;
-      return Object.freeze({ id: this.sessionId, sessionReady: false });
-    } catch (error) {
-      try { await this._restorePreparedSession(previous); } catch (restoreError) {
-        this.logger.warn('claude_session_prepare_restore_failed', { error: safe(restoreError) });
-      }
-      this.sessionRotation = null;
-      throw error;
-    }
-  }
-
-  commitSessionRotation(prepared, { persist = true, preserveContext = false } = {}) {
-    if (!prepared?.id || this.sessionRotation?.id !== prepared.id || this.sessionId !== prepared.id) {
-      throw new Error('prepared claude session is no longer current');
-    }
-    this.needsHistoryPrefix = preserveContext;
-    this.sessionRotation = null;
-    if (persist) this._persistSession();
-    this._drain();
-    this._notifyAvailable();
-    return this.sessionId;
-  }
-
-  async cancelSessionRotation() {
-    const rotation = this.sessionRotation;
-    this.sessionRotation = null;
-    if (!rotation?.previous) return;
-    await this._restorePreparedSession(rotation.previous);
+    this._persistSession();
   }
 
   // Loop breaker: the stream-json interrupt control request, keeping the
@@ -1035,43 +961,48 @@ export class ClaudeAgent extends LegacyRuntime {
     return true;
   }
 
-  // /m must not wait for a stuck turn: kill the in-flight turn's process. The
-  // abandoned items' inbound rows stay in the cognition journal; queued batches
-  // survive in this.queue and are written after the next respawn. Intentional
-  // abandonment, so onTurnFailed is not raised for the interrupted items.
+  // A session change must not wait for a stuck turn: the in-flight turn's
+  // process is killed. Everything the runtime holds is let go: the turn's
+  // inputs (written to stdin, so every one steered in is among them) end as
+  // abandoned, not failed, and the batches no turn had started are reported
+  // as unstarted. The session is kept; the next input brings a process back
+  // for it (_wake).
   async interruptTurn() {
     while (this.settingsUpdate) await this.settingsUpdate;
-    if (!this.turnActive) return;
-    const inboundSeqs = this._activeSeqs();
-    const receipts = receiptIds(this.activeItems);
-    this.activeItems.splice(0);
-    this.activeOwner = null;
-    this.turnActive = false;
-    this.turnStartedAtMs = null;
-    this.modelWorking = false;
-    this.modelStartedAtMs = null;
-    if ((inboundSeqs.length > 0 || receipts.length > 0) && this.onTurnAbandoned) {
-      try { this.onTurnAbandoned(withReceiptIds({ inboundSeqs }, receipts)); } catch (error) {
-        this.logger.warn('turn_abandoned_notify_failed', { error: safe(error) });
+    const unstarted = this.queue.splice(0).flat();
+    if (this.turnActive) {
+      const inboundSeqs = this._activeSeqs();
+      const receipts = receiptIds(this.activeItems);
+      this.activeItems.splice(0);
+      this.activeOwner = null;
+      this.turnActive = false;
+      this.turnStartedAtMs = null;
+      this.modelWorking = false;
+      this.modelStartedAtMs = null;
+      if (inboundSeqs.length > 0 || receipts.length > 0) this._notifyAbandoned(withReceiptIds({ inboundSeqs }, receipts));
+      this.turnError = null;
+      this.deliveredThroughSeq = this.syncedThroughSeq;
+      await this._terminateCurrent();
+      if (!this.sessionInitialized) {
+        // The CLI never confirmed this session: like a process lost before
+        // its init, the next one gets a new id and is owed the history again.
+        this.sessionId = randomUUID();
+        this.needsHistoryPrefix = true;
       }
     }
-    this.turnError = null;
-    this.deliveredThroughSeq = this.syncedThroughSeq;
-    await this._terminateCurrent();
+    if (unstarted.length > 0) this._notifyAbandoned(unstartedInfo(unstarted));
   }
 
-  async rotateSession({ resume = false } = {}) {
-    while (this.settingsUpdate) await this.settingsUpdate;
-    if (this.turnActive) throw new Error('claude session rotation requires an idle runtime');
-    if (resume) {
-      await this._replaceProcess({ fresh: false });
-      return this.sessionId;
+  _notifyAbandoned(info) {
+    try { this.onTurnAbandoned?.(info); } catch (error) {
+      this.logger.warn('turn_abandoned_notify_failed', { error: safe(error) });
     }
-    this.syncedThroughSeq = 0;
-    this.deliveredThroughSeq = 0;
-    this.needsHistoryPrefix = false;
-    await this._replaceProcess({ fresh: true });
-    return this.sessionId;
+  }
+
+  // A process for input to go to, after an interrupt killed the last one. The
+  // reconnect loop resumes the session.
+  _wake() {
+    if (!this.child && this.startedOk && this.autoReconnect && !this.settingsUpdate) void this._reconnectLoop();
   }
 
   setModel(model, { persist = true } = {}) {
@@ -1094,7 +1025,7 @@ export class ClaudeAgent extends LegacyRuntime {
     // after the current result, then resume the same transcript with new args.
     this.settingsUpdate = (async () => {
       try {
-        await this._replaceProcess({ fresh: false, activate: false });
+        await this._replaceProcess();
       } catch (error) {
         this.logger.warn('claude_settings_update_failed', { error: safe(error) });
         this._failItems(this.queue.splice(0).flat(), error);

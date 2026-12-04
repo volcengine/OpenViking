@@ -18,7 +18,7 @@ import {
   durableHostPath,
   sanitizeDurableEnv,
 } from './durable-runtime.mjs';
-import { deliveryItem, receiptIds, withReceiptIds } from './runtime-input.mjs';
+import { deliveryItem, receiptIds, unstartedInfo, withReceiptIds } from './runtime-input.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { LegacyRuntime } from './runtime/legacy-runtime.mjs';
 
@@ -114,7 +114,6 @@ export class DurableAgent extends LegacyRuntime {
     this.toolStarts = new Map();
     this.rpcSeq = 0;
     this.pendingRpc = new Map();
-    this.sessionRotation = null;
     this.nativeSessionId = null;
     this.appliedModel = null;
     this.appliedEffort = null;
@@ -839,101 +838,6 @@ export class DurableAgent extends LegacyRuntime {
     if (!exitedOk) throw new Error('durable host did not exit after SIGKILL');
   }
 
-  async prepareSessionRotation({ rollback = {} } = {}) {
-    while (this.settingsUpdate) await this.settingsUpdate;
-    if (this.turnActive) throw new Error('durable session rotation requires an idle runtime');
-    if (this.sessionRotation) throw new Error('durable session rotation is already prepared');
-    const previous = Object.freeze({
-      sessionId: this.sessionId,
-      nativeSessionId: this.nativeSessionId,
-      sessionInitialized: this.sessionInitialized,
-      resumeRequested: this.resumeRequested,
-      needsHistoryPrefix: this.needsHistoryPrefix,
-      syncedThroughSeq: this.syncedThroughSeq,
-      deliveredThroughSeq: this.deliveredThroughSeq,
-      model: rollback.model ?? this.model,
-      effort: rollback.effort ?? this.effort,
-    });
-    const nextId = randomUUID();
-    // The new conversation id stays inside the prepared plan: publishing it
-    // before the daemon's session CAS would let the old session own the new
-    // conversation if a host restart happened in between.
-    const rotation = { id: nextId, nativeSessionId: null, previous };
-    this.sessionRotation = rotation;
-    try {
-      const ack = await this._rpc({ type: 'rotate', nextSessionKey: nextId });
-      if (!Number.isSafeInteger(ack?.conversationId)) {
-        throw new Error('durable host rotated without a conversation id');
-      }
-      rotation.nativeSessionId = ack.conversationId;
-      return Object.freeze({ id: nextId, nativeSessionId: ack.conversationId, sessionReady: true });
-    } catch (error) {
-      this.sessionRotation = null;
-      try {
-        await this._rpc({ type: 'open', sessionKey: previous.sessionId, nativeSessionId: previous.nativeSessionId });
-      } catch {}
-      throw error;
-    }
-  }
-
-  commitSessionRotation(prepared, { persist = true, preserveContext = false } = {}) {
-    if (!prepared?.id || this.sessionRotation?.id !== prepared.id) {
-      throw new Error('prepared durable session is no longer current');
-    }
-    this.sessionId = prepared.id;
-    this.nativeSessionId = prepared.nativeSessionId ?? null;
-    this.sessionInitialized = true;
-    this.needsHistoryPrefix = preserveContext;
-    this.sessionRotation = null;
-    if (persist) this._persistSession();
-    this._drain();
-    this._notifyAvailable();
-    return this.sessionId;
-  }
-
-  async cancelSessionRotation() {
-    const rotation = this.sessionRotation;
-    this.sessionRotation = null;
-    if (!rotation?.previous) return;
-    await this._rpc({
-      type: 'open',
-      sessionKey: rotation.previous.sessionId,
-      nativeSessionId: rotation.previous.nativeSessionId,
-    });
-    this.sessionId = rotation.previous.sessionId;
-    this.nativeSessionId = rotation.previous.nativeSessionId;
-    this.sessionInitialized = rotation.previous.sessionInitialized;
-    this.resumeRequested = rotation.previous.resumeRequested;
-    this.needsHistoryPrefix = rotation.previous.needsHistoryPrefix;
-    this.syncedThroughSeq = rotation.previous.syncedThroughSeq;
-    this.deliveredThroughSeq = rotation.previous.deliveredThroughSeq;
-    this.model = rotation.previous.model;
-    this.effort = rotation.previous.effort;
-    this._drain();
-    this._notifyAvailable();
-  }
-
-  async rotateSession({ resume = false } = {}) {
-    while (this.settingsUpdate) await this.settingsUpdate;
-    if (this.turnActive) throw new Error('durable session rotation requires an idle runtime');
-    if (resume) {
-      await this._rpc({ type: 'open', sessionKey: this.sessionId, nativeSessionId: this.nativeSessionId });
-      return this.sessionId;
-    }
-    this.syncedThroughSeq = 0;
-    this.deliveredThroughSeq = 0;
-    this.needsHistoryPrefix = false;
-    const nextId = randomUUID();
-    const ack = await this._rpc({ type: 'rotate', nextSessionKey: nextId });
-    if (!Number.isSafeInteger(ack?.conversationId)) {
-      throw new Error('durable host rotated without a conversation id');
-    }
-    this.sessionId = nextId;
-    this.nativeSessionId = ack.conversationId;
-    this._persistSession();
-    return this.sessionId;
-  }
-
   // Loop breaker: abort the live run, keeping the host and the conversation.
   // The host still reports the aborted run as settled, and _completeTurn ends
   // the turn as usual, draining the queue into the same conversation.
@@ -948,28 +852,37 @@ export class DurableAgent extends LegacyRuntime {
     return true;
   }
 
+  // Everything the runtime holds is let go: the live turn's inputs (every
+  // one submitted to the host, steered ones among them) end as abandoned, and
+  // the batches no turn had started are reported as unstarted. The host and
+  // the conversation stay.
   async interruptTurn() {
     while (this.settingsUpdate) await this.settingsUpdate;
-    if (!this.turnActive) return;
-    const inboundSeqs = this._activeSeqs();
-    const receipts = receiptIds(this.activeItems);
-    this.activeItems.splice(0);
-    this.activeOwner = null;
-    this.turnActive = false;
-    this.turnStartedAtMs = null;
-    this.modelWorking = false;
-    if ((inboundSeqs.length > 0 || receipts.length > 0) && this.onTurnAbandoned) {
-      try { this.onTurnAbandoned(withReceiptIds({ inboundSeqs }, receipts)); } catch (error) {
-        this.logger.warn('turn_abandoned_notify_failed', { error: safe(error) });
-      }
+    const unstarted = this.queue.splice(0).flat();
+    if (this.turnActive) {
+      const inboundSeqs = this._activeSeqs();
+      const receipts = receiptIds(this.activeItems);
+      this.activeItems.splice(0);
+      this.activeOwner = null;
+      this.turnActive = false;
+      this.turnStartedAtMs = null;
+      this.modelWorking = false;
+      if (inboundSeqs.length > 0 || receipts.length > 0) this._notifyAbandoned(withReceiptIds({ inboundSeqs }, receipts));
+      this.turnError = null;
+      this.deliveredThroughSeq = this.syncedThroughSeq;
+      try {
+        // Fire and forget: the host aborts and settles in its own time. Waiting
+        // here would block /new behind a long-running tool.
+        if (this.connected) this._write({ type: 'abort' });
+      } catch {}
     }
-    this.turnError = null;
-    this.deliveredThroughSeq = this.syncedThroughSeq;
-    try {
-      // Fire and forget: the host aborts and settles in its own time. Waiting
-      // here would block /new behind a long-running tool.
-      if (this.connected) this._write({ type: 'abort' });
-    } catch {}
+    if (unstarted.length > 0) this._notifyAbandoned(unstartedInfo(unstarted));
+  }
+
+  _notifyAbandoned(info) {
+    try { this.onTurnAbandoned?.(info); } catch (error) {
+      this.logger.warn('turn_abandoned_notify_failed', { error: safe(error) });
+    }
   }
 
   setModel(model, { persist = true } = {}) {
