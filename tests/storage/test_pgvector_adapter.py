@@ -666,7 +666,7 @@ def test_reads_observe_committed_snapshot_during_write(adapter, monkeypatch, rol
         assert [r["id"] for r in adapter.query(sparse_query_vector={"hello": 1})] == ["b"]
 
 
-def test_path_scope_index_lifecycle_and_reload_upgrade(adapter):
+def test_path_scope_index_lifecycle_and_explicit_upgrade(adapter):
     seed(adapter)
     raw = adapter.get_collection()._Collection__collection
     definitions = raw._scalar_index_definitions("default", "uri")
@@ -684,6 +684,11 @@ def test_path_scope_index_lifecycle_and_reload_upgrade(adapter):
     raw._execute(f'DROP INDEX "{names[1]}"')
     adapter._collection = None
     raw = adapter.get_collection()._Collection__collection
+    assert names[1] not in indexes()
+    raw._ensure_path_scope_indexes()
+    assert set(names) <= indexes()
+    raw._execute(f'DROP INDEX "{names[1]}"')
+    raw.update_index("default", scalar_index=["account_id", "uri"])
     assert set(names) <= indexes()
     raw.update_index("default", scalar_index=["account_id"])
     assert not set(names) & indexes()
@@ -695,6 +700,105 @@ def test_path_scope_index_lifecycle_and_reload_upgrade(adapter):
     assert set(names) <= indexes()
     raw.drop_index("default")
     assert not set(names) & indexes()
+
+
+def test_collection_load_does_not_wait_for_path_migration_lock(adapter):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    path_index = raw._scalar_index_definitions("default", "uri")[1][0]
+    raw._execute(f'DROP INDEX "{path_index}"')
+    blocker = raw._cursor()
+    key = "openviking.pgvector.collection." + adapter.collection_name
+    blocker.execute("SELECT pg_advisory_lock(hashtextextended(%s, 0))", (key,))
+    raw._conn.commit()
+    adapter._collection = None
+    executor = ThreadPoolExecutor(max_workers=1)
+    try:
+
+        def read():
+            assert adapter.collection_exists()
+            assert adapter.get(["a"])[0]["content"] == "complete content"
+            assert adapter.count() == 3
+
+        executor.submit(read).result(timeout=2)
+    finally:
+        blocker.execute("SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (key,))
+        raw._conn.commit()
+        blocker.close()
+        executor.shutdown(wait=True)
+    _, rows = raw._query_rows("SELECT to_regclass(%s)", (path_index,))
+    assert rows == [(None,)]
+
+
+def test_drop_old_collection_does_not_migrate_path_indexes(adapter, monkeypatch):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    path_index = raw._scalar_index_definitions("default", "uri")[1][0]
+    raw._execute(f'DROP INDEX "{path_index}"')
+    migrate = Mock(side_effect=AssertionError("drop must not build indexes"))
+    monkeypatch.setattr(pgvector_adapter.PgvectorCollection, "_ensure_path_scope_indexes", migrate)
+    adapter._collection = None
+    assert adapter.drop_collection()
+    migrate.assert_not_called()
+    assert not adapter._table_exists(adapter.collection_name)
+
+
+@pytest.mark.parametrize("missing_path_index", [False, True])
+def test_dml_role_loads_and_reads_without_path_migration(adapter, monkeypatch, missing_path_index):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    if missing_path_index:
+        path_index = raw._scalar_index_definitions("default", "uri")[1][0]
+        raw._execute(f'DROP INDEX "{path_index}"')
+    driver = pgvector_adapter._import_psycopg2()
+    role = "ov_dml_" + uuid.uuid4().hex[:12]
+    password = uuid.uuid4().hex
+    role_created = False
+    other = None
+    try:
+        cursor = raw._cursor()
+        try:
+            cursor.execute(
+                "SELECT rolcreaterole OR rolsuper FROM pg_roles WHERE rolname=current_user"
+            )
+            if not cursor.fetchone()[0]:
+                pytest.skip("Creating the isolated DML test role requires CREATEROLE")
+            cursor.execute(f'CREATE ROLE "{role}" LOGIN PASSWORD %s', (password,))
+            role_created = True
+            cursor.execute(f'GRANT USAGE ON SCHEMA public TO "{role}"')
+            for table in (pgvector_adapter._META_TABLE, raw._index_catalog_table()):
+                cursor.execute(f'GRANT SELECT ON "{table}" TO "{role}"')
+            for table in (adapter.collection_name, raw._sparse_posting_table_name()):
+                cursor.execute(f'GRANT SELECT,INSERT,UPDATE,DELETE ON "{table}" TO "{role}"')
+            raw._conn.commit()
+        finally:
+            cursor.close()
+        env = "OV_DML_TEST_DSN"
+        monkeypatch.setenv(
+            env,
+            driver.extensions.make_dsn(
+                os.environ["OV_PGVECTOR_TEST_DSN"], user=role, password=password
+            ),
+        )
+        other = pgvector_adapter.PgvectorCollectionAdapter(
+            adapter.collection_name,
+            PgvectorConfig(dsn_env=env, index_type=adapter._index_type),
+        )
+        assert other.collection_exists()
+        assert other.get(["a"])[0]["content"] == "complete content"
+        assert other.count() == 3
+        other.update_data([{"id": "a", "content": "DML update"}])
+        assert other.get(["a"])[0]["content"] == "DML update"
+        if missing_path_index:
+            _, rows = raw._query_rows("SELECT to_regclass(%s)", (path_index,))
+            assert rows == [(None,)]
+    finally:
+        if other is not None:
+            other.close()
+        if role_created:
+            raw._conn.rollback()
+            raw._execute(f'DROP OWNED BY "{role}"')
+            raw._execute(f'DROP ROLE "{role}"')
 
 
 @pytest.mark.parametrize("adapter", ["flat"], indirect=True)

@@ -73,12 +73,13 @@ class PgvectorCollection(OpenGaussCollection):
         )
 
     def _ensure_path_scope_indexes(self) -> None:
+        """Explicitly upgrade persisted path indexes; collection loading is read-only."""
         index_names = list({**self._pending_indexes, **self._indexes})
         if not index_names:
             return
         cursor = self._cursor()
         try:
-            # Coordinate first-load upgrades across adapter instances/processes.
+            # Coordinate explicit upgrades across adapter instances/processes.
             self._lock_index_lifecycle_on_cursor(cursor)
             # An index may be updated/dropped after _load_index_meta. Read its
             # current declaration while holding the lifecycle advisory lock
@@ -656,8 +657,6 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
         raw = PgvectorCollection(
             self._conn, self._collection_name, meta, meta["_dim"], self._distance_metric
         )
-        # Upgrade persisted scalar indexes before publishing the collection.
-        raw._ensure_path_scope_indexes()
         self._configure_retrieval(raw)
         raw._search_implementation = self._config.search_implementation
         raw._filtered_knn_schema = self._filtered_knn_schema

@@ -814,7 +814,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         return [(name, _quote_identifier(scalar_field))]
 
     def _lock_index_lifecycle_on_cursor(self, cursor) -> None:
-        """Backend hook for coordinating index mutations with startup upgrades."""
+        """Backend hook for coordinating index mutations with explicit upgrades."""
 
     def _create_scalar_indexes(self, index_name: str, index_meta: Dict[str, Any]) -> None:
         for scalar_field in index_meta.get("ScalarIndex", []):
@@ -1175,6 +1175,18 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                             f"CREATE INDEX {_quote_identifier(name)} "
                             f"ON {_quote_identifier(self._name)} ({expression})"
                         )
+                if scalar_index is not None:
+                    # An explicit update also repairs backend-specific indexes
+                    # for retained fields from older collection versions.
+                    retained_fields = sorted(set(old_scalar_fields) & set(new_scalar_fields))
+                    for scalar_field in retained_fields:
+                        for name, expression in self._scalar_index_definitions(
+                            index_name, scalar_field
+                        )[1:]:
+                            cursor.execute(
+                                f"CREATE INDEX IF NOT EXISTS {_quote_identifier(name)} "
+                                f"ON {_quote_identifier(self._name)} ({expression})"
+                            )
                 cursor.execute(
                     f"UPDATE {idx_table} SET meta_json = %s WHERE index_name = %s",
                     (json.dumps(updated_meta), index_name),
