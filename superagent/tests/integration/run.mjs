@@ -3,7 +3,7 @@
 // real model, driven through the probe Connector. See README.md.
 //
 //   node tests/integration/run.mjs --runtime <id> [--model <m>] [--effort <e>]
-//        [--other <id>[:<model>]|none] [--case <id,...>] [--list] [--report <file.json>] [--keep]
+//        [--other <id>[:<model>]|none] [--case <id,...> | --core] [--list] [--report <file.json>] [--keep]
 //        [--superagent <checkout>] [--no-image-input] [--baseline <report.json>]
 //
 // Exit code: 0 ACCEPTED (every core case passed), 1 REJECTED (a core case
@@ -35,10 +35,12 @@ const ORDER = [
 // subscription. durable is built in and needs a model route of its own.
 const SWITCH_TARGETS = { pi: 'pi', codex: 'codex', traex: 'traex', opencode: 'opencode', agy: 'agy', dsh: 'dsh', claude: 'claude' };
 // --no-image-input: the host states that the configured model reads no pictures (A4 is then blocked).
-const SWITCHES = ['list', 'keep', 'no-image-input'];
+// --core: only the core cases, the ones the verdict depends on (a full run costs the harness account far more quota).
+// --trace: each Core writes every runtime protocol frame to <instance>/logs/runtime-trace.ndjson (implies --keep).
+const SWITCHES = ['list', 'keep', 'no-image-input', 'core', 'trace'];
 
 function usage(problem) {
-  process.stderr.write(`${problem}\nusage: node tests/integration/run.mjs --runtime <id> [--model <m>] [--effort <e>] [--other <id>[:<model>]|none] [--case <id,...>] [--list] [--report <file.json>] [--keep] [--superagent <checkout>] [--no-image-input] [--baseline <report.json>]\n`);
+  process.stderr.write(`${problem}\nusage: node tests/integration/run.mjs --runtime <id> [--model <m>] [--effort <e>] [--other <id>[:<model>]|none] [--case <id,...> | --core] [--list] [--report <file.json>] [--keep] [--trace] [--superagent <checkout>] [--no-image-input] [--baseline <report.json>]\n`);
   process.exit(2);
 }
 
@@ -137,16 +139,18 @@ async function preflight(bench) {
   const t = bench.scope('preflight');
   const token = t.token('READY');
   t.owner.direct(`Reply with exactly ${token} and nothing else.`);
+  let reason;
   try {
     await t.waitFor('the answer or the end of the turn', () => t.deliveries({ contains: token })[0] ?? t.turns()[0], 120_000);
     await t.idle();
     if (t.deliveries({ contains: token }).length) return null;
-    // A failed turn tells the user why (the failure notice): that is the reason.
-    const said = t.deliveries().map((item) => item.text.split('\n')[0].slice(0, 240)).join(' | ');
-    return `the runtime did not answer a one-word request (turn ${t.turns()[0].outcome})${said ? `: ${said}` : ''}`;
+    reason = `the runtime did not answer a one-word request (turn ${t.turns()[0].outcome})`;
   } catch (error) {
-    return `the runtime did not answer a one-word request: ${error.message}`;
+    reason = `the runtime did not answer a one-word request: ${error.message}`;
   }
+  // A failed turn's notice, or what the model printed instead, is the why.
+  const said = await t.said();
+  return said ? `${reason}; ${said}` : reason;
 }
 
 // Which product a report judged: the checkout's branch and commit, when it is a git checkout.
@@ -161,6 +165,8 @@ function table(rows) {
 }
 
 const args = parseArgs(process.argv.slice(2));
+// A trace is read after the run, so its instance directory stays.
+if (args.trace) args.keep = true;
 // The product under test: another checkout's Core and its own declarations, so
 // a branch is gated by this suite before either is merged.
 const productDir = path.resolve(args.superagent ?? superagentDir);
@@ -182,12 +188,13 @@ if (!definition) usage(args.runtime ? `unknown runtime: ${args.runtime} (the cat
 const runtime = {
   id: definition.id, model: args.model ?? '', effort: args.effort ?? '',
   capabilities: definition.capabilities, efforts: definition.efforts, models: definition.models,
-  productDir, imageInput: !args['no-image-input'],
+  productDir, imageInput: !args['no-image-input'], trace: Boolean(args.trace),
   // A capability the catalog does not declare yet counts as not declared.
   worker: 'worker' in definition.capabilities ? definition.capabilities.worker === true : WORKER_RUNTIMES.includes(definition.id),
 };
 runtime.other = switchTarget(runtime.id, runtime.effort, args.other);
-const wanted = args.case ? args.case.split(',') : null;
+if (args.core && args.case) usage('--core and --case exclude each other');
+const wanted = args.case ? args.case.split(',') : args.core ? cases.filter((item) => item.core).map((item) => item.id) : null;
 const missing = (wanted ?? []).filter((id) => !cases.some((item) => item.id === id));
 if (missing.length) usage(`unknown case: ${missing.join(', ')}`);
 failOnCatalog(catalogProblems(cases, wanted));
@@ -222,7 +229,7 @@ for (const group of groups) {
     continue;
   }
   const bench = await createBench({ runtime, keep: Boolean(args.keep), scheduler: group.scheduler });
-  console.log(`# ${runtime.id}${runtime.model ? ` ${runtime.model}` : ''}${runtime.effort ? ` (${runtime.effort})` : ''}, scheduler ${group.scheduler}${runtime.other ? `, switch target ${runtime.other.id}` : ''}${productDir === superagentDir ? '' : `, product ${productDir}`}, instance ${bench.instance.root}`);
+  console.log(`# ${runtime.id}${runtime.model ? ` ${runtime.model}` : ''}${runtime.effort ? ` (${runtime.effort})` : ''}, scheduler ${group.scheduler}${runtime.other ? `, switch target ${runtime.other.id}` : ''}${productDir === superagentDir ? '' : `, product ${productDir}`}, instance ${bench.instance.root}${args.trace ? `, trace ${bench.instance.files.trace}` : ''}`);
   let down = null;
   try {
     await bench.start();
@@ -243,9 +250,12 @@ for (const group of groups) {
       record(item, 'pass', '', Date.now() - began, undefined, t.notes);
     } catch (error) {
       timedOut = error instanceof TimedOut;
-      if (error instanceof Blocked) record(item, 'blocked', error.message, Date.now() - began, undefined, t.notes);
+      // A timeout alone does not say why: add what the runtime said meanwhile (a quota notice, a 429).
+      const said = timedOut ? await t.said().catch(() => '') : '';
+      const reason = said ? `${error.message}; ${said}` : error.message;
+      if (error instanceof Blocked) record(item, 'blocked', reason, Date.now() - began, undefined, t.notes);
       else {
-        record(item, 'fail', error.message, Date.now() - began, {
+        record(item, 'fail', reason, Date.now() - began, {
           deliveries: t.deliveries().map(({ action, conversation, replyTo, text }) => ({ action, conversation, replyTo, text: text.slice(0, 300) })),
           activities: t.activities().slice(-25).map(({ kind, status, inboundSeq, summary }) => ({ kind, status, inboundSeq, summary: String(summary ?? '').slice(0, 160) })),
         }, t.notes);
@@ -269,13 +279,13 @@ for (const group of groups) {
     }
   }
   await bench.dispose();
-  if (args.keep) console.log(`# kept ${bench.instance.root}`);
+  if (args.keep) console.log(`# kept ${bench.instance.root}${args.trace ? `, trace ${bench.instance.files.trace}` : ''}`);
 }
 
 const count = (result) => results.filter((item) => item.result === result).length;
 const summary = { pass: count('pass'), fail: count('fail'), skip: count('skip'), blocked: count('blocked') };
 console.log(`\n${table([['CASE', 'CORE', 'RESULT', 'SECONDS', 'TITLE'], ...results.map((item) => [item.id, item.core ? 'core' : '', item.result, (item.durationMs / 1000).toFixed(1), item.title])])}`);
-console.log(`\n${runtime.id}: ${unavailable ? `UNAVAILABLE (${unavailable.split('\n')[0]})` : 'available'}; ${Object.entries(summary).map(([key, value]) => `${value} ${key}`).join(', ')}`);
+console.log(`\n${runtime.id}: ${unavailable ? `UNAVAILABLE (${unavailable.split('\n')[0]})` : 'available'}; ${Object.entries(summary).map(([key, value]) => `${value} ${key}`).join(', ')}${args.core ? '; core-only run' : ''}`);
 
 // The verdict: a runtime that fails a core case cannot be offered to users at
 // all; the other cases that did not pass are its known gaps.
@@ -307,6 +317,7 @@ const report = {
   host: { platform: process.platform, arch: process.arch, node: process.version, os: os.release() },
   product: { dir: productDir, ...gitHead(productDir) },
   runtime: { id: runtime.id, model: runtime.model, effort: runtime.effort, capabilities: runtime.capabilities, worker: runtime.worker, imageInput: runtime.imageInput, switchTarget: runtime.other },
+  coreOnly: Boolean(args.core),
   available: !unavailable,
   unavailableReason: unavailable,
   summary,

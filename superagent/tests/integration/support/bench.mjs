@@ -33,7 +33,7 @@ const matches = (item, filter) => Object.entries(filter).every(([key, expected])
 
 // `scheduler`: the main instance runs legacy; B4 and E6 need inbox, I1 workers (run.mjs boots one Core per scheduler).
 export async function createBench({ runtime, keep = false, scheduler = 'legacy' }) {
-  const options = { runtime: runtime.id, model: runtime.model, effort: runtime.effort, prompt: PROMPT, scheduler, switchTarget: runtime.other, productDir: runtime.productDir };
+  const options = { runtime: runtime.id, model: runtime.model, effort: runtime.effort, prompt: PROMPT, scheduler, switchTarget: runtime.other, productDir: runtime.productDir, trace: runtime.trace };
   let instance = await createInstance(options);
   const disposed = [];
   let activities = [];   // every activity of the current instance, oldest first
@@ -180,6 +180,22 @@ export async function createBench({ runtime, keep = false, scheduler = 'legacy' 
         }));
       },
       logs: (message) => instance.logs().filter((line) => Date.parse(line.time) >= since && (!message || line.message === message)),
+      // What the runtime said in this case outside a delivery, for a reason
+      // that would otherwise only say "timed out": the failure notices (their
+      // summary is the error the delivered notice quotes), then the latest
+      // notes (text the model printed without a tool). Unclassified, at most
+      // two, one line each; texts that differ only in their numbers (a
+      // countdown) count once.
+      async said() {
+        await pump();
+        const newest = (kind) => t.activities({ kind }).reverse().map((item) => String(item.summary ?? '').replace(/\s+/g, ' ').trim());
+        const texts = new Map();
+        for (const text of [...newest('agent.failure_notice'), ...newest('agent.note')]) {
+          const key = text.replace(/\d+/g, '#');
+          if (text && !texts.has(key) && texts.size < 2) texts.set(key, text.length > 160 ? `${text.slice(0, 159)}…` : text);
+        }
+        return texts.size ? `the runtime said: ${[...texts.values()].map((text) => JSON.stringify(text)).join(', ')}` : '';
+      },
       waitFor,
       idle,
 

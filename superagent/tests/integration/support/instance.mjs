@@ -98,6 +98,7 @@ export async function createInstance({
   env: manifestEnv = {},          // extra OV_SUPERAGENT_* settings for the manifest
   switchTarget = null,            // { id, model, effort } of the runtime F8 switches to
   productDir = superagentDir,     // the superagent/ checkout whose Core is started
+  trace = false,                  // the Core appends every runtime protocol frame to files.trace
 } = {}) {
   // Short on purpose: <root>/data/actions.sock must fit a unix socket path
   // (about 104 bytes on macOS, where os.tmpdir() alone is half of that).
@@ -111,6 +112,7 @@ export async function createInstance({
     noImCli: path.join(root, 'no-im-cli.sh'),
     out: path.join(dirs.logs, 'core.out.ndjson'),
     err: path.join(dirs.logs, 'core.err.log'),
+    trace: path.join(dirs.logs, 'runtime-trace.ndjson'),
     commands: path.join(dirs.ctl, 'commands.ndjson'),
     ledger: path.join(dirs.ctl, 'ledger.ndjson'),
   };
@@ -169,6 +171,8 @@ export async function createInstance({
     // (core.md asks it to), so C2 meets the fuse on the second bot line. Not a manifest field.
     OV_SUPERAGENT_BOT_REPLY_FUSE: '1',
     ...(effort && runtime === 'dsh' ? { OV_SUPERAGENT_DSH_EFFORT: effort } : {}),
+    // A product without the frame trace ignores it. Not a manifest field.
+    ...(trace ? { OV_SUPERAGENT_RUNTIME_TRACE: files.trace } : {}),
   };
 
   let child = null;

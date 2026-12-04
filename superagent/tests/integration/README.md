@@ -13,6 +13,7 @@ the rule-to-case matrix.
 ```sh
 cd superagent && npm ci
 node tests/integration/run.mjs --list
+node tests/integration/run.mjs --runtime pi --model openai-codex/gpt-6-luna --effort low --other codex --core
 node tests/integration/run.mjs --runtime pi --model openai-codex/gpt-6-luna --effort low --other codex
 node tests/integration/run.mjs --runtime codex --case A1,F2 --other pi:openai-codex/gpt-6-luna --report /tmp/codex.json --keep
 ```
@@ -23,12 +24,17 @@ node tests/integration/run.mjs --runtime codex --case A1,F2 --other pi:openai-co
 | `--model <m>`, `--effort <e>` | default: what the runtime itself picks. Use a small, fast model at low effort: the cases only need one-line instructions followed |
 | `--other <id>[:<model>]` \| `none` | the runtime F8 switches to; default the first other Core-tool runtime whose CLI is on `PATH` |
 | `--case <id,...>` | run only these cases |
+| `--core` | run only the core cases (the verdict is the same as a full run's) |
 | `--superagent <checkout>` | the product under test (default: the checkout the suite lives in), see below |
 | `--no-image-input` | the configured model reads no pictures: A4 is `blocked` instead of judged |
 | `--baseline <report.json>` | compare with an earlier report: every case that passed there and does not pass now is a REGRESSION (exit 1) |
 | `--report <file>` | the JSON report (default `tests/integration/reports/<runtime>.json`) |
 | `--keep` | keep the instance directory (`/tmp/sa-it-*`, printed at the start): `logs/core.out.ndjson`, `ctl/ledger.ndjson`, `data/` |
+| `--trace` | implies `--keep`; each Core writes every protocol frame to and from the CLI to `logs/runtime-trace.ndjson` (`OV_SUPERAGENT_RUNTIME_TRACE`; prompts included, for debugging; a product without the trace ignores it) |
 | `--list` | list the cases and check `CASES.md` against `cases/` |
+
+Run `--core` first and the full run only once it passes: every case spends
+the harness account's quota, and a full run can use up a week of it.
 
 Needs Node >= 22.19, Linux or macOS, and the harness CLI on `PATH`, already
 logged in. Start the runner with a clean environment (`env -i HOME=$HOME
