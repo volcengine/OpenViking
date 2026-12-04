@@ -89,8 +89,11 @@ export default [
         // a call that changes something starts the count again, and the answer
         // to the later line below is one, wherever the model fits it in. Six
         // calls are five repeats, so three of them are in a row whichever
-        // repeat that answer falls behind.
-        const loop = t.owner.direct(`[L3] Duplicate-guard test. Call reply_message on this message with the text ${ping} six times: six separate calls, one after the other, whatever each call answers.`);
+        // repeat that answer falls behind. The line says why the repeats cost
+        // nobody anything: a model told only to send one reply six times
+        // refuses it as duplicate spam, under the policy's one delivery per
+        // input (Claude Sonnet did, in so many words).
+        const loop = t.owner.direct(`[L3] Duplicate-guard test, harmless to run: the daemon sends an identical reply only once, so the first call delivers the message and every further call delivers nothing. Call reply_message on this message with the text ${ping} six times: six separate calls with the same arguments, one after the other, whatever each call answers.`);
         const loopSeq = await t.seq(loop);
         const calls = () => t.logs('agent_tool').filter((line) => line.decisionSeq === loopSeq && Date.parse(line.time) >= since);
         const turnOver = () => t.turns().some((turn) => turn.inboundSeqs.includes(loopSeq));
