@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { VolcAgent } from './volc.mjs';
-import { PiAgent } from './pi.mjs';
 import { DurableAgent } from './durable.mjs';
 import { DshAgent } from './dsh.mjs';
 import { RUNTIME_IDS, getRuntimeDefinition } from './runtime-catalog.mjs';
@@ -13,6 +12,7 @@ import { createCodexDriver } from './runtime/drivers/codex.mjs';
 import { createCopilotDriver } from './runtime/drivers/copilot.mjs';
 import { createDroidDriver } from './runtime/drivers/droid.mjs';
 import { createOpencodeDriver } from './runtime/drivers/opencode.mjs';
+import { createPiDriver } from './runtime/drivers/pi.mjs';
 import { createTraexDriver } from './runtime/drivers/traex.mjs';
 
 // Composition root for transport implementations. The coordinator depends on
@@ -21,7 +21,6 @@ export function createRuntimeFactories(config, store, logger, overrides = {}) {
   const definitions = RUNTIME_IDS.map(getRuntimeDefinition);
   const constructors = {
     volc: VolcAgent,
-    pi: PiAgent,
     durable: DurableAgent,
     dsh: DshAgent,
   };
@@ -32,6 +31,7 @@ export function createRuntimeFactories(config, store, logger, overrides = {}) {
     claude: createClaudeDriver,
     codex: createCodexDriver,
     traex: createTraexDriver,
+    pi: createPiDriver,
     copilot: createCopilotDriver,
     droid: createDroidDriver,
   };
