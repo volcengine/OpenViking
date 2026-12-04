@@ -79,6 +79,37 @@ test('Claude Code gets one settings layer that disables OpenViking\'s plugins an
   });
 });
 
+test('Pi starts no MCP server of OpenViking\'s: each is switched off in the workspace\'s own mcp.json', async (t) => {
+  const { write, env } = home(t);
+  const workspace = path.join(env.HOME, 'ws');
+  const project = path.join(workspace, '.pi', 'mcp.json');
+  write('.pi/agent/mcp.json', JSON.stringify({ mcpServers: {
+    openviking: { command: 'node', args: ['server.mjs'] },
+    memory: { command: 'npx', args: ['-y', '@openviking/mcp'] },
+    'personal-agent': { command: 'node', args: ['openviking-bridge.mjs'] },
+    github: { command: 'gh-mcp' },
+  } }));
+  write('ws/.pi/mcp.json', JSON.stringify({ autoEnableCodemode: false, mcpServers: {
+    ov: { url: 'https://openviking.example/mcp' }, github: { enabled: true },
+  } }));
+  await piIsolationArgs(env, workspace);
+  assert.deepEqual(JSON.parse(fs.readFileSync(project, 'utf8')), { autoEnableCodemode: false, mcpServers: {
+    ov: { url: 'https://openviking.example/mcp', enabled: false }, github: { enabled: true },
+    openviking: { enabled: false }, memory: { enabled: false },
+  } }, 'OpenViking by name or by what it runs, in either file; nothing else, and never the daemon\'s own server');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(env.HOME, '.pi/agent/mcp.json'), 'utf8')).mcpServers.openviking,
+    { command: 'node', args: ['server.mjs'] }, 'the owner\'s own file is not written');
+  const before = fs.statSync(project).mtimeMs;
+  await piIsolationArgs(env, workspace);
+  assert.equal(fs.statSync(project).mtimeMs, before, 'nothing left to switch off: the file is not rewritten');
+  fs.writeFileSync(project, '{ not json');
+  await piIsolationArgs(env, workspace);
+  assert.equal(fs.readFileSync(project, 'utf8'), '{ not json', 'a project file Pi cannot read is left alone');
+  const clean = home(t);
+  await piIsolationArgs(clean.env, path.join(clean.env.HOME, 'ws'));
+  assert.equal(fs.existsSync(path.join(clean.env.HOME, 'ws', '.pi')), false, 'no OpenViking server declared: nothing is written');
+});
+
 test('Pi loads its built-ins and the owner\'s extensions by path, never OpenViking\'s', async (t) => {
   const { write, env } = home(t);
   write('.pi/agent/extensions/openviking/index.ts', '');
