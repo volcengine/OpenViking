@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event
 from unittest.mock import Mock
@@ -261,6 +262,50 @@ def test_item_search_keeps_semicolon_in_member_uri_after_update_and_rebuild(adap
     metadata = collection.get_index_meta_data("default")
     collection.update_index("default", scalar_index=metadata["ScalarIndex"])
     assert groups(adapter)[0]["candidate_members_uri"] == [updated_uri]
+
+
+@pytest.mark.parametrize("receipt", [False, True], ids=["index_only", "file_receipt"])
+@pytest.mark.parametrize("commit", [False, True], ids=["before_commit", "after_commit"])
+def test_item_move_handles_a_failed_store_acknowledgment(adapter, monkeypatch, receipt, commit):
+    source, target = f"{CHILD}/doc.md", f"{OTHER}/doc.md"
+    control = f"{ROOT}/control.md"
+    declaration(adapter, CHILD, "moving", ["asset=one"])
+    adapter.upsert([record("source", source)])
+    adapter.close()  # Establish a pre-move checkpoint.
+    execute = engine.ItemCatalog.execute
+
+    def interrupt(self, request, *args):
+        if json.loads(request)["op"] != "move_subtree":
+            return execute(self, request, *args)
+        if commit:
+            execute(self, request, *args)
+        raise OSError("Store acknowledgment failed")
+
+    request = {
+        "op": "move_subtree",
+        "scope": ACCOUNT,
+        "from_uri": CHILD,
+        "to_uri": OTHER,
+        "delete_ids": ["source"],
+        "target_records": [record("target", target)],
+    }
+    if receipt:
+        request.update(operation_id="test-move", source_entries={})
+    with monkeypatch.context() as patch:
+        patch.setattr(engine.ItemCatalog, "execute", interrupt)
+        with pytest.raises(OSError, match="acknowledgment failed"):
+            adapter.catalog_execute(request)
+
+    expected = target if commit else source
+    adapter.upsert([record("control", control)])
+    for reclose in (False, True):
+        if reclose:
+            adapter.close()
+        assert {row["uri"] for row in adapter.query(query_vector=VECTOR)} == {control, expected}
+        (hit,) = groups(adapter, aggregation="sum")
+        assert hit["entity_id"] == "moving"
+        assert hit["entity_attrs"] == ["asset=one"]
+        assert hit["candidate_members_uri"] == [expected]
 
 
 def test_failed_live_rebuild_keeps_move_replayable(adapter, monkeypatch):

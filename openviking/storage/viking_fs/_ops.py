@@ -51,7 +51,6 @@ from openviking.storage.viking_fs._base import (
     _is_directory_not_empty_error,
     logger,
 )
-from openviking.storage.viking_fs._local_move import LocalItemMove
 from openviking.utils.time_utils import format_iso8601, parse_iso_datetime
 from openviking_cli.exceptions import (
     InvalidArgumentError,
@@ -325,22 +324,21 @@ class _OpsMixin:
         target_uri = self._path_to_uri(path, ctx=ctx)
         await self._ensure_file_changes_allowed([target_uri], ctx, recursive=recursive)
 
-        async def _delete_vectors() -> int:
-            """Delete the target scope without enumerating filesystem entries."""
+        async def _delete_index_state() -> int:
+            """Retire the vectors and Item declarations before removing the files."""
             vector_store = self._get_vector_store()
             if no_vector or vector_store is None:
                 return 0
-            return await vector_store.delete_uris(
-                self._ctx_or_default(ctx), [target_uri], recursive=recursive
-            )
+            estimated_count = await vector_store.delete_uris(ctx, [target_uri], recursive=recursive)
+            if recursive:
+                await maintain_local_items(
+                    vector_store, {"op": "delete_subtree", "uri": target_uri}, ctx
+                )
+            return estimated_count
 
         async def _finish_missing_delete() -> Dict[str, Any]:
             """Clean orphan index records for an idempotent delete."""
-            estimated_count = await _delete_vectors()
-            if recursive and not no_vector:
-                await maintain_local_items(
-                    self._get_vector_store(), {"op": "delete_subtree", "uri": target_uri}, ctx
-                )
+            estimated_count = await _delete_index_state()
             logger.info("rm target not found, cleaned orphan index: %s", safe_uri_for_log(str(uri)))
             return {"estimated_deleted_count": estimated_count}
 
@@ -396,7 +394,7 @@ class _OpsMixin:
             if is_dir:
                 await self._ensure_access(target_uri, ctx, action=AclAction.MANAGE)
                 await self._ensure_descendant_access(target_uri, ctx, action=AclAction.MANAGE)
-            estimated_count = await _delete_vectors()
+            estimated_count = await _delete_index_state()
             try:
                 result = await self._async_agfs.rm(
                     path,
@@ -417,10 +415,6 @@ class _OpsMixin:
                 raise
             # Add estimated_deleted_count to the result
             emit_file_change(target_uri, ctx, "deleted", is_dir=is_dir)
-            if is_dir and not no_vector:
-                await maintain_local_items(
-                    self._get_vector_store(), {"op": "delete_subtree", "uri": target_uri}, ctx
-                )
             if isinstance(result, dict):
                 result["estimated_deleted_count"] = estimated_count
             else:
@@ -849,6 +843,7 @@ class _OpsMixin:
         Implemented as cp + rm to avoid lock files being carried by FS mv.
         The source stays in place until its index update has committed.
         """
+        from openviking.storage.viking_fs._local_move import LocalItemMove
 
         old_uri = self._normalize_transfer_uri(old_uri)
         new_uri = self._normalize_transfer_uri(new_uri)

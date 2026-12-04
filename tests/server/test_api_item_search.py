@@ -161,6 +161,76 @@ async def test_local_item_directory_move_and_delete_preserve_declaration_lifecyc
     assert after_archive["item_uuid"] != recreated["item_uuid"]
 
 
+@pytest.mark.parametrize("failure", ["catalog", "files"])
+async def test_interrupted_local_item_delete_does_not_leak_its_declaration(
+    client, service, monkeypatch, failure
+):
+    from openviking.storage.viking_fs._local_move import recover_local_moves
+
+    uri = "viking://resources/removed-item"
+    fs = service.viking_fs
+    store = fs._get_vector_store()
+    original = await _post(client, "fs/mkdir", uri=uri, as_item=True, item_attrs={"kind": "old"})
+    physical = fs._uri_to_path(uri)
+    remove = fs._async_agfs.rm
+    maintain = store.maintain_item_catalog
+
+    async def fail_file_removal(path, **kwargs):
+        result = await remove(path, **kwargs)
+        if path == physical:
+            raise OSError("directory removed before acknowledging the result")
+        return result
+
+    async def fail_catalog_delete(request, **kwargs):
+        if request["op"] == "delete_subtree" and request["uri"] == uri:
+            raise OSError("catalog deletion interrupted")
+        return await maintain(request, **kwargs)
+
+    params = {"uri": uri, "recursive": True, "wait": True}
+    with monkeypatch.context() as patch:
+        if failure == "catalog":
+            patch.setattr(store, "maintain_item_catalog", fail_catalog_delete)
+        else:
+            patch.setattr(fs._async_agfs, "rm", fail_file_removal)
+        response = await client.delete("/api/v1/fs", params=params)
+    assert response.status_code == 500, response.text
+    if failure == "catalog":
+        assert await fs.exists(uri)
+        declaration = await store.catalog_execute(
+            {"op": "declare_item", "uri": uri}, ctx=fs._ctx_or_default(None)
+        )
+        assert declaration["item_uuid"] == original["item_uuid"]
+        assert (await client.delete("/api/v1/fs", params=params)).status_code == 200
+    else:
+        assert not await fs.exists(uri)
+
+    store._shared_adapter.close()
+    await recover_local_moves(fs)
+    await _post(client, "fs/mkdir", uri=uri)
+    path = f"{uri}/new.md"
+    await _post(
+        client,
+        "content/write",
+        uri=path,
+        content="replacement",
+        wait=True,
+        processing_mode="vectors_only",
+    )
+    assert (await _post(client, "search/find", query="replacement", target_uri=uri, level=[2]))[
+        "resources"
+    ][0]["uri"] == path
+    assert (
+        await _post(
+            client,
+            "search/find",
+            query="replacement",
+            target_uri=uri,
+            level=[2],
+            search_as_item=True,
+        )
+    )["resources"] == []
+
+
 async def test_item_move_conflict_keeps_both_existing_directories(client):
     source = "viking://resources/source-item"
     target = "viking://resources/target-item"

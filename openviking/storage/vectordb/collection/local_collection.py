@@ -30,7 +30,7 @@ from openviking.storage.vectordb.index.local_index import LocalIndex, Persistent
 from openviking.storage.vectordb.meta.collection_meta import CollectionMeta, create_collection_meta
 from openviking.storage.vectordb.meta.index_meta import create_index_meta
 from openviking.storage.vectordb.store.data import CandidateData, DeltaRecord
-from openviking.storage.vectordb.store.local_store import StoreEngineProxy
+from openviking.storage.vectordb.store.local_store import MAX_UNICODE_CHAR, StoreEngineProxy
 from openviking.storage.vectordb.store.store import OpType
 from openviking.storage.vectordb.store.store_manager import StoreManager, create_store_manager
 from openviking.storage.vectordb.utils import validation
@@ -354,6 +354,22 @@ class LocalCollection(ICollection):
         ]
         return updates, ops
 
+    def _item_move_was_committed(self, ops: list[engine.StorageOp]) -> bool:
+        """Check the Store batch after an ambiguous native acknowledgment."""
+        # The same atomic batch records a replay delta whenever it changes
+        # live indexes, including direct moves without a file receipt.
+        delta = next(
+            (op for op in reversed(ops) if op.key.startswith(StoreManager.DeltaTable)), None
+        )
+        if delta is None:
+            return False
+        if self.store_mgr is None:
+            raise RuntimeError("Store manager is not initialized")
+        rows = self.store_mgr.storage.storage_engine.seek_range_page(
+            delta.key, StoreManager.DeltaTable + MAX_UNICODE_CHAR, 1, 1
+        )
+        return rows == [(delta.key, delta.value)]
+
     def _commit_item_move(self, move: Dict[str, Any]) -> Dict[str, Any]:
         labels = self._labels(move.pop("delete_ids", []))
         targets = self._make_candidates(
@@ -372,33 +388,27 @@ class LocalCollection(ICollection):
                 updates, ops = self._prepare_item_move_batch(
                     labels, targets, indexes, previous_updates=updates
                 )
-            result = self._get_item_catalog().execute(request, ops)
+            committed = False
             try:
+                result = self._get_item_catalog().execute(request, ops)
+                committed = True
                 for index, deletes, upserts in updates:
                     if deletes:
                         index.delete_data(deletes)
                     if upserts:
                         index.upsert_data(upserts)
             except BaseException:
-                # The Store has committed. Keep writes and snapshots behind the barrier
-                # until every live index reflects the same committed candidate rows.
+                # Keep writes and snapshots behind the barrier until live indexes
+                # reflect any rows the Store committed.
                 try:
-                    # Do not retain a Store reference in a raised traceback.
-                    # Reopen must be able to reacquire the database lock.
-                    if self.store_mgr is None:
-                        raise RuntimeError("Store manager is not initialized")
-                    rows = self.store_mgr.get_all_cands_data()
-                    for name, index in indexes.items():
-                        replacement = self._new_index(
-                            name,
-                            index.get_meta_data(),
-                            rows,
-                            force_rebuild=True,
-                            defer_dense_rebuild_start=True,
-                        )
-                        self._publish_index(name, replacement)
-                        self._stop_index_background_rebuild(index)
-                        self._start_index_background_rebuild(replacement)
+                    if not committed:
+                        # The native Catalog may have stopped updating its cache
+                        # after writing the batch. Reload its declarations from KV.
+                        with self._item_catalog_lock:
+                            self._item_catalog = None
+                        committed = self._item_move_was_committed(ops)
+                    if committed:
+                        self._rebuild_item_move_indexes(indexes)
                 except BaseException:
                     # A failed rebuild must leave the last good snapshots and deltas
                     # available for reopen. Never close (and checkpoint) a partial index.
@@ -411,6 +421,24 @@ class LocalCollection(ICollection):
                     raise
                 raise
             return json.loads(result)
+
+    def _rebuild_item_move_indexes(self, indexes: Dict[str, IIndex]) -> None:
+        # Do not retain a Store reference in a raised traceback. Reopening
+        # must be able to reacquire the database lock.
+        if self.store_mgr is None:
+            raise RuntimeError("Store manager is not initialized")
+        rows = self.store_mgr.get_all_cands_data()
+        for name, index in indexes.items():
+            replacement = self._new_index(
+                name,
+                index.get_meta_data(),
+                rows,
+                force_rebuild=True,
+                defer_dense_rebuild_start=True,
+            )
+            self._publish_index(name, replacement)
+            self._stop_index_background_rebuild(index)
+            self._start_index_background_rebuild(replacement)
 
     def search_item_groups(
         self,
