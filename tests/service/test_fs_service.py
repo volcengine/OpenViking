@@ -38,6 +38,15 @@ def run_fs_operations_inline(monkeypatch):
         run_tracked_operation,
     )
 
+    # 本模块隔离FS协调行为；持久目标准入/恢复在test_compile_studio中验证。
+    async def mutate(_source, _target, _ctx, operation):
+        return await operation()
+
+    monkeypatch.setattr(
+        "openviking.service.fs_service.CompileTargetRegistry",
+        lambda _fs: SimpleNamespace(mutate=mutate),
+    )
+
 
 class _FakeVikingFS:
     def __init__(self, *, rm_error=None, events=None, parent_exists=True):

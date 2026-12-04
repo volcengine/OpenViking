@@ -6,7 +6,7 @@ Handles summarization and key information extraction.
 """
 
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
 
 from openviking.core.namespace import context_type_for_uri
@@ -163,7 +163,8 @@ class Summarizer:
                         viking_fs=get_viking_fs(),
                         dir_uri=parent_uri,
                         changed_entries=len(parent_changes),
-                        ctx=ctx,
+                        # 派生摘要维护使用独立身份，用户读写仍保留原ACL。
+                        ctx=replace(ctx, bypass_acl=True, api_key=None),
                         overview_sample_limit=getattr(semantic_config, "overview_sample_limit", 32),
                         refresh_ratio=getattr(semantic_config, "freshness_refresh_ratio", 0.10),
                         force_refresh=force_refresh,

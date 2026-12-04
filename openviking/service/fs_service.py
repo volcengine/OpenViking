@@ -32,6 +32,7 @@ from openviking.privacy.skill_restore import get_skill_name_from_uri, restore_sk
 from openviking.resource.uri_mutation_coordinator import UriMutationCoordinator
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.identity import RequestContext
+from openviking.service.compile_target_registry import CompileTargetRegistry
 from openviking.service.task_tracker import get_task_tracker, run_tracked_operation
 from openviking.service.task_work_index import get_enqueued_work_ids, get_task_context
 from openviking.session.memory.account_templates import (
@@ -543,8 +544,23 @@ class FSService:
         await viking_fs._ensure_access(uri, ctx, action=AclAction.MANAGE)
         delete_ctx = replace(ctx, bypass_acl=True)
         namespace_policy = namespace_policy_for_uri(uri)
+        registry = CompileTargetRegistry(viking_fs)
+
+        async def remove(*, no_vector=False):
+            return await registry.mutate(
+                uri,
+                None,
+                ctx,
+                lambda: viking_fs.rm(
+                    uri,
+                    recursive=recursive,
+                    ctx=delete_ctx,
+                    **({"no_vector": True} if no_vector else {}),
+                ),
+            )
+
         if namespace_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY:
-            result = await viking_fs.rm(uri, recursive=recursive, ctx=delete_ctx, no_vector=True)
+            result = await remove(no_vector=True)
             if isinstance(result, dict):
                 result["semantic_status"] = "skipped"
                 result["vector_status"] = "skipped"
@@ -554,7 +570,7 @@ class FSService:
         context_type = context_type_for_uri(uri)
         refresh_parent_uri = self._semantic_refresh_parent_uri(uri, context_type)
         memory_overview_uri = self._memory_overview_parent_uri(uri, context_type)
-        result = await viking_fs.rm(uri, recursive=recursive, ctx=delete_ctx)
+        result = await remove()
         await self._sync_watch_after_rm(uri, account_id=ctx.account_id, context_type=context_type)
         # A refresh on a parent that no longer exists would lock its sidecar
         # paths and thereby recreate the deleted directory. Nothing to
@@ -980,17 +996,27 @@ class FSService:
             operation="move",
         )
 
-    async def _mv_and_refresh(
+    async def _mv_and_refresh(self, from_uri: str, to_uri: str, *, ctx: RequestContext):
+        fs = self._ensure_initialized()
+        await fs._ensure_access(from_uri, ctx, action=AclAction.MANAGE)
+        await fs._ensure_destination_access(to_uri, ctx)
+        return await CompileTargetRegistry(fs).mutate(
+            from_uri,
+            to_uri,
+            ctx,
+            lambda **kwargs: self._mv_content_and_refresh(from_uri, to_uri, ctx=ctx, **kwargs),
+        )
+
+    async def _mv_content_and_refresh(
         self,
         from_uri: str,
         to_uri: str,
         *,
         ctx: RequestContext,
+        before_copy=None,
     ) -> None:
         """Commit move/watch state and enqueue all affected parent refreshes."""
         viking_fs = self._ensure_initialized()
-        await viking_fs._ensure_access(from_uri, ctx, action=AclAction.MANAGE)
-        await viking_fs._ensure_destination_access(to_uri, ctx)
         move_ctx = replace(ctx, bypass_acl=True)
         watch_manager = self._get_watch_manager()
         use_watch_transaction = (
@@ -1021,6 +1047,8 @@ class FSService:
                     from_uri, to_uri, account_id=ctx.account_id
                 )
             options = {}
+            if before_copy is not None:
+                options["before_copy"] = before_copy
             if vector_mode != "transfer":
                 options.update(
                     vector_mode=vector_mode,
@@ -1033,6 +1061,8 @@ class FSService:
                 **options,
             )
             if use_watch_transaction:
+                # 回滚不能重复执行前向移动的登记回调。
+                options.pop("before_copy", None)
                 try:
                     await watch_manager.rewrite_target_prefix_internal(
                         from_uri, to_uri, account_id=ctx.account_id

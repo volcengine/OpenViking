@@ -23,6 +23,48 @@ from openviking_cli.session.user_id import UserIdentifier
 
 
 @pytest.mark.asyncio
+async def test_child_write_does_not_require_parent_summary_read(service):
+    """An explicit child grant authorizes writes, never direct parent-summary access."""
+    admin = RequestContext(service.user, Role.ADMIN)
+    writer = RequestContext(UserIdentifier(admin.account_id, "writer"), Role.USER)
+    reader = RequestContext(UserIdentifier(admin.account_id, "reader"), Role.USER)
+    parent, uri = (
+        "viking://resources/restricted_parent",
+        "viking://resources/restricted_parent/a.md",
+    )
+    await service.runtime_config_manager.patch_account(admin.account_id, {"acl": {"enabled": True}})
+    await service.fs.mkdir(parent, ctx=admin)
+    await service.fs.write(uri, "before", ctx=admin, wait=True)
+    await service.resources.wait_processed()
+    await service.fs.set_acl(
+        parent,
+        [{"principal": "user:reader", "level": "read"}],
+        acl_mode=AclMode.RESTRICTED,
+        ctx=admin,
+    )
+    await service.fs.set_acl(uri, [{"principal": "user:writer", "level": "write"}], ctx=admin)
+    with pytest.raises(PermissionDeniedError):
+        await service.viking_fs.read_file(parent + "/.overview.md", ctx=writer)
+    # Batch root authorization is a separate existing contract and remains required.
+    with pytest.raises(PermissionDeniedError):
+        await service.fs.batch_write(
+            root_uri=parent,
+            operations=[{"uri": uri, "content": "after", "mode": "replace"}],
+            ctx=writer,
+            wait=True,
+        )
+    await service.fs.write(uri, "after", ctx=writer, wait=True)
+    assert await service.viking_fs.read_file(uri, ctx=reader) == "after"
+    with pytest.raises(PermissionDeniedError):
+        await service.viking_fs.read_file(parent + "/.overview.md", ctx=writer)
+    with pytest.raises(PermissionDeniedError):
+        await service.fs.write(uri, "not allowed", ctx=reader, wait=True)
+    assert not writer.bypass_acl
+    parent_acl = await service.fs.get_acl(parent, ctx=admin)
+    assert parent_acl["effective_entries"] == [{"principal": "user:reader", "level": "read"}]
+
+
+@pytest.mark.asyncio
 async def test_write_updates_memory_file_and_parent_overview(service):
     ctx = RequestContext(user=service.user, role=Role.USER)
     memory_dir = f"viking://user/{ctx.user.user_space_name()}/memories/preferences"
@@ -692,7 +734,6 @@ async def test_write_lock_storage_error_is_not_mapped_to_resource_busy(file_uri)
         )
 
 
-
 class _AnyDirVikingFS:
     """Stats the given file uri as a file and every other uri as a directory."""
 
@@ -740,7 +781,6 @@ async def test_resource_write_anchors_nested_file_to_direct_parent(
 
     assert write_anchor == parent_uri
     assert set_tags_anchor == project_root
-
 
 
 @pytest.mark.asyncio

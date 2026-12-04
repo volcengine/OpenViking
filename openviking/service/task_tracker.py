@@ -708,10 +708,12 @@ class TaskTracker:
         return self._public(task) if task is not None else None
 
     async def get_task_status(
-        self, task_id: str, *, account_id: str, user_id: str
+        self, task_id: str, *, account_id: str, user_id: str, fresh: bool = False
     ) -> Optional[TaskStatus]:
         self._validate_owner(account_id, user_id)
-        return await self._store.get_task_status(task_id, account_id=account_id, user_id=user_id)
+        return await self._store.get_task_status(
+            task_id, account_id=account_id, user_id=user_id, **({"fresh": True} if fresh else {})
+        )
 
     async def get_task_auth(self, task_id: str, *, account_id: str, user_id: str) -> Dict[str, Any]:
         self._validate_owner(account_id, user_id)
