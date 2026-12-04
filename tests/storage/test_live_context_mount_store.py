@@ -38,6 +38,97 @@ async def store(db_path):
     return store
 
 
+async def test_missing_database_queries_and_removal_do_not_create_files(db_path, monkeypatch):
+    ctx = RequestContext(user=UserIdentifier("default", "alice"), role=Role.ROOT)
+
+    def unexpected_connect(*args, **kwargs):
+        pytest.fail("An unused mount database must not be opened or created")
+
+    monkeypatch.setattr(sqlite3, "connect", unexpected_connect)
+    store = LiveContextMountStore(db_path)
+    assert await store.get(URI, ctx) is None
+    assert await store.list(ctx, tools_roots=("viking://agent/tools",)) == []
+    await store.remove(URI, ctx, recursive=True)
+    assert not db_path.parent.exists()
+
+
+async def test_first_concurrent_mounts_initialize_database_once(db_path, monkeypatch):
+    store = LiveContextMountStore(db_path)
+    initialize = store._initialize_sync
+    calls = []
+
+    def track_initialize():
+        calls.append(True)
+        initialize()
+
+    monkeypatch.setattr(store, "_initialize_sync", track_initialize)
+
+    async def mount(account):
+        ctx = RequestContext(user=UserIdentifier(account, "alice"), role=Role.ROOT)
+        record = LiveContextMountRecord(
+            URI, "weather", "current", TOOL, "v1", "{}", "{}", "original", "alice"
+        )
+        await store.upsert(record, ctx)
+        return ctx, record
+
+    records = await asyncio.gather(mount("first"), mount("second"))
+    assert len(calls) == 1
+    for ctx, record in records:
+        assert await store.get(URI, ctx) == record
+    with closing(sqlite3.connect(db_path)) as connection:
+        assert connection.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+
+
+async def test_existing_database_queries_only_use_read_only_connections(
+    store, db_path, monkeypatch
+):
+    ctx = RequestContext(user=UserIdentifier("default", "alice"), role=Role.ROOT)
+    other = RequestContext(user=UserIdentifier("other", "alice"), role=Role.ROOT)
+    record = LiveContextMountRecord(
+        URI, "weather", "current", TOOL, "v1", "{}", "{}", "original", "alice"
+    )
+    # Keep the database open so reader queries must see committed WAL contents.
+    with closing(sqlite3.connect(db_path)):
+        await store.upsert(record, ctx)
+        reader = LiveContextMountStore(db_path)
+        connect = sqlite3.connect
+
+        def read_only_connect(database, **kwargs):
+            assert database.endswith("?mode=ro")
+            return connect(database, **kwargs)
+
+        monkeypatch.setattr(sqlite3, "connect", read_only_connect)
+        assert await reader.get(URI, ctx) == record
+        assert await reader.get(URI, other) is None
+        assert await reader.list(ctx, tools_roots=("viking://agent/tools",)) == [record]
+        assert await reader.list(other, tools_roots=("viking://agent/tools",)) == []
+        with reader._database() as connection:
+            with pytest.raises(sqlite3.OperationalError, match="readonly"):
+                connection.execute("DELETE FROM live_context_nodes")
+
+
+async def test_failed_initialization_can_be_retried(db_path, monkeypatch):
+    store = LiveContextMountStore(db_path)
+    initialize = store._initialize_sync
+    calls = []
+
+    def fail_once():
+        calls.append(True)
+        if len(calls) == 1:
+            raise sqlite3.OperationalError("unable to open database file")
+        initialize()
+
+    monkeypatch.setattr(store, "_initialize_sync", fail_once)
+    ctx = RequestContext(user=UserIdentifier("default", "alice"), role=Role.ROOT)
+    record = LiveContextMountRecord(
+        URI, "weather", "current", TOOL, "v1", "{}", "{}", "original", "alice"
+    )
+    with pytest.raises(sqlite3.OperationalError, match="unable to open"):
+        await store.upsert(record, ctx)
+    await store.upsert(record, ctx)
+    assert await store.get(URI, ctx) == record
+
+
 async def test_reads_shared_mount_database(store, db_path):
     ctx = RequestContext(user=UserIdentifier("default", "alice"), role=Role.ROOT)
     assert db_path.parts[-3:] == ("_system", "live_context", "live_context_nodes.db")
