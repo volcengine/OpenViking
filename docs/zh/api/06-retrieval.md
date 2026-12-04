@@ -23,7 +23,7 @@ OpenViking 提供多种检索方法，包括简单的向量相似度搜索、关
 
 ## Item Search（预览） {#item-search-preview}
 
-Item Search 仅商业版 VikingDB 支持，且需要配置 Item 字段。本地索引收到 Item 请求时返回 HTTP 501。
+Item Search 支持本地原生索引和配置了 Item 字段的商业版 VikingDB。本地索引支持向量检索和纯过滤。
 
 Item Search 按声明的目录归并文件命中。字幕和镜头说明同时命中时，同一视频目录只出现一次。
 

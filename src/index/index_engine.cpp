@@ -18,6 +18,12 @@ SearchResult IndexEngine::search(const SearchRequest& req) {
   return result;
 }
 
+std::string IndexEngine::search_items(const SearchRequest& req, const ItemCatalog& catalog,
+                                      const ItemSearchOptions& options) {
+  const auto view = catalog.read(options.scope);
+  return impl_->search_items(req, view.roots, options);
+}
+
 std::optional<SearchResult> IndexEngine::search_with_filter_token(
     const SearchRequest& req, uint64_t filter_token) {
   SearchResult result;

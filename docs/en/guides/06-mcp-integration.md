@@ -128,7 +128,7 @@ The built-in MCP tools are listed below. Use the connected server's `tools/list`
 
 <div v-pre>
 
-On commercial VikingDB, pass `search_as_item=true` in list mode to `find` or `search` to return [Item roots](../api/06-retrieval.md#item-search-preview). `add_resource` accepts `as_item` and `item_attrs`.
+Pass `search_as_item=true` in list mode to `find` or `search` to return [Item roots](../api/06-retrieval.md#item-search-preview). `add_resource` accepts `as_item` and `item_attrs`.
 
 | Tool | Description | Key Parameters |
 |------|-------------|----------------|

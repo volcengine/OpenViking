@@ -1,0 +1,210 @@
+# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+# SPDX-License-Identifier: AGPL-3.0
+
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from unittest.mock import Mock
+
+import pytest
+
+from openviking.storage.collection_schemas import CollectionSchemas
+from openviking.storage.expr import Eq
+from openviking.storage.vectordb import engine
+from openviking.storage.vectordb_adapters.local_adapter import LocalCollectionAdapter
+
+ACCOUNT = "account"
+ROOT = "viking://resources/root"
+CHILD = f"{ROOT}/child"
+OTHER = "viking://resources/other"
+VECTOR = [1.0, 0.0, 0.0, 0.0]
+
+pytestmark = pytest.mark.skipif(
+    not hasattr(engine, "ItemCatalog"),
+    reason="requires the native Item Search engine",
+)
+
+
+@pytest.fixture(params=[0.0, 0.4], ids=["flat", "flat_hybrid"])
+def adapter(tmp_path, request):
+    adapter = LocalCollectionAdapter("context", str(tmp_path), "default")
+    adapter.create_collection(
+        "context",
+        CollectionSchemas.context_collection("context", len(VECTOR)),
+        distance="cosine",
+        sparse_weight=request.param,
+        index_name="default",
+    )
+    try:
+        yield adapter
+    finally:
+        adapter.close()
+
+
+def declaration(adapter, uri, uuid, attrs=(), account=ACCOUNT):
+    return adapter.catalog_execute(
+        {
+            "op": "declare_item",
+            "scope": account,
+            "uri": uri,
+            "item_uuids": [uuid],
+            "item_attrs": list(attrs),
+        }
+    )
+
+
+def record(id, uri, account=ACCOUNT):
+    return {
+        "id": id,
+        "uri": uri,
+        "account_id": account,
+        "vector": VECTOR,
+        "sparse_vector": {"term": 0.5},
+    }
+
+
+def groups(adapter, account=ACCOUNT, **options):
+    return adapter.search_item_groups(
+        query_vector=VECTOR,
+        filter=Eq("account_id", account),
+        **options,
+    )["groups"]
+
+
+def test_item_search_opens_ordinary_snapshot_and_keeps_declarations_across_rebuild(
+    adapter, tmp_path, monkeypatch
+):
+    root_members = [f"{ROOT}/file.md", f"{CHILD}/file.md"]
+    adapter.upsert(
+        [
+            record("parent", root_members[0]),
+            record("child", root_members[1]),
+            record("foreign", f"{CHILD}/foreign.md", "other_account"),
+        ]
+    )
+    ordinary = adapter.query(query_vector=VECTOR, filter=Eq("account_id", ACCOUNT), limit=10)
+    metadata = adapter.get_collection().get_index_meta_data("default")
+    adapter.close()  # This snapshot has the ordinary schema and no declaration keys.
+    assert {hit["id"] for hit in ordinary} == {"parent", "child"}
+    assert (
+        adapter.query(query_vector=VECTOR, filter=Eq("account_id", ACCOUNT), limit=10) == ordinary
+    )
+    assert groups(adapter) == []
+
+    assert declaration(adapter, ROOT, "root-id", ["project=A"])["item_uuid"] == "root-id"
+    declaration(adapter, CHILD, "child-id", ["project=B"])
+    declaration(adapter, ROOT, "foreign-id", account="other_account")
+
+    local = adapter.get_collection()._Collection__collection
+    forbid_fetch = Mock(side_effect=AssertionError("grouping must use native URI postings"))
+    with monkeypatch.context() as patch:
+        patch.setattr(type(local.store_mgr), "fetch_cands_fields", forbid_fetch)
+        patch.setattr(type(local.store_mgr), "fetch_cands_data", forbid_fetch)
+        expected = groups(adapter, aggregation="sum")
+    assert [
+        (g["entity_id"], g["entity_attrs"], g["entity_score"], g["candidate_members_count"])
+        for g in expected
+    ] == [("root-id", ["project=A"], 2.0, 2), ("child-id", ["project=B"], 1.0, 1)]
+    assert set(expected[0]["candidate_members_uri"]) == set(root_members)
+    assert groups(adapter, "other_account")[0]["entity_id"] == "foreign-id"
+    ordinary_hybrid = adapter.query(
+        query_vector=VECTOR,
+        sparse_query_vector={"term": 1.0},
+        filter=Eq("account_id", ACCOUNT),
+    )
+    item_hybrid = groups(adapter, aggregation="sum", sparse_query_vector={"term": 1.0})
+    assert item_hybrid[0]["entity_score"] == pytest.approx(
+        sum(hit["_score"] for hit in ordinary_hybrid)
+    )
+    assert (tmp_path / "context" / "store" / "CURRENT").is_file()
+    assert not (tmp_path / "context" / "catalog").exists()
+
+    collection = adapter.get_collection()
+    collection.update_index("default", scalar_index=metadata["ScalarIndex"])
+    assert groups(adapter, aggregation="sum") == expected
+    collection.drop_index("default")
+    collection.create_index("default", metadata)
+    assert groups(adapter, aggregation="sum") == expected
+    del local, collection
+    adapter.close()
+    assert groups(adapter, aggregation="sum") == expected
+    assert declaration(adapter, ROOT, "retry-id", ["project=A"])["item_uuid"] == "root-id"
+    with pytest.raises(ValueError, match="cannot change"):
+        declaration(adapter, ROOT, "retry-id", ["project=changed"])
+
+
+def test_item_catalog_moves_and_restores_declarations_in_account_scope(adapter):
+    declaration(adapter, ROOT, "root-id")
+    declaration(adapter, CHILD, "child-id")
+    declaration(adapter, ROOT, "other-id", account="other_account")
+
+    request = {"scope": ACCOUNT, "from_uri": ROOT, "to_uri": OTHER}
+    undo = adapter.catalog_execute({"op": "move_subtree", **request})["undo"]
+    assert (
+        adapter.catalog_execute({"op": "declare_item", "scope": ACCOUNT, "uri": f"{OTHER}/child"})[
+            "item_uuid"
+        ]
+        == "child-id"
+    )
+    assert adapter.catalog_execute({"op": "declare_item", "scope": ACCOUNT, "uri": ROOT}) == {}
+    adapter.catalog_execute({"op": "restore_move", "scope": ACCOUNT, "undo": undo})
+    assert (
+        adapter.catalog_execute({"op": "declare_item", "scope": ACCOUNT, "uri": CHILD})["item_uuid"]
+        == "child-id"
+    )
+
+    adapter.catalog_execute({"op": "delete_subtree", "scope": ACCOUNT, "uri": ROOT})
+    adapter.close()
+    assert adapter.catalog_execute({"op": "declare_item", "scope": ACCOUNT, "uri": ROOT}) == {}
+    assert (
+        adapter.catalog_execute({"op": "declare_item", "scope": "other_account", "uri": ROOT})[
+            "item_uuid"
+        ]
+        == "other-id"
+    )
+
+
+def test_item_projection_tracks_swap_deletes_and_uri_updates_under_concurrent_reads(adapter):
+    declaration(adapter, ROOT, "root-id")
+    declaration(adapter, OTHER, "other-id")
+    fixed = {ROOT: f"{ROOT}/fixed.md", OTHER: f"{OTHER}/fixed.md"}
+    adapter.upsert(
+        [
+            record("noise", "viking://resources/unowned/noise.md"),
+            record("fixed-root", fixed[ROOT]),
+            record("fixed-other", fixed[OTHER]),
+            record("moving", f"{ROOT}/moving.md"),
+        ]
+    )
+    assert sum(group["candidate_members_count"] for group in groups(adapter)) == 3
+    launched = Barrier(3)
+
+    def write():
+        launched.wait(timeout=5)
+        for i in range(60):
+            target = ROOT if i % 2 else OTHER
+            adapter.upsert([record("moving", f"{target}/moving.md")])
+            # Swap-delete a row before the moving candidate's dense slot.
+            adapter.get_collection().delete_data(["noise"])
+            adapter.upsert([record("noise", "viking://resources/unowned/noise.md")])
+            if i % 10 == 0:
+                empty = f"{OTHER}/empty"
+                declaration(adapter, empty, f"empty-{i}", ["empty=yes"])
+                adapter.catalog_execute({"op": "delete_subtree", "scope": ACCOUNT, "uri": empty})
+
+    def read():
+        launched.wait(timeout=5)
+        for _ in range(60):
+            result = groups(adapter, aggregation="sum")
+            assert {group["entity_uri"] for group in result} == {ROOT, OTHER}
+            assert sum(group["candidate_members_count"] for group in result) == 3
+            for group in result:
+                root = group["entity_uri"]
+                members = group["candidate_members_uri"]
+                assert set(members) in ({fixed[root]}, {fixed[root], f"{root}/moving.md"})
+                assert group["candidate_members_count"] == len(members)
+                assert group["entity_score"] == pytest.approx(len(members))
+
+    with ThreadPoolExecutor(max_workers=3) as workers:
+        futures = [workers.submit(write), workers.submit(read), workers.submit(read)]
+        for future in futures:
+            future.result(timeout=30)

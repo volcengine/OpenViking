@@ -617,7 +617,10 @@ class FSService:
                 )
 
         if as_item:
-            await viking_fs._get_vector_store().require_item_support(ctx)
+            storage = viking_fs._get_vector_store()
+            if storage is None:
+                raise NotInitializedError("Item storage")
+            await storage.require_item_support(ctx)
 
         # Ordinary mkdir rejects occupied targets before the Tree lock can scan
         # their subtree. Item replay must validate its declaration under the lock.

@@ -23,6 +23,11 @@ class VectorIndexAdapter {
   virtual int recall(const VectorRecallRequest& request,
                      VectorRecallResult& result) = 0;
 
+  virtual void visit_scores(const VectorRecallRequest& request,
+                            const BruteforceSearch::ScoreVisitor& consume) const = 0;
+
+  virtual int get_row_by_offset(uint32_t offset) const = 0;
+
   virtual int stream_add_data(uint64_t label, const float* ebd_vec,
                               FloatValSparseDatapointLowLevel* sparse) = 0;
 
@@ -65,6 +70,18 @@ class BruteForceIndex : public VectorIndexAdapter {
     index_->search_knn(request.dense_vector, request.topk, request.bitmap,
                        sparse_ptr, result.labels, result.scores);
     return 0;
+  }
+
+  void visit_scores(const VectorRecallRequest& request,
+                    const BruteforceSearch::ScoreVisitor& consume) const override {
+    FloatValSparseDatapointLowLevel sparse(request.sparse_terms, request.sparse_values);
+    index_->visit_scores(request.dense_vector, request.bitmap,
+                        request.sparse_terms && request.sparse_values ? &sparse : nullptr,
+                        consume);
+  }
+
+  int get_row_by_offset(uint32_t offset) const override {
+    return index_->get_row_by_offset(offset);
   }
 
   virtual int stream_add_data(uint64_t label, const float* ebd_vec,

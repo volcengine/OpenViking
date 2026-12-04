@@ -95,6 +95,10 @@ class BitmapGroupBase {
   int count_field_enums(std::map<std::string, uint32_t>& enum_count,
                         std::map<std::string, const BitmapPtr>& enum_bitmaps);
 
+  void visit_postings(const std::function<void(const std::string&, const Bitmap&)>& visit) const {
+    for (const auto& entry : bitmap_group_) visit(entry.first, *entry.second);
+  }
+
   // Get union of bitmaps whose keys match the prefix
   BitmapPtr get_bitmap_by_prefix(const std::string& prefix);
 
@@ -263,6 +267,11 @@ class FieldBitmapGroup : public BitmapGroupBase {
 
   virtual int serialize_to_stream(std::ofstream& output);
   virtual int parse_from_stream(std::ifstream& input);
+
+  const std::string* indexed_path(const std::string& path) const {
+    const auto posting = bitmap_group_.find(normalize_path_key(path));
+    return posting == bitmap_group_.end() ? nullptr : &posting->first;
+  }
 
   size_t element_size() {
     return element_size_;

@@ -23,6 +23,7 @@ namespace {
 
 constexpr const char* kIndexCapsuleName = "openviking.vectordb.IndexEngine";
 constexpr const char* kStoreCapsuleName = "openviking.vectordb.KVStore";
+constexpr const char* kItemCatalogCapsuleName = "openviking.vectordb.ItemCatalog";
 constexpr const char* kSchemaCapsuleName = "openviking.vectordb.Schema";
 constexpr const char* kBytesRowCapsuleName = "openviking.vectordb.BytesRow";
 
@@ -33,6 +34,11 @@ struct SchemaHandle {
 struct BytesRowHandle {
   std::shared_ptr<vdb::Schema> schema;
   std::shared_ptr<vdb::BytesRow> bytes_row;
+};
+
+struct ItemCatalogHandle {
+  PyObject* store_capsule;
+  std::unique_ptr<vdb::ItemCatalog> catalog;
 };
 
 void raise_type_error(const std::string& message) {
@@ -518,6 +524,14 @@ void store_capsule_destructor(PyObject* capsule) {
   auto* ptr = static_cast<vdb::KVStore*>(
       PyCapsule_GetPointer(capsule, kStoreCapsuleName));
   delete ptr;
+}
+
+void item_catalog_capsule_destructor(PyObject* capsule) {
+  auto* handle = static_cast<ItemCatalogHandle*>(
+      PyCapsule_GetPointer(capsule, kItemCatalogCapsuleName));
+  auto* store = handle->store_capsule;
+  delete handle;
+  Py_DECREF(store);
 }
 
 bool py_to_field_type(PyObject* obj, vdb::FieldType* out) {
@@ -2007,7 +2021,89 @@ PyObject* py_store_seek_range_page(PyObject*, PyObject* args) {
   }
 }
 
+PyObject* py_new_item_catalog(PyObject*, PyObject* args) {
+  PyObject* store_capsule = nullptr;
+  if (!PyArg_ParseTuple(args, "O", &store_capsule)) return nullptr;
+  auto* store = capsule_to_ptr<vdb::KVStore>(store_capsule, kStoreCapsuleName);
+  if (!store) return nullptr;
+  try {
+    auto catalog = call_without_gil([&]() { return std::make_unique<vdb::ItemCatalog>(*store); });
+    auto handle = std::make_unique<ItemCatalogHandle>();
+    handle->store_capsule = store_capsule;
+    handle->catalog = std::move(catalog);
+    auto* capsule = PyCapsule_New(handle.get(), kItemCatalogCapsuleName,
+                                  item_catalog_capsule_destructor);
+    if (capsule) {
+      Py_INCREF(store_capsule);
+      handle.release();
+    }
+    return capsule;
+  } catch (const std::exception& exc) {
+    raise_runtime_error(exc.what());
+    return nullptr;
+  }
+}
+
+PyObject* py_item_catalog_execute(PyObject*, PyObject* args) {
+  PyObject* capsule = nullptr;
+  const char* request = nullptr;
+  if (!PyArg_ParseTuple(args, "Os", &capsule, &request)) return nullptr;
+  auto* handle = capsule_to_ptr<ItemCatalogHandle>(capsule, kItemCatalogCapsuleName);
+  if (!handle) return nullptr;
+  try {
+    const auto result = call_without_gil([&]() { return handle->catalog->execute(request); });
+    return PyUnicode_FromStringAndSize(result.data(), result.size());
+  } catch (const std::invalid_argument& exc) {
+    raise_value_error(exc.what());
+    return nullptr;
+  } catch (const std::exception& exc) {
+    raise_runtime_error(exc.what());
+    return nullptr;
+  }
+}
+
+PyObject* py_index_engine_search_items(PyObject*, PyObject* args) {
+  PyObject* index_capsule = nullptr;
+  PyObject* catalog_capsule = nullptr;
+  PyObject* query = nullptr;
+  const char* scope = nullptr;
+  int sum = 0;
+  PyObject* threshold = nullptr;
+  if (!PyArg_ParseTuple(args, "OOOspO", &index_capsule, &catalog_capsule, &query,
+                        &scope, &sum, &threshold)) return nullptr;
+  auto* index = capsule_to_ptr<vdb::IndexEngine>(index_capsule, kIndexCapsuleName);
+  if (!index) return nullptr;
+  auto* handle = capsule_to_ptr<ItemCatalogHandle>(catalog_capsule, kItemCatalogCapsuleName);
+  if (!handle) return nullptr;
+  vdb::SearchRequest request;
+  if (!parse_search_request(query, &request)) return nullptr;
+  vdb::ItemSearchOptions options{scope, request.topk, sum != 0, std::nullopt};
+  if (threshold != Py_None) {
+    const double value = PyFloat_AsDouble(threshold);
+    if (PyErr_Occurred()) return nullptr;
+    options.score_threshold = value;
+  }
+  try {
+    const auto result = call_without_gil([&]() {
+      return index->search_items(request, *handle->catalog, options);
+    });
+    return PyUnicode_FromStringAndSize(result.data(), result.size());
+  } catch (const std::invalid_argument& exc) {
+    raise_value_error(exc.what());
+    return nullptr;
+  } catch (const std::exception& exc) {
+    raise_runtime_error(exc.what());
+    return nullptr;
+  }
+}
+
 PyMethodDef kModuleMethods[] = {
+    {"_new_item_catalog", py_new_item_catalog, METH_VARARGS,
+     "Open declarations in the collection's existing store."},
+    {"_item_catalog_execute", py_item_catalog_execute, METH_VARARGS,
+     "Execute a scoped Item declaration operation."},
+    {"_index_engine_search_items", py_index_engine_search_items, METH_VARARGS,
+     "Aggregate Item results while visiting native scores."},
     {"_new_schema", py_new_schema, METH_VARARGS, "Create a schema handle."},
     {"_schema_get_total_byte_length", py_schema_get_total_byte_length,
      METH_VARARGS, "Read total schema byte length."},

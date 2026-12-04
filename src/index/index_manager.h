@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include "index/common_structs.h"
+#include "index/item_catalog.h"
 
 namespace vectordb {
 class IndexManager {
@@ -14,6 +15,9 @@ class IndexManager {
   virtual ~IndexManager() = default;
 
   virtual int search(const SearchRequest& req, SearchResult& result) = 0;
+
+  virtual std::string search_items(const SearchRequest& req, const ItemRoots& roots,
+                                   const ItemSearchOptions& options) = 0;
 
   virtual int search_with_filter_token(const SearchRequest& req,
                                        uint64_t filter_token,

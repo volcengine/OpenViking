@@ -106,6 +106,7 @@ class CollectionAdapter(ABC):
     enable_path_glob: bool = False
     supports_partition_scope: bool = False
     supports_item_search: bool = False
+    manages_item_catalog: bool = False
     _URI_FIELD_NAMES = {"uri", "parent_uri"}
 
     # Only derived fields may be shortened silently. An oversized abstract is

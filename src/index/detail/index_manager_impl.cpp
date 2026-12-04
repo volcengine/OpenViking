@@ -624,6 +624,13 @@ int IndexManagerImpl::add_data(const std::vector<AddDataRequest>& data_list) {
 
     scalar_index_->add_row_data(offset, parsed_fields_list[i],
                                 parsed_old_fields_list[i]);
+    if (item_paths_) {
+      item_paths_->resize(vector_index_->get_data_num(), nullptr);
+      if (parsed_fields_list[i].str_kv_map_.count("uri") ||
+          parsed_old_fields_list[i].str_kv_map_.count("uri")) {
+        update_item_path(vector_index_->get_row_by_offset(offset), parsed_fields_list[i]);
+      }
+    }
   }
   if (has_update) {
     clear_filter_layout_();
@@ -667,6 +674,10 @@ int IndexManagerImpl::delete_data(
     }
 
     scalar_index_->delete_row_data(offset, parsed_old_fields_list[i]);
+    if (item_paths_) {
+      (*item_paths_)[vector_index_->get_row_by_offset(offset)] = item_paths_->back();
+      item_paths_->pop_back();
+    }
     vector_index_->stream_delete_data(data.label);
   }
   if (has_update) {
@@ -726,6 +737,7 @@ int IndexManagerImpl::rebuild_scalar_index(
     batch.clear();
   }
 
+  item_paths_.reset();
   scalar_index_ = std::move(next_scalar_index);
   manager_meta_->scalar_index_meta = std::move(next_meta);
   register_label_offset_converter_();

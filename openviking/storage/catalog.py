@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Item declarations backed by VikingDB directory records."""
+"""Item declaration and directory lifecycle operations."""
 
 from __future__ import annotations
 
@@ -125,15 +125,23 @@ async def declare_item(
 
 
 async def validate_resource_item_update(
-    storage, uri: str, ctx, *, directory_uris: list[str]
+    storage, uri: str, ctx, *, directory_uris: list[str], as_item: bool, is_dir: bool
 ) -> None:
     """Check a replacement before committing bytes under its resource lease."""
-    await storage.catalog_execute(
-        {
-            "op": "validate_resource_update",
-            "uri": uri,
-            "uris": directory_uris,
-            "as_item": True,
-        },
-        ctx=ctx,
-    )
+    request = {
+        "op": "validate_resource_update",
+        "uri": uri,
+        "uris": directory_uris,
+        "as_item": as_item,
+        "node_type": "dir" if is_dir else "file",
+    }
+    if as_item:
+        await storage.catalog_execute(request, ctx=ctx)
+    else:
+        await maintain_local_items(storage, request, ctx)
+
+
+async def maintain_local_items(storage, request: dict[str, Any], ctx) -> dict[str, Any]:
+    """Maintain declarations for backends that store them separately from vectors."""
+    maintain = getattr(storage, "maintain_item_catalog", None)
+    return await maintain(request, ctx=ctx) if maintain else {}

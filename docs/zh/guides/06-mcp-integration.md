@@ -124,7 +124,7 @@ claude mcp add --transport http openviking \
 
 <div v-pre>
 
-使用商业版 VikingDB 时，列表模式的 `find` 和 `search` 可传 `search_as_item=true` 返回 [Item 根](../api/06-retrieval.md#item-search-preview)。`add_resource` 支持 `as_item` 和 `item_attrs`。
+列表模式的 `find` 和 `search` 可传 `search_as_item=true` 返回 [Item 根](../api/06-retrieval.md#item-search-preview)。`add_resource` 支持 `as_item` 和 `item_attrs`。
 
 | 工具 | 说明 | 主要参数 |
 |------|------|----------|

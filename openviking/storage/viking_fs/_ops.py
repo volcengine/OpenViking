@@ -18,6 +18,7 @@ from openviking.core.namespace import (
     may_include_hidden_actor_peers,
     uri_parts,
 )
+from openviking.core.namespace_policy import is_system_uri
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log, short_hash
 from openviking.observability.reporting.facts import (
     emit_file_change,
@@ -40,6 +41,7 @@ from openviking.storage.abstract_overview import (
     rewrite_abstract_overview_for_transfer,
 )
 from openviking.storage.acl import AclAction, is_acl_uri
+from openviking.storage.catalog import maintain_local_items
 from openviking.storage.expr import And, Eq, PathScope, RawDSL
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
@@ -314,6 +316,10 @@ class _OpsMixin:
         async def _finish_missing_delete() -> Dict[str, Any]:
             """Clean orphan index records for an idempotent delete."""
             estimated_count = await _delete_vectors()
+            if recursive and not no_vector:
+                await maintain_local_items(
+                    self._get_vector_store(), {"op": "delete_subtree", "uri": target_uri}, ctx
+                )
             logger.info("rm target not found, cleaned orphan index: %s", safe_uri_for_log(str(uri)))
             return {"estimated_deleted_count": estimated_count}
 
@@ -390,6 +396,10 @@ class _OpsMixin:
                 raise
             # Add estimated_deleted_count to the result
             emit_file_change(target_uri, ctx, "deleted", is_dir=is_dir)
+            if is_dir and not no_vector:
+                await maintain_local_items(
+                    self._get_vector_store(), {"op": "delete_subtree", "uri": target_uri}, ctx
+                )
             if isinstance(result, dict):
                 result["estimated_deleted_count"] = estimated_count
             else:
@@ -883,6 +893,18 @@ class _OpsMixin:
                     ),
                 )
 
+            remove_catalog_source = is_dir and (
+                vector_mode == "delete_source" or is_system_uri(new_uri)
+            )
+            catalog_move = is_dir and not is_system_uri(old_uri) and not remove_catalog_source
+            vector_store = self._get_vector_store() if is_dir else None
+            if catalog_move:
+                await maintain_local_items(
+                    vector_store,
+                    {"op": "validate_move", "from_uri": old_uri, "to_uri": new_uri},
+                    ctx,
+                )
+
             # Check if it's temp directory (files already encrypted)
             is_temp = old_uri.startswith("viking://temp/")
 
@@ -920,7 +942,19 @@ class _OpsMixin:
                         )
                 raise
 
-            # Update or remove source VectorDB records before deleting the source.
+            # The Catalog rekeys directory declarations in a single store batch.
+            # Undo the rekey if the associated vector transfer fails.
+            catalog_undo = None
+            if catalog_move:
+                # A failed Catalog write leaves the copied bytes available for
+                # retry, including any pre-existing destination contents.
+                catalog_undo = (
+                    await maintain_local_items(
+                        vector_store,
+                        {"op": "move_subtree", "from_uri": old_uri, "to_uri": new_uri},
+                        ctx,
+                    )
+                ).get("undo")
             try:
                 vector_result = None
                 if vector_mode == "transfer":
@@ -935,6 +969,18 @@ class _OpsMixin:
                 elif vector_mode != "none":
                     raise ValueError(f"unsupported move vector mode: {vector_mode}")
             except Exception:
+                if catalog_undo is not None:
+                    try:
+                        await maintain_local_items(
+                            vector_store,
+                            {"op": "restore_move", "undo": catalog_undo},
+                            ctx,
+                        )
+                    except Exception as rollback_error:
+                        logger.error(
+                            "Failed to restore Item declarations after a move error: %s",
+                            type(rollback_error).__name__,
+                        )
                 try:
                     await self._cleanup_transfer_target(
                         new_path, is_dir=is_dir, ctx=ctx, lease_ref=lease
@@ -951,6 +997,10 @@ class _OpsMixin:
             await self._async_agfs.rm(
                 old_path, recursive=is_dir, fs_ctx=self._pathlock_fs_ctx(ctx, lease)
             )
+            if remove_catalog_source:
+                await maintain_local_items(
+                    vector_store, {"op": "delete_subtree", "uri": old_uri}, ctx
+                )
             result: Dict[str, Any] = {
                 "operation_id": operation_id,
                 "operation": "move",

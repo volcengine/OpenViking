@@ -590,7 +590,7 @@ class ResourceProcessor:
                     source_metadata=source_metadata,
                     root_is_file=root_is_file,
                 )
-            if target_preexisting and as_item:
+            if target_preexisting:
                 removed_directories = [
                     root_uri.rstrip("/") + "/" + action.relative_path
                     for action in context_plan.content_tree_actions
@@ -598,12 +598,14 @@ class ResourceProcessor:
                     and action.operation
                     in {ContentTreeOperation.DELETE, ContentTreeOperation.REPLACE_KIND}
                 ]
-                if removed_directories:
+                if removed_directories or root_is_file:
                     await validate_resource_item_update(
                         self.vikingdb,
                         root_uri,
                         ctx,
                         directory_uris=removed_directories,
+                        as_item=as_item,
+                        is_dir=not root_is_file,
                     )
         except Exception:
             telemetry.set(

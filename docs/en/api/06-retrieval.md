@@ -23,7 +23,7 @@ For ordinary retrieval, `score_threshold` sets the minimum returned score. Witho
 
 ## Item Search (preview)
 
-Item Search is available on commercial VikingDB backends with an Item-enabled collection. Local indexes reject Item requests with HTTP 501.
+Item Search supports native local indexes and commercial VikingDB collections configured for Items. Local indexes support vector and filter-only Item queries.
 
 Item Search groups file hits by declared directory. When a video's subtitles and shot notes both match, the video directory appears once.
 

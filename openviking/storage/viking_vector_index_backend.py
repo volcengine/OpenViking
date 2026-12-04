@@ -1381,7 +1381,9 @@ class VikingVectorIndexBackend:
     async def _get_item_backend(self, ctx: RequestContext) -> _SingleAccountBackend:
         backend = await self._get_backend_for_context(ctx)
         if not backend._adapter.supports_item_search:
-            raise UnimplementedError("Item Search requires a commercial VikingDB backend")
+            raise UnimplementedError(
+                "Item Search requires a native local or commercial VikingDB backend"
+            )
         return backend
 
     async def require_item_support(self, ctx: RequestContext) -> None:
@@ -1391,9 +1393,23 @@ class VikingVectorIndexBackend:
         self, request: Dict[str, Any], *, ctx: RequestContext
     ) -> Dict[str, Any]:
         backend = await self._get_item_backend(ctx)
+        return await self._execute_catalog(backend, request, ctx.account_id)
+
+    async def maintain_item_catalog(
+        self, request: Dict[str, Any], *, ctx: RequestContext
+    ) -> Dict[str, Any]:
+        backend = await self._get_backend_for_context(ctx)
+        if not getattr(getattr(backend, "_adapter", None), "manages_item_catalog", False):
+            return {}
+        return await self._execute_catalog(backend, request, ctx.account_id)
+
+    @staticmethod
+    async def _execute_catalog(
+        backend: _SingleAccountBackend, request: Dict[str, Any], account_id: str
+    ) -> Dict[str, Any]:
         try:
             return await backend._async_adapter.call(
-                "catalog_execute", {**request, "scope": ctx.account_id}
+                "catalog_execute", {**request, "scope": account_id}
             )
         except NotImplementedError as exc:
             raise UnimplementedError(str(exc)) from exc
@@ -2925,7 +2941,12 @@ class VikingVectorIndexBackend:
         """删除指定 account 的所有数据（仅限，root 角色操作）"""
         self._check_root_role(ctx)
         root_backend = await self.get_account_backend(account_id)
-        return await root_backend.delete_by_filter(Eq("account_id", account_id))
+        deleted = await root_backend.delete_by_filter(Eq("account_id", account_id))
+        if getattr(getattr(root_backend, "_adapter", None), "manages_item_catalog", False):
+            await self._execute_catalog(
+                root_backend, {"op": "delete_subtree", "uri": "/"}, account_id
+            )
+        return deleted
 
     async def delete_user_data(
         self,

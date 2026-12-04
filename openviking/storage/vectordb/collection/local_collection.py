@@ -14,6 +14,8 @@ from typing import Any, Dict, Iterator, List, Optional
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from openviking.observability.log_safety import safe_path_for_log, short_hash
+from openviking.storage.expr import required_account_ids
+from openviking.storage.vectordb import engine
 from openviking.storage.vectordb.collection.collection import Collection, ICollection
 from openviking.storage.vectordb.collection.result import (
     AggregateResult,
@@ -24,7 +26,7 @@ from openviking.storage.vectordb.collection.result import (
     UpsertDataResult,
 )
 from openviking.storage.vectordb.index.index import IIndex
-from openviking.storage.vectordb.index.local_index import PersistentIndex, VolatileIndex
+from openviking.storage.vectordb.index.local_index import LocalIndex, PersistentIndex, VolatileIndex
 from openviking.storage.vectordb.meta.collection_meta import CollectionMeta, create_collection_meta
 from openviking.storage.vectordb.meta.index_meta import create_index_meta
 from openviking.storage.vectordb.store.data import CandidateData, DeltaRecord
@@ -51,6 +53,7 @@ from openviking.storage.vectordb.utils.path_safety import (
     safe_join_name,
 )
 from openviking.storage.vectordb.utils.str_to_uint64 import str_to_uint64
+from openviking.utils.tags import item_tags_filter
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -229,6 +232,8 @@ class LocalCollection(ICollection):
     ):
         self.indexes = ThreadSafeDictManager[IIndex]()
         self._index_mutation_barrier = _IndexMutationBarrier()
+        self._item_catalog_lock = threading.Lock()
+        self._item_catalog = None
         self._bulk_ingest_lock = threading.RLock()
         self._bulk_ingest_depth = 0
         self.meta: CollectionMeta = meta
@@ -284,7 +289,65 @@ class LocalCollection(ICollection):
             for name, index in self.indexes.get_all().items():
                 index.close()
                 self.indexes.remove(name)
-            self.store_mgr = None
+            with self._item_catalog_lock:
+                self._item_catalog = None
+                self.store_mgr = None
+
+    def _get_item_catalog(self):
+        if not hasattr(engine, "ItemCatalog"):
+            raise NotImplementedError("The local engine does not support Item Search")
+        with self._item_catalog_lock:
+            if self.store_mgr is None:
+                raise RuntimeError("Store manager is not initialized")
+            if self._item_catalog is None:
+                self._item_catalog = engine.ItemCatalog(self.store_mgr.storage.storage_engine)
+            return self._item_catalog
+
+    def catalog_execute(self, request: Dict[str, Any]) -> Dict[str, Any]:
+        return json.loads(self._get_item_catalog().execute(json.dumps(request)))
+
+    def search_item_groups(
+        self,
+        index_name: str,
+        *,
+        dense_vector: Optional[List[float]] = None,
+        sparse_vector: Optional[Dict[str, float]] = None,
+        filters: Optional[Dict[str, Any]] = None,
+        item_tags: Optional[List[str]] = None,
+        max_groups: int = 10,
+        aggregation: str = "max",
+        score_threshold: Optional[float] = None,
+        filter_only: bool = False,
+        keywords_query: Optional[str] = None,
+        keywords_args: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        if keywords_query is not None and not filter_only:
+            raise NotImplementedError("Local Item Search supports vector and filter queries")
+        if aggregation not in ("max", "sum") or not 0 < max_groups <= 0xFFFFFFFF:
+            raise ValueError("Invalid Item Search aggregation or limit")
+        predicate = (filters or {}).get("filter", filters or {})
+        scopes = required_account_ids(predicate)
+        if len(scopes) != 1:
+            raise ValueError("Item Search requires a single account scope")
+        scope = scopes.pop()
+        if item_tags:
+            predicate = item_tags_filter(predicate, item_tags)
+        index = self.indexes.get(index_name)
+        if index is None:
+            return {"groups": []}
+        if not isinstance(index, LocalIndex) or index.engine_proxy is None:
+            raise NotImplementedError("Item Search requires the native local index")
+        proxy = index.engine_proxy
+        return proxy.search_items(
+            self._get_item_catalog(),
+            scope=scope,
+            query_vector=[] if filter_only else (dense_vector or []),
+            sparse_vector={} if filter_only else (sparse_vector or {}),
+            filters=predicate,
+            max_groups=max_groups,
+            sum_scores=aggregation == "sum",
+            score_threshold=score_threshold,
+        )
 
     def begin_bulk_ingest(self) -> None:
         """Defer optional derived-index rebuilds until the outer scope exits."""
