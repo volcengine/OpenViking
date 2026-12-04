@@ -83,7 +83,7 @@ export async function sessionStart(ctx) {
     // A resume and the compaction it runs can start within the window. A start
     // that answers a compaction is the only profile after it, so it never skips.
     const answersCompaction = reaches && contextEvent(ctx) === "compact";
-    if (now - Number(state.lastSessionStartAt || 0) < DUPLICATE_START_MS && !answersCompaction) {
+    if (now - Number(state.lastSessionStartAt || 0) < DUPLICATE_START_MS && !answersCompaction && reaches) {
       if (next !== state) await writeHookState(host.id, ctx.stateKey, next, ctx.cfg);
       return delivered.pointer;
     }

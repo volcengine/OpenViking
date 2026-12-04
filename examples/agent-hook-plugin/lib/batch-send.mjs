@@ -1,4 +1,4 @@
-import { enqueue } from "./pending-queue.mjs";
+import { enqueue, listPending } from "./pending-queue.mjs";
 import { isRetryableWriteFailure } from "./retryable.mjs";
 
 export const BATCH_LIMIT = 100;
@@ -28,7 +28,7 @@ function recordFailure(result, res, retryable, requestSize) {
   if (!retryable) result.refused = requestSize;
 }
 
-async function enqueueRemainder(sessionId, payloads, startIndex, result, retryable, res, requestSize, pendingDir) {
+async function enqueueRemainder(sessionId, payloads, startIndex, result, retryable, res, requestSize, options = {}) {
   recordFailure(result, res, retryable, requestSize);
 
   if (!retryable) {
@@ -36,10 +36,10 @@ async function enqueueRemainder(sessionId, payloads, startIndex, result, retryab
     return result;
   }
 
-  const baseCreatedAt = Date.now();
+  const baseCreatedAt = Math.max(Date.now(), (options.createdAfter || 0) + 1);
   for (let i = startIndex; i < payloads.length; i++) {
     const queued = await enqueue("addMessage", sessionId, payloads[i], {
-      pendingDir,
+      pendingDir: options.pendingDir,
       createdAt: baseCreatedAt + (i - startIndex),
     });
     if (!queued.ok) {
@@ -70,7 +70,7 @@ async function sendSerial(fetchJSON, sessionId, payloads, startIndex, opts, resu
 
     const retryable = isRetryableSendFailure(res);
     if (opts.enqueueOnRetryable) {
-      return enqueueRemainder(sessionId, payloads, i, result, retryable, res, 1, opts.pendingDir);
+      return enqueueRemainder(sessionId, payloads, i, result, retryable, res, 1, opts);
     }
     recordFailure(result, res, retryable, 1);
     result.failed += payloads.length - i;
@@ -100,6 +100,18 @@ export async function sendSessionMessages(fetchJSON, sessionId, payloads, opts =
   const messages = Array.isArray(payloads) ? payloads : [];
   if (messages.length === 0) return result;
 
+  // An offline cursor may already have advanced past older turns. New turns
+  // must join those pending writes, never overtake them after a failed replay.
+  if (opts.enqueueOnRetryable) {
+    const pending = (await listPending(opts)).filter(({ entry }) => entry.sessionId === sessionId);
+    if (pending.length) {
+      const createdAfter = pending.reduce((latest, { entry }) => Math.max(latest, Number(entry.createdAt) || 0), 0);
+      return enqueueRemainder(sessionId, messages, 0, result, true,
+        { status: 0, error: { message: "earlier session writes are pending" } }, messages.length,
+        { ...opts, createdAfter });
+    }
+  }
+
   const encodedSid = encodeURIComponent(sessionId);
   for (let start = 0; start < messages.length; start += BATCH_LIMIT) {
     const chunk = messages.slice(start, start + BATCH_LIMIT);
@@ -121,7 +133,7 @@ export async function sendSessionMessages(fetchJSON, sessionId, payloads, opts =
 
     const retryable = isRetryableSendFailure(res);
     if (opts.enqueueOnRetryable) {
-      return enqueueRemainder(sessionId, messages, start, result, retryable, res, chunk.length, opts.pendingDir);
+      return enqueueRemainder(sessionId, messages, start, result, retryable, res, chunk.length, opts);
     }
     recordFailure(result, res, retryable, chunk.length);
     result.failed += messages.length - start;
