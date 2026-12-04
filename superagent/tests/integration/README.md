@@ -187,6 +187,8 @@ evidence say which.
 | `support/instance.mjs` | one isolated Core: manifest, start, stop, kill, cleanup, raw channels |
 | `support/probe.mjs` | the probe Connector (External Connector, protocol 0.2), driven through files |
 | `support/ov-standin.mjs` | the local OpenViking stand-in |
+| `support/host-ov.mjs`, `support/fake-mcp.mjs` | U4C: where each runtime reads an MCP server from, and the servers the case plants there |
+| `support/fault.mjs` | F1C: the gateway that fails, and how to point each runtime's model requests at it |
 
 The suite imports two product modules, `runtime-catalog.mjs` and
 `worker-executor.mjs`, to learn what a runtime declares. Everything else is
@@ -209,9 +211,27 @@ declares the runtime, run `--runtime <id>`:
   `OV_SUPERAGENT_<ID>_MODEL`. A key the product does not read is ignored.
 - If the sign-in needs an environment variable the suite does not pass
   through, add it with `--pass-env NAME[,NAME]`.
-- Any Core-tool runtime of the catalog can be S11C's switch target
-  (`--other <id>[:<model>]`). Without `--other`, the first one whose CLI is on
-  `PATH` is taken.
+- Any Core-tool runtime of the catalog can be the switch target of S11C and
+  S13C, and the fallback of F1C (`--other <id>[:<model>]`). Without `--other`,
+  the first one whose CLI is on `PATH` is taken.
+- Two cases need to know something about the runtime that the catalog does not
+  declare, and each has a table with one entry per runtime. A runtime without
+  an entry is `blocked:host`, with that entry's reason, and the case is never
+  a pass on a guess:
+  - U4C plants an OpenViking MCP server in the configuration that runtime
+    reads (`support/host-ov.mjs` `HOST_OV_CONFIG`): which file that is, and
+    which environment variable names the directory it is in, so the suite can
+    redirect it to a temporary copy and leave the operator's own alone. Say
+    whether the sign-in lives in that same directory: it is symlinked in, and
+    a runtime that keeps its login elsewhere needs nothing else.
+  - F1C points only that runtime's model requests at a local gateway
+    (`support/fault.mjs` `MODEL_FAULT`): an environment variable, or a
+    configuration file the suite writes in a temporary config home. Name the
+    runtimes the recipe disturbs as well (`breaks`), because one of them
+    cannot be the fallback.
+- A case may ask for a Core built differently (`instance`), and for no
+  availability turn on it (`preflight: false`). Such a case runs last, on a
+  Core of its own, and what it set up is taken down with it.
 
 ## Add a case
 
@@ -263,4 +283,4 @@ Ask of every case: if the runtime lost this mechanism, which line would fail?
 | `live(send, during)` | the catalog's LIVE: hold the turn's `chat.messages` query, run `during`, release; `blocked` if the model skipped the query |
 | `restart({ hard })`, `fresh()`, `killHarness()` | same data directory after SIGTERM or SIGKILL; a new Core; SIGKILL the harness subtree |
 | `idle()`, `waitFor(label, fn, ms)`, `note(key, value)` | synchronise on a condition; record what the catalog says to record |
-| `equal`, `ok`, `match`, `blocked(reason)` | the verdict |
+| `equal`, `ok`, `match`, `blocked(reason, by)` | the verdict; `by` is `host`, `model` or `capability` |

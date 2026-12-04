@@ -266,6 +266,41 @@ Every in-scope rule appears in exactly one row; every case proves at least one r
 | `auth.stale-sidecar` | When a tool call comes from an earlier daemon generation or runtime that is no longer in force, it is refused (`src/agent-runtime.mjs:213-216`). | Needs a sidecar that outlives its Core. | `test/actions.test.mjs:142`, `test/agent-runtime.test.mjs:1265` |
 | `iso.user-config` | With `ovIsolation: config-home` the harness reads a daemon-owned config home instead of the user's (`src/opencode.mjs:388-391`). | What U4C plants sits in a config home of its own, so what the harness does with the operator's own stays unobserved: the suite must not write there. | `test/ov-isolation.test.mjs`, `test/platform-isolation.test.mjs`, `test/dsh-home-config.test.mjs` |
 
+**Not covered: a compaction the harness makes of its own context.** The
+question is whether the system prompt, the operator prompt and the soul among
+it, still holds after the harness compacted its context. Nothing is written
+for it, because no runtime lets the Core ask for a compaction: the runtime
+contract has no such method (`src/runtime/contract.mjs` on the refactor
+branch lists start, stop, activate, submit, prepareInputContext, takeQueued,
+setTurnNotice, whenIdle, cancelTurn, interruptTurn, prepareSession,
+commitSession, cancelSession, listModels, applySettings), and the Core
+neither sends one nor records one that happened. A `/compact` line cannot
+reach a CLI either: a direct message starting with `/` is the Core's own
+command (`src/commands.mjs:67-87`), and a group line reaches the model inside
+`[chat=… source=… msg=…] text` (`src/runtime-input.mjs`), so it never starts
+with a slash. A case would therefore have to force the CLI to compact by
+itself and then read the CLI's own transcript for proof, which no case of this
+suite does today.
+
+| Runtime | Can the host trigger a compaction? | Another way to force one | Source |
+|---|---|---|---|
+| claude | Its protocol has one (`/compact` as a user message, answered with a `compact_boundary` system message), the Core cannot send it | `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` or `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in the Core's environment lowers the threshold; reported as unreliable. Proof would be `compact_boundary` in the CLI's session file | `src/claude.mjs:317-338`; Claude Code docs on slash commands and environment variables |
+| codex, traex | Its protocol has `thread/compact/start`, which the Core never calls | `model_auto_compact_token_limit` in `$CODEX_HOME/config.toml`, which the suite can write; the CLI is reported to clamp it near the context window. Unverified for traex | `src/codex.mjs:916-933`; the codex app-server and config documentation |
+| pi | Its RPC has `{"type":"compact"}` and `set_auto_compaction`, which the Core never calls | A large `compaction.reserveTokens` in `$PI_CODING_AGENT_DIR/settings.json` or the workspace's `.pi/settings.json` makes it compact early | `src/pi.mjs:327-337`; pi 1.7.0 `rpc-commands.md`, `compaction.md` |
+| opencode | It advertises a `compact` command over ACP, which only a prompt starting with `/` reaches | A context limit in the config home the Core builds for it; the keys are unverified | `src/runtime/drivers/opencode.mjs:37-66`; opencode ACP documentation |
+| copilot | Its protocol has `session.compaction.compact` (renamed in later SDKs), which the Core never calls | Its own thresholds are in the session configuration the Core sends and does not set; nothing the suite can reach | `src/runtime/drivers/copilot.mjs:89-108` |
+| droid | Unknown: Factory's documentation mentions compacting history but names no method | Unknown | `src/runtime/drivers/droid.mjs`; Factory `droid exec` documentation |
+| agy | Unknown: ACP has no compaction method, and whether agy offers one as a command is unverified | Unknown | `src/runtime/drivers/agy.mjs:24-44` |
+| durable | No: the library has `conversation.compact`, the host protocol the Core speaks does not expose it | A model declared with a small context window in `$PI_CODING_AGENT_DIR/models.json` would make it compact early; unverified | `src/durable-host.mjs`, `src/durable-models.mjs:4-8` |
+| dsh | Unknown: the bridge's method list has no compaction method, and DSH's own compaction service is not reachable through it | Unknown | `src/dsh-runtime.mjs:55-69` |
+| volc | No: context is managed on the server | Unknown | `src/volc.mjs:367-378` |
+
+What it would take to test it: one method on the runtime contract, implemented
+where the protocol already has one (codex, pi, copilot, opencode), plus
+something the Core records when a compaction happens. With both, the case is
+U1C again after a compaction: ask the check lines of a session that has just
+compacted.
+
 ## 6. Mapping from the A2A cases
 
 The A2A cases that map to a rules case are in `rules/CASES.md`.
