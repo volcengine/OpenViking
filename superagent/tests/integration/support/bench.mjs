@@ -93,8 +93,10 @@ const isReminder = (started) => String(started?.metadata?.input ?? '').split('\n
   .some((line) => line.startsWith('[') && line.slice(0, line.indexOf('] ') + 1).includes('undecided=1'));
 
 // `scheduler`: the main instance runs legacy; P16 and P17 need inbox, W1 workers (run.mjs boots one Core per scheduler).
-export async function createBench({ runtime, keep = false, scheduler = 'legacy' }) {
-  const options = { runtime: runtime.id, model: runtime.model, effort: runtime.effort, effortControl: runtime.capabilities?.effortControl, prompt: PROMPT, soul: SOUL, scheduler, switchTarget: runtime.other, productDir: runtime.productDir, trace: runtime.trace };
+// `overrides`: what a case that asked for an instance of its own changed
+// about it (run.mjs, a case's `instance`), such as a broken model route.
+export async function createBench({ runtime, keep = false, scheduler = 'legacy', overrides = {} }) {
+  const options = { runtime: runtime.id, model: runtime.model, effort: runtime.effort, effortControl: runtime.capabilities?.effortControl, prompt: PROMPT, soul: SOUL, scheduler, switchTarget: runtime.other, productDir: runtime.productDir, trace: runtime.trace, ...overrides };
   let instance = await createInstance(options);
   const names = namesOf(runtime.productDir ?? superagentDir);
   const disposed = [];

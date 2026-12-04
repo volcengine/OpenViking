@@ -267,31 +267,50 @@ for (const item of selected) {
   else runnable.push(item);
 }
 
-// One Core per scheduler, in run order: the main one (legacy) first.
+// One Core per group, in run order: the shared one (legacy) first, then
+// another scheduler's, then every case that asked for an instance of its own
+// (`own`: a Core built differently, such as one whose model route is broken
+// or whose harness reads a planted config home). Such a case gets a group to
+// itself, and whatever it set up is taken down with that Core.
 const groups = [];
 for (const item of runnable) {
   const scheduler = item.scheduler ?? 'legacy';
-  if (groups.at(-1)?.scheduler === scheduler) groups.at(-1).cases.push(item);
-  else groups.push({ scheduler, cases: [item] });
+  if (!item.instance && groups.at(-1)?.scheduler === scheduler && !groups.at(-1).own) groups.at(-1).cases.push(item);
+  else groups.push({ scheduler, own: item.instance ? item : null, cases: [item] });
 }
 
-let unavailable = null;   // the main instance's reason, or the first instance's
+let unavailable = null;   // the shared instance's reason, or the first instance's
 let deadAfter = null;     // the runtime stopped answering mid-run: every case left is blocked with this reason
 for (const group of groups) {
   if (deadAfter) {
     for (const item of group.cases) record(item, 'blocked', deadAfter, 0, undefined, undefined, 'host');
     continue;
   }
-  const bench = await createBench({ runtime, keep: Boolean(args.keep), scheduler: group.scheduler });
-  console.log(`# ${runtime.id}${runtime.model ? ` ${runtime.model}` : ''}${runtime.effort ? ` (${runtime.effort})` : ''}, scheduler ${group.scheduler}${runtime.other ? `, switch target ${runtime.other.id}` : ''}${productDir === superagentDir ? '' : `, product ${productDir}`}, instance ${bench.instance.root}${args.trace ? `, trace ${bench.instance.files.trace}` : ''}`);
+  // What the case needs in place before its Core starts: instance overrides,
+  // and a reason when the host cannot offer them for this runtime.
+  let setup = null;
+  if (group.own) {
+    setup = await group.own.instance(runtime).catch((error) => ({ blocked: `the instance ${group.own.id} needs could not be prepared: ${error.message}`, blockedBy: 'host' }));
+    if (setup?.blocked) {
+      for (const item of group.cases) record(item, 'blocked', setup.blocked, 0, undefined, undefined, setup.blockedBy ?? 'host');
+      await setup.dispose?.().catch(() => {});
+      continue;
+    }
+  }
+  const bench = await createBench({ runtime, keep: Boolean(args.keep), scheduler: group.scheduler, overrides: setup?.overrides });
+  console.log(`# ${runtime.id}${runtime.model ? ` ${runtime.model}` : ''}${runtime.effort ? ` (${runtime.effort})` : ''}, scheduler ${group.scheduler}${group.own ? `, instance of ${group.own.id}` : ''}${runtime.other ? `, switch target ${runtime.other.id}` : ''}${productDir === superagentDir ? '' : `, product ${productDir}`}, instance ${bench.instance.root}${args.trace ? `, trace ${bench.instance.files.trace}` : ''}`);
   let down = null;
   try {
     await bench.start();
-    down = await preflight(bench);
+    // A case whose own instance has no working model route (F1C) says so:
+    // asking it for one word would call every one of its cases unavailable.
+    if (group.own?.preflight !== false) down = await preflight(bench);
   } catch (error) {
     down = error.message;
   }
-  if (down && (group.scheduler === 'legacy' || unavailable === null)) unavailable = down;
+  // Only a shared instance says whether the runtime itself is available: a
+  // Core built for one case that will not answer blocks that case alone.
+  if (down && !group.own && (group.scheduler === 'legacy' || unavailable === null)) unavailable = down;
   let timeouts = 0;   // cases in a row that ended on a timeout
   for (const item of group.cases) {
     if (deadAfter) { record(item, 'blocked', deadAfter, 0, undefined, undefined, 'host'); continue; }
@@ -334,6 +353,7 @@ for (const group of groups) {
   }
   await bench.dispose();
   if (args.keep) console.log(`# kept ${bench.instance.root}${args.trace ? `, trace ${bench.instance.files.trace}` : ''}`);
+  await setup?.dispose?.().catch(() => {});
 }
 
 const count = (result) => results.filter((item) => item.result === result).length;

@@ -109,6 +109,8 @@ export async function createInstance({
   prompt = '',                    // the operator's rules for the probe IM (externalConnectors[].prompt)
   soul = '',                      // the owner's soul, viking://~/SOUL.md in the stand-in ('' = the instance has none)
   env: manifestEnv = {},          // extra OV_SUPERAGENT_* settings for the manifest
+  coreEnv: extraCoreEnv = {},     // extra variables for the Core's own process, which its harness inherits
+  fallbackRuntime = runtime,      // where automatic model fallback goes; the runtime itself turns it off
   switchTarget = null,            // { id, model, effort, effortControl } of the runtime S11C switches to
   productDir = superagentDir,     // the superagent/ checkout whose Core is started
   trace = false,                  // the Core appends every runtime protocol frame to files.trace
@@ -166,8 +168,9 @@ export async function createInstance({
       ovConfig: files.ov,
       model: `${runtime}:${model}`,
       scheduler,
-      // Automatic fallback goes to the runtime under test itself, i.e. it is off.
-      fallbackRuntime: runtime,
+      // Automatic fallback goes to the runtime under test itself, i.e. it is
+      // off, unless a case asked for a real one (F1C).
+      fallbackRuntime,
     }],
   };
   fs.writeFileSync(files.manifest, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
@@ -188,6 +191,9 @@ export async function createInstance({
     ...effortSetting(runtime, effort, effortControl),
     // A product without the frame trace ignores it. Not a manifest field.
     ...(trace ? { OV_SUPERAGENT_RUNTIME_TRACE: files.trace } : {}),
+    // Last, so a case can set what the harness reads: where its config home
+    // is, where its model gateway is (support/host-ov.mjs, support/fault.mjs).
+    ...extraCoreEnv,
   };
 
   let child = null;
