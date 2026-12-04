@@ -138,6 +138,7 @@ class RuleJevClient(_JevJudgeClient):
     """Jev client for Rule applicability and exception judgments."""
 
     log_name = "RuleJev"
+    max_questions_per_request = 64
 
     @staticmethod
     def _questions(rules: List[RuleJevInput]) -> Dict[str, dict]:
@@ -196,45 +197,60 @@ class RuleJevClient(_JevJudgeClient):
     ) -> List[RuleJevScore] | None:
         if not rules:
             return []
-        questions = self._questions(rules)
-        if not questions:
-            return [RuleJevScore(applies_when=1.0, exception=0.0) for _ in rules]
-        body = {
-            "model": self.model_name,
-            "state": {
-                "task_context": task_context,
-                "rules": [{"name": rule.name, "content": rule.content} for rule in rules],
-            },
-            "questions": questions,
-        }
-        answers = self._request_answers(body, item_count=len(rules))
-        if answers is None:
-            return None
-        try:
-            return [
-                RuleJevScore(
-                    applies_when=self._answer(
-                        answers,
-                        f"applies_when_{index}",
-                        expected=bool(rule.applies_when),
-                        default=1.0,
-                    ),
-                    exception=self._answer(
-                        answers,
-                        f"exception_{index}",
-                        expected=bool(rule.exception),
-                        default=0.0,
-                    ),
+        batches: List[List[tuple[int, RuleJevInput]]] = []
+        batch: List[tuple[int, RuleJevInput]] = []
+        question_count = 0
+        for index, rule in enumerate(rules):
+            rule_question_count = int(bool(rule.applies_when)) + int(bool(rule.exception))
+            if not rule_question_count:
+                continue
+            if batch and question_count + rule_question_count > self.max_questions_per_request:
+                batches.append(batch)
+                batch = []
+                question_count = 0
+            batch.append((index, rule))
+            question_count += rule_question_count
+        if batch:
+            batches.append(batch)
+
+        scores = [RuleJevScore(applies_when=1.0, exception=0.0) for _ in rules]
+        for batch in batches:
+            batch_rules = [rule for _, rule in batch]
+            body = {
+                "model": self.model_name,
+                "state": {
+                    "task_context": task_context,
+                    "rules": [{"name": rule.name, "content": rule.content} for rule in batch_rules],
+                },
+                "questions": self._questions(batch_rules),
+            }
+            answers = self._request_answers(body, item_count=len(batch_rules))
+            if answers is None:
+                return None
+            try:
+                for local_index, (rule_index, rule) in enumerate(batch):
+                    scores[rule_index] = RuleJevScore(
+                        applies_when=self._answer(
+                            answers,
+                            f"applies_when_{local_index}",
+                            expected=bool(rule.applies_when),
+                            default=1.0,
+                        ),
+                        exception=self._answer(
+                            answers,
+                            f"exception_{local_index}",
+                            expected=bool(rule.exception),
+                            default=0.0,
+                        ),
+                    )
+            except Exception as error:
+                logger.info(
+                    "rule answers invalid; skipping judgment error_type=%s degraded=true",
+                    type(error).__name__,
+                    extra={"error_type": type(error).__name__, "degraded": True},
                 )
-                for index, rule in enumerate(rules)
-            ]
-        except Exception as error:
-            logger.info(
-                "rule answers invalid; skipping judgment error_type=%s degraded=true",
-                type(error).__name__,
-                extra={"error_type": type(error).__name__, "degraded": True},
-            )
-            return None
+                return None
+        return scores
 
 
 class ScenarioJevClient(_JevJudgeClient):
