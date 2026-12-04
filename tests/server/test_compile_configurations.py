@@ -1046,6 +1046,12 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     other_runs = await store.list_runs(ctx.account_id, other_owner, compile_name)
     assert len(other_runs) == 1 and other_runs[0]["task_id"] != runs[0]["task_id"]
     assert other_runs[0]["actor"] == executor.user.user_id
+    tracker = get_task_tracker()
+    for task_id, user_id in (
+        (runs[0]["task_id"], ctx.user.user_id),
+        (other_runs[0]["task_id"], other_owner),
+    ):
+        assert await tracker.get(task_id, account_id=ctx.account_id, user_id=user_id) is not None
     with monkeypatch.context() as patch:
         patch.setattr(
             service.compile,
