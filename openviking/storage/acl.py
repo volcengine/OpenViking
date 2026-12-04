@@ -15,9 +15,6 @@ from openviking.storage.expr import And, Eq, FilterExpr, In, Or, PathScope, RawD
 from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.exceptions import InvalidArgumentError
 
-if TYPE_CHECKING:
-    from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
-
 
 class AccountConfigReader(Protocol):
     async def get_account(self, account_id: str, field: str) -> Any: ...
@@ -704,3 +701,8 @@ class AclManager:
             "inherited_entries": [entry.to_dict() for entry in effective.inherited.entries],
             "effective_entries": [entry.to_dict() for entry in effective.permissions.entries],
         }
+
+
+# The vector backend imports the ACL definitions above.
+if TYPE_CHECKING:
+    from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
