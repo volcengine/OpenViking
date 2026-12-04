@@ -1,3 +1,4 @@
+@import '../../shared/primitives/tabs/tabs.css';
 .ov-file-browser-workflow {
   --ov-ui-modal-width: 680px;
 }

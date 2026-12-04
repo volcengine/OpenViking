@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
+import { initI18n } from '@openviking/react/i18n';
 import { OpenVikingProvider } from '@openviking/react/client';
 
 for (const name of ['HTMLIFrameElement', 'SVGElement'])
@@ -67,9 +68,8 @@ test('search runs as you type, keeps the scope, and survives a locale change', a
     );
     assert.equal(document.activeElement === input(), true);
     assert.ok(modeSwitch());
-    assert.equal(
-      dialog().querySelector('.ov-file-browser-search__summary'),
-      null,
+    assert.ok(
+      dialog().querySelector('.ov-file-browser-search__summary') === null,
     );
 
     await type('  profile  ');
@@ -92,18 +92,16 @@ test('search runs as you type, keeps the scope, and survives a locale change', a
       /profile\.md/,
     );
     await act(async () => modeSwitch().click());
-    // 菜单挂在 document.body 上，不在弹窗里：弹窗为固定头部裁掉溢出，菜单若留在
-    // 里面会被裁掉大半。
-    //
-    // The menu lives on document.body, not inside the dialog: the dialog clips its
-    // overflow so the header stays put, and a menu left inside would be cut off.
+    // The manual popover enters the top layer and escapes the dialog's overflow.
     assert.equal(
       document.querySelectorAll('.ov-file-browser-search__menu-item').length,
       4,
     );
     assert.equal(
-      dialog().querySelector('.ov-file-browser-search__menu-item'),
-      null,
+      document
+        .querySelector('.ov-file-browser-search__menu')
+        .getAttribute('popover'),
+      'manual',
     );
     await act(async () => modeSwitch().click());
     assert.equal(
@@ -115,6 +113,7 @@ test('search runs as you type, keeps the scope, and survives a locale change', a
       treeText,
     );
 
+    await act(() => initI18n('zh'));
     await view.render(render(fetch, 'zh-CN'));
     assert.equal(input().value, '  profile  ');
     assert.equal(calls(fetch).length, 1);
@@ -127,9 +126,8 @@ test('search runs as you type, keeps the scope, and survives a locale change', a
     await type('');
     await waitForDebounce();
     assert.ok(modeSwitch());
-    assert.equal(
-      dialog().querySelector('.ov-file-browser-search__summary'),
-      null,
+    assert.ok(
+      dialog().querySelector('.ov-file-browser-search__summary') === null,
     );
     assert.equal(calls(fetch).length, 1);
   } finally {

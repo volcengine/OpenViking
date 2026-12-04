@@ -166,6 +166,7 @@ test('a directory popover shows an arrow and only shows a description label when
     );
     assert.equal(description(), '目录用途 团队成员共享的知识资料');
 
+    await act(() => initI18n('en'));
     await tree.render(createElement(FileTree, { rows, locale: 'en-US' }));
     assert.equal(description(), 'Knowledge shared by team members');
   } finally {

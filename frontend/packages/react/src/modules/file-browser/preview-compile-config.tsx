@@ -1,6 +1,6 @@
 import { useCallback, useId, useState } from 'react';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
-import { Tabs } from '@arco-design/web-react';
+import { TabList } from '../../shared/primitives/tabs/tab-list.js';
 import { normalizeResourceUri } from '../../shared/resource-uri.js';
 import { resolveDashboardUri } from './dashboard-resource.js';
 import { readCompileCatalog } from './dashboard-data.js';
@@ -56,23 +56,18 @@ export function PreviewCompileConfig(
         }}
       />
       {choices.length > 1 ? (
-        <Tabs
-          aria-label={props.text.configuration}
+        <TabList
+          id={tabsId}
+          label={props.text.configuration}
           className="ov-compile-config__tabs"
-          activeTab={choice!.compile_name}
+          activeKey={choice!.compile_name!}
+          items={choices.map((item) => ({
+            key: item.compile_name!,
+            label: item.compile_name,
+          }))}
+          manual
           onChange={setSelected}
-        >
-          {choices.map((item) => (
-            <Tabs.TabPane
-              key={item.compile_name}
-              title={
-                <span id={`${tabsId}-${item.compile_name!}`}>
-                  {item.compile_name}
-                </span>
-              }
-            />
-          ))}
-        </Tabs>
+        />
       ) : null}
       {query.data && !choices.length ? (
         <p role="status">{props.text.configurationEmpty}</p>

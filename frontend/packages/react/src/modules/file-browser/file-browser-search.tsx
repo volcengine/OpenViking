@@ -151,6 +151,7 @@ export function FileBrowserSearch({
       className={`ov-file-browser-search${advancedOpen ? ' ov-file-browser-search--advanced' : ''}`}
       onClose={onClose}
       afterClose={reset}
+      initialFocusRef={inputRef}
     >
       <FileBrowserSearchHeader
         mode={mode}

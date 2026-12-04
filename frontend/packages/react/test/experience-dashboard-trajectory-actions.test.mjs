@@ -73,13 +73,13 @@ test('trajectory URI copies through an in-place text-only Popover', async () => 
   }
 });
 
-test('the open button is disabled without a host callback', async () => {
+test('the open action is hidden without a host callback', async () => {
   const view = await mount(render(undefined));
   try {
     const open = view.container.querySelector(
       '.ov-experience-dashboard__icon-button[aria-label="Open"]',
     );
-    assert.equal(open.disabled, true);
+    assert.equal(open, null);
   } finally {
     await view.unmount();
   }
@@ -108,8 +108,8 @@ test('a failed section retries through a secondary button', async () => {
       (item) => item.textContent === 'Retry',
     );
     assert.ok(button);
-    assert.match(button.className, /ov-button--secondary/);
-    assert.match(button.className, /ov-button--small/);
+    assert.match(button.className, /arco-btn-secondary/);
+    assert.match(button.className, /arco-btn-size-small/);
     await act(async () => button.click());
     assert.equal(retried, 1);
   } finally {

@@ -1,3 +1,5 @@
+import { initI18n } from '@openviking/react/i18n';
+import { act } from 'react';
 import {
   assert,
   button,
@@ -61,6 +63,7 @@ test('compile file history uses retained versions and their snapshot paths; lang
       'historical body',
     );
     const count = fetch.calls.length;
+    await act(() => initI18n('zh'));
     await view.render(tree(fetch, uri, { locale: 'zh-CN' }));
     assert.equal(fetch.calls.length, count);
     assert.equal(
@@ -74,6 +77,7 @@ test('compile file history uses retained versions and their snapshot paths; lang
       'historical body',
     );
   } finally {
+    await act(() => initI18n('en'));
     await view.unmount();
   }
 });
@@ -115,6 +119,7 @@ test('experience history is path-scoped, retryable and never supplies an edit ca
     await settle();
     assert.equal(workflow(), null);
   } finally {
+    await act(() => initI18n('en'));
     await view.unmount();
   }
 });
@@ -152,6 +157,7 @@ test('Compile directory history renders native log committer dates', async () =>
       /2027-11-10/,
     );
   } finally {
+    await act(() => initI18n('en'));
     await view.unmount();
   }
 });
@@ -178,6 +184,7 @@ test('directory history uses an illustrated empty state when the directory conta
       false,
     );
   } finally {
+    await act(() => initI18n('en'));
     await view.unmount();
   }
 });

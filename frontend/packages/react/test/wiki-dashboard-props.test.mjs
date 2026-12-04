@@ -164,14 +164,14 @@ test('the edit icon invokes the host editor only for enabled pending conflicts',
     h(WikiDashboard, { ...props, onEditConflict: (item) => events.push(item) }),
   );
   const editButtons = () =>
-    view.container.querySelectorAll('button[aria-label^="人工修改："]');
+    view.container.querySelectorAll('button[aria-label^="Edit conflict:"]');
   assert.equal(editButtons().length, 1);
   assert.equal(
     editButtons()[0].getAttribute('aria-label'),
-    '人工修改：Approval policy differs',
+    'Edit conflict: Approval policy differs',
   );
   assert.equal(
-    view.container.querySelector('button[aria-label="打开文件"]'),
+    view.container.querySelector('button[aria-label="Open file"]'),
     null,
   );
   await act(async () => editButtons()[0].click());

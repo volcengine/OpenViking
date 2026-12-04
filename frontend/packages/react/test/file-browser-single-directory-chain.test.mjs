@@ -159,7 +159,12 @@ test('opening a sibling preserves an in-flight expansion chain', async () => {
   const sibling = root + '/sibling';
   const pending = deferred();
   const fetch = fixture(
-    { [folder]: [dir(child)], [sibling]: [dir(sibling + '/nested')] },
+    {
+      [folder]: [dir(child)],
+      [leaf]: [{ uri: leaf + '/details.md' }],
+      [sibling]: [dir(sibling + '/nested')],
+      [sibling + '/nested']: [{ uri: sibling + '/nested/details.md' }],
+    },
     (call) => {
       if (call.uri === root) return ok([dir(folder), dir(sibling)]);
       if (call.uri === child) return pending.promise;

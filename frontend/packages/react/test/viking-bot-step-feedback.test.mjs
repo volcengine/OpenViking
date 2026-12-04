@@ -38,13 +38,13 @@ for (const first of [
       await click(button(view, 'Next'));
       await view.render(render('Host failure'));
       assert.equal(
-        document.querySelectorAll('.ov-notification--error').length,
+        document.querySelectorAll('.arco-notification-error').length,
         1,
       );
       assert.equal(notificationContent().textContent, 'Host failure');
       await click(button(view, 'Previous'));
       assert.equal(
-        document.querySelectorAll('.ov-notification--error').length,
+        document.querySelectorAll('.arco-notification-error').length,
         1,
       );
     } finally {

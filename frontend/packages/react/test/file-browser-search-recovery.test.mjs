@@ -117,7 +117,7 @@ test('closing cancels the pending search, clears the draft and restores focus', 
     // The current results stay during the exit transition; the reset and the
     // cancellation follow once it ends.
     assert.equal(signal.aborted, false);
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 330)));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 450)));
     assert.equal(signal.aborted, true);
 
     await act(async () => pending.resolve(await ok({ resources: [{ uri }] })));

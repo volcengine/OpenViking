@@ -1,9 +1,8 @@
 import { getBuiltInLabels } from './built-in-labels.js';
-import { Button, Tooltip } from '@arco-design/web-react';
+import { Button } from '@arco-design/web-react';
 import { useId } from 'react';
 import { useLocale } from '../../../shared/locale-context.js';
 import { type Locale, mergeLabels } from '../../../shared/locale.js';
-import { useViewActive } from '../../../shared/view-activity.js';
 import { VikingBotInteraction } from '../interaction/interaction-boundary.js';
 import type {
   VikingBotInteractionProps,
@@ -32,7 +31,6 @@ function ConfirmationForm({
   labels: VikingBotConfirmationLabels;
 }) {
   const titleId = useId();
-  const active = useViewActive();
   return (
     <form
       className="ov-viking-bot__interaction-card ov-viking-bot__confirmation"
@@ -50,19 +48,9 @@ function ConfirmationForm({
         {rows.map((row, index) => (
           <div key={index}>
             <dt>{row.label}</dt>
-            <Tooltip
-              content={active ? row.value : null}
-              position="top"
-              trigger={['hover', 'focus']}
-              escToClose
-              triggerProps={{ mouseEnterDelay: 0, mouseLeaveDelay: 100 }}
-              disabled={!active || row.value == null || row.value === ''}
-              className="ov-viking-bot__confirmation-tooltip"
-            >
-              <dd>
-                <ConfirmationValue value={row.value} tooltipDisabled />
-              </dd>
-            </Tooltip>
+            <dd>
+              <ConfirmationValue value={row.value} />
+            </dd>
           </div>
         ))}
       </dl>

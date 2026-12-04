@@ -179,12 +179,21 @@ test('copy labels follow locale and each notification copies only its own failur
       copied[0],
       'Export · Operation failed\nFirst reason\n错误码: INVALID_ARGUMENT\nRequest ID: first-request',
     );
+    await act(() => getI18n().changeLanguage('en'));
     other = await mount(tree(new Error('Second reason')));
     const exports = [...document.querySelectorAll('button')].filter(
       (node) => node.getAttribute('aria-label') === 'Export',
     );
     await click(exports[1]);
-    await click(button('Copy error details'));
+    const second = [
+      ...document.querySelectorAll('.arco-notification-error'),
+    ].find((node) => node.textContent.includes('Second reason'));
+    await click(
+      second?.querySelector('button[aria-label="Copy error details"]') ??
+        [...(second?.querySelectorAll('button') ?? [])].find(
+          (node) => node.textContent === 'Copy error details',
+        ),
+    );
     assert.equal(copied[1], 'Export · Operation failed\nSecond reason');
     assert.doesNotMatch(copied[1], /First reason|first-request/);
   } finally {

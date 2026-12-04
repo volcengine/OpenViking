@@ -1,3 +1,4 @@
+import { initI18n } from './helpers/internal-i18n.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createElement as h, useState, act } from 'react';
@@ -22,6 +23,7 @@ async function showHint(element, interaction = 'hover') {
 }
 
 async function renderTools({ locale, limit, labels: overrides }) {
+  await initI18n(locale === 'zh-CN' ? 'zh' : 'en');
   let receivedFiles;
   function Host() {
     const [attachments, setAttachments] = useState(
@@ -30,7 +32,7 @@ async function renderTools({ locale, limit, labels: overrides }) {
         name: `document-${index}.txt`,
       })),
     );
-    const labels = resolveVikingBotLabels(locale, overrides);
+    const labels = resolveVikingBotLabels(overrides);
     return h(
       'div',
       null,

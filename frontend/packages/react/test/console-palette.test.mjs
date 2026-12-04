@@ -98,6 +98,7 @@ test('slash palette uses the built-in group order without duplicate commands', a
         '搜索与上下文',
         '文件传输',
         '会话',
+        '隐私',
         '配置与状态',
       ],
     );

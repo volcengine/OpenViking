@@ -42,7 +42,7 @@ function Host({ active, open, afterClose }) {
   );
 }
 const finish = () =>
-  act(() => new Promise((resolve) => setTimeout(resolve, 350)));
+  act(() => new Promise((resolve) => setTimeout(resolve, 450)));
 const overlay = () => document.querySelector('.arco-modal');
 
 test('an interrupted exit completes once and reactivation keeps a closed modal absent', async () => {
@@ -71,7 +71,7 @@ test('an interrupted exit completes once and reactivation keeps a closed modal a
     await settle();
     assert.equal(overlay(), null);
     assert.equal(document.body.style.overflow, overflow);
-    assert.equal(document.activeElement, terminal);
+    assert.ok(document.activeElement === terminal);
     await finish();
     assert.equal(overlay(), null);
     assert.equal(closed, 1);
@@ -84,7 +84,7 @@ test('an interrupted exit completes once and reactivation keeps a closed modal a
     await finish();
     assert.equal(overlay(), null);
     assert.equal(document.body.style.overflow, overflow);
-    assert.equal(document.activeElement, terminal);
+    assert.ok(document.activeElement === terminal);
     assert.equal(closed, 2);
   } finally {
     await view.unmount();

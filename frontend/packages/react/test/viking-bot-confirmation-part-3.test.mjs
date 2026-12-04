@@ -100,6 +100,7 @@ test('pending confirmation uses the current fallback and preserves supplied erro
   const view = await mount(render('en-US'));
   try {
     await submit(view);
+    await act(() => getI18n().changeLanguage('zh'));
     await view.render(render('zh-CN'));
     await submit(view);
     assert.equal(attempts, 1);

@@ -53,9 +53,16 @@ function ScopePicker({
   }
 
   return (
-    <div className="ov-file-browser-search__scope-picker">
+    <div
+      className="ov-file-browser-search__scope-picker"
+      onKeyDown={(event) => {
+        if (!open || event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }}
+    >
       <Popover
-        escToClose
         trigger="click"
         position="bl"
         popupVisible={open}

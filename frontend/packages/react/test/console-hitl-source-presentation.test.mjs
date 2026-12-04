@@ -189,7 +189,11 @@ test('a host-provided source form keeps its own description', async () => {
     await view.start();
     assert.equal(view.props.interaction.request.question, 'Host source');
     assert.equal(
-      view.container.querySelector('.arco-form-extra').textContent,
+      document.getElementById(
+        view.container
+          .querySelector('[name=answer]')
+          .getAttribute('aria-describedby'),
+      )?.textContent,
       description,
     );
   } finally {

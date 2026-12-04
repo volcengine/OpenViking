@@ -189,11 +189,11 @@ test('Source trace shows commit groups and retries only the selected trajectory 
     );
     assert.equal(sourceReads().length, 1);
 
-    await click(dialog().querySelector('button[aria-label="Close dialog"]'));
+    await click(dialog().querySelector('button[aria-label="Close"]'));
     await click(findByText(groups[0], 'button', 'Trajectory details'));
     const latestRequest = messageRequests.at(-1);
     assert.equal(latestRequest.uri, latest);
-    await click(dialog().querySelector('button[aria-label="Close dialog"]'));
+    await click(dialog().querySelector('button[aria-label="Close"]'));
     assert.equal(latestRequest.signal.aborted, true);
     await act(async () =>
       pending.resolve({ items: [{ role: 'user', content: 'Stale message' }] }),

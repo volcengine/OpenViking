@@ -1,3 +1,4 @@
+@import '../../shared/primitives/tooltip/tooltip.css';
 .ov-middle-ellipsis-path {
   /* Keep the hidden measurement probe inside this clipped path container. */
   position: relative;

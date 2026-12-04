@@ -1,3 +1,4 @@
+import { initI18n } from '@openviking/react/i18n';
 import {
   act,
   assert,
@@ -69,7 +70,8 @@ for (const { name, frequency, savedWeekday, expectedWeekday, label } of [
         '[role="dialog"]:has(.ov-compile-schedule)',
       );
       assert.match(
-        editor.querySelector('.ov-compile-schedule .arco-select').textContent,
+        editor.querySelector('.ov-compile-schedule [role="combobox"]')
+          .textContent,
         label,
       );
       await click(button('Save', editor));
@@ -132,6 +134,7 @@ test('compile configuration uses the nearest registered root and preserves draft
       edit().querySelector('input[name="schedule-time"]').value,
       '10:45',
     );
+    await act(() => initI18n('zh'));
     fail = false;
     await save();
     const writes = fetch.calls.filter((call) =>
@@ -153,6 +156,7 @@ test('compile configuration uses the nearest registered root and preserves draft
       /配置已保存/,
     );
   } finally {
+    await act(() => initI18n('en'));
     await view.unmount();
   }
 });
@@ -178,7 +182,7 @@ test('readOnly allows viewing target settings, while hiding configure removes it
     );
     await click(
       document.querySelector(
-        '.ov-file-browser-workflow button[aria-label="Close dialog"]',
+        '.ov-file-browser-workflow button[aria-label="Close"]',
       ),
     );
     await view.render(

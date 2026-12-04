@@ -15,7 +15,7 @@ const { ComposerFooter, resolveVikingBotLabels } = await import(
 
 test('the enabled reference trigger has one Tab stop on the button', async () => {
   const locale = 'en-US';
-  const labels = resolveVikingBotLabels(locale);
+  const labels = resolveVikingBotLabels();
   const render = (disabled) =>
     createElement(ComposerFooter, {
       locale,

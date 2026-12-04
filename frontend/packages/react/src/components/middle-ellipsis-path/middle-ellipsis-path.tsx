@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Tooltip } from '@arco-design/web-react';
+import { Tooltip } from '../../shared/primitives/tooltip/index.js';
 import { useViewActive } from '../../shared/view-activity.js';
 import { splitDisplayPath } from './split-display-path.js';
 export {
@@ -209,11 +209,9 @@ export function MiddleEllipsisPath({
 
   return isTooltipEnabled ? (
     <Tooltip
-      trigger={truncated ? ['hover', 'focus'] : 'hover'}
-      escToClose
+      delay={0}
       content={!active || !truncated ? null : (tooltipContent ?? text)}
-      position="top"
-      triggerProps={{ mouseEnterDelay: 0, mouseLeaveDelay: 100 }}
+      placement="top"
       disabled={!active || !truncated}
     >
       {path}

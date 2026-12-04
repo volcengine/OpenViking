@@ -1,5 +1,6 @@
 import { getBuiltInLabels } from '../../components/file-tree/built-in-labels.js';
-import { Checkbox, Radio } from '@arco-design/web-react';
+import { Checkbox } from '../../shared/primitives/checkbox/checkbox.js';
+import { Radio } from '../../shared/primitives/radio/radio.js';
 import { useId, useState } from 'react';
 import FolderIcon from '../../../../icons/svg/file-browser/search-folder-open.svg?react';
 import ChevronIcon from '../../../../icons/svg/file-browser/search-chevron-down.svg?react';

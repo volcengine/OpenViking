@@ -39,7 +39,9 @@ for (const [name, component, props, selector] of [
         const node = document.getElementById(
           button.getAttribute('aria-controls'),
         );
-        return node?.closest('.ov-dropdown') ?? node;
+        return (
+          node?.closest('.ov-dropdown, .ov-console__history-popover') ?? node
+        );
       };
       for (const color of [red, blue]) {
         await act(() => anchor.style.setProperty(token, color));

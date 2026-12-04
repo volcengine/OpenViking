@@ -170,7 +170,16 @@ export function FileTreeRowView({
           className="ov-file-tree__trailing"
           title=""
           onMouseEnter={() => setTrailingHovered(true)}
-          onMouseLeave={() => setTrailingHovered(false)}
+          onMouseLeave={(event) => {
+            const rowElement = event.currentTarget.closest('[role="treeitem"]');
+            if (
+              !(event.relatedTarget instanceof Node) ||
+              !rowElement?.contains(event.relatedTarget)
+            ) {
+              setPopoverOpen(false);
+            }
+            setTrailingHovered(false);
+          }}
         >
           {trailing}
         </span>

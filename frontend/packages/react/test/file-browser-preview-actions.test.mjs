@@ -113,7 +113,7 @@ test('visibility, readOnly and ACL manage permission gate native deletion and cu
     await view.render(tree(fetch, { readOnly: true, previewSlots: slots }));
     assert.equal(context.canDelete, false);
     await act(async () => context.deleteFile());
-    assert.ok(!dialog() || dialog().classList.contains('ov-modal--exit'));
+    assert.ok(!dialog() || dialog().classList.contains('zoomModal-exit'));
     await view.render(tree(fetch, { acl: true, previewSlots: slots }));
     assert.equal(context.canDelete, false);
     await view.render(

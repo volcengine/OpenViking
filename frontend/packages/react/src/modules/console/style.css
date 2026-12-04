@@ -6,6 +6,7 @@
 @import './console.css';
 @import './console-skeleton.css';
 @import './console-toolbar.css';
+@import '../../shared/primitives/popover/popover.css';
 @import './console-history.css';
 
 @import './task-notifications.css';

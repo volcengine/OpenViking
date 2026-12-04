@@ -75,7 +75,9 @@ test('highlight failures retain draft recovery after the notification expires', 
       /Failed to load syntax highlighting/,
     );
     assert.equal(editor.state.doc.toString(), 'const draft = 1;');
-    await act(() => new Promise((resolve) => setTimeout(resolve, 3300)));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 3100)));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
     assert.equal(Boolean(notificationError()), false);
     Prism.tokenize = original;
     await act(async () =>

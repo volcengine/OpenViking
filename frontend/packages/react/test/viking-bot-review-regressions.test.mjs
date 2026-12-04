@@ -57,6 +57,7 @@ test('legacy text requests keep multiline display and submission; single-line in
 
 test('reasonless form rejections use current locale labels without losing the draft', async () => {
   for (const reason of reasons) {
+    await initI18n('en');
     const render = (locale) =>
       h(VikingBotInteraction, {
         locale,

@@ -170,12 +170,12 @@ test('image lightbox navigates only sibling images with buttons and keyboard', a
       document.querySelector('button[aria-label="Enlarge image: a.png"]'),
     );
     assert.equal(dialog.querySelector('img').alt, 'a.png');
-    assert.equal(previous().disabled, true);
+    assert.equal(previous().getAttribute('aria-disabled'), 'true');
     next().focus();
     await click(next());
     assert.equal(dialog.querySelector('img').alt, 'b.png');
-    assert.equal(document.activeElement, button('Close preview', dialog));
-    assert.equal(next().disabled, true);
+    assert.ok(document.activeElement === next());
+    assert.equal(next().getAttribute('aria-disabled'), 'true');
     await act(async () =>
       dialog.dispatchEvent(
         new window.KeyboardEvent('keydown', {
@@ -192,7 +192,7 @@ test('image lightbox navigates only sibling images with buttons and keyboard', a
         .map((call) => call.uri),
       [first, second],
     );
-    await click(button('Close preview', dialog));
+    await click(dialog.querySelector('button[aria-label="Close preview"]'));
     assert.equal(dialog.open, false);
     await click(
       document.querySelector('button[aria-label="Enlarge image: a.png"]'),

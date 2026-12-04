@@ -27,6 +27,7 @@ export function ScopedModal({
   locale: localeProp,
   onClose,
   afterClose,
+  initialFocusRef,
   children,
   closeLabel,
   closeIcon,
@@ -41,6 +42,7 @@ export function ScopedModal({
   locale?: Locale;
   onClose?: () => void;
   afterClose?: () => void;
+  initialFocusRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
   closeLabel?: string;
   closeIcon?: ReactNode;
@@ -50,6 +52,7 @@ export function ScopedModal({
   const locale = useLocale(localeProp);
   const scope = useId();
   const wasOpen = useRef(false);
+  const previousFocus = useRef<HTMLElement | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
 
   const finishClose = useCallback(() => {
@@ -57,18 +60,28 @@ export function ScopedModal({
       return;
     }
     wasOpen.current = false;
-    if (active && triggerRef.current?.isConnected) {
-      triggerRef.current.focus({ preventScroll: true });
+    const previous = previousFocus.current;
+    const target = previous?.isConnected ? previous : triggerRef.current;
+    if (active && target?.isConnected) {
+      queueMicrotask(() => target.focus({ preventScroll: true }));
     }
     afterClose?.();
   }, [active, afterClose, open, triggerRef]);
 
   useEffect(() => {
-    if (active && open) {
+    if (active && open && !wasOpen.current) {
       wasOpen.current = true;
+      const focused = document.activeElement;
+      previousFocus.current =
+        focused instanceof HTMLElement &&
+        focused !== document.body &&
+        !contentRef.current?.closest('.arco-modal')?.contains(focused)
+          ? focused
+          : null;
     }
     if (!active) {
-      finishClose();
+      if (open) wasOpen.current = false;
+      else finishClose();
     }
   }, [active, finishClose, open]);
 
@@ -106,7 +119,7 @@ export function ScopedModal({
       footer={null}
       focusLock
       // eslint-disable-next-line jsx-a11y/no-autofocus -- Move focus into an explicitly opened dialog.
-      autoFocus
+      autoFocus={!initialFocusRef}
       mountOnEnter
       unmountOnExit
       maskClosable={maskClosable}
@@ -126,6 +139,22 @@ export function ScopedModal({
       }
       className={className}
       style={style}
+      afterOpen={
+        initialFocusRef
+          ? () => {
+              const input = initialFocusRef.current;
+              const modal = input?.closest('.arco-modal-wrapper');
+              if (
+                input &&
+                (!document.activeElement ||
+                  document.activeElement === document.body ||
+                  document.activeElement === modal)
+              ) {
+                input.focus({ preventScroll: true });
+              }
+            }
+          : undefined
+      }
       afterClose={finishClose}
     >
       <NotificationScope locale={locale} modal={scope}>
