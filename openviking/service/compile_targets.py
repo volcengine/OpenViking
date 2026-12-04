@@ -1249,6 +1249,89 @@ class CompileLifecycle:
         finally:
             await self._fs._async_agfs.pathlock_release(lease)
 
+    async def _source_has_files(self, uri: str, ctx: RequestContext) -> bool:
+        """Confirm a zero vector count against the filesystem before skipping a run."""
+        path = self._fs._uri_to_path(uri, ctx=ctx)
+        entries = await self._fs._async_agfs.tree_directory(
+            path, show_hidden=False, node_limit=1
+        )
+        return bool(entries)
+
+    async def _sources_are_empty(self, task: Any) -> bool:
+        """Return True only when every source directory has no indexed or stored files."""
+        from_dirs = task.meta["request"].get("from") or []
+        if not from_dirs:
+            return False
+
+        ctx = await self.task_ctx(task)
+        for uri in from_dirs:
+            if classify_uri(uri).is_system:
+                raise InvalidArgumentError("Compile source must not be in the system namespace")
+            info = await self._fs.stat(uri, ctx=ctx, skip_count=False)
+            if not info.get("isDir"):
+                raise InvalidArgumentError(f"Compile source must be a directory: {uri}")
+            count = info.get("count")
+            # A missing count cannot prove the directory is empty (for example an
+            # actor-peer view or a transient vector-store error). Fail open.
+            if count is None or count > 0:
+                return False
+            # A zero count can also mean files exist but are not indexed yet, so
+            # confirm against the filesystem before treating the source as empty.
+            try:
+                if await self._source_has_files(uri, ctx):
+                    return False
+            except Exception as exc:
+                logger.info(
+                    "Failed to confirm empty Compile source %s: %s", uri, type(exc).__name__
+                )
+                return False
+        return True
+
+    def _has_incremental_baseline(self, task: Any, record: Optional[dict]) -> bool:
+        """Return whether a saved successful source snapshot can drive an incremental diff."""
+        baseline = self._checkpoint(task).get("baseline") or {}
+        if baseline.get("source_commit"):
+            return True
+        if record is None:
+            return False
+        compile_meta = task.meta["request"].get("compile") or {}
+        if execution_signature(record) != compile_meta.get("input_signature"):
+            return False
+        return bool((record.get("progress") or {}).get("source_commit"))
+
+    async def _noop_start(self, task: Any, run: dict) -> ExternalTaskSnapshot:
+        """Publish a completed no-op run without creating snapshots or calling Runtime."""
+        from openviking.service.task_tracker import get_task_tracker
+
+        if await get_task_tracker().is_cancellation_requested(
+            task.task_id, account_id=task.account_id, user_id=task.user_id
+        ):
+            return ExternalTaskSnapshot(status="cancelled")
+
+        now = time.time()
+        run["status"] = "completed"
+        run["started_at"] = run.get("started_at") or now
+        run["finished_at"] = now
+        run["result"] = {
+            **dict.fromkeys(_RESULT_KEYS.values(), 0),
+            "completion_status": "noop",
+        }
+        run["meta"]["noop_reason"] = "empty_sources"
+
+        # Publish the run before the checkpoint so a crash between the two writes can
+        # still be replayed through _published_run_pending.
+        await self._save_run(task, run)
+        await self._save_checkpoint(
+            task,
+            {
+                "phase": "finished",
+                "noop": True,
+                "noop_reason": "empty_sources",
+                "outcome": self._run_outcome(task, run),
+            },
+        )
+        return ExternalTaskSnapshot(status="completed", result=run["result"])
+
     async def on_start(self, task: Any) -> Any:
         """Resume a fixed plan; target admission also serializes duplicate task deliveries."""
         compile_name = self._compile_name(task)
@@ -1275,10 +1358,18 @@ class CompileLifecycle:
                         status=checkpoint["terminal_status"], error_message=run.get("error")
                     )
                 if not checkpoint.get("plan"):
+                    if not self._has_incremental_baseline(
+                        task, record
+                    ) and await self._sources_are_empty(task):
+                        return await self._noop_start(task, run)
                     await self._begin_run(task, run, record)
                 if self._checkpoint(task).get("noop"):
                     return ExternalTaskSnapshot(
-                        status="completed", result=dict.fromkeys(_RESULT_KEYS.values(), 0)
+                        status="completed",
+                        result={
+                            **dict.fromkeys(_RESULT_KEYS.values(), 0),
+                            "completion_status": "noop",
+                        },
                     )
                 return "proceed"
         except LockAcquisitionError:
@@ -1653,6 +1744,11 @@ class CompileLifecycle:
                     run["result"] = dict.fromkeys(_RESULT_KEYS.values(), 0)
                     if partial:
                         run["result"]["completion_status"] = "partial"
+                    elif self._checkpoint(task).get("noop"):
+                        run["result"]["completion_status"] = "noop"
+                        run["meta"]["noop_reason"] = (
+                            self._checkpoint(task).get("noop_reason") or "no_changes"
+                        )
                     for change in changes:
                         if is_versioned(change["uri"]):
                             run["result"][_RESULT_KEYS[change["change_type"]]] += 1

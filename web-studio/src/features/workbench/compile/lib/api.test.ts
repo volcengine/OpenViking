@@ -78,6 +78,7 @@ describe('Compile scheduling APIs', () => {
     const body = {
       compile_name: 'team-wiki',
       from: ['viking://resources/source'],
+      to: 'viking://resources/wiki',
       skill: 'viking://agent/skills/wiki',
       args: { mode_hint: 'summary' },
       auto_update: false,
