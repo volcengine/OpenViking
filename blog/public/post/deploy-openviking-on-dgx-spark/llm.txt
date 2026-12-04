@@ -1,7 +1,7 @@
 # Deploy a Fully Local OpenViking on NVIDIA DGX Spark with cuVS
 
 Published: 2026-10-08
-Updated: 2026-10-08
+Updated: 2026-12-04
 Author: zayn (https://github.com/ZaynJarvis)
 Canonical human page: https://blog.openviking.ai/post/deploy-openviking-on-dgx-spark/
 Agent-readable page: https://blog.openviking.ai/post/deploy-openviking-on-dgx-spark/llm.txt
@@ -65,11 +65,11 @@ OpenViking itself runs on Python 3.10 or newer, and the cuVS 26.06 packages need
 ```bash
 curl -fsSL https://ollama.com/install.sh | sh
 ollama pull qwen3-embedding:0.6b     # embedding, 1024 dimensions, ~639 MB
-ollama pull qwen3.6:27b              # VLM, ~17 GB
+ollama pull qwen4:35b-a3b            # VLM, 35B MoE with 3B active, ~36 GB at Q4_K_M
 curl -fsS http://127.0.0.1:11434/api/tags
 ```
 
-These are two of the presets the OpenViking setup wizard offers for local models. The table lists more of them, with the RAM the wizard recommends. On a 128 GB Spark every row fits, but the VLM, the vector index, and your other workloads share that one pool, so choose the smallest VLM that gives good summaries.
+Qwen4-35B-A3B is the VLM this guide uses: a native multimodal MoE with 35B total and 3B active parameters, Apache 2.0, and a 1M-token context. At Q4_K_M it takes about 36 GB, and it needs an Ollama build that supports Qwen4. The embedding model is one of the presets the OpenViking setup wizard offers; the table lists the wizard's VLM presets for comparison, with the RAM the wizard recommends. On a 128 GB Spark everything fits, but the VLM, the vector index, and your other workloads share one pool, so plan for roughly 64 GB with Qwen4 and leave the rest for the index and your workloads.
 
 | Model | Role | Download | Recommended RAM |
 | --- | --- | --- | --- |
@@ -107,7 +107,7 @@ python OpenViking/examples/cuvs_smoke.py
 
 ## Step 3: Configure OpenViking
 
-Run the setup wizard and choose the local Ollama option for both models. It checks that Ollama is reachable, offers to pull the models, and writes `~/.openviking/ov.conf`.
+Run the setup wizard and choose the local Ollama option for the embedding model. It checks that Ollama is reachable, offers to pull the model, and writes `~/.openviking/ov.conf`. The wizard's built-in VLM presets do not include Qwen4 yet, so pull it with the command above and set `vlm.model` to `ollama/qwen4:35b-a3b` in the file.
 
 ```bash
 openviking-server init
@@ -144,7 +144,7 @@ The wizard does not configure the GPU backend, so open `ov.conf` and add the `st
   },
   "vlm": {
     "provider": "litellm",
-    "model": "ollama/qwen3.6:27b",
+    "model": "ollama/qwen4:35b-a3b",
     "api_key": "no-key",
     "api_base": "http://localhost:11434",
     "temperature": 0.0,
@@ -154,7 +154,7 @@ The wizard does not configure the GPU backend, so open `ov.conf` and add the `st
 }
 ```
 
-- **num_ctx and think**: Ollama defaults to a 4096-token context, and the memory-extraction prompt alone is about 5k tokens, so the default silently truncates the conversation. The wizard sets 16384 and turns thinking off, because a thinking model can otherwise emit only reasoning and stall.
+- **num_ctx and think**: Ollama defaults to a 4096-token context, and the memory-extraction prompt alone is about 5k tokens, so the default silently truncates the conversation. The configuration above sets 16384 and turns thinking off, because a thinking model can otherwise emit only reasoning and stall.
 - **fallback_to_native**: dense search runs on the GPU, while sparse and hybrid queries fall back to the native index.
 - **server.host**: `127.0.0.1` is the default. In the default development mode, local requests need no key. The section on remote access below covers opening it up safely.
 
