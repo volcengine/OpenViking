@@ -4,6 +4,8 @@
 import { spawnDetached, processOptions } from './platform/index.mjs';
 
 import { spawn as nodeSpawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { cognitionHistoryPrefix, CognitionLimitError } from './cognition.mjs';
 import { safeError as safe } from './logger.mjs';
@@ -175,12 +177,27 @@ export class DurableAgent extends LegacyRuntime {
     this.needsHistoryPrefix = !resumable;
 
     if (this.needsHistoryPrefix) await this.store.prepareOVContext?.(this.cognitionEpoch);
+    if (this.sessionPersistence) this._pruneStores();
     await this._spawnHost();
     this.startedOk = true;
     this.backoffMs = this.reconnectBaseMs;
     this._persistSession();
     this._drain();
     this._notifyAvailable();
+  }
+
+  // Every session has a store of its own (durable-host.mjs), and a session
+  // that has retired is never opened again. A published start is the daemon's:
+  // no other host of this instance runs, so the other stores can go.
+  _pruneStores() {
+    const directory = path.join(this.config.dataDir, 'durable');
+    let names = [];
+    try { names = fs.readdirSync(directory); } catch { return; }
+    for (const name of names) {
+      if (name.includes('.sqlite') && !name.startsWith(`${this.sessionId}.`)) {
+        fs.rmSync(path.join(directory, name), { force: true });
+      }
+    }
   }
 
   larkProfile() {
@@ -498,7 +515,13 @@ export class DurableAgent extends LegacyRuntime {
         // A replacement conversation is not an error: the stored handle was
         // stale, so adopt the one the host actually opened and publish it with
         // the session row. Publication is fenced by cognition authority, so a
-        // late host cannot rewrite a session that has already moved on.
+        // late host cannot rewrite a session that has already moved on. The
+        // replacement has read nothing: its first prompt carries the history.
+        if (message.created === true && this.nativeSessionId !== null) {
+          this.needsHistoryPrefix = true;
+          this.syncedThroughSeq = 0;
+          this.deliveredThroughSeq = 0;
+        }
         if (Number.isSafeInteger(message.conversationId)) this.nativeSessionId = message.conversationId;
         this.appliedModel = this.model;
         this.appliedEffort = this.effort;

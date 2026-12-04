@@ -13,7 +13,7 @@ const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.me
 export const DURABLE_VERSION = manifest.dependencies['@earendil-works/pi-durable'];
 // v2: the daemon owns the session → durable-conversation mapping and hands the
 // handle to the host in `hello`; the host keeps no local session index.
-export const DURABLE_PROTOCOL = 2;
+export const DURABLE_PROTOCOL = 3;
 export const DURABLE_HOST = fileURLToPath(new URL('./durable-host.mjs', import.meta.url));
 
 export function durableHostPath(override = '') {

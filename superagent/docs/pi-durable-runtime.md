@@ -3,9 +3,12 @@
 `durable` runs the agent on [`@earendil-works/pi-durable`](https://github.com/earendil-works/pi).
 The daemon supervises one host child process,
 `packages/daemon/src/durable-host.mjs`, which owns a pi-durable Harness over
-SQLite at `<dataDir>/durable/session.sqlite`. Conversation entries, model turns
-and tool calls are committed to that store before they are shown, so a host that
-dies mid-turn resumes the run from the last checkpoint when it starts again.
+SQLite at `<dataDir>/durable/<session id>.sqlite`. Conversation entries, model
+turns and tool calls are committed to that store before they are shown, so a
+host that dies mid-turn resumes the run from the last checkpoint when it starts
+again. Each session has a store of its own: pi-durable has one writer per
+store, and the host of a new session is started while the old session's host
+still runs. The daemon removes the stores of retired sessions when it starts.
 
 The daemon keeps every guarantee it owns for the other runtimes: the inbound
 ledger, outbox idempotency, decisions and the cognition journal stay in
@@ -87,19 +90,20 @@ reads it back only while that session is still the global one.
 
 - **Start.** `hello` names the conversation to open. When the stored handle is
   stale the host creates a new conversation and reports its id in `ready`; the
-  daemon adopts it. A fresh session gets the OpenViking context prefix on its
-  first input, as for the other runtimes.
+  daemon adopts it. A fresh session, and such a replacement conversation, gets
+  the OpenViking context prefix on its first input, as for the other runtimes.
 - **Input.** Input during a run is submitted with `whenBusy: "steer"`, so it
   joins the running turn.
 - **Crash.** The daemon restarts the host with backoff (1 s doubling to 30 s).
   The new host calls `harness.resume()` and reports an unfinished run with
   `turn_start`. If the host fails to start three times while a turn is active,
   that turn is failed instead of staying active forever.
-- **New session.** `/new` sends `rotate`. The new conversation id stays inside
-  the prepared plan until the daemon's session CAS commits it; if preparation
-  fails or is cancelled, `open` restores the previous conversation.
+- **New session.** `/new` starts a second host, for a new session with a store
+  of its own. The daemon's session CAS then publishes its conversation and the
+  old host is stopped; if the new host cannot start, or the CAS fails, the old
+  host and its conversation go on unchanged.
 
-## Protocol (version 2)
+## Protocol (version 3)
 
 JSON lines over the host's stdin and stdout; stderr carries JSON log lines.
 A command may carry an `id`; its reply is `{ "id", "ok": true, ...result }` or
@@ -113,13 +117,11 @@ as a `fatal` event.
 | `abort` | | |
 | `configure` | `model`, `effort` | |
 | `models` | | `models: [{ id, efforts, isDefault? }]` |
-| `rotate` | `nextSessionKey` | `conversationId` |
-| `open` | `sessionKey`, `nativeSessionId`, `create?` | `conversationId`, `busy` |
 | `stop` | | reply, then a `stopped` event; the host exits |
 
 | Event | Fields |
 |---|---|
-| `ready` | `protocol`, `version` (pi-durable), `conversationId`, `model`, `resolvedModel`, `effort` |
+| `ready` | `protocol`, `version` (pi-durable), `conversationId`, `created` (this start created the conversation), `model`, `resolvedModel`, `effort` |
 | `turn_start` | `turn` |
 | `note` | `text` (assistant text) |
 | `thinking` | `text` |

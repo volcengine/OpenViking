@@ -347,11 +347,13 @@ describe('DurableAgent host protocol', () => {
 
     // The durable store was replaced, so the recorded conversation is gone.
     store.global().nativeSessionId = 99;
-    const second = fakeHarness({ config, store });
+    const second = fakeHarness({ config, store, ready: { created: true } });
     await second.agent.start();
     const hello = JSON.parse(second.children[0].writes[0]);
     assert.equal(hello.nativeSessionId, 99, 'the daemon still asks for the stored handle');
     assert.equal(second.store.global().nativeSessionId, 2, 'the host reports the replacement it opened');
+    assert.equal(second.agent.needsHistoryPrefix, true, 'the replacement has read nothing');
+    assert.equal(second.agent.sessionDescriptor.syncedThroughSeq, 0);
     await second.agent.stop();
     assert.equal(resumed.sessionId, second.store.global().sessionId);
   });
@@ -567,6 +569,48 @@ describe('DurableAgent against the real host', () => {
       assert.deepEqual(completed.map((activity) => activity.status), ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED']);
     } finally {
       await agent.stop();
+      delete process.env.DURABLE_FAUX;
+      delete process.env.DURABLE_FAUX_RESPONSES;
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('a host staged for a new session works in a store of its own, and leaves the live conversation working when it is called off', async () => {
+    const dataDir = tempDir();
+    const config = baseConfig({ dataDir });
+    const store = makeStore();
+    const successes = [];
+    const live = new DurableAgent(config, store, quietLogger, { onTurnSucceeded: (success) => successes.push(success) });
+    const stores = () => fs.readdirSync(path.join(dataDir, 'durable')).filter((name) => name.endsWith('.sqlite')).sort();
+    process.env.DURABLE_FAUX = '1';
+    process.env.DURABLE_FAUX_RESPONSES = JSON.stringify([{ text: 'first answer' }, { text: 'second answer' }]);
+    let staged;
+    let restarted;
+    try {
+      await live.start();
+      live.deliver('one', 7);
+      await waitFor(() => successes.length === 1, 15_000);
+
+      // As the coordinator stages the instance of a new session (/new).
+      staged = new DurableAgent(config, makeStore(), quietLogger, { sessionPersistence: false, allowResume: false });
+      await staged.start();
+      assert.deepEqual(stores(), [`${live.threadId}.sqlite`, `${staged.threadId}.sqlite`].sort());
+      await staged.stop();
+
+      live.deliver('two', 8);
+      await waitFor(() => successes.length === 2, 15_000);
+      assert.deepEqual(successes.map((success) => success.inboundSeqs), [[7], [8]]);
+
+      // The next daemon start resumes the published session and drops the other store.
+      await live.stop();
+      restarted = new DurableAgent(config, store, quietLogger, {});
+      await restarted.start();
+      assert.equal(restarted.threadId, live.threadId);
+      assert.deepEqual(stores(), [`${live.threadId}.sqlite`]);
+    } finally {
+      await staged?.stop();
+      await restarted?.stop();
+      await live.stop();
       delete process.env.DURABLE_FAUX;
       delete process.env.DURABLE_FAUX_RESPONSES;
       fs.rmSync(dataDir, { recursive: true, force: true });

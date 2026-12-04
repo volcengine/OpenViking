@@ -1,13 +1,15 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// Durable runtime host. One process owns one pi-durable Harness over SQLite;
-// the daemon speaks JSON lines on stdin/stdout and never shares the model loop
-// or tool execution process. Chat replies go through the Core agent tools this
+// Durable runtime host. One process owns one pi-durable Harness over SQLite,
+// for one session: the store is that session's own file, because pi-durable
+// has one writer per store and the daemon starts the host of a new session
+// while the old session's host still runs. The daemon speaks JSON lines on
+// stdin/stdout and never shares the model loop or tool execution process. Chat replies go through the Core agent tools this
 // host registers from <dataDir>/actions.sock, exactly like the MCP adapter, and
 // local work goes through pi-durable's coding tools (native shell, read, write, edit).
 //
-// The protocol (version 2) is documented in docs/pi-durable-runtime.md.
+// The protocol (version 3) is documented in docs/pi-durable-runtime.md.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -96,7 +98,7 @@ class Host {
   }
 
   storagePath() {
-    return path.join(this.dataDir, 'durable', 'session.sqlite');
+    return path.join(this.dataDir, 'durable', `${this.sessionKey}.sqlite`);
   }
 
   modelRef(spec) {
@@ -205,17 +207,17 @@ class Host {
   // Open the conversation the daemon named, or create the one it should name
   // next. The daemon publishes the answer, so a replacement here is reported to
   // it rather than written to a local index.
-  async open({ create = true } = {}) {
+  async open() {
     const mapped = this.nativeSessionId;
     if (Number.isSafeInteger(mapped)) {
       const existing = await this.harness.conversation(mapped, context);
       if (existing) return existing;
       this.nativeSessionId = null;
     }
-    if (!create) throw new Error('durable session is not stored');
     const agent = await this.resolveAgent();
     const conversation = await this.harness.createConversation({ ownership: { kind: 'ownerless' }, agent }, context);
     this.nativeSessionId = conversation.id;
+    this.created = true;
     return conversation;
   }
 
@@ -347,6 +349,7 @@ class Host {
 
     fs.mkdirSync(path.join(this.dataDir, 'durable'), { recursive: true, mode: 0o700 });
     this.nativeSessionId = Number.isSafeInteger(nativeSessionId) ? nativeSessionId : null;
+    this.sessionKey = sessionKey;
     this.models = await this.buildModels();
     const tools = await this.buildTools();
     const registry = createRegistry();
@@ -363,7 +366,6 @@ class Host {
     const storage = await openNodeSqliteStorage(this.storagePath());
     const env = ({ cwd }) => new NodeExecutionEnv({ cwd: cwd ?? this.workspace });
     this.harness = await Harness.open(storage, { models: this.models, registry, env }, context);
-    this.sessionKey = sessionKey;
     this.conversation = await this.open();
     this.harness.resume();
     await this.attach(this.conversation);
@@ -387,6 +389,8 @@ class Host {
       protocol: DURABLE_PROTOCOL,
       version: VERSION,
       conversationId: this.conversation.id,
+      // Created by this start: it holds nothing yet.
+      created: this.created === true,
       model: this.agent.model,
       resolvedModel: this.resolvedModel,
       effort: this.agent.effort,
@@ -440,34 +444,6 @@ class Host {
     };
   }
 
-  async rotate(command) {
-    const nextKey = String(command?.nextSessionKey ?? '');
-    if (!/^[A-Za-z0-9._:-]{1,128}$/.test(nextKey)) throw new Error('durable rotate requires nextSessionKey');
-    const agent = await this.resolveAgent();
-    const conversation = await this.harness.createConversation({ ownership: { kind: 'ownerless' }, agent }, context);
-    this.nativeSessionId = conversation.id;
-    this.sessionKey = nextKey;
-    this.conversation = conversation;
-    await this.attach(conversation);
-    return { conversationId: conversation.id };
-  }
-
-  async openSession(command) {
-    const key = String(command?.sessionKey ?? '');
-    const nativeSessionId = command?.nativeSessionId;
-    if (!/^[A-Za-z0-9._:-]{1,128}$/.test(key)) throw new Error('durable open requires sessionKey');
-    if (nativeSessionId !== null && nativeSessionId !== undefined && !Number.isSafeInteger(nativeSessionId)) {
-      throw new Error('durable open requires an integer nativeSessionId');
-    }
-    this.nativeSessionId = Number.isSafeInteger(nativeSessionId) ? nativeSessionId : null;
-    const conversation = await this.open({ create: command?.create !== false });
-    this.sessionKey = key;
-    this.conversation = conversation;
-    await this.attach(conversation);
-    const live = await this.harness.snapshot(LiveDoc, conversation.id, context);
-    return { conversationId: conversation.id, busy: Boolean(live?.run) };
-  }
-
   async abort() {
     if (this.conversation) await this.conversation.abort(context);
     return {};
@@ -492,8 +468,6 @@ async function dispatch(command) {
       case 'abort': result = await host.abort(); break;
       case 'configure': result = await host.configure(command); break;
       case 'models': result = await host.listModels(); break;
-      case 'rotate': result = await host.rotate(command); break;
-      case 'open': result = await host.openSession(command); break;
       case 'stop':
         await host.close();
         if (id !== undefined) send({ id, ok: true });
