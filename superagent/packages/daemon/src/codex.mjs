@@ -279,7 +279,6 @@ export class CodexAgent extends LegacyRuntime {
     this.backoffMs = this.reconnectBaseMs;
     this.drainTimer = null;
     this.activitySeq = 0;
-    this.idleWaiters = [];
     this.primeWaiter = null;
     this.sessionRotation = null;
     this.forceFreshThread = false;
@@ -324,10 +323,6 @@ export class CodexAgent extends LegacyRuntime {
     this.sessionPersistence = true;
   }
 
-  whenIdle() {
-    if (!this.turnInProgress && this.queue.length === 0) return Promise.resolve();
-    return new Promise((resolve) => this.idleWaiters.push(resolve));
-  }
 
   // ---- outbound state machine -------------------------------------------------
 
@@ -1139,8 +1134,6 @@ export class CodexAgent extends LegacyRuntime {
         this.logger.warn('turn_abandoned_notify_failed', { error: safe(error) });
       }
     }
-    const waiters = this.idleWaiters.splice(0);
-    for (const resolve of waiters) resolve();
   }
 
   // Rebuild the app-server thread without restarting the child (slash commands).
@@ -1384,8 +1377,6 @@ export class CodexAgent extends LegacyRuntime {
     if (this.turnInProgress
       || this.queue.length > 0
       || !this.state.connected) return;
-    const waiters = this.idleWaiters.splice(0);
-    for (const resolve of waiters) resolve();
     if (!this.onAvailable) return;
     try {
       this.onAvailable();
@@ -1431,8 +1422,6 @@ export class CodexAgent extends LegacyRuntime {
       this.primeWaiter.reject(new Error(`${this.runtimeLabel} stopped during cognition catch-up`));
       this.primeWaiter = null;
     }
-    const waiters = this.idleWaiters.splice(0);
-    for (const resolve of waiters) resolve();
     if (this.drainTimer) { clearTimeout(this.drainTimer); this.drainTimer = null; }
     const child = this.child;
     if (!child?.pid) return;

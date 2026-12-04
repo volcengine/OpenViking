@@ -165,9 +165,9 @@ describe('global Codex/Claude hard switch', () => {
     let runtime = new AgentRuntime(config, store, quietLogger, options);
     try {
       await runtime.start();
-      let finish;
       active.turnInProgress = true;
-      active.whenIdle = () => new Promise(resolve => { finish = () => { active.turnInProgress = false; resolve(); }; });
+      // The turn ends as a runtime reports it: its state first, then the callback.
+      const finish = () => { active.turnInProgress = false; active.options.onTurnSucceeded({ inboundSeqs: [] }); };
       active.interruptTurn = () => { assert.equal(active.turnInProgress, false, 'must not interrupt accepted work'); };
       const switchPromise = runtime.transition({ kind: 'select-runtime', runtime: 'claude', model: 'sonnet',
         persistPreference: false, whenIdle: true });
@@ -201,7 +201,7 @@ describe('global Codex/Claude hard switch', () => {
   it('shutdown cancels a failback idle wait even if a backend never becomes idle', async () => {
     const runtime = new AgentRuntime({}, {}, quietLogger);
     const instance = fakeRuntime('codex');
-    instance.whenIdle = () => new Promise(() => {});
+    instance.turnInProgress = true;
     runtime.backend = instance;
     const returning = runtime.transition({ kind: 'select-runtime', runtime: 'claude', whenIdle: true, persistPreference: false });
     const rejected = assert.rejects(returning, /stopped during idle wait/);
@@ -209,6 +209,44 @@ describe('global Codex/Claude hard switch', () => {
     await runtime.stop();
     await rejected;
   });
+  it('whenIdle waits out a live turn and held input, returns at once when idle, and never outlives stop', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'runtime-idle-'));
+    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    let backend;
+    const runtime = new AgentRuntime({ connectors: ['lark'] }, store, quietLogger, {
+      codexFactory: (options) => { backend = fakeRuntime('codex', options); return backend; },
+    });
+    const settled = (promise) => {
+      const state = { done: false };
+      promise.then(() => { state.done = true; });
+      return state;
+    };
+    const tick = () => new Promise((resolve) => setImmediate(resolve));
+    try {
+      await runtime.start();
+      assert.equal(await Promise.race([runtime.whenIdle().then(() => 'idle'), tick()]), 'idle');
+
+      backend.turnInProgress = true;
+      const waiting = settled(runtime.whenIdle());
+      // The turn ends with an input still held: the runtime starts the next turn from it.
+      backend.turnInProgress = false;
+      backend.state.queued = 1;
+      backend.options.onTurnSucceeded({ inboundSeqs: [1] });
+      await tick();
+      assert.equal(waiting.done, false);
+      backend.state.queued = 0;
+      backend.options.onAvailable();
+      await tick();
+      assert.equal(waiting.done, true);
+
+      backend.turnInProgress = true;
+      const stuck = settled(runtime.whenIdle());
+      await runtime.stop();
+      await tick();
+      assert.equal(stuck.done, true);
+    } finally { await runtime.stop(); store.close(); fs.rmSync(directory, { recursive: true, force: true }); }
+  });
+
   it('keeps catalogs scoped and validates max/ultra using the active default model', async () => {
     const runtime = new AgentRuntime({}, { setSetting() {} }, quietLogger);
     const implementation = fakeRuntime('codex');
@@ -760,11 +798,8 @@ describe('global Codex/Claude hard switch', () => {
       codexFactory: (options) => {
         previous = fakeRuntime('codex', options);
         previous.calls = [];
+        // A stuck turn: the switch would hang forever if it waited for it.
         previous.turnInProgress = true;
-        // A stuck turn: whenIdle would hang forever if the switch awaited it.
-        previous.whenIdle = function whenIdle() {
-          return this.turnInProgress ? new Promise(() => {}) : Promise.resolve();
-        };
         previous.interruptTurn = async function interruptTurn() {
           this.calls.push('interrupt');
           this.turnInProgress = false;
@@ -945,9 +980,6 @@ describe('global Codex/Claude hard switch', () => {
         instance = fakeRuntime('codex', options);
         instance.calls = [];
         instance.turnInProgress = true;
-        instance.whenIdle = function whenIdle() {
-          return this.turnInProgress ? new Promise(() => {}) : Promise.resolve();
-        };
         instance.interruptTurn = async function interruptTurn() {
           this.calls.push('interrupt');
           this.turnInProgress = false;
@@ -1003,7 +1035,6 @@ describe('global Codex/Claude hard switch', () => {
         instance = fakeRuntime('volc', options);
         instance.threadId = 'sesn-old123456';
         instance.state.queued = 1;
-        instance.whenIdle = () => new Promise(() => {});
         instance.prepareSession = async () => ({ id: 'sesn-new123456' });
         instance.commitSession = (prepared, commitOptions) => {
           instance.threadId = prepared.id;

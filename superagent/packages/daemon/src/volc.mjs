@@ -123,7 +123,6 @@ export class VolcAgent extends LegacyRuntime {
     this.turnFenceSeen = false;
     this.transportPolicyInjected = false;
     this.activitySeq = 0;
-    this.idleWaiters = [];
   }
 
   get threadId() { return this.sessionId; }
@@ -423,10 +422,6 @@ export class VolcAgent extends LegacyRuntime {
     return true;
   }
 
-  whenIdle() {
-    if (!this.turnActive && !this.turnCompleting && this.queue.length === 0) return Promise.resolve();
-    return new Promise((resolve) => this.idleWaiters.push(resolve));
-  }
 
   _bodyFor(items) {
     const seqs = items.map((item) => item.seq).filter((seq) => seq != null);
@@ -934,7 +929,6 @@ export class VolcAgent extends LegacyRuntime {
     if ((inboundSeqs.length > 0 || receipts.length > 0) && this.onTurnAbandoned) {
       try { this.onTurnAbandoned(withReceiptIds({ inboundSeqs }, receipts)); } catch {}
     }
-    this._resolveIdleWaiters();
   }
 
   async prepareSessionRotation() {
@@ -1118,17 +1112,11 @@ export class VolcAgent extends LegacyRuntime {
     }
   }
 
-  _resolveIdleWaiters() {
-    if (this.turnActive || this.turnCompleting || this.queue.length > 0) return;
-    const waiters = this.idleWaiters.splice(0);
-    for (const resolve of waiters) resolve();
-  }
 
   _notifyAvailable() {
     if (this.turnActive || this.turnCompleting || this.rotationPending
       || this.sessionPoisoned || this.poisonRecoveryPromise
       || this.queue.length > 0 || !this.connected) return;
-    this._resolveIdleWaiters();
     try { this.onAvailable?.(); } catch (error) {
       this.logger.warn('volc_available_callback_failed', { error: safe(error) });
     }
@@ -1142,6 +1130,5 @@ export class VolcAgent extends LegacyRuntime {
     if (queued.length > 0) this._failItems(queued, new Error('Volc runtime stopped before queued work started'));
     if (this.turnActive || this.turnCompleting) await this.interruptTurn();
     this.connected = false;
-    this._resolveIdleWaiters();
   }
 }

@@ -895,10 +895,7 @@ export default {
       }
     }
     this.deliveredThroughSeq = this.syncedThroughSeq;
-    if (this.stopping || this.restarting || !this.startedOk || !this.autoReconnect) {
-      this._resolveIdleWaiters();
-      return;
-    }
+    if (this.stopping || this.restarting || !this.startedOk || !this.autoReconnect) return;
     this.logger.warn('dsh_disconnected', { code, signal, error: safe(error), unacknowledged: hadUnacked });
     void this._reconnectLoop();
   },
@@ -942,7 +939,6 @@ export default {
       }
     } finally {
       this.reconnecting = false;
-      this._resolveIdleWaiters();
       this._drain();
       this._notifyAvailable();
     }
@@ -1014,7 +1010,6 @@ export default {
     this.modelWorking = false;
     this.toolStarts.clear();
     if (items.length > 0) this._failItems(items, new Error('dsh stopped during an active turn'));
-    this._resolveIdleWaiters();
     await this._terminateCurrent();
     this.startedOk = false;
   }

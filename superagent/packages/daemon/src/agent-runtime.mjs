@@ -107,6 +107,7 @@ export class AgentRuntime {
     this.stopping = false;
     this.revision = 0;
     this.cachedModels = [];
+    this.idleWaiters = [];
   }
 
   get threadId() { return this.backend?.threadId ?? null; }
@@ -147,7 +148,7 @@ export class AgentRuntime {
       onTurnFailed: (info) => this._turnEnded('failed', info, source.backend),
       onTurnSucceeded: (info) => this._turnEnded('succeeded', info, source.backend),
       onTurnAbandoned: (info) => this._turnEnded('abandoned', info, source.backend),
-      onAvailable: this.onAvailable,
+      onAvailable: () => this._backendAvailable(source.backend),
       authorityToken: cognition.authorityToken,
       cognitionEpoch: cognition.epoch,
       ...overrides,
@@ -215,7 +216,31 @@ export class AgentRuntime {
     this._authorityChanged(cognition);
   }
 
-  whenIdle() { return this.backend?.whenIdle() ?? Promise.resolve(); }
+  // Idle: no turn is live and the runtime holds no input. Derived from the
+  // runtime's state, and looked at again whenever that can have changed: a
+  // turn end, onAvailable, an interrupt, a replaced backend. stop() lets
+  // every waiter go.
+  whenIdle() {
+    if (this._idle()) return Promise.resolve();
+    return new Promise((resolve) => this.idleWaiters.push(resolve));
+  }
+
+  _idle() {
+    const backend = this.backend;
+    return !backend || (!backend.turnInProgress && backend.state.queued === 0);
+  }
+
+  _settleIdle() {
+    if (!this.stopping && !this._idle()) return;
+    for (const resolve of this.idleWaiters.splice(0)) resolve();
+  }
+
+  // A staged backend is not the one inputs go to yet: nobody is told.
+  _backendAvailable(backend) {
+    if (backend !== this.backend) return;
+    this._settleIdle();
+    this.onAvailable?.();
+  }
 
   // Volc's tool executor is the remote Environment Worker, which only has the
   // Lark CLI path; it cannot reach the daemon's agent tools.
@@ -269,7 +294,10 @@ export class AgentRuntime {
     return getRuntimeDefinition(this.runtime)?.capabilities.scopePolicy === 'single-conversation';
   }
 
-  _interrupt() { return this.backend?.interruptTurn() ?? Promise.resolve(); }
+  async _interrupt() {
+    await this.backend?.interruptTurn();
+    this._settleIdle();
+  }
 
   // Keep new ingress in its caller-owned queue while a timed failback drains
   // already accepted work. Releasing one hold never releases another owner.
@@ -303,6 +331,9 @@ export class AgentRuntime {
   // failed on some, a replaced session as abandoned): nobody is told it
   // failed, and what it held is recovered there.
   _turnEnded(kind, info, from = null) {
+    // After the runtime's own bookkeeping for this end: it may start the next
+    // turn from its queue right behind the callback.
+    queueMicrotask(() => this._settleIdle());
     if (this.loopBreak) {
       this._stopEnded(kind, info);
       return;
@@ -763,7 +794,7 @@ export class AgentRuntime {
       // Never wait for a stuck in-flight turn: interrupt/abandon it. Its
       // inbound rows are already in the cognition journal, synced to OV, whose
       // recent history the target receives on its first real turn.
-      await previous?.interruptTurn();
+      await this._interrupt();
       if (this.stopping) throw new Error('agent runtime stopped during runtime switch');
       const cognition = this.store.getCognitionState();
       const journalThrough = this.store.cognitionJournalHead(cognition.epoch);
@@ -777,7 +808,6 @@ export class AgentRuntime {
         // The journal is not acknowledged until the target's first real turn
         // completes. journalThrough is only the bounded staging snapshot.
         syncedThroughSeq: 0,
-        onAvailable: null,
       };
       const listed = (models, id) => Boolean(id)
         && models.some((model) => model.id === id || model.resolvedModel === id);
@@ -935,6 +965,7 @@ export class AgentRuntime {
       });
       staged.activate({ catchUp: true });
       this.backend = staged;
+      this._settleIdle();
       this.runtime = target.runtime;
       this.loopStops = [];
       this.cachedModels = [];
@@ -1185,6 +1216,7 @@ export class AgentRuntime {
   async stop() {
     this.stopping = true;
     this.stopController.abort();
+    this._settleIdle();
     const transitionPending = this.pendingTransitions > 0;
     const stopBackends = async () => {
       const backends = [...new Set([this.backend, this.stagedBackend].filter(Boolean))];

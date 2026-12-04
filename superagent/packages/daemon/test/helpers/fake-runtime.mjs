@@ -20,6 +20,7 @@ export function fakeRuntime(runtime, options = {}) {
     modelWorking: false,
     turnStartedAtMs: null,
     turnNotice: null,
+    options,
     queue: [],
     submitted: [],
     get sessionDescriptor() {
@@ -42,7 +43,6 @@ export function fakeRuntime(runtime, options = {}) {
     async prepareInputContext() {},
     takeQueued() { return this.queue.splice(0); },
     setTurnNotice(text) { this.turnNotice = text; },
-    async whenIdle() {},
     cancelTurn() { return false; },
     async interruptTurn() {},
     async prepareSession() { return { id: `${runtime}-fresh`, sessionReady: true }; },

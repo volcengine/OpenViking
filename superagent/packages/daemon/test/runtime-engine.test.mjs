@@ -243,14 +243,12 @@ describe('SessionRuntime: launch and start', () => {
   });
 
   it('a staged runtime neither resumes, publishes nor reconnects until it is activated', async () => {
-    // As the coordinator stages a switch target: it announces the switch itself.
     const env = newRuntime({
-      store: makeStore({ published: resumable() }), sessionPersistence: false, allowResume: false, onAvailable: null,
+      store: makeStore({ published: resumable() }), sessionPersistence: false, allowResume: false,
     });
     await start(env, 'ses-staged');
     assert.equal(env.script.count('resume'), 0);
     assert.equal(env.store.published.sessionId, 'ses-old');
-    assert.deepEqual(logged(env, 'agy_callback_failed'), [], 'being free is nobody\'s news yet');
 
     env.runtime.activate({ catchUp: false });
     env.runtime.submit([{ text: 'one', seq: 8 }]);
@@ -780,8 +778,6 @@ describe('SessionRuntime: session rotation', () => {
     env.runtime.submit([{ text: 'two', seq: 2 }]);
     await env.runtime.interruptTurn();
     await answer(env.script, 'cancel');
-    let idle = false;
-    env.runtime.whenIdle().then(() => { idle = true; });
     // A /runtime whose target would not start, a /new whose replacement would not.
     await env.runtime.cancelSession();
     await flush();
@@ -790,7 +786,6 @@ describe('SessionRuntime: session rotation', () => {
     assert.equal(body, 'two');
     turn.ended({});
     await flush();
-    assert.equal(idle, true);
     await env.runtime.stop();
   });
 

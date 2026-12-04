@@ -263,7 +263,6 @@ describe('DshAgent turn and wait state machine', () => {
     const cancel = child.requests('session/cancel')[0];
     assert.deepEqual(cancel.params, { sessionId: agent.threadId, keepInbox: false });
     assert.equal(agent.turnInProgress, false);
-    await agent.whenIdle();
     await settle(child, agent, { kind: 'aborted', reason: { kind: 'user' } });
     assert.equal(context.failures.length, 0);
     await agent.stop();

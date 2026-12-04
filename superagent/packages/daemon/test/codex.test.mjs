@@ -1205,7 +1205,6 @@ describe('CodexAgent session rotation (slash commands)', () => {
 
     assert.equal(agent.turnInProgress, false);
     assert.deepEqual(abandoned, [{ inboundSeqs: [1] }]);
-    await agent.whenIdle(); // resolves without any turn/completed event
   });
 
   it('returns a receipt-only turn through the abandonment callback', async () => {

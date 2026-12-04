@@ -20,8 +20,7 @@
  * @property {(info: TurnInfo) => void} onTurnSucceeded
  * @property {(info: TurnInfo & {error: string}) => void} onTurnFailed  also for inputs that never reached a turn
  * @property {(info: TurnInfo) => void} onTurnAbandoned
- * @property {(() => void)|null} onAvailable  connected, no turn, empty queue. Null: nobody is told
- *   (the coordinator stages a switch target so, and announces the switch itself)
+ * @property {() => void} onAvailable  connected, no turn, empty queue
  *
  * @typedef {{inboundSeqs: Array<number|null>, receiptIds?: string[]}} TurnInfo
  * @typedef {{connected: boolean, activeTurn: 0|1, queued: number}} RuntimeState
@@ -58,7 +57,6 @@ export const RUNTIME_METHODS = Object.freeze([
   'prepareInputContext', // () -> Promise; the next prompt's OpenViking catch-up is cached
   'takeQueued',          // () -> items held for a later turn, removed
   'setTurnNotice',       // (text|null) -> void; one daemon line in front of the next prompt
-  'whenIdle',            // () -> Promise
   'cancelTurn',          // () -> boolean; end the live turn in place
   'interruptTurn',       // () -> Promise; abandon the live turn now
   'prepareSession',      // () -> Promise<PreparedSession>; publishes and drains nothing

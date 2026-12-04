@@ -114,7 +114,6 @@ export class DurableAgent extends LegacyRuntime {
     this.toolStarts = new Map();
     this.rpcSeq = 0;
     this.pendingRpc = new Map();
-    this.idleWaiters = [];
     this.sessionRotation = null;
     this.nativeSessionId = null;
     this.appliedModel = null;
@@ -357,10 +356,6 @@ export class DurableAgent extends LegacyRuntime {
     return true;
   }
 
-  whenIdle() {
-    if (!this.turnInProgress && this.queue.length === 0) return Promise.resolve();
-    return new Promise((resolve) => this.idleWaiters.push(resolve));
-  }
 
   _bodyFor(items) {
     const seqs = items.map((item) => item.seq).filter((seq) => seq != null);
@@ -772,7 +767,6 @@ export class DurableAgent extends LegacyRuntime {
           ?? new Error(`durable host connection lost (code ${code}, signal ${signal})`));
       }
       this.turnError = null;
-      this._resolveIdleWaiters();
       return;
     }
     this.logger.warn('durable_disconnected', { code, signal, error: processError ? safe(processError) : undefined });
@@ -807,7 +801,6 @@ export class DurableAgent extends LegacyRuntime {
           this.modelWorking = false;
           this._failItems(items, error);
           this.logger.warn('durable_turn_failed_after_reconnect', { inboundSeqs: seqs });
-          this._resolveIdleWaiters();
           break;
         }
         this.backoffMs = Math.min(this.backoffMs * 2, this.reconnectCapMs);
@@ -977,7 +970,6 @@ export class DurableAgent extends LegacyRuntime {
       // here would block /new behind a long-running tool.
       if (this.connected) this._write({ type: 'abort' });
     } catch {}
-    this._resolveIdleWaiters();
   }
 
   setModel(model, { persist = true } = {}) {
@@ -1048,14 +1040,9 @@ export class DurableAgent extends LegacyRuntime {
     }
   }
 
-  _resolveIdleWaiters() {
-    const waiters = this.idleWaiters.splice(0);
-    for (const resolve of waiters) resolve();
-  }
 
   _notifyAvailable() {
     if (this.turnInProgress || this.queue.length > 0 || !this.connected) return;
-    this._resolveIdleWaiters();
     try { this.onAvailable?.(); } catch (error) {
       this.logger.warn('durable_available_callback_failed', { error: safe(error) });
     }
@@ -1079,7 +1066,6 @@ export class DurableAgent extends LegacyRuntime {
     // The host resumes an unfinished run on the next start, so acceptance is
     // knowable; keep the session resumable unless the process was replaced.
     if (midTurn) this._persistSession();
-    this._resolveIdleWaiters();
     await this._terminateCurrent();
   }
 }

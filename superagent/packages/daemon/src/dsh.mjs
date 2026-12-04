@@ -176,7 +176,6 @@ export class DshAgent extends LegacyRuntime {
     this.rejectedSelection = null;
     this.modelWorking = false;
     this.toolStarts = new Map();
-    this.idleWaiters = [];
     this.sessionRotation = null;
     this.activitySeq = 0;
     // Process-run generation: activity keys must stay distinct when two daemon

@@ -5,8 +5,8 @@
 // (deliver/deliverBatch/tryStartBatch), the per-batch delivery state machine
 // (pending -> acknowledged -> observed -> settled, or requeued/failed), the single
 // settlement path that reduces a turn's deliveries to exactly one outcome, the
-// journal cursor it advances, and the idle waiters a caller waits on. Cancelling
-// and abandoning a turn are the other settlement paths, so they live here too.
+// journal cursor it advances. Cancelling and abandoning a turn are the other
+// settlement paths, so they live here too.
 import { cognitionHistoryPrefix, CognitionLimitError } from '../cognition.mjs';
 import { safeError as safe } from '../logger.mjs';
 import {
@@ -27,11 +27,6 @@ const UNOBSERVED_SETTLE_ROUNDS = 3;
 export const MAX_STEER_FRAME_BYTES = 16_000_000;
 
 export default {
-  whenIdle() {
-    if (!this.turnInProgress && this.queue.length === 0) return Promise.resolve();
-    return new Promise((resolve) => this.idleWaiters.push(resolve));
-  },
-
   deliver(text, seq = null, receiptId = null) {
     return this.deliverBatch([deliveryItem({ text, seq, receiptId })]);
   },
@@ -893,17 +888,11 @@ export default {
     if (this.connected && this.sessionId) {
       this._request('session/cancel', { sessionId: this.sessionId, keepInbox: false }).catch(() => {});
     }
-    this._resolveIdleWaiters();
   },
 
-  _resolveIdleWaiters() {
-    const waiters = this.idleWaiters.splice(0);
-    for (const resolve of waiters) resolve();
-  },
 
   _notifyAvailable() {
     if (this.turnInProgress || this.queue.length > 0 || !this.connected || this.stopping) return;
-    this._resolveIdleWaiters();
     try { this.onAvailable?.(); } catch (error) {
       this.logger.warn('dsh_available_callback_failed', { error: safe(error) });
     }

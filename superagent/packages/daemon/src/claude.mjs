@@ -127,7 +127,6 @@ export class ClaudeAgent extends LegacyRuntime {
     this.reconnecting = false;
     this.backoffMs = this.reconnectBaseMs;
     this.activitySeq = 0;
-    this.idleWaiters = [];
     this.toolStarts = new Map(); // tool_use id -> name and Activity start time
     this.mcpTempDir = null;
     this.sessionRotation = null;
@@ -450,10 +449,6 @@ export class ClaudeAgent extends LegacyRuntime {
     return true;
   }
 
-  whenIdle() {
-    if (!this.turnInProgress && this.queue.length === 0) return Promise.resolve();
-    return new Promise((resolve) => this.idleWaiters.push(resolve));
-  }
 
   _bodyFor(items) {
     const seqs = items.map((item) => item.seq).filter((seq) => seq != null);
@@ -919,10 +914,7 @@ export class ClaudeAgent extends LegacyRuntime {
         ?? new Error(`claude connection lost (code ${code}, signal ${signal})`));
     }
     this.turnError = null;
-    if (this.stopping || !this.startedOk || !this.autoReconnect) {
-      this._resolveIdleWaiters();
-      return;
-    }
+    if (this.stopping || !this.startedOk || !this.autoReconnect) return;
     this.logger.warn('claude_disconnected', { code, signal, error: processError ? safe(processError) : undefined });
     void this._reconnectLoop();
   }
@@ -1066,7 +1058,6 @@ export class ClaudeAgent extends LegacyRuntime {
     this.turnError = null;
     this.deliveredThroughSeq = this.syncedThroughSeq;
     await this._terminateCurrent();
-    this._resolveIdleWaiters();
   }
 
   async rotateSession({ resume = false } = {}) {
@@ -1184,14 +1175,9 @@ export class ClaudeAgent extends LegacyRuntime {
     }
   }
 
-  _resolveIdleWaiters() {
-    const waiters = this.idleWaiters.splice(0);
-    for (const resolve of waiters) resolve();
-  }
 
   _notifyAvailable() {
     if (this.turnInProgress || this.queue.length > 0 || !this.connected) return;
-    this._resolveIdleWaiters();
     try { this.onAvailable?.(); } catch (error) {
       this.logger.warn('claude_available_callback_failed', { error: safe(error) });
     }
@@ -1243,7 +1229,6 @@ export class ClaudeAgent extends LegacyRuntime {
     // Resuming this transcript makes the CLI patch the interrupted tool call,
     // which mutates the message history and forces a full-prefix cache rewrite.
     if (midTurn) this._markSessionUnresumable();
-    this._resolveIdleWaiters();
     await this._terminateCurrent();
   }
 }

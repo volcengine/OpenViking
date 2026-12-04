@@ -165,8 +165,12 @@ async function fixture(t, { conflict = false, dialogs = false, openviking = fals
     sendTimeoutMs: 1000,
   };
   const failures = [];
+  // Resolves when the turn of the one input a test delivers has ended.
+  let ended;
+  const turnEnded = new Promise((resolve) => { ended = resolve; });
   const options = {
-    onTurnFailed: (error) => failures.push(error),
+    onTurnSucceeded: () => ended(),
+    onTurnFailed: (error) => { failures.push(error); ended(); },
     spawn: (bin, args, opts) => spawn(bin, args, { ...opts, env: {
       PATH: `${staleNodeDir}${path.delimiter}${process.env.PATH}`, HOME: root, ...Object.fromEntries(Object.entries(opts.env).filter(([key]) => key.startsWith('PERSONAL_AGENT_'))),
       PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: '1',
@@ -178,14 +182,14 @@ async function fixture(t, { conflict = false, dialogs = false, openviking = fals
   process.env.PI_CODING_AGENT_DIR = agentDir;
   t.after(() => { if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = previous; });
   agent = new PiAgent(config, store, logger, options);
-  return { agent, config, options, store, connectors, logs, requests, incoming, failures, agentDir, workspace, mcpContents, isolated, ov };
+  return { agent, turnEnded, config, options, store, connectors, logs, requests, incoming, failures, agentDir, workspace, mcpContents, isolated, ov };
 }
 
 test('real Pi executes the platform shell tool end to end', { timeout: 30_000 }, async (t) => {
   const f = await fixture(t, { shell: true });
   await f.agent.start();
   f.agent.deliver('run one command', f.incoming.seq);
-  await f.agent.whenIdle();
+  await f.turnEnded;
   assert.deepEqual(f.failures, []);
   const names = f.requests[0].tools.map(({ function: tool }) => tool.name);
   if (process.platform === 'win32') {
@@ -202,7 +206,7 @@ test('real managed Pi discovers direct MCP tools, sees images, and obeys the Cor
   await f.agent.start();
   assert.equal(f.requests.length, 0, 'MCP startup must not invoke a model or create a user turn');
   f.agent.deliver('inspect the image and reply', f.incoming.seq);
-  await f.agent.whenIdle();
+  await f.turnEnded;
   assert.deepEqual(f.failures, []);
   assert.equal(f.requests.length, 4);
   assert.ok(f.requests[0].tools.some(({ function: tool }) => tool.name === 'mcp__personal_agent__reply_message'));
@@ -243,7 +247,7 @@ test('real Pi cancels user-extension dialogs and can still complete a tool turn'
   await f.agent.start();
   assert.equal(f.requests.length, 0);
   f.agent.deliver('inspect the image and reply', f.incoming.seq);
-  await f.agent.whenIdle();
+  await f.turnEnded;
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.agentDir, 'dialog-results.json'), 'utf8')), [false, null, null, null]);
   assert.deepEqual(f.store.db.prepare("SELECT summary FROM activities WHERE kind = 'agent.interaction_declined' ORDER BY id").all()
     .map(({ summary }) => summary), ['extension confirm', 'extension select', 'extension input', 'extension editor']);
@@ -255,7 +259,7 @@ test('real Pi runs without OpenViking\'s own extension while the owner\'s others
   const f = await fixture(t, { dialogs: true, openviking: true });
   await f.agent.start();
   f.agent.deliver('inspect the image and reply', f.incoming.seq);
-  await f.agent.whenIdle();
+  await f.turnEnded;
   assert.ok(fs.existsSync(path.join(f.agentDir, 'dialog-results.json')), 'the owner\'s extension ran');
   assert.equal(fs.existsSync(path.join(f.agentDir, 'openviking-loaded')), false, 'OpenViking\'s did not');
   assert.deepEqual(f.failures, []);
@@ -273,7 +277,7 @@ test('real Pi keeps Core OV, built-in, configured/package/project and other MCP 
   const f = await fixture(t, { isolation: true });
   await f.agent.start();
   f.agent.deliver('exercise the installed tools', f.incoming.seq);
-  await f.agent.whenIdle();
+  await f.turnEnded;
   assert.deepEqual(f.failures, []);
   const names = f.requests[0].tools.map(({ function: tool }) => tool.name);
   for (const name of ['read', 'bash', 'edit', 'write', 'configured_tool', 'packaged_tool', 'project_tool',

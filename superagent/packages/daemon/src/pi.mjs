@@ -169,7 +169,6 @@ export class PiAgent extends LegacyRuntime {
     this.toolStarts = new Map();
     this.rpcSeq = 0;
     this.pendingRpc = new Map();
-    this.idleWaiters = [];
     this.sessionRotation = null;
     this.appliedModel = null;
     this.appliedEffort = null;
@@ -517,10 +516,6 @@ export class PiAgent extends LegacyRuntime {
     return true;
   }
 
-  whenIdle() {
-    if (!this.turnInProgress && this.queue.length === 0) return Promise.resolve();
-    return new Promise((resolve) => this.idleWaiters.push(resolve));
-  }
 
   _bodyFor(items) {
     const seqs = items.map((item) => item.seq).filter((seq) => seq != null);
@@ -963,10 +958,7 @@ export class PiAgent extends LegacyRuntime {
         ?? new Error(`pi connection lost (code ${code}, signal ${signal})`));
     }
     this.turnError = null;
-    if (this.stopping || !this.startedOk || !this.autoReconnect) {
-      this._resolveIdleWaiters();
-      return;
-    }
+    if (this.stopping || !this.startedOk || !this.autoReconnect) return;
     this.logger.warn('pi_disconnected', { code, signal, error: processError ? safe(processError) : undefined });
     void this._reconnectLoop();
   }
@@ -1107,7 +1099,6 @@ export class PiAgent extends LegacyRuntime {
       if (this.child?.stdin?.writable) this._writeCommand({ type: 'abort' });
     } catch {}
     await this._terminateCurrent();
-    this._resolveIdleWaiters();
   }
 
   async rotateSession({ resume = false } = {}) {
@@ -1205,14 +1196,9 @@ export class PiAgent extends LegacyRuntime {
     }
   }
 
-  _resolveIdleWaiters() {
-    const waiters = this.idleWaiters.splice(0);
-    for (const resolve of waiters) resolve();
-  }
 
   _notifyAvailable() {
     if (this.turnInProgress || this.queue.length > 0 || !this.connected) return;
-    this._resolveIdleWaiters();
     try { this.onAvailable?.(); } catch (error) {
       this.logger.warn('pi_available_callback_failed', { error: safe(error) });
     }
@@ -1223,9 +1209,7 @@ export class PiAgent extends LegacyRuntime {
     this.child = null;
     this.connected = false;
     this._rejectPendingRpc(new Error('pi process replaced'));
-    if (!child?.pid) {
-      return;
-    }
+    if (!child?.pid) return;
     if (child.exitCode !== null) {
       terminateProcessTree(child, 'SIGKILL');
       return;
@@ -1261,7 +1245,6 @@ export class PiAgent extends LegacyRuntime {
     // Killed mid-turn: acceptance is unknowable, so the next generation must
     // not resume this transcript (duplicate-input and cache-rewrite risk).
     if (midTurn) this._markSessionUnresumable();
-    this._resolveIdleWaiters();
     await this._terminateCurrent();
   }
 }

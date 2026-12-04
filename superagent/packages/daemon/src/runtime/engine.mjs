@@ -144,9 +144,7 @@ export class SessionRuntime {
       onTurnSucceeded: options.onTurnSucceeded,
       onTurnFailed: options.onTurnFailed,
       onTurnAbandoned: options.onTurnAbandoned,
-      // Null for a runtime staged for a switch: its coordinator says when the
-      // switch is done.
-      onAvailable: options.onAvailable ?? (() => {}),
+      onAvailable: options.onAvailable,
     };
     this.processOptions = {
       spawn: options.spawn,
@@ -212,7 +210,6 @@ export class SessionRuntime {
     this.holding = false;
     this.turn = null;
     this.rotation = null;
-    this.idleWaiters = [];
     this.backoffMs = this.reconnectBaseMs;
     this.reconnectTimer = null;
     this.stopping = null;
@@ -273,10 +270,6 @@ export class SessionRuntime {
     this.ledger.notice = text || null;
   }
 
-  whenIdle() {
-    if (!this.turnInProgress && this.queue.length === 0) return Promise.resolve();
-    return new Promise((resolve) => this.idleWaiters.push(resolve));
-  }
 
   // ---- the contract: settings ------------------------------------------------
 
@@ -434,7 +427,6 @@ export class SessionRuntime {
   _advance() {
     if (this.phase !== 'idle') return;
     if (this.queue.length === 0) {
-      this._resolveIdleWaiters();
       this._notify('onAvailable');
     } else if (!this.holding) {
       if (this._settingsPending()) this._gate();
@@ -442,9 +434,6 @@ export class SessionRuntime {
     }
   }
 
-  _resolveIdleWaiters() {
-    for (const resolve of this.idleWaiters.splice(0)) resolve();
-  }
 
   // The coordinator's callbacks do real work and may throw; the state machine
   // must not stop in the middle of a transition for it.
@@ -665,7 +654,6 @@ export class SessionRuntime {
     deadline.unref();
     // A turn with neither a seq nor a receipt has nothing to report.
     if (abandoned.inboundSeqs.length > 0 || abandoned.receiptIds) this._notify('onTurnAbandoned', abandoned);
-    this._resolveIdleWaiters();
   }
 
   // ---- session rotation ------------------------------------------------------
@@ -768,7 +756,6 @@ export class SessionRuntime {
       return;
     }
     this.phase = 'new';
-    this._resolveIdleWaiters();
   }
 
   // `reconnecting`, then `connecting`: 1 s after the exit, and up to 30 s
@@ -826,7 +813,6 @@ export class SessionRuntime {
       // next start opens a fresh session behind a catch-up.
       this.ledger.markUnresumable();
     }
-    this._resolveIdleWaiters();
     return this._dropProcess();
   }
 
