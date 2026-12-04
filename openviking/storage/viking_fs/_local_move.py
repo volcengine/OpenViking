@@ -17,7 +17,7 @@ from openviking_cli.session.user_id import UserIdentifier
 
 if TYPE_CHECKING:
     from openviking.storage.viking_fs import VikingFS
-    from openviking.storage.viking_fs._ops import _TransferEntry
+    from openviking.storage.viking_fs._base import _TransferEntry
 
 
 def _staging_path(fs: VikingFS, ctx: RequestContext, operation_id: str) -> str:

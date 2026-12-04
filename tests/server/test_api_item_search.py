@@ -200,7 +200,8 @@ async def test_interrupted_local_item_delete_does_not_leak_its_declaration(
             {"op": "declare_item", "uri": uri}, ctx=fs._ctx_or_default(None)
         )
         assert declaration["item_uuid"] == original["item_uuid"]
-        assert (await client.delete("/api/v1/fs", params=params)).status_code == 200
+        retry = await client.delete("/api/v1/fs", params=params)
+        assert retry.status_code == 200, retry.text
     else:
         assert not await fs.exists(uri)
 
@@ -216,19 +217,17 @@ async def test_interrupted_local_item_delete_does_not_leak_its_declaration(
         wait=True,
         processing_mode="vectors_only",
     )
-    assert (await _post(client, "search/find", query="replacement", target_uri=uri, level=[2]))[
-        "resources"
-    ][0]["uri"] == path
-    assert (
-        await _post(
-            client,
-            "search/find",
-            query="replacement",
-            target_uri=uri,
-            level=[2],
-            search_as_item=True,
-        )
-    )["resources"] == []
+    ordinary = await _post(client, "search/find", query="replacement", target_uri=uri, level=[2])
+    assert ordinary["resources"][0]["uri"] == path
+    grouped = await _post(
+        client,
+        "search/find",
+        query="replacement",
+        target_uri=uri,
+        level=[2],
+        search_as_item=True,
+    )
+    assert grouped["resources"] == []
 
 
 async def test_item_move_conflict_keeps_both_existing_directories(client):

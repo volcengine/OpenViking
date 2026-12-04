@@ -7,12 +7,11 @@ import inspect
 import math
 import time
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional, Union
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
-from openviking.core.context import ContextLevel
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
     may_include_hidden_actor_peers,
@@ -36,10 +35,7 @@ from openviking.pyagfs.exceptions import (
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error, map_exception
 from openviking.server.identity import AccessDecision, RequestContext, Role
-from openviking.storage.abstract_overview import (
-    ABSTRACT_OVERVIEW_FILENAMES,
-    rewrite_abstract_overview_for_transfer,
-)
+from openviking.storage.abstract_overview import ABSTRACT_OVERVIEW_FILENAMES
 from openviking.storage.acl import AclAction, is_acl_uri
 from openviking.storage.catalog import maintain_local_items
 from openviking.storage.expr import And, Eq, PathScope, RawDSL
@@ -49,6 +45,7 @@ from openviking.storage.viking_fs._base import (
     LS_ALL_NODES,
     _ensure_non_empty_search_query,
     _is_directory_not_empty_error,
+    _TransferEntry,
     logger,
 )
 from openviking.utils.time_utils import format_iso8601, parse_iso_datetime
@@ -143,35 +140,6 @@ def _rel_path_sort_key(uri: str, root_uri: str) -> List[str]:
     else:
         rel_path = normalized_uri
     return [part for part in rel_path.split("/") if part and part != "."]
-
-
-@dataclass(frozen=True)
-class _TransferEntry:
-    source_uri: str
-    target_uri: str
-    source_path: str
-    target_path: str
-    is_dir: bool
-    target_exists: bool = False
-
-    @property
-    def is_sidecar(self) -> bool:
-        return self.source_path.rsplit("/", 1)[-1] in ABSTRACT_OVERVIEW_FILENAMES
-
-    def rewrite_sidecar(self, raw: bytes, source_scope: str, target_scope: str) -> bytes:
-        level = (
-            ContextLevel.ABSTRACT
-            if self.source_path.endswith("/.abstract.md")
-            else ContextLevel.OVERVIEW
-        )
-        return rewrite_abstract_overview_for_transfer(
-            raw,
-            level=level,
-            source_dir_uri=self.source_uri.rsplit("/", 1)[0],
-            target_dir_uri=self.target_uri.rsplit("/", 1)[0],
-            source_scope_uri=source_scope,
-            target_scope_uri=target_scope,
-        ).encode("utf-8")
 
 
 class _OpsMixin:
