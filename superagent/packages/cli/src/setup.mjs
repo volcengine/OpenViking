@@ -15,6 +15,7 @@ import { bundledLarkCli } from '../../daemon/src/lark-cli-bin.mjs';
 import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
 import { LEGACY_OV_SOUL_URI, OV_SOUL_URI, rolePresetText } from '../../daemon/src/conversation-policy.mjs';
 import { LarkCli } from './lark-cli.mjs';
+import { migrateLarkCliProfiles } from './lark-home.mjs';
 import {
   COMMENT_EVENT, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, MESSAGE_EVENT, grantedUserScopes, inspectApp, lacksAny, missingConfig, readApp,
   scanApp, tenantToken,
@@ -1891,6 +1892,11 @@ async function setupFlow({
   // The manifest is read before detection: a binary path pinned there is what the
   // daemon runs, so the probe has to see it too.
   const { path: configPath, value: manifest, ignored } = readManifest(env);
+  // lark-cli now reads SuperAgent's own config home; bring the profiles an
+  // earlier setup left in the operator's home across before anything checks them.
+  migrateLarkCliProfiles((manifest?.agents ?? [])
+    .filter(agent => (agent.connectors ?? []).includes('lark'))
+    .map(agent => agent.profile), { env });
   const probeEnv = detectionEnv(env, manifest);
   if (!memo.runtimes) {
     if (!prompter.fancy) out(t('OpenViking SuperAgent setup：添加、修改或删除这台机器上的 agent 实例。\n\n', 'OpenViking SuperAgent setup: add, change or remove the agent instances on this machine.\n\n'));

@@ -3,6 +3,7 @@
 
 import { spawn } from '../../daemon/src/platform/index.mjs';
 import { AGENT_WORKSPACE_ENV } from '../../daemon/src/agent-workspace-env.mjs';
+import { superagentLarkCliConfigDir } from './lark-home.mjs';
 
 // The lark-cli calls setup needs: write the bot profile, authorize the owner
 // as a user (the second QR code), read who authorized, send a greeting, list
@@ -17,7 +18,12 @@ const SCRUBBED = ['LARKSUITE_CLI_PROFILE', 'LARKSUITE_CLI_APP_ID', 'LARKSUITE_CL
   'LARKSUITE_CLI_USER_ACCESS_TOKEN', 'LARKSUITE_CLI_TENANT_ACCESS_TOKEN', ...AGENT_WORKSPACE_ENV];
 
 export function larkCliEnv(env = process.env) {
-  const next = { ...env, LARKSUITE_CLI_NO_UPDATE_NOTIFIER: '1', LARKSUITE_CLI_NO_SKILLS_NOTIFIER: '1' };
+  const next = {
+    ...env,
+    LARKSUITE_CLI_CONFIG_DIR: superagentLarkCliConfigDir(env),
+    LARKSUITE_CLI_NO_UPDATE_NOTIFIER: '1',
+    LARKSUITE_CLI_NO_SKILLS_NOTIFIER: '1',
+  };
   for (const key of SCRUBBED) delete next[key];
   return next;
 }

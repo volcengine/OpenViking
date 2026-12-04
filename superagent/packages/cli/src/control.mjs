@@ -25,7 +25,7 @@ import {
   waitUntilReady,
 } from '../../updater/src/pm2.mjs';
 import { SHARED_WEB, defaultReleaseLink, defaultUpdaterEndpoint, loadTargets } from '../../updater/src/targets.mjs';
-import { ignoredFieldsNotice, imList, loadInstances } from './instances.mjs';
+import { ignoredFieldsNotice, imList, loadInstances, migrateConfiguredLarkCliProfiles } from './instances.mjs';
 import { manifestPath } from './manifest.mjs';
 import { t } from './i18n.mjs';
 import { consentOutdated, consentShown } from './privacy-consent.mjs';
@@ -179,6 +179,7 @@ function consentLines(apps, env) {
 
 export async function startCommand(target, options) {
   const context = defaults(options);
+  migrateConfiguredLarkCliProfiles(context.env);
   const apps = appsFor(target, loadTargets(context.env));
   Object.assign(context, await installedRelease(context.releaseLink));
   const running = new Map((await pm2Processes(context)).map((processInfo) => [processInfo?.name, processInfo]));
@@ -234,6 +235,7 @@ export async function startCommand(target, options) {
 
 export async function restartCommand(target, options) {
   const context = defaults(options);
+  migrateConfiguredLarkCliProfiles(context.env);
   const apps = appsFor(target, loadTargets(context.env));
   Object.assign(context, await installedRelease(context.releaseLink));
   const running = new Map((await pm2Processes(context)).map((processInfo) => [processInfo?.name, processInfo]));

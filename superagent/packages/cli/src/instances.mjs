@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { list, t } from './i18n.mjs';
+import { migrateLarkCliProfiles } from './lark-home.mjs';
 
 // Which instance a command means, when the user did not say or does not
 // remember: the only one, or a choice that shows each instance's IMs.
@@ -46,6 +47,17 @@ export function imList(connectors, mailboxes = 0) {
 export function loadInstances(env = process.env) {
   if (!fs.existsSync(resolveDeploymentManifestPath(env))) return null;
   return loadDeploymentManifest(env);
+}
+
+// Brings existing Feishu profiles into SuperAgent's own lark-cli config home
+// before a command reads or starts them.
+export function migrateConfiguredLarkCliProfiles(env = process.env) {
+  const deployment = loadInstances(env);
+  if (!deployment) return { migrated: [], missing: [] };
+  const profiles = deployment.agents
+    .filter(agent => (agent.connectors ?? []).includes('lark') && agent.profile)
+    .map(agent => agent.profile);
+  return migrateLarkCliProfiles(profiles, { env });
 }
 
 // One line naming the manifest fields this release skipped, or null.

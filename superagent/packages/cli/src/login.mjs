@@ -10,7 +10,7 @@ import { connectOneBot } from './onebot.mjs';
 import { connectDingTalk } from './dingtalk.mjs';
 import { askEmail, mailboxesOf, writeEmailAccount } from './email.mjs';
 import { t } from './i18n.mjs';
-import { IM_LABELS, chooseInstance, loadInstances } from './instances.mjs';
+import { IM_LABELS, chooseInstance, loadInstances, migrateConfiguredLarkCliProfiles } from './instances.mjs';
 import { LarkCli } from './lark-cli.mjs';
 import { which } from './runtimes.mjs';
 import { completeLarkApp, connectWeixin, larkScopes, reauthorizeOwner, weixinFirstMessage } from './setup.mjs';
@@ -58,6 +58,7 @@ export async function loginCommand([connector, requested, ...extra], {
   const label = IM_LABELS[connector];
   const deployment = loadInstances(env);
   if (!deployment) throw new Error(t('还没有任何实例：先运行 ovsa setup', 'No instance yet: run ovsa setup first'));
+  migrateConfiguredLarkCliProfiles(env);
   const named = requested && deployment.agents.find((agent) => agent.id === requested);
   if (named && !named.connectors.includes(connector)) {
     throw new Error(t(`实例 ${requested} 没有接${label}；要接入，运行 ovsa setup，选择修改 ${requested}`,

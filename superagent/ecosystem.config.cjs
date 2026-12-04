@@ -87,6 +87,9 @@ function buildEcosystem(sourceEnv = process.env) {
       // pm2's own environment cannot leak into it.
       OV_SUPERAGENT_LARK_PROFILE: agent.profile || '',
       LARKSUITE_CLI_PROFILE: agent.profile || '',
+      // SuperAgent's own lark-cli home, separate from the operator's daily
+      // config; setup and the daemon must agree on this directory.
+      LARKSUITE_CLI_CONFIG_DIR: path.join(baseDir, 'lark-cli'),
       OV_SUPERAGENT_AGENT_NAME: agent.displayName,
       OV_SUPERAGENT_DATA_DIR: agent.dataDir,
       OV_SUPERAGENT_TEMP_DIR: agent.tempDir || sharedDaemonEnv.OV_SUPERAGENT_TEMP_DIR || '',

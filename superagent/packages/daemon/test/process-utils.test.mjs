@@ -123,7 +123,8 @@ test('bare CLI names do not add the current directory to PATH', () => {
 test('CLI discovery preserves the agent credential boundary and leaves connector PATH alone', () => {
   const inherited = {
     PATH: '/usr/bin:/bin', LARK_CLI_BIN: '/ignored/lark-cli', LARK_APP_SECRET: 'secret',
-    FEISHU_TOKEN: 'secret', LARKSUITE_CLI_PROFILE: 'wrong', OV_SUPERAGENT_PRIVATE: 'secret',
+    FEISHU_TOKEN: 'secret', LARKSUITE_CLI_PROFILE: 'wrong', LARKSUITE_CLI_CONFIG_DIR: '/owned/lark-cli',
+    OV_SUPERAGENT_PRIVATE: 'secret',
     ARK_API_KEY: 'secret', VOLCENGINE_TOKEN: 'secret', SESSION_ID: 'secret', CLAUDECODE: 'nested',
     OPENAI_API_KEY: 'model-key', OPENVIKING_CLI_CONFIG_FILE: '/tmp/ov.conf',
   };
@@ -132,8 +133,11 @@ test('CLI discovery preserves the agent credential boundary and leaves connector
     cliBins: ['/configured/lark-cli'], profile: 'fixed', stripClaudeCode: true,
     actions: { socketPath: '/tmp/actions.sock', authority: 'authority' },
   });
-  assert.deepEqual(Object.keys(env).filter(key => /^(LARK|FEISHU|LARKSUITE|OV_SUPERAGENT|ARK|VOLCENGINE)_/.test(key)), ['LARKSUITE_CLI_PROFILE']);
+  assert.deepEqual(Object.keys(env)
+    .filter(key => /^(LARK|FEISHU|LARKSUITE|OV_SUPERAGENT|ARK|VOLCENGINE)_/.test(key)).sort(),
+  ['LARKSUITE_CLI_CONFIG_DIR', 'LARKSUITE_CLI_PROFILE']);
   assert.equal(env.LARKSUITE_CLI_PROFILE, 'fixed');
+  assert.equal(env.LARKSUITE_CLI_CONFIG_DIR, '/owned/lark-cli');
   assert.equal(env.CLAUDECODE, undefined);
   assert.equal(env.SESSION_ID, undefined);
   assert.equal(env.OPENAI_API_KEY, 'model-key');

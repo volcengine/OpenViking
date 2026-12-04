@@ -267,6 +267,8 @@ Codex/TraeX/Claude/Pi/DSH/OpenCode/Antigravity MCP and Durable sends, replies, r
 
 Create the app under a phone-registered Feishu account (a free enterprise is created with you as administrator) or an enterprise account. Doubao-signed-in Feishu can create/publish apps but cannot obtain `tenant_access_token` (`code=21001`, access-control rejection). Setup explains and does not save configuration.
 
+OpenViking SuperAgent pins `LARKSUITE_CLI_CONFIG_DIR` to `~/.ov-superagent/lark-cli`, so its profiles stay separate from the operator's everyday lark-cli configuration. Setup, `login`, `start`, and `restart` migrate the profiles named in the manifest from the previous lark-cli config home into this directory; other profiles are left untouched. A profile that is not found there must be authorized again with `ovsa login lark` or `ovsa setup`.
+
 [permission.json](../permission.json) contains the complete feature permission list. Import it through the developer console's permission-management bulk-enable screen; see [official scope guidance](https://open.feishu.cn/document/server-docs/application-scope/introduction?lang=zh-CN). It covers documents, messages, tasks, meetings, and more, not minimum privileges. Restrict scopes and app visibility for production. Review-required permissions take effect only after creating/publishing an app version and administrator approval.
 
 The basic messaging path requires:
