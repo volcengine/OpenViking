@@ -34,6 +34,7 @@ import { safeChatLookupError, safeError } from './logger.mjs';
 import { approvalNote } from './actions/approval.mjs';
 import { CARD_BUSY, CARD_TOO_OLD, editCard, resolveCardAction, settledChoiceCard } from './card-messages.mjs';
 import { LARK_MESSAGE_EVENT_KINDS, resolveLarkMessageEvent } from './lark-message-events.mjs';
+import { LarkMessageEdits } from './lark-message-edits.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
 import { OVUnavailableError } from './ov-connection.mjs';
@@ -489,6 +490,15 @@ export class PersonalAgentDaemon {
       }, 'subscriber-started');
 
       this.ready = true;
+      if (this.connectors.connectors.has('lark')) {
+        this.larkMessageEdits = new LarkMessageEdits({
+          store: this.store, tasks: this.tasks, connectors: this.connectors, logger: this.logger,
+          router: (event) => this.harness.handleConnectorEvent(event),
+          botId: () => this.connectors.connector('lark').self?.id,
+          maxEventBytes: this.config.maxEventBytes,
+        });
+        this.larkMessageEdits.start();
+      }
       this.chatNames.refresh();
       this.maintenanceTimer = setInterval(() => this.runMaintenance(), 86_400_000);
       this.ovSyncTimer = setInterval(() => {
@@ -778,6 +788,7 @@ export class PersonalAgentDaemon {
       if (this.maintenanceTimer) clearInterval(this.maintenanceTimer);
       this.failurePolicy?.stop();
       if (this.ovSyncTimer) clearInterval(this.ovSyncTimer);
+      this.larkMessageEdits?.stop();
       this.timerConnector?.stop();
       this.ovContext?.stop();
       this.maintenanceTimer = null;

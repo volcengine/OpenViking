@@ -2,7 +2,7 @@
 
 How accepted inputs reach the model. Set per instance with `agents[].scheduler`
 in `config.json` (`OV_SUPERAGENT_SCHEDULER` in the daemon env), read once at start.
-`ov-superagent setup` writes it for a new instance: `workers` on Pi, Codex,
+`ovsa setup` writes it for a new instance: `workers` on Pi, Codex,
 TraeX, Claude Code or Antigravity, `legacy` on other runtimes. An instance without it runs
 `workers` (`legacy` on Ark, which cannot read the inbox), and editing an
 instance in setup keeps what it has; to change it, edit `config.json` and

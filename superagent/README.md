@@ -4,7 +4,7 @@
 
 Set up your machine (local or a cloud VM) with the software, projects, and tools you need. OpenViking SuperAgent connects your coding agent to [OpenViking](../README.md) and instant messaging: send a task in chat, let your agent work on your machine, and receive the results in the same conversation. OpenViking provides long-term memory, knowledge, and session continuity across restarts and runtime switches.
 
-Supports runtimes including **Claude Code**, **Codex**, **DeepSeek Harness**, and **Pi / Durable**, and connects to **Feishu / Lark**, **WeChat**, **Telegram**, **Slack**, **QQ** (official bot or personal account via OneBot), **DingTalk groups**, and **email**. The CLI command is `ov-superagent`.
+Supports runtimes including **Claude Code**, **Codex**, **DeepSeek Harness**, and **Pi / Durable**, and connects to **Feishu / Lark**, **WeChat**, **Telegram**, **Slack**, **QQ** (official bot or personal account via OneBot), **DingTalk groups**, and **email**. The CLI command is `ovsa` (`ov-superagent` still works as an alias).
 
 [Architecture](#architecture) · [See It in Action](#see-it-in-action) · [Quick Start](#quick-start) · [Everyday Use](#everyday-use) · [Documentation](#documentation) · [Configuration Example](config.example.json) · [Contributing](../CONTRIBUTING.md)
 
@@ -59,7 +59,7 @@ How OpenViking (the context store) and SuperAgent (the agent IM) split the work:
 
 ## Quick Start
 
-You need a configured model runtime and **an OpenViking service (required; local or remote)**. Choose the command for your system; both installers open the same interactive `ov-superagent setup` on first installation.
+You need a configured model runtime and **an OpenViking service (required; local or remote)**. Choose the command for your system; both installers open the same interactive `ovsa setup` on first installation.
 
 **macOS / Linux / WSL2 (x64 or arm64):**
 
@@ -79,10 +79,10 @@ curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/releases/<vers
 irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 ```
 
-The package bundles Node, PM2, chat CLIs, Pi, and Durable. On first installation, `ov-superagent setup` connects OpenViking, selects a runtime and workspace, and authorizes your chat channels. You do not need to install `lark-cli` globally.
+The package bundles Node, PM2, chat CLIs, Pi, and Durable. On first installation, `ovsa setup` connects OpenViking, selects a runtime and workspace, and authorizes your chat channels. You do not need to install `lark-cli` globally.
 
 - For **Codex** or **Claude Code**, install and sign in to that CLI first.
-- For **DeepSeek Harness**, install `dsh` **0.2.x** (`0.2.2-rc.1` or later) on Node 24.9+, then manage its model routes with `ov-superagent dsh model`.
+- For **DeepSeek Harness**, install `dsh` **0.2.x** (`0.2.2-rc.1` or later) on Node 24.9+, then manage its model routes with `ovsa dsh model`.
 
 Once configured, send the bot a task in a direct chat:
 
@@ -109,9 +109,9 @@ Lark presents command replies as cards. Connectors without card support receive 
 ### In Your Terminal
 
 ```bash
-ov-superagent setup           # Add or edit an instance
-ov-superagent status          # Check running instances
-ov-superagent logs primary    # Tail logs for the primary instance
+ovsa setup           # Add or edit an instance
+ovsa status          # Check running instances
+ovsa logs primary    # Tail logs for the primary instance
 ```
 
 For upgrades and rollbacks, see the [platform-specific instructions](docs/installation-reference.md#upgrade-and-rollback).

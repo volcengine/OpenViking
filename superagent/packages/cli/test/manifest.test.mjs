@@ -181,3 +181,14 @@ test('the ov-superagent command is named by its launcher until ~/.ov-superagent/
   assert.equal(superagentCommand({ HOME: home, PATH: shouted }, windows), 'ov-superagent');
   assert.equal(superagentCommand({ HOME: home, PATH: shouted }, posix), '~/.ov-superagent/bin/ov-superagent');
 });
+
+test('the ovsa short command is named once its launcher is installed', async (t) => {
+  const posix = await import('../../daemon/src/platform/posix.mjs');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-name-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const bin = path.join(home, '.ov-superagent', 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'ovsa'), '');
+  assert.equal(superagentCommand({ HOME: home, PATH: '' }, posix), '~/.ov-superagent/bin/ovsa');
+  assert.equal(superagentCommand({ HOME: home, PATH: bin }, posix), 'ovsa');
+});

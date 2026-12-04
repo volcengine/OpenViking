@@ -331,7 +331,7 @@ export async function upgradeTarget(target, {
     } catch (error) {
       // A Windows publication has already moved `current` by the time the first
       // app starts, and the installer keeps the previous release on disk. Put the
-      // publication back so a retry, or the next `ov-superagent restart`, does not
+      // publication back so a retry, or the next `ovsa restart`, does not
       // start a release that just failed, and move the apps that did start back.
       if (installerMode && publication.published && publication.previousRelease) {
         let note = 'the previous release could not be made current again';
@@ -362,7 +362,7 @@ export async function upgradeTarget(target, {
             note = `rolled back to ${back}`;
           } catch (restartError) {
             note = `switched back to ${back}, but restarting ${upgraded.map((spec) => spec.app).join(', ')} `
-              + `from it failed (${describeFailure(restartError)}); run ov-superagent restart`;
+              + `from it failed (${describeFailure(restartError)}); run ovsa restart`;
           }
         } catch (rollbackError) {
           note = `the previous release could not be made current again (${describeFailure(rollbackError)})`;

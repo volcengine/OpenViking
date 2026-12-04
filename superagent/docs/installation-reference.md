@@ -18,7 +18,7 @@ curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/install.sh | s
 
 This installs the version in `superagent/latest` (currently `0.5.7-preview`; until a stable release ships, `latest` follows previews). To pin a version, use `curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/releases/<version>/install.sh | sh -s -- --version <version>`.
 
-The installer detects Linux or macOS and x64 or arm64 (including WSL2), downloads the matching archive, verifies SHA-256, extracts it to `~/.ov-superagent/releases/<version>`, adds `~/.ov-superagent/bin` to your shell PATH, and enters `ov-superagent setup`. Only sh, curl, tar, and sha256sum (or shasum) are required. The package supplies pinned Node, PM2, lark-cli, and Pi without modifying existing Node, npm, PM2, or git installations. Before switching, it runs the new bundled Node; incompatible system libraries or CPU architecture leave the previous installation intact. musl systems such as Alpine are unsupported.
+The installer detects Linux or macOS and x64 or arm64 (including WSL2), downloads the matching archive, verifies SHA-256, extracts it to `~/.ov-superagent/releases/<version>`, adds `~/.ov-superagent/bin` to your shell PATH, and enters `ovsa setup`. Only sh, curl, tar, and sha256sum (or shasum) are required. The package supplies pinned Node, PM2, lark-cli, and Pi without modifying existing Node, npm, PM2, or git installations. Before switching, it runs the new bundled Node; incompatible system libraries or CPU architecture leave the previous installation intact. musl systems such as Alpine are unsupported.
 
 **Windows 10/11 x64 (preview), PowerShell 5.1 or 7:**
 
@@ -26,7 +26,7 @@ The installer detects Linux or macOS and x64 or arm64 (including WSL2), download
 irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 ```
 
-The Windows installer downloads the latest Windows preview, verifies SHA-256, installs bundled Node, PM2 and chat/runtime dependencies, updates PATH, and opens the same `ov-superagent setup` on first interactive installation. No separate community wizard is needed. OpenViking SuperAgent uses `$env:HOME` when set, otherwise `$env:USERPROFILE`. Pi requires Git Bash; Durable uses native PowerShell. Slack requires a separately installed `SLACK_CLI_BIN`.
+The Windows installer downloads the latest Windows preview, verifies SHA-256, installs bundled Node, PM2 and chat/runtime dependencies, updates PATH, and opens the same `ovsa setup` on first interactive installation. No separate community wizard is needed. OpenViking SuperAgent uses `$env:HOME` when set, otherwise `$env:USERPROFILE`. Pi requires Git Bash; Durable uses native PowerShell. Slack requires a separately installed `SLACK_CLI_BIN`.
 
 To pin a Windows preview version or skip setup:
 
@@ -36,18 +36,18 @@ To pin a Windows preview version or skip setup:
 
 The one-line command also accepts `OV_SUPERAGENT_VERSION` and `OV_SUPERAGENT_DOWNLOAD_BASE`; the latter is the HTTPS OpenViking SuperAgent root, before `/windows-preview`. For offline artifacts and publishing details, see [Windows package maintenance](windows-preview.md).
 
-Both the installer and CLI support English and Chinese. `ov-superagent --lang en` (or `zh`) persists the choice in `~/.ov-superagent/language`. To install in English, use `--lang en` on macOS / Linux or `-Lang en` on Windows. `OV_SUPERAGENT_LANG` overrides the language for one invocation only. The default is Chinese when no preference is set.
+Both the installer and CLI support English and Chinese. `ovsa --lang en` (or `zh`) persists the choice in `~/.ov-superagent/language`. To install in English, use `--lang en` on macOS / Linux or `-Lang en` on Windows. `OV_SUPERAGENT_LANG` overrides the language for one invocation only. The default is Chinese when no preference is set.
 
-Interactive download progress uses a sailing-boat animation, followed by a checkmark per completed step. Redirected output and `NO_COLOR` use plain text. If `~/.ov-superagent/config.json` does not exist, rerunning the installer returns to setup; with existing instances, it installs the release and asks you to run `ov-superagent restart`.
+Interactive download progress uses a sailing-boat animation, followed by a checkmark per completed step. Redirected output and `NO_COLOR` use plain text. If `~/.ov-superagent/config.json` does not exist, rerunning the installer returns to setup; with existing instances, it installs the release and asks you to run `ovsa restart`.
 
 ## Prerequisites
 
-- Install and authenticate Codex, Claude Code, or TraeX, or use bundled Pi / Durable. Both bundled runtimes use `~/.pi/agent`; run `ov-superagent pi`, then `/login`, if needed.
+- Install and authenticate Codex, Claude Code, or TraeX, or use bundled Pi / Durable. Both bundled runtimes use `~/.pi/agent`; run `ovsa pi`, then `/login`, if needed.
 - OpenCode is also supported: install **1.x, 1.15.7+**, and run `opencode auth login`. OpenViking SuperAgent uses ACP. OpenCode 2.x has an incompatible server contract and is unsupported by this release.
 - Antigravity CLI is also supported: install `agy` and sign in. OpenViking SuperAgent uses ACP and is tested with 1.5.21. Input that arrives mid-turn needs 1.5.20 or later; older versions take it when the turn ends.
 - GitHub Copilot CLI is also supported: install `copilot` and run `copilot login`. OpenViking SuperAgent drives its headless server (`copilot --headless --stdio`), which needs headless protocol 3 or later and is tested with 1.0.117. A signed-in GitHub account is required: the headless server does not read `COPILOT_PROVIDER_*` (bring-your-own-key).
 - Factory Droid is also supported: install `droid` and sign in, or set `FACTORY_API_KEY`. OpenViking SuperAgent uses `droid exec` over `stream-jsonrpc` and is tested with 1.23.0.
-- DeepSeek Harness (DSH) is also supported: install `dsh` **0.2.x**, version **0.2.2-rc.1** or later, on Node **24.9+**. It is not bundled. `dsh` is found on PATH or named by `DSH_BIN`; model routes and credentials live in the instance's own DSH settings document, not in `config.json`, and are managed with `ov-superagent dsh model`. `OV_SUPERAGENT_DSH_EFFORT` sets the effort a new instance starts with and is read from the process environment only. See [DSH runtime](dsh-runtime.md).
+- DeepSeek Harness (DSH) is also supported: install `dsh` **0.2.x**, version **0.2.2-rc.1** or later, on Node **24.9+**. It is not bundled. `dsh` is found on PATH or named by `DSH_BIN`; model routes and credentials live in the instance's own DSH settings document, not in `config.json`, and are managed with `ovsa dsh model`. `OV_SUPERAGENT_DSH_EFFORT` sets the effort a new instance starts with and is read from the process environment only. See [DSH runtime](dsh-runtime.md).
 - **OpenViking is required** for cross-session context. Setup lists detected connections, their sources, and check results, and always offers manual address/credential entry, a configuration-file path, redetection, and exit. Local or remote URLs, custom ports, hidden API key input, and optional Account / User / Agent fields are supported. Validation failures stay in the configuration screen; IM setup starts only after validation succeeds. First interactive installation enters this wizard directly.
 - Feishu/Lark voice messages need `ffmpeg` with `libopus` on the daemon's `PATH` for audio that is not already Ogg Opus: `mp3`, `wav`, `m4a` and similar replies are converted first, and a converted file that cannot be read back is an error rather than a 00:01 bubble. `.opus`/`.ogg` holding Ogg Opus needs nothing. `agents[].larkVoiceFileFallback: true` sends such audio as a file attachment instead of failing the delivery (upload and send, two lark-cli calls, so the delivery timeout reserves both).
 - Feishu requires a phone-registered or enterprise account. Phone registration creates a free enterprise with you as administrator. **Feishu accounts signed in through Doubao are unsupported:** they can create and publish apps, but the platform refuses `tenant_access_token` with `code=21001`. Setup explains the failure and returns to the previous step; use another account or connect another channel first.
@@ -58,7 +58,7 @@ The macOS / Linux installer itself never prompts. Except for first interactive i
 
 Editing an instance's OV connection preserves memory identity and recall settings in a new configuration copy. Saving updates the manifest; discarding removes the copy.
 
-Codex, TraeX, Claude, Pi, OpenCode, Antigravity, GitHub Copilot CLI, and Factory Droid need their respective model sign-in. Codex and Claude Code can also run without it. Codex runs on a custom model provider that its `config.toml` selects with a top-level `model_provider` and defines under `[model_providers.<id>]` without `requires_openai_auth`. A provider set only in a profile does not count, because the daemon never passes `--profile`. Claude Code runs on `ANTHROPIC_BASE_URL` pointing away from api.anthropic.com, or on `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY`. Setup judges both in the environment the daemon will get: the variables pm2 forwards plus `~/.ov-superagent/secrets.env`, which can hold `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`. A variable that only your shell has, such as `CODEX_HOME` or a provider `env_key` the daemon does not forward, does not count. Durable needs no separate login and can use the models available to Pi. DSH needs no sign-in step in OpenViking SuperAgent: setup checks `dsh --version` plus a keyless protocol probe instead, and its model routes and credentials belong to the instance's own DSH settings document, which `ov-superagent dsh model` reads and writes. Only the built-in `deepseek-official` route needs `DEEPSEEK_API_KEY`. See [config.example.json](../config.example.json) for all fields.
+Codex, TraeX, Claude, Pi, OpenCode, Antigravity, GitHub Copilot CLI, and Factory Droid need their respective model sign-in. Codex and Claude Code can also run without it. Codex runs on a custom model provider that its `config.toml` selects with a top-level `model_provider` and defines under `[model_providers.<id>]` without `requires_openai_auth`. A provider set only in a profile does not count, because the daemon never passes `--profile`. Claude Code runs on `ANTHROPIC_BASE_URL` pointing away from api.anthropic.com, or on `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY`. Setup judges both in the environment the daemon will get: the variables pm2 forwards plus `~/.ov-superagent/secrets.env`, which can hold `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`. A variable that only your shell has, such as `CODEX_HOME` or a provider `env_key` the daemon does not forward, does not count. Durable needs no separate login and can use the models available to Pi. DSH needs no sign-in step in OpenViking SuperAgent: setup checks `dsh --version` plus a keyless protocol probe instead, and its model routes and credentials belong to the instance's own DSH settings document, which `ovsa dsh model` reads and writes. Only the built-in `deepseek-official` route needs `DEEPSEEK_API_KEY`. See [config.example.json](../config.example.json) for all fields.
 
 OpenCode setup checks `--version` and an ACP `initialize` handshake without creating a session or calling a model. It reuses OpenCode's model and authentication configuration. Override the model with `OV_SUPERAGENT_OPENCODE_MODEL` or `/model provider/model`, and the executable with `OPENCODE_BIN`. The daemon injects session policy and the `personal_agent` MCP server through a temporary, daemon-owned `OPENCODE_CONFIG`; it does not edit `~/.config/opencode/opencode.json`. Input arriving during a turn is written into that turn as another ACP prompt, which OpenCode folds into the running turn.
 
@@ -70,13 +70,13 @@ Factory Droid setup checks `--version`, a `droid.initialize_session` probe over 
 
 TraeX executables may be named `traex`, `traecli`, or `trae-cli`. OpenViking SuperAgent requires `app-server`; older versions offering only `acp serve` are unsupported. Setup checks those names in order, resolves and deduplicates symlinks, and requires both stdio `initialize` and `login status` to succeed. Probing creates no sessions or model calls. An explicit `TRAECLI_BIN` (or the legacy, higher-priority `TRAEX_BIN`) limits detection to that executable; failure does not silently select another. Setup saves the verified real path without modifying shell aliases.
 
-For startup errors, run `ov-superagent logs <instance>`. Failed app-server handshakes include bounded, redacted stderr. Even for an online PM2 process, `ov-superagent start <instance>` verifies release ownership and readiness; failure does not restart or overwrite the process. If `ov-superagent` is not found, use `~/.ov-superagent/bin/ov-superagent`. The installer updates `.bash_profile` for macOS bash, `.bashrc` for Linux bash, and `.zshrc` for zsh; reload that file or reopen your terminal.
+For startup errors, run `ovsa logs <instance>`. Failed app-server handshakes include bounded, redacted stderr. Even for an online PM2 process, `ovsa start <instance>` verifies release ownership and readiness; failure does not restart or overwrite the process. If `ovsa` is not found, use `~/.ov-superagent/bin/ovsa`. The installer updates `.bash_profile` for macOS bash, `.bashrc` for Linux bash, and `.zshrc` for zsh; reload that file or reopen your terminal.
 
 Claude Code requires 2.1.259 or later and `--permission-prompts none`, checked during preflight. Daemon sessions are unattended: Pi extension dialogs and Codex/TraeX approval or input requests are explicitly cancelled or denied. Claude uses its official unattended settings and rejects unexpected control requests. To ask a person, the model should send a message or supported choice card, end its turn, and await a later answer. User extensions, providers, and other session configuration remain enabled.
 
 Pi reads RPC responses only after extension startup finishes, in 1.7.0 as before: its RPC reader starts after the session (and with it `session_start`) is created. An extension asking for input during `session_start` therefore causes immediate startup refusal with instructions to disable that interaction. Runtime dialogs receive a normal cancellation.
 
-Pi's exact version is pinned in `packages/daemon/package.json` and the lockfile and shipped in the release. `ov-superagent pi` opens that copy for `/login` and reuses existing Pi model credentials without upgrading global `pi`. An empty `PI_BIN` selects the bundled version; an explicit executable must match the version validated by this release or startup provides repair instructions.
+Pi's exact version is pinned in `packages/daemon/package.json` and the lockfile and shipped in the release. `ovsa pi` opens that copy for `/login` and reuses existing Pi model credentials without upgrading global `pi`. An empty `PI_BIN` selects the bundled version; an explicit executable must match the version validated by this release or startup provides repair instructions.
 
 The daemon registers `personal_agent` MCP only for its Pi session, with `direct` exposure so the model sees each tool and parameter. It does not edit `~/.pi/agent/mcp.json` or workspace `.pi/mcp.json`, or add the server to other sessions. A conflicting server name, disabled built-in MCP, or unloaded tools makes startup fail; there is no Bash/CLI fallback. Pi still loads other user MCP servers normally.
 
@@ -86,7 +86,7 @@ Durable is bundled from [pi-durable](https://github.com/earendil-works/pi), with
 
 ## Manual Feishu setup
 
-QR-based app creation or selection in `ov-superagent setup` performs the following automatically. Do these yourself when writing `config.json` or manually entering App ID / App Secret; setup lists missing items it can inspect.
+QR-based app creation or selection in `ovsa setup` performs the following automatically. Do these yourself when writing `config.json` or manually entering App ID / App Secret; setup lists missing items it can inspect.
 
 1. Create a bot in the Feishu developer console. Under event configuration, enable a long connection and subscribe to `im.message.receive_v1`; document-comment mentions also require `drive.notice.comment_add_v1`. Separately enable a long connection under callback configuration and add `card.action.trigger`. Message subscriptions alone receive card bodies, not button clicks.
 2. Import [permission.json](../permission.json), publish the app, and complete permission review.
@@ -120,7 +120,7 @@ To test a local package through the same installation path as users:
 ```bash
 node scripts/build-release.mjs                    # Packages committed code only; output in dist/
 sh scripts/install.sh --file dist/superagent-<version>-<platform>.tar.gz
-ov-superagent restart
+ovsa restart
 ```
 
 Configuration defaults to `~/.ov-superagent/config.json`. For a custom location, use the same absolute `OV_SUPERAGENT_CONFIG` for every startup, deployment, and upgrade command.
@@ -139,7 +139,7 @@ Set either for the install command, for example `OV_SUPERAGENT_PI_CHECK_MS=12000
 
 lark-cli path protection can affect attachment operations under `/root`. When setup detects a `dataDir` equal to or beneath `/root` without an explicit temporary-directory setting, it writes `"tempDir": "/tmp/superagent-<instance>"`, for example `/tmp/superagent-primary`. Each instance gets its own directory; databases, sessions, and workspaces stay in place. `TMPDIR` does not affect this default. Explicit `agents[].tempDir` settings are preserved.
 
-Upgrades alone do not migrate existing instances. Edit and save the instance in setup to add the default, or add `tempDir` manually and run `ov-superagent restart primary`. Do not move the entire `dataDir` into `/tmp`.
+Upgrades alone do not migrate existing instances. Edit and save the instance in setup to add the default, or add `tempDir` manually and run `ovsa restart primary`. Do not move the entire `dataDir` into `/tmp`.
 
 Alternatively set `OV_SUPERAGENT_TEMP_DIR=/tmp/superagent-primary`, including through top-level `env`. This is a shared default; multiple instances should use their own higher-priority `agents[].tempDir`. Paths must be absolute. Without a setting, `<dataDir>/tmp` is used, regardless of `TMPDIR`. This directory also holds temporary outgoing file copies.
 
@@ -152,7 +152,7 @@ After restart, reread a previously failed image message and send and reply with 
 For a separate WeChat instance, set `"channel": "weixin"`, `"connectors": ["weixin"]`, and a supported model such as Codex, TraeX, Claude, Pi, or DSH, with separate `port`, `dataDir`, `workspace`, and `ovConfig`. To share a session and OV space with Feishu, use `"channel": "lark"` and `"connectors": ["lark", "weixin"]`. WeChat-only instances must omit `profile`; providing it is rejected. See the [WeChat example](usage-reference.md#wechat-direct-messages).
 
 ```bash
-ov-superagent login weixin weixin
+ovsa login weixin weixin
 OV_SUPERAGENT_INSTANCE_ID=weixin npm run start:daemon
 ```
 
@@ -162,11 +162,11 @@ Only the scanning account can chat with the bot; other senders are ignored. One 
 
 ### QQ setup
 
-In a release with QQ support, select QQ in `ov-superagent setup`. Register a developer account at the [QQ platform](https://q.qq.com/#/), create a bot through the [QQ bot entry](https://q.qq.com/qqbot/openclaw/), obtain AppID / AppSecret, enable direct messages, and add it with your QQ account. Setup hides the secret and asks you to send a one-time `superagent-bind …` code in a direct chat within three minutes. It saves only after verification. The host needs access to `https://api.bot.qq.com`, Tencent's WebSocket gateway, and attachment CDN; no public listener is required.
+In a release with QQ support, select QQ in `ovsa setup`. Register a developer account at the [QQ platform](https://q.qq.com/#/), create a bot through the [QQ bot entry](https://q.qq.com/qqbot/openclaw/), obtain AppID / AppSecret, enable direct messages, and add it with your QQ account. Setup hides the secret and asks you to send a one-time `superagent-bind …` code in a direct chat within three minutes. It saves only after verification. The host needs access to `https://api.bot.qq.com`, Tencent's WebSocket gateway, and attachment CDN; no public listener is required.
 
 Owner direct chats support text, images, files, quoted replies, and slash commands. QQ can be the primary channel for notifications and numbered email approvals, subject to platform permissions and quotas. QQ-only instances omit `profile`; Codex, TraeX, Claude, and Pi are supported, Ark is not. Use a separate bot per instance. Credentials live in `<dataDir>/qq/state.sqlite3`, not `config.json`.
 
-To reauthorize, run `ov-superagent login qq [instance]`. It stops the instance, verifies credentials and your direct chat, then restarts; cancellation or failure preserves the previous account. See [QQ direct messages](usage-reference.md#qq-direct-messages) for file limits, passive replies, and downtime guarantees. This feature appears only in releases that include it; editing a workspace does not update published `latest`.
+To reauthorize, run `ovsa login qq [instance]`. It stops the instance, verifies credentials and your direct chat, then restarts; cancellation or failure preserves the previous account. See [QQ direct messages](usage-reference.md#qq-direct-messages) for file limits, passive replies, and downtime guarantees. This feature appears only in releases that include it; editing a workspace does not update published `latest`.
 
 ### Telegram setup
 
@@ -175,7 +175,7 @@ In a release with Telegram support, select Telegram in setup. Use `/newbot` with
 Only the bound owner's direct messages are processed. Text, images, files, quoted replies, primary-channel notifications, and numbered email approvals are supported. Telegram-only instances omit `profile`; mixed instances need it only for Feishu. Credentials and cursor live in `<dataDir>/telegram/state.sqlite3`, not `config.json`. See [Telegram direct messages](usage-reference.md#telegram-direct-messages) for limits.
 
 ```bash
-ov-superagent login telegram [instance]
+ovsa login telegram [instance]
 ```
 
 Reauthorization stops the instance, validates the new token and Start binding, and restarts it. Failure or cancellation preserves old credentials and attempts to restore the instance. Use a separate bot per instance with no competing poller. Existing webhooks cause refusal; use another bot or remove the webhook in the original service yourself. Codex, TraeX, Claude, and Pi are supported; Ark is not.
@@ -189,7 +189,7 @@ Member queries use `conversations.members` and `users.info`. New-app templates i
 Conversation lists use `users.conversations`; history and threads use `conversations.history` / `conversations.replies`, through official Slack CLI 4.10.0. History needs the applicable `channels:history`, `groups:history`, `im:history`, or `mpim:history`, included in new-app templates. Only bot-authorized conversations are readable; personal Slack sign-in does not expand access. Releases bundle the CLI; source developers can run `node scripts/install-slack-cli.mjs`. Linux/macOS x64/arm64 binaries have pinned SHA-256 checks and retain the license. `SLACK_CLI_BIN` can override the absolute path with a compatible official CLI for development.
 
 ```bash
-ov-superagent login slack [instance]
+ovsa login slack [instance]
 ```
 
 Use this after token changes, to rebind, or to switch apps/bots. Enter both tokens for the same target app and send the terminal passphrase in its direct chat. The selected instance pauses during verification and restarts afterward. The instance name is its configuration ID, not the bot display name. New scopes without a changed token do not require rebinding.
@@ -201,7 +201,7 @@ OneBot connects a personal QQ account through NapCat, LLOneBot or Lagrange.OneBo
 Every group the account is in is followed by default, and the agent may speak in any of them. `<dataDir>/onebot/config.json`, which the Connector rereads when it changes, sets a group to `"mention"` or `"off"`; `{"groups": {"*": "off"}}` connects only the groups it names, and is the setting for an account that is in groups the agent should stay out of. Of the private chats only yours is connected. OneBot-only instances use `"channel": "onebot"`, `"connectors": ["onebot"]`, and omit `profile`; Codex, TraeX, Claude, Pi, DSH, OpenCode, and Antigravity are supported, Ark is not. Use one account per instance. See [OneBot Connector](onebot-connector.md) for the implementation settings, the policy file, when group messages reach the agent, and sharing the account with another bot program.
 
 ```bash
-ov-superagent login onebot [instance]
+ovsa login onebot [instance]
 ```
 
 Use this to change the address or token, or to rebind the owner. A failed or cancelled login keeps the previous account.
@@ -210,9 +210,9 @@ Use this to change the address or token, or to rebind the owner. A failed or can
 
 Enable a Stream-mode bot on an internal DingTalk app, grant it permission to send group messages, and publish it in the organization. Add it to a trusted internal group where members are allowed to send tasks to the agent.
 
-Select **DingTalk (group bot)** and an owner-capable IM in `ov-superagent setup`. Keep the owner-capable IM as the primary `channel`. For example, a Feishu/Lark instance uses `"channel": "lark", "connectors": ["lark", "dingtalk"]`. DingTalk handles mentions and replies in the originating group. The primary IM handles owner direct messages, proactive owner notices, email approvals and `/primary`.
+Select **DingTalk (group bot)** and an owner-capable IM in `ovsa setup`. Keep the owner-capable IM as the primary `channel`. For example, a Feishu/Lark instance uses `"channel": "lark", "connectors": ["lark", "dingtalk"]`. DingTalk handles mentions and replies in the originating group. The primary IM handles owner direct messages, proactive owner notices, email approvals and `/primary`.
 
-Setup prompts for the app's AppKey, AppSecret (hidden input) and optional RobotCode (defaults to AppKey). It validates the credentials and writes `<dataDir>/dingtalk.json` for the daemon's account. For manual provisioning, create that private file with `clientId`, `clientSecret` and an optional `robotCode`, then include `dingtalk` in `connectors`. To rotate credentials, run `ov-superagent login dingtalk [instance]` for the existing instance.
+Setup prompts for the app's AppKey, AppSecret (hidden input) and optional RobotCode (defaults to AppKey). It validates the credentials and writes `<dataDir>/dingtalk.json` for the daemon's account. For manual provisioning, create that private file with `clientId`, `clientSecret` and an optional `robotCode`, then include `dingtalk` in `connectors`. To rotate credentials, run `ovsa login dingtalk [instance]` for the existing instance.
 
 Mention the bot in a group text message to test delivery. Group replies are Markdown, and native timers can send Markdown to the original group. See [DingTalk](connector-protocol.md#dingtalk) for message ids and persistence.
 
@@ -220,11 +220,11 @@ Mention the bot in a group text message to test delivery. Group replies are Mark
 
 The runtime list always includes Codex, Claude Code, Pi, Durable, TraeX, OpenCode, Antigravity, DSH, GitHub Copilot CLI and Factory Droid, including runtimes that are not currently usable. Selecting one reports whether it is not installed, not logged in, protocol-incompatible or missing a usable model, then exits without saving. For DSH, setup also chooses isolated/shared configuration and checks the skill roots to enable. Ctrl+C cancels setup directly; the Windows launcher exits with the CLI's status rather than asking to terminate a batch job.
 
-Once the relevant code is published, `ov-superagent setup` replaces manual configuration and developer-console steps. With existing instances, choose creation or editing. Editing lists current values for name, workspace, runtime, IM channels, primary channel, and email. Use arrow keys and Enter to edit a field; changed fields are marked, untouched fields stay unchanged, and the instance ID cannot be renamed. Saving shows changes, authorizes only newly connected channels, writes configuration, and restarts that instance. Discarding leaves everything unchanged. Add/remove mailboxes or change the primary channel here too.
+Once the relevant code is published, `ovsa setup` replaces manual configuration and developer-console steps. With existing instances, choose creation or editing. Editing lists current values for name, workspace, runtime, IM channels, primary channel, and email. Use arrow keys and Enter to edit a field; changed fields are marked, untouched fields stay unchanged, and the instance ID cannot be renamed. Saving shows changes, authorizes only newly connected channels, writes configuration, and restarts that instance. Discarding leaves everything unchanged. Add/remove mailboxes or change the primary channel here too.
 
 To remove an instance, choose deletion and confirm (cancel is the default). Configuration and managed processes are removed, while workspace, history, credentials, and OV memory remain. Configuration is backed up with `.bak`. Deleting the default requires selecting another, automatically if only one remains. Removing the last instance also stops the console and updater and removes the active configuration, allowing fresh setup later.
 
-The setup animation stays above the questions and yields the screen to QR codes. Terminals shorter than 30 lines show one full animation followed by a small banner. `OV_SUPERAGENT_NO_ANIMATION=1` draws one frame. Language is selected first: Chinese locales skip the question; other locales such as `en_US` or `C` ask once, with Chinese preselected. The answer persists in `~/.ov-superagent/language` for setup, login, and status; change it with `ov-superagent --lang zh|en`.
+The setup animation stays above the questions and yields the screen to QR codes. Terminals shorter than 30 lines show one full animation followed by a small banner. `OV_SUPERAGENT_NO_ANIMATION=1` draws one frame. Language is selected first: Chinese locales skip the question; other locales such as `en_US` or `C` ask once, with Chinese preselected. The answer persists in `~/.ov-superagent/language` for setup, login, and status; change it with `ovsa --lang zh|en`.
 
 During questions, Left or Esc returns to the previous step with prior answers as defaults. Right accepts the current value (in text fields, only before typing). Backtracked steps disappear from the screen. When editing a field, Left returns without changing it; from the field list, Left returns to the action menu. While waiting for a QR scan, Left returns to confirmation or the field list; temporary OV configuration for a new instance is cleaned up on cancellation. Once a scan has actually created or bound an app/account, going back is disabled. If no runtime is ready, open bundled Pi, use `/login`, then `/quit` to resume, or exit and authenticate another CLI.
 
@@ -233,35 +233,35 @@ During questions, Left or Esc returns to the previous step with prior answers as
 3. Setup writes `~/.ov-superagent/config.json`, starts the instance, restarts shared Web, and ensures the updater is running. Autostart is offered right there, before any greeting: whenever it finds autostart off - for a first instance or a change to an existing one - it asks, and a terminal answers with y, n or Enter (`y`/`n`/`yes`/`no`, any case, anything else asks again; two minutes without a line applies the value in brackets). The answer arrives on Enter, so it can be changed before it counts. Enabling can fail after the startup file is written, for example when a Linux user service is refused; setup says so and the closing summary shows the failure with the command that retries it. Setup then sends a Feishu greeting and, in a terminal, waits up to three minutes for your reply (`s` skips). Failure shows a checklist covering long connections, events, publication, competing receivers, and logs. The closing summary gives chat, console, and command instructions plus where autostart stands.
 
 ```bash
-ov-superagent start|stop|restart [instance|web|updater]   # Uses installed release; does not fetch source
-ov-superagent status
-ov-superagent logs [instance]
-ov-superagent login lark|weixin|email|telegram [instance] # Reauthorize after expiry or password changes
-ov-superagent pi                                        # Open bundled Pi, e.g. /login
+ovsa start|stop|restart [instance|web|updater]   # Uses installed release; does not fetch source
+ovsa status
+ovsa logs [instance]
+ovsa login lark|weixin|email|telegram [instance] # Reauthorize after expiry or password changes
+ovsa pi                                        # Open bundled Pi, e.g. /login
 ```
 
-`ov-superagent login` reauthorizes already connected channels. Feishu first checks scopes, message/comment events, and callbacks, then offers an owner/admin QR scan to repair missing items (`s` skips). If a version is under review, it warns that scanning withdraws it and defaults to skipping. User authorization follows. WeChat rescans; Telegram rebinds token + Start; Slack verifies tokens + passphrase; QQ verifies credentials + direct-chat code; OneBot verifies the WebSocket address/token + private-chat code; email selects an account and replaces its password. A sole instance need not be named; otherwise choose among instances using the channel. Adding a channel or changing a Feishu app uses setup instead. A newly connected Feishu bot introduces itself; WeChat requires an incoming message after every scan before proactive delivery. Bare `ov-superagent` lists instances and channels.
+`ovsa login` reauthorizes already connected channels. Feishu first checks scopes, message/comment events, and callbacks, then offers an owner/admin QR scan to repair missing items (`s` skips). If a version is under review, it warns that scanning withdraws it and defaults to skipping. User authorization follows. WeChat rescans; Telegram rebinds token + Start; Slack verifies tokens + passphrase; QQ verifies credentials + direct-chat code; OneBot verifies the WebSocket address/token + private-chat code; email selects an account and replaces its password. A sole instance need not be named; otherwise choose among instances using the channel. Adding a channel or changing a Feishu app uses setup instead. A newly connected Feishu bot introduces itself; WeChat requires an incoming message after every scan before proactive delivery. Bare `ovsa` lists instances and channels.
 
 ## Upgrade and rollback
 
-`ov-superagent upgrade` works on macOS, Linux and Windows:
+`ovsa upgrade` works on macOS, Linux and Windows:
 
 ```bash
-ov-superagent upgrade <instance-id>
-ov-superagent upgrade all        # Also rolls shared Web and removes instances deleted from the manifest
+ovsa upgrade <instance-id>
+ovsa upgrade all        # Also rolls shared Web and removes instances deleted from the manifest
 ```
 
-On macOS / Linux the command asks `superagent-updater` to read the release host's `latest`, download the platform archive, verify manifest SHA-256 and size, and smoke-test bundled Node, managed Pi, and `ov-superagent --version`. Only then does it switch `~/.ov-superagent/current`, retaining the previous version as `~/.ov-superagent/rollback`. It restarts target instances one at a time and waits for `/ready`; failed instances revert to their previous release. The updater restarts itself last. User machines do not run `npm ci` or tests and need no git; packaging already ran tests. Repeating an upgrade to the same version reuses it. This flow requires a published `latest` endpoint; the pinned preview above does not make that endpoint available.
+On macOS / Linux the command asks `superagent-updater` to read the release host's `latest`, download the platform archive, verify manifest SHA-256 and size, and smoke-test bundled Node, managed Pi, and `ovsa --version`. Only then does it switch `~/.ov-superagent/current`, retaining the previous version as `~/.ov-superagent/rollback`. It restarts target instances one at a time and waits for `/ready`; failed instances revert to their previous release. The updater restarts itself last. User machines do not run `npm ci` or tests and need no git; packaging already ran tests. Repeating an upgrade to the same version reuses it. This flow requires a published `latest` endpoint; the pinned preview above does not make that endpoint available.
 
 On Windows, releases are ZIP previews with their own channel (`.../superagent/windows-preview/latest`), so the updater does not fetch them itself: it runs the `install-preview.ps1` that ships inside the installed release, with `-NoSetup`. That installer verifies the ZIP SHA-256, rejects unsafe archive entries, checks the bundled runtime, unpacks into `~\.ov-superagent\releases\<version>`, and moves `current`/`rollback` with recovery, so a failed download, verification or unpack leaves the running release untouched. The updater then restarts the target instances one at a time and waits for `/ready`. If a release installs but an instance cannot start, the publication is switched back to the previous version and the instances that had already moved are restarted from it, so `current`, `rollback` and the next `restart` all name the release that was working. Windows follows the preview channel: `upgrade` installs the newest Windows preview, not the stable macOS/Linux `latest`. The installer keeps every installed release under `~\.ov-superagent\releases`, and the deployment lock is the installer's own, so a manual install and an upgrade never overlap while the lock is held - that covers downloading, verifying, unpacking and switching `current`/`rollback`; the instance restarts that follow run after the installer exits and take no lock. A Windows install made before `upgrade` existed ships no updater, so it needs one manual install of a release that has it before `upgrade` works; and when an instance cannot start after a publication, the rollback switches back to the release still on disk, so it works without the channel or the network.
 
 The updater is a separate process, so it can finish even when the bot's own process restarts.
 
-Rollback on macOS / Linux: `ln -sfn "$(readlink ~/.ov-superagent/rollback)" ~/.ov-superagent/current && ov-superagent restart`. On Windows, rerun the installer with the version named by `~\.ov-superagent\rollback`: `& ([scriptblock]::Create((irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1))) -Version <version> -NoSetup`, then `ov-superagent restart`.
+Rollback on macOS / Linux: `ln -sfn "$(readlink ~/.ov-superagent/rollback)" ~/.ov-superagent/current && ovsa restart`. On Windows, rerun the installer with the version named by `~\.ov-superagent\rollback`: `& ([scriptblock]::Create((irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1))) -Version <version> -NoSetup`, then `ovsa restart`.
 
 ```bash
-ov-superagent status
-ov-superagent logs <instance-id>
+ovsa status
+ovsa logs <instance-id>
 curl http://127.0.0.1:3737/ready
 ```
 
@@ -272,11 +272,11 @@ OpenViking SuperAgent uses its bundled, pinned PM2 with state under `~/.ov-super
 ## Autostart
 
 ```bash
-ov-superagent autostart enable    # Linux user unit; macOS LaunchAgent; Windows Startup folder
-ov-superagent autostart disable
+ovsa autostart enable    # Linux user unit; macOS LaunchAgent; Windows Startup folder
+ovsa autostart disable
 ```
 
-Autostart executes `ov-superagent start` and captures the enabling shell's PATH so it can find codex and claude. Linux servers also need `loginctl enable-linger` to continue after logout. On Windows it is a `.vbs` in the current user's Startup folder: no service, no administrator, hidden at logon, logging to `~/.ov-superagent/logs/autostart.log`, and listed in Task Manager's Startup tab. `setup` asks the same question right after the instance starts, while it is off, and its closing summary always shows whether it is on - including when turning it on failed, with the command that retries it.
+Autostart executes `ovsa start` and captures the enabling shell's PATH so it can find codex and claude. Linux servers also need `loginctl enable-linger` to continue after logout. On Windows it is a `.vbs` in the current user's Startup folder: no service, no administrator, hidden at logon, logging to `~/.ov-superagent/logs/autostart.log`, and listed in Task Manager's Startup tab. `setup` asks the same question right after the instance starts, while it is off, and its closing summary always shows whether it is on - including when turning it on failed, with the command that retries it.
 
 ## Publishing releases
 
@@ -292,7 +292,7 @@ Published `install.sh` and each archive record the download base used by the upd
 
 ## Multiple agents
 
-Add entries to `agents` in `config.json`, each with separate ID, port, dataDir, workspace, OV configuration, and (for Feishu) profile. They share release, Web, and updater. `channel` preserves single-Connector compatibility; optional `connectors` can start `lark`, `weixin`, `telegram`, `slack`, `qq`, `onebot`, `dingtalk`, and `email` together, with at least one chat IM for email. An id declared in `externalConnectors` may be listed in `connectors` too, and may be `channel`. Omitting both selects Feishu. See [External Connector](external-connector.md). The easiest path is another `ov-superagent setup`; after manual edits, run `ov-superagent start <new-instance>` and `ov-superagent restart web`. The updater rereads the manifest per request and needs no restart.
+Add entries to `agents` in `config.json`, each with separate ID, port, dataDir, workspace, OV configuration, and (for Feishu) profile. They share release, Web, and updater. `channel` preserves single-Connector compatibility; optional `connectors` can start `lark`, `weixin`, `telegram`, `slack`, `qq`, `onebot`, `dingtalk`, and `email` together, with at least one chat IM for email. An id declared in `externalConnectors` may be listed in `connectors` too, and may be `channel`. Omitting both selects Feishu. See [External Connector](external-connector.md). The easiest path is another `ovsa setup`; after manual edits, run `ovsa start <new-instance>` and `ovsa restart web`. The updater rereads the manifest per request and needs no restart.
 
 OpenViking SuperAgent owns OpenViking memory, the same for every runtime. The daemon syncs the conversation into the instance's own OV user, naming each line's speaker in `from=` and attaching no peer; extraction keeps profile, entities and events, each event once. Preferences are not extracted: when the agent calls `openviking_remember`, the Core writes the preference into the directory of the person who sent that message, `memories/preferences/owner/` for the owner and `memories/preferences/<name>~<id>/` for anyone else (the id comes from the channel identity, so namesakes stay apart). Before forwarding direct chats, mentioned group messages, document comments, and non-chat events such as mail, the daemon attaches the owner's preferences (the owner's standing rules) and the sender's; set `agents[].ovAutoRecall` to `true` in `config.json` (default `false`, not in setup) to also run one semantic search per such line. OV outages do not stop messaging; new sessions can skip history temporarily while synchronization retries.
 
