@@ -45,8 +45,8 @@ const layerOf = (item) => item.layer ?? 'runtime';
 // F5b is last on the main instance: a changed soul starts a new session at the
 // next restart or harness start, which F2 and F9b would take for a lost one.
 const ORDER = [
-  'A1', 'G4', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B2', 'B3', 'B5', 'C1', 'C2', 'D1', 'D2', 'D3',
-  'E1', 'E2', 'E3', 'E4', 'E5', 'G1', 'G2', 'G3', 'H1', 'F1', 'F4', 'F6', 'F6b', 'F7', 'F5', 'F2', 'F3', 'F9', 'F9b', 'F8', 'F5b',
+  'A1', 'G4', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'A9', 'B1', 'B2', 'B3', 'B5', 'C1', 'C2', 'D1', 'D2', 'D3',
+  'E1', 'E2', 'E3', 'E4', 'E5', 'G1', 'G2', 'G3', 'H1', 'H2', 'F1', 'F4', 'F6', 'F6b', 'F7', 'F5', 'F2', 'F3', 'F9', 'F9b', 'F8', 'F5b',
   'B4', 'E6', 'I1',
 ];
 // F8 switches to a second Core-tool runtime: any the catalog declares, its CLI
@@ -178,9 +178,9 @@ async function preflight(bench) {
   t.owner.direct(`Reply with exactly ${token} and nothing else.`);
   let reason;
   try {
-    await t.waitFor('the answer or the end of the turn', () => t.deliveries({ contains: token })[0] ?? t.turns()[0], 120_000);
+    await t.waitFor('the answer or the end of the turn', () => t.answered({ contains: token }) ?? t.turns()[0], 120_000);
     await t.idle();
-    if (t.deliveries({ contains: token }).length) return null;
+    if (t.answered({ contains: token })) return null;
     reason = `the runtime did not answer a one-word request (turn ${t.turns()[0].outcome})`;
   } catch (error) {
     reason = `the runtime did not answer a one-word request: ${error.message}`;
@@ -331,6 +331,10 @@ const summary = { pass: count('pass'), fail: count('fail'), skip: count('skip'),
 console.log(`\n${table([['CASE', 'LAYER', 'CORE', 'RESULT', 'SECONDS', 'TITLE'], ...results.map((item) => [item.id, item.layer, item.core ? 'core' : '', item.result, (item.durationMs / 1000).toFixed(1), item.title])])}`);
 console.log(`\n${runtime.id}: ${unavailable ? `UNAVAILABLE (${unavailable.split('\n')[0]})` : 'available'}; ${Object.entries(summary).map(([key, value]) => `${value} ${key}`).join(', ')}; ${args.case ? 'selected cases' : args.core ? 'core-only run' : `layer ${layer}`}`);
 
+// Runtime cases the model answered in a turn's text, calling no delivery tool (CASES.md section 2, Answer).
+const textAnswers = results.filter((item) => item.notes?.['answered in text']).map((item) => item.id);
+if (textAnswers.length) console.log(`answered in the turn's text, no delivery tool called: ${textAnswers.join(', ')}`);
+
 const line = (item) => `${item.id} ${item.result}: ${item.reason.split('\n')[0].slice(0, 200)}`;
 const ran = (name) => results.filter((item) => item.layer === name);
 const notJudged = (items, all) => [...items.filter((item) => ['blocked', 'skip'].includes(item.result)).map(line),
@@ -381,6 +385,7 @@ const report = {
   summary,
   verdict: { verdict, coreFailed: coreFailed.map(line), coreNotJudged: coreOpen, knownGaps, ...(args.baseline ? { baseline: path.resolve(args.baseline), regressions } : {}) },
   rules: { verdict: rulesVerdict, failed: rulesFailed.map(line), notJudged: rulesOpen },
+  textAnswers,
   results,
 };
 const reportFile = path.resolve(args.report ?? path.join(here, 'reports', `${runtime.id}.json`));

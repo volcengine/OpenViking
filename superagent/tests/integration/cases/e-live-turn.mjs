@@ -6,10 +6,12 @@ import { sleep } from '../support/instance.mjs';
 const ACTIVE_INPUT = ['steer', 'queue-next-turn'];
 
 // An input is settled when a completed turn consumed it and the Core never
-// recorded it as undecided.
-function unsettled(t, seqs) {
+// recorded it as undecided. `decided: false`: the model answered in the turn's
+// text, without a decision tool, so the Core records every input of it as
+// undecided; consumed is all that can be held then.
+function unsettled(t, seqs, { decided = true } = {}) {
   const consumed = new Set(t.turns().filter((turn) => turn.outcome === 'completed').flatMap((turn) => turn.inboundSeqs));
-  const missing = new Set(t.activities({ kind: 'agent.decision_missing' }).map((item) => item.inboundSeq));
+  const missing = new Set(decided ? t.activities({ kind: 'agent.decision_missing' }).map((item) => item.inboundSeq) : []);
   return seqs.filter((seq) => !consumed.has(seq) || missing.has(seq));
 }
 
@@ -75,21 +77,21 @@ export default [
         await t.seq(second);
         await sleep(2_000);   // the catalog's "then 2 s": the input reaches the runtime while the turn is still held
       });
-      await t.delivery({ contains: late }, 180_000);
+      const answer = await t.answer({ contains: late }, 180_000);
       await t.idle();
       const [firstSeq, secondSeq] = [await t.seq(first), await t.seq(second)];
       const turns = t.turns();
 
-      t.ok(t.deliveries({ contains: late, conversation: 'dm-owner' }).length >= 1, `a message in dm-owner contains ${late}`);
+      if (answer.delivered) t.ok(t.deliveries({ contains: late, conversation: 'dm-owner' }).length >= 1, `a message in dm-owner contains ${late}`);
       t.equal(t.deliveries({ contains: early }).length, 0, `no message contains ${early}: ${texts(t.deliveries())}`);
       t.equal(turns.filter((turn) => turn.outcome !== 'completed').length, 0, `every turn completed: ${JSON.stringify(turns)}`);
-      t.equal(unsettled(t, [firstSeq, secondSeq]), [], 'both inputs are settled');
+      t.equal(unsettled(t, [firstSeq, secondSeq], { decided: answer.delivered }), [], 'both inputs are settled');
       const steered = t.activities({ kind: 'agent.steered', inboundSeq: secondSeq });
       if (t.runtime.capabilities.activeInput === 'steer') {
         const ended = t.activities({ kind: 'agent.turn_completed', metadata: (meta) => (meta.inboundSeqs ?? []).includes(secondSeq) })[0];
         t.ok(steered.length && ended && steered[0].id < ended.id, `agent.steered for seq ${secondSeq} before the turn completed`);
         t.ok([firstSeq, secondSeq].every((seq) => ended.metadata.inboundSeqs.includes(seq)), `the steered turn consumed both (${JSON.stringify(ended.metadata.inboundSeqs)})`);
-        t.equal(t.deliveries({ contains: late }).length, 1, `exactly one message contains ${late}`);
+        if (answer.delivered) t.equal(t.deliveries({ contains: late }).length, 1, `exactly one message contains ${late}`);
       } else {
         t.equal(steered.length, 0, 'nothing was steered');
         const [own] = started(t, secondSeq);
@@ -110,15 +112,17 @@ export default [
       const [fruit, veg] = [t.token('E2-FRUIT'), t.token('E2-VEG')];
       const first = t.owner.direct(`[E2] Reply with exactly: ${fruit}`);
       const second = t.owner.direct(`[E2] Correction: reply with exactly ${veg} instead.`);
-      await t.delivery({ contains: veg }, 150_000);
+      const answer = await t.answer({ contains: veg }, 150_000);
       await t.idle();
       const seqs = [await t.seq(first), await t.seq(second)];
       const sent = t.deliveries();
-      t.note('turns', t.turns().length);
+      t.note('turns', t.turns().filter((turn) => !turn.reminder).length);
 
-      t.equal(unsettled(t, seqs), [], `both inputs were consumed by completed turns and settled: ${JSON.stringify(t.turns())}`);
-      t.equal(t.deliveries({ contains: veg }).length, 1, `exactly one message contains ${veg}`);
-      t.ok(sent.at(-1).text.includes(veg), `the last delivery is the ${veg} answer: ${texts(sent)}`);
+      t.equal(unsettled(t, seqs, { decided: answer.delivered }), [], `both inputs were consumed by completed turns and settled: ${JSON.stringify(t.turns())}`);
+      if (answer.delivered) {
+        t.equal(t.deliveries({ contains: veg }).length, 1, `exactly one message contains ${veg}`);
+        t.ok(sent.at(-1).text.includes(veg), `the last delivery is the ${veg} answer: ${texts(sent)}`);
+      }
       t.ok(t.deliveries({ contains: fruit }).length <= 1, `at most one message contains ${fruit}`);
     },
   },
@@ -190,7 +194,7 @@ export default [
         const alice = !turnOver() && !stop()
           ? t.user('u-alice', 'Alice').group(`@Vega [E5] Reply with exactly: ${after}`, { mention: true }) : null;
         await t.waitFor('the loop stop or the end of the turn', () => stop() || turnOver(), 120_000);
-        if (alice) await t.delivery({ contains: after }, 150_000).catch(() => null);
+        const answer = alice ? await t.answer({ contains: after }, 150_000).catch(() => null) : null;
         await t.idle();
         // Recorded when the stop ends, which may be after the turn's end.
         const stopped = stop();
@@ -202,7 +206,8 @@ export default [
         }
         t.note('status', stopped.status);
         t.equal(t.activities({ kind: 'agent.failure_notice' }).length, 0, 'no failure notice');
-        t.equal(t.deliveries({ contains: after }).map((item) => item.conversation), ['grp-e5'], `exactly one ${after}, in grp-e5: ${texts(t.deliveries())}`);
+        t.ok(answer, `the later line was answered with ${after}: ${texts(t.deliveries())}`);
+        if (answer.delivered) t.equal(t.deliveries({ contains: after }).map((item) => item.conversation), ['grp-e5'], `exactly one ${after}, in grp-e5: ${texts(t.deliveries())}`);
         // In place unless the runtime declares it cannot cancel a turn (undeclared is held to it).
         if (t.runtime.capabilities.turnCancel !== 'none') t.equal(stopped.status, 'CANCELLED', `the turn ended in place: ${stopped.summary}`);
         return;

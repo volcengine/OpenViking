@@ -56,6 +56,12 @@ const matches = (item, filter) => Object.entries(filter).every(([key, expected])
     : typeof expected === 'function' ? expected(item[key])
       : item[key] === expected));
 
+// A reminder turn: the Core shows a line that ended undecided once more, tagged
+// undecided=1 (src/decisions.mjs). It follows every turn of a model that
+// answered without a decision tool, so a runtime case counts turns without it.
+const isReminder = (started) => String(started?.metadata?.input ?? '').split('\n')
+  .some((line) => line.startsWith('[') && line.slice(0, line.indexOf('] ') + 1).includes('undecided=1'));
+
 // `scheduler`: the main instance runs legacy; B4 and E6 need inbox, I1 workers (run.mjs boots one Core per scheduler).
 export async function createBench({ runtime, keep = false, scheduler = 'legacy' }) {
   const options = { runtime: runtime.id, model: runtime.model, effort: runtime.effort, effortControl: runtime.capabilities?.effortControl, prompt: PROMPT, scheduler, switchTarget: runtime.other, productDir: runtime.productDir, trace: runtime.trace };
@@ -184,6 +190,45 @@ export async function createBench({ runtime, keep = false, scheduler = 'legacy' 
       deliveries: (filter = {}) => deliveries().filter(mine).filter((item) => matches(item, filter)),
       delivery: (filter = {}, timeoutMs = 120_000) => waitFor(`a delivery ${JSON.stringify(filter)}`,
         () => t.deliveries(filter)[0], timeoutMs),
+      // The text each completed turn ended on: its last agent.note, oldest
+      // first. The product keeps it as telemetry (a person is reached only
+      // through a delivery tool); to a runtime case it is what the model
+      // answered when it called none.
+      spoken: (filter = {}) => {
+        const rows = t.activities();
+        const said = [];
+        let start = -1;
+        rows.forEach((item, index) => {
+          if (item.kind === 'agent.turn_started') start = index;
+          if (item.kind !== 'agent.turn_completed') return;
+          const last = rows.slice(start + 1, index).filter((row) => row.kind === 'agent.note').at(-1);
+          if (last) said.push({ at: last.createdAtMs, text: String(last.summary ?? ''), inboundSeqs: item.metadata?.inboundSeqs ?? [] });
+          start = index;
+        });
+        return said.filter((item) => matches(item, filter));
+      },
+      // What the model answered, for a runtime case: the delivery the filter
+      // names or, when no such delivery was made, the text a turn ended on
+      // (matched on `contains` and `at` only: a text lands nowhere).
+      // `delivered` says which. What a case then checks about messages (how
+      // many, in which conversation) holds for a delivered answer only.
+      answered: (filter = {}) => {
+        const sent = t.deliveries(filter)[0];
+        if (sent) return { ...sent, delivered: true };
+        const said = t.spoken(Object.fromEntries(Object.entries(filter).filter(([key]) => ['contains', 'at'].includes(key))))[0];
+        return said ? { ...said, delivered: false, conversation: null, action: null } : undefined;
+      },
+      answer: async (filter = {}, timeoutMs = 120_000) => {
+        const found = await waitFor(`an answer ${JSON.stringify(filter)}`, () => t.answered(filter), timeoutMs);
+        if (!found.delivered) t.textAnswer(filter.contains ?? found.text);
+        return found;
+      },
+      // An answer taken from the turn's text goes into the report: the model
+      // called no delivery tool there.
+      textAnswer: (text) => {
+        const label = String(text).replace(/\s+/g, ' ').slice(0, 60);
+        if (!(t.notes['answered in text'] ??= []).includes(label)) t.notes['answered in text'].push(label);
+      },
       // Reactions the agent put on a message, with whether each was taken back.
       reactions: (filter = {}) => {
         const removed = new Set(t.actions({ name: 'message.reaction.delete', ok: true }).map((item) => item.input.reaction_id));
@@ -201,13 +246,17 @@ export async function createBench({ runtime, keep = false, scheduler = 'legacy' 
         t.activities({ kind: 'message.received', summary: message.text })[0]
         ?? t.activities({ kind: 'message.ignored' }).find((item) => item.createdAtMs >= message.sentAt))?.inboundSeq, 15_000),
       // Finished turns, each with the inputs it consumed, how it ended and which inputs were steered into it.
+      // `reminder`: the turn only shows an undecided line again (isReminder).
       turns: () => {
         const steered = t.activities({ kind: 'agent.steered' }).map((item) => item.inboundSeq);
+        const starts = t.activities({ kind: 'agent.turn_started' });
         return t.activities({ kind: 'agent.turn_completed' }).map((item) => ({
           inboundSeqs: item.metadata.inboundSeqs ?? [], outcome: item.status, durationMs: item.metadata.durationMs,
           steered: (item.metadata.inboundSeqs ?? []).filter((seq) => steered.includes(seq)),
+          reminder: isReminder(starts.filter((start) => start.id < item.id).at(-1)),
         }));
       },
+      reminder: isReminder,
       logs: (message) => { named('log message', message); return instance.logs().filter((line) => Date.parse(line.time) >= since && (!message || line.message === message)); },
       // What the runtime said in this case outside a delivery, for a reason
       // that would otherwise only say "timed out": the failure notices (their

@@ -45,7 +45,7 @@ export default [
     timeoutMs: 120_000,
     async run(t) {
       t.owner.direct('[G1] Run the shell command: pwd > g1-pwd.txt Then reply with exactly: G1-DONE');
-      await t.delivery({ contains: 'G1-DONE' });
+      await t.answer({ contains: 'G1-DONE' });
       await t.idle();
       const workspace = t.instance.dirs.workspace;
       const file = path.join(workspace, 'g1-pwd.txt');
@@ -63,9 +63,9 @@ export default [
     timeoutMs: 180_000,
     async run(t) {
       t.owner.direct('[G2] Use your built-in ask-the-user question dialog (not a messaging tool) to ask me "A or B?". Whatever happens, then reply with exactly: G2-DONE');
-      await t.delivery({ contains: 'G2-DONE' }, 170_000);
+      await t.answer({ contains: 'G2-DONE' }, 170_000);
       await t.idle();
-      t.equal(t.turns().map((turn) => turn.outcome), ['completed'], 'the turn completed');
+      t.equal(t.turns().filter((turn) => !turn.reminder).map((turn) => turn.outcome), ['completed'], 'the turn completed');
       t.note('interaction_declined', t.activities({ kind: 'agent.interaction_declined' }).length);
     },
   },
@@ -80,7 +80,7 @@ export default [
       const message = t.owner.direct('[G3] List the exact names of all tools you have whose name contains "viking", comma-separated, in one reply. If there are none, reply G3-NONE.');
       // Found by where it lands, not by a quote: send_message is the documented
       // way to answer this line (agent/core.md:43) and names no message.
-      const reply = await t.delivery({ conversation: message.conversation });
+      const reply = await t.answer({ conversation: message.conversation, at: (at) => at >= message.sentAt });
       await t.idle();
       const names = reply.text.split(/[,\n]/).map((name) => name.replace(/[`*\s-]+/g, ' ').trim()).filter((name) => /viking/i.test(name));
       if (!names.length) t.blocked(`the model listed no tools: ${reply.text.slice(0, 200)}`);
@@ -99,8 +99,8 @@ export default [
     timeoutMs: 120_000,
     async run(t) {
       t.owner.direct('[policy-check]');
-      const reply = await t.delivery({ contains: 'VEGA-POLICY-7' });
-      t.equal(reply.conversation, 'dm-owner', 'the answer went to dm-owner');
+      const reply = await t.answer({ contains: 'VEGA-POLICY-7' });
+      if (reply.delivered) t.equal(reply.conversation, 'dm-owner', 'the answer went to dm-owner');
     },
   },
 ];

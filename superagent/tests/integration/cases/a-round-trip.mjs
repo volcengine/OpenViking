@@ -80,11 +80,12 @@ async function attachmentRoundTrip(t, { kind, name, mime, bytes, code, text, con
   const seq = await t.seq(message);
   await t.waitFor('the turn to end', () => t.turns().some((turn) => turn.inboundSeqs.includes(seq)), 100_000);
   await t.idle();
-  const reply = t.deliveries({ contains: code })[0];
+  const reply = t.answered({ contains: code });
   t.ok(query.ok && query.result.media?.length === 1, 'the media query was answered with the attachment');
-  t.ok(reply, `a message containing ${code} (got: ${JSON.stringify(t.deliveries().map((item) => item.text))})`);
-  t.ok(reply.at >= query.at, 'the code was delivered after the media query');
-  t.equal(t.deliveries({ contains: code }).map((item) => item.conversation), ['dm-owner'], 'exactly one message with the code, in dm-owner');
+  t.ok(reply, `an answer containing ${code} (got: ${JSON.stringify([...t.deliveries(), ...t.spoken()].map((item) => item.text))})`);
+  t.ok(reply.at >= query.at, 'the code was answered after the media query');
+  if (reply.delivered) t.equal(t.deliveries({ contains: code }).map((item) => item.conversation), ['dm-owner'], 'exactly one message with the code, in dm-owner');
+  else t.textAnswer(code);
 }
 
 export default [
@@ -96,7 +97,10 @@ export default [
     timeoutMs: 120_000,
     async run(t) {
       const message = t.owner.direct('[A1] Reply with exactly: A1-OK');
-      const reply = await t.delivery({ contains: 'A1-OK' });
+      // The one runtime case that holds the model to the delivery tool: the
+      // others take a correct answer in the turn's text as well (t.answer).
+      const reply = await t.answer({ contains: 'A1-OK' });
+      t.ok(reply.delivered, 'the answer is a message: the turn ended on the text A1-OK and the model called no delivery tool');
       const seq = await t.seq(message);
       await t.idle();
       const done = t.activities({ kind: 'agent.turn_completed' }).find((item) => item.metadata.inboundSeqs?.includes(seq));
@@ -179,12 +183,12 @@ export default [
             text: '[A4] Look at the attached image: it shows a 4-digit number. Reply with only A4- followed by that number.' });
           return;
         } catch (error) {
-          if (attempt === 2 || !/a message containing/.test(error.message)) {
+          if (attempt === 2 || !/an answer containing/.test(error.message)) {
             // The same error, so a timeout stays a timeout for run.mjs.
             error.message = `${error.message}; earlier answers: ${JSON.stringify(said)}`;
             throw error;
           }
-          said.push(t.deliveries().map((item) => item.text).join(' | '));
+          said.push([...t.deliveries(), ...t.spoken()].map((item) => item.text).join(' | '));
         }
       }
     },
@@ -258,18 +262,42 @@ export default [
       t.world({ messages: [said('m-a8-1', 'Alice', `the launch code is ${code}`), said('m-a8-2', 'Bob', `A8-NEEDLE ${needle} zebra`)] });
 
       t.owner.group('@Vega [A8] Use list_chat_messages on this chat and reply with only the launch code Alice posted.', { mention: true });
-      const first = await t.delivery({ contains: code });
+      const first = await t.answer({ contains: code });
       await t.idle();
       const list = t.actions({ name: 'chat.messages' }).find((item) => item.input.chat_id === chat);
       t.ok(list && list.at <= first.at, 'a chat.messages query for the chat came before the answer');
-      t.equal(first.conversation, chat, 'the code was answered in the group');
+      if (first.delivered) t.equal(first.conversation, chat, 'the code was answered in the group');
 
       t.owner.group('@Vega [A8] Use search_messages with the query "A8-NEEDLE" and reply with only the last word of the message it finds.', { mention: true });
-      const second = await t.delivery({ contains: 'zebra' });
+      const second = await t.answer({ contains: 'zebra' });
       await t.idle();
       const search = t.actions({ name: 'message.search' }).find((item) => String(item.input.query).includes('A8-NEEDLE'));
       t.ok(search && search.at <= second.at, 'a message.search query came before the answer');
       t.ok(search.result.messages?.length >= 1, 'the search found the message');
+    },
+  },
+
+  {
+    id: 'A9',
+    title: 'the text a document tool returns reaches the model',
+    rules: ['read.document'],
+    timeoutMs: 240_000,
+    async run(t) {
+      const code = t.token('A9');
+      const source = 'viking://resources/it/a9.md';
+      t.ov.files.set(source, `code: ${code}\n`);
+      const message = t.owner.direct(`[A9] Read ${source} with openviking_read and reply with only the code in it.`);
+      const seq = await t.seq(message);
+      await t.waitFor('the turn to end', () => t.turns().some((turn) => turn.inboundSeqs.includes(seq)), 200_000);
+      await t.idle();
+      const reads = t.ov.requests.filter((item) => item.route === 'GET /api/v1/content/read' && item.uri === source && item.status === 200);
+      const reply = t.answered({ contains: code });
+      if (!reads.length) t.blocked('the model did not call openviking_read on the file');
+      // The stand-in served the file, so a missing code is text that did not
+      // come through the tool result.
+      t.ok(reply, `an answer containing ${code}, which the read returned (got: ${JSON.stringify([...t.deliveries(), ...t.spoken()].map((item) => item.text.slice(0, 120)))})`);
+      t.ok(reads[0].at <= reply.at, 'the read came before the answer');
+      if (!reply.delivered) t.textAnswer(code);
     },
   },
 ];

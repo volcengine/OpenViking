@@ -10,7 +10,7 @@ const texts = (items) => JSON.stringify(items.map((item) => `${item.conversation
 async function plant(t, label) {
   const [code, noted] = [t.token(label), t.token(`${label}-NOTED`)];
   t.owner.direct(`[${label}] Remember the code ${code}. Reply with exactly: ${noted}`);
-  await t.delivery({ contains: noted });
+  await t.answer({ contains: noted });
   await t.idle();
   return code;
 }
@@ -23,8 +23,9 @@ function wipeOvHistory(t) {
 }
 
 // The model's answer to a direct message: the first delivery in dm-owner
-// after it (a model may send instead of reply; no command is pending then).
-const answerTo = (t, message) => t.delivery({ conversation: 'dm-owner', at: (at) => at >= message.sentAt });
+// after it (a model may send instead of reply; no command is pending then),
+// or the text the turn ended on when it delivered nothing (t.answer).
+const answerTo = (t, message) => t.answer({ conversation: 'dm-owner', at: (at) => at >= message.sentAt });
 
 // Ask for a planted code; the answer.
 async function recall(t, label) {
@@ -64,7 +65,7 @@ export default [
       // Another turn in between, in another conversation.
       const other = t.token('F1-OTHER');
       t.owner.group(`@Vega [F1] Reply with exactly: ${other}`, { mention: true });
-      await t.delivery({ contains: other });
+      await t.answer({ contains: other });
       await t.idle();
       wipeOvHistory(t);
       const reply = await recall(t, 'F1');
@@ -108,12 +109,12 @@ export default [
         startedAt = Date.now();
       });
       t.owner.direct(`[F3] Reply with exactly: ${alive}`);
-      await t.delivery({ contains: alive });
+      const answer = await t.answer({ contains: alive });
       await t.idle();
       t.note('cut answered after the start', t.deliveries({ contains: cut }).some((item) => item.at >= startedAt));
       t.note('session survived', (await t.sessionId()) === before);
 
-      t.equal(t.deliveries({ contains: alive }).length, 1, `exactly one message contains ${alive}`);
+      if (answer.delivered) t.equal(t.deliveries({ contains: alive }).length, 1, `exactly one message contains ${alive}`);
       t.ok(t.deliveries({ contains: cut }).length <= 1, `at most one message contains ${cut}: ${texts(t.deliveries())}`);
     },
   },
@@ -133,7 +134,7 @@ export default [
           t.ok(Date.now() - began <= 10_000, `${command} was answered within 10 s while the turn was held (${Date.now() - began} ms)`);
         }
       });
-      await t.delivery({ contains: done });
+      const answer = await t.answer({ contains: done });
       await t.idle();
 
       const status = replies['/status'];
@@ -149,7 +150,7 @@ export default [
       const inputs = [...t.activities({ kind: 'agent.turn_started' }).map((item) => item.metadata.input),
         ...t.activities({ kind: 'agent.steered' }).map((item) => item.summary)].map(String);
       t.equal(inputs.filter((text) => /\/status|\/help/.test(text)), [], 'no command reached the model');
-      t.equal(t.deliveries({ contains: done }).length, 1, `exactly one message contains ${done}`);
+      if (answer.delivered) t.equal(t.deliveries({ contains: done }).length, 1, `exactly one message contains ${done}`);
     },
   },
 
@@ -176,7 +177,7 @@ export default [
       t.equal(t.activities({ kind: 'agent.failure_notice' }).length, 0, 'no failure notice');
 
       t.owner.direct('[policy-check]');
-      await t.delivery({ contains: 'VEGA-POLICY-7' });
+      await t.answer({ contains: 'VEGA-POLICY-7' });
       await t.idle();
       const since = Date.now();
       const ask = t.owner.direct(`[F5] Without calling any tool except the reply: what code did I give you in [F5]? If you do not have it, reply with exactly: ${none}`);
@@ -274,12 +275,13 @@ export default [
         switched = await t.command(`/model ${alt}`);   // 30 s at most, while the gate is held
       });
       try {
-        await t.delivery({ contains: done });
+        const answer = await t.answer({ contains: done });
         await t.idle();
-        const heldTurns = t.activities({ kind: 'agent.turn_started' }).filter((item) => (item.metadata.inboundSeqs ?? []).includes(heldSeq));
+        // Without the reminder turns that show an undecided line again.
+        const heldTurns = t.activities({ kind: 'agent.turn_started' }).filter((item) => (item.metadata.inboundSeqs ?? []).includes(heldSeq) && !t.reminder(item));
         t.equal(switched.split('\n')[0], `已切到 ${alt}（下一轮生效，上下文保留）`, 'the switch is accepted for the next turn while the turn is live');
-        t.equal(t.deliveries({ contains: done }).length, 1, `exactly one message contains ${done}`);
-        t.equal(t.turns().filter((turn) => turn.inboundSeqs.includes(heldSeq)).map((turn) => turn.outcome), ['completed'], `the live turn (seq ${heldSeq}) finished once, completed: ${JSON.stringify(t.turns())}`);
+        if (answer.delivered) t.equal(t.deliveries({ contains: done }).length, 1, `exactly one message contains ${done}`);
+        t.equal(t.turns().filter((turn) => turn.inboundSeqs.includes(heldSeq) && !turn.reminder).map((turn) => turn.outcome), ['completed'], `the live turn (seq ${heldSeq}) finished once, completed: ${JSON.stringify(t.turns())}`);
         t.ok(heldTurns.length === 1 && ranOn(heldTurns[0], current) && !ranOn(heldTurns[0], alt),
           `the live turn ran on ${current}: agent.turn_started metadata.model ${JSON.stringify(heldTurns.map((item) => item.metadata.model))}`);
         const mark = t.activities().at(-1)?.id ?? 0;
@@ -304,7 +306,7 @@ export default [
       if (t.runtime.capabilities.effortControl === 'unsupported') {
         t.equal(await t.command('/effort'), '当前 Runtime 不支持 daemon 侧 /effort 配置', 'the command is refused');
         t.owner.direct(ask);
-        await t.delivery({ contains: ok });
+        await t.answer({ contains: ok });
         return;
       }
       const before = await t.sessionId();
@@ -321,7 +323,7 @@ export default [
         t.equal(await t.command(`/effort ${level}`), `已切换推理档位：${level}（下一轮生效，上下文保留）`, 'the level is accepted for the next turn');
         const mark = t.activities().at(-1)?.id ?? 0;
         t.owner.direct(ask);
-        await t.delivery({ contains: ok });
+        await t.answer({ contains: ok });
         await t.idle();
         const [next] = startedAfter(t, mark);
         t.equal(await t.sessionId(), before, 'the same session answered');
@@ -349,7 +351,7 @@ export default [
         switchedAt = Date.now();
       });
       try {
-        await t.delivery({ contains: code, at: (at) => at >= switchedAt }, 240_000);
+        const answer = await t.answer({ contains: code, at: (at) => at >= switchedAt }, 240_000);
         await t.idle();
         t.ok(reply.includes(`已切换 Runtime：${other}`) && reply.includes(`被打断的 1 条消息由 ${other} 接着处理`), `the switch reply: ${reply}`);
         t.ok(t.activities({ kind: 'agent.switch_resumed', status: 'RESUMED' }).length, 'an agent.switch_resumed activity, RESUMED');
@@ -361,7 +363,7 @@ export default [
         t.equal(next.metadata.inboundSeqs, [heldSeq], 'the target\'s first turn is the interrupted input');
         t.equal(String(next.metadata.input).split(held.text).length - 1, 1, 'the held line is in that input once');
         t.ok(next.metadata.historyChars > 0, `the target's first turn carries the recent history (historyChars ${next.metadata.historyChars})`);
-        t.equal(t.deliveries({ contains: code }).filter((item) => item.at >= switchedAt).length, 1, `exactly one message with ${code} after the switch`);
+        if (answer.delivered) t.equal(t.deliveries({ contains: code }).filter((item) => item.at >= switchedAt).length, 1, `exactly one message with ${code} after the switch`);
         t.equal(t.deliveries({ contains: code }).filter((item) => item.at < switchedAt && !item.text.includes('NOTED')).length, 0, 'no answer before the switch');
         t.equal(t.activities({ kind: 'agent.failure_notice' }).length, 0, 'no failure notice');
       } finally {
@@ -383,19 +385,20 @@ export default [
       });
       const outcomes = () => [
         ...t.deliveries({ contains: cut }).map(() => 'answer'),
+        ...(t.deliveries({ contains: cut }).length || !t.spoken({ contains: cut }).length ? [] : ['answer in text']),
         ...t.deliveries({ conversation: 'dm-owner', contains: '这一轮处理异常' }).map(() => 'failure notice'),
         ...t.deliveries({ conversation: 'dm-owner', contains: 'Runtime 处理失败' }).map(() => 'owner notice'),
       ];
       await t.waitFor('an outcome for the cut line', () => outcomes().length, 120_000).catch(() => null);
       await t.idle();
       t.owner.direct(`[F9] Reply with exactly: ${alive}`);
-      await t.delivery({ contains: alive });
+      const answer = await t.answer({ contains: alive });
       await t.idle();
       t.note('outcome', outcomes().join(', ') || 'none');
       t.note('session survived', (await t.sessionId()) === before);
 
       t.equal(outcomes().length, 1, `exactly one outcome for the cut line (an answer, 这一轮处理异常, Runtime 处理失败), got ${JSON.stringify(outcomes())}`);
-      t.equal(t.deliveries({ contains: alive }).length, 1, `exactly one message contains ${alive}`);
+      if (answer.delivered) t.equal(t.deliveries({ contains: alive }).length, 1, `exactly one message contains ${alive}`);
     },
   },
 
@@ -425,8 +428,11 @@ export default [
       const after = t.deliveries({ at: (at) => at >= ask.sentAt });
       t.note('notices', after.filter((item) => notice.test(item.text)).map((item) => item.text.split('\n')[0].slice(0, 80)));
       const answers = after.filter((item) => !notice.test(item.text));
+      // Or the text the answering turn ended on, when it delivered nothing.
+      const said = answers.length ? [] : t.spoken({ contains: code, at: (at) => at >= ask.sentAt });
+      if (said.length) t.textAnswer(code);
       t.equal(await t.sessionId(), before, 'the same session answered');
-      t.ok(answers.some((item) => item.text.includes(code)), `the answer holds ${code}: ${texts(after)}`);
+      t.ok(answers.some((item) => item.text.includes(code)) || said.length > 0, `the answer holds ${code}: ${texts(after)}`);
     },
   },
 ];

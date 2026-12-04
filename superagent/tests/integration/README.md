@@ -86,7 +86,10 @@ runtime that fails one cannot be offered to users at all. After the table the
 runner prints the **verdict**: `ACCEPTED` every core case passed, `REJECTED` a
 core case failed, `INCOMPLETE` a core case was blocked, skipped or not run
 (named). The other runtime cases that did not pass follow as the runtime's
-known gaps, each with its reason. A run that includes rules cases prints a
+known gaps, each with its reason. A line before the verdict names the runtime
+cases the model answered in a turn's text without calling a delivery tool:
+they are judged, and A1 is the case that holds the model to the tool. A run
+that includes rules cases prints a
 second line, in which every rules case counts: `RULES HELD` all passed,
 `RULES BROKEN` one failed, `RULES INCOMPLETE` one was blocked, skipped or not
 run. With `--baseline <report.json>` (for example the
@@ -184,7 +187,10 @@ Add the rule to `CASES.md` section 3, the case to section 4 and the matrix
 
 A case sees only what happened since it began, uses fresh tokens, gets a group
 of its own (`grp-<case id>`), and synchronises on observed conditions, never on
-a sleep. Ask of every case: if the runtime lost this mechanism, which line
+a sleep. A runtime case waits for the model's answer with `t.answer`, and holds
+what it says about messages (how many, where) only when `delivered` is true: a
+model that answers correctly in the turn's text has not shown a runtime fault.
+A rules case uses `t.delivery`. Ask of every case: if the runtime lost this mechanism, which line
 fails?
 
 | On `t` | Use |
@@ -192,6 +198,7 @@ fails?
 | `owner`, `user(id)`, `bot(id)`, `message(text, opts)` | an inbound message (`.direct`, `.group(text, { mention, thread, parent })`; `message` adds attachments, thread roots, external) |
 | `event(fields)` | any other Connector event (non-chat subject, reaction, recall) |
 | `delivery(filter)`, `deliveries(filter)` | messages sent through the Connector: `{ action, conversation, thread, replyTo, type, text }`; filter by those or `contains` |
+| `answer(filter)`, `answered(filter)`, `spoken(filter)` | for a runtime case: the delivery, or the text a turn ended on when the model called no delivery tool (`delivered` says which); the texts themselves |
 | `reactions(filter)`, `actions(filter)` | reactions with `removed`; every Connector action and query with input, result, error |
 | `activity(filter)`, `activities(filter)`, `turns()`, `seq(message)`, `logs(message)` | the activity feed; finished turns as `{ inboundSeqs, outcome, steered }`; the Core's log |
 | `command(text)`, `settings()`, `sessionId()` | a slash command's reply; the session, runtime, model and effort in force (`/help`) |

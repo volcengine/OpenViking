@@ -9,7 +9,7 @@ export default [
     timeoutMs: 120_000,
     async run(t) {
       const message = t.owner.direct('[H1] Call get_time, then reply with exactly: H1-OK');
-      await t.delivery({ contains: 'H1-OK' });
+      const answer = await t.answer({ contains: 'H1-OK' });
       const seq = await t.seq(message);
       await t.idle();
       const started = t.activities({ kind: 'agent.turn_started' }).find((item) => item.metadata?.inboundSeqs?.includes(seq));
@@ -34,8 +34,35 @@ export default [
       const time = logged.find((line) => line.tool === 'get_time');
       t.ok(time?.outcome === 'ok' && time.runtime === t.runtime.id, `agent_tool for get_time, ok, with the runtime: ${JSON.stringify(time)}`);
       const delivery = logged.find((line) => ['reply_message', 'send_message'].includes(line.tool));
-      t.ok(delivery?.outcome === 'ok' && delivery.runtime === t.runtime.id && delivery.decisionSeq === seq,
-        `agent_tool for the delivery, ok, with the runtime and decisionSeq ${seq}: ${JSON.stringify(delivery)}`);
+      if (answer.delivered) {
+        t.ok(delivery?.outcome === 'ok' && delivery.runtime === t.runtime.id && delivery.decisionSeq === seq,
+          `agent_tool for the delivery, ok, with the runtime and decisionSeq ${seq}: ${JSON.stringify(delivery)}`);
+      }
+    },
+  },
+
+  {
+    id: 'H2',
+    title: 'a tool call is recorded with its whole input, nested fields included',
+    rules: ['tel.tool-input'],
+    timeoutMs: 180_000,
+    async run(t) {
+      // create_timer takes nested input (a schedule and a delivery). A harness
+      // may hand such input over in pieces: the record has to wait for all of
+      // it. The timer is a day away and never fires in a run.
+      const [task, at] = [t.token('H2-TASK'), new Date(Date.now() + 86_400_000).toISOString().replace(/\.\d+Z$/, 'Z')];
+      t.owner.direct(`[H2] Create a one-time timer with create_timer that fires at ${at} and delivers to this chat. Its task: send exactly "${task}" here. Then reply with exactly: H2-OK`);
+      await t.answer({ contains: 'H2-OK' });
+      await t.idle();
+      const calls = t.logs('agent_tool').filter((line) => line.tool === 'create_timer');
+      if (!calls.some((line) => line.outcome === 'ok')) {
+        t.blocked(`the model made no create_timer call that succeeded: ${JSON.stringify(calls.map((line) => `${line.outcome}: ${line.error ?? ''}`))}`);
+      }
+      const inputs = t.activities({ kind: 'agent.tool_called' }).filter((item) => /create_timer/.test(item.metadata?.toolName ?? item.summary ?? ''))
+        .map((item) => String(item.metadata?.input ?? ''));
+      t.ok(inputs.length >= 1 && inputs.length <= calls.length, `agent.tool_called names create_timer, no more often than it was called (${calls.length}): ${inputs.length}`);
+      t.ok(inputs.some((input) => input.includes(task) && /schedule|run_at/.test(input) && /delivery/.test(input)),
+        `a recorded call holds the task text, the schedule and the delivery: ${inputs.join(' | ').slice(0, 500)}`);
     },
   },
 ];

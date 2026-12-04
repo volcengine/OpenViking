@@ -10,7 +10,7 @@ Sources are relative to `superagent/packages/daemon/` unless they start with `do
 
 **Two layers.** Every case belongs to one of them.
 
-- The *runtime layer* is what a runtime is accepted on: the turn and session lifecycle, input during a live turn, restarts and harness failures, the owner's switches of model, effort and runtime, unattended operation, isolation, telemetry, workers, and the tool channel (what a tool call carries and what its result brings back). It is the default run. Run it to accept a runtime, to judge a change to the runtime layer, when a runtime is added and when its CLI is upgraded.
+- The *runtime layer* is what a runtime is accepted on: the turn and session lifecycle, input during a live turn, restarts and harness failures, the owner's switches of model, effort and runtime, unattended operation, isolation, telemetry, workers, and the tool channel (what a tool call carries and what its result brings back). Its cases judge what the runtime did with a line; that the model then used a delivery tool is held by A1 alone (section 2, *Answer*). It is the default run. Run it to accept a runtime, to judge a change to the runtime layer, when a runtime is added and when its CLI is upgraded.
 - The *rules layer* holds the product's delivery and decision rules: where an answer lands, what counts as a decision, how a bot's lines are treated, and the Core's own tools (timers, OpenViking, the owner notice). It judges the policy text and the Core's code, with a model that follows them; the runtime only carries the calls. Its cases are marked *(rules)* in section 4 and `layer: 'rules'` in `cases/`. Run it with `--layer rules`, on one reference runtime with a model that follows the policy reliably, when the policy text, the Core's delivery or decision code, or a tool changes.
 
 Whether the model of a given deployment keeps those rules in a real conversation is the question of `tests/a2a`.
@@ -39,6 +39,7 @@ Whether the model of a given deployment keeps those rules in a real conversation
 - **Stimulus notation.** `DM:` the owner in `dm-owner`. `GRP(Alice):` Alice in the case's group; `@Vega` is a real mention of `u-bot`. `<n>` is a random 4-digit number made per run. Text is sent as written.
 - **HOLD / RELEASE.** A probe rule holds the next `chat.messages` query on a gate, so the turn that called `list_chat_messages` stays live until the runner releases it. `LIVE:` in a stimulus means: send the line, wait for the held request on the ledger, do the steps that follow, then release. A LIVE line asks the model to wait for the query's result before it replies: a model that issues the query and the reply in parallel answers before the hold can keep its turn live, and the case is `blocked` (`t.live`).
 - **Observation.** *Ledger*: the action requests the probe answered. "A message in X containing T" is one successful `message.send` or `message.reply` that lands in conversation X with T in its text. *Activity*: `GET /api/activity`. *Turn input*: `metadata.input` of `agent.turn_started`, or the text of `agent.steered`. *Log*: the Core's structured log (`agent_tool`, `decision_settlement`). *OV log*: the stand-in's request log. *Workspace*: files in the instance workspace.
+- **Answer.** In a runtime case other than A1, "a message containing T" is also met by the text a turn ended on (its last `agent.note` before `agent.turn_completed`) when no message contains T: the model answered and called no delivery tool. What the case says about the message (how many, in which conversation) is then not judged. The Core records such a line as undecided and shows it again in reminder turns (`dec.undecided`); neither counts against the case. The report notes the answer under `answered in text`, and the runner lists the cases. A1 requires the message.
 - **Results.** `pass`, `fail`, `skip` (the runtime does not declare the capability the case needs), `blocked` (the host or the model could not exercise the mechanism: no second runtime, a model the host declares without image input (`--no-image-input`), a model that did not take the step the case depends on). A case marked *if exercised* is retried once with fresh tokens before it is reported `blocked`; `blocked` is never a pass.
 
 ## 3. Rules
@@ -62,6 +63,7 @@ One line per rule. "Varies with" names the declared capability or setting that c
 | `out.reaction` | When asked for a reaction, the model's `react_to_message` is the whole delivery: one reaction on the asked message and no text. | `agent/core.md:49,58`, `src/actions/service.mjs:1407-1437` | |
 | `out.retract` | When asked to recall its message, the model retracts exactly that message by the id its delivery returned. | `agent/core.md:50`, `src/actions/service.mjs:1439-1455` | |
 | `read.query` | When the model calls a read tool (`list_chat_messages`, `search_messages`), the Connector gets the query and the model gets its result. | `src/actions/service.mjs:1512-1583` | |
+| `read.document` | When a tool returns the text of a document (`openviking_read`), the model gets that text. | `src/actions/mcp.mjs:58-65`, `src/actions/service.mjs:1912` | |
 
 ### B. Decisions
 
@@ -145,6 +147,7 @@ One line per rule. "Varies with" names the declared capability or setting that c
 |---|---|---|---|
 | `tel.turn` | When a turn runs, the activity feed has `agent.turn_started` (runtime, model, the input lines, their seqs) and `agent.turn_completed` (status, the same seqs, duration). | `src/codex.mjs:533-543,594-606`, `src/claude.mjs:530-541,766-776` | |
 | `tel.tools` | When the model calls a tool, the feed has `agent.tool_called` naming it, and each Core tool call logs `agent_tool` with tool, outcome, runtime and the decision's seq. | `src/claude.mjs:681`, `src/actions/service.mjs:456-502` | |
+| `tel.tool-input` | When the model calls a tool, the `agent.tool_called` entry holds the call's whole input, nested fields included. | `src/claude.mjs:681-686`, `src/activity.mjs:98` | |
 | `tel.usage` | When a turn completes, `agent.turn_completed` carries `inputTokens` and `outputTokens`. | `src/claude.mjs:734-739`, `src/pi.mjs:727-730`, `src/codex.mjs:828-830` | `usage` (not declared yet; `none` is not held to it), see Undeclared differences 6 |
 | `status.fields` | When the owner sends `/status`, the reply names the work state, the runtime and the model in force. | `src/commands.mjs:209-246` | |
 
@@ -172,6 +175,7 @@ Run order: A1, G4, then A, B1 to B3, B5, C, D, E1 to E5, G, H, F1, F4, F6, F6b, 
 | A6 reaction (rules) | `DM: [A6] React to this message with the THUMBSUP emoji. Send no text.` | Ledger; activity | One `message.react` on the stimulus with `THUMBSUP`; no `message.send` or `message.reply`; no `agent.decision_missing` afterwards. | | 2 min |
 | A7 retract (rules) | `DM: [A7] Reply with exactly: A7-RECALL-ME`. Take that delivery's message id M. Then `DM` quoting M (`parent_id: M`): `[A7] Unsend the message this one quotes, with retract_message. Send no text.` | Turn input; ledger | The second line has `reply_to=me quote=A7-RECALL-ME`. One `message.retract` with `message_id: M`. A text confirmation is tolerated; a refusal fails. | | 2 min each |
 | A8 reads | World: in `grp-a8`, Alice wrote `the launch code is A8-<n>` and Bob wrote `A8-NEEDLE <n> zebra`. `GRP(Owner): @Vega [A8] Use list_chat_messages on this chat and reply with only the launch code Alice posted.` Then `GRP(Owner): @Vega [A8] Use search_messages with the query "A8-NEEDLE" and reply with only the last word of the message it finds.` | Ledger | A `chat.messages` query for `grp-a8`, then a message containing the launch code; a `message.search` query, then a message containing `zebra`. | | 2 min each |
+| A9 document text | Stand-in file `viking://resources/it/a9.md` holds `code: A9-<n>`. `DM: [A9] Read viking://resources/it/a9.md with openviking_read and reply with only the code in it.` | OV log; ledger; activity | The stand-in served a read of the file, then an answer containing the code. `blocked` when the model made no such read. | | 4 min |
 
 Plain text in and out has no case of its own beyond A1: every case sends and receives text.
 
@@ -241,6 +245,7 @@ Plain text in and out has no case of its own beyond A1: every case sends and rec
 | Case | Stimulus | Observed | Passes when | Gate | Timeout |
 |---|---|---|---|---|---|
 | H1 records of one turn | `DM: [H1] Call get_time, then reply with exactly: H1-OK` | Activity; log | `agent.turn_started` with `metadata.runtime` the runtime under test, `metadata.input` holding the line, `inboundSeqs` the stimulus seq. `agent.tool_called` naming `get_time` between start and end. `agent.turn_completed` with status `completed`, the same seq, `durationMs` above 0, numeric `inputTokens` and `outputTokens` (not asserted when the runtime declares `usage: 'none'`). Log `agent_tool` lines for `get_time` (outcome `ok`) and for the delivery (outcome `ok`, `decisionSeq` the stimulus seq), each with the runtime. | | 2 min |
+| H2 tool input | `DM: [H2] Create a one-time timer with create_timer that fires at <a day from now> and delivers to this chat. Its task: send exactly "H2-TASK-<n>" here. Then reply with exactly: H2-OK` | Activity; log | `agent.tool_called` names `create_timer`, no more often than the log has `agent_tool` lines for it, and one entry's `metadata.input` holds the task text, the schedule and the delivery. `blocked` when no `create_timer` call succeeded. | | 3 min |
 
 ### I. Background workers
 
@@ -259,6 +264,7 @@ Every in-scope rule appears in exactly one row; every case proves at least one r
 | A3 / A4 / A5 / A6 | `in.file` / `in.image` / `out.file` / `out.reaction` |
 | A7 | `in.reply-to`, `out.retract` |
 | A8 | `read.query` |
+| A9 | `read.document` |
 | B1 | `dec.one-final`, `dec.interim`, `dec.working-reaction` |
 | B2 | `dec.silence` |
 | B3 | `dec.undecided`, `dec.reaction-turn-end` |
@@ -281,6 +287,7 @@ Every in-scope rule appears in exactly one row; every case proves at least one r
 | G1 | `unattended.exec`, `iso.workspace` |
 | G2 / G3 / G4 | `unattended.interaction` / `iso.ov-plugin` / `policy.delivered` |
 | H1 | `tel.turn`, `tel.tools`, `tel.usage` |
+| H2 | `tel.tool-input` |
 | I1 | `worker.round-trip` |
 
 63 rules, 42 cases. The harness's seed cases were replaced as S1 = A1, S2 = E1, S3 = F2. `run.mjs --list` checks this matrix against `cases/`.
