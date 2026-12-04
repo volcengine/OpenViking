@@ -17,7 +17,7 @@ from openviking.storage.abstract_overview import (
     body_for_preview,
     render_abstract_overview,
 )
-from openviking.storage.acl import AclAction
+from openviking.storage.acl import AclAction, is_acl_uri
 from openviking.storage.viking_fs._base import (
     _ensure_filter_present,
     _ensure_non_empty_search_query,
@@ -213,8 +213,7 @@ class _SemanticMixin:
                 level=level,
             )
 
-        for target_dir in retrieval_targets.target_directories:
-            await self._ensure_retrieval_scope(target_dir, real_ctx)
+        await self._ensure_retrieval_scope(retrieval_targets.target_directories, real_ctx)
 
         storage = self._get_vector_store()
         if not storage:
@@ -264,13 +263,18 @@ class _SemanticMixin:
 
         # Convert QueryResult to FindResult
         memories, resources, skills = [], [], []
-        access = (
-            await self._can_access_many([hit.uri for hit in result.matched_contexts], real_ctx)
+        non_acl_uris = (
+            [
+                hit.uri
+                for hit in result.matched_contexts
+                if not (hit.uri.startswith("viking://") and is_acl_uri(hit.uri))
+            ]
             if real_ctx.data_access is not None
-            else None
+            else []
         )
+        access = await self._can_access_many(non_acl_uris, real_ctx) if non_acl_uris else None
         for ctx in result.matched_contexts:
-            if access is not None and not access.get(ctx.uri, False):
+            if access is not None and not access.get(ctx.uri, True):
                 continue
             if (
                 ctx.level == ContextLevel.OVERVIEW
@@ -320,8 +324,7 @@ class _SemanticMixin:
         if not store:
             raise RuntimeError("Vector store not initialized. Call OpenViking.initialize() first.")
 
-        for target_dir in target_directories:
-            await self._ensure_retrieval_scope(target_dir, ctx)
+        await self._ensure_retrieval_scope(target_directories, ctx)
 
         proxy = VikingDBManagerProxy(store, ctx)
         records = await proxy.filter_in_tenant(
@@ -337,13 +340,19 @@ class _SemanticMixin:
         # and L1 record and would otherwise be returned twice — inflating the
         # total and eating two of the caller's limit slots for one result.
         seen_uris: set = set()
-        access = (
-            await self._can_access_many([str(r.get("uri", "")) for r in records], ctx)
+        non_acl_uris = (
+            [
+                uri
+                for r in records
+                for uri in (str(r.get("uri", "")),)
+                if not (uri.startswith("viking://") and is_acl_uri(uri))
+            ]
             if ctx.data_access is not None
-            else None
+            else []
         )
+        access = await self._can_access_many(non_acl_uris, ctx) if non_acl_uris else None
         for record in records:
-            if access is not None and not access.get(str(record.get("uri", "")), False):
+            if access is not None and not access.get(str(record.get("uri", "")), True):
                 continue
             matched = build_matched_context_from_record(record)
             if matched is None or matched.uri in seen_uris:
@@ -431,8 +440,7 @@ class _SemanticMixin:
         current_messages = session_info.get("current_messages") if session_info else None
 
         query_plan: Optional[QueryPlan] = None
-        for target_dir in retrieval_targets.target_directories:
-            await self._ensure_retrieval_scope(target_dir, real_ctx)
+        await self._ensure_retrieval_scope(retrieval_targets.target_directories, real_ctx)
 
         # When target_uri exists, read its abstract as optional query-planning context.
         target_abstract = ""
@@ -543,17 +551,24 @@ class _SemanticMixin:
 
         # Aggregate results to FindResult
         memories, resources, skills = [], [], []
-        access = (
-            await self._can_access_many(  # type: ignore[attr-defined]
-                [hit.uri for result in query_results for hit in result.matched_contexts],
-                real_ctx,
-            )
+        non_acl_uris = (
+            [
+                hit.uri
+                for result in query_results
+                for hit in result.matched_contexts
+                if not (hit.uri.startswith("viking://") and is_acl_uri(hit.uri))
+            ]
             if real_ctx.data_access is not None
+            else []
+        )
+        access = (
+            await self._can_access_many(non_acl_uris, real_ctx)  # type: ignore[attr-defined]
+            if non_acl_uris
             else None
         )
         for result in query_results:
             for hit in result.matched_contexts:
-                if access is not None and not access.get(hit.uri, False):
+                if access is not None and not access.get(hit.uri, True):
                     continue
                 if (
                     hit.level == ContextLevel.OVERVIEW

@@ -6,6 +6,7 @@ Search Service for OpenViking.
 Provides search operations: search, find.
 """
 
+import asyncio
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 from openviking.core.namespace_policy import is_system_uri
@@ -14,6 +15,7 @@ from openviking.core.search_args import validate_search_args
 from openviking.models.rerank import RerankClient
 from openviking.retrieve.rerank_scoring import Reranker
 from openviking.server.identity import RequestContext
+from openviking.storage.acl import AclAction
 from openviking.storage.viking_fs import VikingFS
 from openviking.utils.image_search import (
     image_bytes_to_data_uri,
@@ -133,7 +135,36 @@ class SearchService:
         ctx: RequestContext,
     ) -> str | list[str] | None:
         if isinstance(image_url, list):
-            return [await self._resolve_image_url(url, ctx) for url in image_url]
+            if not image_url:
+                return []
+            viking_uris: List[str] = []
+            for url in image_url:
+                if not url or is_data_image_uri(url) or is_http_url(url):
+                    continue
+                if is_viking_uri(url):
+                    viking_uris.append(url)
+                else:
+                    raise InvalidArgumentError(
+                        "image_url must be a data:image base64 URI, http(s) URL, or viking:// URI."
+                    )
+            resolved_bytes: Dict[str, bytes] = {}
+            if viking_uris:
+                viking_fs = self._ensure_initialized()
+                unique_uris = list(dict.fromkeys(viking_uris))
+                read_ctx = viking_fs.authorize_read(ctx, unique_uris)
+                await viking_fs._ensure_access_many(unique_uris, read_ctx, action=AclAction.READ)
+                raw_list = await asyncio.gather(
+                    *(viking_fs._read_bytes(uri, read_ctx) for uri in unique_uris)
+                )
+                resolved_bytes = dict(zip(unique_uris, raw_list, strict=True))
+            return [
+                None
+                if not url
+                else image_bytes_to_data_uri(resolved_bytes[url], url)
+                if is_viking_uri(url)
+                else url
+                for url in image_url
+            ]
         if not image_url:
             return None
         if is_viking_uri(image_url):
@@ -281,8 +312,7 @@ class SearchService:
         _reject_system_targets(target_uri)
         fs = self._ensure_initialized()
         targets = resolve_retrieval_targets(target_uri, ctx).target_directories
-        for target in targets:
-            await fs._ensure_retrieval_scope(target, ctx)
+        await fs._ensure_retrieval_scope(targets, ctx)
         storage, embedder = fs._get_vector_store(), fs._get_embedder(ctx)
         if not storage:
             raise RuntimeError("Vector store not initialized. Call OpenViking.initialize() first.")

@@ -31,6 +31,7 @@ from openviking.pyagfs.exceptions import (
     AGFSClientError,
     AGFSDirectoryNotEmptyError,
     AGFSHTTPError,
+    AGFSIsADirectoryError,
 )
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error, map_exception
@@ -2100,6 +2101,70 @@ class _OpsMixin:
         emit_file_change(uri, ctx, "modified" if existed else "added" if existed is False else None)
         await self._notify_post_write(uri, ctx)
 
+    async def _read_bytes(
+        self,
+        uri: str,
+        ctx: RequestContext,
+        *,
+        max_bytes: Optional[int] = None,
+    ) -> bytes:
+        """Read bytes for a URI already resolved and authorized for ``ctx``."""
+        path = self._uri_to_path(uri, ctx=ctx)
+        if max_bytes is not None:
+            try:
+                stat = await self._async_agfs.stat(path)
+            except Exception as exc:
+                if is_not_found_error(exc):
+                    raise NotFoundError(uri, "file") from exc
+                raise
+            if isinstance(stat, dict) and stat.get("isDir", False):
+                raise InvalidArgumentError(
+                    f"Directory URI is not readable as a file: {uri}. "
+                    "List it first, then read a file URI.",
+                    details={"resource": uri, "expected": "file", "actual": "directory"},
+                )
+            size = stat.get("size") if isinstance(stat, dict) else None
+            if isinstance(size, int) and size > max_bytes:
+                raise ResourceExhaustedError(
+                    "File exceeds the configured read size limit",
+                    details={
+                        "uri": uri,
+                        "reason": "read_limit_exceeded",
+                        "size_bytes": size,
+                        "max_bytes": max_bytes,
+                    },
+                )
+        try:
+            content = (
+                await self._async_agfs.read(path)
+                if max_bytes is None
+                else await self._async_agfs.read(path, size=max_bytes + 1)
+            )
+            raw = self._handle_agfs_read(content)
+        except Exception as exc:
+            if is_not_found_error(exc):
+                raise NotFoundError(uri, "file") from exc
+            if isinstance(exc, (AGFSIsADirectoryError, IsADirectoryError)) or (
+                isinstance(exc, AGFSClientError) and "is a directory" in str(exc).lower()
+            ):
+                raise InvalidArgumentError(
+                    f"Directory URI is not readable as a file: {uri}. "
+                    "List it first, then read a file URI.",
+                    details={"resource": uri, "expected": "file", "actual": "directory"},
+                ) from exc
+            raise
+        if max_bytes is not None and len(raw) > max_bytes:
+            raise ResourceExhaustedError(
+                "File exceeds the configured read size limit",
+                details={
+                    "uri": uri,
+                    "reason": "read_limit_exceeded",
+                    "size_bytes": len(raw),
+                    "max_bytes": max_bytes,
+                },
+            )
+        return raw
+
     async def read_file(
         self,
         uri: str,
@@ -2107,49 +2172,8 @@ class _OpsMixin:
         limit: int = -1,
         ctx: Optional[RequestContext] = None,
     ) -> str:
-        """Read single file, optionally sliced by line range.
-
-        Args:
-            uri: Viking URI, or a 32-char hex vector record id (resolves to URI via vector store)
-            offset: Starting line number (0-indexed). Default 0.
-            limit: Number of lines to read. -1 means read to end. Default -1.
-
-        Raises:
-            FileNotFoundError: If the file does not exist.
-        """
-        real_ctx = self._ctx_or_default(ctx)
-        uri = await self.resolve_uri(uri, real_ctx)
-        ctx = self.authorize_read(real_ctx, [uri])
-        await self._ensure_access(uri, ctx)
-        path = self._uri_to_path(uri, ctx=ctx)
-        # Verify that the path exists and is not a directory before reading.
-        try:
-            stat = await self._async_agfs.stat(path)
-        except Exception as exc:
-            if is_not_found_error(exc):
-                raise NotFoundError(uri, "file") from exc
-            raise
-        if isinstance(stat, dict) and stat.get("isDir", False):
-            raise InvalidArgumentError(
-                f"Directory URI is not readable as a file: {uri}. "
-                "List it first, then read a file URI.",
-                details={"resource": uri, "expected": "file", "actual": "directory"},
-            )
-        try:
-            content = await self._async_agfs.read(path)
-            if isinstance(content, bytes):
-                raw = content
-            elif content is not None and hasattr(content, "content"):
-                raw = content.content
-            else:
-                raw = b""
-
-            text = self._decode_bytes(raw)
-        except Exception as exc:
-            if is_not_found_error(exc):
-                raise NotFoundError(uri, "file") from exc
-            raise
-
+        """Read single file, optionally sliced by line range."""
+        text = self._decode_bytes(await self.read_file_bytes(uri, ctx=ctx))
         if offset == 0 and limit == -1:
             return text
         lines = text.splitlines(keepends=True)
@@ -2169,49 +2193,7 @@ class _OpsMixin:
         uri = await self.resolve_uri(uri, real_ctx)
         ctx = self.authorize_read(real_ctx, [uri])
         await self._ensure_access(uri, ctx)
-        path = self._uri_to_path(uri, ctx=ctx)
-        try:
-            stat = await self._async_agfs.stat(path)
-        except Exception as exc:
-            if is_not_found_error(exc):
-                raise NotFoundError(uri, "file") from exc
-            raise
-        if isinstance(stat, dict) and stat.get("isDir", False):
-            raise InvalidArgumentError(
-                f"Directory URI is not readable as a file: {uri}. "
-                "List it first, then read a file URI.",
-                details={"resource": uri, "expected": "file", "actual": "directory"},
-            )
-        if max_bytes is not None:
-            size = stat.get("size") if isinstance(stat, dict) else None
-            if isinstance(size, int) and size > max_bytes:
-                raise ResourceExhaustedError(
-                    "File exceeds the configured read size limit",
-                    details={
-                        "uri": uri,
-                        "reason": "read_limit_exceeded",
-                        "size_bytes": size,
-                        "max_bytes": max_bytes,
-                    },
-                )
-        try:
-            read_size = -1 if max_bytes is None else max_bytes + 1
-            raw = self._handle_agfs_read(await self._async_agfs.read(path, size=read_size))
-            if max_bytes is not None and len(raw) > max_bytes:
-                raise ResourceExhaustedError(
-                    "File exceeds the configured read size limit",
-                    details={
-                        "uri": uri,
-                        "reason": "read_limit_exceeded",
-                        "size_bytes": len(raw),
-                        "max_bytes": max_bytes,
-                    },
-                )
-            return raw
-        except Exception as exc:
-            if is_not_found_error(exc):
-                raise NotFoundError(uri, "file") from exc
-            raise
+        return await self._read_bytes(uri, ctx, max_bytes=max_bytes)
 
     async def write_file_bytes(
         self,

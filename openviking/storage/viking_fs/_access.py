@@ -277,17 +277,26 @@ class _AccessMixin:
     def _is_traversable(self, uri: str, ctx: RequestContext) -> bool:
         return self._access_decision(uri, ctx) is not AccessDecision.DENIED
 
-    async def _ensure_traversable(self, uri: str, ctx: RequestContext) -> AclLevel | None:
-        ctx = self.authorize_read(ctx, [uri])
-        permission = (await self._permissions_many([uri], ctx))[uri]
-        if permission is None and self._access_decision(uri, ctx) is not AccessDecision.CONTAINER:
-            raise PermissionDeniedError(
-                "GLOBAL_ACCESS_DENIED"
-                if ctx.data_access is not None and self._safe_uri_parts(uri)[:1] == ["user"]
-                else f"Access denied for {uri}: read permission required",
-                resource=uri,
-            )
-        return permission
+    async def _ensure_traversable(
+        self, target: str | Sequence[str], ctx: RequestContext
+    ) -> AclLevel | None:
+        uris = [target] if isinstance(target, str) else list(dict.fromkeys(target))
+        if not uris:
+            return None
+        ctx = self.authorize_read(ctx, uris)
+        permissions = await self._permissions_many(uris, ctx)
+        for uri in uris:
+            if (
+                permissions.get(uri) is None
+                and self._access_decision(uri, ctx) is not AccessDecision.CONTAINER
+            ):
+                raise PermissionDeniedError(
+                    "GLOBAL_ACCESS_DENIED"
+                    if ctx.data_access is not None and self._safe_uri_parts(uri)[:1] == ["user"]
+                    else f"Access denied for {uri}: read permission required",
+                    resource=uri,
+                )
+        return permissions[uris[0]] if isinstance(target, str) else None
 
     @staticmethod
     def _system_permission_allows(
@@ -491,15 +500,24 @@ class _AccessMixin:
                     resource=denied,
                 )
 
-    async def _ensure_retrieval_scope(self, uri: str, ctx: Optional[RequestContext]) -> None:
-        self._safe_uri_parts(uri)
+    async def _ensure_retrieval_scope(
+        self, target: str | Sequence[str], ctx: Optional[RequestContext]
+    ) -> None:
+        uris = [target] if isinstance(target, str) else list(dict.fromkeys(target))
+        if not uris:
+            return
+        for uri in uris:
+            self._safe_uri_parts(uri)
         real_ctx = self._ctx_or_default(ctx)
+        acl_enabled = await self._acl_enabled(real_ctx)
+        checked = [uri for uri in uris if not (acl_enabled and is_acl_uri(uri))]
+        if not checked:
+            return
         if real_ctx.data_access is not None:
-            await self._ensure_traversable(uri, real_ctx)
+            await self._ensure_traversable(checked, real_ctx)
             return
-        if await self._acl_enabled(ctx) and is_acl_uri(uri):
-            return
-        await self._ensure_access(uri, ctx)
+        read_ctx = self.authorize_read(real_ctx, checked)
+        await self._ensure_access_many(checked, read_ctx, action=AclAction.READ)
 
     async def _acl_enabled(self, ctx: Optional[RequestContext]) -> bool:
         real_ctx = self._ctx_or_default(ctx)

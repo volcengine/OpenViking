@@ -73,8 +73,9 @@ class _FakeFS(_SemanticMixin, _AccessMixin):
             ),
         )
 
-    async def _ensure_retrieval_scope(self, uri, ctx):
-        self.scope_calls.append((uri, ctx.data_access is not None))
+    async def _ensure_retrieval_scope(self, target, ctx):
+        uris = [target] if isinstance(target, str) else target
+        self.scope_calls.extend((uri, ctx.data_access is not None) for uri in uris)
 
     async def _can_access_many(self, uris, ctx, *, action=AclAction.READ):
         self.access_calls.append(list(uris))
@@ -119,8 +120,11 @@ def _pin_targets(monkeypatch):
 @pytest.mark.asyncio
 async def test_search_applies_delegated_owner_scope(monkeypatch):
     """A GLOBAL caller targeting another owner's root only retrieves policy-allowed content."""
+    shared_hit = "viking://resources/team-a/doc.md"
     _pin_targets(monkeypatch)
-    captured = _install_retriever(monkeypatch, [_hit(PUBLIC_FILE), _hit(DENIED_FILE)])
+    captured = _install_retriever(
+        monkeypatch, [_hit(PUBLIC_FILE), _hit(DENIED_FILE), _hit(shared_hit)]
+    )
     fs = _FakeFS()
     ctx = RequestContext(user=UserIdentifier("acme", "alice"), role=Role.GLOBAL)
 
@@ -129,9 +133,10 @@ async def test_search_applies_delegated_owner_scope(monkeypatch):
     assert captured["data_access"] is not None
     assert captured["target_directories"] == [PUBLIC_ROOT]
     assert fs.scope_calls == [(PUBLIC_ROOT, True)]
+    # Shared resource hits already passed acl_filter in retrieval; only owner URIs need post-check.
     assert fs.access_calls == [[PUBLIC_FILE, DENIED_FILE]]
-    assert [r.uri for r in result.resources] == [PUBLIC_FILE]
-    assert result.total == 1
+    assert [r.uri for r in result.resources] == [PUBLIC_FILE, shared_hit]
+    assert result.total == 2
 
 
 @pytest.mark.asyncio

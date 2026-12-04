@@ -1131,18 +1131,9 @@ async def _format_search_result(result, *, service, ctx, read_content: bool = Fa
 
     contents: dict[str, str] = {}
     if read_content:
-        import asyncio
-
-        semaphore = asyncio.Semaphore(10)
-
-        async def _read(uri: str) -> None:
-            async with semaphore:
-                try:
-                    contents[uri] = await service.fs.read_visible(uri, ctx=ctx)
-                except Exception:
-                    pass
-
-        await asyncio.gather(*(_read(item["uri"]) for item in items))
+        contents = await service.fs.read_visible_many(
+            [item["uri"] for item in items], ctx=ctx, acl_checked=True
+        )
 
     lines = []
     for item in items:

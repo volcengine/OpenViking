@@ -1390,17 +1390,25 @@ class FSService:
         return {str(entry["uri"]): list(entry.get("tags") or []) for entry in tagged_entries}
 
     async def _read_content(
-        self, uri: str, ctx: RequestContext, *, max_bytes: int | None = None
+        self,
+        uri: str,
+        ctx: RequestContext,
+        *,
+        max_bytes: int | None = None,
+        authorized: bool = False,
     ) -> tuple[str, str]:
         """Resolve the URI and read stored content without Privacy restoration."""
         viking_fs = self._ensure_initialized()
-        resolved_uri = await self._resolve_uri(uri, ctx)
+        resolved_uri = uri if authorized else await self._resolve_uri(uri, ctx)
         reader = (
             viking_fs.read_file
             if max_bytes is None
             else partial(viking_fs.read_file_bytes, max_bytes=max_bytes)
         )
         try:
+            if authorized:
+                raw = await viking_fs._read_bytes(resolved_uri, ctx, max_bytes=max_bytes)
+                return resolved_uri, viking_fs._decode_bytes(raw)
             content = await reader(resolved_uri, ctx=ctx)
         except NotFoundError:
             if "%20" not in resolved_uri:
@@ -1459,22 +1467,30 @@ class FSService:
         ctx: RequestContext,
         offset: int = 0,
         limit: int = -1,
+        *,
+        user_settings: ResolvedPrivacyConfig | None = None,
+        acl_checked: bool = False,
     ) -> str:
         """Read public content, hiding reserved metadata from memory files.
         Accepts a Viking URI or a 32-char hex vector record id.
         """
         # Resolve id to URI before classify_uri / visible_content which expect
         # a real viking:// URI.
+        viking_fs = self._ensure_initialized()
         resolved_uri = await self._resolve_uri(uri, ctx)
-        ctx = self._ensure_initialized().authorize_read(ctx, [resolved_uri])
-        settings = await self._visible_read_settings(resolved_uri, ctx)
+        ctx = viking_fs.authorize_read(ctx, [resolved_uri])
+        if acl_checked and not viking_fs._is_accessible(resolved_uri, ctx):
+            raise PermissionDeniedError(f"Access denied for {resolved_uri}", resource=resolved_uri)
+        settings = await self._visible_read_settings(resolved_uri, ctx, user_settings=user_settings)
         max_bytes = (
             self._privacy_sanitizer.max_content_bytes
             if self._privacy_sanitizer is not None and settings is not None
             else None
         )
         try:
-            resolved_uri, content = await self._read_content(resolved_uri, ctx, max_bytes=max_bytes)
+            resolved_uri, content = await self._read_content(
+                resolved_uri, ctx, max_bytes=max_bytes, authorized=acl_checked
+            )
         except ResourceExhaustedError as exc:
             if not exc.details or exc.details.get("reason") != "read_limit_exceeded":
                 raise
@@ -1489,12 +1505,56 @@ class FSService:
         sliced = lines[offset:] if limit == -1 else lines[offset : offset + limit]
         return "".join(sliced)
 
+    async def read_visible_many(
+        self,
+        uris: Sequence[str],
+        ctx: RequestContext,
+        *,
+        concurrency: int = 10,
+        acl_checked: bool = False,
+    ) -> Dict[str, str]:
+        """Read public content for multiple URIs, loading privacy settings once."""
+        unique_uris = list(dict.fromkeys(uris))
+        if not unique_uris:
+            return {}
+        try:
+            user_settings = (
+                await self._privacy_config_service.get_settings(
+                    self._privacy_sanitizer._privacy_read_context(ctx)
+                )
+                if self._privacy_sanitizer is not None
+                and self._privacy_config_service is not None
+                and ctx.data_access is None
+                else None
+            )
+        except Exception:
+            return {}
+
+        contents: Dict[str, str] = {}
+        semaphore = asyncio.Semaphore(concurrency)
+
+        async def _read(uri: str) -> None:
+            async with semaphore:
+                try:
+                    contents[uri] = await self.read_visible(
+                        uri, ctx, user_settings=user_settings, acl_checked=acl_checked
+                    )
+                except Exception:
+                    pass
+
+        await asyncio.gather(*(_read(uri) for uri in unique_uris))
+        return contents
+
     async def _visible_read_settings(
-        self, uri: str, ctx: RequestContext
+        self,
+        uri: str,
+        ctx: RequestContext,
+        *,
+        user_settings: ResolvedPrivacyConfig | None = None,
     ) -> ResolvedPrivacyConfig | None:
         if self._privacy_sanitizer is None or ctx.data_access is not None:
             return None
-        return await self._privacy_sanitizer.settings_for_uri(uri, ctx)
+        return await self._privacy_sanitizer.settings_for_uri(uri, ctx, user_settings=user_settings)
 
     async def make_visible(self, uri: str, content: str, ctx: RequestContext) -> str:
         """Apply ``read_visible``'s read-time visibility step to text already read from uri.
