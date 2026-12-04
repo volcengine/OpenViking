@@ -3,6 +3,7 @@
 
 import { createRequire } from 'node:module';
 import { list, t } from './i18n.mjs';
+import { GoBack } from './prompt.mjs';
 
 const require = createRequire(import.meta.url);
 const { PRIVACY_CAPABILITIES, PRIVACY_CONSENT_VERSION } = require('../../../deployment-config.cjs');
@@ -64,19 +65,30 @@ export function consentShown(consent, { botOnly = false } = {}) {
 }
 
 // The disclaimer, the multi-select, and a typed agreement. Resolves with the
-// consent to save. ← (GoBack) leaves it to the caller, as every question does.
+// consent to save. ← on the agreement goes back to the choices as they were
+// ticked; ← on the choices (GoBack) leaves it to the caller, as every question does.
 export async function askPrivacyConsent(prompter, { current = null, botOnly = false, now = () => new Date() } = {}) {
   const choices = consentChoices({ botOnly });
   prompter.warn(t('使用前请了解：机器人会以下面勾选的方式使用你的飞书数据。',
     'Before you go on: the bot uses your Feishu/Lark data in the ways ticked below.'));
   for (const line of DISCLOSURES()) prompter.info(line);
-  const chosen = current?.capabilities ?? defaultCapabilities({ botOnly });
-  const initial = choices.map((choice, index) => (chosen.includes(choice.value) && !choice.disabled ? index : -1)).filter((index) => index >= 0);
-  const capabilities = await prompter.multiselect(t('允许机器人做哪些事？', 'What may the bot do?'), choices,
-    { initial, min: 0, label: t('隐私授权', 'Privacy consent') });
-  await prompter.text(t('确认上面的选择，输入「同意」', 'To confirm these choices, type "agree"'), {
-    label: t('确认', 'Confirmation'),
-    validate: (value) => (AGREE.test(value.trim()) ? null : t('要输入「同意」才能继续；← 返回重选', 'Type "agree" to go on; ← goes back')),
-  });
-  return { version: PRIVACY_CONSENT_VERSION, acceptedAt: now().toISOString(), capabilities: PRIVACY_CAPABILITIES.filter((value) => capabilities.includes(value)) };
+  let chosen = current?.capabilities ?? defaultCapabilities({ botOnly });
+  const mark = prompter.mark();
+  for (;;) {
+    const initial = choices.map((choice, index) => (chosen.includes(choice.value) && !choice.disabled ? index : -1)).filter((index) => index >= 0);
+    const capabilities = await prompter.multiselect(t('允许机器人做哪些事？', 'What may the bot do?'), choices,
+      { initial, min: 0, label: t('隐私授权', 'Privacy consent') });
+    try {
+      await prompter.text(t('确认上面的选择，输入「同意」', 'To confirm these choices, type "agree"'), {
+        label: t('确认', 'Confirmation'),
+        validate: (value) => (AGREE.test(value.trim()) ? null : t('要输入「同意」才能继续；← 返回重选', 'Type "agree" to go on; ← goes back')),
+      });
+    } catch (error) {
+      if (!(error instanceof GoBack)) throw error;
+      chosen = capabilities;
+      prompter.rewind(mark);
+      continue;
+    }
+    return { version: PRIVACY_CONSENT_VERSION, acceptedAt: now().toISOString(), capabilities: PRIVACY_CAPABILITIES.filter((value) => capabilities.includes(value)) };
+  }
 }

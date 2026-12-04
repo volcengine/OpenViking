@@ -2168,11 +2168,16 @@ async function setupFlow({
     prompter.navigable = prompter.tty;
     if (current) {
       // A Feishu/Lark instance without consent, or with consent to an older
-      // notice, is asked before anything else is changed.
+      // notice, is asked before anything else is changed; ← there goes back
+      // to 要做什么, as ← on the list of settings does.
       if (state.connectors.includes('lark') && consentOutdated(state.privacyConsent) && !page.consented) {
         page.consented = true;
         prompter.section(t('隐私授权', 'Privacy consent'));
-        await askConsent(ctx, state);
+        try {
+          await askConsent(ctx, state);
+        } catch (error) {
+          throw error instanceof GoBack ? new StartOver() : error;
+        }
       }
       const describe = () => describeChanges(current, build(), mailPlan(state), homeDir, state);
       if (!await editInstance(ctx, state, { describe, check: () => problem(build()), before: original, page })) return 0;

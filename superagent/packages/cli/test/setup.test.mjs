@@ -1209,6 +1209,22 @@ test('a new instance\'s OV menu is a step like the others: ← leaves it, ← co
   assert.equal(fs.readFileSync(savedOVConfigPath(h.home), 'utf8'), saved, 'the CLI config is found anyway; nothing to save');
 });
 
+test('← on the privacy consent asked before changing an instance goes back to 要做什么, not out of setup', async (t) => {
+  const h = terminalHarness(t);
+  const before = existing(h, { privacyConsent: undefined });
+  h.options.consent = askPrivacyConsent;
+  const driving = h.drive([
+    ['要做什么', DOWN, '\r'],
+    ['允许机器人做哪些事', LEFT],
+    // Back where the instance was chosen; nothing was changed or saved.
+    ['要做什么', '\x03'],
+  ]);
+  await assert.rejects(setupCommand(h.options), { name: 'PromptAborted' });
+  await driving;
+  assert.deepEqual(h.manifest().agents, [JSON.parse(JSON.stringify(before))], 'nothing saved, the consent still unasked');
+  assert.deepEqual(h.calls, []);
+});
+
 test('changing the instance name on the way back replaces the pending OV identity and cancellation cleans it up', async (t) => {
   const h = terminalHarness(t);
   existing(h, {});
