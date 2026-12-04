@@ -80,10 +80,8 @@ def create_default_collector_manager(*, app=None, service=None, config=None) -> 
         A `CollectorManager` with the standard OpenViking collector set registered in the order
         expected by the metrics bootstrap path.
     """
-    # Bound services select probes from their configured resources. Standalone
-    # consumers keep probes lazy instead of loading global business config here.
-    cluster = getattr(service, "_config", None)
-    cluster_vectors = cluster is None or cluster.storage.vectordb is not None
+    cluster = getattr(service, "_config", None) or get_openviking_config()
+    cluster_vectors = cluster.storage.vectordb is not None
     manager = CollectorManager()
     manager.register(QueueCollector(data_source=QueuePipelineStateDataSource()))
     manager.register(TaskTrackerCollector(data_source=TaskStateDataSource()))
@@ -110,7 +108,7 @@ def create_default_collector_manager(*, app=None, service=None, config=None) -> 
                 data_source=RetrievalBackendProbeDataSource(service=service)
             )
         )
-    if cluster is None or cluster.vlm.model:
+    if cluster.vlm.model:
         manager.register(
             ModelProviderProbeCollector(
                 data_source=ModelProviderProbeDataSource(config_provider=get_openviking_config)

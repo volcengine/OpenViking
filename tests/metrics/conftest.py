@@ -15,6 +15,18 @@ import pytest
 from openviking.metrics.core.registry import MetricRegistry
 from openviking.metrics.exporters.prometheus import PrometheusExporter
 from openviking.metrics.global_api import configure_metric_account_dimension, shutdown_metrics
+from openviking_cli.utils.config.open_viking_config import (
+    OpenVikingConfig,
+    OpenVikingConfigSingleton,
+)
+
+
+@pytest.fixture()
+def configured_cluster(monkeypatch):
+    """Provide actual in-memory business config for tests enabling resource exporters."""
+    config = OpenVikingConfig.from_dict({"enable_default_resources": False})
+    monkeypatch.setattr(OpenVikingConfigSingleton, "_instance", config)
+    return config
 
 
 @pytest.fixture()

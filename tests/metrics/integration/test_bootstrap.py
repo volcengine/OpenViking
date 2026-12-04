@@ -18,29 +18,22 @@ from openviking.metrics.collectors.resource import ResourceIngestionCollector
 from openviking.metrics.core.registry import MetricRegistry
 from openviking.metrics.datasources.base import EventMetricDataSource
 from openviking.metrics.datasources.resource import ResourceIngestionEventDataSource
+from openviking.metrics.exporters import otel
 from openviking.metrics.exporters.prometheus import PrometheusExporter
+from openviking.observability.events import try_publish_event
 from openviking.server.config import ServerConfig
 
 
 @pytest.mark.asyncio
 async def test_default_collectors_publish_readiness_without_feedback(
-    registry, render_prometheus, monkeypatch
+    registry, render_prometheus, configured_cluster
 ):
-    config_reads = []
-
-    def missing_config():
-        config_reads.append(True)
-        raise FileNotFoundError("no business configuration")
-
-    monkeypatch.setattr(bootstrap, "get_openviking_config", missing_config)
     manager = bootstrap.create_default_collector_manager(
         app=SimpleNamespace(state=SimpleNamespace()),
-        service=SimpleNamespace(initialized=True),
+        service=SimpleNamespace(initialized=True, _config=configured_cluster),
     )
-    assert config_reads == []
 
     await manager.refresh_all(registry, deadline_seconds=2.0)
-    assert config_reads
 
     text = render_prometheus(registry)
     assert 'openviking_service_readiness{valid="1"} 1.0' in text
@@ -50,13 +43,17 @@ async def test_default_collectors_publish_readiness_without_feedback(
 
 
 @pytest.mark.parametrize("service", [None, SimpleNamespace(initialized=True)])
-def test_metrics_initialization_without_bound_config_supports_otlp(monkeypatch, service):
+def test_metrics_without_exporters_skips_collectors_and_supports_otlp(monkeypatch, service):
     from opentelemetry.exporter.otlp.proto.common.metrics_encoder import encode_metrics
 
     def missing_config():
         raise FileNotFoundError("metrics initialization must not load business config")
 
+    def unused_collectors(**kwargs):
+        raise AssertionError("disabled exporters must not construct resource collectors")
+
     monkeypatch.setattr(bootstrap, "get_openviking_config", missing_config)
+    monkeypatch.setattr(global_api, "create_default_collector_manager", unused_collectors)
     config = ServerConfig()
     config.observability.metrics.enabled = True
     config.observability.metrics.exporters.prometheus.enabled = False
@@ -67,6 +64,15 @@ def test_metrics_initialization_without_bound_config_supports_otlp(monkeypatch, 
         registry.inc_counter("dependency_probe", amount=2)
         registry.set_gauge("dependency_gauge", 3)
         registry.observe_histogram("dependency_histogram", 0.5)
+        try_publish_event(
+            "queue.processed",
+            {
+                "queue": "Embedding",
+                "outcome": "success",
+                "process_duration_seconds": 0.1,
+                "end_to_end_duration_seconds": 0.2,
+            },
+        )
         modern = encode_metrics(registry.collect())
         metrics = {
             metric.name: metric
@@ -77,9 +83,71 @@ def test_metrics_initialization_without_bound_config_supports_otlp(monkeypatch, 
         assert metrics["dependency_probe"].sum.data_points[0].as_double == 2
         assert metrics["dependency_gauge"].gauge.data_points[0].as_double == 3
         assert metrics["dependency_histogram"].histogram.data_points[0].count == 1
+        assert (
+            metrics["openviking_queue_process_duration_seconds"].histogram.data_points[0].count == 1
+        )
         assert type(modern).FromString(modern.SerializeToString()) == modern
     finally:
         global_api.shutdown_metrics()
+
+
+def test_enabled_exporter_requires_resource_configuration(monkeypatch):
+    def missing_config():
+        raise FileNotFoundError("no business configuration")
+
+    monkeypatch.setattr(bootstrap, "get_openviking_config", missing_config)
+    config = ServerConfig()
+    config.observability.metrics.enabled = True
+    try:
+        with pytest.raises(FileNotFoundError, match="no business configuration"):
+            global_api.init_metrics_from_server_config(config)
+    finally:
+        global_api.shutdown_metrics()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prometheus,otlp", [(True, False), (False, True), (True, True)])
+async def test_enabled_exporters_refresh_default_collectors(
+    monkeypatch, configured_cluster, prometheus, otlp
+):
+    sent = []
+
+    class SDKTransport:
+        def __init__(self, **kwargs):
+            pass
+
+        def export(self, data, **kwargs):
+            sent.append(data)
+
+        def shutdown(self):
+            pass
+
+    monkeypatch.setattr(otel, "GrpcExporter", SDKTransport)
+    config = ServerConfig()
+    config.observability.metrics.enabled = True
+    config.observability.metrics.exporters.prometheus.enabled = prometheus
+    config.observability.metrics.exporters.otel.enabled = otlp
+    app = SimpleNamespace(state=SimpleNamespace())
+    service = SimpleNamespace(initialized=True, _config=configured_cluster)
+    try:
+        global_api.init_metrics_from_server_config(config, app=app, service=service)
+        exporters = app.state.metrics_exporters
+        assert len(exporters) == int(prometheus) + int(otlp)
+        assert len({id(exporter._collector_manager) for exporter in exporters}) == 1
+        for exporter in exporters:
+            result = await exporter.export()
+            if isinstance(exporter, PrometheusExporter):
+                assert 'openviking_service_readiness{valid="1"} 1.0' in result
+            else:
+                metrics = {
+                    metric.name: metric
+                    for resource in sent[-1].resource_metrics
+                    for scope in resource.scope_metrics
+                    for metric in scope.metrics
+                }
+                assert metrics["openviking_service_readiness"].data.data_points[0].value == 1
+    finally:
+        await global_api.shutdown_metrics_async(app=app)
 
 
 @pytest.mark.asyncio
@@ -114,7 +182,9 @@ async def test_bound_service_resources_control_collectors(monkeypatch, registry,
     assert ("openviking_model_provider_readiness{" in text) is vlm
 
 
-def test_create_default_collector_manager_propagates_construction_failures(monkeypatch):
+def test_create_default_collector_manager_propagates_construction_failures(
+    monkeypatch, configured_cluster
+):
     def _boom():
         raise RuntimeError("cannot init datasource")
 

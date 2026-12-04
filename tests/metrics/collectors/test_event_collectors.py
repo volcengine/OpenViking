@@ -23,7 +23,7 @@ from openviking.server.config import ServerConfig
 
 
 @pytest.fixture
-def samples(registry, render_prometheus):
+def samples(registry, render_prometheus, configured_cluster):
     init_metrics_from_server_config(
         ServerConfig.model_validate({"observability": {"metrics": {"enabled": True}}}),
         app=None,

@@ -28,7 +28,7 @@ from openviking.server.routers.metrics import router as metrics_router
 from openviking.telemetry.span_models import RootSpanAttributes
 
 
-def test_http_metrics_middleware_emits_authenticated_account_id(registry):
+def test_http_metrics_middleware_emits_authenticated_account_id(registry, configured_cluster):
     app = FastAPI()
     app.add_middleware(HTTPObservabilityMiddleware)
     app.add_middleware(RequestIdMiddleware)
