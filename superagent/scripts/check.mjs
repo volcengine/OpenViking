@@ -37,7 +37,7 @@ if (process.platform === 'win32') {
 
 check(process.execPath, '--check', [
   'scripts/*.mjs', 'scripts/release/*.mjs',
-  'packages/daemon/src/*.mjs', 'packages/daemon/src/runtime/*.mjs',
+  'packages/daemon/src/*.mjs', 'packages/daemon/src/runtime/*.mjs', 'packages/daemon/src/runtime/drivers/*.mjs',
   'packages/daemon/src/dsh/*.mjs', 'packages/daemon/src/dsh-bridge/*.mjs',
   'packages/daemon/src/platform/*.mjs',
   'packages/daemon/src/actions/*.mjs', 'packages/daemon/src/connectors/*.mjs',

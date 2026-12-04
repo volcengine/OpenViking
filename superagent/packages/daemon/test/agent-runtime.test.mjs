@@ -8,7 +8,8 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { EventEmitter } from 'node:events';
 import { AgentRuntime } from '../src/agent-runtime.mjs';
-import { OpencodeAgent } from '../src/opencode.mjs';
+import { SessionRuntime } from '../src/runtime/engine.mjs';
+import { createOpencodeDriver } from '../src/runtime/drivers/opencode.mjs';
 import { AgyAgent } from '../src/agy.mjs';
 import { resolveRuntimeModelTarget as parseRuntimeModelTarget } from '../src/runtime-catalog.mjs';
 import { fakeRuntime } from './helpers/fake-runtime.mjs';
@@ -131,7 +132,7 @@ function agySwitchRuntime(directory, store, spawns) {
   });
 }
 
-// A real OpencodeAgent behind AgentRuntime, starting from a fake Codex.
+// The real OpenCode runtime behind AgentRuntime, starting from a fake Codex.
 function opencodeSwitchRuntime(directory, store, spawns) {
   const config = {
     opencodeBin: 'opencode', opencodeModel: '', workspace: directory, dataDir: directory,
@@ -140,9 +141,9 @@ function opencodeSwitchRuntime(directory, store, spawns) {
   };
   return new AgentRuntime(config, store, quietLogger, {
     codexFactory: (options) => fakeRuntime('codex', options),
-    opencodeFactory: (options) => new OpencodeAgent(config, store, quietLogger, {
+    opencodeFactory: (options) => new SessionRuntime(config, store, quietLogger, {
       ...options, spawn: autoAnsweringOpencode(spawns), startStabilityMs: 1,
-    }),
+    }, createOpencodeDriver),
   });
 }
 

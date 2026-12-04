@@ -118,7 +118,9 @@ export class SessionRuntime {
       onTurnSucceeded: options.onTurnSucceeded,
       onTurnFailed: options.onTurnFailed,
       onTurnAbandoned: options.onTurnAbandoned,
-      onAvailable: options.onAvailable,
+      // Null for a runtime staged for a switch: its coordinator says when the
+      // switch is done.
+      onAvailable: options.onAvailable ?? (() => {}),
     };
     this.processOptions = {
       spawn: options.spawn,

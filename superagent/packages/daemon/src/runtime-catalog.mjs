@@ -271,12 +271,13 @@ export const RUNTIME_CATALOG = Object.freeze({
     directAliases: ['opencode'],
     canonicalDefault: 'opencode',
     // OpenCode 1 ACP exposes no daemon-side reasoning-effort API; reasoning is
-    // selected per model variant. Its session/prompt serializes turns, so
-    // messages arriving mid-turn run on the next one.
+    // selected per model variant. A session/prompt sent during a live turn
+    // joins that turn, so input arriving mid-turn goes straight in
+    // (runtime/drivers/opencode.mjs).
     capabilities: {
       modelCatalog: 'dynamic',
       effortControl: 'unsupported',
-      activeInput: 'queue-next-turn',
+      activeInput: 'steer',
       scopePolicy: 'any',
       outputOwnership: 'runtime',
       sessionAuthority: 'preserve-process',

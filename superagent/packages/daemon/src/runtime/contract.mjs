@@ -20,7 +20,8 @@
  * @property {(info: TurnInfo) => void} onTurnSucceeded
  * @property {(info: TurnInfo & {error: string}) => void} onTurnFailed  also for inputs that never reached a turn
  * @property {(info: TurnInfo) => void} onTurnAbandoned
- * @property {() => void} onAvailable  connected, no turn, empty queue
+ * @property {(() => void)|null} onAvailable  connected, no turn, empty queue. Null: nobody is told
+ *   (the coordinator stages a switch target so, and announces the switch itself)
  *
  * @typedef {{inboundSeqs: Array<number|null>, receiptIds?: string[]}} TurnInfo
  * @typedef {{connected: boolean, activeTurn: 0|1, queued: number}} RuntimeState

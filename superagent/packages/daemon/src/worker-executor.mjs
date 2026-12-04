@@ -12,7 +12,7 @@ import { sanitizePiEnv } from './pi.mjs';
 import { sanitizeClaudeEnv } from './claude.mjs';
 import { sanitizeCodexEnv } from './codex.mjs';
 import { sanitizeTraexEnv } from './traex.mjs';
-import { sanitizeOpencodeEnv } from './opencode.mjs';
+import { sanitizeRuntimeEnv } from './runtime/child-env.mjs';
 import { AGENT_TERMINATED } from './agy.mjs';
 import { PI_MCP_EXTENSION, PI_SHELL_MAX_S, piCommand, piShellTimeoutEnv, piToolArgs } from './pi-runtime.mjs';
 import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs, prepareAgyGeminiDir, traexConfigFile } from './ov-isolation.mjs';
@@ -345,7 +345,7 @@ const RUNTIMES = {
         ...(task.native_session ? ['--conversation', task.native_session] : []),
         '-p', prompt,
       ];
-      return { command: config.agyBin, args, env: sanitizeOpencodeEnv(process.env, config.profile, agentToolEnv(config, authority), config) };
+      return { command: config.agyBin, args, env: sanitizeRuntimeEnv(process.env, config.profile, agentToolEnv(config, authority), config) };
     },
     reader() {
       const state = { text: '', usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 }, error: null, nativeSession: null };

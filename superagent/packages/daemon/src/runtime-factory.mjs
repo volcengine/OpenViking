@@ -7,10 +7,11 @@ import { ClaudeAgent } from './claude.mjs';
 import { VolcAgent } from './volc.mjs';
 import { PiAgent } from './pi.mjs';
 import { DurableAgent } from './durable.mjs';
-import { OpencodeAgent } from './opencode.mjs';
 import { AgyAgent } from './agy.mjs';
 import { DshAgent } from './dsh.mjs';
 import { RUNTIME_IDS, getRuntimeDefinition } from './runtime-catalog.mjs';
+import { SessionRuntime } from './runtime/engine.mjs';
+import { createOpencodeDriver } from './runtime/drivers/opencode.mjs';
 
 // Composition root for transport implementations. The coordinator depends on
 // factories and the runtime contract (runtime/contract.mjs), never on provider classes.
@@ -23,21 +24,22 @@ export function createRuntimeFactories(config, store, logger, overrides = {}) {
     volc: VolcAgent,
     pi: PiAgent,
     durable: DurableAgent,
-    opencode: OpencodeAgent,
     agy: AgyAgent,
     dsh: DshAgent,
+  };
+  // The runtimes on the shared engine (runtime/engine.mjs): one driver each.
+  const drivers = {
+    opencode: createOpencodeDriver,
   };
   return Object.fromEntries(definitions.map((definition) => {
     const override = overrides[`${definition.id}Factory`];
     if (override) return [definition.id, override];
     return [definition.id, (backendOptions, runtimeConfig = config) => {
+      const runtimeLogger = logger.child({ component: definition.id });
+      const createDriver = drivers[definition.id];
+      if (createDriver) return new SessionRuntime(runtimeConfig, store, runtimeLogger, backendOptions, createDriver);
       const Agent = constructors[definition.id];
-      return new Agent(
-        runtimeConfig,
-        store,
-        logger.child({ component: definition.id }),
-        backendOptions,
-      );
+      return new Agent(runtimeConfig, store, runtimeLogger, backendOptions);
     }];
   }));
 }
