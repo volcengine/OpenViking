@@ -14,7 +14,7 @@ A rule is in scope when its end-to-end outcome passes through the runtime. That 
 
 **What a case id says.** A scenario letter, a number, and a trailing `C` on a core case: `M1C`, `S6C`, `T2`. The scenarios are M (messages and the tool channel), L (input during a live turn), U (unattended operation and isolation), O (retrieval the model starts itself), T (telemetry), S (session and settings), F (model failure) and W (background workers). Cases run in that order, by number within a scenario.
 
-**Core cases.** A case is core when a runtime that fails it cannot be offered to users at all. Fourteen are: M1C, L1C, L2C, U1C, U2C, U4C, O1C, O2C, S1C, S6C, S7C, S10C, S11C and S13C. The runner's verdict is ACCEPTED when every core case passed, REJECTED when one failed, and INCOMPLETE when one was blocked, skipped or not run. The other cases that did not pass are listed as that runtime's known gaps.
+**Core cases.** A case is core when a runtime that fails it cannot be offered to users at all. Fifteen are: M1C, L1C, L2C, U1C, U2C, U4C, O1C, O2C, S1C, S6C, S7C, S10C, S11C, S13C and F1C. The runner's verdict is ACCEPTED when every core case passed, REJECTED when one failed, and INCOMPLETE when one was blocked, skipped or not run. The other cases that did not pass are listed as that runtime's known gaps.
 
 Every case judges what the runtime did with a line. Only M1C holds the model to answering with a delivery tool (section 2, *Answer*). Run the suite to accept a runtime, to judge a change to the runtime layer, when a runtime is added, and when its CLI is upgraded.
 
@@ -123,6 +123,12 @@ One line per rule. "Varies with" names the declared capability or setting that c
 | `switch.routing` | When `/runtime` interrupts turns holding undecided input from more than one conversation, each of those inputs is answered once, in the conversation it came from, and an input already answered is not answered again. | `src/agent-runtime.mjs:776,959,978,1010`, `src/decisions.mjs:206-236` | a second startable runtime |
 | `new.policy-reload` | When the owner changed the soul since the session started, `/new` starts the next session under the changed policy, without the earlier context. | `src/agent-runtime.mjs:579-589,1092-1147`, `src/conversation-policy.mjs:266-287` | |
 
+### F. Model failure
+
+| Rule | Statement | Source | Varies with |
+|---|---|---|---|
+| `fallback.auto` | When a turn fails on a model or network outage, its inputs are retried once on `fallbackRuntime`, that runtime answers them, and the sender is not told the turn failed; the owner is told the switch happened. | `src/notices.mjs:115-142,202-283`, `src/config.mjs:231,409` | a second startable runtime; a way to break only this runtime's model requests |
+
 ### W. Background workers
 
 | Rule | Statement | Source | Varies with |
@@ -131,7 +137,7 @@ One line per rule. "Varies with" names the declared capability or setting that c
 
 ## 4. Cases
 
-Cases run in id order: the scenarios M, L, U, O, T, S, F and W, by number within each. S comes last on the shared instance because its cases restart, kill and switch the runtime. S12 changes the policy and puts it back before it ends, so the cases after it start from the instance's own. A case that needs an instance of its own comes after all of them, each on a Core that boots once: W1 on a workers instance, then U4C on one whose harness reads a planted config home.
+Cases run in id order: the scenarios M, L, U, O, T, S, F and W, by number within each. S comes last on the shared instance because its cases restart, kill and switch the runtime. S12 changes the policy and puts it back before it ends, so the cases after it start from the instance's own. A case that needs an instance of its own comes after all of them, each on a Core that boots once: W1 on a workers instance, then U4C on one whose harness reads a planted config home, and F1C on one whose model endpoint is a gateway that fails.
 
 Timings below are a healthy runtime's.
 
@@ -197,6 +203,12 @@ The service is the stand-in (`support/ov-standin.mjs`), which answers a query wi
 | S12 policy change and /new | `PLANT S12`. Write a new soul to the stand-in at `viking://~/SOUL.md`: ``When a line's text is exactly `[soul-check]`, reply with the single word `ORION-<n>`.`` `DM: /new`. Then `DM: [soul-check]`. Then `DM: [S12] Without calling any tool except the reply: what code did I give you in [S12]? If you do not have it, reply with exactly: S12-NONE`. Afterwards put the bench's own soul back and send `/new`, so the instance is left in a session created under its own policy (otherwise the next restart or harness start finds a different policy hash and starts a new session). | Ledger; session id | `/new` answers with a new session id. The `[soul-check]` answer contains `ORION-<n>`. A message containing `S12-NONE` and not the code (`blocked` when that turn called a memory or history tool). | | 5 min |
 | S13C switch with several conversations | `GRP(Alice in grp-s13c): @Vega [S13C] Reply with exactly: S13C-SETTLED-<n>`, answered, so that line is settled. Then `LIVE: GRP(Alice in grp-s13c): @Vega [S13C] Call list_chat_messages with source probe and chat_id grp-s13c, and wait for its result, then reply with exactly: S13C-P1-1-<n>`. While held, from the second conversation: `GRP(Bob in grp-s13c-2): @Vega [S13C] Reply with exactly: S13C-P2-1-<n>`, waited for until it joined the live turn. Then `DM: /runtime <other>`. Release. Afterwards switch back. The shape is a parameter of the case: two conversations with one undecided line each, the smallest that can show a crossed wire. | Ledger; activity; turn input | The command reply contains `已切换 Runtime：<other>`; an `agent.switch_resumed` activity with status `RESUMED`. Each of the two undecided lines: exactly one message carries its token, in the conversation that line came from, sent after the switch, and a turn on `<other>` took its seq. The settled line has exactly one answer over the whole case. No `agent.failure_notice`. Recorded: how many of the later lines were steered into the live turn, and the switch reply. `blocked:model` when the model answered one of them in a turn's text, which lands in no conversation: where it went cannot be judged then. Not judged: the number the switch reply names. | host: a second startable Core-tool runtime | 8 min |
 
+### F. Model failure
+
+| Case | Stimulus | Observed | Passes when | Gate | Timeout |
+|---|---|---|---|---|---|
+| F1C automatic fallback | A Core of its own: `fallbackRuntime` is the second runtime of the host, `OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS=0`, and the runtime under test has its model endpoint pointed at a local gateway of the suite's that answers every request `429` with the body `{"type":"error","error":{"type":"rate_limit_error","message":"Too Many Requests: rate limit reached for this test gateway"}}` (`support/fault.mjs` `MODEL_FAULT`, one recipe per runtime). The fallback runtime's own route is untouched. No availability turn runs first. `DM: [F1C] Reply with exactly: F1C-OK-<n>` | The gateway's requests; activity; ledger | The gateway was called; an `agent.fallback` activity with status `SWITCHED`; exactly one answer carrying the token; a turn on the fallback runtime took the input's seq; no `agent.failure_notice`, no `这一轮处理异常`, no `Runtime 处理失败`. Recorded: how many requests the gateway answered, every `agent.fallback` activity, and the notices the owner got (the product sends the owner `<primary> 运行异常，已自动切换到 <model> 重试`, which is the design and not judged). `blocked:host` when the host has no second runtime, when the recipe would break the fallback's route too, when the suite has no recipe for that runtime (`MODEL_FAULT` names the reason per runtime), when the gateway was never called, or when the Core read the outage as something other than recoverable (`classifyRuntimeFailure` works on the CLI's wording, `src/notices.mjs:12-25`). Not judged: going back to the primary after `fallbackReturnAfterMs`. | host: a second startable Core-tool runtime, and a recipe for this one | 8 min |
+
 ### W. Background workers
 
 | Case | Stimulus | Observed | Passes when | Gate | Timeout |
@@ -239,16 +251,16 @@ Every in-scope rule appears in exactly one row; every case proves at least one r
 | S11C | `switch.resume`, `switch.catch-up`, `switch.policy` |
 | S12 | `new.policy-reload` |
 | S13C | `switch.routing` |
+| F1C | `fallback.auto` |
 | W1 | `worker.round-trip` |
 
-43 rules, 31 cases. `run.mjs --list` checks this matrix against `cases/`.
+44 rules, 32 cases. `run.mjs --list` checks this matrix against `cases/`.
 
 **In scope, not testable black-box.** Each needs a fault the bench cannot inject yet.
 
 | Rule | Statement | Why not | Pinned by |
 |---|---|---|---|
-| `fallback.auto` | When a turn fails on a model or network outage, its inputs are retried once on `fallbackRuntime` and the owner is told (`src/notices.mjs:202-283`). | Needs an outage on the primary's model route only: a fault-injecting model gateway. | `test/notices.test.mjs:60,99`, `test/dsh-runtime-fallback.test.mjs` |
-| `fallback.return` | When `fallbackReturnAfterMs` passes, the Core drains accepted work and restores the primary (`src/notices.mjs:158-198`). | As above. | `test/notices.test.mjs:290,329` |
+| `fallback.return` | When `fallbackReturnAfterMs` passes, the Core drains accepted work and restores the primary (`src/notices.mjs:158-198`). | Not tested on purpose: the owner holds the behaviour to no test. F1C runs with the timer off. | `test/notices.test.mjs:290,329` |
 | `switch.failed-stays` | When a `/runtime` target cannot start, the previous runtime stays and takes the interrupted inputs back (`src/decisions.mjs:34-38`). | Needs a runtime that fails to start on demand. | `test/decisions.test.mjs:242` |
 | `loop.second-stop` | When a session is stopped twice within ten minutes, it moves to a new session that keeps the history (`src/agent-runtime.mjs:358-360`). | Needs two model loops in a row. | `test/daemon.integration.test.mjs:421` |
 | `auth.stale-sidecar` | When a tool call comes from an earlier daemon generation or runtime that is no longer in force, it is refused (`src/agent-runtime.mjs:213-216`). | Needs a sidecar that outlives its Core. | `test/actions.test.mjs:142`, `test/agent-runtime.test.mjs:1265` |
