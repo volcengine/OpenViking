@@ -101,11 +101,11 @@ export const HOST_OV_CONFIG = {
     },
   },
   // `$TRAE_HOME/traecli.toml`, the same shape (ov-isolation.mjs:78-79). The
-  // CLI may read another variable for it; the control then never starts and
-  // the case is blocked rather than green.
+  // sign-in is in `$TRAE_HOME/cli/auth.json`, which the mirror links in.
+  // TRAECLI_HOME must stay unset: it moves that `cli` directory itself, and
+  // the CLI then finds no sign-in (traecli 0.217.0).
   traex: {
     variable: 'TRAE_HOME',
-    also: ['TRAECLI_HOME'],
     source: () => dirOf('TRAE_HOME', path.join(home(), '.trae')),
     plant(dir, source, declare) {
       mirror(source, dir, ['traecli.toml']);
