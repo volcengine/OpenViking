@@ -250,7 +250,7 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
                 f"  - Current self identity: exactly one sdk.set_{type_alias}() call "
                 "without peer_id; combine all content sections into its single content argument."
             ]
-            if scope.user_ids
+            if scope.user_ids and getattr(scope, "allow_self", True)
             else []
         )
         peer_rules = [
@@ -943,11 +943,11 @@ class _PythonProgramCompiler:
                     + ", ".join(missing_fields),
                 )
             if verb == "set":
-                identity = _memory_identity(schema, kwargs)
+                identity = _memory_identity(schema, kwargs, self.context.role_scope)
                 identity_key = (memory_type, identity)
                 if identity_key in self._singleton_identities:
                     identity_text = _format_identity(identity)
-                    peer_id = _normalized_peer_scope(kwargs.get("peer_id"))
+                    peer_id = _effective_peer_scope(kwargs.get("peer_id"), self.context.role_scope)
                     target = f"peer {peer_id!r}" if peer_id is not None else "self"
                     self._error(
                         node,
@@ -1666,13 +1666,28 @@ def _model_visible_identity_fields(
     return tuple(name for name in schema.identity_fields() if name in visible_fields)
 
 
+def _effective_peer_scope(value: Any, role_scope: Any = None) -> str | None:
+    normalized = _normalized_peer_scope(value)
+    if normalized is not None:
+        return normalized
+    if (
+        role_scope is not None
+        and not getattr(role_scope, "allow_self", True)
+        and len(getattr(role_scope, "peer_ids", ()) or ()) == 1
+    ):
+        return safe_peer_id(role_scope.peer_ids[0])
+    return None
+
+
 def _memory_identity(
-    schema: MemoryTypeSchema, fields: dict[str, Any]
+    schema: MemoryTypeSchema, fields: dict[str, Any], role_scope: Any = None
 ) -> tuple[tuple[str, Any], ...]:
     return tuple(
         (
             name,
-            _normalized_peer_scope(fields.get(name)) if name == "peer_id" else fields.get(name),
+            _effective_peer_scope(fields.get(name), role_scope)
+            if name == "peer_id"
+            else fields.get(name),
         )
         for name in schema.identity_fields()
     )

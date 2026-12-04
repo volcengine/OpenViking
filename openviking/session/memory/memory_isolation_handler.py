@@ -52,6 +52,7 @@ class RoleScope:
 
     user_ids: List[str]
     peer_ids: List[str] = field(default_factory=list)
+    allow_self: bool = True
 
 
 @dataclass(frozen=True)
@@ -136,6 +137,16 @@ class MemoryIsolationHandler:
     def _is_peer_owner_message(msg: Any) -> bool:
         return getattr(msg, "role", None) == "user"
 
+    def _allows_self_target(self) -> bool:
+        if not self.allow_self:
+            return False
+        if not self.allow_peer:
+            return True
+        owner_messages = [msg for msg in self._messages() if self._is_peer_owner_message(msg)]
+        if not owner_messages:
+            return True
+        return any(getattr(msg, "peer_id", None) in (None, "") for msg in owner_messages)
+
     def get_read_scope(self) -> RoleScope:
         user_ids = set()
         peer_ids = set()
@@ -151,6 +162,7 @@ class MemoryIsolationHandler:
         return RoleScope(
             user_ids=sorted(user_ids),
             peer_ids=sorted(peer_ids),
+            allow_self=self._allows_self_target(),
         )
 
     def fill_identity_fields(
@@ -242,10 +254,12 @@ class MemoryIsolationHandler:
     def render_schema_directories(self, memory_type_schema: MemoryTypeSchema) -> List[str]:
         user_id = self.ctx.user.user_id if self.ctx and self.ctx.user else "default"
         user_space = user_id
+        peer_enabled = getattr(memory_type_schema, "peer_enabled", True)
+        include_self = self._allows_self_target() if peer_enabled else self.allow_self
         user_spaces: List[str] = []
-        if self.allow_self:
+        if include_self:
             user_spaces.append(user_space)
-        if self.allow_peer and getattr(memory_type_schema, "peer_enabled", True):
+        if self.allow_peer and peer_enabled:
             for peer_id in sorted(self.allowed_peer_ids):
                 user_spaces.append(peer_user_space(user_space, peer_id))
 
@@ -308,33 +322,43 @@ class MemoryIsolationHandler:
         return _TargetResolution(skip_code=MemoryOperationSkipCode.NO_WRITABLE_TARGET)
 
     def _resolve_operation_target(self, raw_peer_id: Any) -> _TargetResolution:
+        allows_self = self._allows_self_target()
         if raw_peer_id not in (None, ""):
             peer_id = safe_peer_id(raw_peer_id)
             if not peer_id:
                 return _TargetResolution(skip_code=MemoryOperationSkipCode.INVALID_PEER_ID)
             if peer_id == _SELF_PEER_ID:
-                if self.allow_self:
+                if allows_self:
                     return _TargetResolution([_SELF_PEER_ID])
-                return _TargetResolution(skip_code=MemoryOperationSkipCode.SELF_MEMORY_DISABLED)
+                skip_code = (
+                    MemoryOperationSkipCode.SELF_MEMORY_DISABLED
+                    if not self.allow_self
+                    else MemoryOperationSkipCode.NO_WRITABLE_TARGET
+                )
+                return _TargetResolution(skip_code=skip_code)
             if not self.peer_memory_enabled:
                 return _TargetResolution(skip_code=MemoryOperationSkipCode.PEER_MEMORY_DISABLED)
             if not self._can_write_peer(peer_id):
                 return _TargetResolution(skip_code=MemoryOperationSkipCode.PEER_NOT_ALLOWED)
             return _TargetResolution([peer_id])
-        if self.allow_self:
+        if allows_self:
             return _TargetResolution([_SELF_PEER_ID])
-        peer_targets = list(
-            dict.fromkeys(
-                target
-                for msg in self._messages()
-                for target in self._message_target_resolution(msg).target_ids
-                if target != _SELF_PEER_ID
-            )
-        )
+        peer_targets = []
+        skip_codes: List[MemoryOperationSkipCode] = []
+        for msg in self._messages():
+            resolution = self._message_target_resolution(msg)
+            for target in resolution.target_ids:
+                if target != _SELF_PEER_ID:
+                    peer_targets.append(target)
+            if resolution.skip_code is not None:
+                skip_codes.append(resolution.skip_code)
+        peer_targets = list(dict.fromkeys(peer_targets))
         if len(peer_targets) == 1:
             return _TargetResolution(peer_targets)
         if len(peer_targets) > 1:
             return _TargetResolution(skip_code=MemoryOperationSkipCode.AMBIGUOUS_TARGET)
+        if skip_codes:
+            return _TargetResolution(skip_code=self._preferred_skip_code(skip_codes))
         return _TargetResolution(skip_code=MemoryOperationSkipCode.NO_WRITABLE_TARGET)
 
     @staticmethod
