@@ -130,7 +130,7 @@ Behavior to know before relying on a tool:
 - **`find` and `search`**: `find` is a fast search without session context. `search` can take a `session_id` and run intent analysis (`retrieval.enable_intent`, on by default). `find` with `context_type="skill"` returns one hit per skill package, pointing at its `SKILL.md`, from both the user's and the account's skills.
 - **`write` and `edit`** can write only under `viking://resources`, `viking://user`, and `viking://agent`. A new file must end in `.md`, `.txt`, `.json`, `.yaml`, `.yml`, `.toml`, `.py`, `.js`, or `.ts`. The user's `skills/`, `peers/`, `privacy/`, and `sessions/` directories are read-only. A write under `viking://agent/skills` is accepted but skips skill installation, so use `add_skill` for skills.
 - **`add_resource` with a local path** returns a signed upload URL (valid for 600 seconds by default). The model must upload the file to it, for example with a shell command; ingestion then starts on its own. Remote URLs are ingested directly.
-- **`forget`** deletes whatever URI it is given, non-recursively by default. It does not check whether the URI is a memory, resource, or skill. See [Write and delete limits](#write-and-delete-limits).
+- **`forget`** deletes whatever URI it is given, non-recursively by default. Paths inside a Skill package are refused so the delete cannot bypass Skill history; use the Skill API instead. See [Write and delete limits](#write-and-delete-limits).
 - **Schemas** are flattened at server start so that clients accepting only the OpenAPI 3.0 subset, such as Gemini, can load them. Validation still follows the original signatures; `read`, for example, also accepts a single string. Every client receives the same schema.
 - **Identity** is resolved the same way as for REST requests. See [Authentication](../guides/04-authentication.md).
 
@@ -191,7 +191,7 @@ These checks protect namespaces, not content types. Restrictions by type come fr
 
 | Entry point | Can delete | Client-side limits |
 |---|---|---|
-| MCP `forget` (every MCP integration, including CodeBuddy Code, Qoder CLI, GitHub Copilot, DSH and pi) | Any URI it is given | Non-recursive unless `recursive=true`; no type or score check |
+| MCP `forget` (every MCP integration, including CodeBuddy Code, Qoder CLI, GitHub Copilot, DSH and pi) | Any URI outside a Skill package | Non-recursive unless `recursive=true`; no score check; paths under a Skill root are refused |
 | `ov rm` | Any URI | No confirmation; `-r` deletes recursively |
 | `ov tui`, `d` key | Any URI except roots and scope directories | Asks for confirmation |
 | OpenClaw `memory_forget` | Memory files only | URI must match a user, peer, or agent memory path. A search-based delete runs only for a single candidate scoring at least 0.85; otherwise the candidates are listed. Always non-recursive |
@@ -199,7 +199,7 @@ These checks protect namespaces, not content types. Restrictions by type come fr
 | LangChain `viking_forget` | Any URI | Exposed only with `profile="admin"` or `allow_forget=True`; the model controls `recursive` |
 | Open WebUI | Nothing | No delete tool |
 
-Skills follow their own path. Create, install, or replace them with the MCP `add_skill` tool, OpenClaw's `add_skill`, `ov add-skill`, or `POST /api/v1/skills`; `add_resource` refuses skill URIs. Remove a skill with `ov skills remove` or `DELETE /api/v1/skills/{name}`. MCP `forget` and `ov rm` can delete a skill directory, but they leave the skill's privacy configuration behind. See [Skills](../api/04-skills.md).
+Skills follow their own path. Create, install, or replace them with the MCP `add_skill` tool, OpenClaw's `add_skill`, `ov add-skill`, or `POST /api/v1/skills`; `add_resource` refuses skill URIs. Remove a skill with `ov skills remove` or `DELETE /api/v1/skills/{name}`. MCP `forget` and `ov rm` refuse Skill package paths so history recording and privacy cleanup cannot be bypassed. See [Skills](../api/04-skills.md).
 
 <a id="_3-dimensions-in-detail"></a><a id="_3-2-automatic-recall-and-injection"></a>
 

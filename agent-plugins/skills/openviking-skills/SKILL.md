@@ -129,10 +129,10 @@ user asks for a team- or account-wide skill: everyone on the account sees it.
 
 ## Delete a skill
 
-Prefer `ov skills remove <name>` or OpenViking Studio; both also drop the
-skill's stored privacy values. `forget(uri="<skill uri>", recursive=true)`
-removes the directory but leaves those values behind, so use it only after the
-user confirms the exact URI.
+Use `ov skills remove <name>` or OpenViking Studio; both also drop the skill's
+stored privacy values. Generic deletion such as `forget(uri="<skill uri>",
+recursive=true)` refuses paths inside a skill package, so remove the skill
+through the Skill API.
 
 To rename a skill, install it under the new name with `add_skill` and remove
 the old one. Moving or copying the directory does not rename it: the skill's
