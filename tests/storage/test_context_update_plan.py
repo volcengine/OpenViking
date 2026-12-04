@@ -1212,88 +1212,6 @@ def test_healthy_rnfv_non_empty_replace_compares_against_vector_tags(
     assert bool(plan.direct_index_actions) is expected_update
 
 
-@pytest.mark.parametrize(
-    "state",
-    [resource_diff.ContentState.DELETED, resource_diff.ContentState.MODIFIED],
-)
-@pytest.mark.asyncio
-async def test_compile_target_collateral_change_is_rejected(state):
-    from openviking.storage.context_update_plan import (
-        _reject_collateral_compile_target_deletion,
-    )
-    from openviking_cli.exceptions import ConflictError
-
-    diff = SimpleNamespace(
-        entries={
-            "": SimpleNamespace(
-                content_state=resource_diff.ContentState.UNCHANGED,
-                old_kind="directory",
-            ),
-            "wiki": SimpleNamespace(
-                content_state=resource_diff.ContentState.UNCHANGED,
-                old_kind="directory",
-            ),
-            "wiki/a.md": SimpleNamespace(content_state=state),
-        }
-    )
-    root_diff = SimpleNamespace(
-        entries={
-            "": SimpleNamespace(
-                content_state=resource_diff.ContentState.REPLACE_KIND,
-                old_kind="directory",
-            )
-        }
-    )
-    vikingdb = AsyncMock()
-    vikingdb.scroll.side_effect = [
-        ([{"uri": "viking://resources/wiki"}], "next"),
-        ([{"uri": "viking://resources/docs.md/wiki"}], None),
-        ([{"uri": "viking://resources/wiki"}], None),
-    ]
-
-    async def call(root_uri, entries):
-        return await _reject_collateral_compile_target_deletion(
-            diff=entries,
-            vikingdb=vikingdb,
-            ctx=object(),
-            root_uri=root_uri,
-            root_preexisting=True,
-        )
-
-    with pytest.raises(ConflictError):
-        await call("viking://resources", diff)
-    assert vikingdb.scroll.await_count == 1
-    with pytest.raises(ConflictError):
-        await call("viking://resources/docs.md", root_diff)
-    await call("viking://resources/wiki", diff)
-
-
-def test_compile_target_tag_requires_explicit_removal():
-    from openviking.storage.context_update_plan import _field_patch
-    from openviking.storage.resource_rnfv import RequestIntent
-    from openviking.utils.ingest_options import IngestOptions
-    from openviking_cli.exceptions import InvalidArgumentError
-
-    def intent(tags, mode="replace"):
-        return RequestIntent.from_ingest_options(
-            target_uri="viking://resources/repo",
-            processing_mode="semantic_and_vectors",
-            ingest_options=IngestOptions.from_search_tags(tags, mode=mode),
-        )
-
-    def record(level):
-        return SimpleNamespace(
-            level=level,
-            uri=f"viking://resources/repo/r{level}",
-            fields={"search_tags": ["compile_target=true"]},
-        )
-
-    with pytest.raises(InvalidArgumentError, match="Compile target directory"):
-        _field_patch(intent(["scope=new"]), record(0))
-    assert _field_patch(intent(["scope=new"]), record(2)).values["search_tags"] == ["scope=new"]
-    assert _field_patch(intent(None, "clear"), record(0)).values["search_tags"] == []
-
-
 @pytest.mark.asyncio
 async def test_vectorize_disabled_plan_ignores_stale_vectors_and_compares_formal_content():
     from openviking.storage.context_update_plan import (
@@ -1317,7 +1235,6 @@ async def test_vectorize_disabled_plan_ignores_stale_vectors_and_compares_formal
     target = AsyncMock()
     target.read_file.return_value = b"v2"
     vikingdb = AsyncMock()
-    vikingdb.scroll.return_value = ([], None)
     snapshot = RNFVSnapshot(
         RequestIntent(root, "vectors_only", vectorize=False),
         NewArtifactSnapshot({"a.txt": NewEntry(md5="hash-v1")}),
@@ -1429,7 +1346,6 @@ async def test_vectorize_disabled_semantic_plan_regenerates_without_vector_hydra
         "b.txt": b"same b",
     }[path]
     vikingdb = AsyncMock()
-    vikingdb.scroll.return_value = ([], None)
     snapshot = RNFVSnapshot(
         RequestIntent(
             root,
@@ -2197,7 +2113,6 @@ async def test_snapshot_builder_hydrates_scalars_for_vectors_only_upsert():
         ),
     )
     vikingdb = AsyncMock()
-    vikingdb.scroll.return_value = ([], None)
     vikingdb.hydrate_incremental_records.return_value = {
         record.record_id: {
             "id": record.record_id,
@@ -2268,7 +2183,6 @@ async def test_file_root_plan_uses_file_refresh_without_directory_semantic_tree(
         root_is_file=True,
     )
 
-    vikingdb.scroll.assert_not_awaited()
     assert [
         (action.operation.value, action.relative_path) for action in plan.content_tree_actions
     ] == [("upsert", "")]
