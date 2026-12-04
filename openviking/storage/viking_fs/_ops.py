@@ -898,12 +898,14 @@ class _OpsMixin:
             )
             catalog_move = is_dir and not is_system_uri(old_uri) and not remove_catalog_source
             vector_store = self._get_vector_store() if is_dir else None
+            has_items = False
             if catalog_move:
-                await maintain_local_items(
+                validation = await maintain_local_items(
                     vector_store,
                     {"op": "validate_move", "from_uri": old_uri, "to_uri": new_uri},
                     ctx,
                 )
+                has_items = validation.get("has_items") is True
 
             # Check if it's temp directory (files already encrypted)
             is_temp = old_uri.startswith("viking://temp/")
@@ -942,19 +944,23 @@ class _OpsMixin:
                         )
                 raise
 
-            # The Catalog rekeys directory declarations in a single store batch.
-            # Undo the rekey if the associated vector transfer fails.
-            catalog_undo = None
-            if catalog_move:
-                # A failed Catalog write leaves the copied bytes available for
-                # retry, including any pre-existing destination contents.
-                catalog_undo = (
-                    await maintain_local_items(
-                        vector_store,
-                        {"op": "move_subtree", "from_uri": old_uri, "to_uri": new_uri},
-                        ctx,
-                    )
-                ).get("undo")
+            item_commit_started = False
+
+            async def commit_item_move(source_ids: List[str]) -> None:
+                nonlocal item_commit_started
+                # Keep the destination if the batch committed before a later error.
+                item_commit_started = True
+                await maintain_local_items(
+                    vector_store,
+                    {
+                        "op": "move_subtree",
+                        "from_uri": old_uri,
+                        "to_uri": new_uri,
+                        "source_ids": source_ids,
+                    },
+                    ctx,
+                )
+
             try:
                 vector_result = None
                 if vector_mode == "transfer":
@@ -963,24 +969,18 @@ class _OpsMixin:
                             prepared_vectors,
                             ctx=ctx,
                             **({"restore_acl": restore_acl} if restore_acl is not None else {}),
+                            **({"commit_item_move": commit_item_move} if has_items else {}),
                         )
                 elif vector_mode == "delete_source":
                     await self._delete_from_vector_store(uris_to_move, ctx=ctx)
-                elif vector_mode != "none":
+                elif vector_mode == "none":
+                    if has_items:
+                        await commit_item_move([])
+                else:
                     raise ValueError(f"unsupported move vector mode: {vector_mode}")
             except Exception:
-                if catalog_undo is not None:
-                    try:
-                        await maintain_local_items(
-                            vector_store,
-                            {"op": "restore_move", "undo": catalog_undo},
-                            ctx,
-                        )
-                    except Exception as rollback_error:
-                        logger.error(
-                            "Failed to restore Item declarations after a move error: %s",
-                            type(rollback_error).__name__,
-                        )
+                if item_commit_started:
+                    raise
                 try:
                     await self._cleanup_transfer_target(
                         new_path, is_dir=is_dir, ctx=ctx, lease_ref=lease

@@ -171,10 +171,9 @@ ItemCatalog::ReadView ItemCatalog::read(const std::string& account) const {
 }
 
 void ItemCatalog::commit(const std::string& account, Account& declarations,
-                         const Changes& changes) {
+                         const Changes& changes, std::vector<StorageOp> operations) {
   if (changes.empty()) return;
-  std::vector<StorageOp> operations;
-  operations.reserve(changes.size());
+  operations.reserve(operations.size() + changes.size());
   std::unordered_map<std::string_view, std::string_view> pending_uuids;
   for (const auto& [uri, item] : changes) {
     if (item) {
@@ -210,9 +209,13 @@ void ItemCatalog::commit(const std::string& account, Account& declarations,
   }
 }
 
-std::string ItemCatalog::execute(const std::string& request_json) {
+std::string ItemCatalog::execute(const std::string& request_json,
+                                 std::vector<StorageOp> source_deletes) {
   const auto request = parse(request_json);
   const auto op = required_string(request, "op");
+  if (!source_deletes.empty() && op != "move_subtree") {
+    throw std::invalid_argument("Only Item moves can include source vector deletes");
+  }
   const auto scope = required_string(request, "scope");
   std::unique_lock lock(mutex_);
   auto& account = accounts_[scope];
@@ -278,50 +281,26 @@ std::string ItemCatalog::execute(const std::string& request_json) {
       throw std::invalid_argument("Item move requires non-overlapping indexable subtrees");
     }
     Changes changes;
-    JsonValue previous(rapidjson::kObjectType);
+    bool has_items = false;
     visit_subtree(account.roots, source, [&](const auto& entry) {
+      has_items = true;
       const auto moved = target + entry.first.substr(source.size());
       if (account.roots.count(moved)) {
         throw std::invalid_argument("Item move target already has a declaration");
       }
       if (op == "validate_move") return;
-      previous.AddMember(text(entry.first, alloc), declaration_json(entry.second, alloc), alloc);
-      previous.AddMember(text(moved, alloc), JsonValue{}, alloc);
       changes.emplace(entry.first, std::nullopt);
       changes.emplace(moved, entry.second);
     });
-    commit(scope, account, changes);
-    if (!changes.empty()) {
-      JsonValue undo(rapidjson::kObjectType);
-      undo.AddMember("from_uri", text(source, alloc), alloc);
-      undo.AddMember("to_uri", text(target, alloc), alloc);
-      undo.AddMember("previous", std::move(previous), alloc);
-      result.AddMember("undo", std::move(undo), alloc);
+    if (op == "validate_move") {
+      result.AddMember("has_items", has_items, alloc);
     }
-  } else if (op == "restore_move") {
-    if (!request.HasMember("undo") || !request["undo"].IsObject()) {
-      throw std::invalid_argument("Item move restore requires an undo record");
+    if (!has_items && !source_deletes.empty()) {
+      throw std::invalid_argument("Item move source has no declaration");
     }
-    const auto& undo = request["undo"];
-    const auto source = canonical_uri(required_string(undo, "from_uri"));
-    const auto target = canonical_uri(required_string(undo, "to_uri"));
-    if (within(source, target) || within(target, source) ||
-        !undo.HasMember("previous") || !undo["previous"].IsObject()) {
-      throw std::invalid_argument("Invalid Item move undo");
-    }
-    Changes changes;
-    for (const auto& entry : undo["previous"].GetObject()) {
-      const auto uri = canonical_uri(
-          std::string_view(entry.name.GetString(), entry.name.GetStringLength()));
-      if (entry.value.IsNull() && within(uri, target)) {
-        changes.emplace(uri, std::nullopt);
-      } else if (within(uri, source)) {
-        changes.emplace(uri, read_declaration(entry.value));
-      } else {
-        throw std::invalid_argument("Item move undo is outside its subtrees");
-      }
-    }
-    commit(scope, account, changes);
+    // The destination is already durable. Switch the declarations and retire
+    // the source vectors in the same batch, including their replay deltas.
+    commit(scope, account, changes, std::move(source_deletes));
   } else {
     throw std::invalid_argument("Unknown Item Catalog operation: " + op);
   }

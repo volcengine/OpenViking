@@ -18,6 +18,6 @@ This follows the explicit declaration and recall aggregation model used by the [
 
 ## Lifecycle and validation
 
-Directory mutations maintain the local declarations under the existing path lease. A move changes the Catalog locations in one store batch. A successful deletion removes declarations in its scope. Namespace and account boundaries also apply to these operations. VikingDB continues to derive its declarations from its own root records.
+Directory mutations maintain the local declarations under the existing path lease. A move between indexed directories writes the destination files and vectors first. One store batch then moves the declarations and removes the source vectors. After an interruption, reopening finds the same Item UUID and its evidence at the source before the batch commits and at the destination after it commits. Retrying can remove source files left by the interruption. A successful deletion removes declarations in its scope. Namespace and account boundaries also apply to these operations. VikingDB continues to derive its declarations from its own root records.
 
 The regression suite covers an ordinary pre-Item snapshot, reopening and rebuilding the index with retained declarations, nested grouping and attribute filtering, and concurrent local reads and writes. The native prototype measured 9.1–9.2 ms P95 for exact grouping over 50,000 synthetic rows on an M4 Pro. That experiment measures direct engine calls. Service latency and concurrent throughput depend on the integrated workload.

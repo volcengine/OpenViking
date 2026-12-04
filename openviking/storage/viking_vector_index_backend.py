@@ -3703,6 +3703,7 @@ class VikingVectorIndexBackend:
         prepared: _PreparedVectorTransfer,
         *,
         restore_acl: Dict[str, Dict[str, Any]] | None = None,
+        commit_item_move: Callable[[List[str]], Awaitable[None]] | None = None,
     ) -> VectorTransferResult:
         if prepared.account_id != ctx.account_id:
             raise PermissionDeniedError("prepared vector transfer belongs to another account")
@@ -3723,6 +3724,8 @@ class VikingVectorIndexBackend:
         if restore_acl is not None:
             target_acl_fields.update(restore_acl)
         if not source_records:
+            if commit_item_move is not None:
+                await commit_item_move([])
             return result
 
         timestamp = get_current_timestamp()
@@ -3783,6 +3786,10 @@ class VikingVectorIndexBackend:
             raise
 
         source_ids = [str(record["id"]) for record in source_records]
+        if commit_item_move is not None:
+            await commit_item_move(source_ids)
+            result.deleted = len(source_ids)
+            return result
         try:
             for offset in range(0, len(source_ids), 100):
                 source_batch = source_ids[offset : offset + 100]

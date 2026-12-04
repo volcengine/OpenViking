@@ -8,7 +8,7 @@ from unittest.mock import Mock
 import pytest
 
 from openviking.storage.collection_schemas import CollectionSchemas
-from openviking.storage.expr import Eq
+from openviking.storage.expr import And, Eq, PathScope
 from openviking.storage.vectordb import engine
 from openviking.storage.vectordb_adapters.local_adapter import LocalCollectionAdapter
 
@@ -147,13 +147,37 @@ def test_item_search_preserves_member_uris_from_older_indexes(adapter):
     assert set(groups(adapter)[0]["candidate_members_uri"]) == {modern_uri, legacy_uri}
 
 
-def test_item_catalog_moves_and_restores_declarations_in_account_scope(adapter):
+def test_item_search_keeps_semicolon_in_member_uri_after_update_and_rebuild(adapter):
+    original_uri = f"{ROOT}/clip;cut.md"
+    updated_uri = f"{ROOT}/clip;edited.md"
+    declaration(adapter, ROOT, "root-id")
+    adapter.upsert([record("clip", original_uri)])
+    assert groups(adapter)[0]["candidate_members_uri"] == [original_uri]
+
+    adapter.upsert([record("clip", updated_uri)])
+    assert groups(adapter)[0]["candidate_members_uri"] == [updated_uri]
+    assert (
+        adapter.query(
+            query_vector=VECTOR,
+            filter=And([Eq("account_id", ACCOUNT), PathScope("uri", original_uri, depth=0)]),
+        )
+        == []
+    )
+
+    collection = adapter.get_collection()
+    metadata = collection.get_index_meta_data("default")
+    collection.update_index("default", scalar_index=metadata["ScalarIndex"])
+    assert groups(adapter)[0]["candidate_members_uri"] == [updated_uri]
+
+
+def test_item_catalog_moves_declarations_in_account_scope(adapter):
     declaration(adapter, ROOT, "root-id")
     declaration(adapter, CHILD, "child-id")
     declaration(adapter, ROOT, "other-id", account="other_account")
 
     request = {"scope": ACCOUNT, "from_uri": ROOT, "to_uri": OTHER}
-    undo = adapter.catalog_execute({"op": "move_subtree", **request})["undo"]
+    assert adapter.catalog_execute({"op": "validate_move", **request})["has_items"]
+    adapter.catalog_execute({"op": "move_subtree", **request})
     assert (
         adapter.catalog_execute({"op": "declare_item", "scope": ACCOUNT, "uri": f"{OTHER}/child"})[
             "item_uuid"
@@ -161,15 +185,17 @@ def test_item_catalog_moves_and_restores_declarations_in_account_scope(adapter):
         == "child-id"
     )
     assert adapter.catalog_execute({"op": "declare_item", "scope": ACCOUNT, "uri": ROOT}) == {}
-    adapter.catalog_execute({"op": "restore_move", "scope": ACCOUNT, "undo": undo})
+    adapter.close()
     assert (
-        adapter.catalog_execute({"op": "declare_item", "scope": ACCOUNT, "uri": CHILD})["item_uuid"]
+        adapter.catalog_execute({"op": "declare_item", "scope": ACCOUNT, "uri": f"{OTHER}/child"})[
+            "item_uuid"
+        ]
         == "child-id"
     )
 
-    adapter.catalog_execute({"op": "delete_subtree", "scope": ACCOUNT, "uri": ROOT})
+    adapter.catalog_execute({"op": "delete_subtree", "scope": ACCOUNT, "uri": OTHER})
     adapter.close()
-    assert adapter.catalog_execute({"op": "declare_item", "scope": ACCOUNT, "uri": ROOT}) == {}
+    assert adapter.catalog_execute({"op": "declare_item", "scope": ACCOUNT, "uri": OTHER}) == {}
     assert (
         adapter.catalog_execute({"op": "declare_item", "scope": "other_account", "uri": ROOT})[
             "item_uuid"

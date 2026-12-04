@@ -320,6 +320,9 @@ class LocalCollection(ICollection):
             return self._item_catalog
 
     def catalog_execute(self, request: Dict[str, Any]) -> Dict[str, Any]:
+        if request.get("op") == "move_subtree" and request.get("source_ids"):
+            move = {key: value for key, value in request.items() if key != "source_ids"}
+            return json.loads(self.delete_data(request["source_ids"], item_move=json.dumps(move)))
         with self._index_mutation_barrier.read():
             return json.loads(self._get_item_catalog().execute(json.dumps(request)))
 
@@ -1017,7 +1020,7 @@ class LocalCollection(ICollection):
             result.items.append(DataItem(id=primary_keys[i], fields=item_data))
         return result
 
-    def delete_data(self, primary_keys: List[Any]):
+    def delete_data(self, primary_keys: List[Any], *, item_move: str | None = None):
         pk = self.meta.primary_key
         labels_list = (
             [str_to_uint64(str(key)) for key in primary_keys]
@@ -1026,15 +1029,24 @@ class LocalCollection(ICollection):
         )
         if not self.store_mgr:
             raise RuntimeError("Store manager is not initialized")
+        move_result = None
         with self._index_mutation_barrier.mutation() as mutation:
             need_record_delta = True if self.indexes.count() > 0 else False
-            delta_list = self.store_mgr.delete_data(labels_list, need_record_delta)
+            if item_move is None:
+                delta_list = self.store_mgr.delete_data(labels_list, need_record_delta)
+            else:
+                delta_list, deletes = self.store_mgr.prepare_delete_data(
+                    labels_list, need_record_delta
+                )
+                ops = self.store_mgr.storage.encode_batch_ops(deletes)
+                move_result = self._get_item_catalog().execute(item_move, ops)
             mutation.mark_changed()
 
             def delete_from_index(name, index):
                 index.delete_data(delta_list)
 
             self.indexes.iterate(delete_from_index)
+        return move_result
 
     def delete_all_data(self):
         """Delete all data and rebuild indexes (thread-safe).

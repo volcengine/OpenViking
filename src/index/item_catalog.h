@@ -11,6 +11,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "store/common_structs.h"
+
 namespace vectordb {
 
 class KVStore;
@@ -34,7 +36,8 @@ class ItemCatalog {
  public:
   explicit ItemCatalog(KVStore& store);
 
-  std::string execute(const std::string& request);
+  std::string execute(const std::string& request,
+                      std::vector<StorageOp> source_deletes = {});
 
   struct ReadView {
     std::shared_lock<std::shared_mutex> lock;
@@ -48,7 +51,8 @@ class ItemCatalog {
     std::unordered_map<std::string, std::string> uuids;
   };
   using Changes = std::map<std::string, std::optional<ItemDeclaration>>;
-  void commit(const std::string& account, Account& declarations, const Changes& changes);
+  void commit(const std::string& account, Account& declarations, const Changes& changes,
+              std::vector<StorageOp> operations = {});
 
   KVStore& store_;
   mutable std::shared_mutex mutex_;

@@ -3,7 +3,7 @@
 """Vector store integration mixin for VikingFS."""
 
 from functools import partial
-from typing import TYPE_CHECKING, Any, List, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, List, Mapping, Optional
 
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.identity import RequestContext
@@ -87,6 +87,7 @@ class _VectorMixin:
         *,
         ctx: Optional[RequestContext] = None,
         restore_acl: dict[str, dict[str, Any]] | None = None,
+        commit_item_move: Callable[[List[str]], Awaitable[None]] | None = None,
     ) -> Any:
         """Move a vector URI scope, overwriting matching target records.
 
@@ -99,6 +100,7 @@ class _VectorMixin:
             self._ctx_or_default(ctx),
             prepared,
             **({"restore_acl": restore_acl} if restore_acl is not None else {}),
+            **({"commit_item_move": commit_item_move} if commit_item_move is not None else {}),
         )
 
     def _get_vector_store(self) -> Optional["VikingVectorIndexBackend"]:

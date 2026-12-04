@@ -130,15 +130,15 @@ class StoreManager:
     def delete_data(
         self, label_list: List[int], need_record_delta: bool = True
     ) -> List[DeltaRecord]:
-        """Delete data by labels.
+        """Delete the labels and return the deltas used to update the indexes."""
+        delta_list, batch_op_list = self.prepare_delete_data(label_list, need_record_delta)
+        self.storage.exec_sequence_batch_op(batch_op_list)
+        return delta_list
 
-        Args:
-            label_list (List[int]): List of labels to delete.
-            need_record_delta (bool): Whether to record delta changes.
-
-        Returns:
-            List[DeltaRecord]: List of generated delta records (for deletions).
-        """
+    def prepare_delete_data(
+        self, label_list: List[int], need_record_delta: bool
+    ) -> tuple[List[DeltaRecord], List[BatchOp]]:
+        """Build candidate deletes and their replay deltas for one store batch."""
         delta_list = []
         batch_op_list = []
         if need_record_delta:
@@ -176,8 +176,7 @@ class StoreManager:
                 [b"" for _ in range(len(label_list))],
             )
         )
-        self.storage.exec_sequence_batch_op(batch_op_list)
-        return delta_list
+        return delta_list, batch_op_list
 
     def fetch_cands_data(self, label_list: List[int]) -> List[Optional[CandidateData]]:
         """Fetch candidate data by labels.
@@ -252,9 +251,7 @@ class StoreManager:
     def get_delta_data_after_ts(self, ns_ts: int) -> Iterator[DeltaRecord]:
         """Lazily deserialize delta records so a large delta table can be replayed on
         memory-constrained hosts without materializing the whole list."""
-        for _, bytes_data in self.storage.iter_seek_to_end(
-            str(ns_ts), StoreManager.DeltaTable
-        ):
+        for _, bytes_data in self.storage.iter_seek_to_end(str(ns_ts), StoreManager.DeltaTable):
             yield DeltaRecord.from_bytes(data=bytes_data)
 
     def delete_delta_data_before_ts(self, ns_ts: int) -> int:
