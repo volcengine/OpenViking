@@ -41,10 +41,12 @@ export function mayDetach(host, event, cfg) {
 }
 
 /** One deadline for every request an event sends, so their timeouts cannot add up past the host's. */
-function withRequestBudget(fetchJSON, budgetMs, defaultTimeoutMs = 0, minRequestMs = 1000) {
-  if (!budgetMs) return fetchJSON;
-  const deadline = Date.now() + budgetMs;
+function withRequestBudget(fetchJSON, budgetMs, defaultTimeoutMs = 0, minRequestMs = 1000, signal) {
+  if (!budgetMs && !signal) return fetchJSON;
+  const deadline = budgetMs ? Date.now() + budgetMs : 0;
   return Object.assign((path, init = {}, options = {}) => {
+    if (signal) options = { ...options, signal };
+    if (!budgetMs) return fetchJSON(path, init, options);
     const remaining = deadline - Date.now();
     // The transport uses the same floor: do not start a request that would overrun.
     if (remaining < minRequestMs) {
@@ -115,7 +117,7 @@ export async function runStage(host, event, payload = {}, { detached = false, cf
     stateKey: child ? `${nativeId}__${child.replace(/[^A-Za-z0-9._-]/g, "-")}` : nativeId,
     sessionId: eventSessionId(host, read, nativeId),
     budgetMs: host.budgets?.[event] || 0,
-    fetchJSON: withRequestBudget(agent.fetchJSON, host.budgets?.[event], writes ? cfg.captureTimeoutMs : cfg.timeoutMs, host.minRequestMs),
+    fetchJSON: withRequestBudget(agent.fetchJSON, host.budgets?.[event], writes ? cfg.captureTimeoutMs : cfg.timeoutMs, host.minRequestMs, read.signal),
     // The peer the actor-peer header already carries, stamped into captured
     // messages because session writes read it from the body only.
     get peerId() { return counterpart ? "" : agent.effectivePeer.peerId; },

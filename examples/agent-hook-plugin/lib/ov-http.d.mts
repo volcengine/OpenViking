@@ -10,6 +10,7 @@ export interface OvHttpConfig {
 }
 
 export interface OvHttpRequestOptions {
+  signal?: AbortSignal;
   timeoutMs?: number;
   actorPeerId?: string;
 }

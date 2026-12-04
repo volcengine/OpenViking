@@ -65,6 +65,8 @@ export interface EventRead {
   cwd?: string | null;
   /** Counterpart actor for reads; absent means no peer, with no configured fallback. */
   peer?: string;
+  /** Cancel outstanding requests and prevent later requests from this event. */
+  signal?: AbortSignal;
   /** Leave this event alone, with the reason to log. */
   skip?: string;
   /** The user's prompt, cleaned of host markup. */

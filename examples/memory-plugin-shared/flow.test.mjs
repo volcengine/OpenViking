@@ -873,3 +873,33 @@ test("an empty root profile after compaction does not repeat a successfully inje
     assert.doesNotMatch(second.context || "", /Alice profile/);
   }, { as: counterpartHost });
 });
+
+
+test("aborting an event awaiting its first batch ACK prevents the remaining batch", async (t) => {
+  for (const budgetMs of [0, 2000]) {
+    const controller = new AbortController();
+    let firstRequest;
+    const arrived = new Promise((resolve) => { firstRequest = resolve; });
+    let acknowledge;
+    const as = {
+      ...host,
+      budgets: { stop: budgetMs },
+      read: (event, payload, io) => ({ ...host.read(event, payload, io), signal: controller.signal }),
+    };
+    await withFlow(t, { "/messages/batch": () => (res) => {
+      acknowledge = () => writeJson(res, { status: "ok", result: {} });
+      firstRequest();
+    } }, async ({ run, say, calls }) => {
+      for (let index = 0; index < 120; index++) say("user", `captured message ${index}`);
+      const capture = run("stop");
+      await arrived;
+      controller.abort();
+      acknowledge();
+      await capture;
+      assert.equal(calls("/messages/batch").length, 1);
+      assert.equal(calls("/messages/batch")[0].body.messages.length, 100);
+      assert.equal(calls("/messages").length, 0);
+      assert.equal(calls("/config").length, 0);
+    }, { as });
+  }
+});
