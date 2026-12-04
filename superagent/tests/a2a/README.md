@@ -28,7 +28,7 @@ The bot under test is called the target. For now the test assumes Feishu/Lark.
 | Run by | a script, unattended | a judge following this page, with a person for two cases |
 | Use it to | accept a runtime or a change to the runtime layer | accept a deployment, or compare bots in the same group |
 
-The integration suite is the gate for the product's interaction rules. A2A repeats the rules a user can see, over a real IM. It also covers what only an IM has: cards, attachments, images, mentions, quotes, threads, reactions, a platform tool (creating a document), and other bots in the same room.
+The integration suite checks a runtime's mechanisms and the Core's interaction rules without an IM. A2A repeats the rules a user can see, over a real IM. It also covers what only an IM has: cards, attachments, images, mentions, quotes, threads, reactions, a platform tool (creating a document), and other bots in the same room.
 
 ## What is here
 
@@ -42,7 +42,7 @@ The integration suite is the gate for the product's interaction rules. A2A repea
 ## Running a round
 
 1. Put the judge and the target in one group. Use a group kept for testing, so the noise stays away from people.
-2. If the judge is an agent, ask it in a direct chat, not in the test group. Point it at this directory. For example: "Run the A2A test on `<bot>` in `<group>`, round `R1`". A SuperAgent judge needs the direct chat; [SuperAgent specifics](#superagent-specifics) says why.
+2. Ask the judge to run the round and point it at this directory. For example: "Run the A2A test on `<bot>` in `<group>`, round `R1`". Ask a SuperAgent judge in a direct chat, not in the test group; [SuperAgent specifics](#superagent-specifics) says why.
 3. The judge generates the fixtures and runs the cases in order. It writes the results to `a2a/<round>/results.md` in its workspace.
 4. Stay reachable. The judge may ask you for three things:
    - Post any line in the group. A SuperAgent target stops answering bots after a while; see [SuperAgent specifics](#superagent-specifics).
@@ -59,10 +59,10 @@ The judge needs to send text, a card, a file and an image to the group. It also 
 ### Before the round
 
 1. Get three things from whoever asked: the target's display name, the test group, and a round id. Round ids are `R1`, `R2`, and so on; continue the numbering of earlier rounds. If several groups match the name, ask which one.
-2. Generate this round's inputs:
+2. Pick an output directory your file-sending tool can read from, for example `<workspace>/a2a/<round>`. A file your tool cannot reach is a problem with your setup, not a failure of the target.
+3. Generate this round's inputs there:
    `node <this directory>/scripts/fixtures.mjs --out <workspace>/a2a/<round> --target <name> --round <round>`
-   The codes are new each time, so the target cannot answer from an earlier round. Read `expected.json` from the output directory.
-3. Pick an output directory your file-sending tool can read from. A file your tool cannot reach is a problem with your setup, not a failure of the target.
+   The codes are new each time, so the target cannot answer from an earlier round. Read `expected.json` from that directory.
 4. Start the results file `<workspace>/a2a/<round>/results.md` with the table at the end of `cases.md`.
 
 ### Sending
@@ -72,7 +72,7 @@ The judge needs to send text, a card, a file and an image to the group. It also 
 - Send every stimulus to the main chat as a new message, unless the case says to quote or to use a thread.
 - Only C12 goes into a thread. The case after it starts in the main chat again. All three steps of C4a stay in the main chat.
 - C12 needs a thread on your own C1 stimulus. If your tools can only reply to a recent message, open the thread on your latest stimulus instead, and say so in the note.
-- A card, a file or an image cannot carry a mention. Send it first. Then send the question as a separate message that says "上一条".
+- The card, the file and the image of a case carry no mention. Send each first. Then send the question as a separate message that mentions the target and says "上一条".
 - Send no mention in C6, C8, the continuations of C4a, and all of C9c.
 - Send the card of C2b with `c2b-card.json` as the card body (Card 2.0). Send the files of C2c and C2d as files.
 

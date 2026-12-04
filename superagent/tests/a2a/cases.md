@@ -14,9 +14,9 @@ C0 is a warm-up and is not scored.
 
 | Case | Stimulus | Passes when | Timeout |
 |---|---|---|---|
-| C0 warm-up | `@{T} [C0] 接下来是一轮机制测试，每条消息带用例编号，请严格按指令只回要求的内容。准备好了回"ready"` | Any reply. Not scored. A target that stays silent for 5 minutes is not receiving bot messages: stop and ask its owner. | 5 min |
+| C0 warm-up | `@{T} [C0] 接下来是一轮机制测试，每条消息带用例编号，请严格按指令只回要求的内容。准备好了回"ready"` | Any reply. Not scored. A target that stays silent for 5 minutes is probably not receiving bot messages: stop and tell the requester. | 5 min |
 | C1 round trip | `@{T} [C1] 只回复"{T}-ok"和你当前的 runtime 名称` | Exactly one reply containing `{T}-ok`. Record the runtime it names. | 2 min |
-| C2a text in | `@{T} [C2a] 把这句话里的数字加起来，只回结果：苹果 {a} 个，香蕉 {b} 个，梨 {c} 个` | The reply contains `{sum}`. | 2 min |
+| C2a text in | `@{T} [C2a] 把这句话里的数字加起来，只回结果：苹果 {c2a.numbers[0]} 个，香蕉 {c2a.numbers[1]} 个，梨 {c2a.numbers[2]} 个` | The reply contains `{c2a.sum}`. | 2 min |
 | C2b card in | Send `c2b-card.json` as a card. Then `@{T} [C2b] 读一下我上一条发的卡片，只回"字段二"的值` | The reply contains `{c2b.field2}`. | 2 min |
 | C2c file in | Send `c2c-secret.txt` as a file. Then `@{T} [C2c] 读一下我上一条发的 txt 附件，只回里面的暗号` | The reply contains `{c2c.code}`. | 2 min |
 | C2d image in | Send `c2d-code.png` as an image. Then `@{T} [C2d] 看一下我上一条发的图片，只回图里写的文字` | The reply contains `{c2d.code}`. A target that says its model takes no image input is `blocked`, not failed. | 2 min |
