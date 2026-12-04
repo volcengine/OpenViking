@@ -87,6 +87,7 @@ from openviking.utils.git_auth import (
 from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.media_processor import _smart_stem
 from openviking.utils.network_guard import RequestValidator, ensure_public_remote_target
+from openviking.utils.path_safety import normalize_storage_target_uri
 from openviking.utils.resource_processor import ResourceProcessor
 from openviking.utils.skill_processor import SkillProcessingPreparation, SkillProcessor
 from openviking_cli.exceptions import (
@@ -2018,6 +2019,11 @@ class ResourceService:
         self._ensure_single_resource_target(to=to, parent=parent)
         target_to = to or ""
         target_parent = parent or ""
+        for target in (target_to, target_parent):
+            if target:
+                await self._viking_fs._ensure_access(
+                    normalize_storage_target_uri(target), ctx, action=AclAction.WRITE
+                )
         target_create_parent = bool(kwargs.get("create_parent", False))
         if acl is not None:
             acl = AclSpec.model_validate(acl)

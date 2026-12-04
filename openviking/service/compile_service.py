@@ -709,7 +709,12 @@ class CompileService:
                 target=request.to, instruction=request.instruction, ctx=ctx
             )
         compile_name = request.compile_name
-        owner_user_id = (request.args or {}).get("owner_user_id", ctx.user.user_id)
+        # A locked configuration owns its runs; the executor only supplies execution credentials.
+        owner_user_id = (
+            locked_record["execution_context"]["owner_user_id"]
+            if locked_record is not None
+            else (request.args or {}).get("owner_user_id", ctx.user.user_id)
+        )
         if compile_name and locked_record is None:
             lifecycle = self._require_lifecycle()
             if (
