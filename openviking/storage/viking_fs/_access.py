@@ -573,6 +573,21 @@ class _AccessMixin:
             await self.acl_manager.validate_principals((e.principal for e in spec.entries), ctx)
         return AclUpdate(uri=uri, acl=spec)
 
+    async def _acl_descendants(self, uri: str, ctx: RequestContext) -> list[str]:
+        if not await self._ensure_acl_target_exists(uri, ctx):
+            return []
+        # The caller holds the directory tree lock. Include newly written
+        # children that are not visible in the search index yet.
+        path = self._uri_to_path(uri, ctx=ctx)
+        entries = await self._async_agfs.tree_directory(
+            path, show_hidden=True, node_limit=None, level_limit=None
+        )
+        return [
+            self._path_to_uri(entry["path"], ctx=ctx)
+            for entry in entries
+            if not is_storage_internal_name(entry["path"].rsplit("/", 1)[-1])
+        ]
+
     async def set_acl(
         self,
         uri: str,
@@ -585,8 +600,10 @@ class _AccessMixin:
         lease = await self._acquire_acl_target_lock(uri, real_ctx)
         try:
             await self._ensure_acl_manage(uri, real_ctx)
-            await self._ensure_acl_target_exists(uri, real_ctx)
-            effective = await self.acl_manager.set_acl(uri, entries, real_ctx, acl_mode=acl_mode)
+            descendants = await self._acl_descendants(uri, real_ctx)
+            effective = await self.acl_manager.set_acl(
+                uri, entries, real_ctx, acl_mode=acl_mode, descendants=descendants
+            )
             return self.acl_manager.to_report(uri, effective)
         finally:
             await self._async_agfs.pathlock_release(lease)
@@ -621,7 +638,7 @@ class _AccessMixin:
         lease = await self._acquire_acl_target_lock(uri, real_ctx)
         try:
             await self._ensure_acl_manage(uri, real_ctx)
-            await self._ensure_acl_target_exists(uri, real_ctx)
+            descendants = await self._acl_descendants(uri, real_ctx)
             await self.acl_manager.validate_principals([principal], real_ctx)
             direct = await self.acl_manager.get_direct(uri, real_ctx)
             entries = {entry.principal: entry for entry in direct.entries}
@@ -629,7 +646,9 @@ class _AccessMixin:
                 entries.pop(principal, None)
             else:
                 entries[principal] = AclEntry(principal, normalized_level)
-            effective = await self.acl_manager.set_acl(uri, list(entries.values()), real_ctx)
+            effective = await self.acl_manager.set_acl(
+                uri, list(entries.values()), real_ctx, descendants=descendants
+            )
             return self.acl_manager.to_report(uri, effective)
         finally:
             await self._async_agfs.pathlock_release(lease)

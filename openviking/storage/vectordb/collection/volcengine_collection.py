@@ -9,9 +9,9 @@ from openviking.storage.errors import ConnectionError
 from openviking.storage.vectordb.collection.collection import Collection, ICollection
 from openviking.storage.vectordb.collection.result import (
     AggregateResult,
-    DataItem,
     FetchDataInCollectionResult,
     SearchResult,
+    parse_remote_fetch_result,
     parse_remote_search_result,
 )
 from openviking.storage.vectordb.collection.vikingdb_query_scope import (
@@ -463,9 +463,8 @@ class VolcengineCollection(ICollection):
             "ids": primary_keys,
             "ignore_unknown_fields": True,
         }
-        resp_data = self._data_post(path, data)
-        # print(resp_data)
-        return self._parse_fetch_result(resp_data)
+        resp_data = self._data_post(path, data, raise_for_status=True)
+        return parse_remote_fetch_result(resp_data)
 
     def delete_data(self, primary_keys: List[Any]):
         path = "/api/vikingdb/data/delete"
@@ -484,22 +483,6 @@ class VolcengineCollection(ICollection):
             "del_all": True,
         }
         return self._data_post(path, data, raise_for_status=True)
-
-    def _parse_fetch_result(self, data: Dict[str, Any]) -> FetchDataInCollectionResult:
-        result = FetchDataInCollectionResult()
-        if isinstance(data, dict):
-            if "fetch" in data:
-                fetch = data.get("fetch", [])
-                result.items = [
-                    DataItem(
-                        id=item.get("id"),
-                        fields=item.get("fields"),
-                    )
-                    for item in fetch
-                ]
-            if "ids_not_exist" in data:
-                result.ids_not_exist = data.get("ids_not_exist", [])
-        return result
 
     def _parse_search_result(self, data: Dict[str, Any]) -> SearchResult:
         return parse_remote_search_result(data)

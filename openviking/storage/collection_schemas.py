@@ -741,7 +741,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             fs._uri_to_path(data["uri"], ctx=ctx), timeout_secs=DIRECTORY_ACL_LOCK_TIMEOUT_SECS
         )
         try:
-            return await self._vikingdb.upsert(data, ctx=ctx, options=options)
+            return await self._vikingdb.refresh_directory_record(data, ctx=ctx, options=options)
         finally:
             await fs._async_agfs.pathlock_release(lease)
 

@@ -12,6 +12,7 @@ from openviking.core.identifiers import validate_identifier_part, validate_user_
 from openviking.core.namespace import uri_parts
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.expr import And, Eq, FilterExpr, In, Or, PathScope, RawDSL
+from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.exceptions import InvalidArgumentError
 
 if TYPE_CHECKING:
@@ -62,7 +63,6 @@ ACL_GRANT_FIELDS = ("acl_direct_grants", "acl_inherited_grants")
 ACL_MODE_FIELD = "acl_mode"
 DIRECTORY_ACL_LOCK_TIMEOUT_SECS = 10.0
 ACL_CONTEXT_FIELDS = frozenset((ACL_MODE_FIELD, *ACL_GRANT_FIELDS))
-_ACL_OUTPUT_FIELDS = ["uri", *sorted(ACL_CONTEXT_FIELDS)]
 
 
 @dataclass(frozen=True)
@@ -406,17 +406,44 @@ class AclManager:
                 grouped.setdefault(str(uri), []).append(record)
         return grouped
 
-    async def _records_for_uris(
-        self,
-        uris: Iterable[str],
-        ctx: RequestContext,
-    ) -> list[dict[str, Any]]:
-        unique = sorted(set(uris))
-        records: list[dict[str, Any]] = []
-        for offset in range(0, len(unique), 100):
-            conditions = [PathScope("uri", uri, depth=0) for uri in unique[offset : offset + 100]]
-            records.extend(await self._scroll_all(Or(conditions), _ACL_OUTPUT_FIELDS, ctx))
-        return records
+    @staticmethod
+    def _record_ids(uris: Iterable[str], ctx: RequestContext) -> list[str]:
+        # Keep a stable level order even when the backend returns rows out of order.
+        return [vector_record_id(ctx.account_id, uri, level) for uri in uris for level in (0, 1, 2)]
+
+    async def _read_records(
+        self, ids: Iterable[str], ctx: RequestContext
+    ) -> AsyncIterator[dict[str, Any]]:
+        unique = list(dict.fromkeys(ids))
+        for offset in range(0, len(unique), 500):
+            batch = unique[offset : offset + 500]
+            rows = await self._context_store.get_strict(batch, ctx=ctx)
+            by_id = {str(row["id"]): row for row in rows}
+            for key in batch:
+                if key in by_id:
+                    yield by_id[key]
+
+    async def _stored_acls(
+        self, uris: Iterable[str], ctx: RequestContext
+    ) -> dict[str, EffectiveAcl]:
+        # Search can lag a completed ACL write. Read permissions from collection
+        # records, using search only to discover nonstandard legacy IDs.
+        wanted = set(uris) - {"viking://resources"}
+        result: dict[str, EffectiveAcl] = {}
+
+        async def collect(ids: Iterable[str]) -> None:
+            async for row in self._read_records(ids, ctx):
+                uri = row.get("uri")
+                if uri and uri in wanted and uri not in result:
+                    result[uri] = self._effective_from_record(row)
+
+        await collect(self._record_ids(sorted(wanted), ctx))
+        missing = sorted(wanted.difference(result))
+        for offset in range(0, len(missing), 100):
+            conditions = [PathScope("uri", uri, depth=0) for uri in missing[offset : offset + 100]]
+            refs = await self._scroll_all(Or(conditions), ["id"], ctx)
+            await collect(str(ref["id"]) for ref in refs if ref.get("id"))
+        return result
 
     async def _scroll_all(
         self,
@@ -471,15 +498,22 @@ class AclManager:
             if cursor is None:
                 return
 
-    async def _subtree_records(self, uri: str, ctx: RequestContext) -> list[dict[str, Any]]:
-        refs = await self._scroll_all(PathScope("uri", uri, depth=-1), ["id"], ctx)
-        ids = [str(record["id"]) for record in refs if record.get("id")]
-        records: list[dict[str, Any]] = []
-        for offset in range(0, len(ids), 500):
-            records.extend(
-                await self._context_store.get_strict(ids[offset : offset + 500], ctx=ctx)
-            )
-        return records
+    async def _subtree_records(
+        self, uri: str, ctx: RequestContext, *, descendants: Iterable[str] = ()
+    ) -> list[dict[str, Any]]:
+        # Include the target and current filesystem paths even if a recent
+        # write has not reached search yet. Search also finds legacy IDs.
+        refs = await self._scroll_all(PathScope("uri", uri, depth=-1), ["id", "uri"], ctx)
+        paths = {uri, *descendants}
+        paths.update(str(ref["uri"]) for ref in refs if ref.get("uri"))
+        ids = self._record_ids(sorted(paths), ctx)
+        ids.extend(str(ref["id"]) for ref in refs if ref.get("id"))
+        prefix = uri.rstrip("/") + "/"
+        return [
+            row
+            async for row in self._read_records(ids, ctx)
+            if row.get("uri") == uri or str(row.get("uri", "")).startswith(prefix)
+        ]
 
     async def get_direct(self, uri: str, ctx: RequestContext) -> DirectAcl:
         return (await self.resolve(uri, ctx)).direct
@@ -489,11 +523,9 @@ class AclManager:
     ) -> dict[str, EffectiveAcl]:
         unique_uris = list(dict.fromkeys(uris))
         ancestors_by_uri = {uri: acl_ancestors(uri) for uri in unique_uris}
-        exact_records = await self._records_for_uris(unique_uris, ctx)
-        exact_groups = self._group_by_uri(exact_records)
+        exact = await self._stored_acls(unique_uris, ctx)
         result: dict[str, EffectiveAcl] = {}
-        for uri, records in exact_groups.items():
-            effective = self._effective_from_records(records)
+        for uri, effective in exact.items():
             if not effective.enabled:
                 continue
             # An update to this node or an ancestor requires recalculating inheritance.
@@ -506,14 +538,9 @@ class AclManager:
 
         unresolved_uris = [uri for uri in unique_uris if uri not in result]
         if unresolved_uris:
-            ancestor_records = await self._records_for_uris(
-                (ancestor for uri in unresolved_uris for ancestor in ancestors_by_uri[uri]), ctx
-            )
-            ancestor_groups = self._group_by_uri(ancestor_records)
-            acl_map = {
-                uri: self._effective_from_records(records)
-                for uri, records in ancestor_groups.items()
-            }
+            ancestors = {ancestor for uri in unresolved_uris for ancestor in ancestors_by_uri[uri]}
+            acl_map = await self._stored_acls(ancestors.difference(unique_uris), ctx)
+            acl_map.update(exact)
             acl_map["viking://resources"] = _RESOURCES_ROOT_ACL
             for uri in unresolved_uris:
                 effective = EffectiveAcl(AclMode.NONE, DirectAcl(), DirectAcl())
@@ -626,7 +653,7 @@ class AclManager:
 
     async def apply_indexed_update(self, update: AclUpdate, ctx: RequestContext) -> None:
         """Apply an authorized ingestion update when the target is already indexed."""
-        if await self._records_for_uris([update.uri], ctx):
+        if await self._stored_acls([update.uri], ctx):
             await self.set_acl(update.uri, update.acl.entries, ctx, acl_mode=update.acl.acl_mode)
 
     async def set_acl(
@@ -636,6 +663,7 @@ class AclManager:
         ctx: RequestContext,
         *,
         acl_mode: AclMode | None = None,
+        descendants: Iterable[str] = (),
     ) -> EffectiveAcl:
         if uri_parts(uri) == ["resources"]:
             raise InvalidArgumentError("ACL cannot be set on viking://resources")
@@ -644,7 +672,7 @@ class AclManager:
         proposed_direct = DirectAcl.from_entries(entries) if entries is not None else None
         if proposed_direct is not None:
             await self.validate_principals((e.principal for e in proposed_direct.entries), ctx)
-        old_records = await self._subtree_records(uri, ctx)
+        old_records = await self._subtree_records(uri, ctx, descendants=descendants)
         try:
             effective = await self._apply_subtree(
                 uri,
@@ -657,6 +685,14 @@ class AclManager:
             if old_records:
                 await self._context_store._upsert_many_raw(old_records, ctx=ctx)
             raise
+        # Confirm every target record, including both directory levels. A failed
+        # read after a successful write must not restore the previous snapshot.
+        target_ids = [row["id"] for row in old_records if row["uri"] == uri]
+        saved = await self._context_store.get_strict(target_ids, ctx=ctx)
+        if {row["id"] for row in saved} != set(target_ids) or any(
+            row.get("uri") != uri or self._effective_from_record(row) != effective for row in saved
+        ):
+            raise RuntimeError("Could not confirm the saved ACL on all target records")
         return effective
 
     @staticmethod

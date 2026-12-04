@@ -221,7 +221,10 @@ class VolcengineCollectionAdapter(CollectionAdapter):
                 return list(ids)
             if updated == 0:
                 return []
-            if isinstance(updated, int) and updated > 0:
+            # The v2 API can acknowledge an update with usage only.
+            if (isinstance(updated, int) and updated > 0) or (
+                updated is None and isinstance(result.get("token_usage"), dict)
+            ):
                 fallback_ids = [item.get("id") for item in data_list if item.get("id") is not None]
                 return [str(item) for item in fallback_ids]
             return []

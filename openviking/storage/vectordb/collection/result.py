@@ -30,6 +30,28 @@ class FetchDataInCollectionResult:
     ids_not_exist: List[Any] = field(default_factory=list)
 
 
+def parse_remote_fetch_result(payload: Dict[str, Any]) -> FetchDataInCollectionResult:
+    """An unreadable collection response must not look like a missing ACL record."""
+    if not isinstance(payload, dict):
+        raise ValueError("Invalid vector collection fetch response")
+    rows = payload.get("fetch")
+    missing = payload.get("ids_not_exist")
+    if (rows is None and missing is None) or any(
+        value is not None and not isinstance(value, list) for value in (rows, missing)
+    ):
+        raise ValueError("Invalid vector collection fetch response")
+    items = []
+    for row in rows or []:
+        if (
+            not isinstance(row, dict)
+            or row.get("id") is None
+            or not isinstance(row.get("fields"), dict)
+        ):
+            raise ValueError("Invalid vector collection record")
+        items.append(DataItem(id=row["id"], fields=row["fields"]))
+    return FetchDataInCollectionResult(items=items, ids_not_exist=missing or [])
+
+
 @dataclass
 class SearchItemResult:
     id: Any = None
