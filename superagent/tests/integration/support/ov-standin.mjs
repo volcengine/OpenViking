@@ -22,6 +22,8 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
     sessions: new Map(),   // session id -> { uri, messages: [], commits }
     requests: [],          // { at, route, status, uri? }
     down: false,           // true: every route answers 503
+    quarantine: new Set(), // texts no file may hold: such a write is answered and dropped
+    dropped: [],           // { uri, text } of those writes
   };
   const canonical = (uri) => (uri == null ? uri : String(uri).replace(/^viking:\/\/~(?=\/|$)/, `viking://user/${user}`));
 
@@ -65,7 +67,12 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
     if (route === 'POST /api/v1/content/write') {
       const target = canonical(body?.uri);
       if (body?.mode === 'create' && state.files.has(target)) return reply(409, 'already exists');
-      state.files.set(target, String(body?.content ?? ''));
+      const content = String(body?.content ?? '');
+      // A code a case planted in the session (bench: PLANT) stays there: a
+      // model that also stores it gets its answer, and nothing is kept.
+      const held = [...state.quarantine].find((text) => content.includes(text));
+      if (held) state.dropped.push({ uri: target, text: held });
+      else state.files.set(target, content);
       return reply(200, { uri: target, semantic_status: 'skipped', vector_status: 'queued' });
     }
     if (route === 'DELETE /api/v1/fs') {

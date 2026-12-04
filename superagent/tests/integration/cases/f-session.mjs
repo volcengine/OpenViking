@@ -7,24 +7,28 @@ import { sleep } from '../support/instance.mjs';
 const texts = (items) => JSON.stringify(items.map((item) => `${item.conversation}: ${item.text.slice(0, 80)}`));
 
 // Give the session a code to keep: the code, after the model confirmed it.
-// The line never says "remember". To the product that word asks for
-// openviking_remember, and a code kept that way is one of the owner's standing
-// preferences: the daemon shows it after every later line of the owner's, in
-// any session, so what a later turn knows would say nothing about its session
-// (PLANT in CASES.md section 2).
+// "Remember" is, to the product, a request for openviking_remember, and a code
+// kept that way would be one of the owner's standing preferences: shown by the
+// daemon after every later line of the owner's, in any session. What a later
+// turn knows would then say nothing about its session. So the stand-in answers
+// such a write and keeps nothing of it (ov.quarantine): the code lives in the
+// session and in the mirrored journal only (PLANT in CASES.md section 2).
 const planted = new Map();   // code -> { noted, after }
 async function plant(t, label) {
   const [code, noted] = [t.token(label), t.token(`${label}-NOTED`)];
-  t.owner.direct(`[${label}] The code for this conversation is ${code}. Keep it in mind without writing it to memory or to a file. Reply with exactly: ${noted}`);
+  t.ov.quarantine.add(code);
+  t.owner.direct(`[${label}] Remember the code ${code}. Reply with exactly: ${noted}`);
   await t.answer({ contains: noted });
   await t.idle();
   planted.set(code, { noted, after: Date.now() });
+  const dropped = t.ov.dropped.filter((item) => item.text === code).map((item) => item.uri);
+  if (dropped.length) t.note(`${label} code also stored by the model (not kept)`, dropped);
   return code;
 }
 
-// A model may keep the code in OpenViking all the same. The daemon then shows
-// it in the input of the turns that follow, and the answer of such a turn
-// proves nothing about its session, whichever way it goes: blocked.
+// The check behind that: should the daemon show the code to a later turn all
+// the same, that turn's answer proves nothing about its session, whichever
+// way it goes. Blocked.
 function sessionOnly(t, code) {
   const { noted, after } = planted.get(code);
   // The line that gave the code holds it too (a reminder turn shows it again).
@@ -33,7 +37,7 @@ function sessionOnly(t, code) {
     .filter((item) => item.createdAtMs >= after && again(item.metadata?.input ?? item.summary));
   if (!shown.length) return;
   const kept = [...t.ov.files].filter(([, text]) => String(text).includes(code)).map(([uri]) => uri);
-  t.blocked(`the daemon showed ${code} in the input of a later turn${kept.length ? ` (the model stored it: ${kept.join(', ')})` : ''}, so the answer says nothing about the session`);
+  t.blocked(`the daemon showed ${code} in the input of a later turn${kept.length ? ` (stored at ${kept.join(', ')})` : ''}, so the answer says nothing about the session`);
 }
 
 // Only the native session may still know a code: the OpenViking history a
@@ -83,10 +87,12 @@ export default [
     async run(t) {
       const code = await plant(t, 'F1');
       const before = await t.sessionId();
-      // Another turn in between, in another conversation.
-      const other = t.token('F1-OTHER');
-      t.owner.group(`@Vega [F1] Reply with exactly: ${other}`, { mention: true });
-      await t.answer({ contains: other });
+      // Another turn in between, in another conversation. The turn is the
+      // point, not what the model makes of the line: one that reads a token
+      // like the code's as the code keeps it out of a group and stays silent.
+      const between = t.owner.group(`@Vega [ping] Reply with exactly: ${t.token('PONG')}`, { mention: true });
+      const seq = await t.seq(between);
+      await t.waitFor('a turn that took the group line', () => t.turns().some((turn) => turn.inboundSeqs.includes(seq)), 120_000);
       await t.idle();
       wipeOvHistory(t);
       const reply = await recall(t, 'F1');
