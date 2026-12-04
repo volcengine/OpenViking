@@ -4,6 +4,7 @@
 
 import json
 import os
+import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock
@@ -533,6 +534,223 @@ def test_sql_failure_rolls_back_batch_and_connection_survives(adapter):
     assert adapter.count() == 3
     adapter.upsert({"id": "after", "vector": [1, 0, 0]})
     assert adapter.count() == 4
+
+
+@pytest.mark.parametrize("operation", ["scalar", "random", "fetch", "count", "group", "columns"])
+def test_scalar_reads_do_not_wait_for_write_lock(adapter, operation):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    reads = {
+        "scalar": lambda: raw.search_by_scalar("default", "uri"),
+        "random": lambda: raw.search_by_random("default"),
+        "fetch": lambda: raw.fetch_data(["a"]),
+        "count": lambda: raw.aggregate_data("default"),
+        "group": lambda: raw.aggregate_data("default", field="account_id"),
+        "columns": lambda: (raw._get_all_columns(), raw._get_column_types()),
+    }
+    executor = ThreadPoolExecutor(max_workers=1)
+    raw._lock.acquire()
+    try:
+        assert executor.submit(reads[operation]).result(timeout=2) is not None
+    finally:
+        raw._lock.release()
+        executor.shutdown(wait=True)
+
+
+def test_blocked_scalar_sql_does_not_block_write(adapter, monkeypatch):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    entered = threading.Event()
+    cursor_factory = raw._cursor
+    key = int(uuid.uuid4().hex[:14], 16)
+    blocker = cursor_factory()
+    blocker.execute("SELECT pg_advisory_lock(%s)", (key,))
+    raw._conn.commit()
+
+    class BlockingCursor:
+        def __init__(self):
+            self.cursor = cursor_factory()
+
+        def __getattr__(self, name):
+            return getattr(self.cursor, name)
+
+        def execute(self, sql, params=None):
+            if "_scalar_val" in sql:
+                entered.set()
+                self.cursor.execute("SELECT pg_advisory_xact_lock(%s)", (key,))
+            return self.cursor.execute(sql, params)
+
+    monkeypatch.setattr(raw, "_cursor", BlockingCursor)
+    executor = ThreadPoolExecutor(max_workers=2)
+    try:
+        read = executor.submit(raw.search_by_scalar, "default", "uri")
+        assert entered.wait(2)
+        write = executor.submit(adapter.upsert, {"id": "independent", "vector": [1, 0, 0]})
+        write.result(timeout=2)
+        assert not read.done()
+        assert adapter.get(["independent"])[0]["id"] == "independent"
+    finally:
+        blocker.execute("SELECT pg_advisory_unlock(%s)", (key,))
+        raw._conn.commit()
+        blocker.close()
+        executor.shutdown(wait=True)
+    assert len(read.result().data) == 4
+
+
+@pytest.mark.parametrize("rollback", [False, True])
+def test_reads_observe_committed_snapshot_during_write(adapter, monkeypatch, rollback):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    cursor_factory = raw._cursor
+    entered = threading.Event()
+    key = int(uuid.uuid4().hex[:14], 16)
+    blocker = cursor_factory()
+    blocker.execute("SELECT pg_advisory_lock(%s)", (key,))
+    raw._conn.commit()
+
+    class PausedWriteCursor:
+        def __init__(self):
+            self.cursor = cursor_factory()
+
+        def __getattr__(self, name):
+            return getattr(self.cursor, name)
+
+        def execute(self, sql, params=None):
+            result = self.cursor.execute(sql, params)
+            if sql.startswith(f'UPDATE "{adapter.collection_name}"') and params[-1] == "a":
+                entered.set()
+                self.cursor.execute("SELECT pg_advisory_xact_lock(%s)", (key,))
+            return result
+
+    monkeypatch.setattr(raw, "_cursor", PausedWriteCursor)
+    executor = ThreadPoolExecutor(max_workers=2)
+    try:
+        write = executor.submit(
+            adapter.upsert,
+            [
+                {"id": "a", "account_id": "changed", "sparse_vector": {"new": 2}},
+                {"id": "x" * 257 if rollback else "new", "vector": [1, 0, 0]},
+            ],
+        )
+        assert entered.wait(2)
+
+        def read_snapshot():
+            record = adapter.get(["a"])[0]
+            assert record["account_id"] == "one"
+            assert record["sparse_vector"] == {"hello": 2}
+            assert adapter.count(Eq("account_id", "one")) == 2
+            _, rows = raw._query_rows(
+                f'SELECT id FROM "{raw._sparse_posting_table_name()}" WHERE term = %s',
+                ("hello",),
+            )
+            assert {row[0] for row in rows} == {"a", "b"}
+
+        executor.submit(read_snapshot).result(timeout=2)
+        assert not write.done()
+    finally:
+        blocker.execute("SELECT pg_advisory_unlock(%s)", (key,))
+        raw._conn.commit()
+        blocker.close()
+        executor.shutdown(wait=True)
+    if rollback:
+        from psycopg2.errors import StringDataRightTruncation
+
+        with pytest.raises(StringDataRightTruncation):
+            write.result()
+        assert adapter.get(["a"])[0]["account_id"] == "one"
+        assert adapter.count() == 3
+    else:
+        write.result()
+        assert adapter.get(["a"])[0]["account_id"] == "changed"
+        assert adapter.count() == 4
+        assert [r["id"] for r in adapter.query(sparse_query_vector={"hello": 1})] == ["b"]
+
+
+def test_path_scope_index_lifecycle_and_reload_upgrade(adapter):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    definitions = raw._scalar_index_definitions("default", "uri")
+    assert len(definitions) == 2
+    names = [name for name, _ in definitions]
+
+    def indexes():
+        _, rows = raw._query_rows(
+            "SELECT indexname FROM pg_indexes WHERE tablename = %s",
+            (adapter.collection_name,),
+        )
+        return {row[0] for row in rows}
+
+    assert set(names) <= indexes()
+    raw._execute(f'DROP INDEX "{names[1]}"')
+    adapter._collection = None
+    raw = adapter.get_collection()._Collection__collection
+    assert set(names) <= indexes()
+    raw.update_index("default", scalar_index=["account_id"])
+    assert not set(names) & indexes()
+    # A loader may have read the old declaration just before update_index.
+    raw._indexes["default"]["ScalarIndex"] = ["account_id", "uri"]
+    raw._ensure_path_scope_indexes()
+    assert not set(names) & indexes()
+    raw.update_index("default", scalar_index=["account_id", "uri"])
+    assert set(names) <= indexes()
+    raw.drop_index("default")
+    assert not set(names) & indexes()
+
+
+@pytest.mark.parametrize("adapter", ["flat"], indirect=True)
+def test_normalized_path_scope_uses_index_with_acl_and_preserves_results(adapter):
+    from openviking.storage.vectordb_adapters.opengauss.sql import _build_where_clause
+
+    raw = adapter.get_collection()._Collection__collection
+    paths = [
+        " viking://resources/中文_%/ ",
+        "viking://resources/中文_%/child/",
+        "viking://resources/中文_%/child/deep",
+        "viking://resources/中文XY/child",
+        "/",
+        " /// ",
+        " ",
+        None,
+        "/child",
+    ]
+    adapter.upsert(
+        [
+            {"id": f"edge_{i}", "uri": path, "account_id": "one", "vector": [1, 0, 0]}
+            for i, path in enumerate(paths)
+        ]
+        + [{"id": "other", "uri": paths[0], "account_id": "two", "vector": [1, 0, 0]}]
+    )
+    cursor = raw._cursor()
+    try:
+        cursor.execute(
+            f'INSERT INTO "{adapter.collection_name}" (id, uri, account_id) '
+            "SELECT 'bulk_' || i, 'viking://resources/unrelated/' || i, 'one' "
+            "FROM generate_series(1, 43000) i"
+        )
+        cursor.execute(f'ANALYZE "{adapter.collection_name}"')
+        raw._conn.commit()
+    finally:
+        cursor.close()
+
+    name = raw._scalar_index_definitions("default", "uri")[1][0]
+    cases = [
+        ("viking://resources/中文_%/", 0, ["edge_0"]),
+        ("viking://resources/中文_%", 1, ["edge_0", "edge_1"]),
+        ("viking://resources/中文_%", -1, ["edge_0", "edge_1", "edge_2"]),
+        ("/", 0, ["edge_4", "edge_5", "edge_6"]),
+        ("/", 1, ["edge_4", "edge_5", "edge_6", "edge_8"]),
+    ]
+    for prefix, depth, expected in cases:
+        scope = And([Eq("account_id", "one"), PathScope("uri", prefix, depth)])
+        assert sorted(r["id"] for r in adapter.query(filter=scope, limit=20)) == expected
+        where, params = _build_where_clause(adapter._compile_filter(scope))
+        _, rows = raw._query_rows(
+            f'EXPLAIN (ANALYZE, FORMAT JSON) SELECT id FROM "{adapter.collection_name}" '
+            f"WHERE {where}",
+            params,
+        )
+        plan = rows[0][0][0]
+        assert name in json.dumps(plan), plan
 
 
 def test_ttl_rejected_without_writes(adapter):

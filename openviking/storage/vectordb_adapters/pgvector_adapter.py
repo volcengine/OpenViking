@@ -34,6 +34,7 @@ from .opengauss.sql import (
     _build_where_clause,
     _distance_to_similarity,
     _quote_identifier,
+    _sql_normalized_path,
     _validate_identifier,
     _validate_vector,
 )
@@ -48,6 +49,63 @@ class PgvectorCollection(OpenGaussCollection):
     _search_implementation: Literal["native", "enhanced"]
     _filtered_knn_schema: str | None
     _filtered_knn_options: FilteredKnnOptions
+
+    def _scalar_index_definitions(
+        self, index_name: str, scalar_field: str
+    ) -> list[tuple[str, str]]:
+        definitions = super()._scalar_index_definitions(index_name, scalar_field)
+        if any(
+            (field.get("FieldName") or field.get("field_name") or field.get("name")) == scalar_field
+            and (field.get("FieldType") or field.get("field_type") or field.get("type")) == "path"
+            for field in self._meta.get("Fields", [])
+        ):
+            name = _bounded_identifier(f"idx_{self._name}_{index_name}_{scalar_field}_path_scope")
+            # Match PathScope's expression exactly; pattern ops also supports
+            # descendant prefix scans under non-C database collations.
+            expression = _sql_normalized_path(_quote_identifier(scalar_field))
+            definitions.append((name, f"{expression} text_pattern_ops"))
+        return definitions
+
+    def _lock_index_lifecycle_on_cursor(self, cursor) -> None:
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            ("openviking.pgvector.collection." + self._name,),
+        )
+
+    def _ensure_path_scope_indexes(self) -> None:
+        index_names = list({**self._pending_indexes, **self._indexes})
+        if not index_names:
+            return
+        cursor = self._cursor()
+        try:
+            # Coordinate first-load upgrades across adapter instances/processes.
+            self._lock_index_lifecycle_on_cursor(cursor)
+            # An index may be updated/dropped after _load_index_meta. Read its
+            # current declaration while holding the lifecycle advisory lock
+            # so an old handle cannot recreate a removed path index.
+            cursor.execute(
+                f"SELECT index_name, meta_json FROM "
+                f"{_quote_identifier(self._index_catalog_table())} "
+                "WHERE index_name = ANY(%s) ORDER BY index_name",
+                (index_names,),
+            )
+            definitions = [
+                definition
+                for index_name, value in cursor.fetchall()
+                for field in json.loads(value).get("ScalarIndex", [])
+                for definition in self._scalar_index_definitions(index_name, field)[1:]
+            ]
+            for name, expression in definitions:
+                cursor.execute(
+                    f"CREATE INDEX IF NOT EXISTS {_quote_identifier(name)} "
+                    f"ON {_quote_identifier(self._name)} ({expression})"
+                )
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+        finally:
+            cursor.close()
 
     def _uses_enhanced_search(self, index_name):
         if getattr(self, "_search_implementation", "native") == "native":
@@ -598,6 +656,8 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
         raw = PgvectorCollection(
             self._conn, self._collection_name, meta, meta["_dim"], self._distance_metric
         )
+        # Upgrade persisted scalar indexes before publishing the collection.
+        raw._ensure_path_scope_indexes()
         self._configure_retrieval(raw)
         raw._search_implementation = self._config.search_implementation
         raw._filtered_knn_schema = self._filtered_knn_schema
