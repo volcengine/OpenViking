@@ -1035,6 +1035,53 @@ async def test_anthropic_count_tokens_uses_same_prompt_without_a_tool_loop(runni
     assert orjson.loads(seen[-1][1])["tools"] == body["tools"]
 
 
+async def test_anthropic_count_tokens_ignores_session_tool_state_without_client_tools(
+    setup_kernel, credential, policy
+):
+    kernel, _, _, _ = setup_kernel
+    policy.update(gateway_tools=True, recall=False, capture=False)
+    upstream = {"id": "u"}
+    minimal = {
+        "model": "model",
+        "max_tokens": 2048,
+        "messages": [{"role": "user", "content": "hi"}],
+        "tools": [],
+    }
+    # Claude Code's /context counts many tool-less context sections separately; adding
+    # the gateway catalogue to each of them multiplies its overhead across the probe.
+    header = {"x-openviking-session": "count-minimal"}
+    before = await kernel.prepare(
+        minimal, "anthropic", header, credential, upstream, policy, counting=True
+    )
+    assert before.kind == "count"
+    assert not before.tools_active and before.body["tools"] == []
+
+    # A tool-bearing count still measures the catalogue, but counting must not register
+    # client tools and turn later tool-less counts into side requests.
+    tools = request_body("anthropic", False)
+    tool_header = {"x-openviking-session": "count-tools-first"}
+    counted = await kernel.prepare(
+        tools, "anthropic", tool_header, credential, upstream, policy, counting=True
+    )
+    assert counted.tools_active
+    after = await kernel.prepare(
+        minimal, "anthropic", tool_header, credential, upstream, policy, counting=True
+    )
+    assert not after.tools_active and after.body["tools"] == []
+    assert after.body == before.body
+    # The same session's first real turn is still the conversation's own, not auxiliary.
+    real = await kernel.prepare(minimal, "anthropic", tool_header, credential, upstream, policy)
+    assert real.kind == "user" and real.tools_active
+
+    # A real tool-bearing turn still registers client tools as before.
+    real_header = {"x-openviking-session": "count-after-real"}
+    await kernel.prepare(tools, "anthropic", real_header, credential, upstream, policy)
+    after_real = await kernel.prepare(
+        minimal, "anthropic", real_header, credential, upstream, policy, counting=True
+    )
+    assert not after_real.tools_active and after_real.body["tools"] == []
+
+
 @pytest.mark.parametrize(
     "extra",
     [{"store": True}, {"previous_response_id": "old"}, {"background": True}, {"conversation": "c"}],

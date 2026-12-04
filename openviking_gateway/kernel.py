@@ -287,24 +287,34 @@ class MemoryKernel:
         upstream = next((u for u in upstreams if u["id"] == root["upstream_id"]), upstream)
         policy = Policy.model_validate(root["policy"])
         kind, anchor = classify(body, headers, messages)
-        if body.get("tools"):
-            if (K.CLIENT_TOOLS, "") not in records:
-                await self.store.replay.put(scope, sid, K.CLIENT_TOOLS, "", {})
-        elif (
-            kind == "user"
-            and (K.CLIENT_TOOLS, "") in records
-            and not any(adapter.is_reply(m) for m in messages)
-        ):
-            # Clients such as Claude Code send side requests, like summarizing a fetched
-            # page, under the conversation's session header: a fresh exchange without
-            # tools. A turn of the conversation itself resends its replies.
-            kind = "auxiliary"
+        # A count measures the client's prompt without changing the session. Registering
+        # its tools, or treating its empty tool list as a side request, would make later
+        # identical counts depend on what happened to be counted before.
+        if not counting:
+            if body.get("tools"):
+                if (K.CLIENT_TOOLS, "") not in records:
+                    await self.store.replay.put(scope, sid, K.CLIENT_TOOLS, "", {})
+            elif (
+                kind == "user"
+                and (K.CLIENT_TOOLS, "") in records
+                and not any(adapter.is_reply(m) for m in messages)
+            ):
+                # Clients such as Claude Code send side requests, like summarizing a fetched
+                # page, under the conversation's session header: a fresh exchange without
+                # tools. A turn of the conversation itself resends its replies.
+                kind = "auxiliary"
         disabled = (K.DISABLED, "") in records
         if plugin and not disabled:
             await self.store.replay.put(scope, sid, K.DISABLED, "", {"reason": "plugin_present"})
             disabled = True
-        # A token count gets gateway tools exactly when the request it measures would.
-        owner = not disabled and kind in {"user", "continuation"}
+        # A token count for a request with its own tools gets the gateway catalogue too.
+        # Tool-less counts measure context sections separately; each would otherwise
+        # repeat the whole catalogue, inflating client totals such as Claude Code /context.
+        owner = (
+            not disabled
+            and kind in {"user", "continuation"}
+            and (not counting or bool(body.get("tools")))
+        )
         root = await self.session_tools(
             records,
             scope,
