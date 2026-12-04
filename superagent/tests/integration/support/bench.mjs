@@ -239,10 +239,20 @@ export async function createBench({ runtime, keep = false, scheduler = 'legacy',
           if (item.kind === 'agent.turn_started') start = index;
           if (item.kind !== 'agent.turn_completed') return;
           const last = rows.slice(start + 1, index).filter((row) => row.kind === 'agent.note').at(-1);
-          if (last) said.push({ at: last.createdAtMs, text: String(last.summary ?? ''), inboundSeqs: item.metadata?.inboundSeqs ?? [] });
+          if (last) said.push({ at: last.createdAtMs, text: String(last.summary ?? ''), inboundSeqs: item.metadata?.inboundSeqs ?? [], turn: [rows[start]?.createdAtMs ?? 0, item.createdAtMs] });
           start = index;
         });
         return said.filter((item) => matches(item, filter));
+      },
+      // Every answer that carries a text, counted the way a reader would: each
+      // delivery, and each turn that ended on the text without delivering it.
+      // A model that delivers and then ends its turn on the same words has
+      // answered once, not twice.
+      answers: (filter = {}) => {
+        const sent = t.deliveries(filter);
+        const said = t.spoken(Object.fromEntries(Object.entries(filter).filter(([key]) => ['contains', 'at'].includes(key))))
+          .filter(({ turn: [from, to] }) => !sent.some((item) => item.at >= from && item.at <= to));
+        return [...sent, ...said];
       },
       // What the model answered, for a runtime case: the delivery the filter
       // names or, when no such delivery was made, the text a turn ended on

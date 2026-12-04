@@ -50,7 +50,7 @@ export default [
       }
 
       t.ok(answer, `the input was answered with ${token} after the fallback`);
-      const answers = [...t.deliveries({ contains: token }), ...t.spoken({ contains: token })];
+      const answers = t.answers({ contains: token });
       t.equal(answers.length, 1, `exactly one answer carries ${token}: ${JSON.stringify(answers.map((item) => item.text.slice(0, 60)))}`);
       const took = t.activities({ kind: 'agent.turn_started' }).filter((item) => (item.metadata.inboundSeqs ?? []).includes(seq));
       t.ok(took.some((item) => item.metadata.runtime === fault.fallback),

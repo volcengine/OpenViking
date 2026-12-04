@@ -534,7 +534,6 @@ export default [
         // Each undecided line: answered once, after the switch, and in the
         // conversation it came from. An answer in a turn's text lands in no
         // conversation, so the routing cannot be judged then.
-        const answers = (token) => [...t.deliveries({ contains: token }), ...t.spoken({ contains: token })];
         const inText = pending.filter((item) => !t.deliveries({ contains: item.token }).length);
         if (inText.length) {
           t.blocked(`the model answered ${inText.map((item) => item.token).join(', ')} in the turn's text, which lands in no conversation: where an answer went cannot be judged`);
@@ -549,7 +548,7 @@ export default [
           t.ok(took.some((row) => row.metadata.runtime === other), `${item.token} was taken by a turn on ${other}: ${JSON.stringify(took.map((row) => row.metadata.runtime))}`);
         }
         // The settled line keeps its one answer.
-        t.equal(answers(settled).length, 1, `the line answered before the switch was not answered again: ${texts(t.deliveries({ contains: settled }))}`);
+        t.equal(t.answers({ contains: settled }).length, 1, `the line answered before the switch was not answered again: ${texts(t.deliveries({ contains: settled }))}`);
         t.equal(t.activities({ kind: 'agent.failure_notice' }).length, 0, 'no failure notice');
       } finally {
         await t.command(`/runtime ${t.runtime.id}`);
