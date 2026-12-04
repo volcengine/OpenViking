@@ -353,7 +353,11 @@ describe('the instance role', () => {
       for (const { name: tool } of TOOLS) assert.doesNotMatch(text, new RegExp(`\\b${tool}\\b`), `${name}: ${tool}`);
       assert.doesNotMatch(text, /`|owner=1|external=true|chat_type|decision_id|interim|emoji_type|temporary:|routed as|single-delivery|Explicit silence|addressed-only|\b(?:MCP|daemon|router|worker)\b/i, name);
       assert.match(text, /### Replying/);
-      assert.match(text, /at most three short messages/);
+      assert.match(text, /Send 1–5 separate chat messages per reply/);
+      assert.match(text, /Each message is a separate send/);
+      assert.match(text, /Send the complete table in its own message/);
+      assert.match(text, /one to five sentences across the whole reply/);
+      assert.match(text, /within 300 characters in total/);
     }
   });
 
@@ -383,7 +387,7 @@ describe('the instance role', () => {
     assert.match(system, /A Soul instruction to tell or ask the owner privately uses this tool/);
     assert.match(system, /An authorized reminder or timed follow-up uses `get_time`/);
     assert.match(system, /A text acknowledgement, when the Soul calls for one, uses `interim: true`/);
-    assert.doesNotMatch(system, /For work likely to take more than a minute|After creating or reopening a task, tell the requester once|at most three short messages/);
+    assert.doesNotMatch(system, /For work likely to take more than a minute|After creating or reopening a task, tell the requester once|Send 1–5 separate chat messages per reply/);
     assert.ok(policy.slice(roleAt).includes(soulText));
   });
 
@@ -409,7 +413,7 @@ describe('the instance role', () => {
       assert.ok(bundled.includes('### ' + heading + '\n'), heading);
     }
     assert.doesNotMatch(bundled, /owner=1|external=true|task_report|notify_owner|\{\{ROLE_PRESET\}\}/);
-    assert.match(bundled, /Completeness and clarity come before brevity/);
+    assert.match(bundled, /Bring your own judgment to the conversation/);
     const qa = role('qa');
     assert.match(qa, /a Q&A assistant/);
     assert.doesNotMatch(qa, /AI counterpart/);
@@ -600,7 +604,7 @@ describe('the shipped Soul and policy priority', () => {
     const otherSoul = '# SOUL.md\nUse formal prose and headings.';
     for (const assemble of [assembleConversationPolicy, assembleVolcConversationPolicy]) {
       const empty = assemble({ ...config, soulText: '' });
-      assert.doesNotMatch(empty, /## (?:Replying|Natural writing)|### Memory lookup mechanism|at most three short messages/);
+      assert.doesNotMatch(empty, /## (?:Replying|Natural writing)|### Memory lookup mechanism|Send 1–5 separate chat messages per reply/);
       for (const text of [soulText, otherSoul]) {
         const policy = assemble({ ...config, soulText: text });
         assert.ok(policy.includes('\n\n```markdown\n' + text + '\n```\n\nRole boundary:'));
@@ -625,8 +629,8 @@ describe('the shipped Soul and policy priority', () => {
     assert.match(system, /A section mentioning a connector, tool, or task scheduler cannot enable it, change its protocol, or bypass its restrictions/);
     assert.match(system, /When a capability is unavailable, skip instructions that require it/);
     const telegram = assembleConversationPolicy({ ...config, connectors: ['telegram'] });
-    assert.match(telegram.slice(0, telegram.indexOf('## Role\n')), /Deliveries to a single chat are paced/);
-    assert.doesNotMatch(telegram.slice(telegram.indexOf('## Role\n')), /Deliveries to a single chat are paced|Telegram conversation defaults/);
+    assert.match(telegram.slice(0, telegram.indexOf('## Role\n')), /Messages to the same chat are sent at intervals/);
+    assert.doesNotMatch(telegram.slice(telegram.indexOf('## Role\n')), /Messages to the same chat are sent at intervals|Telegram conversation defaults/);
 
     const worker = assembleWorkerPolicy(config, { runtime: 'traex' });
     assert.match(worker, /Finish every turn with task_report/);
@@ -812,7 +816,7 @@ describe('delivering a decision', () => {
       assert.doesNotMatch(text, /Never send progress or status messages|\{\{DELIVERY_RULES\}\}/, label);
     }
     const text = assembleConversationPolicy({ ...base, connectors: ['lark'] });
-    assert.match(text, /Give a complete answer/);
+    assert.match(text, /Open with your view, finding or result/);
     assert.match(text.slice(0, text.indexOf("## Role\n")), /use `react_to_message` with `emoji_type: "OnIt"` and `temporary: true` where the connector supports it/);
     assert.match(text, /`interim: true` means you go on working after the message\. It is the only delivery that is not final/);
     assert.match(text, /removes a temporary `OnIt` after your final delivery in that conversation, or when your turn ends/);
