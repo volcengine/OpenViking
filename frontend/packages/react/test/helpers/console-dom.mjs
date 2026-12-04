@@ -1,9 +1,9 @@
+import { act, type, key, click } from './command-console-dom.mjs';
 import { initI18n } from '@openviking/react/i18n';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createElement, StrictMode } from 'react';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { Console } from '@openviking/react/modules/console';
-import { act, type, key, click } from './command-console-dom.mjs';
 const { createRoot } = await import('react-dom/client');
 globalThis.HTMLButtonElement = window.HTMLButtonElement;
 globalThis.MutationObserver = window.MutationObserver;

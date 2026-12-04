@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { initI18n } from '@openviking/react/i18n';
 import { mount } from './helpers/console-dom.mjs';
 import { act, click, key, type } from './helpers/command-console-dom.mjs';
 
@@ -21,9 +20,9 @@ test('Console shows the Compile guide and extended parameters in the selected lo
       /内置 VikingBot Runtime 使用服务端 agent_loop 的 provider 和 model[\s\S]*Runtime 使用方舟接入点时/,
     ],
   ]) {
-    await initI18n(language);
-    const host = await mount(async () =>
-      assert.fail('Examples and help are local to the Console'),
+    const host = await mount(
+      async () => assert.fail('Examples and help are local to the Console'),
+      { locale: language === 'zh' ? 'zh-CN' : 'en-US' },
     );
     try {
       const find = [
