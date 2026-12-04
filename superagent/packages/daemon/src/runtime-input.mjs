@@ -214,6 +214,16 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
   return line;
 }
 
+// The daemon's remark under an input line shown again: a delivery the model
+// made for it was refused for its arguments (ActionService.refusedDelivery).
+// A line of its own, which no message text can start, since oneLine keeps
+// what a sender wrote on theirs; the error is flattened the same way.
+export function refusedDeliveryNotice(event, { tool, error }) {
+  return `[daemon notice] event=${metadataTag(event.eventId)}: your ${tool} for this input was refused`
+    + ` with "${oneLine(error)}", so nothing was sent. Send it again with corrected arguments,`
+    + ' or call stay_silent if you mean to send nothing.';
+}
+
 // `[daemon context …]` after a group line: the last lines before it in its
 // chat, or in its thread (with the message that opened the thread while the
 // thread is short), oldest first. A continuous session holds a chat's lines

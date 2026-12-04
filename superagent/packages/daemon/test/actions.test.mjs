@@ -139,6 +139,22 @@ describe('agent tools', () => {
     assert.equal(connectors.calls.length, 0);
   });
 
+  it('names the input-line tag an id parameter takes, and the parameter a tag name belongs in', async (t) => {
+    const { call, inbound } = setup(t);
+    inbound({ messageId: 'om_a' });
+    const refusal = async (tool, input) => (await call(tool, input).catch((error) => error)).message;
+    assert.equal(await refusal('send_message', { markdown: 'x', decision_id: 'message:om_a' }),
+      'chat_id is required: pass the chat= value of the input line');
+    assert.equal(await refusal('reply_message', { msg: 'om_a', markdown: 'x', decision_id: 'message:om_a' }),
+      'message_id is required (msg is not a field): pass the msg= value of the input line (its card= value for a card action)');
+    assert.equal(await refusal('stay_silent', { event: 'message:om_a' }),
+      'decision_id is required (event is not a field): pass the event= value of the input line');
+    assert.equal(await refusal('send_message', { chat_id: 'oc_chat12345678', chat: 'oc_chat12345678', markdown: 'x', decision_id: 'message:om_a' }),
+      'unknown field: chat (its value goes in chat_id)');
+    // A bot message to retract is on no input line.
+    assert.equal(await refusal('retract_message', { decision_id: 'message:om_a' }), 'message_id is required');
+  });
+
   it('fences a retired runtime out of reads and writes', async (t) => {
     const { store, call, connectors, inbound } = setup(t);
     inbound({ messageId: 'om_decision123456' });
@@ -1672,6 +1688,55 @@ describe('stay_silent decisions', () => {
       ['stay_silent', 'unknown_decision'], ['stay_silent', 'decision_ambiguous'], ['stay_silent', 'unknown_decision'],
       ['stay_silent', 'authority_revoked'],
     ]);
+  });
+
+  // #8906: send_message({ chat: ... }) was refused, the model's script said
+  // "sent" anyway, and the stay_silent that followed lost the reply.
+  it('questions silence once right after a delivery refused for its arguments', async (t) => {
+    const { store, call, connectors, inbound } = setupOn(t);
+    const row = inbound({ messageId: 'om_lost12345678', chatId: 'oc_lost12345678' });
+    const send = { chat: 'oc_lost12345678', markdown: '好的', decision_id: 'message:om_lost12345678' };
+    await assert.rejects(call('send_message', send), /chat_id is required/);
+    const silence = () => call('stay_silent', { decision_id: 'message:om_lost12345678' });
+    await assert.rejects(silence(), (error) => error.code === 'refused_delivery_unsent'
+      && error.message === 'Silence not recorded: your send_message for this input was refused'
+        + ' with "chat_id is required (chat is not a field): pass the chat= value of the input line", so nothing was sent.'
+        + ' Send it again with corrected arguments, or call stay_silent again if you really mean to send nothing.');
+    assert.deepEqual(decisions(store), []);
+    assert.deepEqual(activities(store, 'delivery.blocked').map((entry) => [entry.metadata.tool, entry.metadata.code, entry.inbound_seq]),
+      [['send_message', 'invalid_input', row.seq], ['stay_silent', 'refused_delivery_unsent', row.seq]]);
+    // Asked once: meaning it, the model gets its silence.
+    assert.equal((await silence()).text, 'Recorded: nothing is sent for this input.');
+    assert.deepEqual(decisions(store).map((entry) => [entry.seq, entry.outcome]), [[row.seq, 'silent']]);
+    assert.equal(connectors.calls.length, 0);
+  });
+
+  it('forgets a refused delivery once a corrected one goes out', async (t) => {
+    const { store, service, call, connectors, inbound } = setupOn(t);
+    const row = inbound({ messageId: 'om_fixed12345678', chatId: 'oc_fixed12345678' });
+    await assert.rejects(call('send_message', { chat: 'oc_fixed12345678', markdown: '好的', decision_id: 'message:om_fixed12345678' }));
+    assert.equal(service.refusedDelivery(row.seq).tool, 'send_message');
+    await call('send_message', { chat_id: 'oc_fixed12345678', markdown: '好的', decision_id: 'message:om_fixed12345678' });
+    assert.equal(connectors.calls.length, 1);
+    assert.equal(service.refusedDelivery(row.seq), null);
+    const after = await call('stay_silent', { decision_id: 'message:om_fixed12345678' });
+    assert.match(after.text, /^STOP: .* A delivery is already recorded for this input/);
+    assert.deepEqual(decisions(store).map((entry) => entry.outcome), ['delivered']);
+  });
+
+  it('records silence at once after a delivery refused for freshness or a superseded refused one', async (t) => {
+    const { store, call, inbound } = setupOn(t);
+    inbound({ messageId: 'om_stale12345678', chatId: 'oc_stale12345678' });
+    inbound({ messageId: 'om_fresh12345678', chatId: 'oc_stale12345678' });
+    await assert.rejects(call('send_message', { chat_id: 'oc_stale12345678', markdown: 'x', decision_id: 'message:om_stale12345678' }),
+      (error) => error.code === 'stale_decision');
+    assert.equal((await call('stay_silent', { decision_id: 'message:om_stale12345678' })).data.silent, true);
+    // Refused for its arguments, then something newer arrived: silence on the old one is normal.
+    inbound({ messageId: 'om_old123456789', chatId: 'oc_older12345678' });
+    await assert.rejects(call('send_message', { chat: 'oc_older12345678', markdown: 'x', decision_id: 'message:om_old123456789' }));
+    inbound({ messageId: 'om_new123456789', chatId: 'oc_older12345678' });
+    assert.equal((await call('stay_silent', { decision_id: 'message:om_old123456789' })).data.superseded, true);
+    assert.deepEqual(decisions(store).map((entry) => entry.outcome), ['silent', 'silent']);
   });
 
   it('lets a non-chat event stay silent, which owner_only never blocks', async (t) => {

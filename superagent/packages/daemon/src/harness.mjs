@@ -4,7 +4,7 @@
 import { normalizeEvent, deterministicFilter } from './event.mjs';
 import { commandCandidate, parseCommand } from './commands.mjs';
 import { GroupBurstRouter } from './group-burst.mjs';
-import { BOT_SENDERS, formatInboundLine, resolveReplyTarget, eventDeliveryItem, scopeContext, senderLabel } from './runtime-input.mjs';
+import { BOT_SENDERS, formatInboundLine, resolveReplyTarget, eventDeliveryItem, refusedDeliveryNotice, scopeContext, senderLabel } from './runtime-input.mjs';
 import { opaqueRef, safeError } from './logger.mjs';
 import { parseProtocolLine } from './connectors/protocol.mjs';
 
@@ -289,28 +289,28 @@ export class Harness {
   // input, but lets the next turn end settle it until the reminder limit. A
   // line a loop-stopped turn left behind uses the same seq mechanics, with the
   // tag only where the policy explains it.
-  redeliverUndecided(row, { seq = null, undecided = true } = {}) {
+  redeliverUndecided(row, { seq = null, undecided = true, refused = null } = {}) {
     return this.enqueueIngress(async () => {
       await this.runtime.prepareInputContext?.();
-      const { item, meta } = this.redelivery(row, { seq, undecided });
+      const { item, meta } = this.redelivery(row, { seq, undecided, refused });
       this.route(item, meta);
     });
   }
 
   // An accepted line shown again, as redeliverUndecided routes it; a runtime
   // switch hands these to its target itself (AgentRuntime._resumeCut).
-  redelivery(row, { seq = null, undecided = true } = {}) {
+  // `refused` is a delivery for it that was refused for its arguments.
+  redelivery(row, { seq = null, undecided = true, refused = null } = {}) {
     const owner = this.isOwner(row);
     const mention = this.mentionTarget(row);
+    const line = formatInboundLine(row, null, {
+      owner,
+      mention,
+      replyTo: row.messageType === 'card_action' ? { kind: 'me' } : resolveReplyTarget(this.store, row),
+      undecided,
+    });
     return {
-      item: eventDeliveryItem(row, seq, {
-        text: formatInboundLine(row, null, {
-          owner,
-          mention,
-          replyTo: row.messageType === 'card_action' ? { kind: 'me' } : resolveReplyTarget(this.store, row),
-          undecided,
-        }),
-      }),
+      item: eventDeliveryItem(row, seq, { text: refused ? `${line}\n${refusedDeliveryNotice(row, refused)}` : line }),
       meta: inputMeta(row, { owner, mention }),
     };
   }
