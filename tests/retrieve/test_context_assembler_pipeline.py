@@ -675,6 +675,17 @@ def test_built_in_memory_types_report_one_declared_category():
     )
 
 
+def test_flat_resource_path_wins_over_legacy_memory_category():
+    """Legacy category metadata cannot turn a resource into a memory bucket."""
+    uris = (
+        f"{USER_ROOT}/resources/events/guide.md",
+        f"{USER_ROOT}/resources/memories/events/guide.md",
+    )
+
+    for uri in uris:
+        assert category_for({"uri": uri, "category": "events"}, None) == "resources"
+
+
 async def test_no_relevant_digest_keeps_uris_out_of_the_dedup_ledger(monkeypatch):
     """Nothing was injected, so nothing may enter the cooldown window."""
     recorded = []
