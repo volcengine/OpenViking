@@ -75,8 +75,29 @@ test('Claude Code gets one settings layer that disables OpenViking\'s plugins an
   write('ws/.mcp.json', { mcpServers: { personal_agent: { command: 'node' }, docs: { command: 'docs' } } });
   assert.deepEqual(claudeIsolationSettings({ env, workspace }), {
     enabledPlugins: { [OV_PLUGIN_ID]: false },
-    deniedMcpServers: [{ serverName: 'openviking' }, { serverName: 'ov' }, { serverName: 'openviking-project' }],
+    deniedMcpServers: [{ serverName: 'openviking' }, { serverName: 'ov' }, { serverName: 'openviking-project' },
+      { serverName: 'claude.ai OpenViking' }],
   });
+});
+
+test('Claude Code is denied the claude.ai account\'s OpenViking connectors by name, and no other connector', (t) => {
+  const { write, env } = home(t);
+  // What the CLI keeps of the account's connectors: the ones that connected
+  // once, and the ones that still wait for a sign-in.
+  write('.claude.json', { claudeAiMcpEverConnected: ['claude.ai Gmail', 'claude.ai Team OpenViking', 'claude.ai Docs'] });
+  write('.claude/mcp-needs-auth-cache.json', {
+    'plugin:openviking-memory:openviking': { timestamp: 1 }, 'claude.ai openviking-staging': { timestamp: 2 }, 'claude.ai Google Drive': { timestamp: 3 },
+  });
+  assert.deepEqual(claudeIsolationSettings({ env }).deniedMcpServers, [
+    { serverName: 'openviking' }, { serverName: 'claude.ai OpenViking' },
+    { serverName: 'claude.ai Team OpenViking' }, { serverName: 'claude.ai openviking-staging' },
+  ]);
+  // A config home of its own holds both files.
+  const configDir = path.join(env.HOME, 'cfg');
+  write('cfg/.claude.json', { claudeAiMcpEverConnected: ['claude.ai OV OpenViking'] });
+  assert.deepEqual(claudeIsolationSettings({ env: { ...env, CLAUDE_CONFIG_DIR: configDir } }).deniedMcpServers, [
+    { serverName: 'openviking' }, { serverName: 'claude.ai OpenViking' }, { serverName: 'claude.ai OV OpenViking' },
+  ]);
 });
 
 test('Pi starts no MCP server of OpenViking\'s: each is switched off in the workspace\'s own mcp.json', async (t) => {
