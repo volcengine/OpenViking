@@ -205,6 +205,7 @@ test('runtimes: installed and logged-in CLIs are offered, the rest say what is m
     { id: 'opencode', available: false, model: 'opencode' },
     { id: 'agy', available: false, model: 'agy' },
     { id: 'dsh', available: false, model: 'dsh' },
+    { id: 'droid', available: false, model: 'droid' },
   ]);
   assert.equal(runtimes[0].bin, path.join(bin, 'codex'));
   assert.match(runtimes[1].note, /claude auth login/);
@@ -313,7 +314,7 @@ test('runtimes: a Pi with no model points the user at ov-superagent pi', async (
     execFileImpl: async () => ({ stdout: 'No models available.\n' }),
   });
   assert.deepEqual(runtimes.map(({ id, available }) => [id, available]), [
-    ['codex', false], ['claude', false], ['pi', false], ['durable', false], ['traex', false], ['opencode', false], ['agy', false], ['dsh', false],
+    ['codex', false], ['claude', false], ['pi', false], ['durable', false], ['traex', false], ['opencode', false], ['agy', false], ['dsh', false], ['droid', false],
   ]);
   assert.match(runtimes[2].note, /ov-superagent pi/);
 });

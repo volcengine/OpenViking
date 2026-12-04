@@ -11,6 +11,7 @@ import { AgyAgent } from './agy.mjs';
 import { DshAgent } from './dsh.mjs';
 import { RUNTIME_IDS, getRuntimeDefinition } from './runtime-catalog.mjs';
 import { SessionRuntime } from './runtime/engine.mjs';
+import { createDroidDriver } from './runtime/drivers/droid.mjs';
 import { createOpencodeDriver } from './runtime/drivers/opencode.mjs';
 
 // Composition root for transport implementations. The coordinator depends on
@@ -30,6 +31,7 @@ export function createRuntimeFactories(config, store, logger, overrides = {}) {
   // The runtimes on the shared engine (runtime/engine.mjs): one driver each.
   const drivers = {
     opencode: createOpencodeDriver,
+    droid: createDroidDriver,
   };
   return Object.fromEntries(definitions.map((definition) => {
     const override = overrides[`${definition.id}Factory`];

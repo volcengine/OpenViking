@@ -304,6 +304,27 @@ export const RUNTIME_CATALOG = Object.freeze({
       agentTools: 'core',
     },
   }),
+  droid: runtimeDefinition({
+    id: 'droid',
+    ovIsolation: 'config-home',
+    aliases: ['droid', 'factory-droid'],
+    directAliases: ['droid', 'factory-droid'],
+    canonicalDefault: 'droid',
+    efforts: ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+    // Factory Droid runs over stream-jsonrpc with per-model reasoning efforts.
+    // A droid.add_user_message placed `end_of_turn` during a running loop is
+    // read by that loop before its next model request, so input arriving
+    // mid-turn goes straight in (runtime/drivers/droid.mjs).
+    capabilities: {
+      modelCatalog: 'dynamic',
+      effortControl: 'selectable',
+      activeInput: 'steer',
+      scopePolicy: 'any',
+      outputOwnership: 'runtime',
+      sessionAuthority: 'preserve-process',
+      agentTools: 'core',
+    },
+  }),
 });
 
 export const RUNTIME_IDS = frozenStrings(Object.keys(RUNTIME_CATALOG));

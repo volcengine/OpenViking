@@ -1,0 +1,267 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0
+
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { createDroidDriver } from '../src/runtime/drivers/droid.mjs';
+
+const quietLogger = { debug() {}, info() {}, warn() {}, error() {} };
+
+const config = {
+  droidBin: 'droid',
+  workspace: '/tmp/superagent-workspace',
+  actionSocketPath: '/tmp/superagent-data/actions.sock',
+  actionMcpPath: '/release/packages/daemon/src/actions/mcp.mjs',
+};
+
+const HOST_EVENTS = [
+  'modelWorking', 'text', 'toolCalled', 'toolEnded', 'usage', 'interactionDeclined', 'settingsChanged', 'fatal',
+];
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+const PARAMS = { model: '', effort: '', systemPrompt: 'POLICY', authorityToken: 'token' };
+
+// A driver attached to a scripted droid. `seen` is everything the driver told
+// the engine, in order: host events as [name, value], handle calls as [name]
+// or [name, outcome]. `cli` is the other end of the pipe.
+function attachDriver() {
+  const seen = [];
+  const host = Object.fromEntries(HOST_EVENTS.map((name) => [name, (value) => seen.push([name, value])]));
+  const driver = createDroidDriver({
+    config, logger: quietLogger, host, timeouts: { startTimeoutMs: 1_000, controlTimeoutMs: 1_000 },
+  });
+  const written = [];
+  driver.attach({ write: (text) => written.push(JSON.parse(text)) });
+  const send = async (frame) => {
+    driver.receive(`${JSON.stringify({ jsonrpc: '2.0', ...frame })}\n`);
+    await settle();
+  };
+  const cli = {
+    calls: (method) => written.filter((frame) => frame.method === method),
+    reply: (id) => written.find((frame) => frame.id === id && frame.method === undefined),
+    answer: (request, result, extra = {}) => send({ id: request.id, result, ...extra }),
+    fail: (request, code, message) => send({ id: request.id, error: { code, message } }),
+    notify: (notification, sessionId = 'ses_1') => send({
+      method: 'droid.session_notification', params: { sessionId, notification },
+    }),
+    ask: (id, method) => send({ id, method, params: {} }),
+  };
+  const turn = { acknowledged: () => seen.push(['acknowledged']), ended: (outcome) => seen.push(['ended', outcome]) };
+  const steer = (name) => ({
+    taken: () => seen.push([`${name} taken`]),
+    dropped: (error) => seen.push([`${name} dropped`, error.message]),
+  });
+  return { driver, cli, seen, turn, steer };
+}
+
+// A driver whose session `ses_1` is open, as after the engine's start.
+async function openSession() {
+  const env = attachDriver();
+  const opened = env.driver.open(PARAMS);
+  await env.cli.answer(env.cli.calls('droid.initialize_session')[0], { sessionId: 'ses_1', availableModels: [] });
+  await opened;
+  return env;
+}
+
+// The message ids and request ids of the add_user_message calls so far.
+const messages = (cli) => cli.calls('droid.add_user_message').map((frame) => ({
+  request: frame, requestId: frame.id, messageId: frame.params.messageId,
+}));
+const completed = (messageId, reason = 'completed') => ({ type: 'agent_turn_completed', turnId: messageId, reason });
+const names = (seen) => seen.map(([name]) => name);
+
+describe('Droid driver: sessions and settings', () => {
+  it('opens a session unattended with the policy and the Core\'s tools, in Factory\'s envelope, and reads what it runs', async () => {
+    const { driver, cli } = attachDriver();
+    const opened = driver.open({ ...PARAMS, model: 'm-a', effort: 'high' });
+    const [initialize] = cli.calls('droid.initialize_session');
+    assert.deepEqual(
+      [initialize.type, initialize.factoryApiVersion, initialize.factoryProtocolVersion],
+      ['request', '1.0.0', '1.264.0'],
+    );
+    const { machineId, mcpServers, ...params } = initialize.params;
+    assert.equal(typeof machineId, 'string');
+    assert.deepEqual(params, {
+      cwd: '/tmp/superagent-workspace',
+      modelId: 'm-a',
+      reasoningEffort: 'high',
+      autonomyLevel: 'high',
+      autoRejectPermissionRequests: true,
+      disableBuiltinSkills: true,
+      systemPromptOverride: 'POLICY',
+    });
+    assert.equal(mcpServers[0].name, 'personal_agent');
+    assert.deepEqual(mcpServers[0].args.slice(-2), ['--authority', 'token']);
+    await cli.answer(initialize, {
+      sessionId: 'ses_1',
+      settings: { modelId: 'm-a', reasoningEffort: 'high' },
+      availableModels: [
+        { modelId: 'm-a', displayName: 'Model A', supportedReasoningEfforts: ['low', 'high'] },
+        { modelId: 'm-b' },
+      ],
+    }, { factoryProtocolVersion: '1.300.0' });
+    assert.deepEqual(await opened, {
+      sessionId: 'ses_1',
+      model: 'm-a',
+      effort: 'high',
+      models: [
+        { id: 'm-a', displayName: 'Model A', isDefault: true, effortsKnown: true, efforts: ['low', 'high'] },
+        { id: 'm-b', effortsKnown: false, efforts: [] },
+      ],
+    });
+
+    // Droid's protocol version is echoed back from then on.
+    driver.applySettings({ model: 'm-b', effort: '' }).catch(() => {});
+    assert.equal(cli.calls('droid.update_session_settings')[0].factoryProtocolVersion, '1.300.0');
+
+    const refused = attachDriver();
+    const failed = refused.driver.open(PARAMS);
+    refused.cli.answer(refused.cli.calls('droid.initialize_session')[0], { sessionId: 'ses_1' });
+    await assert.rejects(failed, /returned no availableModels/);
+  });
+
+  it('resumes a session, empty when Droid holds no message for it; not signed in is kind auth', async () => {
+    const resume = async (result) => {
+      const { driver, cli } = attachDriver();
+      const resumed = driver.resume('ses_9', PARAMS);
+      const [load] = cli.calls('droid.load_session');
+      assert.equal(load.params.sessionId, 'ses_9');
+      assert.equal(load.params.systemPromptOverride, 'POLICY');
+      await cli.answer(load, result);
+      return resumed;
+    };
+    assert.deepEqual(await resume({ session: { messages: [{ role: 'user' }] } }), { sessionId: 'ses_9', empty: false });
+    assert.equal((await resume({ session: { messages: [] } })).empty, true);
+    assert.equal((await resume({})).empty, true);
+
+    const { driver, cli } = attachDriver();
+    const resumed = driver.resume('ses_9', PARAMS);
+    cli.fail(cli.calls('droid.load_session')[0], -32000, 'Authentication failed: please log in');
+    await assert.rejects(resumed, { kind: 'auth', code: 'DROID_NOT_LOGGED_IN' });
+  });
+
+  it('applies the model and the effort it is given, lists models, and reports settings Droid changed by itself', async () => {
+    const { driver, cli, seen } = await openSession();
+    const model = driver.applySettings({ model: 'm-a', effort: '' });
+    await cli.answer(cli.calls('droid.update_session_settings')[0], {});
+    assert.deepEqual(await model, { model: 'm-a' });
+    const effort = driver.applySettings({ model: '', effort: 'low' });
+    await cli.answer(cli.calls('droid.update_session_settings')[1], {});
+    assert.deepEqual(await effort, { effort: 'low' });
+    assert.deepEqual(cli.calls('droid.update_session_settings').map((frame) => frame.params), [
+      { modelId: 'm-a' }, { reasoningEffort: 'low' },
+    ]);
+
+    const listed = driver.listModels();
+    await cli.answer(cli.calls('droid.list_models')[0], { models: [{ modelId: 'm-a' }, { modelId: 'm-c' }] });
+    assert.deepEqual(await listed, [
+      { id: 'm-a', isDefault: true, effortsKnown: false, efforts: [] },
+      { id: 'm-c', effortsKnown: false, efforts: [] },
+    ]);
+
+    await cli.notify({ type: 'settings_updated', settings: { reasoningEffort: 'medium' } });
+    assert.deepEqual(seen, [['settingsChanged', { effort: 'medium' }]]);
+  });
+});
+
+describe('Droid driver: the messages of a turn', () => {
+  it('a prompt is acknowledged once queued, and its turn ends at the completion naming its message, not at a stale one', async () => {
+    const { driver, cli, seen, turn } = await openSession();
+    driver.prompt('hello', turn);
+    const [prompt] = messages(cli);
+    assert.deepEqual(prompt.request.params, { messageId: prompt.messageId, text: 'hello', queuePlacement: 'end_of_turn' });
+    await cli.answer(prompt.request, {});
+    assert.deepEqual(seen, [['acknowledged']]);
+
+    // The completion of an abandoned turn's loop.
+    await cli.notify(completed('an-earlier-message'));
+    assert.deepEqual(names(seen), ['acknowledged']);
+    await cli.notify(completed(prompt.messageId));
+    assert.deepEqual(seen.at(-1), ['ended', { error: null, refused: false }]);
+  });
+
+  it('completion reasons: only `completed` is a success, with the cause Droid reported before; a message it turns away is refused', async () => {
+    const ending = async (frames) => {
+      const { driver, cli, seen, turn } = await openSession();
+      driver.prompt('hello', turn);
+      const [prompt] = messages(cli);
+      await cli.answer(prompt.request, {});
+      for (const frame of frames(prompt.messageId)) await cli.notify(frame);
+      return seen.at(-1)[1];
+    };
+    const failed = await ending((id) => [{ type: 'error', message: 'provider overloaded' }, completed(id, 'error')]);
+    assert.equal(failed.error.message, 'provider overloaded');
+    const limited = await ending((id) => [completed(id, 'model_rate_limited')]);
+    assert.equal(limited.error.message, 'droid turn ended: model_rate_limited');
+    const signedOut = await ending((id) => [completed(id, 'model_authentication_failed')]);
+    assert.equal(signedOut.error.kind, 'auth');
+
+    const { driver, cli, seen, turn } = await openSession();
+    driver.prompt('hello', turn);
+    await cli.fail(messages(cli)[0].request, -32602, 'Invalid params');
+    assert.equal(seen.length, 1);
+    assert.deepEqual([seen[0][1].error.message, seen[0][1].refused], ['Invalid params', true]);
+  });
+
+  it('steer read: taken once queued; the turn waits for a steer the loop has not read, and ends with the loop that reads it', async () => {
+    const { driver, cli, seen, turn, steer } = await openSession();
+    assert.equal(driver.canSteer(), true);
+    driver.prompt('first', turn);
+    driver.steer('second', steer('s1'));
+    const [prompt, steered] = messages(cli);
+    assert.deepEqual(steered.request.params, { messageId: steered.messageId, text: 'second', queuePlacement: 'end_of_turn' });
+    await cli.answer(prompt.request, {});
+    await cli.answer(steered.request, {});
+    assert.deepEqual(names(seen), ['acknowledged', 's1 taken']);
+
+    // It arrived after the loop's last model request: Droid runs it next.
+    await cli.notify(completed(prompt.messageId));
+    assert.deepEqual(names(seen), ['acknowledged', 's1 taken']);
+    await cli.notify({ type: 'create_message', requestId: steered.requestId, message: { role: 'user', id: steered.messageId } });
+    await cli.notify(completed(steered.messageId));
+    assert.deepEqual(names(seen), ['acknowledged', 's1 taken', 's1 taken', 'ended']);
+    assert.equal(seen.at(-1)[1].error, null);
+  });
+
+  it('queue discarded: an interrupt throws the steer away, and the interrupted turn ends at idle, which is when cancel resolves', async () => {
+    const { driver, cli, seen, turn, steer } = await openSession();
+    driver.prompt('first', turn);
+    driver.steer('second', steer('s1'));
+    const [prompt, steered] = messages(cli);
+    await cli.answer(prompt.request, {});
+    await cli.answer(steered.request, {});
+    let letGo = false;
+    driver.cancel().then(() => { letGo = true; });
+    assert.equal(cli.calls('droid.interrupt_session').length, 1);
+    await cli.notify({ type: 'queued_messages_discarded', drainedRequestIds: [steered.requestId] });
+    assert.deepEqual(seen.at(-1), ['s1 dropped', 'droid discarded the queued message']);
+    assert.equal(letGo, false);
+    await cli.notify({ type: 'droid_working_state_changed', newState: 'idle' });
+    assert.equal(names(seen).at(-1), 'ended');
+    assert.equal(letGo, true);
+  });
+
+  it('steer never read: 10 s after the loop ended it is dropped, and the turn ends', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { driver, cli, seen, turn, steer } = await openSession();
+    driver.prompt('first', turn);
+    driver.steer('second', steer('s1'));
+    const [prompt, steered] = messages(cli);
+    await cli.answer(prompt.request, {});
+    await cli.answer(steered.request, {});
+    await cli.notify(completed(prompt.messageId));
+    t.mock.timers.tick(9_999);
+    assert.deepEqual(names(seen), ['acknowledged', 's1 taken']);
+    t.mock.timers.tick(1);
+    assert.deepEqual(names(seen), ['acknowledged', 's1 taken', 's1 dropped', 'ended']);
+    assert.equal(seen.at(-1)[1].error, null);
+  });
+
+  it('declines what Droid asks of a person with its refusal code, anything else as unsupported', async () => {
+    const { cli, seen } = await openSession();
+    await cli.ask('q1', 'droid.ask_user');
+    await cli.ask('q2', 'droid.something_new');
+    assert.deepEqual([cli.reply('q1').error.code, cli.reply('q2').error.code], [-32000, -32601]);
+    assert.equal(cli.reply('q1').type, 'response');
+    assert.deepEqual(seen, [['interactionDeclined', 'droid.ask_user'], ['interactionDeclined', 'droid.something_new']]);
+  });
+});
