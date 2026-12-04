@@ -258,10 +258,6 @@ export class SessionRuntime {
     return { accepted: true, disposition: idle ? 'started' : 'enqueued' };
   }
 
-  prepareInputContext() {
-    return this.ledger.prepareCatchUp();
-  }
-
   takeQueued() {
     return this.queue.splice(0);
   }

@@ -40,7 +40,6 @@ export function fakeRuntime(runtime, options = {}) {
       this.submitted.push(items);
       return { accepted: true, disposition: 'enqueued' };
     },
-    async prepareInputContext() {},
     takeQueued() { return this.queue.splice(0); },
     setTurnNotice(text) { this.turnNotice = text; },
     cancelTurn() { return false; },

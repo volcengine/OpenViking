@@ -31,10 +31,6 @@ export class LegacyRuntime {
     this.activateSession();
   }
 
-  async prepareInputContext() {
-    if (this.needsHistoryPrefix) await this.store.prepareOVContext?.(this.cognitionEpoch);
-  }
-
   // Desired state only: each class compares it with what its CLI runs and
   // applies the difference before its next turn.
   applySettings({ model = this.model, effort = this.effort } = {}) {

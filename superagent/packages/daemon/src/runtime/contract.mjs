@@ -54,7 +54,6 @@ export const RUNTIME_METHODS = Object.freeze([
   'stop',                // () -> Promise; idempotent
   'activate',            // ({catchUp}) -> void; a staged runtime becomes the published one
   'submit',              // (items, {admission: 'enqueue'|'claim-if-idle'}) -> SubmitResult, synchronous
-  'prepareInputContext', // () -> Promise; the next prompt's OpenViking catch-up is cached
   'takeQueued',          // () -> items held for a later turn, removed
   'setTurnNotice',       // (text|null) -> void; one daemon line in front of the next prompt
   'cancelTurn',          // () -> boolean; end the live turn in place

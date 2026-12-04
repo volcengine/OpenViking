@@ -88,6 +88,7 @@ export class SessionLedger {
   // empty, has read none of the journal.
   adoptSession({ sessionId, empty }, resumed) {
     this.sessionId = sessionId;
+    if (!resumed) this.syncedThroughSeq = 0;
     if (!resumed || empty) this.catchUpOwed = true;
   }
 

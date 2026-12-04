@@ -265,7 +265,16 @@ export class AgentRuntime {
     }
   }
 
-  prepareInputContext() { return this.backend?.prepareInputContext(); }
+  // A session that has read none of the journal opens its first prompt with
+  // OpenViking's recent history, which the runtime composes synchronously
+  // from the last fetch (cognition.mjs). The runtime fetches when its session
+  // becomes fresh. That can be long before the first input, and the fetch can
+  // fail: so the harness has the history fetched again ahead of each input,
+  // for as long as the session has accepted nothing.
+  async prepareInputContext() {
+    const session = this.backend?.sessionDescriptor;
+    if (session?.syncedThroughSeq === 0) await this.store.prepareOVContext?.(session.epoch);
+  }
 
   submit(items, { admission = 'enqueue' } = {}) {
     if (this.stopping) return { accepted: false, reason: 'stopping' };

@@ -148,12 +148,6 @@ export class VolcAgent extends LegacyRuntime {
 
   activateSession() { this.sessionPersistence = true; }
 
-  // Volc tracks no history prefix: a session that has read nothing of the
-  // journal yet is the one whose first prompt carries the catch-up.
-  async prepareInputContext() {
-    if (this.deliveredThroughSeq === 0) await this.store.prepareOVContext?.(this.cognitionEpoch);
-  }
-
   // The managed Agent has no way to end a run in place (turnCancel: 'none').
   cancelTurn() { return false; }
 
