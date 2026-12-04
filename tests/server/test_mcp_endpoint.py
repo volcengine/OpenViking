@@ -52,6 +52,7 @@ from openviking.server.mcp_endpoint import (
 )
 from openviking.server.mcp_endpoint import ls as list_tool
 from openviking.server.routers import content as content_router
+from openviking.server.skill_history import read_skill_history
 from openviking.service.fs_service import ListingPage
 from openviking_cli.exceptions import (
     InvalidArgumentError,
@@ -2326,6 +2327,32 @@ async def test_forget_directory_requires_recursive(service):
     result = await forget(uri=dir_uri, recursive=True)
     assert "deleted" in result.lower()
     assert not await service.viking_fs.exists(dir_uri, ctx=ctx)
+
+
+@pytest.mark.parametrize(
+    ("target_uri", "root_uri"),
+    [
+        ("", "viking://user/test_user/skills/mcp-forget-skill"),
+        ("viking://agent/skills", "viking://agent/skills/mcp-forget-skill"),
+    ],
+)
+async def test_forget_rejects_skill_package_without_touching_history(service, target_uri, root_uri):
+    ctx = DEFAULT_CTX
+    token = _mcp_ctx.set(ctx)
+    try:
+        await add_skill(data=_skill_md("mcp-forget-skill"), target_uri=target_uri)
+        before = await read_skill_history(service.fs, ctx, root_uri)
+        with pytest.raises(InvalidArgumentError, match="use the Skill API"):
+            await forget(uri=root_uri, recursive=True)
+    finally:
+        _mcp_ctx.reset(token)
+
+    assert before is not None
+    assert await service.viking_fs.exists(f"{root_uri}/SKILL.md", ctx=ctx)
+    after = await read_skill_history(service.fs, ctx, root_uri)
+    assert after == before
+    assert after["deleted"] is False
+    assert [event["operation"] for event in after["events"]] == ["create"]
 
 
 @pytest.mark.parametrize(

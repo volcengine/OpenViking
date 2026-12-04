@@ -89,6 +89,7 @@ from openviking.server.local_input_guard import (
 )
 from openviking.server.resource_ingest import ingest_temp_upload
 from openviking.server.routers.search import context_only_fields_error, resolve_search_filter
+from openviking.server.skill_history import reject_generic_skill_mutation
 from openviking.server.skill_ingest import install_skills
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.server.upload_token_store import download_token_store, upload_token_store
@@ -2915,11 +2916,12 @@ async def glob(pattern: str, uri: str = "viking://", node_limit: int = 100) -> s
 async def forget(uri: str, recursive: bool = False) -> str:
     """Permanently delete a viking:// URI from OpenViking. Irreversible — confirm with user before calling.
 
-    Deleting a skill directory this way leaves the skill's stored privacy values behind:
-    remove a skill with ``ov skills remove <name>`` or ``DELETE /api/v1/skills/{name}``."""
+    Skill package paths are refused: remove a skill with ``ov skills remove <name>`` or
+    ``DELETE /api/v1/skills/{name}`` so its history and privacy configuration are updated."""
     service = get_service()
     ctx = _get_ctx()
     resolved_uri = _resolve_mcp_workspace_uri(uri, ctx)
+    reject_generic_skill_mutation(resolved_uri, "forget")
     await service.fs.rm(resolved_uri, ctx=ctx, recursive=recursive)
     return f"Deleted: {resolved_uri}"
 
