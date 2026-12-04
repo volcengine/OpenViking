@@ -8,7 +8,9 @@ import { superagentLarkCliConfigDir } from './lark-home.mjs';
 // The lark-cli calls setup needs: write the bot profile, authorize the owner
 // as a user (the second QR code), read who authorized, send a greeting, list
 // which app each profile uses, and read an app's settings as its bot.
-// Profiles go into the user's own lark-cli config, where the daemon reads them.
+// Profiles go into SuperAgent's own lark-cli config home (lark-home.mjs),
+// which the daemon reads and which stays separate from the operator's daily
+// lark-cli configuration.
 
 // Setup runs from the user's shell, so it inherits whatever agent workspace the
 // host was started in. lark-cli refuses to configure a profile inside one (see
