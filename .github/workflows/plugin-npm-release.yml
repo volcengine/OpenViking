@@ -1,8 +1,7 @@
 name: Plugin npm Release
 
-# Publishes the memory plugins that ship as npm packages. One push filter covers
-# every package in the matrix, so a change to one of them also starts the other
-# legs; those legs stop at the already-published check instead of republishing.
+# Publishes DSH and OpenCode on matching pushes to main. Magpie requires a
+# manual dispatch with the version to publish.
 
 on:
   push:
@@ -10,13 +9,17 @@ on:
     paths:
       - "examples/dsh-memory-plugin/**"
       - "examples/opencode-plugin/**"
-      - "examples/magpie-memory-plugin/**"
       - "examples/agent-hook-plugin/lib/**"
       - "examples/memory-plugin-shared/lib/**"
       - "examples/memory-plugin-shared/sync.mjs"
       - ".github/workflows/plugin-npm-release.yml"
       - ".github/scripts/opencode-release-version*.mjs"
   workflow_dispatch:
+    inputs:
+      magpie_version:
+        description: "Magpie package version to publish (leave blank to skip)"
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -31,17 +34,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - package: "@openviking/magpie-plugin"
-            directory: examples/magpie-memory-plugin
-            install: npm install --ignore-scripts
-          - package: "@openviking/dsh-memory-plugin"
-            directory: examples/dsh-memory-plugin
-            install: npm ci
-          - package: "@openviking/opencode-plugin"
-            directory: examples/opencode-plugin
-            # No lockfile in this package, so npm ci cannot run here.
-            install: npm install
+        # Only explicit Magpie releases should enter its concurrency group.
+        # OpenCode has no lockfile, so use npm install for that package.
+        include: >-
+          ${{ fromJSON(format('[{0},{1}{2}]',
+            '{"package":"@openviking/dsh-memory-plugin","directory":"examples/dsh-memory-plugin","install":"npm ci"}',
+            '{"package":"@openviking/opencode-plugin","directory":"examples/opencode-plugin","install":"npm install"}',
+            (github.event_name == 'workflow_dispatch' && inputs.magpie_version != '')
+              && ',{"package":"@openviking/magpie-plugin","directory":"examples/magpie-memory-plugin","install":"npm install --ignore-scripts"}'
+              || '')) }}
     concurrency:
       group: plugin-npm-release-${{ matrix.directory }}
       cancel-in-progress: false
@@ -52,8 +53,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
         with:
-          # Queued runs package current main, never an older event snapshot.
-          ref: main
+          # Pin Magpie to the requested snapshot. DSH and OpenCode use current main.
+          ref: ${{ matrix.package == '@openviking/magpie-plugin' && github.sha || 'main' }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -75,6 +76,7 @@ jobs:
         id: package
         env:
           EXPECTED_NAME: ${{ matrix.package }}
+          MAGPIE_VERSION: ${{ inputs.magpie_version }}
         run: |
           if [ "$EXPECTED_NAME" = "@openviking/opencode-plugin" ]; then
             node --test "$GITHUB_WORKSPACE/.github/scripts/opencode-release-version.test.mjs"
@@ -90,6 +92,10 @@ jobs:
             echo "Unexpected package name: $package_name" >&2
             exit 1
           fi
+          if [ "$package_name" = "@openviking/magpie-plugin" ] && [ "$package_version" != "$MAGPIE_VERSION" ]; then
+            echo "Requested Magpie version $MAGPIE_VERSION does not match package.json ($package_version)." >&2
+            exit 1
+          fi
           echo "version=$package_version" >> "$GITHUB_OUTPUT"
           if npm view "$package_name@$package_version" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
             echo "published=true" >> "$GITHUB_OUTPUT"
@@ -101,6 +107,21 @@ jobs:
       - name: Validate versioned artifact
         if: steps.package.outputs.published == 'false'
         run: npm pack --dry-run
+
+      - name: Require Magpie to advance the latest tag
+        if: matrix.package == '@openviking/magpie-plugin' && steps.package.outputs.published == 'false'
+        env:
+          PACKAGE_VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          if ! latest=$(npm view "@openviking/magpie-plugin@latest" version --prefer-online --registry=https://registry.npmjs.org) || [ -z "$latest" ]; then
+            echo "::error::Could not read the current Magpie latest version from npm."
+            exit 1
+          fi
+          if ! npm exec --yes --package=semver@7.8.5 --registry=https://registry.npmjs.org -- \
+            semver --include-prerelease --range ">$latest" "$PACKAGE_VERSION" >/dev/null; then
+            echo "::error::Magpie $PACKAGE_VERSION must be newer than npm latest ($latest)."
+            exit 1
+          fi
 
       - name: Publish package
         if: steps.package.outputs.published == 'false'
