@@ -964,7 +964,12 @@ class MemoryKernel:
         """
         failed_at = request.observation.value.get("compaction", {}).get("failed_at", 0)
         cut = cut_point(request)
-        if cut <= active_cut(request) or time.time() - failed_at < BACKOFF_SECONDS:
+        if cut <= active_cut(request):
+            return
+        if time.time() - failed_at < BACKOFF_SECONDS:
+            # The full history goes out again; the backoff runs from the failure itself.
+            request.metrics["compaction_failed"] = "backoff"
+            degrade(request.metrics, "compaction_failed", keep=True)
             return
         adapter = tool_protocol(request.protocol)
         body, kept = self.assembled(request), request.body[adapter.field][cut + 1 :]
@@ -1042,6 +1047,8 @@ class MemoryKernel:
 
     async def compaction_failed(self, request, reason):
         request.metrics["compaction_failed"] = reason
+        # Kept behind an earlier degradation, which may explain a cache miss.
+        degrade(request.metrics, "compaction_failed", keep=True)
         failure = {"failed_at": time.time(), "reason": reason}
         await self.update_observation(request, lambda value: {**value, "compaction": failure})
 

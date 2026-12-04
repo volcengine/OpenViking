@@ -209,10 +209,13 @@ async def test_failed_summary_forwards_the_history_and_backs_off(
     assert failed.metrics["compaction_failed"] == (reason or "summary_incomplete")
     assert failed.body["messages"] == messages
     assert "compaction_applied" not in failed.metrics
+    assert failed.metrics["degradations"] == ["compaction_failed"]
     # A tool call is refused and the summary asked for once more.
     sent = 2 if reason == "summary_tool_call" else 1
     retried = await prepare(kernel, "chat", messages, credential, policy, summarize=summarize)
     assert retried.body["messages"] == messages and len(summarize.requests) == sent
+    assert retried.metrics["compaction_failed"] == "backoff"
+    assert retried.metrics["degradations"] == ["compaction_failed"]
     # After the backoff the next request tries again.
     old = await get_state(store.state, failed.scope, failed.session)
     value = copy.deepcopy(old.value)
@@ -529,7 +532,7 @@ async def test_a_cut_that_stays_over_the_threshold_backs_off(setup_kernel, crede
     await answered(kernel, second, credential, reply, tokens=2400)
     messages += [reply, {"role": "user", "content": "And then?"}]
     third = await prepare(kernel, "chat", messages, credential, policy, summarize=summarize)
-    assert len(summarize.requests) == 1 and "compaction_failed" not in third.metrics
+    assert len(summarize.requests) == 1 and third.metrics["compaction_failed"] == "backoff"
 
 
 def test_estimate_counts_inline_media_like_an_image():

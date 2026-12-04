@@ -105,11 +105,12 @@ Expand a request on the **Requests** tab (see [Requests](10-overview-and-request
 | Sent with the earlier history replaced | The request carried a summary in place of the history before the cut |
 | Summary of about *N* tokens written in *T* | This request triggered compaction, and the summary took *T* to write |
 | Compaction failed (*reason*), so the full history was sent | See [When compaction fails](#when-compaction-fails) |
+| Compaction skipped after a recent failure, so no new summary was written | Compaction failed less than 60 seconds ago (`backoff`); see [When compaction fails](#when-compaction-fails) |
 | Summary kept, but usage is still at or above Compact at (`still_over_threshold`) | The summary was written and used, but the conversation still fills the window; see [When compaction fails](#when-compaction-fails) |
 
 ## When compaction fails {#when-compaction-fails}
 
-If the summary request fails, or the reply calls a tool, is empty or is cut off at the length limit, the gateway sends the full history instead. The request detail shows **Compaction failed** with the reason, and the gateway does not try to compact this conversation again for 60 seconds.
+If the summary request fails, or the reply calls a tool, is empty or is cut off at the length limit, the gateway sends the full history instead. The request detail shows **Compaction failed** with the reason, and the gateway does not try to compact this conversation again for 60 seconds; requests in that time record the reason `backoff`. All of these requests show as degraded in the request list.
 
 One case keeps the summary: if usage is still at or above **Compact at** after the summary is written (for example because the system prompt and tools alone fill most of the window), the gateway uses the summary, records the failure, and also waits 60 seconds before trying again.
 
