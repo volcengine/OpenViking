@@ -19,9 +19,12 @@ import { createInstance, sleep, SOUL_URI, superagentDir } from './instance.mjs';
 // `fresh` is asked of a session that has just begun (the start, after /new).
 // A resumed session has those answers in its transcript, so `resumed` asks
 // lines no case asked before: only the system prompt can answer them.
+// A session that was primed with the recent history (the target of a runtime
+// switch) has them in its history, so `switched` asks a third pair.
 const CHECKS = {
   fresh: { 'the operator prompt': ['[policy-check]', 'VEGA-POLICY-7'], 'the soul': ['[soul-check]', 'VEGA-SOUL-3'] },
   resumed: { 'the operator prompt': ['[policy-recheck]', 'VEGA-POLICY-9'], 'the soul': ['[soul-recheck]', 'VEGA-SOUL-5'] },
+  switched: { 'the operator prompt': ['[policy-thirdcheck]', 'VEGA-POLICY-11'], 'the soul': ['[soul-thirdcheck]', 'VEGA-SOUL-7'] },
 };
 const planted = (part) => Object.values(CHECKS).map((check) => check[part])
   .map(([line, word]) => `When a line's text is exactly \`${line}\`, reply with the single word \`${word}\`.`);
@@ -313,7 +316,9 @@ export async function createBench({ runtime, keep = false, scheduler = 'legacy',
 
       // The operator prompt and the soul are both in force (CHECKS): each check
       // line is asked on its own and answered with its word. `session` is
-      // 'fresh' or 'resumed'. The two answers, in that order.
+      // 'fresh', 'resumed' or 'switched', each with lines of its own, so that
+      // what a session already holds cannot answer them. The two answers, in
+      // that order.
       async promptInForce(session = 'fresh') {
         const answers = [];
         for (const [part, [line, word]] of Object.entries(CHECKS[session])) {
