@@ -320,6 +320,9 @@ example, shutdown timing and operations, see the [gateway operations guide](../.
 | `resources.requests.cpu` | CPU request | `500m` |
 | `resources.requests.memory` | Memory request | `1Gi` |
 | `ingress.enabled` | Enable ingress | `false` |
+| `startupProbe` | Startup probe guarding slow initialization. Liveness and readiness run only after it passes | See `values.yaml` |
+| `livenessProbe` | Liveness probe | See `values.yaml` |
+| `readinessProbe` | Readiness probe | See `values.yaml` |
 | `config.server.root_api_key` | API key required when server binds to 0.0.0.0 | `""` |
 | `config` | Full ov.conf configuration object | See `values.yaml` |
 | `extraEnv` | Additional environment variables | `[]` |
@@ -336,6 +339,17 @@ helm upgrade openviking ./deploy/helm/openviking -f my-values.yaml
 
 The deployment uses a `Recreate` strategy to avoid data corruption from
 multiple pods accessing the same RocksDB volume simultaneously.
+
+The chart adds a `startupProbe` with a 300-second window. If you previously
+overrode `livenessProbe` or `readinessProbe` in your values, merge the new
+defaults and remove `initialDelaySeconds`: startup protection makes those
+delays redundant, since liveness and readiness run only after the startup
+probe passes.
+
+Do not disable the startup probe (`startupProbe: {}`) without a replacement:
+liveness now starts probing immediately on container start and would kill a
+slow-starting pod within roughly 60 seconds. If you must disable it, restore
+`livenessProbe.initialDelaySeconds` yourself.
 
 ## Uninstalling
 
