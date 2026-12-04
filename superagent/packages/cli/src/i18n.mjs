@@ -33,6 +33,13 @@ export function list(items) {
   return items.join(t('、', ', '));
 }
 
+// A row of short names standing on their own (IMs, agent runtimes), the way
+// the banner lists the IMs: a middle dot in either language. Inside a
+// sentence, list() is the one to use.
+export function tags(items) {
+  return items.join(' · ');
+}
+
 export function isLanguage(value) {
   return typeof value === 'string' && Object.hasOwn(LANGUAGES, value);
 }

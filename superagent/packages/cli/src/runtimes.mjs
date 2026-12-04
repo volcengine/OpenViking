@@ -171,7 +171,7 @@ export async function detectRuntimes({
   const models = piModels.stdout.split('\n').slice(1).map((line) => line.trim().split(/\s+/))
     .filter((columns) => columns.length >= 2).map(([provider, model]) => `${provider}/${model}`);
   runtimes.push({
-    id: 'pi', label: t('Pi（内置）', 'Pi (built in)'), model: 'pi', bin: null, binEnv: null,
+    id: 'pi', label: 'Pi', builtIn: true, model: 'pi', bin: null, binEnv: null,
     available: models.length > 0,
     note: models.length > 0 ? t(`用 ~/.pi/agent 里的 ${models[0]}`, `uses ${models[0]} from ~/.pi/agent`)
       : t('没有可用模型：运行 ovsa pi 后 /login，或编辑 ~/.pi/agent/models.json', 'no model yet: run ovsa pi and /login, or edit ~/.pi/agent/models.json'),
@@ -213,7 +213,7 @@ async function detectDurable({ env, execFileImpl }) {
     try { models = JSON.parse(probe.stdout || '[]'); } catch { models = []; }
   }
   return {
-    id: 'durable', label: t('Durable（内置）', 'Durable (built in)'), model: 'durable', bin: null, binEnv: null,
+    id: 'durable', label: 'Durable', builtIn: true, model: 'durable', bin: null, binEnv: null,
     available: models.length > 0,
     note: models.length > 0 ? t(`自托管 durable harness，用 ${models[0]}（和 Pi 共用 ~/.pi/agent 的模型）`, `self-hosted durable harness, uses ${models[0]} (models shared with Pi in ~/.pi/agent)`)
       : t('有可用模型才可选：运行 ovsa pi 后 /login 或编辑 ~/.pi/agent/models.json，或配置 OPENAI_API_KEY 等 provider 密钥',

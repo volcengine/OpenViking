@@ -4,7 +4,7 @@
 import { RESET, bgCode, colorDepth, fgCode, mix, styler } from './ui.mjs';
 
 // The OpenViking SuperAgent banner (Halftone Dither Fade):
-// an "OPENVIKING ━━━ DAEMON SETUP" header above a 7-row "SUPERAGENT" display
+// an "OPENVIKING ━━━" header above a 7-row "SUPERAGENT" display
 // wordmark carved in vertical █ -> ▓ -> ▒ -> ░ risograph shade bands with a
 // slate cast shadow and dual-theme calibrated colors (for both dark and light
 // terminals). Uses 88 columns when wide enough, a 78-column compact layout on
@@ -13,7 +13,6 @@ import { RESET, bgCode, colorDepth, fgCode, mix, styler } from './ui.mjs';
 const ESC = '\x1b[';
 const PRODUCT_NAME = 'OpenViking SuperAgent';
 const HEADER_LEFT = 'OPENVIKING';
-const HEADER_RIGHT = 'DAEMON SETUP';
 const CHANNELS_FULL = 'Lark · WeChat · Slack · Telegram · QQ · Email';
 const CHANNELS_SHORT = 'Lark · WeChat · Slack · TG · QQ · Mail';
 
@@ -112,11 +111,11 @@ function render(rows, depth) {
 export function bannerLines({ depth = 24, version = '', columns = BANNER_WIDTH } = {}) {
   const mask = columns >= BANNER_WIDTH ? MASK_WIDE : MASK_COMPACT;
   const widthCols = mask[0].length;
-  const ruleWidth = Math.max(1, widthCols - HEADER_LEFT.length - HEADER_RIGHT.length - 2);
+  // The name and a rule out to the wordmark's right edge; nothing after it.
+  const ruleWidth = Math.max(1, widthCols - HEADER_LEFT.length - 1);
   const header = [
     ...text(`${HEADER_LEFT} `, { bold: true }),
     ...text('━'.repeat(ruleWidth), { rgb: RULE_RGB }),
-    ...text(` ${HEADER_RIGHT}`, { rgb: HALFTONE_STOPS[1], bold: true }),
   ];
 
   const versionText = version ? `v${version}` : '';

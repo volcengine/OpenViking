@@ -77,7 +77,9 @@ test('the halftone banner renders 88 columns wide by default and 78 columns in c
   const wide = bannerLines({ depth: 24, version: '0.4.0-cdb22789fc75' });
   assert.equal(wide.length, BANNER_ROWS);
   assert.ok(wide.every((line) => width(line) <= BANNER_WIDTH), wide.map(stripAnsi).join('\n'));
-  assert.match(stripAnsi(wide[0]), /^OPENVIKING ━+ DAEMON SETUP$/);
+  // The header is the name and a rule out to the wordmark's right edge, nothing after it.
+  assert.match(stripAnsi(wide[0]), /^OPENVIKING ━+$/);
+  assert.equal(width(stripAnsi(wide[0])), BANNER_WIDTH);
   assert.ok(wide.some((line) => /[█▓▒░]/.test(stripAnsi(line))));
   assert.match(stripAnsi(wide.at(-1)), /v0\.4\.0-cdb22789fc75$/);
   assert.doesNotMatch(wide.join('\n'), /VIKA/);
@@ -89,7 +91,8 @@ test('the halftone banner renders 88 columns wide by default and 78 columns in c
   const compact = bannerLines({ depth: 24, version: '1.0.0', columns: 80 });
   assert.equal(compact.length, BANNER_ROWS);
   assert.ok(compact.every((line) => width(line) <= Math.min(80, COMPACT_BANNER_WIDTH)), compact.map(stripAnsi).join('\n'));
-  assert.match(stripAnsi(compact[0]), /^OPENVIKING ━+ DAEMON SETUP$/);
+  assert.match(stripAnsi(compact[0]), /^OPENVIKING ━+$/);
+  assert.equal(width(stripAnsi(compact[0])), COMPACT_BANNER_WIDTH);
   assert.match(stripAnsi(compact.at(-1)), /v1\.0\.0$/);
 });
 
@@ -104,7 +107,7 @@ test('openingBanner adapts cleanly across 80-col, 100-col, and 256-colour termin
     assert.equal(banner.top(), null);
     const plain = stripAnsi(written());
     assert.match(plain, /OPENVIKING/);
-    assert.match(plain, /DAEMON SETUP/);
+    assert.doesNotMatch(plain, /DAEMON|SETUP/);
     assert.ok(plain.split('\n').every((line) => width(line) <= expectedMax));
     assert.match(written(), ansiPattern);
     assert.doesNotMatch(plain, /aboard|带上船/);

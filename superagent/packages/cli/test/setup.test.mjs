@@ -28,7 +28,7 @@ const CONSENT = { version: PRIVACY_CONSENT_VERSION, acceptedAt: '2026-12-01T00:0
 const RUNTIMES = [
   { id: 'codex', label: 'Codex', model: 'codex:', bin: '/opt/codex/bin/codex', binEnv: 'CODEX_BIN', available: true, note: '已登录' },
   { id: 'claude', label: 'Claude Code', model: 'claude:', bin: null, binEnv: 'CLAUDE_BIN', available: false, note: '未安装' },
-  { id: 'pi', label: 'Pi（内置）', model: 'pi', bin: null, binEnv: null, available: true, note: 'ok' },
+  { id: 'pi', label: 'Pi', builtIn: true, model: 'pi', bin: null, binEnv: null, available: true, note: 'ok' },
 ];
 
 test('setup reports autostart success only when the command completes it', async () => {
@@ -239,7 +239,7 @@ test('a first setup: Feishu + Weixin, Codex, OpenViking; scans run only after ev
 });
 
 test('without a usable OV, a new instance goes no further than the OV form', async (t) => {
-  //                   local default, hosted, manual, file, detect again, exit
+  //                   local default, manual, hosted, file, detect again, exit
   const h = harness(t, ['6']);
   h.options.configureOV = configureOpenViking;
   h.options.detect.openViking = detectOpenViking;
@@ -252,7 +252,7 @@ test('without a usable OV, a new instance goes no further than the OV form', asy
 });
 
 test('the real OV form accepts remote credentials before any IM questions or authorization', async (t) => {
-  const h = harness(t, ['3', 'https://memory.example:9443', '1', 'private-key', 'team', 'owner', '',
+  const h = harness(t, ['2', 'https://memory.example:9443', '1', 'private-key', 'team', 'owner', '',
     'OpenViking SuperAgent', '', '', '1', '2', 'y']);
   h.options.configureOV = configureOpenViking;
   h.options.detect.openViking = detectOpenViking;
@@ -277,7 +277,7 @@ test('the real OV form accepts remote credentials before any IM questions or aut
 
 test('editing the OV connection drops the old peer and keeps the old file; Save applies it and Discard removes the pending copy', async (t) => {
   for (const save of [true, false]) {
-    const h = harness(t, ['2', '9', '4', 'https://memory.example:9443', '1', 'new-key', '', '', '', save ? '11' : '12']);
+    const h = harness(t, ['2', '9', '3', 'https://memory.example:9443', '1', 'new-key', '', '', '', save ? '11' : '12']);
     const before = existing(h, { ovAutoRecall: true });
     fs.mkdirSync(path.dirname(before.ovConfig), { recursive: true });
     const original = JSON.stringify({ url: 'https://old.example', api_key: 'old-key', actor_peer_id: 'original-actor' });
@@ -746,9 +746,9 @@ test('changing an instance lists every setting; only the ones opened change', as
   // The list shows every value; what was changed is marked.
   assert.match(h.written(), /1\) 机器人名字\s+ASD\n  2\) 角色\s+保持现在的 soul\n  3\) 工作目录\s+~[\\/]ws\n  4\) Agent 运行时\s+Codex\n  5\) 接入的 IM\s+飞书\n  6\) 飞书应用\s+现在的应用\n  7\) 主渠道\s+飞书\n  8\) 邮箱\s+没有接\n  9\) OpenViking\s+~[\\/]\.ov-superagent[\\/]ov[\\/]asd\.json\n  10\) 其他设置\s+都关着\n  11\) 保存\n  12\) 放弃修改/);
   assert.match(h.written(), /5\) 接入的 IM\s+飞书、微信（已改）[\s\S]*7\) 主渠道\s+微信（已改）\n[\s\S]*11\) 保存（2 项改动）/);
-  assert.match(h.written(), /将修改 ASD（asd）：\n  接入微信（需要扫码）\n  主渠道：飞书 → 微信\n/);
+  assert.match(h.written(), /将修改 ASD \(asd\)：\n  接入微信（需要扫码）\n  主渠道：飞书 → 微信\n/);
   assert.deepEqual(h.calls.map((call) => call.slice(0, 2)), [['weixin', before.dataDir], ['restart', 'asd']]);
-  assert.match(h.written(), /ASD（asd）已更新。\n  微信：先给它发一句「你好」/);
+  assert.match(h.written(), /ASD \(asd\) 已更新。\n  微信：先给它发一句「你好」/);
 
   // Saving nothing, or leaving, writes and restarts nothing.
   for (const [answers, said] of [[['2', '11'], /没有改动/], [['2', '1', '新名字', '12'], /已放弃，没有保存任何改动/]]) {
@@ -809,7 +809,7 @@ test('其他设置 switches each setting where it is, says what changes, and sav
   assert.match(text, /1\) 会议纪要入库\s+关 · [^\n]+\n  2\) 群里被找才回\s+关 · 群聊里只在被 @、被引用回复或被叫到名字时回应；@所有人和一般讨论不接话，但照样读\n  3\) 隐私授权\s+以你的身份读文档、以你的身份看日历和通讯录\n  4\) 完成/);
   assert.match(text, /1\) 会议纪要入库\s+开 · /, 'a switch shows its new value at once');
   assert.match(text, /10\) 其他设置\s+开着：群里被找才回（已改）/);
-  assert.match(text, /将修改 ASD（asd）：\n  群里被找才回：关 → 开（模型会开一次新的会话）\n/);
+  assert.match(text, /将修改 ASD \(asd\)：\n  群里被找才回：关 → 开（模型会开一次新的会话）\n/);
   assert.doesNotMatch(text, /会议纪要入库：/, 'switched on and off again is no change');
   assert.doesNotMatch(text, /分段回复|自然写作|显式不回复/, 'always on, so no switch');
   assert.deepEqual(h.calls, [['restart', 'asd']]);
@@ -1009,7 +1009,8 @@ test('with no runtime on a terminal, setup offers to log the built-in Pi in to a
   await assert.rejects(setupCommand(h.options), { name: 'PromptAborted' });
   await answering;
   assert.deepEqual([launched, detections], [1, 2]);
-  assert.match(written, /没有可用的 agent 运行时[\s\S]*找到 Codex、Pi（内置）/);
+  // Built-in runtimes on one line, the ones found installed on the next, lined up under the tick.
+  assert.match(written, /没有可用的 agent 运行时[\s\S]*✔ 内置  Pi\n {4}找到  Codex\n/);
   assert.equal(fs.existsSync(path.join(h.home, '.ov-superagent', 'config.json')), false);
 });
 
@@ -1244,7 +1245,7 @@ test('in the change list, ← leaves a setting as it was; ← on the list goes b
   await driving;
   assert.match(h.screen(), /5\) 接入的 IM|接入的 IM\s+飞书\n/);
   assert.doesNotMatch(h.screen(), /（已改）/, 'nothing was changed');
-  assert.equal(h.screen().split('找到 Codex').length, 2, 'the machine is checked once');
+  assert.equal(h.screen().split('找到  Codex').length, 2, 'the machine is checked once');
 });
 
 test('← in 其他设置 leaves every switch as it was, even ones already flipped', async (t) => {
@@ -1287,7 +1288,7 @@ test('on a colour terminal, going back and forth leaves only the current way on 
   await driving;
   const record = stripAnsi(h.options.prompter.transcript.join(''));
   assert.doesNotMatch(record, /↩|新建一个实例|接入哪些 IM|实例名称/);
-  assert.equal(record.match(/要做什么 · 修改 ASD（asd）/g).length, 1);
+  assert.equal(record.match(/要做什么 · 修改 ASD \(asd\)/g).length, 1);
 });
 
 test('← while the Feishu code waits stops the registration and goes back; nothing is made', async () => {
@@ -1424,7 +1425,7 @@ test('an instance with Feishu can switch to another app; the bot takes the app\'
   const given = recordLark(h, { name: '小助手' });
   assert.equal(await setupCommand(h.options), 0);
   assert.match(h.written(), /6\) 飞书应用\s+扫码创建或选择机器人（已改）/);
-  assert.match(h.written(), /将修改 ASD（asd）：\n  换飞书应用：扫码创建或选择机器人（需要扫码）\n/);
+  assert.match(h.written(), /将修改 ASD \(asd\)：\n  换飞书应用：扫码创建或选择机器人（需要扫码）\n/);
   assert.match(h.written(), /接下来扫码：飞书 2 次/);
   assert.deepEqual([given[0].source, given[0].profile], ['select', 'superagent-asd']);
   assert.match(h.written(), /这个机器人在飞书里叫「小助手」，OpenViking SuperAgent 里也这么叫它？（选否就还叫「ASD」）/);
@@ -1708,7 +1709,7 @@ test('connecting a picked app: another instance on it is a warning, what it lack
     profile: 'superagent-new', source: 'select', others, register });
   assert.deepEqual(result, { profile: 'superagent-new', ownerOpenId: 'ou_owner', name: '小助手' });
   const output = written();
-  assert.match(output, /实例 Other（other）也在用应用 cli_old：同时运行时，每条消息只会随机推给其中一个实例。/);
+  assert.match(output, /实例 Other \(other\) 也在用应用 cli_old：同时运行时，每条消息只会随机推给其中一个实例。/);
   assert.match(output, /应用有一个新版本在等管理员审核：下面缺的可能就在里面，审核通过后生效。\n.*有 \d+ 个权限没开通/);
   assert.match(output, /没有订阅接收消息事件（im\.message\.receive_v1）：机器人收不到消息/);
   assert.match(output, /没有订阅文档评论事件（drive\.notice\.comment_add_v1）：在飞书文档的评论里 @ 机器人，它收不到/);
@@ -1858,7 +1859,7 @@ test('when the scan confirmation never arrives, m switches to typing the App ID 
   assert.doesNotMatch(written, /the-secret|wrong/);
 });
 
-const ENGLISH_RUNTIMES = RUNTIMES.map((runtime) => ({ ...runtime, label: runtime.id === 'pi' ? 'Pi (built in)' : runtime.label, note: 'ok' }));
+const ENGLISH_RUNTIMES = RUNTIMES.map((runtime) => ({ ...runtime, note: 'ok' }));
 
 test('English setup offers QQ and describes credentials and private-chat binding', async (t) => {
   const h = harness(t, ['QQ Agent', '', '', '1', '6', 'y'], { runtimes: ENGLISH_RUNTIMES });
@@ -1908,7 +1909,9 @@ test('in English, a first setup says it all in English, and the bot says hello i
   assert.equal(await setupCommand(h.options), 0);
   const text = h.written();
   assert.doesNotMatch(text, /[一-鿿]/);
-  assert.match(text, /^OpenViking SuperAgent setup: add, change or remove the agent instances on this machine\.\n\n  ✔ Found Codex, Pi \(built in\)\n/);
+  assert.match(text, /^OpenViking SuperAgent setup: add, change or remove the agent instances on this machine\.\n\n  ✔ Built in  Pi\n    Found     Codex\n/);
+  // The runtime menu says which runtimes are built in beside them, not in their names.
+  assert.match(text, /\d\) Pi  built in · ok\n/);
   assert.match(text, /Primary channel \(where the bot reaches you first, e\.g\. new-mail alerts\)/);
   assert.match(text, /Next, scanning: Feishu\/Lark 2 scans, WeChat 1 scan; the instance is saved after the scans are done/);
   assert.match(text, /Vee \(primary\) is ready\.\n  Feishu\/Lark: It said hello in your chat; just reply\n  WeChat: Say "hi" to it first/);
@@ -2021,7 +2024,7 @@ test('会议纪要入库 is one instance\'s: refused while another has it, switc
   const two = { version: 1, defaultInstance: 'asd', env: {}, agents: [asd, bee] };
   fs.writeFileSync(path.join(h.home, '.ov-superagent', 'config.json'), JSON.stringify(two));
   assert.equal(await setupCommand(h.options), 0);
-  assert.match(h.written(), /会议纪要已经由 BEE（bee）入库：一台机器上只有一个实例能开，先修改 bee 把它关掉\n[\s\S]*1\) 会议纪要入库\s+关 · /);
+  assert.match(h.written(), /会议纪要已经由 BEE \(bee\) 入库：一台机器上只有一个实例能开，先修改 bee 把它关掉\n[\s\S]*1\) 会议纪要入库\s+关 · /);
   assert.deepEqual(h.manifest(), two);
   assert.deepEqual(h.calls, []);
 
@@ -2043,13 +2046,24 @@ test('an instance whose Feishu app lacks what this release needs says so; its �
   h.options.connect.larkApp = async ({ agent }) => { h.calls.push(['larkApp', agent.id]); return true; };
   assert.equal(await setupCommand(h.options), 0);
   const text = h.written();
-  assert.match(text, /1\) 新建一个实例\n  2\) 修改 ASD（asd）\s+飞书 · 飞书应用缺 3 项\n/);
+  // What is wrong and what to do, apart from the IMs; no count of mixed things.
+  assert.match(text, /1\) 新建一个实例\n  2\) 修改 ASD \(asd\)\s+飞书  ▲ 飞书应用缺权限，需扫码补齐\n/);
   assert.match(text, /6\) 飞书应用\s+现在的应用（缺 3 项：1 个权限、接收消息事件、文档评论事件）\n/);
   assert.match(text, /1\) 扫码补齐缺的 3 项\s+1 个权限、接收消息事件、文档评论事件；保存时扫码，你要是这个应用的所有者或管理员\n  2\) 不换，用现在的应用/);
   assert.match(text, /6\) 飞书应用\s+现在的应用，保存时扫码补齐缺的 3 项（已改）/);
-  assert.match(text, /将修改 ASD（asd）：\n  补齐飞书应用缺的权限和事件（需要扫码）\n/);
+  assert.match(text, /将修改 ASD \(asd\)：\n  补齐飞书应用缺的权限和事件（需要扫码）\n/);
   assert.deepEqual(h.calls, [['larkApp', 'asd'], ['restart', 'asd']], 'completed before the instance restarts');
   assert.deepEqual(h.manifest().agents, [before], 'the manifest is as it was');
+});
+
+test('an instance whose app has everything but whose owner has to authorize again says that', async (t) => {
+  //                   change asd  save (nothing changed)
+  const h = harness(t, ['2',        '11']);
+  existing(h, {});
+  const none = { scopes: { tenant: [], user: [] }, events: [], callbacks: [] };
+  h.options.detect.larkApps = async ({ manifest }) => [{ agent: manifest.agents[0], count: 1, missing: none, login: ['vc:note:read'] }];
+  assert.equal(await setupCommand(h.options), 0);
+  assert.match(h.written(), /2\) 修改 ASD \(asd\)\s+飞书  ▲ 飞书需重新授权\n/);
 });
 
 test('what an instance lacks: the app\'s scopes, events and callback, and scopes the owner\'s login does not carry yet', async (t) => {

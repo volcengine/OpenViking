@@ -39,12 +39,12 @@ import { restartCommand, startCommand } from './control.mjs';
 import { removeInstance } from './remove-instance.mjs';
 import { autostartCommand, autostartEnabled } from './autostart.mjs';
 import { openingBanner } from './banner.mjs';
-import { box, padEnd, width } from './ui.mjs';
-import { LANGUAGES, languageChoice, list, saveLanguage, setLanguage, t } from './i18n.mjs';
+import { SYMBOLS, box, padEnd, width } from './ui.mjs';
+import { LANGUAGES, languageChoice, list, saveLanguage, setLanguage, t, tags } from './i18n.mjs';
 import { releaseInfo } from './version.mjs';
 import { EmailCancelled, askEmail, emailAccountPath, emailInstanceId, mailboxesOf, writeEmailAccount } from './email.mjs';
 import { GoBack } from './prompt.mjs';
-import { IM_LABELS, connectorsOf, ignoredFieldsNotice, imLabel, imList, primaryMeaning } from './instances.mjs';
+import { IM_LABELS, connectorsOf, ignoredFieldsNotice, imLabel, imList, imNames, instanceName, primaryMeaning } from './instances.mjs';
 import { connectTelegram } from './telegram.mjs';
 import { connectQQ } from './qq.mjs';
 import { connectSlack } from './slack.mjs';
@@ -244,8 +244,19 @@ const policyRefusal = (appId, error, { made = false, typed = false } = {}) => t(
 const ims = (state) => state.connectors.filter((connector) => connector !== 'email');
 const primaryIms = (state) => ims(state).filter((connector) => connector !== 'dingtalk');
 
+// What an instance's Feishu/Lark set-up needs, said as what to do: the app
+// lacks scopes, events or callbacks (its owner or an administrator scans to
+// add them), or only the owner's login is short of what the app has.
+function larkNeedsHint(needs) {
+  const { scopes, events = [], callbacks } = needs.missing;
+  return scopes.tenant.length + scopes.user.length + events.length + callbacks.length > 0
+    ? t('飞书应用缺权限，需扫码补齐', 'the Feishu/Lark app lacks permissions; scan to complete it')
+    : t('飞书需重新授权', 'Feishu/Lark needs authorizing again');
+}
+
 // Which instance to change, or a new one. An instance whose Feishu/Lark app
-// lacks what this release needs says so; its 飞书应用 setting completes it.
+// lacks what this release needs says so, apart from its IMs; its 飞书应用
+// setting completes it.
 async function chooseTarget(prompter, manifest, lacking = []) {
   const agents = manifest?.agents ?? [];
   if (agents.length === 0) return null;
@@ -253,8 +264,8 @@ async function chooseTarget(prompter, manifest, lacking = []) {
   return prompter.select(t('要做什么', 'What to do'), [
     { label: t('新建一个实例', 'Add an instance'), value: null },
     ...agents.map((agent) => ({
-      label: t(`修改 ${agent.displayName}（${agent.id}）`, `Change ${agent.displayName} (${agent.id})`),
-      hint: `${imList(connectorsOf(agent), agent.emailAccounts?.length)}${needsOf(agent) ? t(` · 飞书应用缺 ${needsOf(agent).count} 项`, ` · its Feishu/Lark app lacks ${needsOf(agent).count}`) : ''}`,
+      label: t(`修改 ${instanceName(agent)}`, `Change ${instanceName(agent)}`),
+      hint: `${tags(imNames(connectorsOf(agent), agent.emailAccounts?.length))}${needsOf(agent) ? `  ${SYMBOLS.warn} ${larkNeedsHint(needsOf(agent))}` : ''}`,
       value: agent,
     })),
     { label: t('删除一个实例', 'Remove an instance'), value: 'remove' },
@@ -438,7 +449,8 @@ async function askRuntime(ctx, state) {
   const { prompter, runtimes, kept } = ctx;
   const choices = [...(kept ? [kept] : []), ...runtimes];
   state.runtime = await prompter.select(t('Agent 运行时', 'Agent runtime'), choices.map((runtime) => ({
-    label: runtime.label, value: runtime, hint: runtime.note,
+    label: runtime.label, value: runtime,
+    hint: runtime.builtIn ? tags([t('内置', 'built in'), runtime.note].filter(Boolean)) : runtime.note,
   })), { initial: Math.max(0, choices.findIndex((runtime) => runtime.available && runtime.model === state.runtime?.model)) });
   if (!state.runtime.available) {
     throw new Error(t(
@@ -719,8 +731,8 @@ function meetingNotesRefusal(ctx, state) {
     return t('会议纪要要以你的身份读取：仅机器人权限下不能开', 'Meeting notes are read as you: a bot-only bot cannot store them');
   }
   const holder = (ctx.agents ?? []).find((agent) => agent.id !== state.id && agent.meetingNotes);
-  return holder ? t(`会议纪要已经由 ${holder.displayName}（${holder.id}）入库：一台机器上只有一个实例能开，先修改 ${holder.id} 把它关掉`,
-    `${holder.displayName} (${holder.id}) stores the meeting notes already: only one instance on a machine can; switch it off there first`) : null;
+  return holder ? t(`会议纪要已经由 ${instanceName(holder)} 入库：一台机器上只有一个实例能开，先修改 ${holder.id} 把它关掉`,
+    `${instanceName(holder)} stores the meeting notes already: only one instance on a machine can; switch it off there first`) : null;
 }
 
 const SWITCHES = () => [
@@ -837,7 +849,7 @@ async function editInstance(ctx, state, { describe, check, before, page }) {
     const changed = (key, value) => value !== before[key] || (key === 'mailboxes' && mailChanged(state));
     const labels = settings.map(({ label }) => label());
     const labelWidth = Math.max(...labels.map((label) => width(label))) + 2;
-    const name = t(`修改 ${current.displayName}（${current.id}）`, `Change ${current.displayName} (${current.id})`);
+    const name = t(`修改 ${instanceName(current)}`, `Change ${instanceName(current)}`);
     let choice;
     try {
       choice = await prompter.select(name, [
@@ -1111,8 +1123,8 @@ async function confirmUnshared({ prompter, larkCli, appId, others }) {
   const profiles = others.length ? await larkCli.profiles().catch(() => []) : [];
   const sharing = others.filter((other) => profiles.some(({ name, appId: used }) => name === other.profile && used === appId));
   if (!sharing.length) return;
-  const names = list(sharing.map(({ id, displayName }) => t(`${displayName}（${id}）`, `${displayName} (${id})`)));
-  prompter.warn(t(`实例 ${names}也在用应用 ${appId}：同时运行时，每条消息只会随机推给其中一个实例。`,
+  const names = list(sharing.map(instanceName));
+  prompter.warn(t(`实例 ${names} 也在用应用 ${appId}：同时运行时，每条消息只会随机推给其中一个实例。`,
     `Instance ${names} uses the app ${appId} too: while both run, each message goes to just one of them, at random.`));
   if (!await prompter.confirm(t('仍然用这个应用？', 'Use this app anyway?'), false)) throw new GoBack();
 }
@@ -1320,8 +1332,8 @@ export async function checkLarkApps({ prompter, env, manifest }) {
     (needs) => (needs.count ? { agent, ...needs } : null), () => null)));
   const lacking = checked.filter(Boolean);
   if (lacking.length) {
-    spinning.warn(t(`${list(lacking.map(({ agent }) => `${agent.displayName}（${agent.id}）`))} 的飞书应用缺这个版本要的权限或事件：修改实例 →「飞书应用」里扫码补齐`,
-      `The Feishu/Lark app of ${list(lacking.map(({ agent }) => `${agent.displayName} (${agent.id})`))} lacks permissions or events this release needs: change the instance and complete it under Feishu/Lark app`));
+    spinning.warn(t(`${list(lacking.map(({ agent }) => instanceName(agent)))} 的飞书应用缺这个版本要的权限或事件：修改实例 →「飞书应用」里扫码补齐`,
+      `The Feishu/Lark app of ${list(lacking.map(({ agent }) => instanceName(agent)))} lacks permissions or events this release needs: change the instance and complete it under Feishu/Lark app`));
   } else {
     spinning.succeed(t('飞书应用的权限和事件都齐了', 'The Feishu/Lark apps have every permission and event they need'));
   }
@@ -1553,15 +1565,19 @@ function greeting({ name, newInstance, primary }) {
     : hello;
 }
 
-const found = (labels) => t(`找到 ${list(labels)}`, `Found ${list(labels)}`);
-
-// What the machine offers, in one line, once the check is done. A runtime that
-// is selectable but has nothing to run yet (DSH without a model route: setup
-// asks for one before saving) says so rather than reading as ready.
-function foundLine(runtimes) {
-  const ready = runtimes.filter((runtime) => runtime.available)
-    .map((runtime) => (runtime.needsModel ? `${runtime.label}${t('（需配置模型）', ' (needs model setup)')}` : runtime.label));
-  return ready.length ? found(ready) : t('还没有能用的 agent', 'No usable agent yet');
+// What the machine offers once the check is done: the runtimes that come
+// with OpenViking SuperAgent on one line, the ones found installed on the
+// next. A runtime that is selectable but has nothing to run yet (DSH without
+// a model route: setup asks for one before saving) says so rather than
+// reading as ready.
+function foundLine(runtimes, none = t('还没有能用的 agent', 'No usable agent yet')) {
+  const ready = runtimes.filter((runtime) => runtime.available);
+  if (ready.length === 0) return none;
+  const name = (runtime) => (runtime.needsModel ? `${runtime.label}${t('（需配置模型）', ' (needs model setup)')}` : runtime.label);
+  const rows = [[t('内置', 'Built in'), ready.filter((runtime) => runtime.builtIn)], [t('找到', 'Found'), ready.filter((runtime) => !runtime.builtIn)]]
+    .filter(([, group]) => group.length > 0);
+  const labelWidth = Math.max(...rows.map(([label]) => width(label)));
+  return rows.map(([label, group]) => `${padEnd(label, labelWidth)}  ${tags(group.map(name))}`).join('\n');
 }
 
 // Until some runtime can run: say why each cannot, and offer to log the
@@ -1602,8 +1618,7 @@ async function ensureRuntime({ prompter, env, detect, connect, live }, runtimes)
       await configureDurable({ prompter, env });
     }
     detected = await step(prompter, t('再看一次有哪些 agent', 'Looking for agents again'), () => detect.runtimes({ env }),
-      (again) => (again.some((runtime) => runtime.available)
-        ? found(again.filter((runtime) => runtime.available).map((runtime) => runtime.label)) : t('还是没有能用的 agent', 'Still no usable agent')));
+      (again) => foundLine(again, t('还是没有能用的 agent', 'Still no usable agent')));
   }
   return { runtimes: detected };
 }
@@ -1976,7 +1991,7 @@ async function setupFlow({
   const checkOV = async () => {
     const checked = await detect.openViking({ env, homeDir, fetchImpl, configPath: state.ovConfig });
     if (!checked?.usable) {
-      throw new Error(t(`OpenViking（${state.id}）不可用：${checked?.reason ?? '检查失败'}。请恢复服务后再接入 IM。`,
+      throw new Error(t(`OpenViking (${state.id}) 不可用：${checked?.reason ?? '检查失败'}。请恢复服务后再接入 IM。`,
         `OpenViking (${state.id}) is unavailable: ${checked?.reason ?? 'check failed'}. Restore the service before connecting IMs.`));
     }
     return checked;
@@ -2161,7 +2176,7 @@ async function setupFlow({
       }
       const describe = () => describeChanges(current, build(), mailPlan(state), homeDir, state);
       if (!await editInstance(ctx, state, { describe, check: () => problem(build()), before: original, page })) return 0;
-      out(`\n${t(`将修改 ${current.displayName}（${current.id}）：`, `Changing ${current.displayName} (${current.id}):`)}\n${describe().map((change) => `  ${change}\n`).join('')}`);
+      out(`\n${t(`将修改 ${instanceName(current)}：`, `Changing ${instanceName(current)}:`)}\n${describe().map((change) => `  ${change}\n`).join('')}`);
       connectionSteps(prompter, toConnect(), {
         larkSource: larkSource(state, current),
         larkAccess: state.larkApp?.access ?? current?.larkMessageAccess ?? 'owner',
@@ -2306,15 +2321,16 @@ async function setupFlow({
   const command = current ? 'restart' : 'start';
   const instanceErrors = capture();
   {
-    const spinning = prompter.spin(t(`${current ? '重启' : '启动'} ${state.displayName}（${id}）`, `${current ? 'Restarting' : 'Starting'} ${state.displayName} (${id})`));
+    const named = instanceName({ displayName: state.displayName, id });
+    const spinning = prompter.spin(t(`${current ? '重启' : '启动'} ${named}`, `${current ? 'Restarting' : 'Starting'} ${named}`));
     let code = 0;
     let thrown = '';
     try {
       code = await control[command](id, { env, stdout: quiet, stderr: instanceErrors.stderr });
-      if (code) spinning.warn(t(`${state.displayName}（${id}）没有起来`, `${state.displayName} (${id}) did not start`));
-      else spinning.succeed(t(`${state.displayName}（${id}）在后台跑起来了`, `${state.displayName} (${id}) is running in the background`));
+      if (code) spinning.warn(t(`${named} 没有起来`, `${named} did not start`));
+      else spinning.succeed(t(`${named} 在后台跑起来了`, `${named} is running in the background`));
     } catch (error) {
-      spinning.warn(t(`${state.displayName}（${id}）没有起来：${error.message}`, `${state.displayName} (${id}) did not start: ${error.message}`));
+      spinning.warn(t(`${named} 没有起来：${error.message}`, `${named} did not start: ${error.message}`));
       code = 1;
       thrown = error.message;
     }
@@ -2422,7 +2438,8 @@ async function setupFlow({
         ? t(`关 · 想开：${cli} autostart enable`, `off · to turn it on: ${cli} autostart enable`)
         : t(`开失败 · 重试：${cli} autostart enable`, `failed to turn on · retry: ${cli} autostart enable`)]);
   }
-  const title = t(`${state.displayName}（${id}）${current ? '已更新' : '已就绪'}`, `${state.displayName} (${id}) is ${current ? 'updated' : 'ready'}`);
+  const title = t(`${instanceName({ displayName: state.displayName, id })} ${current ? '已更新' : '已就绪'}`,
+    `${instanceName({ displayName: state.displayName, id })} is ${current ? 'updated' : 'ready'}`);
   if (prompter.fancy) {
     table(prompter, title, next);
   } else {

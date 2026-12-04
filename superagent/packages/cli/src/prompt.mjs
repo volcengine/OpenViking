@@ -505,9 +505,11 @@ export class Prompter {
   }
 
   // choices: [{ label, value, hint?, disabled? }]. `back: false` for a
-  // question with nothing before it: ← and Esc do nothing there.
-  async select(question, choices, { initial = 0, label, back } = {}) {
-    const [value] = await this.pick(question, choices, { multiple: false, initial: [initial], label, back });
+  // question with nothing before it: ← and Esc do nothing there. `footer`:
+  // one line under the choices while the question is open (an address in it
+  // is a link on a terminal that draws them); it goes when it is answered.
+  async select(question, choices, { initial = 0, label, back, footer = '' } = {}) {
+    const [value] = await this.pick(question, choices, { multiple: false, initial: [initial], label, back, footer });
     return value;
   }
 
@@ -515,13 +517,13 @@ export class Prompter {
     return this.pick(question, choices, { multiple: true, initial, min, label });
   }
 
-  async pick(question, choices, { multiple, initial = [], min = 1, label = question, back = true }) {
+  async pick(question, choices, { multiple, initial = [], min = 1, label = question, back = true, footer = '' }) {
     const enabled = choices.map((choice, index) => (choice.disabled ? -1 : index)).filter((index) => index >= 0);
     if (enabled.length === 0) throw new Error(`${question}: nothing to choose from`);
     const selected = new Set(initial.filter((index) => enabled.includes(index)));
     this.asked += 1;
-    if (!this.tty) return this.pickByNumber(question, choices, { multiple, selected, min });
-    if (this.fancy) return this.pickDrawn(question, choices, { multiple, selected, min, enabled, initial, label, back });
+    if (!this.tty) return this.pickByNumber(question, choices, { multiple, selected, min, footer });
+    if (this.fancy) return this.pickDrawn(question, choices, { multiple, selected, min, enabled, initial, label, back, footer });
 
     let cursor = enabled.includes(initial[0]) ? initial[0] : enabled[0];
     const help = multiple ? t('（↑↓ 移动，空格勾选，回车确认）', ' (↑↓ move, space ticks, Enter confirms)')
@@ -531,10 +533,10 @@ export class Prompter {
       const box = multiple ? (selected.has(index) ? '[x] ' : '[ ] ') : '';
       const hint = choice.hint ? `  ${choice.hint}` : '';
       return choice.disabled ? `  ${box}${choice.label}${hint}` : `${pointer} ${box}${choice.label}${hint}`;
-    });
+    }).concat(footer ? [`  ${footer}`] : []);
     this.draw(`? ${question}${help}\n${ESC}?25l${lines().join('\n')}\n`);
     const redraw = (note = '') => {
-      this.draw(`${ESC}${choices.length + (redraw.noted ? 1 : 0)}A${ESC}0J${lines().join('\n')}\n${note ? `  ${note}\n` : ''}`);
+      this.draw(`${ESC}${lines().length + (redraw.noted ? 1 : 0)}A${ESC}0J${lines().join('\n')}\n${note ? `  ${note}\n` : ''}`);
       redraw.noted = Boolean(note);
     };
     const move = (step) => {
@@ -565,11 +567,22 @@ export class Prompter {
 
   // The colour version of a choice list: labels in a column, hints beside
   // them, unavailable rows dimmed; once answered it folds into one line.
-  async pickDrawn(question, choices, { multiple, selected, min, enabled, initial, label: short, back }) {
+  // Every row is marked with a square: in a single choice the filled one is
+  // the row Enter takes, in a multiselect the ticked rows. The cursor is the
+  // highlighted row, one bar as wide as the widest row, so nothing else
+  // (no pointer) has to say where it is.
+  async pickDrawn(question, choices, { multiple, selected, min, enabled, initial, label: short, back, footer }) {
     const { s } = this;
     let cursor = enabled.includes(initial[0]) ? initial[0] : enabled[0];
     let note = '';
     const labelWidth = Math.max(...choices.map((choice) => width(choice.label)));
+    const hintOf = (choice) => (choice.hint ? `  ${choice.hint}` : '');
+    // Mark, space, label column and hint; the bar adds a space either side
+    // and stays inside the terminal when the rows fit in it.
+    const barWidth = Math.min(Math.max(...choices.map((choice) => 2 + labelWidth + width(hintOf(choice)))),
+      Math.max(1, (this.columns || 80) - 4));
+    const footerLine = footer
+      ? `   ${s.gray(footer.replace(/https?:\/\/\S+/g, (url) => s.link(url, url)))}` : '';
     const help = s.gray(t(
       `↑↓ 移动${multiple ? ' · 空格勾选' : ''} · 回车确认${this.navigable && back ? ' · ← 返回' : ''}`,
       `↑↓ move${multiple ? ' · space ticks' : ''} · enter confirms${this.navigable && back ? ' · ← back' : ''}`,
@@ -577,15 +590,24 @@ export class Prompter {
     const block = () => {
       const rows = choices.map((choice, index) => {
         const here = index === cursor;
-        const mark = multiple
-          ? (selected.has(index) ? s.accent(SYMBOLS.boxOn) : s.gray(SYMBOLS.boxOff))
-          : (here ? s.accent(SYMBOLS.radioOn) : s.gray(SYMBOLS.radioOff));
-        const label = padEnd(choice.label, labelWidth);
+        const on = multiple ? selected.has(index) : here;
+        // The label column is padded only where a hint follows it, or in the bar.
+        const label = choice.hint || here ? padEnd(choice.label, labelWidth) : choice.label;
+        if (here) {
+          // Plain text inside the highlight: a colour's reset would end it.
+          const hint = padEnd(hintOf(choice), barWidth - 2 - labelWidth);
+          return `  ${s.inverse(` ${on ? SYMBOLS.boxOn : SYMBOLS.boxOff} ${s.bold(label)}${hint} `)}`;
+        }
         const hint = choice.hint ? `  ${s.gray(choice.hint)}` : '';
-        if (choice.disabled) return `    ${s.gray(`${SYMBOLS.radioOff} ${label}`)}${hint}`;
-        return `  ${here ? s.accent(SYMBOLS.pointer) : ' '} ${mark} ${here ? s.bold(s.accent(label)) : label}${hint}`;
+        if (choice.disabled) return `   ${s.gray(`${SYMBOLS.boxOff} ${label}`)}${hint}`;
+        return `   ${on ? s.accent(SYMBOLS.boxOn) : s.gray(SYMBOLS.boxOff)} ${label}${hint}`;
       });
-      return [`${s.accent(SYMBOLS.active)} ${s.bold(question)}  ${help}`, ...rows, ...(note ? [`  ${s.yellow(SYMBOLS.warn)} ${note}`] : [])].join('\n');
+      return [
+        `${s.accent(SYMBOLS.active)} ${s.bold(question)}  ${help}`,
+        ...rows,
+        ...(footerLine ? [footerLine] : []),
+        ...(note ? [`  ${s.yellow(SYMBOLS.warn)} ${note}`] : []),
+      ].join('\n');
     };
     let drawn = block();
     this.draw(`${ESC}?25l${drawn}\n`);
@@ -626,12 +648,13 @@ export class Prompter {
     }
   }
 
-  async pickByNumber(question, choices, { multiple, selected, min }) {
+  async pickByNumber(question, choices, { multiple, selected, min, footer = '' }) {
     this.write(`? ${question}\n`);
     choices.forEach((choice, index) => {
       const hint = choice.hint ? `  ${choice.hint}` : '';
       this.write(`  ${index + 1}) ${choice.label}${hint}${choice.disabled ? t('（不可选）', ' (unavailable)') : ''}\n`);
     });
+    if (footer) this.write(`  ${footer}\n`);
     const fallback = [...selected].map((index) => index + 1).join(',');
     const answer = await this.text(multiple
       ? (min === 0 ? t('输入编号，多个用逗号分隔（0 为全不选）', 'Numbers, separated by commas (0 selects none)') : t('输入编号，多个用逗号分隔', 'Numbers, separated by commas'))
