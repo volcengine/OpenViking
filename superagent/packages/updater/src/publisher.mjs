@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { execFile as execFileCallback } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -119,6 +119,26 @@ export async function activateRelease(baseDir, release, previousRelease) {
     await atomicSymlink(previousRelease, path.join(baseDir, 'rollback'));
   }
   await atomicSymlink(release, path.join(baseDir, 'current'));
+  await ensureShortLauncher(baseDir).catch(() => {});
+}
+
+// `ovsa` is the short command. A home installed before it existed only has the
+// ov-superagent launcher, and an in-place upgrade does not rerun the installer,
+// so copy that launcher (bin/ov-superagent, or bin\ov-superagent.cmd) to the
+// short name when it is missing. An existing ovsa launcher is left alone.
+export async function ensureShortLauncher(baseDir) {
+  const bin = path.join(baseDir, 'bin');
+  const created = [];
+  for (const [from, to] of [['ov-superagent', 'ovsa'], ['ov-superagent.cmd', 'ovsa.cmd']]) {
+    const source = path.join(bin, from);
+    const target = path.join(bin, to);
+    if (!(await stat(source).catch(() => null))?.isFile()) continue;
+    if (await stat(target).catch(() => null)) continue;
+    await copyFile(source, target);
+    await chmod(target, (await stat(source)).mode & 0o777);
+    created.push(target);
+  }
+  return created;
 }
 
 export async function publishLatestRelease({

@@ -59,8 +59,8 @@ test('login renews what an instance has; connecting a new IM is setup\'s', async
   assert.match(m.written(), /最后一步：在微信里先给机器人发一句话/);
   assert.equal(fs.readFileSync(path.join(m.home, '.ov-superagent', 'config.json'), 'utf8'), before, 'the manifest is untouched');
 
-  await assert.rejects(loginCommand(['lark'], m.options), /还没有实例接飞书；要接入，运行 ov-superagent setup 修改实例/);
-  await assert.rejects(loginCommand(['email', 'haha'], m.options), /实例 haha 没有接邮箱；要接入，运行 ov-superagent setup，选择修改 haha/);
+  await assert.rejects(loginCommand(['lark'], m.options), /还没有实例接飞书；要接入，运行 ovsa setup 修改实例/);
+  await assert.rejects(loginCommand(['email', 'haha'], m.options), /实例 haha 没有接邮箱；要接入，运行 ovsa setup，选择修改 haha/);
 });
 
 test('DingTalk login renews only the secondary connector and restarts after successful validation', async (t) => {
@@ -137,9 +137,9 @@ test('with several instances it asks which one, among those that have the IM', a
 
 test('usage, and nothing to renew before setup', async (t) => {
   const empty = machine(t, () => []);
-  await assert.rejects(loginCommand(['weixin'], empty.options), /先运行 ov-superagent setup/);
+  await assert.rejects(loginCommand(['weixin'], empty.options), /先运行 ovsa setup/);
   assert.equal(await loginCommand(['setup'], empty.options), 2);
-  assert.match(empty.written(), /用法：ov-superagent login <lark\|weixin\|email\|telegram\|slack\|qq\|onebot\|dingtalk> \[实例\]\n  登录过期或改了密码后重新授权；要接入新的 IM，运行 ov-superagent setup 修改实例/);
+  assert.match(empty.written(), /用法：ovsa login <lark\|weixin\|email\|telegram\|slack\|qq\|onebot\|dingtalk> \[实例\]\n  登录过期或改了密码后重新授权；要接入新的 IM，运行 ovsa setup 修改实例/);
 });
 
 test('Telegram login stops the poller before verification and restarts with the new key', async (t) => {
