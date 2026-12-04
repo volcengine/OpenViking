@@ -65,6 +65,8 @@ const ONE_MACHINE = {
   opencode: { available: false },
   agy: { available: false },
   volc: { available: false },
+  copilot: { available: false },
+  droid: { available: false },
 };
 
 describe('runtime settings card', () => {
@@ -281,8 +283,8 @@ describe('runtime settings card', () => {
     const card = settingsCard({ snapshot: snapshotFor(), settings: settingsOn({ runtime: 'pi', model: 'pi', effort: 'max' }),
       availability: ONE_MACHINE });
 
-    // The catalogue has nine runtimes; this machine runs three, and the dropdown
-    // says so instead of offering five that would fail to start.
+    // The catalogue has eleven runtimes; this machine runs three, and the dropdown
+    // says so instead of offering eight that would fail to start.
     assert.deepEqual(runtimeOptions(card).options.map((option) => option.value), ['pi', 'durable', 'dsh']);
     // The workers run on a subset of the same catalogue; Pi is the router's runtime
     // here, so the worker list offers following it.
@@ -293,7 +295,7 @@ describe('runtime settings card', () => {
     // Drawn without a probe (older callers), the card keeps the whole catalogue.
     const unprobed = settingsCard({ snapshot: snapshotFor() });
     assert.deepEqual(runtimeOptions(unprobed).options.map((option) => option.value),
-      ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'dsh', 'opencode', 'agy']);
+      ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'dsh', 'opencode', 'agy', 'copilot', 'droid']);
   });
 
   it('keeps the runtimes in use listed even when the probe no longer finds them', () => {

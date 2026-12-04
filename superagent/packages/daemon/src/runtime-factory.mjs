@@ -7,10 +7,11 @@ import { ClaudeAgent } from './claude.mjs';
 import { VolcAgent } from './volc.mjs';
 import { PiAgent } from './pi.mjs';
 import { DurableAgent } from './durable.mjs';
-import { AgyAgent } from './agy.mjs';
 import { DshAgent } from './dsh.mjs';
 import { RUNTIME_IDS, getRuntimeDefinition } from './runtime-catalog.mjs';
 import { SessionRuntime } from './runtime/engine.mjs';
+import { createAgyDriver } from './runtime/drivers/agy.mjs';
+import { createCopilotDriver } from './runtime/drivers/copilot.mjs';
 import { createDroidDriver } from './runtime/drivers/droid.mjs';
 import { createOpencodeDriver } from './runtime/drivers/opencode.mjs';
 
@@ -30,6 +31,8 @@ export function createRuntimeFactories(config, store, logger, overrides = {}) {
   // The runtimes on the shared engine (runtime/engine.mjs): one driver each.
   const drivers = {
     opencode: createOpencodeDriver,
+    agy: createAgyDriver,
+    copilot: createCopilotDriver,
     droid: createDroidDriver,
   };
   return Object.fromEntries(definitions.map((definition) => {

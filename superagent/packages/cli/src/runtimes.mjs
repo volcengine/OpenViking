@@ -161,6 +161,7 @@ export async function detectRuntimes({
   acpProbe = probeAcp,
   agyProbe = probeAgyAcp,
   dshProbe = probeDsh,
+  copilotProbe = probeCopilotHeadless,
   droidProbe = probeDroidJsonRpc,
 } = {}) {
   // Codex and Claude Code read their login and endpoint from the environment, so
@@ -188,6 +189,7 @@ export async function detectRuntimes({
   runtimes.push(await detectAgy({ env, execFileImpl, probe: agyProbe }));
   const dsh = await detectDsh({ env, execFileImpl, probe: dshProbe });
   runtimes.push(dsh);
+  runtimes.push(await detectCopilot({ env, execFileImpl, probe: copilotProbe }));
   runtimes.push(await detectDroid({ env, execFileImpl, probe: droidProbe }));
   return runtimes;
 }

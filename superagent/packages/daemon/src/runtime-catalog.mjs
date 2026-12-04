@@ -305,6 +305,28 @@ export const RUNTIME_CATALOG = Object.freeze({
       agentTools: 'core',
     },
   }),
+  copilot: runtimeDefinition({
+    id: 'copilot',
+    ovIsolation: 'config-home',
+    aliases: ['copilot', 'github-copilot'],
+    directAliases: ['copilot', 'github-copilot'],
+    canonicalDefault: 'copilot',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    // Copilot runs as its headless JSON-RPC server, not over ACP: an ACP
+    // session/prompt sent during a live turn cancels the running tool call,
+    // while the headless session.send has an `immediate` mode that joins the
+    // run (runtime/drivers/copilot.mjs). Reasoning efforts come per model
+    // from its model list.
+    capabilities: {
+      modelCatalog: 'dynamic',
+      effortControl: 'selectable',
+      activeInput: 'steer',
+      scopePolicy: 'any',
+      outputOwnership: 'runtime',
+      sessionAuthority: 'preserve-process',
+      agentTools: 'core',
+    },
+  }),
   droid: runtimeDefinition({
     id: 'droid',
     ovIsolation: 'config-home',

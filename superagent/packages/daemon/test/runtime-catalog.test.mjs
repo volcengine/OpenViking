@@ -20,7 +20,7 @@ import {
 describe('runtime catalog', () => {
   it('owns runtime ids, aliases, static models, efforts, and capabilities', () => {
     assert.equal(DEFAULT_RUNTIME_ID, 'codex');
-    assert.deepEqual(RUNTIME_IDS, ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'dsh', 'opencode', 'agy', 'droid']);
+    assert.deepEqual(RUNTIME_IDS, ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'dsh', 'opencode', 'agy', 'copilot', 'droid']);
     assert.deepEqual(RUNTIME_ALIASES, {
       codex: 'codex',
       traex: 'traex',
@@ -40,6 +40,8 @@ describe('runtime catalog', () => {
       opencode: 'opencode',
       agy: 'agy',
       antigravity: 'agy',
+      copilot: 'copilot',
+      'github-copilot': 'copilot',
       droid: 'droid',
       'factory-droid': 'droid',
     });
@@ -115,6 +117,10 @@ describe('runtime catalog', () => {
     assert.deepEqual(getRuntimeDefinition('agy').models, []);
     assert.equal(getRuntimeDefinition('agy').ovIsolation, 'config-home');
     assert.deepEqual(getRuntimeDefinition('agy').capabilities, getRuntimeDefinition('opencode').capabilities);
+    assert.deepEqual(getRuntimeDefinition('copilot').directAliases, ['copilot', 'github-copilot']);
+    assert.deepEqual(getRuntimeDefinition('copilot').efforts, ['low', 'medium', 'high', 'xhigh', 'max']);
+    assert.equal(getRuntimeDefinition('copilot').ovIsolation, 'config-home');
+    assert.deepEqual(getRuntimeDefinition('copilot').capabilities, getRuntimeDefinition('droid').capabilities);
     assert.deepEqual(getRuntimeDefinition('droid').directAliases, ['droid', 'factory-droid']);
     assert.deepEqual(getRuntimeDefinition('droid').efforts, [
       'off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max',
@@ -135,6 +141,7 @@ describe('runtime catalog', () => {
       ['dsh', 'core'],
       ['opencode', 'core'],
       ['agy', 'core'],
+      ['copilot', 'core'],
       ['droid', 'core'],
     ]);
     assert.equal(Object.isFrozen(RUNTIME_CATALOG), true);
