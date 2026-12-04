@@ -382,19 +382,15 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
 
     def render_resolution_repair(self, issues: list[dict[str, Any]]) -> str:
         details = json.dumps(issues, ensure_ascii=False, indent=2)
-        methods = ", ".join(
-            f"sdk.create_{_identifier_alias(memory_type)}(...)"
-            for memory_type in dict.fromkeys(issue["memory_type"] for issue in issues)
-        )
         return (
-            "Some memory creations could not resolve a safe write target. "
-            f"Re-emit ONLY corrected creation calls ({methods}) for the failed items below; do not "
+            "Some sdk.create_events(...) calls could not resolve a safe write target. "
+            "Re-emit ONLY corrected create_events() calls for the failed items below; do not "
             "emit any other memory type, delete, or link statements. The server has preserved "
             "all successful operations from the previous program. "
-            "For ranges, pass ranges= with valid in-bounds message indexes that include the "
-            "user-role message establishing the memory so its owner can be resolved (e.g. "
-            'ranges="3-5"). Do not target a disallowed or ambiguous peer. Keep the same identity '
-            "fields shown for each failed item so it maps back to that record. Use triple-quoted strings "
+            "For event ranges, pass ranges= with valid in-bounds message indexes that include the "
+            "user-role message establishing the event so its owner can be resolved (e.g. "
+            'ranges="3-5"). Do not target a disallowed or ambiguous peer. Keep the same event_name '
+            "shown for each failed item so it maps back to that event. Use triple-quoted strings "
             '("""...""") for every natural-language argument. Output only Python code.'
             "\n\nResolution issues:\n" + details
         )

@@ -278,7 +278,6 @@ class MemoryTypeSchema(BaseModel):
         None, exclude=True, description="Deployment template for the first directory abstract"
     )
     directory_maintenance: DirectoryMaintenance | None = Field(default=None, exclude=True)
-    range_repair_identity: str | None = Field(default=None, exclude=True)
 
     def requires_messages(self) -> bool:
         """Whether rendering this type uses original conversation messages."""

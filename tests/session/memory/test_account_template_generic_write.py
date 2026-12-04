@@ -20,28 +20,22 @@ def registry() -> MemoryTypeRegistry:
     return MemoryTypeRegistry()
 
 
-@pytest.mark.parametrize(
-    ("memory_type", "capability"),
-    [("entities", "directory_maintenance"), ("events", "range_repair_identity")],
-)
-async def test_account_override_keeps_deployment_capability(
-    registry, monkeypatch, memory_type, capability
-):
-    schema = registry.get(memory_type)
+async def test_account_override_keeps_directory_maintenance(registry, monkeypatch):
+    schema = registry.get("entities")
     stored = memory_template_data(schema)
-    assert capability not in stored
+    assert "directory_maintenance" not in stored
     stored["description"] = "An existing account override."
 
     async def read_template(_fs, _account, name):
-        return stored if name == memory_type else None
+        return stored if name == "entities" else None
 
     monkeypatch.setattr(
         "openviking.session.memory.account_templates.read_account_memory_template", read_template
     )
     resolved = await resolve_account_memory_registry(None, "account", registry)
 
-    assert resolved.get(memory_type).description == stored["description"]
-    assert getattr(resolved.get(memory_type), capability) == getattr(schema, capability)
+    assert resolved.get("entities").description == stored["description"]
+    assert resolved.get("entities").directory_maintenance == schema.directory_maintenance
 
 
 @pytest.mark.parametrize("memory_type", EDITABLE_MEMORY_TEMPLATE_FIELDS)

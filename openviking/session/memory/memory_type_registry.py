@@ -167,11 +167,12 @@ class MemoryTypeRegistry:
         memory_type = self._parse_memory_type(data)
         if replace:
             previous = self.get(memory_type.memory_type)
-            if previous is not None and previous.filename_template == memory_type.filename_template:
-                if "directory_maintenance" not in data:
-                    memory_type.directory_maintenance = previous.directory_maintenance
-                if "range_repair_identity" not in data:
-                    memory_type.range_repair_identity = previous.range_repair_identity
+            if (
+                previous is not None
+                and previous.filename_template == memory_type.filename_template
+                and "directory_maintenance" not in data
+            ):
+                memory_type.directory_maintenance = previous.directory_maintenance
             self.replace(memory_type)
         else:
             self.register(memory_type)
@@ -269,7 +270,6 @@ class MemoryTypeRegistry:
             overview_template=data.get("overview_template"),
             abstract_template=data.get("abstract_template"),
             directory_maintenance=data.get("directory_maintenance"),
-            range_repair_identity=data.get("range_repair_identity"),
         )
 
     async def initialize_memory_files(

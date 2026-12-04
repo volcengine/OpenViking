@@ -671,7 +671,6 @@ async def resolve_account_memory_registry(
                     update={
                         "abstract_template": schema.abstract_template,
                         "directory_maintenance": schema.directory_maintenance,
-                        "range_repair_identity": schema.range_repair_identity,
                     }
                 )
                 if template is not None

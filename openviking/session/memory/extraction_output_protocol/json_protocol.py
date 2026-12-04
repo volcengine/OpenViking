@@ -136,13 +136,13 @@ class JsonExtractionOutputProtocol(ExtractionOutputProtocol):
     def render_resolution_repair(self, issues: list[dict[str, Any]]) -> str:
         details = json.dumps(issues, ensure_ascii=False, indent=2)
         return (
-            "Some memory operations could not resolve a safe write target. "
-            "Return only corrected operations for the failed items below; leave every "
+            "Some event operations could not resolve a safe write target. "
+            "Return only corrected event operations for the failed items below; leave every "
             "other memory-type field, delete_ids, and links empty. The server has preserved "
             "all successful operations from the previous response. "
-            "Reuse exactly the page_id shown for each failed item. "
-            "For ranges, use valid in-bounds message indexes and include the user-role "
-            "message that establishes the memory so its owner can be resolved. "
+            "Reuse exactly the page_id shown for each failed event. "
+            "For event ranges, use valid in-bounds message indexes and include the user-role "
+            "message that establishes the event so its owner can be resolved. "
             "Do not target a disallowed or ambiguous peer. Output ONLY one JSON object matching "
             "the required schema.\n\n"
             f"Resolution issues:\n{details}"

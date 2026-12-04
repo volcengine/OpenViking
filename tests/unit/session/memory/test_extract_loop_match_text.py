@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
-from pydantic import create_model
 
 from openviking.models.vlm.base import VLMResponse
 from openviking.session.memory.dataclass import (
@@ -40,7 +39,6 @@ class TestResolveOperations:
             directory="viking://user/{{ user_space }}/memories/events",
             filename_template="{{ event_name }}.md",
             operation_mode="add_only",
-            range_repair_identity="event_name",
             fields=[
                 MemoryField(
                     name="event_name",
@@ -720,8 +718,6 @@ class TestResolveLinksMultiUri:
 
 
 class TestResolutionRepair:
-    _identities = {"events": "event_name"}
-
     @staticmethod
     def _loop(ctx=None):
         return ExtractLoop(
@@ -751,7 +747,7 @@ class TestResolutionRepair:
         )
 
         loop = self._loop()
-        issues = loop._retryable_resolution_issues(operations, self._identities)
+        issues = loop._retryable_resolution_issues(operations)
 
         assert issues == [
             {
@@ -786,9 +782,9 @@ class TestResolutionRepair:
             errors=[],
         )
 
-        assert self._loop()._retryable_resolution_issues(operations, self._identities) == []
+        assert self._loop()._retryable_resolution_issues(operations) == []
 
-    def test_resolution_skip_is_not_retried_without_schema_opt_in(self):
+    def test_non_event_resolution_skip_is_not_retried(self):
         operations = ResolvedOperations(
             upsert_operations=[
                 ResolvedOperation(
@@ -806,7 +802,7 @@ class TestResolutionRepair:
             errors=[],
         )
 
-        assert self._loop()._retryable_resolution_issues(operations, self._identities) == []
+        assert self._loop()._retryable_resolution_issues(operations) == []
 
     def test_missing_request_context_is_not_retried(self):
         operations = ResolvedOperations(
@@ -826,7 +822,7 @@ class TestResolutionRepair:
             errors=[],
         )
 
-        assert self._loop(ctx=None)._retryable_resolution_issues(operations, self._identities) == []
+        assert self._loop(ctx=None)._retryable_resolution_issues(operations) == []
 
     def test_missing_or_failing_isolation_handler_preserves_legacy_retry(self):
         operations = ResolvedOperations(
@@ -849,13 +845,13 @@ class TestResolutionRepair:
 
         missing_handler = self._loop(ctx=ctx)
         missing_handler._isolation_handler = None
-        assert len(missing_handler._retryable_resolution_issues(operations, self._identities)) == 1
+        assert len(missing_handler._retryable_resolution_issues(operations)) == 1
 
         failing_handler = self._loop(ctx=ctx)
         failing_handler._isolation_handler.has_writable_message_target.side_effect = RuntimeError(
             "target lookup failed"
         )
-        assert len(failing_handler._retryable_resolution_issues(operations, self._identities)) == 1
+        assert len(failing_handler._retryable_resolution_issues(operations)) == 1
 
     @pytest.mark.parametrize(
         ("resolution_skip_code", "has_writable_target", "expected_llm_calls"),
@@ -1036,7 +1032,7 @@ class TestResolutionRepair:
             update={"memory_fields": {"summary": "changed"}}
         )
 
-        merged = ExtractLoop._merge_range_repair(
+        merged = ExtractLoop._merge_event_resolution_repair(
             ResolvedOperations(
                 upsert_operations=[original_profile, failed_event],
                 delete_file_contents=[],
@@ -1047,26 +1043,20 @@ class TestResolutionRepair:
                 delete_file_contents=[],
                 errors=[],
             ),
-            self._identities,
         )
 
         assert merged.upsert_operations == [original_profile, repaired_event]
 
-    @pytest.mark.parametrize(
-        ("memory_type", "identity"), [("events", "event_name"), ("project-notes", "title")]
-    )
-    def test_range_repair_filters_extra_items_and_preserves_failed_identity(
-        self, memory_type, identity
-    ):
+    def test_event_repair_subset_filters_extra_events_and_preserves_failed_id(self):
         successful_event = ResolvedOperation(
-            memory_fields={identity: "success", "ranges": "0", "summary": "success"},
-            memory_type=memory_type,
-            uris=[f"viking://user/alice/memories/{memory_type}/success.md"],
+            memory_fields={"event_name": "success", "ranges": "0", "summary": "success"},
+            memory_type="events",
+            uris=["viking://user/alice/memories/events/success.md"],
             page_id=100,
         )
         failed_event = ResolvedOperation(
-            memory_fields={identity: "failed", "ranges": "99", "summary": "original"},
-            memory_type=memory_type,
+            memory_fields={"event_name": "failed", "ranges": "99", "summary": "original"},
+            memory_type="events",
             uris=[],
             page_id=101,
             resolution_skip=MemoryOperationSkip(
@@ -1080,46 +1070,36 @@ class TestResolutionRepair:
             errors=[],
         )
 
-        response_model = create_model(
-            "RepairResponse",
-            **{memory_type: (list[dict], [])},
-            profile=(list[dict], []),
-            delete_ids=(list[dict], []),
-            links=(list[dict], []),
-        )
-        subset = ExtractLoop._range_repair_subset(
-            response_model(
-                **{
-                    memory_type: [
-                        {
-                            identity: "success",
-                            "ranges": "0",
-                            "summary": "duplicate",
-                            "page_id": 100,
-                        },
-                        {
-                            identity: "failed",
-                            "ranges": "0",
-                            "summary": "changed",
-                            "page_id": 999,
-                        },
-                        {
-                            identity: "failed",
-                            "ranges": "0",
-                            "summary": "changed",
-                            "page_id": 101,
-                        },
-                    ]
-                },
+        subset = ExtractLoop._event_resolution_repair_subset(
+            AttrDict(
+                events=[
+                    {
+                        "event_name": "success",
+                        "ranges": "0",
+                        "summary": "duplicate",
+                        "page_id": 100,
+                    },
+                    {
+                        "event_name": "failed",
+                        "ranges": "0",
+                        "summary": "changed",
+                        "page_id": 999,
+                    },
+                    {
+                        "event_name": "failed",
+                        "ranges": "0",
+                        "summary": "changed",
+                        "page_id": 101,
+                    },
+                ],
                 profile=[{"page_id": 1, "summary": "ignore"}],
             ),
             original,
-            {memory_type: identity},
         )
 
-        assert getattr(subset, memory_type) == [
+        assert subset.events == [
             {
-                identity: "failed",
+                "event_name": "failed",
                 "ranges": "0",
                 "summary": "original",
                 "page_id": 101,
@@ -1161,23 +1141,21 @@ class TestResolutionRepair:
             errors=[],
         )
 
-        changed_id_result = ExtractLoop._merge_range_repair(
+        changed_id_result = ExtractLoop._merge_event_resolution_repair(
             original,
             ResolvedOperations(
                 upsert_operations=[changed_id],
                 delete_file_contents=[],
                 errors=[],
             ),
-            self._identities,
         )
-        duplicate_result = ExtractLoop._merge_range_repair(
+        duplicate_result = ExtractLoop._merge_event_resolution_repair(
             original,
             ResolvedOperations(
                 upsert_operations=[duplicate_a, duplicate_b],
                 delete_file_contents=[],
                 errors=[],
             ),
-            self._identities,
         )
 
         assert changed_id_result.upsert_operations == [failed_event]

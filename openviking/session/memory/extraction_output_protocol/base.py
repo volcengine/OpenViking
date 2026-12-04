@@ -132,10 +132,10 @@ class ExtractionOutputProtocol(ABC):
 
     @abstractmethod
     def render_resolution_repair(self, issues: list[dict[str, Any]]) -> str:
-        """Render guidance after memory operations fail to resolve a write target.
+        """Render guidance after event operations fail to resolve a write target.
 
         The loop preserves every already-successful operation and asks the model
-        to re-emit only the corrected operations, so the wording must match
+        to re-emit only the corrected event operations, so the wording MUST match
         this protocol's own output shape (JSON object vs restricted Python SDK).
         """
 

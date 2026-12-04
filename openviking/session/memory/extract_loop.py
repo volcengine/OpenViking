@@ -71,21 +71,15 @@ _DEFAULT_EXTRACTION_MAX_OUTPUT_TOKENS = 32768
 
 
 @dataclass
-class _RangeRepairOperations:
-    """Expose only the server-accepted repair items to operation resolution."""
+class _EventRepairOperations:
+    """Server-filtered operation set accepted from one Event repair response."""
 
-    _by_memory_type: dict[str, list[dict[str, Any]]]
-    delete_ids: list[Any] = field(default_factory=list)
-    links: list[WikiLink] = field(default_factory=list)
-
-    def __getattr__(self, memory_type: str) -> list[dict[str, Any]]:
-        try:
-            return self._by_memory_type[memory_type]
-        except KeyError as exc:
-            raise AttributeError(memory_type) from exc
+    events: List[Dict[str, Any]]
+    delete_ids: List[Any] = field(default_factory=list)
+    links: List[WikiLink] = field(default_factory=list)
 
 
-_RANGE_REPAIR_SKIP_CODES = {
+_EVENT_RETRYABLE_RESOLUTION_SKIP_CODES = {
     MemoryOperationSkipCode.INVALID_PEER_ID,
     MemoryOperationSkipCode.INVALID_RANGES,
     MemoryOperationSkipCode.AMBIGUOUS_TARGET,
@@ -236,11 +230,6 @@ class ExtractLoop:
 
         # 从 provider 获取 schemas（内部自动加载 registry）
         schemas = self.context_provider.get_memory_schemas(self.ctx)
-        range_repair_identities = {
-            schema.memory_type: identity
-            for schema in schemas
-            if (identity := schema.range_repair_identity)
-        }
 
         # 初始化 schema 生成器（使用 schemas 而非 registry）
         output_language = self.context_provider.get_output_language()
@@ -390,19 +379,17 @@ class ExtractLoop:
                 if self._output_context.supports_directory_merges and directory_candidates is None:
                     directory_candidates = list(getattr(operations, "directory_merges", ()))
                 if pending_resolution_repair is not None:
-                    operations = self._range_repair_subset(
+                    operations = self._event_resolution_repair_subset(
                         operations,
                         pending_resolution_repair[0],
-                        range_repair_identities,
                         ranges_only=resolution_repair_ranges_only,
                     )
                 candidate_operations, candidate_links = await self.resolve_operations(operations)
                 if pending_resolution_repair is not None:
                     base_operations, base_links = pending_resolution_repair
-                    final_operations = self._merge_range_repair(
+                    final_operations = self._merge_event_resolution_repair(
                         base_operations,
                         candidate_operations,
-                        range_repair_identities,
                     )
                     raw_links = base_links
                     # Refetch and patch retries must keep using the validated base.
@@ -412,7 +399,7 @@ class ExtractLoop:
                 # Check if any write_uris target existing files that weren't read
                 refetch_uris = await self._check_unread_existing_files(final_operations)
                 if refetch_uris:
-                    # New file context may require changes beyond message ranges.
+                    # New file context may require changes beyond the Event's ranges.
                     resolution_repair_ranges_only = False
                     tracer.info(f"Found unread existing files: {refetch_uris}, refetching...")
                     # Add refetch results to messages and continue loop
@@ -442,9 +429,7 @@ class ExtractLoop:
                         f"Extended max_iterations to {max_iterations} for retry patch repair"
                     )
                     continue
-                resolution_issues = self._retryable_resolution_issues(
-                    final_operations, range_repair_identities
-                )
+                resolution_issues = self._retryable_resolution_issues(final_operations)
                 if not patch_errors and resolution_issues and resolution_repair_count == 0:
                     resolution_repair_count += 1
                     pending_resolution_repair = (final_operations, raw_links)
@@ -488,7 +473,7 @@ class ExtractLoop:
                     final_operations, raw_links = pending_resolution_repair
                     pending_resolution_repair = None
                     tracer.info(
-                        "Resolution repair response was cut off by the output budget; "
+                        "Event resolution repair response was cut off by the output budget; "
                         "keeping the validated first-pass operations",
                         console=True,
                     )
@@ -533,7 +518,7 @@ class ExtractLoop:
                     final_operations, raw_links = pending_resolution_repair
                     pending_resolution_repair = None
                     tracer.info(
-                        "Resolution repair response could not be parsed; "
+                        "Event resolution repair response could not be parsed; "
                         "keeping the first-pass operations",
                         console=True,
                     )
@@ -603,14 +588,15 @@ class ExtractLoop:
             "Raise vlm.max_tokens in ov.conf or reduce the memory context before retrying."
         )
 
-    def _retryable_resolution_issues(
-        self, operations: ResolvedOperations, identities: dict[str, str]
-    ) -> List[Dict[str, Any]]:
+    def _retryable_resolution_issues(self, operations: ResolvedOperations) -> List[Dict[str, Any]]:
         issues: List[Dict[str, Any]] = []
         for operation in operations.upsert_operations:
             resolution_skip = operation.resolution_skip
-            if resolution_skip is None or not self._is_retryable_range_operation(
-                operation, identities
+            if (
+                operation.uris
+                or operation.memory_type != "events"
+                or resolution_skip is None
+                or resolution_skip.reason_code not in _EVENT_RETRYABLE_RESOLUTION_SKIP_CODES
             ):
                 continue
             if resolution_skip.reason_code == MemoryOperationSkipCode.NO_WRITABLE_TARGET:
@@ -678,47 +664,42 @@ class ExtractLoop:
         return unique_matches[0] if len(unique_matches) == 1 else None
 
     @staticmethod
-    def _is_retryable_range_operation(
-        operation: ResolvedOperation, identities: dict[str, str]
-    ) -> bool:
+    def _is_retryable_event_operation(operation: ResolvedOperation) -> bool:
         return bool(
-            operation.memory_type in identities
+            operation.memory_type == "events"
             and not operation.uris
             and operation.resolution_skip is not None
-            and operation.resolution_skip.reason_code in _RANGE_REPAIR_SKIP_CODES
+            and operation.resolution_skip.reason_code in _EVENT_RETRYABLE_RESOLUTION_SKIP_CODES
         )
 
     @classmethod
-    def _range_repair_subset(
+    def _event_resolution_repair_subset(
         cls,
         operations: Any,
         original: ResolvedOperations,
-        identities: dict[str, str],
         *,
         ranges_only: bool = True,
-    ) -> _RangeRepairOperations:
-        """Keep one correction per failed record and initially limit it to ranges."""
-        failed = {
-            (operation.memory_type, operation.page_id): operation
+    ) -> _EventRepairOperations:
+        """Keep one response per failed Event; limit the initial repair to ranges."""
+        failed_events = {
+            operation.page_id: operation
             for operation in original.upsert_operations
-            if cls._is_retryable_range_operation(operation, identities)
-            and operation.page_id is not None
+            if cls._is_retryable_event_operation(operation) and operation.page_id is not None
         }
-        candidates: dict[tuple[str, int], list[dict[str, Any]]] = {}
-        for memory_type in identities:
-            for item in getattr(operations, memory_type, None) or []:
-                item_dict = dict(item)
-                key = (memory_type, item_dict.get("page_id"))
-                if key in failed:
-                    candidates.setdefault(key, []).append(item_dict)
+        candidates: Dict[int, List[Dict[str, Any]]] = {}
+        for item in getattr(operations, "events", None) or []:
+            item_dict = dict(item)
+            page_id = item_dict.get("page_id")
+            if page_id in failed_events:
+                candidates.setdefault(page_id, []).append(item_dict)
 
-        repaired_items: dict[str, list[dict[str, Any]]] = {}
-        for (memory_type, page_id), failed_operation in failed.items():
-            page_candidates = candidates.get((memory_type, page_id), [])
+        repaired_items: List[Dict[str, Any]] = []
+        for page_id, failed_operation in failed_events.items():
+            page_candidates = candidates.get(page_id, [])
             if len(page_candidates) != 1:
                 if page_candidates:
                     logger.info(
-                        "ambiguous range repair ignored page_hash=%s total=%d",
+                        "ambiguous event repair ignored page_hash=%s total=%d",
                         short_hash(str(page_id)),
                         len(page_candidates),
                         extra={"degraded": True},
@@ -726,11 +707,10 @@ class ExtractLoop:
                 continue
 
             candidate = page_candidates[0]
-            identity = identities[memory_type]
-            expected_value = failed_operation.memory_fields.get(identity)
-            if candidate.get(identity) != expected_value or candidate.get("ranges") is None:
+            expected_name = failed_operation.memory_fields.get("event_name")
+            if candidate.get("event_name") != expected_name or candidate.get("ranges") is None:
                 logger.info(
-                    "mismatched range repair ignored page_hash=%s",
+                    "mismatched event repair ignored page_hash=%s",
                     short_hash(str(page_id)),
                     extra={"degraded": True},
                 )
@@ -742,49 +722,51 @@ class ExtractLoop:
             }
             repaired_item["ranges"] = candidate["ranges"]
             repaired_item["page_id"] = page_id
-            repaired_items.setdefault(memory_type, []).append(repaired_item)
+            repaired_items.append(repaired_item)
 
-        return _RangeRepairOperations(repaired_items)
+        return _EventRepairOperations(events=repaired_items)
 
     @classmethod
-    def _merge_range_repair(
+    def _merge_event_resolution_repair(
         cls,
         original: ResolvedOperations,
         repair: ResolvedOperations,
-        identities: dict[str, str],
     ) -> ResolvedOperations:
-        """Replace matched failures while retaining all other first-pass operations."""
-        failed_identities = {
-            (operation.memory_type, operation.page_id): operation.memory_fields.get(
-                identities[operation.memory_type]
-            )
+        """Replace only failed Events; preserve every other first-pass operation."""
+        failed_page_ids = {
+            operation.page_id
             for operation in original.upsert_operations
-            if cls._is_retryable_range_operation(operation, identities)
-            and operation.page_id is not None
+            if cls._is_retryable_event_operation(operation)
         }
-        repaired: dict[tuple[str, int], ResolvedOperation] = {}
-        duplicate_keys = set()
+        failed_event_names = {
+            operation.page_id: operation.memory_fields.get("event_name")
+            for operation in original.upsert_operations
+            if cls._is_retryable_event_operation(operation)
+        }
+        repaired_events: Dict[int, ResolvedOperation] = {}
+        duplicate_page_ids = set()
         for operation in repair.upsert_operations:
-            key = (operation.memory_type, operation.page_id)
             if (
-                key not in failed_identities
-                or operation.memory_fields.get(identities[operation.memory_type])
-                != failed_identities[key]
+                operation.memory_type != "events"
+                or operation.page_id not in failed_page_ids
+                or operation.memory_fields.get("event_name")
+                != failed_event_names.get(operation.page_id)
             ):
                 continue
-            if key in repaired:
-                duplicate_keys.add(key)
+            if operation.page_id in repaired_events:
+                duplicate_page_ids.add(operation.page_id)
                 continue
-            repaired[key] = operation
-        for key in duplicate_keys:
-            repaired.pop(key)
+            repaired_events[operation.page_id] = operation
+        for page_id in duplicate_page_ids:
+            repaired_events.pop(page_id, None)
 
-        merged_operations = [
-            repaired.get((operation.memory_type, operation.page_id), operation)
-            if cls._is_retryable_range_operation(operation, identities)
-            else operation
-            for operation in original.upsert_operations
-        ]
+        merged_operations: List[ResolvedOperation] = []
+        for operation in original.upsert_operations:
+            if cls._is_retryable_event_operation(operation):
+                repaired_operation = repaired_events.get(operation.page_id)
+                merged_operations.append(repaired_operation or operation)
+                continue
+            merged_operations.append(operation)
 
         return original.model_copy(
             update={
