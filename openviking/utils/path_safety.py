@@ -5,7 +5,7 @@
 import re
 from urllib.parse import unquote
 
-from openviking_cli.utils.uri import VikingURI
+from openviking_cli.utils.uri import _WINDOWS_RESERVED_STEMS, VikingURI, _windows_reserved_stem
 
 _UNSAFE_REL_PATH_RE = re.compile(r"(^|[\\/])\.\.($|[\\/])")
 _WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
@@ -17,9 +17,7 @@ def _reject_encoded_path_escape(path: str) -> None:
     # raw separator forms so encoded separators cannot create a new segment.
     for segment in path.replace("\\", "/").split("/"):
         decoded = unquote(segment)
-        if decoded != segment and (
-            decoded in {".", ".."} or "/" in decoded or "\\" in decoded
-        ):
+        if decoded != segment and (decoded in {".", ".."} or "/" in decoded or "\\" in decoded):
             raise ValueError(f"Unsafe relative path rejected: {path}")
 
 
@@ -42,10 +40,20 @@ def sanitize_relative_viking_path(rel_path: str) -> str:
     return rel_path.replace("\\", "/")
 
 
+def _normalize_storage_whitespace_segment(segment: str) -> str:
+    normalized = re.sub(r"[\s.]+$", "", segment.lstrip())
+    normalized = re.sub(r"\s+", "_", normalized)
+    if not normalized or normalized in {".", ".."}:
+        return "unnamed"
+    if _windows_reserved_stem(normalized) in _WINDOWS_RESERVED_STEMS:
+        return f"_{normalized}"
+    return normalized
+
+
 def normalize_storage_path_segments(path: str) -> str:
     """Apply storage naming to whitespace-bearing segments of a slash-separated path."""
     return "/".join(
-        VikingURI.sanitize_segment(segment)
+        _normalize_storage_whitespace_segment(segment)
         if any(character.isspace() for character in segment)
         else segment
         for segment in path.split("/")
