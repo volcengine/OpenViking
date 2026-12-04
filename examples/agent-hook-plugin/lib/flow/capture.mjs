@@ -80,6 +80,7 @@ async function captureTurns(ctx, state, stateFile) {
   const boundary = BOUNDARY[ctx.stage] || "";
   const source = await readTranscript(host, ctx.read.transcript);
   if (source.status !== "ok") {
+    ctx.outcome.error = `transcript_${source.status}`;
     log(`capture_${source.status}`, source.error ? { error: source.error } : {});
     return state;
   }
@@ -164,6 +165,9 @@ export async function capture(ctx) {
     if (state !== read) await writeHookState(host.id, ctx.stateKey, state, ctx.cfg);
     return true;
   }, { hookStateDir: ctx.cfg.hookStateDir, waitMs: enabled ? lockWaitMs(ctx) : LOCK_WAIT_MS, staleMs: STALE_LOCK_MS, heartbeatMs: LOCK_HEARTBEAT_MS });
-  if (!done) ctx.log("capture_lock_timeout");
+  if (!done) {
+    ctx.outcome.error = "lock_timeout";
+    ctx.log("capture_lock_timeout");
+  }
   return {};
 }

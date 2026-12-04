@@ -135,6 +135,8 @@ export interface Output {
 
 /** What an event did, as `observe` is told. */
 export interface Outcome {
+  /** Capture did not run; callers may retry. An absent capture and error means nothing to send. */
+  error?: "lock_timeout" | "transcript_missing" | "transcript_unreadable";
   /** The event was left alone: "disabled", "unconfigured", "bypass", "subagent", or the host's own reason. */
   skip?: string;
   /** The context the event answered with. */

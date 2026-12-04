@@ -761,3 +761,20 @@ test("host state and queue directories isolate capture, commit and replay from t
     assert.ok(readdirSync(cfg.stateDir).some((name) => name.startsWith("ws-identity-")));
   });
 });
+
+
+test("capture reports missing and unreadable transcripts and an occupied session lock", async (t) => {
+  await withFlow(t, {}, async ({ run, dir, seen }) => {
+    for (const [transcript_path, error] of [[null, "transcript_missing"], [join(dir, "absent.jsonl"), "transcript_unreadable"]]) {
+      const outcome = {};
+      await run("stop", { transcript_path }, { outcome });
+      assert.deepEqual(outcome, { error });
+    }
+    const lock = join(process.env.OPENVIKING_HOOK_STATE_DIR, host.id, "s1.json.lock");
+    mkdirSync(lock, { recursive: true });
+    const outcome = {};
+    await run("stop", {}, { outcome });
+    assert.deepEqual(outcome, { error: "lock_timeout" });
+    assert.equal(seen.length, 0);
+  });
+});
