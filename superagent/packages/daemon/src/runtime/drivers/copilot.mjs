@@ -335,7 +335,7 @@ export function createCopilotDriver({ config, logger, host, timeouts }) {
     attach(io) {
       link = { sessionId: null, model: '', models: [], turn: null };
       link.peer = new JsonRpcPeer({
-        write: io.write,
+        ...io,
         label: 'copilot',
         logger,
         idPrefix: 'cop',

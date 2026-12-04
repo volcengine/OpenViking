@@ -18,7 +18,11 @@ const MAX_HEADER_BYTES = 8_192;
 // can never be matched to a request made to another process.
 //
 // `write(text)` puts one encoded frame on the process's stdin and throws when
-// it cannot. `framing` is how a message is delimited on the pipe: 'ndjson'
+// it cannot. `trace(dir, frame)` is told of every frame sent ('out', once
+// written) and received ('in', before it is parsed) as its JSON text, without
+// the framing. Both come from the `io` the engine gives a driver's `attach`,
+// which the driver passes on whole (`...io`), so no driver can leave a frame
+// out of the trace (engine.mjs, OV_SUPERAGENT_RUNTIME_TRACE). `framing` is how a message is delimited on the pipe: 'ndjson'
 // (one JSON object per line: ACP, Factory stream-jsonrpc) or 'content-length'
 // (the LSP header framing vscode-jsonrpc writes: Copilot's headless server).
 // `envelope(frame, kind)` lets a protocol add its own fields to every frame it
@@ -26,6 +30,7 @@ const MAX_HEADER_BYTES = 8_192;
 export class JsonRpcPeer {
   constructor({
     write,
+    trace = () => {},
     label,
     // A one-shot probe (packages/cli runtime-probe.mjs) has none.
     logger = null,
@@ -47,6 +52,7 @@ export class JsonRpcPeer {
       throw new TypeError(`unsupported JSON-RPC framing: ${framing}`);
     }
     this.write = write;
+    this.trace = trace;
     this.label = label;
     this.logger = logger;
     this.idPrefix = idPrefix;
@@ -69,6 +75,7 @@ export class JsonRpcPeer {
     this.write(this.framing === 'ndjson'
       ? `${body}\n`
       : `Content-Length: ${Buffer.byteLength(body, 'utf8')}\r\n\r\n${body}`);
+    this.trace('out', body);
   }
 
   // The id the next request would get. A caller takes one first when the
@@ -179,6 +186,7 @@ export class JsonRpcPeer {
   }
 
   _dispatch(text) {
+    this.trace('in', text);
     let message;
     try { message = JSON.parse(text); } catch { return; }
     if (!message || typeof message !== 'object') return;

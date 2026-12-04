@@ -346,7 +346,7 @@ export function createDroidDriver({ config, logger, host, timeouts }) {
         waiting: [],
       };
       attached.peer = new JsonRpcPeer({
-        write: io.write,
+        ...io,
         label: 'droid',
         logger,
         idPrefix: 'dr',

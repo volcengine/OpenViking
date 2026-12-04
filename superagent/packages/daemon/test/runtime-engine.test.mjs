@@ -3,7 +3,10 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
+import { createOpencodeDriver } from '../src/runtime/drivers/opencode.mjs';
 import { SessionRuntime } from '../src/runtime/engine.mjs';
 import { FakeChild, scriptDriver } from './helpers/scripted-driver.mjs';
 
@@ -830,5 +833,55 @@ describe('SessionRuntime: losing the process, and stop', () => {
     idle.runtime.submit([{ text: 'waiting', seq: 9 }]);
     await idle.runtime.stop();
     assert.deepEqual(idle.failed, []);
+  });
+});
+
+describe('SessionRuntime: frame trace', () => {
+  // Through a real driver: the frames are the JsonRpcPeer's, the file the engine's.
+  async function handshake(runtimeTraceFile) {
+    const children = [];
+    const sent = [];
+    const warnings = [];
+    const runtime = new SessionRuntime({ ...config, opencodeBin: 'opencode', runtimeTraceFile }, makeStore({ runtime: 'opencode' }), {
+      debug() {}, info() {}, warn: (event) => warnings.push(event), error() {},
+    }, {
+      authorityToken: 'token-1',
+      cognitionEpoch: 1,
+      spawn: () => {
+        const child = new FakeChild();
+        child.stdin.write = (text) => sent.push(text);
+        children.push(child);
+        return child;
+      },
+      terminateProcessTree: (child, signal) => child.exit(signal === 'SIGKILL' ? 137 : 0, signal),
+    }, createOpencodeDriver);
+    const started = runtime.start();
+    await flush();
+    const initialize = JSON.parse(sent[0]);
+    const reply = JSON.stringify({ jsonrpc: '2.0', id: initialize.id, result: { agentInfo: { name: 'opencode', version: '1.19.6' } } });
+    children[0].stdout.emit('data', `${reply}\n`);
+    await flush();
+    await runtime.stop();
+    await assert.rejects(started, /stopped during startup/);
+    return { sent, reply, warnings };
+  }
+
+  it('appends every frame written to and read from the CLI, in order, and writes nothing when unset', async () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-trace-')), 'trace.ndjson');
+    const { sent, reply } = await handshake(file);
+    const lines = fs.readFileSync(file, 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line));
+    assert.deepEqual(lines.map(({ runtime, dir, frame }) => ({ runtime, dir, frame })), [
+      { runtime: 'opencode', dir: 'out', frame: sent[0].trimEnd() },
+      { runtime: 'opencode', dir: 'in', frame: reply },
+      { runtime: 'opencode', dir: 'out', frame: sent[1].trimEnd() },
+    ]);
+    assert.equal(JSON.parse(sent[1]).method, 'session/new');
+    assert.ok(lines.every(({ t }) => Number.isInteger(t)));
+    fs.rmSync(path.dirname(file), { recursive: true });
+
+    // Unset, nothing tries to write: a write would fail on '' and warn.
+    const untraced = await handshake('');
+    assert.equal(untraced.sent.length, 2);
+    assert.deepEqual(untraced.warnings, []);
   });
 });

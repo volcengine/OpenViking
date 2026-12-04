@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import fs from 'node:fs';
 import { assembleConversationPolicy, policyHashOf } from '../conversation-policy.mjs';
 import { safeError as safe } from '../logger.mjs';
 import { compatibleModelEffort, currentModelEntry, getRuntimeDefinition } from '../runtime-catalog.mjs';
@@ -26,6 +27,25 @@ const itemsOf = (prompts) => prompts.flatMap((prompt) => prompt.items);
 // How far the journal is in a turn's prompts: its delivered watermark.
 const throughSeqOf = (prompts) => Math.max(...prompts.map((prompt) => prompt.throughSeq));
 
+// OV_SUPERAGENT_RUNTIME_TRACE (config.runtimeTraceFile): every frame to and
+// from the CLI, one NDJSON line each, to see what a CLI really sent on a host
+// where only a real run shows it. Appended synchronously, so the lines keep
+// the frames' order. A trace that cannot be written stops, with one warning:
+// it must not fail the frame it records, nor crash the stdout handler.
+function frameTrace(file, runtime, logger) {
+  if (!file) return () => {};
+  let failed = false;
+  return (dir, frame) => {
+    if (failed) return;
+    try {
+      fs.appendFileSync(file, `${JSON.stringify({ t: Date.now(), runtime, dir, frame })}\n`);
+    } catch (error) {
+      failed = true;
+      logger.warn('runtime_trace_failed', { runtime, error: safe(error) });
+    }
+  };
+}
+
 // What a turn-end callback reports for `items`.
 function outcomeOf(items, error = null) {
   return withReceiptIds(
@@ -45,8 +65,9 @@ function outcomeOf(items, error = null) {
  * @property {(launch: {dir: string, authorityToken: string, systemPrompt: string}) =>
  *   {command: string, args: string[], env: object}} launch  synchronous; may write the files the
  *   command line points at under `dir`, which is this process's alone and removed with it
- * @property {(io: {write: (text: string) => void}) => void} attach  a process is about to be
- *   launched; `write` puts one encoded frame on its stdin and throws when it cannot
+ * @property {(io: {write: (text: string) => void, trace: (dir: 'out'|'in', frame: string) => void}) => void} attach
+ *   a process is about to be launched; `write` puts one encoded frame on its stdin and throws when
+ *   it cannot; `trace` records each frame sent and received (the driver's JsonRpcPeer takes `...io`)
  * @property {(chunk: string) => void} receive  its stdout
  * @property {(error: Error) => void} detach  it is gone: everything pending rejects with `error`,
  *   `cancel()` included, and no handle or host method is called for it afterwards
@@ -142,6 +163,7 @@ export class SessionRuntime {
     });
     this.definition = getRuntimeDefinition(this.driver.id);
     this.runtime = this.definition.id;
+    this.trace = frameTrace(config.runtimeTraceFile, this.runtime, logger);
     this.capabilities = this.definition.capabilities;
     this.systemPrompt = assembleConversationPolicy(config, { logger });
     this.ledger = new SessionLedger({
@@ -302,7 +324,7 @@ export class SessionRuntime {
       onExit: (exit) => this._processExited(exit),
     });
     this.process = runtimeProcess;
-    this.driver.attach({ write: (text) => runtimeProcess.write(text) });
+    this.driver.attach({ write: (text) => runtimeProcess.write(text), trace: this.trace });
     let opened;
     try {
       await runtimeProcess.start(

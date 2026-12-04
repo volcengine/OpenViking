@@ -256,7 +256,7 @@ export function createAcpDriver(dialect, { config, logger, host, timeouts }) {
     attach(io) {
       link = {
         peer: new JsonRpcPeer({
-          write: io.write,
+          ...io,
           label: id,
           logger,
           defaultTimeoutMs: timeouts.controlTimeoutMs,
