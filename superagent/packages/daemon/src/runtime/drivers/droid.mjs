@@ -31,8 +31,6 @@ const UNATTENDED_METHODS = new Set(['droid.request_permission', 'droid.ask_user'
 // built-in skills.
 const SESSION_POLICY = { autonomyLevel: 'high', autoRejectPermissionRequests: true, disableBuiltinSkills: true };
 
-const hasToolInput = (input) => input != null && (typeof input !== 'object' || Object.keys(input).length > 0);
-
 // An error without a numeric code never came back from Droid: the message
 // could not be written.
 const promptRefused = (error) => !Number.isInteger(error.code) || PROMPT_REFUSED_CODES.has(error.code);
@@ -241,11 +239,14 @@ export function createDroidDriver({ config, logger, host, timeouts }) {
     } else if (kind === 'create_message' && notification.message?.role === 'user') {
       readSteer(turn, notification);
     } else if (kind === 'create_message' && notification.message?.role === 'assistant') {
-      // A tool_call may announce a tool with `input: {}` and never again; the
-      // assistant message asking for the call, before it runs, has the input.
+      // The assistant message asking for a call has its whole input, which
+      // the tool_call frames before it may have had only part of.
       for (const block of notification.message.content) {
         const tool = block.type === 'tool_use' && turn.tools.get(block.id);
-        if (tool && !tool.called) tool.input = block.input;
+        if (tool && !tool.called) {
+          tool.input = block.input;
+          toolCalled(tool);
+        }
       }
     } else if (kind === 'queued_messages_discarded') {
       const requestIds = notification.drainedRequestIds ?? [notification.requestId];
@@ -311,10 +312,11 @@ export function createDroidDriver({ config, logger, host, timeouts }) {
     turn.streamed = false;
     const tool = turn.tools.get(toolUse.id) ?? { id: toolUse.id, called: false };
     tool.name = toolUse.name;
-    if (toolUse.input !== undefined) tool.input = toolUse.input;
+    // The input streams in over several tool_call frames ({}, then part of
+    // it, then all of it), so none of them reports the call: the assistant
+    // message or the queued phase does, whichever comes first.
+    if (!tool.called && toolUse.input !== undefined) tool.input = toolUse.input;
     turn.tools.set(toolUse.id, tool);
-    // Reported once, with its arguments: an announcement may come without them.
-    if (!tool.called && hasToolInput(toolUse.input)) toolCalled(tool);
   }
 
   function toolCalled(tool) {

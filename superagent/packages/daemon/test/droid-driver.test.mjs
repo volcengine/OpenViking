@@ -277,6 +277,51 @@ describe('Droid driver: the messages of a turn', () => {
     ]);
   });
 
+  it('a tool whose input arrives over several tool_call frames is reported once, with the whole input', async () => {
+    const { driver, cli, seen, turn } = await openSession();
+    driver.prompt('hello', turn);
+    await cli.answer(messages(cli)[0].request, {});
+    // Cut from Droid's frames (D1): three tool_call frames as the input
+    // streams in, then the message asking for the call, then the run.
+    const id = 'toolu_bdrk_014wjMMbPEdxTW5cFRU52TJX';
+    const name = 'personal_agent___finish_timer_occurrence';
+    const occurrence = { occurrence_id: 'tm_09c5afca5bc442039909e3ec:1796380370000' };
+    const input = {
+      ...occurrence,
+      delivery: { tool: 'send_message', input: {
+        chat_id: 'dm-owner', source: 'probe', decision_id: 'timer:tm_09c5afca5bc442039909e3ec:1796380370000', markdown: 'D1-FIRED',
+      } },
+    };
+    for (const partial of [{}, occurrence, input]) {
+      await cli.notify({ type: 'tool_call', toolUse: { type: 'tool_use', id, name, input: partial } });
+    }
+    await cli.notify({ type: 'create_message', message: {
+      id: 'cdbb80db-5c6b-4f76-a4ea-d9e56ccf82b2', role: 'assistant', content: [{ type: 'tool_use', id, name, input }],
+    } });
+    await cli.notify({ type: 'tool_execution_phase_changed', toolUseId: id, toolName: name, phase: 'queued' });
+    await cli.notify({ type: 'tool_execution_phase_changed', toolUseId: id, toolName: name, phase: 'executing' });
+    await cli.notify({ type: 'tool_result', toolUseId: id, messageId: 'm-result', content: 'ok', isError: false });
+    assert.deepEqual(seen.filter(([event]) => event.startsWith('tool')), [
+      ['toolCalled', { id, name, title: name, input }],
+      ['toolEnded', { id, failed: false, output: 'ok' }],
+    ]);
+  });
+
+  it('a tool announced with empty input and never updated is still reported once, at queued', async () => {
+    const { driver, cli, seen, turn } = await openSession();
+    driver.prompt('hello', turn);
+    await cli.answer(messages(cli)[0].request, {});
+    const id = 'call_empty';
+    await cli.notify({ type: 'tool_call', toolUse: { type: 'tool_use', id, name: 'TodoRead', input: {} } });
+    await cli.notify({ type: 'tool_execution_phase_changed', toolUseId: id, toolName: 'TodoRead', phase: 'queued' });
+    await cli.notify({ type: 'tool_execution_phase_changed', toolUseId: id, toolName: 'TodoRead', phase: 'executing' });
+    await cli.notify({ type: 'tool_result', toolUseId: id, messageId: 'm-result', content: 'none', isError: false });
+    assert.deepEqual(seen.filter(([event]) => event.startsWith('tool')), [
+      ['toolCalled', { id, name: 'TodoRead', title: 'TodoRead', input: {} }],
+      ['toolEnded', { id, failed: false, output: 'none' }],
+    ]);
+  });
+
   it('queue discarded: an interrupt throws the steer away, and the interrupted turn ends at idle, which is when cancel resolves', async () => {
     const { driver, cli, seen, turn, steer } = await openSession();
     driver.prompt('first', turn);
