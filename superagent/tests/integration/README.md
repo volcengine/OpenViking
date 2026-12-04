@@ -236,6 +236,10 @@ declares the runtime, run `--runtime <id>`:
     configuration file the suite writes in a temporary config home. Name the
     runtimes the recipe disturbs as well (`breaks`), because one of them
     cannot be the fallback.
+- U3 is `blocked:model` when no decline was recorded. If the harness, as the
+  product launches it, gives the model no dialog to open at all, say so in
+  `cases/unattended.mjs` `NO_DIALOG` with what was seen of the CLI: the case
+  is then `blocked:capability`, which no second run changes.
 - A case may ask for a Core built differently (`instance`), and for no
   availability turn on it (`preflight: false`). Such a case runs last, on a
   Core of its own, and what it set up is taken down with it.

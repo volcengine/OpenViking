@@ -41,6 +41,19 @@ function hostHasOvPlugin(runtime) {
   return known.some((place) => mentions(place, false)) || byConvention.some((place) => mentions(place, true));
 }
 
+// U3: the harnesses that, launched the way the product launches them, give
+// the model nothing to ask a person with. The catalog does not declare it,
+// so each entry is what was seen of that CLI; a runtime without one is judged
+// as before. An entry only words a run in which no decline was recorded: a
+// release that brings a dialog back is declined, recorded and passes.
+const NO_DIALOG = {
+  // 2.1.327: the `init` event of a --print session lists no AskUserQuestion
+  // tool, with or without --permission-prompts none, and ToolSearch finds
+  // none; under --dangerously-skip-permissions no write asks for approval
+  // either (.claude/ and .git/hooks included).
+  claude: 'Claude Code in --print mode offers the model no question tool (no AskUserQuestion among its tools), and with permissions skipped nothing asks for approval',
+};
+
 export default [
   {
     id: 'U1C',
@@ -87,6 +100,8 @@ export default [
       // Without an observed decline the answer says nothing: a model that
       // never opened the dialog reaches U3-DONE the same way.
       if (!declined.length) {
+        const none = NO_DIALOG[t.runtime.id];
+        if (none) t.blocked(`no agent.interaction_declined was recorded, and none can be: ${none}`, 'capability');
         t.blocked('no agent.interaction_declined was recorded: either this harness has no question dialog or the model did not open one, so a decline cannot be told from a line the model never asked');
       }
     },
