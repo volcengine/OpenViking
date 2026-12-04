@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useRef } from 'react';
 import type { FilePreviewActions, FilePreviewFileTab } from './types.js';
+import type { WikiConflict } from '../wiki-dashboard/types.js';
 
 type StartEditingAtAnnotation = (matchText?: string) => void;
 export type FilePreviewPanelActions = FilePreviewActions & {
@@ -7,7 +8,13 @@ export type FilePreviewPanelActions = FilePreviewActions & {
 };
 
 export const FilePreviewEditContext = createContext<{
-  editFile: ((matchText: string) => void) | null;
+  editFile:
+    | ((
+        matchText: string,
+        record?: WikiConflict,
+        snapshotContent?: string,
+      ) => void)
+    | null;
   repairFile?: (uri: string) => void;
   onFileReady: (key: string, startEditing?: StartEditingAtAnnotation) => void;
   resourceFileLinks?: boolean;

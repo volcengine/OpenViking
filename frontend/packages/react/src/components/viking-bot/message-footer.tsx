@@ -2,7 +2,8 @@ import { CopyAction, copyToClipboard } from './copy-action.js';
 import { messageText } from './message-groups.js';
 import { CopyFeedbackPopover } from '../../shared/path-copy-button/copy-feedback-popover.js';
 import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';
-import { useLocale } from '../../shared/locale-context.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
+import { getBuiltInLabels as getFeedbackLabels } from '../../shared/feedback/built-in-labels.js';
 import type { VikingBotLabels, VikingBotMessage } from './model.js';
 
 /**
@@ -25,7 +26,7 @@ function MessageTime({
   labels: VikingBotLabels;
   onCopy?: (text: string) => void;
 }) {
-  const locale = useLocale();
+  useI18nRevision();
   const { status, copy } = useCopyFeedback(debugSource ?? message.id);
   const copied = status === 'copied';
   const feedback =
@@ -33,10 +34,7 @@ function MessageTime({
       ? undefined
       : copied
         ? labels.debugCopied
-        : (labels.debugCopyFailed ??
-          (locale === 'zh-CN'
-            ? '复制失败，请重试'
-            : 'Could not copy. Try again.'));
+        : (labels.debugCopyFailed ?? getFeedbackLabels().copyFailed);
   const date = (
     <time
       dateTime={message.createdAt}

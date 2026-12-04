@@ -27,7 +27,7 @@ export function useVikingBotChat(
       ? native.getSessionCommitTask
       : undefined;
   }, [options.service, native, hasProvider]);
-  const locale = useLocale(options.locale);
+  useLocale(options.locale);
   const { track, tasks, source, tracker } = useTaskTracking(options);
   const {
     service = native,
@@ -159,21 +159,21 @@ export function useVikingBotChat(
       controller.refreshMemoryCommit?.();
     }
   }, [controller, toolTaskId, toolTaskStatus]);
-  const error = localizeBotError(state.error, locale);
-  const messages = projected.messages.map((message) => {
-    if (!message.clientError) {
-      return message;
-    }
-    const clientError =
-      message.clientError === state.error
-        ? error!
-        : localizeBotError(message.clientError, locale)!;
-    return {
-      ...message,
-      clientError,
-      parts: [{ type: 'text' as const, text: clientError.message }],
-    };
-  });
+  const error = localizeBotError(state.error);
+  const messages = projected.messages.some((message) => message.clientError)
+    ? projected.messages.map((message) => {
+        if (!message.clientError) return message;
+        const clientError =
+          message.clientError === state.error
+            ? error!
+            : localizeBotError(message.clientError)!;
+        return {
+          ...message,
+          clientError,
+          parts: [{ type: 'text' as const, text: clientError.message }],
+        };
+      })
+    : projected.messages;
   tagData(monitoring, messages, readData(monitoring, [state.messages]));
   tagData(
     monitoring,

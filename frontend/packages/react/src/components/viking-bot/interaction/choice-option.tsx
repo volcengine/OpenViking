@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { Tooltip } from '../../../shared/primitives/tooltip/tooltip.js';
+import { Tooltip } from '@arco-design/web-react';
+import { useViewActive } from '../../../shared/view-activity.js';
 import type { VikingBotInteractionOption } from './types.js';
 import { useTruncated } from './use-truncated.js';
 
@@ -21,7 +22,28 @@ export function ChoiceOption({
   tooltip?: string;
   onSelect: () => void;
 }): ReactNode {
-  const { ref, truncated } = useTruncated<HTMLSpanElement>();
+  const active = useViewActive();
+  const { ref: pathRef, truncated: pathTruncated } =
+    useTruncated<HTMLSpanElement>(
+      typeof option.label === 'string' ? option.label : undefined,
+    );
+  const description =
+    tooltip && typeof option.description === 'string'
+      ? option.description
+      : undefined;
+  const { ref: descriptionRef, truncated: descriptionTruncated } =
+    useTruncated<HTMLSpanElement>(description);
+  const fullPath = pathTruncated ? tooltip : undefined;
+  const fullDescription = descriptionTruncated ? description : undefined;
+  const fullText =
+    fullPath && fullDescription ? (
+      <>
+        <div>{fullPath}</div>
+        <div>{fullDescription}</div>
+      </>
+    ) : (
+      (fullPath ?? fullDescription)
+    );
   const row = (
     <label
       className={`ov-viking-bot__interaction-option${checked ? ' ov-viking-bot__interaction-option--selected' : ''}`}
@@ -41,13 +63,16 @@ export function ChoiceOption({
       </span>
       <span className="ov-viking-bot__interaction-option-content">
         <span
-          ref={ref}
+          ref={pathRef}
           className={tooltip ? 'ov-viking-bot__interaction-path' : undefined}
         >
           {option.label}
         </span>
         {option.description ? (
-          <span className="ov-viking-bot__interaction-description">
+          <span
+            ref={description ? descriptionRef : undefined}
+            className="ov-viking-bot__interaction-description"
+          >
             {option.description}
           </span>
         ) : null}
@@ -66,7 +91,11 @@ export function ChoiceOption({
   );
   // The full text is only worth a hint once the row clips it.
   return tooltip ? (
-    <Tooltip content={tooltip} disabled={!truncated}>
+    <Tooltip
+      trigger={fullText ? ['hover', 'focus'] : 'hover'}
+      escToClose
+      content={!active ? null : fullText}
+    >
       <div className="ov-viking-bot__interaction-path-option">{withAction}</div>
     </Tooltip>
   ) : (

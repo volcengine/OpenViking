@@ -5,6 +5,131 @@
 Changes in stable releases of `@openviking/react`.
 
 <details className="ov-release-notes__group" name="ov-release-minors" open>
+<summary>0.4.x</summary>
+
+### 0.4.0
+
+**Minor Changes**
+
+- 8d5ca19: AgentConnect now uses the language set by `initI18n` for both interface text and the catalog. Remove the `locale` prop and initialize the library language at the app entry instead.
+
+- 8d5ca19: Components and modules use their own i18next instance with the `openviking-ui` namespace and default to Chinese. Import `initI18n` and `getI18n` from `@openviking/react/i18n`. Use `labels` for individual copy overrides. Existing `locale` props affect formatting and layout only. Open views update when new translations arrive.
+
+  Load an Arco Design stylesheet at the application entry. React 19 hosts must also load the Arco React 19 adapter. See the package README for the migration steps.
+
+- 8d5ca19: Use Arco Design Tooltip throughout the React package. Install `@arco-design/web-react@2.66.15` in the host and load Arco's default stylesheet or the host's Arco theme once at the application entry.
+
+**Patch Changes**
+
+- 8d5ca19: Load the Agent Connect catalog, icons and guides from the official OpenViking docs. Use the bundled catalog in the current language if the initial request fails at the network level or times out before receiving a response. Offer a retry for HTTP errors and invalid catalogs. Hosts with a Content Security Policy should allow `https://docs.openviking.net` in `connect-src` and `img-src`.
+
+  Add Qoder and CodeBuddy with one-click instructions for personal and team onboarding. The catalog also provides the installer command template and each agent's `--harness` value.
+
+- 8d5ca19: Show the restore-inheritance confirmation as a compact dialog with a scrollable list that shows affected grants and their permission changes. Show the stop-inheritance confirmation in the same dialog and update the authorization list avatars and layout.
+
+- 8d5ca19: Keep fixed Wiki conflict cards compact and open repair summaries, including the resolver when available, in a popover.
+  Use the same user and system avatars as the compile task table.
+
+- 8d5ca19: URI popovers open on hover only; focus and restored focus leave them closed. When several source directories are selected, hover over the `+N` badge to see the list.
+
+  Match compact progress badges and prevent the selected-source button from covering the dropdown's bottom border.
+  Match the selector hover border.
+
+  Align Bot daily report and Wiki creation with the console flow: context-aware step titles, source summaries, and validated Skill suggestions. Keep recommended save locations on the card and open a directory picker for a custom location, with write checks before advancing. Keep additional instructions before scheduling and preserve answers when returning to a previous step. Match the console's shortcut spacing, tooltip appearance, Chinese descriptions and card spacing, and omit redundant source-picker help. Leave sources unselected when no directory is attached, and show removable tags for selected source paths.
+
+  Hide the built-in compile shortcuts while the Bot generates a reply.
+
+  Allow hosts to render the selected source directory with their own tag component.
+
+  In the custom save location picker, select a writable parent to create and select a subdirectory.
+
+- 8d5ca19: Let Console adapters resume a running conversation and replace a partial reply with the recovered history. Support host-provided commands and let hosts guard dashboard tab switches or supply editing for a specific system file.
+
+- 8d5ca19: Show a single hover hint for file tree rows with an information popover.
+
+- 8d5ca19: Match the background behind sticky dashboard icons to the highlighted directory rows during the directory selection guide.
+
+- 8d5ca19: Share the directory selection guide artwork, content and animated tree highlight across hosts. Add a Console shortcut notification callback that preserves built-in draft filling.
+
+  Fit the highlight to the rendered directory rows and add a 200ms fade-in with a subtle 4px lift when the guide becomes visible, respecting reduced-motion preferences.
+
+  Align the selection guide card to the highlight's top and use the shared neutral SVG close icon.
+
+- 8d5ca19: Apply the configured width to the trajectory details dialog and keep the document pane readable as the viewport narrows.
+
+- 8d5ca19: File Browser accepts `openResource(uri, { view: 'dashboard' })` to open a resource dashboard from a host link. Resources without a dashboard still open in the file preview.
+
+- 8d5ca19: Allow FileBrowser hosts to render a footer below the scrollable directory tree. The footer follows the width of the tree pane.
+
+- 8d5ca19: Keep file tree indentation guides visible on hovered rows as they are on selected rows.
+
+- 8d5ca19: Keep file names and pinned row actions highlighted together when the pointer moves quickly between file tree rows.
+
+- 8d5ca19: Restore the arrow pointing to the directory row in file tree information popovers.
+
+- 8d5ca19: Keep the time filter's radio outlines continuous in the file search advanced options.
+
+- 8d5ca19: Keep file drafts when the server content has changed or a dashboard navigation is cancelled. Exclude chat inputs with unconfirmed delivery from automatic replay.
+
+- 8d5ca19: Use an upper-right close button for image previews, including video frames and images in Markdown. Navigate between sibling files and extracted frames using the overlay arrows or the keyboard.
+
+- 8d5ca19: Preview imported SVG images whose stored filename has a raster image extension.
+
+- 8d5ca19: Restore syntax highlighting in the formatted JSON preview while preserving line numbers and folding.
+
+- 8d5ca19: When the browser tab becomes visible again, refresh directory listings only if the last completed request was more than 30 minutes ago. Manual refresh remains available at any time.
+
+- 8d5ca19: Show a retry button when the Agent Connect catalog returns an HTTP error or invalid data. Transport errors and timeouts still use the bundled catalog in the active language.
+
+- 8d5ca19: Add terminal commands for native privacy field metadata and content scanning. Scans are read-only unless explicitly run with `--fix`.
+
+- 8d5ca19: TaskNoticeCenter can poll host-discovered tasks across page navigation. Hosts can share a display key across equivalent notifications and hide the resource URI in the body while keeping the result action available.
+
+- 8d5ca19: VikingBot and its composer can use the host's tooltip component for shortcut descriptions via `renderQuickInputTooltip`.
+
+- 8d5ca19: Center shared icon buttons, attach copy hint arrows to their popovers, and restore single dialog headings and compact Wiki severity filters. Keep preview controls visible when switching between inline Markdown summaries and use a single background highlight for keyboard focus on the summary tabs.
+
+- 8d5ca19: Restore file preview toolbar icon alignment and menu spacing, summary tab alignment and file tree information cards after the Arco migration. Apply colors and borders to the rendered popup surfaces in search, permissions and session history.
+
+- 8d5ca19: Restore the history dialog width and label the raw content view Source.
+
+- 8d5ca19: Restore pending compile cards when a chat integration confirms the last historical reply completed normally.
+
+- 8d5ca19: Restore the file browser's accented toolbar actions, visible panel divider, and single-row search dialog. Load the bundled monochrome AgentConnect logos reliably on each host.
+
+- 8d5ca19: Preserve FileBrowser home-alias lookup errors and honor cancellation and timeouts even while host identity resolution is pending. Keep Console task polling scoped to the hosts that still list a task. Keep keyboard focus on visible task notification controls and use the host theme for the history overlay. Let users confirm a retry of an unacknowledged VikingBot memory extraction, after checking for an existing task.
+
+- 8d5ca19: Make the session transcript preview fill the file preview pane, even when it contains only a short message.
+
+- 8d5ca19: - Render processed videos with the transcript and extracted-frame tabs from the first frame of the preview, and keep the expand control readable in both themes.
+  - Fall back to native video controls when the lookup for transcript and extracted frames times out.
+  - Keep the loading indicator in place until the downloaded video can display its first frame, then show the player and available tabs together.
+
+- 8d5ca19: Use an opaque theme surface for task notifications and a secondary surface for collapsed rear cards. Keep each rear layer's shadow outside its clipping window.
+
+  Space expanded task notification cards 10px apart and exclude collapsed footer margins from measured layer heights.
+
+  Render expanded shadows behind all card surfaces so they do not tint neighboring cards. Use the standard secondary button variant for non-primary notification actions.
+
+  Remove reserved footer space from every expanded card and align each close button with its title.
+
+  Dim the underlying Bot conversation with a theme surface veil and soften the expanded scroll area's edges so shadows fade smoothly.
+
+- 8d5ca19: Hosts can preserve command history when users start a new terminal session. The command console identifies unfilled argument placeholders. FileBrowser can reveal the initial URI and reload a single directory, and switching summary levels keeps the selected view. Directory popovers point to their row, and disabled VikingBot buttons show a disabled hover cursor.
+
+- 8d5ca19: Show the VikingBot attachment tooltip as a bordered surface with an arrow that follows its placement.
+
+- 8d5ca19: Use the same bordered tooltip with an arrow for the VikingBot Add resource and Reference file or directory buttons.
+
+- 8d5ca19: Use the same bordered tooltip with an arrow for VikingBot quick inputs, session controls, and other hover hints.
+
+- 8d5ca19: Center the send arrow in the circular VikingBot button. Show the Wiki dashboard icon in teal when there are no pending conflicts.
+
+- 8d5ca19: Allow Wiki Dashboard hosts to provide expanded conflict details while retaining the built-in conflict list and actions.
+
+</details>
+
+<details className="ov-release-notes__group" name="ov-release-minors">
 <summary>0.3.x</summary>
 
 ### 0.3.0

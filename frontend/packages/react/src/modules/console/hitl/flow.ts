@@ -2,35 +2,31 @@ import type { VikingBotInteractionAnswer } from '../../../components/viking-bot/
 import {
   compileTargetError,
   formatCompileUriLabel,
-  overlapsSource,
   parseCompileUri,
   parseSourceUris,
 } from './uris.js';
 import type { HitlCard, HitlGroup } from './types.js';
+import { requestedOutput, type CompileContext } from './compile-context.js';
 
 type Answers = Readonly<Record<string, VikingBotInteractionAnswer>>;
 
-function skillOutput(uri: string) {
-  if (/(?:^|\/)daily-report(?:\/SKILL\.md)?\/?$/.test(uri)) return 'markdown';
-  if (/(?:^|\/)llm-wiki(?:\/SKILL\.md)?\/?$/.test(uri)) return 'wiki';
-}
-
-function requestedOutput(group: HitlGroup, answers: Answers) {
-  const type = group.cards.find(
-    (card) => card.cardType === 'compile_output_type',
-  );
-  const chosen = type && answers[type.id];
-  if (type) return chosen?.kind === 'choice' ? chosen.value : undefined;
-  const skill = group.cards.find((card) => card.cardType === 'compile_skill');
-  const skillAnswer = skill && answers[skill.id];
-  if (skillAnswer?.kind === 'choice') return skillOutput(skillAnswer.value);
-  if (skill?.request.kind === 'choice' && skill.request.options.length === 1)
-    return skillOutput(skill.request.options[0]!.value);
-}
-
-export function clarificationFlow(group: HitlGroup, answers: Answers) {
-  const output = requestedOutput(group, answers);
-  const cards = [...group.cards];
+export function clarificationFlow(
+  group: HitlGroup,
+  answers: Answers,
+  previous: CompileContext = {},
+) {
+  const output = requestedOutput(group, answers, previous);
+  const tail = ['compile_instruction', 'compile_schedule'];
+  const cards = [
+    ...group.cards.filter(
+      (card) => card.options?.createRequest || !tail.includes(card.cardType),
+    ),
+    ...tail.flatMap((type) =>
+      group.cards.filter(
+        (card) => !card.options?.createRequest && card.cardType === type,
+      ),
+    ),
+  ];
   const target = cards.findIndex(
     (card) =>
       !card.options?.createRequest && card.cardType === 'compile_target',
@@ -51,18 +47,7 @@ export function clarificationFlow(group: HitlGroup, answers: Answers) {
     cards.splice(target, 0, ...beforeTarget);
     cards.push(...afterTarget);
   }
-  // The spec always asks for the additional requirements before the update schedule, whatever
-  // order the tool sent them in. Everything else keeps the tool's own order.
-  const tail = ['compile_instruction', 'compile_schedule'];
-  return {
-    cards: [
-      ...cards.filter((card) => !tail.includes(card.cardType)),
-      ...tail.flatMap((cardType) =>
-        cards.filter((card) => card.cardType === cardType),
-      ),
-    ],
-    output,
-  };
+  return { cards, output };
 }
 
 export function confirmedSources(group: HitlGroup, answers: Answers) {
@@ -91,12 +76,16 @@ export function outputDirectories(
   answers: Answers,
   output?: string,
   userId?: string,
+  previous: CompileContext = {},
 ) {
   if (card.cardType !== 'compile_target' || card.request.kind !== 'text')
     return [];
   const name = group.cards.find((item) => item.cardType === 'compile_name');
   const answer = name && answers[name.id];
-  const stem = answer?.kind === 'text' ? answer.value.trim() : '';
+  const stem =
+    answer?.kind === 'text'
+      ? answer.value.trim()
+      : (previous.name?.trim() ?? '');
   const suffix = outputSuffix(output);
   const path =
     suffix && stem && stem !== '.' && stem !== '..' && !/[\\/]/.test(stem)
@@ -131,16 +120,16 @@ export function outputDirectories(
         ? personalAlias + uri.slice('viking://~/'.length)
         : uri,
     );
-  const candidates = existing
-    ? [
-        ...generated.map((uri) =>
-          comparisonLabel(uri) === comparisonLabel(existing) ? existing : uri,
-        ),
-        existing,
-      ]
-    : generated;
-  const sources = confirmedSources(group, answers);
-  return [...new Set(candidates)].filter(
-    (uri) => parseCompileUri(uri) && !overlapsSource(uri, sources, userId),
-  );
+  // A confirmed task name supplies the public and personal recommendations.
+  // Keep the original URI for an equivalent path, without adding a third option.
+  const candidates = generated.length
+    ? generated.map((uri) =>
+        existing && comparisonLabel(uri) === comparisonLabel(existing)
+          ? existing
+          : uri,
+      )
+    : existing
+      ? [existing]
+      : [];
+  return [...new Set(candidates)].filter((uri) => parseCompileUri(uri));
 }

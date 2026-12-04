@@ -544,7 +544,7 @@ export interface FileTreeProps extends RootProps {
    * Defaults to input order. `context` reorders root directory branches by Viking URI namespace.
    */
   rootOrder?: 'input' | 'context';
-  /** 可选文案语言；继承上层，最终默认英文。Optional locale; inherits or defaults to en-US. */
+  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
   /**
    * 操作的执行能力；省略对应方法时禁用该操作。
@@ -613,7 +613,9 @@ export interface FileTreeProps extends RootProps {
    * the component's own classes and the remaining attributes are applied to
    * the row element, for one-off highlights, analytics or custom `data-*`.
    */
-  getRowAttributes?: (row: FileTreeRow) => HTMLAttributes<HTMLDivElement>;
+  getRowAttributes?: (
+    row: FileTreeRow,
+  ) => HTMLAttributes<HTMLDivElement> & RefAttributes<HTMLDivElement>;
   /** 展开箭头与文件图标之间的内容。Content between the toggle and icon. */
   renderRowLeading?: (row: FileTreeEntryRow) => ReactNode;
   /**

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mount } from './helpers/console-dom.mjs';
+import { mount } from './helpers/console-activation-dom.mjs';
 
 for (const status of ['ready', 'not-started', 'error']) {
   test(`Console renders the host's resolved ${status} state without repeating the initial lookup`, async () => {

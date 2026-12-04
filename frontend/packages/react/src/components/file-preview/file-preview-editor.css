@@ -165,7 +165,7 @@
   ) {
   color: var(--ov-ui-file-preview-text);
 }
-.ov-file-preview__code-editor
+:is(.ov-file-preview__code-editor, .ov-file-preview__json)
   :is(
     .ov-file-preview__token--property,
     .ov-file-preview__token--tag,
@@ -176,11 +176,11 @@
   ) {
   color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
 }
-.ov-file-preview__code-editor
+:is(.ov-file-preview__code-editor, .ov-file-preview__json)
   :is(.ov-file-preview__token--boolean, .ov-file-preview__token--number) {
   color: var(--ov-ui-color-syntax-number, var(--ov-ui-syntax-number-default));
 }
-.ov-file-preview__code-editor
+:is(.ov-file-preview__code-editor, .ov-file-preview__json)
   :is(
     .ov-file-preview__token--selector,
     .ov-file-preview__token--attr-name,

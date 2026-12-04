@@ -1,16 +1,18 @@
-import { useRenderErrors } from './file-preview-labels.js';
+import {
+  resolveFilePreviewLabels,
+  useRenderErrors,
+} from './file-preview-labels.js';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 import { FilePreviewCommandProvider } from './file-preview-command-state.js';
 import { mediaKind } from './file-preview-media.js';
 import { useLocale } from '../../shared/locale-context.js';
-import { forwardRef, useState } from 'react';
+import { forwardRef, useEffect, useState } from 'react';
 
 import { mergeLabels } from '../../shared/locale.js';
 import { FilePreviewPanels } from './file-preview-panels.js';
 import { useFilePreviewViewState } from './use-file-preview-view-state.js';
 import { useLinkClickHandler } from './use-link-click-handler.js';
 import { useFilePreviewLevels } from './use-file-preview-levels.js';
-import { resolveFilePreviewLabels } from './file-preview-labels.js';
 import { FilePreviewTabRow } from './file-preview-tab-row.js';
 import { useFilePreviewActions } from './use-file-preview-actions.js';
 import { useFilePreviewActionsContext } from './use-file-preview-actions-context.js';
@@ -49,13 +51,14 @@ export const FilePreviewContent: FilePreviewComponent = forwardRef<
     locale: localeProp,
     labels,
     onActiveKeyChange,
+    onEditingStateChange,
     className,
     ...rest
   },
   ref,
 ) {
   const locale = useLocale(localeProp);
-  const text = resolveFilePreviewLabels(locale, labels);
+  const text = resolveFilePreviewLabels(labels);
   const [internalKey, setInternalKey] = useState(
     () => defaultActiveKey ?? tabs[0].key,
   );
@@ -69,11 +72,15 @@ export const FilePreviewContent: FilePreviewComponent = forwardRef<
   const directory = useDirectoryLevel(
     activeTab.kind === 'directory' ? activeTab : undefined,
   );
-  const identity = JSON.stringify([
+  const modeIdentity = JSON.stringify([
     activeTab.key,
+    activeTab.kind,
+    activeTab.kind === 'file' ? mediaKind(activeTab.source) : undefined,
+  ]);
+  const identity = JSON.stringify([
+    modeIdentity,
     levelKey,
     directory.activeLevel?.key,
-    activeTab.kind === 'file' ? mediaKind(activeTab.source) : undefined,
   ]);
   const {
     viewMode,
@@ -83,12 +90,22 @@ export const FilePreviewContent: FilePreviewComponent = forwardRef<
     viewerHandle,
     onHandleChange,
     onViewModesChange,
-  } = useFilePreviewViewState(identity);
+  } = useFilePreviewViewState(identity, modeIdentity);
   const { tabId, panelId, panelProps } = useFilePreviewIds(activeTab.key);
   // 编辑态跟着实际渲染的页签走，理由见 `switchTab`。
   // Editing follows the tab that actually renders; see `switchTab`.
   const editing = useFilePreviewEditing(identity);
   const actions = useFilePreviewActions();
+
+  // Notify the host's navigation guard after editor state commits. Edits can
+  // start or finish asynchronously and the host must clear its guard on unmount.
+  useEffect(() => {
+    onEditingStateChange?.(editing.editing, editing.dirty);
+  }, [editing.editing, editing.dirty, onEditingStateChange]);
+  useEffect(
+    () => () => onEditingStateChange?.(false, false),
+    [onEditingStateChange],
+  );
 
   const tabText = mergeLabels<typeof text>(text, activeTab.labels);
   const leave = useFilePreviewLeave(
@@ -118,13 +135,23 @@ export const FilePreviewContent: FilePreviewComponent = forwardRef<
     confirmLeave: leave.confirm,
   });
 
+  // Inline Markdown summaries have both modes before the new viewer reports them.
+  // Keep their toolbar mounted when directory levels swap viewers.
+  const availableViewModes =
+    viewModes ??
+    (directory.source?.fileType === 'markdown' && directory.source.content
+      ? ['preview', 'source']
+      : undefined);
   // 只有该格式同时声明了预览与源码才可切换：图片、音视频、PDF 没有源码视图。
   // Switchable only when the adapter declares both; images, media and PDFs have
   // no source view.
   const canSwitchView =
     Boolean(fileTab || directoryTab) &&
     !(fileTab && mediaKind(fileTab.source)) &&
-    Boolean(viewModes?.includes('preview') && viewModes.includes('source'));
+    Boolean(
+      availableViewModes?.includes('preview') &&
+      availableViewModes.includes('source'),
+    );
 
   // Markdown 正文里的链接：把原始目标交给宿主的 `openUri`，由它决定怎么解析
   // 与跳转。组件不做相对路径补全——那需要知道当前文档的地址，属于宿主。
@@ -183,7 +210,7 @@ export const FilePreviewContent: FilePreviewComponent = forwardRef<
         onSelect={navigation.selectTab}
       />
       <ErrorBoundary
-        message={useRenderErrors(locale).content}
+        message={useRenderErrors().content}
         locale={locale}
         resetKeys={[identity]}
       >

@@ -191,6 +191,14 @@ export interface FilePreviewFileTab extends FilePreviewTabBase {
    * textures of a 3D model.
    */
   resources?: readonly FileViewerResource[];
+  /** Load sibling image descriptors when the lightbox opens. */
+  loadImageGallery?: (signal: AbortSignal) => Promise<
+    readonly {
+      key: string;
+      name: string;
+      load: (signal: AbortSignal) => Promise<Blob>;
+    }[]
+  >;
   /** Optional transcript and extracted frames supplied by the video host. */
   videoDetails?: {
     segments: readonly {
@@ -503,6 +511,8 @@ export interface FilePreviewHeaderSlots {
  * unsupported formats.
  */
 export interface FilePreviewFileTabSlots extends FilePreviewHeaderSlots {
+  /** Replaces the body of an empty file or directory level. */
+  emptyFallback?: ReactNode;
   /**
    * 内容读取中的兜底内容。不传时使用内置加载态。
    * Fallback while the content is being read. A built-in loading state is used
@@ -597,7 +607,7 @@ export interface FilePreviewProps extends Omit<
    * component for format rendering or renders fully custom `content`.
    */
   tabs: readonly [FilePreviewTab, ...FilePreviewTab[]];
-  /** 可选文案语言；继承上层，最终默认英文。Optional locale; inherits or defaults to en-US. */
+  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
   /**
    * 受控的当前页签 key。传入时由宿主决定当前页签，组件只上报切换意图。
@@ -618,6 +628,8 @@ export interface FilePreviewProps extends Omit<
    * Called after the active tab changes, with the new tab key.
    */
   onActiveKeyChange?: (key: string) => void;
+  /** Reports editing state to hosts that guard navigation outside this component. */
+  onEditingStateChange?: (editing: boolean, dirty: boolean) => void;
   /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
   slots?: { errorFallback?: ErrorFallback };
   /**

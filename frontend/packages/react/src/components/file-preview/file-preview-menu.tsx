@@ -1,5 +1,5 @@
 import { usePreviewActionExposure } from '../../shared/analytics/preview-actions.js';
-import { Button } from '../../shared/primitives/button/button.js';
+import { Button } from '@arco-design/web-react';
 import { Fragment, useState } from 'react';
 import { CheckIcon } from '../../icons/index.js';
 import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';

@@ -1,6 +1,7 @@
+import { Button, Checkbox, Input } from '@arco-design/web-react';
 import { useMemo, useRef, useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
-import { Button, Checkbox, Input, TextArea } from '#demo-controls';
+
 import { OpenVikingProvider } from '@openviking/react/client';
 import { Console } from '@openviking/react/modules/console';
 import type { ConsoleHitlOptions } from '@openviking/react/modules/console';
@@ -31,12 +32,12 @@ function InstructionEditor({
     >
       <label>
         {zh ? '自定义指令编辑器' : 'Custom instruction editor'}
-        <TextArea
+        <Input.TextArea
           value={value}
           rows={3}
           disabled={context.disabled}
-          onChange={(event) => {
-            setValue(event.target.value);
+          onChange={(value) => {
+            setValue(value);
             context.clearError();
           }}
         />
@@ -99,7 +100,7 @@ export default function ConsoleHitl() {
                 {...controlProps}
                 value={value}
                 disabled={disabled}
-                onChange={(event) => onChange(event.target.value)}
+                onChange={(value) => onChange(value)}
               />
             ),
           },

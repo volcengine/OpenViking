@@ -15,10 +15,10 @@ const early = '2026-11-19T14:02:00.000Z';
 const late = '2026-11-19T14:03:00.000Z';
 
 test('message and session copy labels keep specific host overrides ahead of generic overrides and defaults', () => {
-  const defaults = resolveVikingBotLabels('en-US');
+  const defaults = resolveVikingBotLabels();
   assert.equal(defaults.copyMessage, 'Copy message');
   assert.equal(defaults.copySessionId, 'Copy session ID');
-  const generic = resolveVikingBotLabels('en-US', {
+  const generic = resolveVikingBotLabels({
     copy: 'Copy from host',
     copied: 'Copied from host',
   });
@@ -27,7 +27,7 @@ test('message and session copy labels keep specific host overrides ahead of gene
   assert.equal(generic.messageCopied, generic.copied);
   assert.equal(generic.sessionIdCopied, generic.copied);
 
-  const specific = resolveVikingBotLabels('en-US', {
+  const specific = resolveVikingBotLabels({
     copy: generic.copy,
     copied: generic.copied,
     copyMessage: 'Copy this message',

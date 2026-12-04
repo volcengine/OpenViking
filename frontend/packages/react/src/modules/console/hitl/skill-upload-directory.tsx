@@ -1,9 +1,6 @@
+import { Select } from '@arco-design/web-react';
 import { useId } from 'react';
 import { FolderIcon } from '../../../icons/index.js';
-import {
-  Select,
-  SelectOption,
-} from '../../../shared/primitives/select/index.js';
 
 export function SkillUploadDirectory({
   label,
@@ -25,9 +22,11 @@ export function SkillUploadDirectory({
       <Select
         aria-labelledby={labelId}
         disabled={disabled}
-        value={[destination]}
-        onChange={(values) => onChange(values[0] ?? destination)}
-        renderValue={() => (
+        value={destination}
+        onChange={(value: unknown) =>
+          onChange(typeof value === 'string' ? value : destination)
+        }
+        renderFormat={() => (
           <span className="ov-viking-bot__compile-skill-directory">
             <FolderIcon aria-hidden="true" />
             <span title={destination}>{destination}</span>
@@ -35,9 +34,9 @@ export function SkillUploadDirectory({
         )}
       >
         {directories.map((uri) => (
-          <SelectOption key={uri} value={uri}>
+          <Select.Option key={uri} value={uri}>
             {uri}
-          </SelectOption>
+          </Select.Option>
         ))}
       </Select>
     </div>

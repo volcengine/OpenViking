@@ -91,7 +91,7 @@ export function FilePreviewViewer({
     () => toFileSource({ content, file, url, fileName, fileType, path }),
     [content, file, url, fileName, fileType, path],
   );
-  const { openImage, gallery } = useMarkdownImageGallery(text, locale);
+  const { openImage, gallery } = useMarkdownImageGallery(text);
   const imageInput = useRef(tab.source);
   imageInput.current = tab.source;
   const imageResolver = tab.resolveImage;

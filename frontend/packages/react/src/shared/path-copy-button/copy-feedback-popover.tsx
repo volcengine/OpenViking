@@ -12,7 +12,7 @@ import {
 import { Popover } from '../primitives/popover/popover.js';
 import { useCopyFeedbackLayout } from './use-copy-feedback-layout.js';
 
-const layerSelector = '.ov-modal, [data-ov-popover-layer]';
+const layerSelector = '.arco-modal, .ov-drawer, [data-ov-popover-layer]';
 
 export function CopyFeedbackPopover({
   children,
@@ -32,6 +32,15 @@ export function CopyFeedbackPopover({
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const [hoverOpen, setHoverOpen] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const [previousFeedback, setPreviousFeedback] = useState(feedback);
+  if (previousFeedback !== feedback) {
+    setPreviousFeedback(feedback);
+    setDismissed(feedback === undefined);
+    if (feedback === undefined) {
+      setHoverOpen(false);
+      setKeyboardFocus(false);
+    }
+  }
   const popupVisible =
     !disabled && !dismissed && (hasFeedback || keyboardFocus || hoverOpen);
   // Escape cancels the hint before the owning dialog. Capture it at the layer

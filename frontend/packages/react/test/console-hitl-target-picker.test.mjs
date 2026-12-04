@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import { ok, recordingFetch } from './helpers/module-dom.mjs';
 import {
+  initHitlI18n,
   card,
   click,
   input,
@@ -63,6 +64,8 @@ const answerOutputType = async (view) => {
   }
 };
 
+beforeEach(() => initHitlI18n('en'));
+
 test('the output directory opens the directory picker, which offers a child directory', async () => {
   const view = await mount();
   try {
@@ -93,7 +96,7 @@ for (const parent of ['viking://resources', 'viking://user/alice/resources']) {
       if (path.endsWith('/mkdir') && body.uri !== parent + '/first') {
         return Promise.resolve(new Response(null, { status: 403 }));
       }
-      return ok({ uri, isDir: true });
+      return ok({ uri, isDir: true, access: 'manage' });
     });
     const view = await mountHitl(
       [

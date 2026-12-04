@@ -1,5 +1,6 @@
-import { Button } from '../../shared/primitives/button/button.js';
-import { Tooltip } from '../../shared/primitives/tooltip/index.js';
+import { Button, Tooltip } from '@arco-design/web-react';
+
+import { useViewActive } from '../../shared/view-activity.js';
 import { useRef } from 'react';
 import { VikingBotIcon } from '../../icons/viking-bot-icons.js';
 import type { VikingBotAttachment, VikingBotLabels } from './model.js';
@@ -57,6 +58,7 @@ export function ComposerAttachments({
   disabled?: boolean;
   labels: Required<VikingBotLabels>;
 }) {
+  const active = useViewActive();
   if (!items.length) return null;
   return (
     <ul className="ov-viking-bot__attachments">
@@ -103,7 +105,12 @@ export function ComposerAttachments({
           </li>
         );
         return (
-          <Tooltip key={item.key} content={reason} disabled={!reason}>
+          <Tooltip
+            trigger={reason ? ['hover', 'focus'] : 'hover'}
+            escToClose
+            key={item.key}
+            content={!active ? null : reason}
+          >
             {row}
           </Tooltip>
         );

@@ -13,7 +13,7 @@ function ConsoleMonitoredView(props: ConsoleProps) {
   return (
     <ErrorBoundary
       fallback={props.slots?.errorFallback}
-      message={useRenderErrors(props.locale).console}
+      message={useRenderErrors().console}
       locale={props.locale}
       resetKeys={[props.scopeKey]}
     >

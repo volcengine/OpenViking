@@ -24,15 +24,15 @@ export function useFileBrowserHandle(
   rootUri: string,
   controlledUri: string | undefined,
   reportedUri: RefObject<string | undefined>,
-  choosePackFile: FileBrowserHandle['choosePackFile'],
-  confirmLeave: FileBrowserHandle['confirmLeave'],
-  restoreSelection: boolean,
+  choosePackFile: NonNullable<FileBrowserHandle['choosePackFile']>,
+  confirmLeave: NonNullable<FileBrowserHandle['confirmLeave']>,
+  initialSelection: 'reveal' | 'preserve' | undefined,
 ) {
   const treeRef = useRef<FileTreeHandle>(null);
   const treeScrollRef = useRef<HTMLDivElement>(null);
   const active = useRef<ScrollRequest | null>(null);
   const [scroll, setScroll] = useState<ScrollRequest | null>(null);
-  const { openResource: open, reveal, cancelReveal } = browser.actions;
+  const { openResource: open, reveal, cancelReveal, refresh } = browser.actions;
   const {
     rows,
     currentUri,
@@ -42,8 +42,8 @@ export function useFileBrowserHandle(
     confirmNavigation,
   } = browser;
   const previousUri = useRef(controlledUri);
-  const pendingUri = useRef(restoreSelection ? controlledUri : undefined);
-  const preserveInitialExpansion = useRef(restoreSelection);
+  const pendingUri = useRef(initialSelection ? controlledUri : undefined);
+  const preserveInitialExpansion = useRef(initialSelection === 'preserve');
   const cancelScroll = useCallback(() => {
     active.current?.resolve(false);
     active.current = null;
@@ -87,8 +87,8 @@ export function useFileBrowserHandle(
   );
   useImperativeHandle(
     ref,
-    () => ({ openResource, choosePackFile, confirmLeave }),
-    [openResource, choosePackFile, confirmLeave],
+    () => ({ openResource, choosePackFile, confirmLeave, refresh }),
+    [openResource, choosePackFile, confirmLeave, refresh],
   );
   // Sync the tree with a selection committed by an external owner. The host
   // can change the prop without a FileBrowser event. A newer selection or

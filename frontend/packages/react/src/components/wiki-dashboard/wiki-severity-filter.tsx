@@ -1,5 +1,6 @@
-import { Select, SelectOption } from '../../shared/primitives/select/index.js';
-import FilterIcon from '../../../../icons/svg/dashboards/severity-filter.svg?react';
+import { Select } from '@arco-design/web-react';
+
+import ChevronIcon from '../../../../icons/svg/dashboards/filter-chevron.svg?react';
 import type { WikiConflict, WikiDashboardLabels } from './types.js';
 
 type Severity = WikiConflict['severity'] | 'all';
@@ -15,31 +16,34 @@ export function WikiSeverityFilter({
   labels: WikiDashboardLabels;
 }) {
   return (
-    <Select<Severity>
-      variant="simple"
-      value={[value]}
-      onChange={([severity]) => {
-        if (severity) onChange(severity);
+    <Select
+      value={value}
+      bordered={false}
+      size="small"
+      arrowIcon={<ChevronIcon aria-hidden="true" />}
+      onChange={(severity: unknown) => {
+        const match = values.find((option) => option === severity);
+        if (match) onChange(match);
       }}
-      popupClassName="ov-wiki-dashboard__severity-popover"
-      listboxClassName="ov-wiki-dashboard__severity-menu"
-      alignment="center"
+      triggerProps={{
+        className: 'ov-wiki-dashboard__severity-popover',
+        position: 'bottom',
+        autoAlignPopupWidth: false,
+      }}
+      dropdownMenuClassName="ov-wiki-dashboard__severity-menu"
       aria-label={`${t.severity}: ${t[value]}`}
       className="ov-wiki-dashboard__severity-filter"
-      renderValue={(selected) => (
+      renderFormat={() => (
         <>
-          <FilterIcon aria-hidden="true" />
           <span>{t.severity}</span>
-          <span className="ov-wiki-dashboard__filter-value">
-            {selected[0]?.label}
-          </span>
+          <span className="ov-wiki-dashboard__filter-value">{t[value]}</span>
         </>
       )}
     >
       {values.map((severity) => (
-        <SelectOption key={severity} value={severity}>
+        <Select.Option key={severity} value={severity}>
           {t[severity]}
-        </SelectOption>
+        </Select.Option>
       ))}
     </Select>
   );

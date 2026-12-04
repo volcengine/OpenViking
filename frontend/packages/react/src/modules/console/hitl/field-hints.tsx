@@ -1,4 +1,4 @@
-import { useLocale } from '../../../shared/locale-context.js';
+import { useI18nRevision } from '../../../shared/locale-context.js';
 import { hitlLabels } from './locales.js';
 
 export function FieldError({
@@ -15,13 +15,16 @@ export function FieldError({
     | 'targetNamespaceRoot'
     | 'targetSkillNamespace';
 }) {
-  return hitlLabels(useLocale())[code];
+  useI18nRevision();
+  return hitlLabels()[code];
 }
 
 export function SourceUriHint() {
-  return hitlLabels(useLocale()).sourceUriHint;
+  useI18nRevision();
+  return hitlLabels().sourceUriHint;
 }
 
 export function TargetPermissionHint() {
-  return hitlLabels(useLocale()).targetPermissionHint;
+  useI18nRevision();
+  return hitlLabels().targetPermissionHint;
 }

@@ -1,4 +1,4 @@
-import { Checkbox, Select, SelectOption } from '#demo-controls';
+import { Checkbox, Select } from '@arco-design/web-react';
 
 import { useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
@@ -85,13 +85,13 @@ export default function FileTreeBasic() {
         <label>
           {t.caseLabel}{' '}
           <Select
-            value={[failRefresh ? 'failure' : 'success']}
-            onChange={([value]) => {
+            value={failRefresh ? 'failure' : 'success'}
+            onChange={(value) => {
               if (value !== undefined) setFailRefresh(value === 'failure');
             }}
           >
-            <SelectOption value="success">{t.successCase}</SelectOption>
-            <SelectOption value="failure">{t.failureCase}</SelectOption>
+            <Select.Option value="success">{t.successCase}</Select.Option>
+            <Select.Option value="failure">{t.failureCase}</Select.Option>
           </Select>
         </label>
         <Checkbox

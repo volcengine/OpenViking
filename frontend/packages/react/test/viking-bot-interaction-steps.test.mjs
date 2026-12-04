@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import { act, createElement as h } from 'react';
 import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
+import { getI18n, initI18n } from '@openviking/react/i18n';
 import { mount } from './helpers/module-dom.mjs';
 import { notificationContent } from './helpers/feedback-dom.mjs';
+
+beforeEach(() => initI18n('en'));
 
 const active = (view) => view.container.querySelector('[data-active-step]');
 const click = (node) => act(async () => node.click());
@@ -33,7 +36,7 @@ const request = {
   ],
 };
 
-test('steps preserve unfinished drafts and custom selection, switch locale, and submit together', async () => {
+test('steps preserve unfinished drafts and custom selection when the language changes and submit together', async () => {
   const answers = [];
   const render = (extra = {}) =>
     h(VikingBotInteraction, {
@@ -74,7 +77,9 @@ test('steps preserve unfinished drafts and custom selection, switch locale, and 
         .checked,
     );
     assert.ok(view.container.querySelector('[hidden] input').disabled);
-    await view.render(render({ locale: 'zh-CN', labels: { next: '继续' } }));
+    await act(() => getI18n().changeLanguage('zh'));
+    assert.equal(button(view, '下一步').disabled, false);
+    await view.render(render({ labels: { next: '继续' } }));
     await click(button(view, '继续'));
     assert.equal(active(view).querySelector('input').value, 'Unfinished');
     await input(active(view).querySelector('input'), '  Final name  ');
@@ -92,7 +97,7 @@ test('steps preserve unfinished drafts and custom selection, switch locale, and 
     assert.match(active(view).textContent, /2 \/ 2/);
     await view.render(render({ requestKey: 'new' }));
     assert.match(active(view).textContent, /1 \/ 2/);
-    assert.equal(button(view, 'Next').disabled, true);
+    assert.equal(button(view, '下一步').disabled, true);
   } finally {
     await view.unmount();
   }
@@ -117,7 +122,10 @@ test('a final rejection preserves every answer and releases navigation for retry
     await input(active(view).querySelector('input'), 'Draft');
     await click(button(view, 'Submit'));
     assert.equal(button(view, 'Previous').disabled, true);
-    assert.equal(button(view, 'Cancel').disabled, true);
+    assert.equal(
+      active(view).querySelector('[aria-label=Cancel]').disabled,
+      true,
+    );
     await act(async () =>
       active(view)
         .querySelector('form')
@@ -135,7 +143,7 @@ test('a final rejection preserves every answer and releases navigation for retry
     await click(button(view, 'Next'));
     await click(button(view, 'Submit'));
     assert.equal(attempts, 2);
-    await click(button(view, 'Cancel'));
+    await click(active(view).querySelector('[aria-label=Cancel]'));
     assert.match(active(view).textContent, /1 \/ 2/);
     assert.equal(button(view, 'Next').disabled, true);
   } finally {
