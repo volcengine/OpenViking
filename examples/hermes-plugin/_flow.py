@@ -4,10 +4,11 @@ from __future__ import annotations
 import json
 import logging
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import time
+from pathlib import Path
+
 import tomllib
 
 logger = logging.getLogger(__name__)
@@ -26,7 +27,8 @@ def find_node():
 def child_env(provider):
     """Translate resolved Hermes settings; inherited lib settings never leak in."""
     cfg, profile_env = provider._profile_config_and_env()
-    setting = lambda key: provider._setting(key, cfg, env=profile_env)
+    def setting(key):
+        return provider._setting(key, cfg, env=profile_env)
     home = Path(provider._hermes_home)
     state = home / "openviking"
     env = {key: value for key, value in os.environ.items() if not key.startswith(("OPENVIKING_", "OV_HOOK_"))}

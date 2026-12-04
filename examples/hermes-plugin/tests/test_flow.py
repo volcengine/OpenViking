@@ -1,10 +1,10 @@
 """The Python boundary: profile isolation, lifecycle translation and a killed child."""
 import json
 import os
-from pathlib import Path
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -204,7 +204,7 @@ def test_prefetch_does_not_wait_for_local_startup_lock(external_provider, monkey
     _, provider, _ = wired(external_provider)
     module = sys.modules[type(provider).__module__]
     provider._client = None
-    settings = dict(zip(module._CONNECTION_KEYS, provider._settings_tuple()))
+    settings = dict(zip(module._CONNECTION_KEYS, provider._settings_tuple(), strict=True))
     monkeypatch.setattr(provider, "_resolve_bound_connection_settings", lambda *_: settings)
     token = module._PREFETCH_DEADLINE.set(time.monotonic() + 7)
     provider._runtime_start_lock.acquire()
