@@ -38,7 +38,22 @@ const PROMPT = [
 // The owner's soul of every instance: nothing but its own check lines.
 const SOUL = planted('the soul').join('\n');
 
-export class Blocked extends Error {}
+// Why a case was not exercised. The report keeps the three apart, because
+// they ask different things of the reader:
+//   host        a precondition of the host or of the configured model is
+//               missing (no second runtime, no second model, no image input,
+//               no way to inject the fault this case needs)
+//   model       the model did not take the step the case depends on
+//   capability  the runtime does not provide the mechanism at all (it offers
+//               no effort levels, reports no usage, loads no host plugin)
+export const BLOCKED_BY = ['host', 'model', 'capability'];
+export class Blocked extends Error {
+  constructor(message, blockedBy = 'model') {
+    super(message);
+    if (!BLOCKED_BY.includes(blockedBy)) throw new Error(`unknown blocked reason ${blockedBy}`);
+    this.blockedBy = blockedBy;
+  }
+}
 // A wait that ran out of time: run.mjs counts these to notice a runtime that stopped answering mid-run.
 export class TimedOut extends Error {}
 
@@ -379,8 +394,9 @@ export async function createBench({ runtime, keep = false, scheduler = 'legacy' 
       equal: (actual, expected, what) => assert.deepStrictEqual(actual, expected, what),
       ok: (value, what) => assert.ok(value, what),
       match: (text, pattern, what) => assert.match(text, pattern, what),
-      // The host cannot run this case (as opposed to: the product failed it).
-      blocked: (reason) => { throw new Blocked(reason); },
+      // This case was not exercised (as opposed to: the product failed it).
+      // `blockedBy` is one of BLOCKED_BY and says which of the three it is.
+      blocked: (reason, blockedBy = 'model') => { throw new Blocked(reason, blockedBy); },
     };
     return t;
   }

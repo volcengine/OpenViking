@@ -99,7 +99,13 @@ reason and notes.
 | `pass` | the mechanism held |
 | `fail` | the product broke the rule; the reason says what was expected and observed, the report adds the case's deliveries and latest activities |
 | `skip` | the runtime does not declare the capability the case needs (`requires`) |
-| `blocked` | the host or the model could not exercise the mechanism: no second runtime, `--no-image-input`, a model that skipped the step the case depends on (*if exercised* cases retry once first) |
+| `blocked:host` | a precondition is missing: no second runtime, no second model in the catalogue, `--no-image-input`, no way to inject the fault the case needs |
+| `blocked:model` | the model did not take the step the case depends on (*if exercised* cases retry once first) |
+| `blocked:capability` | the runtime does not provide the mechanism at all: it offers no effort levels, reports no token usage, loads no host plugin |
+
+A blocked case is never a pass. The three reasons ask different things of the
+reader: the first is the host's to fix, the second is worth one more run, the
+third is a property of the runtime. The summary line counts them separately.
 
 Some cases are **core**: their id ends in `C`. A runtime that fails a core
 case cannot be offered to users at all. After the

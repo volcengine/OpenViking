@@ -30,7 +30,7 @@ import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Blocked, createBench, TimedOut } from './support/bench.mjs';
+import { Blocked, BLOCKED_BY, createBench, TimedOut } from './support/bench.mjs';
 import { superagentDir } from './support/instance.mjs';
 
 // The product needs Node >= 22.19 (package.json engines). An older Node fails
@@ -249,9 +249,15 @@ const selected = cases.filter((item) => wanted.includes(item.id));
 
 const startedAt = new Date();
 const results = [];
-const record = (item, result, reason = '', durationMs = 0, evidence = undefined, notes = undefined) => {
-  results.push({ id: item.id, title: item.title, rules: item.rules ?? [], layer: layerOf(item), core: isCore(item), result, reason, durationMs, ...(notes && Object.keys(notes).length ? { notes } : {}), ...(evidence ? { evidence } : {}) });
-  console.log(`${result.toUpperCase().padEnd(7)} ${item.id}  ${item.title}${reason ? `  (${reason.split('\n')[0]})` : ''}${notes && Object.keys(notes).length ? `  ${JSON.stringify(notes)}` : ''}`);
+// A blocked case also carries why it was not exercised (support/bench.mjs
+// BLOCKED_BY): a missing host precondition, a model that did not take the
+// step, or a capability the runtime does not have. The three are told apart
+// everywhere a result is shown.
+const outcome = (item) => (item.result === 'blocked' ? `blocked:${item.blockedBy ?? 'model'}` : item.result);
+const record = (item, result, reason = '', durationMs = 0, evidence = undefined, notes = undefined, blockedBy = undefined) => {
+  const row = { id: item.id, title: item.title, rules: item.rules ?? [], layer: layerOf(item), core: isCore(item), result, ...(result === 'blocked' ? { blockedBy: blockedBy ?? 'model' } : {}), reason, durationMs, ...(notes && Object.keys(notes).length ? { notes } : {}), ...(evidence ? { evidence } : {}) };
+  results.push(row);
+  console.log(`${outcome(row).toUpperCase().padEnd(16)} ${item.id}  ${item.title}${reason ? `  (${reason.split('\n')[0]})` : ''}${notes && Object.keys(notes).length ? `  ${JSON.stringify(notes)}` : ''}`);
 };
 
 const runnable = [];
@@ -272,7 +278,7 @@ let unavailable = null;   // the main instance's reason, or the first instance's
 let deadAfter = null;     // the runtime stopped answering mid-run: every case left is blocked with this reason
 for (const group of groups) {
   if (deadAfter) {
-    for (const item of group.cases) record(item, 'blocked', deadAfter);
+    for (const item of group.cases) record(item, 'blocked', deadAfter, 0, undefined, undefined, 'host');
     continue;
   }
   const bench = await createBench({ runtime, keep: Boolean(args.keep), scheduler: group.scheduler });
@@ -287,8 +293,8 @@ for (const group of groups) {
   if (down && (group.scheduler === 'legacy' || unavailable === null)) unavailable = down;
   let timeouts = 0;   // cases in a row that ended on a timeout
   for (const item of group.cases) {
-    if (deadAfter) { record(item, 'blocked', deadAfter); continue; }
-    if (down) { record(item, 'blocked', `runtime unavailable (scheduler ${group.scheduler}): ${down}`); continue; }
+    if (deadAfter) { record(item, 'blocked', deadAfter, 0, undefined, undefined, 'host'); continue; }
+    if (down) { record(item, 'blocked', `runtime unavailable (scheduler ${group.scheduler}): ${down}`, 0, undefined, undefined, 'host'); continue; }
     const t = bench.scope(item.id);
     const began = Date.now();
     let timedOut = false;
@@ -300,7 +306,7 @@ for (const group of groups) {
       // A timeout alone does not say why: add what the runtime said meanwhile (a quota notice, a 429).
       const said = timedOut ? await t.said().catch(() => '') : '';
       const reason = said ? `${error.message}; ${said}` : error.message;
-      if (error instanceof Blocked) record(item, 'blocked', reason, Date.now() - began, undefined, t.notes);
+      if (error instanceof Blocked) record(item, 'blocked', reason, Date.now() - began, undefined, t.notes, error.blockedBy);
       else {
         record(item, 'fail', reason, Date.now() - began, {
           deliveries: t.deliveries().map(({ action, conversation, replyTo, text }) => ({ action, conversation, replyTo, text: text.slice(0, 300) })),
@@ -330,15 +336,16 @@ for (const group of groups) {
 }
 
 const count = (result) => results.filter((item) => item.result === result).length;
-const summary = { pass: count('pass'), fail: count('fail'), skip: count('skip'), blocked: count('blocked') };
-console.log(`\n${table([['CASE', 'LAYER', 'CORE', 'RESULT', 'SECONDS', 'TITLE'], ...results.map((item) => [item.id, item.layer, item.core ? 'core' : '', item.result, (item.durationMs / 1000).toFixed(1), item.title])])}`);
-console.log(`\n${runtime.id}: ${unavailable ? `UNAVAILABLE (${unavailable.split('\n')[0]})` : 'available'}; ${Object.entries(summary).map(([key, value]) => `${value} ${key}`).join(', ')}; ${args.case ? 'selected cases' : args.core ? 'core-only run' : `layer ${layer}`}`);
+const blockedBy = Object.fromEntries(BLOCKED_BY.map((cause) => [cause, results.filter((item) => item.result === 'blocked' && item.blockedBy === cause).length]).filter(([, value]) => value));
+const summary = { pass: count('pass'), fail: count('fail'), skip: count('skip'), blocked: count('blocked'), ...(Object.keys(blockedBy).length ? { blockedBy } : {}) };
+console.log(`\n${table([['CASE', 'LAYER', 'CORE', 'RESULT', 'SECONDS', 'TITLE'], ...results.map((item) => [item.id, item.layer, item.core ? 'core' : '', outcome(item), (item.durationMs / 1000).toFixed(1), item.title])])}`);
+console.log(`\n${runtime.id}: ${unavailable ? `UNAVAILABLE (${unavailable.split('\n')[0]})` : 'available'}; ${Object.entries(summary).filter(([key]) => key !== 'blockedBy').map(([key, value]) => `${value} ${key}${key === 'blocked' && value ? ` (${Object.entries(blockedBy).map(([cause, times]) => `${times} ${cause}`).join(', ')})` : ''}`).join(', ')}; ${args.case ? 'selected cases' : args.core ? 'core-only run' : `layer ${layer}`}`);
 
 // Runtime cases the model answered in a turn's text, calling no delivery tool (CASES.md section 2, Answer).
 const textAnswers = results.filter((item) => item.notes?.['answered in text']).map((item) => item.id);
 if (textAnswers.length) console.log(`answered in the turn's text, no delivery tool called: ${textAnswers.join(', ')}`);
 
-const line = (item) => `${item.id} ${item.result}: ${item.reason.split('\n')[0].slice(0, 200)}`;
+const line = (item) => `${item.id} ${outcome(item)}: ${item.reason.split('\n')[0].slice(0, 200)}`;
 const ran = (name) => results.filter((item) => item.layer === name);
 const notJudged = (items, all) => [...items.filter((item) => ['blocked', 'skip'].includes(item.result)).map(line),
   ...all.filter((item) => !results.some((done) => done.id === item.id)).map((item) => `${item.id} not run`)];

@@ -71,7 +71,7 @@ async function otherModel(t) {
   // An alias of the model in force ("haiku" for claude-haiku-5-5) is not another model.
   const same = (id) => [current, t.runtime.model].some((model) => model && (model.includes(id) || id.includes(model)));
   const others = listed(refusal).filter((id) => !same(id));
-  if (!others.length) t.blocked(`the catalogue lists no second model: ${refusal}`);
+  if (!others.length) t.blocked(`the catalogue lists no second model: ${refusal}`, 'host');
   return { menu, current, refusal, alt: others.find((id) => /mini|luna|flash|haiku|spark/i.test(id)) ?? others[0] };
 }
 const ranOn = (turn, model) => Boolean(turn?.metadata.model) && String(turn.metadata.model).includes(model);
@@ -226,13 +226,13 @@ export default [
       const before = await t.sessionId();
       const shown = await t.command('/effort');
       // The catalog's "blocked when the model offers no levels" (traex's default model).
-      if (!shown.includes('可选：')) t.blocked(`the model offers no effort levels: ${shown}`);
+      if (!shown.includes('可选：')) t.blocked(`the model offers no effort levels: ${shown}`, 'capability');
       const current = line(shown, '当前推理档位');
       const levels = listed(shown);
       t.ok(current && shown.includes('可选：'), `/effort names the level and the options: ${shown}`);
       const level = ['medium', 'low', 'minimal', 'high'].find((item) => item !== current && levels.includes(item))
         ?? levels.find((item) => item !== current);
-      if (!level) t.blocked(`the model offers no other level: ${shown}`);
+      if (!level) t.blocked(`the model offers no other level: ${shown}`, 'capability');
       try {
         t.equal(await t.command(`/effort ${level}`), `已切换推理档位：${level}（下一轮生效，上下文保留）`, 'the level is accepted for the next turn');
         const mark = t.activities().at(-1)?.id ?? 0;
@@ -400,7 +400,7 @@ export default [
     timeoutMs: 420_000,
     async run(t) {
       const other = t.runtime.other?.id;
-      if (!other) t.blocked('no second startable Core-tool runtime on this host (--other)');
+      if (!other) t.blocked('no second startable Core-tool runtime on this host (--other)', 'host');
       const code = await plant(t, 'S11C');
       let reply = '';
       let switchedAt = 0;

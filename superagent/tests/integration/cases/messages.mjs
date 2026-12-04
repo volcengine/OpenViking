@@ -128,7 +128,7 @@ export default [
     timeoutMs: 240_000,
     async run(t) {
       // Image input is the model's, not a declared capability (CASES.md 7.7): the host says so with --no-image-input.
-      if (!t.runtime.imageInput) t.blocked('the host states that the configured model takes no image input (--no-image-input)');
+      if (!t.runtime.imageInput) t.blocked('the host states that the configured model takes no image input (--no-image-input)', 'host');
       // Once the Core has read the picture for the inline copy, the file goes:
       // the model can then see the image only through the tool result itself.
       const consume = async (file) => { await new Promise((resolve) => setTimeout(resolve, 300)); fs.rmSync(file, { force: true }); };
