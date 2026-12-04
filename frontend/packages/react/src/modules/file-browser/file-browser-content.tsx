@@ -1,7 +1,6 @@
 import { useExposureRef } from '../../shared/analytics/use-exposure.js';
 import { LocaleProvider, useLocale } from '../../shared/locale-context.js';
-import { getI18nRevision } from '../../i18n/instance.js';
-import { forwardRef, useCallback, useEffect, useMemo, useRef } from 'react';
+import { forwardRef, useCallback, useEffect, useRef } from 'react';
 
 import type { FilePreviewHandle } from '../../components/file-preview/index.js';
 import { FileBrowserPreviewPane } from './file-browser-preview-pane.js';
@@ -63,12 +62,7 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
   } = useFileBrowserLayout(locale);
   const text = resolveLabels(labels, locale, stacked);
 
-  // Keep preview and summary copy stable until resources or host overrides change.
-  const copyRevision = getI18nRevision();
-  const { summaryLabels, previewLabels } = useMemo(
-    () => resolvePaneLabels(labels, locale),
-    [labels, locale, copyRevision],
-  );
+  const { summaryLabels, previewLabels } = resolvePaneLabels(labels, locale);
   const previewRef = useRef<FilePreviewHandle>(null);
   const hostLeave = useRef(props.confirmResourceLeave);
   hostLeave.current = props.confirmResourceLeave;

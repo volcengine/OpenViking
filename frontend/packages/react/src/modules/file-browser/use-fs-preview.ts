@@ -1,3 +1,5 @@
+import { previewPresentation } from './preview-presentation.js';
+import { publishFilePreview } from './publish-file-preview.js';
 import { getFileChangedDuringEdit } from './built-in-labels.js';
 import {
   beginWorkflow,
@@ -11,14 +13,13 @@ import type {
 } from '../../components/file-preview/index.js';
 import { resolveLabels, resolveSummaryLabels } from './file-browser-labels.js';
 import { isAbort } from '../../shared/request/fs-errors.js';
-import { toDirectoryTab, type DirectorySummary } from './fs-model.js';
+import type { DirectorySummary } from './fs-model.js';
 import { isSystemUri } from '../../shared/resource-uri.js';
 import { readDirectory } from './fs-read-directory.js';
 import { loadingTab } from './fs-preview-loading-tab.js';
 import { toSystemDirectoryTab } from './fs-system-directory-tab.js';
 import { createPreviewImageResolver as previewImages } from './fs-preview-images.js';
 import { readFile } from './fs-read-file.js';
-import { loadVideoDetails } from './fs-video-details.js';
 import { abortError, toPreviewError } from './fs-stat.js';
 import { useWikiSaveFeedback } from './use-wiki-save-feedback.js';
 import type { UseFsPreviewOptions } from './preview-types.js';
@@ -101,9 +102,7 @@ export function useFsPreview({
   useEffect(() => {
     const { client, uri, wikiSave } = lookup;
     setResultLookup(lookup);
-    if (resourceType !== 'unknown') {
-      setStatType(undefined);
-    }
+    if (resourceType !== 'unknown') setStatType(undefined);
     setDirectory(null);
     setStat(undefined);
     wikiSave.reset();
@@ -128,9 +127,7 @@ export function useFsPreview({
       'file_browser_preview_load',
       signal,
     );
-    if (operation) {
-      operation.identity = uri;
-    }
+    if (operation) operation.identity = uri;
     setMonitoring(operation);
     const api = operation?.client(client) ?? client;
     const { metadata, bodyCache } = lookup.prepareFileRead(
@@ -157,10 +154,8 @@ export function useFsPreview({
     const read = (async () => {
       const stat = resourceType === 'unknown' ? await metadata : undefined;
       const isDir = stat?.isDirectory ?? resourceType === 'directory';
-      if (signal.aborted) {
-        throw abortError();
-      }
-      if (resourceType === 'unknown' && isDir !== undefined) {
+      if (signal.aborted) throw abortError();
+      if (resourceType === 'unknown' && stat?.isDirectory !== undefined) {
         const type = isDir ? 'directory' : 'file';
         setStatType({ lookup, type });
         setTabs([loadingTab(uri, type)]);
@@ -176,9 +171,7 @@ export function useFsPreview({
         options,
         openParent,
         () => {
-          if (!signal.aborted) {
-            setSaveGeneration((value) => value + 1);
-          }
+          if (!signal.aborted) setSaveGeneration((value) => value + 1);
         },
         onStatus,
         readDashboardHint,
@@ -201,9 +194,7 @@ export function useFsPreview({
     // no result may land after it.
     void read.then(
       (result) => {
-        if (signal.aborted) {
-          return;
-        }
+        if (signal.aborted) return;
         if ('summary' in result && result.summary) {
           setDirectory({
             uri,
@@ -212,41 +203,16 @@ export function useFsPreview({
           });
           return;
         }
-        const { tab } = result;
-        if (
-          tab.kind === 'file' &&
-          'videoArtifacts' in result &&
-          result.videoArtifacts
-        ) {
-          void loadVideoDetails(
-            client,
-            tab,
-            result.videoArtifacts,
-            options,
-            (updatedTab) => setTabs([updatedTab]),
-          ).catch(() => undefined);
-        } else {
-          setTabs([tab]);
-        }
-        if ('resolveWikiTab' in result) {
-          void result.resolveWikiTab?.().then(
-            (updatedTab) => {
-              if (!signal.aborted && updatedTab) {
-                setTabs([updatedTab]);
-              }
-            },
-            (cause: unknown) => {
-              if (!signal.aborted) {
-                setError(toPreviewError(cause));
-              }
-            },
-          );
-        }
+        publishFilePreview(
+          result,
+          client,
+          options,
+          (tab) => setTabs([tab]),
+          setError,
+        );
       },
       (cause: unknown) => {
-        if (isAbort(cause) || signal.aborted) {
-          return;
-        }
+        if (isAbort(cause) || signal.aborted) return;
         operation?.fail(cause, 'protocol', signal);
         setTabs([]);
         setError(toPreviewError(cause));
@@ -259,28 +225,20 @@ export function useFsPreview({
   // The selection can change a render before its loading effect starts. Give
   // that render the new URI rather than exposing the outgoing tab or error.
   const switching = resultLookup !== lookup;
-  const pendingTabs =
-    switching && client && uri ? [loadingTab(uri, treeType)] : null;
-  const directoryTab =
-    !switching && directory?.uri === uri
-      ? toDirectoryTab(directory.uri, directory.summary, labels, openParent, {
-          resolveImage: directory.resolveImage,
-          activeLevelKey,
-          onActiveLevelChange,
-        })
-      : undefined;
-  const current = switching ? undefined : tabs?.[0];
-  const level = directoryTab?.levels.find(
-    (item) => item.key === activeLevelKey,
-  );
-  const count = directoryTab
-    ? (level?.source.content ?? '').length
-    : current?.key === uri && current.kind === 'file' && !current.loading
-      ? current.source.content?.length
-      : undefined;
+  const { previewTabs, current, level, count } = previewPresentation({
+    switching,
+    uri: client ? uri : null,
+    treeType,
+    directory,
+    labels,
+    openParent,
+    activeLevelKey,
+    onActiveLevelChange,
+    tabs,
+  });
   return {
     monitoring,
-    tabs: directoryTab ? [directoryTab] : switching ? pendingTabs : tabs,
+    tabs: previewTabs,
     activeKey: switching ? (client ? uri : null) : activeKey,
     error: switching ? null : error,
     wikiSaveFeedback,

@@ -69,7 +69,11 @@ export function PreviewHistory(props: PreviewHistoryProps) {
                   aria-label={text.selectFile}
                   value={file ? file : undefined}
                   disabled={!files.data?.length}
-                  onChange={(values) => setSelectedFile(values)}
+                  onChange={(value: unknown) =>
+                    setSelectedFile(
+                      typeof value === 'string' ? value : undefined,
+                    )
+                  }
                 >
                   {files.data?.map((uri) => (
                     <Select.Option key={uri} value={uri}>

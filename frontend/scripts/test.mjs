@@ -66,6 +66,10 @@ try {
               'agent-connect-instructions':
                 './src/components/agent-connect/agent-connect-instructions.ts',
               'console-copy': './src/modules/console/labels.ts',
+              'console-record-time':
+                './src/components/command-console/command-console-record-time.tsx',
+              'console-record-labels':
+                './src/components/command-console/command-console-labels.ts',
               'console-quick-inputs':
                 './src/modules/console/compile-quick-inputs.tsx',
               'ui-locale-context': './src/shared/locale-context.tsx',

@@ -139,7 +139,9 @@ export function useTreeMetadata(
       }
     }
   };
-  const resourceTypeOf = (uri: string | null) => {
+  const resourceTypeOf = (
+    uri: string | null,
+  ): 'directory' | 'file' | 'unknown' => {
     if (uri === null) {
       return 'file';
     }

@@ -1,6 +1,5 @@
 import { getBuiltInLabels } from './built-in-labels.js';
 import { OvClientError } from '../../../client/errors.js';
-import { type Locale } from '../../../shared/locale.js';
 
 /** Only library-generated messages are translated; backend content stays intact. */
 export function localizeBotError(error: Error | undefined) {

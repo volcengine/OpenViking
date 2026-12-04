@@ -56,10 +56,10 @@ export function useAgentConnectSelection(
   return {
     selected,
     guideId: validGuide?.guideId ?? selected?.guides[0]?.id,
-    selectItem(itemId: string) {
+    selectItem(this: void, itemId: string) {
       setLocal((previous) => ({ ...previous, [activeTab]: itemId }));
     },
-    selectGuide(guideId: string) {
+    selectGuide(this: void, guideId: string) {
       if (selected) {
         setLocal((previous) => ({
           ...previous,

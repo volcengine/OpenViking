@@ -148,6 +148,7 @@ function FileBrowserActionBarView({
       {agentConnect ? (
         <Drawer
           focusLock
+          // eslint-disable-next-line jsx-a11y/no-autofocus -- Move focus into an explicitly opened dialog.
           autoFocus
           escToExit
           unmountOnExit

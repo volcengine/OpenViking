@@ -1,5 +1,4 @@
 import type { clarificationFlow } from './flow.js';
-import type { Locale } from '../../../shared/locale.js';
 import { hitlLabels } from './locales.js';
 import type { HitlDraft } from './delivery.js';
 

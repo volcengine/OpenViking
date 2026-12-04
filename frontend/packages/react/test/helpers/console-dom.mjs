@@ -1,3 +1,4 @@
+import { initI18n } from '@openviking/react/i18n';
 import { createElement, StrictMode } from 'react';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { Console } from '@openviking/react/modules/console';
@@ -12,6 +13,7 @@ globalThis.ResizeObserver = class {
 };
 export const ok = (result) => Response.json({ status: 'ok', result });
 export async function mount(transport, props = {}, provider = {}) {
+  await initI18n((props.locale ?? provider.locale) === 'zh-CN' ? 'zh' : 'en');
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);

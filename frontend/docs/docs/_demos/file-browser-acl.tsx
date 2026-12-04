@@ -45,9 +45,10 @@ export default function FileBrowserAclDemo() {
           {zh ? '当前权限 ' : 'Current permission '}
           <Select
             defaultValue={'manage'}
-            onChange={(value) => {
-              if (value === undefined) return;
-              demo.setLevel(value);
+            onChange={(value: unknown) => {
+              if (value === 'read' || value === 'write' || value === 'manage') {
+                demo.setLevel(value);
+              }
             }}
           >
             <Select.Option value="manage">

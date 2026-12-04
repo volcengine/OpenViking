@@ -13,7 +13,7 @@ function PasswordSetupFormView({
   passwordHint,
   validatePassword,
   onSubmit,
-  locale,
+  locale: _locale,
   labels: overrides,
   ...options
 }: PasswordSetupFormProps) {

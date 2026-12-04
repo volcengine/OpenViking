@@ -1,5 +1,5 @@
 import { Button, Checkbox } from '@arco-design/web-react';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import type { OvRequestOptions } from '../../client/types.js';
 
 import { formatVikingUriLabel } from '../../shared/path-label.js';
@@ -28,7 +28,6 @@ export function FileBrowserSearchScopeDraft({
   onConfirm: (value: string[]) => void;
 }) {
   const [draft, setDraft] = useState([...value]);
-  const name = useId();
   const all = scopes.every(({ uri }) => draft.includes(uri));
   function change(uri: string, checked: boolean) {
     if (!multiple) {

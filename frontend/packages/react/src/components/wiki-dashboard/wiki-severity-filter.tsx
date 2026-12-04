@@ -21,8 +21,9 @@ export function WikiSeverityFilter({
       bordered={false}
       size="small"
       arrowIcon={<ChevronIcon aria-hidden="true" />}
-      onChange={(severity) => {
-        if (severity) onChange(severity);
+      onChange={(severity: unknown) => {
+        const match = values.find((option) => option === severity);
+        if (match) onChange(match);
       }}
       triggerProps={{
         className: 'ov-wiki-dashboard__severity-popover',

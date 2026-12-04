@@ -313,6 +313,8 @@ export interface FileBrowserProps extends Omit<
   experienceDashboardSlots?: ExperienceDashboardProps['slots'];
   /** Supplies native tree row attributes and refs for host integrations. */
   getTreeRowAttributes?: FileTreeProps['getRowAttributes'];
+  /** 目录树滚动区下方的内容。Content below the scrollable directory tree. */
+  treeFooter?: ReactNode;
   /**
    * 用户请求打开或关闭内置接入抽屉时触发；宿主改变属性时不触发。
    * Called when the user requests to open or close the built-in connection drawer.
@@ -370,8 +372,6 @@ export interface FileBrowserProps extends Omit<
   renderImportResources?: (
     trigger: ReactElement<ComponentPropsWithRef<'button'>>,
   ) => ReactNode;
-  /** 目录树滚动区下方的内容。Content below the scrollable directory tree. */
-  treeFooter?: ReactNode;
   /**
    * 文件与目录的预览操作区。actions 替换默认按钮（含编辑态保存、取消），null 隐藏；
    * extraActions 追加到默认工具栏。自定义 actions 时需自行渲染追加操作与编辑按钮。

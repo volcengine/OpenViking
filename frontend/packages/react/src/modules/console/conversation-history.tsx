@@ -1,6 +1,5 @@
 import { getFeedbackCopy } from './feedback-copy.js';
 import { Button } from '@arco-design/web-react';
-import type { Locale } from '../../shared/locale.js';
 
 import { VikingBotMessageListLoading } from '../../components/viking-bot/viking-bot-message-list.js';
 import type { VikingBotChatResult } from './chat/types.js';

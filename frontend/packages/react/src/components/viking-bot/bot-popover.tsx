@@ -11,6 +11,7 @@ export function BotPopover({
   alignment = 'end',
   onOpen,
   hover = false,
+  disabled = false,
 }: {
   label: string;
   trigger: (
@@ -24,14 +25,15 @@ export function BotPopover({
   alignment?: 'start' | 'end';
   onOpen?: () => void;
   hover?: boolean;
+  disabled?: boolean;
 }) {
   const active = useViewActive();
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLSpanElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const id = useId();
-  const visible = active && open;
-  if (!active && open) setOpen(false);
+  const visible = active && !disabled && open;
+  if ((!active || disabled) && open) setOpen(false);
   const close = () => {
     setOpen(false);
     anchor.current?.querySelector('button')?.focus();
@@ -62,9 +64,10 @@ export function BotPopover({
             : 'br'
       }
       trigger={hover ? ['hover', 'focus'] : 'click'}
+      disabled={disabled}
       popupVisible={visible}
       onVisibleChange={(next) => {
-        if (!active) return;
+        if (!active || disabled) return;
         setOpen(next);
         if (next && !open) onOpen?.();
       }}

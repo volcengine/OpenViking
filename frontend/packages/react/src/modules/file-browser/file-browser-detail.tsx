@@ -1,62 +1,16 @@
-import type { Locale } from '../../shared/locale.js';
 import {
   FilePreview,
   type FilePreviewTab,
-  type FilePreviewHandle,
-  type FilePreviewActionSource,
-  type FilePreviewToolbarOptions,
-  type FilePreviewHeaderSlots,
 } from '../../components/file-preview/index.js';
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { FilePreviewEditContext } from '../../components/file-preview/file-preview-edit-context.js';
 import { dashboardKey } from './dashboard-model.js';
 import { isEditableText } from './preview-policy.js';
 import { decorateTabs } from './decorate-preview-tabs.js';
 import type { FileBrowserEditing } from './fs-file-editing.js';
 import type { WikiConflict } from '../../components/wiki-dashboard/types.js';
-
-import type { FileBrowserLabels } from './types.js';
-import type { FileBrowserOpenResourceOptions } from './resource-navigation-types.js';
-
-export interface FileBrowserDetailProps {
-  previewRef: RefObject<FilePreviewHandle | null>;
-  tabs: readonly FilePreviewTab[];
-  activeKey: string | null;
-  locale: Locale;
-  labels?: FileBrowserLabels['preview'];
-  footer?: ReactNode;
-  titleExtra?: ReactNode;
-  readOnly?: boolean;
-  previewSlots?: FilePreviewHeaderSlots;
-  toolbar?: FilePreviewToolbarOptions;
-  actions?: FilePreviewActionSource;
-  canEditConflict: boolean;
-  repairFile?: (uri: string) => void;
-  takeDirectoryRepair?: () => boolean;
-  onActiveKeyChange: (key: string) => void;
-  onEditingStateChange?: (editing: boolean, dirty: boolean) => void;
-  onOpenUri: (
-    uri: string,
-    options?: FileBrowserOpenResourceOptions,
-  ) => Promise<boolean>;
-  onSave?: () => void;
-  /**
-   * 跨文档链接的片段：目标正文渲染完成后，在本次实例的正文里定位到该锚点。
-   * Fragment of a cross-document link, located inside this instance's body once the
-   * target renders.
-   */
-  anchor?: string;
-  /** 片段定位完成后调用，避免重新进入同一文件时重放。 Called once the fragment is located. */
-  onAnchorConsumed?: () => void;
-  /** 当前摘要层级；切换层级时重新定位片段。 Current summary level. */
-  levelKey?: string;
-}
+import { type FileBrowserDetailProps } from './file-browser-detail-types.js';
+export { type FileBrowserDetailProps } from './file-browser-detail-types.js';
 
 export function FileBrowserDetail({
   previewRef,
@@ -97,11 +51,9 @@ export function FileBrowserDetail({
         pendingEdit.current = null;
         if (canEditConflict) {
           const tab = currentTabs.current.find((item) => item.key === key);
-          if (tab?.kind === 'file')
-            (tab.editing as FileBrowserEditing | undefined)?.selectConflict?.(
-              pending.record,
-              pending.snapshotContent,
-            );
+          const editing: FileBrowserEditing | undefined =
+            tab?.kind === 'file' ? tab.editing : undefined;
+          editing?.selectConflict?.(pending.record, pending.snapshotContent);
           startEditing(pending.matchText);
         }
       } else if (canEditConflict && startEditing && takeDirectoryRepair?.()) {

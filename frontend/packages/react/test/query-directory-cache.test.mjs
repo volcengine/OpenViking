@@ -1,48 +1,16 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { act, createElement as h } from 'react';
-import { focusManager, QueryCache, QueryClient } from '@tanstack/react-query';
 import {
-  mount,
+  ROOT,
+  act,
+  assert,
   deferred,
+  focusManager,
+  mount,
   ok,
   recordingFetch,
   settle,
-} from './helpers/module-dom.mjs';
-const hooks = process.env.OV_UI_TEST_HOOKS;
-const { OpenVikingProvider, useOvClient } = await import(
-  `${hooks}/provider.js`
-);
-const { useFsTree } = await import(`${hooks}/fs-tree.js`);
-const { useSearchScopePage } = await import(`${hooks}/scope-page.js`);
-const ROOT = 'viking://resources';
-function setup(fetch, options = {}, onError) {
-  const queryClient = new QueryClient({
-    queryCache: new QueryCache({ onError }),
-    defaultOptions: { queries: { retry: false, staleTime: 5000 } },
-  });
-  let tree, picker, client;
-  function Probe() {
-    client = useOvClient();
-    tree = useFsTree({ client, rootUri: ROOT });
-    picker = useSearchScopePage(ROOT);
-    return null;
-  }
-  return {
-    queryClient,
-    element: () =>
-      h(OpenVikingProvider, { fetch, queryClient, ...options }, h(Probe)),
-    get tree() {
-      return tree;
-    },
-    get picker() {
-      return picker;
-    },
-    get client() {
-      return client;
-    },
-  };
-}
+  setup,
+  test,
+} from './query-directory-cache-fixture.mjs';
 
 test('tree and picker share cache/inflight requests; closing one consumer leaves the other active', async () => {
   const pending = deferred();
@@ -191,35 +159,6 @@ test('mkdir invalidates shared directory caches; a later refresh failure retains
       true,
     );
     assert.ok(state.tree.error);
-  } finally {
-    await view.unmount();
-    state.queryClient.clear();
-  }
-});
-
-test('identity changes during query preparation do not report a spurious host cache error', async () => {
-  let resolutions = 0;
-  const errors = [];
-  const fetch = recordingFetch((call) =>
-    ok([
-      {
-        uri: `${ROOT}/${new Headers(call.init.headers).get('X-OpenViking-Account')}`,
-        isDir: true,
-      },
-    ]),
-  );
-  const state = setup(
-    fetch,
-    { accountId: async () => (++resolutions === 1 ? 'A' : 'B') },
-    (error) => errors.push(error),
-  );
-  const view = await mount(state.element());
-  try {
-    assert.equal(errors.length, 0);
-    assert.equal(
-      state.tree.rows.some((row) => row.uri === `${ROOT}/B`),
-      true,
-    );
   } finally {
     await view.unmount();
     state.queryClient.clear();

@@ -31,7 +31,7 @@ export default function DirectoryTourSizing() {
         aria-label={zh ? '尺寸约束' : 'Size constraints'}
         value={preset}
         onChange={(value) => {
-          if (value !== undefined) setPreset(value);
+          if (typeof value === 'string') setPreset(value);
         }}
       >
         {[

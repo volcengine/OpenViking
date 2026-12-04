@@ -1,26 +1,19 @@
-import { notificationError } from './helpers/feedback-dom.mjs';
-import assert from 'node:assert/strict';
-import test from 'node:test';
 import {
-  fixture,
-  tree,
-  mount,
-  target,
-  openAction,
-  workflow,
   act,
-  ok,
+  assert,
   button,
   click,
-} from './helpers/preview-native-dom.mjs';
-const config = {
-  to: target,
-  from: ['viking://resources/source'],
-  skill: 'viking://user/alice/skills/compile',
-  instruction: 'initial',
-  auto_update: true,
-  update_schedule: { frequency: 'weekly', hour: 9, minute: 30, weekday: 2 },
-};
+  config,
+  fixture,
+  mount,
+  notificationError,
+  ok,
+  openAction,
+  target,
+  test,
+  tree,
+  workflow,
+} from './file-browser-native-config-fixture.mjs';
 
 for (const { name, frequency, savedWeekday, expectedWeekday, label } of [
   {
@@ -193,63 +186,6 @@ test('readOnly allows viewing target settings, while hiding configure removes it
     );
     await openAction('Version history');
     assert.match(workflow().textContent, /Version history/);
-  } finally {
-    await view.unmount();
-  }
-});
-
-test('nearer target metadata wins over a catalog ancestor for configuration', async () => {
-  const uri = `${target}/nested`;
-  const fetch = fixture(
-    uri,
-    true,
-    (call) => {
-      if (call.path.endsWith('/fs/attrs') && call.uri === uri)
-        return ok({ attrs: { tags: ['compile_target=true'] } });
-      if (call.path.endsWith('/compile/config'))
-        return ok({ ...config, to: uri });
-    },
-    [{ to: target }],
-  );
-  const view = await mount(tree(fetch, uri));
-  try {
-    await openAction('Compile configuration');
-    assert.equal(
-      fetch.calls.find((call) => call.path.endsWith('/compile/config')).query
-        .to,
-      uri,
-    );
-  } finally {
-    await view.unmount();
-  }
-});
-
-test('read-only compile paths and instructions expose their complete text through keyboard tooltips', async () => {
-  const fetch = fixture(
-    target,
-    true,
-    (call) => (call.path.endsWith('/compile/config') ? ok(config) : undefined),
-    [{ to: target }],
-  );
-  const view = await mount(tree(fetch, target, { readOnly: true }));
-  try {
-    await openAction('Compile configuration');
-    const values = [
-      ...document.querySelectorAll('.ov-compile-config__value[tabindex="0"]'),
-    ];
-    const expected = [config.from[0], target, config.skill, config.instruction];
-    assert.equal(values.length, expected.length);
-    for (const [index, value] of values.entries()) {
-      await act(() => value.focus());
-      await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
-      assert.ok(
-        [...document.querySelectorAll('[role="tooltip"]')].some(
-          (tooltip) => tooltip.textContent === expected[index],
-        ),
-        `Focusing the row reveals ${expected[index]}`,
-      );
-    }
-    assert.equal(fetch.countOf('/api/v1/compile/config/update'), 0);
   } finally {
     await view.unmount();
   }

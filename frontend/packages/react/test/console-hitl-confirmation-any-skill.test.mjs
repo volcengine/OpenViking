@@ -1,31 +1,14 @@
-import assert from 'node:assert/strict';
-import test, { beforeEach } from 'node:test';
-import { ok, recordingFetch } from './helpers/module-dom.mjs';
 import {
+  assert,
   card,
-  initHitlI18n,
+  cards,
   mountHitl,
+  ok,
+  recordingFetch,
   settle,
   submit,
-} from './helpers/console-hitl.mjs';
-
-beforeEach(() => initHitlI18n('en'));
-
-// The same complete set of suggestions as the llm-wiki case, with another skill.
-const source = 'viking://resources/source';
-const target = 'viking://resources/notes_wiki';
-const cards = [
-  card('compile_target', 'Target', { suggested_value: target }),
-  card('compile_name', 'Name', { suggested_value: 'notes' }),
-  card('compile_skill', 'Skill', {
-    candidates: [{ uri: 'viking://agent/skills/llm-wiki', label: 'Wiki' }],
-  }),
-  card('compile_source', 'Source', { suggested_values: [source] }),
-  card('compile_instruction', 'Instructions', {
-    current_value: 'Keep citations.',
-  }),
-  card('compile_schedule', 'Schedule'),
-];
+  test,
+} from './console-hitl-confirmation-any-skill-fixture.mjs';
 
 test('any suggested skill can be confirmed in one step, not only llm-wiki', async () => {
   // A skill directory, as the llm-wiki case uses; the mock reports every location as a directory.
@@ -177,45 +160,6 @@ test('a group without a destination card is confirmed without checking a destina
       fetch.calls.filter(({ path }) => /destinations|target/.test(path)).length,
       0,
     );
-  } finally {
-    await view.unmount();
-  }
-});
-
-test('a URI row collapses by level while other values stay as typed', async () => {
-  const fetch = recordingFetch(({ uri }) => ok({ uri, isDir: true }));
-  const view = await mountHitl(cards, { fetch, locale: 'en-US' });
-  try {
-    await view.start();
-    const rows = [
-      ...view.container.querySelectorAll(
-        '.ov-viking-bot__confirmation-values > div',
-      ),
-    ];
-    // Rows are labelled with the built-in titles, not the card titles.
-    const rowOf = (label) =>
-      rows.find((row) =>
-        (row.querySelector('dt')?.textContent ?? '').includes(label),
-      );
-    // A row that shows a URI collapses whole levels once it runs out of width.
-    assert.ok(
-      rowOf('Output directory')?.querySelector('.ov-middle-ellipsis-path'),
-    );
-    // A row that shows a name stays plain text: the skill row shows its label and
-    // the task row shows the typed name.
-    assert.equal(
-      rowOf('Compile skill')?.querySelector('.ov-middle-ellipsis-path'),
-      null,
-    );
-    assert.equal(
-      rowOf('Compile skill')?.querySelector('dd')?.textContent,
-      'Wiki',
-    );
-    assert.equal(
-      rowOf('Task name')?.querySelector('.ov-middle-ellipsis-path'),
-      null,
-    );
-    assert.equal(rowOf('Task name')?.querySelector('dd')?.textContent, 'notes');
   } finally {
     await view.unmount();
   }

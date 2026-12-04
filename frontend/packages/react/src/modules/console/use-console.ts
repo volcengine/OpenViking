@@ -5,7 +5,6 @@ import { useTrack } from '../../shared/analytics/use-track.js';
 import { useTaskTracking } from '../../shared/task-tracking/context.js';
 import { projectConsoleTasks } from './task-records.js';
 import { useLocale } from '../../shared/locale-context.js';
-import { getI18nRevision } from '../../i18n/instance.js';
 import { localizeConsoleRecords } from './localize-records.js';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createOvClient } from '../../client/client.js';
@@ -35,7 +34,6 @@ export function useConsole(
 ): ConsoleResult {
   const event = useTrack();
   const locale = useLocale(localeProp);
-  const copyRevision = getI18nRevision();
   const tracking = useTaskTracking({
     requestOptions,
     scopeKey,
@@ -106,28 +104,21 @@ export function useConsole(
   const [internalMode, setInternalMode] = useState<ConsoleMode>(defaultMode);
   const requestedMode = controlledMode ?? internalMode;
   const mode = modes.includes(requestedMode) ? requestedMode : modes[0];
-  const records = useMemo(
-    () =>
-      localizeConsoleRecords(
-        projectConsoleTasks(state.records, tracking.tasks),
-        locale,
-        commandOptions,
-      ),
-    [state.records, tracking.tasks, locale, commandOptions, copyRevision],
+  const records = localizeConsoleRecords(
+    projectConsoleTasks(state.records, tracking.tasks),
+    locale,
+    commandOptions,
   );
-  // Format library errors at read time; server errors keep their original identity.
-  const error = useMemo(
-    () =>
-      state.error instanceof ConsoleCommandError
-        ? new ConsoleCommandError(
-            state.error.code,
-            state.error.value,
-            state.error.usage,
-            locale,
-          )
-        : state.error,
-    [state.error, locale, copyRevision],
-  );
+  // Library errors follow translated copy. Keep raw server errors intact.
+  const error =
+    state.error instanceof ConsoleCommandError
+      ? new ConsoleCommandError(
+          state.error.code,
+          state.error.value,
+          state.error.usage,
+          locale,
+        )
+      : state.error;
   tagData(
     bindingOf(client),
     records,

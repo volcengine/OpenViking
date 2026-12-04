@@ -1,48 +1,17 @@
-import assert from 'node:assert/strict';
-import { setTimeout as delay } from 'node:timers/promises';
-import { beforeEach, test } from 'node:test';
-import { act, createElement, StrictMode } from 'react';
-import { mount, ok, settle } from './helpers/module-dom.mjs';
-import { mockAgentConnectCatalog } from './helpers/agent-connect-catalog.mjs';
-import { FileBrowserActionBar } from '@openviking/react/components/file-browser-action-bar';
-import { FileBrowser } from '@openviking/react/modules/file-browser';
-import { OpenVikingProvider } from '@openviking/react/client';
-
-for (const name of ['MutationObserver', 'HTMLIFrameElement', 'SVGElement'])
-  globalThis[name] = window[name];
-globalThis.getComputedStyle = window.getComputedStyle.bind(window);
-
-beforeEach((t) => {
-  mockAgentConnectCatalog(t);
-});
-
-const drawer = () =>
-  document.querySelector('[role="dialog"][aria-modal="true"]');
-const click = async (element) => {
-  await act(() => {
-    element.focus();
-    element.click();
-  });
-};
-const finishTransition = () => act(() => delay(350));
-const assertScrollLocked = () => {
-  assert.equal(document.body.style.overflowX, 'hidden');
-  assert.equal(document.body.style.overflowY, 'hidden');
-};
-const entry = (props = {}) =>
-  createElement(FileBrowserActionBar, {
-    locale: 'en-US',
-    agentConnect: { apiKey: 'drawer-demo-key', ...props },
-  });
-const moduleEntry = () =>
-  createElement(
-    OpenVikingProvider,
-    { fetch: () => ok([]) },
-    createElement(FileBrowser, {
-      locale: 'en-US',
-      agentConnect: { apiKey: 'drawer-demo-key' },
-    }),
-  );
+import {
+  StrictMode,
+  act,
+  assert,
+  assertScrollLocked,
+  click,
+  createElement,
+  drawer,
+  entry,
+  finishTransition,
+  moduleEntry,
+  mount,
+  test,
+} from './file-browser-action-bar-drawer-fixture.mjs';
 
 test('the connection drawer exits before releasing scroll and follows scoped host themes', async () => {
   const host = await mount(createElement(StrictMode, null, entry()));
@@ -155,55 +124,3 @@ for (const first of [0, 1]) {
     }
   }
 }
-
-for (const handling of ['preventDefault', 'stopPropagation', 'unhandled']) {
-  test(`descendant Escape handler runs before the drawer: ${handling}`, async () => {
-    let calls = 0;
-    const host = await mount(
-      entry({
-        onKeyDown(event) {
-          calls++;
-          if (handling !== 'unhandled') event[handling]();
-        },
-      }),
-    );
-    try {
-      await click(host.container.querySelector('button'));
-      await settle();
-      const selectedTab = drawer()?.querySelector(
-        '.ov-agent-connect [role="tab"][aria-selected="true"]',
-      );
-      assert.ok(selectedTab, 'the AgentConnect catalog has rendered its tabs');
-      await act(() =>
-        selectedTab.dispatchEvent(
-          new window.KeyboardEvent('keydown', {
-            key: 'Escape',
-            bubbles: true,
-            cancelable: true,
-          }),
-        ),
-      );
-      await finishTransition();
-      assert.equal(calls, 1);
-      assert.equal(Boolean(drawer()), handling !== 'unhandled');
-    } finally {
-      await host.unmount();
-    }
-  });
-}
-
-test('a pre-existing host scroll lock is preserved', async () => {
-  const original = document.body.style.cssText;
-  document.body.style.overflow = 'hidden';
-  document.body.style.paddingRight = '13px';
-  const host = await mount(entry());
-  try {
-    await click(host.container.querySelector('button'));
-    assert.equal(document.body.style.paddingRight, '13px');
-  } finally {
-    await host.unmount();
-  }
-  assert.equal(document.body.style.overflow, 'hidden');
-  assert.equal(document.body.style.paddingRight, '13px');
-  document.body.style.cssText = original;
-});

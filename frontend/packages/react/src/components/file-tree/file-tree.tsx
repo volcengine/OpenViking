@@ -71,7 +71,7 @@ const FileTreeView: FileTreeComponent = forwardRef<
   {
     rows,
     rootOrder = 'input',
-    locale: localeProp,
+    locale: _locale,
     operations,
     selectedId,
     selectedIds,

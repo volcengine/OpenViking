@@ -17,7 +17,7 @@ function WikiDashboardContent(props: WikiDashboardProps) {
   const {
     kind,
     data,
-    locale: localeProp,
+    locale: _locale,
     onOpenUri,
     onOpenDashboard,
     onEditConflict,
@@ -99,6 +99,7 @@ function WikiDashboardContent(props: WikiDashboardProps) {
             className="ov-wiki-dashboard__conflicts"
             role="region"
             aria-label={t.conflicts}
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Allow keyboard scrolling inside the labeled overflow region.
             tabIndex={0}
           >
             {conflicts.map((conflict) => (

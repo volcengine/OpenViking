@@ -1,39 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-
 import { Tooltip } from '@arco-design/web-react';
 import { useViewActive } from '../../shared/view-activity.js';
+import { splitDisplayPath } from './split-display-path.js';
+export {
+  type DisplayPathParts,
+  splitDisplayPath,
+} from './split-display-path.js';
 
-const VIKING_URI_PREFIX = 'viking://';
 const ELLIPSIS = '…';
-
-export interface DisplayPathParts {
-  text: string;
-  protocol: string;
-  segments: string[];
-  hasTrailingSlash: boolean;
-}
-
-/**
- * Split a path into its protocol and levels so the display can drop whole
- * levels instead of characters. The trailing slash is kept because a directory
- * URI and the file URI below it must stay distinguishable.
- */
-export function splitDisplayPath(value: string): DisplayPathParts {
-  const text = value.trim();
-  const hasProtocol = text.startsWith(VIKING_URI_PREFIX);
-  const body = hasProtocol ? text.slice(VIKING_URI_PREFIX.length) : text;
-  const hasTrailingSlash = body.length > 1 && body.endsWith('/');
-  const segments = (hasTrailingSlash ? body.slice(0, -1) : body)
-    .split('/')
-    .filter(Boolean);
-
-  return {
-    text,
-    protocol: hasProtocol ? VIKING_URI_PREFIX : '',
-    segments,
-    hasTrailingSlash,
-  };
-}
 
 /**
  * Show a path by dropping whole levels once the available width runs out. The
@@ -186,6 +160,7 @@ export function MiddleEllipsisPath({
     <span
       ref={containerRef}
       data-truncated={truncated || undefined}
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Allow keyboard users to reveal the full truncated path.
       tabIndex={
         isTooltipEnabled && collapseFromEnd && truncated ? 0 : undefined
       }

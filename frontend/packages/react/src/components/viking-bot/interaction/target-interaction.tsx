@@ -1,3 +1,4 @@
+import { DirectoryTriggerText } from './directory-trigger-text.js';
 import { Button } from '@arco-design/web-react';
 import { useId, useRef, useState } from 'react';
 import { ErrorNotification } from '../../../shared/feedback/error-notification.js';
@@ -9,7 +10,6 @@ import { InteractionActions } from './interaction-actions.js';
 import { InteractionField } from './interaction-field.js';
 import { validateFields } from './field-validation.js';
 import type { ReactNode } from 'react';
-import { ChevronRightIcon, FolderIcon } from '../../../icons/index.js';
 import { DirectoryPickerTrigger } from './directory-picker.js';
 import { DirectoryPermission } from './directory-permission.js';
 import {
@@ -65,9 +65,7 @@ export function TargetInteraction({
     request.directoryPicker.permission,
   );
   const submit = async () => {
-    if (blocked || busy.current) {
-      return;
-    }
+    if (blocked || busy.current) return;
     if (!uri.trim()) {
       showMessage('error', {
         id: 'target-directory-required',
@@ -91,9 +89,7 @@ export function TargetInteraction({
         answer,
         validationRequest.current.signal,
       );
-      if (!mounted.current) {
-        return;
-      }
+      if (!mounted.current) return;
       setFieldError(errors.value);
       if (errors.value) {
         window.requestAnimationFrame(() => focusError(formRef.current));
@@ -101,14 +97,10 @@ export function TargetInteraction({
       }
       await onSubmit?.(answer);
     } catch (cause) {
-      if (mounted.current) {
-        setError({ code: 'submitFailed', cause });
-      }
+      if (mounted.current) setError({ code: 'submitFailed', cause });
     } finally {
       busy.current = false;
-      if (mounted.current) {
-        setPending(false);
-      }
+      if (mounted.current) setPending(false);
     }
   };
   const failure =
@@ -177,17 +169,10 @@ export function TargetInteraction({
                     disabled={blocked}
                     onClick={show}
                   >
-                    <span className="ov-viking-bot__directory-trigger-content">
-                      <FolderIcon width={14} height={14} aria-hidden="true" />
-                      <span title={uri}>
-                        {uri || labels.directoryPickerHint}
-                      </span>
-                      <ChevronRightIcon
-                        width={18}
-                        height={18}
-                        aria-hidden="true"
-                      />
-                    </span>
+                    <DirectoryTriggerText
+                      uri={uri}
+                      placeholder={labels.directoryPickerHint}
+                    />
                   </Button>
                 )}
               </DirectoryPickerTrigger>

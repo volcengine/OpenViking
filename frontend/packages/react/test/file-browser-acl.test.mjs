@@ -1,25 +1,22 @@
-import { notificationError } from './helpers/feedback-dom.mjs';
-import assert from 'node:assert/strict';
-import test, { beforeEach } from 'node:test';
-import { getI18n, initI18n } from '@openviking/react/i18n';
 import {
+  URI,
   act,
+  assert,
   button,
   click,
+  failure,
   fixture,
+  getI18n,
   initial,
   level,
   mount,
+  notificationError,
   ok,
   open,
-  settle,
+  test,
   tree,
-  URI,
   writes,
-  failure,
-} from './helpers/acl-dom.mjs';
-
-beforeEach(() => initI18n('en'));
+} from './file-browser-acl-fixture.mjs';
 
 test('effective grant sources follow permission levels when direct and inherited grants overlap', async () => {
   const report = {
@@ -175,33 +172,6 @@ test('save failure retains previous grants and the server reason', async () => {
       document.querySelector('button[aria-label="group:research: Can read"]'),
     );
     assert.equal(writes(fetch).length, 1);
-  } finally {
-    await view.unmount();
-  }
-});
-
-test('ACL is opt-in and a 403 does not invent an effective read or write level', async () => {
-  const fetch = fixture((call) =>
-    call.path.endsWith('/fs/stat')
-      ? ok({ isDir: true })
-      : call.path.endsWith('/acl')
-        ? failure()
-        : undefined,
-  );
-  const view = await mount(tree(fetch, { acl: false }));
-  try {
-    assert.equal(fetch.countOf('/api/v1/acl'), 0);
-    await view.render(tree(fetch, { acl: true }, { userId: 'default' }));
-    await settle();
-    assert.ok(fetch.countOf('/api/v1/acl') > 0);
-    assert.equal(
-      Boolean(document.querySelector('.ov-file-browser-acl__manage')),
-      false,
-    );
-    assert.equal(
-      Boolean(document.querySelector('.ov-file-browser-acl__tag')),
-      false,
-    );
   } finally {
     await view.unmount();
   }

@@ -66,9 +66,12 @@ export function PreviewHistoryControls({
               : undefined
         }
         disabled={history.query.loading || !entries.length}
-        onChange={(values) =>
-          comparison ? history.setBaseId(values) : history.select(values)
-        }
+        onChange={(value: unknown) => {
+          if (typeof value === 'string') {
+            if (comparison) history.setBaseId(value);
+            else history.select(value);
+          } else if (comparison) history.setBaseId(undefined);
+        }}
       >
         {entries
           .filter((entry) => !comparison || entry.id !== history.selected?.id)

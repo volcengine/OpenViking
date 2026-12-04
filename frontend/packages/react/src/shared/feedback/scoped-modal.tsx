@@ -83,6 +83,7 @@ export function ScopedModal({
       closable={!!onClose}
       footer={null}
       focusLock
+      // eslint-disable-next-line jsx-a11y/no-autofocus -- Move focus into an explicitly opened dialog.
       autoFocus
       mountOnEnter
       unmountOnExit

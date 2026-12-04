@@ -141,7 +141,9 @@ export function createFileEditing(
           );
         } catch (error) {
           if (!(error instanceof WikiManualConflictSaveError)) throw error;
-          throw new Error(getWikiManualConflictError(error.code));
+          throw new Error(getWikiManualConflictError(error.code), {
+            cause: error,
+          });
         }
       }
       if (!wiki) {

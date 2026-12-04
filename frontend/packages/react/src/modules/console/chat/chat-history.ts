@@ -86,6 +86,7 @@ export function resetChatSession(
   return {
     sessionId,
     responseComplete: undefined,
+    restoredResponseComplete: undefined,
     messages: [],
     streaming: undefined,
     status: active && sessionId ? 'loading' : 'idle',

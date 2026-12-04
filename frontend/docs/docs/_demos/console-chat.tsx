@@ -20,8 +20,8 @@ export default function ConsoleChat() {
         {zh ? '模拟服务：' : 'Simulated service: '}
         <Select
           value={edition}
-          onChange={(value) => {
-            if (value !== undefined) setEdition(value);
+          onChange={(value: unknown) => {
+            if (value === 'commercial' || value === 'native') setEdition(value);
           }}
         >
           <Select.Option value="native">

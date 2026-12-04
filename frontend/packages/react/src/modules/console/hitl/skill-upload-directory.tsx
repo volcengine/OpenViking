@@ -23,7 +23,9 @@ export function SkillUploadDirectory({
         aria-labelledby={labelId}
         disabled={disabled}
         value={destination}
-        onChange={(values) => onChange(values ?? destination)}
+        onChange={(value: unknown) =>
+          onChange(typeof value === 'string' ? value : destination)
+        }
         renderFormat={() => (
           <span className="ov-viking-bot__compile-skill-directory">
             <FolderIcon aria-hidden="true" />

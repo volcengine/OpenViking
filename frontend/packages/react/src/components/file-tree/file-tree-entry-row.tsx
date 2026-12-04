@@ -1,3 +1,4 @@
+import { selectEntryRow } from './select-entry-row.js';
 import { Popover } from '@arco-design/web-react';
 import { type MouseEvent, useRef, useState } from 'react';
 
@@ -38,8 +39,6 @@ export function FileTreeRowView({
     renderRowTrailing,
     renderRowTooltip,
     renderRowIcon,
-    expandOnUnselectableClick,
-    onSelect,
     onToggleExpand,
     onOpenRetentionSettings,
     onRowKeyDown,
@@ -65,23 +64,8 @@ export function FileTreeRowView({
       customTooltip !== false
     : resolveFileTreeInfoCopy(row, ctx.infoLabels) !== null;
 
-  const handleClick = (event: MouseEvent<HTMLDivElement>) => {
-    // 点展开箭头时不再冒泡触发选中。The chevron handles its own click.
-    if ((event.target as HTMLElement).closest('[data-role="toggle"]')) {
-      return;
-    }
-    if (row.disabled) {
-      return;
-    }
-    // 不可选行默认忽略点击；引用面板等开启开关的场景切换展开，给出反馈。
-    if (row.selectable === false) {
-      if (expandOnUnselectableClick && canExpand) {
-        onToggleExpand?.(row);
-      }
-      return;
-    }
-    onSelect?.(row);
-  };
+  const handleClick = (event: MouseEvent<HTMLDivElement>) =>
+    selectEntryRow(event, row, canExpand, ctx);
 
   const handleToggle = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
@@ -200,9 +184,7 @@ export function FileTreeRowView({
     </div>
   );
 
-  if (!hasTooltip) {
-    return rowNode;
-  }
+  if (!hasTooltip) return rowNode;
 
   const tooltipContent = (
     <FileTreeTooltipContent

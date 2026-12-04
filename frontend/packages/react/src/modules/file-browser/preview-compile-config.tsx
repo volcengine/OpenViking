@@ -59,12 +59,12 @@ export function PreviewCompileConfig(
         <Tabs
           aria-label={props.text.configuration}
           className="ov-compile-config__tabs"
-          activeTab={choice!.compile_name!}
+          activeTab={choice!.compile_name}
           onChange={setSelected}
         >
           {choices.map((item) => (
             <Tabs.TabPane
-              key={item.compile_name!}
+              key={item.compile_name}
               title={
                 <span id={`${tabsId}-${item.compile_name!}`}>
                   {item.compile_name}

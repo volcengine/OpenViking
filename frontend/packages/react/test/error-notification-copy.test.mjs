@@ -1,50 +1,18 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { act, createElement as h } from 'react';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { OvClientError } from '@openviking/react/client';
-import { FilePreview } from '@openviking/react/components/file-preview';
-import { mount } from './helpers/module-dom.mjs';
-import { notificationError } from './helpers/feedback-dom.mjs';
-
-const button = (name) =>
-  [...document.querySelectorAll('button')].find(
-    (node) =>
-      node.textContent === name || node.getAttribute('aria-label') === name,
-  );
-const click = (node) =>
-  act(async () => {
-    assert.ok(node);
-    node.click();
-  });
-const clipboard = (writeText) =>
-  Object.defineProperty(navigator, 'clipboard', {
-    configurable: true,
-    value: { writeText },
-  });
-const tree = (error, locale = 'en-US') =>
-  h(FilePreview, {
-    locale,
-    labels: { actionFailed: 'Operation failed' },
-    tabs: [
-      {
-        kind: 'file',
-        key: 'file',
-        source: { fileName: 'error.md', content: 'Normal content' },
-        actions: [
-          {
-            key: 'export',
-            label: 'Export',
-            icon: h('svg'),
-            onClick: async () => {
-              throw error;
-            },
-          },
-        ],
-      },
-    ],
-  });
+import {
+  OvClientError,
+  act,
+  assert,
+  button,
+  click,
+  clipboard,
+  h,
+  join,
+  mount,
+  notificationError,
+  pathToFileURL,
+  test,
+  tree,
+} from './error-notification-copy-fixture.mjs';
 
 test('copy includes the full message and existing diagnostics, without response objects or markup', async () => {
   const message = `Backend <reason>\n${'Unabridged error detail. '.repeat(200)}`;
@@ -220,21 +188,4 @@ test('copy labels follow locale and each notification copies only its own failur
     await other?.unmount();
     await view.unmount();
   }
-});
-
-test('a clipboard write completing after the notice closes produces no late feedback', async () => {
-  let finish;
-  clipboard(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
-  const view = await mount(tree(new Error('Server reason')));
-  await click(button('Export'));
-  await click(button('Copy error details'));
-  await view.unmount();
-  await act(async () => finish());
-  assert.equal(Boolean(document.querySelector('.ov-toast')), false);
-  assert.equal(notificationError(), null);
 });

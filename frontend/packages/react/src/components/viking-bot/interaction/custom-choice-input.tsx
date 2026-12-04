@@ -48,7 +48,6 @@ export function CustomChoiceAction({
 }
 
 export function CustomChoiceInput({
-  name,
   selected,
   value,
   config,

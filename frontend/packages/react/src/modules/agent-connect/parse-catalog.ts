@@ -88,7 +88,8 @@ function isItem(value: unknown): value is AgentConnectCatalogItem {
         isText(guide.label) &&
         isText(guide.markdown),
     ) &&
-    hasUniqueIds(value.guides)
+    new Set(value.guides.map((guide: { id: string }) => guide.id)).size ===
+      value.guides.length
   );
 }
 

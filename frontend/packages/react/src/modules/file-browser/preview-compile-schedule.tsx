@@ -90,7 +90,10 @@ export function PreviewCompileSchedule({
             disabled={disabled}
             placeholder={text.selectWeekday}
             value={value.weekday ? value.weekday : undefined}
-            onChange={(days) => onChange({ ...value, weekday: days })}
+            onChange={(days: unknown) => {
+              if (typeof days === 'number')
+                onChange({ ...value, weekday: days });
+            }}
           >
             {Array.from({ length: 7 }, (_, index) => (
               <Select.Option key={index} value={index + 1}>

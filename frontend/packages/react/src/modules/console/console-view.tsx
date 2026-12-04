@@ -1,15 +1,14 @@
-import { useMonitoringBinding } from '../../shared/monitoring/context.js';
+import { useConsoleCommandRecords } from './use-console-command-records.js';
+import { clearCommand, commandHandlers } from './clear-command.js';
+import { useConsoleActivation } from './use-console-activation.js';
+import { useConversationMode } from './use-conversation-mode.js';
 import { useConsoleHostTasks } from './use-console-host-tasks.js';
-import { readData, tagData } from '../../shared/monitoring/data.js';
 import { consoleLabels, useRenderErrors } from './labels.js';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 import { ConsoleTaskNotifications } from './task-notifications.js';
 import { TaskNoticeCenterPresence } from './task-notice-center.js';
-import { formatConsoleTaskResult } from './task-records.js';
-import { getI18nRevision } from '../../i18n/instance.js';
 import { LocaleProvider, useLocale } from '../../shared/locale-context.js';
-import { useOvSignal } from '../../client/provider.js';
-import { useContext, useEffect, useId, useMemo, useRef } from 'react';
+import { useContext, useId, useRef } from 'react';
 import { CommandConsole } from '../../components/command-console/index.js';
 import { VikingBotSessionActions } from '../../components/viking-bot/index.js';
 import { useConsole } from './use-console.js';
@@ -20,7 +19,6 @@ import {
 } from './command-catalog.js';
 import { ConsoleToolbar } from './console-toolbar.js';
 import { ConsoleConversationPanel } from './console-conversation-panel.js';
-import { useBotActivation } from './use-bot-activation.js';
 import { useConversationDraftIdentity } from './use-conversation-draft-identity.js';
 import type { ConsoleMode, ConsoleProps } from './types.js';
 
@@ -36,7 +34,7 @@ export function ConsoleView(props: ConsoleProps) {
     quickCommands,
     scopeKey,
     commandHistoryKey: _commandHistoryKey,
-    requestOptions,
+    requestOptions: _requestOptions,
     onModeChange: _onModeChange,
     onOpenUri,
     conversation: _conversation,
@@ -53,37 +51,19 @@ export function ConsoleView(props: ConsoleProps) {
     ...rest
   } = props;
   const locale = useLocale(localeProp);
-  const copyRevision = getI18nRevision();
   const openCommandUri = command?.onOpenUri ?? onOpenUri;
   const renderErrors = useRenderErrors();
-  const inheritedSignal = useOvSignal();
-  const activation = useBotActivation({
-    activation: chatOptions?.activation,
-    enabled: modes.includes('conversation'),
-    scopeKey: chatOptions?.scopeKey ?? scopeKey,
-    signal:
-      (chatOptions?.requestOptions ?? requestOptions)?.signal ??
-      inheritedSignal,
-  });
-  const { status } = activation.state;
-  const chatReady = status === 'ready';
-  const visibleModes =
-    status === 'disabled'
-      ? modes.filter((item) => item !== 'conversation')
-      : modes;
+  const { activation, chatReady, visibleModes } = useConsoleActivation(
+    props,
+    modes,
+  );
   const showConversation = visibleModes.includes('conversation');
   const draftIdentity = useConversationDraftIdentity(props);
   const state = useConsole(
     { ...props, modes: visibleModes, locale },
     draftIdentity,
   );
-  const commandRecords = useMemo(
-    () =>
-      state.records.map((record) => formatConsoleTaskResult(record, locale)),
-    [state.records, locale, copyRevision],
-  );
-  const monitoring = useMonitoringBinding();
-  tagData(monitoring, commandRecords, readData(monitoring, [state.records]));
+  const commandRecords = useConsoleCommandRecords(state.records, locale);
   const labels = consoleLabels(locale, overrides);
   const managedConversation = useConversation(
     { ...props, locale, modes: chatReady ? modes : [] },
@@ -97,17 +77,7 @@ export function ConsoleView(props: ConsoleProps) {
     leaveConversation,
     ...conversationProps
   } = managedConversation;
-  const previousMode = useRef(state.mode);
-  // Synchronize the committed mode with the conversation's network lifecycle.
-  // A controlled toolbar click cannot determine whether the host accepted the
-  // transition. Recording each actual mode prevents repeat cleanup on rerender.
-  useEffect(() => {
-    const previous = previousMode.current;
-    previousMode.current = state.mode;
-    if (previous === 'conversation' && state.mode === 'command') {
-      leaveConversation?.();
-    }
-  }, [state.mode, leaveConversation]);
+  useConversationMode(state.mode, leaveConversation);
   const botLocale = conversationProps.locale ?? locale;
   const botLabels = {
     ...consoleLabels(botLocale, overrides).vikingBot,
@@ -129,13 +99,13 @@ export function ConsoleView(props: ConsoleProps) {
         className={['ov-console', className].filter(Boolean).join(' ')}
       >
         {feedback}
-        {hasNoticeCenter ? null : (
+        {!hasNoticeCenter && (
           <ConsoleTaskNotifications
             hideCommandTaskNotifications={hideCommandTaskNotifications}
             locale={locale}
             onOpenMemoryUri={conversationProps.onOpenUri ?? onOpenUri}
-            {...(taskNotices ? { notices: taskNotices } : {})}
-            {...(onTaskTrackingChange ? { onTaskTrackingChange } : {})}
+            notices={taskNotices}
+            onTaskTrackingChange={onTaskTrackingChange}
           />
         )}
         {state.mode ? (
@@ -151,10 +121,7 @@ export function ConsoleView(props: ConsoleProps) {
               history={state.history}
               isExecuting={state.isExecuting}
               onModeChange={state.setMode}
-              onClear={() => {
-                state.clear();
-                fillCommand('');
-              }}
+              onClear={() => clearCommand(state.clear, fillCommand)}
               onRecall={fillCommand}
               conversationActions={
                 chatReady ? (
@@ -191,9 +158,7 @@ export function ConsoleView(props: ConsoleProps) {
             draft={state.conversationDraft}
             onDraftChange={state.setConversationDraft}
             footer={slots?.conversationContext}
-            onOpenUri={onOpenUri}
-            locale={botLocale}
-            labels={botLabels}
+            {...{ onOpenUri, locale: botLocale, labels: botLabels }}
           />
         ) : null}
         {visibleModes.includes('command') ? (
@@ -205,9 +170,11 @@ export function ConsoleView(props: ConsoleProps) {
             hidden={state.mode !== 'command'}
           >
             <ErrorBoundary
-              monitoringRegion="commands"
-              message={renderErrors.command}
-              resetKeys={[scopeKey]}
+              {...{
+                monitoringRegion: 'commands',
+                message: renderErrors.command,
+                resetKeys: [scopeKey],
+              }}
             >
               {slots?.commandHelp}
               <CommandConsole
@@ -217,12 +184,13 @@ export function ConsoleView(props: ConsoleProps) {
                 value={state.command}
                 commands={state.commands}
                 commandGroups={consoleCommandGroups(locale, commandOptions)}
-                locale={locale}
-                busy={state.isExecuting}
+                {...{
+                  locale,
+                  busy: state.isExecuting,
+                  onValueChange: state.setCommand,
+                }}
                 quickCommands={quickCommands ?? consoleQuickCommands(locale)}
-                onValueChange={state.setCommand}
-                onSubmit={(next) => void state.execute(next)}
-                onOpenUri={openCommandUri}
+                {...commandHandlers(state.execute, openCommandUri)}
                 labels={labels.commandConsole}
               />
             </ErrorBoundary>

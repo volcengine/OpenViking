@@ -60,9 +60,7 @@ export function PreviewCompileEdit({
   const anchor = useRef<HTMLElement>(null);
   const mutation = usePreviewMutation(props.uri, props.requestOptions);
   const save = (items = selection) => {
-    if (!props.canWrite) {
-      return;
-    }
+    if (!props.canWrite) return;
     const next = {
       ...initial,
       ...(field === 'from' ? { from: items.map((item) => item.uri) } : {}),

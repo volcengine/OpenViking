@@ -79,7 +79,7 @@ class RenderBoundary extends Component<
 
 /** Internal rendering isolation. Requests and event handlers keep their own error handling. */
 export function ErrorBoundary({
-  locale: localeProp,
+  locale: _locale,
   message,
   fallback,
   monitoringRegion,

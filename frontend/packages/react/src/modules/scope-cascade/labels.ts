@@ -1,6 +1,5 @@
 import { getRenderErrors, getBuiltInLabels } from './built-in-labels.js';
 import { useI18nRevision } from '../../shared/locale-context.js';
-import { type Locale } from '../../shared/locale.js';
 
 export function resolveScopeCascadeLabels() {
   return getBuiltInLabels();

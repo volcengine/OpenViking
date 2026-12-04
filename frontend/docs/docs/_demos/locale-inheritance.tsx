@@ -22,7 +22,7 @@ export default function SharedLanguage() {
         id={id}
         style={{ width: 150, margin: '0 0 16px 12px' }}
         defaultValue={zh ? 'zh' : 'en'}
-        onChange={(value) => {
+        onChange={(value: unknown) => {
           if (value === 'zh' || value === 'en') {
             void getI18n().changeLanguage(value);
           }

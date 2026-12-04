@@ -39,7 +39,7 @@ export function ExperienceTimeRange({
       bordered={false}
       value={current.days}
       onChange={(selected) => {
-        if (selected !== undefined) {
+        if (typeof selected === 'number') {
           onChange(selected);
         }
       }}

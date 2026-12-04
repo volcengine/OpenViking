@@ -38,9 +38,14 @@ export function TargetField({
   // Clear forbidden restored values; edits in the manual fallback retain the
   // original namespace validation feedback.
   const value = !manual.current && isSystemUri(field.value) ? '' : field.value;
+  const {
+    value: fieldValue,
+    disabled: fieldDisabled,
+    onChange: changeField,
+  } = field;
   useEffect(() => {
-    if (value !== field.value && !field.disabled) field.onChange(value);
-  }, [value, field.value, field.disabled, field.onChange]);
+    if (value !== fieldValue && !fieldDisabled) changeField(value);
+  }, [value, fieldValue, fieldDisabled, changeField]);
 
   return (
     <div className="ov-viking-bot__compile-target">

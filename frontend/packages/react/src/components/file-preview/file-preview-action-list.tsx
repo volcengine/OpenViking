@@ -88,8 +88,9 @@ export function FilePreviewActionList({
               .filter(Boolean)
               .join(' ')}
             aria-label={action.label}
-            disabled={disabled || action.disabled}
+            disabled={disabled || action.disabled || pending}
             loading={pending}
+            aria-busy={pending || undefined}
             onClick={() => void execute(action)}
             icon={
               <span className="ov-file-preview__action-icon" aria-hidden="true">

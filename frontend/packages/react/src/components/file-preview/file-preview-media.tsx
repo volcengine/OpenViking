@@ -144,6 +144,7 @@ export function FilePreviewMedia({
           />
         ) : (
           // Blob previews can wait for a decoded frame. URL sources keep metadata-only preloading.
+          // eslint-disable-next-line jsx-a11y/media-has-caption -- Uploaded files may have no caption track.
           <video
             ref={video}
             key={`${url}:${attempt}`}

@@ -1,3 +1,4 @@
+import { markDashboardConflicts } from './mark-dashboard-conflicts.js';
 import type { ExperienceDashboardProps } from '../../components/experience-dashboard/index.js';
 import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
 import { useDashboardTab } from './use-dashboard-tab.js';
@@ -65,9 +66,7 @@ export function useBrowserDashboards({
   const [previousUri, setPreviousUri] = useState(uri);
   if (previousUri !== uri) {
     setPreviousUri(uri);
-    if (opened !== uri) {
-      setOpened(null);
-    }
+    if (opened !== uri) setOpened(null);
   }
   const load = useCallback(
     (client: OvClient, options: OvRequestOptions) =>
@@ -152,24 +151,14 @@ export function useBrowserDashboards({
     generation: generation + conflictRevision,
     requestOptions,
   });
-  const markConflicts = (dashboard: FileBrowserDashboard) => {
-    if (dashboard.kind !== 'wiki') {
-      return;
-    }
-    const presence = searchConflicts.presence(dashboard.uri);
-    const indexed = conflicts.presence(identifyUri(dashboard.uri));
-    dashboard.pendingConflicts =
-      presence ??
-      (indexed === undefined
-        ? dashboard.pendingConflicts
-        : resolve(dashboard.uri, indexed)?.pendingConflicts);
-  };
-  for (const dashboard of dashboards.values()) {
-    markConflicts(dashboard);
-  }
-  if (current) {
-    markConflicts(current);
-  }
+  markDashboardConflicts(
+    dashboards,
+    current,
+    searchConflicts.presence,
+    conflicts.presence,
+    identifyUri,
+    resolve,
+  );
   const open = useCallback(
     (target: string) => {
       setOpened(target);

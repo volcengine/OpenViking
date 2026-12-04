@@ -19,10 +19,9 @@ export function FileBrowserSearchModeMenu({
     <Select
       value={value}
       aria-label={label}
-      onChange={(mode) => {
-        if (mode) {
-          onSelect(mode);
-        }
+      onChange={(value: unknown) => {
+        const next = SEARCH_MODES.find((mode) => mode === value);
+        if (next) onSelect(next);
       }}
       triggerProps={{
         className: 'ov-file-browser-search__menu',

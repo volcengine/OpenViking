@@ -156,40 +156,28 @@ export function useConversation(
       chat.canSteer && chat.status === 'streaming' && Boolean(chat.sessionId),
     isSubmitting: chat.isSubmitting,
     onSend: (draft) => {
-      if (!validation.validate(draft)) {
-        return;
-      }
+      if (!validation.validate(draft)) return;
       const token = ++submission.current;
       const followingUp = chat.status === 'streaming';
       const clearSubmitted = prepareReferenceClear(draft.references ?? []);
       if (!followingUp) {
-        if (uploads.props) {
-          uploads.removeSent(draft.attachments);
-        }
+        if (uploads.props) uploads.removeSent(draft.attachments);
         clearSubmitted();
       }
       setDraft((current) =>
         current.trim() === draft.text.trim() ? '' : current,
       );
       void owner.send(draft).then((success) => {
-        if (!owner.active) {
-          return;
-        }
+        if (!owner.active) return;
         if (!success) {
           if (followingUp && token === submission.current) {
             setDraft((current) => (current === '' ? draft.text : current));
           }
           return;
         }
-        if (followingUp && uploads.props) {
-          uploads.removeSent(draft.attachments);
-        }
-        if (followingUp) {
-          clearSubmitted();
-        }
-        if (!followingUp) {
-          void refreshSessions();
-        }
+        if (followingUp && uploads.props) uploads.removeSent(draft.attachments);
+        if (followingUp) clearSubmitted();
+        if (!followingUp) void refreshSessions();
       });
     },
     onCancel:

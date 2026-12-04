@@ -1,27 +1,26 @@
+import type {
+  DirectoryQueryObserver,
+  DirectoryQueryPages,
+} from './directory-query-observer.js';
+import {
+  invalidateDirectory,
+  refetchObservedDirectories,
+} from './invalidate-directory.js';
 import { bindingOf } from '../monitoring/client.js';
 import { QueryObservation } from '../monitoring/query-observation.js';
-import { InfiniteQueryObserver, type InfiniteData } from '@tanstack/query-core';
+import { InfiniteQueryObserver } from '@tanstack/query-core';
 import type { DirState } from './types.js';
 import { toError } from '../request/fs-errors.js';
-import { directoryOptions, type DirectoryPage } from './directory-query.js';
+import { directoryOptions } from './directory-query.js';
 import type { QueryRequest } from '../request/use-query-scope.js';
 import type { UserRootMode } from './user-root-context.js';
-
-type Pages = InfiniteData<DirectoryPage>;
-type Observer = InfiniteQueryObserver<
-  DirectoryPage,
-  Error,
-  Pages,
-  ReturnType<typeof directoryOptions>['queryKey'],
-  number
->;
 
 /** Only subscriptions live here. All server pages remain in QueryClient. */
 export class DirectoryQueries {
   private observers = new Map<
     string,
     {
-      observer: Observer;
+      observer: DirectoryQueryObserver;
       unsubscribe?: () => void;
       paused?: boolean;
       adoptedFrom?: string;
@@ -165,7 +164,9 @@ export class DirectoryQueries {
     if (target?.adoptedFrom !== previousUri) {
       const { queryClient } = this.request;
       const key = (value: string) => this.options(value).queryKey;
-      const previous = queryClient.getQueryState<Pages>(key(previousUri));
+      const previous = queryClient.getQueryState<DirectoryQueryPages>(
+        key(previousUri),
+      );
       const queryKey = key(uri);
       const current = queryClient.getQueryState(queryKey);
       if (
@@ -195,19 +196,9 @@ export class DirectoryQueries {
 
   refresh = async (directoryUri?: string) => {
     if (this.request.signal?.aborted) return;
-    if (directoryUri) {
-      await this.request.queryClient.invalidateQueries({
-        queryKey: this.options(directoryUri).queryKey,
-        exact: true,
-        refetchType: 'all',
-      });
-      return;
-    }
-    await Promise.all(
-      [...this.observers.values()].map(({ observer }) =>
-        observer.refetch({ cancelRefetch: false }),
-      ),
-    );
+    if (directoryUri)
+      return invalidateDirectory(this.request, this.options(directoryUri));
+    await refetchObservedDirectories(this.observers.values());
     this.publish();
   };
 }

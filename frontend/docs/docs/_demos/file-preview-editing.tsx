@@ -40,7 +40,7 @@ export default function FilePreviewEditing() {
           <Select
             value={fileName}
             onChange={(value) => {
-              if (value === undefined) return;
+              if (typeof value !== 'string') return;
               setFileName(value);
               setSaved(false);
             }}

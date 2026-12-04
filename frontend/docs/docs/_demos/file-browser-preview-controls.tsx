@@ -154,7 +154,7 @@ export function usePreviewControls(locale: 'zh-CN' | 'en-US') {
           <Select
             value={mode}
             onChange={(value) => {
-              if (value !== undefined) setMode(value);
+              if (typeof value === 'string') setMode(value);
             }}
           >
             {(

@@ -14,7 +14,7 @@ function EmailLoginFormView({
   forgotPassword,
   alternateLogin,
   onSubmit,
-  locale,
+  locale: _locale,
   labels: overrides,
   ...options
 }: EmailLoginFormProps) {

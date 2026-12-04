@@ -13,7 +13,7 @@ function PasswordResetRequestFormView({
   sentMessage,
   retryAfter = 0,
   onSubmit,
-  locale,
+  locale: _locale,
   labels: overrides,
   ...options
 }: PasswordResetRequestFormProps) {

@@ -17,6 +17,8 @@ const dom = new JSDOM('<!doctype html><html><body></body></html>', {
 installArcoDom(dom.window);
 for (const name of [
   'window',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
   'document',
   'Node',
   'Element',

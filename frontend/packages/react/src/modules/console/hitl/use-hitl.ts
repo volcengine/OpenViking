@@ -4,7 +4,6 @@ import { useHitlActions } from './use-hitl-actions.js';
 import { useMemo, useState } from 'react';
 import type { VikingBotInteractionProps } from '../../../components/viking-bot/index.js';
 import type { Locale } from '../../../shared/locale.js';
-import { getI18nRevision } from '../../../i18n/instance.js';
 import { useMonitoringBinding } from '../../../shared/monitoring/context.js';
 import { readData, tagData } from '../../../shared/monitoring/data.js';
 import type { VikingBotChatResult } from '../chat/types.js';
@@ -194,10 +193,7 @@ export function useHitl(
             await withDeliveryLock(owner, () => deliver(next));
           },
         };
-  const messages = useMemo(
-    () => summarizeMessages(chat.messages, locale, config),
-    [chat.messages, locale, config, getI18nRevision()],
-  );
+  const messages = summarizeMessages(chat.messages, locale, config);
   tagData(monitoring, messages, readData(monitoring, [chat.messages]));
   return { interaction: confirmation ?? interaction, messages };
 }

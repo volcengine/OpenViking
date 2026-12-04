@@ -105,7 +105,7 @@ export function ReferenceButton({
   const active = useViewActive();
   return (
     <BotPopover
-      key={disabled ? 'disabled' : 'enabled'}
+      disabled={disabled}
       label={labels.reference}
       placement="top"
       alignment="start"
@@ -137,12 +137,7 @@ export function ReferenceButton({
             }
           >
             {disabled ? (
-              <span
-                className="ov-viking-bot__attach-trigger"
-                onClick={(event) => event.stopPropagation()}
-              >
-                {button}
-              </span>
+              <span className="ov-viking-bot__attach-trigger">{button}</span>
             ) : (
               button
             )}

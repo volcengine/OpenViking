@@ -57,9 +57,7 @@ export function WikiConflictCard({
           aria-controls={fixed ? undefined : id}
           onClick={fixed ? undefined : () => setExpanded(!expanded)}
           onKeyDown={(event) => {
-            if (fixed || event.target !== event.currentTarget) {
-              return;
-            }
+            if (fixed || event.target !== event.currentTarget) return;
             if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault();
               setExpanded(!expanded);

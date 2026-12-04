@@ -1,7 +1,7 @@
-import { Button } from '@arco-design/web-react';
+import { compilePickerSlots } from './compile-picker-slots.js';
+import { CompileSkillDialog } from './compile-skill-dialog.js';
 import { pickerOperations, pickerRows } from './picker-operations.js';
-import { cloneElement, useState, type ReactElement } from 'react';
-import AddIcon from '../../../../../icons/svg/viking-bot/add.svg?react';
+import { useState } from 'react';
 import { useOvClient } from '../../../client/provider.js';
 
 import type { CompilePickerProps } from './picker-types.js';
@@ -16,14 +16,9 @@ import { useLocale } from '../../../shared/locale-context.js';
 import { isSystemUri } from '../../../shared/resource-uri.js';
 import { useConversationReferences } from '../use-conversation-references.js';
 import { hitlLabels } from './locales.js';
-import { SkillUploadPanel } from './skill-upload.js';
-import { ScopedModal } from '../../../shared/feedback/scoped-modal.js';
 
 import { useWritableTargetParent } from './target-directory-creation.js';
-import {
-  TargetPickerCreate,
-  TargetPickerActions,
-} from './target-picker-create.js';
+import { TargetPickerCreate } from './target-picker-create.js';
 import { resolveInteractionLabels } from '../../../components/viking-bot/interaction/labels.js';
 
 /** Example skills ship with the console; a custom skill usually starts from a copy of one. */
@@ -72,9 +67,7 @@ export function CompilePicker({
     referenceState,
     mode === 'target' ? setBrowsedRoot : undefined,
   );
-  if (!open) {
-    return null;
-  }
+  if (!open) return null;
   const clearQuery = () => {
     setQuery('');
     references?.onQueryChange?.('');
@@ -91,14 +84,13 @@ export function CompilePicker({
       !isSystemUri(row.kind === 'entry' ? row.uri : (row.parentId ?? '')),
   );
   const directoryLabels = resolveInteractionLabels();
-  const client = scope.client;
-  if (creating && client) {
+  if (creating && scope.client) {
     return (
       <TargetPickerCreate
         parentUri={creating}
         locale={locale}
         triggerRef={triggerRef}
-        client={client}
+        client={scope.client}
         options={scope.requestOptions}
         onClose={() => setCreating(undefined)}
         onCreated={(uri) => {
@@ -177,92 +169,37 @@ export function CompilePicker({
       onOpenEntry={
         !skill && onOpenUri ? (entry) => onOpenUri(entry.uri) : undefined
       }
-      slots={
-        skill && uploadClient
-          ? {
-              ...slots,
-              footerStart: (
-                <Button
-                  type="outline"
-                  className="ov-viking-bot__add-skill ov-inline-button"
-                  icon={<AddIcon width={16} height={16} />}
-                  onClick={() => setUploading(true)}
-                >
-                  {labels.addSkill}
-                </Button>
-              ),
-            }
-          : mode === 'target'
-            ? {
-                ...slots,
-                footerStart: (
-                  <TargetPickerActions
-                    label={directoryLabels.directoryCreate}
-                    disabled={!canCreate}
-                    onCreate={() => setCreating(parentUri)}
-                  />
-                ),
-              }
-            : {
-                ...slots,
-                confirm:
-                  slots?.confirm ??
-                  (source &&
-                  filterSelection(initial).length > 0 &&
-                  !value.length
-                    ? (button) =>
-                        cloneElement(
-                          button as ReactElement<{ disabled?: boolean }>,
-                          {
-                            disabled: references?.isLoading,
-                          },
-                        )
-                    : undefined),
-              }
-      }
+      slots={compilePickerSlots({
+        mode,
+        slots,
+        editSkill: uploadClient ? () => setUploading(true) : undefined,
+        addSkillLabel: labels.addSkill,
+        createLabel: directoryLabels.directoryCreate,
+        canCreate,
+        create: () => setCreating(parentUri),
+        disableConfirm:
+          source && filterSelection(initial).length > 0 && !value.length,
+        loading: references?.isLoading,
+      })}
     />
   );
   if (!skill) return picker;
-  const showUpload = uploading && Boolean(uploadClient);
-  const back = () => {
-    setUploadBusy(false);
-    setUploading(false);
-  };
   return (
-    <ScopedModal
-      open
-      locale={locale}
-      title={
-        showUpload
-          ? labels.skillUploadTitle
-          : (question ?? labels.wikiSkillPickerTitle)
-      }
+    <CompileSkillDialog
+      picker={picker}
+      question={question}
       triggerRef={triggerRef}
-      onClose={uploadBusy ? undefined : showUpload ? back : onCancel}
-      className={[
-        'ov-context-picker',
-        'ov-viking-bot__skill-dialog',
-        showUpload
-          ? 'ov-viking-bot__compile-skill-upload'
-          : 'ov-viking-bot__skill-picker',
-      ].join(' ')}
-    >
-      {showUpload && uploadClient ? (
-        <SkillUploadPanel
-          client={uploadClient}
-          options={scope.requestOptions}
-          busy={uploadBusy}
-          setBusy={setUploadBusy}
-          onCancel={back}
-          onUploaded={(entry) => {
-            clearQuery();
-            setDraft([entry]);
-            back();
-          }}
-        />
-      ) : (
-        picker
-      )}
-    </ScopedModal>
+      onCancel={onCancel}
+      uploading={uploading}
+      client={uploadClient ?? undefined}
+      requestOptions={scope.requestOptions}
+      uploadBusy={uploadBusy}
+      setUploadBusy={setUploadBusy}
+      setUploading={setUploading}
+      onUpload={(entry) => {
+        clearQuery();
+        setDraft([entry]);
+      }}
+    />
   );
 }

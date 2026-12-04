@@ -1,7 +1,6 @@
 import { getBuiltInLabels } from './built-in-labels.js';
 import { Button } from '@arco-design/web-react';
 import { IconPlayArrowFill } from '@arco-design/web-react/icon/index.js';
-import type { ReactNode } from 'react';
 
 import type { DirectoryTourIntroProps } from './types.js';
 import { useI18nRevision } from '../../shared/locale-context.js';

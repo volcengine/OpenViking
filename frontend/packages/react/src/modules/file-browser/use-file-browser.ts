@@ -1,27 +1,26 @@
+import { useFileBrowserNavigation } from './use-file-browser-navigation.js';
+import { useFileBrowserSelection } from './use-file-browser-selection.js';
 import { getFileChangedDuringEdit } from './built-in-labels.js';
 import { useLocale } from '../../shared/locale-context.js';
 import { resolveLabels, resolveSummaryLabels } from './file-browser-labels.js';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useDirectoryPreviewLevels } from './use-directory-preview-levels.js';
 
-import { useOvClient, useOvSignal } from '../../client/provider.js';
+import { useOvClient } from '../../client/provider.js';
 import { useFsPreview } from './use-fs-preview.js';
 import { dashboardKey, mergeDashboardTab } from './dashboard-model.js';
 import { useBrowserDashboards } from './use-browser-dashboards.js';
 import { useFsTree } from './use-fs-tree.js';
 import { useFileBrowserTreeActions } from './use-file-browser-tree-actions.js';
 import { useFileBrowserResourceActions } from './use-file-browser-resource-actions.js';
-import { useStableCallback } from './use-stable-callback.js';
 import { findSelectedRowId } from './fs-uri.js';
 import { useWikiSaveIndexRefresh } from './use-wiki-save-index-refresh.js';
 import { useFileBrowserRootCheck } from './use-file-browser-root-check.js';
-import { useFileBrowserAcl } from './use-file-browser-acl.js';
-import { useDashboardHint } from './use-dashboard-metadata.js';
+import type { useFileBrowserAcl } from './use-file-browser-acl.js';
 import type {
   FileBrowserApi,
   UseFileBrowserOptions,
 } from './file-browser-state-types.js';
-import type { FileBrowserOpenResourceOptions } from './resource-navigation-types.js';
 
 const allowLeave = () => true;
 
@@ -106,131 +105,36 @@ export function useFileBrowser({
   // anyway, so using it alone is correct.
   const activeUri = controlled ? currentUri : pendingUri;
   const { identifyUri } = tree;
-  const blocked = tree.accessOf(activeUri);
-  const resourceType = tree.resourceTypeOf(activeUri);
-  const dashboardHint = useDashboardHint({
-    uri: blocked ? null : activeUri,
-    rows: tree.metadataRows,
-    dashboardKinds,
+  const {
+    blocked,
     resourceType,
-    generation: refreshGeneration,
+    dashboardHint,
+    wikiDashboardRequiresWrite,
+    guardedWikiUri,
+    permissions,
+  } = useFileBrowserSelection(activeUri, tree, {
+    dashboardKinds,
+    refreshGeneration,
     requestOptions,
-  });
-  const wikiDashboardRequiresWrite =
-    typeof acl === 'object' ? acl.wikiDashboardRequiresWrite : undefined;
-  const guardedWikiUri = [dashboardHint.canonicalUri, activeUri].find(
-    (uri) => uri && wikiDashboardRequiresWrite?.(identifyUri(uri)),
-  );
-  const permissionUri = guardedWikiUri
-    ? identifyUri(guardedWikiUri)
-    : activeUri;
-  const permissions = useFileBrowserAcl({
-    uri: permissionUri,
     acl,
     readOnly,
     locale,
-    labels: aclLabels,
-    requestOptions,
-    refreshGeneration,
+    aclLabels,
     refresh: treeActions.refresh,
   });
   const { requestUri, previewLevel, previewAnchor, setAnchor, consumeAnchor } =
     useDirectoryPreviewLevels(activeUri);
-  // 三态而不是布尔：不在已知目录集合里既可能是文件，也可能是还没加载过的目录，
-  // 两者要走的接口不同，不能合并成「不是目录」。
-  //
-  // Three states rather than a boolean: absent from the known directory set may mean a
-  // file or a directory that has not been loaded yet, and the two read different
-  // endpoints, so they cannot collapse into "not a directory".
-
-  // 面包屑上点某一级祖先，就选中它——和点树上的那一行是同一个动作，因此共用
-  // 同一条选中路径，而不是另开一个只改预览的入口。
-  //
-  // 回调引用必须稳定，且不能依赖 `onUriChange`：宿主传内联箭头函数时它每轮都
-  // 变，这个回调跟着变，预览的取数 effect 依赖它，于是每次提交都重跑并取消
-  // 上一次请求——一次选中就能滚成无限重载。用 ref 读最新的通知函数，依赖只留
-  // 树操作。
-  //
-  // Clicking an ancestor in the breadcrumb selects it — the same action as clicking
-  // that row in the tree, so it goes through the same selection path rather than a
-  // second entry point that only changes the preview.
-  //
-  // The callback must keep a stable identity and must not depend on `onUriChange`:
-  // a host passing an inline arrow function changes it every render, which would
-  // change this callback, and the preview's loading effect depends on it — so every
-  // commit would re-run the effect and cancel the previous request, turning one
-  // selection into an endless reload. Refs carry the latest notification and tree
-  // operations while the callback identity stays fixed.
-  const { open: openTree, cancelReveal: cancelTreeReveal } = tree;
-  const providerSignal = useOvSignal();
-  const rootCheck = useRef<AbortController | null>(null);
-  const cancelReveal = useStableCallback(() => {
-    rootCheck.current?.abort();
-    cancelTreeReveal();
+  const { rows } = tree;
+  const navigation = useFileBrowserNavigation({
+    tree,
+    activeUri,
+    requestUri,
+    setAnchor,
+    confirmLeave,
+    setPendingUri,
+    onUriChange,
   });
-  const notifyUriChange = useRef(onUriChange);
-  notifyUriChange.current = onUriChange;
-  const confirmNavigation = useStableCallback((target: string) =>
-    target === activeUri ? true : confirmLeave(),
-  );
-  const { rows, openPath } = tree;
-  // Every navigation — link, tree row, breadcrumb, dashboard — advances this. A root check
-  // may await a home lookup, and whatever the user does next must win over that pending
-  // navigation instead of being overwritten when it resolves.
-  //
-  // 每次导航（链接、树行、面包屑、仪表盘）都推进它。根校验可能等待 home 查询，用户随后
-  // 的操作必须优先于那次挂起的导航，而不是在它解析后被覆盖。
-  const navigationSequence = useRef(0);
-  const openParent = useStableCallback(async (uri: string) => {
-    const leave = confirmNavigation(uri);
-    if (leave !== true && !(await leave)) {
-      return;
-    }
-    // The preview's breadcrumb reaches here, not the actions object, so it has to
-    // invalidate a pending link navigation itself.
-    //
-    // 预览面包屑走的是这里而不是 actions 对象，因此需要自己作废挂起的链接导航。
-    navigationSequence.current += 1;
-    cancelReveal();
-    setPendingUri(uri);
-    notifyUriChange.current(uri);
-    await openTree(uri);
-  });
-  const openResource = useMemo(
-    () =>
-      async (resource: string, options?: FileBrowserOpenResourceOptions) => {
-        const uri = requestUri(resource);
-        // The breadcrumb and the preview pane reach here directly, so this is where their
-        // navigation has to invalidate a pending link navigation.
-        //
-        // 面包屑与预览面板直接走这里，因此它们的导航也要在这里作废挂起的链接导航。
-        navigationSequence.current += 1;
-        setAnchor(uri, options?.anchor);
-        cancelReveal();
-        setPendingUri(uri);
-        notifyUriChange.current(uri);
-        const directory = tree.directoryUris.has(identifyUri(uri))
-          ? uri
-          : uri.slice(0, uri.lastIndexOf('/'));
-        await openPath(directory);
-      },
-    [
-      cancelReveal,
-      openPath,
-      setAnchor,
-      tree.directoryUris,
-      identifyUri,
-      requestUri,
-    ],
-  );
-  // The actions object is what the preview pane actually calls, so the anchor must be
-  // recorded there too; `openResource` above serves the host-facing handle.
-  //
-  // 预览面板实际调用的是 actions 对象，锚点也要在那里记录；上面的 `openResource`
-  // 服务的是宿主句柄。
-  const recordAnchor = useStableCallback((uri: string, anchor?: string) => {
-    setAnchor(uri, anchor);
-  });
+  const { openResource, openParent, confirmNavigation } = navigation;
   const inRoot = useFileBrowserRootCheck({
     rootUri,
     requestOptions,
@@ -297,21 +201,18 @@ export function useFileBrowser({
   const actions = useFileBrowserResourceActions({
     activeUri,
     boards,
-    tree: { ...tree, cancelReveal },
+    tree: { ...tree, cancelReveal: navigation.cancelReveal },
     treeActions,
     requestUri,
     openResource,
-    navigationSequenceRef: navigationSequence,
-    rootCheck,
-    callerSignal: requestOptions?.signal ?? providerSignal,
-    onAnchorChange: recordAnchor,
+    navigationSequenceRef: navigation.navigationSequence,
+    rootCheck: navigation.rootCheck,
+    callerSignal: requestOptions?.signal ?? navigation.providerSignal,
+    onAnchorChange: navigation.recordAnchor,
     inRoot,
     confirmLeave,
     setActiveKey,
-    selectUri: (uri) => {
-      setPendingUri(uri);
-      notifyUriChange.current(uri);
-    },
+    selectUri: navigation.selectUri,
     onSelect,
   });
 

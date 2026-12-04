@@ -1,11 +1,9 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-const { createChatController } = await import(
-  pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'bot-chat.js'))
-);
-const tick = () => new Promise((resolve) => setImmediate(resolve));
+import {
+  assert,
+  createChatController,
+  test,
+  tick,
+} from './bot-session-recovery-fixture.mjs';
 
 test('consecutive creation failures recover every input once in one invocation, without client errors or duplicated history', async () => {
   let creations = 0;
@@ -167,8 +165,9 @@ test('subscribing to running history keeps chat busy and never submits a second 
         });
         yield { status: 'idle', responseComplete: true, messages: final };
       },
-      async *stream() {
+      stream() {
         submits++;
+        throw new Error('An active turn must not start a second stream');
       },
     },
     { sessionId: 'session' },
@@ -183,48 +182,6 @@ test('subscribing to running history keeps chat busy and never submits a second 
     await tick();
     assert.equal(controller.getSnapshot().status, 'idle');
     assert.deepEqual(controller.getSnapshot().messages, final);
-  } finally {
-    stop();
-  }
-});
-
-test('an acknowledged reply recovered from persisted events replaces its live partial timeline', async () => {
-  let submits = 0;
-  const history = [
-    {
-      id: 'question',
-      role: 'user',
-      parts: [{ type: 'text', text: 'Question' }],
-    },
-    {
-      id: 'reply',
-      role: 'assistant',
-      parts: [{ type: 'text', text: 'Complete reply' }],
-    },
-  ];
-  const controller = createChatController(
-    {
-      createSession: async () => ({ id: 'session', title: 'Session' }),
-      loadMessages: async () => [],
-      async *stream() {
-        submits++;
-        yield { type: 'text', text: 'Partial reply', delta: false };
-        yield {
-          type: 'recovered-history',
-          messages: history,
-          outcome: 'completed',
-        };
-      },
-    },
-    { persist: false },
-  );
-  const stop = controller.start();
-  try {
-    assert.equal(await controller.send('Question'), true);
-    assert.equal(submits, 1);
-    assert.equal(controller.getSnapshot().status, 'idle');
-    assert.equal(controller.getSnapshot().responseComplete, true);
-    assert.deepEqual(controller.getSnapshot().messages, history);
   } finally {
     stop();
   }

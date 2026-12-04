@@ -31,7 +31,6 @@ export function ScheduleTimeInput({
         role="group"
         aria-label={labels.scheduleTime}
         aria-labelledby={controlProps?.['aria-labelledby']}
-        aria-invalid={invalid || undefined}
         aria-describedby={
           [
             timezone ? `${id}-timezone` : '',

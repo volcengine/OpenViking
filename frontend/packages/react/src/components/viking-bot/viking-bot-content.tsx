@@ -1,3 +1,4 @@
+import { UnavailableReason } from './unavailable-reason.js';
 import { VikingBotRegion } from './viking-bot-region.js';
 import { LocaleProvider, useLocale } from '../../shared/locale-context.js';
 import { useRef } from 'react';
@@ -24,47 +25,48 @@ import { withSessionDebugContext } from './message-debug.js';
  * interaction can each be replaced by the host; the built-in implementations
  * are used when they are omitted.
  */
-export function VikingBotContent({
-  messages,
-  className,
-  streaming,
-  draft,
-  attachments,
-  accept,
-  isSending,
-  canSendWhileStreaming,
-  isSubmitting,
-  isAvailable = true,
-  unavailableMessage,
-  emptyState,
-  header,
-  sessions,
-  debugContext,
-  headerActions,
-  locale: localeProp,
-  quickInputs,
-  onQuickInputSelect,
-  renderQuickInputTooltip,
-  references,
-  footer,
-  children,
-  messageList,
-  composer,
-  interaction,
-  interactionSlot,
-  listKey,
-  composerRef,
-  onDraftChange,
-  onFilesAdded,
-  onAttachmentRemove,
-  onSend,
-  onCancel,
-  onOpenUri,
-  onCopy,
-  onMessageAction,
-  labels: overrides,
-  ...rest
-}: VikingBotProps) {
+export function VikingBotContent(props: VikingBotProps) {
+  const {
+    messages,
+    className,
+    streaming,
+    draft,
+    attachments,
+    accept,
+    isSending,
+    canSendWhileStreaming,
+    isSubmitting,
+    isAvailable = true,
+    unavailableMessage,
+    emptyState,
+    header: _header,
+    sessions,
+    debugContext,
+    headerActions: _headerActions,
+    locale: localeProp,
+    quickInputs,
+    onQuickInputSelect,
+    renderQuickInputTooltip,
+    references,
+    footer,
+    children,
+    messageList,
+    composer,
+    interaction,
+    interactionSlot,
+    listKey,
+    composerRef,
+    onDraftChange,
+    onFilesAdded,
+    onAttachmentRemove,
+    onSend,
+    onCancel,
+    onOpenUri,
+    onCopy,
+    onMessageAction,
+    labels: overrides,
+    ...rest
+  } = props;
   const active = useViewActive();
   const analytics = useBotAnalytics(onSend);
   const locale = useLocale(localeProp);
@@ -74,8 +76,8 @@ export function VikingBotContent({
     : (unavailableMessage ?? labels.unavailable);
   const hasDefaultComposer =
     !interaction && composer == null && draft !== undefined;
-  const localComposer = useRef<VikingBotComposerRef>(null);
-  const inputRef = composerRef ?? localComposer;
+  const fallbackComposer = useRef<VikingBotComposerRef>(null);
+  const inputRef = composerRef ?? fallbackComposer;
   const shortcuts = useQuickInput(
     draft ?? '',
     (next) => {
@@ -94,23 +96,16 @@ export function VikingBotContent({
     shortcuts.tracker.edit(draft);
     onDraftChange?.(draft);
   };
-  const renderedHeader = renderHeaderContent({
-    header,
-    sessions,
-    headerActions,
-    onOpenUri,
-    onCopy,
-    labels,
-    locale,
-  });
+  const renderedHeader = renderHeaderContent({ ...props, labels, locale });
 
+  const wrapper = {
+    className: ['ov-viking-bot', className].filter(Boolean).join(' '),
+    ...rest,
+    ref: analytics.exposure,
+  };
   if (children) {
     return (
-      <div
-        className={['ov-viking-bot', className].filter(Boolean).join(' ')}
-        {...rest}
-        ref={analytics.exposure}
-      >
+      <div {...wrapper}>
         <LocaleProvider locale={locale}>{children}</LocaleProvider>
       </div>
     );
@@ -119,19 +114,13 @@ export function VikingBotContent({
   return (
     <QuickInputScope.Provider value={shortcuts.tracker}>
       <LocaleProvider locale={locale}>
-        <div
-          className={['ov-viking-bot', className].filter(Boolean).join(' ')}
-          {...rest}
-          ref={analytics.exposure}
-        >
-          {renderedHeader ? (
+        <div {...wrapper}>
+          {renderedHeader && (
             <VikingBotRegion name="header">{renderedHeader}</VikingBotRegion>
-          ) : null}
-          {disabledReason && !hasDefaultComposer ? (
-            <p className="ov-viking-bot__unavailable" role="status">
-              {disabledReason}
-            </p>
-          ) : null}
+          )}
+          <UnavailableReason
+            reason={hasDefaultComposer ? undefined : disabledReason}
+          />
           <VikingBotRegion name="body" resetKey={listKey}>
             {messageList !== undefined ? (
               messageList
@@ -168,9 +157,7 @@ export function VikingBotContent({
               />
             )}
           </VikingBotRegion>
-          {footer ? (
-            <VikingBotRegion name="footer">{footer}</VikingBotRegion>
-          ) : null}
+          {footer && <VikingBotRegion name="footer">{footer}</VikingBotRegion>}
           <VikingBotRegion resetKey={listKey}>
             <div className="ov-viking-bot__input-region">
               {interaction ? (

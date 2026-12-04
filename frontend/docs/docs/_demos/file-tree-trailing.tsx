@@ -52,7 +52,7 @@ export default function FileTreeTrailing() {
         {text.position}{' '}
         <Select
           value={position}
-          onChange={(next) => {
+          onChange={(next: unknown) => {
             if (next === 'row-end' || next === 'viewport-end')
               setPosition(next);
           }}

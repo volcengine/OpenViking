@@ -26,8 +26,13 @@ export default function ConsoleModes() {
         {zh ? '启用功能：' : 'Enabled modes: '}
         <Select
           value={choice}
-          onChange={(value) => {
-            if (value !== undefined) setChoice(value);
+          onChange={(value: unknown) => {
+            if (
+              value === 'both' ||
+              value === 'command' ||
+              value === 'conversation'
+            )
+              setChoice(value);
           }}
         >
           <Select.Option value="both">{zh ? '两者' : 'Both'}</Select.Option>

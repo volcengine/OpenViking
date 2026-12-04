@@ -15,7 +15,7 @@ const bundledCatalogs = { en: enCatalog, zh: zhCatalog };
 function createCatalogResource(language: LanguageType) {
   const url = `${agentConnectAssetsUrl}${language}/agent-connect.v1.json`;
   const listeners = new Set<() => void>();
-  let state = loading as AgentConnectCatalogState;
+  let state = loading;
   let pending = false;
   let expiresAt = 0;
 
@@ -68,7 +68,7 @@ function createCatalogResource(language: LanguageType) {
   return {
     getSnapshot: () => state,
     getServerSnapshot: () => loading,
-    subscribe(listener: () => void) {
+    subscribe(this: void, listener: () => void) {
       listeners.add(listener);
       if (state.status === 'ready') {
         if (Date.now() >= expiresAt) {

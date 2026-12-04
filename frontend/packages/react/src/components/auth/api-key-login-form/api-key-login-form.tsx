@@ -11,7 +11,7 @@ import type { ApiKeyLoginFormProps } from './types.js';
 function ApiKeyLoginFormView({
   alternateLogin,
   onSubmit,
-  locale,
+  locale: _locale,
   labels: overrides,
   ...options
 }: ApiKeyLoginFormProps) {

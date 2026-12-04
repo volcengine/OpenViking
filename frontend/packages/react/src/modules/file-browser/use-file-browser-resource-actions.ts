@@ -1,41 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import type { RefObject } from 'react';
-import type {
-  FileBrowserActions,
-  UseFileBrowserOptions,
-} from './file-browser-state-types.js';
-import type { useBrowserDashboards } from './use-browser-dashboards.js';
-import type { useFileBrowserTreeActions } from './use-file-browser-tree-actions.js';
-import type { useFsTree } from './use-fs-tree.js';
+import type { FileBrowserActions } from './file-browser-state-types.js';
 import { dashboardKey } from './dashboard-model.js';
 import { useStableCallback } from './use-stable-callback.js';
 import { checkNavigationRoot } from './use-file-browser-root-check.js';
-
-interface Options extends Pick<UseFileBrowserOptions, 'onSelect'> {
-  confirmLeave: NonNullable<UseFileBrowserOptions['confirmLeave']>;
-  activeUri: string | null;
-  boards: Pick<
-    ReturnType<typeof useBrowserDashboards>,
-    'open' | 'selectDashboard' | 'close' | 'isOpen' | 'dashboards' | 'current'
-  >;
-  tree: Pick<
-    ReturnType<typeof useFsTree>,
-    'rows' | 'open' | 'toggleExpand' | 'cancelReveal' | 'reveal'
-  >;
-  treeActions: ReturnType<typeof useFileBrowserTreeActions>['actions'];
-  requestUri: (resource: string) => string;
-  openResource: FileBrowserActions['openUri'];
-  /** 记录或清除某个目标资源的跨文档锚点。 Record or clear a target's fragment. */
-  onAnchorChange?: (uri: string, anchor?: string) => void;
-  /** 与宿主共用的导航序号，任何入口的导航都推进它。 */
-  navigationSequenceRef: RefObject<number>;
-  /** 目标是否落在目录树的根子树内；与目录树定位使用同一规则。 */
-  inRoot: (uri: string, signal: AbortSignal) => Promise<boolean>;
-  rootCheck: RefObject<AbortController | null>;
-  callerSignal?: AbortSignal;
-  selectUri: (uri: string) => void;
-  setActiveKey: (key: string) => void;
-}
+import { type Options } from './file-browser-resource-options.js';
 
 export function useFileBrowserResourceActions({
   activeUri,
@@ -89,14 +57,18 @@ export function useFileBrowserResourceActions({
   // 卸载同样要让在途导航失效：浏览器已消失后解析出来的查询仍会回调宿主、改写其路由。
   // Strict Mode 会先跑一次清理再重新挂载，因此挂载时要重新置位。
   const mounted = useRef(true);
+  const cancelRootCheck = useCallback(
+    () => rootCheck.current?.abort(),
+    [rootCheck],
+  );
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
       navigationSequence.current += 1;
-      rootCheck.current?.abort();
+      cancelRootCheck();
     };
-  }, [navigationSequence, rootCheck]);
+  }, [navigationSequence, cancelRootCheck]);
   const navigateResource = useCallback<FileBrowserActions['openResource']>(
     async (resource, options) => {
       const uri = requestUri(resource);
@@ -231,6 +203,7 @@ export function useFileBrowserResourceActions({
       findCurrentRow,
       isOpen,
       navigateResource,
+      navigationSequence,
       notifySelect,
       onAnchorChange,
       openConfirmedDashboard,

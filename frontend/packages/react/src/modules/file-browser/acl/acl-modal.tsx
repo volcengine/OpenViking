@@ -1,3 +1,4 @@
+import { AclRestoreButton } from './acl-restore-button.js';
 import { Button } from '@arco-design/web-react';
 import { useExposure } from '../../../shared/analytics/use-exposure.js';
 import {
@@ -77,9 +78,7 @@ export function AclModal({
   // useEffect 必要性：确认区卸载后将浏览器焦点放回仍存在的标题，
   // DOM 节点需提交后才可聚焦；每次确认切换重新判断，无订阅需要清理。
   useEffect(() => {
-    if (wasConfirming.current && !confirmation) {
-      heading.current?.focus();
-    }
+    if (wasConfirming.current && !confirmation) heading.current?.focus();
     wasConfirming.current = Boolean(confirmation);
   }, [confirmation]);
   return (
@@ -95,14 +94,9 @@ export function AclModal({
       locale={locale}
       maskClosable={false}
       onClose={() => {
-        if (model.phase === 'saving') {
-          return;
-        }
-        if (model.confirmation) {
-          model.cancel();
-        } else {
-          onClose();
-        }
+        if (model.phase === 'saving') return;
+        if (model.confirmation) model.cancel();
+        else onClose();
       }}
     >
       {!confirmation ? (
@@ -131,16 +125,14 @@ export function AclModal({
         <div className="ov-file-browser-acl__failure" role="alert">
           <p>{text.loadFailed}</p>
           <p>{model.error.message}</p>
-          {!model.report ? (
-            <Button
-              size="small"
-              type="default"
-              htmlType="button"
-              onClick={model.retry}
-            >
-              {text.retry}
-            </Button>
-          ) : null}
+          <Button
+            size="small"
+            type="default"
+            htmlType="button"
+            onClick={model.retry}
+          >
+            {text.retry}
+          </Button>
         </div>
       ) : null}
       <div role="status" className="ov-file-browser-acl__status">
@@ -175,15 +167,11 @@ export function AclModal({
               </span>
               <p>
                 {text.restricted}{' '}
-                <Button
-                  className="ov-file-browser-acl__restore"
-                  size="mini"
-                  type="text"
+                <AclRestoreButton
                   disabled={disabled}
-                  onClick={model.restore}
-                >
-                  {text.restore}
-                </Button>
+                  restore={model.restore}
+                  label={text.restore}
+                />
               </p>
             </div>
           ) : null}

@@ -21,7 +21,6 @@ export function ExperiencePagination({
   total,
   pageSize,
   loading,
-  labels: t,
   onPageChange,
 }: {
   page: number;

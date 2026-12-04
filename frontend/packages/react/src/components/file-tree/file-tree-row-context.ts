@@ -7,7 +7,6 @@ import type {
   FileTreeLabels,
   FileTreeLoadMoreRow,
   FileTreeProps,
-  FileTreeRow,
 } from './types.js';
 
 /**

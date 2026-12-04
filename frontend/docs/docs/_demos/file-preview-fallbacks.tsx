@@ -92,7 +92,7 @@ export default function FilePreviewFallbacks() {
             id={`${id}-format`}
             value={format}
             onChange={(value) => {
-              if (value !== undefined) setFormat(value);
+              if (typeof value === 'string') setFormat(value);
             }}
           >
             <Select.Option value="image">{text.image}</Select.Option>
@@ -106,7 +106,7 @@ export default function FilePreviewFallbacks() {
             id={`${id}-state`}
             value={state}
             onChange={(value) => {
-              if (value !== undefined) setState(value);
+              if (typeof value === 'string') setState(value);
             }}
           >
             <Select.Option value="ready">{text.ready}</Select.Option>

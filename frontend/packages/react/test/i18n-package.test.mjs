@@ -1,6 +1,7 @@
 import './helpers/browser-env.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
 import hostI18next from 'i18next';
 
 test('the i18n subpath configures components without changing the host instance', async () => {
@@ -21,7 +22,16 @@ test('the i18n subpath configures components without changing the host instance'
     code: 'ERR_PACKAGE_PATH_NOT_EXPORTED',
   });
   assert.notEqual(getI18n(), hostI18next);
-  assert.match(getOpenVikingDirectoryTourSteps()[0].title, /用户记忆/);
+  const initialLanguage = execFileSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      "import { getI18n } from '@openviking/react/i18n'; console.log(getI18n().language);",
+    ],
+    { cwd: import.meta.dirname, encoding: 'utf8' },
+  ).trim();
+  assert.equal(initialLanguage, 'zh');
   await initI18n('en');
   assert.match(getOpenVikingDirectoryTourSteps()[0].title, /User memories/);
   await initI18n('zh');

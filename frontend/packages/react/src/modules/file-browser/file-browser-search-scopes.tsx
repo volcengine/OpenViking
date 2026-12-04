@@ -1,5 +1,4 @@
 import { Checkbox, Radio } from '@arco-design/web-react';
-import { useId } from 'react';
 
 import type { OvRequestOptions } from '../../client/types.js';
 
@@ -43,7 +42,6 @@ export function FileBrowserSearchScopes({
   //
   // In single-select mode the name must be unique per instance, or the two FileBrowser
   // components on one page would share one radio group.
-  const scopeName = useId();
 
   const toggle = (uri: string) => {
     if (!isSearchScopeAllowed(scopes, uri)) return;

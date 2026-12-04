@@ -53,9 +53,14 @@ export function SourceField({
   const value = withoutSystemSourceUris(field.value);
   const selected = entries(value, 'source');
   // Restored field state can outlive the request's initial value.
+  const {
+    value: fieldValue,
+    disabled: fieldDisabled,
+    onChange: changeField,
+  } = field;
   useEffect(() => {
-    if (value !== field.value && !field.disabled) field.onChange(value);
-  }, [value, field.value, field.disabled, field.onChange]);
+    if (value !== fieldValue && !fieldDisabled) changeField(value);
+  }, [value, fieldValue, fieldDisabled, changeField]);
   const markEdited = useSuggestedSources(
     field,
     suggested,
