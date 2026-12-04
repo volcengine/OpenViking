@@ -904,6 +904,68 @@ async def test_write_responses_return_pending_tokens_for_commit_policy(
     }
 
 
+async def test_policy_update_schedules_commit_for_threshold_exceeding_first_batch(
+    client: httpx.AsyncClient,
+    service,
+    monkeypatch,
+):
+    """Installing a policy after the first capture must commit an existing backlog."""
+
+    async def _no_memories(*_args, **_kwargs):
+        return []
+
+    monkeypatch.setattr(
+        service.sessions._session_compressor,
+        "extract_long_term_memories",
+        _no_memories,
+    )
+
+    session_id = "first-batch-over-threshold"
+    batch_resp = await client.post(
+        f"/api/v1/sessions/{session_id}/messages/batch",
+        json={
+            "messages": [
+                _message_request("user", content="remember this " * 2000),
+                _message_request("assistant", content="noted " * 2000),
+            ]
+        },
+    )
+    assert batch_resp.status_code == 200
+    pending_tokens = batch_resp.json()["result"]["pending_tokens"]
+    assert pending_tokens > 1
+
+    before = (await client.get(f"/api/v1/sessions/{session_id}")).json()["result"]
+    assert before["commit_count"] == 0
+    assert before["pending_tokens"] == pending_tokens
+
+    config_resp = await client.patch(
+        f"/api/v1/sessions/{session_id}/config",
+        json={
+            "auto_commit_policy": {
+                "pending_token_threshold": pending_tokens - 1,
+                "message_count_threshold": 0,
+                "idle_timeout_seconds": 0,
+                "keep_recent_count": 0,
+                "min_commit_interval_seconds": 0,
+            }
+        },
+    )
+    assert config_resp.status_code == 200
+
+    for _ in range(100):
+        after = (await client.get(f"/api/v1/sessions/{session_id}")).json()["result"]
+        if after["commit_count"] == 1:
+            break
+        await asyncio.sleep(0.05)
+    else:
+        pytest.fail(
+            "threshold-crossing policy update did not schedule a commit: "
+            f"commit_count={after['commit_count']} pending_tokens={after['pending_tokens']}"
+        )
+
+    assert after["pending_tokens"] == 0
+
+
 async def test_add_message_resolves_image_part_url_path_variables(
     client: httpx.AsyncClient,
     service,
