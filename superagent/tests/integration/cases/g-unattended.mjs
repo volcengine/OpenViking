@@ -71,7 +71,9 @@ export default [
     async run(t) {
       t.note('host_ov_plugin', hostHasOvPlugin(t.runtime.id));
       const message = t.owner.direct('[G3] List the exact names of all tools you have whose name contains "viking", comma-separated, in one reply. If there are none, reply G3-NONE.');
-      const reply = await t.delivery({ replyTo: message.id });
+      // Found by where it lands, not by a quote: send_message is the documented
+      // way to answer this line (agent/core.md:43) and names no message.
+      const reply = await t.delivery({ conversation: message.conversation });
       await t.idle();
       const names = reply.text.split(/[,\n]/).map((name) => name.replace(/[`*\s-]+/g, ' ').trim()).filter((name) => /viking/i.test(name));
       if (!names.length) t.blocked(`the model listed no tools: ${reply.text.slice(0, 200)}`);

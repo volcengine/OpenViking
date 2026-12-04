@@ -102,7 +102,9 @@ export default [
       const done = t.activities({ kind: 'agent.turn_completed' }).find((item) => item.metadata.inboundSeqs?.includes(seq));
       t.ok(done, 'the turn that took the line completed');
       t.equal(t.deliveries({ contains: 'A1-OK' }).map((item) => item.conversation), ['dm-owner'], 'exactly one message with A1-OK, in dm-owner');
-      t.equal(reply.replyTo, message.id, 'msg= of the line was used verbatim as the reply target');
+      // A line without thread= is answered with send_message (agent/core.md:43),
+      // which names no message. A model that quote-replies instead must name this one.
+      if (reply.action === 'message.reply') t.equal(reply.replyTo, message.id, 'a quote reply names the line\'s msg= verbatim');
       const logged = [...toolLogs(t, 'reply_message'), ...toolLogs(t, 'send_message')];
       t.equal(logged.map((line) => line.decisionSeq), [seq], 'the delivery was decided on the stimulus (event= used verbatim)');
       const effects = t.actions().filter((item) => EFFECTS.includes(item.name) && item.at <= done.createdAtMs);
