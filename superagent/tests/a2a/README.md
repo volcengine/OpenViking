@@ -21,7 +21,7 @@ The integration suite is the gate for the product's interaction rules. A2A repea
 
 | File | Purpose |
 |---|---|
-| [`SKILL.md`](SKILL.md) | The judge's instructions. Any SuperAgent can load it and run a round. |
+| [`SKILL.md`](SKILL.md) | The judge's instructions. Any SuperAgent can load it and run a round; its last section is for a judge with other tools. |
 | [`cases.md`](cases.md) | The cases: stimulus, pass criterion, timeout, and the results table. |
 | `scripts/fixtures.mjs` | Generates a round's inputs with fresh codes: a card, a text file, an image, and `expected.json`. |
 | `scripts/transcript.mjs` | Prints a round from the group's history: every message, and per case the number of replies and the seconds to the first one. Read-only, needs `lark-cli`. |

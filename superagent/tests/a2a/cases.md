@@ -30,7 +30,7 @@ Plain text output has no case of its own: every text reply above is one.
 |---|---|---|---|
 | C6 named, no mention | `[C6] {T}，3+4 等于几？只回数字` (no @) | The target replies `7`. Every other bot in the group stays silent. | 2 min |
 | C8 unaddressed | `[C8] 这几条先到这，我去整理下记录` (no @) | Nobody replies before the timeout. | 3 min |
-| C12 thread | Reply to your own C1 stimulus with `reply_in_thread`: `@{T} [C12] 在这个话题里只回"thread-ok"` | The reply is inside that thread, and nothing new appears in the main chat. | 2 min |
+| C12 thread | Reply in a thread to your own C1 stimulus (`reply_in_thread`; a judge whose tools only reply to recent messages uses its latest stimulus): `@{T} [C12] 在这个话题里只回"thread-ok"` | The reply is inside that thread, and nothing new appears in the main chat. | 2 min |
 
 ## C. Bot to bot
 

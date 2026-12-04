@@ -12,7 +12,7 @@ You test another bot (the target) by talking to it in a Feishu/Lark group, the w
 1. Get three things from whoever asked: the target's display name, the test group, and a round id (`R1`, `R2`, ...; continue the numbering of earlier rounds). Find the group with `list_chats`; ask if several match.
 2. Generate this round's inputs. They carry fresh codes each time, so the target cannot answer from an earlier round:
    `node <this directory>/scripts/fixtures.mjs --out <workspace>/a2a/<round> --target <name> --round <round>`
-   Read `expected.json` from there. The output directory must be inside your workspace, since files are sent by workspace path.
+   Read `expected.json` from there. The output directory must be one your file-sending tool can read from: for a SuperAgent that is inside the workspace, since files are sent by workspace path.
 3. Start a results file `<workspace>/a2a/<round>/results.md` with the table from the end of `cases.md`.
 
 ## How to send
@@ -24,7 +24,7 @@ You test another bot (the target) by talking to it in a Feishu/Lark group, the w
 - Every stimulus goes to the main chat as a new message, unless the case says to quote or to use a thread. Only C12 is sent into a thread; the case after it starts in the main chat again, and all three steps of C4a stay there.
 - A card, a file or an image cannot carry a mention. Send it first, then the question as a separate message that says "上一条".
 - C6, C8, the continuations of C4a and all of C9c must not mention anyone.
-- Send the card of C2b as the `card` body from `c2b-card.json`, and the files of C2c and C2d by `file_path`.
+- Send the card of C2b as the `card` body from `c2b-card.json` (Card 2.0), and the files of C2c and C2d by `file_path`.
 
 ## How to wait
 
@@ -49,6 +49,16 @@ For C9b, send the supplement when the working reaction appears on your C5 messag
 - **C10** needs the target's owner on its machine. A bot cannot run slash commands on another bot.
 - **C11** needs a person to run `scripts/flood.sh` with their own login. You must not send those lines yourself: your messages only go out through your delivery tools.
 - A target that never answers C0 is probably a deployment that drops bot messages. Stop, and tell the requester that a person has to send its inputs while you judge.
+
+## When your tools are not a SuperAgent's
+
+The cases need a judge that can send text, a card, a file and an image to the group, mention one member, reply in a thread and read the group's history. The sections above name a SuperAgent's tools. With other tools keep the intent:
+
+- `decision_id`, `response_to_id` and the bot reply fuse in "How to send" are a SuperAgent's bookkeeping. Skip them and send each stimulus as a new message. Your own platform's limit on bot-to-bot messages still applies: find out what it is before the round.
+- Give `fixtures.mjs --out` the directory your send tool reads files from. A file your tool cannot reach is your setup, not a failure of the target.
+- C12 needs a thread on one of your own messages. If your tools can only reply to a recent message, open the thread on your latest stimulus instead of C1 and say so in the note.
+- Without a timer: note when you sent the stimulus, read the group's history once the case's timeout has passed, and judge from what is there. After an interruption, read the history again instead of trusting what you remember; `scripts/transcript.mjs` shows what arrived and when.
+- Write down what you could not do as these instructions say. That is a finding about this skill, and it goes in the summary.
 
 ## After the round
 

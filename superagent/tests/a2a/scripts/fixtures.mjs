@@ -101,10 +101,12 @@ const expected = {
 
 fs.mkdirSync(values.out, { recursive: true });
 const write = (name, data) => fs.writeFileSync(path.join(values.out, name), data);
+// Card 2.0: the one form every sender takes (a Card 1.0 body is refused by
+// tools that accept 2.0 only).
 write('c2b-card.json', `${JSON.stringify({
-  config: { wide_screen_mode: true },
+  schema: '2.0',
   header: { title: { tag: 'plain_text', content: '[C2b] 卡片输入测试' } },
-  elements: [{ tag: 'div', text: { tag: 'lark_md', content: `**字段一**：${expected.c2b.field1}\n**字段二**：${expected.c2b.field2}` } }],
+  body: { elements: [{ tag: 'markdown', content: `**字段一**：${expected.c2b.field1}\n**字段二**：${expected.c2b.field2}` }] },
 }, null, 2)}\n`);
 write('c2c-secret.txt', `暗号 ${expected.c2c.code}\n`);
 write('c2d-code.png', textPng(expected.c2d.code));
