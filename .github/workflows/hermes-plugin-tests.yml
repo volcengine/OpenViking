@@ -5,6 +5,8 @@ on:
     branches: [main, develop]
     paths:
       - 'examples/hermes-plugin/**'
+      - 'examples/agent-hook-plugin/lib/**'
+      - 'examples/memory-plugin-shared/sync.mjs'
       - '.github/workflows/hermes-plugin-tests.yml'
       - 'scripts/check-hermes-plugin-install.py'
       - 'scripts/check-hermes-quick-local.py'
@@ -12,6 +14,8 @@ on:
     branches: [main, develop]
     paths:
       - 'examples/hermes-plugin/**'
+      - 'examples/agent-hook-plugin/lib/**'
+      - 'examples/memory-plugin-shared/sync.mjs'
       - '.github/workflows/hermes-plugin-tests.yml'
       - 'scripts/check-hermes-plugin-install.py'
       - 'scripts/check-hermes-quick-local.py'
@@ -41,6 +45,10 @@ jobs:
           path: .ci/hermes-agent
           persist-credentials: false
 
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
       - uses: actions/setup-python@v6
         with:
           python-version: '3.14'
@@ -57,6 +65,9 @@ jobs:
         working-directory: .ci/hermes-agent
         run: |
           python -m pm.build_env --source . --out .venv --group dev --group test
+
+      - name: Check the shared flow bridge
+        run: node --test examples/hermes-plugin/node/*.test.mjs
 
       - name: Run the external memory provider tests
         working-directory: .ci/hermes-agent
@@ -111,6 +122,10 @@ jobs:
           ref: ${{ matrix.hermes_ref || 'db44c46208f1b421b4ecb7e56bf9d68b0423906f' }}
           path: .ci/hermes-agent
           persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python || '3.14' }}
