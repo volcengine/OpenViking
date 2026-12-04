@@ -4,6 +4,8 @@
 import pytest
 
 from openviking.utils.path_safety import (
+    StorageWriteTarget,
+    resolve_storage_write_target,
     resolve_storage_write_uri,
     safe_join_viking_uri,
     sanitize_relative_viking_path,
@@ -97,11 +99,12 @@ async def test_resolve_storage_write_uri_skips_probes_without_whitespace():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("occupied", "requested", "expected", "expected_probes"),
+    ("occupied", "requested", "expected_target", "expected_rename_from", "expected_probes"),
     [
         (
             {"viking://user/default/memories/entities/ai/claude opus 5.5.md"},
             "viking://user/default/memories/entities/ai/claude opus 5.5.md",
+            "viking://user/default/memories/entities/ai/claude_opus_5.5.md",
             "viking://user/default/memories/entities/ai/claude opus 5.5.md",
             ["viking://user/default/memories/entities/ai/claude opus 5.5.md"],
         ),
@@ -109,12 +112,27 @@ async def test_resolve_storage_write_uri_skips_probes_without_whitespace():
             {"viking://user/default/memories/preferences/jane doe"},
             "viking://user/default/memories/preferences/jane doe/tea.md",
             "viking://user/default/memories/preferences/jane doe/tea.md",
+            None,
             ["viking://user/default/memories/preferences/jane doe"],
         ),
         (
             {"viking://user/default/memories/preferences/jane doe"},
             "viking://user/default/memories/preferences/jane doe/iced tea.md",
             "viking://user/default/memories/preferences/jane doe/iced_tea.md",
+            None,
+            [
+                "viking://user/default/memories/preferences/jane doe",
+                "viking://user/default/memories/preferences/jane doe/iced tea.md",
+            ],
+        ),
+        (
+            {
+                "viking://user/default/memories/preferences/jane doe",
+                "viking://user/default/memories/preferences/jane doe/iced tea.md",
+            },
+            "viking://user/default/memories/preferences/jane doe/iced tea.md",
+            "viking://user/default/memories/preferences/jane doe/iced_tea.md",
+            "viking://user/default/memories/preferences/jane doe/iced tea.md",
             [
                 "viking://user/default/memories/preferences/jane doe",
                 "viking://user/default/memories/preferences/jane doe/iced tea.md",
@@ -124,6 +142,7 @@ async def test_resolve_storage_write_uri_skips_probes_without_whitespace():
             set(),
             "viking://resources/team notes/sub dir/final draft.md",
             "viking://resources/team_notes/sub_dir/final_draft.md",
+            None,
             [
                 "viking://resources/team notes",
                 "viking://resources/team_notes",
@@ -136,6 +155,7 @@ async def test_resolve_storage_write_uri_skips_probes_without_whitespace():
             },
             "viking://resources/team notes/final draft.md",
             "viking://resources/team_notes/final_draft.md",
+            None,
             [
                 "viking://resources/team notes",
                 "viking://resources/team_notes",
@@ -148,6 +168,7 @@ async def test_resolve_storage_write_uri_skips_probes_without_whitespace():
                 "viking://resources/team_notes/old draft.md",
             },
             "viking://resources/team notes/old draft.md",
+            "viking://resources/team_notes/old_draft.md",
             "viking://resources/team_notes/old draft.md",
             [
                 "viking://resources/team notes",
@@ -157,10 +178,11 @@ async def test_resolve_storage_write_uri_skips_probes_without_whitespace():
         ),
     ],
 )
-async def test_resolve_storage_write_uri_keeps_existing_segments_and_canonicalizes_new(
+async def test_resolve_storage_write_target_keeps_parent_dirs_and_marks_leaf_rename(
     occupied: set[str],
     requested: str,
-    expected: str,
+    expected_target: str,
+    expected_rename_from: str | None,
     expected_probes: list[str],
 ):
     probed: list[str] = []
@@ -169,6 +191,7 @@ async def test_resolve_storage_write_uri_keeps_existing_segments_and_canonicaliz
         probed.append(candidate)
         return candidate in occupied
 
-    resolved = await resolve_storage_write_uri(requested, exists=fake_exists)
-    assert resolved == expected
+    resolved = await resolve_storage_write_target(requested, exists=fake_exists)
+    assert resolved == StorageWriteTarget(expected_target, expected_rename_from)
     assert probed == expected_probes
+    assert await resolve_storage_write_uri(requested, exists=fake_exists) == expected_target

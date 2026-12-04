@@ -664,10 +664,11 @@ class SessionCompressorV3:
 
         extract_context = ExtractContext([])
         fields = _case_to_memory_fields(case)
+        user_space = getattr(getattr(ctx, "user", None), "user_id", None) or "default"
         uri = generate_uri(
             memory_type=schema,
             fields=fields,
-            user_space=getattr(getattr(ctx, "user", None), "user_id", None) or "default",
+            user_space=user_space,
             extract_context=extract_context,
         )
         old_file = None
@@ -677,6 +678,22 @@ class SessionCompressorV3:
                 old_file = MemoryFileUtils.read(raw, uri=uri)
         except Exception:
             old_file = None
+        if old_file is None:
+            from openviking.session.memory.utils.uri import generate_legacy_whitespace_uri
+
+            legacy_uri = generate_legacy_whitespace_uri(
+                memory_type=schema,
+                fields=fields,
+                user_space=user_space,
+                extract_context=extract_context,
+            )
+            if legacy_uri != uri:
+                try:
+                    raw = await viking_fs.read_file(legacy_uri, ctx=ctx)
+                    if raw:
+                        old_file = MemoryFileUtils.read(raw, uri=legacy_uri)
+                except Exception:
+                    old_file = None
 
         source = MemoryOperationSource(
             extraction_id=(archive_uri.rstrip("/").rsplit("/", 1)[-1] if archive_uri else ""),

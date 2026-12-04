@@ -1088,12 +1088,45 @@ class ExtractLoop:
             delete_replacements=delete_replacements,
         )
 
+        bound_upserts: List[ResolvedOperation] = []
         for op in upsert_operations:
+            if op.old_memory_file_content is not None or len(op.uris) <= 1:
+                for uri in op.uris:
+                    old_content = self.context_provider.read_file_contents.get(uri)
+                    if old_content is None:
+                        legacy_uri = op.legacy_source_uris.get(uri)
+                        if legacy_uri:
+                            old_content = self.context_provider.read_file_contents.get(legacy_uri)
+                    if old_content and op.old_memory_file_content is None:
+                        op.old_memory_file_content = old_content
+                        break
+                bound_upserts.append(op)
+                continue
+
+            matched_any = False
+            split_ops: List[ResolvedOperation] = []
             for uri in op.uris:
                 old_content = self.context_provider.read_file_contents.get(uri)
-                if old_content and op.old_memory_file_content is None:
-                    op.old_memory_file_content = old_content
-                    break
+                if old_content is None:
+                    legacy_uri = op.legacy_source_uris.get(uri)
+                    if legacy_uri:
+                        old_content = self.context_provider.read_file_contents.get(legacy_uri)
+                if old_content is not None:
+                    matched_any = True
+                split_ops.append(
+                    op.model_copy(
+                        update={
+                            "uris": [uri],
+                            "old_memory_file_content": old_content,
+                        },
+                        deep=True,
+                    )
+                )
+            if matched_any:
+                bound_upserts.extend(split_ops)
+            else:
+                bound_upserts.append(op)
+        resolved.upsert_operations = bound_upserts
 
         return resolved, raw_links
 
@@ -1131,20 +1164,27 @@ class ExtractLoop:
             if new_value != current_value:
                 identity_field_changed = True
             uri_fields[field_name] = new_value
-        if not identity_field_changed:
+        has_legacy_whitespace = any(character.isspace() for character in source_uri)
+        if not identity_field_changed and not has_legacy_whitespace:
             return source_uri
 
         prefix = "viking://user/"
-        namespace, separator, _ = source_uri.partition("/memories/")
+        namespace, separator, rel_path = source_uri.partition("/memories/")
         if not separator or not namespace.startswith(prefix):
             return source_uri
         user_space = namespace.removeprefix(prefix)
-        candidate_uri = generate_uri(
-            memory_type=schema,
-            fields=uri_fields,
-            user_space=user_space,
-            extract_context=self._extract_context,
-        )
+        try:
+            candidate_uri = generate_uri(
+                memory_type=schema,
+                fields=uri_fields,
+                user_space=user_space,
+                extract_context=self._extract_context,
+            )
+        except ValueError:
+            if identity_field_changed:
+                raise
+            normalized_rel = "/".join(re.sub(r"\s+", "_", part) for part in rel_path.split("/"))
+            candidate_uri = f"{namespace}{separator}{normalized_rel}"
         return candidate_uri if candidate_uri != source_uri else source_uri
 
     def _normalize_delete_ids(self, raw_delete_ids: List[Any]) -> List[DeleteId]:
@@ -1425,16 +1465,24 @@ class ExtractLoop:
             for uri in operation.uris:
                 if uri in self.context_provider.read_file_contents:
                     continue
+                legacy_uri = operation.legacy_source_uris.get(uri)
+                if legacy_uri and legacy_uri in self.context_provider.read_file_contents:
+                    continue
                 try:
                     content = await self.context_provider.execute_tool(
                         ToolCall(id="", name="read", arguments={"uri": uri})
                     )
-                    # 读取出错表示文件不存在（error dict 含 "error" key）
-                    if isinstance(content, Dict) and "error" in content:
+                    if not (isinstance(content, Dict) and "error" in content):
+                        refetch_uris[uri] = content
                         continue
-
-                    # execute_tool(MemoryReadTool) 已经返回 parsed dict，直接使用
-                    refetch_uris[uri] = content
+                    if not legacy_uri:
+                        continue
+                    legacy_content = await self.context_provider.execute_tool(
+                        ToolCall(id="", name="read", arguments={"uri": legacy_uri})
+                    )
+                    if isinstance(legacy_content, Dict) and "error" in legacy_content:
+                        continue
+                    refetch_uris[legacy_uri] = legacy_content
                 except Exception as e:
                     logger.debug(
                         "memory operation failed stage=%s error_type=%s",

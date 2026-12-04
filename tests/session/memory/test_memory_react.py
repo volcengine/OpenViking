@@ -454,6 +454,98 @@ class TestExtractLoopFinalJsonRetry:
         assert not MemoryUpdater._is_uri_migration(operation)
 
     @pytest.mark.asyncio
+    async def test_existing_whitespace_memory_schedules_underscore_migration_on_edit(self):
+        class EntityItem(BaseModel):
+            page_id: int | None = None
+            category: str | None = None
+            name: str | None = None
+            content: str
+
+        class Operations(BaseModel):
+            entities: list[EntityItem]
+            delete_ids: list = Field(default_factory=list)
+
+        legacy_uri = "viking://user/user_a/memories/entities/ai/claude opus 5.5.md"
+        canonical_uri = "viking://user/user_a/memories/entities/ai/claude_opus_5.5.md"
+        schema = MemoryTypeSchema(
+            memory_type="entities",
+            directory="viking://user/{{ user_space }}/memories/entities",
+            filename_template="{{ category }}/{{ name }}.md",
+            fields=[
+                MemoryField(name="category", field_type=FieldType.STRING, merge_op=MergeOp.REPLACE),
+                MemoryField(name="name", field_type=FieldType.STRING, merge_op=MergeOp.REPLACE),
+                MemoryField(name="content", field_type=FieldType.STRING, merge_op=MergeOp.REPLACE),
+            ],
+        )
+        old_file = MemoryFile(
+            uri=legacy_uri,
+            memory_type="entities",
+            content="Old summary",
+            extra_fields={"category": "ai", "name": "claude opus 5.5"},
+        )
+        context_provider = MagicMock()
+        context_provider.get_memory_schemas.return_value = [schema]
+        context_provider.read_file_contents = {legacy_uri: old_file}
+        ctx = MagicMock()
+        ctx.user.user_id = "user_a"
+        extract_context = MagicMock()
+        extract_context.messages = []
+        extract_context.page_id_map = PageIdMap()
+        page_id = extract_context.page_id_map.get_page_id(legacy_uri)
+        loop = object.__new__(ExtractLoop)
+        loop.ctx = ctx
+        loop.context_provider = context_provider
+        loop._extract_context = extract_context
+        loop._isolation_handler = MemoryIsolationHandler(ctx, extract_context)
+
+        resolved_by_id, _ = await loop.resolve_operations(
+            Operations(entities=[EntityItem(page_id=page_id, content="Updated via page_id")])
+        )
+        op_by_id = resolved_by_id.upsert_operations[0]
+        assert op_by_id.uris == [canonical_uri]
+        assert op_by_id.old_memory_file_content is old_file
+        assert MemoryUpdater._is_uri_migration(op_by_id)
+
+        context_provider.read_file_contents = {}
+
+        async def execute_read(tool_call):
+            uri = tool_call.arguments["uri"]
+            if uri == legacy_uri:
+                context_provider.read_file_contents[legacy_uri] = old_file
+                return {
+                    **old_file.to_metadata(),
+                    "page_id": extract_context.page_id_map.get_page_id(legacy_uri),
+                }
+            return {"error": "File not found"}
+
+        context_provider.execute_tool = AsyncMock(side_effect=execute_read)
+        resolved_no_id, _ = await loop.resolve_operations(
+            Operations(
+                entities=[
+                    EntityItem(
+                        category="ai", name="claude opus 5.5", content="Updated without page_id"
+                    )
+                ]
+            )
+        )
+        refetched = await loop._check_unread_existing_files(resolved_no_id)
+        assert list(refetched) == [legacy_uri]
+
+        resolved_after_refetch, _ = await loop.resolve_operations(
+            Operations(
+                entities=[
+                    EntityItem(
+                        category="ai", name="claude opus 5.5", content="Updated without page_id"
+                    )
+                ]
+            )
+        )
+        op_no_id = resolved_after_refetch.upsert_operations[0]
+        assert op_no_id.uris == [canonical_uri]
+        assert op_no_id.old_memory_file_content is old_file
+        assert MemoryUpdater._is_uri_migration(op_no_id)
+
+    @pytest.mark.asyncio
     async def test_rename_conflict_refetches_target_then_requires_explicit_merge(self):
         source_uri = "viking://user/user_a/memories/entities/person/阿珍.md"
         target_uri = "viking://user/user_a/memories/entities/person/陈静娴.md"

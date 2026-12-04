@@ -19,6 +19,7 @@ from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.vector_ids import vector_record_id
 from openviking.utils.tags import build_search_tags_filter
 from openviking_cli.exceptions import (
+    ConflictError,
     InvalidArgumentError,
     PermissionDeniedError,
 )
@@ -1379,7 +1380,8 @@ async def test_set_tags_does_not_return_write_queue_fields(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_write_replaces_and_appends_existing_whitespace_memory_in_place(service, monkeypatch):
+@pytest.mark.parametrize("defer_processing", [False, True])
+async def test_write_renames_existing_whitespace_memory(service, monkeypatch, defer_processing):
     load_model = AsyncMock(side_effect=AssertionError("memory write must not call a text model"))
     monkeypatch.setattr(
         "openviking.storage.queuefs.semantic_processor.SemanticProcessor._get_vlm_config",
@@ -1403,16 +1405,13 @@ async def test_write_replaces_and_appends_existing_whitespace_memory_in_place(se
         ctx=ctx,
     )
 
-    replaced = await service.fs.write(
-        memory_uri,
-        content="Updated note",
-        ctx=ctx,
-        mode="replace",
-        wait=True,
-    )
-    assert replaced["uri"] == memory_uri
-    assert not await service.viking_fs.exists(sibling_uri, ctx=ctx)
-    assert (await service.fs.read_visible(memory_uri, ctx=ctx)).strip() == "Updated note"
+    assert (await service.fs.read_visible(memory_uri, ctx=ctx)).strip() == "Original note"
+    await service.viking_fs.write_file(sibling_uri, "Different memory", ctx=ctx)
+    with pytest.raises(ConflictError):
+        await service.fs.write(memory_uri, "Bad edit", ctx=ctx, defer_processing=defer_processing)
+    assert (await service.fs.read_visible(memory_uri, ctx=ctx)).strip() == "Original note"
+    assert await service.viking_fs.read_file(sibling_uri, ctx=ctx) == "Different memory"
+    await service.viking_fs.rm(sibling_uri, ctx=ctx)
 
     appended = await service.fs.write(
         memory_uri,
@@ -1420,12 +1419,24 @@ async def test_write_replaces_and_appends_existing_whitespace_memory_in_place(se
         ctx=ctx,
         mode="append",
         wait=True,
+        defer_processing=defer_processing,
     )
-    assert appended["uri"] == memory_uri
-    assert not await service.viking_fs.exists(sibling_uri, ctx=ctx)
-    assert (
-        await service.fs.read_visible(memory_uri, ctx=ctx)
-    ).strip() == "Updated note\nMore detail"
+    assert appended["uri"] == sibling_uri
+    assert not await service.viking_fs.exists(memory_uri, ctx=ctx)
+    stored = MemoryFileUtils.read(await service.viking_fs.read_file(sibling_uri, ctx=ctx))
+    assert stored.content.strip() == "Original note\nMore detail"
+    assert stored.extra_fields["name"] == "claude opus 5.5"
+
+    replaced = await service.fs.write(
+        sibling_uri,
+        content="Replaced note",
+        ctx=ctx,
+        mode="replace",
+        wait=True,
+        defer_processing=defer_processing,
+    )
+    assert replaced["uri"] == sibling_uri
+    assert (await service.fs.read_visible(sibling_uri, ctx=ctx)).strip() == "Replaced note"
     await service.resources.wait_processed()
 
 

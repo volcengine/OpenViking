@@ -2485,7 +2485,7 @@ async def test_edit_user_root_file_via_canonical_uri(service):
     assert await read(uri=uri) == "after\n"
 
 
-async def test_edit_existing_whitespace_memory_updates_in_place_without_fork(service):
+async def test_edit_existing_whitespace_memory_returns_renamed_target(service):
     from openviking.session.memory.dataclass import MemoryFile
     from openviking.session.memory.utils import MemoryFileUtils
 
@@ -2505,13 +2505,15 @@ async def test_edit_existing_whitespace_memory_updates_in_place_without_fork(ser
     )
 
     first_edit = await edit(uri=uri, old_string="status: draft", new_string="status: active")
-    assert f"Edited {uri}" in first_edit
-    assert not await service.viking_fs.exists(fork_uri, ctx=DEFAULT_CTX)
-    assert "status: active" in await service.fs.read_visible(uri, ctx=DEFAULT_CTX)
+    assert f"Edited {fork_uri}" in first_edit
+    assert not await service.viking_fs.exists(uri, ctx=DEFAULT_CTX)
+    assert "status: active" in await service.fs.read_visible(fork_uri, ctx=DEFAULT_CTX)
 
-    second_edit = await edit(uri=uri, old_string="status: active", new_string="status: verified")
-    assert f"Edited {uri}" in second_edit
-    assert "status: verified" in await service.fs.read_visible(uri, ctx=DEFAULT_CTX)
+    second_edit = await edit(
+        uri=fork_uri, old_string="status: active", new_string="status: verified"
+    )
+    assert f"Edited {fork_uri}" in second_edit
+    assert "status: verified" in await service.fs.read_visible(fork_uri, ctx=DEFAULT_CTX)
 
 
 async def test_write_fresh_whitespace_uri_notes_canonicalized_target(service):

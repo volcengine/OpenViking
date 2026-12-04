@@ -72,8 +72,8 @@ def _split_safe_extension(segment: str) -> tuple[str, str]:
     return stem, f".{extension}"
 
 
-def _portable_uri_segment(segment: str) -> str:
-    """Rewrite one non-portable segment without collapsing distinct logical names."""
+def _legacy_portable_uri_segment(segment: str) -> str:
+    """Rewrite non-portable Windows segments while keeping historical interior spaces."""
     if _is_portable_uri_segment(segment):
         return segment
 
@@ -101,18 +101,20 @@ def _portable_uri_segment(segment: str) -> str:
     return f"{stem}{suffix}{extension}"
 
 
-def _render_portable_uri_template(
+def _portable_uri_segment(segment: str) -> str:
+    """Rewrite one segment so it is portable and free of whitespace."""
+    legacy = _legacy_portable_uri_segment(segment)
+    if not any(character.isspace() for character in legacy):
+        return legacy
+    return re.sub(r"\s+", "_", legacy)
+
+
+def _render_uri_template_segments(
     template: str,
     context: Dict[str, Any],
     extract_context: Any,
+    segment_rewriter: Any,
 ) -> str:
-    """Render template-defined path segments without treating field data as hierarchy.
-
-    ``user_space`` is an internal path fragment that may contain the explicit
-    ``peers/<peer_id>`` namespace. Other expressions render into exactly one path
-    segment. A slash in dynamic data aliases an underscore because both spellings
-    identify the same memory name.
-    """
     scheme_separator = "://"
     if scheme_separator in template:
         scheme, _, path_template = template.partition(scheme_separator)
@@ -136,7 +138,27 @@ def _render_portable_uri_template(
             segments.extend(rendered.split("/"))
         else:
             segments.append(rendered.replace("/", "_"))
-    return prefix + "/".join(_portable_uri_segment(segment) for segment in segments)
+    return prefix + "/".join(segment_rewriter(segment) for segment in segments)
+
+
+def _render_portable_uri_template(
+    template: str,
+    context: Dict[str, Any],
+    extract_context: Any,
+) -> str:
+    """Render template-defined path segments without treating field data as hierarchy.
+
+    ``user_space`` is an internal path fragment that may contain the explicit
+    ``peers/<peer_id>`` namespace. Other expressions render into exactly one path
+    segment. A slash in dynamic data aliases an underscore because both spellings
+    identify the same memory name.
+    """
+    return _render_uri_template_segments(
+        template,
+        context,
+        extract_context,
+        _portable_uri_segment,
+    )
 
 
 def render_template(
@@ -166,6 +188,28 @@ def render_template(
     )
 
 
+def _prepare_uri_template_and_context(
+    memory_type: MemoryTypeSchema,
+    fields: Dict[str, Any],
+    user_space: str,
+) -> tuple[str, Dict[str, Any]]:
+    dir_template = memory_type.directory
+    filename_template = memory_type.filename_template
+    if dir_template and filename_template:
+        uri_template = f"{dir_template.rstrip('/')}/{filename_template.lstrip('/')}"
+    else:
+        uri_template = dir_template or filename_template
+    context = dict(fields)
+    context["user_space"] = user_space
+    template_vars = set(re.findall(r"\{\{\s*(\w+)\s*\}\}", uri_template))
+    for var in template_vars:
+        if var not in context:
+            raise ValueError(f"Missing template variable: {var}")
+        if context[var] is None:
+            raise ValueError(f"Template variable '{var}' has None value")
+    return uri_template, context
+
+
 def generate_uri(
     memory_type: MemoryTypeSchema,
     fields: Dict[str, Any],
@@ -187,23 +231,24 @@ def generate_uri(
     Raises:
         ValueError: If required template variables are missing from fields
     """
-    # Build the URI template from directory and filename_template
-
-    dir_template = memory_type.directory
-    filename_template = memory_type.filename_template
-    if dir_template and filename_template:
-        uri_template = f"{dir_template.rstrip('/')}/{filename_template.lstrip('/')}"
-    else:
-        uri_template = dir_template or filename_template
-    context = dict(fields)
-    context["user_space"] = user_space
-    template_vars = set(re.findall(r"\{\{\s*(\w+)\s*\}\}", uri_template))
-    for var in template_vars:
-        if var not in context:
-            raise ValueError(f"Missing template variable: {var}")
-        if context[var] is None:
-            raise ValueError(f"Template variable '{var}' has None value")
+    uri_template, context = _prepare_uri_template_and_context(memory_type, fields, user_space)
     return _render_portable_uri_template(uri_template, context, extract_context)
+
+
+def generate_legacy_whitespace_uri(
+    memory_type: MemoryTypeSchema,
+    fields: Dict[str, Any],
+    user_space: str = "default",
+    extract_context: Any = None,
+) -> str:
+    """Render the pre-underscore URI so legacy whitespace memories can be migrated on edit."""
+    uri_template, context = _prepare_uri_template_and_context(memory_type, fields, user_space)
+    return _render_uri_template_segments(
+        uri_template,
+        context,
+        extract_context,
+        _legacy_portable_uri_segment,
+    )
 
 
 def validate_uri_template(memory_type: MemoryTypeSchema) -> bool:

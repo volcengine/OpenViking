@@ -14,7 +14,11 @@ from openviking.session.memory.dataclass import (
     ResolvedOperation,
 )
 from openviking.session.memory.memory_updater import ExtractContext
-from openviking.session.memory.utils.uri import generate_uri, render_template
+from openviking.session.memory.utils.uri import (
+    generate_legacy_whitespace_uri,
+    generate_uri,
+    render_template,
+)
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -408,6 +412,7 @@ class MemoryIsolationHandler:
 
         # 文件
         uris = set()
+        legacy_source_uris: Dict[str, str] = {}
         user_space = user_id
         base_fields = dict(operation.memory_fields)
         for target_id in target_ids:
@@ -418,15 +423,23 @@ class MemoryIsolationHandler:
             else:
                 target_user_space = peer_user_space(user_space, target_id)
                 fields["peer_id"] = target_id
-            uris.add(
-                generate_uri(
-                    memory_type=memory_type_schema,
-                    fields=fields,
-                    user_space=target_user_space,
-                    extract_context=extract_context,
-                )
+            canonical_uri = generate_uri(
+                memory_type=memory_type_schema,
+                fields=fields,
+                user_space=target_user_space,
+                extract_context=extract_context,
             )
+            uris.add(canonical_uri)
+            legacy_uri = generate_legacy_whitespace_uri(
+                memory_type=memory_type_schema,
+                fields=fields,
+                user_space=target_user_space,
+                extract_context=extract_context,
+            )
+            if legacy_uri != canonical_uri:
+                legacy_source_uris[canonical_uri] = legacy_uri
 
+        operation.legacy_source_uris = legacy_source_uris
         if has_ranges:
             operation.memory_fields.pop("peer_id", None)
         return list(uris)

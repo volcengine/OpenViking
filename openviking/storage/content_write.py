@@ -48,7 +48,7 @@ from openviking.service.task_work_index import (
     get_task_context,
 )
 from openviking.session.memory.account_templates import normalize_account_memory_template_write
-from openviking.session.memory.memory_updater import MemoryUpdater
+from openviking.session.memory.memory_updater import MemoryUpdater, _remap_link_dict
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 from openviking.session.memory.utils.resource_refs import (
     RESOURCE_REF_SOURCE_CONTENT_WRITE,
@@ -101,7 +101,7 @@ from openviking.utils.content_hash import content_md5
 from openviking.utils.embedding_utils import vectorize_directory_meta
 from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.path_safety import (
-    resolve_storage_write_uri,
+    resolve_storage_write_target,
     validate_safe_viking_uri_path,
 )
 from openviking.utils.summarizer import FileRefreshRequest, Summarizer
@@ -551,10 +551,15 @@ class ContentWriteCoordinator:
         self._validate_mode(mode)
         processing_mode = normalize_processing_mode(processing_mode)
         requested_uri = self._validate_uri_path(uri, field_name="uri")
-        normalized_uri = await resolve_storage_write_uri(
+        write_target = await resolve_storage_write_target(
             requested_uri,
             exists=lambda candidate: self._viking_fs.exists(candidate, ctx=ctx),
         )
+        normalized_uri = write_target.target_uri
+        rename_from_uri = write_target.rename_from_uri
+        if rename_from_uri is not None:
+            self._ensure_content_write_policy(rename_from_uri)
+            await self._viking_fs._ensure_access(rename_from_uri, ctx, action=AclAction.WRITE)
         self._ensure_content_write_policy(normalized_uri)
         await self._viking_fs._ensure_access(normalized_uri, ctx, action=AclAction.WRITE)
         namespace_policy = namespace_policy_for_uri(normalized_uri)
@@ -590,6 +595,22 @@ class ContentWriteCoordinator:
             mode = "replace"
 
         context_type = context_type_for_uri(normalized_uri)
+        if context_type == "skill":
+            raise InvalidArgumentError(
+                f"generic content writes cannot modify Skills; use the Skill API instead: {normalized_uri}"
+            )
+        if mode == "append" and not isinstance(content, str):
+            raise InvalidArgumentError(f"append only supports text content: {normalized_uri}")
+
+        renamed_from_uri: str | None = None
+        if rename_from_uri is not None and await self._rename_legacy_whitespace_target(
+            rename_from_uri,
+            normalized_uri,
+            namespace_policy=namespace_policy,
+            ctx=ctx,
+        ):
+            renamed_from_uri = rename_from_uri
+
         if namespace_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY:
             parent = VikingURI(normalized_uri).parent
             root_uri = parent.uri if parent is not None else normalized_uri
@@ -603,11 +624,7 @@ class ContentWriteCoordinator:
                 ctx=ctx,
                 root_operation=root_operation,
                 root_task_factory=root_task_factory,
-            )
-
-        if context_type == "skill":
-            raise InvalidArgumentError(
-                f"generic content writes cannot modify Skills; use the Skill API instead: {normalized_uri}"
+                renamed_from_uri=renamed_from_uri,
             )
 
         root_uri = await self._resolve_root_uri(
@@ -631,6 +648,7 @@ class ContentWriteCoordinator:
                 root_operation=root_operation,
                 root_task_factory=root_task_factory,
                 defer_processing=True,
+                renamed_from_uri=renamed_from_uri,
             )
 
         if context_type == "memory" and not is_abstract_overview_uri(normalized_uri):
@@ -646,6 +664,7 @@ class ContentWriteCoordinator:
                 ingest_options=ingest_options,
                 root_operation=root_operation,
                 root_task_factory=root_task_factory,
+                renamed_from_uri=renamed_from_uri,
             )
 
         return await self._write_direct_with_refresh(
@@ -663,6 +682,7 @@ class ContentWriteCoordinator:
             root_operation=root_operation,
             root_task_factory=root_task_factory,
             resolve_conflicts=resolve_conflicts,
+            renamed_from_uri=renamed_from_uri,
         )
 
     async def batch_write(
@@ -1859,6 +1879,7 @@ class ContentWriteCoordinator:
         root_operation: str = "content_write",
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
         resolve_conflicts: bool = False,
+        renamed_from_uri: str | None = None,
     ) -> Dict[str, Any]:
         # ``.abstract.md`` / ``.overview.md`` are generated sidecars whose body is
         # re-embedded in place (no LLM regeneration and no RNFV plan). Keep that
@@ -1939,7 +1960,7 @@ class ContentWriteCoordinator:
             )
 
             await self._commit_content(
-                [uri],
+                [renamed_from_uri, uri] if renamed_from_uri else [uri],
                 lease,
                 lambda: execute_content_tree_actions(
                     prepared.plan.content_tree_actions,
@@ -2289,6 +2310,67 @@ class ContentWriteCoordinator:
         except ImportError:
             return False
 
+    async def _rename_legacy_whitespace_target(
+        self,
+        source_uri: str,
+        target_uri: str,
+        *,
+        namespace_policy: Any,
+        ctx: RequestContext,
+    ) -> bool:
+        source_path = self._viking_fs._uri_to_path(source_uri, ctx=ctx)
+        target_path = self._viking_fs._uri_to_path(target_uri, ctx=ctx)
+        lock_guard = PathLockGuard(self._viking_fs._async_agfs)
+        try:
+            lease = await lock_guard.acquire(
+                lambda: self._viking_fs._async_agfs.pathlock_acquire_batch(
+                    [
+                        {"path": source_path, "kind": "exact"},
+                        {"path": target_path, "kind": "exact"},
+                    ]
+                )
+            )
+        except LockAcquisitionError as exc:
+            raise ResourceBusyError(
+                f"resource is busy and cannot be written now: {source_uri}",
+                uri=source_uri,
+            ) from exc
+        except BaseException:
+            await lock_guard.close()
+            raise
+
+        try:
+            source_stat = await self._safe_stat(source_uri, ctx=ctx, allow_not_found=True)
+            if source_stat.get("not_found"):
+                return False
+            if source_stat.get("isDir"):
+                raise InvalidArgumentError(
+                    f"write only supports existing files, got directory: {source_uri}"
+                )
+            target_stat = await self._safe_stat(target_uri, ctx=ctx, allow_not_found=True)
+            if not target_stat.get("not_found"):
+                raise ConflictError(
+                    "Cannot rename legacy whitespace file because target already exists: "
+                    f"{source_uri} -> {target_uri}",
+                    resource=target_uri,
+                )
+            vector_mode = (
+                "transfer"
+                if namespace_policy.processing_mode is NamespaceProcessingMode.INDEXED
+                else "none"
+            )
+            await self._viking_fs.mv(
+                source_uri,
+                target_uri,
+                ctx=ctx,
+                lease_ref=lease,
+                vector_mode=vector_mode,
+                copy_semantic_sidecars=False,
+            )
+            return True
+        finally:
+            await lock_guard.close()
+
     async def _write_file_only(
         self,
         *,
@@ -2302,6 +2384,7 @@ class ContentWriteCoordinator:
         root_operation: str = "content_write",
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
         defer_processing: bool = False,
+        renamed_from_uri: str | None = None,
     ) -> Dict[str, Any]:
         lock_path = self._viking_fs._uri_to_path(uri, ctx=ctx)
         lock_guard = PathLockGuard(self._viking_fs._async_agfs)
@@ -2321,7 +2404,7 @@ class ContentWriteCoordinator:
         try:
             target_state = await self._classify_locked_write_target(uri, ctx=ctx)
             final_bytes = await self._commit_content(
-                [uri],
+                [renamed_from_uri, uri] if renamed_from_uri else [uri],
                 lease,
                 lambda: self._write_in_place(
                     uri,
@@ -2330,6 +2413,7 @@ class ContentWriteCoordinator:
                     ctx=ctx,
                     lease_ref=lease,
                     is_new_file=target_state.is_new_file,
+                    renamed_from_uri=renamed_from_uri,
                 ),
             )
             processing_status = "deferred" if defer_processing else "skipped"
@@ -2425,6 +2509,7 @@ class ContentWriteCoordinator:
         existing_raw: str | bytes | None,
         ctx: RequestContext,
         is_new_file: bool = False,
+        renamed_from_uri: str | None = None,
     ) -> bytes:
         """Render the final on-disk bytes for a write without touching storage.
 
@@ -2458,6 +2543,12 @@ class ContentWriteCoordinator:
                 mf.content = mf.content + content
             else:
                 raise InvalidArgumentError(f"unsupported memory write mode: {mode}")
+            if renamed_from_uri and renamed_from_uri != uri:
+                remap = {renamed_from_uri: uri}
+                if mf.links:
+                    mf.links = [_remap_link_dict(link, remap) for link in mf.links]
+                if mf.backlinks:
+                    mf.backlinks = [_remap_link_dict(link, remap) for link in mf.backlinks]
             mf.content = await self._sanitize_text(mf.content, uri=uri, ctx=ctx)
             sync_memory_resource_refs(mf, source=RESOURCE_REF_SOURCE_CONTENT_WRITE)
             return MemoryFileUtils.write(mf).encode("utf-8")
@@ -2491,6 +2582,7 @@ class ContentWriteCoordinator:
         lease_ref: Optional[Dict[str, Any]] = None,
         existing_raw: str | bytes | None = None,
         is_new_file: bool | None = None,
+        renamed_from_uri: str | None = None,
     ) -> bytes:
         if is_new_file is None:
             # batch-write still uses its historical create mode internally; map it
@@ -2518,6 +2610,7 @@ class ContentWriteCoordinator:
             mode=mode,
             existing_raw=existing_raw,
             is_new_file=is_new_file,
+            renamed_from_uri=renamed_from_uri,
             ctx=ctx,
         )
         await self._viking_fs.write_file_bytes(uri, final_bytes, ctx=ctx, lease_ref=lease_ref)
@@ -2595,6 +2688,7 @@ class ContentWriteCoordinator:
         ingest_options: IngestOptions | None = None,
         root_operation: str = "content_write",
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
+        renamed_from_uri: str | None = None,
     ) -> Dict[str, Any]:
         lock_path = self._viking_fs._uri_to_path(uri, ctx=ctx)
         lock_guard = PathLockGuard(self._viking_fs._async_agfs)
@@ -2618,11 +2712,14 @@ class ContentWriteCoordinator:
                 "mode": mode,
                 "ctx": ctx,
                 "lease_ref": lease,
+                "renamed_from_uri": renamed_from_uri,
             }
             if is_new_file:
                 write_kwargs["is_new_file"] = True
             final_bytes = await self._commit_content(
-                [uri], lease, lambda: self._write_in_place(uri, content, **write_kwargs)
+                [renamed_from_uri, uri] if renamed_from_uri else [uri],
+                lease,
+                lambda: self._write_in_place(uri, content, **write_kwargs),
             )
             written_bytes = len(final_bytes)
             result = self._build_write_result(
