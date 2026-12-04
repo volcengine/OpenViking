@@ -11,6 +11,7 @@ import { after } from 'node:test';
 import { describe, it } from './dsh-node-gate.mjs';
 import { AgentRuntime } from '../src/agent-runtime.mjs';
 import { DshAgent } from '../src/dsh.mjs';
+import { fakeRuntime as contractRuntime } from './helpers/fake-runtime.mjs';
 import {
   DEFAULT_MODELS, FakeChild, baseConfig, defaultModelInfo, flush, makeStore,
   newAgent, quietLogger, selectThroughSlashCommand, startAgent, tempDir, waitFor,
@@ -242,12 +243,12 @@ describe('model matching', () => {
     const runtime = new AgentRuntime({ workspace: tempDir() }, store, quietLogger, {});
     runtime.runtime = 'dsh';
     const backend = {
+      ...contractRuntime('dsh'),
       model: 'deepseek-official/deepseek-flash',
       effort: 'high',
       threadId: 'session',
       state: { connected: true, activeTurn: 0, queued: 0 },
       async start() {},
-      async stop() { this.state.connected = false; },
       async listModels() { return entries; },
       sessionDescriptor: { sessionId: 'session', policyHash: 'policy', sessionReady: true },
     };

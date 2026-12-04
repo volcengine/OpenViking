@@ -30,6 +30,7 @@ import { after } from 'node:test';
 import { describe, it } from './dsh-node-gate.mjs';
 import { AgentRuntime } from '../src/agent-runtime.mjs';
 import { DshAgent } from '../src/dsh.mjs';
+import { fakeRuntime } from './helpers/fake-runtime.mjs';
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
 
@@ -289,21 +290,13 @@ class FakeChild extends EventEmitter {
 // A plain coordinator-side backend, for "the runtime being left behind".
 function codexBackend() {
   return {
-    model: 'gpt-5.6-sol',
-    effort: 'medium',
+    ...fakeRuntime('codex', { model: 'gpt-5.6-sol' }),
     threadId: 'codex-session',
-    resolvedModel: '',
-    state: { connected: false, activeTurn: 0, queued: 0 },
-    turnInProgress: false,
     get sessionDescriptor() {
       return { sessionId: 'codex-session', policyHash: 'codex-policy', sessionReady: true };
     },
-    async start() { this.state.connected = true; },
-    async stop() { this.state.connected = false; },
     async listModels() { return [{ id: 'gpt-5.6-sol', efforts: ['medium', 'high'] }]; },
     async interruptTurn() { this.interrupted = (this.interrupted ?? 0) + 1; },
-    activateSession() {},
-    applySettings({ model, effort }) { this.model = model; this.effort = effort; },
   };
 }
 
@@ -311,12 +304,9 @@ function codexBackend() {
 // the coordinator's own ladder rather than a real handshake.
 function stagedBackend({ model = '', effort = 'high', catalogue = [], accepted = [] } = {}) {
   return {
-    model,
+    ...fakeRuntime('dsh', { model }),
     effort,
     threadId: 'staged-session',
-    resolvedModel: '',
-    state: { connected: false, activeTurn: 0, queued: 0 },
-    turnInProgress: false,
     get sessionDescriptor() {
       return { sessionId: `staged-${model}`, policyHash: 'staged-policy', sessionReady: true };
     },
@@ -326,10 +316,7 @@ function stagedBackend({ model = '', effort = 'high', catalogue = [], accepted =
       }
       this.state.connected = true;
     },
-    async stop() { this.state.connected = false; },
     async listModels() { return catalogue; },
-    activateSession() {},
-    applySettings({ model: next, effort: nextEffort }) { this.model = next; this.effort = nextEffort; },
   };
 }
 
