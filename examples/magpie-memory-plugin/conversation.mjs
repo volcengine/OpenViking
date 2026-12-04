@@ -88,15 +88,26 @@ export function hasNativeContext(body, protocol) {
   const messages = protocol === "gemini" ? body?.contents : protocol === "responses" ? body?.input : body?.messages;
   const auxiliaryUsers = new Set(Array.isArray(messages)
     ? conversationExchanges(messages, protocol).filter((exchange) => exchange.auxiliary).map((exchange) => exchange.start) : []);
-  const injected = [body?.system, body?.instructions, body?.systemInstruction,
-    ...(Array.isArray(messages) ? messages.filter((m, index) => object(m) && !auxiliaryUsers.has(index)
-      && (ordinaryUser(m, protocol) || ["system", "developer"].includes(m.role)))
-      .map((m) => protocol === "gemini" ? m.parts : m.content) : [messages])];
-  return injected.flatMap(textParts).some((text) => {
-    const visible = unquotedLines(text);
+  const injected = [body?.system, body?.instructions, body?.systemInstruction]
+    .map((value) => ({ value, hookLabels: true }));
+  if (Array.isArray(messages)) {
+    for (const [index, message] of messages.entries()) {
+      if (!object(message) || auxiliaryUsers.has(index)) continue;
+      const system = ["system", "developer"].includes(message.role);
+      if (ordinaryUser(message, protocol) || system) injected.push({
+        value: protocol === "gemini" ? message.parts : message.content, hookLabels: system,
+      });
+    }
+  } else injected.push({ value: messages, hookLabels: false });
+  return injected.some(({ value, hookLabels }) => textParts(value).some((text) => {
+    let visible = unquotedLines(text);
+    // Claude Code 2.1 emits real hook context after these exact labels in its
+    // system text. Permit that framing, while ordinary user examples and code
+    // quotations still cannot turn an inline tag into an ownership signal.
+    if (hookLabels) visible = visible.replace(/^(?:SessionStart|UserPromptSubmit) hook additional context: /gm, "");
     const envelopes = visible.matchAll(new RegExp(`(?:^|\\n)[ \\t]*<(${PLUGIN_CONTEXT_TAGS.join("|")})(?=[ \\t>])([^>\\n]*)>([\\s\\S]*?)<\\/\\1>[ \\t]*(?=\\n|$)`, "gi"));
     return [...envelopes].some((match) => match[3].trim() && !/\bsource\s*=\s*["']magpie-recall["']/i.test(match[2]));
-  });
+  }));
 }
 
 // A client may echo a gateway-enhanced request. Remove only our trailing

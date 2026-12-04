@@ -88,3 +88,31 @@ test("sticky native ownership removes only this connection's unsent queues", asy
   assert.equal(await nativeOwner(cfg, ctx, wire("chat", "Later without envelope")), true);
   assert.equal(await nativeOwner(cfg, peer, wire("chat", "Other session")), false);
 });
+
+
+test("Claude's installed hook labels expose native envelopes only in system context", () => {
+  for (const event of ["SessionStart", "UserPromptSubmit"]) {
+    const framed = `${event} hook additional context: ${envelope}`;
+    for (const protocol of ["chat", "anthropic", "responses", "gemini"]) {
+      const system = protocol === "anthropic" ? { system: [{ type: "text", text: framed }] }
+        : protocol === "responses" ? { instructions: framed }
+        : protocol === "gemini" ? { systemInstruction: { parts: [{ text: framed }] } }
+        : { messages: [{ role: "system", content: framed }] };
+      assert.equal(hasNativeContext(system, protocol), true, `${protocol} ${event}`);
+      assert.equal(hasNativeContext(wire(protocol, framed), protocol), false, "user documentation is not a hook");
+    }
+    assert.equal(hasNativeContext({ system: `\`\`\`xml\n${framed}\n\`\`\`` }, "anthropic"), false);
+    assert.equal(hasNativeContext({ system: `Example: ${framed}` }, "anthropic"), false);
+  }
+});
+
+test("the observed Claude 2.1.337 system message from native hooks yields", () => {
+  const nativeRequest = { messages: [
+    { role: "user", content: "Run the native plugin acceptance search." },
+    { role: "system", content: [{ type: "text", cache_control: { type: "ephemeral" }, text:
+      'SessionStart hook additional context: <openviking-context source="session-start">\n'
+      + '<user-profile uri="viking://user/acceptance/memories/profile.md">\nNATIVE_PLUGIN_PROFILE_ACCEPTANCE\n</user-profile>\n</openviking-context>\n\n'
+      + 'UserPromptSubmit hook additional context: <openviking-context>\nNATIVE_PLUGIN_RECALL_ACCEPTANCE\n</openviking-context>' }] },
+  ] };
+  assert.equal(hasNativeContext(nativeRequest, "anthropic"), true);
+});
