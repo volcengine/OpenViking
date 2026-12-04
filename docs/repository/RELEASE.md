@@ -198,7 +198,8 @@ Recommended usage:
 
 - **TypeScript SDK Release** (`typescript-sdk-release.yml`): triggered by pushing a
   `typescript-sdk@X.Y.Z` tag, or manually. Publishes `@openviking/sdk` to npm.
-- **Plugin npm Release** (`plugin-npm-release.yml`): runs automatically on pushes to `main` that touch `examples/dsh-memory-plugin/**`, `examples/opencode-plugin/**`, or the shared plugin library `examples/agent-hook-plugin/lib/**`, or manually. Publishes `@openviking/dsh-memory-plugin` and `@openviking/opencode-plugin` to npm, one matrix job per package, and skips versions that already exist.
+- **Plugin npm Release** (`plugin-npm-release.yml`) publishes `@openviking/dsh-memory-plugin` and `@openviking/opencode-plugin` on matching pushes to `main` or on manual runs. It skips versions that already exist.
+- For changes that affect Magpie users, merge the intended version in `examples/magpie-memory-plugin/package.json`. Then run **Plugin npm Release** on `main` with the matching `magpie_version` input, for example `gh workflow run plugin-npm-release.yml --ref main -f magpie_version=X.Y.Z`. The workflow publishes `@openviking/magpie-plugin` from the selected commit and skips already published versions. Shared library changes still run Magpie's tests without requiring a version bump.
 - **Controlplane MCP Release** (`controlplane-mcp-release.yml`): manual only. Publishes
   `mcp-server-openviking-controlplane`, including the `ov-cp` CLI.
 
