@@ -217,7 +217,10 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts,
     if (threadId && link.threadId && threadId !== link.threadId) return;
     const { turn } = link;
     if (!turn) return;
-    if (method === 'turn/started') {
+    if (method === 'error') {
+      // What the app-server is retrying, with its kind (`willRetry`).
+      if (params.willRetry === true) turn.retrying = turnErrorFailure(params.error) ?? turn.retrying;
+    } else if (method === 'turn/started') {
       started(turn, params.turn?.id ?? params.turnId ?? null);
     } else if (method === 'turn/completed') {
       turnCompleted(turn, {
@@ -253,7 +256,10 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts,
       endTurn(turn, {});
       return;
     }
-    const failure = turnErrorFailure(error);
+    // A turn that failed after retries may end on an error that only says
+    // "other" (TraeX): what the app-server was retrying is then the cause.
+    const reported = turnErrorFailure(error);
+    const failure = reported && (reported.status || reported.code !== 'OTHER') ? reported : turn.retrying ?? reported;
     endTurn(turn, { error: Object.assign(new Error(turnErrorText(error) || '未知错误'), failure ? { failure } : {}) });
   }
 
@@ -404,6 +410,8 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts,
         // turn/steer requests the app-server has not answered, by request id.
         steers: new Map(),
         interrupted: false,
+        // The failure of the model request the app-server retried last.
+        retrying: null,
         // Tool items reported as called.
         tools: new Set(),
         // cancel() calls waiting for the turn to be over.

@@ -372,6 +372,19 @@ describe('Codex runtime: turns and steering', () => {
       failure: { status: 429, code: 'RESPONSE_STREAM_DISCONNECTED' },
     }]);
     assert.deepEqual(turnErrorFailure({ message: 'limit', codexErrorInfo: 'usageLimitExceeded' }), { code: 'USAGE_LIMIT_EXCEEDED' });
+
+    // TraeX: the retries name the kind, the error the turn ends on says "other".
+    await deliver(env.agent, 'again', 60);
+    child.feed({ method: 'error', params: { willRetry: true, error: {
+      message: 'Reconnecting… 1/5', codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: null } },
+    } } });
+    child.feed({ method: 'error', params: { willRetry: false, error: { message: 'stream disconnected before completion', codexErrorInfo: 'other' } } });
+    child.complete('failed', { message: 'stream disconnected before completion', codexErrorInfo: 'other' });
+    assert.deepEqual(env.failures[1].failure, { code: 'RESPONSE_STREAM_DISCONNECTED' });
+    // The next turn starts without it.
+    await deliver(env.agent, 'once more', 61);
+    child.complete('failed', { message: 'failed', codexErrorInfo: 'other' });
+    assert.deepEqual(env.failures[2].failure, { code: 'OTHER' });
     assert.equal(turnErrorFailure({ message: 'failed' }), null);
     await env.agent.stop();
   });
