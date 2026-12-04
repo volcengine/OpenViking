@@ -14,7 +14,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import { createModels, Type } from '@earendil-works/pi-ai';
+import { createModels } from '@earendil-works/pi-ai';
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -114,7 +114,7 @@ class Host {
 
   async availableModel() {
     const [first] = await availableChatModels(this.models);
-    if (!first) throw new Error('durable runtime has no model with configured credentials; configure one in Pi (ov-superagent pi, then /login, or ~/.pi/agent/models.json) or set a provider API key such as OPENAI_API_KEY');
+    if (!first) throw new Error('durable runtime has no model with configured credentials; configure one in Pi (ovsa pi, then /login, or ~/.pi/agent/models.json) or set a provider API key such as OPENAI_API_KEY');
     return { provider: first.provider, modelId: first.id };
   }
 
@@ -186,7 +186,9 @@ class Host {
       tools.push(defineTool({
         name: definition.name,
         description: String(definition.description ?? ''),
-        parameters: Type.Unsafe(definition.inputSchema ?? { type: 'object', properties: {} }),
+        // pi-durable 1.5.0 takes any JSON Schema object for `parameters`; the Core
+        // tools already describe theirs in JSON Schema, so it goes through as is.
+        parameters: definition.inputSchema ?? { type: 'object', properties: {} },
         execute: async (args) => {
           const result = await callTool(endpoint, definition.name, args);
           const output = [{ type: 'text', text: String(result?.text ?? '') }];
@@ -225,10 +227,15 @@ class Host {
     this.lastEntryId = 0;
     this.watchHandle = await conversation.watch(context);
     this.processView(this.watchHandle.value);
-    // pi-durable 1.4.0 hands the listener (value, ops, context); the value is
-    // the immutable newer revision of the structural view.
-    this.watchHandle.start((value) => {
-      try { this.processView(value); } catch (error) { log({ type: 'watch_error', error: safeError(error) }); }
+    // pi-durable hands the listener one change object ({ kind, value, ops,
+    // retired }), the newer immutable revision in `value`; a `failed` call keeps
+    // the watch open for the next revision.
+    this.watchHandle.start((call) => {
+      if (call?.kind === 'failed') {
+        log({ type: 'watch_error', error: safeError(call.error) });
+        return Promise.resolve();
+      }
+      try { if (call?.kind === 'value') this.processView(call.value); } catch (error) { log({ type: 'watch_error', error: safeError(error) }); }
       return Promise.resolve();
     });
   }

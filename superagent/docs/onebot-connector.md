@@ -40,7 +40,7 @@ listening port and no public address.
 - A dropped connection is reopened after 1, 2, 5, 10, then every 30 s. When the server announces a heartbeat
   interval, a connection that stays silent for twice that interval plus 10 s is closed and reopened.
 - A rejected token (retcode 1403, or close code 1008) stops the worker with "OneBot rejected the access token; run
-  ov-superagent login onebot <instance>". The Core shows that in Activity and retries with its usual backoff.
+  ovsa login onebot <instance>". The Core shows that in Activity and retries with its usual backoff.
 - Every connection, a reconnect too, asks `get_login_info` before any event is taken or action sent on it. If
   another QQ account is logged in there, the worker stops with "OneBot account changed; authorize again" and does not
   reconnect. A connection that does not answer within 10 s is closed and reopened, and the events it carried are
@@ -89,7 +89,7 @@ connection sees the account's own messages.
 
 ## Connect OpenViking SuperAgent
 
-Select OneBot in `ov-superagent setup`, or run `ov-superagent login onebot [instance]` to change the address, the token or the owner
+Select OneBot in `ovsa setup`, or run `ovsa login onebot [instance]` to change the address, the token or the owner
 later. Setup asks for the WebSocket address (`ws://` or `wss://`) and the access token (hidden input; required, so
 set one on the server). It connects, asks the implementation which account is logged in (`get_login_info`), and
 shows a one-time code `superagent-xxxxxxxx`.

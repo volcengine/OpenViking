@@ -211,7 +211,7 @@ describe('module boundaries', () => {
       'utf8',
     );
     assert.match(prompt, /ends the operation in progress, so do it only when the owner/);
-    assert.match(prompt, /The usual self-update is `ov-superagent upgrade \{\{OV_SUPERAGENT_UPGRADE_TARGET\}\}`/);
+    assert.match(prompt, /The usual self-update is `ovsa upgrade \{\{OV_SUPERAGENT_UPGRADE_TARGET\}\}`/);
     assert.match(prompt, /installs the latest published release/);
     assert.match(prompt, /Manage another named instance only when directly asked, after verifying that it is not the one you run in/);
     assert.match(prompt, /never use broad PM2 selectors or touch unrelated applications/);
