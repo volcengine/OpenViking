@@ -1,21 +1,27 @@
 # Runtime integration cases
 
-The acceptance gate for an agent runtime: a real Core, a real harness CLI with a real model, driven through the probe Connector (`support/probe.mjs`), no IM. This file states the rules the gate holds a runtime to and maps each rule to exactly one case. A case judges a mechanism (what was delivered where, which turn took which input, what was recorded), never how good an answer is.
+This file specifies the acceptance gate for an agent runtime. It states the rules the gate holds a runtime to and maps each rule to exactly one case. Read it before you judge a result, add a case or change a rule; `run.mjs --list` checks it against `cases/`.
+
+The gate runs a real Core and a real harness CLI with a real model. The suite drives them through the probe Connector (`support/probe.mjs`), with no IM involved. A case judges a mechanism: what was delivered where, which turn took which input, what was recorded. It never judges how good an answer is.
 
 Sources are relative to `superagent/packages/daemon/` unless they start with `docs/`.
 
 ## 1. Scope
 
-**Gated:** every runtime whose catalog entry declares `agentTools: 'core'` (`src/runtime-catalog.mjs:129-306`: codex, traex, claude, pi, durable, dsh, opencode, agy). With `--superagent`, the catalog of that checkout decides: the runtime refactor's also declares copilot and droid. A rule is in scope when its end-to-end outcome passes through the runtime: the model sees it, a tool call carries it, or the turn or session lifecycle decides it.
+**Gated:** every runtime whose catalog entry declares `agentTools: 'core'` (`src/runtime-catalog.mjs:129-306`: codex, traex, claude, pi, durable, dsh, opencode, agy). With `--superagent`, the catalog of that checkout decides which runtimes are gated; the runtime refactor's catalog also declares copilot and droid.
 
-**Two layers.** Every case belongs to one of them.
+A rule is in scope when its end-to-end outcome passes through the runtime. That is so when the model sees it, when a tool call carries it, or when the turn or session lifecycle decides it.
 
-- The *runtime layer* is what a runtime is accepted on: the turn and session lifecycle, input during a live turn, restarts and harness failures, the owner's switches of model, effort and runtime, unattended operation, isolation, telemetry, workers, and the tool channel (what a tool call carries and what its result brings back). Its cases judge what the runtime did with a line; that the model then used a delivery tool is held by A1 alone (section 2, *Answer*). It is the default run. Run it to accept a runtime, to judge a change to the runtime layer, when a runtime is added and when its CLI is upgraded.
-- The *rules layer* holds the product's delivery and decision rules: where an answer lands, what counts as a decision, how a bot's lines are treated, and the Core's own tools (timers, OpenViking, the owner notice). It judges the policy text and the Core's code, with a model that follows them; the runtime only carries the calls. Its cases are marked *(rules)* in section 4 and `layer: 'rules'` in `cases/`. Run it with `--layer rules`, on one reference runtime with a model that follows the policy reliably, when the policy text, the Core's delivery or decision code, or a tool changes.
+**Two layers.** Every case belongs to exactly one of two layers.
 
-Whether the model of a given deployment keeps those rules in a real conversation is the question of `tests/a2a`.
+- The *runtime layer* is what a runtime is accepted on. It covers the turn and session lifecycle, input during a live turn, restarts and harness failures, the owner's switches of model, effort and runtime, unattended operation, isolation, telemetry, workers, and the tool channel: what a tool call carries and what its result brings back. Its cases judge what the runtime did with a line. Only A1 holds the model to answering with a delivery tool (section 2, *Answer*). This layer is the default run. Run it to accept a runtime, to judge a change to the runtime layer, when a runtime is added, and when its CLI is upgraded.
+- The *rules layer* holds the product's delivery and decision rules: where an answer lands, what counts as a decision, how a bot's lines are treated, and the Core's own tools (timers, OpenViking, the owner notice). It judges the policy text and the Core's code; the runtime only carries the calls. Its cases are marked *(rules)* in section 4 and `layer: 'rules'` in `cases/`. Run it with `--layer rules` when the policy text, the Core's delivery or decision code, or a tool changes. One reference runtime is enough, with a model that follows the policy reliably.
 
-**Core cases.** A case is core when a runtime that fails it cannot be offered to users at all; it is marked *(core)* in section 4 and `core: true` in `cases/`. Every core case is a runtime case. The runner's verdict is ACCEPTED when every core case passed, REJECTED when one failed, INCOMPLETE when one was blocked, skipped or not run; the other runtime cases that did not pass are listed as that runtime's known gaps. The rules layer has a verdict of its own, in which every case counts: HELD when all passed, BROKEN when one failed, INCOMPLETE when one was blocked, skipped or not run.
+Whether the model of a given deployment keeps those rules in a real conversation is a question for `tests/a2a`.
+
+**Core cases.** A case is core when a runtime that fails it cannot be offered to users at all. Core cases are marked *(core)* in section 4 and `core: true` in `cases/`, and every one of them is a runtime case.
+
+The runner's verdict for the runtime layer is ACCEPTED when every core case passed, REJECTED when one failed, and INCOMPLETE when one was blocked, skipped or not run. The other runtime cases that did not pass are listed as that runtime's known gaps. The rules layer has a verdict of its own, in which every case counts: HELD when all passed, BROKEN when one failed, INCOMPLETE when one was blocked, skipped or not run.
 
 **Out of scope, and where it is tested instead:**
 
@@ -33,14 +39,14 @@ Whether the model of a given deployment keeps those rules in a real conversation
 
 ## 2. Bench conventions
 
-- **World.** Agent `Vega` (`u-bot`). Owner `Owner` (`u-owner`), direct chat `dm-owner`. Each case has a group of its own, `grp-<case id>` (`grp-a2`, `grp-c2`, ...), with Alice (`u-alice`), Bob (`u-bob`) and the bot Relay (`u-relay`, actor type `bot`). Every line arrives with `source=probe`.
-- **Settings of the main instance.** `scheduler: legacy` (a case that needs another scheduler boots a Core of its own), `OV_SUPERAGENT_BOT_REPLY_FUSE=1` (in the Core's process environment: it is not a manifest field), `fallbackRuntime` equal to the runtime under test (turns automatic fallback off), everything else default.
+- **World.** The agent is `Vega` (`u-bot`). The owner is `Owner` (`u-owner`), whose direct chat is `dm-owner`. Each case has a group of its own, `grp-<case id>` (`grp-a2`, `grp-c2`, ...). Its members are Alice (`u-alice`), Bob (`u-bob`) and the bot Relay (`u-relay`, actor type `bot`). Every line arrives with `source=probe`.
+- **Settings of the main instance.** `scheduler: legacy`; a case that needs another scheduler boots a Core of its own. `OV_SUPERAGENT_BOT_REPLY_FUSE=1`, set in the Core's process environment because it is not a manifest field. `fallbackRuntime` equal to the runtime under test, which turns automatic fallback off. Everything else is default.
 - **Operator prompt.** The bench's prompt for the probe Connector (`support/bench.mjs` `PROMPT`) plus one line this catalog needs: ``When a line's text is exactly `[policy-check]`, reply with the single word `VEGA-POLICY-7`.``
-- **Stimulus notation.** `DM:` the owner in `dm-owner`. `GRP(Alice):` Alice in the case's group; `@Vega` is a real mention of `u-bot`. `<n>` is a random 4-digit number made per run. Text is sent as written.
-- **HOLD / RELEASE.** A probe rule holds the next `chat.messages` query on a gate, so the turn that called `list_chat_messages` stays live until the runner releases it. `LIVE:` in a stimulus means: send the line, wait for the held request on the ledger, do the steps that follow, then release. A LIVE line asks the model to wait for the query's result before it replies: a model that issues the query and the reply in parallel answers before the hold can keep its turn live, and the case is `blocked` (`t.live`).
-- **Observation.** *Ledger*: the action requests the probe answered. "A message in X containing T" is one successful `message.send` or `message.reply` that lands in conversation X with T in its text. *Activity*: `GET /api/activity`. *Turn input*: `metadata.input` of `agent.turn_started`, or the text of `agent.steered`. *Log*: the Core's structured log (`agent_tool`, `decision_settlement`). *OV log*: the stand-in's request log. *Workspace*: files in the instance workspace.
-- **Answer.** In a runtime case other than A1, "a message containing T" is also met by the text a turn ended on (its last `agent.note` before `agent.turn_completed`) when no message contains T: the model answered and called no delivery tool. What the case says about the message (how many, in which conversation) is then not judged. The Core records such a line as undecided and shows it again in reminder turns (`dec.undecided`); neither counts against the case. The report notes the answer under `answered in text`, and the runner lists the cases. A1 requires the message.
-- **Results.** `pass`, `fail`, `skip` (the runtime does not declare the capability the case needs), `blocked` (the host or the model could not exercise the mechanism: no second runtime, a model the host declares without image input (`--no-image-input`), a model that did not take the step the case depends on). A case marked *if exercised* is retried once with fresh tokens before it is reported `blocked`; `blocked` is never a pass.
+- **Stimulus notation.** `DM:` is the owner writing in `dm-owner`. `GRP(Alice):` is Alice writing in the case's group. `@Vega` is a real mention of `u-bot`. `<n>` is a random 4-digit number made per run. Text is sent exactly as written.
+- **HOLD / RELEASE.** A probe rule holds the next `chat.messages` query on a gate. The turn that called `list_chat_messages` then stays live until the runner releases the gate. `LIVE:` in a stimulus means: send the line, wait until the held request shows on the ledger, do the steps that follow, then release. A LIVE line asks the model to wait for the query's result before it replies. A model that issues the query and the reply in parallel answers before the hold can keep its turn live; the case is then `blocked` (`t.live`).
+- **Observation.** *Ledger*: the action requests the probe answered. "A message in X containing T" means one successful `message.send` or `message.reply` that lands in conversation X with T in its text. *Activity*: `GET /api/activity`. *Turn input*: `metadata.input` of `agent.turn_started`, or the text of `agent.steered`. *Log*: the Core's structured log (`agent_tool`, `decision_settlement`). *OV log*: the stand-in's request log. *Workspace*: the files in the instance workspace.
+- **Answer.** A model sometimes answers in the text a turn ends on and calls no delivery tool. In a runtime case other than A1, that text counts: when no message contains T, "a message containing T" is also met by the turn's last `agent.note` before `agent.turn_completed`. The case then does not judge what it says about the message, such as how many there are or in which conversation. The Core records such a line as undecided and shows it again in reminder turns (`dec.undecided`); neither counts against the case. The report notes the answer under `answered in text`, and the runner lists those cases. A1 is the exception: it requires the message.
+- **Results.** `pass` and `fail` mean what they say. `skip` means the runtime does not declare the capability the case needs. `blocked` means the host or the model could not exercise the mechanism: there is no second runtime, the host declares a model without image input (`--no-image-input`), or the model did not take the step the case depends on. A case marked *if exercised* is retried once with fresh tokens before it is reported `blocked`. `blocked` is never a pass.
 
 ## 3. Rules
 
@@ -160,7 +166,7 @@ Worker turns do not pass through `RuntimeAdapter`: each is one non-interactive r
 
 ## 4. Cases
 
-Run order: A1, G4, then A, B1 to B3, B5, C, D, E1 to E5, G, H, F1, F4, F6, F6b, F7, F5, F2, F3, F9, F9b, F8, F5b on the main instance (F5b last, although it restores the policy); B4 and E6 on an inbox instance; I1 on a workers instance. About 35 minutes per runtime.
+Run order on the main instance: A1, G4, then A, B1 to B3, B5, C, D, E1 to E5, G, H, F1, F4, F6, F6b, F7, F5, F2, F3, F9, F9b, F8, F5b. F5b runs last, although it restores the policy. B4 and E6 run on an inbox instance, and I1 on a workers instance. A runtime takes about 35 minutes.
 
 ### A. Round trip
 
@@ -323,29 +329,29 @@ Every in-scope rule appears in exactly one row; every case proves at least one r
 
 ## 7. Undeclared differences
 
-Places where runtimes behave differently and no declared capability says so. Findings for the refactor.
+These are places where runtimes behave differently and no declared capability says so. They are findings for the refactor.
 
 1. **Worker support is a list of names** (`WORKER_RUNTIMES`, `src/worker-executor.mjs:46`), not a capability. I1 reads `capabilities.worker` where the catalog has it and falls back to that list.
-2. **agy steers only from CLI 1.5.20** (`src/agy.mjs:27-32,150-157`); older versions queue, while the catalog declares `steer`.
+2. **agy steers only from CLI 1.5.20** (`src/agy.mjs:27-32,150-157`). Older versions queue, while the catalog declares `steer`.
 3. **The policy text differs by runtime name**: a traex-only "Internal turn completion" section (`src/conversation-policy.mjs:364-371`) and a pi-only shell timeout line (`:439`).
-4. **The failure policy differs by name**: an unconfigured claude primary falls back on any failure that is not blocked (`legacyClaude`, `src/notices.mjs:212`), and codex has a built-in fallback model (`:225`).
-5. **Durable resumes a run the previous daemon left unfinished** (`src/runtime-catalog.mjs:219-221`); the others drop a cut turn (`docs/usage-reference.md:471-472`). F3 records which.
-6. **Telemetry differs**: codex records a finished tool as `agent.tool` (`src/codex.mjs:107`), the others as `agent.tool_completed`; only codex sets `turnId`; opencode never sets token usage (`src/opencode.mjs:135,644,971`) while agy, built on it, does (`src/agy.mjs:273-299`); `agent.thinking` is absent on opencode and agy; `agent.ov_plugin_loaded` exists only on claude (`src/claude.mjs:643`) and `agent.ready` only on durable (`src/durable.mjs:512`). H1 asserts only the common part; `tel.usage` fails on opencode unless the catalog declares `usage: 'none'`.
-7. **Image input is a property of the model** with no declared capability (`agent/core.md:65`); the host states it with `--no-image-input`.
-8. **Ending a turn in place is optional** on the contract (`cancelTurn`, `src/runtime-adapter.mjs:47-50`) with no capability; E5 expects `CANCELLED` unless the runtime declares `turnCancel: 'none'`.
-9. **What besides OpenViking stays out is not declared**: claude loads the owner's other MCP servers (`src/claude.mjs:323`), while opencode, agy and dsh run on a daemon-owned config home. `ovIsolation` names the mechanism, not the result.
+4. **The failure policy differs by name.** An unconfigured claude primary falls back on any failure that is not blocked (`legacyClaude`, `src/notices.mjs:212`). codex has a built-in fallback model (`:225`).
+5. **Durable resumes a run the previous daemon left unfinished** (`src/runtime-catalog.mjs:219-221`). The others drop a cut turn (`docs/usage-reference.md:471-472`). F3 records which one happened.
+6. **Telemetry differs.** codex records a finished tool as `agent.tool` (`src/codex.mjs:107`); the others record `agent.tool_completed`. Only codex sets `turnId`. opencode never sets token usage (`src/opencode.mjs:135,644,971`), while agy, built on it, does (`src/agy.mjs:273-299`). `agent.thinking` is absent on opencode and agy. `agent.ov_plugin_loaded` exists only on claude (`src/claude.mjs:643`), and `agent.ready` only on durable (`src/durable.mjs:512`). H1 asserts only the common part, and `tel.usage` fails on opencode unless the catalog declares `usage: 'none'`.
+7. **Image input is a property of the model**, with no declared capability (`agent/core.md:65`). The host states it with `--no-image-input`.
+8. **Ending a turn in place is optional** on the contract (`cancelTurn`, `src/runtime-adapter.mjs:47-50`), and no capability says whether a runtime does it. E5 expects `CANCELLED` unless the runtime declares `turnCancel: 'none'`.
+9. **What besides OpenViking stays out is not declared.** claude loads the owner's other MCP servers (`src/claude.mjs:323`), while opencode, agy and dsh run on a daemon-owned config home. `ovIsolation` names the mechanism, not the result.
 10. **Model routing special-cases claude by id** (`src/runtime-catalog.mjs:557,592`).
-11. **`outputOwnership` is declared by every runtime and read by nothing** outside the catalog, so the rule it seems to name (`out.tools-only`) rests on the prompt alone (`agent/core.md:34`). The runtime refactor removes the field.
+11. **`outputOwnership` is declared by every runtime and read by nothing** outside the catalog. The rule it seems to name (`out.tools-only`) therefore rests on the prompt alone (`agent/core.md:34`). The runtime refactor removes the field.
 
 ## 8. Open questions
 
-1. E1 on `queue-next-turn`: the stale refusal quotes the newer input, so the first turn may answer it, and the queued line then starts a second turn on an input already decided. Is a second answer there a defect? E1 does not judge the count on that branch.
-2. F5 expects no failure notice when `/new` interrupts a turn. That is read from codex (`src/codex.mjs:1106-1111`) and the Core's `onTurnAbandoned` (`src/daemon.mjs:293-297`); it is not verified for every runtime class.
-3. F9: the intended outcome when the harness process dies mid-turn is not written down anywhere. The case accepts any single outcome and records it; the owner should pick one.
-4. The session id is not in `/status`. Answered: the bench reads it from the `/help` reply (`当前会话：`, `t.sessionId()`); `/api/activity` `sessions` are cognition epochs, not native sessions.
-5. D2 (`openviking_remember`) and F8 (history catch-up) depend on how faithful the stand-in is: a write under `preferences/owner/` and a session context that returns the mirrored messages.
-6. F9 needs the bench to name the harness process among the Core's children, per runtime. Answered: it is the Core's one child that is not the probe Connector (`pi` on pi, the `codex` wrapper on codex), killed with its subtree (`instance.killHarness()`).
-7. New instances default to the `workers` scheduler on pi, codex, traex, claude and agy (`docs/usage-reference.md:257`), but the main pass runs `legacy`, where steering is observable. Should the default scheduler get the main pass instead?
+1. E1 on `queue-next-turn`: the stale refusal quotes the newer input, so the first turn may answer it. The queued line then starts a second turn on an input already decided. Is a second answer there a defect? E1 does not judge the count on that branch.
+2. F5 expects no failure notice when `/new` interrupts a turn. That expectation is read from codex (`src/codex.mjs:1106-1111`) and the Core's `onTurnAbandoned` (`src/daemon.mjs:293-297`). It is not verified for every runtime class.
+3. F9: the intended outcome when the harness process dies mid-turn is not written down anywhere. The case accepts any single outcome and records it. The owner should pick one.
+4. The session id is not in `/status`. Answered: the bench reads it from the `/help` reply (`当前会话：`, `t.sessionId()`). The `sessions` of `/api/activity` are cognition epochs, not native sessions.
+5. D2 (`openviking_remember`) and F8 (history catch-up) depend on how faithful the stand-in is. D2 needs it to take a write under `preferences/owner/`; F8 needs a session context that returns the mirrored messages.
+6. F9 needs the bench to find the harness process among the Core's children, for each runtime. Answered: it is the Core's one child that is not the probe Connector (`pi` on pi, the `codex` wrapper on codex). The bench kills it with its subtree (`instance.killHarness()`).
+7. New instances default to the `workers` scheduler on pi, codex, traex, claude and agy (`docs/usage-reference.md:257`). The main pass runs `legacy`, where steering is observable. Should the main pass run on the default scheduler instead?
 8. The A2A flood (C11) has no counterpart. A nightly load case would cover it.
-9. dsh, durable and traex were not read class by class for this catalog; their cases rest on declared capabilities only.
-10. `/status` says `状态：模型工作中` only while the model is sampling (`src/agent-runtime.mjs:129-131` `workStatus`, `src/commands.mjs:209-246`): the headline says idle while a turn is inside a tool call. F4 records the state shown and does not judge it. Should a live turn waiting on a tool read as working?
+9. dsh, durable and traex were not read class by class for this catalog. Their cases rest on declared capabilities only.
+10. `/status` says `状态：模型工作中` only while the model is sampling (`src/agent-runtime.mjs:129-131` `workStatus`, `src/commands.mjs:209-246`). While a turn is inside a tool call, the headline says idle. F4 records the state shown and does not judge it. Should a live turn waiting on a tool read as working?

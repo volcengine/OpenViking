@@ -1,19 +1,26 @@
 # Agent runtime integration suite
 
-The acceptance gate for an agent runtime. Each run starts a real Core with one
-real harness CLI and a real model, and drives it through a generic Connector:
-no IM, no OpenViking account, nothing shared with an installed SuperAgent.
-Cases judge mechanism (what was delivered where and how often, how many turns
-ran, what was steered, which session answered), never the quality of an answer.
-`CASES.md` is the specification: the rules, one case per group of rules, and
-the rule-to-case matrix.
+This suite is the acceptance gate for an agent runtime. Run it when you add a
+runtime, upgrade a harness CLI, or change the runtime layer or the Core's
+delivery rules. It is also where you add a runtime or a case.
 
-The cases are in two layers. The **runtime layer** is what a runtime is
-accepted on, and what a run does by default: turns and sessions, input during
-a live turn, restarts, switches, unattended operation, the tool channel. The
-**rules layer** (`--layer rules`) holds the product's delivery and decision
-rules, which do not change with the runtime: run it on one reference runtime
-when the policy text, the Core's delivery or decision code, or a tool changes.
+Each run starts a real Core with one real harness CLI and a real model. A
+generic Connector drives it: there is no IM, no OpenViking account, and nothing
+is shared with an installed SuperAgent. Cases judge mechanism: what was
+delivered where and how often, how many turns ran, what was steered, which
+session answered. They never judge the quality of an answer. `CASES.md` is the
+specification. It lists the rules, one case per group of rules, and the
+rule-to-case matrix.
+
+The cases are in two layers:
+
+- The **runtime layer** is what a runtime is accepted on, and what a run does
+  by default. It covers turns and sessions, input during a live turn,
+  restarts, switches, unattended operation and the tool channel.
+- The **rules layer** (`--layer rules`) holds the product's delivery and
+  decision rules. These do not change with the runtime, so run them on one
+  reference runtime when the policy text, the Core's delivery or decision
+  code, or a tool changes.
 
 ## Run it
 
@@ -42,25 +49,27 @@ node tests/integration/run.mjs --runtime pi --model openai-codex/gpt-6-luna --ef
 | `--trace` | implies `--keep`; each Core writes every protocol frame to and from the CLI to `logs/runtime-trace.ndjson` (`OV_SUPERAGENT_RUNTIME_TRACE`; prompts included, for debugging; a product without the trace ignores it) |
 | `--list` | list the cases and check `CASES.md` against `cases/` |
 
-Run `--core` first and the whole runtime layer only once it passes: every case
-spends the harness account's quota, and a run of both layers can use up a week
-of it.
+Run `--core` first, and the whole runtime layer only once the core cases pass.
+Every case spends the harness account's quota, and a run of both layers can
+use up a week of it.
 
-Needs Node >= 22.19, Linux or macOS, and the harness CLI on `PATH`, already
-logged in. Start the runner with a clean environment (`env -i HOME=$HOME
-USER=$USER LANG=$LANG PATH=<node and the CLIs>`); the Core and everything under
-it also get an allowlisted one (`support/instance.mjs` `ENV_ALLOW`: home, locale,
-proxies, where a harness keeps its login, provider keys), so a run started
-inside another SuperAgent never reaches that instance. A provider key a harness
-needs has to be on that list.
+The suite needs Node >= 22.19, Linux or macOS, and the harness CLI on `PATH`,
+already logged in. Start the runner with a clean environment:
+`env -i HOME=$HOME USER=$USER LANG=$LANG PATH=<node and the CLIs>`. The Core
+and everything under it also get an allowlisted environment
+(`support/instance.mjs` `ENV_ALLOW`: home, locale, proxies, where a harness
+keeps its login, provider keys). This way a run started inside another
+SuperAgent never reaches that instance. A provider key that a harness needs
+has to be on that list.
 
-The main Core (scheduler legacy) runs the cases in the catalog's order; B4 and
-E6 run on a Core with the inbox scheduler, I1 on one with workers.
+The main Core runs with the legacy scheduler and takes the cases in the
+catalog's order. B4 and E6 run on a Core with the inbox scheduler, and I1 on
+one with the workers scheduler.
 
-A run of both layers takes 15 to 30 minutes on a healthy runtime, the runtime
-layer alone less. A caller that must stay
-responsive (an agent) starts it in the background with the output in a log file
-and the report path set, then polls for the report file, which is written last:
+A run of both layers takes 15 to 30 minutes on a healthy runtime; the runtime
+layer alone takes less. A caller that must stay responsive, such as an agent,
+starts the run in the background. It sends the output to a log file, sets the
+report path, and then polls for the report file, which is written last:
 
 ```sh
 rm -f /tmp/sa-it-pi.json   # a report left from an earlier run would end the wait at once
@@ -70,9 +79,10 @@ nohup node tests/integration/run.mjs --runtime pi --model openai-codex/gpt-6-lun
 
 ## Read a result
 
-One line per case, a table, the verdict, and the JSON report (product checkout
-and commit, runtime and its declared capabilities, the verdict, each case with
-its reason and notes).
+The runner prints one line per case, then a table, then the verdict. It also
+writes a JSON report. The report holds the product checkout and commit, the
+runtime and its declared capabilities, the verdict, and each case with its
+reason and notes.
 
 | Result | Meaning |
 | --- | --- |
@@ -81,51 +91,71 @@ its reason and notes).
 | `skip` | the runtime does not declare the capability the case needs (`requires`) |
 | `blocked` | the host or the model could not exercise the mechanism: no second runtime, `--no-image-input`, a model that skipped the step the case depends on (*if exercised* cases retry once first) |
 
-Some cases are **core** (*(core)* in `CASES.md`, `core: true` in `cases/`): a
-runtime that fails one cannot be offered to users at all. After the table the
-runner prints the **verdict**: `ACCEPTED` every core case passed, `REJECTED` a
-core case failed, `INCOMPLETE` a core case was blocked, skipped or not run
-(named). The other runtime cases that did not pass follow as the runtime's
-known gaps, each with its reason. A line before the verdict names the runtime
-cases the model answered in a turn's text without calling a delivery tool:
-they are judged, and A1 is the case that holds the model to the tool. A run
-that includes rules cases prints a
-second line, in which every rules case counts: `RULES HELD` all passed,
-`RULES BROKEN` one failed, `RULES INCOMPLETE` one was blocked, skipped or not
-run. With `--baseline <report.json>` (for example the
-feat/vika report of the same runtime) every case that passed there and does
-not pass now is printed as a `REGRESSION`, core or not: this is how a change to
-the runtime layer is judged.
+Some cases are **core**: *(core)* in `CASES.md`, `core: true` in `cases/`. A
+runtime that fails a core case cannot be offered to users at all. After the
+table the runner prints the **verdict**:
 
-Before the first case the runner asks the runtime for one fixed word. If the
-Core does not start or that turn does not answer, the runtime is `UNAVAILABLE`
-with the reason in the Core's own words, and every case is `blocked`. When two
-cases in a row end on a timeout, the runner asks that word again; if it gets no
-answer, the runtime is `UNAVAILABLE` and every case left is `blocked` at once. Exit
-code: `0` ACCEPTED and HELD (as far as the run judged them), `1` REJECTED,
-BROKEN or a regression, `2` usage or a catalog divergence, `3` INCOMPLETE or
-unavailable.
+- `ACCEPTED`: every core case passed.
+- `REJECTED`: a core case failed.
+- `INCOMPLETE`: a core case was blocked, skipped or not run. The runner names it.
+
+The other runtime cases that did not pass follow as the runtime's known gaps,
+each with its reason.
+
+A line before the verdict names the runtime cases where the model answered in
+a turn's text without calling a delivery tool. Those cases are still judged;
+A1 is the case that holds the model to the delivery tool.
+
+A run that includes rules cases prints a second line, in which every rules
+case counts: `RULES HELD` when all passed, `RULES BROKEN` when one failed,
+`RULES INCOMPLETE` when one was blocked, skipped or not run.
+
+With `--baseline <report.json>`, for example the feat/vika report of the same
+runtime, the runner prints every case that passed there and does not pass now
+as a `REGRESSION`, core or not. This is how a change to the runtime layer is
+judged.
+
+Before the first case, the runner asks the runtime for one fixed word. If the
+Core does not start, or that turn does not answer, the runtime is
+`UNAVAILABLE`, the reason is given in the Core's own words, and every case is
+`blocked`. When two cases in a row end on a timeout, the runner asks for that
+word again. If it gets no answer, the runtime is `UNAVAILABLE` and every case
+left is `blocked` at once.
+
+Exit codes:
+
+- `0`: ACCEPTED and HELD, as far as the run judged them.
+- `1`: REJECTED, BROKEN or a regression.
+- `2`: usage error, or `CASES.md` and `cases/` diverge.
+- `3`: INCOMPLETE or unavailable.
 
 ## Run it against another checkout
 
 `--superagent <dir>` names the `superagent/` directory of another checkout,
 for example a branch that changes the runtime layer. The Core is started from
-there and the runtime catalog (and the worker list) are read from there, so the
-branch is judged by this suite before either is merged. Its `npm ci` must be
-done. A capability that checkout does not declare yet (`usage`, `turnCancel`,
-`worker`) counts as not declared: H1 holds the runtime to token usage unless it
-declares `usage: 'none'`, E5 to ending the turn in place unless `turnCancel:
-'none'`, and I1 runs where `worker` is true or, without that field, where the
-product's `WORKER_RUNTIMES` names the runtime.
+there, and the runtime catalog and the worker list are read from there too.
+This way the suite judges the branch before either is merged. That checkout's
+`npm ci` must be done.
+
+A capability that checkout does not declare yet (`usage`, `turnCancel`,
+`worker`) counts as not declared:
+
+- H1 holds the runtime to token usage unless it declares `usage: 'none'`.
+- E5 holds it to ending the turn in place unless it declares `turnCancel: 'none'`.
+- I1 runs where `worker` is true. Without that field, it runs where the
+  product's `WORKER_RUNTIMES` names the runtime.
 
 ## Run it on a host with other harnesses
 
-Install and log in to the harness CLI, then run with `--runtime <id>` and a
-small model of that harness. A harness that keeps its login outside `HOME`
-or signs in from an environment variable names it with `--pass-env`. Pass `--other` with a second runtime of the
-host, or `--other none` (F8 is then `blocked`), and `--no-image-input` when the
-model reads no pictures. A non-`pass` is a finding for the product, a model
-limit, or host-gated: the reason and the report's evidence say which.
+Install the harness CLI and log in, then run with `--runtime <id>` and a small
+model of that harness. If the harness keeps its login outside `HOME` or signs
+in from an environment variable, name that variable with `--pass-env`. Pass
+`--other` with a second runtime of the host, or `--other none`; F8 is then
+`blocked`. Pass `--no-image-input` when the model reads no pictures.
+
+A result other than `pass` is one of three things: a finding for the product,
+a limit of the model, or a gap in the host. The reason and the report's
+evidence say which.
 
 ## Layout
 
@@ -140,32 +170,33 @@ limit, or host-gated: the reason and the report's evidence say which.
 | `support/ov-standin.mjs` | the local OpenViking stand-in |
 
 The suite imports two product modules, `runtime-catalog.mjs` and
-`worker-executor.mjs`, for what a runtime declares. Everything else is
+`worker-executor.mjs`, to learn what a runtime declares. Everything else is
 observed from outside: the probe's ledger, the Core's `/ready` and
-`/api/activity`, its log, the stand-in's state.
+`/api/activity`, its log, and the stand-in's state.
 
 ## Add a runtime
 
 Nothing in the suite is written per runtime. Once the product's catalog
-declares it, run `--runtime <id>`:
+declares the runtime, run `--runtime <id>`:
 
-- The cases judge by what the catalog declares (`activeInput`, `turnCancel`,
-  `usage`, `worker`, `effortControl`, `agentTools`), so declare what the CLI
-  really does. A capability the runtime does not have makes its case `skip`,
-  never a different assertion.
+- The cases judge by what the catalog declares: `activeInput`, `turnCancel`,
+  `usage`, `worker`, `effortControl`, `agentTools`. Declare what the CLI
+  really does. When the runtime lacks a capability, its case is `skip`; the
+  case never switches to a different assertion.
 - `--effort` reaches the Core as `OV_SUPERAGENT_<ID>_EFFORT` where the catalog
-  says the effort is selectable, and a switch target's model as
+  says the effort is selectable. A switch target's model reaches it as
   `OV_SUPERAGENT_<ID>_MODEL`. A key the product does not read is ignored.
-- A sign-in that needs an environment variable the suite does not pass through:
-  `--pass-env NAME[,NAME]`.
+- If the sign-in needs an environment variable the suite does not pass
+  through, add it with `--pass-env NAME[,NAME]`.
 - Any Core-tool runtime of the catalog can be F8's switch target
-  (`--other <id>[:<model>]`); without `--other` the first one whose CLI is on
+  (`--other <id>[:<model>]`). Without `--other`, the first one whose CLI is on
   `PATH` is taken.
 
 ## Add a case
 
-Add the rule to `CASES.md` section 3, the case to section 4 and the matrix
-(section 5), its id to `ORDER` in `run.mjs`, and the case to the group's file:
+Add the rule to `CASES.md` section 3, and the case to section 4 and to the
+matrix in section 5. Add its id to `ORDER` in `run.mjs`, and the case to the
+group's file:
 
 ```js
 {
@@ -185,13 +216,16 @@ Add the rule to `CASES.md` section 3, the case to section 4 and the matrix
 }
 ```
 
-A case sees only what happened since it began, uses fresh tokens, gets a group
-of its own (`grp-<case id>`), and synchronises on observed conditions, never on
-a sleep. A runtime case waits for the model's answer with `t.answer`, and holds
-what it says about messages (how many, where) only when `delivered` is true: a
-model that answers correctly in the turn's text has not shown a runtime fault.
-A rules case uses `t.delivery`. Ask of every case: if the runtime lost this mechanism, which line
-fails?
+A case sees only what happened since it began. It uses fresh tokens, gets a
+group of its own (`grp-<case id>`), and synchronises on observed conditions,
+never on a sleep.
+
+A runtime case waits for the model's answer with `t.answer`. It holds what it
+says about messages (how many, where) only when `delivered` is true: a model
+that answers correctly in the turn's text has not shown a runtime fault. A
+rules case uses `t.delivery`.
+
+Ask of every case: if the runtime lost this mechanism, which line would fail?
 
 | On `t` | Use |
 | --- | --- |
