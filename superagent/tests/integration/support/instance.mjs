@@ -36,7 +36,7 @@ const ENV_ALLOW = [
 ];
 // The runtimes whose first effort comes from OV_SUPERAGENT_<ID>_EFFORT in the
 // manifest (config.mjs); dsh reads its own from the process environment only.
-const EFFORT_IN_MANIFEST = ['codex', 'traex', 'claude', 'pi', 'durable'];
+const EFFORT_IN_MANIFEST = ['codex', 'traex', 'claude', 'pi', 'durable', 'copilot', 'droid'];
 // The runtimes with an OV_SUPERAGENT_<ID>_MODEL; codex and traex take their CLI's default.
 const MODEL_IN_MANIFEST = ['claude', 'pi', 'durable', 'opencode', 'agy'];
 
