@@ -1213,6 +1213,57 @@ def test_healthy_rnfv_non_empty_replace_compares_against_vector_tags(
 
 
 @pytest.mark.asyncio
+async def test_compile_target_collateral_delete_is_rejected():
+    from openviking.storage.context_update_plan import (
+        ContentState,
+        _reject_collateral_compile_target_deletion,
+    )
+    from openviking_cli.exceptions import ConflictError
+
+    diff = SimpleNamespace(entries={"wiki": SimpleNamespace(content_state=ContentState.DELETED)})
+    vikingdb = AsyncMock()
+    vikingdb.scroll.return_value = ([{"uri": "viking://resources/wiki"}], None)
+    with pytest.raises(ConflictError):
+        await _reject_collateral_compile_target_deletion(
+            diff=diff,
+            vikingdb=vikingdb,
+            ctx=object(),
+            root_uri="viking://resources",
+            root_preexisting=True,
+        )
+    await _reject_collateral_compile_target_deletion(
+        diff=diff,
+        vikingdb=vikingdb,
+        ctx=object(),
+        root_uri="viking://resources/wiki",
+        root_preexisting=True,
+    )
+
+
+def test_ordinary_tag_replace_preserves_compile_target_tag():
+    from openviking.storage.context_update_plan import _field_patch
+    from openviking.storage.resource_rnfv import RequestIntent
+    from openviking.utils.ingest_options import IngestOptions
+
+    record = SimpleNamespace(level=2, fields={"search_tags": ["compile_target=true"]})
+    replace = RequestIntent.from_ingest_options(
+        target_uri="viking://resources/repo",
+        processing_mode="vectors_only",
+        ingest_options=IngestOptions.from_search_tags(["scope=new"], mode="replace"),
+    )
+    assert _field_patch(replace, record).values["search_tags"] == [
+        "compile_target=true",
+        "scope=new",
+    ]
+    clear = RequestIntent.from_ingest_options(
+        target_uri="viking://resources/repo",
+        processing_mode="vectors_only",
+        ingest_options=IngestOptions.from_search_tags(None, mode="clear"),
+    )
+    assert _field_patch(clear, record).values["search_tags"] == []
+
+
+@pytest.mark.asyncio
 async def test_vectorize_disabled_plan_ignores_stale_vectors_and_compares_formal_content():
     from openviking.storage.context_update_plan import (
         ContentState,
