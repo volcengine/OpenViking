@@ -1552,7 +1552,7 @@ describe('a /runtime switch hands on what it cut off', () => {
   // task report receipt, switching to a Claude stand-in that records what it
   // is handed. The interrupt reports the turn as failed, as some transports
   // do for a cancelled prompt. `resumeInterrupted` plays the decision ledger.
-  function switchRuntime(t, { targetFails = false } = {}) {
+  function switchRuntime(t, { targetFails = false, logger = quietLogger } = {}) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-cut-'));
     const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
     const seen = { failed: [], abandoned: [], resumed: [] };
@@ -1567,7 +1567,7 @@ describe('a /runtime switch hands on what it cut off', () => {
         return { accepted: true, disposition: 'enqueued' };
       };
     };
-    const runtime = new AgentRuntime({}, store, quietLogger, {
+    const runtime = new AgentRuntime({}, store, logger, {
       onTurnFailed: (info) => seen.failed.push(info),
       onTurnAbandoned: (info) => seen.abandoned.push(info),
       resumeInterrupted: (cut) => {
@@ -1650,5 +1650,22 @@ describe('a /runtime switch hands on what it cut off', () => {
     assert.deepEqual(backends.codex.delivered, [[{ text: 'line 11', seq: 11 }, { text: 'line 12', seq: 12 }]]);
     assert.equal(deliveredWhenReleased, 1);
     assert.equal(runtime.cut, null);
+  });
+
+  it('reports why the switch failed when releasing the old runtime fails as well', async (t) => {
+    const warnings = [];
+    const logger = { ...quietLogger, warn: (event, fields) => warnings.push({ event, ...fields }) };
+    const { runtime, backends } = switchRuntime(t, { targetFails: true, logger });
+    await runtime.start();
+    backends.codex.cancelSession = async () => { throw new Error('codex would not reopen'); };
+    await assert.rejects(
+      runtime.transition({ kind: 'select-runtime', runtime: 'claude', resumeInterrupted: true }),
+      /claude would not start/,
+    );
+    assert.equal(runtime.runtime, 'codex');
+    // Awaited and logged: left to itself the rejection would end the daemon
+    // (main.mjs shuts down on an unhandled rejection).
+    assert.deepEqual(warnings.filter((entry) => entry.event === 'runtime_switch_release_failed'),
+      [{ event: 'runtime_switch_release_failed', runtime: 'codex', error: 'codex would not reopen' }]);
   });
 });

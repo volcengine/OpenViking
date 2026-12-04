@@ -981,8 +981,11 @@ export class AgentRuntime {
         this._endCut(cut);
         error.resumedInputs = this._resumeCut(cut, { from: previousRuntime, to: target.runtime, failed: true });
       }
-      // Only now does what the interrupt held go on: behind the cut work.
-      previous?.cancelSession();
+      // Only now does what the interrupt held go on: behind the cut work. If
+      // that fails as well, the switch's own error is still what the caller gets.
+      try { await previous?.cancelSession(); } catch (releaseError) {
+        this.logger.warn('runtime_switch_release_failed', { runtime: previousRuntime, error: releaseError.message });
+      }
       throw error;
     } finally {
       this._endCut(cut);
