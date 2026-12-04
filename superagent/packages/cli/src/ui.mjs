@@ -28,7 +28,11 @@ export const PALETTE = Object.freeze({
   hull: [[214, 120, 98], [255, 170, 120]],
   skin: [255, 224, 180],
   star: [255, 250, 220],
-  accent: [148, 208, 255],
+  // Volcano blue with a fixed light surface: selected text stays readable
+  // even when the terminal itself uses a blue background.
+  accent: [76, 141, 255],
+  focusText: [22, 78, 180],
+  focusSurface: [240, 246, 255],
   violet: [173, 140, 255],
   pink: [255, 106, 213],
   green: [80, 220, 140],
@@ -157,7 +161,7 @@ export function styler(stream = process.stdout, env = process.env) {
     underline: wrap(`${ESC}4m`, `${ESC}24m`),
     // Each character its own colour along the stops; `phase` slides the
     // gradient, so redrawing with a growing phase makes it flow.
-    gradient(text, stops = PALETTE.sunset, { phase = 0, cycle = false } = {}) {
+    gradient(text, stops = PALETTE.sea, { phase = 0, cycle = false } = {}) {
       if (!on) return String(text);
       const chars = [...String(text)];
       const visible = Math.max(1, chars.length - 1);
@@ -169,6 +173,9 @@ export function styler(stream = process.stdout, env = process.env) {
     },
   };
   s.accent = (text) => s.paint(text, PALETTE.accent);
+  s.selected = (text) => on
+    ? `${bgCode(PALETTE.focusSurface, depth)}${fgCode(PALETTE.focusText, depth)}${ESC}1m${text}${RESET}`
+    : String(text);
   s.violet = (text) => s.paint(text, PALETTE.violet);
   s.pink = (text) => s.paint(text, PALETTE.pink);
   s.green = (text) => s.paint(text, PALETTE.green);

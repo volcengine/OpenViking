@@ -583,7 +583,7 @@ export class Prompter {
         const label = padEnd(choice.label, labelWidth);
         const hint = choice.hint ? `  ${s.gray(choice.hint)}` : '';
         if (choice.disabled) return `    ${s.gray(`${SYMBOLS.radioOff} ${label}`)}${hint}`;
-        return `  ${here ? s.accent(SYMBOLS.pointer) : ' '} ${mark} ${here ? s.bold(s.accent(label)) : label}${hint}`;
+        return `  ${here ? s.accent(SYMBOLS.pointer) : ' '} ${mark} ${here ? s.selected(` ${label} `) : ` ${label} `}${hint}`;
       });
       return [`${s.accent(SYMBOLS.active)} ${s.bold(question)}  ${help}`, ...rows, ...(note ? [`  ${s.yellow(SYMBOLS.warn)} ${note}`] : [])].join('\n');
     };

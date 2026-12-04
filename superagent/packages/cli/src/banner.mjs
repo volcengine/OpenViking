@@ -17,9 +17,8 @@ const HEADER_RIGHT = 'DAEMON SETUP';
 const CHANNELS_FULL = 'Lark · WeChat · Slack · Telegram · QQ · Email';
 const CHANNELS_SHORT = 'Lark · WeChat · Slack · TG · QQ · Mail';
 
-// Dual-theme calibrated stops (strong contrast on both #0d1117 and #ffffff):
-// crimson (#D42A56) -> coral (#E04E30) -> burnt amber (#CC6C0A).
-const HALFTONE_STOPS = Object.freeze([[212, 42, 86], [224, 78, 48], [204, 108, 10]]);
+// Volcano blue wordmark; white/light selection surfaces are handled by ui.
+const HALFTONE_STOPS = Object.freeze([[51, 112, 255], [76, 141, 255], [112, 166, 255]]);
 const SHADOW_RGB = Object.freeze([107, 118, 136]);
 const RULE_RGB = Object.freeze([122, 133, 150]);
 

@@ -81,9 +81,9 @@ test('the halftone banner renders 88 columns wide by default and 78 columns in c
   assert.ok(wide.some((line) => /[█▓▒░]/.test(stripAnsi(line))));
   assert.match(stripAnsi(wide.at(-1)), /v0\.4\.0-cdb22789fc75$/);
   assert.doesNotMatch(wide.join('\n'), /VIKA/);
-  // Warm halftone colours lean red, never indigo/violet/blue.
+  // Volcano halftone colours lean blue; neutral shadows stay neutral.
   for (const line of wide) for (const cell of rgbCells(line)) for (const rgb of [cell.fg, cell.bg]) {
-    if (rgb && Math.max(...rgb) - Math.min(...rgb) > 40) assert.ok(rgb[0] > rgb[2], `${rgb}`);
+    if (rgb && Math.max(...rgb) - Math.min(...rgb) > 40) assert.ok(rgb[2] > rgb[0], `${rgb}`);
   }
 
   const compact = bannerLines({ depth: 24, version: '1.0.0', columns: 80 });
