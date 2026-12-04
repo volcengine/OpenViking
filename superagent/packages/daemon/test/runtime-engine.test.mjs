@@ -404,7 +404,7 @@ describe('SessionRuntime: turns', () => {
     const runtime = 'agy';
     assert.deepEqual(written, [
       { kind: 'agent.turn_started', summary: undefined, status: undefined, inboundSeq: 5,
-        metadata: { runtime, model: undefined, input: 'run it', historyChars: body.length - 'run it'.length, inboundSeqs: [5] } },
+        metadata: { runtime, model: undefined, effort: undefined, input: 'run it', historyChars: body.length - 'run it'.length, inboundSeqs: [5] } },
       { kind: 'agent.note', summary: 'Let me look.', status: undefined, inboundSeq: 5,
         metadata: { runtime, delivery: 'telemetry_only' } },
       { kind: 'agent.tool_called', summary: 'ls -la', status: 'RUNNING', inboundSeq: 5,
@@ -658,6 +658,29 @@ describe('SessionRuntime: model and effort', () => {
     env.runtime.applySettings({ model: 'm-2' });
     env.runtime.submit([{ text: 'two', seq: 2 }]);
     assert.deepEqual((await env.script.next('applySettings')).args, [{ model: 'm-2', effort: '' }]);
+    await env.runtime.stop();
+  });
+
+  // F7 on Copilot 1.0.119 (gemini-4-neon): session.model.switchTo answered
+  // modelState.reasoningEffort "low", and the next agent.turn_started had no effort.
+  it('records on each turn the effort the CLI says it runs', async () => {
+    const env = newRuntime({ id: 'copilot', store: makeStore({ runtime: 'copilot' }), model: 'gemini-4-neon', effort: 'medium' });
+    const started = env.runtime.start();
+    await answer(env.script, 'connect', { version: '1.0.119', steer: true });
+    (await env.script.next('open')).resolve(session('ses-1', {
+      model: 'gemini-4-neon',
+      models: [{ id: 'gemini-4-neon', effortsKnown: true, efforts: ['low', 'medium', 'high', 'xhigh'] }],
+    }));
+    await answer(env.script, 'applySettings', { model: 'gemini-4-neon', effort: 'medium' });
+    await started;
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    (await env.script.next('prompt')).turn.ended({});
+
+    env.runtime.applySettings({ effort: 'low' });
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    await answer(env.script, 'applySettings', { model: 'gemini-4-neon', effort: 'low' });
+    await env.script.next('prompt');
+    assert.deepEqual(rows(env, 'agent.turn_started').map((row) => row.metadata.effort), ['medium', 'low']);
     await env.runtime.stop();
   });
 

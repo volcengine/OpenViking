@@ -37,13 +37,14 @@ export class Telemetry {
 
   // ---- the engine: a turn's start and end ------------------------------------
 
-  // `prompt` is the ledger's ({ body, input, seqs }); `model` is what the
-  // turn runs on, also for the steers that join it later.
-  turnStarted(prompt, model) {
+  // `prompt` is the ledger's ({ body, input, seqs }); `model` and `effort` are
+  // what the turn runs on, also for the steers that join it later.
+  turnStarted(prompt, model, effort) {
     this.turn = {
       startedAtMs: Date.now(),
       working: true,
       model,
+      effort,
       lastSeq: prompt.seqs.at(-1) ?? null,
       note: '',
       tools: new Map(),
@@ -67,6 +68,7 @@ export class Telemetry {
     return {
       runtime: this.runtime,
       model: this.turn.model || undefined,
+      effort: this.turn.effort || undefined,
       input,
       // What the prompt carried besides the input: the catch-up and the notice.
       historyChars: body.length - input.length,

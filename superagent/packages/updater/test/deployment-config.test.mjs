@@ -1013,3 +1013,12 @@ test('web.host only takes addresses that also answer on 127.0.0.1', () => {
     assert.throws(() => parseWebSettings({ host }), /web\.host must be/);
   }
 });
+
+test('a manifest can set every first model and effort the daemon reads', () => {
+  const { DAEMON_ENV_FIELDS } = require('../../../deployment-config.cjs');
+  // dsh takes its effort from the process environment only (config.mjs).
+  const processOnly = new Set(['OV_SUPERAGENT_DSH_EFFORT']);
+  const source = fs.readFileSync(new URL('../../daemon/src/config.mjs', import.meta.url), 'utf8');
+  const read = [...new Set(source.match(/OV_SUPERAGENT_[A-Z]+_(?:MODEL|EFFORT)\b/g))];
+  assert.deepEqual(read.filter((name) => !processOnly.has(name) && !DAEMON_ENV_FIELDS.includes(name)), []);
+});

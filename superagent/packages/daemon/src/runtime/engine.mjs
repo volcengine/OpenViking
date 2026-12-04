@@ -550,7 +550,8 @@ export class SessionRuntime {
     const turn = { prompt, steers: [], acknowledged: false, cancelling: false };
     this.turn = turn;
     this.phase = 'turn';
-    this.telemetry.turnStarted(prompt, this.resolvedModel);
+    // The effort is what the CLI said it runs once the gate applied it.
+    this.telemetry.turnStarted(prompt, this.resolvedModel, this.sessionEffort);
     // A handle outlives its turn in the driver; a call on a dead one is ignored.
     this.driver.prompt(prompt.body, {
       acknowledged: () => { if (this.turn === turn) turn.acknowledged = true; },
