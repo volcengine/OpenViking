@@ -108,21 +108,14 @@ class ScriptedBackend {
     if (this.failStart) throw new Error(`${this.runtime} unavailable`);
     this.state.connected = true;
   }
-  async whenIdle() { this.events.push(`${this.runtime}:idle`); }
   activate() { this.events.push(`${this.runtime}:activate`); }
   async stop() { this.state.connected = false; this.events.push(`${this.runtime}:stop`); }
   submit(items, { admission = 'enqueue' } = {}) {
     this.deliveries.push(items);
     return { accepted: true, disposition: admission === 'claim-if-idle' ? 'started' : 'enqueued' };
   }
-  async prepareInputContext() {}
-  takeQueued() { return []; }
-  setTurnNotice() {}
   cancelTurn() { return false; }
   async interruptTurn() {}
-  async prepareSession() { return { id: `${this.runtime}-new`, sessionReady: true }; }
-  commitSession(prepared) { this.threadId = prepared.id; return this.threadId; }
-  async cancelSession() {}
   applySettings({ model = this.model, effort = this.effort }) {
     this.model = model;
     this.effort = effort;
