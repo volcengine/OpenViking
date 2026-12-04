@@ -7,7 +7,7 @@ ov export viking://resources/my-project my-project.ovpack --include-vectors --fi
 ov backup openviking-backup.ovpack --include-vectors --fix
 ```
 
-`--fix` requires `--include-vectors`. It waits for index repair, reloads the file inventory, and checks consistency before packaging. Repair may call semantic and embedding models and update sidecars. Without this option, export never calls models and vector export rejects missing indexes.
+`--fix` requires `--include-vectors`. It checks write access only for missing targets, tries all authorized repairs, waits for embedding work, then reloads the inventory and checks consistency before packaging. Skill files are merged into one repair per skill root; directory markers are embedded from saved summaries. Remaining missing records stop packaging and are listed in the error details. INFO logs show attempt counts; DEBUG logs show each source/target, level and safe error code/type with masked URI locators. Without this option, export never calls models and vector export rejects missing indexes.
 
 OVPack is OpenViking's recoverable content package format for migrating or
 backing up supported content trees under `viking://`. It stores file content,

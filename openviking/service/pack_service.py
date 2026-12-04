@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from typing import Any, AsyncContextManager, Awaitable, Callable, Optional
 
-from openviking.core.namespace import classify_uri, context_type_for_uri
+from openviking.core.namespace import classify_uri
+from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.acl import AclAction
 from openviking.storage.index_consistency import IndexConsistencyReport
@@ -47,6 +48,7 @@ from openviking_cli.exceptions import NotInitializedError, OpenVikingError, Perm
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
+DirectoryIndexRepair = Callable[..., Awaitable[None]]
 
 
 class PackService:
@@ -60,6 +62,7 @@ class PackService:
         max_single_file_bytes: int = OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
         default_part_size_bytes: int = OVPACK_DEFAULT_PART_SIZE_BYTES,
         reindex: Callable[..., Awaitable[dict[str, Any]]] | None = None,
+        reindex_directory: DirectoryIndexRepair | None = None,
     ):
         self._viking_fs = viking_fs
         self._vector_store = vector_store
@@ -67,6 +70,7 @@ class PackService:
         self.max_single_file_bytes = max_single_file_bytes
         self.default_part_size_bytes = default_part_size_bytes
         self._reindex = reindex
+        self._reindex_directory = reindex_directory
 
     def set_viking_fs(self, viking_fs: VikingFS) -> None:
         """Set VikingFS instance (for deferred initialization)."""
@@ -78,12 +82,14 @@ class PackService:
         vector_store=None,
         vector_config_resolver=None,
         reindex: Callable[..., Awaitable[dict[str, Any]]] | None = None,
+        reindex_directory: DirectoryIndexRepair | None = None,
     ) -> None:
         """Set pack service dependencies."""
         self._viking_fs = viking_fs
         self._vector_store = vector_store
         self._vector_config_resolver = vector_config_resolver
         self._reindex = reindex
+        self._reindex_directory = reindex_directory
 
     def set_pack_config(self, pack_config: Any) -> None:
         """Apply PackConfig sizing thresholds."""
@@ -211,41 +217,118 @@ class PackService:
         )
 
     async def _repair_indexes(self, report: IndexConsistencyReport, ctx: RequestContext) -> None:
-        """Use normal, locked reindex jobs and wait for all model/index work."""
+        """Try all normalized targets; the caller rechecks before packaging.
+
+        Skill contents share one recursive package repair. Directory markers
+        use the existing locked L0/L1 upsert instead of broad namespace jobs.
+        All affected source and normalized target URIs are authorized first.
+        """
         levels_by_uri: dict[str, set[int]] = {}
         for record in report.missing_records:
             levels_by_uri.setdefault(record.uri, set()).add(record.level)
         if not levels_by_uri:
             return
-        if self._reindex is None:
-            raise NotInitializedError("OVPack index repair")
-        viking_fs = self._ensure_initialized()
-        for uri in levels_by_uri:
-            await viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
+        targets: dict[str, dict[str, set[int]]] = {}
         for uri, levels in levels_by_uri.items():
-            # Memory files use direct vectorization; other targets also regenerate summaries.
-            mode = (
-                "vectors_only"
-                if 2 in levels and context_type_for_uri(uri) == "memory"
-                else "semantic_and_vectors"
-            )
-            logger.info("[ovpack] Repairing missing index for %s (%s)", uri, mode)
             target = classify_uri(uri)
-            namespace = (
-                not target.parts
-                or target.parts == ("user",)
-                or target.is_user_namespace_root
-                or target.is_skill_namespace
-            )
-            result = await self._reindex(
-                uri=uri, mode=mode, wait=True, recursive=namespace, ctx=ctx
-            )
-            if result.get("failed_records"):
-                raise OpenVikingError(
-                    f"OVPack index repair failed for {uri}",
-                    code="PROCESSING_ERROR",
-                    details={"uri": uri, "reindex": result},
+            target_uri = uri
+            if target.is_skill and not target.is_skill_namespace:
+                target_uri = "viking://" + "/".join(target.parts[: target.content_index + 2])
+            targets.setdefault(target_uri, {})[uri] = levels
+
+        skill_targets = {uri for uri in targets if classify_uri(uri).is_skill_root}
+        directory_targets = {
+            uri
+            for uri, sources in targets.items()
+            if uri not in skill_targets and all(2 not in levels for levels in sources.values())
+        }
+        if (set(targets) - directory_targets) and self._reindex is None:
+            raise NotInitializedError("OVPack index repair")
+        if directory_targets and self._reindex_directory is None:
+            raise NotInitializedError("OVPack directory index repair")
+        viking_fs = self._ensure_initialized()
+        for uri in dict.fromkeys((*levels_by_uri, *targets)):
+            await viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
+        failures = 0
+        # Files/packages finish before directory markers, deepest targets first.
+        ordered = sorted(
+            targets, key=lambda uri: (uri in directory_targets, -len(classify_uri(uri).parts), uri)
+        )
+        for uri in ordered:
+            sources = targets[uri]
+            levels = sorted({level for values in sources.values() for level in values})
+            for source_uri, source_levels in sources.items():
+                logger.debug(
+                    "ovpack fix target=%s source=%s levels=%s",
+                    safe_uri_for_log(uri),
+                    safe_uri_for_log(source_uri),
+                    sorted(source_levels),
+                    extra={"operation": "ovpack.fix"},
                 )
+            try:
+                if uri in directory_targets:
+                    await self._reindex_directory(uri=uri, levels=levels, ctx=ctx)
+                else:
+                    result = await self._reindex(
+                        uri=uri,
+                        mode="vectors_only",
+                        wait=True,
+                        recursive=uri in skill_targets,
+                        ctx=ctx,
+                    )
+                    if result.get("failed_records"):
+                        # Warnings can contain prompts, paths and provider payloads.
+                        # Keep a safe reason and count; never log the result object.
+                        logger.debug(
+                            "ovpack reindex returned failures uri=%s failed_records=%d",
+                            safe_uri_for_log(uri),
+                            int(result["failed_records"]),
+                            extra={"operation": "ovpack.fix", "error_code": "PROCESSING_ERROR"},
+                        )
+                        raise OpenVikingError(
+                            "Reindex reported failed records",
+                            code="PROCESSING_ERROR",
+                            details={"failed_records": result["failed_records"]},
+                        )
+            except Exception as exc:
+                failures += 1
+                fields = safe_log_fields(
+                    {
+                        "error_code": getattr(exc, "code", "UNKNOWN"),
+                        "error_type": type(exc).__name__,
+                        "task_id": exc.details.get("task_id")
+                        if isinstance(exc, OpenVikingError)
+                        else None,
+                    }
+                )
+                logger.debug(
+                    "ovpack fix target failed uri=%s levels=%s error_type=%s error_code=%s",
+                    safe_uri_for_log(uri),
+                    levels,
+                    fields.get("error_type", "Exception"),
+                    fields.get("error_code", "UNKNOWN"),
+                    extra={"operation": "ovpack.fix", **fields},
+                )
+                continue
+            logger.debug(
+                "ovpack fix target completed uri=%s levels=%s",
+                safe_uri_for_log(uri),
+                levels,
+                extra={"operation": "ovpack.fix"},
+            )
+        logger.info(
+            "ovpack fix attempts complete targets=%d succeeded=%d failed=%d missing_records=%d",
+            len(targets),
+            len(targets) - failures,
+            failures,
+            len(report.missing_records),
+            extra={
+                "operation": "ovpack.fix",
+                "total": len(targets),
+                "failed": failures,
+                "degraded": failures > 0,
+            },
+        )
 
     async def import_ovpack(
         self,

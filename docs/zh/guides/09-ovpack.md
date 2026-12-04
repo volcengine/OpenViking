@@ -7,7 +7,7 @@ ov export viking://resources/my-project my-project.ovpack --include-vectors --fi
 ov backup openviking-backup.ovpack --include-vectors --fix
 ```
 
-`--fix` 需要 `--include-vectors`。它会等待源数据的索引修复完成，再复核并打包；可能调用摘要和 embedding 模型并更新摘要文件。未指定时，导出不会调用模型，带向量导出遇到缺失索引会报错。
+`--fix` 需要 `--include-vectors`。仅针对缺失目标检查写权限，然后尽力尝试所有已授权修复，等待 embedding 工作完成，再重新扫描、复核并打包。Skill 文件统一归并到 skill 根目录；目录向量基于已有摘要补齐。仍有缺失时停止打包，错误详情列出剩余缺失记录。INFO 日志汇总尝试数量，DEBUG 日志逐条记录脱敏的源文件、目标、索引层级及安全的错误码和类型。未指定时，导出不会调用模型，带向量导出遇到缺失索引会报错。
 
 OVPack 是 OpenViking 的可恢复内容包格式，用来迁移或备份 `viking://` 下受支持的内容树。
 它保存文件内容、语义侧边文件、可迁移的索引标量，以及可选的 dense 向量快照。

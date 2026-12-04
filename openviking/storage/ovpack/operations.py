@@ -120,6 +120,30 @@ def _validate_export_fix(include_vectors: bool, fix: bool) -> None:
         raise InvalidArgumentError("fix requires include_vectors=true")
 
 
+def _raise_incomplete_export_index(report: IndexConsistencyReport, *, detailed: bool) -> None:
+    if detailed:
+        for record in report.missing_records:
+            logger.debug(
+                "ovpack fix left missing index uri=%s level=%d",
+                safe_uri_for_log(record.uri),
+                record.level,
+                extra={"operation": "ovpack.fix", "error_code": "MISSING_INDEX"},
+            )
+        logger.info(
+            "ovpack fix incomplete missing_records=%d",
+            len(report.missing_records),
+            extra={
+                "operation": "ovpack.fix",
+                "failed": len(report.missing_records),
+                "degraded": True,
+            },
+        )
+    raise InvalidArgumentError(
+        "Cannot export incomplete OpenViking vector index snapshot",
+        details=report.details(limit=len(report.missing_records)) if detailed else report.details(),
+    )
+
+
 async def _check_export_index(
     viking_fs,
     vector_store,
@@ -130,6 +154,7 @@ async def _check_export_index(
     fix: bool,
     index_repair: Optional[IndexRepair],
     include_root: bool = True,
+    detailed: bool = False,
 ) -> bool:
     """Repair once, if requested; callers refresh inventory and check again."""
     report = await check_index_consistency(
@@ -140,10 +165,7 @@ async def _check_export_index(
     if fix and index_repair is not None:
         await index_repair(report, ctx)
         return True
-    raise InvalidArgumentError(
-        "Cannot export incomplete OpenViking vector index snapshot",
-        details=report.details(),
-    )
+    _raise_incomplete_export_index(report, detailed=fix or detailed)
 
 
 async def _prepare_bundle_index(
@@ -154,43 +176,46 @@ async def _prepare_bundle_index(
     ctx: RequestContext,
     index_repair: Optional[IndexRepair],
 ) -> None:
-    """Repair before publishing any part, with bounded inventory memory.
+    """Collect all missing records before repair, with bounded inventory batches.
 
-    Rewalk after repair so generated sidecars and new expectations are checked.
-    Archive writing then uses a fresh stream and retains its per-part checks.
+    Only missing records survive a batch. No writes run until the whole tree
+    has been checked, so parent/child targets can be merged across batches.
+    Rewalk after repair to check generated sidecars before publishing any part.
     """
-    repaired = False
-    for fix in (True, False):
+
+    async def scan() -> IndexConsistencyReport:
+        missing = {}
         batch: list[dict[str, Any]] = []
         include_root = uri != "viking://"
+
+        async def check_batch() -> None:
+            report = await check_index_consistency(
+                viking_fs, vector_store, uri, batch, ctx, include_root=include_root
+            )
+            for record in report.missing_records:
+                missing[(record.uri, record.level)] = record
+
         async for entry in entry_stream():
             batch.append(entry)
             if len(batch) == 256:
-                repaired |= await _check_export_index(
-                    viking_fs,
-                    vector_store,
-                    uri,
-                    batch,
-                    ctx,
-                    fix=fix,
-                    index_repair=index_repair,
-                    include_root=include_root,
-                )
+                await check_batch()
                 include_root = False
                 batch = []
         if batch or include_root:
-            repaired |= await _check_export_index(
-                viking_fs,
-                vector_store,
-                uri,
-                batch,
-                ctx,
-                fix=fix,
-                index_repair=index_repair,
-                include_root=include_root,
-            )
-        if not repaired:
-            break
+            await check_batch()
+        records = tuple(missing.values())
+        # The repair callback needs only missing targets, not the full inventory.
+        return IndexConsistencyReport(expected=records, missing_records=records)
+
+    report = await scan()
+    if report.ok:
+        return
+    if index_repair is None:
+        _raise_incomplete_export_index(report, detailed=True)
+    await index_repair(report, ctx)
+    report = await scan()
+    if not report.ok:
+        _raise_incomplete_export_index(report, detailed=True)
 
 
 def _raise_single_file_limit_exceeded(observed_bytes: int, max_single_file_bytes: int) -> None:
@@ -865,6 +890,7 @@ async def export_ovpack(
                 ctx,
                 fix=False,
                 index_repair=None,
+                detailed=True,
             )
     await _write_single_archive(
         viking_fs,
@@ -929,6 +955,7 @@ async def backup_ovpack(
                 ctx,
                 fix=False,
                 index_repair=None,
+                detailed=True,
             )
     await _write_single_archive(
         viking_fs,

@@ -21,11 +21,20 @@ check the result. Omit the local output path for asynchronous export and backup,
 ## API Reference
 
 Export and backup accept `fix=true` together with `include_vectors=true`. Missing
-indexes are rebuilt through authorized reindex jobs before packaging; this can
-invoke summary and embedding models and requires write access. Complete indexes
-are reused. This applies to single-file, multipart, and asynchronous exports.
-After repair, the file inventory is refreshed and indexes are checked again.
-Failed or incomplete repairs do not produce a completed package.
+indexes are rebuilt through authorized, locked indexing operations before
+packaging. Write access is checked only when records are missing, including
+the skill root when missing skill files are merged into one package repair.
+L2-only file repairs use `vectors_only`; directory L0/L1 repairs embed saved
+markers without regenerating summaries or recursively rebuilding namespaces.
+Complete indexes are reused. This applies to single-file, multipart, and
+asynchronous exports. Multipart checking scans the whole tree before any
+repair and keeps only missing targets between inventory batches.
+
+Repair tries every authorized target, then refreshes the file inventory and
+rechecks indexes. Remaining missing records stop packaging and are listed in
+the error details. Logs include an INFO summary of successful/failed targets
+and DEBUG entries for every source, repair target, level and safe error code/type.
+URI locators are masked; raw model errors and content are never logged.
 
 Hidden files in the package scope are preserved. Vector checks, snapshots, and
 restore-time indexing skip dot-prefixed files and entire dot-prefixed

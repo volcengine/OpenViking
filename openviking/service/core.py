@@ -42,8 +42,17 @@ from openviking.service.rule_service import RuleService
 from openviking.service.search_service import SearchService
 from openviking.service.session_auto_commit import SessionAutoCommitScheduler
 from openviking.service.session_service import SessionService
-from openviking.service.task_tracker import get_task_tracker, set_task_tracker
+from openviking.service.task_tracker import (
+    get_task_tracker,
+    run_tracked_operation,
+    set_task_tracker,
+)
 from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task_work_index import (
+    bind_task_context,
+    get_enqueued_work_ids,
+    get_task_context,
+)
 from openviking.session import create_session_compressor
 from openviking.storage.acl import AclManager
 from openviking.storage.collection_schemas import init_context_collection
@@ -71,7 +80,7 @@ from openviking.utils.agfs_utils import (
 )
 from openviking.utils.resource_processor import ResourceProcessor
 from openviking.utils.skill_processor import SkillProcessor
-from openviking_cli.exceptions import InvalidArgumentError, NotInitializedError
+from openviking_cli.exceptions import InvalidArgumentError, NotInitializedError, OpenVikingError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import get_logger
 from openviking_cli.utils.config import OPENVIKING_ENABLE_RECORDER_ENV, get_openviking_config
@@ -831,6 +840,7 @@ class OpenVikingService:
             vector_store=self._vikingdb_manager,
             vector_config_resolver=self._vector_config_resolver,
             reindex=self.reindex,
+            reindex_directory=self._repair_pack_directory_index,
         )
         get_task_tracker().pack_artifact_cleanup = self._pack_tasks.cleanup_expired
         self._search_service.set_viking_fs(self._viking_fs)
@@ -1322,6 +1332,70 @@ class OpenVikingService:
         self._release_data_dir_lock()
 
         logger.info("OpenVikingService closed")
+
+    async def _repair_pack_directory_index(
+        self, *, uri: str, levels: list[int], ctx: RequestContext
+    ) -> None:
+        """Repair saved directory markers without rebuilding unrelated subtrees."""
+        from openviking.core.context import ContextLevel
+        from openviking.service.reindex_executor import ReindexExecutor
+
+        async def repair() -> dict[str, Any]:
+            executor = ReindexExecutor()
+            context = get_task_context()
+            failures = []
+            # Isolate this repair's queue work even when called inside a pack task.
+            with bind_task_context(
+                context.task_id, ctx.account_id, ctx.user.user_id, enqueued_work=[]
+            ):
+                for level in levels:
+                    try:
+                        await executor.reindex_directory_marker(
+                            dir_uri=uri, level=ContextLevel(level), ctx=ctx
+                        )
+                    except Exception as exc:
+                        failures.append({"level": level, "error_type": type(exc).__name__})
+                        logger.debug(
+                            "ovpack directory fix failed uri=%s level=%d error_type=%s",
+                            safe_uri_for_log(uri),
+                            level,
+                            type(exc).__name__,
+                            extra={"operation": "ovpack.fix", "error_type": type(exc).__name__},
+                        )
+                work_ids = get_enqueued_work_ids("Embedding")
+                if work_ids:
+                    tracker = get_task_tracker()
+                    await tracker.wait_for_work(context.task_id, work_ids, timeout=None)
+                    status = await tracker.build_queue_status(context.task_id, work_ids)
+                    errors = int(status.get("Embedding", {}).get("error_count", 0) or 0)
+                    if errors:
+                        logger.debug(
+                            "ovpack directory embedding failed uri=%s failed_records=%d",
+                            safe_uri_for_log(uri),
+                            errors,
+                            extra={
+                                "operation": "ovpack.fix",
+                                "error_code": "EMBEDDING_ERROR",
+                                "failed": errors,
+                            },
+                        )
+                        failures.append({"error_type": "EmbeddingError", "failed_records": errors})
+            if failures:
+                raise OpenVikingError(
+                    "Directory index repair failed",
+                    code="PROCESSING_ERROR",
+                    details={"failures": failures},
+                )
+            return {"uri": uri, "indexed_levels": levels}
+
+        await run_tracked_operation(
+            "ovpack_index_repair",
+            account_id=ctx.account_id,
+            user_id=ctx.user.user_id,
+            resource_id=uri,
+            operation=repair,
+            wait=True,
+        )
 
     async def reindex(
         self,
