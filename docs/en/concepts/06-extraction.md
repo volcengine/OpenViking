@@ -83,8 +83,8 @@ Leaf directories → Parent directories → Root
 
 1. **Concurrent file summary generation**: Concurrency is limited by `vlm.max_concurrent`
 2. **Collect child directory abstracts**: Read generated .abstract.md
-3. **Generate .overview.md**: LLM generates L1 overview
-4. **Extract .abstract.md**: Extract L0 from overview
+3. **Generate .abstract.md**: Generate a short L0 from selected node summaries, preserving manually maintained L0
+4. **Render .overview.md**: Render L1 from L0 and entry summaries without a model call for the overview
 5. **Write files**: Store the body and protected metadata as OKF Markdown
 6. **Vectorize**: Create Context and queue to EmbeddingQueue
 
@@ -92,7 +92,7 @@ L0/L1 are directory sidecars, not per-file sidecars. Parent-summary generation c
 
 ### Freshness, Sampling, and Parent Refresh
 
-Each generation collects all direct-child summaries without a 32-entry sample cap. The existing `semantic.max_overview_prompt_chars` budget (60000 characters by default) and batching/truncation behavior are unchanged. Resource/skill parent refreshes depend on child L0 body changes and freshness thresholds; unchanged L0 bodies do not propagate. `pending_child_changes` counts change events awaiting refresh, including repeated changes to the same child. See [Context Layers](03-context-layers.md#freshness-and-stable-sampling) for thresholds, manual refresh behavior, and deferred updates.
+Each generation records direct-child coverage and uses stable sampling above `semantic.overview_sample_limit` (default 32). Resource/skill parent refreshes depend on child L0 body changes and freshness thresholds; unchanged L0 bodies do not propagate. `pending_child_changes` counts change events awaiting refresh, including repeated changes to the same child. See [Context Layers](03-context-layers.md#freshness-and-stable-sampling) for thresholds, manual refresh behavior, and deferred updates.
 
 ### Processing Limits
 
@@ -101,7 +101,7 @@ Each generation collects all direct-child summaries without a 32-entry sample ca
 | `vlm.max_concurrent` | 32 | Semantic-processing concurrency, passed to `SemanticProcessor.max_concurrent_llm` |
 | `max_images_per_call` | 10 | `VLMProcessor` constructor parameter: images per call; not an `ov.conf` field |
 | `max_sections_per_call` | 20 | `VLMProcessor` constructor parameter: sections per call; not an `ov.conf` field |
-| `semantic.overview_sample_limit` | 32 | Small-directory threshold for freshness scheduling, not a summary input count cap |
+| `semantic.overview_sample_limit` | 32 | Maximum direct-child sample used for one directory summary |
 
 ## Code Skeleton Extraction
 

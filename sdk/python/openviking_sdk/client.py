@@ -1,16 +1,35 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
+# SPDX-License-Identifier: Apache-2.0
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import copy
+import hashlib
 import inspect
+import json
 import mimetypes
 import os
 import tempfile
+from contextlib import suppress
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Literal, Mapping, Optional, Type, TypeVar, Union, cast
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    List,
+    Literal,
+    Mapping,
+    Optional,
+    Sequence,
+    Tuple,
+    Type,
+    TypeVar,
+    Union,
+    cast,
+)
 from urllib.parse import quote
 
 import httpx
@@ -46,6 +65,7 @@ from .options import (
     AddResourceOptions,
     AddSkillOptions,
     BatchAddMessagesOptions,
+    BatchWriteOperation,
     BatchWriteOptions,
     CommitSessionOptions,
     CompileOptions,
@@ -54,6 +74,7 @@ from .options import (
     ExperienceTrajectoryOptions,
     FindOptions,
     ListPage,
+    MCPToolMount,
     Message,
     PreflightAssetOptions,
     ReindexOptions,
@@ -385,10 +406,14 @@ class AsyncHTTPClient:
         self._event_hooks = {event: list(hooks) for event, hooks in (event_hooks or {}).items()}
         self._http_limits: Optional[httpx.Limits] = None
         self._http: Optional[httpx.AsyncClient] = None
+        self._request_id: Optional[str] = None
+        self._owns_http = True
         self._observer: Optional[_HTTPObserver] = None
         self._snapshot: Optional["AsyncHTTPSnapshotNamespace"] = None
 
     async def initialize(self) -> None:
+        if not self._owns_http:
+            raise RuntimeError("Request-scoped clients share an initialized parent client")
         headers: Dict[str, str] = {}
         if self._api_key:
             headers["X-API-Key"] = self._api_key
@@ -469,12 +494,95 @@ class AsyncHTTPClient:
         verb_method = getattr(self._http, method.lower())
         return await verb_method(url, **call_kwargs)
 
+    async def _stream_to_file(
+        self,
+        method: str,
+        url: str,
+        target_path: Path,
+        *,
+        expected_sha256: Optional[str] = None,
+        **kwargs: Any,
+    ) -> None:
+        if self._http is None:
+            raise RuntimeError("Client is not initialized")
+
+        request_kwargs = dict(kwargs)
+        headers = _request_actor_peer_headers()
+        headers.update(dict(request_kwargs.pop("headers", {}) or {}))
+        has_explicit_gateway_header = self._has_explicit_gateway_header(headers)
+
+        stream_method = getattr(self._http, "stream", None)
+        if not callable(stream_method):
+            response = await self._request(method, url, **kwargs)
+            if not response.is_success:
+                self._handle_response(response)
+            content = response.content
+            if expected_sha256 is not None:
+                actual = hashlib.sha256(content).hexdigest()
+                if actual != expected_sha256.lower():
+                    raise ValueError(
+                        f"Downloaded OVPack checksum mismatch for {target_path}: "
+                        f"expected {expected_sha256}, got {actual}"
+                    )
+            _atomic_write_bytes(target_path, content)
+            return
+
+        async def _attempt(attempt_headers: Dict[str, str]) -> bool:
+            call_kwargs = dict(request_kwargs)
+            if attempt_headers:
+                call_kwargs["headers"] = attempt_headers
+            async with stream_method(method, url, **call_kwargs) as response:
+                if (
+                    self._is_gateway_token_challenge(response)
+                    and self._gateway_token
+                    and not has_explicit_gateway_header
+                    and GATEWAY_TOKEN_HEADER not in attempt_headers
+                ):
+                    await response.aread()
+                    return False
+                if not response.is_success:
+                    await response.aread()
+                    self._handle_response(response)
+                target_path.parent.mkdir(parents=True, exist_ok=True)
+                fd, tmp_name = tempfile.mkstemp(
+                    prefix=f".{target_path.name}-",
+                    suffix=".tmp",
+                    dir=str(target_path.parent),
+                )
+                hasher = hashlib.sha256() if expected_sha256 is not None else None
+                try:
+                    with os.fdopen(fd, "wb") as handle:
+                        async for chunk in response.aiter_bytes(chunk_size=1024 * 1024):
+                            if hasher is not None:
+                                hasher.update(chunk)
+                            handle.write(chunk)
+                    if expected_sha256 is not None and hasher is not None:
+                        actual = hasher.hexdigest()
+                        if actual != expected_sha256.lower():
+                            raise ValueError(
+                                f"Downloaded OVPack checksum mismatch for {target_path}: "
+                                f"expected {expected_sha256}, got {actual}"
+                            )
+                    os.replace(tmp_name, target_path)
+                except BaseException:
+                    with suppress(OSError):
+                        os.unlink(tmp_name)
+                    raise
+                return True
+
+        if not await _attempt(headers):
+            retry_headers = dict(headers)
+            retry_headers[GATEWAY_TOKEN_HEADER] = self._gateway_token or ""
+            await _attempt(retry_headers)
+
     async def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
         if self._http is None:
             raise RuntimeError("Client is not initialized")
 
         request_kwargs = dict(kwargs)
         headers = _request_actor_peer_headers()
+        if self._request_id:
+            headers["X-Request-ID"] = self._request_id
         headers.update(dict(request_kwargs.pop("headers", {}) or {}))
         has_explicit_gateway_header = self._has_explicit_gateway_header(headers)
 
@@ -501,7 +609,27 @@ class AsyncHTTPClient:
         retry_headers[GATEWAY_TOKEN_HEADER] = self._gateway_token
         return await self._send_http_request(method, url, retry_headers, request_kwargs)
 
+    def with_options(self, *, request_id: Optional[str] = None) -> "AsyncHTTPClient":
+        """Return a request-scoped view that shares this client's HTTP connection pool.
+
+        A missing, empty, or whitespace-only request ID leaves the parent
+        client's default headers unchanged.
+        """
+        if self._http is None:
+            raise RuntimeError("Client must be initialized before creating a request-scoped view")
+
+        normalized_request_id = request_id.strip() if request_id is not None else ""
+        scoped = copy.copy(self)
+        scoped._request_id = normalized_request_id or None
+        scoped._owns_http = False
+        scoped._observer = None
+        scoped._snapshot = None
+        return scoped
+
     async def close(self) -> None:
+        if not self._owns_http:
+            self._http = None
+            return
         if self._http:
             try:
                 await self._http.aclose()
@@ -579,8 +707,7 @@ class AsyncHTTPClient:
         extra = dict(option_values.pop("extra", {}) or {})
         payload = dict(fixed or {})
         protected_fields = set(payload) | set(protected or ())
-        official_fields = allowed - {"extra"}
-        conflicts = sorted(set(extra) & (official_fields | protected_fields))
+        conflicts = sorted(set(extra) & (set(option_values) | protected_fields))
         if conflicts:
             raise ValueError(f"extra cannot override '{conflicts[0]}'")
 
@@ -959,6 +1086,256 @@ class AsyncHTTPClient:
         response = await self._request("DELETE", f"/api/v1/skills/{skill_name}", params=params)
         return self._handle_response(response)
 
+    async def add_mcp(
+        self,
+        name: str,
+        url: str,
+        headers: Optional[Mapping[str, str]] = None,
+        *,
+        target_uri: Optional[str] = None,
+        wait: bool = False,
+    ) -> Dict[str, Any]:
+        payload: Dict[str, Any] = {
+            "name": name,
+            "url": url,
+            "headers": dict(headers or {}),
+            "wait": wait,
+        }
+        if target_uri is not None:
+            payload["target_uri"] = VikingURI.normalize(target_uri)
+        response = await self._request(
+            "POST",
+            "/api/v1/mcps",
+            json=payload,
+        )
+        return self._handle_response(response)
+
+    async def remove_mcp(
+        self,
+        name: str,
+        target_uri: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        name_path = self._path_segment(name)
+        params = {"target_uri": VikingURI.normalize(target_uri)} if target_uri is not None else None
+        if params is None:
+            response = await self._request("DELETE", f"/api/v1/mcps/{name_path}")
+        else:
+            response = await self._request(
+                "DELETE",
+                f"/api/v1/mcps/{name_path}",
+                params=params,
+            )
+        return self._handle_response(response)
+
+    async def list_mcps(self, target_uri: Optional[str] = None) -> Dict[str, Any]:
+        params = {"target_uri": VikingURI.normalize(target_uri)} if target_uri is not None else None
+        if params is None:
+            response = await self._request("GET", "/api/v1/mcps")
+        else:
+            response = await self._request("GET", "/api/v1/mcps", params=params)
+        return self._handle_response(response)
+
+    async def find_mcp_tools(
+        self,
+        query: str,
+        limit: int = 10,
+        target_uri: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        payload: Dict[str, Any] = {"query": query, "limit": limit}
+        if target_uri is not None:
+            payload["target_uri"] = VikingURI.normalize(target_uri)
+        response = await self._request(
+            "POST",
+            "/api/v1/mcps/find",
+            json=payload,
+        )
+        return self._handle_response(response)
+
+    async def validate_mcp(
+        self,
+        name: str,
+        url: str,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> Dict[str, Any]:
+        response = await self._request(
+            "POST",
+            "/api/v1/mcps/validate",
+            json={"name": name, "url": url, "headers": dict(headers or {})},
+        )
+        return self._handle_response(response)
+
+    async def get_mcp(
+        self,
+        name: str,
+        target_uri: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        name_path = self._path_segment(name)
+        params = {"target_uri": VikingURI.normalize(target_uri)} if target_uri is not None else None
+        if params is None:
+            response = await self._request("GET", f"/api/v1/mcps/{name_path}")
+        else:
+            response = await self._request(
+                "GET",
+                f"/api/v1/mcps/{name_path}",
+                params=params,
+            )
+        return self._handle_response(response)
+
+    async def sync_mcp(
+        self,
+        name: str,
+        *,
+        target_uri: Optional[str] = None,
+        wait: bool = False,
+    ) -> Dict[str, Any]:
+        name_path = self._path_segment(name)
+        payload: Dict[str, Any] = {"wait": wait}
+        if target_uri is not None:
+            payload["target_uri"] = VikingURI.normalize(target_uri)
+        response = await self._request(
+            "POST",
+            f"/api/v1/mcps/{name_path}/sync",
+            json=payload,
+        )
+        return self._handle_response(response)
+
+    async def get_mcp_status(
+        self,
+        name: str,
+        target_uri: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        params: Dict[str, Any] = {"name": name}
+        if target_uri is not None:
+            params["target_uri"] = VikingURI.normalize(target_uri)
+        response = await self._request("GET", "/api/v1/mcps/status", params=params)
+        return self._handle_response(response)
+
+    async def invoke_mcp_tool(
+        self,
+        tool_uri: str,
+        arguments: Optional[Mapping[str, Any]] = None,
+        *,
+        timeout_seconds: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Invoke a discovered or Live Context-referenced tool with explicit arguments."""
+        payload: Dict[str, Any] = {
+            "uri": VikingURI.normalize(tool_uri),
+            "arguments": dict(arguments or {}),
+        }
+        if timeout_seconds is not None:
+            payload["timeout_seconds"] = timeout_seconds
+        response = await self._request(
+            "POST",
+            "/api/v1/mcps/invoke",
+            json=payload,
+        )
+        return self._handle_response(response)
+
+    async def mount_mcp_tool(
+        self,
+        tool_uri: str,
+        node_uri: str,
+        title: str,
+        description: Optional[str] = None,
+        timeout_seconds: int = 60,
+        arguments: Optional[Mapping[str, Any]] = None,
+        tags: Optional[Sequence[str]] = None,
+        wait: bool = False,
+    ) -> Dict[str, Any]:
+        payload: Dict[str, Any] = {
+            "tool_uri": VikingURI.normalize(tool_uri),
+            "node_uri": VikingURI.normalize(node_uri),
+            "title": title,
+            "description": description,
+            "timeout_seconds": timeout_seconds,
+            "arguments": dict(arguments or {}),
+            "wait": wait,
+        }
+        if tags is not None:
+            payload["tags"] = list(tags)
+        response = await self._request(
+            "POST",
+            "/api/v1/mcps/mount",
+            json=payload,
+        )
+        return self._handle_response(response)
+
+    async def batch_mount_mcp_tools(
+        self,
+        mounts: Sequence[MCPToolMount],
+        *,
+        wait: bool = False,
+    ) -> Dict[str, Any]:
+        """Mount in order; inspect failed/not_attempted even after HTTP success."""
+        payloads = []
+        for mount in mounts:
+            payload: Dict[str, Any] = {
+                "tool_uri": VikingURI.normalize(str(mount["tool_uri"])),
+                "node_uri": VikingURI.normalize(str(mount["node_uri"])),
+                "title": mount["title"],
+                "description": mount.get("description"),
+                "timeout_seconds": mount.get("timeout_seconds", 60),
+                "arguments": dict(mount.get("arguments") or {}),
+            }
+            if mount.get("tags") is not None:
+                payload["tags"] = list(mount["tags"])
+            payloads.append(payload)
+        response = await self._request(
+            "POST",
+            "/api/v1/mcps/batch-mount",
+            json={"mounts": payloads, "wait": wait},
+        )
+        return self._handle_response(response)
+
+    async def unmount_mcp_tool(
+        self,
+        node_uri: str,
+        *,
+        wait: bool = False,
+    ) -> Dict[str, Any]:
+        response = await self._request(
+            "DELETE",
+            "/api/v1/mcps/mount",
+            params={
+                "node_uri": VikingURI.normalize(node_uri),
+                "wait": wait,
+            },
+        )
+        return self._handle_response(response)
+
+    async def batch_unmount_mcp_tools(
+        self,
+        node_uris: Sequence[str],
+        *,
+        wait: bool = False,
+    ) -> Dict[str, Any]:
+        """Unmount in order, retaining completed changes on partial failure."""
+        response = await self._request(
+            "POST",
+            "/api/v1/mcps/batch-unmount",
+            json={
+                "node_uris": [VikingURI.normalize(node_uri) for node_uri in node_uris],
+                "wait": wait,
+            },
+        )
+        return self._handle_response(response)
+
+    async def list_mcp_mounts(
+        self,
+        mcp: Optional[str] = None,
+        tool: Optional[str] = None,
+        target_uri: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        params: Dict[str, Any] = {}
+        if mcp is not None:
+            params["mcp"] = mcp
+        if tool is not None:
+            params["tool"] = tool
+        if target_uri is not None:
+            params["target_uri"] = VikingURI.normalize(target_uri)
+        response = await self._request("GET", "/api/v1/mcps/mounts", params=params)
+        return self._handle_response(response)
+
     async def list_watches(
         self,
         active_only: bool = False,
@@ -1264,15 +1641,35 @@ class AsyncHTTPClient:
         return self._handle_response(response)
 
     async def mkdir(
-        self, uri: str, description: Optional[str] = None, *, acl: Optional[Dict[str, Any]] = None
+        self,
+        uri: str,
+        description: Optional[str] = None,
+        *,
+        acl: Optional[Dict[str, Any]] = None,
+        as_item: bool = False,
+        item_attrs: Optional[Dict[str, str]] = None,
     ) -> None:
         payload = {"uri": VikingURI.normalize(uri)}
         if description is not None:
             payload["description"] = description
         if acl is not None:
             payload["acl"] = acl
+        if as_item:
+            payload["as_item"] = True
+        if item_attrs is not None:
+            payload["item_attrs"] = item_attrs
         response = await self._request("POST", "/api/v1/fs/mkdir", json=payload)
-        self._handle_response(response)
+        result = self._handle_response(response)
+        if as_item and (
+            not isinstance(result, dict)
+            or not isinstance(result.get("item_uuid"), str)
+            or not result["item_uuid"].strip()
+        ):
+            raise FailedPreconditionError(
+                "Server did not confirm the Item declaration. Upgrade the server and check "
+                "the target URI; an ordinary directory may already have been created.",
+                details={"uri": payload["uri"], "stage": "item_declaration_confirmation"},
+            )
 
     async def rm(
         self,
@@ -1371,7 +1768,7 @@ class AsyncHTTPClient:
     async def batch_write(
         self,
         root_uri: str,
-        operations: List[Dict[str, Any]],
+        operations: Sequence[Union[BatchWriteOperation, Mapping[str, Any]]],
         wait: bool = True,
         timeout: Optional[float] = None,  # Deprecated and ignored.
         options: Optional[BatchWriteOptions] = None,
@@ -1445,8 +1842,37 @@ class AsyncHTTPClient:
         )
         return self._handle_response_data(response).get("result", {})
 
+    async def batch_set_tags(
+        self,
+        uris: List[str],
+        tags: Optional[List[str]] = None,
+        mode: str = "replace",
+        recursive: bool = False,
+        options: Optional[SetTagsOptions] = None,
+    ) -> Dict[str, Any]:
+        fixed: Dict[str, Any] = {
+            "uris": [VikingURI.normalize(uri) for uri in uris],
+            "mode": mode,
+            "recursive": recursive,
+        }
+        if tags is not None:
+            fixed["tags"] = tags
+        payload = self._build_options_payload(
+            options,
+            SetTagsOptions,
+            fixed=fixed,
+        )
+        response = await self._request(
+            "POST",
+            "/api/v1/content/batch_set_tags",
+            json=payload,
+        )
+        return self._handle_response_data(response).get("result", {})
+
     async def acl_get(self, uri: str) -> Dict[str, Any]:
-        response = await self._http.get("/api/v1/acl", params={"uri": VikingURI.normalize(uri)})
+        response = await self._request(
+            "GET", "/api/v1/acl", params={"uri": VikingURI.normalize(uri)}
+        )
         return self._handle_response_data(response).get("result", {})
 
     async def acl_set(
@@ -1463,14 +1889,16 @@ class AsyncHTTPClient:
             payload["entries"] = entries
         if acl_mode is not None:
             payload["acl_mode"] = acl_mode
-        response = await self._http.put(
+        response = await self._request(
+            "PUT",
             "/api/v1/acl",
             json=payload,
         )
         return self._handle_response_data(response).get("result", {})
 
     async def acl_grant(self, uri: str, principal: str, level: str) -> Dict[str, Any]:
-        response = await self._http.post(
+        response = await self._request(
+            "POST",
             "/api/v1/acl/grant",
             json={
                 "uri": VikingURI.normalize(uri),
@@ -1481,14 +1909,15 @@ class AsyncHTTPClient:
         return self._handle_response_data(response).get("result", {})
 
     async def acl_revoke(self, uri: str, principal: str) -> Dict[str, Any]:
-        response = await self._http.post(
+        response = await self._request(
+            "POST",
             "/api/v1/acl/revoke",
             json={"uri": VikingURI.normalize(uri), "principal": principal},
         )
         return self._handle_response_data(response).get("result", {})
 
     async def acl_delete(self, uri: str) -> Dict[str, Any]:
-        response = await self._http.request(
+        response = await self._request(
             "DELETE", "/api/v1/acl", params={"uri": VikingURI.normalize(uri)}
         )
         return self._handle_response_data(response).get("result", {})
@@ -1569,7 +1998,7 @@ class AsyncHTTPClient:
 
     async def grep(
         self,
-        uri: str,
+        uri: Union[str, List[str]],
         pattern: str,
         case_insensitive: bool = False,
         node_limit: int = 256,
@@ -1579,7 +2008,7 @@ class AsyncHTTPClient:
         level_limit: Optional[int] = None,
     ) -> Dict[str, Any]:
         request_json = {
-            "uri": VikingURI.normalize(uri),
+            "uri": self._normalize_target_uri(uri),
             "pattern": pattern,
             "case_insensitive": case_insensitive,
             "node_limit": node_limit,
@@ -1598,7 +2027,7 @@ class AsyncHTTPClient:
     async def glob(
         self,
         pattern: str,
-        uri: str = "viking://",
+        uri: Union[str, List[str]] = "viking://",
         node_limit: int = 256,
         extra_fields: Optional[List[str]] = None,
         tags: Optional[List[str]] = None,
@@ -1606,7 +2035,7 @@ class AsyncHTTPClient:
     ) -> Dict[str, Any]:
         json_body: Dict[str, Any] = {
             "pattern": pattern,
-            "uri": VikingURI.normalize(uri),
+            "uri": self._normalize_target_uri(uri),
             "node_limit": node_limit,
         }
         if extra_fields is not None:
@@ -1695,19 +2124,61 @@ class AsyncHTTPClient:
             return None
         return self._handle_response(response)
 
-    async def compile(
+    async def create_compile_task(
         self,
         from_uris: List[str],
         to: str,
         skill: str,
         options: Optional[CompileOptions] = None,
+        *,
+        compile_name: str,
     ) -> Dict[str, Any]:
-        """Return a queued task, or saved settings when args explicitly configure scheduling."""
+        """Save a persistent Compile configuration without starting an execution.
+
+        compile_name is unique for the caller within the account and is returned unchanged.
+        Scheduling controls belong in options.args; no execution is started.
+        """
+        if not compile_name:
+            raise ValueError("compile_name is required")
         payload = self._build_options_payload(
             options,
             CompileOptions,
-            fixed={"from": list(from_uris), "to": to, "skill": skill},
+            fixed={"compile_name": compile_name, "from": list(from_uris), "to": to, "skill": skill},
         )
+        response = await self._request("POST", "/api/v1/compile/create", json=payload)
+        return self._handle_response(response)
+
+    async def compile(
+        self,
+        from_uris: Optional[List[str]] = None,
+        to: Optional[str] = None,
+        skill: Optional[str] = None,
+        options: Optional[CompileOptions] = None,
+        *,
+        compile_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Queue saved or full inputs and return a task_id for querying or cancellation.
+
+        Use options.args to configure the run.
+        """
+        if compile_name is not None:
+            if not compile_name:
+                raise ValueError("compile_name must not be empty")
+            if from_uris is not None or to is not None or skill is not None:
+                raise ValueError("compile_name cannot be combined with Compile inputs")
+            payload = self._build_options_payload(
+                options, CompileOptions, fixed={"compile_name": compile_name}
+            )
+            if set(payload) - {"compile_name", "args"}:
+                raise ValueError("compile_name cannot be combined with Compile inputs")
+        else:
+            if not skill or not to or (skill != "memory" and not from_uris):
+                raise ValueError("Full Compile requires to, skill and non-memory from_uris")
+            payload = self._build_options_payload(
+                options,
+                CompileOptions,
+                fixed={"from": list(from_uris or []), "skill": skill, **({"to": to} if to else {})},
+            )
         response = await self._request("POST", "/api/v1/compile", json=payload)
         return self._handle_response(response)
 
@@ -1895,13 +2366,168 @@ class AsyncHTTPClient:
         )
         return self._handle_response_data(response).get("result", {})
 
+    async def _download_pack_artifact_with_retry(
+        self,
+        download_path: str,
+        target_path: Path,
+        expected_sha256: Optional[str] = None,
+    ) -> None:
+        last_error: Optional[Exception] = None
+        for attempt in range(3):
+            try:
+                await self._stream_to_file(
+                    "GET",
+                    download_path,
+                    target_path,
+                    expected_sha256=expected_sha256,
+                )
+                return
+            except OpenVikingError:
+                raise
+            except Exception as exc:
+                last_error = exc
+                if attempt < 2:
+                    await asyncio.sleep(0.2 * (attempt + 1))
+        assert last_error is not None
+        raise last_error
+
+    async def _wait_for_pack_task(self, task_id: str) -> Dict[str, Any]:
+        while True:
+            task = await self.get_task(task_id)
+            if not task:
+                raise OpenVikingError(f"OVPack task not found: {task_id}", code="NOT_FOUND")
+            status = task.get("status")
+            if status == "completed":
+                return dict(task.get("result") or {})
+            if status in {"failed", "cancelled"}:
+                result = task.get("result") or {}
+                raise OpenVikingError(
+                    task.get("error") or "OVPack task failed",
+                    code=result.get("code") or "INTERNAL",
+                    details=result.get("details"),
+                )
+            await asyncio.sleep(0.2)
+
+    @staticmethod
+    def _resolve_bundle_child_path(
+        base_dir: Path,
+        filename: Any,
+        *,
+        require_contained_file: bool = False,
+    ) -> Path:
+        if (
+            not isinstance(filename, str)
+            or not filename
+            or filename in {".", ".."}
+            or any(sep in filename for sep in ("/", "\\", "\x00", ":"))
+        ):
+            raise ValueError(f"Invalid OVPack bundle filename: {filename!r}")
+        rel = Path(filename)
+        if rel.is_absolute() or rel.parts != (filename,):
+            raise ValueError(f"Invalid OVPack bundle filename: {filename!r}")
+        resolved_dir = base_dir.resolve()
+        candidate = base_dir / filename
+        if require_contained_file:
+            if not candidate.is_file():
+                raise FileNotFoundError(f"Missing OVPack bundle part file: {candidate}")
+            resolved_candidate = candidate.resolve()
+            if resolved_candidate.parent != resolved_dir:
+                raise ValueError(f"OVPack bundle part escapes bundle directory: {filename!r}")
+            return candidate
+        resolved_target = (resolved_dir / filename).resolve()
+        if resolved_target.parent != resolved_dir:
+            raise ValueError(f"OVPack bundle filename escapes target directory: {filename!r}")
+        return candidate
+
+    async def _export_pack_bundle(
+        self,
+        endpoint: str,
+        payload: Dict[str, Any],
+        to: str,
+        max_part_size: int,
+    ) -> str:
+        if isinstance(max_part_size, bool) or not isinstance(max_part_size, int) or max_part_size <= 0:
+            raise ValueError("max_part_size must be a positive integer")
+        out_dir = Path(to)
+        if out_dir.is_file():
+            raise ValueError(
+                f"Output path {to} is an existing file; multi-part OVPack requires a directory"
+            )
+        out_dir.mkdir(parents=True, exist_ok=True)
+        submit_payload = {**payload, "max_part_size": max_part_size, "wait": False}
+        response = await self._request("POST", endpoint, json=submit_payload)
+        submission = self._handle_response(response)
+        task_id = submission["task_id"]
+        bundle_result = await self._wait_for_pack_task(task_id)
+
+        for part in bundle_result["parts"]:
+            part_path = self._resolve_bundle_child_path(out_dir, part.get("filename"))
+            await self._download_pack_artifact_with_retry(
+                part["download_path"],
+                part_path,
+                expected_sha256=part.get("sha256"),
+            )
+        manifest_meta = bundle_result["manifest"]
+        manifest_path = self._resolve_bundle_child_path(
+            out_dir,
+            manifest_meta.get("filename", "manifest.json"),
+        )
+        await self._download_pack_artifact_with_retry(
+            manifest_meta["download_path"],
+            manifest_path,
+            expected_sha256=manifest_meta.get("sha256"),
+        )
+        return str(out_dir)
+
+    @staticmethod
+    def _detect_pack_bundle(path: Path) -> Optional[Tuple[Path, List[Path]]]:
+        if not path.exists():
+            raise FileNotFoundError(f"Local ovpack file not found: {path}")
+        if path.is_dir():
+            manifest_path = path / "manifest.json"
+            if not manifest_path.is_file():
+                raise ValueError(
+                    f"Path {path} is not a file or OVPack bundle directory (missing manifest.json)"
+                )
+        elif path.name == "manifest.json":
+            manifest_path = path
+        else:
+            return None
+
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict) or manifest.get("kind") != "openviking.ovpack.bundle":
+            raise ValueError(f"Invalid OVPack bundle manifest: {manifest_path}")
+        parts = manifest.get("parts")
+        if not isinstance(parts, list) or not parts:
+            raise ValueError(f"OVPack bundle manifest has no parts: {manifest_path}")
+        part_paths: List[Path] = []
+        for part in parts:
+            filename = part.get("filename") if isinstance(part, dict) else None
+            if not isinstance(filename, str) or not filename:
+                raise ValueError(f"Invalid part entry in OVPack bundle manifest: {manifest_path}")
+            part_path = AsyncHTTPClient._resolve_bundle_child_path(
+                manifest_path.parent,
+                filename,
+                require_contained_file=True,
+            )
+            part_paths.append(part_path)
+        return manifest_path, part_paths
+
     async def export_ovpack(
         self,
         uri: str,
         to: str,
         include_vectors: bool = False,
+        max_part_size: Optional[int] = None,
     ) -> str:
         uri = VikingURI.normalize(uri)
+        if max_part_size is not None:
+            return await self._export_pack_bundle(
+                "/api/v1/pack/export",
+                {"uri": uri, "include_vectors": include_vectors},
+                to,
+                max_part_size,
+            )
         to_path = Path(to)
         if to_path.is_dir():
             base_name = uri.strip().rstrip("/").split("/")[-1] or "export"
@@ -1909,29 +2535,39 @@ class AsyncHTTPClient:
         elif not str(to_path).endswith(".ovpack"):
             to_path = Path(str(to_path) + ".ovpack")
         to_path.parent.mkdir(parents=True, exist_ok=True)
-        response = await self._request(
+        await self._stream_to_file(
             "POST",
             "/api/v1/pack/export",
+            to_path,
             json={"uri": uri, "include_vectors": include_vectors},
         )
-        if not response.is_success:
-            self._handle_response(response)
-        _atomic_write_bytes(to_path, response.content)
         return str(to_path)
 
-    async def backup_ovpack(self, to: str, include_vectors: bool = False) -> str:
+    async def backup_ovpack(
+        self,
+        to: str,
+        include_vectors: bool = False,
+        max_part_size: Optional[int] = None,
+    ) -> str:
+        if max_part_size is not None:
+            return await self._export_pack_bundle(
+                "/api/v1/pack/backup",
+                {"include_vectors": include_vectors},
+                to,
+                max_part_size,
+            )
         to_path = Path(to)
         if to_path.is_dir():
             to_path = to_path / "openviking-backup.ovpack"
         elif not str(to_path).endswith(".ovpack"):
             to_path = Path(str(to_path) + ".ovpack")
         to_path.parent.mkdir(parents=True, exist_ok=True)
-        response = await self._request(
-            "POST", "/api/v1/pack/backup", json={"include_vectors": include_vectors}
+        await self._stream_to_file(
+            "POST",
+            "/api/v1/pack/backup",
+            to_path,
+            json={"include_vectors": include_vectors},
         )
-        if not response.is_success:
-            self._handle_response(response)
-        _atomic_write_bytes(to_path, response.content)
         return str(to_path)
 
     async def import_ovpack(
@@ -1941,17 +2577,23 @@ class AsyncHTTPClient:
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
     ) -> str:
-        request_data = {"parent": VikingURI.normalize(parent)}
+        request_data: Dict[str, Any] = {"parent": VikingURI.normalize(parent)}
         if on_conflict is not None:
             request_data["on_conflict"] = on_conflict
         if vector_mode is not None:
             request_data["vector_mode"] = vector_mode
         file_path_obj = Path(file_path)
-        if not file_path_obj.exists():
-            raise FileNotFoundError(f"Local ovpack file not found: {file_path}")
-        if not file_path_obj.is_file():
-            raise ValueError(f"Path {file_path} is not a file")
-        request_data["temp_file_id"] = await self._upload_temp_file(file_path)
+        bundle = self._detect_pack_bundle(file_path_obj)
+        if bundle is not None:
+            manifest_path, part_paths = bundle
+            request_data["manifest_temp_file_id"] = await self._upload_temp_file(str(manifest_path))
+            request_data["part_temp_file_ids"] = [
+                await self._upload_temp_file(str(part_path)) for part_path in part_paths
+            ]
+        else:
+            if not file_path_obj.is_file():
+                raise ValueError(f"Path {file_path} is not a file")
+            request_data["temp_file_id"] = await self._upload_temp_file(file_path)
         response = await self._request("POST", "/api/v1/pack/import", json=request_data)
         result = self._handle_response(response)
         return result.get("uri", "")
@@ -1962,17 +2604,23 @@ class AsyncHTTPClient:
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
     ) -> str:
-        request_data = {}
+        request_data: Dict[str, Any] = {}
         if on_conflict is not None:
             request_data["on_conflict"] = on_conflict
         if vector_mode is not None:
             request_data["vector_mode"] = vector_mode
         file_path_obj = Path(file_path)
-        if not file_path_obj.exists():
-            raise FileNotFoundError(f"Local ovpack file not found: {file_path}")
-        if not file_path_obj.is_file():
-            raise ValueError(f"Path {file_path} is not a file")
-        request_data["temp_file_id"] = await self._upload_temp_file(file_path)
+        bundle = self._detect_pack_bundle(file_path_obj)
+        if bundle is not None:
+            manifest_path, part_paths = bundle
+            request_data["manifest_temp_file_id"] = await self._upload_temp_file(str(manifest_path))
+            request_data["part_temp_file_ids"] = [
+                await self._upload_temp_file(str(part_path)) for part_path in part_paths
+            ]
+        else:
+            if not file_path_obj.is_file():
+                raise ValueError(f"Path {file_path} is not a file")
+            request_data["temp_file_id"] = await self._upload_temp_file(file_path)
         response = await self._request("POST", "/api/v1/pack/restore", json=request_data)
         result = self._handle_response(response)
         return result.get("uri", "")
@@ -2183,67 +2831,46 @@ class AsyncHTTPClient:
         return self._handle_response(response)
 
     async def admin_create_group(self, account_id: str, group_id: str) -> Dict[str, Any]:
-        response = await self._http.post(
+        response = await self._request(
+            "POST",
             f"/api/v1/admin/accounts/{account_id}/groups",
             json={"group_id": group_id},
         )
         return self._handle_response(response)
 
     async def admin_list_groups(self, account_id: str) -> List[Any]:
-        response = await self._http.get(f"/api/v1/admin/accounts/{account_id}/groups")
+        response = await self._request("GET", f"/api/v1/admin/accounts/{account_id}/groups")
         return self._handle_response(response)
 
     async def admin_delete_group(self, account_id: str, group_id: str) -> Dict[str, Any]:
-        response = await self._http.delete(f"/api/v1/admin/accounts/{account_id}/groups/{group_id}")
+        response = await self._request(
+            "DELETE", f"/api/v1/admin/accounts/{account_id}/groups/{group_id}"
+        )
         return self._handle_response(response)
 
     async def admin_list_group_members(self, account_id: str, group_id: str) -> Dict[str, Any]:
-        response = await self._http.get(
-            f"/api/v1/admin/accounts/{account_id}/groups/{group_id}/members"
+        response = await self._request(
+            "GET", f"/api/v1/admin/accounts/{account_id}/groups/{group_id}/members"
         )
         return self._handle_response(response)
 
     async def admin_add_group_member(
         self, account_id: str, group_id: str, user_id: str
     ) -> Dict[str, Any]:
-        response = await self._http.put(
-            f"/api/v1/admin/accounts/{account_id}/groups/{group_id}/members/{user_id}"
+        response = await self._request(
+            "PUT",
+            f"/api/v1/admin/accounts/{account_id}/groups/{group_id}/members",
+            json={"user_ids": [user_id]},
         )
         return self._handle_response(response)
 
     async def admin_remove_group_member(
         self, account_id: str, group_id: str, user_id: str
     ) -> Dict[str, Any]:
-        response = await self._http.delete(
-            f"/api/v1/admin/accounts/{account_id}/groups/{group_id}/members/{user_id}"
-        )
-        return self._handle_response(response)
-
-    async def admin_get_agent_evolution(self) -> Dict[str, Any]:
-        """Return the effective Agent Evolution switch for the caller's account."""
-        response = await self._request("GET", "/api/v1/admin/agent-evolution")
-        return self._handle_response(response)
-
-    async def admin_set_agent_evolution(self, enabled: bool) -> Dict[str, Any]:
-        """Persist and hot-reload Agent Evolution for the caller's account."""
         response = await self._request(
-            "PUT", "/api/v1/admin/agent-evolution", json={"enabled": enabled}
-        )
-        return self._handle_response(response)
-
-    async def admin_get_account_settings(self, account_id: str) -> Dict[str, Any]:
-        """Return effective and explicitly overridden settings for one account."""
-        response = await self._request("GET", f"/api/v1/admin/accounts/{account_id}/settings")
-        return self._handle_response(response)
-
-    async def admin_set_account_agent_evolution(
-        self, account_id: str, enabled: bool
-    ) -> Dict[str, Any]:
-        """Update the allowlisted Agent Evolution setting for one account."""
-        response = await self._request(
-            "PATCH",
-            f"/api/v1/admin/accounts/{account_id}/settings",
-            json={"agent_evolution": {"enabled": enabled}},
+            "DELETE",
+            f"/api/v1/admin/accounts/{account_id}/groups/{group_id}/members",
+            json={"user_ids": [user_id]},
         )
         return self._handle_response(response)
 
@@ -2402,7 +3029,7 @@ class AsyncHTTPClient:
 
         # Binary branch: server sets application/octet-stream + X-Snapshot-* headers.
         content_type = response.headers.get("content-type", "")
-        if content_type.startswith("application/octet-stream"):
+        if response.is_success and content_type.startswith("application/octet-stream"):
             return {
                 "oid": response.headers.get("x-snapshot-oid", ""),
                 "size": int(response.headers.get("x-snapshot-size", "0")),
@@ -2416,10 +3043,11 @@ class AsyncHTTPClient:
         *,
         branch: str = "main",
         limit: int = 20,
+        offset: int = 0,
         paths: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
-        """Walk commit history newest-first."""
-        params: Dict[str, Any] = {"branch": branch, "limit": limit}
+        """Walk commit history newest-first, skipping ``offset`` matches."""
+        params: Dict[str, Any] = {"branch": branch, "limit": limit, "offset": offset}
         if paths:
             params["paths"] = paths
         response = await self._request(
@@ -2506,6 +3134,14 @@ class SyncHTTPClient:
     def close(self) -> None:
         run_async(self._async_client.close())
         self._initialized = False
+
+    def with_options(self, *, request_id: Optional[str] = None) -> "SyncHTTPClient":
+        """Return a request-scoped view that shares this client's HTTP connection pool."""
+        scoped = object.__new__(type(self))
+        scoped.__dict__ = self.__dict__.copy()
+        scoped._async_client = self._async_client.with_options(request_id=request_id)
+        scoped._snapshot = None
+        return scoped
 
     def session(self, session_id: Optional[str] = None, must_exist: bool = False) -> SyncSession:
         if session_id and must_exist:
@@ -2644,6 +3280,156 @@ class SyncHTTPClient:
         target_uri: Optional[str] = None,
     ) -> Dict[str, Any]:
         return run_async(self._async_client.delete_skill(skill_name, target_uri=target_uri))
+
+    def add_mcp(
+        self,
+        name: str,
+        url: str,
+        headers: Optional[Mapping[str, str]] = None,
+        *,
+        target_uri: Optional[str] = None,
+        wait: bool = False,
+    ) -> Dict[str, Any]:
+        return run_async(
+            self._async_client.add_mcp(
+                name,
+                url,
+                headers=headers,
+                target_uri=target_uri,
+                wait=wait,
+            )
+        )
+
+    def remove_mcp(
+        self,
+        name: str,
+        target_uri: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return run_async(self._async_client.remove_mcp(name, target_uri=target_uri))
+
+    def list_mcps(self, target_uri: Optional[str] = None) -> Dict[str, Any]:
+        return run_async(self._async_client.list_mcps(target_uri=target_uri))
+
+    def find_mcp_tools(
+        self,
+        query: str,
+        limit: int = 10,
+        target_uri: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return run_async(
+            self._async_client.find_mcp_tools(
+                query,
+                limit=limit,
+                target_uri=target_uri,
+            )
+        )
+
+    def validate_mcp(
+        self,
+        name: str,
+        url: str,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> Dict[str, Any]:
+        return run_async(self._async_client.validate_mcp(name, url, headers=headers))
+
+    def get_mcp(
+        self,
+        name: str,
+        target_uri: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return run_async(self._async_client.get_mcp(name, target_uri=target_uri))
+
+    def sync_mcp(
+        self,
+        name: str,
+        *,
+        target_uri: Optional[str] = None,
+        wait: bool = False,
+    ) -> Dict[str, Any]:
+        return run_async(
+            self._async_client.sync_mcp(
+                name,
+                target_uri=target_uri,
+                wait=wait,
+            )
+        )
+
+    def get_mcp_status(
+        self,
+        name: str,
+        target_uri: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return run_async(self._async_client.get_mcp_status(name, target_uri=target_uri))
+
+    def invoke_mcp_tool(
+        self,
+        tool_uri: str,
+        arguments: Optional[Mapping[str, Any]] = None,
+        *,
+        timeout_seconds: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        return run_async(
+            self._async_client.invoke_mcp_tool(
+                tool_uri, arguments=arguments, timeout_seconds=timeout_seconds
+            )
+        )
+
+    def mount_mcp_tool(
+        self,
+        tool_uri: str,
+        node_uri: str,
+        title: str,
+        description: Optional[str] = None,
+        timeout_seconds: int = 60,
+        arguments: Optional[Mapping[str, Any]] = None,
+        tags: Optional[Sequence[str]] = None,
+        wait: bool = False,
+    ) -> Dict[str, Any]:
+        return run_async(
+            self._async_client.mount_mcp_tool(
+                tool_uri,
+                node_uri,
+                title,
+                description=description,
+                timeout_seconds=timeout_seconds,
+                arguments=arguments,
+                tags=tags,
+                wait=wait,
+            )
+        )
+
+    def unmount_mcp_tool(self, node_uri: str, *, wait: bool = False) -> Dict[str, Any]:
+        return run_async(self._async_client.unmount_mcp_tool(node_uri, wait=wait))
+
+    def batch_mount_mcp_tools(
+        self,
+        mounts: Sequence[MCPToolMount],
+        *,
+        wait: bool = False,
+    ) -> Dict[str, Any]:
+        return run_async(self._async_client.batch_mount_mcp_tools(mounts, wait=wait))
+
+    def batch_unmount_mcp_tools(
+        self,
+        node_uris: Sequence[str],
+        *,
+        wait: bool = False,
+    ) -> Dict[str, Any]:
+        return run_async(self._async_client.batch_unmount_mcp_tools(node_uris, wait=wait))
+
+    def list_mcp_mounts(
+        self,
+        mcp: Optional[str] = None,
+        tool: Optional[str] = None,
+        target_uri: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return run_async(
+            self._async_client.list_mcp_mounts(
+                mcp,
+                tool=tool,
+                target_uri=target_uri,
+            )
+        )
 
     def list_watches(
         self,
@@ -2863,9 +3649,23 @@ class SyncHTTPClient:
         return run_async(self._async_client.attrs(uri))
 
     def mkdir(
-        self, uri: str, description: Optional[str] = None, *, acl: Optional[Dict[str, Any]] = None
+        self,
+        uri: str,
+        description: Optional[str] = None,
+        *,
+        acl: Optional[Dict[str, Any]] = None,
+        as_item: bool = False,
+        item_attrs: Optional[Dict[str, str]] = None,
     ) -> None:
-        run_async(self._async_client.mkdir(uri, description=description, acl=acl))
+        run_async(
+            self._async_client.mkdir(
+                uri,
+                description=description,
+                acl=acl,
+                as_item=as_item,
+                item_attrs=item_attrs,
+            )
+        )
 
     def rm(
         self,
@@ -2916,7 +3716,7 @@ class SyncHTTPClient:
     def batch_write(
         self,
         root_uri: str,
-        operations: List[Dict[str, Any]],
+        operations: Sequence[Union[BatchWriteOperation, Mapping[str, Any]]],
         wait: bool = True,
         timeout: Optional[float] = None,  # Deprecated and ignored.
         options: Optional[BatchWriteOptions] = None,
@@ -2951,6 +3751,24 @@ class SyncHTTPClient:
     ) -> Dict[str, Any]:
         return run_async(
             self._async_client.set_tags(uri, tags, mode=mode, recursive=recursive, options=options)
+        )
+
+    def batch_set_tags(
+        self,
+        uris: List[str],
+        tags: Optional[List[str]] = None,
+        mode: str = "replace",
+        recursive: bool = False,
+        options: Optional[SetTagsOptions] = None,
+    ) -> Dict[str, Any]:
+        return run_async(
+            self._async_client.batch_set_tags(
+                uris,
+                tags,
+                mode=mode,
+                recursive=recursive,
+                options=options,
+            )
         )
 
     def acl_get(self, uri: str) -> Dict[str, Any]:
@@ -3034,7 +3852,7 @@ class SyncHTTPClient:
 
     def grep(
         self,
-        uri: str,
+        uri: Union[str, List[str]],
         pattern: str,
         case_insensitive: bool = False,
         node_limit: int = 256,
@@ -3059,7 +3877,7 @@ class SyncHTTPClient:
     def glob(
         self,
         pattern: str,
-        uri: str = "viking://",
+        uri: Union[str, List[str]] = "viking://",
         node_limit: int = 256,
         extra_fields: Optional[List[str]] = None,
         tags: Optional[List[str]] = None,
@@ -3108,14 +3926,35 @@ class SyncHTTPClient:
     def get_task(self, task_id: str) -> Optional[Dict[str, Any]]:
         return run_async(self._async_client.get_task(task_id))
 
-    def compile(
+    def create_compile_task(
         self,
         from_uris: List[str],
         to: str,
         skill: str,
         options: Optional[CompileOptions] = None,
+        *,
+        compile_name: str,
     ) -> Dict[str, Any]:
-        return run_async(self._async_client.compile(from_uris, to, skill, options))
+        """Save a Compile configuration and return its compile_name without executing it."""
+        return run_async(
+            self._async_client.create_compile_task(
+                from_uris, to, skill, options, compile_name=compile_name
+            )
+        )
+
+    def compile(
+        self,
+        from_uris: Optional[List[str]] = None,
+        to: Optional[str] = None,
+        skill: Optional[str] = None,
+        options: Optional[CompileOptions] = None,
+        *,
+        compile_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Queue a persistent execution by name or an independent full compilation."""
+        return run_async(
+            self._async_client.compile(from_uris, to, skill, options, compile_name=compile_name)
+        )
 
     def rule_compile(
         self,
@@ -3186,11 +4025,30 @@ class SyncHTTPClient:
         uri: str,
         to: str,
         include_vectors: bool = False,
+        max_part_size: Optional[int] = None,
     ) -> str:
-        return run_async(self._async_client.export_ovpack(uri, to, include_vectors=include_vectors))
+        return run_async(
+            self._async_client.export_ovpack(
+                uri,
+                to,
+                include_vectors=include_vectors,
+                max_part_size=max_part_size,
+            )
+        )
 
-    def backup_ovpack(self, to: str, include_vectors: bool = False) -> str:
-        return run_async(self._async_client.backup_ovpack(to, include_vectors=include_vectors))
+    def backup_ovpack(
+        self,
+        to: str,
+        include_vectors: bool = False,
+        max_part_size: Optional[int] = None,
+    ) -> str:
+        return run_async(
+            self._async_client.backup_ovpack(
+                to,
+                include_vectors=include_vectors,
+                max_part_size=max_part_size,
+            )
+        )
 
     def import_ovpack(
         self,
@@ -3351,18 +4209,6 @@ class SyncHTTPClient:
             self._async_client.admin_remove_group_member(account_id, group_id, user_id)
         )
 
-    def admin_get_agent_evolution(self) -> Dict[str, Any]:
-        return run_async(self._async_client.admin_get_agent_evolution())
-
-    def admin_set_agent_evolution(self, enabled: bool) -> Dict[str, Any]:
-        return run_async(self._async_client.admin_set_agent_evolution(enabled))
-
-    def admin_get_account_settings(self, account_id: str) -> Dict[str, Any]:
-        return run_async(self._async_client.admin_get_account_settings(account_id))
-
-    def admin_set_account_agent_evolution(self, account_id: str, enabled: bool) -> Dict[str, Any]:
-        return run_async(self._async_client.admin_set_account_agent_evolution(account_id, enabled))
-
     def list_experience_trajectories(
         self,
         experience_uri: str,
@@ -3486,9 +4332,10 @@ class AsyncHTTPSnapshotNamespace:
         *,
         branch: str = "main",
         limit: int = 20,
+        offset: int = 0,
         paths: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
-        return await self._client.git_log(branch=branch, limit=limit, paths=paths)
+        return await self._client.git_log(branch=branch, limit=limit, offset=offset, paths=paths)
 
     async def diff(
         self,
@@ -3592,9 +4439,10 @@ class SyncHTTPSnapshotNamespace:
         *,
         branch: str = "main",
         limit: int = 20,
+        offset: int = 0,
         paths: Optional[List[str]] = None,
     ) -> List[Dict[str, Any]]:
-        return run_async(self._ns().log(branch=branch, limit=limit, paths=paths))
+        return run_async(self._ns().log(branch=branch, limit=limit, offset=offset, paths=paths))
 
     def diff(
         self,

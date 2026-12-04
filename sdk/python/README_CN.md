@@ -107,6 +107,28 @@ with use_actor_peer("assistant-a"):
 已经认证的状态中解析。服务端只会在支持 actor-peer view 的接口上应用该值；Session
 接口仍然以 user 为作用域。
 
+## 请求级 Request ID
+
+应用可以复用一个已初始化的 client，并为每个需要串联日志的业务请求创建轻量视图：
+
+```python
+request_client = client.with_options(request_id=business_request_id)
+result = request_client.find(query="部署偏好")
+```
+
+使用 `AsyncHTTPClient` 时照常等待 SDK 操作：
+
+```python
+request_client = client.with_options(request_id=business_request_id)
+result = await request_client.find(query="部署偏好")
+```
+
+该视图会在所有 OpenViking 调用中发送 `X-Request-ID`。它与父 client 共享 HTTP
+连接池，不修改父 client，也不需要单独初始化或关闭。应用生命周期内保留父 client，
+最终只关闭父 client。
+省略 `request_id`，或传入空串、纯空白时，请求级视图不会覆盖 Header，并保留父
+client 上已配置的 `X-Request-ID`。
+
 ## 快速开始：同步客户端
 
 ```python
@@ -279,6 +301,58 @@ client.initialize()
 result = client.find(query="hello", limit=5)
 print(result)
 ```
+
+### MCP Server 与实时上下文
+
+```python
+from openviking_sdk import SyncHTTPClient
+
+client = SyncHTTPClient(url="http://127.0.0.1:1933", api_key="your-user-key")
+client.initialize()
+
+client.add_mcp(
+    name="weather",
+    url="https://mcp.example.com/api",
+    headers={"Authorization": "Bearer token"},
+)
+# 工具摘要和索引默认在后台继续处理。
+# 需要处理完成后再返回时传入 wait=True。
+tools = client.find_mcp_tools("当前天气", limit=5)
+mounted = client.mount_mcp_tool(
+    tool_uri="viking://agent/tools/weather/current.json",
+    node_uri="viking://resources/arranger/beijing-weather.md",
+    title="北京天气",
+    description="北京区域的实时天气。",
+    timeout_seconds=60,
+    arguments={"city": "Beijing"},
+    tags=["project=weather", "kind=live-context"],
+    wait=True,
+)
+batch_result = client.batch_mount_mcp_tools(
+    [
+        {
+            "tool_uri": "viking://agent/tools/weather/current.json",
+            "node_uri": "viking://resources/arranger/shanghai-weather.md",
+            "title": "上海天气",
+            "arguments": {"city": "Shanghai"},
+        }
+    ],
+    wait=True,
+)
+client.batch_unmount_mcp_tools(
+    ["viking://resources/arranger/shanghai-weather.md"],
+    wait=True,
+)
+sync_result = client.sync_mcp("weather")
+print(sync_result["changes"])
+print(sync_result["affected_mounts"])
+```
+
+异步客户端提供相同的方法。MCP 操作包括 `add_mcp`、`remove_mcp`、
+`list_mcps`、`get_mcp`、`validate_mcp`、`sync_mcp`、
+`get_mcp_status`、`find_mcp_tools`、`invoke_mcp_tool`、
+`mount_mcp_tool`、`batch_mount_mcp_tools`、`unmount_mcp_tool`、
+`batch_unmount_mcp_tools` 和 `list_mcp_mounts`。
 
 ### 高频参数与 Options
 

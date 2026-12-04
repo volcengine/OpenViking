@@ -11,6 +11,7 @@ from typing import Any, Optional
 from uuid import uuid4
 
 from openviking.core.namespace import canonical_user_root
+from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task_store import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
@@ -90,6 +91,10 @@ class DeletionService:
             self._creation_blocked if self._require_registered_identity else self._is_deleting
         )
         get_task_tracker().set_deletion_guard(creation_guard)
+        compile_service = getattr(self._service, "compile", None)
+        lifecycle = getattr(compile_service, "lifecycle", None)
+        if lifecycle is not None:
+            lifecycle.creation_guard = creation_guard
         watches = getattr(self._service, "watch_manager", None)
         if watches is not None:
             watches.set_deletion_guard(creation_guard)
@@ -301,6 +306,13 @@ class DeletionService:
                 )
             )
 
+    async def _delete_user_files(self, ctx: RequestContext, task_id: str) -> None:
+        configs = self._service.privacy_configs
+        assert configs is not None
+        policies = configs.data_policies
+        async with policies.authorize_user_deletion(ctx.account_id, ctx.user.user_id, task_id):
+            await self._service.viking_fs.rm(canonical_user_root(ctx), recursive=True, ctx=ctx)
+
     async def _process(self, message: dict[str, Any]) -> Optional[str]:
         task_id = message["task_id"]
         owner = {"account_id": message["account_id"], "user_id": message["user_id"]}
@@ -333,7 +345,8 @@ class DeletionService:
             return None
 
         ctx = RequestContext(
-            user=UserIdentifier(account_id, user_id or SYSTEM_TASK_USER_ID), role=Role.ROOT
+            user=UserIdentifier(account_id, user_id or SYSTEM_TASK_USER_ID),
+            role=Role.ROOT,
         )
         await tracker.start(task_id, **owner)
         try:
@@ -391,19 +404,27 @@ class DeletionService:
                 await run_to_completion(lambda: self._delete_account_files(account_id))
             else:
                 await run_to_completion(lambda: self._delete_uploads(ctx))
-                await run_to_completion(
-                    lambda: self._service.viking_fs.rm(
-                        canonical_user_root(ctx), recursive=True, ctx=ctx
-                    )
-                )
+                await run_to_completion(lambda: self._delete_user_files(ctx, task_id))
 
+            compile_cleanup = getattr(self._service, "compile_config_cleanup", None)
+            if compile_cleanup is not None:
+                await run_to_completion(lambda: compile_cleanup(account_id, user_id))
             deleted = await run_to_completion(
                 lambda: self._manager.finish_deletion(account_id, user_id, task_id)
             )
             if deleted is not True:
                 raise RuntimeError("Cleanup task no longer owns the identity deletion")
         except Exception as exc:
-            logger.exception("%s cleanup failed for %s/%s", scope, account_id, user_id)
+            logger.error(
+                "Identity cleanup failed scope=%s",
+                scope,
+                extra={
+                    "account_id": account_id,
+                    "user_id": user_id,
+                    "task_id": task_id,
+                    "error_type": type(exc).__name__,
+                },
+            )
             error = f"{scope.capitalize()} cleanup failed: {exc}"
             await tracker.fail(task_id, error, **owner)
             return error
@@ -476,6 +497,7 @@ class DeletionService:
         except NotFoundError:
             return
 
+        skipped_uploads = 0
         for upload in uploads:
             uri = str(upload.get("uri") or "").rstrip("/")
             if not uri or uri == _SHARED_UPLOAD_ROOT:
@@ -491,11 +513,24 @@ class DeletionService:
             meta_uri = f"{uri}/meta"
             try:
                 meta = json.loads(await viking_fs.read_file(meta_uri, ctx=ctx))
-            except Exception:
-                logger.warning("Skipping shared upload with unreadable metadata: %s", meta_uri)
+            except Exception as exc:
+                skipped_uploads += 1
+                logger.debug(
+                    "Shared upload metadata unreadable; skipping upload",
+                    extra={
+                        "target_id": safe_uri_for_log(meta_uri),
+                        "error_type": type(exc).__name__,
+                    },
+                )
                 continue
             if meta.get("account") == ctx.account_id and meta.get("user") == ctx.user.user_id:
                 await viking_fs.rm(uri, recursive=True, ctx=ctx)
+
+        if skipped_uploads:
+            logger.info(
+                "Shared uploads skipped during identity cleanup",
+                extra={"total": len(uploads), "skipped": skipped_uploads},
+            )
 
 
 class _DeletionProcessor(DequeueHandlerBase):

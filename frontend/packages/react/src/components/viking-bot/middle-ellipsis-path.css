@@ -1,0 +1,57 @@
+.ov-middle-ellipsis-path {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  overflow: hidden;
+}
+
+/*
+ * The probe only reports each level's natural width. It carries its text through
+ * a pseudo element, so DOM text, copying and screen readers never see the path
+ * twice.
+ */
+.ov-middle-ellipsis-path__measure {
+  position: absolute;
+  display: inline-flex;
+  visibility: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ov-middle-ellipsis-path__measure > span::before {
+  content: attr(data-text);
+}
+
+.ov-middle-ellipsis-path__full {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * Whole levels collapse, so the root keeps what room it can while the last level
+ * is never pushed out of view.
+ */
+.ov-middle-ellipsis-path__root {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ov-middle-ellipsis-path__ellipsis,
+.ov-middle-ellipsis-path__separator {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.ov-middle-ellipsis-path__tail {
+  min-width: 0;
+  flex: 0 0 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

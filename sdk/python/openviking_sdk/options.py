@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
+# SPDX-License-Identifier: Apache-2.0
 
 from __future__ import annotations
 
@@ -31,6 +31,8 @@ class FindOptions(_ExtraOptions, total=False):
     read_content: bool
     telemetry: Any
     events_time_decay_protection: Optional[str]
+    search_as_item: bool
+    args: Dict[str, Any]
 
 
 class SearchOptions(FindOptions, total=False):
@@ -65,6 +67,8 @@ class SearchContextOptions(_ExtraOptions, total=False):
 
 
 class AddResourceOptions(_ExtraOptions, total=False):
+    as_item: bool
+    item_attrs: Dict[str, str]
     acl: Dict[str, Any]
     reason: str
     instruction: str
@@ -94,22 +98,53 @@ class UpdateSkillOptions(AddSkillOptions, total=False):
 
 
 class WriteOptions(_ExtraOptions, total=False):
-    edit_source: Literal["manual", "agent", "compile"]
+    use_snapshot: bool
     acl: Dict[str, Any]
     telemetry: Any
     processing_mode: ProcessingMode
     tags: List[str]
     tag_mode: Literal["replace", "append", "clear"]
+    resolve_conflicts: bool
+    defer_processing: bool
+
+
+class _BatchWriteOperationOptional(TypedDict, total=False):
+    content: str
+    content_base64: str
+    mode: Literal["replace", "append", "create", "upsert"]
+    expected_sha256: str
+    if_absent: bool
+    resolve_conflicts: bool
+    tags: List[str]
+    tag_mode: Literal["replace", "append", "clear"]
+    acl: Dict[str, Any]
+
+
+class BatchWriteOperation(_BatchWriteOperationOptional):
+    uri: str
 
 
 class BatchWriteOptions(_ExtraOptions, total=False):
-    edit_source: Literal["manual", "agent", "compile"]
+    use_snapshot: bool
     telemetry: Any
     processing_mode: ProcessingMode
     # Return target-state conflicts without overwriting them or blocking compatible writes.
     skip_conflicts: bool
     # Save content without scheduling semantic or vector work.
     defer_processing: bool
+
+
+class _RequiredMCPToolMount(TypedDict):
+    tool_uri: str
+    node_uri: str
+    title: str
+
+
+class MCPToolMount(_RequiredMCPToolMount, total=False):
+    description: str
+    timeout_seconds: int
+    arguments: Mapping[str, Any]
+    tags: List[str]
 
 
 class CompileOptions(_ExtraOptions, total=False):

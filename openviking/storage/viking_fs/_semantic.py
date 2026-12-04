@@ -7,10 +7,15 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional, Union
 
 from openviking.core.context import ContextLevel
+from openviking.core.item_search import (
+    validate_item_search_request,
+)
+from openviking.core.namespace import context_type_for_uri
 from openviking.core.retrieval_targets import resolve_retrieval_targets
 from openviking.core.retrieval_types import SearchType
+from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log
 from openviking.server.error_mapping import is_not_found_error, map_exception
-from openviking.server.identity import RequestContext
+from openviking.server.identity import RequestContext, Role
 from openviking.storage.abstract_overview import (
     AbstractOverviewFormatError,
     body_for_preview,
@@ -27,8 +32,11 @@ from openviking.storage.viking_fs._base import (
 from openviking.telemetry import get_current_telemetry
 from openviking.utils.image_search import build_multimodal_embedding_input
 from openviking.utils.time_decay import parse_duration_ms
-from openviking_cli.exceptions import InvalidArgumentError
-from openviking_cli.retrieve import ContextType
+from openviking_cli.exceptions import (
+    FailedPreconditionError,
+    InvalidArgumentError,
+)
+from openviking_cli.retrieve import ContextType, FindResult, MatchedContext
 from openviking_cli.utils.config.retrieval_config import RetrievalConfig
 
 
@@ -41,12 +49,22 @@ class _SemanticMixin:
         self, uri: str, field: Literal["abstract", "overview"], ctx: Optional[RequestContext] = None
     ) -> str:
         """Read a fixed summary file from an already authorized, known directory."""
+        real_ctx = self._ctx_or_default(ctx)
+        if real_ctx.role == Role.GLOBAL:
+            ctx = self.authorize_read(real_ctx, [uri])
+            if ctx.data_access is not None:
+                await self._ensure_access(f"{uri.rstrip('/')}/.{field}.md", ctx)
         path = self._uri_to_path(uri, ctx=ctx)
         try:
             raw = self._handle_agfs_read(await self._async_agfs.read(f"{path}/.{field}.md"))
             return body_for_preview(self._decode_bytes(raw))
         except AbstractOverviewFormatError as exc:
-            logger.warning("Malformed directory %s for %s: %s", field, uri, exc)
+            logger.info(
+                "Malformed directory %s for %s: %s",
+                type(field).__name__,
+                safe_uri_for_log(str(uri)),
+                type(exc).__name__,
+            )
         except Exception as exc:
             if not is_not_found_error(exc):
                 mapped = map_exception(exc, resource=uri)
@@ -67,6 +85,8 @@ class _SemanticMixin:
         If the caller points to a file, its parent directory is used instead so
         the endpoint remains usable for both file and directory URIs.
         """
+        real_ctx = self._ctx_or_default(ctx)
+        ctx = self.authorize_read(real_ctx, [uri])
         await self._ensure_access(uri, ctx)
         path = self._uri_to_path(uri, ctx=ctx)
         try:
@@ -81,10 +101,10 @@ class _SemanticMixin:
             parent_uri = self._path_to_uri(parent_path, ctx=ctx)
             logger.info(
                 "content/abstract: %s is a file, falling back to parent directory %s",
-                uri,
-                parent_uri,
+                safe_uri_for_log(str(uri)),
+                safe_uri_for_log(str(parent_uri)),
             )
-            return await self.abstract(parent_uri, ctx=ctx)
+            return await self.abstract(parent_uri, ctx=real_ctx)
         return await self._read_directory_summary(uri, "abstract", ctx=ctx)
 
     async def overview(
@@ -97,6 +117,8 @@ class _SemanticMixin:
         If the caller points to a file, its parent directory is used instead so
         the endpoint remains usable for both file and directory URIs.
         """
+        real_ctx = self._ctx_or_default(ctx)
+        ctx = self.authorize_read(real_ctx, [uri])
         await self._ensure_access(uri, ctx)
         path = self._uri_to_path(uri, ctx=ctx)
         try:
@@ -111,11 +133,124 @@ class _SemanticMixin:
             parent_uri = self._path_to_uri(parent_path, ctx=ctx)
             logger.info(
                 "content/overview: %s is a file, falling back to parent directory %s",
-                uri,
-                parent_uri,
+                safe_uri_for_log(str(uri)),
+                safe_uri_for_log(str(parent_uri)),
             )
-            return await self.overview(parent_uri, ctx=ctx)
+            return await self.overview(parent_uri, ctx=real_ctx)
         return await self._read_directory_summary(uri, "overview", ctx=ctx)
+
+    async def _retrieve_items(
+        self,
+        *,
+        query: str,
+        image_url: str | list[str] | None,
+        ctx: RequestContext,
+        target_directories: List[str],
+        limit: int,
+        score_threshold: Optional[float],
+        filter: Optional[Dict],
+        level: Optional[List[int]],
+        search_type: SearchType,
+        args: Optional[Dict[str, Any]],
+        item_tags: Optional[List[str]],
+        events_time_decay_protection: Optional[str] = None,
+        filter_only: bool = False,
+    ) -> FindResult:
+        """Ask the storage engine for ordered groups, then attach Item roots."""
+        from openviking.models.embedder.base import embed_compat, embedder_supports_multimodal
+        from openviking.storage.catalog import decode_item_attrs
+
+        try:
+            validate_item_search_request(
+                True, events_time_decay_protection=events_time_decay_protection
+            )
+        except ValueError as exc:
+            raise InvalidArgumentError(str(exc)) from exc
+        storage = self._get_vector_store()
+        if not storage:
+            raise RuntimeError("Vector store not initialized. Call OpenViking.initialize() first.")
+        await storage.require_item_support(ctx)
+        for target_dir in target_directories:
+            await self._ensure_retrieval_scope(target_dir, ctx)
+
+        query_vector = None
+        sparse_query_vector = None
+        if not filter_only and search_type != "keywords":
+            embedder = self._get_embedder(ctx)
+            if embedder is None:
+                raise FailedPreconditionError("Item semantic search requires an embedder")
+            if image_url and not await embedder_supports_multimodal(embedder):
+                raise InvalidArgumentError("Image search requires a multimodal embedding model")
+            embedded = await embed_compat(
+                embedder,
+                build_multimodal_embedding_input(query, image_url) if image_url else query,
+                is_query=True,
+            )
+            if not embedded.dense_vector:
+                raise FailedPreconditionError("Item semantic search requires a dense query vector")
+            query_vector = embedded.dense_vector
+            sparse_query_vector = embedded.sparse_vector or None
+
+        grouped = await storage.search_items_in_tenant(
+            ctx,
+            query_vector=query_vector,
+            sparse_query_vector=sparse_query_vector,
+            target_directories=target_directories,
+            extra_filter=filter,
+            level=level,
+            limit=limit,
+            item_tags=item_tags,
+            aggregation=(args or {}).get("aggregation", "max"),
+            score_threshold=None if filter_only else score_threshold,
+            filter_only=filter_only,
+            keywords_query=query if not filter_only and search_type == "keywords" else None,
+            keywords_args={k: v for k, v in (args or {}).items() if k != "aggregation"} or None,
+        )
+        groups = grouped["groups"]
+        if not groups:
+            return FindResult(memories=[], resources=[], skills=[])
+
+        root_uris = [group["entity_uri"] for group in groups]
+        access = (
+            await self._can_access_many(root_uris, ctx) if ctx.data_access is not None else None
+        )
+        buckets: dict[ContextType, list[MatchedContext]] = {
+            ContextType.MEMORY: [],
+            ContextType.RESOURCE: [],
+            ContextType.SKILL: [],
+        }
+        for group, root_uri in zip(groups, root_uris, strict=True):
+            if access is not None and not access.get(root_uri, False):
+                continue
+            extra_info = None
+            if "candidate_members_count" in group:
+                extra_info = {
+                    "candidate_members_count": group["candidate_members_count"],
+                    "candidate_members_uri": group["candidate_members_uri"],
+                }
+                if group["candidate_members_truncated"]:
+                    extra_info["candidate_members_truncated"] = True
+            attrs = group["entity_attrs"]
+            context_type = ContextType(context_type_for_uri(root_uri))
+            buckets[context_type].append(
+                MatchedContext(
+                    uri=root_uri,
+                    context_type=context_type,
+                    level=ContextLevel.ABSTRACT,
+                    score=float(group["entity_score"]),
+                    match_reason="filter" if filter_only else "",
+                    item_uuid=group["entity_id"],
+                    item_attrs=decode_item_attrs(attrs),
+                    item_extra_info=extra_info,
+                )
+            )
+        result = FindResult(
+            memories=buckets[ContextType.MEMORY],
+            resources=buckets[ContextType.RESOURCE],
+            skills=buckets[ContextType.SKILL],
+        )
+        get_current_telemetry().set("vector.returned", result.total)
+        return result
 
     async def find(
         self,
@@ -129,6 +264,9 @@ class _SemanticMixin:
         image_url: str | list[str] | None = None,
         events_time_decay_protection: Optional[str] = None,
         search_type: SearchType = "semantic",
+        search_as_item: bool = False,
+        item_tags: Optional[List[str]] = None,
+        args: Optional[Dict[str, Any]] = None,
     ):
         """Semantic search.
 
@@ -152,7 +290,8 @@ class _SemanticMixin:
         # to invent a meaningless query string whose similarity score is noise.
         filter_only = is_filter_only_query(query, image_url)
         if filter_only:
-            _ensure_filter_present(filter)
+            if not (search_as_item and item_tags):
+                _ensure_filter_present(filter)
             if events_time_decay_protection is not None:
                 raise InvalidArgumentError(
                     "events_time_decay_protection requires a semantic query or image"
@@ -180,6 +319,31 @@ class _SemanticMixin:
 
         real_ctx = self._require_request_context(ctx)
         retrieval_targets = resolve_retrieval_targets(target_uri, real_ctx)
+
+        real_ctx = self.authorize_read(real_ctx, retrieval_targets.target_directories)
+        if real_ctx.data_access is not None:
+            from dataclasses import replace
+
+            retrieval_targets = replace(
+                retrieval_targets, target_directories=list(real_ctx.data_access.effective_targets)
+            )
+
+        if search_as_item:
+            return await self._retrieve_items(
+                query=query,
+                image_url=image_url,
+                ctx=real_ctx,
+                target_directories=retrieval_targets.target_directories,
+                limit=limit,
+                score_threshold=score_threshold,
+                filter=filter,
+                level=level,
+                search_type=search_type,
+                args=args,
+                item_tags=item_tags,
+                events_time_decay_protection=events_time_decay_protection,
+                filter_only=filter_only,
+            )
 
         if filter_only:
             return await self._find_by_filter(
@@ -219,8 +383,10 @@ class _SemanticMixin:
         )
 
         logger.debug(
-            "[VikingFS.find] Calling retriever.retrieve with "
-            f"ctx.account_id={real_ctx.account_id}, ctx.user={real_ctx.user}"
+            "Retrieval prepared",
+            extra=safe_log_fields(
+                {"account_id": real_ctx.account_id, "user_id": real_ctx.user.user_id}
+            ),
         )
 
         result = await retriever.retrieve(
@@ -239,7 +405,20 @@ class _SemanticMixin:
 
         # Convert QueryResult to FindResult
         memories, resources, skills = [], [], []
+        access = (
+            await self._can_access_many([hit.uri for hit in result.matched_contexts], real_ctx)
+            if real_ctx.data_access is not None
+            else None
+        )
         for ctx in result.matched_contexts:
+            if access is not None and not access.get(ctx.uri, False):
+                continue
+            if (
+                ctx.level == ContextLevel.OVERVIEW
+                and real_ctx.data_access is not None
+                and not real_ctx.data_access.allows_overview(ctx.uri)
+            ):
+                continue
             if ctx.context_type == ContextType.MEMORY:
                 memories.append(ctx)
             elif ctx.context_type == ContextType.RESOURCE:
@@ -299,9 +478,22 @@ class _SemanticMixin:
         # and L1 record and would otherwise be returned twice — inflating the
         # total and eating two of the caller's limit slots for one result.
         seen_uris: set = set()
+        access = (
+            await self._can_access_many([str(r.get("uri", "")) for r in records], ctx)
+            if ctx.data_access is not None
+            else None
+        )
         for record in records:
+            if access is not None and not access.get(str(record.get("uri", "")), False):
+                continue
             matched = build_matched_context_from_record(record)
             if matched is None or matched.uri in seen_uris:
+                continue
+            if (
+                matched.level == ContextLevel.OVERVIEW
+                and ctx.data_access is not None
+                and not ctx.data_access.allows_overview(matched.uri)
+            ):
                 continue
             seen_uris.add(matched.uri)
             if matched.context_type == ContextType.MEMORY:
@@ -329,6 +521,9 @@ class _SemanticMixin:
         events_time_decay_protection: Optional[str] = None,
         search_type: SearchType = "semantic",
         context_types: Optional[List[ContextType]] = None,
+        args: Optional[Dict[str, Any]] = None,
+        search_as_item: bool = False,
+        item_tags: Optional[List[str]] = None,
     ):
         """Complex search with session context.
 
@@ -338,11 +533,17 @@ class _SemanticMixin:
             session_info: Session information
             limit: Return count
             filter: Metadata filter
+            args: Advanced keyword-search options passed through to the engine
 
         Returns:
             FindResult
         """
-        _ensure_non_empty_search_query(query, image_url)
+        filter_only = search_as_item and is_filter_only_query(query, image_url)
+        if filter_only:
+            if not (search_as_item and item_tags):
+                _ensure_filter_present(filter)
+        else:
+            _ensure_non_empty_search_query(query, image_url)
         if events_time_decay_protection is not None:
             parse_duration_ms(
                 events_time_decay_protection, parameter_name="events_time_decay_protection"
@@ -351,16 +552,39 @@ class _SemanticMixin:
             datetime.now(timezone.utc) if events_time_decay_protection is not None else None
         )
         telemetry = get_current_telemetry()
-        from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever
-        from openviking.retrieve.intent_analyzer import IntentAnalyzer
-        from openviking_cli.retrieve import (
-            FindResult,
-            QueryPlan,
-            TypedQuery,
-        )
-
         real_ctx = self._require_request_context(ctx)
         retrieval_targets = resolve_retrieval_targets(target_uri, real_ctx)
+        real_ctx = self.authorize_read(  # type: ignore[attr-defined]
+            real_ctx, retrieval_targets.target_directories
+        )
+        if real_ctx.data_access is not None:
+            from dataclasses import replace
+
+            retrieval_targets = replace(
+                retrieval_targets, target_directories=list(real_ctx.data_access.effective_targets)
+            )
+
+        if search_as_item:
+            return await self._retrieve_items(
+                query=query,
+                ctx=real_ctx,
+                image_url=image_url,
+                target_directories=retrieval_targets.target_directories,
+                limit=limit,
+                score_threshold=score_threshold,
+                filter=filter,
+                level=level,
+                search_type=search_type,
+                args=args,
+                item_tags=item_tags,
+                events_time_decay_protection=events_time_decay_protection,
+                filter_only=filter_only,
+            )
+
+        from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever
+        from openviking.retrieve.intent_analyzer import IntentAnalyzer
+        from openviking_cli.retrieve import FindResult, QueryPlan, TypedQuery
+
         primary_target_uri = retrieval_targets.first_explicit_directory
 
         session_summary = (
@@ -430,10 +654,10 @@ class _SemanticMixin:
                         timeout=retrieval_config.recall_intent_timeout_s,
                     )
             except Exception as exc:
-                logger.warning(
+                logger.info(
                     "Intent analysis failed (%s); using original query: %s",
                     type(exc).__name__,
-                    exc,
+                    type(exc).__name__,
                 )
             else:
                 typed_queries = query_plan.queries
@@ -458,8 +682,10 @@ class _SemanticMixin:
 
         async def _execute(tq: TypedQuery):
             logger.debug(
-                "[VikingFS.search._execute] Calling retriever.retrieve with "
-                f"ctx.account_id={real_ctx.account_id}, ctx.user={real_ctx.user}"
+                "Retrieval prepared",
+                extra=safe_log_fields(
+                    {"account_id": real_ctx.account_id, "user_id": real_ctx.user.user_id}
+                ),
             )
             return await retriever.retrieve(
                 tq,
@@ -472,20 +698,37 @@ class _SemanticMixin:
                 events_time_decay_protection=events_time_decay_protection,
                 request_now=request_now,
                 search_type=search_type,
+                keywords_args=args,
             )
 
         query_results = await asyncio.gather(*[_execute(tq) for tq in typed_queries])
 
         # Aggregate results to FindResult
         memories, resources, skills = [], [], []
+        access = (
+            await self._can_access_many(  # type: ignore[attr-defined]
+                [hit.uri for result in query_results for hit in result.matched_contexts],
+                real_ctx,
+            )
+            if real_ctx.data_access is not None
+            else None
+        )
         for result in query_results:
-            for ctx in result.matched_contexts:
-                if ctx.context_type == ContextType.MEMORY:
-                    memories.append(ctx)
-                elif ctx.context_type == ContextType.RESOURCE:
-                    resources.append(ctx)
-                elif ctx.context_type == ContextType.SKILL:
-                    skills.append(ctx)
+            for hit in result.matched_contexts:
+                if access is not None and not access.get(hit.uri, False):
+                    continue
+                if (
+                    hit.level == ContextLevel.OVERVIEW
+                    and real_ctx.data_access is not None
+                    and not real_ctx.data_access.allows_overview(hit.uri)
+                ):
+                    continue
+                if hit.context_type == ContextType.MEMORY:
+                    memories.append(hit)
+                elif hit.context_type == ContextType.RESOURCE:
+                    resources.append(hit)
+                elif hit.context_type == ContextType.SKILL:
+                    skills.append(hit)
 
         find_result = FindResult(
             memories=memories,
@@ -520,7 +763,11 @@ class _SemanticMixin:
             if text
         ]
         await self._ensure_access_many(
-            [uri, *(summary_uri for _, summary_uri, _ in summaries)],
+            [
+                uri,
+                *(summary_uri for _, summary_uri, _ in summaries),
+                *([f"{uri}/{content_filename}"] if content else []),
+            ],
             ctx,
             action=AclAction.WRITE,
         )
@@ -554,7 +801,8 @@ class _SemanticMixin:
                             "generated_by": {
                                 "component": "VikingFS.write_context",
                                 "trigger": "context_write",
-                            }
+                            },
+                            **({"maintenance": "manual"} if level == ContextLevel.ABSTRACT else {}),
                         },
                     ),
                     ctx=ctx,
@@ -562,5 +810,5 @@ class _SemanticMixin:
                 )
 
         except Exception as e:
-            logger.error(f"[VikingFS] Failed to write {uri}: {e}")
+            logger.debug("Failed to write %s: %s", safe_uri_for_log(str(uri)), type(e).__name__)
             raise IOError(f"Failed to write {uri}: {e}")

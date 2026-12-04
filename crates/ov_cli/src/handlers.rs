@@ -1,4 +1,4 @@
-use crate::PrivacyCommands;
+use crate::cli::{ItemSearchArgs, PrivacyCommands};
 use crate::client;
 use crate::commands;
 use crate::config::merge_csv_options;
@@ -9,7 +9,8 @@ use crate::terminal_ui::{
 };
 use crate::theme;
 use crate::tui;
-use crate::{CliContext, SkillAddArgs, UploadCliOptions};
+use crate::CliContext;
+use crate::cli::{SkillAddArgs, UploadCliOptions};
 use colored::Colorize;
 use serde_json::{Map, Value};
 
@@ -32,6 +33,8 @@ pub async fn handle_add_resource(
     resource_args: Option<String>,
     tags: Vec<String>,
     tag_mode: String,
+    as_item: bool,
+    item_attrs: Option<Value>,
     acl: Option<Value>,
     ctx: CliContext,
 ) -> Result<()> {
@@ -117,6 +120,8 @@ pub async fn handle_add_resource(
         add_resource_args,
         tags,
         tag_mode,
+        as_item,
+        item_attrs,
         acl,
         ctx.output_format,
         ctx.compact,
@@ -342,28 +347,40 @@ pub async fn handle_add_skill(
 
 pub async fn handle_export(
     uri: String,
-    to: String,
+    to: Option<String>,
     include_vectors: bool,
+    max_part_size: Option<u64>,
+    wait: bool,
     ctx: CliContext,
 ) -> Result<()> {
     let client = ctx.get_client();
     commands::pack::export(
         &client,
         &uri,
-        &to,
+        to.as_deref(),
         include_vectors,
+        max_part_size,
+        wait,
         ctx.output_format,
         ctx.compact,
     )
     .await
 }
 
-pub async fn handle_backup(to: String, include_vectors: bool, ctx: CliContext) -> Result<()> {
+pub async fn handle_backup(
+    to: Option<String>,
+    include_vectors: bool,
+    max_part_size: Option<u64>,
+    wait: bool,
+    ctx: CliContext,
+) -> Result<()> {
     let client = ctx.get_client();
     commands::pack::backup(
         &client,
-        &to,
+        to.as_deref(),
         include_vectors,
+        max_part_size,
+        wait,
         ctx.output_format,
         ctx.compact,
     )
@@ -375,6 +392,7 @@ pub async fn handle_import(
     target_uri: String,
     on_conflict: Option<String>,
     vector_mode: Option<String>,
+    wait: bool,
     ctx: CliContext,
 ) -> Result<()> {
     let client = ctx.get_client();
@@ -384,6 +402,7 @@ pub async fn handle_import(
         &target_uri,
         on_conflict.as_deref(),
         vector_mode.as_deref(),
+        wait,
         ctx.output_format,
         ctx.compact,
     )
@@ -394,6 +413,7 @@ pub async fn handle_restore(
     file_path: String,
     on_conflict: Option<String>,
     vector_mode: Option<String>,
+    wait: bool,
     ctx: CliContext,
 ) -> Result<()> {
     let client = ctx.get_client();
@@ -402,13 +422,14 @@ pub async fn handle_restore(
         &file_path,
         on_conflict.as_deref(),
         vector_mode.as_deref(),
+        wait,
         ctx.output_format,
         ctx.compact,
     )
     .await
 }
 
-use crate::SystemCommands;
+use crate::cli::SystemCommands;
 
 pub async fn handle_system(cmd: SystemCommands, ctx: CliContext) -> Result<()> {
     let client = ctx.get_client();
@@ -436,7 +457,7 @@ pub async fn handle_system(cmd: SystemCommands, ctx: CliContext) -> Result<()> {
     }
 }
 
-use crate::ObserverCommands;
+use crate::cli::ObserverCommands;
 
 pub async fn handle_observer(cmd: ObserverCommands, ctx: CliContext) -> Result<()> {
     let client = ctx.get_client();
@@ -462,7 +483,7 @@ pub async fn handle_observer(cmd: ObserverCommands, ctx: CliContext) -> Result<(
     }
 }
 
-use crate::SessionCommands;
+use crate::cli::SessionCommands;
 
 pub async fn handle_session(cmd: SessionCommands, ctx: CliContext) -> Result<()> {
     let client = ctx.get_client();
@@ -552,7 +573,7 @@ pub async fn handle_session(cmd: SessionCommands, ctx: CliContext) -> Result<()>
             .await
         }
         SessionCommands::Config { action } => match action {
-            crate::SessionConfigCommands::Set {
+            crate::cli::SessionConfigCommands::Set {
                 session_id,
                 event_tags,
                 no_event_tags,
@@ -590,7 +611,7 @@ pub async fn handle_session(cmd: SessionCommands, ctx: CliContext) -> Result<()>
     }
 }
 
-use crate::AdminCommands;
+use crate::cli::AdminCommands;
 
 pub async fn handle_admin(cmd: AdminCommands, ctx: CliContext) -> Result<()> {
     let client = ctx.get_client();
@@ -789,6 +810,54 @@ pub async fn handle_admin(cmd: AdminCommands, ctx: CliContext) -> Result<()> {
             )
             .await
         }
+        AdminCommands::FreezeFile {
+            account_id,
+            user_id,
+            path,
+        } => {
+            commands::admin::frozen_file(
+                &client,
+                &account_id,
+                &user_id,
+                &path,
+                Some(true),
+                ctx.output_format,
+                ctx.compact,
+            )
+            .await
+        }
+        AdminCommands::UnfreezeFile {
+            account_id,
+            user_id,
+            path,
+        } => {
+            commands::admin::frozen_file(
+                &client,
+                &account_id,
+                &user_id,
+                &path,
+                Some(false),
+                ctx.output_format,
+                ctx.compact,
+            )
+            .await
+        }
+        AdminCommands::FrozenFileStatus {
+            account_id,
+            user_id,
+            path,
+        } => {
+            commands::admin::frozen_file(
+                &client,
+                &account_id,
+                &user_id,
+                &path,
+                None,
+                ctx.output_format,
+                ctx.compact,
+            )
+            .await
+        }
     }
 }
 
@@ -798,7 +867,7 @@ pub async fn handle_add_memory(content: String, ctx: CliContext) -> Result<()> {
 }
 
 pub async fn handle_privacy(cmd: PrivacyCommands, ctx: CliContext) -> Result<()> {
-    let client = ctx.get_client();
+    let client = std::sync::LazyLock::new(|| ctx.get_client());
     match cmd {
         PrivacyCommands::Categories => {
             commands::privacy::categories(&client, ctx.output_format, ctx.compact).await
@@ -862,6 +931,17 @@ pub async fn handle_privacy(cmd: PrivacyCommands, ctx: CliContext) -> Result<()>
                 ctx.compact,
             )
             .await
+        }
+        PrivacyCommands::Run {
+            env,
+            env_file,
+            command,
+        } => {
+            let status = commands::privacy_run::run(client, &env, &env_file, &command).await?;
+            if status != 0 {
+                std::process::exit(status);
+            }
+            Ok(())
         }
         PrivacyCommands::Upsert {
             category,
@@ -964,7 +1044,7 @@ pub async fn handle_privacy(cmd: PrivacyCommands, ctx: CliContext) -> Result<()>
     }
 }
 
-use crate::ConfigCommands;
+use crate::cli::ConfigCommands;
 use crate::config::Config;
 use crate::config_command_ui::{self, SwitchConfigRow};
 use crate::config_wizard::{self, ConfigStore};
@@ -1455,11 +1535,12 @@ pub async fn handle_write(
     from_file: Option<String>,
     mode: String,
     wait: bool,
+    use_snapshot: bool,
     processing_mode: String,
+    defer_processing: bool,
     tags: Vec<String>,
     tag_mode: String,
     acl: Option<Value>,
-    edit_source: String,
     ctx: CliContext,
 ) -> Result<()> {
     let client = ctx.get_client();
@@ -1479,11 +1560,12 @@ pub async fn handle_write(
         &payload,
         &mode,
         wait,
+        use_snapshot,
         &processing_mode,
+        defer_processing,
         tags,
         &tag_mode,
         acl,
-        &edit_source,
         ctx.output_format,
         ctx.compact,
     )
@@ -1501,6 +1583,26 @@ pub async fn handle_set_tags(
     commands::content::set_tags(
         &client,
         &uri,
+        tags,
+        &mode,
+        recursive,
+        ctx.output_format,
+        ctx.compact,
+    )
+    .await
+}
+
+pub async fn handle_batch_set_tags(
+    uris: Vec<String>,
+    tags: Vec<String>,
+    mode: String,
+    recursive: bool,
+    ctx: CliContext,
+) -> Result<()> {
+    let client = ctx.get_client();
+    commands::content::batch_set_tags(
+        &client,
+        &uris,
         tags,
         &mode,
         recursive,
@@ -1554,10 +1656,15 @@ pub async fn handle_find(
     tags: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
+    item: ItemSearchArgs,
+    args: Option<String>,
     ctx: CliContext,
 ) -> Result<()> {
     let query = query.unwrap_or_default();
-    if query.trim().is_empty() && image.is_none() {
+    if query.trim().is_empty()
+        && image.is_none()
+        && !item.accepts_empty_query(context_type.as_deref(), tags.as_deref())
+    {
         return Err(Error::Client(
             "Search query or --image must not be empty.".to_string(),
         ));
@@ -1582,6 +1689,9 @@ pub async fn handle_find(
     if let Some(ref context_types) = context_type {
         params.push(format!("--context-type {}", context_types.join(",")));
     }
+    if let Some(ref value) = item.filter {
+        params.push(format!("--filter {}", value));
+    }
     if let Some(ref t) = tags {
         params.push(format!("--tags {}", t.join(",")));
     }
@@ -1590,6 +1700,12 @@ pub async fn handle_find(
     }
     if let Some(ref protection) = events_time_decay_protection {
         params.push(format!("--events-time-decay-protection {}", protection));
+    }
+    if item.search_as_item {
+        params.push("--search-as-item".to_string());
+    }
+    if let Some(ref value) = item.aggregation {
+        params.push(format!("--aggregation {}", value));
     }
     params.push(format!("\"{}\"", query));
     print_command_echo("ov find", &params.join(" "), ctx.config.echo_command);
@@ -1609,6 +1725,8 @@ pub async fn handle_find(
         tags,
         read_content,
         events_time_decay_protection,
+        item,
+        commands::compile::parse_args(args.as_deref())?,
         ctx.output_format,
         ctx.compact,
     )
@@ -1631,10 +1749,15 @@ pub async fn handle_search(
     tags: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
+    item: ItemSearchArgs,
+    args: Option<String>,
     ctx: CliContext,
 ) -> Result<()> {
     let query = query.unwrap_or_default();
-    if query.trim().is_empty() && image.is_none() {
+    if query.trim().is_empty()
+        && image.is_none()
+        && !item.accepts_empty_query(context_type.as_deref(), tags.as_deref())
+    {
         return Err(Error::Client(
             "Search query or --image must not be empty.".to_string(),
         ));
@@ -1644,7 +1767,13 @@ pub async fn handle_search(
             "--image is not supported with --search-type keywords.".to_string(),
         ));
     }
+    let args = commands::compile::parse_args(args.as_deref())?;
     validate_search_mode_options(&mode, &uri, read_content)?;
+    if item.search_as_item && mode != "list" {
+        return Err(Error::Client(
+            "--search-as-item requires --mode list.".to_string(),
+        ));
+    }
     let mut params = vec![format!("--uri={}", uri), format!("-n {}", node_limit)];
     if search_type != "semantic" {
         params.push(format!("--search-type {}", search_type));
@@ -1674,6 +1803,9 @@ pub async fn handle_search(
     if let Some(ref context_types) = context_type {
         params.push(format!("--context-type {}", context_types.join(",")));
     }
+    if let Some(ref value) = item.filter {
+        params.push(format!("--filter {}", value));
+    }
     if let Some(ref t) = tags {
         params.push(format!("--tags {}", t.join(",")));
     }
@@ -1682,6 +1814,18 @@ pub async fn handle_search(
     }
     if let Some(ref protection) = events_time_decay_protection {
         params.push(format!("--events-time-decay-protection {}", protection));
+    }
+    if let Some(ref args) = args {
+        params.push(format!(
+            "--args '{}'",
+            serde_json::Value::Object(args.clone())
+        ));
+    }
+    if item.search_as_item {
+        params.push("--search-as-item".to_string());
+    }
+    if let Some(ref value) = item.aggregation {
+        params.push(format!("--aggregation {}", value));
     }
     params.push(format!("\"{}\"", query));
     print_command_echo("ov search", &params.join(" "), ctx.config.echo_command);
@@ -1704,6 +1848,8 @@ pub async fn handle_search(
         tags,
         read_content,
         events_time_decay_protection,
+        item,
+        args,
         ctx.output_format,
         ctx.compact,
     )
@@ -1950,6 +2096,8 @@ pub async fn handle_tree(
 pub async fn handle_mkdir(
     uri: String,
     description: Option<String>,
+    as_item: bool,
+    item_attrs: Option<Value>,
     acl: Option<Value>,
     ctx: CliContext,
 ) -> Result<()> {
@@ -1958,6 +2106,8 @@ pub async fn handle_mkdir(
         &client,
         &uri,
         description.as_deref(),
+        as_item,
+        item_attrs,
         acl,
         ctx.output_format,
         ctx.compact,
@@ -2023,13 +2173,13 @@ pub async fn handle_attrs(uri: String, key: Option<String>, ctx: CliContext) -> 
     .await
 }
 
-pub async fn handle_acl(action: crate::AclCommands, ctx: CliContext) -> Result<()> {
+pub async fn handle_acl(action: crate::cli::AclCommands, ctx: CliContext) -> Result<()> {
     let client = ctx.get_client();
     match action {
-        crate::AclCommands::Get { uri } => {
+        crate::cli::AclCommands::Get { uri } => {
             commands::acl::get(&client, &uri, ctx.output_format, ctx.compact).await
         }
-        crate::AclCommands::Set {
+        crate::cli::AclCommands::Set {
             uri,
             entries,
             acl_mode,
@@ -2044,7 +2194,7 @@ pub async fn handle_acl(action: crate::AclCommands, ctx: CliContext) -> Result<(
             )
             .await
         }
-        crate::AclCommands::Grant {
+        crate::cli::AclCommands::Grant {
             uri,
             principal,
             level,
@@ -2059,17 +2209,17 @@ pub async fn handle_acl(action: crate::AclCommands, ctx: CliContext) -> Result<(
             )
             .await
         }
-        crate::AclCommands::Revoke { uri, principal } => {
+        crate::cli::AclCommands::Revoke { uri, principal } => {
             commands::acl::revoke(&client, &uri, &principal, ctx.output_format, ctx.compact).await
         }
-        crate::AclCommands::Rm { uri } => {
+        crate::cli::AclCommands::Rm { uri } => {
             commands::acl::remove(&client, &uri, ctx.output_format, ctx.compact).await
         }
     }
 }
 
 pub async fn handle_grep(
-    uri: String,
+    uri: Vec<String>,
     exclude_uri: Option<String>,
     pattern: String,
     ignore_case: bool,
@@ -2082,17 +2232,17 @@ pub async fn handle_grep(
     ctx: CliContext,
 ) -> Result<()> {
     // Prevent grep from root directory to avoid excessive server load and timeouts
-    if uri == "viking://" || uri == "viking:///" {
+    if uri
+        .iter()
+        .any(|scope| scope == "viking://" || scope == "viking:///")
+    {
         return Err(Error::Client(format!(
             "Cannot grep from root directory 'viking://'. Use a more specific scope, for example `ov grep --uri=viking://resources {pattern}`."
         )));
     }
 
-    let mut params = vec![
-        format!("--uri={}", uri),
-        format!("-n {}", node_limit),
-        format!("-L {}", level_limit),
-    ];
+    let mut params: Vec<_> = uri.iter().map(|scope| format!("--uri={scope}")).collect();
+    params.extend([format!("-n {node_limit}"), format!("-L {level_limit}")]);
     if let Some(excluded) = &exclude_uri {
         params.push(format!("-x {}", excluded));
     }
@@ -2134,18 +2284,15 @@ pub async fn handle_grep(
 
 pub async fn handle_glob(
     pattern: String,
-    uri: String,
+    uri: Vec<String>,
     node_limit: i32,
     simple: bool,
     fields: Option<Vec<String>>,
     tags: Vec<String>,
     ctx: CliContext,
 ) -> Result<()> {
-    let mut params = vec![
-        format!("--uri={}", uri),
-        format!("-n {}", node_limit),
-        format!("\"{}\"", pattern),
-    ];
+    let mut params: Vec<_> = uri.iter().map(|scope| format!("--uri={scope}")).collect();
+    params.extend([format!("-n {node_limit}"), format!("\"{pattern}\"")]);
     if simple {
         params.push("-s".to_string());
     }

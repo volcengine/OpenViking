@@ -40,13 +40,17 @@ ov config
 
 `ov config` can add, edit, delete, validate, and switch saved configs. It writes the active client config to `~/.openviking/ovcli.conf`. Saved named configs are stored as `~/.openviking/ovcli.conf.<name>`, and `ov config switch <name>` copies the selected saved config to the active config path.
 
-Recent CLI versions require a saved display language before most commands run in non-interactive shells:
+Before most commands run in non-interactive shells, select a display language by saving it:
 
 ```bash
 ov language en
 # or
 ov language zh-CN
 ```
+
+Alternatively, set `OPENVIKING_LANG=en` or `OPENVIKING_LANG=zh-CN` in the command environment.
+A recognized value satisfies first-run language setup without writing a settings file.
+An existing saved language still takes precedence.
 
 For scripts and agents, prefer deterministic config commands and pass secrets through stdin or existing environment variables:
 
@@ -145,7 +149,7 @@ Run `ov --help` and `ov <command> --help` for the exact command surface of your 
 - `cp` - Copy a file, or copy a directory recursively with `-r`.
 - `mv` - Move or rename a resource.
 - `stat` - Show resource metadata.
-- `attrs` - Get logical extended attributes.
+- `attrs` - Get logical extended attributes or update tags for one or multiple URIs.
 - `get` - Download a file to a local path.
 
 ```bash
@@ -169,6 +173,8 @@ ov cp -r viking://resources/docs viking://resources/docs-backup
 - `glob` - File glob pattern search.
 
 `search --mode list` (the default) returns ranked hits. `search --mode context` assembles context using server defaults and prints its text; use `-o json` to retain the complete `entries`, `rendered`, `digest`, and `stats` result. Context mode supports `--events-time-decay-protection`, but rejects `--uri` and `--read-content`; `--level` is ignored by the server. Context-specific options such as `max_tokens` and `detail` are not exposed as CLI flags yet.
+
+On commercial VikingDB, use `--search-as-item` with `find` or `search --mode list` to return [Item roots](../../docs/en/api/06-retrieval.md#item-search-preview).
 
 ### Sessions And Memory
 
@@ -296,6 +302,10 @@ ov write viking://resources/docs/api.md --content "# API" \
 ov ls viking://resources/docs --tags team=search,env=prod --fields tags
 ov grep "TODO" --uri viking://resources/docs --tags team=search,env=prod
 ov glob "**/*.md" --uri viking://resources/docs --tags team=search,env=prod
+
+# Save now without indexing, then explicitly process it later
+ov write viking://resources/docs/draft.md --content "# Draft" --defer-processing
+ov reindex viking://resources/docs/draft.md --wait
 
 # Temporarily override identity from CLI flags
 ov --account acme --user alice ls viking://

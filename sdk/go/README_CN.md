@@ -33,6 +33,24 @@ Go SDK 发送的身份请求头与 Python HTTP client 一致：
 
 Go SDK 不保留旧 `agent_id` 兼容路径。
 
+## 请求级 Request ID
+
+复用基础 client，并为每个需要串联日志的业务请求派生轻量视图：
+
+```go
+requestClient := client.WithOptions(openviking.ClientOptions{
+    RequestID: businessRequestID,
+})
+
+results, err := requestClient.Find(ctx, "部署文档", nil)
+```
+
+该视图会在所有 OpenViking 调用中发送 `X-Request-ID`。它与基础 client 共享
+`http.Client` 和连接池，不修改基础 client。只需在基础 client 上调用
+`CloseIdleConnections`。
+`RequestID` 为空串或纯空白时，不设置请求级覆盖，并保留基础 client 的
+`ExtraHeaders` 中已配置的 `X-Request-ID`。
+
 ## 图片检索示例
 
 `FindOptions.Image` 和 `SearchOptions.Image` 支持本地路径、`viking://`、`http(s)://` 或 `data:image` URI；本地图片会在 SDK 内转成 base64 data URI，HTTP 请求体仍发送服务端字段 `image_url`。
@@ -67,6 +85,7 @@ _, _, _ = imageResults, storedImageResults, similarPosters
 |------|---------|
 | 资源和技能导入 | `AddResource`, `AddSkill`, `WaitProcessed` |
 | 技能管理 | `ListSkills`, `FindSkills`, `ValidateSkill`, `GetSkill`, `UpdateSkill`, `DeleteSkill` |
+| MCP Server 与实时上下文 | `AddMCP`, `RemoveMCP`, `ListMCPs`, `FindMCPTools`, `ValidateMCP`, `GetMCP`, `SyncMCP`, `GetMCPStatus`, `InvokeMCPTool`, `MountMCPTool`, `BatchMountMCPTools`, `UnmountMCPTool`, `BatchUnmountMCPTools`, `ListMCPMounts` |
 | Watch 管理 | `ListWatches`, `GetWatch`, `UpdateWatch`, `DeleteWatch`, `TriggerWatch` |
 | 文件系统和内容 | `List`, `Tree`, `Stat`, `Attrs`, `Mkdir`, `Remove`, `Move`, `Read`, `Abstract`, `Overview`, `Write`, `SetTags`, `Reindex` |
 | 检索 | `Find`, `Search`, `Grep`, `Glob` |
@@ -114,6 +133,7 @@ _, err = client.AdminRegenerateKeyWithOptions(ctx, "acme", "alice", &openviking.
 ## 技能和 Watch 示例
 
 导入默认返回 `task_id`。通过 `client.GetTask(ctx, taskID)` 查询状态。
+`AddSkill` 和 `UpdateSkill` 也接受内联 Markdown 字符串，内容可以超过本地文件名长度限制。
 
 ```go
 skill, err := client.AddSkill(ctx, "./skills/search-web", nil)
@@ -131,6 +151,49 @@ found, err := client.FindSkills(ctx, "search the web", &openviking.FindSkillsOpt
     Limit: 5,
 })
 _, _ = skills, found
+```
+
+MCP Server 注册、工具发现和实时上下文挂载：
+
+```go
+_, err := client.AddMCP(
+    ctx,
+    "weather",
+    "https://mcp.example.com/api",
+    map[string]string{"Authorization": "Bearer token"},
+)
+// 工具摘要和索引默认在后台继续处理。
+// 需要等待完成时，在最后传入 &openviking.WaitOptions{Wait: true}。
+tools, err := client.FindMCPTools(ctx, "当前天气", 5)
+mounted, err := client.MountMCPTool(
+    ctx,
+    "viking://agent/tools/weather/current.json",
+    "viking://resources/arranger/beijing-weather.md",
+    "北京天气",
+    &openviking.MountMCPToolOptions{
+        Description:    openviking.String("北京区域的实时天气。"),
+        TimeoutSeconds: 60,
+        Arguments:      map[string]any{"city": "Beijing"},
+        Tags:           []string{"project=weather", "kind=live-context"},
+        Wait:           true,
+    },
+)
+batchMounted, err := client.BatchMountMCPTools(ctx, []openviking.MCPToolMount{
+    {
+        ToolURI:   "viking://agent/tools/weather/current.json",
+        NodeURI:   "viking://resources/arranger/shanghai-weather.md",
+        Title:     "上海天气",
+        Arguments: map[string]any{"city": "Shanghai"},
+    },
+}, &openviking.WaitOptions{Wait: true})
+batchUnmounted, err := client.BatchUnmountMCPTools(
+    ctx,
+    []string{"viking://resources/arranger/shanghai-weather.md"},
+    &openviking.WaitOptions{Wait: true},
+)
+syncResult, err := client.SyncMCP(ctx, "weather")
+
+_, _, _, _, _, _ = tools, mounted, batchMounted, batchUnmounted, syncResult, err
 ```
 
 `AddResource` 在 `WatchInterval > 0` 时会创建 watch；已有任务可用专用 watch 方法管理：

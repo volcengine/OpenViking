@@ -1,10 +1,11 @@
+use crate::cli::ItemSearchArgs;
 use super::render_utils::{append_profile_lines, wrap_display_text};
 use crate::client::HttpClient;
 use crate::error::Result;
 use crate::output::{OutputFormat, output_success};
 use crate::theme;
 use colored::Colorize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::io::IsTerminal;
 use unicode_width::UnicodeWidthStr;
 
@@ -14,7 +15,7 @@ const SEARCH_MAX_ABSTRACT_LINES: usize = 2;
 const SEARCH_MAX_URI_LINES: usize = 2;
 const SEARCH_INDENT: &str = "   ";
 const SEARCH_RESULT_COLLECTION_KEYS: &[&str] =
-    &["memories", "resources", "skills", "results", "items"];
+    &["memories", "resources", "skills", "tools", "results", "items"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SearchRenderMode {
@@ -22,6 +23,7 @@ enum SearchRenderMode {
     Search,
     SkillsList,
     SkillsFind,
+    McpFind,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -59,23 +61,31 @@ impl SearchRenderContext {
         }
     }
 
+    fn mcp_find(node_limit: i32) -> Self {
+        Self {
+            mode: SearchRenderMode::McpFind,
+            node_limit,
+        }
+    }
+
     fn hides_level_and_score(self) -> bool {
         matches!(
             self.mode,
-            SearchRenderMode::SkillsList | SearchRenderMode::SkillsFind
+            SearchRenderMode::SkillsList | SearchRenderMode::SkillsFind | SearchRenderMode::McpFind
         )
     }
 
     fn splits_name_and_description(self) -> bool {
         matches!(
             self.mode,
-            SearchRenderMode::SkillsList | SearchRenderMode::SkillsFind
+            SearchRenderMode::SkillsList | SearchRenderMode::SkillsFind | SearchRenderMode::McpFind
         )
     }
 
     fn item_noun(self) -> (&'static str, &'static str) {
         match self.mode {
             SearchRenderMode::SkillsList | SearchRenderMode::SkillsFind => ("skill", "skills"),
+            SearchRenderMode::McpFind => ("tool", "tools"),
             _ => ("result", "results"),
         }
     }
@@ -116,6 +126,22 @@ pub(super) fn output_skills_find_results(
     }
 }
 
+pub(super) fn output_mcp_find_results(
+    result: &Value,
+    output_format: OutputFormat,
+    compact: bool,
+    node_limit: i32,
+) {
+    let context = SearchRenderContext::mcp_find(node_limit);
+    if let Some(rendered) =
+        render_search_output_for_table_with_context(result, output_format, Some(context))
+    {
+        println!("{rendered}");
+    } else {
+        output_success(result, output_format, compact);
+    }
+}
+
 pub async fn find(
     client: &HttpClient,
     query: &str,
@@ -131,6 +157,8 @@ pub async fn find(
     tags: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
+    item: ItemSearchArgs,
+    args: Option<Map<String, Value>>,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
@@ -149,6 +177,9 @@ pub async fn find(
             tags,
             read_content,
             events_time_decay_protection,
+            item.filter.as_ref(),
+            item.search_as_item,
+            item.search_args(args).as_ref(),
         )
         .await?;
     output_search_results(
@@ -178,6 +209,8 @@ pub async fn search(
     tags: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
+    item: ItemSearchArgs,
+    args: Option<Map<String, Value>>,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
@@ -199,6 +232,9 @@ pub async fn search(
             tags,
             read_content,
             events_time_decay_protection,
+            item.filter.as_ref(),
+            item.search_as_item,
+            item.search_args(args).as_ref(),
         )
         .await?;
     if mode == "context" {
@@ -364,6 +400,9 @@ fn render_search_results_for_table_with_context(
             hide_level_and_score,
             split_name_description,
             context.is_some_and(|context| context.mode == SearchRenderMode::SkillsFind),
+            context
+                .is_some_and(|context| context.mode == SearchRenderMode::McpFind)
+                .then_some("tool"),
             &mut lines,
         );
     }
@@ -415,6 +454,11 @@ fn search_ranking_line(context: Option<SearchRenderContext>, pass_count: Option<
             "limit {} final {}",
             context.node_limit,
             pluralize(context.node_limit as u64, "skill", "skills")
+        ),
+        SearchRenderMode::McpFind => format!(
+            "limit {} final {}",
+            context.node_limit,
+            pluralize(context.node_limit as u64, "tool", "tools")
         ),
         SearchRenderMode::Search if pass_count.is_some_and(|count| count > 1) => {
             format!("limit {} per pass", context.node_limit)
@@ -495,11 +539,12 @@ fn render_search_result_card(
     hide_level_and_score: bool,
     split_name_and_description: bool,
     prefer_root_uri: bool,
+    kind_override: Option<&str>,
     lines: &mut Vec<String>,
 ) {
     let object = item.as_object();
     let mut metadata = vec![
-        theme::heading(search_result_kind(object))
+        theme::heading(kind_override.unwrap_or_else(|| search_result_kind(object)))
             .bold()
             .to_string(),
     ];
@@ -532,6 +577,10 @@ fn render_search_result_card(
         }
     }
 
+    if render_item_search_details(object, text_width, lines) {
+        return;
+    }
+
     if split_name_and_description && render_skill_name_and_description(object, text_width, lines) {
         return;
     }
@@ -560,6 +609,52 @@ fn render_search_result_card(
             lines.push(format!("{SEARCH_INDENT}{}", theme::body(line)));
         }
     }
+}
+
+fn render_item_search_details(
+    object: Option<&serde_json::Map<String, Value>>,
+    text_width: usize,
+    lines: &mut Vec<String>,
+) -> bool {
+    let Some(item) = object.filter(|item| item.contains_key("item_uuid")) else {
+        return false;
+    };
+    let mut attrs: Vec<String> = item
+        .get("item_attrs")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .map(|(key, value)| format!("{key}={}", value.as_str().unwrap_or_default()))
+        .collect();
+    attrs.sort_unstable();
+    let attrs = if attrs.is_empty() { "{}".to_owned() } else { attrs.join(", ") };
+    let uuid = item["item_uuid"].as_str().unwrap_or_default().trim();
+    let count = item
+        .get("item_extra_info")
+        .and_then(|info| info["candidate_members_count"].as_u64());
+    let values = [
+        ("item_uuid:", uuid.to_owned()),
+        ("item_attrs:", attrs),
+        (
+            "candidate_members:",
+            count.map(|n| n.to_string()).unwrap_or_default(),
+        ),
+    ];
+    for (label, value) in values {
+        let wrapped = wrap_display_text(&value, text_width, SEARCH_MAX_ABSTRACT_LINES);
+        if let Some((first, rest)) = wrapped.split_first() {
+            lines.push(format!(
+                "{SEARCH_INDENT}{} {}",
+                theme::heading(label).bold(),
+                theme::body(first)
+            ));
+            lines.extend(
+                rest.iter()
+                    .map(|line| format!("{SEARCH_INDENT}{}", theme::body(line))),
+            );
+        }
+    }
+    true
 }
 
 fn render_skill_name_and_description(
@@ -750,7 +845,7 @@ fn search_result_text(item: &Value, object: Option<&serde_json::Map<String, Valu
 
 pub async fn grep(
     client: &HttpClient,
-    uri: &str,
+    uri: &[String],
     exclude_uri: Option<String>,
     pattern: &str,
     ignore_case: bool,
@@ -967,7 +1062,7 @@ fn pluralize<'a>(count: u64, singular: &'a str, plural: &'a str) -> &'a str {
 pub async fn glob(
     client: &HttpClient,
     pattern: &str,
-    uri: &str,
+    uri: &[String],
     node_limit: i32,
     output_format: OutputFormat,
     compact: bool,

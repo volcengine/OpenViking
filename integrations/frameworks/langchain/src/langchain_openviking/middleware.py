@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
+# SPDX-License-Identifier: Apache-2.0
 """LangGraph agent middleware for OpenViking recall and capture."""
 
 from __future__ import annotations
@@ -110,6 +110,7 @@ class OpenVikingContextMiddleware(AgentMiddleware[OpenVikingCaptureState]):
         retriever: OpenVikingRetriever | None = None,
         url: str | None = None,
         api_key: str | None = None,
+        auth_mode: str | None = None,
         account: str | None = None,
         user: str | None = None,
         user_id: str | None = None,
@@ -141,6 +142,7 @@ class OpenVikingContextMiddleware(AgentMiddleware[OpenVikingCaptureState]):
             async_client=async_client,
             url=url,
             api_key=api_key,
+            auth_mode=auth_mode,
             account=account,
             user=user,
             user_id=user_id,
@@ -153,6 +155,7 @@ class OpenVikingContextMiddleware(AgentMiddleware[OpenVikingCaptureState]):
             async_client=async_client,
             url=url,
             api_key=api_key,
+            auth_mode=auth_mode,
             account=account,
             user=user,
             user_id=user_id,
@@ -168,6 +171,7 @@ class OpenVikingContextMiddleware(AgentMiddleware[OpenVikingCaptureState]):
             retriever=self.retriever,
             url=url,
             api_key=api_key,
+            auth_mode=auth_mode,
             account=account,
             user=user,
             user_id=user_id,
