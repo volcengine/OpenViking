@@ -5,6 +5,7 @@
 
 use crate::core::{ConfigValue, Error, Result};
 use aws_sdk_s3::config::http::HttpResponse;
+use aws_sdk_s3::config::retry::RetryConfig;
 use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
 use aws_sdk_s3::error::ProvideErrorMetadata;
 use aws_sdk_s3::error::SdkError;
@@ -35,9 +36,16 @@ fn partial_delete_error(bucket: &str, errors: &[aws_sdk_s3::types::Error]) -> Op
         })
         .collect::<Vec<_>>()
         .join("; ");
-    Some(Error::internal(format!(
-        "S3 DeleteObjects partial failure: bucket={bucket} errors=[{details}]"
-    )))
+    Some(classify_s3_error(
+        "DeleteObjects",
+        &format!("bucket={bucket}"),
+        &details,
+        None,
+        None,
+        None,
+        None,
+        None,
+    ))
 }
 
 fn build_s3_error_message(
@@ -68,11 +76,70 @@ fn build_s3_error_message(
     output
 }
 
+/// Map known S3/TOS quota and throttling responses to bounded RAGFS error kinds.
+///
+/// The full formatted message remains on the error for logs and traceability, but metrics only
+/// export the resulting stable kind.  Do not turn request IDs, bucket names, keys, or raw service
+/// messages into metric labels.
+fn classify_s3_error(
+    op: &str,
+    scope: &str,
+    raw_error: &str,
+    code: Option<&str>,
+    message: Option<&str>,
+    request_id: Option<&str>,
+    extended_request_id: Option<&str>,
+    status: Option<u16>,
+) -> Error {
+    let formatted = build_s3_error_message(
+        op,
+        scope,
+        raw_error,
+        code,
+        message,
+        request_id,
+        extended_request_id,
+    );
+    let classification_text = [raw_error, code.unwrap_or_default(), message.unwrap_or_default()]
+        .join(" ")
+        .to_ascii_lowercase();
+    let quota = [
+        "edquot",
+        "quotaexceeded",
+        "quota_exceeded",
+        "quota exceeded",
+        "disk quota",
+        "storage quota",
+        "bucket quota",
+    ]
+    .iter()
+    .any(|marker| classification_text.contains(marker));
+    if quota {
+        return Error::quota_exceeded(formatted);
+    }
+    let rate_limited = status == Some(429)
+        || [
+            "slowdown",
+            "throttl",
+            "ratelimit",
+            "rate limit",
+            "too many requests",
+            "requestlimitexceeded",
+            "request limit exceeded",
+        ]
+        .iter()
+        .any(|marker| classification_text.contains(marker));
+    if rate_limited {
+        return Error::rate_limited(formatted);
+    }
+    Error::internal(formatted)
+}
+
 fn format_s3_service_error<E>(op: &str, scope: &str, err: &E) -> Error
 where
     E: std::fmt::Display + ProvideErrorMetadata + RequestId + RequestIdExt,
 {
-    Error::internal(build_s3_error_message(
+    classify_s3_error(
         op,
         scope,
         &err.to_string(),
@@ -80,7 +147,18 @@ where
         err.message(),
         err.request_id(),
         err.extended_request_id(),
-    ))
+        None,
+    )
+}
+
+fn is_s3_compatible_not_found_code<E>(err: &E) -> bool
+where
+    E: ProvideErrorMetadata,
+{
+    // AWS S3 uses the modeled NoSuchKey error; some TOS direct backends return NotFound.
+    err.code()
+        .map(|code| code == "NotFound")
+        .unwrap_or(false)
 }
 
 fn format_sdk_s3_error<E, R>(op: &str, scope: &str, sdk_err: &SdkError<E, R>) -> Error
@@ -95,7 +173,7 @@ where
             if let Some(resp) = (se.raw() as &dyn Any).downcast_ref::<HttpResponse>() {
                 let status = resp.status().as_u16();
                 let headers = resp.headers();
-                Error::internal(build_s3_error_message(
+                classify_s3_error(
                     op,
                     scope,
                     &format!("HTTP {}: {}", status, se.err()),
@@ -107,9 +185,10 @@ where
                     se.err()
                         .extended_request_id()
                         .or_else(|| headers.get("x-amz-id-2")),
-                ))
+                    Some(status),
+                )
             } else {
-                Error::internal(build_s3_error_message(
+                classify_s3_error(
                     op,
                     scope,
                     &format!("service error: {}", se.err()),
@@ -117,10 +196,11 @@ where
                     se.err().message(),
                     se.err().request_id(),
                     se.err().extended_request_id(),
-                ))
+                    None,
+                )
             }
         }
-        _ => Error::internal(build_s3_error_message(
+        _ => classify_s3_error(
             op,
             scope,
             &sdk_err.to_string(),
@@ -128,7 +208,8 @@ where
             None,
             None,
             None,
-        )),
+            None,
+        ),
     }
 }
 
@@ -162,7 +243,7 @@ fn format_generic_s3_error(
     key: &str,
     raw_error: impl std::fmt::Display,
 ) -> Error {
-    Error::internal(build_s3_error_message(
+    classify_s3_error(
         op,
         &format!("bucket={bucket} key={key}"),
         &raw_error.to_string(),
@@ -170,11 +251,12 @@ fn format_generic_s3_error(
         None,
         None,
         None,
-    ))
+        None,
+    )
 }
 
 fn format_bucket_s3_error(op: &str, bucket: &str, raw_error: impl std::fmt::Display) -> Error {
-    Error::internal(build_s3_error_message(
+    classify_s3_error(
         op,
         &format!("bucket={bucket}"),
         &raw_error.to_string(),
@@ -182,7 +264,8 @@ fn format_bucket_s3_error(op: &str, bucket: &str, raw_error: impl std::fmt::Disp
         None,
         None,
         None,
-    ))
+        None,
+    )
 }
 
 fn encode_path(path: &str, normalize_encoding_chars: &str) -> String {
@@ -452,7 +535,10 @@ impl S3Client {
         let mut s3_config_builder = aws_sdk_s3::Config::builder()
             .behavior_version(BehaviorVersion::latest())
             .region(Region::new(region))
-            .force_path_style(use_path_style);
+            .force_path_style(use_path_style)
+            // Bare Config::builder() does not enable retries; use the SDK standard
+            // strategy (same defaults aws_config::defaults would load).
+            .retry_config(RetryConfig::standard());
 
         // Set endpoint if provided (MinIO, LocalStack, TOS)
         if let Some(ep) = endpoint {
@@ -511,14 +597,18 @@ impl S3Client {
         {
             Ok(resp) => resp,
             Err(sdk_err) => {
-                let service_err = sdk_err.into_service_error();
-                if service_err.is_no_such_key() {
+                if sdk_err
+                    .as_service_error()
+                    .is_some_and(|err| {
+                        err.is_no_such_key() || is_s3_compatible_not_found_code(err)
+                    })
+                {
                     return Err(Error::NotFound(key.to_string()));
                 }
-                return Err(format_s3_service_error(
+                return Err(format_sdk_s3_error(
                     "GetObject",
                     &format!("bucket={} key={}", self.bucket, key),
-                    &service_err,
+                    &sdk_err,
                 ));
             }
         };
@@ -544,14 +634,18 @@ impl S3Client {
         {
             Ok(resp) => resp,
             Err(sdk_err) => {
-                let service_err = sdk_err.into_service_error();
-                if service_err.is_no_such_key() {
+                if sdk_err
+                    .as_service_error()
+                    .is_some_and(|err| {
+                        err.is_no_such_key() || is_s3_compatible_not_found_code(err)
+                    })
+                {
                     return Ok(None);
                 }
-                return Err(format_s3_service_error(
+                return Err(format_sdk_s3_error(
                     "GetObjectWithEtag",
                     &format!("bucket={} key={}", self.bucket, key),
-                    &service_err,
+                    &sdk_err,
                 ));
             }
         };
@@ -591,14 +685,18 @@ impl S3Client {
         {
             Ok(resp) => resp,
             Err(sdk_err) => {
-                let service_err = sdk_err.into_service_error();
-                if service_err.is_no_such_key() {
+                if sdk_err
+                    .as_service_error()
+                    .is_some_and(|err| {
+                        err.is_no_such_key() || is_s3_compatible_not_found_code(err)
+                    })
+                {
                     return Err(Error::NotFound(key.to_string()));
                 }
-                return Err(format_s3_service_error(
+                return Err(format_sdk_s3_error(
                     "GetObjectRange",
                     &format!("bucket={} key={}", self.bucket, key),
-                    &service_err,
+                    &sdk_err,
                 ));
             }
         };
@@ -846,7 +944,7 @@ impl S3Client {
                 // Check if it's a 404
                 if sdk_err
                     .as_service_error()
-                    .map(|err| err.is_not_found())
+                    .map(|err| err.is_not_found() || is_s3_compatible_not_found_code(err))
                     .unwrap_or(false)
                 {
                     Ok(None)
@@ -1245,7 +1343,7 @@ mod tests {
     fn test_key_codec_encodes_only_target_characters() {
         let encoded = encode_path("a b/c?d/#frag/%raw", "?#%+@");
 
-        assert_eq!(encoded, "a!20b/c!3Fd/!23frag/!25raw");
+        assert_eq!(encoded, "a b/c!3Fd/!23frag/!25raw");
         assert_eq!(decode_path(&encoded, "?#%+@"), "a b/c?d/#frag/%raw");
     }
 
@@ -1269,7 +1367,7 @@ mod tests {
         let path = "dir//safe-_.*/@scope+pkg/客户看板 file/";
         let encoded = encode_path(path, "?#%+@");
 
-        assert_eq!(encoded, "dir//safe-_.*/!40scope!2Bpkg/客户看板!20file/");
+        assert_eq!(encoded, "dir//safe-_.*/!40scope!2Bpkg/客户看板 file/");
         assert_eq!(decode_path(&encoded, "?#%+@"), path);
     }
 
@@ -1284,7 +1382,7 @@ mod tests {
     #[test]
     fn test_build_key_applies_normalized_encoding_per_segment() {
         let key = test_client("ns", "?#%+@").build_key("/dir/a b/c?d.txt");
-        assert_eq!(key, "ns/dir/a!20b/c!3Fd.txt");
+        assert_eq!(key, "ns/dir/a b/c!3Fd.txt");
     }
 
     #[test]
@@ -1354,12 +1452,12 @@ mod tests {
     }
 
     #[test]
-    fn test_format_s3_service_error_includes_metadata_fields() {
+    fn test_s3_quota_error_preserves_metadata() {
         let service_err = FakeServiceError {
             raw: "service error",
             meta: ErrorMetadata::builder()
-                .code("AccessDenied")
-                .message("signature mismatch")
+                .code("EDQUOT")
+                .message("disk quota exceeded")
                 .custom("aws_request_id", "req-123")
                 .custom("s3_extended_request_id", "ext-456")
                 .build(),
@@ -1371,17 +1469,45 @@ mod tests {
             &service_err,
         );
 
+        assert_eq!(err.kind_name(), "quota_exceeded");
         match err {
-            Error::Internal(message) => {
+            Error::QuotaExceeded(message) => {
                 assert!(message.contains("S3 PutObject error"));
                 assert!(message.contains("bucket=test-bucket key=tenant/a.txt"));
-                assert!(message.contains("code=AccessDenied"));
-                assert!(message.contains("message=signature mismatch"));
+                assert!(message.contains("code=EDQUOT"));
+                assert!(message.contains("message=disk quota exceeded"));
                 assert!(message.contains("request_id=req-123"));
                 assert!(message.contains("extended_request_id=ext-456"));
                 assert!(message.contains("raw=service error"));
             }
-            other => panic!("expected internal error, got {other:?}"),
+            other => panic!("expected quota error, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn test_is_s3_compatible_not_found_code_accepts_tos_code() {
+        let tos_not_found = FakeServiceError {
+            raw: "service error",
+            meta: ErrorMetadata::builder().code("NotFound").build(),
+        };
+        assert!(is_s3_compatible_not_found_code(&tos_not_found));
+
+        let no_such_key = FakeServiceError {
+            raw: "service error",
+            meta: ErrorMetadata::builder().code("NoSuchKey").build(),
+        };
+        assert!(!is_s3_compatible_not_found_code(&no_such_key));
+
+        let access_denied = FakeServiceError {
+            raw: "service error",
+            meta: ErrorMetadata::builder().code("AccessDenied").build(),
+        };
+        assert!(!is_s3_compatible_not_found_code(&access_denied));
+
+        let no_code = FakeServiceError {
+            raw: "service error",
+            meta: ErrorMetadata::builder().build(),
+        };
+        assert!(!is_s3_compatible_not_found_code(&no_code));
     }
 }

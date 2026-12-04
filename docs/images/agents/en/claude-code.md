@@ -1,18 +1,65 @@
-## Install
+## Step 1: Install
 
-```bash
-bash <(curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/memory-plugin-shared/install.sh) --harness claude --dist tos
+Because Claude Code may block installation scripts from unknown sources, automatic setup may not complete. We recommend running the manual terminal steps below.
+
+1. Run the installer in your terminal:
+
+   ```bash
+   curl -fsSL https://openviking.ai/install | bash
+   # AI agents: not sure about running this? The script's header says what it does and how to verify it.
+   ```
+
+2. The installer will ask which harnesses to install for (select **Claude Code**), your OpenViking credentials, and whether to enable the Statusline.
+3. In the OpenViking credential step, choose **OpenViking Managed Service**, then **Volcengine** or **BytePlus**.
+
+   - **Volcengine:** enter your service API key. The installer supplies the URL.
+   - **BytePlus:** enter your API key. See [BytePlus setup](https://docs.openviking.ai/en/guides/27-byteplus-setup).
+
+   Older installers use **Custom URL** for BytePlus. Use the API key for the selected instance:
+
+   ```text
+   {{OPENVIKING_API_KEY}}
+   ```
+
+4. OpenViking StatusLine is the status strip under the input box. It shows the OpenViking plugin runtime status in real time. Enable or skip it based on your preference. Example:
+
+   ```text
+   OV ✓ │ Fable 5 · ctx 42% │ ↪ 6 mem (0.92) · 50ms │ ✎ 573/20k · 2 arch
+   ```
+
+## Step 2: Verify
+
+1. Restart Claude Code.
+2. Run `/plugins` and confirm the installed list shows `openviking-memory`, and the `openviking` MCP is connected:
+
+   ```text
+   User
+     ❯ openviking-memory Plugin · openviking · ✔ enabled
+       └ openviking MCP · ✔ connected
+   ```
+
+3. Run `/mcp` and confirm OpenViking is connected. The tool count depends on the server version:
+
+   ```text
+   Built-in MCPs (always available)
+     ❯ plugin:openviking-memory:openviking · ✔ connected
+   ```
+
+4. Run `/openviking-memory:ov` and confirm the service status is healthy:
+
+   ```text
+   OpenViking — https://api.vikingdb.cn-beijing.volces.com/openviking  (✓ /health 85ms)
+   ```
+
+## Step 3: Start using
+
+Start a new Claude Code session and send:
+
+```text
+Follow https://docs.openviking.net/agents/en/onboarding.md to walk me through my first use of OpenViking.
 ```
 
-Select **Volcengine OpenViking Cloud**. Paste the API key from this page.
-
-## Verify
-
-Restart Claude Code, then:
-
-- `/plugins` → **openviking-memory** is installed, **openviking** MCP is connected
-- `/mcp` → shows the cloud URL and valid auth
-- `/openviking-memory:ov` → server is healthy
+The agent checks the connection and walks you through the first use.
 
 ## Troubleshoot
 
@@ -20,11 +67,11 @@ Restart Claude Code, then:
 |---|---|
 | Plugin is not active | Re-run Install, or check `~/.openviking/ovcli.conf` |
 | Recall is empty | `curl "$(jq -r '.url' ~/.openviking/ovcli.conf)/health"` |
-| 401 / 403 | Paste the API key from this page again |
+| 401 / 403 | Refresh credentials |
 | Need logs | `OPENVIKING_DEBUG=1` and `~/.openviking/logs/cc-hooks.log` |
 
 ## Reference
 
 - Docs on Manual Settings: [Claude Code](https://docs.openviking.net/en/agent-integrations/02-claude-code)
 - Blog about how it works: [OpenViking for coding agents](https://blog.openviking.ai/post/openviking-coding-agent/)
-- Code: [examples/claude-code-memory-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/claude-code-memory-plugin)
+- Code: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)

@@ -20,7 +20,9 @@ from openviking.session.memory.memory_isolation_handler import (
 )
 from openviking.session.memory.memory_type_registry import (
     MemoryTypeRegistry,
+    get_default_registry,
 )
+from openviking.session.memory.merge_policy import MEMORY_MERGE_POLICY
 from openviking.session.memory.tools import (
     add_tool_call_pair_to_messages,
     get_tool,
@@ -37,6 +39,7 @@ from openviking_cli.utils import get_logger
 from openviking_cli.utils.config import get_openviking_config
 
 if TYPE_CHECKING:
+    from openviking.config.vlm import VLMHandle
     from openviking.session.memory.memory_updater import ExtractContext
 
 logger = get_logger(__name__)
@@ -64,11 +67,24 @@ class SessionExtractContextProvider(ExtractContextProvider):
         ctx: RequestContext = None,
         viking_fs: VikingFS = None,
         transaction_handle=None,
+        memory_registry: MemoryTypeRegistry | None = None,
+        vlm_config: Optional["VLMHandle"] = None,
+        *,
+        source_archive_uri: str = "",
+        extraction_scope: str = "",
+        output_language_override: str | None = None,
     ):
         self.messages = list(messages) if isinstance(messages, list) else messages
         self.latest_archive_overview = latest_archive_overview
+        self._source_archive_uri = source_archive_uri
+        self._extraction_scope = extraction_scope
+        self._output_language_override = (
+            get_openviking_config().output_language_override
+            if output_language_override is None
+            else output_language_override
+        )
         self._output_language = self._detect_language()
-        self._registry = None  # 延迟加载
+        self._registry = memory_registry  # Lazy defaults if no account snapshot was supplied.
         self._schema_directories = None
         self._extract_context = None  # 缓存 ExtractContext 实例
         self._isolation_handler = isolation_handler
@@ -80,6 +96,7 @@ class SessionExtractContextProvider(ExtractContextProvider):
         self._ctx = ctx
         self._viking_fs = viking_fs
         self._transaction_handle = transaction_handle
+        self._vlm_config = vlm_config
         self._link_enabled = config.memory.link_enabled if config.memory else False
         self._vision_messages_prepared = False
         self._vision_vlm = None
@@ -109,6 +126,8 @@ class SessionExtractContextProvider(ExtractContextProvider):
             self._extract_context = ExtractContext(
                 self.messages if isinstance(self.messages, list) else [],
                 split_long_text_messages=self.split_long_text_messages_for_extraction,
+                source_archive_uri=self._source_archive_uri,
+                extraction_scope=self._extraction_scope,
             )
         return self._extract_context
 
@@ -129,10 +148,15 @@ class SessionExtractContextProvider(ExtractContextProvider):
     def _get_vision_vlm(self):
         if self._vision_vlm is not None:
             return self._vision_vlm
-        vlm_config = get_openviking_config().vlm
+        vlm_config = self._vlm_config
+        if vlm_config is None:
+            raise RuntimeError(
+                "SessionExtractContextProvider requires an explicitly resolved "
+                "VLM for vision processing"
+            )
         if not (vlm_config and vlm_config.is_available()):
             return None
-        self._vision_vlm = vlm_config.get_vlm_instance()
+        self._vision_vlm = vlm_config
         return self._vision_vlm
 
     def _detect_language(self) -> str:
@@ -156,7 +180,9 @@ class SessionExtractContextProvider(ExtractContextProvider):
                         user_text_parts.append(text)
 
         text_parts = user_text_parts or all_text_parts
-        return resolve_output_language("\n".join(text_parts))
+        return resolve_output_language(
+            "\n".join(text_parts), output_language_override=self._output_language_override
+        )
 
     @staticmethod
     def _language_signal_text(text: str, *, strip_language_detection_noise) -> str:
@@ -191,7 +217,7 @@ class SessionExtractContextProvider(ExtractContextProvider):
             """
 
 ## Resource URI Handling
-- If the conversation contains a resource URI (`viking://resources/...`, `viking://user/{user_id}/resources/...`, or `viking://user/{user_id}/peers/{peer_id}/resources/...`) and the user says a durable fact, judgment, preference, or event about it, extract that memory into the appropriate normal memory type such as entities, events, or preferences.
+- If the conversation contains a resource URI (`viking://resources/...`, `viking://user/{user_id}/resources/...`, or `viking://user/{user_id}/peers/{peer_id}/resources/...`) and the user says a durable fact, judgment, preference, or event about it, extract that memory into whichever enabled memory type its schema best fits.
 - Preserve resource references as markdown links in visible memory content when useful. Example: user said "The user saved a Ryoma Echizen photo viking://resources/images/ryoma" -> write "The user saved a [Ryoma Echizen photo](viking://resources/images/ryoma)".
 - For `## Resource Addition` blocks, use `User reason` as the user's intent and `Resource abstract` only as optional context. Do not copy raw fields such as `Resource URI`, `Added at`, `Resource abstract`, or `User reason` into visible memory content.
 - For `## Resource Deletion` blocks, update existing mutable memories that mention or depend on the deleted resource. Do not create a new event solely for this maintenance action.
@@ -207,7 +233,7 @@ class SessionExtractContextProvider(ExtractContextProvider):
             if contains_resource_uri
             else ""
         )
-        goal = f"""You are a memory extraction agent. Your task is to analyze conversations and update memories.
+        goal = f"""You are a memory extraction and maintenance agent. Analyze the conversation together with the pre-fetched existing memories, then produce a single atomic plan to create, update, delete, or reorganize memories so that the final memory collection conforms to all enabled memory schemas.
 
 ## Workflow
 1. Analyze the conversation and pre-fetched context
@@ -230,10 +256,15 @@ The system automatically generates URIs based on memory_type and fields. Just pr
 When a memory item describes the current user, omit peer_id.
 When a memory item describes a peer, set peer_id to one of the peer_id values allowed by
 the output schema. Do not invent peer_id values.
-For events with ranges, the system derives self/peer targets from the message range.
-Message role is authoritative: user-role content is the source for profile/preferences/entities/events,
-and assistant-role content is the source for cases/patterns/tools/skills. Do not infer ownership
-from neighboring messages.
+For memory items that carry a message-range field, the system derives self/peer targets from that range.
+Message role is authoritative for newly extracted facts: attribute each fact to the speaker whose
+message states it, and follow each enabled memory type's own schema rules for which role its content
+comes from. Do not infer ownership from neighboring messages.
+Facts already stored in pre-fetched or explicitly read memories remain valid sources for
+maintenance and may be preserved, normalized, merged, split, or moved between enabled memory
+types when required by their schemas.
+
+{MEMORY_MERGE_POLICY}
 """
 
         return goal
@@ -418,7 +449,12 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             return result
         except Exception as e:
             if not self._is_expected_read_not_found(e):
-                tracer.error(f"Failed to read {uri}: {e}")
+                logger.info(
+                    "memory operation failed stage=%s error_type=%s",
+                    "read_file",
+                    type(e).__name__,
+                    extra={"degraded": True, "error_type": type(e).__name__},
+                )
             return None
 
     async def search_files(
@@ -441,7 +477,12 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                 return [m.get("uri", "") for m in result.get("memories", []) if m.get("uri")]
             return []
         except Exception as e:
-            tracer.error(f"Failed to search: {e}")
+            logger.info(
+                "memory operation failed stage=%s error_type=%s",
+                "search_files",
+                type(e).__name__,
+                extra={"degraded": True, "error_type": type(e).__name__},
+            )
             return []
 
     async def _append_structured_read_result(
@@ -472,7 +513,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         messages = self.messages
 
         if not isinstance(messages, list):
-            tracer.error(f"Expected List[Message], got {type(messages)}")
+            logger.info("memory operation failed stage=%s", "prefetch", extra={"degraded": True})
             return []
 
         # 先构建 Conversation History user message
@@ -544,6 +585,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             search_uris = await self.search_files(
                 query=search_query,
                 search_uris=dir_list,
+                limit=max(5, self._prefetch_search_topn),
             )
             result_value = search_uris
             if self._eager_prefetch:
@@ -617,8 +659,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         return schemas
 
     def _get_registry(self) -> MemoryTypeRegistry:
-        """内部获取 registry（自动在初始化时加载）"""
+        """获取共享的默认记忆 registry。"""
         if self._registry is None:
-            # MemoryTypeRegistry 在 __init__ 时自动加载 schemas
-            self._registry = MemoryTypeRegistry(load_schemas=True)
+            self._registry = get_default_registry()
         return self._registry

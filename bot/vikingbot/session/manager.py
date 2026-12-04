@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import os
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -13,6 +15,10 @@ from vikingbot.config.schema import SessionKey
 from vikingbot.providers.registry import find_by_name
 from vikingbot.sandbox.manager import SandboxManager
 from vikingbot.utils.helpers import ensure_dir, ensure_non_empty_assistant_content
+from vikingbot.utils.session_paths import (
+    find_exact_child,
+    portable_session_name,
+)
 
 T = TypeVar("T")
 
@@ -152,10 +158,59 @@ class SessionManager:
         return lock
 
     def _get_session_path(self, session_key: SessionKey) -> Path:
-        return self.sessions_dir / f"{session_key.safe_name()}.jsonl"
+        return self.sessions_dir / f"{portable_session_name(session_key)}.jsonl"
+
+    def _get_legacy_session_path(self, session_key: SessionKey) -> Path | None:
+        """Return the pre-portability path when it is a local path component."""
+        filename = f"{session_key.safe_name()}.jsonl"
+        path = self.sessions_dir / filename
+        if path.parent != self.sessions_dir:
+            return None
+        return path
+
+    def _find_legacy_session_path(self, session_key: SessionKey) -> Path | None:
+        """Find a legacy file without accepting another folded SessionKey."""
+        candidate = self._get_legacy_session_path(session_key)
+        if candidate is None:
+            return None
+
+        exact = find_exact_child(self.sessions_dir, candidate.name)
+        if exact is not None:
+            return exact
+        if not candidate.exists():
+            return None
+
+        # A normalizing filesystem may expose the same logical filename with a
+        # different spelling. Accept it only when its persisted identity agrees.
+        try:
+            with open(candidate, encoding="utf-8") as stream:
+                data = json.loads(stream.readline())
+            raw_session_key = data.get("session_key_fields")
+            persisted_key = (
+                SessionKey.model_validate(raw_session_key)
+                if isinstance(raw_session_key, dict)
+                else SessionKey.from_safe_name(data.get("session_key"))
+            )
+        except Exception:
+            return None
+        return candidate if persisted_key == session_key else None
+
+    def _find_session_path(self, session_key: SessionKey) -> Path | None:
+        """Prefer the portable path while accepting existing legacy files."""
+        path = self._get_session_path(session_key)
+        if path.exists():
+            return path
+        legacy_path = self._get_legacy_session_path(session_key)
+        if legacy_path is not None and legacy_path != path:
+            return self._find_legacy_session_path(session_key)
+        return None
 
     def has_persisted(self, session_key: SessionKey) -> bool:
-        return self._get_session_path(session_key).exists()
+        return self._find_session_path(session_key) is not None
+
+    def evict(self, key: SessionKey) -> None:
+        """Evict the cached session after callers persist it to JSONL."""
+        self._cache.pop(key, None)
 
     def get_or_create(self, key: SessionKey, skip_heartbeat: bool = False) -> Session:
         """
@@ -184,10 +239,7 @@ class SessionManager:
         if self.sandbox_manager:
             from vikingbot.utils.helpers import ensure_session_workspace
 
-            if self.sandbox_manager.config.mode == "shared":
-                workspace_path = self.sandbox_manager.workspace / "shared"
-            else:
-                workspace_path = self.sandbox_manager.workspace / key.safe_name()
+            workspace_path = self.sandbox_manager.get_workspace_path(key)
             ensure_session_workspace(workspace_path)
 
         # Initialize sandbox
@@ -207,9 +259,8 @@ class SessionManager:
 
     def _load(self, session_key: SessionKey) -> Session | None:
         """Load a session from disk."""
-        path = self._get_session_path(session_key)
-
-        if not path.exists():
+        path = self._find_session_path(session_key)
+        if path is None:
             return None
 
         try:
@@ -218,8 +269,12 @@ class SessionManager:
             created_at = None
             session_key_from_metadata = None
 
-            with open(path) as f:
+            appendable = False
+            with open(path, "rb") as f:
                 for line in f:
+                    # A newline commits an appended record, including its UTF-8 payload.
+                    if appendable and not line.endswith(b"\n"):
+                        break
                     line = line.strip()
                     if not line:
                         continue
@@ -227,30 +282,35 @@ class SessionManager:
                     data = json.loads(line)
 
                     if data.get("_type") == "metadata":
+                        appendable = data.get("append_messages") is True
                         metadata = data.get("metadata", {})
                         created_at = (
                             datetime.fromisoformat(data["created_at"])
                             if data.get("created_at")
                             else None
                         )
-                        session_key_from_metadata = SessionKey.from_safe_name(
-                            data.get("session_key")
+                        raw_session_key = data.get("session_key_fields")
+                        session_key_from_metadata = (
+                            SessionKey.model_validate(raw_session_key)
+                            if isinstance(raw_session_key, dict)
+                            else SessionKey.from_safe_name(data.get("session_key"))
                         )
                     else:
                         messages.append(data)
 
             effective_key = session_key_from_metadata if session_key_from_metadata else session_key
 
-            return Session(
+            session = Session(
                 key=effective_key,
                 messages=messages,
                 created_at=created_at or datetime.now(),
                 metadata=metadata,
             )
+            if appendable:
+                session.updated_at = datetime.fromtimestamp(path.stat().st_mtime)
+            return session
         except Exception as e:
-            raise RuntimeError(
-                f"Failed to load session from {path}: {e}"
-            ) from e
+            raise RuntimeError(f"Failed to load session from {path}: {e}") from e
 
     async def save(self, session: Session) -> None:
         """Save a session to disk."""
@@ -261,25 +321,88 @@ class SessionManager:
                 session.metadata = self._merge_metadata(latest.metadata, session.metadata)
             self._save_unlocked(session)
 
-    def _save_unlocked(self, session: Session) -> None:
+    async def append_messages(
+        self,
+        session_key: SessionKey,
+        messages: list[dict[str, Any]],
+        *,
+        skip_heartbeat: bool = False,
+    ) -> None:
+        """Append messages in order under the session lock and update the cached history."""
+        if not messages:
+            return
+        batch = Session(key=session_key)
+        for message in messages:
+            batch.add_message(**message)
+        payload = "".join(json.dumps(m, ensure_ascii=False) + "\n" for m in batch.messages).encode()
+        path = self._get_session_path(session_key)
+        async with self._get_lock(session_key):
+            if not path.exists():
+                session = self.get_or_create(session_key, skip_heartbeat=skip_heartbeat)
+                # Publish the header and first messages together before exposing the session on disk.
+                session.messages.extend(batch.messages)
+                try:
+                    self._save_unlocked(session, appendable=True)
+                except Exception:
+                    del session.messages[-len(batch.messages) :]
+                    raise
+                return
+
+            with path.open("a+b") as stream:
+                stream.seek(-1, os.SEEK_END)
+                if stream.read(1) != b"\n":
+                    # Discard only the unterminated record left by an interrupted append.
+                    stream.seek(0)
+                    for line in stream:
+                        if not line.endswith(b"\n"):
+                            stream.truncate(stream.tell() - len(line))
+                original_size = stream.seek(0, os.SEEK_END)
+                fd = stream.fileno()
+                try:
+                    if os.write(fd, payload) != len(payload):
+                        raise OSError("Incomplete session append")
+                except OSError:
+                    os.ftruncate(fd, original_size)
+                    raise
+                cached = self._cache.get(session_key)
+                if cached is not None:
+                    cached.messages.extend(batch.messages)
+                    cached.updated_at = datetime.fromtimestamp(os.fstat(fd).st_mtime)
+
+    def _save_unlocked(self, session: Session, *, appendable: bool = False) -> None:
         """Persist a session while holding the per-session lock."""
         path = self._get_session_path(session.key)
+        temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            with open(temporary, "w", encoding="utf-8") as f:
+                # Write metadata first. Keep the logical SessionKey unchanged.
+                metadata_line = {
+                    "_type": "metadata",
+                    "session_key": session.key.safe_name(),
+                    "session_key_fields": session.key.model_dump(mode="json"),
+                    "created_at": session.created_at.isoformat(),
+                    "updated_at": session.updated_at.isoformat(),
+                    "metadata": session.metadata,
+                }
+                if appendable:
+                    metadata_line["append_messages"] = True
+                f.write(json.dumps(metadata_line, ensure_ascii=False) + "\n")
 
-        with open(path, "w") as f:
-            # Write metadata first
-            metadata_line = {
-                "_type": "metadata",
-                "session_key": session.key.safe_name(),
-                "created_at": session.created_at.isoformat(),
-                "updated_at": session.updated_at.isoformat(),
-                "metadata": session.metadata,
-            }
-            f.write(json.dumps(metadata_line, ensure_ascii=False) + "\n")
+                for msg in session.messages:
+                    f.write(json.dumps(msg, ensure_ascii=False) + "\n")
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
-            # Write messages
-            for msg in session.messages:
-                f.write(json.dumps(msg, ensure_ascii=False) + "\n")
+        # A successful canonical write completes the lazy legacy migration.
+        legacy_path = self._find_legacy_session_path(session.key)
+        if legacy_path == path:
+            legacy_path = None
+        if legacy_path is not None:
+            legacy_path.unlink(missing_ok=True)
 
+        if appendable:
+            session.updated_at = datetime.fromtimestamp(path.stat().st_mtime)
         self._cache[session.key] = session
 
     async def update_session(
@@ -289,12 +412,25 @@ class SessionManager:
         *,
         skip_heartbeat: bool = False,
     ) -> tuple[Session, T]:
-        """Reload, mutate, and persist a session under a shared lock."""
+        """Reload, mutate, and persist under a shared lock, retaining the cached object."""
         async with self._get_lock(session_key):
-            self._cache.pop(session_key, None)
-            session = self.get_or_create(session_key, skip_heartbeat=skip_heartbeat)
-            result = updater(session)
-            self._save_unlocked(session)
+            cached = self._cache.pop(session_key, None)
+            try:
+                session = self.get_or_create(session_key, skip_heartbeat=skip_heartbeat)
+                result = updater(session)
+                self._save_unlocked(session)
+            except BaseException:
+                self._cache.pop(session_key, None)
+                if cached is not None:
+                    self._cache[session_key] = cached
+                raise
+            if cached is not None:
+                cached.messages = session.messages
+                cached.metadata = session.metadata
+                cached.created_at = session.created_at
+                cached.updated_at = session.updated_at
+                session = cached
+                self._cache[session_key] = cached
             return session, result
 
     @classmethod
@@ -334,12 +470,15 @@ class SessionManager:
         # Remove from cache
         self._cache.pop(key, None)
 
-        # Remove file
-        path = self._get_session_path(key)
-        if path.exists():
-            path.unlink()
-            return True
-        return False
+        # Remove both representations in case migration was interrupted.
+        deleted = False
+        legacy_path = self._find_legacy_session_path(key)
+        paths = {self._get_session_path(key), legacy_path}
+        for path in paths:
+            if path is not None and path.exists():
+                path.unlink()
+                deleted = True
+        return deleted
 
     def list_sessions(self) -> list[dict[str, Any]]:
         """
@@ -348,27 +487,44 @@ class SessionManager:
         Returns:
             List of session info dicts.
         """
-        sessions = []
+        sessions_by_key: dict[SessionKey, dict[str, Any]] = {}
 
         for path in self.sessions_dir.glob("*.jsonl"):
             try:
-                with open(path) as f:
+                with open(path, "rb") as f:
                     first_line = f.readline().strip()
                     if first_line:
                         data = json.loads(first_line)
                         if data.get("_type") == "metadata":
-                            session_key = SessionKey.from_safe_name(data.get("session_key"))
-                            metadata = data.get("metadata", {})
-                            sessions.append(
-                                {
-                                    "key": session_key,
-                                    "created_at": data.get("created_at"),
-                                    "updated_at": data.get("updated_at"),
-                                    "metadata": metadata,
-                                    "path": str(path),
-                                }
+                            raw_session_key = data.get("session_key_fields")
+                            session_key = (
+                                SessionKey.model_validate(raw_session_key)
+                                if isinstance(raw_session_key, dict)
+                                else SessionKey.from_safe_name(data.get("session_key"))
                             )
+                            metadata = data.get("metadata", {})
+                            session_info = {
+                                "key": session_key,
+                                "created_at": data.get("created_at"),
+                                "updated_at": datetime.fromtimestamp(
+                                    path.stat().st_mtime
+                                ).isoformat()
+                                if data.get("append_messages") is True
+                                else data.get("updated_at"),
+                                "metadata": metadata,
+                                "path": str(path),
+                            }
+                            existing = sessions_by_key.get(session_key)
+                            canonical_path = self._get_session_path(session_key)
+                            if existing is None or (
+                                path == canonical_path and Path(existing["path"]) != canonical_path
+                            ):
+                                sessions_by_key[session_key] = session_info
             except Exception:
                 continue
 
-        return sorted(sessions, key=lambda x: x.get("updated_at", ""), reverse=True)
+        return sorted(
+            sessions_by_key.values(),
+            key=lambda x: x.get("updated_at") or "",
+            reverse=True,
+        )

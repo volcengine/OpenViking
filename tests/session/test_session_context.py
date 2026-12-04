@@ -15,13 +15,14 @@ from openviking.server.identity import RequestContext
 from openviking.service.core import OpenVikingService
 from openviking.service.task_tracker import get_task_tracker
 from openviking.session import Session
+from openviking.storage.abstract_overview import body_for_preview
 from openviking.storage.queuefs import QueueManager, SessionCommitMsg, get_queue_manager
 from openviking_cli.utils.config import get_openviking_config
 from openviking_cli.utils.config.vlm_config import VLMConfig
 
 
 def _install_fake_vlm(monkeypatch):
-    async def _fake_get_completion(self, prompt, thinking=False, max_retries=0):
+    async def _fake_get_completion(self, prompt, thinking=False, max_retries=0, **kwargs):
         return "# Test Summary\n\nFake summary for testing.\n\n## Details\nTest content."
 
     async def _fake_get_vision_completion(self, prompt, images, thinking=False):
@@ -37,7 +38,9 @@ async def client(
     service: OpenVikingService,
     request_context: RequestContext,
     monkeypatch,
+    working_memory_policy,
 ):
+    service.sessions.set_default_user_memory_policy(working_memory_policy)
     _install_fake_vlm(monkeypatch)
     monkeypatch.setattr(get_openviking_config().memory, "extraction_enabled", False)
     client = partial(service.sessions.session, request_context)
@@ -48,16 +51,21 @@ async def client(
     queued_commit_tasks: set[str] = set()
     tracker = get_task_tracker()
     original_has_work = tracker.has_work
+
+    async def has_work(task_id, **kwargs):
+        return task_id in queued_commit_tasks or await original_has_work(task_id, **kwargs)
+
     monkeypatch.setattr(
         tracker,
         "has_work",
-        lambda task_id: task_id in queued_commit_tasks or original_has_work(task_id),
+        has_work,
     )
 
-    async def enqueue_with_session_commit_fallback(queue_name, data):
+    async def enqueue_with_session_commit_fallback(queue_name, data, **keys):
         if queue_name != QueueManager.SESSION_COMMIT:
-            return await original_enqueue(queue_name, data)
+            return await original_enqueue(queue_name, data, **keys)
 
+        assert keys == {"group_key": SessionCommitMsg.from_dict(data).queue_group_key}
         queued_commit_tasks.add(data["task_id"])
 
         async def process_commit():
@@ -171,7 +179,7 @@ class TestGetContextForSearch:
         context = await session.get_context_for_search(query="test")
 
         assert isinstance(context, dict)
-        assert context["latest_archive_overview"] == latest_overview
+        assert context["latest_archive_overview"] == body_for_preview(latest_overview)
         assert len(context["current_messages"]) == 1
 
     async def test_get_context_skips_incomplete_latest_archive(self, client: partial):
@@ -196,7 +204,7 @@ class TestGetContextForSearch:
 
         context = await session.get_context_for_search(query="test")
 
-        assert context["latest_archive_overview"] == completed_overview
+        assert context["latest_archive_overview"] == body_for_preview(completed_overview)
 
     async def test_get_context_includes_incomplete_archive_messages(self, client: partial):
         """Pending archive messages should be merged with current live messages."""
@@ -333,7 +341,7 @@ class TestGetContextForSearch:
             ctx=session.ctx,
         )
         context = await session.get_context_for_search(query="test")
-        assert context["latest_archive_overview"] == first_overview
+        assert context["latest_archive_overview"] == body_for_preview(first_overview)
         assert [m.content for m in context["current_messages"]] == [
             "Second round user",
             "Second round assistant",
@@ -348,7 +356,7 @@ class TestGetContextForSearch:
             ctx=session.ctx,
         )
         context = await session.get_context_for_search(query="test")
-        assert context["latest_archive_overview"] == second_overview
+        assert context["latest_archive_overview"] == body_for_preview(second_overview)
         assert context["current_messages"] == []
 
 

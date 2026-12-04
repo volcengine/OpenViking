@@ -15,6 +15,10 @@ variables:
     type: "string"
     description: "New conversation content since the last update."
     required: true
+  - name: "output_language"
+    type: "string"
+    description: "Language for generated Working Memory section content"
+    required: true
   - name: "wm_section_reminders"
     type: "string"
     description: "Dynamic section-size warnings generated from the current Working Memory."
@@ -25,7 +29,6 @@ variables:
     description: "Optional instructions for checkpoint summaries produced by the same call."
     required: false
     default: ""
-
 template: |
   You are the Working Memory maintainer for a long-running session. Produce a
   per-section decision via the `update_working_memory` tool{% if checkpoint_instructions %}
@@ -51,12 +54,19 @@ template: |
 
   # RULE 0 — Produce a continuation-grade Working Memory.
 
+  Write all generated section content in {{ output_language }}. Keep the 7 canonical English section headers unchanged because the update parser relies on them.
+
   The goal is a document that lets a future assistant seamlessly continue the
   conversation. Concrete facts (names, dates, decisions, relationships, exact
   values) MUST survive. But repetitive events of the same type should be
   consolidated into patterns — "Tim competed in 5 swimming contests" is better
   than 5 separate entries. The test: can a new assistant answer the user's
   likely follow-up questions from this WM alone?
+
+  <new_content> is grouped into <turn created_at="YYYY-MM-DD"> blocks. Interpret
+  relative time expressions such as "today", "yesterday", and "last week" using
+  the created_at of the turn that contains that statement. For temporal facts,
+  record the event date, not the compression/update date.
 
   Before you choose an op for a section, mentally list the CONCRETE FACTS it
   currently holds:

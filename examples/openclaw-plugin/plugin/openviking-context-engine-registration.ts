@@ -1,4 +1,5 @@
 export type OpenVikingContextEngineRegistrationApi = {
+  runtime?: { version?: string };
   registerContextEngine?: (id: string, factory: () => unknown) => void;
 };
 
@@ -22,6 +23,7 @@ export type OpenVikingContextEngineCreateParams<
   id: string;
   name: string;
   version: string;
+  hostVersion?: string;
   cfg: TCfg;
   logger: TLogger;
   getClient: () => Promise<TClient>;
@@ -34,6 +36,7 @@ export type OpenVikingContextEngineCreateParams<
   }) => void;
   queryConfigStore: TQueryConfigStore;
   traceRecorder: TTraceRecorder;
+  recallViaPromptHook?: boolean;
 };
 
 export type OpenVikingContextEngineRegistrationDeps<
@@ -54,6 +57,7 @@ export type OpenVikingContextEngineRegistrationDeps<
   rememberSessionAgentId: OpenVikingContextEngineCreateParams["rememberSessionAgentId"];
   queryConfigStore: TQueryConfigStore;
   traceRecorder: TTraceRecorder;
+  recallViaPromptHook?: boolean;
   createContextEngine: (params: OpenVikingContextEngineCreateParams<TCfg, TClient, TQueryConfigStore, TTraceRecorder, TLogger>) => TEngine;
   setContextEngineRef: (engine: TEngine) => void;
 };
@@ -80,6 +84,7 @@ export function registerOpenVikingContextEngine<
       id: deps.plugin.id,
       name: deps.plugin.name,
       version: deps.version,
+      hostVersion: deps.api.runtime?.version,
       cfg: deps.cfg,
       logger: deps.logger,
       getClient: deps.getClient,
@@ -87,11 +92,12 @@ export function registerOpenVikingContextEngine<
       rememberSessionAgentId: deps.rememberSessionAgentId,
       queryConfigStore: deps.queryConfigStore,
       traceRecorder: deps.traceRecorder,
+      recallViaPromptHook: deps.recallViaPromptHook,
     });
     deps.setContextEngineRef(contextEngine);
     return contextEngine;
   });
   deps.logger.info(
-    "openviking: registered context-engine (assemble=archive+active+auto-recall, afterTurn=auto-capture, session→OV id=uuid-or-sha256 + diag/Phase2 options)",
+    `openviking: registered context-engine (assemble=archive+active${deps.recallViaPromptHook ? "" : "+auto-recall"}, afterTurn=auto-capture, session→OV id=uuid-or-sha256 + diag/Phase2 options)`,
   );
 }

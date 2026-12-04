@@ -4,18 +4,22 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from openviking_cli.setup_wizard import (
     _CUSTOM_SETUP,
     _DEFAULT_KIMI_MODEL,
     _GO_BACK,
-    _SKIP_VLM,
+    BYTEPLUS_PLANS,
     CLOUD_PROVIDERS,
     EMBEDDING_PRESETS,
     LOCAL_GGUF_PRESETS,
     QUERY_PLANNER_PRESETS,
     VLM_PRESETS,
+    VOLCENGINE_PLANS,
     _build_ollama_config,
     _build_query_planner_config,
     _config_path,
@@ -498,6 +502,339 @@ class TestCloudProviderOrdering:
         assert CLOUD_PROVIDERS[2].provider == "openai"
 
 
+class TestVolcenginePlans:
+    def test_plan_endpoints_and_defaults(self):
+        agent, coding, payg = VOLCENGINE_PLANS
+        assert agent.api_base == "https://ark.cn-beijing.volces.com/api/plan/v3"
+        assert coding.api_base == "https://ark.cn-beijing.volces.com/api/coding/v3"
+        assert payg.api_base == "https://ark.cn-beijing.volces.com/api/v3"
+        for plan in (agent, coding):
+            assert plan.default_vlm_model == "doubao-seed-2.1-lite"
+            assert plan.default_embedding_model == "doubao-embedding-vision"
+            assert plan.default_embedding_dim == 1024
+        assert payg.default_vlm_model == "doubao-seed-2-1-lite-260915"
+
+    def test_plan_menu_defaults_to_current_endpoint(self):
+        from openviking_cli.setup_wizard import _select_access_plan
+
+        with patch("openviking_cli.setup_wizard._prompt_choice", return_value=2) as mock_choice:
+            plan = _select_access_plan(
+                "VolcEngine (火山引擎)", VOLCENGINE_PLANS, VOLCENGINE_PLANS[1].api_base
+            )
+        assert plan is VOLCENGINE_PLANS[1]
+        assert mock_choice.call_args.kwargs.get("default") == 2
+
+    def test_plan_menu_offers_keep_for_custom_endpoint(self):
+        from openviking_cli.setup_wizard import _select_access_plan
+
+        custom = "https://proxy.volces.com/custom/v3"
+        with patch("openviking_cli.setup_wizard._prompt_choice", return_value=4) as mock_choice:
+            plan = _select_access_plan("VolcEngine (火山引擎)", VOLCENGINE_PLANS, custom)
+        assert plan.api_base == custom
+        options = mock_choice.call_args.args[1]
+        assert len(options) == len(VOLCENGINE_PLANS) + 1
+        assert mock_choice.call_args.kwargs.get("default") == len(options)
+
+    def test_plan_menu_back_returns_sentinel(self):
+        from openviking_cli.setup_wizard import _select_access_plan
+
+        with patch("openviking_cli.setup_wizard._prompt_choice", return_value=0):
+            assert (
+                _select_access_plan("VolcEngine (火山引擎)", VOLCENGINE_PLANS, allow_back=True)
+                is _GO_BACK
+            )
+
+    def test_byteplus_plan_endpoints_and_defaults(self):
+        coding, payg = BYTEPLUS_PLANS
+        assert coding.label == "ModelArk Coding Plan"
+        assert coding.api_base == "https://ark.ap-southeast.bytepluses.com/api/coding/v3"
+        assert coding.default_vlm_model == "dola-seed-2.0-lite"
+        assert coding.default_embedding_model == "skylark-embedding-vision"
+        assert coding.default_embedding_dim == 1024
+        assert payg.api_base == "https://ark.ap-southeast.bytepluses.com/api/v3"
+        assert payg.default_vlm_model == "seed-2-0-lite-260428"
+
+    def test_vlm_flow_byteplus_coding_plan(self):
+        from openviking_cli.setup_wizard import _prompt_cloud_vlm
+
+        with (
+            # VLM provider -> BytePlus, plan menu -> ModelArk Coding Plan
+            patch("openviking_cli.setup_wizard._prompt_choice", side_effect=[2, 1]),
+            patch("openviking_cli.setup_wizard._prompt_api_key_with_env", return_value="bp-key"),
+            patch(
+                "openviking_cli.setup_wizard._prompt_required_input",
+                side_effect=lambda prompt, default=None, **kw: default,
+            ),
+            patch("builtins.print"),
+        ):
+            vlm_config, _ = _prompt_cloud_vlm()
+
+        assert vlm_config["provider"] == "volcengine"
+        assert vlm_config["model"] == "dola-seed-2.0-lite"
+        assert vlm_config["api_base"] == "https://ark.ap-southeast.bytepluses.com/api/coding/v3"
+
+    def test_embedding_flow_byteplus_coding_plan(self):
+        from openviking_cli.setup_wizard import _prompt_cloud_embedding
+
+        with (
+            # Provider menu -> BytePlus, plan menu -> ModelArk Coding Plan
+            patch("openviking_cli.setup_wizard._prompt_choice", side_effect=[2, 1]),
+            patch("openviking_cli.setup_wizard._prompt_api_key_with_env", return_value="bp-key"),
+            patch(
+                "openviking_cli.setup_wizard._prompt_required_input",
+                side_effect=lambda prompt, default=None, **kw: default,
+            ),
+            patch("builtins.print"),
+        ):
+            dense = _prompt_cloud_embedding()
+
+        assert dense["provider"] == "volcengine"
+        assert dense["model"] == "skylark-embedding-vision"
+        assert dense["api_base"] == "https://ark.ap-southeast.bytepluses.com/api/coding/v3"
+        assert dense["dimension"] == 1024
+
+    def test_provider_index_distinguishes_byteplus_plan_endpoint(self):
+        from openviking_cli.setup_wizard import _cloud_provider_index_for
+
+        byteplus_plan = {
+            "provider": "volcengine",
+            "api_base": "https://ark.ap-southeast.bytepluses.com/api/coding/v3",
+        }
+        volc_plan = {
+            "provider": "volcengine",
+            "api_base": "https://ark.cn-beijing.volces.com/api/plan/v3",
+        }
+        assert _cloud_provider_index_for(byteplus_plan) == 2
+        assert _cloud_provider_index_for(volc_plan) == 1
+
+    def test_embedding_flow_uses_selected_plan(self):
+        from openviking_cli.setup_wizard import _prompt_cloud_embedding
+
+        with (
+            # Provider menu -> VolcEngine, plan menu -> Agent Plan
+            patch("openviking_cli.setup_wizard._prompt_choice", side_effect=[1, 1]),
+            patch("openviking_cli.setup_wizard._prompt_api_key_with_env", return_value="ark-key"),
+            patch(
+                "openviking_cli.setup_wizard._prompt_required_input",
+                side_effect=lambda prompt, default=None, **kw: default,
+            ),
+            patch("builtins.print"),
+        ):
+            dense = _prompt_cloud_embedding()
+
+        assert dense == {
+            "provider": "volcengine",
+            "model": "doubao-embedding-vision",
+            "api_key": "ark-key",
+            "api_base": "https://ark.cn-beijing.volces.com/api/plan/v3",
+            "dimension": 1024,
+        }
+
+    def test_embedding_flow_plan_back_returns_to_provider_menu(self):
+        from openviking_cli.setup_wizard import _prompt_cloud_embedding
+
+        with (
+            # VolcEngine -> plan menu back -> provider menu -> OpenAI
+            patch("openviking_cli.setup_wizard._prompt_choice", side_effect=[1, 0, 3]),
+            patch("openviking_cli.setup_wizard._prompt_api_key_with_env", return_value="sk-x"),
+            patch(
+                "openviking_cli.setup_wizard._prompt_required_input",
+                side_effect=lambda prompt, default=None, **kw: default,
+            ),
+            patch("builtins.print"),
+        ):
+            dense = _prompt_cloud_embedding()
+
+        assert dense["provider"] == "openai"
+        assert dense["api_base"] == "https://api.openai.com/v1"
+
+    def test_vlm_flow_uses_selected_plan(self):
+        from openviking_cli.setup_wizard import _prompt_cloud_vlm
+
+        with (
+            # VLM provider -> VolcEngine, plan menu -> Coding Plan
+            patch("openviking_cli.setup_wizard._prompt_choice", side_effect=[1, 2]),
+            patch("openviking_cli.setup_wizard._prompt_api_key_with_env", return_value="ark-key"),
+            patch(
+                "openviking_cli.setup_wizard._prompt_required_input",
+                side_effect=lambda prompt, default=None, **kw: default,
+            ),
+            patch("builtins.print"),
+        ):
+            vlm_config, _ = _prompt_cloud_vlm()
+
+        assert vlm_config["provider"] == "volcengine"
+        assert vlm_config["model"] == "doubao-seed-2.1-lite"
+        assert vlm_config["api_base"] == "https://ark.cn-beijing.volces.com/api/coding/v3"
+        assert vlm_config["api_key"] == "ark-key"
+
+    def test_vlm_flow_plan_back_returns_to_provider_menu(self):
+        from openviking_cli.setup_wizard import _prompt_cloud_vlm
+
+        with (
+            # VolcEngine -> plan menu back -> provider menu -> GLM
+            patch("openviking_cli.setup_wizard._prompt_choice", side_effect=[1, 0, 6]),
+            patch("openviking_cli.setup_wizard._prompt_api_key_with_env", return_value="glm-key"),
+            patch(
+                "openviking_cli.setup_wizard._prompt_required_input",
+                side_effect=lambda prompt, default=None, **kw: default,
+            ),
+            patch("builtins.print"),
+        ):
+            vlm_config, _ = _prompt_cloud_vlm()
+
+        assert vlm_config["provider"] == "glm"
+
+    def test_two_step_seeds_vlm_plan_from_embedding(self):
+        dense = {
+            "provider": "volcengine",
+            "model": "doubao-embedding-vision",
+            "api_key": "ark-key",
+            "api_base": "https://ark.cn-beijing.volces.com/api/coding/v3",
+            "dimension": 1024,
+        }
+        with (
+            patch(
+                "openviking_cli.setup_wizard._prompt_embedding_flow",
+                return_value=(dense, None),
+            ),
+            patch(
+                "openviking_cli.setup_wizard._prompt_cloud_vlm",
+                return_value=({"provider": "volcengine", "model": "m"}, None),
+            ) as mock_vlm,
+            patch("builtins.print"),
+        ):
+            config, _ = _wizard_two_step()
+
+        assert config["vlm"]["model"] == "m"
+        assert (
+            mock_vlm.call_args.kwargs.get("plan_seed")
+            == "https://ark.cn-beijing.volces.com/api/coding/v3"
+        )
+
+
+class TestCustomEmbedding:
+    def test_interactive_openai_compatible(self):
+        from openviking_cli.setup_wizard import _prompt_cloud_embedding
+
+        answers = {"API Base URL": "https://my.proxy/v1", "Model": "text-embedding-3-large"}
+        with (
+            # Provider menu -> Custom / manual, custom menu -> interactive
+            patch("openviking_cli.setup_wizard._prompt_choice", side_effect=[4, 1]),
+            patch(
+                "openviking_cli.setup_wizard._prompt_required_input",
+                side_effect=lambda prompt, default=None, **kw: answers.get(prompt, default),
+            ),
+            patch(
+                "openviking_cli.setup_wizard._prompt_api_key_with_env",
+                return_value="sk-proxy",
+            ),
+            patch("openviking_cli.setup_wizard._prompt_required_int", return_value=3072),
+            patch("builtins.print"),
+        ):
+            dense = _prompt_cloud_embedding()
+
+        assert dense == {
+            "provider": "openai",
+            "model": "text-embedding-3-large",
+            "api_key": "sk-proxy",
+            "api_base": "https://my.proxy/v1",
+            "dimension": 3072,
+        }
+
+    def test_manual_edit_returns_custom_sentinel(self):
+        from openviking_cli.setup_wizard import _prompt_cloud_embedding
+
+        with (
+            patch("openviking_cli.setup_wizard._prompt_choice", side_effect=[4, 2]),
+            patch("openviking_cli.setup_wizard._wizard_custom") as mock_custom,
+            patch("builtins.print"),
+        ):
+            assert _prompt_cloud_embedding() is _CUSTOM_SETUP
+        mock_custom.assert_called_once()
+
+    def test_custom_back_returns_to_provider_menu(self):
+        from openviking_cli.setup_wizard import _prompt_cloud_embedding
+
+        with (
+            # Custom / manual -> back -> provider menu -> back
+            patch("openviking_cli.setup_wizard._prompt_choice", side_effect=[4, 0, 0]),
+            patch("builtins.print"),
+        ):
+            assert _prompt_cloud_embedding(allow_back=True) is _GO_BACK
+
+    def test_back_token_at_dimension_returns_to_provider_menu(self):
+        from openviking_cli.setup_wizard import _prompt_cloud_embedding
+
+        with (
+            # Custom / manual -> interactive, then !back at the dimension prompt,
+            # provider menu -> back
+            patch("openviking_cli.setup_wizard._prompt_choice", side_effect=[4, 1, 0]),
+            patch(
+                "openviking_cli.setup_wizard._prompt_required_input",
+                side_effect=lambda prompt, default=None, **kw: default or "value",
+            ),
+            patch("openviking_cli.setup_wizard._prompt_api_key_with_env", return_value="sk-x"),
+            patch("openviking_cli.setup_wizard._prompt_required_int", return_value=_GO_BACK),
+            patch("builtins.print"),
+        ):
+            assert _prompt_cloud_embedding(allow_back=True) is _GO_BACK
+
+
+class TestCustomVlm:
+    def test_interactive_custom_vlm(self):
+        from openviking_cli.setup_wizard import _prompt_cloud_vlm
+
+        answers = {"API Base URL": "https://my.proxy/v1", "Model": "my-vlm"}
+        with (
+            patch("openviking_cli.setup_wizard._prompt_choice", return_value=7),
+            patch(
+                "openviking_cli.setup_wizard._prompt_required_input",
+                side_effect=lambda prompt, default=None, **kw: answers.get(prompt, default),
+            ),
+            patch(
+                "openviking_cli.setup_wizard._prompt_api_key_with_env",
+                return_value="sk-proxy",
+            ),
+            patch("builtins.print"),
+        ):
+            vlm_config, _ = _prompt_cloud_vlm()
+
+        assert vlm_config["provider"] == "openai"
+        assert vlm_config["model"] == "my-vlm"
+        assert vlm_config["api_base"] == "https://my.proxy/v1"
+        assert vlm_config["api_key"] == "sk-proxy"
+
+    def test_back_token_in_custom_vlm_returns_to_provider_menu(self):
+        from openviking_cli.setup_wizard import _prompt_cloud_vlm
+
+        with (
+            # Custom -> !back at the URL prompt -> provider menu -> GLM
+            patch("openviking_cli.setup_wizard._prompt_choice", side_effect=[7, 6]),
+            patch(
+                "openviking_cli.setup_wizard._prompt_required_input",
+                side_effect=lambda prompt, default=None, **kw: (
+                    _GO_BACK if prompt == "API Base URL" else default
+                ),
+            ),
+            patch("openviking_cli.setup_wizard._prompt_api_key_with_env", return_value="glm-key"),
+            patch("builtins.print"),
+        ):
+            vlm_config, _ = _prompt_cloud_vlm()
+
+        assert vlm_config["provider"] == "glm"
+
+    def test_required_input_back_token(self):
+        with patch("builtins.input", return_value="!back"):
+            assert _prompt_required_input("Model", allow_back=True) is _GO_BACK
+        with patch("builtins.input", return_value="!back"):
+            assert _prompt_required_input("Model") == "!back"  # literal without allow_back
+
+    def test_required_int_back_token(self):
+        with patch("builtins.input", return_value="!back"):
+            assert _prompt_required_int("Dimension", allow_back=True) is _GO_BACK
+
+
 class TestBackupRotation:
     def test_first_backup_uses_bak_suffix(self, tmp_path):
         config_path = tmp_path / "ov.conf"
@@ -623,9 +960,7 @@ class TestServerWizard:
 
         assert result is not None
         key = result["root_api_key"]
-        # 64-char hex, matching the repo's root-key convention (token_hex(32)).
-        assert len(key) == 64
-        int(key, 16)  # raises if not hex
+        assert re.fullmatch(r"ovrk_[0-9a-f]{64}", key)
         assert result == {"host": "0.0.0.0", "port": 1933, "root_api_key": key}
         # The full key must be displayed to the user exactly once.
         output = "\n".join(
@@ -686,7 +1021,163 @@ class TestServerWizardCurrentDefaults:
 
         assert result is not None
         assert result["root_api_key"] != self.CURRENT["root_api_key"]
-        assert len(result["root_api_key"]) == 64
+        assert re.fullmatch(r"ovrk_[0-9a-f]{64}", result["root_api_key"])
+
+
+class TestGatewayWizard:
+    def test_local_enable_needs_no_management_key(self):
+        from openviking_cli.setup_wizard import _wizard_gateway
+
+        with patch("openviking_cli.setup_wizard._prompt_confirm", return_value=True) as prompt:
+            assert _wizard_gateway({"host": "127.0.0.1"}) == {"enabled": True}
+        assert prompt.call_count == 1
+
+    def test_remote_restricted_generates_key_and_preserves_it_on_update(self):
+        from openviking_cli.setup_wizard import _wizard_gateway
+
+        server = {"root_api_key": "root-secret"}
+        with (
+            patch("openviking_cli.setup_wizard._prompt_confirm", side_effect=[True, False]),
+            patch("builtins.print"),
+        ):
+            gateway = _wizard_gateway(server)
+        assert gateway["management_key"].startswith("ovgm_")
+        assert len(gateway["management_key"]) >= 32
+        with (
+            patch("openviking_cli.setup_wizard._prompt_confirm", side_effect=[True, False]),
+            patch("builtins.print") as output,
+        ):
+            assert _wizard_gateway(server, gateway) == gateway
+        assert gateway["management_key"] not in str(output.call_args_list)
+
+    def test_open_configuration_removes_management_key(self):
+        from openviking_cli.setup_wizard import _wizard_gateway
+
+        with patch("openviking_cli.setup_wizard._prompt_confirm", side_effect=[True, True]):
+            assert _wizard_gateway(
+                {"auth_mode": "api_key"},
+                {"enabled": True, "management_key": "old-secret", "storage_path": "/gateway"},
+            ) == {"enabled": True, "storage_path": "/gateway"}
+
+    def test_gateway_update_preserves_other_sections_and_redacts_summary(self, tmp_path):
+        config_path = tmp_path / "ov.conf"
+        original = _existing_config()
+        original["gateway"] = {"enabled": False, "management_key": "ovgm_saved-secret"}
+        config_path.write_text(json.dumps(original))
+        with (
+            patch("openviking_cli.setup_wizard._prompt_confirm", return_value=True),
+            patch("openviking_cli.setup_wizard._post_save_actions"),
+            patch("builtins.print") as output,
+        ):
+            assert _update_existing_config(config_path, "gateway") == 0
+        updated = json.loads(config_path.read_text())
+        assert updated == {**original, "gateway": {**original["gateway"], "enabled": True}}
+        assert "ovgm_saved-secret" not in str(output.call_args_list)
+
+    def test_update_drops_legacy_fields_and_stale_public_url(self):
+        from openviking_cli.setup_wizard import _wizard_gateway
+
+        legacy = {
+            "enabled": True,
+            "host": "0.0.0.0",
+            "port": 1935,
+            "workers": 2,
+            "url": "http://127.0.0.1:1935",
+            "openviking_url": "http://127.0.0.1:1933",
+            "admin_token_env": "OPENVIKING_GATEWAY_ADMIN_TOKEN",
+            "encryption_key_env": "OPENVIKING_GATEWAY_ENCRYPTION_KEY",
+            "public_url": "http://127.0.0.1:1935",
+            "storage_path": "/gateway",
+        }
+        with (
+            patch(
+                "openviking_cli.setup_wizard._prompt_confirm", side_effect=[True, True]
+            ) as prompt,
+            patch("builtins.print"),
+        ):
+            gateway = _wizard_gateway({"host": "127.0.0.1", "port": 1933}, legacy)
+        assert gateway == {"enabled": True, "storage_path": "/gateway"}
+        assert prompt.call_args_list[1].kwargs["default"] is True
+
+    def test_public_url_on_server_port_is_kept_without_asking(self):
+        from openviking_cli.setup_wizard import _wizard_gateway
+
+        current = {"enabled": True, "public_url": "https://ov.example.com"}
+        with patch("openviking_cli.setup_wizard._prompt_confirm", return_value=True) as prompt:
+            assert _wizard_gateway({"host": "127.0.0.1"}, current) == current
+        assert prompt.call_count == 1
+
+    def test_server_switch_to_local_drops_management_key(self, tmp_path):
+        config_path = tmp_path / "ov.conf"
+        original = _existing_config()
+        original["server"] = {"host": "0.0.0.0", "port": 1933, "root_api_key": "rk"}
+        original["gateway"] = {"enabled": True, "management_key": "ovgm_saved-secret"}
+        config_path.write_text(json.dumps(original))
+        with (
+            patch(
+                "openviking_cli.setup_wizard._wizard_server",
+                return_value={"host": "127.0.0.1", "port": 1933},
+            ),
+            patch("openviking_cli.setup_wizard._prompt_confirm", return_value=True),
+            patch("openviking_cli.setup_wizard._post_save_actions"),
+            patch("builtins.print"),
+        ):
+            assert _update_existing_config(config_path, "server") == 0
+        assert json.loads(config_path.read_text())["gateway"] == {"enabled": True}
+
+    def test_server_switch_to_remote_asks_who_may_configure(self, tmp_path):
+        config_path = tmp_path / "ov.conf"
+        original = _existing_config()
+        original["gateway"] = {"enabled": True}
+        config_path.write_text(json.dumps(original))
+        with (
+            patch(
+                "openviking_cli.setup_wizard._wizard_server",
+                return_value={"host": "0.0.0.0", "port": 1933, "root_api_key": "rk"},
+            ),
+            patch("openviking_cli.setup_wizard._prompt_confirm", side_effect=[False, True]),
+            patch("openviking_cli.setup_wizard._post_save_actions"),
+            patch("builtins.print"),
+        ):
+            assert _update_existing_config(config_path, "server") == 0
+        gateway = json.loads(config_path.read_text())["gateway"]
+        assert gateway["enabled"] is True
+        assert gateway["management_key"].startswith("ovgm_")
+
+    def test_new_config_writes_gateway_and_summary_hides_management_key(self, tmp_path):
+        config_path = tmp_path / "ov.conf"
+        config = {
+            "embedding": {"dense": {"provider": "ollama", "model": "qwen", "dimension": 1024}}
+        }
+        with (
+            patch.dict(os.environ, {"OPENVIKING_CONFIG_FILE": str(config_path)}, clear=False),
+            patch("openviking_cli.setup_wizard._prompt_choice", return_value=2),
+            patch("openviking_cli.setup_wizard._wizard_ollama", return_value=(config, True)),
+            patch("openviking_cli.setup_wizard._wizard_query_planner", return_value=None),
+            patch(
+                "openviking_cli.setup_wizard._wizard_server",
+                return_value={"host": "0.0.0.0", "port": 1933, "root_api_key": "root-secret"},
+            ),
+            patch(
+                "openviking_cli.setup_wizard._prompt_confirm",
+                side_effect=lambda prompt, default=True: "Allow users" not in prompt,
+            ),
+            patch("openviking_cli.setup_wizard._write_config", return_value=True) as mock_write,
+            patch("openviking_cli.setup_wizard._post_save_actions", return_value=None),
+            patch("builtins.print") as mock_print,
+        ):
+            assert run_init() == 0
+
+        written = mock_write.call_args.args[0]
+        key = written["gateway"]["management_key"]
+        assert written["gateway"] == {"enabled": True, "management_key": key}
+        output = "\n".join(
+            " ".join(str(arg) for arg in call.args) for call in mock_print.call_args_list
+        )
+        # Shown once when generated; never in the summary.
+        assert output.count(key) == 1
+        assert "root-secret" not in output
+        assert "Gateway:       enabled on server port · management key required" in output
 
 
 class TestCurrentConfigSeeding:
@@ -701,7 +1192,8 @@ class TestCurrentConfigSeeding:
             "dimension": 2048,
         }
         with (
-            patch("openviking_cli.setup_wizard._prompt_choice", return_value=1) as mock_choice,
+            # Provider menu -> VolcEngine, plan menu -> pay-as-you-go (matches current api_base)
+            patch("openviking_cli.setup_wizard._prompt_choice", side_effect=[1, 3]) as mock_choice,
             # Keep the existing API key? -> yes
             patch("openviking_cli.setup_wizard._prompt_confirm", return_value=True),
             # Model prompt returns its default (the current model)
@@ -716,8 +1208,10 @@ class TestCurrentConfigSeeding:
 
         assert dense == current
         mock_env_key.assert_not_called()  # key kept, never re-prompted
-        # Provider menu default seeded to the current provider.
-        assert mock_choice.call_args.kwargs.get("default") == 1
+        # Provider menu default seeded to the current provider, plan menu to
+        # the plan matching the current endpoint.
+        assert mock_choice.call_args_list[0].kwargs.get("default") == 1
+        assert mock_choice.call_args_list[1].kwargs.get("default") == 3
 
     def test_vlm_option_index_mapping(self):
         from openviking_cli.setup_wizard import _vlm_option_index_for
@@ -744,7 +1238,7 @@ class TestCurrentConfigSeeding:
         config_path.write_text(json.dumps(_existing_config()), encoding="utf-8")
         with (
             patch.dict(os.environ, {"OPENVIKING_CONFIG_FILE": str(config_path)}, clear=False),
-            patch("openviking_cli.setup_wizard._prompt_choice", return_value=5) as mock_choice,
+            patch("openviking_cli.setup_wizard._prompt_choice", return_value=6) as mock_choice,
             patch("builtins.print") as mock_print,
         ):
             assert run_init() == 0
@@ -1051,19 +1545,20 @@ class TestPartialUpdate:
 
 
 class TestRunInitExistingConfigMenu:
-    def test_dispatches_partial_update(self, tmp_path):
+    @pytest.mark.parametrize("choice,section", [(2, "vlm"), (5, "gateway")])
+    def test_dispatches_partial_update(self, tmp_path, choice, section):
         config_path = tmp_path / "ov.conf"
         config_path.write_text(json.dumps(_existing_config()), encoding="utf-8")
         with (
             patch.dict(os.environ, {"OPENVIKING_CONFIG_FILE": str(config_path)}, clear=False),
-            patch("openviking_cli.setup_wizard._prompt_choice", return_value=2),
+            patch("openviking_cli.setup_wizard._prompt_choice", return_value=choice),
             patch(
                 "openviking_cli.setup_wizard._update_existing_config", return_value=0
             ) as mock_update,
             patch("builtins.print"),
         ):
             assert run_init() == 0
-        mock_update.assert_called_once_with(config_path, "vlm")
+        mock_update.assert_called_once_with(config_path, section)
 
     def test_cancel_leaves_config_untouched(self, tmp_path):
         config_path = tmp_path / "ov.conf"
@@ -1071,7 +1566,7 @@ class TestRunInitExistingConfigMenu:
         config_path.write_text(original, encoding="utf-8")
         with (
             patch.dict(os.environ, {"OPENVIKING_CONFIG_FILE": str(config_path)}, clear=False),
-            patch("openviking_cli.setup_wizard._prompt_choice", return_value=5),
+            patch("openviking_cli.setup_wizard._prompt_choice", return_value=6),
             patch("builtins.print"),
         ):
             assert run_init() == 0
@@ -1084,44 +1579,32 @@ class TestRunInitExistingConfigMenu:
 
 
 class TestTwoStepWizard:
-    def test_mixed_local_embedding_cloud_vlm(self):
+    def test_mixed_local_embedding_codex_vlm(self):
         dense = {"provider": "ollama", "model": "qwen3-embedding:0.6b", "dimension": 1024}
-        vlm = {"provider": "openai", "model": "gpt-5.4", "api_base": "https://api.openai.com/v1"}
         with (
             patch(
                 "openviking_cli.setup_wizard._prompt_embedding_flow",
                 return_value=(dense, True),
             ),
-            patch("openviking_cli.setup_wizard._prompt_cloud_vlm", return_value=(vlm, None)),
+            patch("openviking_cli.setup_wizard._prompt_choice", return_value=4),
+            patch("openviking_cli.setup_wizard._ensure_codex_auth", return_value=True),
+            patch("builtins.input", return_value=""),
             patch("builtins.print"),
         ):
             config, ollama_running = _wizard_two_step()
 
         assert config is not None
         assert config["embedding"]["dense"] == dense
-        assert config["vlm"] == vlm
+        assert config["vlm"] == {
+            "provider": "openai-codex",
+            "model": "gpt-5.6-terra",
+            "api_base": "https://chatgpt.com/backend-api/codex",
+            "temperature": 0.0,
+            "max_retries": 2,
+        }
         assert config["storage"]["workspace"] == _workspace_path()
         # Ollama state from the embedding step survives a non-Ollama VLM step.
         assert ollama_running is True
-
-    def test_skip_vlm_produces_embedding_only_config(self):
-        dense = {"provider": "local", "model": "bge-small-zh-v1.5-f16", "dimension": 512}
-        with (
-            patch(
-                "openviking_cli.setup_wizard._prompt_embedding_flow",
-                return_value=(dense, None),
-            ),
-            patch(
-                "openviking_cli.setup_wizard._prompt_cloud_vlm",
-                return_value=(_SKIP_VLM, None),
-            ),
-            patch("builtins.print"),
-        ):
-            config, _ = _wizard_two_step()
-
-        assert config is not None
-        assert config["embedding"]["dense"] == dense
-        assert "vlm" not in config
 
     def test_embedding_key_offered_for_vlm_reuse(self):
         dense = {
@@ -1144,7 +1627,7 @@ class TestTwoStepWizard:
             _wizard_two_step()
 
         mock_vlm.assert_called_once_with(
-            allow_skip=True, reuse_key=("volcengine", "ve-key"), allow_back=True
+            reuse_key=("volcengine", "ve-key"), allow_back=True, plan_seed=None
         )
 
     def test_cancel_in_vlm_step_cancels_setup(self):
@@ -1250,7 +1733,7 @@ class TestBackNavigation:
             ),
             patch(
                 "openviking_cli.setup_wizard._prompt_cloud_vlm",
-                side_effect=[(_GO_BACK, None), (_SKIP_VLM, None)],
+                side_effect=[(_GO_BACK, None), ({"provider": "volcengine", "model": "m"}, None)],
             ),
             patch("builtins.print"),
         ):

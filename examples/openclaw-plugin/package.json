@@ -1,6 +1,6 @@
 {
   "name": "@openviking/openclaw-plugin",
-  "version": "2026.6.18",
+  "version": "2026.11.19",
   "displayName": "OpenViking",
   "description": "OpenClaw context-engine plugin — OpenViking AI memory, long-term memory, knowledge base, semantic search, RAG, context engine. 长期记忆 · 知识库 · 语义检索 · 上下文引擎",
   "type": "module",
@@ -26,12 +26,14 @@
     "config/feature-gates.json",
     "registries/",
     "routing/",
+    "shared/",
     "plugin/",
     "services/",
     "!vitest.config.ts",
     "install-manifest.json",
     "openclaw.plugin.json",
     "package.json",
+    "LICENSE",
     "README.md",
     "INSTALL.md",
     "INSTALL-ZH.md",
@@ -41,7 +43,7 @@
   ],
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
-    "prepack": "npm run build",
+    "prepack": "node ../memory-plugin-shared/sync.mjs && npm run build",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "test:watch": "vitest"
@@ -61,7 +63,7 @@
     "axios": "^1.16.1"
   },
   "homepage": "https://github.com/volcengine/OpenViking/tree/main/examples/openclaw-plugin",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "OpenViking Contributors",
   "openclaw": {
     "extensions": [

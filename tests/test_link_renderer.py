@@ -1,6 +1,28 @@
+import pytest
+
 from openviking.session.memory.dataclass import MemoryFile
 from openviking.session.memory.utils.link_renderer import LinkRenderer
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+
+
+@pytest.mark.parametrize(
+    ("name", "encoded"),
+    [("a#one.md", "a%23one.md"), ("a%23one.md", "a%2523one.md")],
+)
+def test_hash_filename_links_round_trip_without_aliasing(name, encoded):
+    source = "viking://resources/wiki/index.md"
+    target = f"viking://resources/wiki/{name}"
+    assert (
+        LinkRenderer.render_links("Details", source, [{"match_text": "Details", "to_uri": target}])
+        == f"[Details](./{encoded})"
+    )
+    for prefix in ("./", "viking://resources/wiki/"):
+        content = f"[Details]({prefix}{encoded}#intro)"
+        assert LinkRenderer.can_render_link(content, "Details", source, target)
+        for other in {"a#one.md", "a#two.md", "a%23one.md", "a"} - {name}:
+            assert not LinkRenderer.can_render_link(
+                content, "Details", source, f"viking://resources/wiki/{other}"
+            )
 
 
 class TestRelativePath:
@@ -66,6 +88,54 @@ class TestRelativePath:
 class TestLinkSatisfaction:
     source_uri = "viking://resources/wiki/overview.md"
     target_uri = "viking://resources/wiki/tags.md"
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            "![OpenViking][demo]\n\n[demo]: image.png",
+            "![OpenViking][]\n\n[OpenViking]: image.png",
+            "![OpenViking]\n\n[OpenViking]: image.png",
+            "![nested [OpenViking] label](image.png)",
+            "> ![nested [OpenViking]][demo]\n\n[demo]: image.png",
+            "- ![OpenViking\r\n  illustration](image.png)",
+            "![example][demo]\n\n[demo]: first.png\n[demo]: OpenViking.png",
+        ],
+    )
+    def test_commonmark_images_are_not_knowledge_links(self, content):
+        assert not LinkRenderer.can_render_link(
+            content, "OpenViking", self.source_uri, self.target_uri
+        )
+        assert LinkRenderer.render_links_with_count(
+            content,
+            self.source_uri,
+            [{"match_text": "OpenViking", "to_uri": self.target_uri}],
+        ) == (content, 0)
+        assert LinkRenderer.render_links_with_count(
+            content + "\n\nOpenViking",
+            self.source_uri,
+            [{"match_text": "OpenViking", "to_uri": self.target_uri}],
+        ) == (content + "\n\n[OpenViking](./tags.md)", 1)
+
+    @pytest.mark.parametrize(
+        "prefix",
+        [
+            "<!-- Example: `OpenViking` -->\n\n",
+            "Example <!-- `OpenViking` --> ",
+            "Example\x00 <!-- `OpenViking` --> ",
+            "- A preview\n\t![OpenViking](img.png) ",
+        ],
+    )
+    def test_link_visible_anchor_after_protected_syntax(self, prefix):
+        assert not LinkRenderer.can_render_link(
+            prefix, "OpenViking", self.source_uri, self.target_uri
+        )
+        content = prefix + "OpenViking"
+        assert LinkRenderer.can_render_link(content, "OpenViking", self.source_uri, self.target_uri)
+        assert LinkRenderer.render_links_with_count(
+            content,
+            self.source_uri,
+            [{"match_text": "OpenViking", "to_uri": self.target_uri}],
+        ) == (prefix + "[OpenViking](./tags.md)", 1)
 
     def test_unprotected_anchor_can_be_linked(self):
         assert LinkRenderer.can_render_link(
@@ -157,6 +227,25 @@ class TestLinkSatisfaction:
         assert not LinkRenderer.can_render_link(
             "`[行为标签库](./tags.md)`",
             "行为标签库",
+            self.source_uri,
+            self.target_uri,
+        )
+
+    def test_escaped_link_syntax_does_not_count_as_an_existing_link(self):
+        assert list(LinkRenderer.iter_markdown_links(r"\[Tags](./tags.md)")) == []
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            "> ```md\n> behavior tags\n> ```",
+            "- ```md\n  behavior tags\n  ```",
+            "```md\nbehavior tags",
+        ],
+    )
+    def test_commonmark_code_blocks_are_not_linkable(self, content):
+        assert not LinkRenderer.can_render_link(
+            content,
+            "behavior tags",
             self.source_uri,
             self.target_uri,
         )
@@ -585,6 +674,22 @@ class TestStripLinks:
         content = "用户上传了一张[越前龙马](viking://resources/images/yueqian_jpeg)的照片。"
         result = LinkRenderer.strip_all_links(content)
         assert result == "用户上传了一张越前龙马的照片。"
+
+    def test_strip_managed_links_preserves_external_and_unrelated_links(self):
+        source = "viking://user/u/memories/events/visit.md"
+        old_target = "viking://user/u/memories/entities/person/阿珍.md"
+        content = (
+            "[阿珍](../entities/person/阿珍.md) visited "
+            "[GitHub](https://github.com) and [notes](./notes.md)."
+        )
+
+        result = LinkRenderer.strip_managed_links(
+            content,
+            source,
+            [{"from_uri": source, "to_uri": old_target, "match_text": "阿珍"}],
+        )
+
+        assert result == "阿珍 visited [GitHub](https://github.com) and [notes](./notes.md)."
 
 
 class TestRoundTrip:

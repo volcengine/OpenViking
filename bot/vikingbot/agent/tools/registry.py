@@ -8,7 +8,7 @@ from typing import Any
 from loguru import logger
 
 from vikingbot.agent.remote_skills import SkillRuntimeError
-from vikingbot.agent.tools.base import Tool, ToolContext
+from vikingbot.agent.tools.base import MultimodalToolResult, Tool, ToolContext
 from vikingbot.config.schema import SessionKey
 from vikingbot.hooks import HookContext
 from vikingbot.hooks.manager import hook_manager
@@ -24,6 +24,7 @@ class ToolExecutionResult:
     result: Any
     effective_params: dict[str, Any]
     skill_uris: tuple[str, ...] = ()
+    preserve_complete_result: bool = False
 
 
 class ToolRegistry:
@@ -303,11 +304,12 @@ class ToolRegistry:
         )
         result = hook_result.get("result")
         if isinstance(result, Exception):
-            result = f"Error executing {name}: {str(result)}"
+            result = f"Error: executing {name}: {str(result)}"
         return ToolExecutionResult(
             result=result,
             effective_params=effective_params,
             skill_uris=skill_uris,
+            preserve_complete_result=getattr(tool, "preserve_complete_result", False),
         )
 
     async def execute(
@@ -340,6 +342,8 @@ class ToolRegistry:
             channel_metadata=channel_metadata,
             skill_runtime=skill_runtime,
         )
+        if isinstance(outcome.result, MultimodalToolResult):
+            return str(outcome.result)
         return outcome.result
 
     @property

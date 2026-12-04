@@ -1,48 +1,60 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Access control, URI normalization, path conversion, and visibility mixin for VikingFS."""
+"""Access control, URI/path conversion, and visibility mixin for VikingFS."""
 
-import contextvars
 import hashlib
-import json
+import inspect
 import re
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Union
+from dataclasses import replace
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
 
 from openviking.core.context import ContextLevel
 from openviking.core.namespace import (
-    canonicalize_uri,
-    is_hidden_by_actor_peer_view,
-    may_include_hidden_actor_peers,
-    uri_parts,
-)
-from openviking.core.namespace import (
     is_accessible as namespace_is_accessible,
 )
+from openviking.core.namespace import (
+    is_hidden_by_actor_peer_view,
+    may_include_hidden_actor_peers,
+)
+from openviking.core.namespace_policy import (
+    is_system_compile_global_uri,
+    is_system_custom_asset_uri,
+    is_system_uri,
+)
 from openviking.resource.watch_storage import is_watch_task_control_uri
-from openviking.server.error_mapping import is_not_found_error, map_exception
-from openviking.server.identity import RequestContext, Role
-from openviking.storage.internal_names import STORAGE_INTERNAL_ENTRY_NAMES
+from openviking.server.error_mapping import is_not_found_error
+from openviking.server.identity import AccessDecision, DataAccessScope, RequestContext, Role
+from openviking.storage.acl import (
+    AclAction,
+    AclEntry,
+    AclLevel,
+    AclMode,
+    AclSpec,
+    AclUpdate,
+    EffectiveAcl,
+    acl_allows,
+    acl_ancestors,
+    acl_permission,
+    has_implicit_manage,
+    is_acl_uri,
+    normalize_acl_level,
+    normalize_acl_principal,
+)
+from openviking.storage.internal_names import is_storage_internal_name
 from openviking_cli.exceptions import (
     FailedPreconditionError,
+    InvalidArgumentError,
     NotFoundError,
     PermissionDeniedError,
 )
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.uri import VikingURI
 
-if TYPE_CHECKING:
-    from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
-    from openviking_cli.utils.config import GrepConfig, RerankConfig, RetrievalConfig
-
 
 class _AccessMixin:
     """URI normalization, access control, path conversion, and visibility helpers."""
 
-    # Over-fetch multiplier for bounded tree traversal. When a node_limit is
-    # set, we push down node_limit * this factor as the raw-node limit to Rust,
-    # leaving headroom for ACL/internal-name filtering before re-fetching.
-    _TREE_OVERFETCH_FACTOR = 4
     _GLOB_PAGE_SIZE_DEFAULT = 1024
 
     # Maximum bytes for a single filename component (filesystem limit is typically 255)
@@ -52,17 +64,19 @@ class _AccessMixin:
 
     # First path segments that the Rust git enumerate.rs prunes from snapshots,
     # plus the runtime lock name. Mirrors INTERNAL_FIRST_SEGMENTS in
-    # crates/ragfs/src/git/enumerate.rs and VikingFS._INTERNAL_NAMES so that
+    # crates/ragfs/src/git/enumerate.rs so that
     # callers fail fast in Python with a clear error rather than passing a
     # path that the Rust side will silently drop.
-    _GIT_INTERNAL_FIRST_SEGMENTS = frozenset({
-        "_system",
-        "tasks",
-        "temp",
-        "queue",
-        "upload",
-        ".path.ovlock",
-    })
+    _GIT_INTERNAL_FIRST_SEGMENTS = frozenset(
+        {
+            "_system",
+            "tasks",
+            "temp",
+            "queue",
+            "upload",
+            ".path.ovlock",
+        }
+    )
 
     _DEFAULT_GIT_AUTHOR_NAME = "viking-bot"
     _DEFAULT_GIT_AUTHOR_EMAIL = "bot@viking.local"
@@ -80,8 +94,17 @@ class _AccessMixin:
     }
     _NO_VECTOR_DERIVED = frozenset({".relations.json", ".ovgitignore"})
 
-    def set_user_deletion_guard(self, guard: Optional[Callable[[str, str], bool]]) -> None:
-        self._user_deletion_guard = guard
+    def set_deletion_guard(self, guard: Optional[Callable[[str, str], bool]]) -> None:
+        self._deletion_guard = guard
+
+    async def _ensure_file_changes_allowed(
+        self, uris: Sequence[str], ctx: Optional[RequestContext], *, recursive: bool = False
+    ) -> None:
+        service = getattr(self, "_data_policy_service", None)
+        if service is not None:
+            await service.ensure_file_changes_allowed(
+                uris, self._ctx_or_default(ctx), recursive=recursive
+            )
 
     @staticmethod
     def _default_ctx() -> RequestContext:
@@ -93,6 +116,12 @@ class _AccessMixin:
         bound = self._bound_ctx.get()
         return bound or self._default_ctx()
 
+    def _require_request_context(self, ctx: Optional[RequestContext]) -> RequestContext:
+        """Resolve an account context without inventing the default account."""
+        if ctx is None and self._bound_ctx.get() is None:
+            raise RuntimeError("Account request context is required for account-scoped operations")
+        return self._ctx_or_default(ctx)
+
     @contextmanager
     def bind_request_context(self, ctx: RequestContext):
         """Temporarily bind ctx for legacy internal call paths without explicit ctx param."""
@@ -103,36 +132,30 @@ class _AccessMixin:
             self._bound_ctx.reset(token)
 
     @staticmethod
-    def _normalize_uri(uri: str) -> str:
-        """Normalize short-format URIs to the canonical viking:// form."""
-        if uri.startswith("viking://"):
-            return uri
-        return VikingURI.normalize(uri)
-
-    @classmethod
-    def _normalized_uri_parts(cls, uri: str) -> tuple[str, List[str]]:
-        """Normalize a URI and reject ambiguous or platform-specific path traversal forms."""
-        normalized = cls._normalize_uri(uri)
-        parts = [p for p in normalized[len("viking://") :].strip("/").split("/") if p]
+    def _safe_uri_parts(uri: str) -> List[str]:
+        """Split a canonical URI and reject unsafe path traversal forms."""
+        if not uri.startswith("viking://"):
+            raise ValueError("URI must start with 'viking://'")
+        parts = [p for p in uri[len("viking://") :].strip("/").split("/") if p]
 
         for part in parts:
             if part in {".", ".."}:
                 raise PermissionDeniedError(
-                    f"Unsafe URI traversal segment '{part}' in {normalized}",
-                    resource=normalized,
+                    f"Unsafe URI traversal segment '{part}' in {uri}",
+                    resource=uri,
                 )
             if "\\" in part:
                 raise PermissionDeniedError(
-                    f"Unsafe URI path separator '\\\\' in component '{part}' of {normalized}",
-                    resource=normalized,
+                    f"Unsafe URI path separator '\\\\' in component '{part}' of {uri}",
+                    resource=uri,
                 )
             if len(part) >= 2 and part[1] == ":" and part[0].isalpha():
                 raise PermissionDeniedError(
-                    f"Unsafe URI drive-prefixed component '{part}' in {normalized}",
-                    resource=normalized,
+                    f"Unsafe URI drive-prefixed component '{part}' in {uri}",
+                    resource=uri,
                 )
 
-        return normalized, parts
+        return parts
 
     # TODO: Once pathlock moves down into ragfs, stop reconstructing the
     # encrypted mount-relative path in Python and derive the lock target from
@@ -158,63 +181,468 @@ class _AccessMixin:
         digest = hashlib.sha256(relative_path.encode("utf-8")).hexdigest()
         return f"{mount_prefix}{temp_root}/{digest}.encrypt"
 
-    def _ensure_access(self, uri: str, ctx: Optional[RequestContext]) -> None:
-        real_ctx = self._ctx_or_default(ctx)
-        normalized_uri, _ = self._normalized_uri_parts(uri)
-        if not self._is_accessible(normalized_uri, real_ctx):
-            raise PermissionDeniedError(f"Access denied for {uri}", resource=normalized_uri)
-
-    def _ensure_mutable_access(self, uri: str, ctx: Optional[RequestContext]) -> None:
-        self._ensure_access(uri, ctx)
-        real_ctx = self._ctx_or_default(ctx)
-        self._ensure_user_not_deleting(real_ctx)
-        normalized_uri, _ = self._normalized_uri_parts(uri)
-        if is_hidden_by_actor_peer_view(normalized_uri, real_ctx) or may_include_hidden_actor_peers(
-            normalized_uri, real_ctx
-        ):
-            raise PermissionDeniedError(f"Access denied for {uri}", resource=normalized_uri)
-        self._ensure_supported_write_namespace(normalized_uri)
-        if real_ctx.role != Role.ROOT and normalized_uri.rstrip("/") == "viking://temp":
-            raise PermissionDeniedError(
-                "Temp root is read-only for non-root users",
-                resource=normalized_uri,
-            )
-
-    def _ensure_delete_access(self, uri: str, ctx: Optional[RequestContext]) -> None:
-        self._ensure_access(uri, ctx)
-        real_ctx = self._ctx_or_default(ctx)
-        self._ensure_user_not_deleting(real_ctx)
-        normalized_uri, _ = self._normalized_uri_parts(uri)
-        if is_hidden_by_actor_peer_view(normalized_uri, real_ctx) or may_include_hidden_actor_peers(
-            normalized_uri, real_ctx
-        ):
-            raise PermissionDeniedError(f"Access denied for {uri}", resource=normalized_uri)
-        canonical_uri = canonicalize_uri(normalized_uri, real_ctx)
-        self._ensure_supported_delete_namespace(canonical_uri)
-        canonical_parts = uri_parts(canonical_uri)
-        if real_ctx.role != Role.ROOT and (
-            canonical_parts == ["resources"]
-            or (canonical_parts[:1] == ["user"] and len(canonical_parts) == 2)
-        ):
-            raise PermissionDeniedError(
-                "Deleting a namespace root requires root access; use a concrete content "
-                "path instead.",
-                resource=canonical_uri,
-            )
-        if real_ctx.role != Role.ROOT and normalized_uri.rstrip("/") == "viking://temp":
-            raise PermissionDeniedError(
-                "Temp root is read-only for non-root users",
-                resource=normalized_uri,
-            )
-
-    def _ensure_user_not_deleting(self, ctx: RequestContext) -> None:
-        guard = getattr(self, "_user_deletion_guard", None)
+    def authorize_read(
+        self, ctx: RequestContext, targets: Sequence[str], *, recursive: bool = True
+    ) -> RequestContext:
+        """Derive one owner scope, preserving actor identity and public ACLs."""
+        if ctx.role != Role.GLOBAL:
+            return ctx
+        canonical = tuple(
+            dict.fromkeys((t if t == "viking://" else t.rstrip("/")) for t in targets)
+        )
+        target_parts = [self._safe_uri_parts(target) for target in canonical]
+        # Trusted maintenance can bypass resource ACLs only for an explicit shared-resource scope.
         if (
-            ctx.role != Role.ROOT
-            and guard is not None
-            and guard(ctx.account_id, ctx.user.user_id)
+            ctx.bypass_acl
+            and target_parts
+            and all(parts[:1] == ["resources"] for parts in target_parts)
         ):
-            raise FailedPreconditionError("User deletion is in progress")
+            return ctx
+        owners = set()
+        for parts in target_parts:
+            if parts[:1] == ["user"] and len(parts) >= 2:
+                owners.add(parts[1])
+            elif parts == ["user"]:
+                raise PermissionDeniedError("GLOBAL_ACCESS_DENIED: explicit owner required")
+        if ctx.bypass_acl or len(owners) > 1:
+            raise PermissionDeniedError(
+                "GLOBAL_ACCESS_DENIED: one owner and no ACL bypass required"
+            )
+        if ctx.data_access is not None:
+            if owners - {ctx.data_access.owner_user_id}:
+                raise PermissionDeniedError("GLOBAL_ACCESS_DENIED: owner scope cannot change")
+            return ctx
+        if not owners or owners == {ctx.user.user_id}:
+            return ctx
+        owner = next(iter(owners))
+        service = getattr(self, "_data_policy_service", None)
+        policy = service.for_owner(ctx, owner) if service is not None else None
+        from openviking.core.global_policy import (
+            GlobalPolicyError,
+            PolicyScopePlan,
+        )
+
+        root = f"viking://user/{owner}"
+        plan = DataAccessScope.read_plan(policy)
+        effective = []
+        scoped_includes = []
+        for target in canonical:
+            if target != root and not target.startswith(root + "/"):
+                effective.append(target)
+                continue
+            sub_path = target[len(root) + 1 :] or None
+            try:
+                restricted = plan.restrict_scope(sub_path, recursive=recursive)
+            except GlobalPolicyError:
+                if sub_path is None:
+                    raise
+                # The policy grammar cannot represent this path, so deny it.
+                continue
+            if restricted.status != "allowed":
+                continue
+            if sub_path == ".overview.md" or (
+                sub_path is not None and sub_path.endswith("/.overview.md")
+            ):
+                # Keep the source directory scope for the overview check; the
+                # requested and effective targets still name only the sidecar.
+                parent_path = sub_path.rsplit("/", 1)[0] if "/" in sub_path else None
+                scoped_includes.extend(plan.restrict_scope(parent_path).includes)
+            else:
+                scoped_includes.extend(restricted.includes)
+            effective.extend(
+                root + ("/" + item.path if item.path else "") for item in restricted.includes
+            )
+        if not effective:
+            raise PermissionDeniedError("GLOBAL_ACCESS_DENIED: targets have no allowed content")
+        plan = PolicyScopePlan("allowed", tuple(dict.fromkeys(scoped_includes)), plan.excludes)
+        return replace(
+            ctx,
+            data_access=DataAccessScope(
+                owner,
+                AclAction.READ,
+                plan,
+                policy.policy_hash if policy is not None else None,
+                root,
+                canonical,
+                tuple(dict.fromkeys(effective)),
+            ),
+        )
+
+    def _access_decision(self, uri: str, ctx: RequestContext) -> AccessDecision:
+        parts = self._safe_uri_parts(uri)
+        if ctx.data_access is not None and parts[:1] == ["user"]:
+            return ctx.data_access.decide(uri)
+        return AccessDecision.ALLOWED if self._is_accessible(uri, ctx) else AccessDecision.DENIED
+
+    def _is_traversable(self, uri: str, ctx: RequestContext) -> bool:
+        return self._access_decision(uri, ctx) is not AccessDecision.DENIED
+
+    async def _ensure_traversable(self, uri: str, ctx: RequestContext) -> AclLevel | None:
+        ctx = self.authorize_read(ctx, [uri])
+        permission = (await self._permissions_many([uri], ctx))[uri]
+        if permission is None and self._access_decision(uri, ctx) is not AccessDecision.CONTAINER:
+            raise PermissionDeniedError(
+                "GLOBAL_ACCESS_DENIED"
+                if ctx.data_access is not None and self._safe_uri_parts(uri)[:1] == ["user"]
+                else f"Access denied for {uri}: read permission required",
+                resource=uri,
+            )
+        return permission
+
+    @staticmethod
+    def _system_permission_allows(
+        uri: str,
+        ctx: RequestContext,
+        action: AclAction,
+    ) -> bool:
+        """Apply the fixed role and path policy for the account system namespace."""
+        if ctx.role == Role.ROOT:
+            return True
+        if is_system_compile_global_uri(uri):
+            return ctx.role == Role.ADMIN or (
+                ctx.role in {Role.USER, Role.GLOBAL} and action is AclAction.READ
+            )
+        if action is AclAction.READ:
+            return True
+        return (
+            ctx.role == Role.ADMIN
+            and action in {AclAction.WRITE, AclAction.MANAGE}
+            and is_system_custom_asset_uri(uri)
+        )
+
+    async def _can_access_many(
+        self,
+        uris: Sequence[str],
+        ctx: Optional[RequestContext],
+        *,
+        action: AclAction = AclAction.READ,
+    ) -> Dict[str, bool]:
+        if not isinstance(action, AclAction):
+            raise TypeError(f"action must be AclAction, got {type(action).__name__}")
+        permissions = await self._permissions_many(uris, ctx)
+        return {
+            uri: permission is not None and permission.allows(action)
+            for uri, permission in permissions.items()
+        }
+
+    async def _permissions_many(
+        self, uris: Sequence[str], ctx: Optional[RequestContext]
+    ) -> Dict[str, AclLevel | None]:
+        """Resolve caller permissions once for both authorization and file metadata."""
+        real_ctx = self._ctx_or_default(ctx)
+        result: Dict[str, AclLevel | None] = {}
+        valid: List[str] = []
+        for uri in dict.fromkeys(uris):
+            try:
+                self._safe_uri_parts(uri)
+            except ValueError:
+                result[uri] = None
+            else:
+                valid.append(uri)
+
+        remaining: List[str] = []
+        for uri in valid:
+            if is_system_uri(uri):
+                result[uri] = next(
+                    (
+                        level
+                        for level in reversed(AclLevel)
+                        if self._system_permission_allows(uri, real_ctx, AclAction(level.value))
+                    ),
+                    None,
+                )
+            else:
+                remaining.append(uri)
+        acl_manager = self.acl_manager
+        pending: List[str] = []
+        acl_enabled = (
+            bool(remaining)
+            and acl_manager is not None
+            and await acl_manager.is_enabled(real_ctx.account_id)
+        )
+        for uri in remaining:
+            if not acl_enabled or not is_acl_uri(uri) or is_watch_task_control_uri(uri):
+                result[uri] = AclLevel.MANAGE if self._is_accessible(uri, real_ctx) else None
+            elif real_ctx.bypass_acl or has_implicit_manage(real_ctx, uri):
+                result[uri] = AclLevel.MANAGE
+            else:
+                pending.append(uri)
+
+        effective = await acl_manager.resolve_many(pending, real_ctx) if pending else {}
+        for uri in pending:
+            result[uri] = acl_permission(effective[uri], real_ctx)
+        if real_ctx.data_access is not None:
+            return {
+                uri: AclLevel.READ if permission is not None else None
+                for uri, permission in result.items()
+            }
+        return result
+
+    async def _ensure_access(
+        self,
+        uri: str,
+        ctx: Optional[RequestContext],
+        *,
+        action: AclAction = AclAction.READ,
+    ) -> None:
+        if action is AclAction.READ:
+            ctx = self.authorize_read(self._ctx_or_default(ctx), [uri])
+        await self._ensure_access_many([uri], ctx, action=action)
+
+    async def _ensure_destination_access(self, uri: str, ctx: Optional[RequestContext]) -> bool:
+        """Authorize copy/move/import destinations and return whether the target exists."""
+        await self._ensure_file_changes_allowed([uri], ctx)
+        try:
+            stat = await self._async_agfs.stat(self._uri_to_path(uri, ctx=ctx))
+        except Exception as exc:
+            if not is_not_found_error(exc):
+                raise
+            parent = VikingURI(uri).parent
+            if parent is None:
+                raise InvalidArgumentError(f"Destination has no parent: {uri}") from exc
+            checked_uri, action, exists = parent.uri, AclAction.WRITE, False
+        else:
+            checked_uri = uri
+            action = AclAction.MANAGE if stat["isDir"] else AclAction.WRITE
+            exists = True
+
+        # Non-ACL namespaces authorize the target path using their fixed policy.
+        if not is_acl_uri(uri):
+            checked_uri = uri
+        # Capability checks must not apply the namespace-root deletion guard.
+        access = await self._can_access_many([checked_uri], ctx, action=action)
+        if not access[checked_uri]:
+            raise PermissionDeniedError(
+                f"Access denied for {checked_uri}: {action.value} permission required",
+                resource=checked_uri,
+            )
+        return exists
+
+    async def _ensure_access_many(
+        self,
+        uris: Sequence[str],
+        ctx: Optional[RequestContext],
+        *,
+        action: AclAction,
+    ) -> None:
+        real_ctx = self._ctx_or_default(ctx)
+        if real_ctx.data_access is not None and action is not AclAction.READ:
+            raise PermissionDeniedError("Delegated GLOBAL access is read-only")
+        access = await self._can_access_many(uris, real_ctx, action=action)
+        denied = next((uri for uri in uris if not access.get(uri, False)), None)
+        if denied is not None:
+            raise PermissionDeniedError(
+                f"Access denied for {denied}: {action.value} permission required",
+                resource=denied,
+            )
+
+        if action is AclAction.READ:
+            return
+
+        await self._ensure_identity_not_deleting(real_ctx)
+        await self._ensure_file_changes_allowed(uris, real_ctx)
+        for uri in uris:
+            self._safe_uri_parts(uri)
+            if uri == "viking://" and real_ctx.role == Role.USER:
+                raise PermissionDeniedError(
+                    "Writing the account root requires an administrator",
+                    resource=uri,
+                )
+            if is_hidden_by_actor_peer_view(uri, real_ctx) or may_include_hidden_actor_peers(
+                uri, real_ctx
+            ):
+                raise PermissionDeniedError(f"Access denied for {uri}", resource=uri)
+            if action is AclAction.MANAGE:
+                self._ensure_supported_delete_namespace(uri)
+                canonical_parts = self._safe_uri_parts(uri)
+                if real_ctx.role != Role.ROOT and (
+                    canonical_parts in (["resources"], ["agent"])
+                    or (canonical_parts[:1] == ["user"] and len(canonical_parts) == 2)
+                ):
+                    raise PermissionDeniedError(
+                        "Deleting a namespace root requires root access; use a concrete content "
+                        "path instead.",
+                        resource=uri,
+                    )
+            self._ensure_supported_write_namespace(uri)
+            if real_ctx.role != Role.ROOT and uri.rstrip("/") == "viking://temp":
+                raise PermissionDeniedError(
+                    "Temp root is read-only for non-root users",
+                    resource=uri,
+                )
+
+    async def _ensure_descendant_access(
+        self, uri: str, ctx: Optional[RequestContext], *, action: AclAction
+    ) -> None:
+        """Check shared descendants after the requested node has been authorized."""
+        real_ctx = self._ctx_or_default(ctx)
+        if (
+            not is_acl_uri(uri)
+            or real_ctx.bypass_acl
+            or has_implicit_manage(real_ctx, uri)
+            or not await self._acl_enabled(real_ctx)
+        ):
+            return
+        async for denied in self.acl_manager.iter_denied_uris(uri, real_ctx, action=action):
+            # A leftover index entry or virtual chunk is not copied filesystem content.
+            if await self.exists(denied, ctx=real_ctx):
+                raise PermissionDeniedError(
+                    f"Access denied for {denied}: {action.value} permission required",
+                    resource=denied,
+                )
+
+    async def _ensure_retrieval_scope(self, uri: str, ctx: Optional[RequestContext]) -> None:
+        self._safe_uri_parts(uri)
+        real_ctx = self._ctx_or_default(ctx)
+        if real_ctx.data_access is not None:
+            await self._ensure_traversable(uri, real_ctx)
+            return
+        if await self._acl_enabled(ctx) and is_acl_uri(uri):
+            return
+        await self._ensure_access(uri, ctx)
+
+    async def _acl_enabled(self, ctx: Optional[RequestContext]) -> bool:
+        real_ctx = self._ctx_or_default(ctx)
+        return self.acl_manager is not None and await self.acl_manager.is_enabled(
+            real_ctx.account_id
+        )
+
+    async def _ensure_acl_manage(
+        self, uri: str, ctx: Optional[RequestContext]
+    ) -> tuple[RequestContext, EffectiveAcl | None]:
+        """Authorize manage, returning its ACL snapshot unless authority is implicit."""
+        if self.acl_manager is None:
+            raise RuntimeError("ACL is not initialized")
+        real_ctx = self._ctx_or_default(ctx)
+        self._safe_uri_parts(uri)
+        acl_ancestors(uri)
+        if has_implicit_manage(real_ctx, uri):
+            return real_ctx, None
+        if await self.acl_manager.is_enabled(real_ctx.account_id):
+            effective = await self.acl_manager.resolve(uri, real_ctx)
+            if acl_allows(effective, real_ctx, AclAction.MANAGE):
+                return real_ctx, effective
+        raise PermissionDeniedError(
+            f"ACL management denied for {uri}: manage permission required", resource=uri
+        )
+
+    async def _ensure_acl_target_exists(self, uri: str, ctx: RequestContext) -> bool:
+        """Return whether the ACL target is a directory; raise if it is missing."""
+        try:
+            stat = await self._async_agfs.stat(self._uri_to_path(uri, ctx=ctx))
+        except Exception as exc:
+            if is_not_found_error(exc):
+                raise NotFoundError(uri, "resource") from exc
+            raise
+        return bool(stat.get("isDir", False)) if isinstance(stat, dict) else False
+
+    async def _acquire_acl_target_lock(self, uri: str, ctx: RequestContext) -> Dict[str, Any]:
+        """Lock an existing ACL target: Exact for a file, Tree for a directory.
+
+        The existence check runs before the lock so a missing target returns
+        NotFound instead of materializing a directory for lock metadata.
+        """
+        is_dir = await self._ensure_acl_target_exists(uri, ctx)
+        path = self._uri_to_path(uri, ctx=ctx)
+        acquire = (
+            self._async_agfs.pathlock_acquire_tree
+            if is_dir
+            else self._async_agfs.pathlock_acquire_exact
+        )
+        return await acquire(path)
+
+    async def get_acl(self, uri: str, ctx: Optional[RequestContext] = None) -> Dict[str, Any]:
+        real_ctx, effective = await self._ensure_acl_manage(uri, ctx)
+        await self._ensure_acl_target_exists(uri, real_ctx)
+        if effective is None:
+            effective = await self.acl_manager.resolve(uri, real_ctx)
+        return self.acl_manager.to_report(uri, effective)
+
+    async def prepare_acl_update(
+        self,
+        uri: str,
+        acl: AclSpec | Mapping[str, Any],
+        ctx: RequestContext,
+    ) -> AclUpdate:
+        """Authorize an explicit ACL against the permissions before the write."""
+        spec = AclSpec.model_validate(acl)
+        if len(acl_ancestors(uri)) == 1:
+            raise InvalidArgumentError("ACL cannot be set on viking://resources")
+        await self._ensure_acl_manage(uri, ctx)
+        if spec.entries is not None:
+            await self.acl_manager.validate_principals((e.principal for e in spec.entries), ctx)
+        return AclUpdate(uri=uri, acl=spec)
+
+    async def set_acl(
+        self,
+        uri: str,
+        entries: Sequence[AclEntry | Mapping[str, Any]] | None = None,
+        ctx: Optional[RequestContext] = None,
+        *,
+        acl_mode: AclMode | None = None,
+    ) -> Dict[str, Any]:
+        real_ctx, _ = await self._ensure_acl_manage(uri, ctx)
+        lease = await self._acquire_acl_target_lock(uri, real_ctx)
+        try:
+            await self._ensure_acl_manage(uri, real_ctx)
+            await self._ensure_acl_target_exists(uri, real_ctx)
+            effective = await self.acl_manager.set_acl(uri, entries, real_ctx, acl_mode=acl_mode)
+            return self.acl_manager.to_report(uri, effective)
+        finally:
+            await self._async_agfs.pathlock_release(lease)
+
+    async def grant_acl(
+        self,
+        uri: str,
+        principal: str,
+        level: AclLevel | str,
+        ctx: Optional[RequestContext] = None,
+    ) -> Dict[str, Any]:
+        return await self._update_acl_entry(uri, principal, level, ctx)
+
+    async def revoke_acl(
+        self,
+        uri: str,
+        principal: str,
+        ctx: Optional[RequestContext] = None,
+    ) -> Dict[str, Any]:
+        return await self._update_acl_entry(uri, principal, None, ctx)
+
+    async def _update_acl_entry(
+        self,
+        uri: str,
+        principal: str,
+        level: Optional[AclLevel | str],
+        ctx: Optional[RequestContext],
+    ) -> Dict[str, Any]:
+        principal = normalize_acl_principal(principal)
+        normalized_level = normalize_acl_level(level) if level is not None else None
+        real_ctx, _ = await self._ensure_acl_manage(uri, ctx)
+        lease = await self._acquire_acl_target_lock(uri, real_ctx)
+        try:
+            await self._ensure_acl_manage(uri, real_ctx)
+            await self._ensure_acl_target_exists(uri, real_ctx)
+            await self.acl_manager.validate_principals([principal], real_ctx)
+            direct = await self.acl_manager.get_direct(uri, real_ctx)
+            entries = {entry.principal: entry for entry in direct.entries}
+            if normalized_level is None:
+                entries.pop(principal, None)
+            else:
+                entries[principal] = AclEntry(principal, normalized_level)
+            effective = await self.acl_manager.set_acl(uri, list(entries.values()), real_ctx)
+            return self.acl_manager.to_report(uri, effective)
+        finally:
+            await self._async_agfs.pathlock_release(lease)
+
+    async def delete_acl(self, uri: str, ctx: Optional[RequestContext] = None) -> Dict[str, Any]:
+        return await self.set_acl(uri, [], acl_mode=AclMode.INHERIT, ctx=ctx)
+
+    async def _ensure_identity_not_deleting(self, ctx: RequestContext) -> None:
+        guard = getattr(self, "_deletion_guard", None)
+        if ctx.role != Role.ROOT and guard is not None:
+            result = guard(ctx.account_id, ctx.user.user_id)
+            if await result if inspect.isawaitable(result) else result:
+                raise FailedPreconditionError("Identity deletion is in progress")
 
     def _ensure_supported_delete_namespace(self, normalized_uri: str) -> None:
         parts = [p for p in normalized_uri[len("viking://") :].strip("/").split("/") if p]
@@ -225,18 +653,8 @@ class _AccessMixin:
             )
         if parts == ["user"]:
             raise PermissionDeniedError(
-                "Deleting viking://user is not supported; use an explicit user namespace "
-                "or current-user content path instead.",
-                resource=normalized_uri,
-            )
-        if parts == ["agent"]:
-            # Parity with _ensure_supported_write_namespace, which forbids the
-            # account-shared viking://agent root: deleting it would recursively
-            # wipe every account's agent skills/endpoints/tools/payments. Concrete
-            # sub-paths (viking://agent/skills/...) remain deletable.
-            raise PermissionDeniedError(
-                "Deleting viking://agent root is not supported; use a concrete "
-                "agent sub-path (e.g. viking://agent/skills/...) instead.",
+                "Deleting viking://user is not supported; use viking://~/... or an "
+                "explicit viking://user/{user_id}/... path instead.",
                 resource=normalized_uri,
             )
 
@@ -244,8 +662,8 @@ class _AccessMixin:
         parts = [p for p in normalized_uri[len("viking://") :].strip("/").split("/") if p]
         if parts == ["user"]:
             raise PermissionDeniedError(
-                "Writing viking://user is not supported; use an explicit user namespace "
-                "or current-user content path instead.",
+                "Writing viking://user is not supported; use viking://~/... or an "
+                "explicit viking://user/{user_id}/... path instead.",
                 resource=normalized_uri,
             )
         if parts and parts[0] == "session":
@@ -253,17 +671,6 @@ class _AccessMixin:
                 f"Writing {normalized_uri} is not supported; use user-owned namespaces instead.",
                 resource=normalized_uri,
             )
-        if parts and parts[0] == "agent":
-            if len(parts) >= 2 and parts[1] not in {"skills", "endpoints", "tools", "payments"}:
-                raise PermissionDeniedError(
-                    "viking://agent/{agent_id} is deprecated. Use viking://user/.../peers/{agent_id} instead.",
-                    resource=normalized_uri,
-                )
-            if len(parts) < 2:
-                raise PermissionDeniedError(
-                    "Writing to viking://agent root is not supported.",
-                    resource=normalized_uri,
-                )
 
     def _pathlock_fs_ctx(
         self,
@@ -294,7 +701,7 @@ class _AccessMixin:
         parts = [p for p in parent_path.strip("/").split("/") if p]
         if len(parts) == 2 and parts[0] == "local":
             return name in VikingURI.LISTABLE_SCOPES
-        return name not in STORAGE_INTERNAL_ENTRY_NAMES
+        return not is_storage_internal_name(name)
 
     def _ancestor_is_filtered(self, entry_path: str, base_path: str) -> bool:
         """Check if any ancestor directory of entry_path would be filtered by _ls_entries.
@@ -314,7 +721,13 @@ class _AccessMixin:
         return False
 
     def _is_path_entry_visible(
-        self, entry_path: str, name: str, base_path: str, ctx: RequestContext
+        self,
+        entry_path: str,
+        name: str,
+        base_path: str,
+        ctx: RequestContext,
+        *,
+        acl_enabled: bool,
     ) -> bool:
         """Check visibility for one flattened path entry returned by Rust."""
         if self._ancestor_is_filtered(entry_path, base_path):
@@ -327,20 +740,36 @@ class _AccessMixin:
             if not self._is_name_visible_at_path(name, parent_path):
                 return False
 
-        uri = self._path_to_uri(entry_path, ctx=ctx)
-        if not self._is_accessible(uri, ctx):
-            return False
+        if not acl_enabled:
+            uri = self._path_to_uri(entry_path, ctx=ctx)
+            if not self._is_accessible(uri, ctx):
+                return False
 
         return True
 
     def _is_tree_entry_visible(
-        self, entry: Dict[str, Any], base_path: str, ctx: RequestContext
+        self,
+        entry: Dict[str, Any],
+        base_path: str,
+        ctx: RequestContext,
+        *,
+        acl_enabled: bool,
     ) -> bool:
         """Check visibility for a single TreeEntry returned by Rust tree_directory."""
         entry_path = entry["path"]
         entry_info = entry.get("info", {})
         name = entry_info.get("name") or entry_path.rstrip("/").rsplit("/", 1)[-1]
-        return self._is_path_entry_visible(entry_path, name, base_path, ctx)
+        if ctx.data_access is not None and entry_info.get("isDir"):
+            uri = self._path_to_uri(entry_path, ctx=ctx)
+            if self._access_decision(uri, ctx) is AccessDecision.CONTAINER:
+                return not self._ancestor_is_filtered(entry_path, base_path)
+        return self._is_path_entry_visible(
+            entry_path,
+            name,
+            base_path,
+            ctx,
+            acl_enabled=acl_enabled,
+        )
 
     def _glob_page_size(self, node_limit: Optional[int]) -> int:
         """Return the backend page size used by glob_directory."""
@@ -354,43 +783,27 @@ class _AccessMixin:
         show_all_hidden: bool = False,
         node_limit: Optional[int] = None,
         level_limit: Optional[int] = None,
+        offset: int = 0,
+        sort_by: Optional[str] = None,
+        sort_order: str = "asc",
         ctx: Optional[RequestContext] = None,
+        directories_only: bool = False,
     ):
-        """Shared generator: fetch raw TreeEntry list from Rust, yield (entry, uri) tuples.
-
-        node_limit counts ACL-visible entries (see design §6.5), so the user's
-        node_limit cannot be pushed directly to Rust — doing so would truncate
-        before filtering and drop entries that should be visible.
-
-        To keep memory bounded without changing that semantic, we push down an
-        *amplified* raw-node limit (node_limit * _TREE_OVERFETCH_FACTOR). If ACL
-        filtering leaves fewer than node_limit visible entries while Rust still
-        returned a full page (i.e. more raw nodes may exist), we double the raw
-        limit and re-fetch. Because Rust truncates a deterministic sorted prefix,
-        this yields exactly the same result as an unbounded fetch, while avoiding
-        materializing the entire prefix in the common case.
-
-        When node_limit is None (full-tree callers), no limit is pushed down.
-        level_limit IS always passed to Rust.
-        """
+        """Yield one visible tree page after namespace and ACL filtering."""
         real_ctx = self._ctx_or_default(ctx)
-        primary_path = self._uri_to_path(uri, ctx=ctx)
-        path: Optional[str] = None
-        for candidate_path in self._read_paths(uri, ctx=ctx):
-            if not await self._read_path_visible(uri, candidate_path, primary_path, real_ctx):
-                continue
-            if await self._agfs_path_exists(candidate_path):
-                path = candidate_path
-                break
-        if path is None:
-            if self._is_legacy_session_root_uri(uri):
-                return
+        path = self._uri_to_path(uri, ctx=ctx)
+        if not await self._agfs_path_exists(path):
             raise NotFoundError(uri, "directory")
 
-        if node_limit is None:
-            raw_limit: Optional[int] = None
-        else:
-            raw_limit = max(node_limit * self._TREE_OVERFETCH_FACTOR, node_limit)
+        if node_limit == 0:
+            return
+        raw_offset = 0
+        raw_limit = None if node_limit is None else max(node_limit, 256)
+        remaining_offset = offset
+        yielded = 0
+        acl_enabled = await self._acl_enabled(real_ctx)
+        expose_resource_names = acl_enabled and is_acl_uri(uri)
+        denied_directories: set[str] = set()
 
         while True:
             raw_entries = await self._async_agfs.tree_directory(
@@ -398,15 +811,22 @@ class _AccessMixin:
                 show_hidden=show_all_hidden,
                 node_limit=raw_limit,
                 level_limit=level_limit,
+                offset=raw_offset,
+                sort_by=sort_by,
+                sort_order=sort_order,
+                directories_only=directories_only,
             )
+            if not raw_entries:
+                return
 
-            visible: List[tuple] = []
+            candidates: List[tuple] = []
             for entry in raw_entries:
-                if node_limit is not None and len(visible) >= node_limit:
-                    break
-                if not self._is_tree_entry_visible(entry, path, real_ctx):
-                    continue
-                if not await self._read_path_visible(uri, entry["path"], primary_path, real_ctx):
+                if not self._is_tree_entry_visible(
+                    entry,
+                    path,
+                    real_ctx,
+                    acl_enabled=acl_enabled,
+                ):
                     continue
                 entry_uri = self._alias_uri_for_path(
                     request_uri=uri,
@@ -414,24 +834,75 @@ class _AccessMixin:
                     entry_path=entry["path"],
                     ctx=ctx,
                 )
-                visible.append((entry, entry_uri))
+                candidates.append((entry, entry_uri))
+                remaining_limit = None if node_limit is None else node_limit - yielded
+                if (
+                    not acl_enabled
+                    and remaining_limit is not None
+                    and len(candidates) >= (remaining_offset + remaining_limit)
+                ):
+                    break
 
-            # If we still lack enough visible entries but Rust returned a full
-            # page (raw_limit reached), more raw nodes may exist — re-fetch with
-            # a doubled limit. Otherwise Rust is exhausted and we yield as-is.
-            need_more = (
-                node_limit is not None
-                and len(visible) < node_limit
-                and raw_limit is not None
-                and len(raw_entries) >= raw_limit
-            )
-            if need_more:
-                raw_limit *= 2
-                continue
+            permissions = await self._permissions_many([u for _, u in candidates], real_ctx)
+            if real_ctx.data_access is not None:
+                visible = []
+                for entry, entry_uri in candidates:
+                    if permissions[entry_uri] is not None:
+                        visible.append((entry, entry_uri))
+                    elif (
+                        entry.get("info", {}).get("isDir")
+                        and self._access_decision(entry_uri, real_ctx) is AccessDecision.CONTAINER
+                    ):
+                        visible.append((dict(entry, access="container", extra={}), entry_uri))
+            elif not acl_enabled:
+                visible = candidates
+            else:
+                if expose_resource_names:
+                    denied_directories.update(
+                        {
+                            entry["path"].rstrip("/")
+                            for entry, entry_uri in candidates
+                            if entry.get("info", {}).get("isDir", False)
+                            and permissions[entry_uri] is None
+                        }
+                    )
+                    visible = []
+                    base = path.rstrip("/")
+                    for entry, entry_uri in candidates:
+                        parent = entry["path"].rstrip("/").rsplit("/", 1)[0]
+                        blocked = False
+                        while parent.startswith(f"{base}/"):
+                            if parent in denied_directories:
+                                blocked = True
+                                break
+                            parent = parent.rsplit("/", 1)[0]
+                        if blocked:
+                            continue
+                        if permissions[entry_uri] is not None:
+                            visible.append((entry, entry_uri))
+                        else:
+                            denied_entry = dict(entry)
+                            denied_entry["access"] = "denied"
+                            visible.append((denied_entry, entry_uri))
+                else:
+                    visible = [item for item in candidates if permissions[item[1]] is not None]
 
-            for item in visible:
-                yield item
-            return
+            for entry, entry_uri in visible:
+                if remaining_offset:
+                    remaining_offset -= 1
+                    continue
+                permission = permissions[entry_uri]
+                yield (
+                    dict(entry, access=permission.value) if permission is not None else entry,
+                    entry_uri,
+                )
+                yielded += 1
+                if node_limit is not None and yielded >= node_limit:
+                    return
+
+            if raw_limit is None or len(raw_entries) < raw_limit:
+                return
+            raw_offset += len(raw_entries)
 
     # ========== URI Conversion ==========
 
@@ -456,82 +927,14 @@ class _AccessMixin:
         """
         real_ctx = self._ctx_or_default(ctx)
         account_id = real_ctx.account_id
-        normalized_uri, legacy_parts = self._normalized_uri_parts(uri)
-        if legacy_parts and legacy_parts[0] == "agent" and self._is_legacy_agent_id_uri(uri):
-            # Old format: viking://agent/{agent_id}/... — direct mapping for read-only compat
-            safe_parts = [
-                self._shorten_component(p, self._MAX_FILENAME_BYTES) for p in legacy_parts
-            ]
-            return f"/local/{account_id}/{'/'.join(safe_parts)}"
-        canonical_uri = canonicalize_uri(uri, real_ctx)
-        _, parts = self._normalized_uri_parts(canonical_uri)
+        parts = self._safe_uri_parts(uri)
+        if parts[:1] == ["session"]:
+            raise ValueError(f"Legacy session URI is not accepted internally: {uri}")
         if not parts:
             return f"/local/{account_id}"
 
         safe_parts = [self._shorten_component(p, self._MAX_FILENAME_BYTES) for p in parts]
         return f"/local/{account_id}/{'/'.join(safe_parts)}"
-
-    def _legacy_session_path(self, uri: str, ctx: Optional[RequestContext] = None) -> str:
-        """Map a legacy viking://session URI to its pre-user-namespace path."""
-        real_ctx = self._ctx_or_default(ctx)
-        _, parts = self._normalized_uri_parts(uri)
-        safe_parts = [self._shorten_component(p, self._MAX_FILENAME_BYTES) for p in parts]
-        return f"/local/{real_ctx.account_id}/{'/'.join(safe_parts)}"
-
-    def _legacy_current_user_session_path(
-        self, uri: str, ctx: Optional[RequestContext] = None
-    ) -> Optional[str]:
-        """Return the legacy nested /session/{user_id}/{session_id} candidate."""
-        real_ctx = self._ctx_or_default(ctx)
-        _, parts = self._normalized_uri_parts(uri)
-        if len(parts) <= 1 or parts[0] != "session":
-            return None
-        nested_parts = ["session", real_ctx.user.user_id, *parts[1:]]
-        safe_parts = [self._shorten_component(p, self._MAX_FILENAME_BYTES) for p in nested_parts]
-        return f"/local/{real_ctx.account_id}/{'/'.join(safe_parts)}"
-
-    def _is_legacy_session_uri(self, uri: str) -> bool:
-        _, parts = self._normalized_uri_parts(uri)
-        return bool(parts and parts[0] == "session")
-
-    def _is_legacy_session_root_uri(self, uri: str) -> bool:
-        _, parts = self._normalized_uri_parts(uri)
-        return parts == ["session"]
-
-    def _is_legacy_agent_id_uri(self, uri: str) -> bool:
-        _, parts = self._normalized_uri_parts(uri)
-        return bool(
-            parts
-            and parts[0] == "agent"
-            and len(parts) >= 2
-            and parts[1] not in {"skills", "endpoints", "tools", "payments"}
-        )
-
-    def _read_paths(self, uri: str, ctx: Optional[RequestContext] = None) -> List[str]:
-        """Return read candidates for a URI, including legacy alias fallbacks."""
-        paths = [self._uri_to_path(uri, ctx=ctx)]
-
-        if self._is_legacy_session_uri(uri):
-            for candidate in (
-                self._legacy_session_path(uri, ctx=ctx),
-                self._legacy_current_user_session_path(uri, ctx=ctx),
-            ):
-                if candidate and candidate not in paths:
-                    paths.append(candidate)
-        return paths
-
-    async def _read_path_visible(
-        self,
-        request_uri: str,
-        path: str,
-        primary_path: str,
-        ctx: RequestContext,
-    ) -> bool:
-        if path == primary_path:
-            return True
-        if self._is_legacy_session_uri(request_uri):
-            return await self._legacy_session_path_visible(path, ctx)
-        return True
 
     def _alias_uri_for_path(
         self,
@@ -542,19 +945,8 @@ class _AccessMixin:
         ctx: Optional[RequestContext],
     ) -> str:
         base = base_path.rstrip("/")
-        normalized_request, request_parts = self._normalized_uri_parts(request_uri)
-        request_root = (
-            normalized_request
-            if normalized_request == "viking://"
-            else normalized_request.rstrip("/")
-        )
-        preserve_request_alias = normalized_request in {"viking://", "viking://user"} or bool(
-            request_parts
-            and (
-                request_parts[0] == "session"
-                or (request_parts[0] == "agent" and self._is_legacy_agent_id_uri(request_uri))
-            )
-        )
+        request_root = request_uri if request_uri == "viking://" else request_uri.rstrip("/")
+        preserve_request_alias = request_uri in {"viking://", "viking://user"}
         rel_path = entry_path[len(base) :].strip("/") if entry_path.startswith(base) else ""
         if entry_path.startswith(base):
             separator = "" if request_root.endswith("://") else "/"
@@ -577,181 +969,47 @@ class _AccessMixin:
                 return False
             raise
 
-    async def _looks_like_legacy_session_dir(self, path: str) -> bool:
-        for leaf in (".meta.json", "messages.jsonl", "history", "tool-results", "tools"):
-            if await self._agfs_path_exists(f"{path}/{leaf}"):
-                return True
-        return False
-
-    async def _legacy_session_owner(self, session_root_path: str) -> str:
-        try:
-            raw = self._handle_agfs_read(
-                await self._async_agfs.read(f"{session_root_path}/.meta.json")
-            )
-        except Exception as exc:
-            if is_not_found_error(exc):
-                return ""
-            raise
-        try:
-            data = json.loads(self._decode_bytes(raw))
-        except json.JSONDecodeError:
-            return ""
-        if not isinstance(data, dict):
-            return ""
-        for key in ("created_by_user_id", "user_id", "owner_user_id", "created_by"):
-            value = data.get(key)
-            if isinstance(value, str) and value.strip():
-                return value.strip()
-        return ""
-
-    async def _legacy_session_visible(
-        self,
-        session_root_path: str,
-        ctx: RequestContext,
-        *,
-        owner_hint: Optional[str] = None,
-    ) -> bool:
-        if ctx.role == Role.ROOT:
-            return True
-        owner = await self._legacy_session_owner(session_root_path)
-        if owner:
-            return owner == ctx.user.user_id
-        if owner_hint:
-            return owner_hint == ctx.user.user_id
-        return True
-
-    async def _legacy_session_path_visible(self, path: str, ctx: RequestContext) -> bool:
-        parts = [p for p in path.strip("/").split("/") if p]
-        try:
-            session_index = parts.index("session")
-        except ValueError:
-            return True
-        suffix = parts[session_index + 1 :]
-        if not suffix:
-            return True
-
-        root_prefix = "/" + "/".join(parts[: session_index + 1])
-        direct_root = f"{root_prefix}/{suffix[0]}"
-        if await self._looks_like_legacy_session_dir(direct_root):
-            return await self._legacy_session_visible(direct_root, ctx)
-
-        if len(suffix) >= 2:
-            nested_root = f"{root_prefix}/{suffix[0]}/{suffix[1]}"
-            if await self._looks_like_legacy_session_dir(nested_root):
-                return await self._legacy_session_visible(
-                    nested_root,
-                    ctx,
-                    owner_hint=suffix[0],
-                )
-        return True
-
-    async def _legacy_session_root_items(
-        self,
-        path: str,
-        ctx: RequestContext,
-    ) -> List[tuple[Dict[str, Any], str]]:
-        try:
-            entries = await self._ls_entries(path)
-        except Exception as exc:
-            if is_not_found_error(exc):
-                return []
-            raise
-
-        items: List[tuple[Dict[str, Any], str]] = []
-        for entry in entries:
-            name = entry.get("name", "")
-            if not name or name in {".", ".."} or not entry.get("isDir"):
-                continue
-            child_path = f"{path.rstrip('/')}/{name}"
-            if await self._looks_like_legacy_session_dir(child_path):
-                if await self._legacy_session_visible(child_path, ctx):
-                    items.append((entry, f"viking://session/{name}"))
-                continue
-
-            if ctx.role != Role.ROOT and name != ctx.user.user_id:
-                continue
-            try:
-                nested_entries = await self._ls_entries(child_path)
-            except Exception as exc:
-                if is_not_found_error(exc):
-                    continue
-                raise
-            for nested in nested_entries:
-                nested_name = nested.get("name", "")
-                if not nested_name or nested_name in {".", ".."} or not nested.get("isDir"):
-                    continue
-                nested_path = f"{child_path.rstrip('/')}/{nested_name}"
-                if not await self._looks_like_legacy_session_dir(nested_path):
-                    continue
-                if await self._legacy_session_visible(nested_path, ctx, owner_hint=name):
-                    items.append((nested, f"viking://session/{nested_name}"))
-        return items
-
-    async def _session_root_items(
-        self,
-        uri: str,
-        ctx: RequestContext,
-    ) -> List[tuple[Dict[str, Any], str]]:
-        primary_path = self._uri_to_path(uri, ctx=ctx)
-        by_name: Dict[str, tuple[Dict[str, Any], str]] = {}
-        try:
-            for entry in await self._ls_entries(primary_path, ctx=ctx):
-                name = entry.get("name", "")
-                if not name or name in {".", ".."}:
-                    continue
-                by_name[name] = (entry, f"viking://session/{name}")
-        except Exception as exc:
-            if not is_not_found_error(exc):
-                raise
-
-        legacy_path = self._legacy_session_path(uri, ctx=ctx)
-        for entry, entry_uri in await self._legacy_session_root_items(legacy_path, ctx):
-            name = entry.get("name", "")
-            if name and name not in by_name:
-                by_name[name] = (entry, entry_uri)
-        return list(by_name.values())
-
     async def _list_read_path_items(
         self,
         uri: str,
+        raw_offset: int = 0,
+        raw_limit: Optional[int] = None,
+        sort_by: Optional[str] = None,
+        sort_order: str = "asc",
         ctx: Optional[RequestContext] = None,
-    ) -> List[tuple[Dict[str, Any], str]]:
-        real_ctx = self._ctx_or_default(ctx)
-        if self._is_legacy_session_root_uri(uri):
-            return await self._session_root_items(uri, real_ctx)
+    ) -> tuple[List[tuple[Dict[str, Any], str]], int, bool]:
+        """Return one mapped RagFS page, consumed count, and exhaustion state."""
+        path = self._uri_to_path(uri, ctx=ctx)
+        try:
+            raw_entries = await self._ls_entries(
+                path,
+                offset=raw_offset,
+                limit=raw_limit,
+                sort_by=sort_by,
+                sort_order=sort_order,
+                filter_internal=False,
+                ctx=ctx,
+            )
+        except Exception as exc:
+            if is_not_found_error(exc):
+                raise NotFoundError(uri, "directory") from exc
+            raise
 
-        primary_path = self._uri_to_path(uri, ctx=ctx)
-        merge_paths = self._is_legacy_session_uri(uri)
-        found_path = False
-        last_not_found: Optional[Exception] = None
-        by_uri: Dict[str, tuple[Dict[str, Any], str]] = {}
-
-        for path in self._read_paths(uri, ctx=ctx):
-            if not await self._read_path_visible(uri, path, primary_path, real_ctx):
-                continue
-            try:
-                entries = await self._ls_entries(path, ctx=ctx)
-            except Exception as exc:
-                if is_not_found_error(exc):
-                    last_not_found = exc
-                    continue
-                raise
-
-            found_path = True
-            for entry in entries:
-                entry_uri = self._alias_uri_for_path(
+        entries = self._filter_ls_entries(path, raw_entries)
+        items = [
+            (
+                entry,
+                self._alias_uri_for_path(
                     request_uri=uri,
                     base_path=path,
                     entry_path=f"{path.rstrip('/')}/{entry.get('name', '')}",
                     ctx=ctx,
-                )
-                by_uri.setdefault(entry_uri, (entry, entry_uri))
-            if not merge_paths:
-                break
-
-        if found_path:
-            return list(by_uri.values())
-        raise NotFoundError(uri, "directory") from last_not_found
+                ),
+            )
+            for entry in entries
+        ]
+        exhausted = raw_limit is None or len(raw_entries) < raw_limit
+        return items, len(raw_entries), exhausted
 
     def _path_to_uri(self, path: str, ctx: Optional[RequestContext] = None) -> str:
         """/local/{account}/... -> viking://...
@@ -759,9 +1017,7 @@ class _AccessMixin:
         Pure prefix replacement: strips /local/{account_id}/ and prepends viking://.
         No implicit space stripping.
         """
-        if path.startswith("viking://"):
-            return path
-        elif path.startswith("/local/"):
+        if path.startswith("/local/"):
             inner = path[7:].strip("/")
             if not inner:
                 return "viking://"
@@ -772,10 +1028,7 @@ class _AccessMixin:
             if not parts:
                 return "viking://"
             return f"viking://{'/'.join(parts)}"
-        elif path.startswith("/"):
-            return f"viking:/{path}"
-        else:
-            return f"viking://{path}"
+        raise ValueError(f"AGFS path must start with '/local/': {path!r}")
 
     def _looks_like_legacy_temp_leaf(self, value: str) -> bool:
         return bool(re.match(r"^\d{8}_[0-9a-f]{6}$", value or ""))
@@ -789,14 +1042,18 @@ class _AccessMixin:
 
     def _is_accessible(self, uri: str, ctx: RequestContext) -> bool:
         """Check whether a URI is visible/accessible under current request context."""
-        normalized_uri, parts = self._normalized_uri_parts(uri)
+        parts = self._safe_uri_parts(uri)
+        if is_system_uri(uri):
+            return self._system_permission_allows(uri, ctx, AclAction.READ)
+        if ctx.data_access is not None and parts[:1] == ["user"]:
+            return ctx.data_access.decide(uri) is AccessDecision.ALLOWED
         if ctx.role == Role.ROOT:
             return True
-        if is_hidden_by_actor_peer_view(normalized_uri, ctx):
+        if is_hidden_by_actor_peer_view(uri, ctx):
             return False
         if not parts:
             return True
-        if is_watch_task_control_uri(normalized_uri):
+        if is_watch_task_control_uri(uri):
             return False
 
         scope = parts[0]
@@ -812,15 +1069,7 @@ class _AccessMixin:
             return ctx.role == Role.ROOT
         if scope == "_system":
             return False
-        if scope == "agent":
-            # New format: agent/skills/..., agent/endpoints/... — globally readable (account scope)
-            if len(parts) >= 2 and parts[1] in {"skills", "endpoints", "tools", "payments"}:
-                return True
-            # Old format: agent/{agent_id}/... — actor_peer_id match for read-only access
-            if not ctx.actor_peer_id or len(parts) < 2:
-                return True
-            return parts[1] == ctx.actor_peer_id
-        return namespace_is_accessible(normalized_uri, ctx)
+        return namespace_is_accessible(uri, ctx)
 
     def _handle_agfs_read(self, result: Union[bytes, Any, None]) -> bytes:
         """Handle AGFSClient read return types consistently."""
@@ -876,12 +1125,12 @@ class _AccessMixin:
         — passing them through silently would result in a no-op commit and
         confuse callers.
         """
-        real_ctx = self._ctx_or_default(ctx)
-        canonical = canonicalize_uri(uri, real_ctx)
-        _, parts = self._normalized_uri_parts(canonical)
+        parts = self._safe_uri_parts(uri)
         if not parts:
             raise ValueError(f"git tree path cannot be the account root: {uri!r}")
         first = parts[0]
+        if first == "session":
+            raise ValueError(f"Legacy session URI is not accepted internally: {uri}")
         if first in self._GIT_INTERNAL_FIRST_SEGMENTS:
             raise ValueError(f"git tree path rejects internal scope/segment {first!r}: {uri!r}")
         return "/".join(parts)
@@ -889,7 +1138,7 @@ class _AccessMixin:
     def _tree_path_to_uri(self, tree_path: str) -> str:
         """Convert an account-relative git tree path to a viking:// URI.
 
-        Inverse of :py:meth:`_uri_to_tree_path` (without context canonicalization).
+        Inverse of :py:meth:`_uri_to_tree_path`.
         """
         cleaned = tree_path.strip("/")
         if not cleaned:

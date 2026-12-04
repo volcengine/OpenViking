@@ -1,42 +1,20 @@
-import { buildGuardMessage, findVikingUri, normalizeToolName } from "../shared/uri-guard.mjs";
+import { toolCall } from "../shared/flow/index.mjs";
+import pi from "../host.mjs";
 
-const VIKING_URI_TOOL_HINTS = {
-  read: {
-    tool: "viking_read",
-    example: (uri) => `viking_read(uri="${uri}", level="overview")`,
-  },
-  grep: {
-    tool: "viking_search",
-    example: (uri, input = {}) => `viking_search(query="${String(input.pattern ?? "").replaceAll('"', '\\"')}", scope="${uri}")`,
-  },
-  find: {
-    tool: "viking_browse",
-    example: (uri) => `viking_browse(action="list", uri="${uri}")`,
-  },
-  ls: {
-    tool: "viking_browse",
-    example: (uri) => `viking_browse(action="list", uri="${uri}")`,
-  },
-  bash: {
-    tool: "viking_read or viking_search",
-    example: (uri) => `viking_read(uri="${uri}", level="overview")`,
-  },
-};
+/** pi's `tool_call` answer for the flow's decision: block the call, or fill session_history's session in place. */
+export function guardVikingUriToolCall(event, sessionId = "") {
+  const output = toolCall(pi, { ...event, sessionId }, "tool_call");
+  if (output.deny) return { block: true, reason: output.deny };
+  // pi runs the tool with this very object.
+  if (output.input && sessionId && event?.input && typeof event.input === "object") Object.assign(event.input, output.input);
+  return null;
+}
 
-export function guardVikingUriToolCall(event) {
-  const toolName = normalizeToolName(event?.toolName ?? event?.tool_name ?? event?.name);
-  const hint = VIKING_URI_TOOL_HINTS[toolName];
-  if (!hint) return null;
-
-  const input = event?.input ?? event?.args ?? event?.params ?? {};
-  const uri = findVikingUri(input);
-  if (!uri) return null;
-
-  return {
-    block: true,
-    reason: buildGuardMessage(uri, {
-      tool: hint.tool,
-      example: hint.example(uri, input),
-    }),
-  };
+// A tool_result handler's content replaces the result's content, so the
+// original blocks are carried over and the notice is appended after them.
+export function noticeVikingUriToolResult(event) {
+  const { notice } = toolCall(pi, event, "tool_call");
+  if (!notice) return null;
+  const content = Array.isArray(event?.content) ? event.content : [];
+  return { content: [...content, { type: "text", text: notice }] };
 }

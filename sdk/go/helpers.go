@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+
 package openviking
 
 import (
@@ -48,6 +51,33 @@ func setFloatPtr(m map[string]any, key string, value *float64) {
 	}
 }
 
+func mergeExtra(payload map[string]any, extra map[string]any) error {
+	return mergeExtraProtected(payload, extra)
+}
+
+func mergeExtraProtected(
+	payload map[string]any,
+	extra map[string]any,
+	protected ...string,
+) error {
+	protectedFields := make(map[string]struct{}, len(protected))
+	for _, key := range protected {
+		protectedFields[key] = struct{}{}
+	}
+	for key, value := range extra {
+		if _, exists := payload[key]; exists {
+			return fmt.Errorf("openviking: extra cannot override %q", key)
+		}
+		if _, exists := protectedFields[key]; exists {
+			return fmt.Errorf("openviking: extra cannot override %q", key)
+		}
+		if value != nil {
+			payload[key] = value
+		}
+	}
+	return nil
+}
+
 func boolValue(ptr *bool, fallback bool) bool {
 	if ptr == nil {
 		return fallback
@@ -86,10 +116,6 @@ func queryBool(values url.Values, key string, value bool) {
 
 func queryInt(values url.Values, key string, value int) {
 	values.Set(key, strconv.Itoa(value))
-}
-
-func queryFloat(values url.Values, key string, value float64) {
-	values.Set(key, strconv.FormatFloat(value, 'f', -1, 64))
 }
 
 func normalizeTarget(target any) any {

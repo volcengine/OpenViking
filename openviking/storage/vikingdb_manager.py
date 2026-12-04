@@ -5,6 +5,7 @@ VikingDB Manager class that extends VikingVectorIndexBackend with queue manageme
 """
 
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Any, AsyncIterator, Dict, List, Mapping, Optional, Tuple
 
 from openviking.server.identity import RequestContext
@@ -14,6 +15,7 @@ from openviking.storage.queuefs.embedding_queue import EmbeddingQueue
 from openviking.storage.queuefs.queue_manager import QueueManager
 from openviking.storage.viking_vector_index_backend import (
     UpsertOptions,
+    VectorTransferResult,
     VikingVectorIndexBackend,
     normalize_upsert_options,
 )
@@ -39,7 +41,7 @@ class VikingDBManager(VikingVectorIndexBackend):
 
     def __init__(
         self,
-        vectordb_config: VectorDBBackendConfig,
+        vectordb_config: VectorDBBackendConfig | None,
         queue_manager: Optional[QueueManager] = None,
     ):
         """
@@ -50,9 +52,7 @@ class VikingDBManager(VikingVectorIndexBackend):
             queue_manager: QueueManager instance.
         """
         # Initialize the base VikingVectorIndexBackend without queue management
-        super().__init__(
-            config=vectordb_config,
-        )
+        super().__init__(config=vectordb_config)
 
         # Queue management specific attributes
         self._queue_manager = queue_manager
@@ -66,19 +66,6 @@ class VikingDBManager(VikingVectorIndexBackend):
         into vector storage to avoid lock contention during rapid restart.
         """
         self._closing = True
-
-    async def close(self) -> None:
-        """Close storage connection and release resources."""
-        self.mark_closing()
-        try:
-            # We do NOT stop the queue manager here as it is an injected dependency
-            # and should be managed by the creator (OpenVikingService).
-
-            # Then close the base backend
-            await super().close()
-
-        except Exception as e:
-            logger.error(f"Error closing VikingDB manager: {e}")
 
     @property
     def is_closing(self) -> bool:
@@ -123,7 +110,7 @@ class VikingDBManager(VikingVectorIndexBackend):
             True if enqueued successfully, False otherwise
         """
         if not embedding_msg:
-            logger.warning("Embedding message is None, skipping enqueuing")
+            logger.info("Embedding message is None, skipping enqueuing")
             return False
 
         if not self._queue_manager:
@@ -134,10 +121,10 @@ class VikingDBManager(VikingVectorIndexBackend):
             if not embedding_queue:
                 raise RuntimeError("Embedding queue not initialized")
             await embedding_queue.enqueue(embedding_msg)
-            logger.debug(f"Enqueued embedding message: {embedding_msg.id}")
+            logger.debug("Enqueued embedding message: %s", type(embedding_msg.id).__name__)
             return True
         except Exception as e:
-            logger.error(f"Error enqueuing embedding message: {e}")
+            logger.error("Error enqueuing embedding message: %s", type(e).__name__)
             return False
 
     async def get_embedding_queue_size(self) -> int:
@@ -154,24 +141,8 @@ class VikingDBManager(VikingVectorIndexBackend):
             embedding_queue = self._queue_manager.get_queue("embedding")
             return await embedding_queue.size()
         except Exception as e:
-            logger.error(f"Error getting embedding queue size: {e}")
+            logger.info("Error getting embedding queue size: %s", type(e).__name__)
             return 0
-
-    def get_embedder(self):
-        """
-        Get the embedder instance from configuration.
-
-        Returns:
-            Embedder instance or None if not configured
-        """
-        try:
-            from openviking_cli.utils.config import get_openviking_config
-
-            config = get_openviking_config()
-            return config.embedding.get_embedder()
-        except Exception as e:
-            logger.warning(f"Failed to get embedder from configuration: {e}")
-            return None
 
 
 class VikingDBManagerProxy:
@@ -258,33 +229,35 @@ class VikingDBManagerProxy:
     async def get_embedding_queue_size(self) -> int:
         return await self._manager.get_embedding_queue_size()
 
-    def get_embedder(self):
-        return self._manager.get_embedder()
-
     # =========================================================================
     # Collection Management（透传）
     # =========================================================================
 
     async def create_collection(self, name: str, schema: Dict[str, Any]) -> bool:
-        return await self._manager.create_collection(name, schema)
+        backend = await self._manager.get_account_backend(self._ctx.account_id)
+        return await backend.create_collection(name, schema)
 
     async def drop_collection(self) -> bool:
-        return await self._manager.drop_collection()
+        backend = await self._manager.get_account_backend(self._ctx.account_id)
+        return await backend.drop_collection()
 
     async def collection_exists(self) -> bool:
-        return await self._manager.collection_exists()
+        backend = await self._manager.get_account_backend(self._ctx.account_id)
+        return await backend.collection_exists()
 
     async def collection_exists_bound(self) -> bool:
-        return await self._manager.collection_exists_bound()
+        return await self.collection_exists()
 
     async def get_collection_info(self) -> Optional[Dict[str, Any]]:
-        return await self._manager.get_collection_info()
+        backend = await self._manager.get_account_backend(self._ctx.account_id)
+        return await backend.get_collection_info()
 
     async def get_collection_meta(self) -> Optional[Dict[str, Any]]:
-        return await self._manager.get_collection_meta()
+        return await self._manager.get_collection_meta(ctx=self._ctx)
 
     async def update_collection_description(self, description: str) -> bool:
-        return await self._manager.update_collection_description(description)
+        backend = await self._manager.get_account_backend(self._ctx.account_id)
+        return await backend.update_collection_description(description)
 
     # =========================================================================
     # 数据操作 API（自动携带 ctx）
@@ -419,16 +392,19 @@ class VikingDBManagerProxy:
         return await self._manager.clear(ctx=self._ctx)
 
     async def optimize(self) -> bool:
-        return await self._manager.optimize()
+        backend = await self._manager.get_account_backend(self._ctx.account_id)
+        return await backend.optimize()
 
     async def close(self) -> None:
         return await self._manager.close()
 
     async def health_check(self) -> bool:
-        return await self._manager.health_check()
+        backend = await self._manager.get_account_backend(self._ctx.account_id)
+        return await backend.health_check()
 
     async def get_stats(self) -> Dict[str, Any]:
-        return await self._manager.get_stats()
+        backend = await self._manager.get_account_backend(self._ctx.account_id)
+        return await backend.get_stats()
 
     # =========================================================================
     # Tenant-Aware 方法（自动携带 ctx）
@@ -444,38 +420,66 @@ class VikingDBManagerProxy:
         level: Optional[List[int]] = None,
         limit: int = 10,
         offset: int = 0,
+        events_time_decay_protection: Optional[str] = None,
+        request_now: Optional[datetime] = None,
     ) -> List[Dict[str, Any]]:
-        return await self._manager.search_in_tenant(
+        kwargs: Dict[str, Any] = {
+            "query_vector": query_vector,
+            "sparse_query_vector": sparse_query_vector,
+            "context_type": context_type,
+            "target_directories": target_directories,
+            "extra_filter": extra_filter,
+            "level": level,
+            "limit": limit,
+            "offset": offset,
+        }
+        if events_time_decay_protection is not None:
+            kwargs.update(
+                events_time_decay_protection=events_time_decay_protection,
+                request_now=request_now,
+            )
+        return await self._manager.search_in_tenant(self._ctx, **kwargs)
+
+    async def search_by_keywords_in_tenant(
+        self,
+        query: str,
+        context_type: Optional[str] = None,
+        target_directories: Optional[List[str]] = None,
+        extra_filter: Optional[FilterExpr | Dict[str, Any]] = None,
+        level: Optional[List[int]] = None,
+        limit: int = 10,
+        offset: int = 0,
+        keywords_args: Optional[Dict[str, Any]] = None,
+    ) -> List[Dict[str, Any]]:
+        return await self._manager.search_by_keywords_in_tenant(
             self._ctx,
-            query_vector=query_vector,
-            sparse_query_vector=sparse_query_vector,
+            query=query,
             context_type=context_type,
             target_directories=target_directories,
             extra_filter=extra_filter,
             level=level,
             limit=limit,
             offset=offset,
+            keywords_args=keywords_args,
         )
 
-    async def search_children_in_tenant(
+    async def filter_in_tenant(
         self,
-        parent_uri: str,
-        query_vector: Optional[List[float]],
-        sparse_query_vector: Optional[Dict[str, float]] = None,
         context_type: Optional[str] = None,
         target_directories: Optional[List[str]] = None,
         extra_filter: Optional[FilterExpr | Dict[str, Any]] = None,
+        level: Optional[List[int]] = None,
         limit: int = 10,
+        offset: int = 0,
     ) -> List[Dict[str, Any]]:
-        return await self._manager.search_children_in_tenant(
+        return await self._manager.filter_in_tenant(
             self._ctx,
-            parent_uri=parent_uri,
-            query_vector=query_vector,
-            sparse_query_vector=sparse_query_vector,
             context_type=context_type,
             target_directories=target_directories,
             extra_filter=extra_filter,
+            level=level,
             limit=limit,
+            offset=offset,
         )
 
     async def get_context_by_uri(
@@ -498,19 +502,31 @@ class VikingDBManagerProxy:
     async def delete_account_data(self, account_id: str) -> int:
         return await self._manager.delete_account_data(account_id, ctx=self._ctx)
 
-    async def delete_uris(self, uris: List[str]) -> None:
+    async def delete_uris(self, uris: List[str]) -> int:
         return await self._manager.delete_uris(self._ctx, uris)
+
+    async def copy_uri_mapping(
+        self,
+        source_uri: str,
+        target_uri: str,
+        recursive: bool = False,
+    ) -> VectorTransferResult:
+        return await self._manager.copy_uri_mapping(
+            self._ctx,
+            source_uri=source_uri,
+            target_uri=target_uri,
+            recursive=recursive,
+        )
 
     async def update_uri_mapping(
         self,
-        uri: str,
-        new_uri: str,
-    ) -> bool:
+        source_uri: str,
+        target_uri: str,
+        recursive: bool = False,
+    ) -> VectorTransferResult:
         return await self._manager.update_uri_mapping(
             self._ctx,
-            uri=uri,
-            new_uri=new_uri,
+            source_uri=source_uri,
+            target_uri=target_uri,
+            recursive=recursive,
         )
-
-    async def increment_active_count(self, uris: List[str]) -> int:
-        return await self._manager.increment_active_count(self._ctx, uris)

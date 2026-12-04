@@ -1,12 +1,12 @@
 DeerFlow can use OpenViking as a long-term memory backend through MemoryManager. After the integration is enabled, DeerFlow writes conversation messages to OpenViking, recalls relevant memories before model calls, and injects them into the context.
 
+This setup supports one DeerFlow user with an ordinary OpenViking USER API key in `api_key` mode. `owner_user_id: default` applies when DeerFlow authentication is disabled; otherwise set the authenticated DeerFlow user's ID. It does not provision separate credentials for multiple users. Remove old trusted-mode identity defaults before switching. See [DeerFlow's authentication and migration notes](https://github.com/bytedance/deer-flow/blob/main/docs/OPENVIKING.md#authentication-boundary).
+
 ## Step 1: Configure OpenViking credentials
 
-Edit the `.env` file in the DeerFlow project root and add the API key from this page:
+Edit the `.env` file in the DeerFlow project root and add the API key:
 
-```bash
-OPENVIKING_API_KEY=[TODO]your-api-key
-```
+{{OPENVIKING_API_KEY_BLOCK}}
 
 ## Step 2: Update DeerFlow memory configuration
 
@@ -20,7 +20,7 @@ memory:
   manager_class: openviking
   mode: middleware
   backend_config:
-    base_url: https://api.vikingdb.cn-beijing.volces.com/openviking
+    base_url: {{OPENVIKING_BASE_URL}}
     owner_user_id: default
     api_key_env: OPENVIKING_API_KEY
     startup_policy: fail_fast
@@ -57,12 +57,12 @@ Successful log examples:
 
 ```text
 Memory manager resolved: OpenVikingMemoryManager (manager_class='openviking')
-HTTP Request: GET https://api.vikingdb.cn-beijing.volces.com/openviking/health "HTTP/1.1 200 OK"
+HTTP Request: GET {{OPENVIKING_BASE_URL}}/health "HTTP/1.1 200 OK"
 ```
 
 ## Step 5: Verify memory write and recall
 
-Use the following logs to confirm that write and recall are working:
+These logs show accepted requests and injected context. After extraction finishes, start another conversation as the same user and ask about a distinctive fact from the previous session to verify memory recall:
 
 ```bash
 grep -Ei "messages/batch|commit|search/find|has_memory" logs/gateway.log | tail -100

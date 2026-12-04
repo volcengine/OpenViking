@@ -2,20 +2,29 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Vector store integration mixin for VikingFS."""
 
-from typing import TYPE_CHECKING, Any, List, Optional
+from functools import partial
+from typing import TYPE_CHECKING, Any, List, Mapping, Optional
 
+from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.identity import RequestContext
 from openviking.storage.viking_fs._base import logger
 
 if TYPE_CHECKING:
-    from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
+    from openviking.storage.viking_vector_index_backend import (
+        VikingVectorIndexBackend,
+        _PreparedVectorTransfer,
+    )
 
 
 class _VectorMixin:
     """Vector store integration: delete/update URIs, get store/embedder."""
 
     async def _delete_from_vector_store(
-        self, uris: List[str], ctx: Optional[RequestContext] = None
+        self,
+        uris: List[str],
+        ctx: Optional[RequestContext] = None,
+        *,
+        preserve_item_root: str | None = None,
     ) -> None:
         """Delete records with specified URIs from vector store.
 
@@ -27,46 +36,85 @@ class _VectorMixin:
         real_ctx = self._ctx_or_default(ctx)
 
         try:
-            await vector_store.delete_uris(real_ctx, uris)
+            options = {"preserve_item_root": preserve_item_root} if preserve_item_root else {}
+            await vector_store.delete_uris(real_ctx, uris, **options)
             for uri in uris:
-                logger.debug(f"[VikingFS] Deleted from vector store: {uri}")
+                logger.debug("Deleted from vector store: %s", safe_uri_for_log(str(uri)))
         except Exception as e:
-            logger.warning(f"[VikingFS] Failed to delete from vector store: {e}")
+            logger.debug("Failed to delete from vector store: %s", type(e).__name__)
             raise
+
+    async def _prepare_vector_store_uris(
+        self,
+        old_base: str,
+        new_base: str,
+        *,
+        recursive: bool,
+        ctx: Optional[RequestContext] = None,
+        source_uris: List[str] | None = None,
+        source_expected_levels: Mapping[str, set[int]] | None = None,
+    ) -> Optional["_PreparedVectorTransfer"]:
+        """Read all vector transfer dependencies before filesystem writes."""
+        vector_store = self._get_vector_store()
+        if not vector_store:
+            return None
+        return await vector_store._prepare_uri_transfer(
+            self._ctx_or_default(ctx),
+            old_base,
+            new_base,
+            recursive=recursive,
+            target_entry_exists=partial(self.exists, ctx=ctx),  # type: ignore[attr-defined]
+            source_uris=source_uris,
+            **(
+                {"source_expected_levels": source_expected_levels}
+                if source_expected_levels is not None
+                else {}
+            ),
+        )
+
+    async def _copy_vector_store_uris(
+        self, prepared: "_PreparedVectorTransfer", ctx: Optional[RequestContext] = None
+    ) -> Any:
+        """Apply prepared vector copy data without repeating inventory reads."""
+        vector_store = self._get_vector_store()
+        if not vector_store:
+            return None
+        return await vector_store._copy_prepared_uri_mapping(self._ctx_or_default(ctx), prepared)
 
     async def _update_vector_store_uris(
         self,
-        uris: List[str],
-        old_base: str,
-        new_base: str,
+        prepared: "_PreparedVectorTransfer",
+        *,
         ctx: Optional[RequestContext] = None,
-    ) -> None:
-        """Update URIs in vector store (when moving files).
+        restore_acl: dict[str, dict[str, Any]] | None = None,
+    ) -> Any:
+        """Move a vector URI scope, overwriting matching target records.
 
         Preserves vector data and updates URI-derived identifiers without regenerating embeddings.
         """
         vector_store = self._get_vector_store()
         if not vector_store:
-            return
-
-        real_ctx = self._ctx_or_default(ctx)
-
-        for uri in uris:
-            try:
-                new_uri = new_base + uri[len(old_base) :]
-                if await vector_store.update_uri_mapping(
-                    ctx=real_ctx,
-                    uri=uri,
-                    new_uri=new_uri,
-                ):
-                    logger.debug(f"[VikingFS] Updated URI: {uri} -> {new_uri}")
-            except Exception as e:
-                logger.warning(f"[VikingFS] Failed to update {uri} in vector store: {e}")
+            return None
+        return await vector_store._move_prepared_uri_mapping(
+            self._ctx_or_default(ctx),
+            prepared,
+            **({"restore_acl": restore_acl} if restore_acl is not None else {}),
+        )
 
     def _get_vector_store(self) -> Optional["VikingVectorIndexBackend"]:
         """Get vector store instance."""
         return self.vector_store
 
-    def _get_embedder(self) -> Any:
-        """Get embedder instance."""
-        return self.query_embedder
+    def _get_embedder(self, ctx=None) -> Any:
+        """Bind query calls to the account, resolving settings at each call.
+
+        Fails closed: a request that already carries an account_id must never
+        fall back to a process-wide startup embedder. When the account embedding
+        provider is absent the caller gets an explicit initialization error
+        instead of a Cluster-scoped embedder.
+        """
+        ctx = self._require_request_context(ctx)
+        provider = self._embedding_provider
+        if provider is None:
+            raise RuntimeError("Account embedding provider is not initialized")
+        return provider.bind(ctx.account_id)

@@ -3,12 +3,14 @@ import { readFile, readdir } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import semver from "semver";
+import { PLUGIN_VERSION } from "./config.mjs";
 
 const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url));
 const FORBIDDEN_IDENTIFIER = ["tra", "ex"].join("");
 const FORBIDDEN_PATTERN = new RegExp(FORBIDDEN_IDENTIFIER, "i");
 
-test("bundle uses neutral DSH naming, exact-pinned peers, and an isolated service", async () => {
+test("bundle uses neutral DSH naming and bounded peers", async () => {
   const manifest = JSON.parse(await readFile(
     new URL("./package.json", import.meta.url),
     "utf8",
@@ -17,22 +19,60 @@ test("bundle uses neutral DSH naming, exact-pinned peers, and an isolated servic
 
   assert.equal(manifest.name, "@openviking/dsh-memory-plugin");
   assert.equal(manifest.dependencies, undefined);
-  // dsh constructors (defineTool / createUserMessage) come from peers the
-  // installation heals at runtime; exact pins because dsh rc subpackages
-  // have stale `latest` dist-tags. devDependencies mirror the pins so CI
-  // tests exercise the same dsh surface a pin bump would ship.
-  for (const [name, version] of Object.entries(manifest.peerDependencies)) {
-    assert.match(version, /^\d+\.\d+\.\d+(-rc\.\d+)?$/, `${name} must be exact-pinned`);
-    assert.equal(manifest.devDependencies[name], version, `${name} devDependency must mirror the peer pin`);
+  // DSH checks dsh peers at load time with prereleases included in ranges.
+  const dshRange = { includePrerelease: true };
+  for (const [name, range] of Object.entries(manifest.peerDependencies)) {
+    for (const version of [
+      "0.1.7-rc.2", "0.2.0-rc.2", "0.2.1-alpha.1", "0.2.1-rc.3", "0.3.0",
+    ]) {
+      assert.ok(semver.satisfies(version, range, dshRange), `${name} must accept ${version}`);
+    }
+    for (const version of ["0.1.0-rc.6", "0.1.5", "0.1.7-rc.1", "1.0.0-rc.1", "1.0.0"]) {
+      assert.ok(!semver.satisfies(version, range, dshRange), `${name} must reject ${version}`);
+    }
   }
-  assert.ok(manifest.peerDependencies["@deepseek-ai/dsh-tools"]);
+  assert.ok(manifest.peerDependencies["@deepseek-ai/dsh-mcp-client"]);
   assert.ok(manifest.peerDependencies["@deepseek-ai/dsh-llm"]);
+  for (const [name, version] of Object.entries(manifest.peerDependencies)) {
+    assert.equal(
+      manifest.overrides[name],
+      manifest.devDependencies[name],
+      `${name} override must hold the transitive family at the tested minimum`,
+    );
+  }
   assert.equal(manifest.dsh.bundle.patch, "./cordis.patch.yml");
-  assert.match(patch, /name: '@deepseek-ai\/cordis-plugin-group'/);
-  assert.match(patch, /openvikingMemory: true/);
-  assert.match(patch, /name: '@openviking\/dsh-memory-plugin'/);
+  assert.doesNotMatch(patch, /group:/);
+  assert.match(
+    patch,
+    /- id: openviking-memory-runtime\n\s+name: '@openviking\/dsh-memory-plugin'/,
+  );
   assert.doesNotMatch(JSON.stringify(manifest), FORBIDDEN_PATTERN);
   assert.doesNotMatch(patch, FORBIDDEN_PATTERN);
+});
+
+test("the runtime and package lock report the published package version", async () => {
+  const manifest = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8"));
+  const lock = JSON.parse(await readFile(new URL("./package-lock.json", import.meta.url), "utf8"));
+  assert.equal(PLUGIN_VERSION, manifest.version);
+  assert.equal(lock.version, manifest.version);
+  assert.equal(lock.packages[""].version, manifest.version);
+  assert.deepEqual(lock.packages[""].peerDependencies, manifest.peerDependencies);
+});
+
+// DSH's Plugins page shows the file locale `meta.detail` names instead of the
+// README. It rejects a root-level document, a path outside the package, and a
+// named file that does not exist, and the npm package only has what `files` lists.
+test("each locale's detail document exists and ships with the package", async () => {
+  const manifest = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8"));
+  for (const language of ["en", "zh"]) {
+    const { meta } = JSON.parse(await readFile(new URL(`./locale/${language}.json`, import.meta.url), "utf8"));
+    const segments = meta.detail.split("/");
+    assert.ok(segments.length > 1, `${language}: ${meta.detail} must sit in a subdirectory`);
+    assert.ok(segments.every(s => s && s !== "." && s !== ".."), `${language}: ${meta.detail}`);
+    assert.match(meta.detail, /\.md$/);
+    await readFile(join(PLUGIN_DIR, meta.detail), "utf8");
+    assert.ok(manifest.files.includes(`${segments[0]}/`), `${segments[0]}/ must be in files`);
+  }
 });
 
 test("plugin source tree contains no product-specific identifier", async () => {

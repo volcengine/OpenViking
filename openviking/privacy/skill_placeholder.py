@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Placeholder helpers for skill privacy values."""
 
+import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from urllib.parse import quote
 
 
 @dataclass
@@ -14,33 +17,31 @@ class SkillPrivacyPlaceholderizationResult:
 
 
 def build_placeholder(skill_name: str, field_name: str) -> str:
+    if ":" in field_name or "{" in field_name or "}" in field_name:
+        # The extra colon distinguishes encoded names from legacy literal names.
+        field_name = ":" + quote(field_name, safe="")
     return f"{{{{ov_privacy:skill:{skill_name}:{field_name}}}}}"
 
 
-def _replace_structured_value(content: str, raw_value: str, placeholder: str) -> tuple[str, bool]:
-    replacements = (
-        (f'"{raw_value}"', f'"{placeholder}"'),
-        (f"'{raw_value}'", f"'{placeholder}'"),
-        (f": {raw_value}\n", f": {placeholder}\n"),
-        (f": {raw_value}\r\n", f": {placeholder}\r\n"),
-        (f":{raw_value}\n", f":{placeholder}\n"),
-        (f":{raw_value}\r\n", f":{placeholder}\r\n"),
-        (f": {raw_value}", f": {placeholder}"),
-        (f":{raw_value}", f":{placeholder}"),
-        (f"= {raw_value}\n", f"= {placeholder}\n"),
-        (f"= {raw_value}\r\n", f"= {placeholder}\r\n"),
-        (f"={raw_value}\n", f"={placeholder}\n"),
-        (f"={raw_value}\r\n", f"={placeholder}\r\n"),
-        (f"= {raw_value}", f"= {placeholder}"),
-        (f"={raw_value}", f"={placeholder}"),
+def find_structured_value_spans(content: str, raw_value: str) -> Iterator[tuple[int, int]]:
+    value = re.escape(raw_value)
+    pattern = re.compile(
+        rf"(?P<quote>[\"'])(?P<quoted>{value})(?P=quote)"
+        rf"|[:=][ \t]*(?P<bare>{value})[ \t]*(?=\r?$)",
+        re.MULTILINE,
     )
+    for match in pattern.finditer(content):
+        yield match.span("quoted" if match.group("quoted") is not None else "bare")
 
-    replaced = False
-    for old, new in replacements:
-        if old in content:
-            content = content.replace(old, new)
-            replaced = True
-    return content, replaced
+
+def _replace_structured_value(content: str, raw_value: str, placeholder: str) -> tuple[str, bool]:
+    chunks: list[str] = []
+    cursor = 0
+    for start, end in find_structured_value_spans(content, raw_value):
+        chunks.extend((content[cursor:start], placeholder))
+        cursor = end
+    chunks.append(content[cursor:])
+    return "".join(chunks), cursor != 0
 
 
 def placeholderize_skill_content_with_blocks(

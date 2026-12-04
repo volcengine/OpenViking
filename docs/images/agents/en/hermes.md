@@ -1,27 +1,77 @@
-## Install
+# OpenViking Managed Service for Hermes
+
+Connect Hermes to managed OpenViking on Volcengine or BytePlus. You do not need
+to install a server or configure local models.
+
+For [Volcengine](https://www.volcengine.com/product/openviking-service), activate the service and create an API key in the
+[OpenViking console](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing).
+Open **User Management**, then **API Key**.
+
+For BytePlus, have your OpenViking API key ready.
+See [BytePlus setup](https://docs.openviking.ai/en/guides/27-byteplus-setup).
+
+## Set up
+
+Run these commands in the Hermes profile you want to use:
 
 ```bash
+hermes plugins install openviking --enable
 hermes memory setup openviking
 ```
 
-Keep **OpenViking Service (VolcEngine Cloud)**. Paste the API key from this page.
+Accept the dependency prompt during installation. Skip the install command
+if your Hermes release already includes OpenViking.
 
-## Verify
+In the wizard:
+
+1. Choose **Personal Agent** to recall common memory and the current sender's
+   memory while keeping history settings. Choose **Shared Agent** to share
+   history within each group or thread and recall all senders' memories under
+   the same OpenViking user. Shared Agent asks for confirmation.
+2. If prompted, choose **Create new OpenViking profile**. You can also reuse
+   a saved `ovcli.conf`.
+3. Choose **OpenViking Managed Service**, then **Volcengine** or **BytePlus**.
+4. For BytePlus, enter your API key. For Volcengine,
+   enter the API key; the wizard supplies the service URL.
+5. Choose where to save the connection. **Keep in Hermes only** saves it in
+   the Hermes `.env`. **Mirror to OpenViking store** saves a local
+   `ovcli.conf.<name>` and links Hermes to it. Both save credentials on this
+   computer.
+6. For a saved OpenViking profile, enter a name such as `hermes`. This is a
+   local config name. It does not create a user or change access rights.
+
+Older plugin versions use **OpenViking Service (VolcEngine Cloud)** for
+Volcengine and **Custom** for BytePlus.
+
+Then start a new Hermes session:
+
+```bash
+hermes
+```
+
+For a local server, the external plugin also offers **Quick Local**. It reuses
+a supported Hermes language model and installs a local server and embedding model.
+See the [plugin guide](https://hermes-agent.nousresearch.com/docs/plugins/openviking)
+for requirements and known issues.
+
+## Check status
 
 ```bash
 hermes memory status
 ```
 
-Expect `Provider: openviking` and `Status: available`. Start a new Hermes session.
+Confirm that the provider is `openviking` and its status is `available`.
+This confirms saved configuration, not server health or successful extraction.
 
 ## Troubleshoot
 
-| Problem | Fix |
-|---|---|
-| Provider is not openviking | Re-run `hermes memory setup openviking` |
-| Status is not available | Check the API key from this page |
+| Problem | What to do |
+|---------|------------|
+| Plugin is missing | Run `hermes plugins install openviking --enable` in this profile. |
+| Another provider is selected | Run `hermes memory setup openviking` again. |
+| Status is not available | Check the saved connection settings and any linked `ovcli.conf`. |
 
-## Reference
+## More information
 
-- Docs on Manual Settings: [Hermes](https://docs.openviking.net/en/agent-integrations/05-hermes)
-- Blog about how it works: [OpenViking memory provider](https://hermes-agent.nousresearch.com/docs/user-guide/features/memory-providers#openviking)
+- [Hermes integration](https://docs.openviking.net/en/agent-integrations/05-hermes)
+- [Plugin guide](https://hermes-agent.nousresearch.com/docs/plugins/openviking)

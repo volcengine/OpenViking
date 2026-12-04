@@ -1,29 +1,62 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+
 import { OpenVikingError } from "./errors.js";
 import {
+  detectNodePackBundle,
   nodeImagePathToDataURI,
   nodePathToBlob,
+  packBundleOutputDir,
   packOutputPath,
+  resolveBundleChildPath,
   writeResponseToFile,
 } from "./node-files.js";
 import { OpenVikingTransport, type TransportOptions } from "./transport.js";
 import type {
   AddResourceOptions,
+  AclSpec,
+  BatchAddMessagesOptions,
+  BatchWriteOperation,
+  BatchWriteOptions,
+  ClientOptions,
   ClientConfig,
+  CommitSessionOptions,
+  CompileInput,
+  CompileRequest,
   CreateSessionOptions,
+  ExperienceOutcomeOptions,
+  ExperienceTrajectoryOptions,
+  ExportPackOptions,
+  FindOptions,
   FindResult,
   GitBlob,
   GitCommitOptions,
   GitRestoreOptions,
   JsonObject,
+  ListPage,
   ListOptions,
   GetSkillOptions,
   GrepOptions,
+  GlobOptions,
   ImportPackOptions,
+  MCPBatchMountResult,
+  MCPBatchUnmountResult,
+  MCPSyncResult,
+  MCPToolMount,
   Message,
+  MountMCPToolOptions,
+  ObserverFormat,
+  PreflightAssetOptions,
+  ReindexOptions,
   RequestOptions,
+  ResolveAssetsOptions,
+  SearchContextOptions,
+  SearchContextResult,
   SearchOptions,
+  SetTagsOptions,
   TaskListOptions,
   TreeOptions,
+  TreePage,
   UpdateSessionConfigOptions,
   UpdateWatchOptions,
   WaitOptions,
@@ -36,11 +69,29 @@ const compact = (value: JsonObject): JsonObject =>
       ([, item]) => item !== undefined && item !== null,
     ),
   );
+const mergeExtra = (
+  body: JsonObject,
+  extra: JsonObject | undefined,
+  protectedKeys: readonly string[] = [],
+): JsonObject => {
+  const protectedFields = new Set(protectedKeys);
+  for (const [key, value] of Object.entries(extra ?? {})) {
+    if (key in body || protectedFields.has(key))
+      throw new TypeError(`OpenViking: extra cannot override ${key}`);
+    if (value !== undefined && value !== null) body[key] = value;
+  }
+  return body;
+};
 const pathPart = (value: string): string => encodeURIComponent(value);
 
 /** Normalize a short OpenViking URI to the canonical `viking://` form. */
 export const normalizeURI = (uri: string): string =>
   uri.startsWith("viking://") ? uri : `viking://${uri.replace(/^\/+/, "")}`;
+
+const normalizeSearchScope = (uri: string | readonly string[]) =>
+  typeof uri === "string"
+    ? normalizeURI(uri)
+    : uri.map((scope) => scope && normalizeURI(scope));
 
 /** HTTP client for an existing OpenViking server. */
 export class OpenVikingClient {
@@ -51,6 +102,24 @@ export class OpenVikingClient {
   constructor(config: ClientConfig) {
     this.transport = new OpenVikingTransport(config);
     this.baseUrl = this.transport.baseUrl;
+  }
+
+  private static fromTransport(
+    transport: OpenVikingTransport,
+  ): OpenVikingClient {
+    const client = Object.create(
+      OpenVikingClient.prototype,
+    ) as OpenVikingClient;
+    Object.defineProperties(client, {
+      transport: { value: transport },
+      baseUrl: { value: transport.baseUrl, enumerable: true },
+    });
+    return client;
+  }
+
+  /** Return a request-scoped client view sharing the same HTTP transport. */
+  withOptions(options: ClientOptions): OpenVikingClient {
+    return OpenVikingClient.fromTransport(this.transport.withOptions(options));
   }
 
   private request<T>(
@@ -110,24 +179,28 @@ export class OpenVikingClient {
     const body: JsonObject = compact({
       to: options.to,
       parent: options.parent,
+      create_parent: options.createParent,
       reason: options.reason,
       instruction: options.instruction,
-      wait: options.wait ?? false,
-      timeout: options.timeout,
-      strict: options.strict ?? false,
+      wait: options.wait,
+      strict: options.strict,
       ignore_dirs: options.ignoreDirs,
       include: options.include,
       exclude: options.exclude,
-      directly_upload_media: options.directlyUploadMedia ?? true,
+      directly_upload_media: options.directlyUploadMedia,
       preserve_structure: options.preserveStructure,
-      watch_interval: options.watchInterval ?? 0,
+      watch_interval: options.watchInterval,
       processing_mode: options.processingMode,
       args:
         options.args && Object.keys(options.args).length
           ? options.args
           : undefined,
       tags: options.tags,
-      tag_mode: options.tags ? options.tagMode : undefined,
+      acl: options.acl,
+      tag_mode:
+        options.tags !== undefined || options.tagMode === "clear"
+          ? (options.tagMode ?? "replace")
+          : undefined,
       telemetry: options.telemetry,
     });
     const local = await nodePathToBlob(source);
@@ -135,26 +208,31 @@ export class OpenVikingClient {
       body.temp_file_id = await this.upload(local.blob, local.filename);
       body.source_name = local.sourceName;
     } else body.path = source;
-    return this.request("POST", "/api/v1/resources", { body });
+    return this.request("POST", "/api/v1/resources", {
+      body: mergeExtra(body, options.extra),
+    });
   }
 
   /** Install a skill from inline data or an existing Node.js path. */
   async addSkill(
     source: unknown,
-    options: WaitOptions & { targetUri?: string } = {},
+    options: WaitOptions & { targetUri?: string; extra?: JsonObject } = {},
   ): Promise<JsonObject> {
     const body: JsonObject = compact({
       wait: options.wait ?? false,
-      timeout: options.timeout,
       telemetry: options.telemetry,
       target_uri: options.targetUri,
     });
     const local =
-      typeof source === "string" ? await nodePathToBlob(source) : undefined;
+      typeof source === "string"
+        ? await nodePathToBlob(source, { allowInlineContent: true })
+        : undefined;
     if (local)
       body.temp_file_id = await this.upload(local.blob, local.filename);
     else body.data = source;
-    return this.request("POST", "/api/v1/skills", { body });
+    return this.request("POST", "/api/v1/skills", {
+      body: mergeExtra(body, options.extra),
+    });
   }
   /** List installed skills. */
   listSkills(
@@ -228,26 +306,193 @@ export class OpenVikingClient {
     options: WaitOptions & {
       sourceMetadata?: JsonObject;
       targetUri?: string;
+      extra?: JsonObject;
     } = {},
   ): Promise<JsonObject> {
     const body: JsonObject = compact({
       wait: options.wait ?? false,
-      timeout: options.timeout,
       source_metadata: options.sourceMetadata,
       target_uri: options.targetUri,
       telemetry: options.telemetry,
     });
     const local =
-      typeof source === "string" ? await nodePathToBlob(source) : undefined;
+      typeof source === "string"
+        ? await nodePathToBlob(source, { allowInlineContent: true })
+        : undefined;
     if (local)
       body.temp_file_id = await this.upload(local.blob, local.filename);
     else body.data = source;
-    return this.request("PUT", `/api/v1/skills/${pathPart(name)}`, { body });
+    return this.request("PUT", `/api/v1/skills/${pathPart(name)}`, {
+      body: mergeExtra(body, options.extra),
+    });
   }
   /** Delete an installed skill. */
   deleteSkill(name: string, targetUri?: string): Promise<JsonObject> {
     return this.request("DELETE", `/api/v1/skills/${pathPart(name)}`, {
       query: { target_uri: targetUri },
+    });
+  }
+  /** Register a Streamable HTTP MCP server and discover its tools. */
+  addMCP(
+    name: string,
+    url: string,
+    headers: Record<string, string> = {},
+    options: Pick<WaitOptions, "wait"> & { targetUri?: string } = {},
+  ): Promise<JsonObject> {
+    return this.request("POST", "/api/v1/mcps", {
+      body: compact({
+        name,
+        url,
+        headers,
+        target_uri: options.targetUri,
+        wait: options.wait ?? false,
+      }),
+    });
+  }
+  /** Remove an MCP server and its tool catalog. */
+  removeMCP(name: string, targetUri?: string): Promise<JsonObject> {
+    return this.request("DELETE", `/api/v1/mcps/${pathPart(name)}`, {
+      query: { target_uri: targetUri },
+    });
+  }
+  /** List registered MCP servers. */
+  listMCPs(targetUri?: string): Promise<JsonObject> {
+    return this.request("GET", "/api/v1/mcps", {
+      query: { target_uri: targetUri },
+    });
+  }
+  /** Search the MCP tool catalog semantically. */
+  findMCPTools(
+    query: string,
+    limit = 10,
+    targetUri?: string,
+  ): Promise<JsonObject> {
+    return this.request("POST", "/api/v1/mcps/find", {
+      body: compact({ query, limit, target_uri: targetUri }),
+    });
+  }
+  /** Validate and discover an MCP server without registering it. */
+  validateMCP(
+    name: string,
+    url: string,
+    headers: Record<string, string> = {},
+  ): Promise<JsonObject> {
+    return this.request("POST", "/api/v1/mcps/validate", {
+      body: { name, url, headers },
+    });
+  }
+  /** Get a registered MCP server and its current tool catalog. */
+  getMCP(name: string, targetUri?: string): Promise<JsonObject> {
+    return this.request("GET", `/api/v1/mcps/${pathPart(name)}`, {
+      query: { target_uri: targetUri },
+    });
+  }
+  /** Refresh an MCP tool catalog and report affected live context mounts. */
+  syncMCP(
+    name: string,
+    options: Pick<WaitOptions, "wait"> & { targetUri?: string } = {},
+  ): Promise<MCPSyncResult> {
+    return this.request("POST", `/api/v1/mcps/${pathPart(name)}/sync`, {
+      body: compact({
+        wait: options.wait ?? false,
+        target_uri: options.targetUri,
+      }),
+    });
+  }
+  /** Check whether an MCP server is reachable. */
+  getMCPStatus(name: string, targetUri?: string): Promise<JsonObject> {
+    return this.request("GET", "/api/v1/mcps/status", {
+      query: { name, target_uri: targetUri },
+    });
+  }
+  /** Invoke a registered MCP tool through OpenViking. */
+  invokeMCPTool(
+    toolUri: string,
+    toolArguments: JsonObject = {},
+    timeoutSeconds?: number,
+  ): Promise<JsonObject> {
+    return this.request("POST", "/api/v1/mcps/invoke", {
+      body: compact({
+        uri: normalizeURI(toolUri),
+        arguments: toolArguments,
+        timeout_seconds: timeoutSeconds,
+      }),
+    });
+  }
+  /** Create or replace a live context node backed by an MCP tool. */
+  mountMCPTool(
+    toolUri: string,
+    nodeUri: string,
+    title: string,
+    options: MountMCPToolOptions = {},
+  ): Promise<JsonObject> {
+    return this.request("POST", "/api/v1/mcps/mount", {
+      body: compact({
+        tool_uri: normalizeURI(toolUri),
+        node_uri: normalizeURI(nodeUri),
+        title,
+        description: options.description,
+        timeout_seconds: options.timeoutSeconds ?? 60,
+        arguments: options.arguments ?? {},
+        tags: options.tags,
+        wait: options.wait ?? false,
+      }),
+    });
+  }
+  /** Create or replace multiple MCP-backed live context nodes. */
+  batchMountMCPTools(
+    mounts: MCPToolMount[],
+    options: Pick<WaitOptions, "wait"> = {},
+  ): Promise<MCPBatchMountResult> {
+    return this.request("POST", "/api/v1/mcps/batch-mount", {
+      body: {
+        mounts: mounts.map((mount) =>
+          compact({
+            tool_uri: normalizeURI(mount.toolUri),
+            node_uri: normalizeURI(mount.nodeUri),
+            title: mount.title,
+            description: mount.description,
+            timeout_seconds: mount.timeoutSeconds ?? 60,
+            arguments: mount.arguments ?? {},
+            tags: mount.tags,
+          }),
+        ),
+        wait: options.wait ?? false,
+      },
+    });
+  }
+  /** Remove a live context mount and its node. */
+  unmountMCPTool(
+    nodeUri: string,
+    options: Pick<WaitOptions, "wait"> = {},
+  ): Promise<JsonObject> {
+    return this.request("DELETE", "/api/v1/mcps/mount", {
+      query: {
+        node_uri: normalizeURI(nodeUri),
+        wait: options.wait ?? false,
+      },
+    });
+  }
+  /** Remove multiple live context mounts and their nodes. */
+  batchUnmountMCPTools(
+    nodeUris: string[],
+    options: Pick<WaitOptions, "wait"> = {},
+  ): Promise<MCPBatchUnmountResult> {
+    return this.request("POST", "/api/v1/mcps/batch-unmount", {
+      body: {
+        node_uris: nodeUris.map(normalizeURI),
+        wait: options.wait ?? false,
+      },
+    });
+  }
+  /** List live context mounts, optionally filtered by MCP server and tool. */
+  listMCPMounts(
+    mcp?: string,
+    tool?: string,
+    targetUri?: string,
+  ): Promise<JsonObject> {
+    return this.request("GET", "/api/v1/mcps/mounts", {
+      query: { mcp, tool, target_uri: targetUri },
     });
   }
   /** List resource watches. */
@@ -317,7 +562,7 @@ export class OpenVikingClient {
   }
 
   /** Find relevant content without session context. */
-  async find(query: string, options: SearchOptions = {}): Promise<FindResult> {
+  async find(query: string, options: FindOptions = {}): Promise<FindResult> {
     return this.searchRequest("find", query, options);
   }
   /** Search relevant content with optional session context. */
@@ -330,40 +575,91 @@ export class OpenVikingClient {
   private async searchRequest(
     kind: "find" | "search",
     query: string,
-    options: SearchOptions,
+    options: FindOptions | SearchOptions,
   ): Promise<FindResult> {
     let imageUrl: string | undefined;
     if (typeof options.image === "string") {
       imageUrl = (await nodeImagePathToDataURI(options.image)) ?? options.image;
     }
+    const body = compact({
+      query,
+      target_uri: options.targetUri,
+      image_url: imageUrl,
+      session_id:
+        kind === "search" ? (options as SearchOptions).sessionId : undefined,
+      events_time_decay_protection: options.eventsTimeDecayProtection,
+      search_type:
+        kind === "search" ? (options as SearchOptions).searchType : undefined,
+      limit: options.limit,
+      node_limit: options.nodeLimit,
+      score_threshold: options.scoreThreshold,
+      filter: options.filter,
+      context_type: options.contextType,
+      telemetry: options.telemetry,
+      since: options.since,
+      until: options.until,
+      time_field: options.timeField,
+      level: options.level,
+      tags: options.tags,
+      include_provenance: options.includeProvenance,
+      read_content: options.readContent,
+      args: kind === "search" ? (options as SearchOptions).args : undefined,
+    });
     return this.request("POST", `/api/v1/search/${kind}`, {
-      body: compact({
-        query,
-        target_uri: options.targetUri ?? "",
-        image_url: imageUrl,
-        session_id: kind === "search" ? options.sessionId : undefined,
-        limit: options.nodeLimit ?? options.limit ?? 10,
-        score_threshold: options.scoreThreshold,
-        filter: options.filter,
-        context_type: options.contextType,
-        telemetry: options.telemetry,
-        since: options.since,
-        until: options.until,
-        time_field: options.timeField,
-        level: options.level,
-        tags: options.tags,
-      }),
+      body: mergeExtra(body, options.extra),
+    });
+  }
+  /** Assemble injection-ready context on the server. */
+  async searchContext(
+    query: string,
+    options: SearchContextOptions = {},
+  ): Promise<SearchContextResult> {
+    let imageUrl: string | undefined;
+    if (typeof options.image === "string")
+      imageUrl = (await nodeImagePathToDataURI(options.image)) ?? options.image;
+    const body = compact({
+      query,
+      mode: "context",
+      search_type: options.searchType,
+      image_url: imageUrl,
+      session_id: options.sessionId,
+      limit: options.limit,
+      node_limit: options.nodeLimit,
+      score_threshold: options.scoreThreshold,
+      filter: options.filter,
+      context_type: options.contextType,
+      include_provenance: options.includeProvenance,
+      tags: options.tags,
+      since: options.since,
+      until: options.until,
+      time_field: options.timeField,
+      events_time_decay_protection: options.eventsTimeDecayProtection,
+      query_expansion: options.queryExpansion,
+      max_tokens: options.maxTokens,
+      quotas: options.quotas,
+      purpose: options.purpose,
+      detail: options.detail,
+      dedup_turns: options.dedupTurns,
+      exclude_uris: options.excludeUris,
+      peer_scope: options.peerScope,
+      other_peer_penalty: options.otherPeerPenalty,
+      rewrite: options.rewrite,
+      rewrite_max_bullets: options.rewriteMaxBullets,
+      telemetry: options.telemetry,
+    });
+    return this.request("POST", "/api/v1/search/search", {
+      body: mergeExtra(body, options.extra),
     });
   }
   /** Search file contents by pattern. */
   grep(
-    uri: string,
+    uri: string | readonly string[],
     pattern: string,
     options: GrepOptions = {},
   ): Promise<JsonObject> {
     return this.request("POST", "/api/v1/search/grep", {
       body: compact({
-        uri: normalizeURI(uri),
+        uri: normalizeSearchScope(uri),
         pattern,
         case_insensitive: options.caseInsensitive ?? false,
         node_limit: options.nodeLimit ?? 256,
@@ -371,78 +667,98 @@ export class OpenVikingClient {
         exclude_uri: options.excludeUri
           ? normalizeURI(options.excludeUri)
           : undefined,
+        tags: options.tags,
+        include_tags: options.includeTags || undefined,
       }),
     });
   }
   /** Find files by glob pattern. */
   glob(
     pattern: string,
-    uri = "viking://",
-    nodeLimit = 256,
+    uri: string | readonly string[] = "viking://",
+    options: GlobOptions | number = {},
   ): Promise<JsonObject> {
+    const resolvedOptions: GlobOptions =
+      typeof options === "number" ? { nodeLimit: options } : options;
     return this.request("POST", "/api/v1/search/glob", {
-      body: { pattern, uri: normalizeURI(uri), node_limit: nodeLimit },
+      body: compact({
+        pattern,
+        uri: normalizeSearchScope(uri),
+        node_limit: resolvedOptions.nodeLimit ?? 256,
+        tags: resolvedOptions.tags,
+        include_tags: resolvedOptions.includeTags || undefined,
+      }),
     });
   }
-  /** Return relations associated with a resource. */
-  relations(uri: string): Promise<unknown[]> {
-    return this.request("GET", "/api/v1/relations", {
-      query: { uri: normalizeURI(uri) },
-    });
-  }
-  /** Create one or more resource relations. */
-  async link(
-    fromUri: string,
-    toUris: string | string[],
-    reason = "",
-  ): Promise<void> {
-    await this.request("POST", "/api/v1/relations/link", {
-      body: {
-        from_uri: normalizeURI(fromUri),
-        to_uris: Array.isArray(toUris)
-          ? toUris.map(normalizeURI)
-          : normalizeURI(toUris),
-        reason,
-      },
-    });
-  }
-  /** Remove a resource relation. */
-  async unlink(fromUri: string, toUri: string): Promise<void> {
-    await this.request("DELETE", "/api/v1/relations/link", {
-      body: {
-        from_uri: normalizeURI(fromUri),
-        to_uri: normalizeURI(toUri),
-      },
-    });
-  }
-
   /** List directory contents. */
-  list(uri: string, options: ListOptions = {}): Promise<unknown[]> {
-    return this.request("GET", "/api/v1/fs/ls", {
-      query: {
-        uri: normalizeURI(uri),
-        simple: options.simple ?? false,
-        recursive: options.recursive ?? false,
-        output: options.output ?? "original",
-        abs_limit: options.absLimit ?? 256,
-        show_all_hidden: options.showAllHidden ?? false,
-        node_limit: options.nodeLimit ?? 1000,
-        sort_by: options.sortBy,
-        sort_order: options.sortOrder,
+  async list(uri: string, options: ListOptions = {}): Promise<unknown[]> {
+    return (await this.listPage(uri, options)).result;
+  }
+  /** List directory contents with pagination metadata. */
+  async listPage(uri: string, options: ListOptions = {}): Promise<ListPage> {
+    const envelope = await this.transport.requestEnvelope<unknown[]>(
+      "GET",
+      "/api/v1/fs/ls",
+      {
+        query: {
+          uri: normalizeURI(uri),
+          simple: options.simple ?? false,
+          recursive: options.recursive ?? false,
+          output: options.output ?? "original",
+          abs_limit: options.absLimit ?? 256,
+          include_abstract: options.includeAbstract,
+          include_overview: options.includeOverview,
+          overview_limit: options.overviewLimit ?? 4000,
+          show_all_hidden: options.showAllHidden ?? false,
+          node_limit: options.nodeLimit ?? 1000,
+          offset: options.offset,
+          limit: options.limit,
+          sort_by: options.sortBy,
+          sort_order: options.sortOrder,
+          extra_fields: options.extraFields,
+          tags: options.tags,
+          include_tags: options.includeTags || undefined,
+        },
       },
-    });
+    );
+    return {
+      result: envelope.result ?? [],
+      hasMore: envelope.has_more ?? false,
+    };
   }
   /** Return a directory tree. */
-  tree(uri: string, options: TreeOptions = {}): Promise<JsonObject[]> {
-    return this.request("GET", "/api/v1/fs/tree", {
-      query: {
-        uri: normalizeURI(uri),
-        output: options.output ?? "original",
-        abs_limit: options.absLimit ?? 128,
-        show_all_hidden: options.showAllHidden ?? false,
-        node_limit: options.nodeLimit ?? 1000,
+  async tree(uri: string, options: TreeOptions = {}): Promise<JsonObject[]> {
+    return (await this.treePage(uri, options)).result;
+  }
+  /** Return a directory tree with pagination metadata. */
+  async treePage(uri: string, options: TreeOptions = {}): Promise<TreePage> {
+    const envelope = await this.transport.requestEnvelope<JsonObject[]>(
+      "GET",
+      "/api/v1/fs/tree",
+      {
+        query: {
+          uri: normalizeURI(uri),
+          output: options.output ?? "original",
+          abs_limit: options.absLimit ?? 128,
+          include_abstract: options.includeAbstract,
+          include_overview: options.includeOverview,
+          overview_limit: options.overviewLimit ?? 4000,
+          show_all_hidden: options.showAllHidden ?? false,
+          directories_only: options.directoriesOnly || undefined,
+          node_limit: options.nodeLimit ?? 1000,
+          level_limit: options.levelLimit ?? 3,
+          offset: options.offset,
+          limit: options.limit,
+          extra_fields: options.extraFields,
+          tags: options.tags,
+          include_tags: options.includeTags || undefined,
+        },
       },
-    });
+    );
+    return {
+      result: envelope.result ?? [],
+      hasMore: envelope.has_more ?? false,
+    };
   }
   /** Return URI metadata. */
   stat(uri: string): Promise<JsonObject> {
@@ -457,22 +773,55 @@ export class OpenVikingClient {
     });
   }
   /** Create a directory. */
-  mkdir(uri: string, description?: string): Promise<void> {
+  mkdir(uri: string, description?: string, acl?: AclSpec): Promise<void> {
     return this.request("POST", "/api/v1/fs/mkdir", {
-      body: compact({ uri: normalizeURI(uri), description }),
+      body: compact({ uri: normalizeURI(uri), description, acl }),
+    });
+  }
+  aclGet(uri: string): Promise<JsonObject> {
+    return this.request("GET", "/api/v1/acl", {
+      query: { uri: normalizeURI(uri) },
+    });
+  }
+  aclSet(uri: string, acl: AclSpec): Promise<JsonObject> {
+    return this.request("PUT", "/api/v1/acl", {
+      body: { uri: normalizeURI(uri), ...acl },
+    });
+  }
+  aclGrant(
+    uri: string,
+    principal: string,
+    level: "read" | "write" | "manage",
+  ): Promise<JsonObject> {
+    return this.request("POST", "/api/v1/acl/grant", {
+      body: { uri: normalizeURI(uri), principal, level },
+    });
+  }
+  aclRevoke(uri: string, principal: string): Promise<JsonObject> {
+    return this.request("POST", "/api/v1/acl/revoke", {
+      body: { uri: normalizeURI(uri), principal },
+    });
+  }
+  aclDelete(uri: string): Promise<JsonObject> {
+    return this.request("DELETE", "/api/v1/acl", {
+      query: { uri: normalizeURI(uri) },
     });
   }
   /** Remove a resource or directory. */
   remove(
     uri: string,
-    options: { recursive?: boolean; wait?: boolean; timeout?: number } = {},
+    options: {
+      recursive?: boolean;
+      wait?: boolean;
+      /** @deprecated Accepted for compatibility and ignored. */
+      timeout?: number;
+    } = {},
   ): Promise<void> {
     return this.request("DELETE", "/api/v1/fs", {
       query: {
         uri: normalizeURI(uri),
         recursive: options.recursive ?? false,
         wait: options.wait ?? false,
-        timeout: options.timeout,
       },
     });
   }
@@ -487,6 +836,22 @@ export class OpenVikingClient {
     return this.request("GET", "/api/v1/content/read", {
       query: { uri: normalizeURI(uri), offset, limit },
     });
+  }
+  /** Download raw stored bytes. */
+  downloadBytes(uri: string): Promise<Uint8Array> {
+    return this.transport.consume(
+      "GET",
+      "/api/v1/content/download",
+      { query: { uri: normalizeURI(uri) } },
+      async (response) => {
+        if (
+          !response.ok ||
+          response.headers.get("content-type")?.includes("json")
+        )
+          return this.transport.parseResponse<never>(response);
+        return new Uint8Array(await response.arrayBuffer());
+      },
+    );
   }
   /** Read L0 abstract content. */
   abstract(uri: string): Promise<string> {
@@ -506,14 +871,71 @@ export class OpenVikingClient {
     content: string,
     options: WriteOptions = {},
   ): Promise<JsonObject> {
+    const body = compact({
+      uri: normalizeURI(uri),
+      content,
+      mode: options.mode,
+      processing_mode: options.processingMode,
+      use_snapshot: options.useSnapshot,
+      tags: options.tags,
+      acl: options.acl,
+      tag_mode:
+        options.tags !== undefined || options.tagMode === "clear"
+          ? (options.tagMode ?? "replace")
+          : undefined,
+      wait: options.wait,
+      telemetry: options.telemetry,
+      resolve_conflicts: options.resolveConflicts,
+      defer_processing: options.deferProcessing,
+    });
     return this.request("POST", "/api/v1/content/write", {
+      body: mergeExtra(body, options.extra),
+    });
+  }
+  /** Apply file writes in one request and refresh their indexes once. */
+  batchWrite(
+    rootUri: string,
+    operations: BatchWriteOperation[],
+    options: BatchWriteOptions = {},
+  ): Promise<JsonObject> {
+    const body = compact({
+      root_uri: normalizeURI(rootUri),
+      operations: operations.map((operation) =>
+        compact({
+          uri: normalizeURI(operation.uri),
+          content: operation.content,
+          content_base64: operation.contentBase64,
+          mode: operation.mode,
+          expected_sha256: operation.expectedSha256,
+          if_absent: operation.ifAbsent,
+          resolve_conflicts: operation.resolveConflicts,
+          tags: operation.tags,
+          tag_mode: operation.tagMode,
+          acl: operation.acl,
+        }),
+      ),
+      wait: options.wait,
+      telemetry: options.telemetry,
+      processing_mode: options.processingMode,
+      use_snapshot: options.useSnapshot,
+      defer_processing: options.deferProcessing,
+      skip_conflicts: options.skipConflicts,
+    });
+    return this.request("POST", "/api/v1/content/batch-write", {
+      body: mergeExtra(body, options.extra),
+    });
+  }
+  /** Index uri; use fallbackAbstract only when both summaries are absent. */
+  ensureDirectoryIndex(
+    uri: string,
+    fallbackAbstract: string,
+    options: WaitOptions = {},
+  ): Promise<JsonObject> {
+    return this.request("POST", "/api/v1/content/ensure_directory_index", {
       body: compact({
         uri: normalizeURI(uri),
-        content,
-        mode: options.mode ?? "replace",
-        processing_mode: options.processingMode,
-        wait: options.wait ?? false,
-        timeout: options.timeout,
+        fallback_abstract: fallbackAbstract,
+        wait: options.wait ?? true,
         telemetry: options.telemetry,
       }),
     });
@@ -521,39 +943,65 @@ export class OpenVikingClient {
   /** Set retrieval tags. */
   setTags(
     uri: string,
-    tags: string[],
-    options: { mode?: string; recursive?: boolean; telemetry?: unknown } = {},
+    tags?: string[],
+    options: SetTagsOptions = {},
   ): Promise<JsonObject> {
+    const body = compact({
+      uri: normalizeURI(uri),
+      tags,
+      mode: options.mode ?? "replace",
+      recursive: options.recursive ?? false,
+      telemetry: options.telemetry,
+    });
     return this.request("POST", "/api/v1/fs/attrs/set_tags", {
-      body: compact({
-        uri: normalizeURI(uri),
-        tags,
-        mode: options.mode ?? "replace",
-        recursive: options.recursive ?? false,
-        telemetry: options.telemetry,
-      }),
+      body: mergeExtra(body, options.extra, [
+        "uri",
+        "tags",
+        "mode",
+        "recursive",
+        "telemetry",
+      ]),
+    });
+  }
+  /** Set retrieval tags for multiple URIs. */
+  batchSetTags(
+    uris: string[],
+    tags?: string[],
+    options: SetTagsOptions = {},
+  ): Promise<JsonObject> {
+    const body = compact({
+      uris: uris.map(normalizeURI),
+      tags,
+      mode: options.mode ?? "replace",
+      recursive: options.recursive ?? false,
+      telemetry: options.telemetry,
+    });
+    return this.request("POST", "/api/v1/content/batch_set_tags", {
+      body: mergeExtra(body, options.extra, [
+        "uris",
+        "tags",
+        "mode",
+        "recursive",
+        "telemetry",
+      ]),
     });
   }
   /** Rebuild indexes for a URI. */
-  reindex(
-    uri: string,
-    options: {
-      mode?: string;
-      wait?: boolean;
-      dryRun?: boolean;
-      tags?: string[];
-      tagMode?: "replace" | "append";
-    } = {},
-  ): Promise<JsonObject> {
+  reindex(uri: string, options: ReindexOptions = {}): Promise<JsonObject> {
+    const body = compact({
+      uri: normalizeURI(uri),
+      mode: options.mode ?? "vectors_only",
+      wait: options.wait ?? true,
+      force: options.force || undefined,
+      recursive: options.recursive ?? true,
+      tags: options.tags,
+      tag_mode:
+        options.tags !== undefined || options.tagMode === "clear"
+          ? (options.tagMode ?? "replace")
+          : undefined,
+    });
     return this.request("POST", "/api/v1/content/reindex", {
-      body: compact({
-        uri: normalizeURI(uri),
-        mode: options.mode ?? "vectors_only",
-        wait: options.wait ?? true,
-        dry_run: options.dryRun ?? false,
-        tags: options.tags,
-        tag_mode: options.tags === undefined ? undefined : options.tagMode ?? "replace",
-      }),
+      body: mergeExtra(body, options.extra, ["force", "tags", "tag_mode"]),
     });
   }
 
@@ -568,7 +1016,7 @@ export class OpenVikingClient {
     if ("autoCommitPolicy" in options)
       body.auto_commit_policy = options.autoCommitPolicy ?? null;
     return this.request("POST", "/api/v1/sessions", {
-      body,
+      body: mergeExtra(body, options.extra),
     });
   }
   /** List sessions visible to the caller. */
@@ -596,7 +1044,7 @@ export class OpenVikingClient {
       "PATCH",
       `/api/v1/sessions/${pathPart(sessionId)}/config`,
       {
-        body,
+        body: mergeExtra(body, options.extra),
       },
     );
   }
@@ -649,6 +1097,9 @@ export class OpenVikingClient {
           parts: message.parts?.length ? message.parts : undefined,
           created_at: message.createdAt,
           peer_id: message.peerId,
+          turn_id: message.turnId,
+          message_kind: message.messageKind,
+          source_message_ids: message.sourceMessageIds,
           telemetry: message.telemetry,
         }),
       },
@@ -659,59 +1110,214 @@ export class OpenVikingClient {
     sessionId: string,
     messages: Message[],
     telemetry?: unknown,
+  ): Promise<JsonObject>;
+  batchAddMessages(
+    sessionId: string,
+    messages: Message[],
+    options?: BatchAddMessagesOptions,
   ): Promise<JsonObject> {
+    const normalizedOptions =
+      options !== null &&
+      typeof options === "object" &&
+      ("telemetry" in options || "extra" in options)
+        ? options
+        : { telemetry: options };
     return this.request(
       "POST",
       `/api/v1/sessions/${pathPart(sessionId)}/messages/batch`,
       {
-        body: compact({
-          messages: messages.map((message) => {
-            if (message.content === undefined && !message.parts?.length) {
-              throw new TypeError(
-                "OpenViking: each message requires content or parts",
-              );
-            }
-            const parts = message.parts?.length ? message.parts : undefined;
-            return compact({
-              role: message.role,
-              content: parts ? undefined : message.content,
-              parts,
-              created_at: message.createdAt,
-              peer_id: message.peerId,
-            });
+        body: mergeExtra(
+          compact({
+            messages: messages.map((message) => {
+              if (message.content === undefined && !message.parts?.length) {
+                throw new TypeError(
+                  "OpenViking: each message requires content or parts",
+                );
+              }
+              const parts = message.parts?.length ? message.parts : undefined;
+              return compact({
+                role: message.role,
+                content: parts ? undefined : message.content,
+                parts,
+                created_at: message.createdAt,
+                peer_id: message.peerId,
+                turn_id: message.turnId,
+                message_kind: message.messageKind,
+                source_message_ids: message.sourceMessageIds,
+              });
+            }),
+            telemetry: normalizedOptions.telemetry,
           }),
-          telemetry,
-        }),
+          normalizedOptions.extra,
+        ),
       },
     );
   }
   /** Commit a session and extract memories. */
   commitSession(
     sessionId: string,
-    keepRecentCount = 0,
+    keepRecentCount?: number,
+    telemetry?: unknown,
+    eventTags?: string[],
+  ): Promise<JsonObject>;
+  commitSession(
+    sessionId: string,
+    options?: CommitSessionOptions,
+  ): Promise<JsonObject>;
+  commitSession(
+    sessionId: string,
+    optionsOrKeepRecentCount: CommitSessionOptions | number = {},
     telemetry?: unknown,
     eventTags?: string[],
   ): Promise<JsonObject> {
+    let options: CommitSessionOptions;
+    if (typeof optionsOrKeepRecentCount === "number") {
+      options = { keepRecentCount: optionsOrKeepRecentCount };
+      if (telemetry !== undefined) options.telemetry = telemetry;
+      if (eventTags !== undefined) options.eventTags = eventTags;
+    } else {
+      options = optionsOrKeepRecentCount;
+    }
+    const body = compact({
+      enable_working_memory: options.enableWorkingMemory,
+      keep_recent_count: options.keepRecentCount,
+      retention_mode: options.retentionMode,
+      keep_recent_turn_count: options.keepRecentTurnCount,
+      retained_message_token_budget: options.retainedMessageTokenBudget,
+      min_raw_tail_steps: options.minRawTailSteps,
+      extraction_metadata:
+        options.eventTags === undefined
+          ? undefined
+          : { event: { tags: options.eventTags } },
+      telemetry: options.telemetry,
+    });
     return this.request(
       "POST",
       `/api/v1/sessions/${pathPart(sessionId)}/commit`,
-      {
-        body: compact({
-          keep_recent_count: keepRecentCount,
-          telemetry,
-          extraction_metadata:
-            eventTags === undefined ? undefined : { event: { tags: eventTags } },
-        }),
-      },
+      { body: mergeExtra(body, options.extra) },
     );
   }
-  /** Export a resource subtree to a local OVPack file. */
+  private async downloadGetToFile(
+    path: string,
+    output: string,
+    expectedSha256?: string,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await this.transport.consume(
+          "GET",
+          path,
+          signal ? { signal } : {},
+          async (response) => {
+            if (!response.ok)
+              return this.transport.parseResponse<never>(response);
+            return writeResponseToFile(response, output, expectedSha256);
+          },
+        );
+      } catch (error) {
+        if (error instanceof OpenVikingError && error.statusCode) throw error;
+        lastError = error;
+        if (attempt < 2)
+          await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+      }
+    }
+    throw lastError;
+  }
+
+  private async waitForPackTask(taskId: string): Promise<JsonObject> {
+    for (;;) {
+      const task = await this.getTask(taskId);
+      if (!task)
+        throw new OpenVikingError(`OVPack task not found: ${taskId}`, {
+          code: "NOT_FOUND",
+        });
+      const status = String(task.status ?? "");
+      if (status === "completed") return (task.result ?? {}) as JsonObject;
+      if (status === "failed" || status === "cancelled") {
+        const result = (task.result ?? {}) as JsonObject;
+        throw new OpenVikingError(
+          typeof task.error === "string" ? task.error : "OVPack task failed",
+          {
+            code: typeof result.code === "string" ? result.code : "INTERNAL",
+            ...(result.details && typeof result.details === "object" && !Array.isArray(result.details)
+              ? { details: result.details as JsonObject }
+              : {}),
+          },
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+
+  private async downloadPackBundle(
+    endpoint: string,
+    body: JsonObject,
+    to: string,
+    maxPartSize: number,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    if (!Number.isInteger(maxPartSize) || maxPartSize <= 0)
+      throw new TypeError("OpenViking: maxPartSize must be a positive integer");
+    const outputDir = await packBundleOutputDir(to);
+    const submission = await this.request<{ task_id: string }>(
+      "POST",
+      endpoint,
+      {
+        body: { ...body, max_part_size: maxPartSize, wait: false },
+        ...(signal ? { signal } : {}),
+      },
+    );
+    const result = await this.waitForPackTask(submission.task_id);
+    const parts = (result.parts ?? []) as Array<{
+      filename: string;
+      sha256?: string;
+      download_path: string;
+    }>;
+    for (const part of parts) {
+      const partPath = await resolveBundleChildPath(outputDir, part.filename);
+      await this.downloadGetToFile(
+        part.download_path,
+        partPath,
+        part.sha256,
+        signal,
+      );
+    }
+    const manifest = result.manifest as {
+      filename?: string;
+      sha256?: string;
+      download_path: string;
+    };
+    const manifestPath = await resolveBundleChildPath(
+      outputDir,
+      manifest.filename ?? "manifest.json",
+    );
+    await this.downloadGetToFile(
+      manifest.download_path,
+      manifestPath,
+      manifest.sha256,
+      signal,
+    );
+    return outputDir;
+  }
+
+  /** Export a resource subtree to a local OVPack file or multi-part bundle directory. */
   async exportOVPack(
     uri: string,
     to: string,
     includeVectors = false,
-    options: RequestOptions = {},
+    options: ExportPackOptions = {},
   ): Promise<string> {
+    if (options.maxPartSize !== undefined) {
+      return this.downloadPackBundle(
+        "/api/v1/pack/export",
+        { uri: normalizeURI(uri), include_vectors: includeVectors },
+        to,
+        options.maxPartSize,
+        options.signal,
+      );
+    }
     const output = await packOutputPath(to, uri, "export");
     return this.downloadToFile(
       "/api/v1/pack/export",
@@ -720,12 +1326,21 @@ export class OpenVikingClient {
       options.signal,
     );
   }
-  /** Back up public scopes to a local restore-only OVPack file. */
+  /** Back up public scopes to a local restore-only OVPack file or multi-part bundle directory. */
   async backupOVPack(
     to: string,
     includeVectors = false,
-    options: RequestOptions = {},
+    options: ExportPackOptions = {},
   ): Promise<string> {
+    if (options.maxPartSize !== undefined) {
+      return this.downloadPackBundle(
+        "/api/v1/pack/backup",
+        { include_vectors: includeVectors },
+        to,
+        options.maxPartSize,
+        options.signal,
+      );
+    }
     const output = await packOutputPath(to, undefined, "openviking-backup");
     return this.downloadToFile(
       "/api/v1/pack/backup",
@@ -734,24 +1349,43 @@ export class OpenVikingClient {
       options.signal,
     );
   }
-  /** Import a local OVPack file under a parent URI. */
+  /** Import a local OVPack file or multi-part bundle under a parent URI. */
   async importOVPack(
     source: string,
     parent: string,
     options: ImportPackOptions = {},
   ): Promise<string> {
-    const local = await nodePathToBlob(source, { allowDirectory: false });
-    if (!local)
-      throw new TypeError(
-        "OpenViking: importOVPack requires an existing Node.js local file",
+    const bundle = await detectNodePackBundle(source);
+    let uploadFields: JsonObject;
+    if (bundle) {
+      const manifestTempFileId = await this.upload(
+        bundle.manifest.blob,
+        bundle.manifest.filename,
       );
+      const partTempFileIds: string[] = [];
+      for (const part of bundle.parts)
+        partTempFileIds.push(await this.upload(part.blob, part.filename));
+      uploadFields = {
+        manifest_temp_file_id: manifestTempFileId,
+        part_temp_file_ids: partTempFileIds,
+      };
+    } else {
+      const local = await nodePathToBlob(source, { allowDirectory: false });
+      if (!local)
+        throw new TypeError(
+          "OpenViking: importOVPack requires an existing Node.js local file or bundle directory",
+        );
+      uploadFields = {
+        temp_file_id: await this.upload(local.blob, local.filename),
+      };
+    }
     const result = await this.request<{ uri: string }>(
       "POST",
       "/api/v1/pack/import",
       {
         body: compact({
           parent: normalizeURI(parent),
-          temp_file_id: await this.upload(local.blob, local.filename),
+          ...uploadFields,
           on_conflict: options.onConflict,
           vector_mode: options.vectorMode,
         }),
@@ -759,22 +1393,41 @@ export class OpenVikingClient {
     );
     return result.uri;
   }
-  /** Restore a local OVPack backup file. */
+  /** Restore a local OVPack backup file or multi-part bundle. */
   async restoreOVPack(
     source: string,
     options: ImportPackOptions = {},
   ): Promise<string> {
-    const local = await nodePathToBlob(source, { allowDirectory: false });
-    if (!local)
-      throw new TypeError(
-        "OpenViking: restoreOVPack requires an existing Node.js local file",
+    const bundle = await detectNodePackBundle(source);
+    let uploadFields: JsonObject;
+    if (bundle) {
+      const manifestTempFileId = await this.upload(
+        bundle.manifest.blob,
+        bundle.manifest.filename,
       );
+      const partTempFileIds: string[] = [];
+      for (const part of bundle.parts)
+        partTempFileIds.push(await this.upload(part.blob, part.filename));
+      uploadFields = {
+        manifest_temp_file_id: manifestTempFileId,
+        part_temp_file_ids: partTempFileIds,
+      };
+    } else {
+      const local = await nodePathToBlob(source, { allowDirectory: false });
+      if (!local)
+        throw new TypeError(
+          "OpenViking: restoreOVPack requires an existing Node.js local file or bundle directory",
+        );
+      uploadFields = {
+        temp_file_id: await this.upload(local.blob, local.filename),
+      };
+    }
     const result = await this.request<{ uri: string }>(
       "POST",
       "/api/v1/pack/restore",
       {
         body: compact({
-          temp_file_id: await this.upload(local.blob, local.filename),
+          ...uploadFields,
           on_conflict: options.onConflict,
           vector_mode: options.vectorMode,
         }),
@@ -782,6 +1435,19 @@ export class OpenVikingClient {
     );
     return result.uri;
   }
+  /** Save named inputs without execution; compile_name is required and returned unchanged. */
+  createCompileTask(
+    input: CompileInput & { compile_name: string },
+  ): Promise<{ compile_name: string }> {
+    if (!input.compile_name) throw new TypeError("compile_name is required");
+    return this.request("POST", "/api/v1/compile/create", { body: input });
+  }
+
+  /** Queue a named persistent run or an independent full compilation. */
+  compile(input: CompileRequest): Promise<JsonObject> {
+    return this.request("POST", "/api/v1/compile", { body: input });
+  }
+
   /** Get a background task. */
   async getTask(taskId: string): Promise<JsonObject | null> {
     try {
@@ -814,10 +1480,13 @@ export class OpenVikingClient {
       },
     });
   }
-  /** Wait for queued processing to finish. */
+  /**
+   * Wait for queued processing to finish.
+   * @param timeout - Deprecated. Accepted for compatibility and ignored.
+   */
   waitProcessed(timeout?: number): Promise<JsonObject> {
     return this.request("POST", "/api/v1/system/wait", {
-      body: compact({ timeout }),
+      body: {},
     });
   }
   /** Check the raw server health endpoint. */
@@ -838,20 +1507,28 @@ export class OpenVikingClient {
     });
   }
   /** Return aggregate observer status. */
-  getStatus(): Promise<JsonObject> {
-    return this.request("GET", "/api/v1/observer/system");
+  getStatus(format?: ObserverFormat): Promise<JsonObject> {
+    return this.request("GET", "/api/v1/observer/system", {
+      query: { format },
+    });
   }
   /** Return queue observer status. */
-  queueStatus(): Promise<JsonObject> {
-    return this.request("GET", "/api/v1/observer/queue");
+  queueStatus(format?: ObserverFormat): Promise<JsonObject> {
+    return this.request("GET", "/api/v1/observer/queue", {
+      query: { format },
+    });
   }
   /** Return VikingDB observer status. */
-  vikingDBStatus(): Promise<JsonObject> {
-    return this.request("GET", "/api/v1/observer/vikingdb");
+  vikingDBStatus(format?: ObserverFormat): Promise<JsonObject> {
+    return this.request("GET", "/api/v1/observer/vikingdb", {
+      query: { format },
+    });
   }
   /** Return model observer status. */
-  modelsStatus(): Promise<JsonObject> {
-    return this.request("GET", "/api/v1/observer/models");
+  modelsStatus(format?: ObserverFormat): Promise<JsonObject> {
+    return this.request("GET", "/api/v1/observer/models", {
+      query: { format },
+    });
   }
   /** Return whether the observer system reports healthy. */
   async isHealthy(): Promise<boolean> {
@@ -909,10 +1586,15 @@ export class OpenVikingClient {
       },
     );
   }
-  /** Return snapshot history from newest to oldest. */
-  gitLog(branch = "main", limit = 20, paths?: string[]): Promise<JsonObject[]> {
+  /** Return up to limit commits for branch/paths, newest first, skipping offset matches. */
+  gitLog(
+    branch = "main",
+    limit = 20,
+    paths?: string[],
+    offset = 0,
+  ): Promise<JsonObject[]> {
     return this.request("GET", "/api/v1/snapshot/log", {
-      query: { branch, limit, paths },
+      query: { branch, limit, offset, paths },
     });
   }
   /** Compare one file between two snapshot refs. */
@@ -958,9 +1640,17 @@ export class OpenVikingClient {
       }),
     });
   }
-  /** List tenant accounts. */
-  adminListAccounts(): Promise<unknown[]> {
-    return this.request("GET", "/api/v1/admin/accounts");
+  /** List tenant accounts, in creation order. `name` supports wildcard (* and ?) matching. */
+  adminListAccounts(
+    options: { name?: string; limit?: number; page?: number } = {},
+  ): Promise<unknown[]> {
+    return this.request("GET", "/api/v1/admin/accounts", {
+      query: {
+        name: options.name,
+        limit: options.limit,
+        page: options.limit !== undefined ? (options.page ?? 1) : undefined,
+      },
+    });
   }
   /** Delete a tenant account. */
   adminDeleteAccount(accountId: string): Promise<JsonObject> {
@@ -968,6 +1658,10 @@ export class OpenVikingClient {
       "DELETE",
       `/api/v1/admin/accounts/${pathPart(accountId)}`,
     );
+  }
+  /** Return credential-free metadata for one account; rejects with NOT_FOUND if absent. */
+  adminGetAccount(accountId: string): Promise<JsonObject> {
+    return this.request("GET", `/api/v1/admin/accounts/${pathPart(accountId)}`);
   }
   /** Register a user in an account. */
   adminRegisterUser(
@@ -989,17 +1683,40 @@ export class OpenVikingClient {
       },
     );
   }
-  /** List users in an account. */
-  adminListUsers(accountId: string): Promise<unknown[]> {
+  /** List users in an account, in creation order. `name` supports wildcard (* and ?) matching. */
+  adminListUsers(
+    accountId: string,
+    options: {
+      limit?: number;
+      name?: string;
+      role?: string;
+      page?: number;
+    } = {},
+  ): Promise<unknown[]> {
     return this.request(
       "GET",
       `/api/v1/admin/accounts/${pathPart(accountId)}/users`,
+      {
+        query: {
+          limit: options.limit,
+          name: options.name,
+          role: options.role,
+          page: options.limit !== undefined ? (options.page ?? 1) : undefined,
+        },
+      },
     );
   }
   /** Remove a user from an account. */
   adminRemoveUser(accountId: string, userId: string): Promise<JsonObject> {
     return this.request(
       "DELETE",
+      `/api/v1/admin/accounts/${pathPart(accountId)}/users/${pathPart(userId)}`,
+    );
+  }
+  /** One user's credential-free membership info (user_id, role); rejects NOT_FOUND if absent. Never returns api_key/key_prefix. */
+  adminGetUser(accountId: string, userId: string): Promise<JsonObject> {
+    return this.request(
+      "GET",
       `/api/v1/admin/accounts/${pathPart(accountId)}/users/${pathPart(userId)}`,
     );
   }
@@ -1027,10 +1744,69 @@ export class OpenVikingClient {
       { body: seed === undefined ? undefined : { seed } },
     );
   }
-  /** Start legacy-data migration or cleanup. */
-  adminMigrate(cleanup = false): Promise<JsonObject> {
-    return this.request("POST", "/api/v1/admin/migrate", {
-      body: { action: cleanup ? "cleanup" : "migrate" },
+  /** List trajectories that consumed an Experience. */
+  listExperienceTrajectories(
+    experienceUri: string,
+    options: ExperienceTrajectoryOptions = {},
+  ): Promise<JsonObject> {
+    return this.request(
+      "GET",
+      "/api/v1/agent-evolution/experiences/trajectories",
+      {
+        query: {
+          experience_uri: normalizeURI(experienceUri),
+          limit: options.limit,
+          offset: options.offset,
+          start_date: options.startDate,
+          end_date: options.endDate,
+        },
+      },
+    );
+  }
+  /** Return the outcome distribution for an Experience. */
+  getExperienceOutcomes(
+    experienceUri: string,
+    options: ExperienceOutcomeOptions = {},
+  ): Promise<JsonObject> {
+    return this.request("GET", "/api/v1/agent-evolution/experiences/outcomes", {
+      query: {
+        experience_uri: normalizeURI(experienceUri),
+        start_date: options.startDate,
+        end_date: options.endDate,
+      },
+    });
+  }
+  /** Parse and validate an OpenViking Assets manifest. */
+  resolveOpenVikingAssets(
+    manifestYaml: string,
+    options: ResolveAssetsOptions = {},
+  ): Promise<JsonObject> {
+    const body = compact({
+      manifest_yaml: manifestYaml,
+      catalog_yaml: options.catalogYaml,
+      manifest_label: options.manifestLabel,
+      catalog_label: options.catalogLabel,
+    });
+    return this.request("POST", "/api/v1/openviking-assets/resolve", {
+      body: mergeExtra(body, options.extra),
+    });
+  }
+  /** Verify read access to one Git asset. */
+  preflightOpenVikingAsset(
+    name: string,
+    repoUrl: string,
+    options: PreflightAssetOptions = {},
+  ): Promise<JsonObject> {
+    const body = compact({
+      name,
+      connector: "git",
+      repo_url: repoUrl,
+      branch: options.branch,
+      commit: options.commit,
+      auth_config: options.authConfig,
+    });
+    return this.request("POST", "/api/v1/openviking-assets/preflight", {
+      body: mergeExtra(body, options.extra),
     });
   }
 }

@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0
 from __future__ import annotations
 
+import math
+import os
 from enum import Enum
 from typing import Any, List, Literal, Optional
 from urllib.parse import urlparse
@@ -9,6 +11,8 @@ from urllib.parse import urlparse
 from pydantic import BaseModel, Field, model_validator
 
 from openviking_cli.utils.logger import get_logger
+
+from .cache_config import validate_cache_instance_name
 
 logger = get_logger(__name__)
 
@@ -86,7 +90,11 @@ class S3Config(BaseModel):
         "during uploads. Disabled by default for backward compatibility.",
     )
 
-    model_config = {"extra": "forbid"}
+    cache_enabled: bool = Field(
+        default=True,
+        description="Enable the native S3 directory and stat caches. Disable when independent "
+        "processes share a writable S3 namespace and require immediate visibility.",
+    )
 
     def validate_config(self):
         """Validate S3 configuration completeness"""
@@ -108,81 +116,6 @@ class S3Config(BaseModel):
         return self
 
 
-class QueueFSRedisConfig(BaseModel):
-    """Configuration for the QueueFS Redis backend."""
-
-    mode: Literal["singleton", "cluster", "sentinel"] = Field(
-        default="singleton",
-        description="Redis topology mode.",
-    )
-    endpoints: list[str] = Field(
-        default_factory=lambda: ["redis://127.0.0.1:6379"],
-        description="Redis endpoints interpreted by the selected topology mode.",
-    )
-    master_name: Optional[str] = Field(default=None, description="Sentinel master name")
-    username: Optional[str] = Field(default=None, description="Redis ACL username")
-    password: Optional[str] = Field(default=None, description="Redis ACL password")
-    sentinel_username: Optional[str] = Field(default=None, description="Sentinel ACL username")
-    sentinel_password: Optional[str] = Field(default=None, description="Sentinel ACL password")
-    db: int = Field(default=0, description="Redis database number")
-    connect_timeout_ms: int = Field(default=3000, description="Redis connect timeout")
-    command_timeout_ms: int = Field(default=3000, description="Redis command timeout")
-    key_prefix: str = Field(default="default", description="Redis QueueFS key prefix")
-    tls_enabled: bool = Field(default=False, description="Enable Redis TLS")
-    tls_insecure_skip_verify: bool = Field(
-        default=False,
-        description="Skip Redis TLS certificate verification",
-    )
-
-    model_config = {"extra": "forbid"}
-
-    @model_validator(mode="after")
-    def validate_config(self):
-        """Validate Redis topology, endpoints, and numeric limits."""
-        if not self.endpoints:
-            raise ValueError("queuefs redis endpoints must not be empty")
-        for endpoint in self.endpoints:
-            parsed = urlparse(endpoint)
-            if parsed.scheme not in {"redis", "rediss"} or not parsed.hostname:
-                raise ValueError("queuefs redis endpoints must use redis:// or rediss:// URLs")
-            try:
-                port = parsed.port
-            except ValueError as error:
-                raise ValueError("queuefs redis endpoint port is invalid") from error
-            if port == 0:
-                raise ValueError("queuefs redis endpoint port is invalid")
-            if (
-                parsed.username is not None
-                or parsed.password is not None
-                or parsed.path not in {"", "/"}
-                or parsed.query
-                or parsed.fragment
-            ):
-                raise ValueError(
-                    "queuefs redis endpoints must not include credentials, database paths, "
-                    "query parameters, or fragments; use dedicated redis fields"
-                )
-        if self.mode == "singleton" and len(self.endpoints) != 1:
-            raise ValueError("queuefs redis singleton mode requires exactly one endpoint")
-        if self.mode == "cluster" and self.db != 0:
-            raise ValueError("queuefs redis cluster mode requires db=0")
-        if self.mode == "sentinel" and not (self.master_name or "").strip():
-            raise ValueError("queuefs redis sentinel mode requires master_name")
-        if self.db < 0:
-            raise ValueError("queuefs redis db must be >= 0")
-        if self.connect_timeout_ms <= 0:
-            raise ValueError("queuefs redis connect_timeout_ms must be > 0")
-        if self.command_timeout_ms <= 0:
-            raise ValueError("queuefs redis command_timeout_ms must be > 0")
-        if not self.key_prefix.strip():
-            raise ValueError("queuefs redis key_prefix must not be empty")
-        if "{" in self.key_prefix or "}" in self.key_prefix:
-            raise ValueError("queuefs redis key_prefix must not contain '{' or '}'")
-        if self.tls_insecure_skip_verify and not self.tls_enabled:
-            raise ValueError("queuefs redis tls_insecure_skip_verify requires tls_enabled=true")
-        return self
-
-
 class QueueFSConfig(BaseModel):
     """Configuration for QueueFS backend."""
 
@@ -193,7 +126,11 @@ class QueueFSConfig(BaseModel):
 
     backend: str = Field(
         default="sqlite",
-        description="QueueFS backend: 'memory' | 'sqlite' | 'sqlite3' | 'redis'",
+        description="QueueFS backend: 'memory' | 'sqlite' | 'sqlite3' | 'cache' | 'postgres'",
+    )
+    instance: str = Field(
+        default="default",
+        description="Named cache runtime selected when backend is 'cache'.",
     )
 
     db_path: Optional[str] = Field(
@@ -211,109 +148,73 @@ class QueueFSConfig(BaseModel):
         description="SQLite busy timeout for QueueFS in milliseconds.",
     )
 
-    redis: QueueFSRedisConfig = Field(default_factory=QueueFSRedisConfig)
-
-    model_config = {"extra": "forbid"}
+    postgres_dsn_env: Optional[str] = Field(
+        default=None,
+        description="Environment variable holding the PostgreSQL QueueFS DSN.",
+    )
+    postgres_lease_seconds: int = Field(
+        default=60,
+        description="PostgreSQL consumer lease duration in seconds (10..=86400).",
+    )
 
     @model_validator(mode="after")
     def validate_config(self):
+        """Validate QueueFS mode and backend choices."""
         valid_modes = {"shared", "worker"}
         if self.mode not in valid_modes:
             raise ValueError("queuefs mode must be one of: 'shared', 'worker'")
 
-        valid_backends = {"memory", "sqlite", "sqlite3", "redis"}
+        valid_backends = {"memory", "sqlite", "sqlite3", "cache", "postgres"}
         if self.backend not in valid_backends:
             raise ValueError(
-                "queuefs backend must be one of: 'memory', 'sqlite', 'sqlite3', 'redis'"
+                "queuefs backend must be one of: 'memory', 'sqlite', 'sqlite3', 'cache', 'postgres'; "
+                "backend='redis' was removed, use backend='cache' with cache.instances"
             )
+        if self.backend != "cache" and "instance" in self.model_fields_set:
+            raise ValueError("queuefs.instance requires backend='cache'")
+        if self.backend == "cache":
+            validate_cache_instance_name(self.instance, "queuefs.instance")
         if self.recover_stale_sec < 0:
             raise ValueError("queuefs recover_stale_sec must be >= 0")
         if self.busy_timeout_ms < 0:
             raise ValueError("queuefs busy_timeout_ms must be >= 0")
+        if not 10 <= self.postgres_lease_seconds <= 86400:
+            raise ValueError("queuefs postgres_lease_seconds must be 10..=86400")
+        if self.backend == "postgres":
+            name = self.postgres_dsn_env or ""
+            if not name or not name.isascii() or not (
+                (name[0].isalpha() or name[0] == "_")
+                and all(c.isalnum() or c == "_" for c in name)
+            ):
+                raise ValueError("queuefs postgres_dsn_env must be an environment variable name")
         return self
 
 
-class AGFSCacheProvider(str, Enum):
-    """Cache providers supported by RAGFS."""
+class AGFSCacheFSConfig(BaseModel):
+    """CacheFS behavior independent from the selected global Provider."""
 
-    MEMORY = "memory"
-    YUANRONG = "yuanrong"
-    MOONCAKE = "mooncake"
-    REDIS = "redis"
-
-
-class AGFSCacheTraversalMode(str, Enum):
-    """Traversal strategy for cache-aware recursive RAGFS APIs."""
-
-    BACKEND = "backend"
-    CACHED_TRAVERSAL = "cached_traversal"
-
-
-class YuanrongCacheConfig(BaseModel):
-    """Configuration for Yuanrong cache provider."""
-
-    host: str = Field(default="127.0.0.1", description="Yuanrong worker host")
-    port: int = Field(default=31501, description="Yuanrong worker port")
-    connect_timeout_ms: int = Field(default=5000, description="Yuanrong connect timeout")
-    request_timeout_ms: int = Field(default=5000, description="Yuanrong request timeout")
-    sdk_concurrency: int = Field(default=4, description="Yuanrong SDK concurrency")
-
-    model_config = {"extra": "forbid"}
+    backend: Literal["local", "cache"] = Field(
+        default="local",
+        description="CacheFS backend: 'local' | 'cache'",
+    )
+    instance: str = Field(
+        default="default",
+        description="Named cache runtime selected when backend is 'cache'.",
+    )
+    shared_redis_ttl_seconds: int = Field(
+        default=0,
+        description="TTL override for cache query buckets on a shared Redis service; 0 keeps the provider default",
+    )
 
     @model_validator(mode="after")
     def validate_config(self):
-        if not self.host.strip():
-            raise ValueError("yuanrong host must not be empty")
-        if self.port <= 0 or self.port > 65535:
-            raise ValueError("yuanrong port must be between 1 and 65535")
-        if self.connect_timeout_ms <= 0:
-            raise ValueError("yuanrong connect_timeout_ms must be > 0")
-        if self.request_timeout_ms <= 0:
-            raise ValueError("yuanrong request_timeout_ms must be > 0")
-        if self.sdk_concurrency <= 0:
-            raise ValueError("yuanrong sdk_concurrency must be > 0")
-        return self
-
-
-class MooncakeCacheConfig(BaseModel):
-    """Configuration for Mooncake cache provider."""
-
-    local_hostname: str = Field(default="127.0.0.1", description="Mooncake local hostname")
-    metadata_server: str = Field(
-        default="http://127.0.0.1:8080/metadata",
-        description="Mooncake metadata server",
-    )
-    master_server_addr: str = Field(
-        default="127.0.0.1:50051",
-        description="Mooncake master server address",
-    )
-    protocol: str = Field(default="tcp", description="Mooncake transfer protocol")
-    device_name: str = Field(default="", description="Mooncake transport device name")
-    global_segment_size: int = Field(default=512 << 20, description="Mooncake global segment size")
-    local_buffer_size: int = Field(default=128 << 20, description="Mooncake local buffer size")
-    replica_num: int = Field(default=2, description="Mooncake replica count")
-    sdk_concurrency: int = Field(default=4, description="Mooncake SDK concurrency")
-    operation_timeout_ms: int = Field(default=5000, description="Mooncake operation timeout")
-
-    model_config = {"extra": "forbid"}
-
-    @model_validator(mode="after")
-    def validate_config(self):
-        for name in ("local_hostname", "metadata_server", "master_server_addr", "protocol"):
-            if not getattr(self, name).strip():
-                raise ValueError(f"mooncake {name} must not be empty")
-        if self.protocol not in {"tcp", "rdma", "ascend", "cxl", "nvlink", "barex"}:
-            raise ValueError("mooncake protocol is unsupported")
-        if self.global_segment_size <= 0:
-            raise ValueError("mooncake global_segment_size must be > 0")
-        if self.local_buffer_size <= 0:
-            raise ValueError("mooncake local_buffer_size must be > 0")
-        if self.replica_num <= 0:
-            raise ValueError("mooncake replica_num must be > 0")
-        if self.sdk_concurrency <= 0:
-            raise ValueError("mooncake sdk_concurrency must be > 0")
-        if self.operation_timeout_ms <= 0:
-            raise ValueError("mooncake operation_timeout_ms must be > 0")
+        """Validate CacheFS query-cache settings."""
+        if self.backend != "cache" and "instance" in self.model_fields_set:
+            raise ValueError("cachefs.instance requires backend='cache'")
+        if self.backend == "cache":
+            validate_cache_instance_name(self.instance, "cachefs.instance")
+        if self.shared_redis_ttl_seconds < 0:
+            raise ValueError("cachefs shared_redis_ttl_seconds must be >= 0")
         return self
 
 
@@ -327,71 +228,85 @@ class RedisCacheConfig(BaseModel):
     )
     username: str = Field(default="", description="Redis ACL username")
     password_env: str = Field(default="", description="Environment variable containing password")
+    password: str = Field(
+        default="",
+        description="Legacy plaintext Redis password; prefer password_env",
+        repr=False,
+    )
+    master_name: Optional[str] = Field(default=None, description="Sentinel master name")
+    sentinel_username: str = Field(default="", description="Sentinel ACL username")
+    sentinel_password_env: str = Field(
+        default="", description="Environment variable containing Sentinel password"
+    )
+    sentinel_password: str = Field(
+        default="",
+        description="Legacy plaintext Sentinel password; prefer sentinel_password_env",
+        repr=False,
+    )
+    db: int = Field(default=0, description="Redis database number")
     pool_size: int = Field(default=32, description="Redis command concurrency")
-    connect_timeout_ms: int = Field(default=1000, description="Redis connect timeout")
-    command_timeout_ms: int = Field(default=20, description="Redis command timeout")
-    key_prefix: str = Field(default="ragfs-cache", description="Redis cache key prefix")
-    default_ttl_seconds: int = Field(default=3600, description="Redis default cache TTL")
-    read_from_replica: bool = Field(default=False, description="Read from Redis replicas")
-
-    model_config = {"extra": "forbid"}
+    connect_timeout_ms: int = Field(default=10000, description="Redis connect timeout")
+    command_timeout_ms: int = Field(
+        default=5000, gt=0, description="Redis command timeout in milliseconds"
+    )
+    default_ttl_seconds: int = Field(default=300, description="Redis default cache TTL")
+    tls_insecure_skip_verify: bool = Field(
+        default=False, description="Skip Redis TLS certificate verification"
+    )
 
     @model_validator(mode="after")
     def validate_config(self):
-        if self.mode != "standalone":
-            raise ValueError("redis mode must be standalone")
+        if self.mode not in {"standalone", "cluster", "sentinel"}:
+            raise ValueError("redis mode must be standalone, cluster, or sentinel")
         if not self.endpoints:
             raise ValueError("redis endpoints must not be empty")
-        if any(not endpoint.strip() for endpoint in self.endpoints):
-            raise ValueError("redis endpoints must not contain empty values")
+        schemes = set()
+        for endpoint in self.endpoints:
+            parsed = urlparse(endpoint)
+            if parsed.scheme not in {"redis", "rediss"} or not parsed.hostname:
+                raise ValueError("redis endpoints must use redis:// or rediss:// URLs")
+            schemes.add(parsed.scheme)
+            try:
+                port = parsed.port
+            except ValueError as error:
+                raise ValueError("redis endpoint port is invalid") from error
+            if port == 0:
+                raise ValueError("redis endpoint port is invalid")
+            if (
+                parsed.username is not None
+                or parsed.password is not None
+                or parsed.path not in {"", "/"}
+                or parsed.query
+                or parsed.fragment
+            ):
+                raise ValueError(
+                    "redis endpoints must not include credentials, database paths, "
+                    "query parameters, or fragments; use dedicated redis fields"
+                )
+        if self.mode == "standalone" and len(self.endpoints) != 1:
+            raise ValueError("redis standalone mode requires exactly one endpoint")
+        if self.mode == "cluster" and self.db != 0:
+            raise ValueError("redis cluster mode requires db=0")
+        if self.mode == "sentinel" and not (self.master_name or "").strip():
+            raise ValueError("redis sentinel mode requires master_name")
+        if self.db < 0 or self.db > 255:
+            raise ValueError("redis db must be between 0 and 255")
         if self.pool_size <= 0:
             raise ValueError("redis pool_size must be > 0")
         if self.connect_timeout_ms <= 0:
             raise ValueError("redis connect_timeout_ms must be > 0")
-        if self.command_timeout_ms <= 0:
-            raise ValueError("redis command_timeout_ms must be > 0")
-        if not self.key_prefix.strip():
-            raise ValueError("redis key_prefix must not be empty")
         if self.default_ttl_seconds < 0:
             raise ValueError("redis default_ttl_seconds must be >= 0")
-        if self.read_from_replica:
-            raise ValueError("redis read_from_replica is not supported in standalone mode")
-        return self
-
-
-class AGFSCacheConfig(BaseModel):
-    """Configuration for optional RAGFS cache layer."""
-
-    enabled: bool = Field(default=False, description="Enable RAGFS cache")
-    provider: AGFSCacheProvider = Field(
-        default=AGFSCacheProvider.MEMORY,
-        description="RAGFS cache provider",
-    )
-    namespace: str = Field(default="openviking", description="RAGFS cache namespace")
-    max_file_size_bytes: int = Field(
-        default=1024 * 1024,
-        description="Maximum full-file object size admitted to cache",
-    )
-    traversal_mode: AGFSCacheTraversalMode = Field(
-        default=AGFSCacheTraversalMode.BACKEND,
-        description="Traversal strategy for tree, glob, and grep",
-    )
-    bypass_prefixes: list[str] = Field(
-        default_factory=list,
-        description="Path prefixes that bypass cache",
-    )
-    yuanrong: YuanrongCacheConfig = Field(default_factory=YuanrongCacheConfig)
-    mooncake: MooncakeCacheConfig = Field(default_factory=MooncakeCacheConfig)
-    redis: RedisCacheConfig = Field(default_factory=RedisCacheConfig)
-
-    model_config = {"extra": "forbid"}
-
-    @model_validator(mode="after")
-    def validate_config(self):
-        if not self.namespace.strip():
-            raise ValueError("cache namespace must not be empty")
-        if self.max_file_size_bytes <= 0:
-            raise ValueError("cache max_file_size_bytes must be > 0")
+        if len(schemes) != 1:
+            raise ValueError("redis endpoints must use the same URL scheme")
+        if self.password_env and self.password:
+            raise ValueError("redis password and password_env cannot both be configured")
+        if self.sentinel_password_env and self.sentinel_password:
+            raise ValueError(
+                "redis sentinel_password and sentinel_password_env cannot both be configured"
+            )
+        if self.tls_insecure_skip_verify and schemes != {"rediss"}:
+            raise ValueError("redis tls_insecure_skip_verify requires rediss:// endpoints")
         return self
 
 
@@ -402,16 +317,29 @@ class AGFSPathLockConfig(BaseModel):
     def ignore_deprecated_lock_timeout(self):
         """Warn and force the deprecated timeout back to the fixed runtime value."""
         if "lock_timeout_secs" in self.model_fields_set:
-            logger.warning(
-                "AGFSPathLockConfig: 'storage.agfs.pathlock.lock_timeout_secs' is deprecated "
-                "and ignored; the runtime wait timeout is fixed at 0.0 seconds."
+            logger.info(
+                "'storage.agfs.pathlock.lock_timeout_secs' is deprecated and ignored; the runtime wait timeout is fixed at 0.0 seconds.",
+                extra={"degraded": True},
             )
             self.lock_timeout_secs = 0.0
         return self
 
     provider: str = Field(
         default="filesystem",
-        description="PathLock provider: 'filesystem' | 'memory'",
+        description="PathLock provider: 'filesystem' | 'memory' | 'sqlite' | 'postgres' | 'cache'",
+    )
+    instance: str = Field(
+        default="default",
+        description="Named cache runtime selected when provider is 'cache'.",
+    )
+    postgres_dsn_env: Optional[str] = Field(
+        default=None,
+        description="Environment variable containing the PostgreSQL connection string.",
+    )
+    sqlite_path: Optional[str] = Field(
+        default=None,
+        description="Absolute local SQLite lock database file shared by all participating processes. "
+        "Defaults to '{storage.workspace}/_system/pathlock/pathlock.db' when not set.",
     )
     lock_timeout_secs: float = Field(
         default=0.0,
@@ -422,15 +350,69 @@ class AGFSPathLockConfig(BaseModel):
         description="Seconds before an unrefreshed lock token becomes stale.",
     )
 
-    model_config = {"extra": "forbid"}
-
     @model_validator(mode="after")
     def validate_config(self):
         """Validate provider and timeout/expiry ranges."""
-        if self.provider not in {"filesystem", "memory"}:
-            raise ValueError("pathlock provider must be one of: 'filesystem', 'memory'")
-        if self.lock_expire_secs < 1.0:
-            raise ValueError("pathlock lock_expire_secs must be >= 1.0")
+        if self.provider not in {"filesystem", "memory", "sqlite", "postgres", "cache"}:
+            raise ValueError(
+                "pathlock provider must be one of: 'filesystem', 'memory', 'sqlite', 'postgres', 'cache'"
+            )
+        if self.provider != "cache" and "instance" in self.model_fields_set:
+            raise ValueError("pathlock.instance requires provider='cache'")
+        if self.provider == "cache":
+            validate_cache_instance_name(self.instance, "pathlock.instance")
+        if self.postgres_dsn_env is not None and not self.postgres_dsn_env.strip():
+            raise ValueError("pathlock postgres_dsn_env must be nonempty")
+        if self.provider == "postgres" and self.postgres_dsn_env is None:
+            raise ValueError("pathlock postgres_dsn_env is required for PostgreSQL")
+        if (
+            self.provider == "sqlite"
+            and self.sqlite_path is not None
+            and not os.path.isabs(self.sqlite_path)
+        ):
+            raise ValueError("pathlock sqlite_path must be an absolute local file path")
+        if not math.isfinite(self.lock_expire_secs) or self.lock_expire_secs < 1.0:
+            raise ValueError("pathlock lock_expire_secs must be finite and >= 1.0")
+        return self
+
+
+class AGFSCoordinationConfig(BaseModel):
+    """Native coordination backend for leadership and revisions."""
+
+    provider: Literal["memory", "sqlite", "cache"] = Field(
+        default="memory",
+        description="memory: process-wide; sqlite: local cross-process; cache: distributed.",
+    )
+    instance: str = Field(
+        default="default",
+        description="Named cache runtime selected when provider is 'cache'.",
+    )
+    sqlite_path: Optional[str] = Field(
+        default=None,
+        description="Absolute local SQLite file shared by participating processes. Required "
+        "for sqlite; independent of storage.workspace so it can stay off EFS/NFS.",
+    )
+    operation_timeout_ms: Optional[int] = Field(
+        default=None,
+        gt=0,
+        description="Deadline for one cache coordination operation in milliseconds. Defaults "
+        "to 5000 in Rust; independent of cache command timeouts and cannot be disabled.",
+    )
+
+    @model_validator(mode="after")
+    def validate_config(self):
+        """Validate the selected coordination provider and cache instance."""
+        if self.provider == "sqlite":
+            if not self.sqlite_path or not os.path.isabs(self.sqlite_path):
+                raise ValueError("coordination.sqlite_path must be an absolute local file path")
+        elif self.sqlite_path is not None:
+            raise ValueError("coordination.sqlite_path requires provider='sqlite'")
+        if self.provider != "cache" and self.operation_timeout_ms is not None:
+            raise ValueError("coordination.operation_timeout_ms requires provider='cache'")
+        if self.provider != "cache" and "instance" in self.model_fields_set:
+            raise ValueError("coordination.instance requires provider='cache'")
+        if self.provider == "cache":
+            validate_cache_instance_name(self.instance, "coordination.instance")
         return self
 
 
@@ -495,14 +477,19 @@ class AGFSConfig(BaseModel):
         description="QueueFS configuration.",
     )
 
-    cache: AGFSCacheConfig = Field(
-        default_factory=AGFSCacheConfig,
-        description="RAGFS cache configuration.",
+    cachefs: AGFSCacheFSConfig = Field(
+        default_factory=AGFSCacheFSConfig,
+        description="CacheFS configuration.",
     )
 
     pathlock: AGFSPathLockConfig = Field(
         default_factory=AGFSPathLockConfig,
         description="Native RAGFS path lock configuration.",
+    )
+
+    coordination: AGFSCoordinationConfig = Field(
+        default_factory=AGFSCoordinationConfig,
+        description="Native coordination for leader leases and revisions; defaults to memory.",
     )
 
     retry_times: Any = Field(
@@ -533,10 +520,8 @@ class AGFSConfig(BaseModel):
         default=None, description="Multi-write backups configuration. None = single backend mode."
     )
     redirects: Optional[List[dict[str, Any]]] = Field(
-        default=None, description="Primary redirect policies."
+        default=None, description="[Deprecated] Primary redirect policies. Ignored by V2."
     )
-
-    model_config = {"extra": "forbid"}
 
     @model_validator(mode="after")
     def validate_config(self):
@@ -553,9 +538,10 @@ class AGFSConfig(BaseModel):
         )
         for field_name in deprecated_fields:
             if field_name in self.model_fields_set:
-                logger.warning(
-                    "AGFSConfig: 'storage.agfs.%s' is deprecated and ignored after the RAGFS migration.",
+                logger.info(
+                    "deprecated AGFS configuration field ignored field=%s",
                     field_name,
+                    extra={"degraded": True},
                 )
 
         if self.backend not in ["local", "s3", "memory"]:
@@ -571,21 +557,57 @@ class AGFSConfig(BaseModel):
             self.s3.validate_config()
 
         if self.queue_db_path is not None and self.queuefs.db_path is None:
-            logger.warning(
-                "AGFSConfig: 'storage.agfs.queue_db_path' is deprecated; "
-                "prefer 'storage.agfs.queuefs.db_path'."
+            logger.info(
+                "'storage.agfs.queue_db_path' is deprecated; prefer 'storage.agfs.queuefs.db_path'."
             )
 
         if self.queuefs.backend == "memory":
             if self.queuefs.db_path is not None or self.queue_db_path is not None:
-                logger.warning(
-                    "AGFSConfig: QueueFS backend is 'memory'; "
-                    "db_path/queue_db_path will be ignored."
+                logger.info(
+                    "queueFS backend is 'memory'; db_path/queue_db_path will be ignored.",
+                    extra={"degraded": True},
                 )
 
-        if self.redirects is not None and self.backups is None:
-            raise ValueError(
-                "redirects requires backups; single-backend mode does not support redirects"
-            )
+        if self.backups is not None:
+            initial_partitions = self.backups.get("initial_partitions", 16)
+            if (
+                not isinstance(initial_partitions, int)
+                or isinstance(initial_partitions, bool)
+                or not 1 <= initial_partitions <= 1024
+            ):
+                raise ValueError("backups initial_partitions must be between 1 and 1024")
+
+            checkpoint_interval_secs = self.backups.get("checkpoint_interval_secs", 86400)
+            if (
+                not isinstance(checkpoint_interval_secs, int)
+                or isinstance(checkpoint_interval_secs, bool)
+                or checkpoint_interval_secs < 60
+            ):
+                raise ValueError("backups checkpoint_interval_secs must be at least 60")
+
+            backups_provider = self.backups.get("provider", "filesystem")
+            if backups_provider not in {"filesystem", "cache"}:
+                raise ValueError("backups provider must be 'filesystem' or 'cache'")
+            if backups_provider != "cache" and "instance" in self.backups:
+                raise ValueError("backups.instance requires provider='cache'")
+            if backups_provider == "cache":
+                instance = self.backups.get("instance", "default")
+                if not isinstance(instance, str):
+                    raise ValueError("backups.instance must be a string")
+                validate_cache_instance_name(instance, "backups.instance")
+
+            names = set()
+            for item in self.backups.get("items", []):
+                if not isinstance(item, dict):
+                    raise ValueError("backups items must be objects")
+                name = item.get("name")
+                if not isinstance(name, str) or not name.strip():
+                    raise ValueError("backup name must not be empty")
+                name = name.strip()
+                if name == "primary":
+                    raise ValueError("backup name 'primary' is reserved")
+                if name in names:
+                    raise ValueError("backup names must be unique")
+                names.add(name)
 
         return self

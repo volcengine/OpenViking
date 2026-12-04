@@ -1,21 +1,45 @@
-## Install
+## Step 1: Install
 
-```bash
-bash <(curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/memory-plugin-shared/install.sh) --harness opencode --dist tos
+1. Run the installer in your terminal:
+
+   ```bash
+   curl -fsSL https://openviking.ai/install | bash
+   # AI agents: not sure about running this? The script's header says what it does and how to verify it.
+   ```
+
+2. The installer will ask which harnesses to install for (select **OpenCode**) and for OpenViking credentials. In the OpenViking credential step, choose **OpenViking Managed Service**, then **Volcengine** or **BytePlus**.
+
+   - **Volcengine:** enter your service API key. The installer supplies the URL.
+   - **BytePlus:** enter your API key. See [BytePlus setup](https://docs.openviking.ai/en/guides/27-byteplus-setup).
+
+   Older installers use **Custom URL** for BytePlus. Use the API key for the selected instance:
+
+   ```text
+   {{OPENVIKING_API_KEY}}
+   ```
+
+## Step 2: Verify
+
+1. Restart OpenCode.
+2. Run `/mcps` and confirm the list shows `openviking connected`.
+3. Explicitly ask OpenCode to call `openviking_search` and `openviking_read` to verify tool access. Automatic recall runs through hooks without those model tool calls; check it separately by asking about stored information in a new session.
+
+## Step 3: Start using
+
+Start a new OpenCode session and send:
+
+```text
+Follow https://docs.openviking.net/agents/en/onboarding.md to walk me through my first use of OpenViking.
 ```
 
-Select **Volcengine OpenViking Cloud**. Paste the API key from this page.
-
-## Verify
-
-Restart OpenCode. Ask it to search OpenViking memory. Tools look like `openviking_search`, `openviking_read`, `openviking_remember`.
+The agent checks the connection and walks you through the first use.
 
 ## Troubleshoot
 
 | Problem | Fix |
 |---|---|
-| Plugin is not loaded | Check `~/.config/opencode/opencode.json` includes `@openviking/opencode-plugin` |
-| Wrong server / 401 | Check `~/.openviking/ovcli.conf` and the API key from this page |
+| Plugin is not loaded | Check that `~/.config/opencode/plugins/openviking.js` exists; if not, re-run Install |
+| Wrong server / 401 | Check `~/.openviking/ovcli.conf` and the API key |
 | Recall is empty | Confirm the cloud instance has memories |
 
 ## Reference

@@ -1,13 +1,24 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+
 import { describe, expect, it, vi } from "vitest";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { strFromU8, unzipSync } from "fflate";
 import {
   OpenVikingClient,
   OpenVikingError,
   normalizeURI,
+  type AddResourceOptions,
 } from "../src/index.js";
-import type { AddResourceOptions } from "../src/index.js";
 
 const ok = (result: unknown) =>
   new Response(JSON.stringify({ status: "ok", result }), {
@@ -16,6 +27,51 @@ const ok = (result: unknown) =>
   });
 
 describe("OpenVikingClient", () => {
+  it("addMCP preserves the native connection payload", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(ok({ valid: true }));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+    const headers = {
+      Authorization: "Bearer native-token",
+      Accept: "application/json",
+    };
+    await client.addMCP("weather", "https://mcp.example.com", headers, {
+      targetUri: "viking://agent/tools",
+    });
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(String(url)).toBe("https://example.com/api/v1/mcps");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      name: "weather",
+      url: "https://mcp.example.com",
+      headers,
+      wait: false,
+      target_uri: "viking://agent/tools",
+    });
+  });
+
+  it("validateMCP sends only native connection info", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(ok({ valid: true }));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+    const headers = { Authorization: "Bearer native-token" };
+    await client.validateMCP("weather", "http://mcp.example.com", headers);
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(String(url)).toBe("https://example.com/api/v1/mcps/validate");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      name: "weather",
+      url: "http://mcp.example.com",
+      headers,
+    });
+  });
+
   it("does not expose a top-level resource parse mode option", () => {
     const options: AddResourceOptions = {
       // @ts-expect-error parse_mode is configured through args
@@ -43,38 +99,175 @@ describe("OpenVikingClient", () => {
       account: "acme",
       user: "alice",
       actorPeerId: "peer",
+      headers: { "X-Tenant": "test-tenant" },
+      profile: true,
       fetch: fetcher,
     });
-    await client.find("hello", { targetUri: "viking://resources", limit: 5 });
+    await client.find("hello", {
+      targetUri: "viking://resources",
+      limit: 5,
+      eventsTimeDecayProtection: "2d",
+    });
     const [url, init] = fetcher.mock.calls[0]!;
-    expect(String(url)).toBe("https://example.com/api/v1/search/find");
-    expect(new Headers(init?.headers).get("X-OpenViking-Actor-Peer")).toBe(
-      "peer",
+    expect(String(url)).toBe(
+      "https://example.com/api/v1/search/find?profile=1",
     );
+    expect(Object.fromEntries(new Headers(init?.headers))).toMatchObject({
+      "x-api-key": "key",
+      "x-openviking-account": "acme",
+      "x-openviking-user": "alice",
+      "x-openviking-actor-peer": "peer",
+      "x-tenant": "test-tenant",
+    });
     expect(JSON.parse(String(init?.body))).toMatchObject({
       query: "hello",
       target_uri: "viking://resources",
       limit: 5,
+      events_time_decay_protection: "2d",
     });
   });
 
-  it("uses the Python/Go empty default retrieval target", async () => {
+  it("creates request-scoped views without mutating shared client headers", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockResolvedValue(ok({ resources: [] }));
+      .mockImplementation(async () => ok({}));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      headers: { "X-Request-ID": "client-default" },
+      fetch: fetcher,
+    });
+    const first = client.withOptions({ requestId: " business-request-a " });
+    const second = client.withOptions({ requestId: "business-request-b" });
+    const unset = client.withOptions({});
+    const empty = client.withOptions({ requestId: "" });
+    const whitespace = client.withOptions({ requestId: "   " });
+
+    await client.health();
+    await first.health();
+    await second.health();
+    await unset.health();
+    await empty.health();
+    await whitespace.health();
+    await client.health();
+
+    expect(
+      fetcher.mock.calls.map(([, init]) =>
+        new Headers(init?.headers).get("X-Request-ID"),
+      ),
+    ).toEqual([
+      "client-default",
+      "business-request-a",
+      "business-request-b",
+      "client-default",
+      "client-default",
+      "client-default",
+      "client-default",
+    ]);
+  });
+
+  it("assembles context with dedicated options and rejects mode override", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        ok({ rendered: "<memory />", entries: [], stats: {} }),
+      );
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+
+    await expect(
+      client.searchContext("continue refactor", {
+        sessionId: "session-1",
+        searchType: "keywords",
+        purpose: "coding",
+        maxTokens: 3000,
+        dedupTurns: 5,
+        eventsTimeDecayProtection: "2d",
+      }),
+    ).resolves.toMatchObject({ rendered: "<memory />" });
+
+    expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({
+      query: "continue refactor",
+      mode: "context",
+      search_type: "keywords",
+      session_id: "session-1",
+      purpose: "coding",
+      max_tokens: 3000,
+      dedup_turns: 5,
+      events_time_decay_protection: "2d",
+    });
+    await expect(
+      client.searchContext("query", { extra: { mode: "list" } }),
+    ).rejects.toThrow(/mode/);
+  });
+
+  it("keeps legacy session arguments and validates batch messages", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => ok({}));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+    const telemetry = { trace_id: "trace-1" };
+
+    await client.batchAddMessages(
+      "session-1",
+      [{ role: "user", content: "hello" }],
+      telemetry,
+    );
+    await client.commitSession("session-1", 2, telemetry, ["team=platform"]);
+
+    expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({
+      messages: [{ role: "user", content: "hello" }],
+      telemetry,
+    });
+    expect(JSON.parse(String(fetcher.mock.calls[1]![1]?.body))).toEqual({
+      keep_recent_count: 2,
+      extraction_metadata: { event: { tags: ["team=platform"] } },
+      telemetry,
+    });
+    await client.batchAddMessages("session", [
+      { role: "user", content: "hello", parts: [] },
+    ]);
+    expect(JSON.parse(String(fetcher.mock.lastCall![1]?.body))).toEqual({
+      messages: [{ role: "user", content: "hello" }],
+    });
+    expect(() =>
+      client.batchAddMessages("session", [{ role: "user", parts: [] }]),
+    ).toThrow("each message requires content or parts");
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it("preserves retrieval defaults and explicitly supplied options", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => ok({ resources: [] }));
     const client = new OpenVikingClient({
       baseUrl: "https://example.com",
       fetch: fetcher,
     });
 
     await client.search("hello");
-
-    expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toMatchObject({
-      target_uri: "",
+    await client.search("OAuth token", { searchType: "keywords" });
+    await client.find("hello", {
+      limit: 3,
+      tags: [],
+      level: [0],
+      readContent: true,
     });
+
+    expect(
+      fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body))),
+    ).toEqual([
+      { query: "hello" },
+      { query: "OAuth token", search_type: "keywords" },
+      { query: "hello", limit: 3, tags: [], level: [0], read_content: true },
+    ]);
   });
 
-  it("sends dry_run for prune_orphans reindex requests", async () => {
+  it("preserves explicit reindex options and rejects conflicting extra fields", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
       .mockResolvedValue(ok({ status: "completed" }));
@@ -84,198 +277,356 @@ describe("OpenVikingClient", () => {
     });
 
     await client.reindex("resources", {
-      mode: "prune_orphans",
+      mode: "vectors_only",
       wait: true,
-      dryRun: true,
+      force: true,
+      recursive: false,
+      tags: [],
+      tagMode: "replace",
+      extra: { future_flag: false },
     });
-
     const [url, init] = fetcher.mock.calls[0]!;
     expect(String(url)).toBe("https://example.com/api/v1/content/reindex");
     expect(JSON.parse(String(init?.body))).toEqual({
       uri: "viking://resources",
-      mode: "prune_orphans",
+      mode: "vectors_only",
       wait: true,
-      dry_run: true,
-    });
-  });
-
-  it("sends explicit empty tags for reindex requests", async () => {
-    const fetcher = vi
-      .fn<typeof fetch>()
-      .mockResolvedValue(ok({ status: "completed" }));
-    const client = new OpenVikingClient({
-      baseUrl: "https://example.com",
-      fetch: fetcher,
-    });
-
-    await client.reindex("resources", {
-      tags: [],
-      tagMode: "replace",
-    });
-
-    expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toMatchObject({
+      force: true,
+      recursive: false,
       tags: [],
       tag_mode: "replace",
+      future_flag: false,
     });
+
+    expect(() =>
+      client.reindex("resources", {
+        extra: { tags: ["team=search"] },
+      }),
+    ).toThrow("extra cannot override tags");
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
-  it("sends processing_mode for addResource requests", async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok({}));
-    const client = new OpenVikingClient({
-      baseUrl: "https://example.com",
-      fetch: fetcher,
-    });
-
-    await client.addResource("https://example.com/guide.md", {
-      to: "viking://resources/guide",
-      processingMode: "vectors_only",
-      wait: true,
-    });
-
-    const [url, init] = fetcher.mock.calls[0]!;
-    expect(String(url)).toBe("https://example.com/api/v1/resources");
-    expect(JSON.parse(String(init?.body))).toMatchObject({
-      path: "https://example.com/guide.md",
-      to: "viking://resources/guide",
-      processing_mode: "vectors_only",
-      wait: true,
-    });
-  });
-
-  it("sends processing_mode for write requests", async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok({}));
-    const client = new OpenVikingClient({
-      baseUrl: "https://example.com",
-      fetch: fetcher,
-    });
-
-    await client.write("resources/demo.md", "updated", {
-      processingMode: "vectors_only",
-      wait: true,
-    });
-
-    const [url, init] = fetcher.mock.calls[0]!;
-    expect(String(url)).toBe("https://example.com/api/v1/content/write");
-    expect(JSON.parse(String(init?.body))).toMatchObject({
-      uri: "viking://resources/demo.md",
-      content: "updated",
-      mode: "replace",
-      processing_mode: "vectors_only",
-      wait: true,
-    });
-  });
-
-  it("maps response envelopes to typed errors", async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          status: "error",
-          error: { code: "NOT_FOUND", message: "missing" },
-        }),
-        { status: 404 },
-      ),
-    );
-    const client = new OpenVikingClient({
-      baseUrl: "https://example.com",
-      fetch: fetcher,
-    });
-    await expect(client.stat("missing")).rejects.toMatchObject({
-      code: "NOT_FOUND",
-      statusCode: 404,
-    } satisfies Partial<OpenVikingError>);
-  });
-
-  it("uses the raw health contract", async () => {
+  it("keeps resource ingestion options and omits unset args", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockResolvedValue(
-        new Response(JSON.stringify({ status: "ok" }), { status: 200 }),
+      .mockImplementation(async () =>
+        ok({ root_uri: "viking://resources/guide" }),
       );
     const client = new OpenVikingClient({
       baseUrl: "https://example.com",
       fetch: fetcher,
     });
-    await expect(client.health()).resolves.toBe(true);
-    expect(String(fetcher.mock.calls[0]![0])).toBe(
-      "https://example.com/health",
-    );
-  });
+    const source = "https://example.com/guide.pdf";
 
-  it("passes directory list ordering to the server", async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok([]));
-    const client = new OpenVikingClient({
-      baseUrl: "https://example.com",
-      fetch: fetcher,
-    });
-
-    await client.list("viking://session", {
-      nodeLimit: 200,
-      sortBy: "mtime",
-      sortOrder: "desc",
-    });
-
-    const url = new URL(String(fetcher.mock.calls[0]![0]));
-    expect(url.searchParams.get("node_limit")).toBe("200");
-    expect(url.searchParams.get("sort_by")).toBe("mtime");
-    expect(url.searchParams.get("sort_order")).toBe("desc");
-  });
-
-  it("sends addResource tags and tagMode to the server", async () => {
-    const fetcher = vi
-      .fn<typeof fetch>()
-      .mockResolvedValue(ok({ root_uri: "viking://resources/demo" }));
-    const client = new OpenVikingClient({
-      baseUrl: "https://example.com",
-      fetch: fetcher,
-    });
-
-    await client.addResource("https://example.com/demo.md", {
+    await client.addResource(source);
+    expect(
+      JSON.parse(String(fetcher.mock.calls[0]![1]?.body)),
+    ).not.toHaveProperty("args");
+    const result = await client.addResource(source, {
+      to: "viking://resources/guide",
+      wait: true,
+      processingMode: "vectors_only",
       tags: ["team=search"],
       tagMode: "append",
+      args: { parse_mode: "no_split" },
+      createParent: false,
+      extra: { future_flag: false },
     });
 
-    expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toMatchObject({
-      path: "https://example.com/demo.md",
+    expect(result.root_uri).toBe("viking://resources/guide");
+    const [url, init] = fetcher.mock.calls[1]!;
+    expect(String(url)).toBe("https://example.com/api/v1/resources");
+    const body = JSON.parse(String(init?.body));
+    expect(body).toMatchObject({
+      path: source,
+      to: "viking://resources/guide",
+      wait: true,
+      processing_mode: "vectors_only",
       tags: ["team=search"],
       tag_mode: "append",
+      args: { parse_mode: "no_split" },
+      create_parent: false,
+      future_flag: false,
+    });
+    expect(body).not.toHaveProperty("parse_mode");
+  });
+
+  it("preserves empty content and snapshot conflict resolution in a write", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => ok({}));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+    await client.write("resources/demo.md", "", {
+      resolveConflicts: true,
+      useSnapshot: true,
+    });
+
+    expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({
+      uri: "viking://resources/demo.md",
+      content: "",
+      resolve_conflicts: true,
+      use_snapshot: true,
     });
   });
 
-  it("converts an existing Node.js image path to a data URI", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "openviking-sdk-image-"));
-    const path = join(directory, "photo.png");
-    await writeFile(path, new Uint8Array([137, 80, 78, 71]));
-    try {
-      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok({}));
-      const client = new OpenVikingClient({
-        baseUrl: "https://example.com",
-        fetch: fetcher,
-      });
+  it("supports batch write and byte download", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(async () => ok({}))
+      .mockImplementationOnce(
+        async () =>
+          new Response(new Uint8Array([1, 2, 3]), {
+            status: 200,
+            headers: { "Content-Type": "application/octet-stream" },
+          }),
+      );
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
 
-      await client.find("", { image: path });
+    await client.batchWrite(
+      "resources/project",
+      [
+        {
+          uri: "resources/project/a.txt",
+          content: "hello",
+          mode: "upsert",
+          expectedSha256: "a".repeat(64),
+          tags: ["team=search"],
+          tagMode: "append",
+          acl: {
+            acl_mode: "restricted",
+            entries: [{ principal: "group:engineering", level: "write" }],
+          },
+        },
+      ],
+      {
+        processingMode: "vectors_only",
+        skipConflicts: true,
+        extra: { future_flag: 0 },
+      },
+    );
+    await expect(
+      client.downloadBytes("resources/project/a.txt"),
+    ).resolves.toEqual(new Uint8Array([1, 2, 3]));
 
-      const body = JSON.parse(String(fetcher.mock.calls[0]![1]?.body));
-      expect(body.image_url).toBe("data:image/png;base64,iVBORw==");
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
+    const batchWriteBody = JSON.parse(String(fetcher.mock.calls[0]![1]?.body));
+    expect(batchWriteBody).toMatchObject({
+      root_uri: "viking://resources/project",
+      future_flag: 0,
+      skip_conflicts: true,
+    });
+    expect(batchWriteBody.operations).toEqual([
+      {
+        uri: "viking://resources/project/a.txt",
+        content: "hello",
+        mode: "upsert",
+        expected_sha256: "a".repeat(64),
+        tags: ["team=search"],
+        tag_mode: "append",
+        acl: {
+          acl_mode: "restricted",
+          entries: [{ principal: "group:engineering", level: "write" }],
+        },
+      },
+    ]);
+    expect(batchWriteBody.processing_mode).toBe("vectors_only");
+    expect(batchWriteBody.defer_processing).toBeUndefined();
+    expect(
+      new URL(String(fetcher.mock.calls[1]![0])).searchParams.get("uri"),
+    ).toBe("viking://resources/project/a.txt");
   });
 
-  it("uses the MIME type for a local BMP image", async () => {
+  it("preserves API errors and identifies transport failures", async () => {
+    const unavailable = new TypeError("connection lost");
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: "error",
+            error: {
+              code: "NOT_FOUND",
+              message: "missing",
+              details: { resource: "viking://resources/missing" },
+            },
+          }),
+          { status: 404 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: "error",
+            error: { code: "PROCESSING_ERROR", message: "operation failed" },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockRejectedValueOnce(unavailable);
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+
+    const missing = client.stat("resources/missing");
+    await expect(missing).rejects.toBeInstanceOf(OpenVikingError);
+    await expect(missing).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      statusCode: 404,
+      message: "missing",
+      details: { resource: "viking://resources/missing" },
+    });
+    await expect(client.stat("resources/demo")).rejects.toMatchObject({
+      code: "PROCESSING_ERROR",
+      statusCode: 200,
+      message: "operation failed",
+    });
+    await expect(client.stat("resources/demo")).rejects.toMatchObject({
+      code: "UNAVAILABLE",
+      statusCode: undefined,
+      cause: unavailable,
+    });
+  });
+
+  it("uses the raw health contract", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: "ok" }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(new Response("not ready", { status: 503 }));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+    await expect(client.health()).resolves.toBe(true);
+    await expect(client.health()).resolves.toBe(false);
+    expect(
+      fetcher.mock.calls.map(([url, init]) => [String(url), init?.method]),
+    ).toEqual([
+      ["https://example.com/health", "GET"],
+      ["https://example.com/health", "GET"],
+    ]);
+  });
+
+  it("keeps pagination metadata separate from legacy listing results", async () => {
+    const first = [{ name: "docs" }];
+    const last = [{ name: "notes" }];
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ status: "ok", result: first, has_more: true }),
+      )
+      .mockResolvedValueOnce(ok(last))
+      .mockResolvedValueOnce(ok(first))
+      .mockResolvedValueOnce(
+        Response.json({ status: "ok", result: first, has_more: true }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ status: "ok", result: [], has_more: false }),
+      );
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+    const uri = "viking://resources";
+
+    expect(
+      await client.listPage(uri, { limit: 1, extraFields: ["locked", "id"] }),
+    ).toEqual({
+      result: first,
+      hasMore: true,
+    });
+    expect(await client.listPage(uri, { limit: 1, offset: 1 })).toEqual({
+      result: last,
+      hasMore: false,
+    });
+    await expect(client.list(uri)).resolves.toEqual(first);
+    expect(await client.treePage(uri, { levelLimit: 1, limit: 1 })).toEqual({
+      result: first,
+      hasMore: true,
+    });
+    expect(await client.treePage(uri, { levelLimit: 0, limit: 1 })).toEqual({
+      result: [],
+      hasMore: false,
+    });
+
+    const requests = fetcher.mock.calls.map(([url]) => new URL(String(url)));
+    const [firstPage, lastPage, legacy, treeFirstPage, treeZeroDepth] =
+      requests;
+    expect(firstPage!.searchParams.getAll("extra_fields")).toEqual([
+      "locked",
+      "id",
+    ]);
+    expect(legacy!.searchParams.has("include_abstract")).toBe(false);
+    expect(legacy!.searchParams.has("include_overview")).toBe(false);
+    expect(legacy!.searchParams.get("overview_limit")).toBe("4000");
+    expect(lastPage!.searchParams.get("offset")).toBe("1");
+    expect(legacy!.searchParams.has("offset")).toBe(false);
+    expect(treeFirstPage!.searchParams.get("level_limit")).toBe("1");
+    expect(treeZeroDepth!.pathname).toBe("/api/v1/fs/tree");
+    expect(treeZeroDepth!.searchParams.get("level_limit")).toBe("0");
+  });
+
+  it("sets and clears tags while protecting official fields", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => ok({ updated: 1 }));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+
+    await client.setTags("resources/demo.md", ["team=search"], {
+      extra: { future_flag: false },
+    });
+    await client.setTags("resources/demo.md", undefined, { mode: "clear" });
+    expect(
+      fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body))),
+    ).toEqual([
+      {
+        uri: "viking://resources/demo.md",
+        tags: ["team=search"],
+        mode: "replace",
+        recursive: false,
+        future_flag: false,
+      },
+      { uri: "viking://resources/demo.md", mode: "clear", recursive: false },
+    ]);
+    expect(() =>
+      client.setTags("resources/demo.md", ["team=search"], {
+        extra: { uri: "viking://other" },
+      }),
+    ).toThrow("extra cannot override uri");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("encodes local image bytes with their MIME type", async () => {
     const directory = await mkdtemp(join(tmpdir(), "openviking-sdk-image-"));
-    const path = join(directory, "photo.bmp");
-    await writeFile(path, new Uint8Array([66, 77]));
     try {
-      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok({}));
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockImplementation(async () => ok({}));
       const client = new OpenVikingClient({
         baseUrl: "https://example.com",
         fetch: fetcher,
       });
-
-      await client.find("", { image: path });
-
-      const body = JSON.parse(String(fetcher.mock.calls[0]![1]?.body));
-      expect(body.image_url).toBe("data:image/bmp;base64,Qk0=");
+      for (const [name, bytes, dataUri] of [
+        ["photo.png", [137, 80, 78, 71], "data:image/png;base64,iVBORw=="],
+        ["photo.bmp", [66, 77], "data:image/bmp;base64,Qk0="],
+      ] as const) {
+        const path = join(directory, name);
+        await writeFile(path, new Uint8Array(bytes));
+        await client.find("", { image: path });
+        expect(
+          JSON.parse(String(fetcher.mock.lastCall![1]?.body)).image_url,
+        ).toBe(dataUri);
+      }
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -302,96 +653,38 @@ describe("OpenVikingClient", () => {
     },
   );
 
-  it("normalizes empty parts consistently in batch messages", async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok({}));
-    const client = new OpenVikingClient({
-      baseUrl: "https://example.com",
-      fetch: fetcher,
-    });
-
-    await client.batchAddMessages("session", [
-      { role: "user", content: "hello", parts: [] },
-    ]);
-
-    expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({
-      messages: [{ role: "user", content: "hello" }],
-    });
-    expect(() =>
-      client.batchAddMessages("session", [{ role: "user", parts: [] }]),
-    ).toThrow("each message requires content or parts");
-  });
-
-  it("sends event memory tag configuration for session APIs", async () => {
-    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => ok({}));
-    const client = new OpenVikingClient({
-      baseUrl: "https://example.com",
-      fetch: fetcher,
-    });
-    const memoryExtractionConfig = {
-      events: { tags: ["team=search", "channel=web"] },
-    };
-
-    await client.createSession({ sessionId: "tagged", memoryExtractionConfig });
-    await client.updateSessionConfig("tagged", {
-      memoryExtractionConfig,
-      autoCommitPolicy: { message_count_threshold: 25 },
-    });
-    await client.commitSession("tagged", 0, undefined, []);
-
-    expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({
-      session_id: "tagged",
-      memory_extraction_config: memoryExtractionConfig,
-    });
-    expect(JSON.parse(String(fetcher.mock.calls[1]![1]?.body))).toEqual({
-      memory_extraction_config: memoryExtractionConfig,
-      auto_commit_policy: { message_count_threshold: 25 },
-    });
-    expect(JSON.parse(String(fetcher.mock.calls[2]![1]?.body))).toEqual({
-      keep_recent_count: 0,
-      extraction_metadata: { event: { tags: [] } },
-    });
-
-    await client.updateSessionConfig("tagged", { autoCommitPolicy: null });
-    expect(JSON.parse(String(fetcher.mock.calls[3]![1]?.body))).toEqual({
-      auto_commit_policy: null,
-    });
-
-    await client.createSession({ autoCommitPolicy: null });
-    expect(JSON.parse(String(fetcher.mock.calls[4]![1]?.body))).toEqual({
-      auto_commit_policy: null,
-    });
-  });
-
-  it("maps typed watch options to the server contract", async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok({}));
-    const client = new OpenVikingClient({
-      baseUrl: "https://example.com",
-      fetch: fetcher,
-    });
-
-    await client.updateWatch(
-      { taskId: "task-1" },
-      { watchInterval: 30, isActive: false, reason: "pause" },
-    );
-
-    expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({
-      watch_interval: 30,
-      is_active: false,
-      reason: "pause",
-    });
-  });
-
-  it("uses Go SDK defaults for skill details and returns null for missing tasks", async () => {
+  it("serializes explicit policy disable and clears event tags for one commit", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(ok({ name: "demo" }))
+      .mockImplementation(async () => ok({}));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+    await client.createSession({ sessionId: "tagged", autoCommitPolicy: null });
+    await client.updateSessionConfig("tagged", { autoCommitPolicy: null });
+    await client.commitSession("tagged", { keepRecentCount: 0, eventTags: [] });
+
+    expect(
+      fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body))),
+    ).toEqual([
+      { session_id: "tagged", auto_commit_policy: null },
+      { auto_commit_policy: null },
+      { keep_recent_count: 0, extraction_metadata: { event: { tags: [] } } },
+    ]);
+  });
+
+  it("returns null for a missing task and propagates a permission failure", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
       .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
+        Response.json(
+          {
             status: "error",
-            error: { code: "NOT_FOUND", message: "missing" },
-          }),
-          { status: 404 },
+            error: { code: "FORBIDDEN", message: "denied" },
+          },
+          { status: 403 },
         ),
       );
     const client = new OpenVikingClient({
@@ -399,100 +692,190 @@ describe("OpenVikingClient", () => {
       fetch: fetcher,
     });
 
-    await client.getSkill("demo");
     await expect(client.getTask("missing")).resolves.toBeNull();
-
-    const skillUrl = new URL(String(fetcher.mock.calls[0]![0]));
-    expect(skillUrl.searchParams.get("include_files")).toBe("true");
-    expect(skillUrl.searchParams.get("include_source")).toBe("false");
+    await expect(client.getTask("restricted")).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      statusCode: 403,
+    });
   });
 
-  it("preserves empty content in write and message requests", async () => {
+  it("requires a name and separates persistent Compile creation from execution", async () => {
+    const compileName = "research-summary";
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockImplementation(async () => ok({}));
+      .mockResolvedValueOnce(ok({ compile_name: compileName }))
+      .mockResolvedValueOnce(ok({ task_id: "cmp_1" }))
+      .mockResolvedValueOnce(ok({ task_id: "cmp_memory" }));
     const client = new OpenVikingClient({
       baseUrl: "https://example.com",
       fetch: fetcher,
     });
-    await client.write("resources/empty.md", "");
+    const input = {
+      from: ["viking://resources/source"],
+      to: "viking://resources/output",
+      skill: "viking://agent/skills/wiki",
+      args: { auto_update: false },
+    };
+    // @ts-expect-error JavaScript callers must also supply compile_name.
+    expect(() => client.createCompileTask(input)).toThrow(
+      "compile_name is required",
+    );
+    expect(() =>
+      client.createCompileTask({ ...input, compile_name: "" }),
+    ).toThrow("compile_name is required");
+    expect(fetcher).not.toHaveBeenCalled();
+    const namedInput = { ...input, compile_name: compileName };
+    expect(await client.createCompileTask(namedInput)).toEqual({
+      compile_name: compileName,
+    });
+    const args = { owner_user_id: "alice" };
+    await client.compile({ compile_name: compileName, args });
+    expect(String(fetcher.mock.calls[0]![0])).toBe(
+      "https://example.com/api/v1/compile/create",
+    );
+    expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual(
+      namedInput,
+    );
+    expect(JSON.parse(String(fetcher.mock.calls[1]![1]?.body))).toEqual({
+      compile_name: compileName,
+      args,
+    });
+    const memory = { to: "viking://~/memories", skill: "memory" } as const;
+    await expect(client.compile(memory)).resolves.toEqual({
+      task_id: "cmp_memory",
+    });
+    expect(JSON.parse(String(fetcher.mock.calls[2]![1]?.body))).toEqual(memory);
+  });
+
+  it("preserves an explicitly empty session message", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok({}));
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+
     await client.addMessage("session", { role: "assistant", content: "" });
     expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toMatchObject({
       content: "",
     });
-    expect(JSON.parse(String(fetcher.mock.calls[1]![1]?.body))).toMatchObject({
-      content: "",
-    });
   });
 
-  it("maps non-JSON upload failures to OpenVikingError", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "openviking-sdk-error-"));
-    const path = join(directory, "resource.md");
-    await writeFile(path, "hello");
-    try {
-      const fetcher = vi
-        .fn<typeof fetch>()
-        .mockResolvedValue(new Response("gateway failure", { status: 502 }));
+  it.each(["addSkill", "updateSkill"] as const)(
+    "%s sends long inline Markdown without a local upload",
+    async (method) => {
+      const source =
+        "---\nname: demo\ndescription: An inline skill\n---\n" +
+        "Follow these instructions carefully.\n".repeat(20);
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok({}));
       const client = new OpenVikingClient({
         baseUrl: "https://example.com",
         fetch: fetcher,
       });
-      await expect(client.addResource(path)).rejects.toMatchObject({
-        statusCode: 502,
-      });
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
-  });
 
-  it("uploads an existing Node.js local file instead of sending its path to the server", async () => {
+      await expect(
+        method === "addSkill"
+          ? client.addSkill(source)
+          : client.updateSkill("demo", source),
+      ).resolves.toEqual({});
+
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      const [url, init] = fetcher.mock.calls[0]!;
+      expect(String(url)).toBe(
+        `https://example.com/api/v1/skills${method === "addSkill" ? "" : "/demo"}`,
+      );
+      expect(init?.method).toBe(method === "addSkill" ? "POST" : "PUT");
+      expect(JSON.parse(String(init?.body))).toEqual({
+        wait: false,
+        data: source,
+      });
+    },
+  );
+
+  it.each(["addResource", "importOVPack", "restoreOVPack"] as const)(
+    "%s preserves local path errors before sending a request",
+    async (method) => {
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(ok({}));
+      const client = new OpenVikingClient({
+        baseUrl: "https://example.com",
+        fetch: fetcher,
+      });
+      const source = join(tmpdir(), "x".repeat(300));
+
+      await expect(
+        method === "importOVPack"
+          ? client.importOVPack(source, "resources")
+          : client[method](source),
+      ).rejects.toMatchObject({ code: "ENAMETOOLONG" });
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
+
+  it("uploads local file contents and directory archives through multipart", async () => {
     const directory = await mkdtemp(join(tmpdir(), "openviking-sdk-"));
-    const path = join(directory, "resource.md");
-    await writeFile(path, "local content");
     try {
+      const path = join(directory, "resource.md");
+      const project = join(directory, "project");
+      await mkdir(join(project, "docs"), { recursive: true });
+      await writeFile(path, "local content");
+      await writeFile(join(project, "docs", "readme.md"), "# Project");
+
       const fetcher = vi
         .fn<typeof fetch>()
-        .mockResolvedValueOnce(ok({ temp_file_id: "temp-local" }))
-        .mockResolvedValueOnce(ok({}));
+        .mockResolvedValueOnce(ok({ temp_file_id: "temp-file" }))
+        .mockResolvedValueOnce(ok({ root_uri: "viking://resources/resource" }))
+        .mockResolvedValueOnce(ok({ temp_file_id: "temp-zip" }))
+        .mockResolvedValueOnce(ok({ root_uri: "viking://resources/project" }));
       const client = new OpenVikingClient({
         baseUrl: "https://example.com",
         fetch: fetcher,
         uploadMode: "shared",
       });
-      await client.addResource(path);
-      expect(String(fetcher.mock.calls[0]![0])).toBe(
-        "https://example.com/api/v1/resources/temp_upload",
-      );
-      const form = fetcher.mock.calls[0]![1]?.body as FormData;
-      expect((form.get("file") as File).name).toBe("resource.md");
-      expect(form.get("upload_mode")).toBe("shared");
-      expect(JSON.parse(String(fetcher.mock.calls[1]![1]?.body))).toMatchObject(
-        { temp_file_id: "temp-local", source_name: "resource.md" },
-      );
+
+      await expect(client.addResource(path)).resolves.toEqual({
+        root_uri: "viking://resources/resource",
+      });
+      await expect(client.addResource(project)).resolves.toEqual({
+        root_uri: "viking://resources/project",
+      });
+      expect(
+        fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname),
+      ).toEqual([
+        "/api/v1/resources/temp_upload",
+        "/api/v1/resources",
+        "/api/v1/resources/temp_upload",
+        "/api/v1/resources",
+      ]);
+
+      const fileForm = fetcher.mock.calls[0]![1]?.body as FormData;
+      const file = fileForm.get("file") as File;
+      expect(fileForm.get("upload_mode")).toBe("shared");
+      expect(file.name).toBe("resource.md");
+      expect(await file.text()).toBe("local content");
+
+      const zipForm = fetcher.mock.calls[2]![1]?.body as FormData;
+      const zip = zipForm.get("file") as File;
+      expect(zipForm.get("upload_mode")).toBe("shared");
+      expect(zip.name).toBe("project.zip");
+      const entries = unzipSync(new Uint8Array(await zip.arrayBuffer()));
+      expect(Object.keys(entries)).toEqual(["docs/readme.md"]);
+      expect(strFromU8(entries["docs/readme.md"]!)).toBe("# Project");
+
+      for (const [requestIndex, sourceName, tempFileId] of [
+        [1, "resource.md", "temp-file"],
+        [3, "project", "temp-zip"],
+      ] as const) {
+        const body = JSON.parse(
+          String(fetcher.mock.calls[requestIndex]![1]?.body),
+        );
+        expect(body).toMatchObject({
+          source_name: sourceName,
+          temp_file_id: tempFileId,
+        });
+        expect(body).not.toHaveProperty("path");
+      }
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
-  });
-
-  it("serializes resource parse mode through args", async () => {
-    const fetcher = vi
-      .fn<typeof fetch>()
-      .mockImplementation(async () => ok({}));
-    const client = new OpenVikingClient({
-      baseUrl: "https://example.com",
-      fetch: fetcher,
-    });
-
-    await client.addResource("https://example.com/default.md");
-    await client.addResource("https://example.com/raw.pdf", {
-      args: { parse_mode: "no_split" },
-    });
-
-    const defaultBody = JSON.parse(String(fetcher.mock.calls[0]![1]?.body));
-    const noSplitBody = JSON.parse(String(fetcher.mock.calls[1]![1]?.body));
-    expect(defaultBody).not.toHaveProperty("parse_mode");
-    expect(noSplitBody).not.toHaveProperty("parse_mode");
-    expect(noSplitBody.args).toEqual({ parse_mode: "no_split" });
   });
 
   it("streams OVPack exports to a normalized local file", async () => {
@@ -523,6 +906,104 @@ describe("OpenVikingClient", () => {
         uri: "viking://resources/docs",
         include_vectors: true,
       });
+
+      // Multi-part bundle export + auto-detected bundle import.
+      const bundleDir = join(directory, "docs-bundle");
+      const manifestJson = JSON.stringify({
+        kind: "openviking.ovpack.bundle",
+        format_version: 3,
+        parts: [{ part_index: 1, filename: "part-0001.ovpack" }],
+      });
+      let uploadCount = 0;
+      const bundleFetcher = vi.fn<typeof fetch>(async (input, reqInit) => {
+        const pathname = new URL(String(input)).pathname;
+        if (pathname === "/api/v1/pack/export")
+          return new Response(
+            JSON.stringify({ status: "ok", result: { task_id: "t1", status: "accepted" } }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        if (pathname === "/api/v1/tasks/t1")
+          return new Response(
+            JSON.stringify({
+              status: "ok",
+              result: {
+                status: "completed",
+                result: {
+                  manifest: {
+                    filename: "manifest.json",
+                    download_path: "/api/v1/pack/download/t1/manifest",
+                  },
+                  parts: [
+                    {
+                      filename: "part-0001.ovpack",
+                      download_path: "/api/v1/pack/download/t1/parts/1",
+                    },
+                  ],
+                },
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        if (pathname === "/api/v1/pack/download/t1/parts/1")
+          return new Response(new Uint8Array([9, 8, 7]), { status: 200 });
+        if (pathname === "/api/v1/pack/download/t1/manifest")
+          return new Response(manifestJson, { status: 200 });
+        if (pathname === "/api/v1/resources/temp_upload")
+          return new Response(
+            JSON.stringify({
+              status: "ok",
+              result: { temp_file_id: `shared_${++uploadCount}` },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        if (pathname === "/api/v1/pack/import") {
+          expect(JSON.parse(String(reqInit?.body))).toEqual({
+            parent: "viking://resources/imported",
+            manifest_temp_file_id: "shared_1",
+            part_temp_file_ids: ["shared_2"],
+          });
+          return new Response(
+            JSON.stringify({
+              status: "ok",
+              result: { uri: "viking://resources/imported/docs" },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        throw new Error(`Unexpected path: ${pathname}`);
+      });
+      const bundleClient = new OpenVikingClient({
+        baseUrl: "https://example.com",
+        fetch: bundleFetcher,
+      });
+      const exportedBundleDir = await bundleClient.exportOVPack(
+        "resources/docs",
+        bundleDir,
+        false,
+        { maxPartSize: 1024 },
+      );
+      expect(exportedBundleDir).toBe(bundleDir);
+      expect(await readFile(join(bundleDir, "part-0001.ovpack"))).toEqual(
+        Buffer.from([9, 8, 7]),
+      );
+      expect(
+        await bundleClient.importOVPack(bundleDir, "resources/imported"),
+      ).toBe("viking://resources/imported/docs");
+
+      // Path traversal in manifest.json must be rejected before uploading.
+      for (const badName of ["../docs.ovpack", "/etc/passwd", "sub/part-0001.ovpack"]) {
+        await writeFile(
+          join(bundleDir, "manifest.json"),
+          JSON.stringify({
+            kind: "openviking.ovpack.bundle",
+            format_version: 3,
+            parts: [{ part_index: 1, filename: badName }],
+          }),
+        );
+        await expect(
+          bundleClient.importOVPack(bundleDir, "resources/imported"),
+        ).rejects.toThrow("invalid OVPack bundle filename");
+      }
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -575,16 +1056,19 @@ describe("OpenVikingClient", () => {
     },
   );
 
-  it("maps structured OVPack download failures", async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          status: "error",
-          error: { code: "FORBIDDEN", message: "denied" },
-        }),
-        { status: 403 },
-      ),
-    );
+  it("preserves structured and plain HTTP errors on OVPack downloads", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: "error",
+            error: { code: "FORBIDDEN", message: "denied" },
+          }),
+          { status: 403 },
+        ),
+      )
+      .mockResolvedValueOnce(new Response("gateway failure", { status: 502 }));
     const client = new OpenVikingClient({
       baseUrl: "https://example.com",
       fetch: fetcher,
@@ -594,17 +1078,6 @@ describe("OpenVikingClient", () => {
       code: "FORBIDDEN",
       statusCode: 403,
     });
-  });
-
-  it("maps non-JSON OVPack download failures", async () => {
-    const fetcher = vi
-      .fn<typeof fetch>()
-      .mockResolvedValue(new Response("gateway failure", { status: 502 }));
-    const client = new OpenVikingClient({
-      baseUrl: "https://example.com",
-      fetch: fetcher,
-    });
-
     await expect(client.backupOVPack("backup")).rejects.toMatchObject({
       statusCode: 502,
     });
@@ -630,77 +1103,52 @@ describe("OpenVikingClient", () => {
     });
   });
 
-  it("forwards caller cancellation to OVPack downloads", async () => {
+  it("keeps caller cancellation distinct from timeouts on OVPack downloads", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
       .mockImplementation(async (_input, init) => {
-        if (init?.signal?.aborted) throw init.signal.reason;
+        const signal = init?.signal;
+        if (signal?.aborted) throw signal.reason;
         return new Response(new Uint8Array([1]));
       });
     const client = new OpenVikingClient({
       baseUrl: "https://example.com",
       fetch: fetcher,
     });
-    const controller = new AbortController();
-    controller.abort(new Error("cancelled"));
-
-    await expect(
-      client.backupOVPack("backup", false, { signal: controller.signal }),
-    ).rejects.toMatchObject({
-      code: "ABORTED",
-      message: "Request was aborted by the caller",
-    });
-  });
-
-  it("maps OpenVikingError abort reasons to caller cancellation", async () => {
-    const fetcher = vi
-      .fn<typeof fetch>()
-      .mockImplementation(async (_input, init) => {
-        if (init?.signal?.aborted) throw init.signal.reason;
-        return new Response(new Uint8Array([1]));
+    for (const reason of [
+      new Error("cancelled"),
+      new OpenVikingError("cancelled", { code: "UNAVAILABLE" }),
+    ]) {
+      const controller = new AbortController();
+      controller.abort(reason);
+      await expect(
+        client.backupOVPack("backup", false, { signal: controller.signal }),
+      ).rejects.toMatchObject({
+        code: "ABORTED",
+        message: "Request was aborted by the caller",
       });
-    const client = new OpenVikingClient({
-      baseUrl: "https://example.com",
-      fetch: fetcher,
-    });
-    const controller = new AbortController();
-    controller.abort(new OpenVikingError("cancelled", { code: "UNAVAILABLE" }));
+    }
 
-    await expect(
-      client.backupOVPack("backup", false, { signal: controller.signal }),
-    ).rejects.toMatchObject({
-      code: "ABORTED",
-      message: "Request was aborted by the caller",
-    });
-  });
-
-  it("keeps in-flight caller cancellation distinct from timeouts", async () => {
     let markStarted: (() => void) | undefined;
     const started = new Promise<void>((resolve) => {
       markStarted = resolve;
     });
-    const fetcher = vi.fn<typeof fetch>().mockImplementation(
+    fetcher.mockImplementationOnce(
       async (_input, init) =>
         new Promise<Response>((_resolve, reject) => {
+          const signal = init?.signal;
+          signal?.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          });
           markStarted?.();
-          init?.signal?.addEventListener("abort", () =>
-            reject(init.signal?.reason),
-          );
         }),
     );
-    const client = new OpenVikingClient({
-      baseUrl: "https://example.com",
-      fetch: fetcher,
-      timeout: 10_000,
-    });
     const controller = new AbortController();
-
     const request = client.backupOVPack("backup", false, {
       signal: controller.signal,
     });
     await started;
     controller.abort(new Error("cancelled"));
-
     await expect(request).rejects.toMatchObject({ code: "ABORTED" });
   });
 
@@ -725,39 +1173,7 @@ describe("OpenVikingClient", () => {
     }
   });
 
-  it("maps relation and snapshot APIs to the Python contracts", async () => {
-    const fetcher = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(ok([]))
-      .mockResolvedValueOnce(ok({}))
-      .mockResolvedValueOnce(ok({}))
-      .mockResolvedValueOnce(ok({ oid: "commit" }))
-      .mockResolvedValueOnce(ok({ is_healthy: true }));
-    const client = new OpenVikingClient({
-      baseUrl: "https://example.com",
-      fetch: fetcher,
-    });
-
-    await client.relations("resources/a");
-    await client.link("resources/a", ["resources/b"]);
-    await client.unlink("resources/a", "resources/b");
-    await client.gitCommit({ message: "snapshot" });
-    await expect(client.isHealthy()).resolves.toBe(true);
-
-    expect(String(fetcher.mock.calls[0]![0])).toContain(
-      "uri=viking%3A%2F%2Fresources%2Fa",
-    );
-    expect(JSON.parse(String(fetcher.mock.calls[1]![1]?.body))).toMatchObject({
-      from_uri: "viking://resources/a",
-      to_uris: ["viking://resources/b"],
-    });
-    expect(JSON.parse(String(fetcher.mock.calls[3]![1]?.body))).toEqual({
-      message: "snapshot",
-      branch: "main",
-    });
-  });
-
-  it("supports snapshot restore, binary show, log, diff and ignore operations", async () => {
+  it("keeps snapshot restore read-only when requested and decodes binary revisions", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(ok({ oid: "restored" }))
@@ -769,74 +1185,28 @@ describe("OpenVikingClient", () => {
             "X-Snapshot-Size": "2",
           },
         }),
-      )
-      .mockResolvedValueOnce(ok([{ oid: "commit-1" }]))
-      .mockResolvedValueOnce(ok([{ oid: "commit-1" }]))
-      .mockResolvedValueOnce(
-        ok({
-          path: "viking://resources/a",
-          from_commit: "old",
-          to_commit: "new",
-          change_type: "modified",
-          diff_text: "@@ -1 +1 @@\n-old\n+new\n",
-        }),
-      )
-      .mockResolvedValueOnce(ok("*.tmp\n"))
-      .mockResolvedValueOnce(ok(null))
-      .mockResolvedValueOnce(ok(null));
+      );
     const client = new OpenVikingClient({
       baseUrl: "https://example.com",
       fetch: fetcher,
     });
 
     await client.gitRestore({ sourceCommit: "old", dryRun: true });
+    const [restoreUrl, restore] = fetcher.mock.calls[0]!;
+    expect(new URL(String(restoreUrl)).pathname).toBe(
+      "/api/v1/snapshot/restore",
+    );
+    expect(JSON.parse(String(restore?.body))).toMatchObject({
+      source_commit: "old",
+      dry_run: true,
+    });
+
     await expect(
       client.gitShow("main", "viking://resources/a"),
     ).resolves.toEqual({
       oid: "blob-1",
       size: 2,
       bytes: new Uint8Array([4, 5]),
-    });
-    await expect(
-      client.gitLog("main", 20, [
-        "viking://resources/a",
-        "viking://resources/docs",
-      ]),
-    ).resolves.toEqual([{ oid: "commit-1" }]);
-    await expect(client.gitLog("main", 20, [])).resolves.toEqual([
-      { oid: "commit-1" },
-    ]);
-    await expect(
-      client.gitDiff("viking://resources/a", "new", "old"),
-    ).resolves.toMatchObject({ change_type: "modified" });
-    await expect(client.gitGetIgnore()).resolves.toBe("*.tmp\n");
-    await client.gitSetIgnore("*.log\n");
-    await client.gitDeleteIgnore();
-
-    expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({
-      source_commit: "old",
-      branch: "main",
-      dry_run: true,
-    });
-    expect(
-      new URL(String(fetcher.mock.calls[1]![0])).searchParams.get("path"),
-    ).toBe("viking://resources/a");
-    const logUrl = new URL(String(fetcher.mock.calls[2]![0]));
-    expect(logUrl.searchParams.get("limit")).toBe("20");
-    expect(logUrl.searchParams.getAll("paths")).toEqual([
-      "viking://resources/a",
-      "viking://resources/docs",
-    ]);
-    const unfilteredLogUrl = new URL(String(fetcher.mock.calls[3]![0]));
-    expect(unfilteredLogUrl.searchParams.get("limit")).toBe("20");
-    expect(unfilteredLogUrl.searchParams.getAll("paths")).toEqual([]);
-    const diffUrl = new URL(String(fetcher.mock.calls[4]![0]));
-    expect(diffUrl.pathname).toBe("/api/v1/snapshot/diff");
-    expect(diffUrl.searchParams.get("path")).toBe("viking://resources/a");
-    expect(diffUrl.searchParams.get("from")).toBe("old");
-    expect(diffUrl.searchParams.get("to")).toBe("new");
-    expect(JSON.parse(String(fetcher.mock.calls[6]![1]?.body))).toEqual({
-      content: "*.log\n",
     });
   });
 });

@@ -19,6 +19,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from openviking_cli.utils.config.consts import DEFAULT_CONFIG_DIR, OPENVIKING_CONFIG_ENV
 from openviking_cli.utils.ollama import (
@@ -34,7 +35,7 @@ from openviking_cli.utils.ollama import (
 _DEFAULT_CODEX_BASE_URL = "https://chatgpt.com/backend-api/codex"
 _DEFAULT_KIMI_BASE_URL = "https://api.kimi.com/coding"
 _DEFAULT_GLM_BASE_URL = "https://api.z.ai/api/coding/paas/v4"
-_DEFAULT_CODEX_MODEL = "gpt-5.4"
+_DEFAULT_CODEX_MODEL = "gpt-5.6-terra"
 _DEFAULT_KIMI_MODEL = "kimi-code"
 _DEFAULT_GLM_MODEL = "glm-4.6v"
 
@@ -42,11 +43,11 @@ _DEFAULT_GLM_MODEL = "glm-4.6v"
 # distinguishes "handled elsewhere" from "cancelled" (None).
 _CUSTOM_SETUP = object()
 
-# Sentinel for "user chose to skip the VLM" (embedding-only setup).
-_SKIP_VLM = object()
-
 # Sentinel for "user navigated back to the previous step" (← key / [0] Back).
 _GO_BACK = object()
+
+# Free-text equivalent of ← / [0] Back inside prompts that take typed input.
+_BACK_TOKEN = "!back"
 
 # rich ships with typer (a core dependency); degrade gracefully without it.
 try:
@@ -316,8 +317,11 @@ def _masked_input(prompt: str) -> str:
     return value
 
 
-def _prompt_required_input(prompt: str, default: str | None = None, *, mask: bool = False) -> str:
-    """Prompt for a required free-text value. When ``mask`` is True, echo ``*`` per char."""
+def _prompt_required_input(
+    prompt: str, default: str | None = None, *, mask: bool = False, allow_back: bool = False
+) -> str | object:
+    """Prompt for a required free-text value. When ``mask`` is True, echo ``*``
+    per char. With ``allow_back``, typing ``!back`` returns ``_GO_BACK``."""
     reader = _masked_input if mask else input
     while True:
         try:
@@ -325,6 +329,8 @@ def _prompt_required_input(prompt: str, default: str | None = None, *, mask: boo
             raw = reader(prompt_text).strip()
         except (EOFError, OSError):
             return default or ""
+        if allow_back and raw == _BACK_TOKEN:
+            return _GO_BACK
         if not raw and default is not None:
             return default
         if raw:
@@ -332,9 +338,9 @@ def _prompt_required_input(prompt: str, default: str | None = None, *, mask: boo
         print(f"  {_red(prompt + ' is required')}")
 
 
-def _prompt_api_key(prompt: str = "API Key") -> str:
+def _prompt_api_key(prompt: str = "API Key", *, allow_back: bool = False) -> str | object:
     """Prompt for an API key with inline masked echo (no extra confirmation line)."""
-    return _prompt_required_input(prompt, mask=True)
+    return _prompt_required_input(prompt, mask=True, allow_back=allow_back)
 
 
 def _stdin_stdout_tty() -> bool:
@@ -355,7 +361,9 @@ _PROVIDER_ENV_KEYS: dict[str, list[str]] = {
 }
 
 
-def _prompt_api_key_with_env(env_vars: list[str] | None, prompt: str = "API Key") -> str:
+def _prompt_api_key_with_env(
+    env_vars: list[str] | None, prompt: str = "API Key", *, allow_back: bool = False
+) -> str | object:
     """Prompt for an API key, offering any matching environment variable first.
 
     Only engages the env-var shortcut on interactive TTYs so scripted or
@@ -366,17 +374,22 @@ def _prompt_api_key_with_env(env_vars: list[str] | None, prompt: str = "API Key"
             value = os.environ.get(var, "").strip()
             if value and _prompt_confirm(f"Found ${var} ({_mask_secret(value)}). Use it?"):
                 return value
-    return _prompt_api_key(prompt)
+    return _prompt_api_key(prompt, allow_back=allow_back)
 
 
-def _prompt_required_int(prompt: str, default: int | None = None) -> int | None:
-    """Prompt for a required integer value."""
+def _prompt_required_int(
+    prompt: str, default: int | None = None, *, allow_back: bool = False
+) -> int | None | object:
+    """Prompt for a required integer value. With ``allow_back``, typing
+    ``!back`` returns ``_GO_BACK``."""
     while True:
         try:
             prompt_text = f"  {prompt} [{default}]: " if default is not None else f"  {prompt}: "
             raw = input(prompt_text).strip()
         except (EOFError, OSError):
             return default
+        if allow_back and raw == _BACK_TOKEN:
+            return _GO_BACK
         if not raw:
             if default is not None:
                 return default
@@ -606,9 +619,7 @@ def _ensure_codex_auth() -> bool:
             print(f"  {_green('OK')} Codex OAuth stored in {path}")
             return True
 
-    print(
-        f"  {_dim('You can finish setup now and re-run `openviking-server init` later to complete Codex sign-in.')}"
-    )
+    print(f"  {_dim('Complete Codex sign-in before starting OpenViking.')}")
     return False
 
 
@@ -728,7 +739,7 @@ CLOUD_PROVIDERS: list[CloudProvider] = [
         "https://ark.cn-beijing.volces.com/api/v3",
         "doubao-embedding-vision-251215",
         1024,
-        "doubao-seed-2-0-code-preview-260215",
+        "doubao-seed-2-1-lite-260915",
     ),
     CloudProvider(
         "BytePlus",
@@ -736,7 +747,7 @@ CLOUD_PROVIDERS: list[CloudProvider] = [
         "https://ark.ap-southeast.bytepluses.com/api/v3",
         "skylark-embedding-vision-251215",
         1024,
-        "doubao-seed-2-0-code-preview-260215",
+        "seed-2-0-lite-260428",
     ),
     CloudProvider(
         "OpenAI",
@@ -749,11 +760,131 @@ CLOUD_PROVIDERS: list[CloudProvider] = [
 ]
 
 
-def _get_cloud_provider_by_label(label: str) -> CloudProvider:
-    for provider in CLOUD_PROVIDERS:
-        if provider.label == label:
-            return provider
-    raise ValueError(f"Unknown cloud provider: {label}")
+@dataclass
+class AccessPlan:
+    label: str
+    api_base: str
+    default_embedding_model: str
+    default_embedding_dim: int
+    default_vlm_model: str
+    desc: str
+
+
+# VolcEngine Ark access tiers. The two subscription plans share the same
+# default models; pay-as-you-go uses the versioned model IDs.
+VOLCENGINE_PLANS: list[AccessPlan] = [
+    AccessPlan(
+        "Agent Plan",
+        "https://ark.cn-beijing.volces.com/api/plan/v3",
+        "doubao-embedding-vision",
+        1024,
+        "doubao-seed-2.1-lite",
+        "(subscription — agent workloads)",
+    ),
+    AccessPlan(
+        "Coding Plan",
+        "https://ark.cn-beijing.volces.com/api/coding/v3",
+        "doubao-embedding-vision",
+        1024,
+        "doubao-seed-2.1-lite",
+        "(subscription — coding assistants)",
+    ),
+    AccessPlan(
+        "Pay-as-you-go API",
+        "https://ark.cn-beijing.volces.com/api/v3",
+        "doubao-embedding-vision-251215",
+        1024,
+        "doubao-seed-2-1-lite-260915",
+        "(billed by API usage)",
+    ),
+]
+
+# BytePlus ModelArk access tiers.
+BYTEPLUS_PLANS: list[AccessPlan] = [
+    AccessPlan(
+        "ModelArk Coding Plan",
+        "https://ark.ap-southeast.bytepluses.com/api/coding/v3",
+        "skylark-embedding-vision",
+        1024,
+        "dola-seed-2.0-lite",
+        "(subscription — coding assistants)",
+    ),
+    AccessPlan(
+        "Pay-as-you-go API",
+        "https://ark.ap-southeast.bytepluses.com/api/v3",
+        "skylark-embedding-vision-251215",
+        1024,
+        "seed-2-0-lite-260428",
+        "(billed by API usage)",
+    ),
+]
+
+# Cloud providers with a plan submenu, keyed by CLOUD_PROVIDERS label; the
+# domain identifies the provider's own endpoints (both share the "volcengine"
+# provider string, so the domain is what tells them apart).
+_PLAN_MENUS: dict[str, tuple[str, list[AccessPlan]]] = {
+    "VolcEngine (火山引擎)": ("volces.com", VOLCENGINE_PLANS),
+    "BytePlus": ("bytepluses.com", BYTEPLUS_PLANS),
+}
+
+
+def _plan_seed_for(current: dict[str, Any], domain: str) -> str | None:
+    """api_base worth seeding a plan menu with — only an existing endpoint on
+    the same domain, never another provider's."""
+    api_base = str(current.get("api_base") or "")
+    if current.get("provider") == "volcengine" and domain in api_base:
+        return api_base
+    return None
+
+
+def _plan_index_for(plans: list[AccessPlan], api_base: str) -> int | None:
+    """0-based *plans* index matching *api_base*, or None."""
+    for i, plan in enumerate(plans):
+        if plan.api_base == api_base:
+            return i
+    return None
+
+
+def _select_access_plan(
+    provider_label: str,
+    plans: list[AccessPlan],
+    current_api_base: str | None = None,
+    *,
+    allow_back: bool = False,
+) -> AccessPlan | object:
+    """Plan submenu. ``_GO_BACK`` when the user navigated back.
+
+    *current_api_base* seeds the default; a current endpoint that matches no
+    plan (e.g. a proxy) is offered as an extra "keep" option that preserves
+    the endpoint with the pay-as-you-go default models.
+    """
+    options = [(p.label, p.desc) for p in plans]
+    current_idx = _plan_index_for(plans, current_api_base or "")
+    keep_custom = bool(current_api_base) and current_idx is None
+    if keep_custom:
+        options.append(("Custom endpoint", f"(keep current: {current_api_base})"))
+    if current_idx is not None:
+        default = current_idx + 1
+    elif keep_custom:
+        default = len(options)
+    else:
+        default = 1
+    choice = _prompt_choice(
+        f"{provider_label} access:", options, default=default, allow_back=allow_back
+    )
+    if choice == 0:
+        return _GO_BACK
+    if keep_custom and choice == len(options):
+        payg = plans[-1]
+        return AccessPlan(
+            "Custom endpoint",
+            str(current_api_base),
+            payg.default_embedding_model,
+            payg.default_embedding_dim,
+            payg.default_vlm_model,
+            "",
+        )
+    return plans[choice - 1]
 
 
 _WIZARD_VLM_OPTIONS: list[tuple[str, str]] = [
@@ -768,6 +899,7 @@ _WIZARD_VLM_OPTIONS: list[tuple[str, str]] = [
 ]
 
 _WIZARD_VLM_OLLAMA_CHOICE = 8  # index of "Local via Ollama" in _WIZARD_VLM_OPTIONS
+_WIZARD_VLM_CUSTOM_CHOICE = 7  # index of "Custom (OpenAI-compatible)" in _WIZARD_VLM_OPTIONS
 
 
 # ---------------------------------------------------------------------------
@@ -1074,12 +1206,14 @@ def _prompt_vlm_api_key(
     provider: str,
     reuse_key: tuple[str, str] | None,
     reuse_prompt: str = "Reuse the embedding API key for the VLM?",
-) -> str:
+    *,
+    allow_back: bool = False,
+) -> str | object:
     """Get a VLM API key: offer same-provider reuse first, then env vars, then prompt."""
     if reuse_key and reuse_key[0] == provider and reuse_key[1]:
         if _prompt_confirm(reuse_prompt):
             return reuse_key[1]
-    return _prompt_api_key_with_env(_PROVIDER_ENV_KEYS.get(provider))
+    return _prompt_api_key_with_env(_PROVIDER_ENV_KEYS.get(provider), allow_back=allow_back)
 
 
 def _vlm_option_index_for(current: dict[str, Any]) -> int:
@@ -1102,27 +1236,68 @@ def _vlm_option_index_for(current: dict[str, Any]) -> int:
     return 1
 
 
+def _prompt_custom_vlm(
+    current: dict[str, Any],
+    reuse_key: tuple[str, str] | None,
+    reuse_prompt: str,
+) -> dict[str, Any] | None | object:
+    """Custom OpenAI-compatible VLM setup.
+
+    Returns the VLM config dict or ``_GO_BACK`` when the user types ``!back``
+    at any prompt.
+    """
+    print(f"\n  {_bold('Custom OpenAI-compatible VLM configuration')}")
+    print(f"  {_dim(f'Type {_BACK_TOKEN} at any prompt to return to the provider menu.')}")
+    same_openai = current.get("provider") == "openai"
+    vlm_api_base = _prompt_required_input(
+        "API Base URL",
+        default=str(current["api_base"]) if same_openai and current.get("api_base") else None,
+        allow_back=True,
+    )
+    if vlm_api_base is _GO_BACK:
+        return _GO_BACK
+    vlm_api_key = _prompt_vlm_api_key("openai", reuse_key, reuse_prompt, allow_back=True)
+    if vlm_api_key is _GO_BACK:
+        return _GO_BACK
+    vlm_model = _prompt_required_input(
+        "Model",
+        default=str(current["model"]) if same_openai and current.get("model") else None,
+        allow_back=True,
+    )
+    if vlm_model is _GO_BACK:
+        return _GO_BACK
+
+    vlm_config: dict[str, Any] = {
+        "provider": "openai",
+        "model": vlm_model,
+        "api_base": vlm_api_base,
+        "temperature": 0.0,
+        "max_retries": 2,
+    }
+    if vlm_api_key:
+        vlm_config["api_key"] = vlm_api_key
+    return vlm_config
+
+
 def _prompt_cloud_vlm(
-    allow_skip: bool = False,
     reuse_key: tuple[str, str] | None = None,
     allow_back: bool = False,
     current: dict[str, Any] | None = None,
+    plan_seed: str | None = None,
 ) -> tuple[dict[str, Any] | None | object, bool | None]:
     """VLM provider selection (cloud APIs, subscriptions, or local Ollama).
 
-    Returns ``(vlm_config, ollama_running)``; ``vlm_config`` is None on cancel,
-    the ``_SKIP_VLM`` sentinel when *allow_skip* is set and taken, or
+    Returns ``(vlm_config, ollama_running)``; ``vlm_config`` is None on cancel or
     ``_GO_BACK`` when *allow_back* is set and the user navigated back.
     ``ollama_running`` is only set when the local Ollama option was taken.
     *reuse_key* is an optional ``(provider, api_key)`` from the embedding step,
     offered for reuse when the VLM provider matches. *current* (the existing
     VLM config, if any) seeds the menu position, model default, and offers to
-    keep the existing API key.
+    keep the existing API key. *plan_seed* is a VolcEngine api_base from the
+    embedding step, used to default the plan menu to the same tier.
     """
     current = current or {}
     options = list(_WIZARD_VLM_OPTIONS)
-    if allow_skip:
-        options.append(("Skip for now", "(embedding only — add a VLM later)"))
     default_idx = _vlm_option_index_for(current) if current else 1
 
     # An existing same-provider key takes priority as the reuse candidate.
@@ -1137,6 +1312,7 @@ def _prompt_cloud_vlm(
             return str(current["model"])
         return fallback
 
+    cloud_plan: AccessPlan | None = None
     while True:
         vlm_mode = _prompt_choice(
             "VLM provider:", options, default=default_idx, allow_back=allow_back
@@ -1144,9 +1320,6 @@ def _prompt_cloud_vlm(
 
         if vlm_mode == 0:
             return _GO_BACK, None
-
-        if allow_skip and vlm_mode == len(options):
-            return _SKIP_VLM, None
 
         if vlm_mode == _WIZARD_VLM_OLLAMA_CHOICE:
             current_ollama_model = (
@@ -1162,43 +1335,44 @@ def _prompt_cloud_vlm(
                 continue  # back to the provider menu
             return vlm_config, ollama_running
 
+        if vlm_mode == _WIZARD_VLM_CUSTOM_CHOICE:
+            custom = _prompt_custom_vlm(current, reuse_key, reuse_prompt)
+            if custom is _GO_BACK:
+                continue  # back to the provider menu
+            if custom is None:
+                return None, None
+            return custom, None
+
+        if vlm_mode <= len(CLOUD_PROVIDERS):
+            menu = _PLAN_MENUS.get(CLOUD_PROVIDERS[vlm_mode - 1].label)
+            if menu:  # pick plan / pay-as-you-go first
+                domain, plans = menu
+                seed = _plan_seed_for(current, domain) or (
+                    plan_seed if plan_seed and domain in plan_seed else None
+                )
+                selected = _select_access_plan(
+                    CLOUD_PROVIDERS[vlm_mode - 1].label, plans, seed, allow_back=True
+                )
+                if selected is _GO_BACK:
+                    continue  # back to the provider menu
+                cloud_plan = selected
+
         break
 
-    if vlm_mode == 1:
-        vlm_choice = _get_cloud_provider_by_label("VolcEngine (火山引擎)")
-        print(f"\n  {_bold('VolcEngine VLM configuration')}")
+    if vlm_mode in (1, 2, 3):  # VolcEngine / BytePlus / OpenAI — same order as CLOUD_PROVIDERS
+        vlm_choice = CLOUD_PROVIDERS[vlm_mode - 1]
+        print(f"\n  {_bold(f'{vlm_choice.label} VLM configuration')}")
         vlm_api_key = _prompt_vlm_api_key(vlm_choice.provider, reuse_key, reuse_prompt)
         if not vlm_api_key:
             print(f"  {_red('API key is required')}")
             return None, None
-        vlm_model = _prompt_required_input(
-            "Model", default=_default_model(vlm_choice.provider, vlm_choice.default_vlm_model)
+        default_vlm_model = (
+            cloud_plan.default_vlm_model if cloud_plan else vlm_choice.default_vlm_model
         )
-        vlm_api_base = vlm_choice.default_api_base
-        vlm_provider = vlm_choice.provider
-    elif vlm_mode == 2:
-        vlm_choice = _get_cloud_provider_by_label("BytePlus")
-        print(f"\n  {_bold('BytePlus VLM configuration')}")
-        vlm_api_key = _prompt_vlm_api_key(vlm_choice.provider, reuse_key, reuse_prompt)
-        if not vlm_api_key:
-            print(f"  {_red('API key is required')}")
-            return None, None
         vlm_model = _prompt_required_input(
-            "Model", default=_default_model(vlm_choice.provider, vlm_choice.default_vlm_model)
+            "Model", default=_default_model(vlm_choice.provider, default_vlm_model)
         )
-        vlm_api_base = vlm_choice.default_api_base
-        vlm_provider = vlm_choice.provider
-    elif vlm_mode == 3:
-        vlm_choice = _get_cloud_provider_by_label("OpenAI")
-        print(f"\n  {_bold('OpenAI VLM configuration')}")
-        vlm_api_key = _prompt_vlm_api_key(vlm_choice.provider, reuse_key, reuse_prompt)
-        if not vlm_api_key:
-            print(f"  {_red('API key is required')}")
-            return None, None
-        vlm_model = _prompt_required_input(
-            "Model", default=_default_model(vlm_choice.provider, vlm_choice.default_vlm_model)
-        )
-        vlm_api_base = vlm_choice.default_api_base
+        vlm_api_base = cloud_plan.api_base if cloud_plan else vlm_choice.default_api_base
         vlm_provider = vlm_choice.provider
     elif vlm_mode == 4:
         _ensure_codex_auth()
@@ -1231,19 +1405,6 @@ def _prompt_cloud_vlm(
         )
         vlm_api_base = _DEFAULT_GLM_BASE_URL
         vlm_provider = "glm"
-    else:
-        print(f"\n  {_bold('Custom OpenAI-compatible VLM configuration')}")
-        same_openai = current.get("provider") == "openai"
-        vlm_api_base = _prompt_required_input(
-            "API Base URL",
-            default=str(current["api_base"]) if same_openai and current.get("api_base") else None,
-        )
-        vlm_api_key = _prompt_vlm_api_key("openai", reuse_key, reuse_prompt)
-        vlm_model = _prompt_required_input(
-            "Model",
-            default=str(current["model"]) if same_openai and current.get("model") else None,
-        )
-        vlm_provider = "openai"
 
     vlm_config: dict[str, Any] = {
         "provider": vlm_provider,
@@ -1264,6 +1425,13 @@ def _cloud_provider_index_for(section: dict[str, Any]) -> int:
     for i, p in enumerate(CLOUD_PROVIDERS, 1):
         if p.provider == provider and p.default_api_base == api_base:
             return i
+    # Same provider + same endpoint domain — covers plan endpoints, which
+    # never equal default_api_base (VolcEngine and BytePlus share the
+    # "volcengine" provider string, so the domain is the disambiguator).
+    for i, p in enumerate(CLOUD_PROVIDERS, 1):
+        menu = _PLAN_MENUS.get(p.label)
+        if p.provider == provider and menu and menu[0] in api_base:
+            return i
     for i, p in enumerate(CLOUD_PROVIDERS, 1):
         if p.provider == provider:
             return i
@@ -1283,21 +1451,45 @@ def _prompt_cloud_embedding(
     """
     current = current or {}
     provider_options = [(p.label, "") for p in CLOUD_PROVIDERS]
-    provider_options.append(("Other (manual)", ""))
+    provider_options.append(("Custom / manual", "(OpenAI-compatible endpoint, or edit ov.conf)"))
     default_idx = _cloud_provider_index_for(current) if current else 1
-    choice = _prompt_choice(
-        "Embedding provider:", provider_options, default=default_idx, allow_back=allow_back
-    )
 
-    if choice == 0:
-        return _GO_BACK
+    provider: CloudProvider | None = None
+    plan: AccessPlan | None = None
+    while True:
+        choice = _prompt_choice(
+            "Embedding provider:", provider_options, default=default_idx, allow_back=allow_back
+        )
 
-    if choice > len(CLOUD_PROVIDERS):
-        _wizard_custom()
-        return _CUSTOM_SETUP
+        if choice == 0:
+            return _GO_BACK
 
-    provider = CLOUD_PROVIDERS[choice - 1]
+        if choice > len(CLOUD_PROVIDERS):
+            custom = _prompt_custom_embedding(current)
+            if custom is _GO_BACK:
+                continue  # back to the provider menu
+            return custom
+
+        provider = CLOUD_PROVIDERS[choice - 1]
+        menu = _PLAN_MENUS.get(provider.label)
+        if menu:
+            domain, plans = menu
+            selected = _select_access_plan(
+                provider.label, plans, _plan_seed_for(current, domain), allow_back=True
+            )
+            if selected is _GO_BACK:
+                continue  # back to the provider menu
+            plan = selected
+        break
+
+    assert provider is not None
     same_provider = bool(current) and current.get("provider") == provider.provider
+
+    api_base = plan.api_base if plan else provider.default_api_base
+    default_embedding_model = (
+        plan.default_embedding_model if plan else provider.default_embedding_model
+    )
+    default_embedding_dim = plan.default_embedding_dim if plan else provider.default_embedding_dim
 
     print(f"\n  {_bold('Embedding configuration')}")
     embedding_api_key = ""
@@ -1312,9 +1504,7 @@ def _prompt_cloud_embedding(
         return None
 
     default_model = (
-        str(current["model"])
-        if same_provider and current.get("model")
-        else provider.default_embedding_model
+        str(current["model"]) if same_provider and current.get("model") else default_embedding_model
     )
     embedding_model = _prompt_required_input("Model", default=default_model)
     if (
@@ -1324,11 +1514,11 @@ def _prompt_cloud_embedding(
     ):
         embedding_dim = current["dimension"]
         print(f"  {_dim(f'Dimension: {embedding_dim} (kept from current config)')}")
-    elif embedding_model == provider.default_embedding_model:
-        embedding_dim = provider.default_embedding_dim
+    elif embedding_model == default_embedding_model:
+        embedding_dim = default_embedding_dim
         print(f"  {_dim(f'Dimension: {embedding_dim} (auto-filled for {embedding_model})')}")
     else:
-        embedding_dim = _prompt_required_int("Dimension", default=provider.default_embedding_dim)
+        embedding_dim = _prompt_required_int("Dimension", default=default_embedding_dim)
         if embedding_dim is None:
             print(f"  {_red('Dimension is required')}")
             return None
@@ -1337,12 +1527,80 @@ def _prompt_cloud_embedding(
         "provider": provider.provider,
         "model": embedding_model,
         "api_key": embedding_api_key,
-        "api_base": (
-            str(current["api_base"])
-            if same_provider and current.get("api_base")
-            else provider.default_api_base
-        ),
+        "api_base": api_base,
         "dimension": embedding_dim,
+    }
+
+
+def _prompt_custom_embedding(current: dict[str, Any]) -> dict[str, Any] | None | object:
+    """Custom embedding: interactive OpenAI-compatible prompts or manual editing.
+
+    Returns the dense-embedding config dict, ``None`` on cancel,
+    ``_CUSTOM_SETUP`` when the user chose to edit ov.conf directly, or
+    ``_GO_BACK`` to return to the provider menu.
+    """
+    choice = _prompt_choice(
+        "Custom embedding setup:",
+        [
+            ("Interactive (OpenAI-compatible)", "(enter API base URL, key, model, dimension)"),
+            ("Edit ov.conf manually", "(opens $EDITOR with the example config)"),
+        ],
+        default=1,
+        allow_back=True,
+    )
+    if choice == 0:
+        return _GO_BACK
+    if choice == 2:
+        _wizard_custom()
+        return _CUSTOM_SETUP
+
+    same_openai = current.get("provider") == "openai"
+
+    def _current_value(key: str) -> str | None:
+        return str(current[key]) if same_openai and current.get(key) else None
+
+    print(f"\n  {_bold('Custom OpenAI-compatible embedding configuration')}")
+    print(f"  {_dim(f'Type {_BACK_TOKEN} at any prompt to return to the provider menu.')}")
+    api_base = _prompt_required_input(
+        "API Base URL", default=_current_value("api_base"), allow_back=True
+    )
+    if api_base is _GO_BACK:
+        return _GO_BACK
+
+    api_key: str | object = ""
+    if _current_value("api_key"):
+        masked = _mask_secret(str(current["api_key"]))
+        if _prompt_confirm(f"Keep the existing API key ({masked})?"):
+            api_key = str(current["api_key"])
+    if not api_key:
+        api_key = _prompt_api_key_with_env(_PROVIDER_ENV_KEYS.get("openai"), allow_back=True)
+        if api_key is _GO_BACK:
+            return _GO_BACK
+    if not api_key:
+        print(f"  {_red('API key is required')}")
+        return None
+
+    model = _prompt_required_input("Model", default=_current_value("model"), allow_back=True)
+    if model is _GO_BACK:
+        return _GO_BACK
+    current_dim = current.get("dimension") if same_openai else None
+    dimension = _prompt_required_int(
+        "Dimension",
+        default=current_dim if isinstance(current_dim, int) else None,
+        allow_back=True,
+    )
+    if dimension is _GO_BACK:
+        return _GO_BACK
+    if dimension is None:
+        print(f"  {_red('Dimension is required')}")
+        return None
+
+    return {
+        "provider": "openai",
+        "model": model,
+        "api_key": api_key,
+        "api_base": api_base,
+        "dimension": dimension,
     }
 
 
@@ -1530,8 +1788,11 @@ def _wizard_two_step() -> tuple[dict[str, Any] | None | object, bool | None]:
         reuse_key = None
         if isinstance(dense, dict) and dense.get("api_key"):
             reuse_key = (dense["provider"], dense["api_key"])
+        plan_seed = None
+        if dense.get("provider") == "volcengine" and dense.get("api_base"):
+            plan_seed = str(dense["api_base"])
         vlm_config, vlm_ollama = _prompt_cloud_vlm(
-            allow_skip=True, reuse_key=reuse_key, allow_back=True
+            reuse_key=reuse_key, allow_back=True, plan_seed=plan_seed
         )
         if vlm_config is _GO_BACK:
             continue  # back to Step 1
@@ -1540,18 +1801,242 @@ def _wizard_two_step() -> tuple[dict[str, Any] | None | object, bool | None]:
         if vlm_ollama is not None:
             ollama_running = vlm_ollama
 
-        if vlm_config is _SKIP_VLM:
-            print(f"\n  {_green('✓')} VLM: {_dim('skipped — add one later with init')}")
-        else:
-            print(f"\n  {_green('✓')} VLM: {_summarize_model(vlm_config)}")
+        print(f"\n  {_green('✓')} VLM: {_summarize_model(vlm_config)}")
 
         config: dict[str, Any] = {
             "storage": {"workspace": _workspace_path()},
             "embedding": {"dense": dense},
+            "vlm": vlm_config,
         }
-        if vlm_config is not _SKIP_VLM:
-            config["vlm"] = vlm_config
         return config, ollama_running
+
+
+def _open_setup_browser(url: str) -> None:
+    """Keep setup usable when the browser must be opened manually."""
+    import webbrowser
+
+    try:
+        opened = webbrowser.open(url)
+    except webbrowser.Error:
+        opened = False
+    if not opened:
+        print(f"  Open this link in your browser: {url}")
+
+
+def _wizard_volcengine() -> dict[str, Any] | object:
+    """Authorize directly in the browser and configure both models."""
+    from openviking_cli.volcengine_setup import (
+        ArkSetupError,
+        VolcengineSetup,
+        activated_models,
+        fetch_models,
+        probe_models,
+    )
+
+    _rule("VolcEngine account setup · 火山账号授权配置")
+    print("  Sign in to VolcEngine in your browser to configure VLM and embedding.")
+    print("  Model activation, real-name verification and billing remain with VolcEngine.")
+    try:
+        if not _stdin_stdout_tty():
+            print(f"  {_yellow('Run this setup in an interactive terminal for browser login.')}")
+            return _GO_BACK
+        plan = _select_access_plan("VolcEngine", VOLCENGINE_PLANS, allow_back=True)
+        if plan is _GO_BACK:
+            return _GO_BACK
+        print(f"  Selected: {plan.label} · {plan.api_base}")
+        scene = "RealAgentPlanPersonal" if "/api/plan/" in plan.api_base else None
+        with VolcengineSetup() as account:
+            authorization = account.start_authorization()
+            browser_url = (
+                authorization.get("verification_uri_complete") or authorization["verification_uri"]
+            )
+            print(f"\n  Authorize OpenViking: {browser_url}")
+            print(f"  Device code: {authorization['user_code']}")
+            print("  Waiting for browser authorization... (Ctrl-C to cancel)", flush=True)
+            _open_setup_browser(browser_url)
+            account.wait_for_authorization(authorization)
+            print(f"  {_green('Authorized. Fetching ' + plan.label + ' API keys...')}")
+            project = "default"
+            while True:
+                try:
+                    keys = account.list_keys(project, scene=scene)
+                    if not keys:
+                        print(f"  No active {plan.label} API key in project {project}.")
+                        console_url = (
+                            "https://ark.volcengine.com/region:cn-beijing/openManagement?advancedActiveKey=agentPlan"
+                            if scene
+                            else "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey"
+                        )
+                        print(f"  Create a key in the Ark console: {console_url}")
+                        action = _prompt_choice(
+                            "No API keys found. What next?",
+                            [
+                                ("Create a key in the console", ""),
+                                ("Use another project", ""),
+                                ("Return to setup menu", ""),
+                            ],
+                        )
+                        if action == 3:
+                            return _GO_BACK
+                        if action == 2:
+                            project = _prompt_required_input("Project name", default=project)
+                            if not project:
+                                return _GO_BACK
+                            continue
+                        _open_setup_browser(console_url)
+                        if not _prompt_confirm("Created the key? Fetch it automatically now?"):
+                            return _GO_BACK
+                        continue
+                    if len(keys) == 1:
+                        selected = keys[0]
+                        print(f"  Using API key: {selected.get('Name') or selected['Id']}")
+                    else:
+                        choice = _prompt_choice(
+                            "Choose a model API key:",
+                            [
+                                (str(row.get("Name") or row["Id"]), f"project: {project}")
+                                for row in keys
+                            ],
+                            allow_back=True,
+                        )
+                        if choice == 0:
+                            return _GO_BACK
+                        selected = keys[choice - 1]
+                    key = account.api_key(selected)
+                    break
+                except ArkSetupError as exc:
+                    print(f"  {_yellow(str(exc))}")
+                    retry = _prompt_choice(
+                        "Browser authorization is complete. What next?",
+                        [
+                            ("Retry fetching API keys", "(keeps this authorization session)"),
+                            ("Use another project", ""),
+                            ("Return to setup menu", ""),
+                        ],
+                        default=1,
+                    )
+                    if retry == 3:
+                        return _GO_BACK
+                    if retry == 2:
+                        project = _prompt_required_input("Project name", default=project)
+                        if not project:
+                            return _GO_BACK
+            preset = plan
+            while True:
+                try:
+                    models = (
+                        account.agent_plan_models()
+                        if scene == "RealAgentPlanPersonal"
+                        else fetch_models(plan.api_base, key)
+                    )
+                    if "/api/v3" in plan.api_base:
+                        models = activated_models(models, account.model_activations())
+                        print("  Showing only models confirmed activated for this account.")
+                except ArkSetupError as exc:
+                    print(f"  {_yellow(str(exc))}")
+                    if _prompt_confirm("Retry fetching models?", default=False):
+                        continue
+                    return _GO_BACK
+                if not all(
+                    any(m.get("domain") in domains for m in models)
+                    for domains in ({"VLM"}, {"Embedding"})
+                ):
+                    print("  No confirmed usable VLM and Embedding pair in this catalog.")
+                    print("  Models with unknown capabilities or activation are excluded.")
+                    console_url = "https://console.volcengine.com/ark/region:ark+cn-beijing/model"
+                    print(f"  Check model activation in the Ark console: {console_url}")
+                    if _prompt_confirm(
+                        "Open the console to review model activation?", default=False
+                    ):
+                        _open_setup_browser(console_url)
+                        if _prompt_confirm(
+                            "Refresh models after reviewing activation?", default=False
+                        ):
+                            continue
+                    return _GO_BACK
+                selected_models = []
+                for label, domains, recommended in (
+                    ("VLM", {"VLM"}, preset.default_vlm_model),
+                    ("Embedding", {"Embedding"}, preset.default_embedding_model),
+                ):
+                    candidates = [m for m in models if m.get("domain") in domains]
+                    if not candidates:
+                        print(f"  {_yellow('No ' + label + ' models in the selected catalog.')}")
+                        return _GO_BACK
+                    choice = _prompt_choice(
+                        label + " model:",
+                        [
+                            (m["id"], str(m.get("domain") or "capabilities not reported"))
+                            for m in candidates
+                        ],
+                        default=next(
+                            (i for i, m in enumerate(candidates, 1) if m["id"] == recommended), 1
+                        ),
+                        allow_back=True,
+                    )
+                    if choice == 0:
+                        return _GO_BACK
+                    selected_models.append(candidates[choice - 1])
+                vlm_model, embedding_model = (m["id"] for m in selected_models)
+                embedding_input = selected_models[1].get("input")
+                if embedding_input not in ("text", "multimodal"):
+                    if embedding_model == preset.default_embedding_model:
+                        embedding_input = "multimodal"
+                    else:
+                        choice = _prompt_choice(
+                            "Embedding API protocol (check the model documentation):",
+                            [
+                                ("Multimodal", "embeddings/multimodal"),
+                                ("Text", "embeddings"),
+                            ],
+                            allow_back=True,
+                        )
+                        if choice == 0:
+                            return _GO_BACK
+                        embedding_input = "multimodal" if choice == 1 else "text"
+                if embedding_model == preset.default_embedding_model:
+                    dimension = preset.default_embedding_dim
+                    print(f"  Dimension: {dimension} (auto-filled)")
+                else:
+                    while True:
+                        dimension = _prompt_required_int(
+                            "Embedding dimension", default=preset.default_embedding_dim
+                        )
+                        if dimension is None:
+                            return _GO_BACK
+                        if dimension > 0:
+                            break
+                        print(f"  {_red('Embedding dimension must be positive')}")
+                common = {"provider": "volcengine", "api_base": plan.api_base, "api_key": key}
+                config = {
+                    "storage": {"workspace": _workspace_path()},
+                    "embedding": {
+                        "dense": {
+                            **common,
+                            "model": embedding_model,
+                            "dimension": dimension,
+                            "input": embedding_input,
+                        }
+                    },
+                    "vlm": {**common, "model": vlm_model, "max_retries": 2},
+                }
+                if not _prompt_confirm("Test both models now? (two small requests, billed by Ark)"):
+                    print("  Model access has not been verified. You can run doctor after saving.")
+                    return config
+                results = probe_models(config)
+                for label, ok, detail in results:
+                    print(f"  {label}: {detail}" if ok else f"  {_yellow(label + ': ' + detail)}")
+                if all(ok for _, ok, _ in results):
+                    return config
+                print(
+                    "  Check the selected project's key permissions, model activation and balance:"
+                )
+                print("  https://console.volcengine.com/ark/region:ark+cn-beijing/model")
+                if not _prompt_confirm("Retry model selection and verification?", default=False):
+                    return _GO_BACK
+    except ArkSetupError as exc:
+        print(f"  {_yellow(str(exc))}")
+        return _GO_BACK
 
 
 def _wizard_server(current: dict[str, Any] | None = None) -> dict[str, Any] | None:
@@ -1603,7 +2088,7 @@ def _wizard_server(current: dict[str, Any] | None = None) -> dict[str, Any] | No
     if existing_key:
         key_options.append(("Keep existing key", f"({_mask_secret(existing_key)})"))
     key_options.append(
-        ("Generate one for me", "(recommended — 64-char random key, shown once below)")
+        ("Generate one for me", "(recommended — random ovrk_ key, shown once below)")
     )
     key_options.append(("Enter my own", ""))
 
@@ -1613,7 +2098,8 @@ def _wizard_server(current: dict[str, Any] | None = None) -> dict[str, Any] | No
     if existing_key and key_source == 1:
         root_api_key = existing_key
     elif key_source == 1 + offset:
-        root_api_key = secrets.token_hex(32)
+        # The prefix makes the key a recognizable format for privacy detection.
+        root_api_key = "ovrk_" + secrets.token_hex(32)
         print(f"\n  {_green('Generated root API key — copy it now, clients need it:')}")
         print(f"\n    {_bold(root_api_key)}\n")
         print(f"  {_dim('It is also saved in ov.conf (server.root_api_key).')}")
@@ -1625,6 +2111,55 @@ def _wizard_server(current: dict[str, Any] | None = None) -> dict[str, Any] | No
             return None
 
     return {"host": "0.0.0.0", "port": port, "root_api_key": root_api_key}
+
+
+def _wizard_gateway(
+    server: dict[str, Any], current: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Enable the gateway on the server port and choose who may configure it."""
+    from openviking_gateway.config import EmbeddedGatewayConfig
+
+    # Settings the embedded gateway no longer reads are dropped on save.
+    removed = EmbeddedGatewayConfig.removed_fields
+    gateway = {k: v for k, v in (current or {}).items() if k not in removed}
+    _rule("OpenViking Gateway")
+    gateway["enabled"] = _prompt_confirm(
+        "Enable OpenViking Gateway on the same port?", default=gateway.get("enabled", False)
+    )
+    if gateway["enabled"]:
+        _check_gateway_public_url(server, gateway)
+        _prompt_gateway_access(server, gateway)
+    return gateway
+
+
+def _check_gateway_public_url(server: dict[str, Any], gateway: dict[str, Any]) -> None:
+    """Offer to clear a public_url left over from the old 1935 gateway port."""
+    public_url = str(gateway.get("public_url") or "")
+    port = urlsplit(public_url).port
+    server_port = int(server.get("port") or 1933)
+    if port is None or port == server_port:
+        return
+    print(f"\n  {_yellow(f'gateway.public_url points at port {port}:')} {public_url}")
+    print(f"  {_dim(f'The gateway now serves on the server port ({server_port}).')}")
+    if _prompt_confirm("Clear gateway.public_url?", default=port == 1935):
+        gateway.pop("public_url")
+
+
+def _prompt_gateway_access(server: dict[str, Any], gateway: dict[str, Any]) -> None:
+    """Remote servers choose whether users may configure upstreams themselves."""
+    if not (server.get("root_api_key") or server.get("auth_mode") == "api_key"):
+        return
+    allow_users = _prompt_confirm(
+        "Allow users to configure their own gateway upstreams?",
+        default=not bool(gateway.get("management_key")),
+    )
+    if allow_users:
+        gateway.pop("management_key", None)
+    elif not gateway.get("management_key"):
+        gateway["management_key"] = "ovgm_" + secrets.token_urlsafe(32)
+        print(f"\n  {_green('Generated gateway management key — copy it to unlock editing:')}")
+        print(f"\n    {_bold(gateway['management_key'])}\n")
+        print(f"  {_dim('Saved in ov.conf (gateway.management_key).')}")
 
 
 def _wizard_query_planner(config_dict: dict[str, Any], ollama_running: bool | None = None) -> None:
@@ -1775,7 +2310,7 @@ def _prompt_embedding_flow(
 
 
 def _update_existing_config(config_path: Path, section: str) -> int:
-    """Update a single section (vlm / embedding / server) of an existing ov.conf."""
+    """Update a single section of an existing ov.conf."""
     try:
         data = json.loads(config_path.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
@@ -1817,6 +2352,14 @@ def _update_existing_config(config_path: Path, section: str) -> int:
                 return 0
         old_summary, new_summary = _summarize_model(old_dense), _summarize_model(dense)
         data.setdefault("embedding", {})["dense"] = dense
+    elif section == "gateway":
+        current_gateway = _config_section(data, "gateway")
+        gateway = _wizard_gateway(_config_section(data, "server"), current_gateway)
+        old_summary, new_summary = (
+            _summarize_gateway(current_gateway),
+            _summarize_gateway(gateway),
+        )
+        data["gateway"] = gateway
     else:  # server
         current_server = _config_section(data, "server")
         server_dict = _wizard_server(current=current_server)
@@ -1832,6 +2375,14 @@ def _update_existing_config(config_path: Path, section: str) -> int:
             updated_server.pop("auth_mode", None)
             updated_server.pop("root_api_key", None)
         data["server"] = updated_server
+        gateway = _config_section(data, "gateway")
+        if gateway.get("enabled"):
+            # Local dev has no restricted configuration; remote asks who may configure.
+            if server_dict.get("host") == "127.0.0.1":
+                gateway.pop("management_key", None)
+            else:
+                _prompt_gateway_access(updated_server, gateway)
+            data["gateway"] = gateway
 
     print(f"\n  {_bold('Change:')} {old_summary}")
     print(f"      {_cyan('→')}    {new_summary}")
@@ -1880,6 +2431,10 @@ def _summarize_model(section: dict[str, Any]) -> str:
     provider = section.get("provider", "?")
     model = section.get("model", "?")
     text = f"{provider} · {model}"
+    api_base = str(section.get("api_base") or "")
+    if api_base:
+        # The endpoint distinguishes e.g. VolcEngine plans from pay-as-you-go.
+        text += f" @ {api_base.removeprefix('https://').removeprefix('http://')}"
     if section.get("dimension"):
         text += f" ({section['dimension']}d)"
     return text
@@ -1893,6 +2448,13 @@ def _summarize_server(server: dict[str, Any]) -> str:
     port = server.get("port", 1933)
     auth = "api_key (root key set)" if server.get("root_api_key") else "dev (no auth)"
     return f"{host}:{port} · auth {auth}"
+
+
+def _summarize_gateway(gateway: dict[str, Any]) -> str:
+    if not gateway.get("enabled"):
+        return "disabled"
+    access = "management key required" if gateway.get("management_key") else "users can configure"
+    return f"enabled on server port · {access}"
 
 
 def _config_section(data: dict[str, Any], *keys: str) -> dict[str, Any]:
@@ -1921,6 +2483,7 @@ def _print_current_config(data: dict[str, Any]) -> None:
     print(f"    VLM:           {_summarize_model(_config_section(data, 'vlm'))}")
     print(f"    Query planner: {_summarize_model(_config_section(data, 'query_planner'))}")
     print(f"    Server:        {_summarize_server(_config_section(data, 'server'))}")
+    print(f"    Gateway:       {_summarize_gateway(_config_section(data, 'gateway'))}")
 
 
 def run_init() -> int:
@@ -1936,12 +2499,13 @@ def run_init() -> int:
     if config_path.exists():
         print(f"  {_yellow('Existing config found:')} {config_path}")
         data = _load_config_data(config_path)
-        vlm_now = emb_now = server_now = ""
+        vlm_now = emb_now = server_now = gateway_now = ""
         if data is not None:
             _print_current_config(data)
             vlm_now = f"(now: {_summarize_model(_config_section(data, 'vlm'))})"
             emb_now = f"(now: {_summarize_model(_config_section(data, 'embedding', 'dense'))})"
             server_now = f"(now: {_summarize_server(_config_section(data, 'server'))})"
+            gateway_now = f"(now: {_summarize_gateway(_config_section(data, 'gateway'))})"
         action = _prompt_choice(
             "What would you like to do?",
             [
@@ -1949,15 +2513,16 @@ def run_init() -> int:
                 ("Update VLM", vlm_now),
                 ("Update embedding", emb_now),
                 ("Update server & auth", server_now),
+                ("Update gateway", gateway_now),
                 ("Cancel", ""),
             ],
             default=1,
         )
-        if action == 5:
+        if action == 6:
             print("  Setup cancelled.\n")
             return 0
-        if action in (2, 3, 4):
-            section = {2: "vlm", 3: "embedding", 4: "server"}[action]
+        if action in (2, 3, 4, 5):
+            section = {2: "vlm", 3: "embedding", 4: "server", 5: "gateway"}[action]
             return _update_existing_config(config_path, section)
 
     config_dict: dict[str, Any] | None = None
@@ -1977,6 +2542,10 @@ def run_init() -> int:
                 ),
                 ("Recommended local setup", "(all-Ollama, sized to your RAM, one confirm)"),
                 ("Manual", "(edit ov.conf directly)"),
+                (
+                    "VolcEngine account setup (火山账号授权配置)",
+                    "(sign in once for VLM & embedding)",
+                ),
             ],
             default=1,
         )
@@ -1990,6 +2559,11 @@ def run_init() -> int:
             config_dict = result  # type: ignore[assignment]
         elif mode == 2:
             config_dict, ollama_running = _wizard_ollama()
+        elif mode == 4:
+            result = _wizard_volcengine()
+            if result is _GO_BACK:
+                continue
+            config_dict = result  # type: ignore[assignment]
         else:
             _wizard_custom()
             return 0
@@ -2006,6 +2580,7 @@ def run_init() -> int:
         print("\n  Setup cancelled.\n")
         return 0
     config_dict["server"] = server_dict
+    config_dict["gateway"] = _wizard_gateway(server_dict)
 
     # Summary — providers/models/dimensions are shown, secrets never are.
     emb = config_dict.get("embedding", {}).get("dense", {})
@@ -2019,6 +2594,7 @@ def run_init() -> int:
     planner = config_dict.get("query_planner", {})
     print(f"    Query planner: {_summarize_model(planner)}")
     print(f"    Server:        {_summarize_server(server_dict)}")
+    print(f"    Gateway:       {_summarize_gateway(config_dict['gateway'])}")
     if server_dict.get("root_api_key"):
         print("    Root API key: configured (hidden)")
     print("    Workspace:  configured (hidden)")

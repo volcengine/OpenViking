@@ -8,13 +8,11 @@ scattered across different modules. All configurations inherit from ParserConfig
 and can be loaded from ov.conf files.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Iterable, Optional, Union
+from typing import Any, Dict, Optional, Union
 
 from openviking_cli.utils.logger import get_logger
-
-from .config_utils import raise_unknown_config_fields
 
 logger = get_logger(__name__)
 
@@ -31,9 +29,10 @@ class ParserConfig:
         enabled: Whether the parser is enabled
         max_content_length: Maximum content length to process (characters)
         encoding: Default file encoding
-        max_section_size: Maximum tokens per section before splitting
+        max_section_size: Legacy option, ignored by native Markdown splitting
         section_size_flexibility: Allow overflow to maintain coherence (0.0-1.0)
-        max_section_chars: Hard character limit per section (guards against token estimation errors)
+        max_section_chars: Target character limit per section. A single oversized
+            Markdown table row may remain intact to preserve table semantics.
     """
 
     enabled: bool = True
@@ -41,11 +40,9 @@ class ParserConfig:
     encoding: str = "utf-8"
 
     # Smart splitting configuration
-    max_section_size: int = 2048  # Maximum tokens per section before splitting
+    max_section_size: int = 2048  # Legacy compatibility; splitting uses max_section_chars
     section_size_flexibility: float = 0.3  # Allow 30% overflow to maintain coherence
-    max_section_chars: int = (
-        6000  # Hard character limit per section (guards against token estimation errors)
-    )
+    max_section_chars: int = 2000  # Target character limit per section
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "ParserConfig":
@@ -58,15 +55,10 @@ class ParserConfig:
         Returns:
             ParserConfig instance
 
-        Raises:
-            ValueError: If the dictionary contains unknown fields (with suggestions)
-
         Examples:
             >>> config = ParserConfig.from_dict({"max_content_length": 50000})
         """
-        valid_fields = {f.name for f in cls.__dataclass_fields__.values()}
-        raise_unknown_config_fields(data=data, valid_fields=valid_fields, context_name=cls.__name__)
-        return cls(**data)
+        return cls(**{key: value for key, value in data.items() if key in cls.__dataclass_fields__})
 
     @classmethod
     def from_yaml(cls, yaml_path: Union[str, Path]) -> "ParserConfig":
@@ -143,13 +135,14 @@ class PDFConfig(ParserConfig):
     Supports three strategies:
     - "local": Use pdfplumber for local PDF→Markdown conversion
     - "mineru": Use MinerU API for remote PDF→Markdown conversion
-    - "auto": Try local first, fallback to MinerU if available
+    - "auto": Try MinerU if configured, then fall back to local
 
     Attributes:
         strategy: Parsing strategy ("local" | "mineru" | "auto")
         mineru_endpoint: MinerU API endpoint URL
         mineru_timeout: MinerU request timeout in seconds
-        mineru_bodys: Additional MinerU API multipart form fields
+        mineru_bodys: Additional MinerU API request fields
+        mineru_token: Optional bearer token for the hosted MinerU v4 API
     """
 
     strategy: str = "auto"  # "local" | "mineru" | "auto"
@@ -157,7 +150,8 @@ class PDFConfig(ParserConfig):
     # MinerU API configuration
     mineru_endpoint: Optional[str] = None  # API endpoint URL
     mineru_timeout: float = 300.0  # Request timeout in seconds (5 minutes)
-    mineru_bodys: Optional[dict] = None  # Additional API multipart form fields
+    mineru_bodys: Optional[dict] = None
+    mineru_token: Optional[str] = None
 
     # Heading detection configuration
     heading_detection: str = "auto"  # "bookmarks" | "font" | "auto" | "none"
@@ -277,14 +271,12 @@ class CodeConfig(CodeHostingConfig):
         data = dict(data)
         if "code_summary_mode" in data:
             data.pop("code_summary_mode", None)
-            logger.warning(
-                "code.code_summary_mode is deprecated and ignored; "
-                "code summaries now always use the fixed skeleton route with LLM fallback"
+            logger.info(
+                "code.code_summary_mode is deprecated and ignored; code summaries now always use the fixed skeleton route with LLM fallback",
+                extra={"degraded": True},
             )
 
-        valid_fields = {f.name for f in cls.__dataclass_fields__.values()}
-        raise_unknown_config_fields(data=data, valid_fields=valid_fields, context_name=cls.__name__)
-        return cls(**data)
+        return super().from_dict(data)
 
     def validate(self) -> None:
         """
@@ -466,92 +458,15 @@ class MarkdownConfig(ParserConfig):
 
 
 @dataclass
-class ExcelConfig(ParserConfig):
-    """
-    Configuration for Excel parsing.
+class AnydocConfig(ParserConfig):
+    """Configuration for the shared anydoc Office converter."""
 
-    Attributes:
-        enable_process_pool: Offload Excel→Markdown conversion and layout
-            planning to a ProcessPoolExecutor (default off).
-        process_pool_workers: Max worker processes when the pool is enabled.
-    """
-
-    enable_process_pool: bool = False
-    process_pool_workers: int = 2
-
-    # Excel is converted to Markdown and then sectioned by MarkdownParser, so
-    # these fields decide the resulting node structure and stable URIs.
-    _SECTIONING_FIELDS = (
-        "max_content_length",
-        "encoding",
-        "max_section_size",
-        "section_size_flexibility",
-        "max_section_chars",
-    )
-
-    # Names of keys a config source actually provided. Tracked as a plain
-    # instance attribute rather than a dataclass field so it never appears in
-    # asdict/model_dump output, cannot be injected from a config file, and does
-    # not affect equality. Absent means "provenance unknown".
-    _EXPLICIT_ATTR = "_openviking_explicit_keys"
-
-    @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "ExcelConfig":
-        """Build the config while remembering which keys were actually present.
-
-        ``with_sectioning_defaults_from`` needs to tell "the user wrote this
-        value" from "the key was absent". Comparing against class defaults
-        cannot do that, so record the provided keys here instead.
-        """
-        config = super().from_dict(data)
-        return config.with_explicit_keys(data)
-
-    def with_explicit_keys(self, names: Iterable[str]) -> "ExcelConfig":
-        """Return this config marked as having ``names`` explicitly configured."""
-        object.__setattr__(self, self._EXPLICIT_ATTR, frozenset(names))
-        return self
-
-    @property
-    def explicit_keys(self) -> Optional[frozenset]:
-        """Keys a config source provided, or ``None`` when unknown."""
-        return getattr(self, self._EXPLICIT_ATTR, None)
-
-    def with_sectioning_defaults_from(self, markdown: "ParserConfig") -> "ExcelConfig":
-        """Inherit sectioning fields that ``parsers.excel`` did not set.
-
-        Excel used to be registered with ``config.markdown`` directly, so a
-        deployment that tuned ``parsers.markdown`` also tuned Excel imports.
-        Introducing a dedicated ``parsers.excel`` section must not silently
-        change that node structure, so a sectioning field absent from
-        ``parsers.excel`` keeps following Markdown. Explicit ``parsers.excel``
-        values always win, including one that happens to equal the class
-        default.
-
-        Configs built without ``from_dict`` carry no key information; those are
-        treated as fully explicit so a hand-constructed ``ExcelConfig`` is never
-        silently rewritten.
-        """
-        if markdown is None:
-            return self
-
-        explicit = self.explicit_keys
-        if explicit is None:
-            return self
-
-        overrides = {
-            name: getattr(markdown, name)
-            for name in self._SECTIONING_FIELDS
-            if hasattr(markdown, name) and name not in explicit
-        }
-        if not overrides:
-            return self
-        return replace(self, **overrides).with_explicit_keys(explicit)
+    max_table_rows: int = 1000
 
     def validate(self) -> None:
-        """Validate Excel-specific configuration."""
         super().validate()
-        if self.process_pool_workers < 1:
-            raise ValueError("process_pool_workers must be at least 1")
+        if self.max_table_rows < 0:
+            raise ValueError("max_table_rows must be non-negative")
 
 
 @dataclass
@@ -641,6 +556,9 @@ class FeishuConfig(ParserConfig):
         30.0  # TODO: not yet passed to lark-oapi client, reserved for future use
     )
 
+    def __post_init__(self) -> None:
+        self.validate()
+
     def validate(self) -> None:
         """
         Validate configuration.
@@ -650,16 +568,29 @@ class FeishuConfig(ParserConfig):
         """
         super().validate()
 
-        if not self.domain:
+        if not isinstance(self.domain, str) or not self.domain.strip():
             raise ValueError("domain cannot be empty")
+        self.domain = self.domain.strip()
 
-        if self.max_rows_per_sheet <= 0:
+        if (
+            isinstance(self.max_rows_per_sheet, bool)
+            or not isinstance(self.max_rows_per_sheet, int)
+            or self.max_rows_per_sheet <= 0
+        ):
             raise ValueError("max_rows_per_sheet must be positive")
 
-        if self.max_records_per_table <= 0:
+        if (
+            isinstance(self.max_records_per_table, bool)
+            or not isinstance(self.max_records_per_table, int)
+            or self.max_records_per_table <= 0
+        ):
             raise ValueError("max_records_per_table must be positive")
 
-        if self.request_timeout <= 0:
+        if (
+            isinstance(self.request_timeout, bool)
+            or not isinstance(self.request_timeout, (int, float))
+            or self.request_timeout <= 0
+        ):
             raise ValueError("request_timeout must be positive")
 
 
@@ -673,9 +604,36 @@ class DirectoryConfig(ParserConfig):
             adding directory resources. When True (default), files maintain their
             relative path hierarchy. When False, all files are flattened to a
             single level under the resource root.
+        max_files: Optional maximum number of selected files admitted by one
+            Understanding or Feishu directory import. None (default) means unlimited.
+        max_depth: Maximum nested directory depth below an Understanding directory
+            import root.
+        max_concurrent: Maximum concurrent Understanding jobs shared by all
+            directory imports in one service event loop.
     """
 
     preserve_structure: bool = True
+    max_files: Optional[int] = None
+    max_depth: int = 10
+    max_concurrent: int = 4
+
+    def validate(self) -> None:
+        """Validate directory resource and concurrency limits."""
+        super().validate()
+
+        for name in (
+            "max_files",
+            "max_depth",
+            "max_concurrent",
+        ):
+            value = getattr(self, name)
+            if name == "max_files" and value is None:
+                continue
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ValueError(f"{name} must be a positive integer")
+
+    def __post_init__(self) -> None:
+        self.validate()
 
 
 @dataclass
@@ -744,11 +702,17 @@ class SemanticConfig:
     """Maximum characters of code skeleton used for embedding (~3000 tokens)."""
 
     max_overview_prompt_chars: int = 60000
-    """Maximum characters allowed in the overview generation prompt.
+    """Maximum characters allowed in the directory abstract generation prompt.
     If exceeded, file summaries are batched and merged."""
 
     overview_batch_size: int = 50
     """Maximum number of file summaries per batch when splitting oversized prompts."""
+
+    overview_sample_limit: int = 32
+    """Maximum direct-child sample per directory summary and freshness small-directory threshold."""
+
+    freshness_refresh_ratio: float = 0.10
+    """Pending direct-child change ratio that refreshes a wide directory."""
 
     abstract_max_chars: int = 256
     """Maximum characters for generated abstracts."""
@@ -757,13 +721,16 @@ class SemanticConfig:
     """Maximum characters for generated overviews."""
 
     memory_chunk_chars: int = 2000
-    """Maximum characters per chunk when splitting long memories for vectorization.
-    Memories shorter than this are vectorized as a single record."""
+    """Legacy setting retained for configuration compatibility; memory vectors are not chunked."""
 
     memory_chunk_overlap: int = 200
-    """Character overlap between adjacent memory chunks for context continuity."""
+    """Legacy setting retained for configuration compatibility; unused by memory vectorization."""
 
     def __post_init__(self):
+        if self.overview_sample_limit <= 0:
+            raise ValueError("overview_sample_limit must be positive")
+        if not 0 < self.freshness_refresh_ratio <= 1:
+            raise ValueError("freshness_refresh_ratio must be in the range (0, 1]")
         if self.memory_chunk_chars <= 0:
             raise ValueError("memory_chunk_chars must be positive")
         if self.memory_chunk_overlap < 0:
@@ -780,7 +747,7 @@ PARSER_CONFIG_REGISTRY = {
     "audio": AudioConfig,
     "video": VideoConfig,
     "markdown": MarkdownConfig,
-    "excel": ExcelConfig,
+    "anydoc": AnydocConfig,
     "html": HTMLConfig,
     "text": TextConfig,
     "directory": DirectoryConfig,
@@ -844,12 +811,6 @@ def load_parser_configs_from_dict(config_dict: Dict[str, Any]) -> Dict[str, Pars
         >>> pdf_config = configs["pdf"]
         >>> code_config = configs["code"]
     """
-    raise_unknown_config_fields(
-        data=config_dict,
-        valid_fields=set(PARSER_CONFIG_REGISTRY.keys()),
-        context_name="parsers",
-    )
-
     configs = {}
 
     for parser_type, config_class in PARSER_CONFIG_REGISTRY.items():

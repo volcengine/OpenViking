@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from openviking.utils.tags import normalize_search_tags
+
 
 class ContextType(str, Enum):
     """Context type for retrieval."""
@@ -64,7 +66,7 @@ class TraceEvent:
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for serialization."""
-        result = {
+        result: Dict[str, Any] = {
             "event_type": self.event_type.value,
             "timestamp": round(self.timestamp, 4),
             "message": self.message,
@@ -272,14 +274,6 @@ class QueryPlan:
 
 
 @dataclass
-class RelatedContext:
-    """Related context with summary."""
-
-    uri: str
-    abstract: str
-
-
-@dataclass
 class MatchedContext:
     """Matched context from retrieval."""
 
@@ -291,9 +285,14 @@ class MatchedContext:
     category: str = ""
     score: float = 0.0
     match_reason: str = ""
-
-    relations: List[RelatedContext] = field(default_factory=list)
     search_tags: List[str] = field(default_factory=list)
+    # Recall-stage vector score and time factor, retained after model rerank.
+    origin_score: Optional[float] = None
+    time_score: Optional[float] = None
+    # Populated only for declared Item roots; ordinary hits keep their protocol.
+    item_uuid: Optional[str] = None
+    item_attrs: Optional[Dict[str, str]] = None
+    item_extra_info: Optional[Dict[str, Any]] = None
 
 
 @dataclass
@@ -355,7 +354,7 @@ class FindResult:
             include_provenance: If True, include query_results with thinking
                 trace and searched_directories for retrieval observability.
         """
-        result = {
+        result: Dict[str, Any] = {
             "memories": [self._context_to_dict(m) for m in self.memories],
             "resources": [self._context_to_dict(r) for r in self.resources],
             "skills": [self._context_to_dict(s) for s in self.skills],
@@ -380,20 +379,29 @@ class FindResult:
         ``search_tags`` is surfaced under the ``tags`` key to match the
         ``tags`` filter parameter accepted by find/search.
         """
-        return {
+        result: Dict[str, Any] = {
             "context_type": ctx.context_type.value,
             "uri": ctx.uri,
             "level": ctx.level,
             "score": ctx.score,
             "abstract": ctx.abstract,
-            "tags": ctx.search_tags,
+            "tags": normalize_search_tags(ctx.search_tags, discard_invalid=True),
         }
+        if ctx.origin_score is not None:
+            result["origin_score"] = ctx.origin_score
+            result["time_score"] = ctx.time_score
+        if ctx.item_uuid is not None:
+            result["item_uuid"] = ctx.item_uuid
+            result["item_attrs"] = ctx.item_attrs or {}
+            if ctx.item_extra_info is not None:
+                result["item_extra_info"] = ctx.item_extra_info
+        return result
 
     def _query_to_dict(self, q: TypedQuery) -> Dict[str, Any]:
         """Convert TypedQuery to dict."""
         return {
             "query": q.query,
-            "context_type": q.context_type.value,
+            "context_type": q.context_type.value if q.context_type is not None else None,
             "intent": q.intent,
             "priority": q.priority,
         }
@@ -409,6 +417,14 @@ class FindResult:
                     "tier": f"L{ctx.level}",
                     "context_type": ctx.context_type.value,
                     "score": ctx.score,
+                    **(
+                        {
+                            "origin_score": ctx.origin_score,
+                            "time_score": ctx.time_score,
+                        }
+                        if ctx.origin_score is not None
+                        else {}
+                    ),
                     "match_reason": ctx.match_reason,
                 }
                 for ctx in qr.matched_contexts
@@ -429,12 +445,13 @@ class FindResult:
                 overview=d.get("overview"),
                 category=d.get("category", ""),
                 score=d.get("score", 0.0),
+                origin_score=d.get("origin_score"),
+                time_score=d.get("time_score"),
                 match_reason=d.get("match_reason", ""),
-                relations=[
-                    RelatedContext(uri=r.get("uri", ""), abstract=r.get("abstract", ""))
-                    for r in d.get("relations", [])
-                ],
                 search_tags=list(d.get("tags") or d.get("search_tags") or []),
+                item_uuid=d.get("item_uuid"),
+                item_attrs=d.get("item_attrs"),
+                item_extra_info=d.get("item_extra_info"),
             )
 
         return cls(

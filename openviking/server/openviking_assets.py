@@ -10,6 +10,7 @@ import hashlib
 import math
 import os
 import re
+import signal
 from typing import Any
 
 import yaml
@@ -17,12 +18,20 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from openviking.core.namespace import classify_uri, uri_parts
 from openviking.core.uri_validation import validate_content_target_uri, validate_viking_uri
+from openviking.parse.network import (
+    ParserNetworkContext,
+    ParserNetworkOperation,
+    overlay_parser_subprocess_env,
+)
 from openviking.server.identity import RequestContext
 from openviking.server.local_input_guard import require_remote_resource_source
 from openviking.utils.git_auth import (
     GitHttpAuthConfig,
+    append_git_process_config,
     build_git_http_auth_env,
+    reject_git_http_userinfo,
 )
+from openviking.utils.network_guard import ensure_public_remote_target
 from openviking_cli.exceptions import (
     DeadlineExceededError,
     InvalidArgumentError,
@@ -161,9 +170,9 @@ def _normalize_asset_target_uri(
         raise InvalidArgumentError(f"{where}: 'to' must be a non-empty string when set")
 
     if ctx is not None:
-        # Use the same canonicalization, namespace-shape and access checks as
-        # add_resource itself. In particular, this expands current-user
-        # shorthand before the plan reaches the CLI and its local State file.
+        # Use the same request-boundary URI, namespace-shape and access checks as
+        # add_resource itself. In particular, this expands the viking://~ home
+        # alias before the plan reaches the CLI and its local State file.
         return validate_content_target_uri(target, ctx, kind="resource", field_name="to")
 
     # Direct resolver callers do not always have a request identity. Preserve
@@ -256,18 +265,6 @@ def _normalize_commit_sha(commit: str | None, where: str) -> str | None:
     return normalized.lower()
 
 
-def _append_git_process_config(env: dict[str, str], key: str, value: str) -> None:
-    """Append one process-local Git config entry without putting secrets in argv."""
-
-    try:
-        count = int(env.get("GIT_CONFIG_COUNT", "0"))
-    except ValueError:
-        count = 0
-    env[f"GIT_CONFIG_KEY_{count}"] = key
-    env[f"GIT_CONFIG_VALUE_{count}"] = value
-    env["GIT_CONFIG_COUNT"] = str(count + 1)
-
-
 async def preflight_git_repository(
     *,
     asset_name: str,
@@ -281,6 +278,7 @@ async def preflight_git_repository(
     """Verify that the server can read a Git source without cloning or creating a task."""
 
     _validate_clone_url(repo_url, asset_name)
+    reject_git_http_userinfo(repo_url)
     repo_url = require_remote_resource_source(repo_url)
     if timeout <= 0 or not math.isfinite(timeout):
         raise InvalidArgumentError("Git preflight timeout must be a positive finite number")
@@ -321,7 +319,13 @@ async def preflight_git_repository(
             base_env=env,
         )
     elif normalized_username:
-        _append_git_process_config(env, "credential.username", normalized_username)
+        append_git_process_config(env, "credential.username", normalized_username)
+
+    env = overlay_parser_subprocess_env(
+        ParserNetworkContext(ParserNetworkOperation.GIT_COMMAND, repo_url),
+        env,
+        request_validator=ensure_public_remote_target,
+    )
 
     command = ["git", "ls-remote", "--exit-code", repo_url]
     if normalized_branch:
@@ -344,21 +348,23 @@ async def preflight_git_repository(
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env=env,
+            start_new_session=os.name == "posix",
         )
     except FileNotFoundError as exc:
         raise UnavailableError("git", "executable not found on the OpenViking Server") from exc
 
     try:
         _stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
-    except TimeoutError as exc:
-        process.kill()
-        await process.communicate()
-        raise DeadlineExceededError("Git repository permission preflight", timeout) from exc
-    except BaseException:
+    except BaseException as exc:
         with contextlib.suppress(ProcessLookupError):
-            process.kill()
+            if os.name == "posix":
+                os.killpg(process.pid, signal.SIGKILL)
+            else:
+                process.kill()
         with contextlib.suppress(Exception):
-            await asyncio.shield(process.wait())
+            await asyncio.wait_for(asyncio.shield(process.communicate()), timeout=1.0)
+        if isinstance(exc, asyncio.TimeoutError):
+            raise DeadlineExceededError("Git repository permission preflight", timeout) from exc
         raise
 
     locator = normalize_repo_url(repo_url)

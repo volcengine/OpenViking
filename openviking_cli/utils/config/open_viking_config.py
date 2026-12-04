@@ -1,18 +1,27 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
+import hashlib
 import json
 import logging
-import os
 from pathlib import Path
 from threading import Lock
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, ValidationError, model_validator
 
 from openviking_cli.session.user_id import UserIdentifier
 
-from .config_loader import resolve_config_path
-from .config_utils import format_validation_error, raise_unknown_config_fields
+from .agent_evolution_config import AgentEvolutionConfig
+from .cache_config import CacheConfig
+from .config_loader import expand_config_environment, resolve_config_path
+from .config_utils import (
+    DEFAULT_SERVICE_NAME,
+    format_validation_error,
+    normalize_service_name,
+    warn_unknown_config_fields,
+    warn_unknown_fields,
+)
 from .consts import (
     DEFAULT_CONFIG_DIR,
     DEFAULT_OV_CONF,
@@ -21,17 +30,20 @@ from .consts import (
 )
 from .embedding_config import EmbeddingConfig
 from .encryption_config import EncryptionConfig
+from .expiry_config import ExpiryConfig, ExpirySQLiteConfig
 from .git_config import GitConfig
+from .glob_config import GlobConfig
 from .grep_config import GrepConfig
 from .ingest_config import IngestConfig
 from .log_config import LogConfig
 from .memory_config import MemoryConfig
 from .oauth_config import OAuthConfig
+from .openviking_gateway_config import EmbeddedGatewayConfig
 from .parser_config import (
+    AnydocConfig,
     AudioConfig,
     CodeConfig,
     DirectoryConfig,
-    ExcelConfig,
     FeishuConfig,
     HTMLConfig,
     ImageConfig,
@@ -44,15 +56,17 @@ from .parser_config import (
 )
 from .prompts_config import PromptsConfig
 from .queue_worker_config import QueueWorkersConfig
-from .reindex_config import ReindexConfig
 from .rerank_config import RerankConfig
 from .retrieval_config import RetrievalConfig
+from .rules_config import RulesConfig
+from .runtime_field import RuntimeField
 from .storage_config import StorageConfig
 from .telemetry_config import TelemetryConfig
+from .ttl_config import TTLConfig
 from .vlm_config import VLMConfig
 
 
-def _get_config_warning_logger():
+def _get_config_logger():
     """Use stdlib logging during config bootstrap to avoid early logger side effects."""
     return logging.getLogger(__name__)
 
@@ -63,14 +77,26 @@ class ConnectorConfig(BaseModel):
     enable: bool = False
     connector: str = ""
     tracker: str = ""
+    auth: str = ""
     timeout_seconds: int = 3600
     poll_interval_ms: int = 5000
     allowed_add_types: List[str] = Field(default_factory=lambda: ["tos"])
 
-    model_config = {"extra": "forbid"}
-
     @model_validator(mode="after")
     def _validate(self) -> "ConnectorConfig":
+        self.auth = self.auth.strip()
+        if self.auth:
+            url = urlsplit(self.auth)
+            if (
+                url.scheme not in {"http", "https"}
+                or not url.hostname
+                or url.username
+                or url.password
+                or url.fragment
+            ):
+                raise ValueError(
+                    "connector.auth must be an HTTP(S) endpoint URL without credentials or fragment"
+                )
         if self.enable:
             for name, url in (("connector", self.connector), ("tracker", self.tracker)):
                 if not url.strip():
@@ -85,6 +111,27 @@ class ConnectorConfig(BaseModel):
         if self.poll_interval_ms <= 0:
             raise ValueError("connector.poll_interval_ms must be > 0")
         return self
+
+    def credential_resolve_url(self) -> str:
+        """Derive the unified credential-resolve endpoint from ``auth``.
+
+        The Feishu compatibility endpoint (``.../oauth/access_token``) and the
+        unified resolver (``.../credential/resolve``) are two fixed paths on the
+        same KernelAPI inner entry, so the resolver URL is derived from the
+        configured ``auth`` rather than adding a second endpoint setting; this
+        keeps existing Feishu deployments unchanged. Returns an empty string
+        when ``auth`` is unset or uses an unrecognized path.
+        """
+        auth = self.auth.strip()
+        if not auth:
+            return ""
+        compat_suffix = "/oauth/access_token"
+        resolve_suffix = "/credential/resolve"
+        if auth.endswith(compat_suffix):
+            return auth[: -len(compat_suffix)] + resolve_suffix
+        if auth.endswith(resolve_suffix):
+            return auth
+        return ""
 
 
 class ParserApiConfig(BaseModel):
@@ -101,7 +148,6 @@ class ParserApiConfig(BaseModel):
     http_timeout_seconds: float = 10.0
     response_timeout_seconds: int = 1800
     poll_interval_ms: int = 3000
-    model_config = {"extra": "forbid"}
 
     @model_validator(mode="after")
     def _normalize_and_validate(self) -> "ParserApiConfig":
@@ -118,8 +164,8 @@ class ParserApiConfig(BaseModel):
         if self.enable:
             if not self.host.strip():
                 raise ValueError("parser_api.host is required when parser_api.enable=true")
-            if not self.api_key.strip():
-                raise ValueError("parser_api.api_key is required when parser_api.enable=true")
+            # The credential may be supplied by Account runtime configuration.
+            # UnderstandingAPI validates it when an operation starts.
         if self.host and "://" not in self.host:
             raise ValueError("parser_api.host must include scheme (e.g., https://...)")
         if self.upload_simple_max_bytes <= 0:
@@ -135,8 +181,77 @@ class ParserApiConfig(BaseModel):
         return self
 
 
+class ParserRuntimeConfig(BaseModel):
+    """Runtime directories used by built-in parser download/extraction paths."""
+
+    download_temp_dir: Optional[str] = Field(
+        default=None,
+        description=(
+            "Directory for parser-owned downloads, Git checkouts, and archive extraction. "
+            "Defaults to the system temporary directory."
+        ),
+    )
+
+
+class CompileApiConfig(BaseModel):
+    """Configuration for the external Compile task API."""
+
+    base_url: str = ""
+    gateway_token: str = ""
+    http_timeout_seconds: float = 10.0
+    poll_interval_ms: int = 30000
+    # Run durable Compile scheduling on this instance.
+    scheduler_enabled: bool = False
+    scheduler_backend: Literal["redis", "sqlite"] = "redis"
+
+    @model_validator(mode="after")
+    def _validate(self) -> "CompileApiConfig":
+        if self.base_url and "://" not in self.base_url:
+            raise ValueError("compile_api.base_url must include scheme (e.g., https://...)")
+        if self.http_timeout_seconds <= 0:
+            raise ValueError("compile_api.http_timeout_seconds must be > 0")
+        if self.poll_interval_ms <= 0:
+            raise ValueError("compile_api.poll_interval_ms must be > 0")
+        self.base_url = self.base_url.rstrip("/")
+        return self
+
+
+class RuntimeConfigSettings(BaseModel):
+    """Startup selection of the runtime config source."""
+
+    source: str = "file"
+    module: Optional[str] = None
+    params: Dict[str, Any] = Field(default_factory=dict)
+
+
 class OpenVikingConfig(BaseModel):
     """Main configuration for OpenViking."""
+
+    _expiry_sqlite_path_derived: bool = PrivateAttr(default=False)
+
+    enable_default_resources: bool = Field(
+        default=True,
+        strict=True,
+        description="Create default local Embedding/VectorDB resources and initialize the default account",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _prepare_default_resources(cls, data: Any) -> Any:
+        if not isinstance(data, dict) or data.get("enable_default_resources", True):
+            return data
+        data = dict(data)
+        embedding = data.get("embedding", {})
+        if embedding is None:
+            embedding = {}
+        if isinstance(embedding, dict):
+            data["embedding"] = EmbeddingConfig.model_validate(
+                embedding, context={"enable_default_resources": False}
+            )
+        storage = data.get("storage", {})
+        if isinstance(storage, dict):
+            data["storage"] = {**storage, "vectordb": storage.get("vectordb") or None}
+        return data
 
     default_account: Optional[str] = Field(
         default="default", description="Default account identifier"
@@ -146,9 +261,23 @@ class OpenVikingConfig(BaseModel):
         default=None,
         description="Deprecated and ignored. User is the only data-plane identity.",
     )
+    service_name: str = Field(
+        default=DEFAULT_SERVICE_NAME,
+        description="OpenViking deployment name shared by cache namespaces and OTel defaults",
+    )
+
+    cache: Optional[CacheConfig] = Field(
+        default=None,
+        description="Global cache Provider configuration",
+    )
 
     storage: StorageConfig = Field(
         default_factory=StorageConfig, description="Storage configuration"
+    )
+
+    parser: ParserRuntimeConfig = Field(
+        default_factory=ParserRuntimeConfig,
+        description="Runtime directories used by built-in parsers",
     )
 
     embedding: EmbeddingConfig = Field(
@@ -167,14 +296,24 @@ class OpenVikingConfig(BaseModel):
 
     rerank: RerankConfig = Field(default_factory=RerankConfig, description="Rerank configuration")
 
+    rules: RulesConfig = Field(
+        default_factory=RulesConfig,
+        description="Rule compilation and applicability model configuration",
+    )
+
     retrieval: RetrievalConfig = Field(
         default_factory=RetrievalConfig,
-        description="Retrieval ranking configuration",
+        description="Retrieval behavior configuration",
     )
 
     grep: GrepConfig = Field(
         default_factory=GrepConfig,
         description="Grep engine configuration",
+    )
+
+    glob: GlobConfig = Field(
+        default_factory=GlobConfig,
+        description="Glob engine configuration",
     )
 
     # Encryption configuration
@@ -206,12 +345,9 @@ class OpenVikingConfig(BaseModel):
         default_factory=MarkdownConfig, description="Markdown parsing configuration"
     )
 
-    excel: ExcelConfig = Field(
-        # from_dict on an empty mapping, not the bare constructor: an absent
-        # parsers.excel section must record that no key was set, so sectioning
-        # still follows parsers.markdown for deployments predating this section.
-        default_factory=lambda: ExcelConfig.from_dict({}),
-        description="Excel parsing configuration",
+    anydoc: AnydocConfig = Field(
+        default_factory=AnydocConfig,
+        description="Shared anydoc Office conversion configuration",
     )
 
     html: HTMLConfig = Field(default_factory=HTMLConfig, description="HTML parsing configuration")
@@ -242,14 +378,14 @@ class OpenVikingConfig(BaseModel):
         description="Queue worker runtime configuration",
     )
 
-    reindex: ReindexConfig = Field(
-        default_factory=ReindexConfig,
-        description="Admin reindex runtime configuration",
-    )
-
     parser_api: ParserApiConfig = Field(
         default_factory=ParserApiConfig,
         description="Third-party parser API configuration (files/responses)",
+    )
+
+    compile_api: CompileApiConfig = Field(
+        default_factory=CompileApiConfig,
+        description="External Compile task API configuration",
     )
 
     connector: ConnectorConfig = Field(
@@ -257,12 +393,29 @@ class OpenVikingConfig(BaseModel):
         description="External Connector service configuration for data import",
     )
 
+    gateway: EmbeddedGatewayConfig = Field(default_factory=EmbeddedGatewayConfig)
+
     enable_watch_scheduler: bool = Field(
         default=True,
         description=(
-            "Whether to start the background WatchScheduler that periodically re-processes "
-            "watched resources. Disable on read-only replicas that share a writer's data "
-            "so only the writer runs the watch/refresh background loop."
+            "Whether this node may become the Watch scheduler leader that polls due "
+            "watches and settles their runs. Every node serves the Watch API either way; "
+            "disable on nodes that should never run the background watch/refresh loop."
+        ),
+    )
+    watch_leader_provider: Literal["auto", "local", "cache"] = Field(
+        default="auto",
+        description=(
+            "Deprecated; will be removed in the next version. Use "
+            "storage.agfs.coordination.provider instead; explicit coordination takes precedence."
+        ),
+        json_schema_extra={"deprecated": True},
+    )
+    reconcile_system_assets_on_startup: bool = Field(
+        default=True,
+        description=(
+            "Whether to reconcile packaged system assets for active accounts during startup. "
+            "Disable on read-only replicas that share a writer's data."
         ),
     )
 
@@ -302,11 +455,49 @@ class OpenVikingConfig(BaseModel):
     @model_validator(mode="after")
     def _warn_on_deprecated_language_fallback(self) -> "OpenVikingConfig":
         if self.language_fallback and self.language_fallback != "en":
-            _get_config_warning_logger().warning(
+            _get_config_logger().warning(
                 "Config field 'language_fallback=%s' is deprecated and has no effect; "
                 "remove it, or set 'output_language_override' to pin an explicit language.",
                 self.language_fallback,
             )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_service_name(self) -> "OpenVikingConfig":
+        """Validate and normalize the top-level service name."""
+        self.service_name = normalize_service_name(self.service_name)
+        return self
+
+    @model_validator(mode="after")
+    def _normalize_watch_leader_provider(self) -> "OpenVikingConfig":
+        if "watch_leader_provider" in self.model_fields_set:
+            _get_config_logger().warning(
+                "Config field 'watch_leader_provider' is deprecated and will be removed "
+                "in the next version; use 'storage.agfs.coordination.provider' instead."
+            )
+        coordination = self.storage.agfs.coordination
+        uses_cache = self.watch_leader_provider == "cache" or (
+            self.watch_leader_provider == "auto"
+            and self.storage.watch_store.provider in {"mysql", "postgres"}
+        )
+        if uses_cache and "provider" not in coordination.model_fields_set:
+            self.storage.agfs.coordination = coordination.model_copy(update={"provider": "cache"})
+        return self
+
+    @model_validator(mode="after")
+    def _validate_cache_runtime_config(self) -> "OpenVikingConfig":
+        """Require the shared cache Provider whenever AGFS selects a cache-backed runtime."""
+        agfs = self.storage.agfs
+        backups = agfs.backups or {}
+        uses_canonical_cache = (
+            agfs.cachefs.backend == "cache"
+            or agfs.queuefs.backend == "cache"
+            or agfs.pathlock.provider == "cache"
+            or agfs.coordination.provider == "cache"
+            or backups.get("provider", "filesystem") == "cache"
+        )
+        if uses_canonical_cache and self.cache is None:
+            raise ValueError("top-level cache config is required when an AGFS backend uses cache")
         return self
 
     @model_validator(mode="before")
@@ -365,13 +556,115 @@ class OpenVikingConfig(BaseModel):
         default=False,
         description=(
             "Allow fetching resources from private/non-public network addresses. "
-            "When disabled (default), only public IP addresses and hostnames are allowed."
+            "Configured code hosts may also use private networks. Loopback, link-local, "
+            "unspecified, multicast, reserved and known metadata addresses are always rejected."
         ),
     )
 
     log: LogConfig = Field(default_factory=LogConfig, description="Logging configuration")
 
     memory: MemoryConfig = Field(default_factory=MemoryConfig, description="Memory configuration")
+
+    expiry: ExpiryConfig = Field(
+        default_factory=ExpiryConfig,
+        description="Distributed expiry scheduling configuration",
+    )
+
+    ttl: TTLConfig = RuntimeField(
+        default_factory=TTLConfig,
+        description=(
+            "Directory TTL recycling policy. Default-off; requires the enabled Redis TTL runtime."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _validate_expiry_backend(self) -> "OpenVikingConfig":
+        self._check_expiry_backend()
+        return self
+
+    @model_validator(mode="after")
+    def _validate_watch_store(self) -> "OpenVikingConfig":
+        if self.storage.watch_store.provider in {"mysql", "sqlite"}:
+            if not self.storage.watch_store.params.get("credential_encryption_key"):
+                raise ValueError(
+                    f"storage.watch_store.provider='{self.storage.watch_store.provider}' requires "
+                    "storage.watch_store.params.credential_encryption_key"
+                )
+        return self
+
+    def _check_expiry_backend(self) -> None:
+        backends = self.expiry_backends()
+        if len(backends) > 1:
+            raise ValueError("Expiry-backed features must use the same scheduler backend")
+        configured_backend = self.expiry.storage_backend()
+        backend = next(iter(backends)) if backends else configured_backend
+        if backend is None:
+            if self.uses_expiry():
+                if not self.expiry.service_name:
+                    self.expiry.service_name = self.service_name
+                self.expiry.validate_for_runtime()
+            return
+        if configured_backend is not None and configured_backend != backend:
+            field = "cache" if backend == "redis" else "sqlite"
+            raise ValueError(
+                f"Expiry backend '{backend}' requires expiry.{field} configuration"
+            )
+        if not self.expiry.service_name:
+            self.expiry.service_name = self.service_name
+        if backend == "sqlite":
+            sqlite = self.expiry.sqlite or ExpirySQLiteConfig()
+            if sqlite.path is None:
+                sqlite = sqlite.model_copy(
+                    update={
+                        "path": str(
+                            Path(self.storage.workspace)
+                            / "_system"
+                            / "expiry"
+                            / "expiry.db"
+                        )
+                    }
+                )
+                self._expiry_sqlite_path_derived = True
+            self.expiry.sqlite = sqlite
+        elif self.expiry.cache is None:
+            raise ValueError("Expiry backend 'redis' requires expiry.cache configuration")
+        self.expiry.validate_for_runtime()
+
+    def uses_redis_session_expiry(self) -> bool:
+        idle = self.memory.session_auto_commit
+        return idle.enabled and idle.idle_backend == "redis"
+
+    def uses_redis_compile_schedule(self) -> bool:
+        return (
+            self.compile_api.scheduler_enabled
+            and self.compile_api.scheduler_backend == "redis"
+        )
+
+    def uses_snapshot_gc_expiry(self) -> bool:
+        gc = self.git.snapshot.gc
+        return self.git.enabled and gc.enabled and gc.scheduler == "expiry"
+
+    def uses_redis_expiry(self) -> bool:
+        """Whether any feature selects Redis expiry scheduling."""
+        return self.uses_expiry() and self.expiry.storage_backend() == "redis"
+
+    def expiry_backends(self) -> set[Literal["redis", "sqlite"]]:
+        backends: set[Literal["redis", "sqlite"]] = set()
+        idle = self.memory.session_auto_commit
+        if idle.enabled and idle.idle_backend != "local":
+            backends.add(idle.idle_backend)
+        if self.compile_api.scheduler_enabled:
+            backends.add(self.compile_api.scheduler_backend)
+        return backends
+
+    def uses_expiry(self) -> bool:
+        """Whether any configured feature needs the shared ExpiryScheduler."""
+        return bool(self.expiry_backends()) or self.uses_snapshot_gc_expiry()
+
+    agent_evolution: AgentEvolutionConfig = RuntimeField(
+        default_factory=AgentEvolutionConfig,
+        description="Dynamic cluster default for Agent Evolution.",
+    )
 
     oauth: OAuthConfig = Field(
         default_factory=OAuthConfig,
@@ -391,7 +684,15 @@ class OpenVikingConfig(BaseModel):
         description="Conversation-log ingest (openviking-server ingest) configuration",
     )
 
-    model_config = {"arbitrary_types_allowed": True, "extra": "forbid"}
+    runtime_config: RuntimeConfigSettings = Field(
+        default_factory=RuntimeConfigSettings,
+        description=(
+            "Boot-level selection of the runtime config source. "
+            "Read once at startup and never mutated by the dynamic config API."
+        ),
+    )
+
+    model_config = {"arbitrary_types_allowed": True, "hide_input_in_errors": True}
 
     @classmethod
     def from_dict(cls, config: Dict[str, Any]) -> "OpenVikingConfig":
@@ -399,6 +700,11 @@ class OpenVikingConfig(BaseModel):
         try:
             # Make a copy to avoid modifying the original
             config_copy = config.copy()
+            expiry = config_copy.get("expiry")
+            if isinstance(expiry, dict) and "redis" in expiry:
+                raise ValueError(
+                    "expiry.redis is no longer supported; use expiry.cache.instance"
+                )
 
             parser_types = [
                 "pdf",
@@ -407,17 +713,19 @@ class OpenVikingConfig(BaseModel):
                 "audio",
                 "video",
                 "markdown",
-                "excel",
+                "anydoc",
                 "html",
                 "text",
                 "directory",
                 "feishu",
                 "webfeed",
             ]
-            raise_unknown_config_fields(
+
+            warn_unknown_config_fields(
                 data=config_copy,
-                valid_fields=set(cls.model_fields.keys()) | {"server", "bot", "parsers"},
-                context_name="OpenVikingConfig",
+                model=cls,
+                extra_valid_fields={"server", "bot", "parsers"},
+                logger=_get_config_logger(),
             )
 
             # Remove sections managed by other loaders (e.g. server config)
@@ -426,17 +734,30 @@ class OpenVikingConfig(BaseModel):
 
             # Handle parser configurations from nested "parsers" section
             parser_configs = {}
+            missing_parser_download_temp_dir = object()
+            parser_download_temp_dir = missing_parser_download_temp_dir
             if "parsers" in config_copy:
                 parser_configs = config_copy.pop("parsers")
                 if parser_configs is None:
                     parser_configs = {}
                 if not isinstance(parser_configs, dict):
                     raise ValueError("Invalid parsers config: 'parsers' section must be an object")
-            raise_unknown_config_fields(
-                data=parser_configs,
-                valid_fields=set(parser_types),
-                context_name="parsers",
-            )
+                parser_configs = parser_configs.copy()
+                if "excel" in parser_configs:
+                    parser_configs.pop("excel")
+                    _get_config_logger().error(
+                        "Config field 'parsers.excel' was removed and is ignored; "
+                        "spreadsheet parsing now uses 'parsers.anydoc'."
+                    )
+                parser_download_temp_dir = parser_configs.pop(
+                    "download_temp_dir", missing_parser_download_temp_dir
+                )
+                warn_unknown_fields(
+                    data=parser_configs,
+                    valid_fields=set(parser_types) | {"download_temp_dir"},
+                    path_prefix="parsers",
+                    logger=_get_config_logger(),
+                )
             for parser_type in parser_types:
                 if parser_type in config_copy:
                     parser_configs[parser_type] = config_copy.pop(parser_type)
@@ -447,20 +768,10 @@ class OpenVikingConfig(BaseModel):
                 log_config_data = config_copy.pop("log")
 
             # Handle memory configuration from nested "memory" section
-            memory_config_data = None
             if "memory" in config_copy:
                 memory_config_data = config_copy.pop("memory")
-
-            instance = cls(**config_copy)
-
-            # Apply log configuration
-            if log_config_data is not None:
-                instance.log = LogConfig.from_dict(log_config_data)
-
-            # Apply memory configuration
-            if memory_config_data is not None:
                 try:
-                    instance.memory = MemoryConfig.from_dict(memory_config_data)
+                    config_copy["memory"] = MemoryConfig.from_dict(memory_config_data)
                 except ValidationError as e:
                     raise ValueError(
                         format_validation_error(
@@ -468,12 +779,31 @@ class OpenVikingConfig(BaseModel):
                             error=e,
                             path_prefix="memory",
                         )
-                    ) from e
+                    ) from None
+
+            instance = cls(**config_copy)
+
+            # Apply log configuration
+            if log_config_data is not None:
+                instance.log = LogConfig.from_dict(log_config_data)
+
+            instance._check_expiry_backend()
 
             # Apply parser configurations
-            for parser_type, parser_data in parser_configs.items():
-                if hasattr(instance, parser_type):
+            if parser_download_temp_dir is not missing_parser_download_temp_dir:
+                instance.parser = ParserRuntimeConfig(download_temp_dir=parser_download_temp_dir)
+
+            for parser_type in parser_types:
+                if parser_type in parser_configs:
+                    parser_data = parser_configs[parser_type]
                     config_class = getattr(instance, parser_type).__class__
+                    if isinstance(parser_data, dict):
+                        warn_unknown_fields(
+                            data=parser_data,
+                            valid_fields=set(config_class.__dataclass_fields__),
+                            path_prefix=f"parsers.{parser_type}",
+                            logger=_get_config_logger(),
+                        )
                     setattr(instance, parser_type, config_class.from_dict(parser_data))
 
             # Check dimension consistency
@@ -482,6 +812,7 @@ class OpenVikingConfig(BaseModel):
                 and getattr(instance.storage, "vectordb", None)
                 and getattr(instance, "embedding", None)
             ):
+                instance.storage.vectordb.apply_resolved_dimension(instance.embedding.dimension)
                 db_dim = instance.storage.vectordb.dimension
                 emb_dim = instance.embedding.dimension
                 if db_dim > 0 and emb_dim > 0 and db_dim != emb_dim:
@@ -492,11 +823,25 @@ class OpenVikingConfig(BaseModel):
                     )
             return instance
         except ValidationError as e:
-            raise ValueError(format_validation_error(root_model=cls, error=e)) from e
+            # The formatted error omits input values; do not reattach a raw
+            # validation traceback which could expose nested credentials.
+            raise ValueError(format_validation_error(root_model=cls, error=e)) from None
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert configuration to dictionary."""
-        return self.model_dump()
+        config = self.model_dump()
+        if config["cache"] is None:
+            config.pop("cache")
+        agfs = config["storage"]["agfs"]
+        if agfs["queuefs"]["backend"] != "cache":
+            agfs["queuefs"].pop("instance", None)
+        if agfs["cachefs"]["backend"] != "cache":
+            agfs["cachefs"].pop("instance", None)
+        if agfs["pathlock"]["provider"] != "cache":
+            agfs["pathlock"].pop("instance", None)
+        if agfs["coordination"]["provider"] != "cache":
+            agfs["coordination"].pop("instance", None)
+        return config
 
     def get_query_planner(self) -> VLMConfig:
         """Return the model config used for retrieval intent analysis and query planning."""
@@ -526,6 +871,9 @@ class OpenVikingConfigSingleton:
     _instance: Optional[OpenVikingConfig] = None
     _lock: Lock = Lock()
     _initializing: bool = False
+    _config_file: Optional[Path] = None
+    _config_file_revision: Optional[str] = None
+    _config_file_content: Optional[bytes] = None
 
     @classmethod
     def get_instance(cls) -> OpenVikingConfig:
@@ -582,6 +930,9 @@ class OpenVikingConfigSingleton:
             try:
                 if config_dict is not None:
                     cls._instance = OpenVikingConfig.from_dict(config_dict)
+                    cls._config_file = None
+                    cls._config_file_revision = None
+                    cls._config_file_content = None
                 else:
                     path = resolve_config_path(config_path, OPENVIKING_CONFIG_ENV, DEFAULT_OV_CONF)
                     if path is not None:
@@ -610,15 +961,17 @@ class OpenVikingConfigSingleton:
             if not config_path.exists():
                 raise FileNotFoundError(f"Config file does not exist: {config_file}")
 
-            with open(config_path, "r", encoding="utf-8-sig") as f:
-                raw = f.read()
+            data = config_path.read_bytes()
+            raw = data.decode("utf-8-sig")
 
-            # Expand $VAR and ${VAR} inside the JSON text (useful for container deployments).
-            # Unset variables are left unchanged by expandvars().
-            raw = os.path.expandvars(raw)
+            raw = expand_config_environment(raw)
             config_data = json.loads(raw)
 
-            return OpenVikingConfig.from_dict(config_data)
+            config = OpenVikingConfig.from_dict(config_data)
+            cls._config_file = config_path.resolve()
+            cls._config_file_revision = hashlib.sha256(data).hexdigest()
+            cls._config_file_content = data
+            return config
         except json.JSONDecodeError as e:
             raise ValueError(f"Config file JSON format error: {e}")
         except ValueError:
@@ -627,10 +980,34 @@ class OpenVikingConfigSingleton:
             raise RuntimeError(f"Failed to load config file: {e}")
 
     @classmethod
+    def set_instance(cls, config: "OpenVikingConfig") -> None:
+        """Atomically publish an already-built validated configuration."""
+        with cls._lock:
+            cls._instance = config
+
+    @classmethod
     def reset_instance(cls) -> None:
         """Reset the singleton instance (mainly for testing)."""
         with cls._lock:
             cls._instance = None
+            cls._config_file = None
+            cls._config_file_revision = None
+            cls._config_file_content = None
+
+    @classmethod
+    def get_config_file_content(cls) -> Optional[bytes]:
+        """Return the exact startup bytes for recovery, even after subsequent saves."""
+        return cls._config_file_content
+
+    @classmethod
+    def get_config_file_revision(cls) -> Optional[str]:
+        """Return the revision of the complete file read at startup."""
+        return cls._config_file_revision
+
+    @classmethod
+    def get_config_file(cls) -> Optional[Path]:
+        """Return the actual startup file, not a newly resolved default path."""
+        return cls._config_file
 
 
 # Global convenience function
@@ -640,8 +1017,8 @@ def get_openviking_config() -> OpenVikingConfig:
 
 
 def set_openviking_config(config: OpenVikingConfig) -> None:
-    """Set the global OpenVikingConfig instance."""
-    OpenVikingConfigSingleton.initialize(config_dict=config.to_dict())
+    """Atomically publish an already-built OpenVikingConfig."""
+    OpenVikingConfigSingleton.set_instance(config)
 
 
 def is_valid_openviking_config(config: OpenVikingConfig) -> bool:
@@ -662,7 +1039,6 @@ def is_valid_openviking_config(config: OpenVikingConfig) -> bool:
     # Validate account identifier
     if not config.default_account or not config.default_account.strip():
         errors.append("Default account identifier cannot be empty")
-
     if errors:
         error_message = "Invalid OpenViking configuration:\n" + "\n".join(
             f"  - {e}" for e in errors
@@ -704,7 +1080,8 @@ def initialize_openviking_config(
     if path:
         # Explicit local workspace override
         config.storage.agfs.backend = config.storage.agfs.backend or "local"
-        config.storage.vectordb.backend = config.storage.vectordb.backend or "local"
+        if config.storage.vectordb is not None:
+            config.storage.vectordb.backend = config.storage.vectordb.backend or "local"
         # Resolve and update workspace + dependent paths (model_validator won't
         # re-run on attribute assignment, so sync agfs.path / vectordb.path here).
         workspace_path = Path(path).expanduser().resolve()
@@ -712,11 +1089,19 @@ def initialize_openviking_config(
         resolved = str(workspace_path)
         config.storage.workspace = resolved
         config.storage.agfs.path = resolved
-        config.storage.vectordb.path = resolved
+        if config.storage.vectordb is not None:
+            config.storage.vectordb.path = resolved
+        if config._expiry_sqlite_path_derived and config.expiry.sqlite is not None:
+            config.expiry.sqlite = config.expiry.sqlite.model_copy(
+                update={
+                    "path": str(
+                        workspace_path / "_system" / "expiry" / "expiry.db"
+                    )
+                }
+            )
 
-    # Ensure vector dimension is synced if not set in storage
-    if config.storage.vectordb.dimension == 0:
-        config.storage.vectordb.dimension = config.embedding.dimension
+    if config.storage.vectordb is not None:
+        config.storage.vectordb.apply_resolved_dimension(config.embedding.dimension)
 
     # Validate configuration
     if not is_valid_openviking_config(config):

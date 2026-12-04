@@ -108,6 +108,7 @@ class TelegramChannelConfig(BaseChannelConfig):
 
     type: ChannelType = ChannelType.TELEGRAM
     token: str = ""
+    groq_api_key: str = Field(default="", description="Groq API key for voice transcription")
     allow_from: list[str] = Field(default_factory=list)
     proxy: str | None = None
 
@@ -125,6 +126,10 @@ class FeishuChannelConfig(BaseChannelConfig):
     app_secret: str = ""
     encrypt_key: str = ""
     verification_token: str = ""
+    domain: str = Field(
+        default="https://open.feishu.cn",
+        description="开放平台域名：飞书用 https://open.feishu.cn，Lark 国际版用 https://open.larksuite.com",
+    )
     allow_from: list[str] = Field(default_factory=list)
     allow_cmd_from: list[str] = Field(default_factory=list)  ## 允许执行命令的Feishu用户ID列表
     thread_require_mention: bool = Field(
@@ -428,17 +433,60 @@ class ChannelsConfig(BaseModel):
         return None
 
 
+class CompileConfig(BaseModel):
+    """Compile executor selection and complex-mode worker limits.
+
+    Map, Shuffle and Reduce have per-task concurrency limits. Model requests in
+    both modes share the service-wide capacity from vlm.max_concurrent.
+    """
+
+    mode: Literal["simple", "complex"] = Field(
+        default="simple",
+        description="Simple runs one AgentLoop per task. Complex runs one per pipeline assignment.",
+    )
+    map_concurrency: int | None = Field(
+        default=None,
+        ge=1,
+        strict=True,
+        description="Maximum concurrent Map jobs per task; None inherits vlm.max_concurrent.",
+    )
+    shuffle_batch_size: int = Field(
+        default=4,
+        ge=1,
+        strict=True,
+        description="Maximum primary records per Shuffle routing request, independent of concurrency.",
+    )
+    shuffle_concurrency: int | None = Field(
+        default=None,
+        ge=1,
+        strict=True,
+        description=(
+            "Maximum concurrent Shuffle routing jobs and embedding batches per task; "
+            "None inherits vlm.max_concurrent."
+        ),
+    )
+    reduce_concurrency: int | None = Field(
+        default=None,
+        ge=1,
+        strict=True,
+        description=(
+            "Maximum concurrent Reduce jobs per task, also used for same-path merges; "
+            "None inherits vlm.max_concurrent."
+        ),
+    )
+
+
 class AgentsConfig(BaseModel):
     """Agent configuration."""
 
     _inherits_root_vlm: bool = PrivateAttr(default=False)
 
     model: str = "openai/doubao-seed-2-0-pro-260215"
-    temperature: float = Field(
-        default=0.7,
+    temperature: Optional[float] = Field(
+        default=None,
         ge=0.0,
         le=2.0,
-        description="Sampling temperature for LLM requests.",
+        description="Sampling temperature for LLM requests; None uses the provider default.",
     )
     thinking: bool = Field(
         default=True,
@@ -469,9 +517,47 @@ class AgentsConfig(BaseModel):
         default=True,
         description="Enable the spawn tool so the main agent can start background subagents.",
     )
+    subagent_max_concurrency: int = Field(
+        default=8,
+        ge=1,
+        description="Maximum number of background subagents running at once.",
+    )
     session_context_enabled: bool = True
-    session_context_token_budget: int = 3000
-    commit_token_threshold: int = 200000
+    context_window_tokens: int = Field(
+        default=128_000,
+        gt=0,
+        description="Model context window used as the single source for session budgets.",
+    )
+    async_compress_ratio: float = Field(
+        default=0.7,
+        gt=0.0,
+        description="Asynchronous compression trigger ratio of context_window_tokens.",
+    )
+    summary_token_ratio: float = Field(
+        default=0.25,
+        gt=0.0,
+        description="Working Memory summary budget ratio of context_window_tokens.",
+    )
+    retained_token_ratio: float = Field(
+        default=0.05,
+        gt=0.0,
+        description="Retained raw-message budget ratio of context_window_tokens.",
+    )
+    commit_token_threshold: Optional[int] = Field(
+        default=None,
+        gt=0,
+        description="Deprecated fixed compression threshold; maps to async_compress_ratio.",
+    )
+    session_context_token_budget: Optional[int] = Field(
+        default=None,
+        gt=0,
+        description="Deprecated independent session context read budget.",
+    )
+    commit_retained_message_token_budget: Optional[int] = Field(
+        default=None,
+        gt=0,
+        description="Deprecated retained raw-message budget; maps to retained_token_ratio.",
+    )
     commit_keep_recent_count: int = Field(
         default=10,
         description=(
@@ -483,11 +569,6 @@ class AgentsConfig(BaseModel):
         default=3,
         ge=0,
         description="Number of newest logical user Turns retained after an OpenViking commit.",
-    )
-    commit_retained_message_token_budget: int = Field(
-        default=6_000,
-        gt=0,
-        description="Token budget for retained raw OpenViking session messages and checkpoints.",
     )
     commit_min_raw_tail_steps: int = Field(
         default=1,
@@ -525,6 +606,43 @@ class AgentsConfig(BaseModel):
     def inherits_root_vlm(self) -> bool:
         return self._inherits_root_vlm
 
+    @model_validator(mode="after")
+    def map_deprecated_session_budget_fields(self) -> "AgentsConfig":
+        configured_fields = self.model_fields_set
+        threshold = self.commit_token_threshold
+        if (
+            threshold is not None
+            and threshold <= self.context_window_tokens
+            and "async_compress_ratio" not in configured_fields
+        ):
+            self.async_compress_ratio = threshold / self.context_window_tokens
+        if (
+            self.commit_retained_message_token_budget is not None
+            and "retained_token_ratio" not in configured_fields
+        ):
+            self.retained_token_ratio = float(
+                self.commit_retained_message_token_budget / max(1, self.context_window_tokens)
+            )
+        return self
+
+    @property
+    def effective_commit_token_threshold(self) -> int:
+        if (
+            self.commit_token_threshold is not None
+            and "async_compress_ratio" not in self.model_fields_set
+        ):
+            return self.commit_token_threshold
+        return max(1, int(self.context_window_tokens * self.async_compress_ratio))
+
+    @property
+    def effective_session_context_token_budget(self) -> int:
+        if (
+            self.session_context_token_budget is not None
+            and "context_window_tokens" not in self.model_fields_set
+        ):
+            return self.session_context_token_budget
+        return self.context_window_tokens
+
 
 class ProviderConfig(BaseModel):
     """LLM provider configuration."""
@@ -534,26 +652,6 @@ class ProviderConfig(BaseModel):
     extra_headers: Optional[dict[str, str]] = Field(
         default_factory=dict
     )  # Custom headers (e.g. APP-Code for AiHubMix)
-
-
-class ProvidersConfig(BaseModel):
-    """Configuration for LLM providers."""
-
-    anthropic: ProviderConfig = Field(default_factory=ProviderConfig)
-    openai: ProviderConfig = Field(default_factory=ProviderConfig)
-    openrouter: ProviderConfig = Field(default_factory=ProviderConfig)
-    deepseek: ProviderConfig = Field(default_factory=ProviderConfig)
-    groq: ProviderConfig = Field(default_factory=ProviderConfig)
-    zhipu: ProviderConfig = Field(default_factory=ProviderConfig)
-    dashscope: ProviderConfig = Field(default_factory=ProviderConfig)  # 阿里云通义千问
-    vllm: ProviderConfig = Field(default_factory=ProviderConfig)
-    gemini: ProviderConfig = Field(default_factory=ProviderConfig)
-    moonshot: ProviderConfig = Field(default_factory=ProviderConfig)
-    minimax: ProviderConfig = Field(default_factory=ProviderConfig)
-    volcengine: ProviderConfig = Field(
-        default_factory=ProviderConfig
-    )  # VolcEngine (火山引擎) API gateway
-    aihubmix: ProviderConfig = Field(default_factory=ProviderConfig)  # AiHubMix API gateway
 
 
 class HeartbeatConfig(BaseModel):
@@ -696,6 +794,12 @@ class WebToolsConfig(BaseModel):
     search: WebSearchConfig = Field(default_factory=WebSearchConfig)
 
 
+class CronConfig(BaseModel):
+    """Scheduled task tool and scheduler configuration."""
+
+    enabled: bool = False
+
+
 class ExecToolConfig(BaseModel):
     """Shell exec tool configuration."""
 
@@ -724,6 +828,7 @@ class ToolsConfig(BaseModel):
     """Tools configuration."""
 
     web: WebToolsConfig = Field(default_factory=WebToolsConfig)
+    cron: CronConfig = Field(default_factory=CronConfig)
     exec: ExecToolConfig = Field(default_factory=ExecToolConfig)
     mcp_servers: dict[str, MCPServerConfig] = Field(default_factory=dict)
 
@@ -763,6 +868,7 @@ class DirectBackendConfig(BaseModel):
     """Direct backend configuration."""
 
     restrict_to_workspace: bool = False  # If true, restrict file access to workspace directory
+    allow_exec: bool = Field(default=True, description="Allow agents to execute host commands")
     allow_compile_exec: bool = False
 
 
@@ -792,21 +898,22 @@ class OpenSandboxNetworkConfig(BaseModel):
 class OpenSandboxRuntimeConfig(BaseModel):
     """OpenSandbox runtime configuration."""
 
-    timeout: int = 300
+    timeout: int = Field(default=300, gt=0)
     cpu: str = "500m"
     memory: str = "1Gi"
 
 
 class OpenSandboxBackendConfig(BaseModel):
-    """OpenSandbox backend configuration.
-
-    Auto-detects runtime environment:
-    - Local: uses configured server_url (default http://localhost:18792)
-    - VKE: auto-detects KUBERNETES_SERVICE_HOST, uses http://opensandbox-server:8080
-    """
+    """Docker-backed OpenSandbox; manage a local server or connect to an external one."""
 
     server_url: str = "http://localhost:18792"
     api_key: str = ""
+    managed: bool = True
+    startup_timeout: int = Field(default=600, ge=10)
+    use_server_proxy: bool = True
+    execd_image: str = "opensandbox/execd:v1.0.6"
+    egress_image: str = "opensandbox/egress:v1.0.1"
+    pids_limit: int = Field(default=256, gt=0)
     default_image: str = "opensandbox/code-interpreter:v1.0.1"
     network: OpenSandboxNetworkConfig = Field(default_factory=OpenSandboxNetworkConfig)
     runtime: OpenSandboxRuntimeConfig = Field(default_factory=OpenSandboxRuntimeConfig)
@@ -867,10 +974,8 @@ class Config(BaseSettings):
 
     inherits_root_vlm_state: SkipJsonSchema[bool] = Field(default=False, repr=False)
     agents: AgentsConfig = Field(default_factory=AgentsConfig)
+    compile: CompileConfig = Field(default_factory=CompileConfig)
     channels: list[Any] = Field(default_factory=list)
-    providers: ProvidersConfig = Field(
-        default_factory=ProvidersConfig, deprecated=True
-    )  # Deprecated: Use ov.conf vlm config instead
     gateway: GatewayConfig = Field(default_factory=GatewayConfig)
     tools: ToolsConfig = Field(default_factory=ToolsConfig)
     ov_server: OpenVikingConfig = Field(default_factory=OpenVikingConfig)
@@ -936,6 +1041,21 @@ class Config(BaseSettings):
     def workspace_path(self) -> Path:
         """Get expanded workspace path: {storage_workspace}/bot/workspace."""
         return self.bot_data_path / "workspace"
+
+    @property
+    def opensandbox_workspaces_path(self) -> Path:
+        """Dedicated host bind mounts, separate from Server credentials and logs."""
+        return self.bot_data_path / "runtime" / "opensandbox" / "workspaces"
+
+    @property
+    def uses_managed_opensandbox(self) -> bool:
+        return self.sandbox.backend == "opensandbox" and self.sandbox.backends.opensandbox.managed
+
+    @property
+    def sandbox_workspace_path(self) -> Path:
+        if self.uses_managed_opensandbox:
+            return self.opensandbox_workspaces_path
+        return self.workspace_path
 
     @property
     def ov_data_path(self) -> Path:
@@ -1070,7 +1190,9 @@ class SessionKey(BaseModel):
 
     @staticmethod
     def from_safe_name(safe_name: str):
-        file_name_split = safe_name.split("__")
+        file_name_split = safe_name.split("__", 2)
+        if len(file_name_split) != 3:
+            raise ValueError(f"Invalid session key: {safe_name!r}")
         return SessionKey(
             type=file_name_split[0], channel_id=file_name_split[1], chat_id=file_name_split[2]
         )

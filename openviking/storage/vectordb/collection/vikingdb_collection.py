@@ -3,22 +3,29 @@
 import json
 from typing import Any, Dict, List, Optional
 
+from openviking.observability.log_safety import safe_path_for_log
+from openviking.storage.errors import VikingDBException
 from openviking.storage.vectordb.collection.collection import ICollection
 from openviking.storage.vectordb.collection.result import (
     AggregateResult,
     DataItem,
     FetchDataInCollectionResult,
-    SearchItemResult,
     SearchResult,
+    parse_remote_search_result,
 )
 from openviking.storage.vectordb.collection.vikingdb_clients import (
     VIKINGDB_APIS,
     VikingDBClient,
 )
-from openviking_cli.utils.logger import default_logger as logger
+from openviking_cli.utils.logger import get_logger
+
+from .vikingdb_item_collection import VikingDBItemCollectionMixin
+from .vikingdb_query_scope import is_account_sharded
+
+logger = get_logger(__name__)
 
 
-class VikingDBCollection(ICollection):
+class VikingDBCollection(VikingDBItemCollectionMixin, ICollection):
     """
     VikingDB collection implementation for private deployment.
 
@@ -38,11 +45,44 @@ class VikingDBCollection(ICollection):
         self.project_name = self.meta_data.get("ProjectName", "default")
         self.collection_name = self.meta_data.get("CollectionName", "")
 
+    @staticmethod
+    def _build_response_error(response: Any, action: str) -> VikingDBException:
+        try:
+            result = response.json()
+        except json.JSONDecodeError:
+            result = {}
+
+        if isinstance(result, dict):
+            code = result.get("code")
+            message = (
+                result.get("message") or result.get("msg") or result.get("error") or response.text
+            )
+        else:
+            code = None
+            message = response.text
+
+        status_code = response.status_code
+        error_type = (
+            "http_client_error"
+            if 400 <= status_code < 500
+            else "http_server_error"
+            if status_code >= 500
+            else "http_error"
+        )
+        return VikingDBException(
+            f"Request to {action} failed: {status_code} {message}",
+            status_code=status_code,
+            code=str(code) if code is not None else None,
+            error_type=error_type,
+            retryable=status_code == 429 or status_code >= 500,
+            action=action,
+        )
+
     def _console_post(self, data: Dict[str, Any], action: str):
         path, method = VIKINGDB_APIS[action]
         response = self.client.do_req(method, path=path, req_body=data)
         if response.status_code != 200:
-            logger.error(f"Request to {action} failed: {response.text}")
+            logger.debug("Vector console request failed http_status=%d", response.status_code)
             return {}
         try:
             result = response.json()
@@ -52,7 +92,13 @@ class VikingDBCollection(ICollection):
         except json.JSONDecodeError:
             return {}
 
-    def _console_get(self, params: Optional[Dict[str, Any]], action: str):
+    def _console_get(
+        self,
+        params: Optional[Dict[str, Any]],
+        action: str,
+        *,
+        raise_on_error: bool = False,
+    ):
         if params is None:
             params = {}
         path, method = VIKINGDB_APIS[action]
@@ -60,34 +106,47 @@ class VikingDBCollection(ICollection):
         response = self.client.do_req(method, path=path, req_body=params)
 
         if response.status_code != 200:
-            logger.error(f"Request to {action} failed: {response.text}")
+            if raise_on_error:
+                raise self._build_response_error(response, action)
+            logger.debug("Vector console request failed http_status=%d", response.status_code)
             return {}
         try:
             result = response.json()
             return result.get("Result", {})
         except json.JSONDecodeError:
+            if raise_on_error:
+                raise self._build_response_error(response, action)
             return {}
 
     def _data_post(self, path: str, data: Dict[str, Any]):
+        data = self._prepare_data_request(path, data)
         response = self.client.do_req("POST", path, req_body=data)
         if response.status_code != 200:
-            logger.error(f"Request to {path} failed: {response.text}")
-            return {}
+            raise self._build_response_error(response, path)
         try:
             result = response.json()
             return result.get("result", {})
-        except json.JSONDecodeError:
+        except json.JSONDecodeError as _log_error:
+            logger.info(
+                "Invalid JSON response from %s error_type=%s",
+                safe_path_for_log(str(path)),
+                type(_log_error).__name__,
+            )
             return {}
 
     def _data_get(self, path: str, params: Dict[str, Any]):
         response = self.client.do_req("GET", path, req_params=params)
         if response.status_code != 200:
-            logger.error(f"Request to {path} failed: {response.text}")
-            return {}
+            raise self._build_response_error(response, path)
         try:
             result = response.json()
             return result.get("result", {})
-        except json.JSONDecodeError:
+        except json.JSONDecodeError as _log_error:
+            logger.info(
+                "Invalid JSON response from %s error_type=%s",
+                safe_path_for_log(str(path)),
+                type(_log_error).__name__,
+            )
             return {}
 
     def update(self, fields: Optional[Dict[str, Any]] = None, description: Optional[str] = None):
@@ -102,12 +161,16 @@ class VikingDBCollection(ICollection):
 
         return self._console_post(data, action="UpdateVikingdbCollection")
 
-    def get_meta_data(self):
+    def get_meta_data(self, *, raise_on_error: bool = False):
         params = {
             "ProjectName": self.project_name,
             "CollectionName": self.collection_name,
         }
-        return self._console_get(params, action="GetVikingdbCollection")
+        return self._console_get(
+            params,
+            action="GetVikingdbCollection",
+            raise_on_error=raise_on_error,
+        )
 
     def close(self):
         pass
@@ -135,7 +198,7 @@ class VikingDBCollection(ICollection):
     def update_index(
         self,
         index_name: str,
-        scalar_index: Optional[Dict[str, Any]] = None,
+        scalar_index: Optional[List[str]] = None,
         description: Optional[str] = None,
     ):
         raise NotImplementedError("index should be managed manually")
@@ -162,7 +225,7 @@ class VikingDBCollection(ICollection):
         }
         return self._data_post(path, data)
 
-    def update_data(self, data_list: List[Dict[str, Any]]):
+    def update_data(self, data_list: List[Dict[str, Any]], *, partition_by: str | None = None):
         path = "/api/vikingdb/data/update"
         data = {
             "project": self.project_name,
@@ -170,9 +233,13 @@ class VikingDBCollection(ICollection):
             "data": data_list,
             "ignore_unknown_fields": True,
         }
+        if partition_by is not None and is_account_sharded(self.meta_data):
+            data["partition_by"] = partition_by
         return self._data_post(path, data)
 
-    def fetch_data(self, primary_keys: List[Any]) -> FetchDataInCollectionResult:
+    def fetch_data(
+        self, primary_keys: List[Any], *, partition_by: str | None = None
+    ) -> FetchDataInCollectionResult:
         path = "/api/vikingdb/data/fetch_in_collection"
         data = {
             "project": self.project_name,
@@ -180,16 +247,20 @@ class VikingDBCollection(ICollection):
             "ids": primary_keys,
             "ignore_unknown_fields": True,
         }
+        if partition_by is not None and is_account_sharded(self.meta_data):
+            data["partition_by"] = partition_by
         resp_data = self._data_post(path, data)
         return self._parse_fetch_result(resp_data)
 
-    def delete_data(self, primary_keys: List[Any]):
+    def delete_data(self, primary_keys: List[Any], *, partition_by: str | None = None):
         path = "/api/vikingdb/data/delete"
         data = {
             "project": self.project_name,
             "collection_name": self.collection_name,
             "ids": primary_keys,
         }
+        if partition_by is not None and is_account_sharded(self.meta_data):
+            data["partition_by"] = partition_by
         return self._data_post(path, data)
 
     def delete_all_data(self):
@@ -218,18 +289,7 @@ class VikingDBCollection(ICollection):
         return result
 
     def _parse_search_result(self, data: Dict[str, Any]) -> SearchResult:
-        result = SearchResult()
-        if isinstance(data, dict) and "data" in data:
-            data_list = data.get("data", [])
-            result.data = [
-                SearchItemResult(
-                    id=item.get("id"),
-                    fields=item.get("fields"),
-                    score=item.get("score"),
-                )
-                for item in data_list
-            ]
-        return result
+        return parse_remote_search_result(data)
 
     def search_by_vector(
         self,
@@ -240,6 +300,8 @@ class VikingDBCollection(ICollection):
         filters: Optional[Dict[str, Any]] = None,
         sparse_vector: Optional[Dict[str, float]] = None,
         output_fields: Optional[List[str]] = None,
+        advance: Optional[Dict[str, Any]] = None,
+        return_detail_info: bool = False,
     ) -> SearchResult:
         path = "/api/vikingdb/data/search/vector"
         data = {
@@ -255,6 +317,10 @@ class VikingDBCollection(ICollection):
         }
         if sparse_vector:
             data["sparse_vector"] = sparse_vector
+        if advance is not None:
+            data["advance"] = advance
+        if return_detail_info:
+            data["return_detail_info"] = True
         resp_data = self._data_post(path, data)
         return self._parse_search_result(resp_data)
 
@@ -317,6 +383,7 @@ class VikingDBCollection(ICollection):
         offset: int = 0,
         filters: Optional[Dict[str, Any]] = None,
         output_fields: Optional[List[str]] = None,
+        advance: Optional[Dict[str, Any]] = None,
     ) -> SearchResult:
         path = "/api/vikingdb/data/search/random"
         data = {
@@ -329,6 +396,8 @@ class VikingDBCollection(ICollection):
             "offset": offset,
             "ignore_unknown_fields": True,
         }
+        if advance is not None:
+            data["advance"] = advance
         resp_data = self._data_post(path, data)
         return self._parse_search_result(resp_data)
 
@@ -341,6 +410,11 @@ class VikingDBCollection(ICollection):
         offset: int = 0,
         filters: Optional[Dict[str, Any]] = None,
         output_fields: Optional[List[str]] = None,
+        mode: Optional[str] = None,
+        fields: Optional[List[str]] = None,
+        bm25_k1: Optional[float] = None,
+        bm25_b: Optional[float] = None,
+        advance: Optional[Dict[str, Any]] = None,
     ) -> SearchResult:
         path = "/api/vikingdb/data/search/keywords"
         data = {
@@ -349,12 +423,20 @@ class VikingDBCollection(ICollection):
             "index_name": index_name,
             "keywords": keywords,
             "query": query,
+            "mode": mode,
+            "fields": fields,
             "filter": filters,
             "output_fields": output_fields,
             "limit": limit,
             "offset": offset,
             "ignore_unknown_fields": True,
         }
+        if bm25_k1 is not None:
+            data["bm25_k1"] = bm25_k1
+        if bm25_b is not None:
+            data["bm25_b"] = bm25_b
+        if advance is not None:
+            data["advance"] = advance
         data = {k: v for k, v in data.items() if v is not None}
         resp_data = self._data_post(path, data)
         return self._parse_search_result(resp_data)

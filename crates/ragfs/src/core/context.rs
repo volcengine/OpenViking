@@ -33,6 +33,7 @@ pub struct PathLockContext {
 pub struct FsContextInner {
     account_id: String,
     pathlock: Option<PathLockContext>,
+    bypass_cache: bool,
 }
 
 impl FsContextInner {
@@ -41,6 +42,7 @@ impl FsContextInner {
         Self {
             account_id: account_id.into(),
             pathlock: None,
+            bypass_cache: false,
         }
     }
 
@@ -52,7 +54,14 @@ impl FsContextInner {
         Self {
             account_id: account_id.into(),
             pathlock: Some(pathlock),
+            bypass_cache: false,
         }
+    }
+
+    /// Return a context copy that forces plugin-local caches to serve fresh reads.
+    pub fn with_bypass_cache(mut self, bypass_cache: bool) -> Self {
+        self.bypass_cache = bypass_cache;
+        self
     }
 
     /// Tenant identifier (account_id == tenant).
@@ -65,6 +74,11 @@ impl FsContextInner {
         self.pathlock.as_ref()
     }
 
+    /// Whether plugin-local caches must be bypassed for this operation.
+    pub fn bypass_cache(&self) -> bool {
+        self.bypass_cache
+    }
+
     /// Return a context copy that preserves identity and lease while disabling automatic PathLock.
     pub fn with_auto_pathlock_disabled(&self) -> Self {
         let mut pathlock = self.pathlock.clone().unwrap_or_default();
@@ -72,6 +86,7 @@ impl FsContextInner {
         Self {
             account_id: self.account_id.clone(),
             pathlock: Some(pathlock),
+            bypass_cache: self.bypass_cache,
         }
     }
 }
@@ -117,27 +132,46 @@ impl FsContextView {
             .map(|p| p.disable_auto_pathlock)
             .unwrap_or(false)
     }
+
+    /// Whether plugin-local caches must be bypassed for the current operation.
+    pub fn bypass_cache(&self) -> bool {
+        self.inner
+            .as_ref()
+            .map(|c| c.bypass_cache())
+            .unwrap_or(false)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn empty_view_when_unset_does_not_panic() {
-        // No FS_CTX.scope around this call.
-        let view = FsContextView::current();
-        assert_eq!(view.account_id(), None);
-    }
-
     #[tokio::test]
-    async fn view_reads_scoped_context() {
-        let ctx = Arc::new(FsContextInner::new("tenant-x"));
-        FS_CTX
-            .scope(ctx, async {
-                assert_eq!(FsContextView::current().account_id(), Some("tenant-x"));
-            })
-            .await;
+    async fn context_is_isolated_across_tasks() {
+        let outside = FsContextView::current();
+        assert_eq!(outside.account_id(), None);
+        assert!(!outside.bypass_cache());
+
+        let a = FS_CTX.scope(
+            Arc::new(FsContextInner::new("tenant-a").with_bypass_cache(true)),
+            async {
+                tokio::task::yield_now().await;
+                let view = FsContextView::current();
+                assert_eq!(view.account_id(), Some("tenant-a"));
+                assert!(view.bypass_cache());
+            },
+        );
+        let b = FS_CTX.scope(Arc::new(FsContextInner::new("tenant-b")), async {
+            tokio::task::yield_now().await;
+            let view = FsContextView::current();
+            assert_eq!(view.account_id(), Some("tenant-b"));
+            assert!(!view.bypass_cache());
+        });
+        tokio::join!(a, b);
+
+        let outside = FsContextView::current();
+        assert_eq!(outside.account_id(), None);
+        assert!(!outside.bypass_cache());
     }
 
     #[tokio::test]
@@ -148,17 +182,5 @@ mod tests {
                 assert_eq!(FsContextView::current().account_id(), None);
             })
             .await;
-    }
-
-    #[tokio::test]
-    async fn context_is_isolated_across_tasks() {
-        let a = Arc::new(FsContextInner::new("a"));
-        FS_CTX
-            .scope(a, async {
-                assert_eq!(FsContextView::current().account_id(), Some("a"));
-            })
-            .await;
-        // Outside the scope it is unset again.
-        assert_eq!(FsContextView::current().account_id(), None);
     }
 }

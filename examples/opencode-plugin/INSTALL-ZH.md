@@ -3,15 +3,17 @@
 这个插件新增了一个面向 OpenCode 的统一 OpenViking 插件：
 
 - 面向 memory、resources 和 code context 的 OpenViking MCP 工具
-- 长期记忆、session 同步、生命周期边界 commit、自动 recall
+- 持久上下文、session 同步、生命周期边界 commit、自动 recall
 
-这是仓库中唯一继续维护的 OpenCode 插件示例。这个插件不再安装 `skills/openviking/SKILL.md`，也不要求 agent 使用 `ov` 命令。模型工具由 Claude Code 和 Codex 记忆插件同款的 stdio MCP proxy 提供。
+这是仓库中唯一继续维护的 OpenCode 插件示例。这个插件不要求 agent 使用 `ov` 命令。模型工具由与其他 OpenViking 插件相同的 stdio MCP proxy 提供。
+
+使用指南：[OpenCode](../../docs/zh/agent-integrations/10-opencode.md)。共同行为（capture 与 commit、recall、会话开场上下文、离线重试、子 agent、压缩）见[能力参考](../../docs/zh/agent-integrations/16-capability-reference.md)。不支持 OpenCode 1.x：插件只会在日志里写一行说明，然后什么都不做。
 
 ## 前置条件
 
 需要先准备：
 
-- OpenCode
+- OpenCode 2.0.15+
 - OpenViking HTTP Server
 - Node.js 18+
 - 如果服务端启用了认证，需要可用的 OpenViking API Key
@@ -28,9 +30,19 @@ openviking-server --config ~/.openviking/ov.conf
 curl http://localhost:1933/health
 ```
 
-## 安装方式一：发布包安装
+## 安装方式一：一键安装（推荐）
 
-普通用户推荐通过 OpenCode 的 package plugin 机制启用：
+OpenCode 与其他 OpenViking 插件共用同一个安装器。它会询问要安装的宿主和 OpenViking 凭据：
+
+```bash
+curl -fsSL https://openviking.ai/install | bash
+```
+
+安装器会把插件作为本地文件插件复制到 `~/.config/opencode/plugins/`，把 `openviking` MCP server 条目写进 `~/.config/opencode/opencode.json`，并配置 `~/.openviking/ovcli.conf`。
+
+## 安装方式二：发布包安装
+
+也可以通过 OpenCode 的 package plugin 机制启用：
 
 ```json
 {
@@ -38,7 +50,9 @@ curl http://localhost:1933/health
 }
 ```
 
-## 安装方式二：源码安装
+OpenCode v2 会在加载时规范化为原生的 `plugins`，无需手工迁移配置。
+
+## 安装方式三：源码安装
 
 用于开发调试或 PR 测试。OpenCode 推荐插件目录：
 
@@ -49,12 +63,15 @@ curl http://localhost:1933/health
 在仓库根目录执行：
 
 ```bash
+node examples/memory-plugin-shared/sync.mjs
 mkdir -p ~/.config/opencode/plugins/openviking
 cp examples/opencode-plugin/wrappers/openviking.js ~/.config/opencode/plugins/openviking.js
 cp examples/opencode-plugin/index.mjs examples/opencode-plugin/package.json ~/.config/opencode/plugins/openviking/
 cp -r examples/opencode-plugin/lib ~/.config/opencode/plugins/openviking/
 cp -r examples/opencode-plugin/servers ~/.config/opencode/plugins/openviking/
 ```
+
+`sync.mjs` 会生成 `lib/shared/`，插件和 MCP 代理都从这里 import 共享模块。这个目录不在 git 里，所以复制前要先运行；之后每次 `git pull` 也要重新运行再复制。
 
 安装后结构应类似：
 
@@ -63,6 +80,7 @@ cp -r examples/opencode-plugin/servers ~/.config/opencode/plugins/openviking/
 ├── openviking.js
 └── openviking/
     ├── index.mjs
+    ├── host.mjs
     ├── package.json
     ├── lib/
     └── servers/
@@ -74,62 +92,39 @@ cp -r examples/opencode-plugin/servers ~/.config/opencode/plugins/openviking/
 export { OpenVikingPlugin, default } from "./openviking/index.mjs"
 ```
 
-这个 wrapper 只用于上面这种源码安装目录结构。npm 包安装会通过 `package.json` 直接加载 `index.mjs`。
-源码安装请使用 `.js` wrapper；OpenCode 的本地插件扫描器会发现 JavaScript/TypeScript 插件文件。
+这个 wrapper 只用于上面这种源码安装目录结构。npm 包安装会通过 `package.json` 直接加载 `index.mjs`。源码安装请使用 `.js` wrapper；OpenCode 的本地插件扫描器会发现 JavaScript/TypeScript 插件文件。
 
 如果你使用 npm 包方式安装，也可以将 `examples/opencode-plugin` 作为一个普通 OpenCode 插件包使用。
 
 ## 配置
 
-创建用户级配置文件：
-
-```bash
-~/.config/opencode/openviking-config.json
-```
-
-示例配置：
+设置写在共享的客户端配置文件 `~/.openviking/ovcli.conf` 里，可以放在共享的 `plugin` 段，或放在 `plugin.opencode` 覆盖段（对 OpenCode 优先生效）：
 
 ```json
 {
-  "enabled": true,
-  "mcp": { "enabled": true },
-  "timeoutMs": 30000,
-  "repoContext": { "enabled": true, "cacheTtlMs": 60000 },
-  "autoRecall": {
-    "enabled": true,
-    "limit": 6,
-    "scoreThreshold": 0.35,
-    "maxContentChars": 500,
-    "preferAbstract": true,
-    "tokenBudget": 2000,
-    "minQueryLength": 3
-  },
-  "commitTokenThreshold": 20000,
-  "commitKeepRecentCount": 10,
-  "profileTokenBudget": 10000,
-  "resumeContextBudget": 32000
+  "url": "http://127.0.0.1:1933",
+  "api_key": "your-api-key-here",
+  "plugin": {
+    "opencode": {
+      "enabled": true,
+      "mcpEnabled": true,
+      "timeoutMs": 30000,
+      "repoContext": true,
+      "repoContextCacheTtlMs": 60000
+    }
+  }
 }
 ```
 
-`autoRecall.limit` 是遗留的配额缩放输入，不是最终结果上限。显式设置为
-1 到 5 时，有效总配额仍为 6，因为六个 coding 分类会各保留一个检索槽位。
+`repoContext` 会把已索引的 `viking://resources/` 仓库注入 system prompt；`dataDir` 用来修改运行时文件目录。其他所有设置、解析顺序、身份 header 和 peer 见[客户端配置](../../docs/zh/configuration/02-client.md)。
 
-推荐通过环境变量提供 API Key，而不是写入配置文件：
+推荐通过环境变量提供 API Key，而不是写进配置文件：
 
 ```bash
 export OPENVIKING_API_KEY="your-api-key-here"
 ```
 
-API key 会从环境变量或 `~/.openviking/ovcli.conf` 读取，并由 hooks 和 MCP proxy 作为 `Authorization: Bearer ...` 发送。`account` 和 `user` 是 trusted mode
-身份头，会作为 `X-OpenViking-Account`、`X-OpenViking-User` 发送；使用
-user/admin API key 的 API_KEY mode 时应留空。
-`peerId` 会作为 `X-OpenViking-Actor-Peer` 用于数据面的 memory/resource 请求；捕获 session message 时仍写入 body `peer_id`。需要 peer 维度路由时请显式配置。
-
-`OPENVIKING_API_KEY`、`OPENVIKING_ACCOUNT`、`OPENVIKING_USER`、
-`OPENVIKING_PEER_ID`
-优先级高于 `openviking-config.json` 里的同名配置。
-
-高级场景可以用 `OPENVIKING_PLUGIN_CONFIG` 指向其他配置文件路径。
+`OPENVIKING_API_KEY`、`OPENVIKING_ACCOUNT`、`OPENVIKING_USER` 和 `OPENVIKING_PEER_ID` 优先于 `ovcli.conf` 中对应的值。高级场景可以用 `OPENVIKING_CLI_CONFIG_FILE` 指向其他路径的 `ovcli.conf`。
 
 ### 仅 Hooks 模式
 
@@ -137,26 +132,32 @@ user/admin API key 的 API_KEY mode 时应留空。
 
 ```json
 {
-  "mcp": { "enabled": false }
+  "plugin": {
+    "opencode": { "mcpEnabled": false }
+  }
 }
 ```
 
-repository context、自动 recall、消息 capture 和生命周期 commit 会继续工作，也不会添加或覆盖
-OpenCode 的 `mcp.openviking` 配置。
+repository context、自动 recall、消息 capture 和生命周期 commit 会继续工作，也不会添加或覆盖 OpenCode 的 `mcp.openviking` 配置。
 
 ## 验证
 
 修改插件或 OpenViking 配置后，需要重启 OpenCode。
 
-进入新的 OpenCode session 后，可以让 agent 浏览 OpenViking memory，或搜索一个已索引的资源。插件应暴露 OpenViking MCP server，OpenCode 中的工具名会带 `openviking_` 前缀：
+进入新的 OpenCode session 后，可以让 agent 浏览 OpenViking 上下文，或搜索一个已索引的资源。插件应暴露 OpenViking MCP server，OpenCode 中的工具名会带 `openviking_` 前缀：
 
 - `openviking_search`、`openviking_find`
-- `openviking_read`、`openviking_list`、`openviking_tree`、`openviking_grep`、`openviking_glob`
-- `openviking_remember`、`openviking_write`、`openviking_edit`、`openviking_add_resource`
+- `openviking_read`、`openviking_download`、`openviking_list`、`openviking_tree`、`openviking_grep`、`openviking_glob`
+- `openviking_remember`、`openviking_write`、`openviking_edit`、`openviking_add_resource`、`openviking_add_skill`
 - `openviking_list_watches`、`openviking_cancel_watch`、`openviking_forget`、`openviking_health`
-- `openviking_list_watches`、`openviking_cancel_watch`
 
-如果行为异常，先查看运行时文件：
+如果行为异常，先运行诊断。它检查插件安装、客户端配置和服务端连接，并为发现的每个问题给出修复方法；npm 包在 `scripts/` 下带有同一个脚本，会话中也可以用 `ov-memory-doctor` skill 运行它：
+
+```bash
+node ~/.config/opencode/plugins/openviking/scripts/ov-memory-doctor.mjs
+```
+
+运行时文件记录插件日志和 session 状态：
 
 ```bash
 ls ~/.config/opencode/openviking/
@@ -171,32 +172,10 @@ curl http://localhost:1933/health
 
 ## 可用 MCP 工具
 
-插件会通过 OpenCode config 注册 OpenViking stdio MCP proxy。服务端实际返回的 `tools/list` 是最终工具清单；当前 OpenViking server 暴露：
+插件会通过 OpenCode config 注册 OpenViking stdio MCP proxy。服务端实际返回的 `tools/list` 是最终工具清单；OpenCode 中的工具名带 `openviking_` 前缀。
 
-- `openviking_search`：跨 memories/resources/skills 的深度语义检索；使用 `mode="context"` 获取面向当前任务、可直接注入的平衡上下文
-- `openviking_find`：快速语义检索
-- `openviking_remember`：存储重要事实或决策，供记忆提取
-- `openviking_read`：读取一个或多个 `viking://` 文件
-- `openviking_list`：列出 `viking://` 目录
-- `openviking_tree`：展示 `viking://` 目录树
-- `openviking_grep`：精确文本或正则搜索
-- `openviking_glob`：glob 文件匹配
-- `openviking_write`：创建、覆盖或追加 `viking://` 文件
-- `openviking_edit`：对 `viking://` 文件做精确字符串替换
-- `openviking_add_resource`：添加 URL、本地文件、sitemap 或 feed
-- `openviking_forget`：在用户明确确认后删除 `viking://` URI
-- `openviking_list_watches` / `openviking_cancel_watch`：查看或取消资源 watch
-- `openviking_health`：检查 OpenViking server 健康状态
-
-使用建议：
-
-- 概念性问题用 `openviking_search`
-- 精确符号、函数名、类名、报错字符串用 `openviking_grep`
-- 枚举文件用 `openviking_glob`
-- 读取内容用 `openviking_read`
-- 探索目录结构用 `openviking_list`
-- 删除前必须先获得用户明确确认，再调用 `openviking_forget`
 - 如果 agent 误用 OpenCode 本地 `read`、`glob`、`grep` 工具访问 `viking://` URI，插件会阻止这次本地文件系统调用，并提示改用 MCP 工具。
+- `bash` 命令里带 `viking://` URI 时照常执行，插件会在输出末尾附一段提示，建议改用 MCP 工具；URI 本来就是命令参数时，agent 可以忽略这段提示。
 
 ## `openviking_add_resource` 本地文件
 
@@ -229,7 +208,7 @@ openviking_add_resource(path="file:///home/alice/project/notes.md", description=
 - `openviking-memory.log`
 - `openviking-session-state.json`
 
-可以通过配置里的 `runtime.dataDir` 修改这个目录。
+可以通过 `plugin.opencode` 里的 `dataDir` 修改这个目录。
 
 这些是本地运行时文件，不建议提交到版本库。
 
@@ -238,7 +217,8 @@ openviking_add_resource(path="file:///home/alice/project/notes.md", description=
 | 问题 | 排查方向 |
 |------|----------|
 | 插件没有加载 | package 安装检查 `~/.config/opencode/opencode.json` 是否包含 `@openviking/opencode-plugin`；源码安装检查 `~/.config/opencode/plugins/openviking.js` 是否存在 |
-| MCP tools 连到了错误的 server | 检查 `~/.openviking/ovcli.conf`，或用 `OPENVIKING_*` 环境变量 / `OPENVIKING_PLUGIN_CONFIG` 指向正确配置 |
+| 加载时报找不到 `lib/shared/*.mjs` | 源码复制前没有运行 `sync.mjs`。在仓库根目录运行 `node examples/memory-plugin-shared/sync.mjs` 后重新复制 `lib/` |
+| MCP tools 连到了错误的 server | 检查 `~/.openviking/ovcli.conf`，或用 `OPENVIKING_*` 环境变量 / `OPENVIKING_CLI_CONFIG_FILE` 指向正确配置 |
 | OpenViking 返回 401 / 403 | 检查 `OPENVIKING_API_KEY`；trusted-mode 部署还要检查 `OPENVIKING_ACCOUNT` 和 `OPENVIKING_USER` |
-| recall 为空 | 确认 OpenViking 中已有 memories/resources，并且 `autoRecall.enabled` 为 `true` |
+| recall 为空 | 确认 OpenViking 中已有 memories/resources，并且 `autoRecall` 为 `true` |
 | 本地 `openviking_add_resource` 失败 | 传入文件路径而不是目录；目前还不支持自动上传本地目录 |

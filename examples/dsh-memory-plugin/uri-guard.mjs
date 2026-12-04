@@ -1,51 +1,22 @@
-import { buildGuardMessage, findVikingUri } from "./shared/uri-guard.mjs";
+import host from "./host.mjs";
+import { toolCall } from "./shared/flow/index.mjs";
 
-const GUARDED_TOOLS = {
-  read: {
-    tool: "viking_read",
-    example: uri => `viking_read(uri="${uri}", level="overview")`,
-  },
-  glob: {
-    tool: "viking_browse",
-    example: uri => `viking_browse(action="list", uri="${uri}")`,
-  },
-  grep: {
-    tool: "viking_search",
-    example: (uri, args) =>
-      `viking_search(query="${escapeText(args?.pattern)}", scope="${uri}")`,
-  },
-  bash: {
-    tool: "viking_read or viking_search",
-    example: uri => `viking_read(uri="${uri}", level="overview")`,
-  },
-  edit: {
-    tool: "OpenViking tools",
-    example: uri => `viking_read(uri="${uri}", level="full")`,
-  },
-  write: {
-    tool: "OpenViking tools",
-    example: uri => `viking_read(uri="${uri}", level="full")`,
-  },
-  str_replace_editor: {
-    tool: "OpenViking tools",
-    example: uri => `viking_read(uri="${uri}", level="full")`,
-  },
-};
+const payloadOf = exec => ({ tool: { name: exec.name, arguments: exec.arguments } });
 
 export async function guardVikingUri(exec, next) {
-  const hint = GUARDED_TOOLS[exec.name];
-  if (!hint) return next();
-  const uri = findVikingUri(exec.arguments);
-  if (!uri) return next();
-  return {
-    kind: "deny",
-    reason: buildGuardMessage(uri, {
-      tool: hint.tool,
-      example: hint.example(uri, exec.arguments),
-    }),
-  };
+  const output = toolCall(host, payloadOf(exec));
+  return output.deny ? host.emit("tools/pre-execute", output) : next();
 }
 
-function escapeText(value) {
-  return String(value || "").replaceAll('"', '\\"');
+// Delegates first so a later listener's block or content replacement survives;
+// the notice only rides along as one more context.
+export async function noticeVikingUri(exec, _result, next) {
+  const payload = payloadOf(exec);
+  const output = toolCall(host, payload);
+  if (!output.notice) return next();
+  const decision = await next();
+  return {
+    ...decision,
+    additionalContexts: [...(decision.additionalContexts ?? []), host.emit("tools/post-execute", output, payload)],
+  };
 }

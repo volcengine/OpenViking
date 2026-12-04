@@ -174,8 +174,8 @@ OpenViking URI 到本地文件路径的映射规则：
 OpenViking URI                    本地路径
 -------------------               ------------------
 viking://resources/foo     ->    {mount_point}/resources/foo
-viking://session/bar       ->    {mount_point}/session/bar
-viking://user/baz          ->    {mount_point}/user/baz
+viking://user/<uid>/sessions/bar -> {mount_point}/user/<uid>/sessions/bar
+viking://user/<uid>/baz    ->    {mount_point}/user/<uid>/baz
 ```
 
 ## 测试

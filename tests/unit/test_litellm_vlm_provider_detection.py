@@ -3,8 +3,10 @@
 """Tests for LiteLLM VLM provider detection and model prefix resolution."""
 
 import os
+from unittest.mock import AsyncMock, Mock
 
 import pytest
+from litellm import ModelResponse
 
 from openviking.models.vlm.backends.litellm_vlm import (
     LiteLLMVLMProvider,
@@ -73,3 +75,64 @@ class TestLiteLLMVLMProviderDetection:
     )
     def test_existing_provider_detection_still_matches(self, model, provider):
         assert detect_provider_by_model(model) == provider
+
+
+@pytest.mark.parametrize(
+    ("model", "api_key", "api_base", "extra_body", "num_ctx", "think"),
+    [
+        pytest.param(
+            "ollama_chat/qwen2.5:7b", None, None, {}, 16384, False, id="ollama-chat-defaults"
+        ),
+        pytest.param(
+            "ollama/qwen2.5:7b",
+            "gateway-key",
+            "http://localhost:11434",
+            {"num_ctx": 32768, "think": True},
+            32768,
+            True,
+            id="ollama-overrides",
+        ),
+        pytest.param(
+            "openai/qwen2.5:7b",
+            "gateway-key",
+            "http://localhost:11434/v1",
+            {},
+            None,
+            None,
+            id="openai-compatible",
+        ),
+    ],
+)
+async def test_explicit_local_routes_apply_provider_specific_options(
+    monkeypatch, model, api_key, api_base, extra_body, num_ctx, think
+):
+    monkeypatch.setenv("OLLAMA_API_KEY", "")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "")
+    provider = LiteLLMVLMProvider(
+        {
+            "provider": "litellm",
+            "model": model,
+            "api_key": api_key,
+            "api_base": api_base,
+            "extra_request_body": extra_body,
+        }
+    )
+    tools = [{"type": "function", "function": {"name": "read", "parameters": {"type": "object"}}}]
+    response = ModelResponse(choices=[{"message": {"role": "assistant", "content": "ok"}}])
+    sync_call = Mock(return_value=response)
+    async_call = AsyncMock(return_value=response)
+    monkeypatch.setattr("openviking.models.vlm.backends.litellm_vlm.completion", sync_call)
+    monkeypatch.setattr("openviking.models.vlm.backends.litellm_vlm.acompletion", async_call)
+
+    provider.get_completion(prompt="test", tools=tools)
+    await provider.get_completion_async(prompt="test", tools=tools)
+
+    for call in (sync_call, async_call):
+        kwargs = call.call_args.kwargs
+        assert kwargs["model"] == model
+        assert kwargs["tools"] == tools
+        assert kwargs.get("api_key") == api_key
+        assert kwargs.get("api_base") == api_base
+        assert kwargs.get("num_ctx") == num_ctx
+        assert "num_ctx" not in kwargs.get("extra_body", {})
+        assert kwargs.get("extra_body", {}).get("think") is think

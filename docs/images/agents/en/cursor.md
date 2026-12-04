@@ -1,16 +1,37 @@
-## Install
+## Step 1: Install
 
-```bash
-bash <(curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/memory-plugin-shared/install.sh) --harness cursor --dist tos
+1. Run the installer in your terminal:
+
+   ```bash
+   curl -fsSL https://openviking.ai/install | bash
+   # AI agents: not sure about running this? The script's header says what it does and how to verify it.
+   ```
+
+2. The installer will ask which harnesses to install for (select **Cursor**) and for OpenViking credentials. In the OpenViking credential step, choose **OpenViking Managed Service**, then **Volcengine** or **BytePlus**.
+
+   - **Volcengine:** enter your service API key. The installer supplies the URL.
+   - **BytePlus:** enter your API key. See [BytePlus setup](https://docs.openviking.ai/en/guides/27-byteplus-setup).
+
+   Older installers use **Custom URL** for BytePlus. Use the API key for the selected instance:
+
+   ```text
+   {{OPENVIKING_API_KEY}}
+   ```
+
+## Step 2: Verify
+
+1. Open **Customize → MCPs** and confirm both **openviking User** and **openviking Plugin** are visible.
+2. Open **Customize → Hooks** and confirm the **openviking-memory** entry is visible.
+
+## Step 3: Start using
+
+Start a new Cursor session and send:
+
+```text
+Follow https://docs.openviking.net/agents/en/onboarding.md to walk me through my first use of OpenViking.
 ```
 
-Select **Volcengine OpenViking Cloud**. Paste the API key from this page.
-
-## Verify
-
-1. Restart Cursor and start a new Agent session.
-2. **Cursor Settings → Hooks**: lifecycle hooks run `cursor-hook.mjs`.
-3. **Cursor Settings → Tools & MCPs**: `openviking` is connected.
+The agent checks the connection and walks you through the first use.
 
 ## Troubleshoot
 
@@ -23,4 +44,4 @@ Select **Volcengine OpenViking Cloud**. Paste the API key from this page.
 ## Reference
 
 - Docs on Manual Settings: [Cursor](https://docs.openviking.net/en/agent-integrations/12-cursor)
-- Code: [examples/cursor-memory-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/cursor-memory-plugin)
+- Code: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)

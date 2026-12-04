@@ -1,10 +1,81 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking.privacy.data_policy import UserDataPolicyService
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.session.user_id import UserIdentifier
+
+
+@pytest.mark.asyncio
+async def test_admin_frozen_file_restore_checks_missing_final_destination():
+    from openviking_cli.exceptions import PermissionDeniedError
+
+    fs = VikingFS(agfs=_FakeAGFS())
+    raw = AsyncMock()
+    fs._async_agfs = raw
+    ctx = RequestContext(user=UserIdentifier("acme", "agent"), role=Role.USER)
+    policies = UserDataPolicyService(fs)
+    policies.bind_account_store(
+        SimpleNamespace(
+            get_frozen_files=AsyncMock(return_value=("viking://user/agent/skills/a.md",))
+        )
+    )
+    fs.set_data_policy_service(policies)
+    with pytest.raises(PermissionDeniedError):
+        await fs._ensure_restore_plan_access(
+            {"diff": {"to_write": [{"path": "skills/a.md"}], "to_delete": []}},
+            tree_dir="user/agent",
+            ctx=ctx,
+        )
+    raw.stat.assert_not_awaited()
+
+
+async def test_frozen_checks_load_target_users_once_and_skip_other_namespaces():
+    from openviking_cli.exceptions import PermissionDeniedError
+
+    fs = VikingFS(agfs=_FakeAGFS())
+    reader = AsyncMock(side_effect=lambda account, user: (f"viking://user/{user}/skills/keep.md",))
+    lister = AsyncMock()
+    policies = UserDataPolicyService(fs)
+    policies.bind_account_store(SimpleNamespace(get_frozen_files=reader, list_frozen_files=lister))
+    fs.set_data_policy_service(policies)
+    ctx = RequestContext(user=UserIdentifier("acme", "admin"), role=Role.ROOT)
+    await fs._ensure_file_changes_allowed(["viking://resources/project/a.md"], ctx)
+    reader.assert_not_awaited()
+    await fs._ensure_file_changes_allowed(
+        [
+            "viking://user/alice/skills/a.md",
+            "viking://user/bob/skills/a.md",
+        ],
+        ctx,
+    )
+    assert reader.await_args_list == [(("acme", "alice"),), (("acme", "bob"),)]
+    with pytest.raises(PermissionDeniedError):
+        await fs._ensure_file_changes_allowed(["viking://user/bob/skills/keep.md"], ctx)
+    assert reader.await_count == 2
+    lister.assert_not_awaited()
+
+
+@pytest.mark.parametrize("uri", ["viking://", "viking://user"])
+async def test_recursive_user_roots_check_all_users(uri):
+    from openviking_cli.exceptions import PermissionDeniedError
+
+    fs = VikingFS(agfs=_FakeAGFS())
+    reader = AsyncMock()
+    lister = AsyncMock(return_value={"alice": (), "bob": ("viking://user/bob/skills/keep.md",)})
+    policies = UserDataPolicyService(fs)
+    policies.bind_account_store(SimpleNamespace(get_frozen_files=reader, list_frozen_files=lister))
+    fs.set_data_policy_service(policies)
+    ctx = RequestContext(user=UserIdentifier("acme", "admin"), role=Role.ROOT)
+    with pytest.raises(PermissionDeniedError):
+        await fs._ensure_file_changes_allowed([uri], ctx, recursive=True)
+    lister.assert_awaited_once_with("acme")
+    reader.assert_not_awaited()
+    await fs._ensure_file_changes_allowed(["viking://user/alice/skills/a.md"], ctx)
+    reader.assert_not_awaited()
 
 
 class _FakeAGFS:
@@ -70,7 +141,12 @@ class _AsyncMoveAGFS:
         """Return the configured source kind and a missing destination."""
         if path.endswith("/source.md") or path.endswith("/source"):
             return {"isDir": self.source_is_dir}
+        if path.endswith("/resources"):
+            return {"isDir": True}
         raise FileNotFoundError(path)
+
+    async def ls(self, path):
+        return []
 
     async def pathlock_acquire_batch(
         self,
@@ -169,7 +245,7 @@ async def test_append_file_holds_exact_lease_across_read_and_write(monkeypatch):
         fake.events.append(("ensure_parent", path, lease_ref))
 
     monkeypatch.setattr(fs, "_ensure_parent_dirs", ensure_parent_dirs)
-    monkeypatch.setattr(fs, "_ensure_mutable_access", lambda _uri, _ctx=None: None)
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
     monkeypatch.setattr(
         fs,
         "_uri_to_path",
@@ -177,7 +253,11 @@ async def test_append_file_holds_exact_lease_across_read_and_write(monkeypatch):
     )
     monkeypatch.setattr(fs, "_ctx_or_default", lambda _ctx=None: _default_ctx())
 
+    # Notification failure cannot undo a committed append or keep its lease held.
+    hook = AsyncMock(side_effect=RuntimeError("registration unavailable"))
+    fs.set_post_write_hook(hook)
     await fs.append_file("viking://a.md", "+new")
+    hook.assert_awaited_once()
 
     assert fake.events[0] == ("ensure_parent", "/local/default/resources/a.md", None)
     assert fake.events[1][0] == "acquire"
@@ -190,6 +270,62 @@ async def test_append_file_holds_exact_lease_across_read_and_write(monkeypatch):
     )
     assert fake.events[3][3]["lease_ref"] == "lease-1"
     assert fake.events[4] == ("release", {"lease_ref": "lease-1"})
+
+
+class _AsyncBusyAppendAGFS:
+    """Async AGFS stub whose exact lock is already held by another writer."""
+
+    def __init__(self):
+        self.released = []
+
+    async def pathlock_acquire_exact(self, path):
+        """Refuse the lease the way the native fail-fast lock layer does."""
+        from openviking.storage.errors import LockAcquisitionError
+
+        raise LockAcquisitionError("lock acquire timed out after 0ms")
+
+    async def pathlock_release(self, lease):
+        """Record any release attempt."""
+        self.released.append(lease)
+
+    async def read(self, path, fs_ctx=None):
+        """Return existing content; the acquire must fail first."""
+        return b"old"
+
+    async def write(self, path, data, fs_ctx=None):
+        """Record a write that must not be reached."""
+        raise AssertionError("write must not run when the lease was refused")
+
+
+@pytest.mark.asyncio
+async def test_append_file_surfaces_lock_conflict_as_conflict(monkeypatch):
+    """A busy exact lock must reach the client as CONFLICT, not as an unmappable IOError.
+
+    ``append_file`` collapses every failure into a bare ``IOError``. ``map_exception``
+    has no branch for ``OSError``, so the server falls through to its 500 handler and
+    the retryable conflict the API otherwise advertises is lost.
+    """
+    from openviking.server.error_mapping import map_exception
+
+    fs = VikingFS(agfs=_FakeAGFS())
+    fs._async_agfs = _AsyncBusyAppendAGFS()  # type: ignore[assignment]
+
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+    monkeypatch.setattr(fs, "_uri_to_path", lambda _uri, **_kwargs: "/local/default/resources/a.md")
+    monkeypatch.setattr(fs, "_ctx_or_default", lambda _ctx=None: _default_ctx())
+    monkeypatch.setattr(fs, "_ensure_parent_dirs", AsyncMock())
+
+    with pytest.raises(Exception) as caught:
+        await fs.append_file("viking://a.md", "+new")
+
+    mapped = map_exception(caught.value, resource="viking://a.md", resource_type="file")
+    assert mapped is not None, (
+        f"{caught.value!r} is unmappable, so the router answers 500 INTERNAL "
+        "instead of a retryable conflict"
+    )
+    assert mapped.code == "CONFLICT"
+    assert mapped.details["conflict_type"] == "path_busy"
+    assert mapped.details["retryable"] is True
 
 
 @pytest.mark.asyncio
@@ -206,8 +342,7 @@ async def test_mv_extends_outer_lease_with_owned_capability(monkeypatch):
     }
     copied_with = []
 
-    monkeypatch.setattr(fs, "_ensure_mutable_access", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(fs, "_ensure_delete_access", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
     monkeypatch.setattr(
         fs,
         "_uri_to_path",
@@ -217,7 +352,6 @@ async def test_mv_extends_outer_lease_with_owned_capability(monkeypatch):
             else "/local/default/resources/target.md"
         ),
     )
-    monkeypatch.setattr(fs, "_collect_uris", AsyncMock(return_value=[]))
     monkeypatch.setattr(fs, "_delete_from_vector_store", AsyncMock())
     monkeypatch.setattr(fs, "_update_vector_store_uris", AsyncMock())
 
@@ -240,14 +374,13 @@ async def test_mv_extends_outer_lease_with_owned_capability(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_directory_mv_uses_source_tree_and_destination_exact(monkeypatch):
-    """Directory move must not hold a destination Tree lock for the whole copy."""
+async def test_directory_mv_locks_source_and_destination_subtrees(monkeypatch):
+    """Directory move covers both subtrees without locking unrelated siblings."""
     fake = _AsyncMoveAGFS(source_is_dir=True)
     fs = VikingFS(agfs=_FakeAGFS())
     fs._async_agfs = fake  # type: ignore[assignment]
 
-    monkeypatch.setattr(fs, "_ensure_mutable_access", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(fs, "_ensure_delete_access", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
     monkeypatch.setattr(
         fs,
         "_uri_to_path",
@@ -257,7 +390,6 @@ async def test_directory_mv_uses_source_tree_and_destination_exact(monkeypatch):
             else "/local/default/resources/target"
         ),
     )
-    monkeypatch.setattr(fs, "_collect_uris", AsyncMock(return_value=[]))
     monkeypatch.setattr(fs, "_delete_from_vector_store", AsyncMock())
     monkeypatch.setattr(fs, "_update_vector_store_uris", AsyncMock())
     monkeypatch.setattr(fs, "_copy_for_mv", AsyncMock())
@@ -270,19 +402,19 @@ async def test_directory_mv_uses_source_tree_and_destination_exact(monkeypatch):
 
     assert fake.acquire_calls[0][0] == [
         {"path": "/local/default/temp/source", "kind": "tree"},
-        {"path": "/local/default/resources/target", "kind": "exact"},
+        {"path": "/local/default/resources/target", "kind": "tree"},
     ]
 
 
 @pytest.mark.asyncio
-async def test_directory_mv_uses_temporary_tree_only_for_failed_copy_cleanup(monkeypatch):
-    """Failed directory move must acquire and release a cleanup-only target Tree."""
+async def test_directory_mv_reuses_target_tree_for_vector_failure_cleanup(monkeypatch):
+    """Vector failure cleans the target under the existing destination Tree lease."""
     fake = _AsyncMoveAGFS(source_is_dir=True)
     fs = VikingFS(agfs=_FakeAGFS())
     fs._async_agfs = fake  # type: ignore[assignment]
+    monkeypatch.setattr(fs, "_prepare_vector_store_uris", AsyncMock(return_value=object()))
 
-    monkeypatch.setattr(fs, "_ensure_mutable_access", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(fs, "_ensure_delete_access", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
     monkeypatch.setattr(
         fs,
         "_uri_to_path",
@@ -292,7 +424,6 @@ async def test_directory_mv_uses_temporary_tree_only_for_failed_copy_cleanup(mon
             else "/local/default/resources/target"
         ),
     )
-    monkeypatch.setattr(fs, "_collect_uris", AsyncMock(return_value=[]))
     monkeypatch.setattr(fs, "_delete_from_vector_store", AsyncMock())
     monkeypatch.setattr(
         fs,
@@ -308,25 +439,9 @@ async def test_directory_mv_uses_temporary_tree_only_for_failed_copy_cleanup(mon
             ctx=_default_ctx(),
         )
 
-    assert fake.tree_calls == [
-        (
-            "/local/default/resources/target",
-            {
-                "lease_ref": "operation-ref",
-                "owner_id": "operation-owner",
-                "ownership_ref": "operation-ownership",
-                "owned": True,
-            },
-        )
-    ]
-    assert fake.rm_calls[0][2]["lease_ref"] == "cleanup-ref"
+    assert fake.tree_calls == []
+    assert fake.rm_calls[0][2]["lease_ref"] == "operation-ref"
     assert fake.release_calls == [
-        {
-            "lease_ref": "cleanup-ref",
-            "owner_id": "operation-owner",
-            "ownership_ref": "cleanup-ownership",
-            "owned": True,
-        },
         {
             "lease_ref": "operation-ref",
             "owner_id": "operation-owner",

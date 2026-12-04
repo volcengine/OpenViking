@@ -184,6 +184,7 @@ async def test_media_concurrency_bounds_staging_and_inference(monkeypatch):
                 f"viking://resources/video/clip-{index}.mp4",
                 f"clip-{index}.mp4",
                 llm_sem=asyncio.Semaphore(64),
+                vlm=config_vlm,
             )
         )
         for index in range(4)
@@ -220,6 +221,7 @@ async def test_image_summary_downsamples_large_model_input(monkeypatch):
     result = await media_utils.generate_image_summary(
         "viking://resources/docs/large.jpg",
         "large.jpg",
+        vlm=vlm,
     )
 
     assert result == {"name": "large.jpg", "summary": "image summary"}
@@ -248,6 +250,7 @@ async def test_unknown_size_media_stops_at_hard_staging_limit(
     result = await media_utils.generate_video_summary(
         "viking://resources/video/unknown-size.mp4",
         "unknown-size.mp4",
+        vlm=client,
     )
 
     assert result == {
@@ -258,14 +261,41 @@ async def test_unknown_size_media_stops_at_hard_staging_limit(
     assert client.path_calls == 0
 
 
+async def test_media_summary_stat_skips_directory_vector_count(monkeypatch):
+    fs = _FS()
+    client = _CapturingPathClient()
+    model_config = SimpleNamespace(get_client_instance=lambda: client)
+    monkeypatch.setattr(media_utils, "get_viking_fs", lambda: fs)
+    monkeypatch.setattr(
+        media_utils,
+        "get_openviking_config",
+        lambda: _config(model_config),
+    )
+
+    await media_utils.generate_video_summary(
+        "viking://resources/video/clip.mp4",
+        "clip.mp4",
+        vlm=client,
+    )
+
+    fs.stat.assert_awaited_once_with(
+        "viking://resources/video/clip.mp4",
+        ctx=None,
+        skip_count=True,
+    )
+
+
 async def test_success_normalizes_markdown_and_filename_heading(
     monkeypatch,
 ):
+    from openviking.prompts import render_prompt
+
     raw = "```markdown\nA useful overview paragraph.\n\n## Facts\n\n- Revenue grew 20%.\n```"
     client = _lazy_client(return_value=raw)
     model_config = SimpleNamespace(get_client_instance=lambda: client)
     fs = _FS()
     monkeypatch.setattr(media_utils, "get_viking_fs", lambda: fs)
+    monkeypatch.setattr(media_utils, "render_prompt", render_prompt)
     monkeypatch.setattr(
         media_utils,
         "get_openviking_config",
@@ -275,12 +305,17 @@ async def test_success_normalizes_markdown_and_filename_heading(
     result = await media_utils.generate_video_summary(
         "viking://resources/video/quarterly.mov",
         "quarterly.mov",
+        vlm=client,
+        output_language_override="zh-CN",
     )
 
     assert result["summary"].startswith("# quarterly\n\nA useful overview paragraph.")
     assert "### quarterly.mov" in result["summary"]
     assert result["summary"].index("### quarterly.mov") < result["summary"].index("## Facts")
     client.get_media_completion_async.assert_awaited_once()
+    prompt = client.get_media_completion_async.call_args.kwargs["prompt"]
+    assert "primary language" in prompt
+    assert "use zh-CN." in prompt
 
 
 async def test_provider_failure_returns_empty_summary(monkeypatch):
@@ -300,6 +335,7 @@ async def test_provider_failure_returns_empty_summary(monkeypatch):
     result = await media_utils.generate_video_summary(
         "viking://resources/video/clip.mp4",
         "clip.mp4",
+        vlm=client,
     )
 
     assert result == {"name": "clip.mp4", "summary": ""}

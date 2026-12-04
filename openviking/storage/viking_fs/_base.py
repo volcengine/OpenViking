@@ -1,12 +1,9 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Shared constants, helpers, dataclasses, and singleton management for VikingFS."""
+"""Shared constants, helpers, and singleton management for VikingFS."""
 
-import os
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, TypeVar
+from typing import TYPE_CHECKING, Any, Dict, Optional, TypeVar
 
-from openviking.utils.time_utils import get_current_timestamp
 from openviking_cli.exceptions import (
     InvalidArgumentError,
     ResourceExhaustedError,
@@ -14,15 +11,17 @@ from openviking_cli.exceptions import (
 from openviking_cli.utils.logger import get_logger
 
 if TYPE_CHECKING:
+    from openviking.config.vlm import VLMResolver
+    from openviking.storage.acl import AclManager
     from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
-    from openviking_cli.utils.config import GrepConfig, RerankConfig, RetrievalConfig
+    from openviking_cli.utils.config import GlobConfig, GrepConfig, RerankConfig, RetrievalConfig
 
 logger = get_logger(__name__)
 
 # Sentinel node_limit for internal callers that MUST enumerate an entire
 # directory. ``ls()`` defaults to ``node_limit=1000`` to protect agent-facing
 # context from being flooded, but internal system operations (parse merge,
-# temp->final sync, summary DAG, vectorization) must see every child or they
+# temp->final sync, semantic-tree execution, vectorization) must see every child or they
 # silently drop entries beyond the cap — e.g. a >1000-doc directory ingest only
 # materializes its first 1000 subdirectories. Pass this explicitly at those
 # call sites.
@@ -87,9 +86,59 @@ def _prepare_snapshot_diff(
     return change_type, before, after
 
 
-def _ensure_non_empty_search_query(query: str, image_url: Optional[str] = None) -> None:
+def _ensure_non_empty_search_query(query: str, image_url: str | list[str] | None = None) -> None:
     if not query.strip() and not image_url:
         raise InvalidArgumentError("Search query or image_url must not be empty.")
+
+
+def is_filter_only_query(query: str, image_url: str | list[str] | None = None) -> bool:
+    """Return True when the caller supplied no query and no image."""
+    return not query.strip() and not image_url
+
+
+def _ensure_filter_present(filter: Optional[Dict[str, Any]]) -> None:
+    """Reject a query-less request that also carries no filter.
+
+    Without either one there is nothing to narrow the search by, and returning
+    an arbitrary slice of the whole store would be worse than an error.
+    """
+    if not filter:
+        raise InvalidArgumentError(
+            "Search query or image_url must not be empty unless a filter is provided."
+        )
+
+
+def build_matched_context_from_record(record: Dict[str, Any]) -> Any:
+    """Turn a raw vector-store record into a MatchedContext.
+
+    ``score`` is left at 0: a filter-only lookup has no similarity ranking, and
+    fabricating a score would let callers sort on a meaningless number.
+    """
+    from openviking.utils.tags import normalize_search_tags
+    from openviking_cli.retrieve import ContextType, MatchedContext
+
+    uri = record.get("uri")
+    if not uri or not isinstance(uri, str):
+        return None
+    raw_type = record.get("context_type")
+    try:
+        context_type = ContextType(raw_type) if raw_type else ContextType.RESOURCE
+    except ValueError:
+        context_type = ContextType.RESOURCE
+    raw_level = record.get("level")
+    # Not `or 2`: level 0 is a valid value (a directory abstract record) and
+    # would otherwise be silently reported as 2.
+    level = int(raw_level) if raw_level is not None else 2
+    return MatchedContext(
+        uri=uri,
+        context_type=context_type,
+        level=level,
+        abstract=record.get("abstract", "") or "",
+        category=record.get("category", "") or "",
+        score=0.0,
+        match_reason="filter",
+        search_tags=normalize_search_tags(record.get("search_tags"), discard_invalid=True),
+    )
 
 
 def _is_directory_not_empty_error(message: str) -> bool:
@@ -108,59 +157,7 @@ def _is_directory_not_empty_error(message: str) -> bool:
     )
 
 
-def _get_cpu_count() -> int:
-    """Return the number of CPUs available to this process.
-
-    Tries process_cpu_count (Python 3.13+, cgroup-aware),
-    falls back to sched_getaffinity (Linux),
-    then os.cpu_count (may report host CPUs in containers).
-    """
-    if hasattr(os, "process_cpu_count"):
-        return os.process_cpu_count() or 1
-    try:
-        return len(os.sched_getaffinity(0))
-    except (AttributeError, NotImplementedError):
-        return os.cpu_count() or 1
-
-
-def _get_abstract_worker_count() -> int:
-    default = max(4, min(12, min(32, _get_cpu_count() + 4) // 2))
-    env_val = os.getenv("OPENVIKING_FILE_OPS_CONCURRENCY")
-    if env_val is not None:
-        try:
-            return max(1, int(env_val))
-        except ValueError:
-            pass
-    return max(1, default)
-
-
-_ABSTRACT_WORKER_COUNT = _get_abstract_worker_count()
 _DEFAULT_GREP_FILE_CONCURRENCY = 32
-
-
-# ========== Dataclass ==========
-
-
-@dataclass
-class RelationEntry:
-    """Relation table entry."""
-
-    id: str
-    uris: List[str]
-    reason: str = ""
-    created_at: str = field(default_factory=get_current_timestamp)
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "id": self.id,
-            "uris": self.uris,
-            "reason": self.reason,
-            "created_at": self.created_at,
-        }
-
-    @staticmethod
-    def from_dict(data: Dict[str, Any]) -> "RelationEntry":
-        return RelationEntry(**data)
 
 
 # ========== Singleton Pattern ==========
@@ -173,11 +170,16 @@ def init_viking_fs(
     query_embedder: Optional[Any] = None,
     rerank_config: Optional["RerankConfig"] = None,
     vector_store: Optional["VikingVectorIndexBackend"] = None,
+    acl_manager: Optional["AclManager"] = None,
     retrieval_config: Optional["RetrievalConfig"] = None,
     grep_config: Optional["GrepConfig"] = None,
+    glob_config: Optional["GlobConfig"] = None,
     timeout: int = 10,
     enable_recorder: bool = False,
     encryptor: Optional[Any] = None,
+    vlm_resolver: Optional["VLMResolver"] = None,
+    embedding_provider: Optional[Any] = None,
+    vector_config_resolver: Optional[Any] = None,
 ):
     """Initialize VikingFS singleton.
 
@@ -185,8 +187,9 @@ def init_viking_fs(
         agfs: Pre-initialized AGFS client (HTTP or Binding)
         query_embedder: Embedder instance
         rerank_config: Rerank configuration
-        retrieval_config: Retrieval ranking configuration
+        retrieval_config: Retrieval behavior configuration
         grep_config: Grep engine configuration
+        glob_config: Glob engine configuration
         vector_store: Vector store instance
         enable_recorder: Whether to enable IO recording
         encryptor: FileEncryptor instance for encryption/decryption
@@ -200,9 +203,14 @@ def init_viking_fs(
         query_embedder=query_embedder,
         rerank_config=rerank_config,
         vector_store=vector_store,
+        acl_manager=acl_manager,
         retrieval_config=retrieval_config,
         grep_config=grep_config,
+        glob_config=glob_config,
         encryptor=encryptor,
+        vlm_resolver=vlm_resolver,
+        embedding_provider=embedding_provider,
+        vector_config_resolver=vector_config_resolver,
     )
 
     if enable_recorder:
@@ -231,7 +239,7 @@ def _enable_viking_fs_recorder(viking_fs) -> None:
 
     global _instance
     _instance = RecordingVikingFS(viking_fs)
-    logger.info("[VikingFS] IO Recorder enabled")
+    logger.info("IO Recorder enabled")
 
 
 def enable_viking_fs_recorder() -> None:

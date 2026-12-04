@@ -13,6 +13,11 @@ VikingBot is the multi-channel AI agent built into OpenViking. You can use it di
 
 ## Installation
 
+> **OpenViking Server requirement**: VikingBot addresses the caller's own context space through the
+> `viking://~` home alias (for example `viking://~/memories/`), so it requires a server with
+> `viking://~` support. The uid-less shorthand `viking://user/memories` is no longer emitted and is
+> rejected by newer servers.
+
 ### Install from PyPI
 
 ```bash
@@ -59,7 +64,7 @@ ov chat → OpenViking Server → VikingBot Gateway → Agent
 
 Follow the [OpenViking quickstart](../docs/en/getting-started/03-quickstart-server.md) to configure the models and storage required by OpenViking. By default, the Bot inherits the root-level `vlm` configuration as its Agent model. Configure `bot.agents` only if the Bot should use a separate model.
 
-In this combined mode, the Bot always uses the OpenViking Server started by the same command and ignores `bot.ov_server` settings that point to another service. OpenViking Server injects an authenticated request-scoped identity into every Chat request sent to the Bot.
+In this combined mode, the Bot always uses the OpenViking Server started by the same command. `bot.ov_server.server_url` is ignored, while an explicit `bot.ov_server.api_key` and other Bot OpenViking settings are preserved. In `api_key` mode, that key must be a User/Admin key. OpenViking Server injects an authenticated request-scoped identity into every Chat request sent to the Bot.
 
 #### 2. Start both services
 
@@ -310,14 +315,24 @@ Restart `vikingbot gateway` after changing the configuration.
 | `bot.agents.max_tool_iterations` | `50` | Maximum tool iterations in one turn |
 | `bot.agents.memory_window` | `50` | Local history window and session commit message threshold |
 | `bot.agents.subagent_enabled` | `true` | Whether to expose the `spawn` tool |
+| `bot.agents.subagent_max_concurrency` | `4` | Maximum number of background subagents running at once |
 | `bot.gateway.host` | `127.0.0.1` | Gateway listen address |
 | `bot.gateway.port` | `18790` | Gateway listen port |
 | `bot.sandbox.backend` | `direct` | Execution backend |
 | `bot.sandbox.mode` | `shared` | Workspace isolation mode |
-| `bot.sandbox.backends.direct.allow_compile_exec` | `false` | Unsafe opt-in that adds `exec` to Compile when using the `direct` backend; ordinary Compile tasks still run without it |
+| `bot.sandbox.backends.direct.allow_exec` | `true` | Allow agents to execute host commands through the built-in `exec` tool; disabling it also removes the tool from subagents and Compile |
+| `bot.sandbox.backends.direct.allow_compile_exec` | `false` | Compile uses dedicated read tools; both this setting and `allow_exec` must be `true` for Compile agents to execute host commands |
 | `bot.heartbeat.enabled` | `true` | Whether to check `HEARTBEAT.md` periodically |
 | `bot.heartbeat.interval_seconds` | `600` | Heartbeat interval |
 | `bot.mode` | `normal` | One of `normal`, `readonly`, or `debug` |
+
+### Compile execution mode
+
+Python VikingBot uses `bot.compile.mode = "simple"` by default for `/runtime/v1/tasks`. One AgentLoop follows the Skill and instruction, pages through the sources, and writes individual text files to the target as it reads. Incremental tasks can also inspect source snapshot differences. Simple supports resource and memory targets. To publish a Skill package or use the existing compile workflow, set the executor explicitly in `ov.conf`:
+
+```json
+{ "bot": { "compile": { "mode": "complex" } } }
+```
 
 ### OpenViking Recall Settings
 
@@ -349,6 +364,9 @@ When `storage.workspace` is omitted, the default is `~/.openviking/data/bot/work
 vikingbot status
 ```
 
+With managed OpenSandbox (`backend=opensandbox`, `managed=true`), the active workspace root is
+`<storage.workspace>/bot/runtime/opensandbox/workspaces`, bind-mounted into containers as described below.
+
 The active directory used by the Agent also depends on `bot.sandbox.mode`:
 
 | Mode | Active Workspace |
@@ -357,22 +375,25 @@ The active directory used by the Agent also depends on `bot.sandbox.mode`:
 | `per-session` | `<workspace>/<session-key>` |
 | `per-channel` | `<workspace>/<channel-key>` |
 
-For example, with the default configuration, edit `~/.openviking/data/bot/workspace/shared/SOUL.md`.
+For example, the default local Soul file is `~/.openviking/data/bot/workspace/shared/SOUL.md`.
 
 ### Customize the Agent
 
 When an active Workspace is first used, VikingBot copies initial files from the built-in `bot/workspace` template. The main customization points are:
 
+When OpenViking is configured, VikingBot reads the current user's `viking://~/memories/soul.md` on each turn and uses it in place of local `SOUL.md`. If the file is missing, empty, unreadable, or the read exceeds 5 seconds, it falls back to local `SOUL.md`. Without OpenViking, it uses local `SOUL.md` directly.
+
 | File or directory | Purpose | How it is loaded |
 |-------------------|---------|------------------|
-| `SOUL.md` | Personality, values, and communication style | Added to the system prompt on every turn |
+| OpenViking `memories/soul.md` | Agent instructions | Preferred over local `SOUL.md` on every turn |
+| `SOUL.md` | Personality, values, and communication style | Local fallback when OpenViking Agent instructions are unavailable |
 | `AGENTS.md` | Global working rules and task constraints; create it when needed | Added to the system prompt on every turn |
 | `IDENTITY.md` | Agent name, role, and identity background; create it when needed | Added to the system prompt on every turn |
 | `TOOLS.md` | Tool selection, execution boundaries, and safety rules | Added to the system prompt on every turn |
 | `skills/<name>/SKILL.md` | Workflows and supporting resources for a class of tasks | A summary is injected first; full instructions are loaded progressively |
 | `HEARTBEAT.md` | Tasks checked periodically | Read only by Heartbeat |
 
-For example, edit `SOUL.md` in the active Workspace:
+For example, edit `SOUL.md` in the active Workspace to customize the local fallback:
 
 ```markdown
 # Soul
@@ -385,7 +406,7 @@ You are the team's engineering assistant.
 - State assumptions clearly and never invent results
 ```
 
-Saved changes normally take effect on the next Agent turn without restarting the Gateway. `SOUL.md` changes prompt behavior only; it cannot bypass Channel permissions, tool visibility, or Sandbox restrictions.
+Changes to the selected instruction file normally take effect on the next Agent turn without restarting the Gateway. When OpenViking `soul.md` is in use, edit that remote file; local `SOUL.md` is not added alongside it. These instructions change prompt behavior only; they cannot bypass Channel permissions, tool visibility, or Sandbox restrictions.
 
 > [!NOTE]
 > Edit files in the active Workspace. `bot/workspace` in the repository or installed package is an initialization template and does not overwrite an existing Workspace. Never store API Keys or other secrets in bootstrap files.
@@ -400,10 +421,32 @@ For the complete loading order, file responsibilities, and customization boundar
 |----------|-------|
 | Files and commands | `read_file`, `write_file`, `edit_file`, `list_dir`, `exec` |
 | Web | `web_search`, `web_fetch` |
-| OpenViking | `openviking_list`, `openviking_search`, `openviking_grep`, `openviking_glob`, `openviking_multi_read`, `openviking_add_resource`, `openviking_memory_commit` |
+| OpenViking | `openviking_list`, `openviking_search`, `openviking_rule_search`, `openviking_grep`, `openviking_glob`, `openviking_multi_read`, `openviking_add_resource`, `openviking_memory_commit` |
 | Other | `message`, `generate_image`, `cron`, `spawn` |
 
-`readonly` mode does not register `openviking_add_resource`. When a channel sets `ov_tools_enable: false`, it does not expose OpenViking tools or inject Profiles, Memories, and Experiences.
+`readonly` mode hides `openviking_add_resource`. When a channel sets `ov_tools_enable: false`, it does not expose OpenViking tools or inject Profiles, Memories, and Experiences.
+
+### Scheduled Task Configuration
+
+Scheduled tasks are disabled by default. Set `bot.tools.cron.enabled` to `true` in `ov.conf` to enable them:
+
+```json
+{
+  "bot": {
+    "tools": {
+      "cron": {
+        "enabled": true
+      }
+    }
+  }
+}
+```
+
+This switch controls both `cron` tool registration and the scheduler in Gateway and local Chat modes. When set to `false` or omitted, the tool is not registered and the scheduler does not start. Existing jobs remain on disk but do not run automatically.
+
+Restart the Bot after changing this setting. Existing deployments must explicitly set `enabled: true` after upgrading to continue running scheduled jobs automatically. Subagents and `--eval` mode still do not provide scheduled task capabilities.
+
+The `vikingbot cron` commands remain available for manual job management; this switch does not restrict CLI management operations.
 
 ### MCP Tools
 
@@ -450,7 +493,22 @@ Workspace modes:
 - `per-session`: every Session has an independent workspace;
 - `per-channel`: sessions on the same channel instance share a workspace.
 
-DirectBackend defaults to `restrict_to_workspace: false`. For a Gateway exposed to untrusted users, choose an isolated backend and configure channel allowlists and network/file policies.
+Direct allows agents to execute host commands by default. To disable this capability, set the following in `ov.conf` and restart Bot:
+
+```json
+{
+  "bot": {
+    "sandbox": {
+      "backend": "direct",
+      "backends": {
+        "direct": { "allow_exec": false }
+      }
+    }
+  }
+}
+```
+
+Chat, subagents, and Compile can no longer call the built-in `exec` tool when disabled; chat, retrieval, and workspace file tools remain available. `allow_compile_exec=true` cannot override this setting. The switch only controls agent command execution with Direct: it does not affect other sandbox backends or provide file or network isolation. For a Gateway exposed to untrusted users, choose an isolated backend and configure channel allowlists and network/file policies.
 
 ```json
 {
@@ -461,6 +519,82 @@ DirectBackend defaults to `restrict_to_workspace: false`. For a Gateway exposed 
     }
   }
 }
+```
+
+### Managed Docker sandboxes for Gateway
+
+The default remains `direct`: no Docker checks or OpenSandbox service are started. To opt in,
+install and start Docker (Docker Desktop on macOS; Docker Desktop with WSL2 integration on Windows),
+then set `bot.sandbox.backend` to `opensandbox` and optionally `bot.sandbox.mode` to `per-session`
+in the `ov.conf` used by Gateway.
+
+Both `vikingbot gateway --config /path/to/ov.conf` and OpenViking `--with-bot` check dependencies,
+prepare images, generate a private Server configuration and API key, start OpenSandbox, and verify
+command execution plus file round trips **before accepting requests**. Failure aborts startup;
+there is no fallback to Direct. `--with-bot` waits for readiness rather than process existence.
+
+Generated configuration and logs live in `{storage.workspace}/bot/runtime/opensandbox/gateway-*/`.
+The generated credential-bearing configuration is removed on normal shutdown; logs are retained.
+There is no need to edit `~/.sandbox.toml`.
+The managed service also restricts Docker-published sandbox ports to `127.0.0.1`, adapting
+OpenSandbox Server 0.1.6's all-interface bindings without modifying external Servers.
+
+Settings under `bot.sandbox.backends.opensandbox`:
+
+| Setting | Default | Purpose |
+|---------|---------|---------|
+| `managed` | `true` | Manage a local Docker-backed Server; `false` connects to an external service |
+| `server_url` | `http://localhost:18792` | Local HTTP endpoint in managed mode; port is configurable |
+| `api_key` | empty | Generated in managed mode; supply the external service's key otherwise |
+| `startup_timeout` | `600` | Total startup timeout in seconds, including first-time image pulls |
+| `use_server_proxy` | `true` | Access sandbox endpoints through the Server |
+| `default_image` | `opensandbox/code-interpreter:v1.0.1` | Workload image; needs shell and Python 3 |
+| `execd_image` | `opensandbox/execd:v1.0.6` | Execution daemon image |
+| `egress_image` | `opensandbox/egress:v1.0.1` | Network policy sidecar image |
+| `pids_limit` | `256` | Managed Docker sandbox process limit |
+| `runtime.cpu` / `runtime.memory` | `500m` / `1Gi` | Per-sandbox resource limits |
+| `runtime.timeout` | `300` | Sandbox lifetime in seconds, renewed on use |
+| `network.allowed_domains` / `network.denied_domains` | `[]` / `[]` | Default-deny egress; deny rules precede allow rules |
+
+Managed sandboxes use bridge networking, dropped capabilities and no-new-privileges. Each container
+bind-mounts only its dedicated host workspace at `/workspace`, with read/write access:
+
+The workload container, including execd, runs as the workspace owner's numeric UID/GID with
+`HOME=/workspace`. This supports ordinary Linux users' `0755` directories and `0644` files without
+relaxing permissions or restoring `CAP_DAC_OVERRIDE`. Egress and image-cache containers keep their
+own execution identities.
+
+```text
+{storage.workspace}/bot/runtime/opensandbox/
+├── gateway-*/                  # Server configuration and logs; never mounted
+└── workspaces/
+    ├── shared/                 # shared mode → container /workspace
+    ├── <session/channel-key>/  # one workspace per session/channel
+    └── compile/<task-id>/      # isolated Compile task workspaces
+```
+
+Files are directly visible in Finder and edits from either side affect the same directory.
+Chat workspace files survive container destruction and are reused on recreation. Bootstrap files
+and enabled local Skills are initialized only when the directory is first created; user edits are
+preserved thereafter. Compile task directories retain their existing cleanup lifecycle. Bot config,
+Server credentials, the Docker socket and other session directories are not mounted.
+Existing `bot/workspace/shared` files are not migrated automatically; customize the new workspace.
+
+`shared` creates and retains one sandbox at startup. Other modes use a disposable startup probe and
+create real instances on demand. Compile gets a sandbox per task. Shutdown cancels active work,
+cleans up sandboxes, then stops the owned Server. SIGKILL/power loss can leave containers behind;
+expiration cleanup cannot run while the managed Server is stopped, so verify recovery on restart.
+
+External mode uses file APIs without local bind mounts, skips local Docker checks and never starts or stops the external service. Its operator
+must configure the runtime, egress component and security policy. Automatic management applies to
+Gateway / `--with-bot`; standalone `vikingbot chat` requires a prestarted OpenSandbox service.
+
+Run the optional Docker permission regression with the images above available. It uses native
+Linux volume storage to exercise UID 1000 ownership, `0755` directories, `0644` files, command/file
+API writes and container recreation without Docker Desktop host file-sharing permission translation:
+
+```bash
+VIKINGBOT_TEST_DOCKER=1 PYTHONPATH=bot python -m pytest -q -o addopts='' bot/tests/test_opensandbox_docker_permissions.py
 ```
 
 ## HTTP API
@@ -522,3 +656,4 @@ The repository includes `deploy/docker/deploy_langfuse.sh` for local deployment.
 - [Channels, Gateway, and Operations](docs/en/concepts/03-channels-and-gateway.md)
 - [VikingBot and OpenViking Integration](docs/en/concepts/04-openviking-integration.md)
 - [Channel Configuration](docs/en/concepts/05-channel.md)
+- [Skills: Local and Remote](docs/en/concepts/06-skills.md)

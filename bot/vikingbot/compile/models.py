@@ -5,45 +5,48 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
-from openviking.session.memory.dataclass import WikiLink
 from vikingbot.channels.openapi_models import OpenVikingConnection
+from vikingbot.config.schema import SessionKey
 
-DEFAULT_COMPILE_REASON = (
+DEFAULT_COMPILE_INSTRUCTION = (
     "Follow the loaded Skill's instructions to transform the provided source materials "
     "into the outputs required by the Skill."
 )
+DEFAULT_SIMPLE_AGENT_ITERATIONS = 150
 COMPILE_STAGING_ROOT = "__compile_staging__"
-COMPILE_WIKI_PAGE_ROOT = f"{COMPILE_STAGING_ROOT}/wiki_pages"
+COMPILE_DRAFT_ROOT = f"{COMPILE_STAGING_ROOT}/drafts"
 OKF_VERSION = "0.1"
-TERMINAL_STATUSES = frozenset({"completed", "failed"})
+TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 
 
 class CompileLimits(BaseModel):
+    """Bound task execution, source loading and Markdown routing concurrency."""
+
     model_config = ConfigDict(frozen=True)
 
-    source_roots: int = 16
-    source_catalog_entries: int = 200
-    skill_files: int = 128
-    skill_file_bytes: int = 8 * 1024 * 1024
-    skill_total_bytes: int = 32 * 1024 * 1024
-    target_inventory_entries: int = 2000
-    target_catalog_pages: int = 10
-    initial_prompt_chars: int = 200_000
-    tool_uri_count: int = 32
-    tool_result_bytes: int = 1024 * 1024
-    tool_total_result_bytes: int = 8 * 1024 * 1024
-    output_pages: int = 128
-    output_files: int = 128
-    output_operations: int = 256
-    output_total_bytes: int = 4 * 1024 * 1024
-    concurrent_tasks: int = 10
-    accepted_tasks: int = 40
-    accepted_tasks_per_principal: int = 10
-    queue_wait_seconds: float = 60 * 60
-    task_runtime_seconds: float = 40 * 60
+    # Soft request budget for prompt, input JSON, control schema and estimated output space.
+    # Larger indivisible inputs may exceed it; this is not the model's token limit.
+    merge_input_chars: int = Field(default=60_000, ge=1)
+    # Source text plus repeated context per range/read batch, independent of request packing.
+    source_batch_chars: int = Field(default=40_000, ge=1)
+    simple_agent_iterations: int = Field(
+        default=DEFAULT_SIMPLE_AGENT_ITERATIONS, ge=1, description="Simple compile rounds."
+    )
+    # Maximum model turns, including tool calls and corrections, per complex assignment.
+    subagent_iterations: int = Field(default=70, ge=1)
+    # Per-task Map workers, also used for Resource source subagents.
+    source_concurrency: int = Field(default=6, ge=1)
+    # Per-task Shuffle routing workers and embedding batches.
+    shuffle_concurrency: int = Field(default=6, ge=1)
+    # Maximum primary Markdown drafts per routing request.
+    shuffle_batch_size: int = Field(default=4, ge=1, strict=True)
+    # Per-task Reduce workers, also used for consolidating same-path candidate files.
+    merge_concurrency: int = Field(default=10, ge=1)
     salvage_grace_seconds: float = 120
+    # Draft preservation happens before a resumable terminal state is exposed
+    preserve_grace_seconds: float = 180
     cleanup_grace_seconds: float = 40
     terminal_task_retention_seconds: float = 24 * 60 * 60
     terminal_task_records: int = 1000
@@ -54,128 +57,33 @@ class CompileRequest(BaseModel):
 
     from_: list[str] = Field(alias="from", min_length=1)
     to: str = Field(min_length=1)
-    reason: str | None = None
+    instruction: str | None = None
     skill: str = Field(min_length=1)
-    runtime_timeout_seconds: float | None = Field(
-        default=None,
-        gt=0,
-        allow_inf_nan=False,
-    )
+    args: dict[str, Any] | None = None
     openviking_connection: OpenVikingConnection | None = None
     _principal_scope: str = PrivateAttr(default="local")
 
 
 class SanitizedCompileRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    """Stored normalized inputs ignore unknown fields; the service validates public arguments."""
+
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
     from_: list[str] = Field(alias="from")
     to: str
-    reason: str
+    instruction: str
     skill: str
-    runtime_timeout_seconds: float | None = Field(
-        default=None,
-        gt=0,
-        allow_inf_nan=False,
-    )
+    # The OV service freezes the directory plan before submitting this execution.
+    changes: dict[str, Any] | None = None
+    # Effective per-task Simple round limit; None uses the service's configured limit.
+    loop_turn: int | None = Field(default=None, ge=DEFAULT_SIMPLE_AGENT_ITERATIONS)
+    # First task ID of an existing compile conversation, or None to start one.
+    conversation_id: str | None = None
 
 
-class WikiPageDraft(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    page_id: int
-    title: str
-    page_type: str
-    summary: str
-    body_markdown: str | None = Field(
-        default=None,
-        description=(
-            "Inline Markdown body for an actual Wiki page. Link relevant known source "
-            "URIs with ordinary Markdown links; never invent link targets."
-        )
-    )
-    body_workspace_path: str | None = Field(
-        default=None,
-        description=(
-            f"Relative path under {COMPILE_WIKI_PAGE_ROOT}/ for a generated "
-            "UTF-8 Markdown Wiki body."
-        ),
-    )
-    source_ids: list[str] = Field(
-        description="Identifiers of supplied source roots that support this Wiki page."
-    )
-    tags: list[str] = Field(default_factory=list)
-    path_hint: str | None = Field(
-        default=None,
-        description=(
-            "Optional relative path for a new Wiki page. Omit by default so its filename "
-            "derives from title; use only for Skill-required paths and avoid generic basenames."
-        ),
-    )
-    update_uri: str | None = None
-
-    @model_validator(mode="after")
-    def validate_body(self) -> "WikiPageDraft":
-        if (self.body_markdown is None) == (self.body_workspace_path is None):
-            raise ValueError(
-                "exactly one of body_markdown or body_workspace_path is required"
-            )
-        return self
-
-
-class CompileFileDraft(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    path: str | None = Field(
-        default=None,
-        description="Relative target path for a new file under the Compile target.",
-    )
-    update_uri: str | None = Field(
-        default=None,
-        description="Catalog URI of an existing target file to replace.",
-    )
-    content: str | None = Field(
-        default=None,
-        description="Exact UTF-8 text file content, including any required frontmatter.",
-    )
-    workspace_path: str | None = Field(
-        default=None,
-        description=(
-            "Explicit relative path of a file already generated in the task workspace; "
-            "its bytes are preserved exactly."
-        ),
-    )
-
-    @model_validator(mode="after")
-    def validate_shape(self) -> "CompileFileDraft":
-        if (self.path is None) == (self.update_uri is None):
-            raise ValueError("exactly one of path or update_uri is required")
-        if (self.content is None) == (self.workspace_path is None):
-            raise ValueError("exactly one of content or workspace_path is required")
-        return self
-
-
-class WikiBundleDraft(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    pages: list[WikiPageDraft] = Field(
-        description=(
-            "Actual Wiki pages only; do not place Skill-prescribed artifact files here."
-        )
-    )
-    files: list[CompileFileDraft] = Field(
-        default_factory=list,
-        description=(
-            "Skill-prescribed exact-path artifacts, including Markdown, YAML, JSON, "
-            "and binary files; preserve every required path and format."
-        ),
-    )
-    links: list[WikiLink] = Field(
-        default_factory=list,
-        description=(
-            "Useful non-self relationships between generated Wiki pages only; omit "
-            "them when no valid related page exists."
-        ),
-    )
+def has_directory_plan(changes: dict[str, Any] | None) -> bool:
+    """Identify directory-based task inputs; request normalization validates their contents."""
+    return isinstance(changes, dict) and "diff_dirs" in changes and "full_dirs" in changes
 
 
 class CompileErrorInfo(BaseModel):
@@ -186,7 +94,9 @@ class CompileErrorInfo(BaseModel):
 
 
 class CompileResult(BaseModel):
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    """Stored task outcomes expose only fields in the published result schema."""
+
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
     from_: list[str] = Field(alias="from")
     to: str
@@ -195,9 +105,13 @@ class CompileResult(BaseModel):
     created: list[str] = Field(default_factory=list)
     updated: list[str] = Field(default_factory=list)
     unchanged: list[str] = Field(default_factory=list)
+    # Skipped target-state conflicts, each containing uri, code and message; never published.
+    conflicts: list[dict[str, str]] = Field(default_factory=list)
     page_count: int = 0
     link_count: int = 0
     warnings: list[str] = Field(default_factory=list)
+    completion_status: Literal["partial"] | None = None
+    recovery_proof: str | None = None
 
 
 class CompileTask(BaseModel):
@@ -206,26 +120,59 @@ class CompileTask(BaseModel):
     task_id: str
     principal_scope: str
     sanitized_request: SanitizedCompileRequest
-    status: Literal["accepted", "running", "committing", "completed", "failed"]
+    status: Literal[
+        "accepted",
+        "running",
+        "committing",
+        "cancelling",
+        "completed",
+        "failed",
+        "cancelled",
+    ]
     stage: str
     created_at: str
     updated_at: str
+    meta: dict[str, Any] = Field(default_factory=dict)
     result: CompileResult | None = None
     error: CompileErrorInfo | None = None
 
-    def public_dict(self) -> dict[str, Any]:
+    @property
+    def conversation_key(self) -> SessionKey:
+        """Locate compile chat history within the authenticated caller's namespace."""
+        return SessionKey(
+            type="compile",
+            channel_id=self.principal_scope,
+            chat_id=self.sanitized_request.conversation_id or self.task_id,
+        )
+
+    def public_dict(self, *, include_recovery_proof: bool = False) -> dict[str, Any]:
         data = self.model_dump(exclude={"principal_scope", "sanitized_request"}, exclude_none=True)
         if self.result is not None:
-            data["result"] = self.result.model_dump(by_alias=True)
+            data["result"] = self.result.model_dump(
+                by_alias=True,
+                exclude_none=True,
+                exclude=None if include_recovery_proof else {"recovery_proof"},
+            )
         return data
 
 
 class CompileAccepted(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    session_id: str
     task_id: str
     status: Literal["accepted"] = "accepted"
     to: str
+
+
+class CompileSessionRequest(BaseModel):
+    """Status, cancellation, or archive request scoped by authenticated caller and session ID."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str = Field(min_length=1)
+    # Original task args forwarded by OpenViking; optional and unused for session lookup.
+    args: dict[str, Any] | None = None
 
 
 class CompileFailure(RuntimeError):
@@ -242,17 +189,15 @@ def utc_now() -> str:
 __all__ = [
     "CompileAccepted",
     "CompileErrorInfo",
-    "CompileFileDraft",
     "CompileFailure",
     "CompileLimits",
     "CompileRequest",
     "CompileResult",
+    "CompileSessionRequest",
     "CompileTask",
-    "DEFAULT_COMPILE_REASON",
+    "DEFAULT_COMPILE_INSTRUCTION",
     "OKF_VERSION",
     "SanitizedCompileRequest",
     "TERMINAL_STATUSES",
-    "WikiBundleDraft",
-    "WikiPageDraft",
     "utc_now",
 ]

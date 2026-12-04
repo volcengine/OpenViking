@@ -1,10 +1,28 @@
 import os
 import time
+from pathlib import Path
 
 import psutil
 import pytest
 from api.client import OpenVikingAPIClient
 from config import Config
+
+# CI excludes these provider-independent contracts using one marker. Explicit
+# manual invocations can still run them, including the live intent smoke.
+OFFLINE_CONTRACT_MODULES = frozenset(
+    {
+        "skills/test_add_skill.py",
+        "filesystem/test_fs_cp.py",
+        "filesystem/test_fs_read_write.py",
+        "retrieval/test_find.py",
+        "retrieval/test_search.py",
+        "resources/test_add_resource.py",
+        "scenarios/resources_retrieval/test_delete_sync.py",
+        "scenarios/resources_retrieval/test_resource_swap.py",
+        "scenarios/resources_retrieval/test_pack_consistency.py",
+        "scenarios/resources_retrieval/test_intent_extended_search.py",
+    }
+)
 
 TEST_CASE_DESCRIPTIONS = {
     "test_add_resource.py::TestAddResource::test_add_resource_simple": "向知识库添加资源",
@@ -12,6 +30,7 @@ TEST_CASE_DESCRIPTIONS = {
     "test_wait_processed.py::TestWaitProcessed::test_wait_processed": "等待资源处理完成",
     "test_fs_ls.py::TestFsLs::test_fs_ls_root": "列出文件系统根目录",
     "test_fs_mkdir.py::TestFsMkdir::test_fs_mkdir": "创建目录",
+    "test_fs_cp.py::TestFsCp::test_cp_file_preserves_source_and_content": "复制文件和向量",
     "test_fs_mv.py::TestFsMv::test_fs_mv": "移动文件/目录",
     "test_fs_read_write.py::TestFsReadWrite::test_fs_read": "读取文件内容",
     "test_fs_rm.py::TestFsRm::test_fs_rm": "删除文件/目录",
@@ -19,13 +38,11 @@ TEST_CASE_DESCRIPTIONS = {
     "test_fs_tree.py::TestFsTree::test_fs_tree": "获取目录树结构",
     "test_get_abstract.py::TestGetAbstract::test_get_abstract": "获取内容摘要",
     "test_get_overview.py::TestGetOverview::test_get_overview": "获取内容概览",
-    "test_link_relations.py::TestLinkRelations::test_link_relations_unlink": "管理内容关联关系",
     "test_add_message.py::TestAddMessage::test_add_message": "向会话添加消息",
     "test_create_session.py::TestCreateSession::test_create_session": "创建会话",
     "test_delete_session.py::TestDeleteSession::test_delete_session": "删除会话",
     "test_get_session.py::TestGetSession::test_get_session": "获取会话信息",
     "test_list_sessions.py::TestListSessions::test_list_sessions": "列出所有会话",
-    "test_session_used_commit.py::TestSessionUsedCommit::test_session_used_commit": "会话使用和提交",
     "test_find.py::TestFind::test_find_basic": "基础查找搜索",
     "test_find.py::TestFind::test_find_with_different_query": "不同查询的查找搜索",
     "test_search.py::TestSearch::test_basic_search": "基础语义搜索",
@@ -51,7 +68,6 @@ TEST_CASE_DESCRIPTIONS = {
     "test_delete_sync.py::TestDeleteSync::test_resource_deletion_index_sync": "资源删除索引同步",
     "test_pack_consistency.py::TestPackConsistency::test_pack_export_import_consistency": "批量导入导出一致性",
     "test_intent_extended_search.py::TestIntentExtendedSearch::test_intent_extended_search": "意图扩展搜索",
-    "test_relation_link.py::TestRelationLink::test_relation_link": "关系链接验证",
     "test_watch_update.py::TestWatchUpdate::test_watch_update": "定时监听更新",
     "test_session_commit.py::TestSessionCommit::test_session_persistence_and_commit": "对话持久化与Commit",
     "test_long_context_recall.py::TestLongContextRecall::test_long_context_recall": "长程上下文召回",
@@ -98,7 +114,6 @@ TEST_CASE_DESCRIPTIONS = {
     "test_build_error_handling_slow.py::TestBuildErrorHandlingSlow::test_error_duplicate_resource_no_to": "TC-E12 同名资源二次添加",
     "test_build_error_handling_slow.py::TestBuildErrorHandlingSlow::test_error_incremental_update_with_to": "TC-E13 同to增量更新",
     "test_build_error_handling_slow.py::TestBuildErrorHandlingSlow::test_error_unsupported_file_type": "TC-E15 不支持的文件类型",
-    "test_build_error_handling_slow.py::TestBuildErrorHandlingSlow::test_error_corrupted_zip": "TC-E16 损坏的ZIP文件",
     "test_build_uri_params_slow.py::TestBuildUriParamsSlow::test_build_with_to_param": "TC-E17 to参数指定URI",
     "test_build_uri_params_slow.py::TestBuildUriParamsSlow::test_build_with_parent_param": "TC-E18 parent参数指定父目录",
     "test_build_uri_params_slow.py::TestBuildUriParamsSlow::test_build_non_resources_scope_rejected": "TC-E11 scope参数非resources拒绝",
@@ -111,6 +126,7 @@ TEST_CASE_APIS = {
     "test_wait_processed.py::TestWaitProcessed::test_wait_processed": "/api/v1/resources/wait",
     "test_fs_ls.py::TestFsLs::test_fs_ls_root": "/api/v1/fs/ls",
     "test_fs_mkdir.py::TestFsMkdir::test_fs_mkdir": "/api/v1/fs/mkdir",
+    "test_fs_cp.py::TestFsCp::test_cp_file_preserves_source_and_content": "/api/v1/fs/cp",
     "test_fs_mv.py::TestFsMv::test_fs_mv": "/api/v1/fs/mv",
     "test_fs_read_write.py::TestFsReadWrite::test_fs_read": "/api/v1/fs/read",
     "test_fs_rm.py::TestFsRm::test_fs_rm": "/api/v1/fs/rm",
@@ -118,13 +134,11 @@ TEST_CASE_APIS = {
     "test_fs_tree.py::TestFsTree::test_fs_tree": "/api/v1/fs/tree",
     "test_get_abstract.py::TestGetAbstract::test_get_abstract": "/api/v1/fs/abstract",
     "test_get_overview.py::TestGetOverview::test_get_overview": "/api/v1/fs/overview",
-    "test_link_relations.py::TestLinkRelations::test_link_relations_unlink": "/api/v1/fs/relations",
     "test_add_message.py::TestAddMessage::test_add_message": "/api/v1/sessions/messages",
     "test_create_session.py::TestCreateSession::test_create_session": "/api/v1/sessions",
     "test_delete_session.py::TestDeleteSession::test_delete_session": "/api/v1/sessions",
     "test_get_session.py::TestGetSession::test_get_session": "/api/v1/sessions",
     "test_list_sessions.py::TestListSessions::test_list_sessions": "/api/v1/sessions",
-    "test_session_used_commit.py::TestSessionUsedCommit::test_session_used_commit": "/api/v1/sessions/commit",
     "test_find.py::TestFind::test_find_basic": "/api/v1/search/find",
     "test_find.py::TestFind::test_find_with_different_query": "/api/v1/search/find",
     "test_search.py::TestSearch::test_basic_search": "/api/v1/search",
@@ -150,7 +164,6 @@ TEST_CASE_APIS = {
     "test_delete_sync.py::TestDeleteSync::test_resource_deletion_index_sync": "/api/v1/resources,/api/v1/fs/rm,/api/v1/search/find",
     "test_pack_consistency.py::TestPackConsistency::test_pack_export_import_consistency": "/api/v1/resources/pack/export,/api/v1/resources/pack/import",
     "test_intent_extended_search.py::TestIntentExtendedSearch::test_intent_extended_search": "/api/v1/sessions,/api/v1/search",
-    "test_relation_link.py::TestRelationLink::test_relation_link": "/api/v1/fs/relations/link,/api/v1/search/find",
     "test_watch_update.py::TestWatchUpdate::test_watch_update": "/api/v1/resources,/api/v1/system/wait,/api/v1/search",
     "test_session_commit.py::TestSessionCommit::test_session_persistence_and_commit": "/api/v1/sessions,/api/v1/sessions/messages,/api/v1/sessions/commit",
     "test_long_context_recall.py::TestLongContextRecall::test_long_context_recall": "/api/v1/sessions/messages,/api/v1/sessions/commit,/api/v1/search",
@@ -197,7 +210,6 @@ TEST_CASE_APIS = {
     "test_build_error_handling_slow.py::TestBuildErrorHandlingSlow::test_error_duplicate_resource_no_to": "/api/v1/resources",
     "test_build_error_handling_slow.py::TestBuildErrorHandlingSlow::test_error_incremental_update_with_to": "/api/v1/resources",
     "test_build_error_handling_slow.py::TestBuildErrorHandlingSlow::test_error_unsupported_file_type": "/api/v1/resources",
-    "test_build_error_handling_slow.py::TestBuildErrorHandlingSlow::test_error_corrupted_zip": "/api/v1/resources",
     "test_build_uri_params_slow.py::TestBuildUriParamsSlow::test_build_with_to_param": "/api/v1/resources",
     "test_build_uri_params_slow.py::TestBuildUriParamsSlow::test_build_with_parent_param": "/api/v1/resources",
     "test_build_uri_params_slow.py::TestBuildUriParamsSlow::test_build_non_resources_scope_rejected": "/api/v1/resources",
@@ -462,6 +474,13 @@ def ensure_resources_dir(api_client):
 
 
 def pytest_collection_modifyitems(config, items):
+    test_root = Path(__file__).parent
+    for item in items:
+        if not item.path.is_relative_to(test_root):
+            continue
+        module = item.path.relative_to(test_root).as_posix()
+        if module in OFFLINE_CONTRACT_MODULES:
+            item.add_marker(pytest.mark.offline_contract)
     cache = config.cache
     lastfailed = cache.get("cache/lastfailed", {})
 
