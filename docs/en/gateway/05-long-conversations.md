@@ -49,7 +49,7 @@ To set and check a model's window:
 
 ## How the summary is written {#how-the-summary-is-written}
 
-The gateway sends one extra, non-streaming request to the same upstream and model. The client's system prompt, tools and thinking settings stay the same, so most of the request hits the provider's [prompt cache](01-how-it-works.md#replay). Settings that a plain-text summary cannot follow are removed: a forced tool choice becomes "no tool call", and structured output formats and stop sequences are dropped.
+The gateway sends one extra, non-streaming request to the same upstream and model. The client's system prompt, tools and thinking settings stay the same, so most of the request hits the provider's [prompt cache](01-how-it-works.md#replay). Settings that a plain-text summary cannot follow are removed: a forced tool choice becomes "no tool call", and structured output formats and stop sequences are dropped. With Chat Completions and Responses, any request with tools gets "no tool call", which does not affect their cache; with Anthropic it would, so the choice stays. If the model calls a tool anyway, the gateway answers each call with a note to write plain text and asks once more; a second tool call counts as a failed summary.
 
 The request contains the conversation up to the cut, plus an instruction for the model to summarize it for itself. An earlier summary is folded into the new one. The summary covers:
 

@@ -16,6 +16,7 @@ from openviking_gateway.compaction import (
     IN_PROGRESS,
     INSTRUCTION,
     MEDIA_TOKENS,
+    TOOLS_UNAVAILABLE,
     UNFINISHED,
     estimate,
     opening_block,
@@ -42,6 +43,8 @@ def summary_response(protocol, text="Deployed to blue; verify next."):
 
 
 class Summarizer:
+    """Answers with ``response``, or with the next of a list of responses."""
+
     def __init__(self, protocol, response=None):
         self.protocol, self.response, self.requests = protocol, response, []
 
@@ -49,6 +52,8 @@ class Summarizer:
         self.requests.append(body)
         if isinstance(self.response, Exception):
             raise self.response
+        if isinstance(self.response, list):
+            return self.response[len(self.requests) - 1]
         return self.response or summary_response(self.protocol)
 
 
@@ -204,15 +209,104 @@ async def test_failed_summary_forwards_the_history_and_backs_off(
     assert failed.metrics["compaction_failed"] == (reason or "summary_incomplete")
     assert failed.body["messages"] == messages
     assert "compaction_applied" not in failed.metrics
+    # A tool call is refused and the summary asked for once more.
+    sent = 2 if reason == "summary_tool_call" else 1
     retried = await prepare(kernel, "chat", messages, credential, policy, summarize=summarize)
-    assert retried.body["messages"] == messages and len(summarize.requests) == 1
+    assert retried.body["messages"] == messages and len(summarize.requests) == sent
     # After the backoff the next request tries again.
     old = await get_state(store.state, failed.scope, failed.session)
     value = copy.deepcopy(old.value)
     value["compaction"]["failed_at"] -= 61
     assert await store.state.swap(failed.scope, failed.session, old, value)
     await prepare(kernel, "chat", messages, credential, policy, summarize=summarize)
-    assert len(summarize.requests) == 2
+    assert len(summarize.requests) == 2 * sent
+
+
+@pytest.mark.parametrize(
+    "protocol,reply,appended",
+    [
+        (
+            "chat",
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "reasoning_content": "Look it up first",
+                            "tool_calls": [
+                                {
+                                    "id": "c-1",
+                                    "type": "function",
+                                    "function": {"name": "shell", "arguments": "{}"},
+                                }
+                            ],
+                        },
+                        "finish_reason": "tool_calls",
+                    }
+                ]
+            },
+            [{"role": "tool", "tool_call_id": "c-1", "content": TOOLS_UNAVAILABLE}],
+        ),
+        (
+            "anthropic",
+            {
+                "content": [
+                    {"type": "thinking", "thinking": "Look it up first", "signature": "signed"},
+                    {"type": "tool_use", "id": "c-1", "name": "shell", "input": {}},
+                ],
+                "stop_reason": "tool_use",
+            },
+            [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "tool_result", "tool_use_id": "c-1", "content": TOOLS_UNAVAILABLE}
+                    ],
+                }
+            ],
+        ),
+        (
+            "responses",
+            {
+                "status": "completed",
+                "output": [
+                    {"type": "reasoning", "summary": [], "encrypted_content": "sealed"},
+                    {"type": "function_call", "call_id": "c-1", "name": "shell", "arguments": "{}"},
+                    {"type": "custom_tool_call", "call_id": "c-2", "name": "patch", "input": "x"},
+                ],
+            },
+            [
+                {"type": "function_call_output", "call_id": "c-1", "output": TOOLS_UNAVAILABLE},
+                {"type": "custom_tool_call_output", "call_id": "c-2", "output": TOOLS_UNAVAILABLE},
+            ],
+        ),
+    ],
+)
+async def test_summary_tool_calls_are_refused_and_the_summary_asked_for_again(
+    setup_kernel, credential, policy, protocol, reply, appended
+):
+    kernel, _, _, _ = setup_kernel
+    policy.update(context_window=1024, recall=False)
+    field = FIELD[protocol]
+    messages = [{"role": "user", "content": "How do I deploy?"}]
+    first = await prepare(kernel, protocol, messages, credential, policy)
+    answer = {"role": "assistant", "content": "Blue."}
+    await answered(kernel, first, credential, answer)
+    messages += [answer, {"role": "user", "content": "What next?"}]
+    summarize = Summarizer(protocol, [reply, summary_response(protocol)])
+    request = await prepare(kernel, protocol, messages, credential, policy, summarize=summarize)
+    # The retry extends the first request with the reply as it came and a refusal per call.
+    asked, again = summarize.requests
+    if protocol == "chat":
+        output = [reply["choices"][0]["message"]]
+    elif protocol == "anthropic":
+        output = [{"role": "assistant", "content": reply["content"]}]
+    else:
+        output = reply["output"]
+    assert again == {**asked, field: [*asked[field], *output, *appended]}
+    assert "compaction_failed" not in request.metrics
+    assert "Deployed to blue; verify next." in text_content(request.body[field][0])
 
 
 async def test_rejected_summary_cap_retries_without_headroom(setup_kernel, credential, policy):
@@ -478,7 +572,11 @@ def test_summary_requests_keep_client_settings_and_set_the_cap(protocol, body, c
     request = adapter.summary_request(body, span, "Summarize", 8000)
     assert request[adapter.field] == [*span, {"role": "user", "content": "Summarize"}]
     assert request["stream"] is False and "stream_options" not in request
-    assert request["tools"] == body["tools"] and request["tool_choice"] == "auto"
+    # A changed tool choice invalidates Anthropic's cached messages, but not OpenAI's.
+    choice = "auto" if protocol == "anthropic" else "none"
+    assert request["tools"] == body["tools"] and request["tool_choice"] == choice
+    plain = {k: v for k, v in body.items() if k not in ("tools", "tool_choice")}
+    assert "tool_choice" not in adapter.summary_request(plain, span, "Summarize", 8000)
     assert {key: request[key] for key in cap} == cap
     for key in ("thinking", "reasoning", "reasoning_effort"):
         assert request.get(key) == body.get(key)
