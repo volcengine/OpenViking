@@ -143,7 +143,7 @@ describe('runtime catalog', () => {
       activeInput: 'steer',
       scopePolicy: 'any',
       turnCancel: 'in-place',
-      usage: 'none',
+      usage: 'reported',
       worker: false,
       sessionAuthority: 'preserve-process',
       agentTools: 'core',
@@ -170,8 +170,8 @@ describe('runtime catalog', () => {
       ['dsh', 'in-place', 'reported', false],
       ['opencode', 'in-place', 'none', false],
       ['agy', 'in-place', 'reported', true],
-      ['copilot', 'in-place', 'none', false],
-      ['droid', 'in-place', 'none', false],
+      ['copilot', 'in-place', 'reported', false],
+      ['droid', 'in-place', 'reported', false],
     ]);
     assert.equal(Object.isFrozen(RUNTIME_CATALOG), true);
     assert.equal(Object.isFrozen(getRuntimeDefinition('codex').capabilities), true);

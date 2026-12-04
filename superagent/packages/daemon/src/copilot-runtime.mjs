@@ -67,9 +67,12 @@ export function copilotLoginProblem(result) {
 
 /**
  * Map `session.model.list` / `models.list` entries to the runtime's model
- * list (`listModels()` entries). A model that takes a reasoning effort lists the levels in
- * `supportedReasoningEfforts`; the field is absent on the others, and on
- * models a provider configuration added, so absent means unknown.
+ * list (`listModels()` entries). The SDK documents the levels as
+ * `supportedReasoningEfforts` (with `defaultReasoningEffort`); the session's
+ * list, traced signed in on CLI 1.0.119, gives them only as
+ * `capabilities.supports.reasoning_effort`, and a model whose `supports`
+ * leaves that out (claude-haiku-4.5) takes none. An entry with no `supports`
+ * at all (`auto`, whose model is picked per request) says nothing: unknown.
  */
 export function parseCopilotModels(rawModels, currentModel = '') {
   if (!Array.isArray(rawModels)) return [];
@@ -79,8 +82,11 @@ export function parseCopilotModels(rawModels, currentModel = '') {
     const id = typeof item.id === 'string' ? item.id.trim() : '';
     if (!id) continue;
     if (item.policy?.state === 'disabled' && id !== currentModel) continue;
-    const known = Array.isArray(item.supportedReasoningEfforts);
-    const efforts = known ? item.supportedReasoningEfforts.map(String).filter(Boolean) : [];
+    const supports = item.capabilities?.supports;
+    const levels = Array.isArray(item.supportedReasoningEfforts) ? item.supportedReasoningEfforts
+      : supports ? supports.reasoning_effort ?? [] : null;
+    const known = Array.isArray(levels);
+    const efforts = known ? levels.map(String).filter(Boolean) : [];
     const defaultEffort = typeof item.defaultReasoningEffort === 'string' ? item.defaultReasoningEffort : '';
     entries.push({
       id,

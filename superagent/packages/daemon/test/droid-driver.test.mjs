@@ -222,6 +222,61 @@ describe('Droid driver: the messages of a turn', () => {
     assert.equal(seen.at(-1)[1].error, null);
   });
 
+  // Counts cut from Droid's frames, traced signed in on gpt-6-luna.
+  it('usage: the context is the last call\'s input with its cache reads; the output adds up over the turn\'s loops', async () => {
+    const { driver, cli, seen, turn, steer } = await openSession();
+    driver.prompt('first', turn);
+    driver.steer('second', steer('s1'));
+    const [prompt, steered] = messages(cli);
+    await cli.answer(prompt.request, {});
+    await cli.answer(steered.request, {});
+    await cli.notify({
+      type: 'session_token_usage_changed',
+      sessionId: 'ses_1',
+      tokenUsage: { inputTokens: 557, outputTokens: 127, cacheCreationTokens: 20638, cacheReadTokens: 16987, thinkingTokens: 0, factoryCredits: 1405 },
+      lastCallTokenUsage: { inputTokens: 3654, outputTokens: 40, cacheReadTokens: 16987 },
+    });
+    await cli.notify({
+      type: 'agent_turn_completed',
+      reason: 'completed',
+      turnId: prompt.messageId,
+      tokenUsage: { inputTokens: 563, outputTokens: 175, cacheCreationTokens: 20795, cacheReadTokens: 58336, thinkingTokens: 0, factoryCredits: 1589 },
+    });
+    await cli.notify({ type: 'create_message', requestId: steered.requestId, message: { role: 'user', id: steered.messageId } });
+    await cli.notify({
+      type: 'agent_turn_completed',
+      reason: 'completed',
+      turnId: steered.messageId,
+      tokenUsage: { inputTokens: 15, outputTokens: 361, cacheCreationTokens: 891, cacheReadTokens: 105678, thinkingTokens: 222, factoryCredits: 543 },
+    });
+    assert.deepEqual(seen.filter(([name]) => name === 'usage' || name === 'ended').map(([name, value]) => (name === 'usage' ? value : name)), [
+      { inputTokens: 20641 },
+      { outputTokens: 175, reasoningTokens: 0 },
+      { outputTokens: 536, reasoningTokens: 222 },
+      'ended',
+    ]);
+  });
+
+  it('a tool announced with empty input is reported with the input of the assistant message that asks for it', async () => {
+    const { driver, cli, seen, turn } = await openSession();
+    driver.prompt('hello', turn);
+    await cli.answer(messages(cli)[0].request, {});
+    // Cut from Droid's frames: one tool_call, then the message, then the run.
+    const id = 'call_yHnE8ZQDaGaPZv0XrGltWEZ5';
+    const input = { query: 'select:personal_agent___openviking_find' };
+    await cli.notify({ type: 'tool_call', toolUse: { type: 'tool_use', id, name: 'ToolSearch', input: {} } });
+    await cli.notify({ type: 'create_message', message: {
+      id: '16917322-ca29-4f63-9bed-7024cb39ae5a', role: 'assistant', content: [{ type: 'tool_use', id, name: 'ToolSearch', input }],
+    } });
+    await cli.notify({ type: 'tool_execution_phase_changed', toolUseId: id, toolName: 'ToolSearch', phase: 'queued' });
+    await cli.notify({ type: 'tool_execution_phase_changed', toolUseId: id, toolName: 'ToolSearch', phase: 'executing' });
+    await cli.notify({ type: 'tool_result', toolUseId: id, messageId: 'eb5f48ca-7cfc-40ef-a52b-1246a0f07107', content: 'Loaded 1 tool(s)', isError: false });
+    assert.deepEqual(seen.filter(([name]) => name.startsWith('tool')), [
+      ['toolCalled', { id, name: 'ToolSearch', title: 'ToolSearch', input }],
+      ['toolEnded', { id, failed: false, output: 'Loaded 1 tool(s)' }],
+    ]);
+  });
+
   it('queue discarded: an interrupt throws the steer away, and the interrupted turn ends at idle, which is when cancel resolves', async () => {
     const { driver, cli, seen, turn, steer } = await openSession();
     driver.prompt('first', turn);

@@ -240,6 +240,13 @@ export function createDroidDriver({ config, logger, host, timeouts }) {
       turn.streamed = false;
     } else if (kind === 'create_message' && notification.message?.role === 'user') {
       readSteer(turn, notification);
+    } else if (kind === 'create_message' && notification.message?.role === 'assistant') {
+      // A tool_call may announce a tool with `input: {}` and never again; the
+      // assistant message asking for the call, before it runs, has the input.
+      for (const block of notification.message.content) {
+        const tool = block.type === 'tool_use' && turn.tools.get(block.id);
+        if (tool && !tool.called) tool.input = block.input;
+      }
     } else if (kind === 'queued_messages_discarded') {
       const requestIds = notification.drainedRequestIds ?? [notification.requestId];
       for (const requestId of requestIds) steerGone(turn, requestId, new Error('droid discarded the queued message'));
@@ -252,6 +259,12 @@ export function createDroidDriver({ config, logger, host, timeouts }) {
       if (tool && !tool.called) toolCalled(tool);
     } else if (kind === 'tool_result' || kind === 'tool_execution_completed') {
       toolFinished(turn, notification);
+    } else if (kind === 'session_token_usage_changed') {
+      // After each model call. Its `inputTokens` leave out what was read from
+      // cache; with it they are the context so far. A count that is missing
+      // must not fail the turn it only measures.
+      const call = notification.lastCallTokenUsage;
+      if (call) host.usage({ inputTokens: call.inputTokens + call.cacheReadTokens });
     } else if (kind === 'agent_turn_completed') {
       loopCompleted(turn, notification);
     }
@@ -276,6 +289,15 @@ export function createDroidDriver({ config, logger, host, timeouts }) {
     // The completion of an earlier turn's loop (one that was abandoned) names
     // a message that is not this turn's.
     if (notification.turnId && !turn.messageIds.has(notification.turnId)) return;
+    // `tokenUsage` counts this loop; a steer Droid ran as a loop of its own
+    // adds another. Only completed loops were seen to carry it, and a missing
+    // count must not keep the turn from ending.
+    const counted = notification.tokenUsage;
+    if (counted) {
+      turn.output.outputTokens += counted.outputTokens;
+      turn.output.reasoningTokens += counted.thinkingTokens;
+      host.usage({ ...turn.output });
+    }
     turn.loopOpen = false;
     turn.error ??= completionError(notification, turn.lastError);
     turn.lastError = '';
@@ -437,6 +459,8 @@ export function createDroidDriver({ config, logger, host, timeouts }) {
         lastError: '',
         streamed: false,
         tools: new Map(),
+        // The output of the turn's loops so far (agent_turn_completed).
+        output: { outputTokens: 0, reasoningTokens: 0 },
         settleTimer: null,
       };
       link.turn = turn;

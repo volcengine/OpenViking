@@ -24,9 +24,11 @@ const pending = (promise) => {
   return promise;
 };
 const PARAMS = { model: '', effort: '', systemPrompt: 'POLICY', authorityToken: 'token' };
+// session.model.list entries as CLI 1.0.119 sends them: the levels in
+// `capabilities.supports.reasoning_effort`; `auto` has empty capabilities.
 const MODELS = [
-  { id: 'm-a', name: 'Model A', supportedReasoningEfforts: ['low', 'high'] },
-  { id: 'm-b' },
+  { id: 'm-a', name: 'Model A', capabilities: { supports: { reasoning_effort: ['low', 'high'], streaming: true } } },
+  { id: 'm-b', name: 'Auto', capabilities: {} },
 ];
 
 const frame = (message) => {
@@ -138,7 +140,7 @@ describe('Copilot driver: server, sessions and settings', () => {
       effort: 'low',
       models: [
         { id: 'm-a', displayName: 'Model A', isDefault: true, effortsKnown: true, efforts: ['low', 'high'] },
-        { id: 'm-b', effortsKnown: false, efforts: [] },
+        { id: 'm-b', displayName: 'Auto', effortsKnown: false, efforts: [] },
       ],
     });
     assert.deepEqual(cli.calls('session.options.update')[0].params, { sessionId: 'ses_1', skipCustomInstructions: true });
@@ -184,6 +186,37 @@ describe('Copilot driver: server, sessions and settings', () => {
     await cli.next('session.model.list', { list: [...MODELS, { id: 'm-c' }] });
     await cli.next('session.model.switchTo', { modelState: { modelId: 'm-c' } });
     assert.deepEqual(await added, { model: 'm-c', effort: '' });
+  });
+
+  it('catalogue as CLI 1.0.119 lists it: a model without reasoning_effort takes none, `auto` is unknown; a switch reads modelState', async () => {
+    const { driver, cli } = await openSession();
+    const listed = driver.listModels();
+    await cli.next('session.model.list', { list: [
+      { id: 'auto', name: 'Auto', capabilities: {} },
+      { id: 'claude-haiku-4.5', name: 'Claude Haiku 4.5', policy: { state: 'enabled' }, capabilities: {
+        supports: { max_thinking_budget: 32000, streaming: true, tool_calls: true, adaptive_thinking: 'unsupported' },
+      } },
+      { id: 'gemini-4-neon', name: 'Gemini 4 Neon', capabilities: {
+        supports: { reasoning_effort: ['low', 'medium', 'high', 'xhigh'], streaming: true, adaptive_thinking: 'unsupported' },
+      } },
+    ] });
+    assert.deepEqual(await listed, [
+      { id: 'auto', displayName: 'Auto', effortsKnown: false, efforts: [] },
+      { id: 'claude-haiku-4.5', displayName: 'Claude Haiku 4.5', effortsKnown: true, efforts: [] },
+      { id: 'gemini-4-neon', displayName: 'Gemini 4 Neon', effortsKnown: true, efforts: ['low', 'medium', 'high', 'xhigh'] },
+    ]);
+
+    const switched = driver.applySettings({ model: 'gemini-4-neon', effort: 'medium' });
+    const switchTo = await cli.next('session.model.switchTo', {
+      status: 'applied',
+      deferred: false,
+      modelId: 'gemini-4-neon',
+      message: 'Model changed from GitHub Copilot • Gemini 4 Neon to GitHub Copilot • Gemini 4 Neon (medium)',
+      deprecationWarnings: [],
+      modelState: { modelId: 'gemini-4-neon', reasoningEffort: 'medium' },
+    });
+    assert.deepEqual(switchTo.params, { sessionId: 'ses_1', modelId: 'gemini-4-neon', reasoningEffort: 'medium' });
+    assert.deepEqual(await switched, { model: 'gemini-4-neon', effort: 'medium' });
   });
 
   it('effort refusal: the model is marked as taking none and runs without one, in every later catalogue', async () => {
@@ -300,19 +333,54 @@ describe('Copilot driver: the sends of a turn', () => {
     assert.equal(names(seen).at(-1), 'next ended');
   });
 
+  it('usage: each model call\'s input is the context so far; its output adds up over the turn', async () => {
+    const { driver, cli, seen, turn } = await openSession();
+    driver.prompt('hello', turn);
+    await cli.answer(sends(cli)[0], { messageId: 'msg-1' });
+    // Two calls of one turn as CLI 1.0.119 reports them (assistant.usage, trimmed).
+    await cli.send(
+      cli.event('assistant.usage', {
+        model: 'gemini-4-neon', inputTokens: 39104, outputTokens: 300, cacheReadTokens: 0, cacheWriteTokens: 0,
+        reasoningTokens: 221, maxPromptTokens: 200000, initiator: 'user', finishReason: 'tool_calls',
+      }),
+      cli.event('assistant.usage', {
+        model: 'gemini-4-neon', inputTokens: 39484, outputTokens: 16, cacheReadTokens: 37055, cacheWriteTokens: 0,
+        reasoningTokens: 4, maxPromptTokens: 200000, initiator: 'agent', finishReason: 'stop',
+      }),
+      cli.event('session.idle', { mode: 'interactive' }),
+    );
+    assert.deepEqual(seen.filter(([name]) => name === 'usage' || name === 'ended').map(([name, value]) => (name === 'usage' ? value : name)), [
+      { inputTokens: 39104, contextWindow: 200000, outputTokens: 300, reasoningTokens: 221 },
+      { inputTokens: 39484, contextWindow: 200000, outputTokens: 316, reasoningTokens: 225 },
+      'ended',
+    ]);
+  });
+
   it('reports tool calls and declines every server request as unsupported', async () => {
     const { driver, cli, seen, turn } = await openSession();
     driver.prompt('hello', turn);
     await cli.answer(sends(cli)[0], { messageId: 'msg-1' });
+    const reply = { decision_id: 'e-m-l8tp-1', markdown: 'READY-1800', message_id: 'm-l8tp-1', source: 'probe' };
     await cli.send(
       cli.event('tool.execution_start', { toolCallId: 't1', toolName: 'bash', arguments: { command: 'ls' } }),
       cli.event('tool.execution_complete', { toolCallId: 't1', success: false, error: { message: 'exit 1' } }),
+      // An MCP tool as CLI 1.0.119 starts and ends it: named by the tool, not by its title.
+      cli.event('tool.execution_start', {
+        toolCallId: 'call_MHw4', toolName: 'personal_agent-reply_message', arguments: reply,
+        toolTitle: 'Reply to a message', mcpServerName: 'personal_agent', mcpToolName: 'reply_message',
+      }),
+      cli.event('tool.execution_complete', {
+        toolCallId: 'call_MHw4', success: true, result: { content: 'Delivered reply to message_id=m-l8tp-1. message_id=out-61691-1' },
+      }),
       { id: 'q1', method: 'permission.request', params: {} },
     );
     assert.deepEqual(seen.slice(1), [
       ['modelWorking', false],
-      ['toolCalled', { id: 't1', name: 'bash', title: 'bash', input: { command: 'ls' } }],
+      ['toolCalled', { id: 't1', name: 'bash', input: { command: 'ls' } }],
       ['toolEnded', { id: 't1', failed: true, output: 'exit 1' }],
+      ['modelWorking', false],
+      ['toolCalled', { id: 'call_MHw4', name: 'reply_message', input: reply }],
+      ['toolEnded', { id: 'call_MHw4', failed: false, output: 'Delivered reply to message_id=m-l8tp-1. message_id=out-61691-1' }],
       ['interactionDeclined', 'permission.request'],
     ]);
     assert.equal(cli.reply('q1').error.code, -32601);

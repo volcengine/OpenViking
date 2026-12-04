@@ -289,8 +289,16 @@ export function createCopilotDriver({ config, logger, host, timeouts }) {
       if (!turn.streamed.delete(data.messageId) && data.content) host.text(data.content);
     } else if (type === 'tool.execution_start') {
       host.modelWorking(false);
+      // Not `toolTitle` ("Read waiting inputs"): the row is named by the tool,
+      // as on every other runtime and in its own tool_completed row.
       const name = String(data.mcpToolName ?? data.toolName ?? 'unknown tool');
-      host.toolCalled({ id: String(data.toolCallId), name, title: String(data.toolTitle ?? name), input: data.arguments });
+      host.toolCalled({ id: String(data.toolCallId), name, input: data.arguments });
+    } else if (type === 'assistant.usage') {
+      // One per model call: what it sent (cache reads included) is the
+      // context so far; the output adds up over the turn.
+      turn.output.outputTokens += data.outputTokens;
+      turn.output.reasoningTokens += data.reasoningTokens;
+      host.usage({ inputTokens: data.inputTokens, contextWindow: data.maxPromptTokens, ...turn.output });
     } else if (type === 'tool.execution_complete') {
       const failed = data.success === false;
       host.toolEnded({
@@ -430,6 +438,8 @@ export function createCopilotDriver({ config, logger, host, timeouts }) {
         refused: false,
         // Assistant messages whose text came in deltas.
         streamed: new Set(),
+        // The output of the turn's model calls so far (assistant.usage).
+        output: { outputTokens: 0, reasoningTokens: 0 },
         settleTimer: null,
       };
       link.turn = turn;
