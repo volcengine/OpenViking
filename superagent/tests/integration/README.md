@@ -39,8 +39,17 @@ inside another SuperAgent never reaches that instance. A provider key a harness
 needs has to be on that list.
 
 The main Core (scheduler legacy) runs the cases in the catalog's order; B4 and
-E6 run on a Core with the inbox scheduler, I1 on one with workers. A full run
-takes about 35 minutes.
+E6 run on a Core with the inbox scheduler, I1 on one with workers.
+
+A full run takes 15 to 30 minutes on a healthy runtime. A caller that must stay
+responsive (an agent) starts it in the background with the output in a log file
+and the report path set, then polls for the report file, which is written last:
+
+```sh
+rm -f /tmp/sa-it-pi.json   # a report left from an earlier run would end the wait at once
+nohup node tests/integration/run.mjs --runtime pi --model openai-codex/gpt-6-luna --report /tmp/sa-it-pi.json > /tmp/sa-it-pi.log 2>&1 &
+[ -f /tmp/sa-it-pi.json ] && echo finished || tail -n 1 /tmp/sa-it-pi.log   # one poll: repeat it later, never block on the run
+```
 
 ## Read a result
 
@@ -67,7 +76,9 @@ the runtime layer is judged.
 
 Before the first case the runner asks the runtime for one fixed word. If the
 Core does not start or that turn does not answer, the runtime is `UNAVAILABLE`
-with the reason in the Core's own words, and every case is `blocked`. Exit
+with the reason in the Core's own words, and every case is `blocked`. When two
+cases in a row end on a timeout, the runner asks that word again; if it gets no
+answer, the runtime is `UNAVAILABLE` and every case left is `blocked` at once. Exit
 code: `0` ACCEPTED, `1` REJECTED or a regression, `2` usage or a catalog
 divergence, `3` INCOMPLETE or unavailable.
 

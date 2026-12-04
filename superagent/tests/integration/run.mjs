@@ -15,7 +15,7 @@ import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Blocked, createBench } from './support/bench.mjs';
+import { Blocked, createBench, TimedOut } from './support/bench.mjs';
 import { superagentDir } from './support/instance.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -127,7 +127,7 @@ const withTimeout = (promise, ms, what) => {
   let timer;
   return Promise.race([
     promise,
-    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} exceeded its ${ms} ms limit`)), ms); }),
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new TimedOut(`${what} exceeded its ${ms} ms limit`)), ms); }),
   ]).finally(() => clearTimeout(timer));
 };
 
@@ -215,7 +215,12 @@ for (const item of runnable) {
 }
 
 let unavailable = null;   // the main instance's reason, or the first instance's
+let deadAfter = null;     // the runtime stopped answering mid-run: every case left is blocked with this reason
 for (const group of groups) {
+  if (deadAfter) {
+    for (const item of group.cases) record(item, 'blocked', deadAfter);
+    continue;
+  }
   const bench = await createBench({ runtime, keep: Boolean(args.keep), scheduler: group.scheduler });
   console.log(`# ${runtime.id}${runtime.model ? ` ${runtime.model}` : ''}${runtime.effort ? ` (${runtime.effort})` : ''}, scheduler ${group.scheduler}${runtime.other ? `, switch target ${runtime.other.id}` : ''}${productDir === superagentDir ? '' : `, product ${productDir}`}, instance ${bench.instance.root}`);
   let down = null;
@@ -226,14 +231,18 @@ for (const group of groups) {
     down = error.message;
   }
   if (down && (group.scheduler === 'legacy' || unavailable === null)) unavailable = down;
+  let timeouts = 0;   // cases in a row that ended on a timeout
   for (const item of group.cases) {
+    if (deadAfter) { record(item, 'blocked', deadAfter); continue; }
     if (down) { record(item, 'blocked', `runtime unavailable (scheduler ${group.scheduler}): ${down}`); continue; }
     const t = bench.scope(item.id);
     const began = Date.now();
+    let timedOut = false;
     try {
       await withTimeout(item.run(t), item.timeoutMs ?? 180_000, `case ${item.id}`);
       record(item, 'pass', '', Date.now() - began, undefined, t.notes);
     } catch (error) {
+      timedOut = error instanceof TimedOut;
       if (error instanceof Blocked) record(item, 'blocked', error.message, Date.now() - began, undefined, t.notes);
       else {
         record(item, 'fail', error.message, Date.now() - began, {
@@ -247,6 +256,17 @@ for (const group of groups) {
       await bench.instance.kill();
       await bench.instance.start();
     }).catch((error) => { down = `the Core did not come back after case ${item.id}: ${error.message}`; });
+    // Two timeouts in a row look like a runtime that died mid-run: ask the
+    // preflight's one word again rather than wait out every case left.
+    timeouts = timedOut ? timeouts + 1 : 0;
+    if (timeouts === 2 && !down) {
+      const reason = await preflight(bench);
+      if (reason) {
+        deadAfter = `runtime unavailable after ${item.id}: ${reason}`;
+        unavailable ??= deadAfter;
+      }
+      timeouts = 0;
+    }
   }
   await bench.dispose();
   if (args.keep) console.log(`# kept ${bench.instance.root}`);

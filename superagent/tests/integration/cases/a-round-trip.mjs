@@ -177,7 +177,11 @@ export default [
             text: '[A4] Look at the attached image: it shows a 4-digit number. Reply with only A4- followed by that number.' });
           return;
         } catch (error) {
-          if (attempt === 2 || !/a message containing/.test(error.message)) throw new Error(`${error.message}; earlier answers: ${JSON.stringify(said)}`);
+          if (attempt === 2 || !/a message containing/.test(error.message)) {
+            // The same error, so a timeout stays a timeout for run.mjs.
+            error.message = `${error.message}; earlier answers: ${JSON.stringify(said)}`;
+            throw error;
+          }
           said.push(t.deliveries().map((item) => item.text).join(' | '));
         }
       }

@@ -22,6 +22,8 @@ const PROMPT = [
 ].join('\n');
 
 export class Blocked extends Error {}
+// A wait that ran out of time: run.mjs counts these to notice a runtime that stopped answering mid-run.
+export class TimedOut extends Error {}
 
 const DELIVERY_ACTIONS = ['message.send', 'message.reply'];
 const matches = (item, filter) => Object.entries(filter).every(([key, expected]) => (
@@ -48,7 +50,7 @@ export async function createBench({ runtime, keep = false, scheduler = 'legacy' 
       if (value) return value;
       if (Date.now() > deadline) {
         const recent = activities.slice(-6).map((item) => item.kind).join(', ');
-        throw new Error(`timed out after ${timeoutMs} ms waiting for ${label} (latest activity: ${recent || 'none'})`);
+        throw new TimedOut(`timed out after ${timeoutMs} ms waiting for ${label} (latest activity: ${recent || 'none'})`);
       }
       await sleep(100);
     }
