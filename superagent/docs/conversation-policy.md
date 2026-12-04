@@ -16,9 +16,13 @@ configured connectors, scheduler and enabled capabilities. These selections are
 not repeated for each message. Runtime switches rebuild the applicable policy;
 `/new` reloads SOUL and rebuilds the backend when its effective text or URI changes.
 
-The bundled `agent/SOUL.md` contains the complete default colleague persona and
-conversation habits. Setup uses it directly for the colleague preset; another
-preset replaces the persona while reusing those habits. The historical
+The bundled `agent/SOUL.md` contains the default colleague persona and editable
+conversation preferences, presented as peer `##` topics. `## Replying` begins
+the common preferences; there are no extra conversation-habits or defaults
+wrappers. Setup uses it directly for the colleague preset; another preset
+replaces the persona while reusing those preferences. Authenticated owner identity,
+the authority of owner requests, and public-only disclosure in external
+conversations live in the system policy rather than in the editable SOUL. The historical
 `roles/colleague.md` path remains readable for existing local `soulUri` settings;
 setup does not use that compatibility copy for the default seed. It resolves the selected
 assistant name, then writes plain Markdown to
@@ -97,11 +101,21 @@ they cannot override fixed policy or tool permissions. Speaking, acknowledgement
 reactions and participation remain the router's responsibility. Working
 notes and extra evidence belong in the summary or artifacts.
 
-The router relays each report as one complete delivery with the required target,
+The router presents the worker's result using applicable explicit SOUL instructions
+for reply language, tone, length or organization, including general reply-style
+instructions. Without such instructions it relays the draft and question as written.
+Presentation changes must preserve essential facts, conclusions, material caveats,
+required actions, artifact references and the question to answer; they cannot invent
+findings or extra work. Code, structured data and explicitly requested exact
+deliverables stay intact. The worker continues to submit a complete result under
+its fixed policy and does not load the instance SOUL.
+
+Each report still goes out as one complete delivery with the required target,
 thread, decision and task metadata. The first final delivery settles a report,
-so a partial burst could leave the rest untracked. Direct router replies can use
-a burst within channel rules. Code, tables and formal deliverables stay intact.
-Changing report rewriting or settlement requires a separate protocol change.
+so a partial burst could leave the rest untracked. A SOUL preference for multiple
+messages does not override this requirement. Direct router replies can use a burst
+within channel rules. Multi-message report settlement requires a separate protocol
+change.
 
 ## Worker execution boundary
 

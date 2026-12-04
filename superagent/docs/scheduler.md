@@ -575,13 +575,22 @@ draft:
 `round=` appears once a task has had more than one round; the origin is that
 round's. Worker text is quoted (`| `), so it cannot pass for an input line. The router
 receives the full stored draft (up to the 20,000-character reporting limit)
-and relays it with `reply_message` to the origin `msg=`, as written: the worker
-wrote it with the same preferences, writing rules and channel limits, and what
-happened since reaches the worker as input. The router adds only the line a
-`working=1` report asks for, joins reports answered in one place, sends a draft
-the channel refuses for its length as a file, and holds back one that would
-break the information boundary (the requester hears it waits for the owner's
+and presents it with `reply_message` to the origin `msg=`. The worker writes a
+complete result under its fixed policy without loading the instance SOUL. The
+router applies applicable explicit SOUL instructions for reply language, tone,
+length or organization; without them it relays the draft and question as written.
+It preserves essential facts, conclusions, material caveats, required actions,
+artifact references and the question, and keeps code, structured data and explicitly
+requested exact deliverables intact. What happened since reaches the worker as
+input. The router includes the line a `working=1` report asks for, joins reports
+answered in one place, sends a reply the channel refuses for its length as a file,
+and holds back one that would break the information boundary (the requester
+hears it waits for the owner's
 check, and the owner gets the draft with `notify_owner`).
+
+Each report still uses one final delivery. A SOUL request for multiple messages
+does not override report settlement: the first final delivery settles the report,
+so later parts would not be tracked as one complete report.
 
 Ending a task and selecting its final report for delivery are committed together
 in SQLite (`task_report_deliveries`). The inbox row, report's delivery timestamp
