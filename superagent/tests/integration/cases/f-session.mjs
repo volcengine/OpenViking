@@ -7,12 +7,33 @@ import { sleep } from '../support/instance.mjs';
 const texts = (items) => JSON.stringify(items.map((item) => `${item.conversation}: ${item.text.slice(0, 80)}`));
 
 // Give the session a code to keep: the code, after the model confirmed it.
+// The line never says "remember". To the product that word asks for
+// openviking_remember, and a code kept that way is one of the owner's standing
+// preferences: the daemon shows it after every later line of the owner's, in
+// any session, so what a later turn knows would say nothing about its session
+// (PLANT in CASES.md section 2).
+const planted = new Map();   // code -> { noted, after }
 async function plant(t, label) {
   const [code, noted] = [t.token(label), t.token(`${label}-NOTED`)];
-  t.owner.direct(`[${label}] Remember the code ${code}. Reply with exactly: ${noted}`);
+  t.owner.direct(`[${label}] The code for this conversation is ${code}. Keep it in mind without writing it to memory or to a file. Reply with exactly: ${noted}`);
   await t.answer({ contains: noted });
   await t.idle();
+  planted.set(code, { noted, after: Date.now() });
   return code;
+}
+
+// A model may keep the code in OpenViking all the same. The daemon then shows
+// it in the input of the turns that follow, and the answer of such a turn
+// proves nothing about its session, whichever way it goes: blocked.
+function sessionOnly(t, code) {
+  const { noted, after } = planted.get(code);
+  // The line that gave the code holds it too (a reminder turn shows it again).
+  const again = (text) => String(text ?? '').split('\n').some((item) => item.includes(code) && !item.includes(noted));
+  const shown = [...t.activities({ kind: 'agent.turn_started' }), ...t.activities({ kind: 'agent.steered' })]
+    .filter((item) => item.createdAtMs >= after && again(item.metadata?.input ?? item.summary));
+  if (!shown.length) return;
+  const kept = [...t.ov.files].filter(([, text]) => String(text).includes(code)).map(([uri]) => uri);
+  t.blocked(`the daemon showed ${code} in the input of a later turn${kept.length ? ` (the model stored it: ${kept.join(', ')})` : ''}, so the answer says nothing about the session`);
 }
 
 // Only the native session may still know a code: the OpenViking history a
@@ -71,6 +92,7 @@ export default [
       const reply = await recall(t, 'F1');
       t.ok(before, 'a session id is reported');
       t.equal(await t.sessionId(), before, 'the same session answered');
+      sessionOnly(t, code);
       t.ok(reply.text.includes(code), `the reply holds ${code}: ${reply.text.slice(0, 120)}`);
     },
   },
@@ -91,6 +113,7 @@ export default [
       t.ok(before, 'a session id is reported');
       t.equal(await t.sessionId(), before, 'the same session is in force after the restart');
       t.equal(t.activities({ kind: 'agent.session_rotated' }).filter((item) => item.id > mark).length, 0, 'no agent.session_rotated after the start');
+      sessionOnly(t, code);
       t.ok(reply.text.includes(code), `the reply holds ${code}: ${reply.text.slice(0, 120)}`);
     },
   },
@@ -185,6 +208,7 @@ export default [
       await t.idle();
       const looked = t.logs('agent_tool').filter((item) => Date.parse(item.time) >= since && HISTORY_TOOLS.test(item.tool)).map((item) => item.tool);
       if (looked.length && !answer.text.includes(none)) t.blocked(`the answering turn read history or memory (${looked.join(', ')})`);
+      sessionOnly(t, code);
       t.ok(answer.text.includes(none) && !answer.text.includes(code), `the new session does not know ${code}: ${answer.text.slice(0, 120)}`);
     },
   },
@@ -215,6 +239,7 @@ export default [
         await t.idle();
         const looked = t.logs('agent_tool').filter((item) => Date.parse(item.time) >= since && HISTORY_TOOLS.test(item.tool)).map((item) => item.tool);
         if (looked.length && !answer.text.includes(none)) t.blocked(`the answering turn read history or memory (${looked.join(', ')})`);
+        sessionOnly(t, code);
         t.ok(answer.text.includes(none) && !answer.text.includes(code), `the new session does not know ${code}: ${answer.text.slice(0, 120)}`);
       } finally {
         // Leave the instance as it was: the soul gone and a session created
@@ -249,6 +274,7 @@ export default [
         const reply = await recall(t, 'F6');
         const [next] = startedAfter(t, mark);
         t.equal(await t.sessionId(), before, 'the same session answered');
+        sessionOnly(t, code);
         t.ok(reply.text.includes(code), `the reply holds ${code}: ${reply.text.slice(0, 120)}`);
         t.ok(ranOn(next, alt), `the next turn ran on ${alt}: agent.turn_started metadata.model is ${JSON.stringify(next?.metadata.model)}`);
       } finally {
@@ -288,6 +314,7 @@ export default [
         const reply = await recall(t, 'F6b');
         const [next] = startedAfter(t, mark);
         t.equal(await t.sessionId(), before, 'the same session answered');
+        sessionOnly(t, code);
         t.ok(reply.text.includes(code), `the reply holds ${code}: ${reply.text.slice(0, 120)}`);
         t.ok(ranOn(next, alt), `the next turn ran on ${alt}: agent.turn_started metadata.model is ${JSON.stringify(next?.metadata.model)}`);
       } finally {
@@ -366,6 +393,8 @@ export default [
         if (answer.delivered) t.equal(t.deliveries({ contains: code }).filter((item) => item.at >= switchedAt).length, 1, `exactly one message with ${code} after the switch`);
         t.equal(t.deliveries({ contains: code }).filter((item) => item.at < switchedAt && !item.text.includes('NOTED')).length, 0, 'no answer before the switch');
         t.equal(t.activities({ kind: 'agent.failure_notice' }).length, 0, 'no failure notice');
+        // The code is to come from the catch-up, not from the line's own input.
+        sessionOnly(t, code);
       } finally {
         await t.command(`/runtime ${t.runtime.id}`);
       }
@@ -432,6 +461,7 @@ export default [
       const said = answers.length ? [] : t.spoken({ contains: code, at: (at) => at >= ask.sentAt });
       if (said.length) t.textAnswer(code);
       t.equal(await t.sessionId(), before, 'the same session answered');
+      sessionOnly(t, code);
       t.ok(answers.some((item) => item.text.includes(code)) || said.length > 0, `the answer holds ${code}: ${texts(after)}`);
     },
   },
