@@ -118,7 +118,8 @@ export function summarizeMessages(
   const groups = new Map(
     groupsIn(messages, options).map((group) => [group.id, group]),
   );
-  return messages.map((message) => {
+  let hasAnswerSummary = false;
+  const presented = messages.map((message) => {
     const part = message.parts[0];
     if (
       message.role !== 'user' ||
@@ -127,6 +128,9 @@ export function summarizeMessages(
     )
       return message;
     const answerSummary = answerRows(part.text, groups, locale, options);
-    return answerSummary ? { ...message, answerSummary } : message;
+    if (!answerSummary) return message;
+    hasAnswerSummary = true;
+    return { ...message, answerSummary };
   });
+  return hasAnswerSummary ? presented : messages;
 }

@@ -1,3 +1,4 @@
+import { beforeEach } from 'node:test';
 import {
   act,
   assert,
@@ -5,11 +6,14 @@ import {
   click,
   deferred,
   input,
+  initHitlI18n,
   mountHitl,
   settle,
   submit,
   test,
 } from './console-hitl-delivery-fixture.mjs';
+
+beforeEach(() => initHitlI18n('zh'));
 
 test('local clarification steps preserve the message history until transport changes it', async () => {
   const view = await mountHitl([

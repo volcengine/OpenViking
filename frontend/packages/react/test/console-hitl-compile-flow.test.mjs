@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import { act } from 'react';
 import {
   card,
   click,
   directoryFetch,
   input,
+  initHitlI18n,
   mountHitl,
   settle,
   submit,
   tool,
 } from './helpers/console-hitl.mjs';
+
+beforeEach(() => initHitlI18n('zh'));
 
 const sources = ['viking://resources/docs', 'viking://resources/notes'];
 const outputQuestion = card('compile_output_type', 'Output', {

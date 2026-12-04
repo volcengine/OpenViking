@@ -9,7 +9,7 @@ import { act } from './helpers/command-console-dom.mjs';
 const { useConversation } = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'console-conversation.js'))
 );
-const { getI18n } = await import(
+const { getI18n, initI18n } = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'ui-i18n.js'))
 );
 const wiki = '我要整理一份Wiki。';
@@ -68,6 +68,7 @@ test('Console compile shortcuts fill the draft and leave explicit sending to cha
   const choose = (index) =>
     act(() => view.onQuickInputSelect(view.quickInputs[index]));
   try {
+    await initI18n('zh');
     await render();
     assert.deepEqual(
       view.quickInputs.map(({ label }) => label),

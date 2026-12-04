@@ -31,8 +31,9 @@ export class ConsoleCommandError extends Error implements ConsoleMessage {
     readonly value?: string,
     readonly usage?: string,
     locale: Locale = 'en-US',
+    message = formatConsoleMessage({ code, value, usage }, locale),
   ) {
-    super(formatConsoleMessage({ code, value, usage }, locale));
+    super(message);
   }
 }
 

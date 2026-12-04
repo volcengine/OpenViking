@@ -10,7 +10,10 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createOvClient } from '../../client/client.js';
 import { useOvClient, useOvSignal } from '../../client/provider.js';
 import { consoleCommands } from './command-catalog.js';
-import { ConsoleCommandError } from './command-messages.js';
+import {
+  ConsoleCommandError,
+  formatConsoleMessage,
+} from './command-messages.js';
 import { createConsoleController } from './controller.js';
 import { useConversationDraft } from './use-conversation-draft.js';
 import type { ConsoleMode, ConsoleOptions, ConsoleResult } from './types.js';
@@ -109,16 +112,26 @@ export function useConsole(
     locale,
     commandOptions,
   );
-  // Library errors follow translated copy. Keep raw server errors intact.
-  const error =
-    state.error instanceof ConsoleCommandError
-      ? new ConsoleCommandError(
-          state.error.code,
-          state.error.value,
-          state.error.usage,
-          locale,
-        )
-      : state.error;
+  // Only replace a generated error when its translated text changes.
+  const commandError = state.error;
+  const localizedMessage =
+    commandError instanceof ConsoleCommandError
+      ? formatConsoleMessage(commandError, locale)
+      : undefined;
+  const error = useMemo(
+    () =>
+      commandError instanceof ConsoleCommandError &&
+      localizedMessage !== commandError.message
+        ? new ConsoleCommandError(
+            commandError.code,
+            commandError.value,
+            commandError.usage,
+            locale,
+            localizedMessage,
+          )
+        : commandError,
+    [commandError, locale, localizedMessage],
+  );
   tagData(
     bindingOf(client),
     records,
