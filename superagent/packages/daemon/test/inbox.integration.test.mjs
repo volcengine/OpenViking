@@ -26,8 +26,15 @@ describe('inbox scheduler end to end', () => {
       assert.match(input.find((entry) => entry.method === 'tool-result').text, /^Delivered 1 waiting input\(s\), oldest first\. They follow as your next input/);
       assert.match(steers[1].text, /msg=om-quick .*a quick question/);
       assert.equal(env.activities('inbox.notified').length, 1);
-      assert.deepEqual(env.activities('inbox.delivered').map((row) => row.metadata.reason), ['wake', 'check']);
-      assert.equal(env.daemon.store.db.prepare('SELECT COUNT(*) AS n FROM inbox_pending').get().n, 0);
+      // That reminder goes through the inbox as well, as a second delivery of
+      // the long task, and may or may not have happened by now: each input's
+      // first delivery is what is judged, and that the question waits no more.
+      const delivered = env.activities('inbox.delivered');
+      const first = delivered.filter((row, index) => (
+        delivered.findIndex((other) => String(other.metadata.inboundSeqs) === String(row.metadata.inboundSeqs)) === index));
+      assert.deepEqual(first.map((row) => row.metadata.reason), ['wake', 'check']);
+      const [question] = first[1].metadata.inboundSeqs;
+      assert.equal(env.daemon.store.db.prepare('SELECT COUNT(*) AS n FROM inbox_pending WHERE seq = ?').get(question).n, 0);
     } finally {
       await env.stop();
     }
