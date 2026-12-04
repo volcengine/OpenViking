@@ -32,7 +32,7 @@ export function textMessage({
   text,
   chatId = 'oc-e2e',
   chatType = 'p2p',
-  senderId = 'ou-e2e',
+  senderId = text.startsWith('/') ? 'ou_mockOwner12345' : 'ou-e2e',
   threadId = null,
   parentId = null,
   rootId = null,

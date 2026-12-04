@@ -26,7 +26,17 @@ describe('inbox scheduler end to end', () => {
       assert.match(input.find((entry) => entry.method === 'tool-result').text, /^Delivered 1 waiting input\(s\), oldest first\. They follow as your next input/);
       assert.match(steers[1].text, /msg=om-quick .*a quick question/);
       assert.equal(env.activities('inbox.notified').length, 1);
-      assert.deepEqual(env.activities('inbox.delivered').map((row) => row.metadata.reason), ['wake', 'check']);
+      const delivered = env.activities('inbox.delivered').map((row) => row.metadata);
+      assert.deepEqual(delivered.slice(0, 2).map((row) => row.reason), ['wake', 'check']);
+      // The deliberately unanswered LONG input can be nudged before a slow
+      // connector's reply reaches this assertion. That is allowed above; it
+      // must never deliver the quick input a second time.
+      const [longInput, quickInput] = delivered;
+      assert.equal(delivered.filter((row) => row.inboundSeqs.includes(quickInput.inboundSeqs[0])).length, 1);
+      for (const reminder of delivered.slice(2)) {
+        assert.equal(reminder.reason, 'wake');
+        assert.deepEqual(reminder.inboundSeqs, longInput.inboundSeqs);
+      }
       assert.equal(env.daemon.store.db.prepare('SELECT COUNT(*) AS n FROM inbox_pending').get().n, 0);
     } finally {
       await env.stop();

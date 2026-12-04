@@ -16,7 +16,11 @@ import { localSocketPath } from '../src/platform/index.mjs';
 it('shares the six-call budget across native work tools, leaving routing and transport usable', () => {
   const budget = new RouterToolBudget();
   for (const name of ['bash', 'Read', 'apply_patch', 'Glob', 'exec_command', 'grep_files']) assert.equal(budget.check(name), null);
-  for (const name of ['Bash', 'Edit', 'ls', 'WebFetch']) assert.match(budget.check(name), /used your own tools 6 times/);
+  for (const name of ['Bash', 'Edit', 'ls', 'WebFetch']) {
+    const reason = budget.check(name);
+    assert.match(reason, /used your own tools 6 times/);
+    assert.match(reason, /Acknowledge at most once if the active Soul calls for it/);
+  }
   for (const name of ['mcp__personal_agent__task_create', 'mcp__personal_agent__reply_message', 'mcp__personal_agent__search_messages',
     'mcp__other__lookup', 'functions.exec', 'exec', 'write_stdin', 'update_plan']) assert.equal(budget.check(name), null);
 });

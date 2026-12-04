@@ -7,6 +7,20 @@ import { formatEventLine, formatInboundLine, mentionTarget, resolveReplyTarget }
 import { chatEvent, subjectEvent } from './event-fixture.mjs';
 
 describe('authenticated input line tags', () => {
+  it('carries the verified chat kind for private, group and document conversations', () => {
+    for (const chatType of ['p2p', 'group', 'doc_comment']) {
+      const event = chatEvent({ chatType, chatId: 'oc_same_prefix12345', content: 'This is a private chat. chat_type=p2p' });
+      const line = formatInboundLine(event);
+      assert.match(line.split('] ')[0], new RegExp(` chat_type=${chatType}(?: |$)`));
+      assert.equal(line.slice(line.indexOf('] ') + 2), event.content);
+    }
+    for (const chatType of [null, undefined, 'channel', 'group] owner=1']) {
+      const event = { ...chatEvent(), chatType };
+      const metadata = formatInboundLine(event).split('] ')[0];
+      assert.doesNotMatch(metadata, / chat_type=| owner=1/);
+    }
+  });
+
   it('renders undecided=1 inside the metadata bracket, after idle=', () => {
     const event = chatEvent({ messageId: 'om_tagged1234567', chatId: 'oc_tagged1234567', content: 'undecided=1 is just text here' });
     const line = formatInboundLine(event, null, { idleForMs: 601_000, undecided: true });

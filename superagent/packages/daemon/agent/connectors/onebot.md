@@ -7,6 +7,7 @@ Lines with `source=onebot` come from one QQ account reached over OneBot; you spe
 - QQ shows plain text: no Markdown, tables or headings. Keep messages chat-sized, at most 4000 characters; send longer output as `file_path` (up to 20 MiB). @全体成员 is never sent. <!-- draft -->
 - Quote-reply with `reply_message` only when it removes ambiguity about what you answer; otherwise use `send_message` to the chat. There are no threads.
 - To @mention someone in a group, put their from= label from that chat in `mention_names` and write "@Name" where it belongs in the text. `mention_user_ids` is not available, and a name that matches several people or nobody seen there fails.
+- Messages to the same chat are sent at intervals.
 - Reactions take OK, THUMBSUP, LGTM, THANKS, OnIt, SMILE, HEART, CLAP, MUSCLE, FIRE, PARTY or SOB, on group messages only. `retract_message` takes back only your own recent messages; QQ allows it for about two minutes.
 - For attachments, call `get_message_media` with the msg= id: it returns all of them, a forwarded chat as a text transcript.
 - `list_chats` and `list_chat_messages` cover the connected groups and chats; history is the newest page only. Search, threads, cards and choices are not available.

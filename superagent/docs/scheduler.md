@@ -356,15 +356,24 @@ OpenViking SuperAgent installation and data. Its working directory is its task
 directory, but nothing else confines it.
 
 A worker's policy is `agent/worker.md`, the router's rules that hold for its
-work too, its shell rules, the instance Role, the writing rules, and its
-Standing preferences. The shared rules are lines of `core.md`, `openviking.md`
+work too, its shell/runtime rules, and task-specific Standing preferences.
+It does not load the instance Soul. The bundled Worker policy is read anew each
+turn and has no user-editable Soul or OpenViking configuration entry. The shared rules are lines of `boundaries.md`, `openviking.md`
 and the instance's connector sections that end with `<!-- worker -->` (the
 information boundary, the ordinary work a request authorizes, reading
 OpenViking, the mailbox), under the headings they sit under there; the router
 reads the same lines without the marker. Standing preferences are the owner's
 and the current round's requester's, read from OpenViking for every turn as
 the router's recall reads them after a line (`OVRecall.preferencesFor`); a
-turn goes on without them when OpenViking is slow or down.
+turn goes on without them when OpenViking is slow or down. They are appended
+to the current turn input, not the cached developer prompt. Missing preferences
+are explicit and never relax known privacy constraints. A changed or unknown
+fixed policy rebuilds the native session through the existing task-ledger
+recovery path while keeping the task directory and artifacts; an unchanged
+policy continues to resume. Legacy or incompatible parent policies are not
+forked into new tasks. Preferences retain their existing work and draft priority; they cannot change
+the fixed policy or tool permissions. Speaking and participation remain the
+router's responsibility.
 
 Its first input is the brief: the original input lines, who asked and where,
 how a reply reads there (the origin connector's lines marked
@@ -374,7 +383,9 @@ theirs), and its directory. Its Core tools are `task_check` (lines routed to it
 since it last looked), `task_report`, `task_list` (only what its requester asked
 for, scoped like that list) and the reads (chat and thread history, search,
 media, mail, OpenViking reads); never a delivery, a decision, a timer or a
-memory write. Its authority token is valid for its turn only.
+memory write. Worker eligibility is declared in the existing tool catalog
+(`worker` / `workerShared`) and checked for both discovery and execution, along
+with connector capabilities. Its authority token is valid for its turn only.
 
 A turn ends with the latest final `task_report` (`done` with a ready-to-send
 draft, `needs_user` with one question, `blocked`, `dropped`, `failed`), or,
@@ -564,13 +575,22 @@ draft:
 `round=` appears once a task has had more than one round; the origin is that
 round's. Worker text is quoted (`| `), so it cannot pass for an input line. The router
 receives the full stored draft (up to the 20,000-character reporting limit)
-and relays it with `reply_message` to the origin `msg=`, as written: the worker
-wrote it with the same preferences, writing rules and channel limits, and what
-happened since reaches the worker as input. The router adds only the line a
-`working=1` report asks for, joins reports answered in one place, sends a draft
-the channel refuses for its length as a file, and holds back one that would
-break the information boundary (the requester hears it waits for the owner's
+and presents it with `reply_message` to the origin `msg=`. The worker writes a
+complete result under its fixed policy without loading the instance SOUL. The
+router applies applicable explicit SOUL instructions for reply language, tone,
+length or organization; without them it relays the draft and question as written.
+It preserves essential facts, conclusions, material caveats, required actions,
+artifact references and the question, and keeps code, structured data and explicitly
+requested exact deliverables intact. What happened since reaches the worker as
+input. The router includes the line a `working=1` report asks for, joins reports
+answered in one place, sends a reply the channel refuses for its length as a file,
+and holds back one that would break the information boundary (the requester
+hears it waits for the owner's
 check, and the owner gets the draft with `notify_owner`).
+
+Each report still uses one final delivery. A SOUL request for multiple messages
+does not override report settlement: the first final delivery settles the report,
+so later parts would not be tracked as one complete report.
 
 Ending a task and selecting its final report for delivery are committed together
 in SQLite (`task_report_deliveries`). The inbox row, report's delivery timestamp
@@ -614,7 +634,8 @@ the reply text, so a rewritten reply is a new message).
 
 ### Interplay with the Core
 
-- **OnIt.** The router acknowledges a task with a temporary OnIt. A turn's end
+- **OnIt.** Whether the router acknowledges a task follows the Soul. An optional
+  acknowledgement may use a temporary OnIt. A turn's end
   takes OnIt reactions down except in a scope where a task is still `queued` or
   `running`; the relayed result takes those down.
 - **Router tools.** With workers scheduling, each router turn gets six native

@@ -616,6 +616,12 @@ export default {
     return { status: 'failed', endReason: 'error', error: String(error || 'dsh turn failed'), ...fields };
   },
 
+  hasTurnInput(seq) {
+    if (!this.turn || this.turn.cancelRequested) return false;
+    return [...this.deliveries.values()].some((delivery) => delivery.turnGen === this.turn.gen
+      && delivery.state === 'observed' && delivery.items.some((item) => item.seq === seq));
+  },
+
   _activeSeqs(turn = this.turn) {
     return [...new Set((turn?.items ?? []).map((item) => item.seq).filter((seq) => seq != null))];
   },

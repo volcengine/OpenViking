@@ -19,6 +19,8 @@ describe('workers scheduler end to end', () => {
       const brief = input.find((entry) => entry.method === 'exec');
       assert.match(brief.text, /^\[task t1\] mock task\nRequested by .* in chat=oc-a \(source=lark\)\./);
       assert.match(brief.text, /msg=om-task .*TASK: look into the slowness/);
+      assert.match(brief.text, /source=lark chat_type=p2p msg=om-task/);
+      assert.match(brief.text, /Request context: source=lark chat_type=p2p/);
       const reports = input.filter((entry) => /\[task report\]/.test(entry.text));
       assert.equal(reports.length, 1);
       assert.match(reports[0].text, /^\[task report\] task=t1 state=done title="mock task"/);

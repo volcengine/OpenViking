@@ -258,6 +258,7 @@ export class PersonalAgentDaemon {
         meetingEnabled: this.connectorIds.includes('lark'),
         ovClient,
         timers: this.timers,
+        hasTurnInput: (seq) => this.agentRuntime?.hasTurnInput(seq) === true,
         onTimersChanged: () => this.timerConnector?.wake(),
         // A stored or removed preference shows from the person's next line.
         onPreferencesChanged: () => this.harness?.recall?.forgetPreferences(),
@@ -559,7 +560,12 @@ export class PersonalAgentDaemon {
     // Group task cards are scoped to this chat and have no callback controls.
     const publicView = event.chatType === 'group';
     try {
-      outcome = await executeCommand(command, this.agentRuntime, {
+      const changesRuntime = command.name === 'new'
+        || (['runtime', 'model', 'effort'].includes(command.name) && Boolean(command.arg));
+      const owner = event.senderType === 'user' && this.connectors.isOwner(event);
+      outcome = changesRuntime && !owner
+        ? { ok: false, text: '只有已认证的 owner 可以重置会话或修改 Runtime、模型和推理档位。' }
+        : await executeCommand(command, this.agentRuntime, {
         publicView,
         primary: (parsed) => executePrimaryCommand(parsed, {
           event, config: this.config, connectors: this.connectors,
