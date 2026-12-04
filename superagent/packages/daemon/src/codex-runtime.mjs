@@ -4,6 +4,7 @@
 import { agentCliCommands } from './agent-clis.mjs';
 import { safeError as safe } from './logger.mjs';
 import { sanitizeAgentChildEnv } from './process-utils.mjs';
+import { turnFailure } from './runtime-input.mjs';
 
 // What the daemon's Codex and TraeX drivers, a worker's one-shot `codex exec`
 // and the DSH turn reader all need to know about the Codex app-server, kept
@@ -28,6 +29,17 @@ export function sanitizeCodexEnv(environment, profile = '', actions = null, conf
 // app-server transport as Codex, so it needs the same presentation guard.
 export function sanitizeTraexEnv(environment, profile = '', actions = null, config = {}) {
   return sanitizeCodexEnv(environment, profile, actions, config);
+}
+
+// The app-server names what a turn died on next to its message
+// (`codexErrorInfo`): a kind, and for the kinds that are an HTTP exchange the
+// status the provider answered with.
+export function turnErrorFailure(error) {
+  const info = error?.codexErrorInfo;
+  if (typeof info === 'string') return turnFailure({ code: info });
+  if (!info || typeof info !== 'object') return null;
+  const [code, detail] = Object.entries(info)[0] ?? [];
+  return turnFailure({ code, status: detail?.httpStatusCode });
 }
 
 // turn/completed carries error as an object whose .message is often a JSON blob

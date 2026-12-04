@@ -11,6 +11,7 @@ import { safeError as safe } from '../../logger.mjs';
 import { claudeIsolationSettings, isOpenViking } from '../../ov-isolation.mjs';
 import * as defaultPlatform from '../../platform/index.mjs';
 import { routerToolHooks } from '../../router-tool-hook.mjs';
+import { turnFailure } from '../../runtime-input.mjs';
 
 const MAX_LINE_BYTES = 5_000_000;
 // stream-json `user` lines echo tool results, base64 images included. The
@@ -223,14 +224,20 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe, plat
   }
 
   // Claude reports some hard failures (usage and session limits, API errors)
-  // as subtype `success` with `is_error`.
+  // as subtype `success` with `is_error`. It names the API's answer next to
+  // the text it made of it ("API Error: Request rejected (429)"): the status
+  // and the error type.
   function resultError(message) {
     const subtype = typeof message.subtype === 'string' ? message.subtype : '';
+    let error = null;
     if (subtype && subtype !== 'success') {
       const details = Array.isArray(message.errors) ? message.errors.filter(Boolean).join(' | ') : '';
-      return new Error(details || String(message.result || `Claude error: ${subtype}`));
+      error = new Error(details || String(message.result || `Claude error: ${subtype}`));
+    } else if (message.is_error === true) {
+      error = new Error(String(message.result || 'Claude error result'));
     }
-    return message.is_error === true ? new Error(String(message.result || 'Claude error result')) : null;
+    const failure = error && turnFailure({ status: message.api_error_status, code: message.api_error_type });
+    return failure ? Object.assign(error, { failure }) : error;
   }
 
   // ---- what Claude sends -----------------------------------------------------

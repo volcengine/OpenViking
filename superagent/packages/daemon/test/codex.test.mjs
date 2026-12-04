@@ -4,7 +4,7 @@
 import { ovFixture } from './ov-fixture.mjs';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { sanitizeCodexEnv } from '../src/codex-runtime.mjs';
+import { sanitizeCodexEnv, turnErrorFailure } from '../src/codex-runtime.mjs';
 import {
   formatInboundLine,
   metadataTag,
@@ -356,6 +356,23 @@ describe('Codex runtime: turns and steering', () => {
     const completed = env.store.activities.filter((activity) => activity.kind === 'agent.turn_completed').at(-1);
     assert.match(completed.summary, /Unsupported value/);
     assert.doesNotMatch(JSON.stringify(completed), /object Object/);
+    await env.agent.stop();
+  });
+
+  it('hands on the kind and the HTTP status the app-server names for a failed turn', async () => {
+    const env = newAgent(makeStore());
+    const child = await handshake(env);
+    await deliver(env.agent, 'hi', 59);
+    child.complete('failed', {
+      message: 'stream disconnected before completion: request failed',
+      codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: 429 } },
+    });
+    assert.deepEqual(env.failures, [{
+      inboundSeqs: [59], error: 'stream disconnected before completion: request failed',
+      failure: { status: 429, code: 'RESPONSE_STREAM_DISCONNECTED' },
+    }]);
+    assert.deepEqual(turnErrorFailure({ message: 'limit', codexErrorInfo: 'usageLimitExceeded' }), { code: 'USAGE_LIMIT_EXCEEDED' });
+    assert.equal(turnErrorFailure({ message: 'failed' }), null);
     await env.agent.stop();
   });
 

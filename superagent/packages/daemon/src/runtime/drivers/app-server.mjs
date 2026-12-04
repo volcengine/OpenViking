@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { agentToolEnv, agentToolServer } from '../../actions/api.mjs';
-import { parseAppServerModels, turnErrorText } from '../../codex-runtime.mjs';
+import { parseAppServerModels, turnErrorFailure, turnErrorText } from '../../codex-runtime.mjs';
 import { safeError as safe } from '../../logger.mjs';
 import { codexIsolationArgs } from '../../ov-isolation.mjs';
 import * as defaultPlatform from '../../platform/index.mjs';
@@ -249,7 +249,12 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts,
     if (turn.id && id && id !== turn.id) return;
     // A very fast turn may complete without a turn/started. `interrupted` is
     // an end like `completed`: the engine names a turn it cancelled.
-    endTurn(turn, status === 'failed' ? { error: new Error(turnErrorText(error) || '未知错误') } : {});
+    if (status !== 'failed') {
+      endTurn(turn, {});
+      return;
+    }
+    const failure = turnErrorFailure(error);
+    endTurn(turn, { error: Object.assign(new Error(turnErrorText(error) || '未知错误'), failure ? { failure } : {}) });
   }
 
   function itemStarted(turn, item) {

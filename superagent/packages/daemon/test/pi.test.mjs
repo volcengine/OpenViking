@@ -15,6 +15,7 @@ import {
   PI_EFFORTS,
   PiAgent,
   sanitizePiEnv,
+  piRequestFailure,
 } from '../src/pi.mjs';
 import { localSocketPath } from '../src/platform/index.mjs';
 
@@ -611,6 +612,19 @@ describe('PiAgent persistent rpc runtime', () => {
     assert.deepEqual(failures.map((info) => info.error), [
       'pi stop: error: rate limited Authorization: [REDACTED] [REDACTED]',
     ]);
+    await agent.stop();
+  });
+
+  it('hands on the HTTP status and the error type Pi puts in front of a failed request', async () => {
+    const { agent, persistent, failures } = harness();
+    await agent.start();
+    const child = persistent[0];
+    agent.deliver('request', 7);
+    child.feed({ type: 'message_end', message: { stopReason: 'error', errorMessage: '429: {"type":"rate_limit_error","message":"request failed"}' } });
+    child.feed({ type: 'agent_settled' });
+    assert.deepEqual(failures.map((info) => info.failure), [{ status: 429, code: 'RATE_LIMIT_ERROR' }]);
+    assert.deepEqual(piRequestFailure('503 Service Unavailable'), { status: 503 });
+    assert.equal(piRequestFailure('fetch failed'), null, 'no status in front: nothing structured to hand on');
     await agent.stop();
   });
 

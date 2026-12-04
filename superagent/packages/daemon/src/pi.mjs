@@ -17,7 +17,7 @@ import { agentToolEnv, agentToolServer } from './actions/api.mjs';
 import { assembleConversationPolicy, policyHashOf } from './conversation-policy.mjs';
 import { assertPiHelp, assertPiVersion, piCommand, piShellTimeoutEnv, piToolArgs, PI_MCP_EXTENSION, PI_MCP_STATUS } from './pi-runtime.mjs';
 import { piIsolationArgs } from './ov-isolation.mjs';
-import { deliveryItem, receiptIds, unstartedInfo, withReceiptIds } from './runtime-input.mjs';
+import { deliveryItem, receiptIds, turnFailure, unstartedInfo, withFailure, withReceiptIds } from './runtime-input.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { BoundedLineReader, lineTypeFromPrefix, stringFieldFromPrefix } from './line-reader.mjs';
 
@@ -88,6 +88,20 @@ export function formatPiModelId(model) {
 // Errors from one assistant message. A later message in the same run that ends
 // with stop/toolUse clears them; process-level errors are never cleared.
 const RECOVERABLE = Symbol('piRecoverable');
+// Pi reports a failed model request as text only, `<HTTP status>: <the
+// provider's body>` (errorMessage of the assistant message, pi-ai): the
+// status and the body's error type are read out of it here, where Pi's
+// wording is known, so that nothing above this file has to read it.
+export function piRequestFailure(errorMessage) {
+  const match = /^\s*([1-5]\d\d)\b[:\s]*([\s\S]*)$/.exec(String(errorMessage ?? ''));
+  if (!match) return null;
+  let body = null;
+  try { body = JSON.parse(match[2]); } catch { /* not a JSON body */ }
+  const code = [body?.error?.type, body?.type, body?.error?.code, body?.code]
+    .find((value) => typeof value === 'string' && value !== 'error');
+  return turnFailure({ status: match[1], code });
+}
+
 function recoverable(error) {
   error[RECOVERABLE] = true;
   return error;
@@ -736,7 +750,11 @@ export class PiAgent extends LegacyRuntime {
         const detail = stop === 'error'
           ? String(message.message?.errorMessage ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
           : '';
-        this.turnError = this.turnError ?? recoverable(new Error(`pi stop: ${stop}${detail ? `: ${detail}` : ''}`));
+        if (!this.turnError) {
+          this.turnError = recoverable(new Error(`pi stop: ${stop}${detail ? `: ${detail}` : ''}`));
+          const failure = stop === 'error' ? piRequestFailure(message.message?.errorMessage) : null;
+          if (failure) this.turnError.failure = failure;
+        }
       } else if (stop && this.turnError?.[RECOVERABLE]) {
         // Pi went on after a bad assistant message (e.g. a `length` cut that
         // dropped an incomplete tool call) and a later message ended normally:
@@ -824,7 +842,7 @@ export class PiAgent extends LegacyRuntime {
     this.turnUsage = null;
     if (error && this.onTurnFailed) {
       try {
-        this.onTurnFailed(withReceiptIds({ inboundSeqs: seqs, error: safe(error) }, receipts));
+        this.onTurnFailed(withReceiptIds(withFailure({ inboundSeqs: seqs, error: safe(error) }, error), receipts));
       } catch {}
     }
     if (!error && this.onTurnSucceeded) {
@@ -867,7 +885,7 @@ export class PiAgent extends LegacyRuntime {
     });
     if (this.onTurnFailed) {
       try {
-        this.onTurnFailed(withReceiptIds({ inboundSeqs: seqs, error: safe(error) }, receipts));
+        this.onTurnFailed(withReceiptIds(withFailure({ inboundSeqs: seqs, error: safe(error) }, error), receipts));
       } catch {}
     }
     this._notifyAvailable();

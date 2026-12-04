@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createLogger } from '../src/logger.mjs';
 import { FailurePolicy } from '../src/notices.mjs';
+import { classifyModelError } from '../src/runtime-catalog.mjs';
 import { mentionTarget as mentionTargetOf } from '../src/runtime-input.mjs';
 import { chatEvent } from './event-fixture.mjs';
 
@@ -94,6 +95,22 @@ describe('automatic claude fallback', () => {
     assert.equal(replies.length, 0);
     assert.equal(ownerNotices.length, 1);
     assert.match(ownerNotices[0].text, /quota exceeded/);
+  });
+
+  it('falls back on what the runtime reported of the model request, whatever the CLI made of it in words', async () => {
+    // A primary the owner chose: only a recoverable failure is retried elsewhere.
+    const onPi = () => { const made = makeFallbackPolicy({ runtime: 'pi' }); made.policy.onRuntimeSelected('pi'); return made; };
+    for (const error of ['API Error: Request rejected (429)', 'pi stop: error: 429: {"type":"rate_limit_error"}']) {
+      const unread = onPi();
+      await unread.policy.onTurnFailed({ inboundSeqs: [1], error });
+      assert.equal(unread.calls.length, 0, 'the words alone are not an outage the daemon knows');
+      const { policy, calls } = onPi();
+      assert.equal(await policy.onTurnFailed({ inboundSeqs: [1], error, modelError: classifyModelError({ message: error, status: 429 }) }), true);
+      assert.equal(calls.length, 1);
+    }
+    const denied = onPi();
+    await denied.policy.onTurnFailed({ inboundSeqs: [1], error: 'request failed', modelError: classifyModelError({ message: 'request failed', status: 401 }) });
+    assert.equal(denied.calls.length, 0, 'a refused key is not retried on another runtime');
   });
 
   it('attempts only one automatic fallback per cooldown window', async () => {

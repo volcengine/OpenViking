@@ -474,6 +474,23 @@ describe('Claude runtime: turns', () => {
     await agent.stop();
   });
 
+  it('hands on the status and the error type the CLI names for a failed API request', async () => {
+    const { agent, persistent, failures } = harness();
+    await agent.start();
+    const child = persistent[0];
+    submit(agent, 'please answer', 7);
+    child.init(agent.threadId);
+    child.result({
+      is_error: true, terminal_reason: 'api_error', api_error_status: 429, api_error_type: 'rate_limit_error',
+      result: 'API Error: Request rejected (429) · request failed',
+    });
+    assert.deepEqual(failures, [{
+      inboundSeqs: [7], error: 'API Error: Request rejected (429) · request failed',
+      failure: { status: 429, code: 'RATE_LIMIT_ERROR' },
+    }]);
+    await agent.stop();
+  });
+
   it('skips an oversized tool result echo, closes its tool row, and still completes the turn', async () => {
     const { agent, persistent, failures, store } = harness();
     await agent.start();

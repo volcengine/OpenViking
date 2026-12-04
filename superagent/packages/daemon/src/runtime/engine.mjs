@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { assembleConversationPolicy, policyHashOf } from '../conversation-policy.mjs';
 import { safeError as safe } from '../logger.mjs';
 import { compatibleModelEffort, currentModelEntry, getRuntimeDefinition } from '../runtime-catalog.mjs';
-import { deliveryItem, receiptIds, unstartedInfo, withReceiptIds } from '../runtime-input.mjs';
+import { deliveryItem, receiptIds, unstartedInfo, withFailure, withReceiptIds } from '../runtime-input.mjs';
 import { RuntimeProcess, probeProcess } from './runtime-process.mjs';
 import { SessionLedger, inboundSeqsOf } from './session-ledger.mjs';
 import { Telemetry } from './telemetry.mjs';
@@ -50,7 +50,7 @@ function frameTrace(file, runtime, logger, authorityToken) {
 // What a turn-end callback reports for `items`.
 function outcomeOf(items, error = null) {
   return withReceiptIds(
-    { inboundSeqs: inboundSeqsOf(items), ...(error ? { error: safe(error) } : {}) },
+    withFailure({ inboundSeqs: inboundSeqsOf(items), ...(error ? { error: safe(error) } : {}) }, error),
     receiptIds(items),
   );
 }
@@ -111,7 +111,9 @@ function outcomeOf(items, error = null) {
  * @typedef {object} TurnHandle  made by the engine for one prompt; dead once its turn is over
  * @property {() => void} acknowledged  the CLI has the prompt in its transcript
  * @property {(outcome?: {error?: Error, refused?: boolean}) => void} ended  exactly once, and not
- *   while a steer may still be read or dropped. `refused`: turned away without running
+ *   while a steer may still be read or dropped. `refused`: turned away without running. An
+ *   `error.failure` (runtime-input.mjs turnFailure) is what the CLI reported of the model request
+ *   the turn died on
  *
  * @typedef {object} SteerHandle
  * @property {() => void} taken  the CLI was seen to have the steer. Before `ended` for every steer
