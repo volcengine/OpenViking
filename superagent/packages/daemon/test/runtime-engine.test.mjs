@@ -1,0 +1,829 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { describe, it } from 'node:test';
+import { SessionRuntime } from '../src/runtime/engine.mjs';
+import { FakeChild, scriptDriver } from './helpers/scripted-driver.mjs';
+
+// Each engine mechanism once, through the contract on one side and a scripted
+// driver on the other. What a CLI's protocol does with these calls is the
+// driver tests' business.
+
+const config = {
+  workspace: '/tmp/superagent-engine-workspace',
+  dataDir: '/tmp/superagent-engine-data',
+  profile: 'test-profile',
+  connectors: ['lark'],
+  actionSocketPath: '/tmp/superagent-engine-data/actions.sock',
+  sendTimeoutMs: 5_000,
+  maxReplyChars: 1_000,
+};
+
+const CATCH_UP = 'earlier line';
+
+// The store as the engine uses it. An inbound seq is its own journal seq, and
+// the session writes are compare-and-set on `cognition`, as in store.mjs.
+function makeStore({ published = {}, runtime = 'agy' } = {}) {
+  const owns = (owner) => owner.runtime === store.cognition.runtime
+    && owner.authorityToken === store.cognition.authorityToken
+    && owner.epoch === store.cognition.epoch;
+  const store = {
+    cognition: { runtime, epoch: 1, authorityToken: 'token-1' },
+    published: {
+      sessionId: null, policyHash: null, runtime: null, epoch: 0, syncedThroughSeq: 0, sessionReady: false, ...published,
+    },
+    activities: [],
+    contextFetches: 0,
+    getGlobalSession: () => store.published,
+    publishOwnedSession({ sessionId, policyHash, acceptedThroughSeq, sessionReady, ...owner }) {
+      if (!owns(owner)) return false;
+      store.published = {
+        sessionId, policyHash, runtime: owner.runtime, epoch: owner.epoch, syncedThroughSeq: acceptedThroughSeq, sessionReady,
+      };
+      return true;
+    },
+    advanceOwnedSessionAcceptance({ sessionId, acceptedThroughSeq, ...owner }) {
+      if (!owns(owner) || sessionId !== store.published.sessionId) return false;
+      store.published.syncedThroughSeq = Math.max(store.published.syncedThroughSeq, acceptedThroughSeq);
+      return true;
+    },
+    markOwnedSessionUnresumable({ sessionId, ...owner }) {
+      if (!owns(owner) || sessionId !== store.published.sessionId) return false;
+      store.published.sessionReady = false;
+      return true;
+    },
+    getSetting: () => null,
+    recordActivity: (activity) => store.activities.push(activity),
+    cognitionJournalBeforeInbound: (seq) => (seq === null ? 0 : seq - 1),
+    cognitionJournalSeqForInbound: (seq) => seq,
+    async prepareOVContext() {
+      store.contextFetches += 1;
+      store.context = { sessionId: 'ov-1', messages: [{ parts: [{ type: 'text', text: CATCH_UP }] }] };
+    },
+    getOVContext: () => store.context,
+  };
+  return store;
+}
+
+function newRuntime({ store = makeStore(), id, ...options } = {}) {
+  const env = {
+    store,
+    script: scriptDriver({ id }),
+    spawns: [],
+    children: [],
+    succeeded: [],
+    failed: [],
+    abandoned: [],
+    available: 0,
+    log: [],
+  };
+  const record = (event, fields) => env.log.push({ event, ...fields });
+  env.runtime = new SessionRuntime(config, store, { debug() {}, info: record, warn: record, error: record }, {
+    authorityToken: store.cognition.authorityToken,
+    cognitionEpoch: store.cognition.epoch,
+    onTurnSucceeded: (info) => env.succeeded.push(info),
+    onTurnFailed: (info) => env.failed.push(info),
+    onTurnAbandoned: (info) => env.abandoned.push(info),
+    onAvailable: () => { env.available += 1; },
+    spawn: (command, args, spawnOptions) => {
+      const child = new FakeChild();
+      env.spawns.push({ command, args, options: spawnOptions });
+      env.children.push(child);
+      return child;
+    },
+    // A fake child must never reach process.kill with its made-up pid.
+    terminateProcessTree: (child, signal) => child.exit(signal === 'SIGKILL' ? 137 : 0, signal),
+    startStabilityMs: 1,
+    reconnectBaseMs: 1,
+    reconnectCapMs: 4,
+    ...options,
+  }, env.script.createDriver);
+  return env;
+}
+
+const session = (sessionId, fields = {}) => ({ sessionId, model: '', effort: '', models: [], ...fields });
+const answer = async (script, method, value) => (await script.next(method)).resolve(value);
+const refuse = async (script, method, error) => (await script.next(method)).reject(error);
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+const logged = (env, event) => env.log.filter((entry) => entry.event === event);
+const rows = (env, kind) => env.store.activities.filter((activity) => activity.kind === kind);
+
+// One handshake of a process that opens a fresh session.
+async function open(env, sessionId = 'ses-1', { steer = true, ...fields } = {}) {
+  await answer(env.script, 'connect', { version: '1.2.3', steer });
+  await answer(env.script, 'open', session(sessionId, fields));
+}
+
+async function start(env, sessionId = 'ses-1', fields = {}) {
+  const started = env.runtime.start();
+  await open(env, sessionId, fields);
+  await started;
+}
+
+// A published session this runtime may resume: same policy, runtime and epoch.
+const POLICY_HASH = newRuntime().runtime.sessionDescriptor.policyHash;
+const resumable = (fields = {}) => ({
+  sessionId: 'ses-old', policyHash: POLICY_HASH, runtime: 'agy', epoch: 1, syncedThroughSeq: 7, sessionReady: true, ...fields,
+});
+
+describe('SessionRuntime: launch and start', () => {
+  it('launches the CLI in a private directory of its own and fails a start the child does not survive', async () => {
+    const env = newRuntime();
+    await start(env);
+    const [{ dir, authorityToken, systemPrompt }] = (await env.script.next('launch')).args;
+    assert.equal(authorityToken, 'token-1');
+    assert.match(systemPrompt, /Operating policy/);
+    assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+    const [{ command, args, options }] = env.spawns;
+    assert.deepEqual([command, args, options.cwd, options.env, options.shell], [
+      'scripted-cli', ['serve'], config.workspace, { SCRIPTED: '1' }, false,
+    ]);
+    env.children[0].stdout.emit('data', 'a frame\n');
+    assert.deepEqual((await env.script.next('receive')).args, ['a frame\n']);
+    await env.runtime.stop();
+    assert.equal(fs.existsSync(dir), false, 'the directory goes with the process');
+
+    const dying = newRuntime();
+    const started = dying.runtime.start();
+    await dying.script.next('connect');
+    dying.children[0].stderr.emit('data', 'unknown flag --serve\n');
+    dying.children[0].exit(2, null);
+    await assert.rejects(started, /agy exited during startup \(code 2, signal null\); stderr: unknown flag --serve/);
+    assert.equal(dying.script.count('detach'), 1);
+    assert.equal(dying.runtime.state.connected, false);
+
+    const silent = newRuntime({ startTimeoutMs: 5 });
+    // The start timer is unref'd, as in the daemon; something else has to keep the loop alive.
+    const keepAlive = setTimeout(() => {}, 1_000);
+    await assert.rejects(silent.runtime.start(), /agy start timed out/);
+    clearTimeout(keepAlive);
+    assert.equal(silent.children[0].exitCode, 137);
+  });
+
+  it('resumes the published session, which owes no catch-up', async () => {
+    const env = newRuntime({ store: makeStore({ published: resumable() }) });
+    const started = env.runtime.start();
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    const resume = await env.script.next('resume');
+    assert.equal(resume.args[0], 'ses-old');
+    assert.deepEqual(Object.keys(resume.args[1]).sort(), ['authorityToken', 'effort', 'model', 'systemPrompt']);
+    resume.resolve(session('ses-old'));
+    await started;
+    assert.equal(env.script.count('open'), 0);
+    assert.deepEqual(env.runtime.state, { connected: true, activeTurn: 0, queued: 0 });
+    assert.equal(env.runtime.threadId, 'ses-old');
+    assert.equal(env.runtime.sessionDescriptor.syncedThroughSeq, 7);
+    assert.equal(env.available, 1);
+    env.runtime.submit([{ text: 'hello', seq: 8 }]);
+    assert.equal((await env.script.next('prompt')).body, 'hello');
+    await env.runtime.stop();
+  });
+
+  it('opens a fresh session behind the catch-up when the published one is not this runtime\'s to resume', async () => {
+    const mismatches = [{ policyHash: 'another policy' }, { runtime: 'codex' }, { epoch: 2 }, { sessionReady: false }];
+    for (const mismatch of mismatches) {
+      const env = newRuntime({ store: makeStore({ published: resumable(mismatch) }) });
+      await start(env, 'ses-new');
+      assert.equal(env.script.count('resume'), 0, JSON.stringify(mismatch));
+      assert.equal(env.store.published.sessionId, 'ses-new');
+      env.runtime.submit([{ text: 'hello', seq: 8 }]);
+      assert.ok((await env.script.next('prompt')).body.startsWith('--- daemon OpenViking context'));
+      await env.runtime.stop();
+    }
+  });
+
+  it('replaces a session whose transcript is gone, or empty after acknowledged input, by a fresh one', async () => {
+    const lost = [
+      (resume) => resume.reject(new Error('session not found')),
+      (resume) => resume.resolve(session('ses-old', { empty: true })),
+    ];
+    for (const lose of lost) {
+      const env = newRuntime({ store: makeStore({ published: resumable() }) });
+      const started = env.runtime.start();
+      await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+      lose(await env.script.next('resume'));
+      await answer(env.script, 'open', session('ses-new'));
+      await started;
+      assert.equal(logged(env, 'agy_session_load_failed_fresh_start').length, 1);
+      assert.equal(env.store.published.sessionId, 'ses-new');
+      assert.equal(env.store.contextFetches, 1);
+      env.runtime.submit([{ text: 'hello', seq: 8 }]);
+      assert.match((await env.script.next('prompt')).body, new RegExp(`${CATCH_UP}[^]*\nhello$`));
+      await env.runtime.stop();
+    }
+  });
+
+  it('keeps an empty session that never acknowledged input, with the catch-up still owed', async () => {
+    const env = newRuntime({ store: makeStore({ published: resumable({ syncedThroughSeq: 0 }) }) });
+    const started = env.runtime.start();
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    await answer(env.script, 'resume', session('ses-old', { empty: true }));
+    await started;
+    assert.equal(env.script.count('open'), 0);
+    assert.equal(env.runtime.threadId, 'ses-old');
+    env.runtime.submit([{ text: 'hello', seq: 1 }]);
+    assert.match((await env.script.next('prompt')).body, new RegExp(`${CATCH_UP}[^]*\nhello$`));
+    await env.runtime.stop();
+  });
+
+  it('fails the start, instead of opening a fresh session, when the account is not signed in', async () => {
+    const env = newRuntime({ store: makeStore({ published: resumable() }) });
+    const started = env.runtime.start();
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    const notSignedIn = Object.assign(new Error('agy is not logged in'), { kind: 'auth' });
+    await refuse(env.script, 'resume', notSignedIn);
+    await assert.rejects(started, (error) => error === notSignedIn);
+    assert.equal(env.script.count('open'), 0);
+    assert.equal(env.store.published.sessionId, 'ses-old');
+  });
+
+  it('a staged runtime neither resumes, publishes nor reconnects until it is activated', async () => {
+    const env = newRuntime({
+      store: makeStore({ published: resumable() }), sessionPersistence: false, allowResume: false,
+    });
+    await start(env, 'ses-staged');
+    assert.equal(env.script.count('resume'), 0);
+    assert.equal(env.store.published.sessionId, 'ses-old');
+
+    env.runtime.activate({ catchUp: false });
+    env.runtime.submit([{ text: 'one', seq: 8 }]);
+    const { body, turn } = await env.script.next('prompt');
+    assert.equal(body, 'one', 'its first prompt carries no catch-up');
+    turn.ended({});
+    env.children[0].exit(1, null);
+    await env.script.next('connect');
+    await env.runtime.stop();
+
+    const staged = newRuntime({ sessionPersistence: false, allowResume: false });
+    await start(staged);
+    staged.children[0].exit(1, null);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(staged.script.count('connect'), 1);
+    assert.equal(staged.runtime.state.connected, false);
+  });
+});
+
+describe('SessionRuntime: turns', () => {
+  it('runs everything queued as one turn and reports its inputs when it ends', async () => {
+    const env = newRuntime();
+    // This version of the CLI cannot take input mid-turn: the declared capability is narrowed.
+    await start(env, 'ses-1', { steer: false });
+    assert.equal(env.runtime.capabilities.activeInput, 'queue-next-turn');
+    const result = env.runtime.submit([{ text: 'one', seq: 1 }, { text: 'two', seq: 2, receiptId: 'r-2' }]);
+    assert.deepEqual(result, { accepted: true, disposition: 'started' });
+    const first = await env.script.next('prompt');
+    assert.ok(first.body.endsWith('\none\ntwo'));
+    assert.equal(env.runtime.turnInProgress, true);
+
+    assert.deepEqual(env.runtime.submit([{ text: 'three', seq: 3 }]), { accepted: true, disposition: 'enqueued' });
+    env.runtime.submit([{ text: 'four', seq: 4 }]);
+    assert.deepEqual(env.runtime.state, { connected: true, activeTurn: 1, queued: 2 });
+
+    first.turn.acknowledged();
+    first.turn.ended({});
+    assert.deepEqual(env.succeeded, [{ inboundSeqs: [1, 2], receiptIds: ['r-2'] }]);
+    assert.equal(env.store.published.syncedThroughSeq, 2);
+    assert.equal((await env.script.next('prompt')).body, 'three\nfour');
+    await env.runtime.stop();
+  });
+
+  it('fails a turn with the driver\'s error and still accepts its journal', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const first = await env.script.next('prompt');
+    first.turn.acknowledged();
+    first.turn.ended({ error: new Error('agy turn ended: max_tokens') });
+    assert.deepEqual(env.failed, [{ inboundSeqs: [1], error: 'agy turn ended: max_tokens' }]);
+    assert.equal(env.store.published.syncedThroughSeq, 1);
+    assert.equal(env.available, 2);
+
+    // A refusal code after the CLI was seen working on the prompt: the input is in the transcript.
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    const second = await env.script.next('prompt');
+    second.turn.acknowledged();
+    second.turn.ended({ error: new Error('provider failed'), refused: true });
+    assert.equal(env.runtime.sessionDescriptor.syncedThroughSeq, 2);
+    await env.runtime.stop();
+  });
+
+  it('puts the catch-up, the notice and the watermark back when the opening prompt is refused', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.setTurnNotice('[daemon notice] read this first');
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const refused = await env.script.next('prompt');
+    assert.match(refused.body, new RegExp(`${CATCH_UP}[^]*\n\\[daemon notice\\] read this first\none$`));
+    refused.turn.ended({ error: new Error('authentication required'), refused: true });
+    assert.deepEqual(env.failed, [{ inboundSeqs: [1], error: 'authentication required' }]);
+    assert.equal(env.runtime.sessionDescriptor.syncedThroughSeq, 0);
+
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    const next = await env.script.next('prompt');
+    assert.match(next.body, new RegExp(`${CATCH_UP}[^]*\n\\[daemon notice\\] read this first\ntwo$`));
+    await env.runtime.stop();
+  });
+
+  it('drops the journal acknowledgement of a runtime that has lost authority', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const { turn } = await env.script.next('prompt');
+    env.store.cognition = { ...env.store.cognition, authorityToken: 'token-of-the-next-runtime' };
+    turn.ended({});
+    assert.deepEqual(env.succeeded, [{ inboundSeqs: [1] }]);
+    assert.equal(env.runtime.sessionDescriptor.syncedThroughSeq, 0);
+    assert.equal(env.store.published.syncedThroughSeq, 0);
+    assert.deepEqual(logged(env, 'agy_session_acceptance_stale'), [
+      { event: 'agy_session_acceptance_stale', acceptedThroughSeq: 1 },
+    ]);
+    await env.runtime.stop();
+  });
+
+  it('runs a turn-end callback before the queue drains, so its notice lands on the next prompt', async () => {
+    const env = newRuntime({
+      onTurnSucceeded: () => env.runtime.setTurnNotice('[daemon notice] from the callback'),
+    });
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const { turn } = await env.script.next('prompt');
+    env.script.steerable = false;
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    turn.ended({});
+    assert.equal((await env.script.next('prompt')).body, '[daemon notice] from the callback\ntwo');
+    await env.runtime.stop();
+  });
+
+  it('claim-if-idle is accepted only as a turn of its own, started now', async () => {
+    const env = newRuntime();
+    await start(env);
+    const claim = { admission: 'claim-if-idle' };
+    assert.deepEqual(env.runtime.submit([{ text: 'burst', seq: 1 }], claim), { accepted: true, disposition: 'started' });
+    await env.script.next('prompt');
+    assert.deepEqual(env.runtime.submit([{ text: 'later', seq: 2 }], claim), { accepted: false, reason: 'busy' });
+    assert.deepEqual(env.runtime.submit([], claim), { accepted: false, reason: 'empty-batch' });
+    assert.equal(env.script.count('steer'), 0);
+    assert.equal(env.runtime.state.queued, 0);
+    await env.runtime.stop();
+  });
+
+  it('writes the activity rows of a turn with text, a tool and usage', async () => {
+    const env = newRuntime();
+    await start(env);
+    const { host } = env.script;
+    env.runtime.submit([{ text: 'run it', seq: 5 }]);
+    const { body, turn } = await env.script.next('prompt');
+    assert.equal(env.runtime.modelWorking, true);
+    assert.equal(typeof env.runtime.turnStartedAtMs, 'number');
+    host.text('Let me ');
+    host.text('look.');
+    host.modelWorking(false);
+    host.toolCalled({ id: 'tool-1', name: 'bash', title: 'ls -la', input: { command: 'ls -la' } });
+    assert.equal(env.runtime.modelWorking, false);
+    host.toolEnded({ id: 'tool-1', failed: false, output: 'a.txt' });
+    assert.equal(env.runtime.modelWorking, true);
+    host.usage({ inputTokens: 1_200, contextWindow: 200_000 });
+    host.usage({ outputTokens: 34, reasoningTokens: 5 });
+    host.interactionDeclined('session/request_permission');
+    host.text('Done.');
+    turn.ended({});
+    assert.equal(env.runtime.modelWorking, false);
+    assert.equal(env.runtime.turnStartedAtMs, null);
+
+    const written = env.store.activities.map(({ eventKey, metadata, ...row }) => {
+      assert.match(eventKey, new RegExp(`^agy:ses-1:[0-9a-f-]{36}:${row.kind}:\\d+$`));
+      const { durationMs, ...fields } = metadata;
+      return { ...row, metadata: fields };
+    });
+    const runtime = 'agy';
+    assert.deepEqual(written, [
+      { kind: 'agent.turn_started', summary: undefined, status: undefined, inboundSeq: 5,
+        metadata: { runtime, model: undefined, input: 'run it', historyChars: body.length - 'run it'.length, inboundSeqs: [5] } },
+      { kind: 'agent.note', summary: 'Let me look.', status: undefined, inboundSeq: 5,
+        metadata: { runtime, delivery: 'telemetry_only' } },
+      { kind: 'agent.tool_called', summary: 'ls -la', status: 'RUNNING', inboundSeq: 5,
+        metadata: { runtime, toolId: 'tool-1', toolName: 'bash', input: '{"command":"ls -la"}' } },
+      { kind: 'agent.tool_completed', summary: 'bash', status: 'COMPLETED', inboundSeq: 5,
+        metadata: { runtime, toolId: 'tool-1', toolName: 'bash', output: 'a.txt' } },
+      { kind: 'agent.interaction_declined', summary: 'session/request_permission', status: undefined, inboundSeq: undefined,
+        metadata: { runtime, method: 'session/request_permission' } },
+      { kind: 'agent.note', summary: 'Done.', status: undefined, inboundSeq: 5,
+        metadata: { runtime, delivery: 'telemetry_only' } },
+      { kind: 'agent.turn_completed', summary: undefined, status: 'completed', inboundSeq: 5,
+        metadata: { runtime, inboundSeqs: [5], inputTokens: 1_200, contextWindow: 200_000, outputTokens: 34, reasoningTokens: 5 } },
+    ]);
+    assert.equal(typeof rows(env, 'agent.tool_completed')[0].metadata.durationMs, 'number');
+    assert.equal(typeof rows(env, 'agent.turn_completed')[0].metadata.durationMs, 'number');
+
+    // What arrives when no turn is live is no turn's, and a turn with no
+    // output count reports no usage at all.
+    host.text('stray');
+    env.runtime.submit([{ text: 'again', seq: 6 }]);
+    const second = await env.script.next('prompt');
+    host.usage({ inputTokens: 1_300 });
+    second.turn.ended({ error: new Error('agy turn ended: refusal') });
+    assert.equal(rows(env, 'agent.note').length, 2);
+    const { durationMs, ...failed } = rows(env, 'agent.turn_completed')[1].metadata;
+    assert.deepEqual(failed, { runtime, inboundSeqs: [6] });
+    assert.equal(rows(env, 'agent.turn_completed')[1].summary, 'agy turn ended: refusal');
+    await env.runtime.stop();
+  });
+});
+
+describe('SessionRuntime: input during a live turn', () => {
+  it('steers into the live turn; the steer\'s inputs end with it once the CLI has taken it', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const { turn } = await env.script.next('prompt');
+    env.runtime.setTurnNotice('[daemon notice] for the next prompt of any kind');
+    assert.deepEqual(env.runtime.submit([{ text: 'two', seq: 2 }]), { accepted: true, disposition: 'enqueued' });
+    const { body, steer } = await env.script.next('steer');
+    assert.equal(body, '[daemon notice] for the next prompt of any kind\ntwo');
+    assert.equal(env.runtime.state.queued, 0);
+    assert.equal(rows(env, 'agent.steered').length, 0, 'not before the CLI is seen to have it');
+    steer.taken();
+    assert.deepEqual(rows(env, 'agent.steered').map((row) => [row.summary, row.inboundSeq, row.metadata.inboundSeqs]), [
+      ['two', 2, [2]],
+    ]);
+    turn.ended({});
+    assert.deepEqual(env.succeeded, [{ inboundSeqs: [1, 2] }]);
+    assert.equal(env.store.published.syncedThroughSeq, 2);
+    await env.runtime.stop();
+  });
+
+  it('a dropped steer goes to the head of the queue with its notice, and out of the turn\'s watermark', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const { turn } = await env.script.next('prompt');
+    env.runtime.setTurnNotice('[daemon notice] n');
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    const { steer } = await env.script.next('steer');
+    env.script.steerable = false;
+    env.runtime.submit([{ text: 'three', seq: 3 }]);
+    steer.dropped(new Error('Internal error'));
+    assert.equal(env.runtime.state.queued, 2);
+    steer.taken();
+    turn.ended({});
+    assert.deepEqual(env.succeeded, [{ inboundSeqs: [1] }]);
+    assert.equal(env.store.published.syncedThroughSeq, 1);
+    assert.equal(rows(env, 'agent.steered').length, 0);
+    assert.equal((await env.script.next('prompt')).body, '[daemon notice] n\ntwo\nthree');
+    await env.runtime.stop();
+  });
+
+  it('a steer the end of the turn raced opens the next turn', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const { turn } = await env.script.next('prompt');
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    await env.script.next('steer');
+    turn.ended({});
+    assert.deepEqual(env.succeeded, [{ inboundSeqs: [1] }]);
+    assert.equal(env.store.published.syncedThroughSeq, 1);
+    const next = await env.script.next('prompt');
+    assert.equal(next.body, 'two');
+    next.turn.ended({});
+    assert.deepEqual(env.succeeded[1], { inboundSeqs: [2] });
+    await env.runtime.stop();
+  });
+
+  it('never steers ahead of queued input or into a turn being cancelled', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const first = await env.script.next('prompt');
+    env.script.steerable = false;
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    env.script.steerable = true;
+    env.runtime.submit([{ text: 'three', seq: 3 }]);
+    assert.equal(env.runtime.state.queued, 2);
+    first.turn.ended({});
+    assert.equal((await env.script.next('prompt')).body, 'two\nthree');
+
+    assert.equal(env.runtime.cancelTurn(), true);
+    env.runtime.submit([{ text: 'four', seq: 4 }]);
+    assert.equal(env.runtime.state.queued, 1);
+    assert.equal(env.script.count('steer'), 0);
+    await env.runtime.stop();
+  });
+
+  it('offers the queue to the driver again when a steer has been taken', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    await env.script.next('prompt');
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    const { steer } = await env.script.next('steer');
+    // One unconfirmed steer at a time: the driver takes no other yet.
+    env.script.steerable = false;
+    env.runtime.submit([{ text: 'three', seq: 3 }]);
+    env.runtime.submit([{ text: 'four', seq: 4 }]);
+    assert.equal(env.script.count('steer'), 1);
+    env.script.steerable = true;
+    steer.taken();
+    assert.equal((await env.script.next('steer')).body, 'three\nfour');
+    assert.equal(env.runtime.state.queued, 0);
+    await env.runtime.stop();
+  });
+
+  it('cancels a turn in place: it ends as cancelled whatever the CLI answers, and the queue drains', async () => {
+    const env = newRuntime();
+    await start(env);
+    assert.equal(env.runtime.cancelTurn(), false, 'no live turn');
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const { turn } = await env.script.next('prompt');
+    env.script.steerable = false;
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    assert.equal(env.runtime.cancelTurn(), true);
+    assert.equal(env.script.count('cancel'), 1);
+    turn.ended({});
+    assert.deepEqual(env.failed, [{ inboundSeqs: [1], error: 'agy turn ended: cancelled' }]);
+    assert.equal((await env.script.next('prompt')).body, 'two');
+    assert.equal(env.runtime.threadId, 'ses-1');
+    assert.equal(env.children.length, 1);
+    await env.runtime.stop();
+  });
+
+  it('abandons an interrupted turn once and writes nothing until the CLI has let go', async () => {
+    const env = newRuntime();
+    await start(env);
+    await env.runtime.interruptTurn();
+    env.runtime.submit([{ text: 'one', seq: 1, receiptId: 'r-1' }]);
+    const { turn } = await env.script.next('prompt');
+    env.script.steerable = false;
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+
+    await env.runtime.interruptTurn();
+    assert.deepEqual(env.abandoned, [{ inboundSeqs: [1], receiptIds: ['r-1'] }]);
+    assert.deepEqual(env.runtime.state, { connected: true, activeTurn: 0, queued: 1 });
+    assert.equal(env.runtime.turnInProgress, false);
+    turn.ended({ error: new Error('the answer of a turn nobody waits for') });
+    assert.deepEqual(env.failed, []);
+
+    // The Core goes on with this runtime: what it hands in runs first.
+    env.runtime.submit([{ text: 'one, again', seq: 1 }]);
+    const cancel = await env.script.next('cancel');
+    await flush();
+    assert.equal(env.script.count('prompt'), 1);
+    cancel.resolve();
+    assert.equal((await env.script.next('prompt')).body, 'one, again\ntwo');
+    assert.equal(env.abandoned.length, 1);
+    await env.runtime.stop();
+  });
+});
+
+describe('SessionRuntime: model and effort', () => {
+  it('applies requested settings before the next turn, never to the live one', async () => {
+    const env = newRuntime({ model: 'model-a' });
+    const started = env.runtime.start();
+    await open(env, 'ses-1', { model: 'the-default' });
+    const atStart = await env.script.next('applySettings');
+    assert.deepEqual(atStart.args, [{ model: 'model-a', effort: '' }]);
+    atStart.resolve({ model: 'model-a', effort: '' });
+    await started;
+    assert.equal(env.runtime.resolvedModel, 'model-a');
+
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const { turn } = await env.script.next('prompt');
+    env.runtime.applySettings({ model: 'model-b' });
+    env.script.steerable = false;
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    assert.equal(env.script.count('applySettings'), 1);
+    turn.ended({});
+    const gate = await env.script.next('applySettings');
+    assert.deepEqual(gate.args, [{ model: 'model-b', effort: '' }]);
+    assert.equal(env.runtime.turnInProgress, true);
+    assert.equal(env.script.count('prompt'), 1);
+    gate.resolve({ model: 'model-b', effort: '' });
+    assert.equal((await env.script.next('prompt')).body, 'two');
+    assert.deepEqual(rows(env, 'agent.turn_started').map((row) => row.metadata.model), ['model-a', 'model-b']);
+    await env.runtime.stop();
+  });
+
+  it('fails the inputs waiting behind settings that cannot be applied, and tries again for the next', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.applySettings({ model: 'model-x' });
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    await refuse(env.script, 'applySettings', new Error('model not found: model-x'));
+    await flush();
+    assert.deepEqual(env.failed, [{ inboundSeqs: [1], error: 'model not found: model-x' }]);
+    assert.equal(env.script.count('prompt'), 0);
+    assert.equal(env.runtime.model, 'model-x');
+    assert.equal(env.runtime.turnInProgress, false);
+
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    await answer(env.script, 'applySettings', { model: 'model-x', effort: '' });
+    assert.ok((await env.script.next('prompt')).body.endsWith('\ntwo'));
+    await env.runtime.stop();
+  });
+
+  it('asks for the nearest effort the model offers, or none', async () => {
+    // codex: a catalog entry whose effort is selectable.
+    const env = newRuntime({ id: 'codex', store: makeStore({ runtime: 'codex' }), model: 'm-1', effort: 'xhigh' });
+    const started = env.runtime.start();
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    const opening = await env.script.next('open');
+    assert.deepEqual([opening.args[0].model, opening.args[0].effort], ['m-1', 'xhigh'], 'no catalogue yet: as requested');
+    opening.resolve(session('ses-1', {
+      model: 'm-1',
+      effort: 'low',
+      models: [
+        { id: 'm-1', effortsKnown: true, efforts: ['low', 'high'] },
+        { id: 'm-2', effortsKnown: true, efforts: [] },
+      ],
+    }));
+    await started;
+    assert.equal(env.script.count('applySettings'), 0, 'xhigh is not offered; the nearest, low, is what the session runs');
+
+    env.runtime.applySettings({ effort: 'high' });
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const offered = await env.script.next('applySettings');
+    assert.deepEqual(offered.args, [{ model: 'm-1', effort: 'high' }]);
+    offered.resolve({ model: 'm-1', effort: 'high' });
+    (await env.script.next('prompt')).turn.ended({});
+
+    env.runtime.applySettings({ model: 'm-2' });
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    assert.deepEqual((await env.script.next('applySettings')).args, [{ model: 'm-2', effort: '' }]);
+    await env.runtime.stop();
+  });
+});
+
+describe('SessionRuntime: session rotation', () => {
+  it('prepares a fresh session without publishing or draining, and commits it with or without the catch-up', async () => {
+    for (const catchUp of [false, true]) {
+      const env = newRuntime();
+      await start(env);
+      env.runtime.submit([{ text: 'one', seq: 1 }]);
+      await env.script.next('prompt');
+      env.script.steerable = false;
+      env.runtime.submit([{ text: 'two', seq: 2 }]);
+      await env.runtime.interruptTurn();
+      await answer(env.script, 'cancel');
+      await flush();
+      assert.equal(env.script.count('prompt'), 1, 'an interrupt holds the queue: a session change usually follows');
+
+      const preparing = env.runtime.prepareSession();
+      await open(env, 'ses-2');
+      const prepared = await preparing;
+      assert.deepEqual(prepared, { id: 'ses-2', sessionReady: true });
+      assert.equal(env.children[0].exitCode, 0, 'the process is replaced');
+      assert.equal(env.script.count('resume'), 0);
+      assert.equal(env.store.published.sessionId, 'ses-1');
+      assert.equal(env.script.count('prompt'), 1);
+
+      // The coordinator's compare-and-set, then the commit.
+      env.store.cognition = { ...env.store.cognition, epoch: 2 };
+      const threadId = env.runtime.commitSession(prepared, { cognition: env.store.cognition, catchUp });
+      assert.equal(threadId, 'ses-2');
+      const { epoch, syncedThroughSeq } = env.runtime.sessionDescriptor;
+      assert.deepEqual([epoch, syncedThroughSeq], [2, 0]);
+      const { body } = await env.script.next('prompt');
+      assert.equal(body.includes(CATCH_UP), catchUp);
+      assert.ok(body.endsWith('two'));
+      await env.runtime.stop();
+    }
+  });
+
+  it('reopens the previous session when the rotation is cancelled, and runs there what the interrupt held', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    await env.script.next('prompt');
+    await assert.rejects(env.runtime.prepareSession(), /agy session rotation requires an idle runtime/);
+    env.script.steerable = false;
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    await env.runtime.interruptTurn();
+
+    // While the CLI has not let go of the abandoned turn yet.
+    const preparing = env.runtime.prepareSession();
+    await open(env, 'ses-2');
+    const prepared = await preparing;
+    const cancelling = env.runtime.cancelSession();
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    const resume = await env.script.next('resume');
+    assert.equal(resume.args[0], 'ses-1');
+    resume.resolve(session('ses-1'));
+    await cancelling;
+    assert.equal(env.runtime.threadId, 'ses-1');
+    assert.equal(env.children[1].exitCode, 0);
+    assert.throws(
+      () => env.runtime.commitSession(prepared, { cognition: env.store.cognition, catchUp: false }),
+      /prepared agy session is no longer current/,
+    );
+    assert.equal((await env.script.next('prompt')).body, 'two');
+    await env.runtime.stop();
+  });
+
+  it('is back on a session, published if it had to be a new one, before a failed prepare rejects', async () => {
+    const env = newRuntime();
+    await start(env);
+    const preparing = env.runtime.prepareSession();
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    await refuse(env.script, 'open', new Error('quota exceeded'));
+    // The previous session is reopened; its transcript turns out to be gone.
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    await refuse(env.script, 'resume', new Error('session not found'));
+    await answer(env.script, 'open', session('ses-3'));
+    await assert.rejects(preparing, /quota exceeded/);
+    assert.equal(env.runtime.threadId, 'ses-3');
+    assert.equal(env.store.published.sessionId, 'ses-3');
+    assert.equal(env.runtime.state.connected, true);
+    await env.runtime.cancelSession();
+    assert.equal(env.children.length, 3, 'nothing is left to cancel');
+    await env.runtime.stop();
+  });
+});
+
+describe('SessionRuntime: losing the process, and stop', () => {
+  it('after an exit mid-turn fails the inputs and reads the journal into one fresh session', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1, receiptId: 'r-1' }]);
+    await env.script.next('prompt');
+    env.script.steerable = false;
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    env.children[0].exit(1, null);
+    assert.deepEqual(env.failed, [
+      { inboundSeqs: [1], receiptIds: ['r-1'], error: 'agy connection lost (code 1, signal null)' },
+    ]);
+    assert.equal(env.store.published.sessionReady, false, 'that session is never resumed');
+    assert.equal(env.runtime.state.connected, false);
+
+    await open(env, 'ses-2');
+    const { body } = await env.script.next('prompt');
+    assert.match(body, new RegExp(`${CATCH_UP}[^]*\ntwo$`));
+    assert.equal(env.script.count('resume'), 0);
+    assert.equal(env.store.published.sessionId, 'ses-2');
+
+    // A frame over the bound: the driver calls host.fatal, the child is
+    // killed, and the turn fails with that error.
+    env.script.host.fatal(new Error('agy stdout line exceeded local limit'));
+    assert.equal(env.children[1].exitCode, 137);
+    assert.deepEqual(env.failed[1], { inboundSeqs: [2], error: 'agy stdout line exceeded local limit' });
+    await env.runtime.stop();
+  });
+
+  it('after an exit while idle resumes the same session', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    (await env.script.next('prompt')).turn.ended({});
+    env.children[0].exit(0, null);
+    assert.deepEqual(env.failed, []);
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    const resume = await env.script.next('resume');
+    assert.equal(resume.args[0], 'ses-1');
+    resume.resolve(session('ses-1'));
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    assert.equal((await env.script.next('prompt')).body, 'two');
+    assert.equal(env.store.published.sessionReady, true);
+    await env.runtime.stop();
+  });
+
+  it('retries a start that fails with a backoff that doubles up to its cap and starts over after a success', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.children[0].exit(1, null);
+    for (let attempt = 0; attempt < 4; attempt += 1) await refuse(env.script, 'connect', new Error('still down'));
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    await answer(env.script, 'resume', session('ses-1'));
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    await env.script.next('prompt');
+    env.children.at(-1).exit(1, null);
+    await refuse(env.script, 'connect', new Error('down again'));
+    await env.script.next('connect');
+    assert.deepEqual(logged(env, 'agy_reconnect_failed').map((entry) => entry.backoffMs), [1, 2, 4, 4, 1]);
+    await env.runtime.stop();
+  });
+
+  it('stop fails the live turn and a queue that carries a receipt, and retires a session stopped mid-turn', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1, receiptId: 'r-1' }]);
+    await env.script.next('prompt');
+    env.script.steerable = false;
+    env.runtime.submit([{ text: 'two', seq: 2, receiptId: 'r-2' }]);
+    await Promise.all([env.runtime.stop(), env.runtime.stop()]);
+    assert.deepEqual(env.failed, [
+      { inboundSeqs: [2], receiptIds: ['r-2'], error: 'agy stopped before queued work started' },
+      { inboundSeqs: [1], receiptIds: ['r-1'], error: 'agy stopped during an active turn' },
+    ]);
+    assert.equal(env.store.published.sessionReady, false);
+    assert.equal(env.children[0].exitCode, 0);
+    assert.equal(env.runtime.state.connected, false);
+    assert.deepEqual(env.runtime.submit([{ text: 'three', seq: 3 }]), { accepted: false, reason: 'stopping' });
+
+    // Queued inbound without a receipt stays in the journal for the next start.
+    const idle = newRuntime();
+    idle.runtime.submit([{ text: 'waiting', seq: 9 }]);
+    await idle.runtime.stop();
+    assert.deepEqual(idle.failed, []);
+  });
+});
