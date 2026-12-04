@@ -281,7 +281,7 @@ Ask of every case: if the runtime lost this mechanism, which line would fail?
 | `owner`, `user(id)`, `bot(id)`, `message(text, opts)` | an inbound message (`.direct`, `.group(text, { mention, thread, parent })`; `message` adds attachments, thread roots, external) |
 | `event(fields)` | any other Connector event (non-chat subject, reaction, recall) |
 | `delivery(filter)`, `deliveries(filter)` | messages sent through the Connector: `{ action, conversation, thread, replyTo, type, text }`; filter by those or `contains` |
-| `answer(filter)`, `answered(filter)`, `spoken(filter)`, `answers(filter)` | for a runtime case: the delivery, or the text a turn ended on when the model called no delivery tool (`delivered` says which); the texts themselves; every answer counted once (each delivery, and each turn that ended on the text without delivering it) |
+| `answer(filter)`, `answered(filter)`, `spoken(filter)`, `answers(filter)` | for a runtime case: the delivery, or the text a turn ended on when the model called no delivery tool (`delivered` says which); the texts themselves; every answer counted once (each delivery, and each turn that ended on the text having sent no message of its own) |
 | `reactions(filter)`, `actions(filter)` | reactions with `removed`; every Connector action and query with input, result, error |
 | `activity(filter)`, `activities(filter)`, `turns()`, `seq(message)`, `logs(message)` | the activity feed; finished turns as `{ inboundSeqs, outcome, steered }`; the Core's log |
 | `command(text)`, `settings()`, `sessionId()` | a slash command's reply; the session, runtime, model and effort in force (`/help`) |

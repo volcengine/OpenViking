@@ -238,20 +238,28 @@ export async function createBench({ runtime, keep = false, scheduler = 'legacy',
         rows.forEach((item, index) => {
           if (item.kind === 'agent.turn_started') start = index;
           if (item.kind !== 'agent.turn_completed') return;
-          const last = rows.slice(start + 1, index).filter((row) => row.kind === 'agent.note').at(-1);
-          if (last) said.push({ at: last.createdAtMs, text: String(last.summary ?? ''), inboundSeqs: item.metadata?.inboundSeqs ?? [], turn: [rows[start]?.createdAtMs ?? 0, item.createdAtMs] });
+          const during = rows.slice(start + 1, index);
+          const last = during.filter((row) => row.kind === 'agent.note').at(-1);
+          const inboundSeqs = item.metadata?.inboundSeqs ?? [];
+          // Whether the turn sent a message for one of its own lines. A
+          // command answered while it ran is the Core's, under the command's seq.
+          const delivered = during.some((row) => row.kind === 'delivery.sent' && inboundSeqs.includes(row.inboundSeq));
+          if (last) said.push({ at: last.createdAtMs, text: String(last.summary ?? ''), inboundSeqs, delivered, turn: [rows[start]?.createdAtMs ?? 0, item.createdAtMs] });
           start = index;
         });
         return said.filter((item) => matches(item, filter));
       },
       // Every answer that carries a text, counted the way a reader would: each
-      // delivery, and each turn that ended on the text without delivering it.
-      // A model that delivers and then ends its turn on the same words has
-      // answered once, not twice.
+      // delivery, and each turn that ended on the text having sent nothing.
+      // A turn's closing text is its answer only when the model called no
+      // delivery tool. After a delivery it reaches nobody and is the model's
+      // account of what it did: it may repeat the words it sent, or quote
+      // what a tool showed it (the chat history S13C has it read holds the
+      // settled line's answer). Neither is a second answer.
       answers: (filter = {}) => {
         const sent = t.deliveries(filter);
         const said = t.spoken(Object.fromEntries(Object.entries(filter).filter(([key]) => ['contains', 'at'].includes(key))))
-          .filter(({ turn: [from, to] }) => !sent.some((item) => item.at >= from && item.at <= to));
+          .filter(({ delivered, turn: [from, to] }) => !delivered && !sent.some((item) => item.at >= from && item.at <= to));
         return [...sent, ...said];
       },
       // What the model answered, for a runtime case: the delivery the filter
