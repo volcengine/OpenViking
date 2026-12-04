@@ -12,7 +12,6 @@ import { TaskManager } from './tasks.mjs';
 import { WorkerExecutor } from './worker-executor.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget } from './runtime-input.mjs';
-import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
 import { executeCommand, statusHeadline } from './commands.mjs';
 import { commandFeedback } from './command-cards.mjs';
@@ -331,7 +330,7 @@ export class PersonalAgentDaemon {
       this.inbox = ['inbox', 'workers'].includes(this.config.scheduler) ? new MessageInbox({
         db: this.store.db,
         runtime: this.agentRuntime,
-        capabilities: () => getRuntimeDefinition(this.agentRuntime.runtime)?.capabilities,
+        capabilities: () => this.agentRuntime.snapshot().capabilities,
         logger: this.logger.child({ component: 'inbox' }),
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         maxAgeMs: this.config.maxEventAgeMs,

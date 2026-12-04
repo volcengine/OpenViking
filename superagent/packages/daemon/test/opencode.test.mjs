@@ -8,7 +8,6 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { describe, it } from 'node:test';
 import { OpencodeAgent } from '../src/opencode.mjs';
-import { RuntimeAdapter } from '../src/runtime-adapter.mjs';
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
 
@@ -324,17 +323,16 @@ describe('OpencodeAgent ACP backend', () => {
     const failed = [];
     const { agent, children } = newAgent(makeStore(), { onTurnFailed: (info) => failed.push(info) });
     const child = await startSession(agent, children);
-    const adapter = new RuntimeAdapter('opencode', agent);
-    assert.equal(adapter.cancelTurn(), false, 'nothing to cancel while idle');
+    assert.equal(agent.cancelTurn(), false, 'nothing to cancel while idle');
     agent.deliver('loop forever', 7);
     await waitFor(() => agent.turnActive);
     agent.deliver('waiting meanwhile', 8);
     await waitFor(() => agent.queue.length === 1);
 
-    assert.equal(adapter.cancelTurn(), true);
+    assert.equal(agent.cancelTurn(), true);
     assert.deepEqual(requests(child).at(-1), { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: 'ses_start1' } });
     assert.equal(agent.turnActive, true, 'live until OpenCode ends the prompt');
-    adapter.setTurnNotice('[daemon notice] stopped');
+    agent.setTurnNotice('[daemon notice] stopped');
     const [prompt] = requests(child).filter((message) => message.method === 'session/prompt');
     child.feed({ jsonrpc: '2.0', id: prompt.id, result: { stopReason: 'cancelled' } });
     await waitFor(() => requests(child).filter((message) => message.method === 'session/prompt').length === 2);
@@ -515,13 +513,12 @@ describe('OpencodeAgent ACP backend', () => {
     await agent.stop();
   });
 
-  it('applies a /model choice published through the runtime adapter before the next prompt', async () => {
+  it('applies a /model choice published through applySettings before the next prompt', async () => {
     const { agent, children } = newAgent();
     const child = await startSession(agent, children, { model: 'anthropic/claude-sonnet-5' });
-    const adapter = new RuntimeAdapter('opencode', agent);
     const before = requests(child).filter((message) => message.method === 'session/set_config_option').length;
     // AgentRuntime's /model path: persist, then publish the plain field.
-    adapter.applySettings({ model: 'opencode/big-pickle' });
+    agent.applySettings({ model: 'opencode/big-pickle' });
     agent.deliver('next turn', 7);
     await waitFor(() => requests(child).filter((message) => message.method === 'session/set_config_option').length
       === before + 1);

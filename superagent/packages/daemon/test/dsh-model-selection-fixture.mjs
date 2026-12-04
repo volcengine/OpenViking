@@ -11,7 +11,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { after } from 'node:test';
 import { AgentRuntime } from '../src/agent-runtime.mjs';
-import { adaptRuntime } from '../src/runtime-adapter.mjs';
 import { DshAgent } from '../src/dsh.mjs';
 import { executeCommand } from '../src/commands.mjs';
 
@@ -316,7 +315,7 @@ function newAgent({
 async function startAgent(context) {
   context.runtime = new AgentRuntime(context.config, context.store, quietLogger, {});
   context.runtime.runtime = 'dsh';
-  context.runtime.backend = adaptRuntime('dsh', context.agent);
+  context.runtime.backend = context.agent;
   await context.agent.start();
   await flush();
   return context.children[0];

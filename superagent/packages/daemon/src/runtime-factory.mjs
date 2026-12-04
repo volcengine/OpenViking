@@ -13,7 +13,7 @@ import { DshAgent } from './dsh.mjs';
 import { RUNTIME_IDS, getRuntimeDefinition } from './runtime-catalog.mjs';
 
 // Composition root for transport implementations. The coordinator depends on
-// factories and the adapter contract, never on provider classes.
+// factories and the runtime contract (runtime/contract.mjs), never on provider classes.
 export function createRuntimeFactories(config, store, logger, overrides = {}) {
   const definitions = RUNTIME_IDS.map(getRuntimeDefinition);
   const constructors = {

@@ -20,6 +20,7 @@ import {
 } from './durable-runtime.mjs';
 import { deliveryItem, receiptIds, withReceiptIds, withTurnNotice } from './runtime-input.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
+import { LegacyRuntime } from './runtime/legacy-runtime.mjs';
 
 const MAX_LINE_BYTES = 5_000_000;
 const START_TIMEOUT_MS = 20_000;
@@ -49,8 +50,9 @@ function modelEfforts(model) {
 // Adapter over the durable host child process. The host owns the pi-durable
 // Harness (one SQLite storage), resumes runs a previous daemon generation left
 // unfinished, and executes the Core agent tools through actions.sock.
-export class DurableAgent {
+export class DurableAgent extends LegacyRuntime {
   constructor(config, store, logger, options = {}) {
+    super();
     this.config = config;
     this.store = store;
     this.logger = logger;

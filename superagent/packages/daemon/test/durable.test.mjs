@@ -12,7 +12,6 @@ import { DURABLE_VERSION, DURABLE_HOST, sanitizeDurableEnv } from '../src/durabl
 import { availableChatModels, loadDurableModels, piDefaultModel } from '../src/durable-models.mjs';
 import { DurableAgent } from '../src/durable.mjs';
 import { localSocketPath, codingShell } from '../src/platform/index.mjs';
-import { RuntimeAdapter } from '../src/runtime-adapter.mjs';
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
 
@@ -705,18 +704,17 @@ describe('DurableAgent against the real host', () => {
     process.env.DURABLE_FAUX_RESPONSES = JSON.stringify([{ text: 'first answer' }, { text: 'second answer' }]);
     try {
       await agent.start();
-      const adapter = new RuntimeAdapter('durable', agent);
       const sessionId = agent.threadId;
       const conversation = store.global().nativeSessionId;
       agent.deliver('a turn that will not end by itself', 7);
       await waitFor(() => agent.child && agent.turnActive, 5_000);
       const host = agent.child;
-      assert.equal(adapter.cancelTurn(), true);
+      assert.equal(agent.cancelTurn(), true);
       await waitFor(() => !agent.turnActive, 10_000);
       assert.deepEqual(ended.map(([, seqs]) => seqs), [[7]]);
       assert.equal(agent.child, host, 'same host process');
 
-      adapter.setTurnNotice('[daemon notice] stopped');
+      agent.setTurnNotice('[daemon notice] stopped');
       agent.deliver('next request', 8);
       await waitFor(() => ended.length === 2, 20_000);
       assert.deepEqual(ended[1], ['succeeded', [8]]);

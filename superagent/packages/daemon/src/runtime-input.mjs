@@ -58,7 +58,7 @@ export function formatEventLine(event) {
 }
 
 // A transport's next prompt body: the one-shot daemon notice AgentRuntime left
-// on it (RuntimeAdapter.setTurnNotice), then the input lines. Taking it clears
+// on it (setTurnNotice), then the input lines. Taking it clears
 // it, so it is shown once.
 export function withTurnNotice(agent, text) {
   const notice = agent.turnNotice;

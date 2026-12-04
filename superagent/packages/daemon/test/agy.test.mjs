@@ -10,7 +10,6 @@ import { after, describe, it } from 'node:test';
 import { AgyAgent } from '../src/agy.mjs';
 import { agyCanSteer } from '../src/agy-runtime.mjs';
 import { classifyModelError } from '../src/runtime-catalog.mjs';
-import { RuntimeAdapter } from '../src/runtime-adapter.mjs';
 
 // The launcher reads the owner's ~/.gemini; never the real one in a test.
 const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-agy-test-home-'));
@@ -381,8 +380,7 @@ describe('AgyAgent ACP backend', () => {
   it('applies a /model choice before the next prompt, never during one', async () => {
     const { agent, children } = newAgent();
     const child = await startSession(agent, children);
-    const adapter = new RuntimeAdapter('agy', agent);
-    adapter.applySettings({ model: 'gemini-3.8-flash-high' });
+    agent.applySettings({ model: 'gemini-3.8-flash-high' });
     agent.deliver('next turn', 7);
     await waitFor(() => requests(child).some((message) => message.method === 'session/set_model'));
     assert.equal(prompts(child).length, 0, 'the prompt waits for the model');
@@ -812,7 +810,7 @@ describe('AgyAgent ACP backend', () => {
     const child = await startSession(agent, children);
     agent.deliver('first', 7);
     await waitFor(() => prompts(child).length === 1);
-    new RuntimeAdapter('agy', agent).setTurnNotice('[daemon notice] heads up');
+    agent.setTurnNotice('[daemon notice] heads up');
     agent.deliver('second', 8);
     assert.equal(agent.deliveredThroughSeq, 8);
     assert.equal(agent.turnNotice, null, 'the steer carries the notice');
@@ -943,7 +941,7 @@ describe('AgyAgent ACP backend', () => {
     const child = await startSession(agent, children);
     agent.deliver('first', 7);
     await waitFor(() => prompts(child).length === 1);
-    new RuntimeAdapter('agy', agent).applySettings({ model: 'gemini-3.8-flash-high' });
+    agent.applySettings({ model: 'gemini-3.8-flash-high' });
     agent.deliver('second', 8);
     assert.equal(prompts(child).length, 2);
     assert.equal(requests(child).some((message) => message.method === 'session/set_model'), false);

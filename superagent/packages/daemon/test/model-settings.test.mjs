@@ -4,10 +4,10 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { AgentRuntime } from '../src/agent-runtime.mjs';
-import { adaptRuntime } from '../src/runtime-adapter.mjs';
 import { CodexAgent } from '../src/codex.mjs';
 import { TraexAgent } from '../src/traex.mjs';
 import { Store } from '../src/store.mjs';
+import { fakeRuntime } from './helpers/fake-runtime.mjs';
 import { executeCommand } from '../src/commands.mjs';
 
 const logger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
@@ -19,17 +19,17 @@ function fixture(t, { runtimeId = 'codex', claudeFactory } = {}) {
   const runtime = new AgentRuntime(config, store, logger, { claudeFactory });
   runtime.runtime = runtimeId;
   const old = backend('codex', { model: 'model-a', effort: 'minimal' });
-  runtime.backend = adaptRuntime(runtimeId, old);
+  runtime.backend = old;
   t.after(async () => { await runtime.stop(); store.close(); });
   return { runtime, store, old };
 }
 
 function backend(runtime, { model = '', effort = 'minimal' } = {}) {
-  return { model, effort, threadId: `${runtime}-session`,
+  return Object.assign(fakeRuntime(runtime, { model }), {
+    effort,
     state: { connected: true, activeTurn: 0, queued: 0 },
-    async start() {}, async stop() { this.state.connected = false; },
     async listModels() { return [{ id: 'default', isDefault: true, efforts: ['medium', 'high'] }]; },
-    sessionDescriptor: { sessionId: `${runtime}-session`, policyHash: 'policy', sessionReady: true } };
+  });
 }
 
 it('recovers a retired Claude model with compatible default settings and explains the adjustment', async (t) => {
@@ -140,7 +140,7 @@ for (const [runtimeId, Agent] of [['codex', CodexAgent], ['traex', TraexAgent]])
       { id: 'no-effort', efforts: [] },
     ];
     agent.listModels = async () => models;
-    runtime.backend = adaptRuntime(runtimeId, agent);
+    runtime.backend = agent;
     const requests = [];
     agent._request = async (method, params) => { requests.push({ method, params }); return {}; };
     const cognition = store.getCognitionState();

@@ -11,7 +11,7 @@ import { AgentRuntime } from '../src/agent-runtime.mjs';
 import { OpencodeAgent } from '../src/opencode.mjs';
 import { AgyAgent } from '../src/agy.mjs';
 import { resolveRuntimeModelTarget as parseRuntimeModelTarget } from '../src/runtime-catalog.mjs';
-import { adaptRuntime } from '../src/runtime-adapter.mjs';
+import { fakeRuntime } from './helpers/fake-runtime.mjs';
 import { ActionService } from '../src/actions/service.mjs';
 import { fakeConnectors } from './action-fixture.mjs';
 import { chatEvent } from './event-fixture.mjs';
@@ -21,42 +21,6 @@ import { cognitionHistoryPrefix } from '../src/cognition.mjs';
 import { runClaudeRuntimeSimulation } from '../simulator/claude-runtime-simulator.mjs';
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
-
-function backend(runtime, options = {}) {
-  return {
-    runtime,
-    model: options.model ?? options.initialModel ?? '',
-    effort: 'medium',
-    threadId: `${runtime}-session`,
-    state: { connected: false, activeTurn: 0, queued: 0 },
-    turnInProgress: false,
-    get sessionDescriptor() {
-      return {
-        runtime,
-        sessionId: this.threadId,
-        policyHash: `${runtime}-policy`,
-        epoch: options.cognitionEpoch,
-        syncedThroughSeq: 0,
-        sessionReady: runtime === 'codex',
-      };
-    },
-    async start() { this.state.connected = true; },
-    async stop() { this.state.connected = false; },
-    async whenIdle() {},
-    activateSession() {},
-    async listModels() { return [{ id: this.model || 'gpt-5.6-sol', isDefault: true, efforts: ['medium', 'high'] }]; },
-    async prepareSessionRotation() {
-      this.preparedSession = { id: `${runtime}-fresh`, sessionReady: runtime !== 'claude' };
-      return this.preparedSession;
-    },
-    commitSessionRotation(prepared) {
-      this.threadId = prepared.id;
-      this.preparedSession = null;
-      return this.threadId;
-    },
-    cancelSessionRotation() { this.preparedSession = null; },
-  };
-}
 
 // An `opencode acp` child that answers the startup handshake by itself, with
 // the session's own default model and no daemon-side model configured.
@@ -160,7 +124,7 @@ function agySwitchRuntime(directory, store, spawns) {
     actionMcpPath: '/release/packages/daemon/src/actions/mcp.mjs', sendTimeoutMs: 5_000, maxReplyChars: 1_000,
   };
   return new AgentRuntime(config, store, quietLogger, {
-    codexFactory: (options) => backend('codex', options),
+    codexFactory: (options) => fakeRuntime('codex', options),
     agyFactory: (options) => new AgyAgent(config, store, quietLogger, {
       ...options, spawn: autoAnsweringAgy(spawns), startStabilityMs: 1,
     }),
@@ -175,7 +139,7 @@ function opencodeSwitchRuntime(directory, store, spawns) {
     actionMcpPath: '/release/packages/daemon/src/actions/mcp.mjs', sendTimeoutMs: 5_000, maxReplyChars: 1_000,
   };
   return new AgentRuntime(config, store, quietLogger, {
-    codexFactory: (options) => backend('codex', options),
+    codexFactory: (options) => fakeRuntime('codex', options),
     opencodeFactory: (options) => new OpencodeAgent(config, store, quietLogger, {
       ...options, spawn: autoAnsweringOpencode(spawns), startStabilityMs: 1,
     }),
@@ -191,7 +155,7 @@ describe('global Codex/Claude hard switch', () => {
     const saved = [];
     let active;
     const create = runtime => options => {
-      const instance = backend(runtime, options);
+      const instance = fakeRuntime(runtime, options);
       if (runtime === 'codex') active = instance;
       return instance;
     };
@@ -224,7 +188,7 @@ describe('global Codex/Claude hard switch', () => {
 
   it('keeps admission closed across a failed return until its owner releases it', async () => {
     const runtime = new AgentRuntime({}, {}, quietLogger);
-    runtime.backend = adaptRuntime('codex', backend('codex'));
+    runtime.backend = fakeRuntime('codex');
     const release = runtime.holdAdmission();
     await assert.rejects(runtime.transition({ kind: 'select-runtime', runtime: 'missing', persistPreference: false }));
     assert.equal(runtime.submit([{ text: 'later' }]).reason, 'switching');
@@ -235,9 +199,9 @@ describe('global Codex/Claude hard switch', () => {
 
   it('shutdown cancels a failback idle wait even if a backend never becomes idle', async () => {
     const runtime = new AgentRuntime({}, {}, quietLogger);
-    const instance = backend('codex');
+    const instance = fakeRuntime('codex');
     instance.whenIdle = () => new Promise(() => {});
-    runtime.backend = adaptRuntime('codex', instance);
+    runtime.backend = instance;
     const returning = runtime.transition({ kind: 'select-runtime', runtime: 'claude', whenIdle: true, persistPreference: false });
     const rejected = assert.rejects(returning, /stopped during idle wait/);
     await new Promise(resolve => setImmediate(resolve));
@@ -245,15 +209,14 @@ describe('global Codex/Claude hard switch', () => {
     await rejected;
   });
   it('keeps catalogs scoped and validates max/ultra using the active default model', async () => {
-    const runtime = new AgentRuntime({}, {}, quietLogger);
-    const implementation = backend('codex');
+    const runtime = new AgentRuntime({}, { setSetting() {} }, quietLogger);
+    const implementation = fakeRuntime('codex');
     implementation.resolvedModel = 'gpt-active';
     implementation.listModels = async () => [
       { id: 'gpt-active', efforts: ['medium', 'max', 'ultra'] },
       { id: 'gpt-other', efforts: ['minimal'] },
     ];
-    implementation.setEffort = (effort) => { implementation.effort = effort; };
-    runtime.backend = adaptRuntime('codex', implementation);
+    runtime.backend = implementation;
     const snapshot = await runtime.snapshot({ catalog: 'refresh' });
     assert.deepEqual(snapshot.models.map((entry) => entry.id), ['gpt-active', 'gpt-other']);
     for (const effort of ['max', 'ultra']) {
@@ -267,9 +230,9 @@ describe('global Codex/Claude hard switch', () => {
 
   it('rejects cross-runtime model intents and makes selecting the current runtime a no-op', async () => {
     const runtime = new AgentRuntime({}, {}, quietLogger);
-    const implementation = backend('codex');
+    const implementation = fakeRuntime('codex');
     implementation.interruptTurn = () => assert.fail('must not interrupt');
-    runtime.backend = adaptRuntime('codex', implementation);
+    runtime.backend = implementation;
     for (const selector of ['claude:sonnet', 'pi', 'sonnet']) {
       await assert.rejects(runtime.transition({ kind: 'select-model', selector }), /runtime|unavailable/);
     }
@@ -337,27 +300,23 @@ describe('global Codex/Claude hard switch', () => {
     const runtime = new AgentRuntime({}, store, quietLogger, {
       codexFactory: (options) => {
         selected.push('codex');
-        return backend('codex', options);
+        return fakeRuntime('codex', options);
       },
       piFactory: (options) => {
         selected.push('pi');
-        instance = backend('pi', options);
+        instance = fakeRuntime('pi', options);
         instance.model = options.model || 'google/gemini-pro';
         instance.listModels = async () => [{ id: 'google/gemini-pro', efforts: ['medium'] }, { id: 'openai/gpt-4o', efforts: ['medium'] }];
         instance.calls = [];
         instance.interruptTurn = async function interruptTurn() {
           this.calls.push('interrupt');
         };
-        instance.setModel = async function setModel(model) {
-          this.calls.push(`setModel:${model}`);
-          this.model = model;
-        };
-        instance.prepareSessionRotation = async function prepareSessionRotation() {
+        instance.prepareSession = async function prepareSession() {
           this.calls.push('prepare');
           return { id: 'pi-fresh', sessionReady: true };
         };
-        instance.commitSessionRotation = function commitSessionRotation(prepared, options) {
-          this.calls.push(`commit:${options.persist}`);
+        instance.commitSession = function commitSession(prepared) {
+          this.calls.push('commit');
           this.threadId = prepared.id;
           return this.threadId;
         };
@@ -404,11 +363,11 @@ describe('global Codex/Claude hard switch', () => {
     }, store, quietLogger, {
       codexFactory: () => {
         selected.push('codex');
-        return backend('codex');
+        return fakeRuntime('codex');
       },
       piFactory: (options) => {
         selected.push('pi');
-        return backend('pi', options);
+        return fakeRuntime('pi', options);
       },
     });
     try {
@@ -433,11 +392,11 @@ describe('global Codex/Claude hard switch', () => {
     }, store, quietLogger, {
       codexFactory: () => {
         selected.push('codex');
-        return backend('codex');
+        return fakeRuntime('codex');
       },
       traexFactory: (options) => {
         selected.push('traex');
-        return backend('traex', options);
+        return fakeRuntime('traex', options);
       },
     });
     try {
@@ -460,10 +419,10 @@ describe('global Codex/Claude hard switch', () => {
     const runtime = new AgentRuntime({
       initialModel: 'trae:gpt-5.6-sol',
     }, store, quietLogger, {
-      codexFactory: () => backend('codex'),
+      codexFactory: () => fakeRuntime('codex'),
       traexFactory: (options) => {
         initialOptions = options;
-        return backend('traex', options);
+        return fakeRuntime('traex', options);
       },
     });
     try {
@@ -490,11 +449,11 @@ describe('global Codex/Claude hard switch', () => {
     }, store, quietLogger, {
       codexFactory: () => {
         selected.push('codex');
-        return backend('codex');
+        return fakeRuntime('codex');
       },
       volcFactory: (options) => {
         selected.push('volc');
-        return backend('volc', options);
+        return fakeRuntime('volc', options);
       },
     });
     try {
@@ -523,11 +482,11 @@ describe('global Codex/Claude hard switch', () => {
       persistRuntimePreference: (target) => persisted.push(target),
       codexFactory: () => {
         selected.push('codex');
-        return backend('codex');
+        return fakeRuntime('codex');
       },
       piFactory: (options) => {
         selected.push('pi');
-        return backend('pi', options);
+        return fakeRuntime('pi', options);
       },
     });
     try {
@@ -557,8 +516,8 @@ describe('global Codex/Claude hard switch', () => {
         assert.equal(runtime.runtime, 'codex');
         order.push('config');
       },
-      codexFactory: (options) => backend('codex', options),
-      piFactory: (options) => backend('pi', options),
+      codexFactory: (options) => fakeRuntime('codex', options),
+      piFactory: (options) => fakeRuntime('pi', options),
     });
     try {
       await runtime.start();
@@ -583,8 +542,8 @@ describe('global Codex/Claude hard switch', () => {
     const order = [];
     const runtime = new AgentRuntime(config, store, quietLogger, {
       refreshPolicy: async () => { order.push('refresh'); config.soulText = 'new soul'; },
-      codexFactory: (options) => backend('codex', options),
-      piFactory: (options) => { order.push(`construct pi with ${config.soulText}`); return backend('pi', options); },
+      codexFactory: (options) => fakeRuntime('codex', options),
+      piFactory: (options) => { order.push(`construct pi with ${config.soulText}`); return fakeRuntime('pi', options); },
     });
     try {
       await runtime.start();
@@ -606,9 +565,9 @@ describe('global Codex/Claude hard switch', () => {
     let staged;
     const runtime = new AgentRuntime({}, store, quietLogger, {
       persistRuntimePreference: () => { throw new Error('manifest write failed'); },
-      codexFactory: (options) => backend('codex', options),
+      codexFactory: (options) => fakeRuntime('codex', options),
       piFactory: (options) => {
-        staged = backend('pi', options);
+        staged = fakeRuntime('pi', options);
         return staged;
       },
     });
@@ -631,7 +590,7 @@ describe('global Codex/Claude hard switch', () => {
 
   it('reports the root model idle while only an external tool or subagent is running', () => {
     const runtime = new AgentRuntime({}, {}, quietLogger);
-    runtime.backend = backend('codex');
+    runtime.backend = fakeRuntime('codex');
     runtime.backend.turnInProgress = true;
     runtime.backend.modelWorking = false;
     runtime.backend.modelStartedAtMs = null;
@@ -652,9 +611,11 @@ describe('global Codex/Claude hard switch', () => {
   it('forwards opaque delivery receipts without requiring an inbound sequence', () => {
     const runtime = new AgentRuntime({}, {}, quietLogger);
     const calls = [];
-    runtime.backend = adaptRuntime('codex', {
-      deliverBatch(items) { calls.push(['deliverBatch', items]); return true; },
-    });
+    runtime.backend = fakeRuntime('codex');
+    runtime.backend.submit = (items) => {
+      calls.push(['submit', items]);
+      return { accepted: true, disposition: 'enqueued' };
+    };
 
     assert.equal(runtime.submit([{ text: 'normal inbound', seq: 7 }]).accepted, true);
     assert.equal(runtime.submit([{
@@ -664,18 +625,16 @@ describe('global Codex/Claude hard switch', () => {
       { text: 'next segment', receiptId: 'receipt-2' },
     ]).accepted, true);
     assert.deepEqual(calls, [
-      ['deliverBatch', [{ text: 'normal inbound', seq: 7 }]],
-      ['deliverBatch', [{ text: 'meeting audio', seq: null, receiptId: 'receipt-1' }]],
-      ['deliverBatch', [{ text: 'next segment', receiptId: 'receipt-2' }]],
+      ['submit', [{ text: 'normal inbound', seq: 7 }]],
+      ['submit', [{ text: 'meeting audio', seq: null, receiptId: 'receipt-1' }]],
+      ['submit', [{ text: 'next segment', receiptId: 'receipt-2' }]],
     ]);
   });
 
   it('follows the last document comment of a batch with the rules for answering it, and nothing else', () => {
     const runtime = new AgentRuntime({ connectors: ['lark'] }, {}, quietLogger);
-    const calls = [];
-    runtime.backend = adaptRuntime('codex', {
-      deliverBatch(items) { calls.push(items); return true; },
-    });
+    runtime.backend = fakeRuntime('codex');
+    const calls = runtime.backend.submitted;
     const chat = { text: '[chat=oc_a] hi', seq: 1, chatType: 'group' };
     runtime.submit([chat]);
     runtime.submit([
@@ -694,7 +653,7 @@ describe('global Codex/Claude hard switch', () => {
 
   it('publishes an immutable normalized snapshot', async () => {
     const runtime = new AgentRuntime({}, {}, quietLogger);
-    const implementation = backend('claude');
+    const implementation = fakeRuntime('claude');
     implementation.model = 'sonnet';
     implementation.effort = 'high';
     implementation.state = { connected: true, activeTurn: 1, queued: 2 };
@@ -702,7 +661,7 @@ describe('global Codex/Claude hard switch', () => {
     implementation.modelWorking = true;
     implementation.turnStartedAtMs = 1234;
     runtime.runtime = 'claude';
-    runtime.backend = adaptRuntime('claude', implementation);
+    runtime.backend = implementation;
 
     const snapshot = await runtime.snapshot();
     assert.equal(snapshot.runtime, 'claude');
@@ -719,11 +678,9 @@ describe('global Codex/Claude hard switch', () => {
 
   it('rejects targetless or mixed managed-agent scope before ownership transfers', async () => {
     const runtime = new AgentRuntime({}, {}, quietLogger);
-    const calls = [];
     runtime.runtime = 'volc';
-    runtime.backend = adaptRuntime('volc', {
-      deliverBatch(items) { calls.push(items); return true; },
-    });
+    runtime.backend = fakeRuntime('volc');
+    const calls = runtime.backend.submitted;
 
     assert.deepEqual(runtime.submit([{ text: 'targetless', receiptId: 'meeting-1' }]), {
       accepted: false,
@@ -760,12 +717,12 @@ describe('global Codex/Claude hard switch', () => {
     const stagedCodex = [];
     const runtime = new AgentRuntime({}, store, quietLogger, {
       claudeFactory: (options) => {
-        const instance = backend('claude', options);
+        const instance = fakeRuntime('claude', options);
         instance.model = 'sonnet';
         return instance;
       },
       codexFactory: (options) => {
-        const instance = backend('codex', options);
+        const instance = fakeRuntime('codex', options);
         instance.listModels = async () => [{ id: 'gpt-5.6-sol', efforts: ['medium'] }];
         stagedCodex.push(instance);
         return instance;
@@ -800,7 +757,7 @@ describe('global Codex/Claude hard switch', () => {
     let previous;
     const runtime = new AgentRuntime({}, store, quietLogger, {
       codexFactory: (options) => {
-        previous = backend('codex', options);
+        previous = fakeRuntime('codex', options);
         previous.calls = [];
         previous.turnInProgress = true;
         // A stuck turn: whenIdle would hang forever if the switch awaited it.
@@ -814,7 +771,7 @@ describe('global Codex/Claude hard switch', () => {
         return previous;
       },
       claudeFactory: (options) => {
-        const instance = backend('claude', options);
+        const instance = fakeRuntime('claude', options);
         instance.model = options.model;
         return instance;
       },
@@ -944,9 +901,9 @@ describe('global Codex/Claude hard switch', () => {
       },
     }, quietLogger);
     const runtime = new AgentRuntime({}, store, quietLogger, {
-      codexFactory: (options) => backend('codex', options),
+      codexFactory: (options) => fakeRuntime('codex', options),
       claudeFactory: (options) => {
-        const instance = backend('claude', options);
+        const instance = fakeRuntime('claude', options);
         instance.model = options.model;
         // A fresh native session prepares OV history while it starts.
         instance.start = async function start() {
@@ -984,7 +941,7 @@ describe('global Codex/Claude hard switch', () => {
     const runtime = new AgentRuntime({}, store, quietLogger, {
       onAuthorityChanged: (authority) => authorities.push(authority),
       codexFactory: (options) => {
-        instance = backend('codex', options);
+        instance = fakeRuntime('codex', options);
         instance.calls = [];
         instance.turnInProgress = true;
         instance.whenIdle = function whenIdle() {
@@ -994,18 +951,13 @@ describe('global Codex/Claude hard switch', () => {
           this.calls.push('interrupt');
           this.turnInProgress = false;
         };
-        instance.setModel = async function setModel(model) {
-          this.calls.push(`setModel:${model}`);
-          store.setSetting('codex_model', model);
-          this.model = model;
-        };
-        instance.prepareSessionRotation = async function prepareSessionRotation() {
+        instance.prepareSession = async function prepareSession() {
           this.calls.push('prepare');
           return { id: 'codex-fresh', sessionReady: true };
         };
-        instance.commitSessionRotation = function commitSessionRotation(prepared, options) {
-          assert.equal(options.preserveContext, true);
-          this.calls.push(`commit:${options.persist}`);
+        instance.commitSession = function commitSession(prepared, { catchUp }) {
+          assert.equal(catchUp, true);
+          this.calls.push('commit');
           this.threadId = prepared.id;
           return this.threadId;
         };
@@ -1047,13 +999,12 @@ describe('global Codex/Claude hard switch', () => {
     let instance;
     const runtime = new AgentRuntime({ connectors: ['lark'] }, store, quietLogger, {
       volcFactory: (options) => {
-        instance = backend('volc', options);
+        instance = fakeRuntime('volc', options);
         instance.threadId = 'sesn-old123456';
-        instance.policyHash = 'volc-policy';
         instance.state.queued = 1;
         instance.whenIdle = () => new Promise(() => {});
-        instance.prepareSessionRotation = async () => ({ id: 'sesn-new123456' });
-        instance.commitSessionRotation = (prepared, commitOptions) => {
+        instance.prepareSession = async () => ({ id: 'sesn-new123456' });
+        instance.commitSession = (prepared, commitOptions) => {
           instance.threadId = prepared.id;
           instance.commitOptions = commitOptions;
           return prepared.id;
@@ -1065,16 +1016,16 @@ describe('global Codex/Claude hard switch', () => {
     try {
       await runtime.start();
       const before = store.getCognitionState();
-      store.setGlobalSession(instance.threadId, instance.policyHash, {
+      store.setGlobalSession(instance.threadId, instance.sessionDescriptor.policyHash, {
         runtime: 'volc',
         epoch: before.epoch,
       });
       const { threadId: sessionId } = await runtime.transition({ kind: 'new-session' });
       assert.equal(sessionId, 'sesn-new123456');
-      assert.deepEqual(instance.commitOptions, { persist: false });
+      assert.equal(instance.commitOptions.catchUp, false);
       assert.equal(store.getCognitionState().epoch, before.epoch + 1);
       assert.notEqual(store.getCognitionState().authorityToken, before.authorityToken);
-      assert.equal(instance.authorityToken, store.getCognitionState().authorityToken);
+      assert.equal(instance.commitOptions.cognition.authorityToken, store.getCognitionState().authorityToken);
       assert.equal(store.getGlobalSession().sessionId, 'sesn-new123456');
     } finally {
       await runtime.stop();
@@ -1092,12 +1043,14 @@ describe('global Codex/Claude hard switch', () => {
     const runtime = new AgentRuntime(config, store, quietLogger, {
       refreshPolicy: async (candidate) => { candidate.soulText = 'updated soul'; },
       codexFactory: (options, candidate) => {
-        const instance = backend('codex', options);
+        const instance = fakeRuntime('codex', options);
         const previous = instances.at(-1);
         instance.threadId = `codex-session-${instances.length}`;
         instance.soulText = candidate.soulText;
-        instance.queue = [];
-        instance.deliverBatch = (items) => { instance.queue.push(...items); };
+        instance.submit = (items) => {
+          instance.queue.push(...items);
+          return { accepted: true, disposition: 'enqueued' };
+        };
         if (previous && failStart) instance.start = async () => { throw new Error('replacement failed'); };
         instances.push(instance);
         return instance;
@@ -1142,10 +1095,10 @@ describe('global Codex/Claude hard switch', () => {
     let committed = 0;
     const runtime = new AgentRuntime({}, store, quietLogger, {
       codexFactory: (options) => {
-        instance = backend('codex', options);
-        instance.prepareSessionRotation = async () => ({ id: 'codex-candidate', sessionReady: true });
-        instance.commitSessionRotation = () => { committed += 1; return 'codex-candidate'; };
-        instance.cancelSessionRotation = () => { cancelled += 1; };
+        instance = fakeRuntime('codex', options);
+        instance.prepareSession = async () => ({ id: 'codex-candidate', sessionReady: true });
+        instance.commitSession = () => { committed += 1; return 'codex-candidate'; };
+        instance.cancelSession = async () => { cancelled += 1; };
         return instance;
       },
     });
@@ -1179,11 +1132,11 @@ describe('global Codex/Claude hard switch', () => {
   it('rejects a stale effort intent before interrupting the current runtime', async () => {
     const runtime = new AgentRuntime({}, {}, quietLogger);
     const calls = [];
-    const implementation = backend('codex');
+    const implementation = fakeRuntime('codex');
     implementation.interruptTurn = async () => { calls.push('interrupt'); };
-    implementation.setEffort = (effort) => { calls.push(`effort:${effort}`); };
+    implementation.applySettings = ({ effort }) => { calls.push(`effort:${effort}`); };
     runtime.runtime = 'codex';
-    runtime.backend = adaptRuntime('codex', implementation);
+    runtime.backend = implementation;
     runtime.revision = 4;
 
     const result = await runtime.transition({
@@ -1206,17 +1159,16 @@ describe('global Codex/Claude hard switch', () => {
       store.setGlobalSession(`${id}-session`, 'policy', { runtime: id, epoch: cognition.epoch, syncedThroughSeq: 7 });
       const session = store.getGlobalSession();
       const runtime = new AgentRuntime({}, store, quietLogger);
-      const implementation = backend(id);
+      const implementation = fakeRuntime(id);
       implementation.turnInProgress = true;
       implementation.interruptTurn = () => assert.fail('effort must not interrupt');
       let updates = 0;
-      implementation.setEffort = (effort) => {
+      implementation.applySettings = ({ effort }) => {
         updates += 1;
-        store.setSetting(`${id}_effort`, effort);
         implementation.effort = effort;
       };
       runtime.runtime = id;
-      runtime.backend = adaptRuntime(id, implementation);
+      runtime.backend = implementation;
 
       const result = await runtime.transition({ kind: 'select-effort', effort: 'high' });
       assert.deepEqual(result, { ok: true, kind: 'select-effort', runtime: id, effort: 'high', unchanged: false });
@@ -1235,13 +1187,10 @@ describe('global Codex/Claude hard switch', () => {
   });
 
   it('propagates an effort persistence failure without rotating or interrupting', async () => {
-    const runtime = new AgentRuntime({}, {}, quietLogger);
-    runtime.backend = adaptRuntime('codex', {
-      effort: 'medium', threadId: 'same-session',
-      listModels: async () => [{ id: 'gpt-default', isDefault: true, efforts: ['medium', 'high'] }],
-      async setEffort() { throw new Error('settings write failed'); },
-      interruptTurn() { assert.fail('effort must not interrupt'); },
-    });
+    const runtime = new AgentRuntime({}, { setSetting() { throw new Error('settings write failed'); } }, quietLogger);
+    runtime.backend = fakeRuntime('codex');
+    runtime.backend.threadId = 'same-session';
+    runtime.backend.interruptTurn = () => assert.fail('effort must not interrupt');
     await assert.rejects(runtime.transition({ kind: 'select-effort', effort: 'high' }), /settings write failed/);
     assert.equal(runtime.effort, 'medium');
     assert.equal(runtime.threadId, 'same-session');
@@ -1254,10 +1203,9 @@ describe('global Codex/Claude hard switch', () => {
     }, quietLogger);
     let cancelled = 0;
     runtime.runtime = 'volc';
-    runtime.backend = adaptRuntime('volc', {
-      async prepareSessionRotation() { throw new Error('remote create failed'); },
-      cancelSessionRotation() { cancelled += 1; },
-    });
+    runtime.backend = fakeRuntime('volc');
+    runtime.backend.prepareSession = async () => { throw new Error('remote create failed'); };
+    runtime.backend.cancelSession = async () => { cancelled += 1; };
     await assert.rejects(() => runtime.transition({ kind: 'new-session' }), /remote create failed/);
     assert.equal(cancelled, 1);
   });
@@ -1271,7 +1219,7 @@ describe('global Codex/Claude hard switch', () => {
     const actions = new ActionService({ config: {}, store, connectors, logger: quietLogger });
     const stale = { authority: 'token-from-crashed-daemon' };
     const runtime = new AgentRuntime({}, store, quietLogger, {
-      codexFactory: (options) => backend('codex', options),
+      codexFactory: (options) => fakeRuntime('codex', options),
     });
 
     try {
@@ -1295,7 +1243,7 @@ describe('global Codex/Claude hard switch', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), `lark-runtime-${connector}-`));
     const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
     const runtime = new AgentRuntime({ connectors: [connector] }, store, quietLogger, {
-      codexFactory: (options) => backend('codex', options),
+      codexFactory: (options) => fakeRuntime('codex', options),
     });
     try {
       await runtime.start();
@@ -1318,9 +1266,9 @@ describe('global Codex/Claude hard switch', () => {
     const stagedStarted = new Promise((resolve) => { markStarted = resolve; });
     let staged;
     const runtime = new AgentRuntime({}, store, quietLogger, {
-      codexFactory: (options) => backend('codex', options),
+      codexFactory: (options) => fakeRuntime('codex', options),
       claudeFactory: (options) => {
-        staged = backend('claude', options);
+        staged = fakeRuntime('claude', options);
         staged.stopCount = 0;
         staged.start = async function start() {
           markStarted();
@@ -1368,7 +1316,7 @@ describe('global Codex/Claude hard switch', () => {
     let instance;
     const runtime = new AgentRuntime({}, store, quietLogger, {
       codexFactory: (options) => {
-        instance = backend('codex', options);
+        instance = fakeRuntime('codex', options);
         instance.stopCount = 0;
         instance.interruptTurn = async () => {};
         instance.listModels = async function listModels() {
@@ -1421,7 +1369,7 @@ describe('loop breaker', () => {
       recordActivity: (kind, fields) => seen.activities.push({ kind, ...fields }),
       codexFactory: (backendOptions) => {
         callbacks = backendOptions;
-        instance = backend('codex', backendOptions);
+        instance = fakeRuntime('codex', backendOptions);
         instance.turnInProgress = true;
         instance.cancelCalls = 0;
         instance.interrupts = 0;
@@ -1434,9 +1382,9 @@ describe('loop breaker', () => {
           if (reportsAbandon) callbacks.onTurnAbandoned({ inboundSeqs: [7] });
         };
         let fresh = 0;
-        instance.prepareSessionRotation = async () => ({ id: `codex-fresh-${fresh += 1}`, sessionReady: true });
-        instance.commitSessionRotation = (prepared, commitOptions) => {
-          seen.commits.push(commitOptions);
+        instance.prepareSession = async () => ({ id: `codex-fresh-${fresh += 1}`, sessionReady: true });
+        instance.commitSession = (prepared, { catchUp }) => {
+          seen.commits.push({ catchUp });
           instance.threadId = prepared.id;
           return prepared.id;
         };
@@ -1493,7 +1441,7 @@ describe('loop breaker', () => {
     assert.equal(current().interrupts, 1);
     assert.deepEqual(seen.stopped, [{ inboundSeqs: [7] }]);
     assert.deepEqual(seen.abandoned, []);
-    assert.deepEqual(seen.commits, [{ persist: false, preserveContext: true }]);
+    assert.deepEqual(seen.commits, [{ catchUp: true }]);
     assert.equal(runtime.threadId, 'codex-fresh-1');
     assert.equal(store.getCognitionState().epoch, epoch);
     assert.match(current().turnNotice, /You are now in a new session; what came before is in the history above\./);
@@ -1508,7 +1456,7 @@ describe('loop breaker', () => {
     await runtime.transitionBarrier;
     assert.equal(current().cancelCalls, 1);
     assert.equal(current().interrupts, 1);
-    assert.deepEqual(seen.commits, [{ persist: false, preserveContext: true }]);
+    assert.deepEqual(seen.commits, [{ catchUp: true }]);
     assert.deepEqual(seen.stopped, [{ inboundSeqs: [7] }]);
     assert.match(current().turnNotice, /it called create_timer for event=evt-looped 3 times after that call had nothing left to change\. Do not repeat that call\. You are now in a new session/);
   });
@@ -1566,7 +1514,7 @@ describe('loop breaker', () => {
     assert.equal(stop().action, 'cancel');
     ended('succeeded', { inboundSeqs: [looped.seq] });
     // /new hands back a session under the very same id.
-    current().prepareSessionRotation = async () => ({ id: 'codex-session', sessionReady: true });
+    current().prepareSession = async () => ({ id: 'codex-session', sessionReady: true });
     await runtime.transition({ kind: 'new-session' });
     assert.equal(runtime.threadId, 'codex-session');
     current().turnInProgress = true;
@@ -1607,11 +1555,11 @@ describe('a /runtime switch hands on what it cut off', () => {
     const deliverable = (instance) => {
       instance.delivered = [];
       instance.notices = [];
-      instance.deliverBatch = (items) => {
+      instance.submit = (items) => {
         instance.notices.push(instance.turnNotice ?? null);
         instance.turnNotice = null;
         instance.delivered.push(items);
-        return true;
+        return { accepted: true, disposition: 'enqueued' };
       };
     };
     const runtime = new AgentRuntime({}, store, quietLogger, {
@@ -1625,7 +1573,7 @@ describe('a /runtime switch hands on what it cut off', () => {
         };
       },
       codexFactory: (options) => {
-        const instance = backend('codex', options);
+        const instance = fakeRuntime('codex', options);
         backends.codex = instance;
         deliverable(instance);
         instance.turnInProgress = true;
@@ -1647,7 +1595,7 @@ describe('a /runtime switch hands on what it cut off', () => {
         return instance;
       },
       claudeFactory: (options) => {
-        const instance = backend('claude', options);
+        const instance = fakeRuntime('claude', options);
         backends.claude = instance;
         instance.model = options.model;
         deliverable(instance);

@@ -22,6 +22,7 @@ import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { BoundedLineReader, lineTypeFromPrefix, stringFieldFromPrefix } from './line-reader.mjs';
 
 import { ROUTER_SHELL_LIMIT_S, ROUTER_WORK_TOOL_BUDGET } from './router-tool-budget.mjs';
+import { LegacyRuntime } from './runtime/legacy-runtime.mjs';
 
 const MAX_LINE_BYTES = 5_000_000;
 const START_TIMEOUT_MS = 15_000;
@@ -92,8 +93,9 @@ function recoverable(error) {
   return error;
 }
 
-export class PiAgent {
+export class PiAgent extends LegacyRuntime {
   constructor(config, store, logger, options = {}) {
+    super();
     this.config = config;
     this.store = store;
     this.logger = logger;
@@ -131,6 +133,8 @@ export class PiAgent {
       ?? store.getSetting?.('pi_effort')
       ?? config.piEffort
       ?? 'medium';
+    // Known once Pi has answered get_state (listModels).
+    this.resolvedModel = '';
 
     this.sessionId = null;
     this.sessionInitialized = false;

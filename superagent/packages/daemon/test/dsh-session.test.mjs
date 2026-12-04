@@ -10,7 +10,6 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { DshAgent } from '../src/dsh.mjs';
 import { dshProfilePatchHash } from '../src/dsh-runtime.mjs';
-import { RuntimeAdapter } from '../src/runtime-adapter.mjs';
 import { after } from 'node:test';
 import { describe, it } from './dsh-node-gate.mjs';
 import {
@@ -427,16 +426,15 @@ describe('DshAgent reconnect, settings and rotation', () => {
     assert.equal(offline.agent.forceFreshSession, true);
   });
 
-  it('uses RuntimeAdapter cancellation without changing the process or session', async () => {
+  it('cancels in place without changing the process or session', async () => {
     const context = newAgent();
     const { agent } = context;
     const child = await startAgent(context);
-    const adapter = new RuntimeAdapter('dsh', agent);
     const processBefore = agent.child;
     const sessionBefore = agent.threadId;
     agent.deliver('loop', 7);
     await acknowledge(child, child.requests('session/steer')[0]);
-    assert.equal(adapter.cancelTurn(), true);
+    assert.equal(agent.cancelTurn(), true);
     assert.deepEqual(child.requests('session/cancel')[0].params, { sessionId: sessionBefore, keepInbox: false });
     await settle(child, agent, { kind: 'aborted', reason: { kind: 'user' } });
     assert.equal(agent.child, processBefore);

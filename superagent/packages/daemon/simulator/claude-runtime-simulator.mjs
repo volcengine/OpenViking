@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgentRuntime } from '../src/agent-runtime.mjs';
+import { getRuntimeDefinition } from '../src/runtime-catalog.mjs';
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
 
@@ -74,17 +75,22 @@ class SimulationStore {
   }
 }
 
+// The runtime contract (src/runtime/contract.mjs) with no CLI behind it.
 class ScriptedBackend {
   constructor(runtime, options, events, { failStart = false } = {}) {
     this.runtime = runtime;
+    this.capabilities = getRuntimeDefinition(runtime).capabilities;
     this.options = options;
     this.events = events;
     this.failStart = failStart;
     this.model = options.model ?? '';
     this.effort = 'medium';
+    this.resolvedModel = '';
     this.threadId = `${runtime}-session-${events.length}`;
     this.state = { connected: false, activeTurn: 0, queued: 0 };
     this.turnInProgress = false;
+    this.modelWorking = false;
+    this.turnStartedAtMs = null;
     this.deliveries = [];
   }
   get sessionDescriptor() {
@@ -103,18 +109,29 @@ class ScriptedBackend {
     this.state.connected = true;
   }
   async whenIdle() { this.events.push(`${this.runtime}:idle`); }
-  activateSession() { this.events.push(`${this.runtime}:activate`); }
+  activate() { this.events.push(`${this.runtime}:activate`); }
   async stop() { this.state.connected = false; this.events.push(`${this.runtime}:stop`); }
-  deliverBatch(items) { this.deliveries.push(items); return true; }
-  tryStartBatch(items) { this.deliveries.push(items); return true; }
-  async setModel(model) { this.model = model; }
-  setEffort(effort) { this.effort = effort; }
+  submit(items, { admission = 'enqueue' } = {}) {
+    this.deliveries.push(items);
+    return { accepted: true, disposition: admission === 'claim-if-idle' ? 'started' : 'enqueued' };
+  }
+  async prepareInputContext() {}
+  takeQueued() { return []; }
+  setTurnNotice() {}
+  cancelTurn() { return false; }
+  async interruptTurn() {}
+  async prepareSession() { return { id: `${this.runtime}-new`, sessionReady: true }; }
+  commitSession(prepared) { this.threadId = prepared.id; return this.threadId; }
+  async cancelSession() {}
+  applySettings({ model = this.model, effort = this.effort }) {
+    this.model = model;
+    this.effort = effort;
+  }
   async listModels() {
     return this.runtime === 'codex'
       ? [{ id: 'gpt-5.6-sol', efforts: ['medium'] }]
       : [{ id: 'sonnet', efforts: ['medium'] }];
   }
-  async rotateSession() { this.threadId = `${this.runtime}-new`; return this.threadId; }
 }
 
 export async function runClaudeRuntimeSimulation() {

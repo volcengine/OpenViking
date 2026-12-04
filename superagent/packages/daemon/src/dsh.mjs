@@ -20,6 +20,7 @@ import models from './dsh/models.mjs';
 import session from './dsh/session.mjs';
 import turn from './dsh/turn.mjs';
 import transport from './dsh/transport.mjs';
+import { LegacyRuntime } from './runtime/legacy-runtime.mjs';
 
 const START_TIMEOUT_MS = 30_000;
 const CONTROL_TIMEOUT_MS = 15_000;
@@ -56,8 +57,9 @@ function storedDshEffort(value, fallback = null) {
 // One persistent SDK stdio process owns one active root Session. Every input
 // uses session/steer; acknowledgement, not writing stdin, is the acceptance
 // boundary used for crash recovery and journal advancement.
-export class DshAgent {
+export class DshAgent extends LegacyRuntime {
   constructor(config, store, logger, options = {}) {
+    super();
     this.config = config;
     this.store = store;
     this.logger = logger;
@@ -99,6 +101,9 @@ export class DshAgent {
     this.sessionPersistence = options.sessionPersistence !== false;
     this.autoReconnect = this.sessionPersistence;
     this.allowResume = options.allowResume !== false;
+    // Whether a start that cannot serve its configured route may adopt another
+    // one from the live catalogue: the coordinator's decision.
+    this.allowModelFallback = options.allowModelFallback === true;
     this.syncedThroughSeq = options.syncedThroughSeq ?? 0;
     this.deliveredThroughSeq = this.syncedThroughSeq;
 

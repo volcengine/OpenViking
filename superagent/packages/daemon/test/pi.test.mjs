@@ -17,7 +17,6 @@ import {
   sanitizePiEnv,
 } from '../src/pi.mjs';
 import { localSocketPath } from '../src/platform/index.mjs';
-import { RuntimeAdapter } from '../src/runtime-adapter.mjs';
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
 
@@ -575,12 +574,11 @@ describe('PiAgent persistent rpc runtime', () => {
     const { agent, persistent, failures } = harness();
     await agent.start();
     const child = persistent[0];
-    const adapter = new RuntimeAdapter('pi', agent);
-    assert.equal(adapter.cancelTurn(), false, 'nothing to cancel while idle');
+    assert.equal(agent.cancelTurn(), false, 'nothing to cancel while idle');
     agent.deliver('stuck request', 7);
     agent.deliver('live correction', 8);
 
-    assert.equal(adapter.cancelTurn(), true);
+    assert.equal(agent.cancelTurn(), true);
     assert.equal(parsedWrites(child).at(-1).type, 'abort');
     assert.equal(agent.turnInProgress, true, 'live until the aborted run settles');
     assert.equal(child.exitCode, null);
@@ -590,7 +588,7 @@ describe('PiAgent persistent rpc runtime', () => {
     // AgentRuntime turns this report of the stopped turn into a normal end.
     assert.deepEqual(failures.map((info) => [info.inboundSeqs, info.error]), [[[7, 8], 'pi stop: aborted']]);
 
-    adapter.setTurnNotice('[daemon notice] stopped');
+    agent.setTurnNotice('[daemon notice] stopped');
     agent.deliver('next request', 9);
     const prompt = parsedWrites(child).filter((message) => message.type === 'prompt').at(-1);
     assert.equal(prompt.message, '[daemon notice] stopped\nnext request');

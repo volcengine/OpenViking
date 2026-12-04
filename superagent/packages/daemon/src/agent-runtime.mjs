@@ -3,7 +3,6 @@
 
 import { randomUUID } from 'node:crypto';
 import { cognitionHistoryPrefix } from './cognition.mjs';
-import { adaptRuntime } from './runtime-adapter.mjs';
 import { createRuntimeFactories } from './runtime-factory.mjs';
 import { metadataTag, receiptIds, withReceiptIds } from './runtime-input.mjs';
 import { docCommentNotice, rolePrompt } from './conversation-policy.mjs';
@@ -140,7 +139,7 @@ export class AgentRuntime {
     };
   }
 
-  // `source.backend` is the adapter these options end up in, so a turn end
+  // `source.backend` is the runtime these options end up in, so a turn end
   // says which backend it came from (a retiring one, during a switch).
   _backendOptions(overrides = {}, source = {}) {
     const cognition = this.store.getCognitionState();
@@ -157,24 +156,7 @@ export class AgentRuntime {
 
   _instantiate(runtime, overrides = {}, config = this.config) {
     const source = {};
-    const implementation = this.factories[runtime](this._backendOptions(overrides, source), config);
-    // Whether a route the caller did not name may be adopted is the coordinator's
-    // decision, and a transport is a plain object at this point: publish it before
-    // start so a handshake that cannot start on its configured route knows whether
-    // another one from its live catalogue is allowed. A transport without that
-    // concern simply never reads the field.
-    //
-    // Best effort on purpose: a transport that does not accept the field keeps
-    // starting exactly as it did before (no adoption), which must never become a
-    // startup failure of its own.
-    if (overrides.allowModelFallback !== undefined) {
-      try {
-        implementation.allowModelFallback = overrides.allowModelFallback === true;
-      } catch {
-        this.logger.warn('runtime_fallback_policy_unsettable', { runtime });
-      }
-    }
-    source.backend = adaptRuntime(runtime, implementation);
+    source.backend = this.factories[runtime](this._backendOptions(overrides, source), config);
     this.backendRoles.set(source.backend, { text: rolePrompt(config), uri: config.soulUri });
     return source.backend;
   }
@@ -258,7 +240,7 @@ export class AgentRuntime {
     }
   }
 
-  prepareInputContext() { return this.backend?.prepareInputContext?.(); }
+  prepareInputContext() { return this.backend?.prepareInputContext(); }
 
   submit(items, { admission = 'enqueue' } = {}) {
     if (this.stopping) return { accepted: false, reason: 'stopping' };
@@ -287,7 +269,7 @@ export class AgentRuntime {
     return getRuntimeDefinition(this.runtime)?.capabilities.scopePolicy === 'single-conversation';
   }
 
-  _interrupt() { return this.backend?.interrupt() ?? Promise.resolve(); }
+  _interrupt() { return this.backend?.interruptTurn() ?? Promise.resolve(); }
 
   // Keep new ingress in its caller-owned queue while a timed failback drains
   // already accepted work. Releasing one hold never releases another owner.
@@ -510,7 +492,7 @@ export class AgentRuntime {
       model: this.model,
       resolvedModel: this.backend?.resolvedModel ?? '',
       effort: this.effort,
-      capabilities: definition?.capabilities ?? Object.freeze({}),
+      capabilities: this.backend?.capabilities ?? definition.capabilities,
       queued: state.queued ?? 0,
       work: Object.freeze({
         ...work,
@@ -573,7 +555,7 @@ export class AgentRuntime {
         // still before the new session drains anything.
         if (this.loopBreak === request.stop) this._stopEnded('abandoned', { inboundSeqs: [] });
         if (this.stopping) throw new Error('agent runtime stopped during session transition');
-        const threadId = await this._rotateSession({ resume: false, preserveContext: true });
+        const threadId = await this._rotateSession({ preserveContext: true });
         return { ok: true, kind: request.kind, runtime: this.runtime, threadId };
       }
       if (request.kind === 'new-session') {
@@ -585,7 +567,7 @@ export class AgentRuntime {
         const changed = role && (rolePrompt(config) !== role.text || config.soulUri !== role.uri);
         const threadId = changed
           ? await this._rotateWithPolicy(config)
-          : await this._rotateSession({ resume: false });
+          : await this._rotateSession();
         return { ok: true, kind: request.kind, runtime: this.runtime, threadId };
       }
       if (request.kind === 'select-model') {
@@ -627,7 +609,10 @@ export class AgentRuntime {
         const unchanged = this.backend.effort === request.effort;
         // Each backend applies the setting at its next turn boundary. Changing
         // reasoning depth must not interrupt work or retire its native context.
-        if (!unchanged) await this._selectEffort(request.effort);
+        if (!unchanged) {
+          this.store.setSetting(`${this.runtime}_effort`, request.effort);
+          this.backend.applySettings({ effort: request.effort });
+        }
         return { ok: true, kind: request.kind, runtime: this.runtime, effort: request.effort, unchanged };
       }
       throw new TypeError(`unsupported transition: ${request.kind}`);
@@ -778,7 +763,7 @@ export class AgentRuntime {
       // Never wait for a stuck in-flight turn: interrupt/abandon it. Its
       // inbound rows are already in the cognition journal, synced to OV, whose
       // recent history the target receives on its first real turn.
-      await previous?.interrupt();
+      await previous?.interruptTurn();
       if (this.stopping) throw new Error('agent runtime stopped during runtime switch');
       const cognition = this.store.getCognitionState();
       const journalThrough = this.store.cognitionJournalHead(cognition.epoch);
@@ -948,7 +933,7 @@ export class AgentRuntime {
         expectedRuntime: cognition.runtime,
         expectedAuthorityToken: cognition.authorityToken,
       });
-      staged.activate();
+      staged.activate({ catchUp: true });
       this.backend = staged;
       this.runtime = target.runtime;
       this.loopStops = [];
@@ -990,7 +975,7 @@ export class AgentRuntime {
       };
     } catch (error) {
       try { await staged?.stop(); } catch {}
-      previous?.cancelSession?.();
+      previous?.cancelSession();
       // The switch failed after the previous runtime's turn was interrupted:
       // that runtime stays, and so does the work, where it was.
       if (cut && this.cut === cut && this.backend === previous) {
@@ -1030,7 +1015,7 @@ export class AgentRuntime {
   async _collectCut(cut) {
     const backend = cut.backend;
     if (backend.turnInProgress) {
-      try { await backend.interrupt(); } catch (error) {
+      try { await backend.interruptTurn(); } catch (error) {
         this.logger.warn('retired_runtime_interrupt_failed', { error: error.message });
       }
     }
@@ -1085,8 +1070,6 @@ export class AgentRuntime {
     return resumed;
   }
 
-  _selectEffort(effort, options) { return this.backend.selectEffort(effort, options); }
-
   // Some transports set their policy at process startup. Prepare a replacement
   // only when /new changes the policy, keeping the ordinary reset lightweight.
   async _rotateWithPolicy(config) {
@@ -1108,7 +1091,6 @@ export class AgentRuntime {
     try {
       await staged.start();
       if (this.stopping || !staged.state?.connected) throw new Error('replacement runtime did not stay connected');
-      staged.discardHistoryPrefix();
       session = staged.sessionDescriptor;
       if (!session.sessionId) throw new Error('replacement runtime produced no session id');
       cognition = this.store.commitCognitionSessionRotation({
@@ -1132,7 +1114,8 @@ export class AgentRuntime {
     this.config.soulUri = config.soulUri;
     this.config.soulMissing = config.soulMissing;
     this.loopStops = [];
-    staged.activate();
+    // The replacement starts a new policy with no earlier context.
+    staged.activate({ catchUp: false });
     this.backend = staged;
     this._authorityChanged(cognition);
     const queued = previous.takeQueued();
@@ -1146,21 +1129,17 @@ export class AgentRuntime {
     return session.sessionId;
   }
 
-  async _rotateSession({ resume = false, preserveContext = false, settings = {}, rollback = {} } = {}) {
-    if (resume) {
-      const plan = await this.backend.prepareSession({ resume: true });
-      return this.backend.commitSession(plan);
-    }
+  async _rotateSession({ preserveContext = false } = {}) {
     // A fresh native session has no loop stops of its own, whatever id a
     // transport reuses for it.
     this.loopStops = [];
     // Every transport prepares its replacement before the SQLite CAS. Prepare
     // may perform fallible RPC/process work, but cannot persist or drain input;
     // commit is a synchronous activation after the local authority hand-off.
-    let plan = null;
+    let prepared = null;
     if (preserveContext) await this.store.prepareOVContext?.(this.store.getCognitionState().epoch);
     try {
-      plan = await this.backend.prepareSession({ resume: false, rollback });
+      prepared = await this.backend.prepareSession();
     } catch (error) {
       await this.backend.cancelSession();
       throw error;
@@ -1179,24 +1158,22 @@ export class AgentRuntime {
         runtime: this.runtime,
         authorityToken: current.authorityToken,
         nextAuthorityToken,
-        sessionId: plan.prepared.id,
-        policyHash: this.backend.policyHash,
+        sessionId: prepared.id,
+        policyHash: this.backend.sessionDescriptor.policyHash,
         expectedEpoch: current.epoch,
         preserveContext,
         syncedThroughSeq: 0,
-        sessionReady: plan.prepared.sessionReady !== false,
+        sessionReady: prepared.sessionReady !== false,
         // Prepared, not yet owned: this transaction is the only place a new
         // runtime handle becomes the session's handle.
-        nativeSessionId: plan.prepared.nativeSessionId ?? null,
-        settings,
+        nativeSessionId: prepared.nativeSessionId ?? null,
       });
     } catch (error) {
       await this.backend.cancelSession();
       throw error;
     }
-    this.backend.applyCognition({ ...cognition, syncedThroughSeq: 0 });
     this._authorityChanged(cognition);
-    return this.backend.commitSession(plan, { persist: false, ...(preserveContext ? { preserveContext: true } : {}) });
+    return this.backend.commitSession(prepared, { cognition, catchUp: preserveContext });
   }
 
   async stop() {

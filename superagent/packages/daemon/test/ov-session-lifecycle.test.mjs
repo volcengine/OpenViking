@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { AgentRuntime } from '../src/agent-runtime.mjs';
+import { fakeRuntime } from './helpers/fake-runtime.mjs';
 import { OVSessionClient, OVSessionContext } from '../src/ov-session-context.mjs';
 import { Store } from '../src/store.mjs';
 
@@ -115,13 +116,8 @@ test('/new finalizes a short conversation once, including after daemon restart',
   assert.equal(remote.commits.length, 0, 'below the normal 24,000-token threshold');
   const runtime = new AgentRuntime({}, store, logger);
   runtime.runtime = 'codex';
-  runtime.backend = {
-    policyHash: 'policy',
-    async prepareSession() { return { prepared: { id: 'fresh', sessionReady: true } }; },
-    applyCognition() {},
-    commitSession() { return 'fresh'; },
-  };
-  await runtime._rotateSession({ resume: false });
+  runtime.backend = fakeRuntime('codex');
+  await runtime._rotateSession();
   assert.equal(store.getCognitionState().epoch, 2);
   mirror.stop();
   const restarted = connect();

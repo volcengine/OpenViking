@@ -21,6 +21,7 @@ import { getRuntimeDefinition, isModelUnavailableError } from './runtime-catalog
 import { claudeIsolationSettings, isOpenViking } from './ov-isolation.mjs';
 import { BoundedLineReader, lineTypeFromPrefix, stringFieldFromPrefix } from './line-reader.mjs';
 import { routerToolHooks } from './router-tool-hook.mjs';
+import { LegacyRuntime } from './runtime/legacy-runtime.mjs';
 
 const MAX_LINE_BYTES = 5_000_000;
 const START_TIMEOUT_MS = 5_000;
@@ -55,8 +56,9 @@ export function sanitizeClaudeEnv(environment, profile = '', actions = null, con
 // MIT-licensed Claude driver. The daemon-specific state machine below keeps one
 // global runtime, journal cursor, and tool authority fence; it does not reuse
 // Zouk's per-agent/server topology.
-export class ClaudeAgent {
+export class ClaudeAgent extends LegacyRuntime {
   constructor(config, store, logger, options = {}) {
+    super();
     this.config = config;
     this.store = store;
     this.logger = logger;

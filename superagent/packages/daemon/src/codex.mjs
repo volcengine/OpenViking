@@ -18,6 +18,7 @@ import { deliveryItem, receiptIds, withReceiptIds, withTurnNotice } from './runt
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { codexConfigFile, codexIsolationArgs } from './ov-isolation.mjs';
 import { routerToolHookArgs } from './router-tool-hook.mjs';
+import { LegacyRuntime } from './runtime/legacy-runtime.mjs';
 
 const CODEX_RUNTIME = getRuntimeDefinition('codex');
 const CODEX_APP_SERVER_CONFIG_ARGS = Object.freeze([
@@ -198,8 +199,9 @@ export function sanitizeCodexEnv(environment, profile = '', actions = null, conf
 // delivers through the daemon's agent tools (MCP). This class owns the
 // app-server process, the JSON-RPC handshake, the turn/steer state machine,
 // and reconnect-with-resume.
-export class CodexAgent {
+export class CodexAgent extends LegacyRuntime {
   constructor(config, store, logger, options = {}) {
+    super();
     this.config = config;
     this.store = store;
     this.logger = logger;
@@ -404,7 +406,7 @@ export class CodexAgent {
 
   _startTurn(items, { prime = false } = {}) {
     const text = items.map((item) => item.text).join('\n');
-    // The daemon notice (RuntimeAdapter.setTurnNotice) belongs to the next real
+    // The daemon notice (setTurnNotice) belongs to the next real
     // turn, never to a catch-up prime; a failed turn/start puts it back.
     const notice = prime ? null : this.turnNotice;
     const input = prime ? text : withTurnNotice(this, text);

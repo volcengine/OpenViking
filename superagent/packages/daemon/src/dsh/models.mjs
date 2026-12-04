@@ -192,11 +192,11 @@ export default {
 
   /**
    * Publish a desired model/effort pair. This is the one entry point for an
-   * explicit selection: the /model and /effort commands reach it through
-   * RuntimeAdapter.applySettings, the local setModel/setEffort wrap it, and all
-   * of them must drop a recorded refusal -- otherwise the same pair would never
-   * be asked for again. Nothing is persisted here: the store is written by the
-   * coordinator (setRuntimeSettings) and by setModel/setEffort's own persist.
+   * explicit selection: the /model and /effort commands reach it as the
+   * runtime contract's applySettings, the local setModel/setEffort wrap it, and
+   * all of them must drop a recorded refusal -- otherwise the same pair would
+   * never be asked for again. Nothing is persisted here: the store is written by
+   * the coordinator and by setModel/setEffort's own persist.
    */
   applySettings({ model = this.model, effort = this.effort } = {}) {
     const canonical = this._canonicalModel(model);

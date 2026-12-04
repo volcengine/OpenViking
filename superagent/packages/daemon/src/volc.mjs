@@ -8,6 +8,7 @@ import { safeError as safe } from './logger.mjs';
 import { activityPayload } from './activity.mjs';
 import { deliveryItem, receiptIds, withReceiptIds } from './runtime-input.mjs';
 import { getRuntimeDefinition, staticModelEntries } from './runtime-catalog.mjs';
+import { LegacyRuntime } from './runtime/legacy-runtime.mjs';
 
 const RECONNECT_BASE_MS = 500;
 const RECONNECT_CAP_MS = 5_000;
@@ -55,8 +56,9 @@ function parseSseFrames(buffer, onEvent) {
   return buffer;
 }
 
-export class VolcAgent {
+export class VolcAgent extends LegacyRuntime {
   constructor(config, store, logger, options = {}) {
+    super();
     this.config = config;
     this.store = store;
     this.logger = logger;
@@ -75,6 +77,8 @@ export class VolcAgent {
     this.capabilities = VOLC_RUNTIME.capabilities;
     this.model = VOLC_RUNTIME.defaultModel;
     this.effort = VOLC_RUNTIME.efforts[0];
+    // The remote Agent's model is never reported back.
+    this.resolvedModel = '';
     this.cognitionEpoch = options.cognitionEpoch ?? cognition.epoch;
     this.authorityToken = options.authorityToken ?? cognition.authorityToken ?? '';
     this.sessionPersistence = options.sessionPersistence !== false;
@@ -144,6 +148,15 @@ export class VolcAgent {
   }
 
   activateSession() { this.sessionPersistence = true; }
+
+  // Volc tracks no history prefix: a session that has read nothing of the
+  // journal yet is the one whose first prompt carries the catch-up.
+  async prepareInputContext() {
+    if (this.deliveredThroughSeq === 0) await this.store.prepareOVContext?.(this.cognitionEpoch);
+  }
+
+  // The managed Agent has no way to end a run in place (turnCancel: 'none').
+  cancelTurn() { return false; }
 
   async start() {
     if (typeof this.fetch !== 'function') throw new Error('Volc managed-agent runtime requires fetch');

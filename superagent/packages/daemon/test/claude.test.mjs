@@ -8,7 +8,6 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import { describe, it } from 'node:test';
 import { ClaudeAgent, sanitizeClaudeEnv } from '../src/claude.mjs';
-import { RuntimeAdapter } from '../src/runtime-adapter.mjs';
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
 
@@ -423,12 +422,11 @@ describe('ClaudeAgent persistent stream-json runtime', () => {
     const { agent, persistent, failures } = harness();
     await agent.start();
     const child = persistent[0];
-    const adapter = new RuntimeAdapter('claude', agent);
-    assert.equal(adapter.cancelTurn(), false, 'nothing to cancel while idle');
+    assert.equal(agent.cancelTurn(), false, 'nothing to cancel while idle');
     agent.deliver('stuck request', 7);
     child.feed({ type: 'system', subtype: 'init', session_id: agent.sessionId });
 
-    assert.equal(adapter.cancelTurn(), true);
+    assert.equal(agent.cancelTurn(), true);
     const request = JSON.parse(child.writes.at(-1));
     assert.equal(request.type, 'control_request');
     assert.deepEqual(request.request, { subtype: 'interrupt' });
@@ -439,7 +437,7 @@ describe('ClaudeAgent persistent stream-json runtime', () => {
     // AgentRuntime turns this report of the stopped turn into a normal end.
     assert.deepEqual(failures.map((info) => info.inboundSeqs), [[7]]);
 
-    adapter.setTurnNotice('[daemon notice] stopped');
+    agent.setTurnNotice('[daemon notice] stopped');
     agent.deliver('next request', 8);
     assert.equal(JSON.parse(child.writes.at(-1)).message.content[0].text, '[daemon notice] stopped\nnext request');
     assert.equal(persistent.length, 1, 'same process');

@@ -18,6 +18,7 @@ import { assembleConversationPolicy, policyHashOf } from './conversation-policy.
 import { deliveryItem, receiptIds, withReceiptIds, withTurnNotice } from './runtime-input.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { prepareOpencodeConfigHome } from './ov-isolation.mjs';
+import { LegacyRuntime } from './runtime/legacy-runtime.mjs';
 
 const MAX_LINE_BYTES = 5_000_000;
 const START_TIMEOUT_MS = 30_000;
@@ -65,8 +66,9 @@ export function sanitizeOpencodeEnv(environment, profile = '', actions = null, c
 // a daemon-owned OPENCODE_CONFIG. Other ACP runtimes extend this class and
 // override the hooks below (the runtime id, the launch line, the session
 // parameters, the model calls, the tool frames); Antigravity is agy.mjs.
-export class OpencodeAgent {
+export class OpencodeAgent extends LegacyRuntime {
   constructor(config, store, logger, options = {}) {
+    super();
     const runtime = getRuntimeDefinition(options.runtimeId ?? 'opencode');
     this.runtimeLabel = options.runtimeLabel ?? runtime.id;
     this.logPrefix = options.logPrefix ?? runtime.id;
@@ -113,6 +115,8 @@ export class OpencodeAgent {
       ?? options.initialModel
       ?? config[this.modelConfigKey]
       ?? '';
+    // Effort is part of the model id here: never a daemon-side override.
+    this.effort = '';
 
     this.sessionId = null;
     this.sessionInitialized = false;
@@ -600,7 +604,7 @@ export class OpencodeAgent {
   }
 
   // The model is applied during startup before the stability window. A /model
-  // choice arrives as a plain field (RuntimeAdapter.applySettings) and reaches
+  // choice arrives as a plain field (applySettings) and reaches
   // the session through set_config_option before the next prompt.
   _settingsPending() {
     return Boolean(this.model) && this.appliedModel !== this.model;
