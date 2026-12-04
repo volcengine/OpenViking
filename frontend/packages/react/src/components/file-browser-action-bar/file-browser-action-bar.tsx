@@ -1,4 +1,4 @@
-import { Button, Divider, Drawer } from '@arco-design/web-react';
+import { Button, Divider } from '@arco-design/web-react';
 import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
 import { useTrack } from '../../shared/analytics/use-track.js';
 import {
@@ -8,6 +8,7 @@ import {
 
 import { getI18nLocale } from '../../i18n/instance.js';
 import { useI18nRevision } from '../../shared/locale-context.js';
+import { Drawer } from '../../shared/primitives/drawer/index.js';
 import { useId, useRef, useState } from 'react';
 import { ConnectAgentIcon, ImportIcon } from '../../icons/index.js';
 import { ImportResourcesButton } from './import-resources-button.js';
@@ -147,19 +148,16 @@ function FileBrowserActionBarView({
       ) : null}
       {agentConnect ? (
         <Drawer
-          focusLock
-          // eslint-disable-next-line jsx-a11y/no-autofocus -- Move focus into an explicitly opened dialog.
-          autoFocus
-          escToExit
-          unmountOnExit
-          footer={null}
-          visible={drawerOpen}
+          id={drawerId}
+          open={drawerOpen}
           title={text.connectAgent}
-          afterClose={() => triggerRef.current?.focus({ preventScroll: true })}
+          closeLabel={text.close}
+          triggerRef={triggerRef}
+          lang={getI18nLocale()}
           className="ov-file-browser-action-bar__drawer"
-          onCancel={() => requestDrawerOpen(false)}
+          onClose={() => requestDrawerOpen(false)}
         >
-          <div id={drawerId} lang={getI18nLocale()} ref={drawerExposure}>
+          <div ref={drawerExposure}>
             <AgentConnect {...agentConnect} />
           </div>
         </Drawer>

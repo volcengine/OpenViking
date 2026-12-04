@@ -117,32 +117,31 @@ export function CommandConsoleEmptyRegion({
           // 没有 summary 但说明被单行省略截断时同样看不到全文。两种情况下 Tooltip
           // 才有行内没有的内容，其余情况弹出的会是同一句话。
           //
-          // Tooltip 始终挂载、只切 disabled，而不是按需包一层：包与不包会替换整棵
-          // 子树，说明节点随之卸载，截断测量仍盯着已脱离 DOM 的旧节点，测出的 0
-          // 宽又会把 Tooltip 关掉。保持节点身份稳定，订阅才一直有效。
+          // 截断变化时只更新 Tooltip 的内容，保持按钮和说明节点稳定。
           //
           // The row shows `summary ?? description`: the full description is hidden
           // when the host supplied a `summary`, and equally when the description is
           // truncated by the single-line ellipsis. Only then does the Tooltip add
           // something the row does not already show.
           //
-          // The Tooltip stays mounted and only changes its content instead of being
-          // added on demand: adding it replaces the whole subtree, so the
-          // description node unmounts while the measurement still watches the
-          // detached old node, whose zero width then switches the Tooltip back off.
-          // Keeping the node's identity stable keeps the subscription valid.
+          // When truncation changes, update only the Tooltip content so the button
+          // and description nodes stay stable.
           const hasTooltip =
             command.summary !== undefined || truncated.includes(index);
           return (
             <li key={command.name} className="ov-command-console__empty-item">
-              <Tooltip
-                trigger={['hover', 'focus']}
-                escToClose
-                content={disabled || !hasTooltip ? null : command.description}
-                position="top"
-              >
-                {action}
-              </Tooltip>
+              {disabled ? (
+                action
+              ) : (
+                <Tooltip
+                  trigger={['hover', 'focus']}
+                  escToClose
+                  content={hasTooltip ? command.description : null}
+                  position="top"
+                >
+                  {action}
+                </Tooltip>
+              )}
             </li>
           );
         })}

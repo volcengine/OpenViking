@@ -1,0 +1,36 @@
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+
+export const {
+  Avatar,
+  Badge,
+  Button,
+  Checkbox,
+  ConfigProvider,
+  DatePicker,
+  Divider,
+  Dropdown,
+  Empty,
+  Form,
+  Input,
+  InputNumber,
+  Link,
+  Menu,
+  Message,
+  Modal,
+  Notification,
+  Pagination,
+  Popover,
+  Progress,
+  Radio,
+  ResizeBox,
+  Select,
+  Spin,
+  Switch,
+  Tabs,
+  TimePicker,
+  Tooltip,
+  Trigger,
+  Typography,
+} = require('@arco-design/web-react');

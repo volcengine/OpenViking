@@ -1,4 +1,5 @@
 import { initI18n } from '@openviking/react/i18n';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createElement, StrictMode } from 'react';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { Console } from '@openviking/react/modules/console';
@@ -62,7 +63,22 @@ export async function mount(transport, props = {}, provider = {}) {
     get text() {
       return container.textContent;
     },
-    press: (name) => click(button(name)),
+    async press(name) {
+      const element = button(name);
+      const previousPopup = element?.getAttribute('aria-controls');
+      await click(element);
+      const currentPopup = element.getAttribute('aria-controls');
+      if (element.getAttribute('aria-haspopup') !== 'dialog') return;
+      const popup = currentPopup ?? previousPopup;
+      if (!popup) return;
+      const open = element.getAttribute('aria-expanded') === 'true';
+      const deadline = Date.now() + 2000;
+      while (Boolean(document.getElementById(popup)) !== open) {
+        if (Date.now() >= deadline)
+          throw new Error(`Popup did not settle: ${name}`);
+        await act(() => delay(16));
+      }
+    },
     async execute(command) {
       await type(container.querySelector('textarea'), command);
       await key(container.querySelector('textarea'), 'Enter', {

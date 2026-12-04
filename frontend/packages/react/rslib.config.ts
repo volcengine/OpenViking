@@ -67,6 +67,8 @@ export default defineConfig({
       output: {
         emitCss: false,
         dataUriLimit: { image: 64 * 1024 },
+        // Normalize the CommonJS default for the drawer across consumers.
+        autoExternal: { exclude: ['react-focus-lock'] },
       },
       tools: {
         rspack: {

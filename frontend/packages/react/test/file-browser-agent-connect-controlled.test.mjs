@@ -47,7 +47,7 @@ test('FileBrowser lets an external entry open the same drawer and handle close r
     assert.ok(
       drawer()
         .querySelector('.ov-agent-connect__copy')
-        .classList.contains('ov-button--primary'),
+        .classList.contains('arco-btn-primary'),
     );
     assert.deepEqual(requests, [true], 'prop updates do not echo events');
 
