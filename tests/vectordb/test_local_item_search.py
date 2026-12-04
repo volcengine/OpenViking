@@ -308,6 +308,23 @@ def test_item_move_handles_a_failed_store_acknowledgment(adapter, monkeypatch, r
         assert hit["candidate_members_uri"] == [expected]
 
 
+def test_failed_item_creation_deletes_root_missing_from_catalog_cache(adapter):
+    lookup = {"op": "declare_item", "scope": ACCOUNT, "uri": ROOT}
+    assert adapter.catalog_execute(lookup) == {}
+    collection = adapter.get_collection()._Collection__collection
+    store = collection.store_mgr.storage.storage_engine
+    committed = json.loads(
+        engine.ItemCatalog(store).execute(json.dumps({**lookup, "item_uuids": ["failed-create"]}))
+    )
+    assert committed["item_uuid"] == "failed-create"
+    del store
+    assert adapter.catalog_execute(lookup) == {}
+
+    adapter.catalog_execute({**lookup, "op": "delete_subtree", "failed_create": True})
+    adapter.close()
+    assert adapter.catalog_execute(lookup) == {}
+
+
 def test_failed_live_rebuild_keeps_move_replayable(adapter, monkeypatch):
     target = f"{ROOT}/renamed"
     declaration(adapter, ROOT, "parent")

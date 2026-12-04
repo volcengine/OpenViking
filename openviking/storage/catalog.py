@@ -124,6 +124,14 @@ async def declare_item(
         ) from exc
 
 
+async def rollback_item_creation(fs, uri: str, ctx, *, lease_ref) -> None:
+    """Retire a local declaration before undoing its newly created directory."""
+    await maintain_local_items(
+        fs._get_vector_store(), {"op": "delete_subtree", "uri": uri, "failed_create": True}, ctx
+    )
+    await fs.remove_files(uri, ctx=ctx, lease_ref=lease_ref)
+
+
 async def validate_resource_item_update(
     storage, uri: str, ctx, *, directory_uris: list[str], as_item: bool, is_dir: bool
 ) -> None:

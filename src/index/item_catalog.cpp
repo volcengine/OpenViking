@@ -289,6 +289,11 @@ std::string ItemCatalog::execute(const std::string& request_json,
     visit_subtree(account.roots, uri, [&](const auto& entry) {
       changes.emplace(entry.first, std::nullopt);
     });
+    if (request.HasMember("failed_create") && request["failed_create"].IsTrue()) {
+      // A lost acknowledgment can leave the new root in the Store before it
+      // reaches the in-memory declarations. Fence that key before removing files.
+      changes.try_emplace(uri, std::nullopt);
+    }
     commit(scope, account, changes);
   } else if (op == "list_moves") {
     auto end = kMovePrefix;
@@ -330,14 +335,18 @@ std::string ItemCatalog::execute(const std::string& request_json,
       commit(scope, account, {}, {{StorageOp::PUT_OP, key, json_stringify(receipt)}});
     };
     if (!saved.empty()) {
-      if (required_string(receipt, "to_uri") != target) {
+      const bool same_target = required_string(receipt, "to_uri") == target;
+      if (!same_target && (op != "validate_move" || phase != "committed")) {
         throw std::invalid_argument("Item move source belongs to a different destination");
       }
       if (op == "pending_move" || op == "validate_move") {
         if (phase == "committed" && op == "validate_move") {
-          visit_subtree(account.roots, source, [](const auto&) {
+          bool source_redeclared = false;
+          visit_subtree(account.roots, source, [&](const auto&) { source_redeclared = true; });
+          if (source_redeclared && same_target) {
             throw std::invalid_argument("Item move source has new declarations");
-          });
+          }
+          result.AddMember("source_redeclared", source_redeclared, alloc);
         }
         result.AddMember("pending_cleanup", JsonValue(receipt, alloc), alloc);
         return json_stringify(result);

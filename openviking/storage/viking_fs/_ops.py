@@ -289,19 +289,29 @@ class _OpsMixin:
         await self._ensure_access(uri, guard_ctx, action=AclAction.MANAGE)
         await self._ensure_access(uri, ctx, action=AclAction.WRITE)
         path = self._uri_to_path(uri, ctx=ctx)
-        target_uri = self._path_to_uri(path, ctx=ctx)
-        await self._ensure_file_changes_allowed([target_uri], ctx, recursive=recursive)
+        physical_uri = self._path_to_uri(path, ctx=ctx)
+        target_uri = physical_uri
+        index_uris = [physical_uri]
+        logical_uri = "viking://" + "/".join(self._safe_uri_parts(uri))
+        if logical_uri != physical_uri and not no_vector:
+            uses_local_index = getattr(self._get_vector_store(), "uses_local_index", None)
+            if uses_local_index is not None and await uses_local_index(ctx):
+                target_uri = logical_uri
+                # Existing rows can also have been indexed under the listed name.
+                index_uris = [logical_uri, physical_uri]
+        await self._ensure_file_changes_allowed(index_uris, ctx, recursive=recursive)
 
         async def _delete_index_state() -> int:
             """Retire the vectors and Item declarations before removing the files."""
             vector_store = self._get_vector_store()
             if no_vector or vector_store is None:
                 return 0
-            estimated_count = await vector_store.delete_uris(ctx, [target_uri], recursive=recursive)
+            estimated_count = await vector_store.delete_uris(ctx, index_uris, recursive=recursive)
             if recursive:
-                await maintain_local_items(
-                    vector_store, {"op": "delete_subtree", "uri": target_uri}, ctx
-                )
+                for index_uri in index_uris:
+                    await maintain_local_items(
+                        vector_store, {"op": "delete_subtree", "uri": index_uri}, ctx
+                    )
             return estimated_count
 
         async def _finish_missing_delete() -> Dict[str, Any]:
@@ -321,7 +331,8 @@ class _OpsMixin:
                     raise mapped from exc
                 raise
             if recursive:
-                await self._ensure_access(target_uri, ctx, action=AclAction.MANAGE)
+                for index_uri in index_uris:
+                    await self._ensure_access(index_uri, ctx, action=AclAction.MANAGE)
             return await _finish_missing_delete()
 
         if is_dir:
@@ -360,8 +371,9 @@ class _OpsMixin:
                     raise
 
             if is_dir:
-                await self._ensure_access(target_uri, ctx, action=AclAction.MANAGE)
-                await self._ensure_descendant_access(target_uri, ctx, action=AclAction.MANAGE)
+                for index_uri in index_uris:
+                    await self._ensure_access(index_uri, ctx, action=AclAction.MANAGE)
+                    await self._ensure_descendant_access(index_uri, ctx, action=AclAction.MANAGE)
             estimated_count = await _delete_index_state()
             try:
                 result = await self._async_agfs.rm(
@@ -900,10 +912,15 @@ class _OpsMixin:
             )
             receipt = validation.get("pending_cleanup")
             if receipt is not None:
+                previous_target = "viking:/" + receipt["to_uri"]
                 interrupted = LocalItemMove(
-                    self, old_uri, new_uri, is_dir, receipt["operation_id"], ctx, lease
+                    self, old_uri, previous_target, is_dir, receipt["operation_id"], ctx, lease
                 )
-                if receipt.get("phase", "committed") == "committed":
+                if previous_target != new_scope:
+                    await interrupted.retire_replaced_source(
+                        receipt, source_redeclared=validation["source_redeclared"]
+                    )
+                elif receipt.get("phase", "committed") == "committed":
                     deleted = await interrupted.finish(receipt)
                     emit_file_change(
                         new_uri, ctx, "modified", old_uri=old_uri, is_dir=is_dir, operation="move"
@@ -918,7 +935,8 @@ class _OpsMixin:
                         "files_created": 0,
                         "files_deleted": deleted,
                     }
-                await interrupted.rollback()
+                else:
+                    await interrupted.rollback()
                 validation = await maintain_local_items(
                     vector_store, {"op": "validate_move", **move_paths}, ctx
                 )

@@ -36,6 +36,7 @@ from openviking.storage.acl import AclAction, AclSpec, AclUpdate
 from openviking.storage.catalog import (
     ITEM_ATTRS_OMITTED,
     declare_item,
+    rollback_item_creation,
     validate_item_declaration,
     validate_resource_item_update,
 )
@@ -650,7 +651,7 @@ class ResourceProcessor:
                             return item_root
                         except Exception as exc:
                             try:
-                                await fs.remove_files(root_uri, ctx=ctx, lease_ref=lease_ref)
+                                await rollback_item_creation(fs, root_uri, ctx, lease_ref=lease_ref)
                             except Exception as cleanup_error:
                                 raise exc from cleanup_error
                             raise

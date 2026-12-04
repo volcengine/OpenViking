@@ -247,6 +247,50 @@ class LocalItemMove:
                 continue
             await self._remove(path)
 
+    async def _check_original_source(self, receipt: dict) -> int:
+        store = self.fs._get_vector_store()
+        if store is None:
+            raise RuntimeError("Item move requires the original store")
+        if await store.has_local_move_source_records(self.source, self.is_dir, ctx=self.ctx):
+            raise ConflictError(
+                "Item move source was reindexed before cleanup", resource=self.source
+            )
+        entries = await self.fs._prepare_transfer_entries(
+            self.source,
+            self.target,
+            is_dir=self.is_dir,
+            move=True,
+            ctx=self.ctx,
+            source_only=True,
+        )
+        expected = receipt["source_entries"]
+
+        async def check(entry: _TransferEntry) -> None:
+            relative = self._relative(entry)
+            digest = (
+                None if entry.is_dir else sha256(await self._read(entry.source_path)).hexdigest()
+            )
+            if relative not in expected or digest != expected[relative]:
+                raise ConflictError(
+                    "Item move source changed before cleanup", resource=entry.source_uri
+                )
+
+        await bounded_map(entries, check, concurrency=FILE_TASK_CONCURRENCY)
+        return sum(not entry.is_dir for entry in entries)
+
+    async def retire_replaced_source(self, receipt: dict, *, source_redeclared: bool) -> None:
+        """Leave both paths intact when a new move supersedes committed cleanup."""
+        if not source_redeclared and self.is_dir == receipt.get("is_dir", self.is_dir):
+            try:
+                await self._check_original_source(receipt)
+            except ConflictError:
+                pass  # A changed or reindexed source cannot belong to the old cleanup.
+            else:
+                raise ConflictError("Item move still needs source cleanup", resource=self.source)
+        if "phase" in receipt:
+            await self._discard_staging()
+        await self.catalog("finish_move")
+
     async def finish(self, receipt: dict | None = None) -> int:
         """Remove the old source under its lease. Retry only the original bytes."""
         if receipt is None or "phase" in receipt:
@@ -254,39 +298,7 @@ class LocalItemMove:
         deleted = 0
         if await self.fs._agfs_path_exists(self.source_path):
             if receipt is not None:
-                store = self.fs._get_vector_store()
-                if store is None:
-                    raise RuntimeError("Item move requires the original store")
-                if await store.has_local_move_source_records(
-                    self.source, self.is_dir, ctx=self.ctx
-                ):
-                    raise ConflictError(
-                        "Item move source was reindexed before cleanup", resource=self.source
-                    )
-                entries = await self.fs._prepare_transfer_entries(
-                    self.source,
-                    self.target,
-                    is_dir=self.is_dir,
-                    move=True,
-                    ctx=self.ctx,
-                    source_only=True,
-                )
-
-                async def check(entry: _TransferEntry) -> None:
-                    relative = self._relative(entry)
-                    digest = (
-                        None
-                        if entry.is_dir
-                        else sha256(await self._read(entry.source_path)).hexdigest()
-                    )
-                    expected = receipt["source_entries"]
-                    if relative not in expected or digest != expected[relative]:
-                        raise ConflictError(
-                            "Item move source changed before cleanup", resource=entry.source_uri
-                        )
-
-                await bounded_map(entries, check, concurrency=FILE_TASK_CONCURRENCY)
-                deleted = sum(not entry.is_dir for entry in entries)
+                deleted = await self._check_original_source(receipt)
             await self._remove(self.source_path, recursive=self.is_dir)
         await self.catalog("finish_move")
         return deleted

@@ -1392,6 +1392,11 @@ class VikingVectorIndexBackend:
     async def require_item_support(self, ctx: RequestContext) -> None:
         await self._get_item_backend(ctx)
 
+    async def uses_local_index(self, ctx: RequestContext) -> bool:
+        if getattr(self._shared_adapter, "mode", None) != "local":
+            return False
+        return (await self._get_backend_for_context(ctx))._mode == "local"
+
     async def catalog_execute(
         self, request: Dict[str, Any], *, ctx: RequestContext
     ) -> Dict[str, Any]:
@@ -3394,11 +3399,14 @@ class VikingVectorIndexBackend:
         source_uris: List[str] | None,
         target_entry_exists: Callable[[str], Awaitable[bool]] | None = None,
         source_expected_levels: Mapping[str, set[int]] | None = None,
+        listed_source_uri: Callable[[str], str] | None = None,
     ) -> _PreparedVectorTransfer:
         """Read and validate a transfer without modifying files or vectors.
 
         ``source_uris`` selects entries; an explicit empty list is a no-op.
         Expected levels only guide inventory recovery for selected entries.
+        ``listed_source_uri`` matches a logical URI to its filesystem entry
+        when the local filesystem has shortened a path component.
         """
         source_uri = resolve_uri(source_uri).uri
         target_uri = resolve_uri(target_uri).uri
@@ -3418,6 +3426,12 @@ class VikingVectorIndexBackend:
             )
         use_entry_queries = source_uris is not None or not recursive
         use_manifest_scan = recursive and source_uris is not None
+
+        def listed_entry(uri: str) -> str:
+            if uri in selected_source_uris or listed_source_uri is None:
+                return uri
+            return listed_source_uri(uri)
+
         if source_expected_levels is not None:
             source_expected_levels = {
                 resolve_uri(uri).uri: levels for uri, levels in source_expected_levels.items()
@@ -3434,7 +3448,9 @@ class VikingVectorIndexBackend:
                 expected_levels=source_expected_levels,
             )
             selected_inventory = [
-                record for record in inventory if record["uri"] in selected_source_uris
+                record
+                for record in inventory
+                if listed_entry(record["uri"]) in selected_source_uris
             ]
             source_records = await self._fetch_transfer_records(ctx, selected_inventory)
             view_changed = self._inventory_view_changed(selected_inventory, source_records)
@@ -3454,7 +3470,7 @@ class VikingVectorIndexBackend:
                         [
                             record
                             for record in refreshed
-                            if record["uri"] in selected_source_uris
+                            if listed_entry(record["uri"]) in selected_source_uris
                             and str(record["id"]) not in initial_ids
                         ],
                     )
@@ -3539,7 +3555,7 @@ class VikingVectorIndexBackend:
                     levels = {int(record.get("level"))}
                 except (TypeError, ValueError):
                     levels = set()
-                levels = (source_expected_levels or {}).get(entry, levels)
+                levels = (source_expected_levels or {}).get(listed_entry(entry), levels)
                 target_expected_levels.setdefault(
                     rewrite_transfer_uri(entry, source_uri, target_uri), set()
                 ).update(levels)

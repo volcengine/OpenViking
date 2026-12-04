@@ -53,6 +53,12 @@ async def _post(client, path, **payload):
     return response.json()["result"]
 
 
+async def _write_searchable_file(client, uri, text="test content"):
+    await _post(
+        client, "content/write", uri=uri, content=text, wait=True, processing_mode="vectors_only"
+    )
+
+
 async def test_local_item_search_aggregates_members_and_returns_root_attrs(client, service):
     root = "viking://resources/item"
     child = f"{root}/child"
@@ -159,6 +165,106 @@ async def test_local_item_directory_move_and_delete_preserve_declaration_lifecyc
     await _post(client, "fs/mv", from_uri=moved, to_uri="viking://system/item-archive")
     after_archive = await _post(client, "fs/mkdir", uri=moved, as_item=True)
     assert after_archive["item_uuid"] != recreated["item_uuid"]
+
+
+@pytest.mark.parametrize("as_item", [False, True], ids=["ordinary", "item"])
+async def test_remove_long_logical_uri_cleans_local_index(client, service, as_item):
+    root = "viking://resources/" + "树" * 90
+    path = f"{root}/doc.md"
+    await _post(client, "fs/mkdir", uri=root, as_item=as_item)
+    await _write_searchable_file(client, path)
+    fs = service.viking_fs
+    listed_root = fs._path_to_uri(fs._uri_to_path(root))
+    assert listed_root != root
+    listed_path = f"{listed_root}/legacy.md"
+    await _write_searchable_file(client, listed_path)
+    query = {"query": "content", "target_uri": root, "level": [2]}
+    listed_query = {**query, "target_uri": listed_root}
+    before = await _post(client, "search/find", **query)
+    assert [hit["uri"] for hit in before["resources"]] == [path]
+    listed_before = await _post(client, "search/find", **listed_query)
+    assert [hit["uri"] for hit in listed_before["resources"]] == [listed_path]
+
+    deleted = await client.delete(
+        "/api/v1/fs", params={"uri": root, "recursive": True, "wait": True}
+    )
+    assert deleted.status_code == 200, deleted.text
+    after = await _post(client, "search/find", **query, search_as_item=as_item)
+    assert after["resources"] == []
+    listed_after = await _post(client, "search/find", **listed_query)
+    assert listed_after["resources"] == []
+    if as_item:
+        await _post(client, "fs/mkdir", uri=root)
+        await _write_searchable_file(client, path)
+        recreated = await _post(client, "search/find", **query, search_as_item=True)
+        assert recreated["resources"] == []
+
+
+async def test_local_item_move_preserves_long_member_uri(client):
+    source, target = "viking://resources/from", "viking://resources/to"
+    name = "树" * 90 + ".md"
+    item = await _post(client, "fs/mkdir", uri=source, as_item=True)
+    await _write_searchable_file(client, f"{source}/{name}")
+
+    await _post(client, "fs/mv", from_uri=source, to_uri=target)
+    read = await client.get("/api/v1/content/read", params={"uri": f"{target}/{name}"})
+    assert read.status_code == 200, read.text
+    assert read.json()["result"] == "test content"
+    old = await _post(client, "search/find", query="content", target_uri=source, level=[2])
+    assert old["resources"] == []
+    found = await _post(
+        client, "search/find", query="content", target_uri=target, level=[2], search_as_item=True
+    )
+    (hit,) = found["resources"]
+    assert hit["item_uuid"] == item["item_uuid"]
+    assert hit["item_extra_info"]["candidate_members_uri"] == [f"{target}/{name}"]
+
+
+@pytest.mark.parametrize("entry", ["mkdir", "resource"])
+async def test_failed_item_creation_retires_committed_declaration(
+    client, service, monkeypatch, upload_temp_dir, entry
+):
+    root = "viking://resources/failed-creation"
+    fs = service.viking_fs
+    store = fs._get_vector_store()
+    execute = store.catalog_execute
+
+    async def fail_after_commit(request, **kwargs):
+        result = await execute(request, **kwargs)
+        if request.get("uri") == root and request.get("item_uuids"):
+            raise OSError("declaration committed before acknowledgment failed")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "catalog_execute", fail_after_commit)
+        fields = {"as_item": True, "item_attrs": {"kind": "failed"}}
+        if entry == "mkdir":
+            failed = await client.post("/api/v1/fs/mkdir", json={**fields, "uri": root})
+        else:
+            uploaded = await client.post(
+                "/api/v1/resources/temp_upload",
+                files={"file": ("doc.md", "test content", "text/markdown")},
+            )
+            assert uploaded.status_code == 200, uploaded.text
+            failed = await client.post(
+                "/api/v1/resources",
+                json={
+                    **fields,
+                    "temp_file_id": uploaded.json()["result"]["temp_file_id"],
+                    "to": root,
+                    "wait": True,
+                },
+            )
+    assert failed.status_code == 500, failed.text
+    assert not await fs.exists(root)
+    store._shared_adapter.close()
+
+    await _post(client, "fs/mkdir", uri=root)
+    await _write_searchable_file(client, f"{root}/doc.md")
+    found = await _post(
+        client, "search/find", query="content", target_uri=root, level=[2], search_as_item=True
+    )
+    assert found["resources"] == []
 
 
 @pytest.mark.parametrize("failure", ["catalog", "files"])
@@ -389,6 +495,14 @@ async def test_local_item_cleanup_retry_preserves_later_writes(
 
     await write(target, "acknowledged target update")
     storage._shared_adapter.close()
+    if failure == "source_rm":
+        other_target = "viking://resources/different-target"
+        blocked = await client.post(
+            "/api/v1/fs/mv", json={"from_uri": source, "to_uri": other_target}
+        )
+        assert blocked.status_code == 409, blocked.text
+        assert await read(source) == "original"
+        assert not await fs.exists(other_target)
     if failure in ("changed_source", "reindexed_source"):
         # A same-length replacement and an identical rewrite are both new writes.
         replacement = "modified" if failure == "changed_source" else "original"
@@ -409,6 +523,49 @@ async def test_local_item_cleanup_retry_preserves_later_writes(
     )["resources"]
     assert hit["item_uuid"] == item["item_uuid"]
     assert hit["item_extra_info"]["candidate_members_uri"] == [f"{target}/doc.md"]
+
+
+@pytest.mark.parametrize("as_item", [False, True], ids=["ordinary", "item"])
+async def test_committed_move_receipt_does_not_block_new_source(
+    client, service, monkeypatch, as_item
+):
+    source = "viking://resources/from"
+    first_target, next_target = "viking://resources/first", "viking://resources/next"
+    item = await _post(client, "fs/mkdir", uri=source, as_item=True)
+    await _write_searchable_file(client, f"{source}/doc.md", "first content")
+    fs = service.viking_fs
+    store = fs._get_vector_store()
+    maintain = store.maintain_item_catalog
+
+    async def fail_clear(request, **kwargs):
+        if request["op"] == "finish_move":
+            raise OSError("interruption after source cleanup")
+        return await maintain(request, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "maintain_item_catalog", fail_clear)
+        failed = await client.post(
+            "/api/v1/fs/mv", json={"from_uri": source, "to_uri": first_target}
+        )
+    assert failed.status_code == 500, failed.text
+    assert not await fs.exists(source)
+
+    replacement = await _post(client, "fs/mkdir", uri=source, as_item=as_item)
+    await _write_searchable_file(client, f"{source}/doc.md", "replacement content")
+    store._shared_adapter.close()
+    await _post(client, "fs/mv", from_uri=source, to_uri=next_target)
+    for target, content in ((first_target, "first content"), (next_target, "replacement content")):
+        read = await client.get("/api/v1/content/read", params={"uri": f"{target}/doc.md"})
+        assert read.status_code == 200, read.text
+        assert read.json()["result"] == content
+
+    found = await _post(client, "search/find", query="content", level=[2], search_as_item=True)
+    ids = {hit["uri"]: hit["item_uuid"] for hit in found["resources"]}
+    assert ids[first_target] == item["item_uuid"]
+    if as_item:
+        assert ids[next_target] == replacement["item_uuid"] != item["item_uuid"]
+    else:
+        assert next_target not in ids
 
 
 async def test_local_item_rejected_move_restores_existing_destination(client, service, monkeypatch):

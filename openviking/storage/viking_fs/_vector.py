@@ -58,13 +58,35 @@ class _VectorMixin:
         vector_store = self._get_vector_store()
         if not vector_store:
             return None
+        real_ctx = self._ctx_or_default(ctx)
+        options: dict[str, Any] = {}
+        uses_local_index = getattr(vector_store, "uses_local_index", None)
+        if (
+            recursive
+            and source_uris is not None
+            and uses_local_index is not None
+            and await uses_local_index(real_ctx)
+        ):
+            source_path = self._uri_to_path(old_base, ctx=real_ctx)  # type: ignore[attr-defined]
+            prefix = source_path + "/"
+            source_uri = old_base.rstrip("/")
+
+            def listed_source_uri(uri: str) -> str:
+                # AGFS lists shortened names. The vector keeps its logical URI.
+                path = self._try_uri_to_path(uri, ctx=real_ctx)  # type: ignore[attr-defined]
+                if path is None or not path.startswith(prefix):
+                    return uri
+                return source_uri + path[len(source_path) :]
+
+            options["listed_source_uri"] = listed_source_uri
         return await vector_store._prepare_uri_transfer(
-            self._ctx_or_default(ctx),
+            real_ctx,
             old_base,
             new_base,
             recursive=recursive,
             target_entry_exists=partial(self.exists, ctx=ctx),  # type: ignore[attr-defined]
             source_uris=source_uris,
+            **options,
             **(
                 {"source_expected_levels": source_expected_levels}
                 if source_expected_levels is not None

@@ -73,6 +73,7 @@ from openviking.storage.acl import AclAction, AclMode, AclSpec
 from openviking.storage.catalog import (
     ITEM_ATTRS_OMITTED,
     declare_item,
+    rollback_item_creation,
     validate_item_declaration,
 )
 from openviking.storage.content_write import ContentWriteCoordinator
@@ -749,7 +750,9 @@ class FSService:
                     # A remote mkdir can create the directory before reporting an error.
                     if not item_replay and not isinstance(exc, AGFSAlreadyExistsError):
                         try:
-                            await viking_fs.remove_files(directory_uri, ctx=ctx, lease_ref=lease)
+                            await rollback_item_creation(
+                                viking_fs, directory_uri, ctx, lease_ref=lease
+                            )
                         except Exception as cleanup_error:
                             raise exc from cleanup_error
                     raise
