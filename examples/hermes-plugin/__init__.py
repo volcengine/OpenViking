@@ -2189,7 +2189,9 @@ class OpenVikingMemoryProvider(MemoryProvider):
 
     def on_pre_compress(self, messages: List[Dict[str, Any]]) -> str:
         self._ensure_client()
-        self._flow.run("compactSoon", self._flow_payload(messages=messages, message_ids=self._message_ids(messages)))
+        # Hermes supplies historical messages here without historical sender IDs.
+        # Completed turns were captured by sync_turn; this boundary only commits.
+        self._flow.run("compactSoon", self._flow_payload())
         return ""
 
     def on_session_end(self, messages: List[Dict[str, Any]]) -> None:

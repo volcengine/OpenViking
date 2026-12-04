@@ -104,6 +104,7 @@ def test_callbacks_preserve_turn_author_and_session_boundaries(external_provider
     assert calls[-1][1]["message_start"] == 0
     assert calls[-1][1]["agent"] == "assistant"
     provider.on_pre_compress(messages)
+    assert "messages" not in calls[-1][1]
     provider.on_session_switch("compressed", reason="compression")
     assert calls[-1] == ("start", {**calls[-1][1], "session_id": "compressed", "resumed": "compact"})
     provider.on_session_switch("new-session", reset=True)
