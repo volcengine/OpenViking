@@ -3,13 +3,8 @@
 
 import { ovFixture } from './ov-fixture.mjs';
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import { EventEmitter } from 'node:events';
 import { describe, it } from 'node:test';
-import {
-  CodexAgent,
-  sanitizeCodexEnv,
-} from '../src/codex.mjs';
+import { sanitizeCodexEnv } from '../src/codex-runtime.mjs';
 import {
   formatInboundLine,
   metadataTag,
@@ -18,88 +13,12 @@ import {
 } from '../src/runtime-input.mjs';
 import { GroupBurstRouter } from '../src/group-burst.mjs';
 import { registerNameResolver } from '../src/roster.mjs';
+import { FakeAppServer, deliver, flush, handshake, makeStore, newAgent, waitFor } from './helpers/app-server-runtime.mjs';
 
-const quietLogger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
-
-const baseConfig = {
-  codexBin: 'codex',
-  codexEffort: 'medium',
-  workspace: '/tmp/superagent-workspace',
-  databasePath: '/tmp/superagent-test.sqlite3',
-  profile: 'test-profile',
-  historyLimit: 30,
-};
-
-const flush = () => new Promise((resolve) => setImmediate(resolve));
-
-async function waitFor(predicate, timeoutMs = 2_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (predicate()) return;
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-  throw new Error('timed out waiting for condition');
-}
-
-class FakeChild extends EventEmitter {
-  constructor() {
-    super();
-    this.pid = 987_654_321;
-    this.exitCode = null;
-    this.writes = [];
-    this.stdin = {
-      on() {},
-      end() {},
-      write: (line) => { this.writes.push(line); return true; },
-    };
-    this.stdout = new EventEmitter();
-    this.stdout.setEncoding = () => {};
-    this.stderr = new EventEmitter();
-    this.stderr.setEncoding = () => {};
-  }
-
-  feed(message) { this.stdout.emit('data', `${JSON.stringify(message)}\n`); }
-  sent() { return this.writes.map((line) => JSON.parse(line)); }
-  ofMethod(method) { return this.sent().filter((m) => m.method === method); }
-  simulateExit(code = 0, signal = null) { this.exitCode = code; this.emit('exit', code, signal); }
-}
-
-function makeStore({ history = [] } = {}) {
-  let session = { sessionId: null, policyHash: null };
-  return {
-    getGlobalSession: () => session,
-    setGlobalSession(sessionId, policyHash) { session = { sessionId, policyHash }; },
-    recordActivity() {},
-    getOVContext: () => ({ sessionId: 'ov-test', latest_archive_overview: '',
-      messages: history.map((item) => ({ parts: [{ type: 'text', text: item.text }] })) }),
-  };
-}
-
-function newAgent(store, options = {}, config = baseConfig) {
-  const children = [];
-  const spawn = () => { const child = new FakeChild(); children.push(child); return child; };
-  const agent = new CodexAgent(config, store, quietLogger, {
-    spawn,
-    handshakeTimeoutMs: 1_000,
-    reconnectBaseMs: 5,
-    reconnectCapMs: 20,
-    ...options,
-  });
-  return { agent, children };
-}
-
-// Drive the initialize -> initialized -> thread(start|resume) handshake. Returns the
-// child the agent spawned.
-async function handshake(agent, children, { threadId = 'th-1', model } = {}) {
-  const started = agent.start();
-  await flush();
-  const child = children[0];
-  child.feed({ id: 1, result: {} });
-  await flush();
-  child.feed({ id: 2, result: { thread: { id: threadId }, model } });
-  await started;
-  return child;
-}
+// The Codex runtime as the factory builds it: the engine over the app-server
+// driver, against a scripted app-server. What the driver does with each frame
+// is app-server-driver.test.mjs's business, and each engine mechanism
+// runtime-engine.test.mjs's; here they run together.
 
 describe('formatting helpers', () => {
   it('shortens ids while keeping the type prefix', () => {
@@ -253,57 +172,6 @@ describe('formatting helpers', () => {
     );
   });
 
-  it('injects the agent tool MCP adapter into the app-server spawn', async () => {
-    const store = makeStore();
-    const spawnArgs = [];
-    const spawnOptions = [];
-    const children = [];
-    const spawn = (_bin, args, options) => {
-      spawnArgs.push(args);
-      spawnOptions.push(options);
-      const child = new FakeChild();
-      children.push(child);
-      return child;
-    };
-    const agent = new CodexAgent({
-      ...baseConfig,
-      projectDir: '/release',
-      larkCliBin: '/fake/lark-cli',
-      slackCliBin: '/fake-slack/slack',
-      actionMcpPath: '/release/packages/daemon/src/actions/mcp.mjs',
-      actionSocketPath: '/data/actions.sock',
-      sendTimeoutMs: 5_000,
-      maxReplyChars: 1_000,
-      dryRun: true,
-    }, store, quietLogger, { spawn, handshakeTimeoutMs: 1_000, reconnectBaseMs: 5, reconnectCapMs: 20 });
-    const started = agent.start();
-    await flush();
-    children[0].feed({ id: 1, result: {} });
-    await flush();
-    children[0].feed({ id: 2, result: { thread: { id: 'th-1' } } });
-    await started;
-    const rendered = spawnArgs[0].join('\n');
-    assert.match(rendered, /mcp_servers\.personal_agent\.command/);
-    const toolArgs = JSON.parse(spawnArgs[0].find((arg) => arg.startsWith('mcp_servers.personal_agent.args=')).split('=').slice(1).join('='));
-    assert.deepEqual(toolArgs, [
-      '/release/packages/daemon/src/actions/mcp.mjs', '--socket', '/data/actions.sock', '--authority', agent.authorityToken,
-    ]);
-    assert.match(rendered, /mcp_servers\.personal_agent\.tool_timeout_sec=10/);
-    assert.match(rendered, /service_tier="fast"/);
-    assert.match(rendered, /features\.fast_mode=true/);
-    assert.match(rendered, /features\.plugins=false/);
-    assert.match(rendered, /features\.tool_suggest=false/);
-    assert.match(rendered, /features\.apps=false/);
-    // OpenViking's own plugin and Codex's own memory stay off (ov-isolation.mjs).
-    assert.match(rendered, /plugins\.openviking-memory@openviking\.enabled=false/);
-    assert.match(rendered, /features\.memories=false/);
-    assert.equal(spawnOptions[0].env.LARKSUITE_CLI_PROFILE, 'test-profile');
-    assert.ok(spawnOptions[0].env.PATH.startsWith(['/fake', '/fake-slack', ''].join(path.delimiter)));
-    assert.equal(spawnOptions[0].env.OPENVIKING_USAGE_VIEW, 'off');
-    assert.equal(spawnOptions[0].env.PERSONAL_AGENT_SOCKET, '/data/actions.sock');
-    assert.equal(spawnOptions[0].env.PERSONAL_AGENT_AUTHORITY, agent.authorityToken);
-  });
-
   it('strips Lark and Ark credentials from the inherited environment', () => {
     const env = sanitizeCodexEnv({
       PATH: '/bin',
@@ -333,821 +201,344 @@ describe('formatting helpers', () => {
   });
 });
 
-describe('CodexAgent handshake', () => {
-  it('initializes, starts a fresh thread, and stores the session', async () => {
-    const store = makeStore();
-    const stored = [];
-    store.setGlobalSession = (sessionId, policyHash) => stored.push({ sessionId, policyHash });
-    const { agent, children } = newAgent(store);
-    await handshake(agent, children, { model: 'gpt-resolved' });
+describe('Codex runtime: start', () => {
+  it('initializes, starts a fresh thread under the requested effort, and stores the session', async () => {
+    const env = newAgent(makeStore(), { child: () => new FakeAppServer({ model: 'gpt-resolved' }) }, {
+      projectDir: '/release',
+      actionMcpPath: '/release/packages/daemon/src/actions/mcp.mjs',
+      actionSocketPath: '/data/actions.sock',
+    });
+    const child = await handshake(env);
+    const { agent, store, spawnCalls } = env;
     assert.equal(agent.resolvedModel, 'gpt-resolved');
-
-    const sent = children[0].sent();
-    assert.equal(sent[0].method, 'initialize');
-    assert.equal(sent[0].params.capabilities.experimentalApi, true);
-    assert.equal(sent[1].method, 'initialized');
-    assert.equal(sent[1].id, undefined);
-    assert.equal(sent[2].method, 'thread/start');
-    assert.equal(sent[2].params.approvalPolicy, 'never');
-    assert.equal(sent[2].params.sandbox, 'danger-full-access');
-    assert.equal(sent[2].params.config.model_reasoning_effort, 'medium');
+    assert.deepEqual(child.frames.map((frame) => frame.method), ['initialize', 'initialized', 'thread/start']);
+    assert.equal(child.frames[1].id, undefined);
+    const start = child.frames[2].params;
+    assert.deepEqual([start.approvalPolicy, start.sandbox, start.config.model_reasoning_effort], ['never', 'danger-full-access', 'medium']);
     assert.equal(agent.threadId, 'th-1');
-    assert.deepEqual(stored.at(-1), { sessionId: 'th-1', policyHash: agent.policyHash });
-  });
-});
+    assert.deepEqual(agent.state, { connected: true, activeTurn: 0, queued: 0 });
+    assert.deepEqual([store.session.sessionId, store.session.policyHash, store.session.runtime, store.session.sessionReady],
+      ['th-1', agent.sessionDescriptor.policyHash, 'codex', true]);
+    assert.equal(env.available, 1);
 
-describe('CodexAgent turn/steer state machine', () => {
-  it('starts a turn when idle', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    await handshake(agent, children);
-    agent.deliver('hello');
-    const start = children[0].ofMethod('turn/start').at(-1);
-    assert.equal(start.params.threadId, 'th-1');
-    assert.equal(start.params.input[0].text, 'hello');
-  });
-
-  it('carries receipt-only work through turn/start, queued steer, and completion', async () => {
-    const successes = [];
-    const store = makeStore();
-    const { agent, children } = newAgent(store, {
-      onTurnSucceeded: (info) => successes.push(info),
-    });
-    const child = await handshake(agent, children);
-
-    agent.deliver('first audio segment', null, 'receipt-start');
-    agent.deliverBatch([{ text: 'second audio segment', receiptId: 'receipt-steer' }]);
-    child.feed({ method: 'turn/started', params: { turn: { id: 't-receipts' } } });
-    const steer = child.ofMethod('turn/steer').at(-1);
-    child.feed({ id: steer.id, result: {} });
-    await flush();
-    child.feed({
-      method: 'turn/completed',
-      params: { turn: { id: 't-receipts', status: 'completed' } },
-    });
-
-    assert.deepEqual(successes, [{
-      inboundSeqs: [],
-      receiptIds: ['receipt-start', 'receipt-steer'],
-    }]);
-  });
-
-  it('does not require OV for a native session with a zero history cursor', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
-    agent.needsHistoryPrefix = false;
-    agent.syncedThroughSeq = 0;
-    store.cognitionJournalBeforeInbound = () => 42;
-    store.getOVContext = () => { throw new Error('native history must not load OV'); };
-    agent.deliver('native continuation', 10);
-    assert.equal(child.ofMethod('turn/start').length, 1);
-    assert.equal(child.ofMethod('turn/start')[0].params.input[0].text, 'native continuation');
-  });
-
-  it('releases a rejected batch before notifying the group router', async () => {
-    const store = makeStore();
-    store.cognitionJournalBeforeInbound = () => 1;
-    store.getOVContext = () => undefined;
-    const failures = [];
-    let submitting = false;
-    let notifications = 0;
-    const { agent, children } = newAgent(store, {
-      onTurnFailed: (info) => failures.push(info),
-      onAvailable: () => {
-        assert.equal(submitting, false);
-        notifications += 1;
-      },
-    });
-    await handshake(agent, children);
-    notifications = 0;
-    submitting = true;
-    assert.equal(agent.tryStartBatch([{ text: 'request', seq: 10 }]), true);
-    assert.equal(notifications, 0);
-    submitting = false;
-    await flush();
-    assert.equal(failures.length, 1);
-    assert.equal(notifications, 1);
-  });
-
-  it('fails a receipt through the callback when unprepared history rejects it before turn ownership', async () => {
-    const failures = [];
-    const store = makeStore();
-    store.cognitionJournalBeforeInbound = () => 1;
-    store.getOVContext = () => undefined;
-    const { agent, children } = newAgent(store, {
-      onTurnFailed: (info) => failures.push(info),
-    });
-    const child = await handshake(agent, children);
-
-    agent.deliver('cannot start', null, 'receipt-terminal');
-    assert.equal(child.ofMethod('turn/start').length, 0);
-    assert.equal(failures.length, 1);
-    assert.deepEqual(failures[0].inboundSeqs, []);
-    assert.deepEqual(failures[0].receiptIds, ['receipt-terminal']);
-    assert.match(failures[0].error, /OpenViking context is not prepared/);
-  });
-
-  it('demotes the stored thread when stopped mid-turn, not after a clean stop', async () => {
-    const store = makeStore();
-    const demotions = [];
-    store.markOwnedSessionUnresumable = (owner) => { demotions.push(owner); return true; };
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
-    agent.deliver('active request', 10);
-    child.feed({ method: 'turn/started', params: { turn: { id: 't-active' } } });
-    const stopping = agent.stop();
-    child.simulateExit(0, null);
-    await stopping;
-    assert.equal(demotions.length, 1);
-    assert.equal(demotions[0].sessionId, 'th-1');
-
-    const idleStore = makeStore();
-    const idleDemotions = [];
-    idleStore.markOwnedSessionUnresumable = () => { idleDemotions.push(1); return true; };
-    const idle = newAgent(idleStore);
-    const idleChild = await handshake(idle.agent, idle.children);
-    idle.agent.deliver('quick request', 11);
-    idleChild.feed({ method: 'turn/started', params: { turn: { id: 't-quick' } } });
-    idleChild.feed({
-      method: 'turn/completed',
-      params: { turn: { id: 't-quick', status: 'completed' } },
-    });
-    const idleStopping = idle.agent.stop();
-    idleChild.simulateExit(0, null);
-    await idleStopping;
-    assert.equal(idleDemotions.length, 0);
-  });
-
-  it('keeps a receipt on the fresh turn when steer falls back', async () => {
-    const successes = [];
-    const store = makeStore();
-    const { agent, children } = newAgent(store, {
-      onTurnSucceeded: (info) => successes.push(info),
-    });
-    const child = await handshake(agent, children);
-
-    agent.deliver('active request', 10);
-    child.feed({ method: 'turn/started', params: { turn: { id: 't-active' } } });
-    agent.deliver('racing segment', null, 'receipt-fallback');
-    const steer = child.ofMethod('turn/steer').at(-1);
-    child.feed({
-      method: 'turn/completed',
-      params: { turn: { id: 't-active', status: 'completed' } },
-    });
-    child.feed({ id: steer.id, error: { message: 'expected turn mismatch' } });
-    await flush();
-    const fallback = child.ofMethod('turn/start').at(-1);
-    assert.equal(fallback.params.input[0].text, 'racing segment');
-    child.feed({
-      method: 'turn/completed',
-      params: { turn: { id: 't-fallback', status: 'completed' } },
-    });
-
-    assert.deepEqual(successes, [
-      { inboundSeqs: [10] },
-      { inboundSeqs: [], receiptIds: ['receipt-fallback'] },
-    ]);
-  });
-
-  it('starts one atomic turn for a same-conversation batch', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    await handshake(agent, children);
-
-    agent.deliverBatch([
-      { text: 'draft request', seq: 11 },
-      { text: 'correction', seq: 12 },
-    ]);
-
-    const starts = children[0].ofMethod('turn/start');
-    assert.equal(starts.length, 1);
-    assert.equal(starts[0].params.input[0].text, 'draft request\ncorrection');
-    assert.equal(children[0].ofMethod('turn/steer').length, 0);
-
-    children[0].feed({ method: 'turn/started', params: { turn: { id: 't-batch' } } });
-    assert.deepEqual(agent.activeInboundSeqs, [11, 12]);
-  });
-
-  it('connects the fixed group burst router to one global Codex turn', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    await handshake(agent, children);
-    let currentTime = 0;
-    const router = new GroupBurstRouter({
-      submit: (items, { admission = 'enqueue' } = {}) => ({
-        accepted: (admission === 'claim-if-idle'
-          ? agent.tryStartBatch(items)
-          : agent.deliverBatch(items)) !== false,
-      }),
-      isConnected: () => agent.state.connected,
-      isTurnInProgress: () => agent.turnInProgress,
-      now: () => currentTime,
-      setTimer: () => ({ unref() {} }),
-      clearTimer() {},
-    });
-
-    router.route({
-      conversationKey: 'test:tenant:oc_group:main',
-      chatType: 'group',
-      text: 'first line',
-      seq: 11,
-    });
-    currentTime = 250;
-    router.route({
-      conversationKey: 'test:tenant:oc_group:main',
-      chatType: 'group',
-      text: 'correction',
-      seq: 12,
-    });
-    currentTime = 400;
-    assert.equal(router.flushReady(), true);
-
-    const starts = children[0].ofMethod('turn/start');
-    assert.equal(starts.length, 1);
-    assert.equal(starts[0].params.input[0].text, 'first line\ncorrection');
-    assert.equal(agent.threadId, 'th-1');
-  });
-
-  it('keeps a routed group batch atomic during the turn/start window', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
-    const router = new GroupBurstRouter({
-      submit: (items, { admission = 'enqueue' } = {}) => ({
-        accepted: (admission === 'claim-if-idle'
-          ? agent.tryStartBatch(items)
-          : agent.deliverBatch(items)) !== false,
-      }),
-      isConnected: () => agent.state.connected,
-      isTurnInProgress: () => agent.turnInProgress,
-      now: () => 0,
-      setTimer: () => ({ unref() {} }),
-      clearTimer() {},
-    });
-
-    router.route({
-      conversationKey: 'test:tenant:oc_group:main',
-      chatType: 'group',
-      text: 'group first line',
-      seq: 11,
-    });
-    agent.deliver('p2p starts now', 20);
-    router.route({
-      conversationKey: 'test:tenant:oc_group:main',
-      chatType: 'group',
-      text: 'group correction',
-      seq: 12,
-    });
-    child.feed({ method: 'turn/started', params: { turn: { id: 't-p2p' } } });
-
-    const steers = child.ofMethod('turn/steer');
-    assert.equal(steers.length, 1);
-    assert.equal(steers[0].params.input[0].text, 'group first line\ngroup correction');
-  });
-
-  it('steers an active same-conversation batch in one RPC', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
-
-    agent.deliver('active work', 10);
-    child.feed({ method: 'turn/started', params: { turn: { id: 't-active' } } });
-    agent.deliverBatch([
-      { text: 'pending line', seq: 11 },
-      { text: 'live correction', seq: 12 },
-    ]);
-
-    const steers = child.ofMethod('turn/steer');
-    assert.equal(steers.length, 1);
-    assert.equal(steers[0].params.input[0].text, 'pending line\nlive correction');
-    child.feed({ id: steers[0].id, result: {} });
-    await flush();
-    assert.deepEqual(agent.activeInboundSeqs, [10, 11, 12]);
-  });
-
-  it('retries a rejected turn/start as the same complete batch', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
-
-    agent.deliverBatch([
-      { text: 'first line', seq: 21 },
-      { text: 'correction', seq: 22 },
-    ]);
-    const rejected = child.ofMethod('turn/start')[0];
-    child.feed({ id: rejected.id, error: { message: 'temporary start failure' } });
-
-    await waitFor(() => child.ofMethod('turn/start').length === 2);
-    const retried = child.ofMethod('turn/start')[1];
-    assert.equal(retried.params.input[0].text, 'first line\ncorrection');
-    assert.deepEqual(agent.startingItems.map((item) => item.seq), [21, 22]);
-  });
-
-  it('keeps a rejected group batch ahead of P2P during drain backoff', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
-
-    agent.deliverBatch([
-      { text: 'group first line', seq: 21 },
-      { text: 'group correction', seq: 22 },
-    ]);
-    const rejected = child.ofMethod('turn/start')[0];
-    child.feed({ id: rejected.id, error: { message: 'temporary start failure' } });
-    await flush();
-
-    agent.deliver('p2p arrived during backoff', 23);
-
-    const starts = child.ofMethod('turn/start');
-    assert.equal(starts.length, 2);
-    assert.equal(
-      starts[1].params.input[0].text,
-      'group first line\ngroup correction\np2p arrived during backoff',
-    );
-    assert.deepEqual(agent.startingItems.map((item) => item.seq), [21, 22, 23]);
-    assert.equal(agent.queue.length, 0);
-  });
-
-  it('refuses a transport claim while older Codex-owned work is queued', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    await handshake(agent, children);
-    agent.queue.push({ text: 'older work', seq: 31 });
-
-    assert.equal(
-      agent.tryStartBatch([{ text: 'new group burst', seq: 32 }]),
-      false,
-    );
-    assert.equal(children[0].ofMethod('turn/start').length, 0);
-    assert.deepEqual(agent.queue.map((item) => item.seq), [31]);
-  });
-
-  it('keeps a due transport burst across a Codex reconnect', async () => {
-    const store = makeStore();
-    let router;
-    let currentTime = 0;
-    const { agent, children } = newAgent(store, {
-      onAvailable: () => { router?.onAvailable(); },
-    });
-    const firstChild = await handshake(agent, children);
-    router = new GroupBurstRouter({
-      submit: (items, { admission = 'enqueue' } = {}) => ({
-        accepted: (admission === 'claim-if-idle'
-          ? agent.tryStartBatch(items)
-          : agent.deliverBatch(items)) !== false,
-      }),
-      isConnected: () => agent.state.connected,
-      isTurnInProgress: () => agent.turnInProgress,
-      now: () => currentTime,
-      setTimer: () => ({ unref() {} }),
-      clearTimer() {},
-    });
-    router.route({
-      conversationKey: 'test:tenant:oc_group:main',
-      chatType: 'group',
-      text: 'survive reconnect',
-      seq: 41,
-    });
-
-    firstChild.simulateExit(1);
-    currentTime = 400;
-    assert.equal(router.flushReady(), false);
-    assert.equal(router.pendingConversations, 1);
-
-    await waitFor(() => children.length === 2);
-    const reconnect = children[1];
-    await flush();
-    reconnect.feed({ id: 1, result: {} });
-    await flush();
-    const resume = reconnect.ofMethod('thread/resume').at(-1);
-    reconnect.feed({ id: resume.id, result: { thread: { id: 'th-1' } } });
-    await waitFor(() => reconnect.ofMethod('turn/start').length === 1);
-
-    assert.equal(
-      reconnect.ofMethod('turn/start')[0].params.input[0].text,
-      'survive reconnect',
-    );
-    assert.equal(router.pendingConversations, 0);
-    agent.stopping = true;
-  });
-
-  it('notifies the transport when the global turn becomes available', async () => {
-    let available = 0;
-    const store = makeStore();
-    const { agent, children } = newAgent(store, {
-      onAvailable: () => { available += 1; },
-    });
-    await handshake(agent, children);
-    assert.equal(available, 1);
-
-    agent.deliver('work', 21);
-    children[0].feed({ method: 'turn/started', params: { turn: { id: 't-work' } } });
-    assert.equal(agent.turnInProgress, true);
-    children[0].feed({
-      method: 'turn/completed',
-      params: { turn: { id: 't-work', status: 'completed' } },
-    });
-
-    assert.equal(agent.turnInProgress, false);
-    assert.equal(available, 2);
+    const [{ bin, args, options }] = spawnCalls;
+    assert.equal(bin, 'codex');
+    assert.match(args.join('\n'), /developer_instructions="# Operating policy/);
+    const toolArgs = JSON.parse(args.find((arg) => arg.startsWith('mcp_servers.personal_agent.args=')).split('=').slice(1).join('='));
+    assert.deepEqual(toolArgs.slice(-2), ['--authority', 'token-1']);
+    assert.equal(options.cwd, '/tmp/superagent-workspace');
+    assert.equal(options.env.PERSONAL_AGENT_AUTHORITY, 'token-1');
+    await agent.stop();
   });
 
   it('prepends cross-chat history to the first turn of a fresh thread only', async () => {
-    const store = makeStore({
-      history: [{
-        atMs: Date.UTC(2026, 0, 1, 0, 0, 0),
-        direction: 'inbound',
-        actor: 'ou_past1234abcd',
-        chatId: 'oc_past1234abcd',
-        threadId: null,
-        text: 'earlier question',
-      }],
+    const env = newAgent(makeStore({ history: [{ text: 'earlier question' }] }));
+    const child = await handshake(env);
+    await deliver(env.agent, 'new one');
+    assert.match(child.prompts[0], /earlier question/);
+    assert.match(child.prompts[0], /--- history above, new messages below ---/);
+    assert.match(child.prompts[0], /new one$/);
+    child.complete();
+    await deliver(env.agent, 'second turn');
+    assert.equal(child.prompts[1], 'second turn');
+    await env.agent.stop();
+  });
+
+  it('resumes the stored thread without the catch-up, and starts a fresh one when the app-server has lost it', async () => {
+    const policyHash = newAgent(makeStore()).agent.sessionDescriptor.policyHash;
+    const stored = () => makeStore({
+      history: [{ text: 'earlier question' }],
+      session: { sessionId: 'th-stored', policyHash, runtime: 'codex', epoch: 1, syncedThroughSeq: 3, sessionReady: true },
     });
-    const { agent, children } = newAgent(store);
-    await handshake(agent, children);
+    const kept = newAgent(stored());
+    kept.store.getOVContext = () => { throw new Error('a native thread must not load OV'); };
+    const child = await handshake(kept);
+    assert.equal(child.ofMethod('thread/resume')[0].params.threadId, 'th-stored');
+    assert.equal(child.ofMethod('thread/start').length, 0);
+    await deliver(kept.agent, 'native continuation', 10);
+    assert.deepEqual(child.prompts, ['native continuation']);
+    await kept.agent.stop();
 
-    agent.deliver('new one');
-    const first = children[0].ofMethod('turn/start').at(-1).params.input[0].text;
-    assert.match(first, /earlier question/);
-    assert.match(first, /--- history above, new messages below ---/);
-    assert.match(first, /new one$/);
+    const lost = newAgent(stored(), { child: () => new FakeAppServer({ threadId: 'th-fresh', answers: { 'thread/resume': false } }) });
+    const starting = lost.agent.start();
+    await waitFor(() => lost.children[0]?.ofMethod('thread/resume').length === 1);
+    lost.children[0].feed({ id: lost.children[0].ofMethod('thread/resume')[0].id, error: { code: -32600, message: 'no rollout found' } });
+    await starting;
+    assert.equal(lost.agent.threadId, 'th-fresh');
+    await deliver(lost.agent, 'after the loss', 10);
+    assert.match(lost.children[0].prompts[0], /earlier question[^]*after the loss$/);
+    await lost.agent.stop();
+  });
+});
 
-    children[0].feed({ method: 'turn/started', params: { turn: { id: 't1' } } });
-    children[0].feed({ method: 'turn/completed', params: { turn: { status: 'completed' } } });
-    agent.deliver('second turn');
-    const second = children[0].ofMethod('turn/start').at(-1).params.input[0].text;
-    assert.equal(second, 'second turn');
+describe('Codex runtime: turns and steering', () => {
+  it('starts a turn when idle, steers into it once it is live, and ends them together', async () => {
+    const env = newAgent(makeStore());
+    const child = await handshake(env);
+    env.agent.submit([{ text: 'hello', seq: 10 }]);
+    assert.equal(env.agent.turnInProgress, true);
+    // The turn/start window: the turn has no id to steer by yet.
+    env.agent.submit([{ text: 'in the window', seq: 11 }]);
+    env.agent.submit([{ text: 'also in the window', seq: 12 }]);
+    assert.equal(child.ofMethod('turn/steer').length, 0);
+    assert.equal(env.agent.state.queued, 2);
+    await flush();
+    assert.deepEqual(child.steers, ['in the window\nalso in the window']);
+    assert.equal(child.ofMethod('turn/steer')[0].params.expectedTurnId, 'turn-1');
+    await deliver(env.agent, 'live correction', 13);
+    assert.deepEqual(child.steers.slice(1), ['live correction']);
+    assert.deepEqual(child.prompts, ['hello']);
+    child.complete();
+    assert.equal(env.agent.turnInProgress, false);
+    assert.deepEqual(env.successes, [{ inboundSeqs: [10, 11, 12, 13] }]);
+    assert.equal(env.store.session.syncedThroughSeq, 13);
+    assert.equal(env.available, 2);
+    await env.agent.stop();
+  });
+
+  it('carries receipt-only work through turn/start, a steer, and completion', async () => {
+    const env = newAgent(makeStore());
+    const child = await handshake(env);
+    await deliver(env.agent, 'first audio segment', null, 'receipt-1');
+    await deliver(env.agent, 'second audio segment', null, 'receipt-2');
+    child.complete();
+    assert.deepEqual(env.successes, [{ inboundSeqs: [], receiptIds: ['receipt-1', 'receipt-2'] }]);
+    await env.agent.stop();
+  });
+
+  it('gives a steer that lost the race with the end of the turn a turn of its own, receipt included', async () => {
+    const env = newAgent(makeStore(), { child: () => new FakeAppServer({ answers: { 'turn/steer': false } }) });
+    const child = await handshake(env);
+    await deliver(env.agent, 'active request', 10);
+    await deliver(env.agent, 'racing segment', null, 'receipt-fallback');
+    const [steer] = child.ofMethod('turn/steer');
+    child.complete();
+    child.feed({ id: steer.id, error: { code: -32600, message: 'no active turn to steer' } });
+    await flush();
+    assert.deepEqual(child.prompts, ['active request', 'racing segment']);
+    child.complete();
+    assert.deepEqual(env.successes, [{ inboundSeqs: [10] }, { inboundSeqs: [], receiptIds: ['receipt-fallback'] }]);
+    await env.agent.stop();
+  });
+
+  it('merges what queued up during a turn that could not be steered into one next turn', async () => {
+    const env = newAgent(makeStore(), { child: () => new FakeAppServer({ answers: { 'turn/start': false } }) });
+    const child = await handshake(env);
+    env.agent.submit([{ text: 'a', seq: 1 }]);
+    env.agent.submit([{ text: 'b', seq: 2 }]);
+    env.agent.submit([{ text: 'c', seq: 3 }]);
+    // A very fast turn: completed before the server ever named it.
+    child.complete('completed', null, 'turn-fast');
+    assert.deepEqual(child.prompts, ['a', 'b\nc']);
+    assert.deepEqual(env.successes, [{ inboundSeqs: [1] }]);
+    await env.agent.stop();
+  });
+
+  it('fails the inputs of a turn the app-server refused to start, and of one that failed, with the API\'s own message', async () => {
+    const env = newAgent(makeStore(), { child: () => new FakeAppServer({ answers: { 'turn/start': false } }) });
+    const child = await handshake(env);
+    env.agent.submit([{ text: 'first line', seq: 21 }, { text: 'correction', seq: 22 }]);
+    child.feed({ id: child.ofMethod('turn/start')[0].id, error: { code: -32600, message: 'temporary start failure' } });
+    await flush();
+    assert.deepEqual(env.failures, [{ inboundSeqs: [21, 22], error: 'temporary start failure' }]);
+    assert.equal(env.agent.turnInProgress, false);
+
+    env.agent.submit([{ text: 'hi', seq: 59 }]);
+    child.feed({ id: child.ofMethod('turn/start')[1].id, result: { turn: { id: 't-fail' } } });
+    await flush();
+    const apiBlob = JSON.stringify({
+      type: 'error',
+      error: { type: 'invalid_request_error', code: 'unsupported_value', message: "Unsupported value: 'minimal' is not supported with this model." },
+      status: 400,
+    });
+    child.complete('failed', { message: apiBlob }, 't-fail');
+    assert.deepEqual(env.failures[1], { inboundSeqs: [59], error: "Unsupported value: 'minimal' is not supported with this model." });
+    const completed = env.store.activities.filter((activity) => activity.kind === 'agent.turn_completed').at(-1);
+    assert.match(completed.summary, /Unsupported value/);
+    assert.doesNotMatch(JSON.stringify(completed), /object Object/);
+    await env.agent.stop();
+  });
+
+  it('fails a receipt through the callback when unprepared history rejects it before turn ownership', async () => {
+    const store = makeStore();
+    store.cognitionJournalBeforeInbound = () => 1;
+    store.getOVContext = () => undefined;
+    const env = newAgent(store);
+    const child = await handshake(env);
+    await deliver(env.agent, 'cannot start', null, 'receipt-terminal');
+    assert.equal(child.ofMethod('turn/start').length, 0);
+    assert.equal(env.failures.length, 1);
+    assert.deepEqual([env.failures[0].inboundSeqs, env.failures[0].receiptIds], [[], ['receipt-terminal']]);
+    assert.match(env.failures[0].error, /OpenViking context is not prepared/);
+    await env.agent.stop();
   });
 
   it('does not replay accepted cognition after a failed native turn', async () => {
     const rows = [
-      {
-        seq: 1, epoch: 1, kind: 'outbound', status: 'COMMITTED', atMs: 1,
-        chatId: 'oc-old', actor: 'me', text: 'OLD_CODEX_HISTORY',
-      },
-      {
-        seq: 2, epoch: 1, kind: 'inbound', status: 'COMMITTED', atMs: 2,
-        inboundSeq: 10, chatId: 'oc-now', messageId: 'om-first', actor: 'user', text: 'first',
-      },
-      {
-        seq: 3, epoch: 1, kind: 'outbound', status: 'COMMITTED', atMs: 3,
-        chatId: 'oc-now', actor: 'me', text: 'FIRST_CODEX_FAILED',
-      },
-      {
-        seq: 4, epoch: 1, kind: 'inbound', status: 'COMMITTED', atMs: 4,
-        inboundSeq: 11, chatId: 'oc-now', messageId: 'om-second', actor: 'user', text: 'second',
-      },
+      { seq: 1, epoch: 1, kind: 'outbound', status: 'COMMITTED', atMs: 1, chatId: 'oc-old', actor: 'me', text: 'OLD_CODEX_HISTORY' },
+      { seq: 2, epoch: 1, kind: 'inbound', status: 'COMMITTED', atMs: 2, inboundSeq: 10, chatId: 'oc-now', messageId: 'om-first', actor: 'user', text: 'first' },
+      { seq: 3, epoch: 1, kind: 'outbound', status: 'COMMITTED', atMs: 3, chatId: 'oc-now', actor: 'me', text: 'FIRST_CODEX_FAILED' },
+      { seq: 4, epoch: 1, kind: 'inbound', status: 'COMMITTED', atMs: 4, inboundSeq: 11, chatId: 'oc-now', messageId: 'om-second', actor: 'user', text: 'second' },
     ];
     const store = makeStore();
-    store.getCognitionState = () => ({ runtime: 'codex', epoch: 1, authorityToken: 'codex-token' });
     store.cognitionJournalBeforeInbound = (seq) => (seq === 10 ? 1 : 3);
     store.cognitionJournalSeqForInbound = (seq) => (seq === 10 ? 2 : 4);
     store.getOVContext = () => ovFixture(rows);
-    store.cognitionJournal = (_epoch, through, after = 0) => rows
-      .filter((row) => row.seq > after && row.seq <= through);
-    store.advanceOwnedSessionAcceptance = () => true;
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
+    const env = newAgent(store);
+    const child = await handshake(env);
 
-    agent.deliver('first', 10);
-    const first = child.ofMethod('turn/start').at(-1).params.input[0].text;
-    assert.match(first, /OLD_CODEX_HISTORY/);
-    child.feed({ method: 'turn/started', params: { turn: { id: 'turn-failed' } } });
-    child.feed({
-      method: 'turn/completed',
-      params: { turn: { id: 'turn-failed', status: 'failed', error: { message: 'failed' } } },
-    });
-
-    agent.deliver('second', 11);
-    const second = child.ofMethod('turn/start').at(-1).params.input[0].text;
-    assert.doesNotMatch(second, /OLD_CODEX_HISTORY/);
-    assert.doesNotMatch(second, /\] first(?:\n|$)/);
-    assert.doesNotMatch(second, /FIRST_CODEX_FAILED/);
-    assert.match(second, /second$/);
+    await deliver(env.agent, 'first', 10);
+    assert.match(child.prompts[0], /OLD_CODEX_HISTORY/);
+    child.complete('failed', { message: 'failed' });
+    await deliver(env.agent, 'second', 11);
+    assert.equal(child.prompts[1], 'second');
+    await env.agent.stop();
   });
 
-  it('steers into an active turn', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    await handshake(agent, children);
-    agent.deliver('a');
-    children[0].feed({ method: 'turn/started', params: { turn: { id: 't1' } } });
-    agent.deliver('b');
-    const steer = children[0].ofMethod('turn/steer').at(-1);
-    assert.equal(steer.params.expectedTurnId, 't1');
-    assert.equal(steer.params.input[0].text, 'b');
-  });
+  it('records a turn\'s rows: input, reasoning, a tool with its label and server, the message and the usage', async () => {
+    const env = newAgent(makeStore());
+    const child = await handshake(env);
+    await deliver(env.agent, 'read memory', 41);
+    const item = { type: 'mcpToolCall', id: 'item-1', server: 'openviking', tool: 'read_resource', arguments: { uri: 'viking://user/path', api_key: 'must-not-persist' } };
+    child.feed({ method: 'item/completed', params: { item: { type: 'reasoning', id: 'r1', summary: ['plan the reply'], content: [] } } });
+    child.feed({ method: 'item/started', params: { item: { ...item, status: 'inProgress' } } });
+    child.feed({ method: 'item/completed', params: { item: { ...item, status: 'completed', result: { content: [{ type: 'text', text: 'resource body' }] }, error: null } } });
+    child.feed({ method: 'item/completed', params: { item: { type: 'agentMessage', id: 'm1', text: 'telemetry only' } } });
+    child.feed({ method: 'thread/tokenUsage/updated', params: { tokenUsage: {
+      last: { inputTokens: 900, cachedInputTokens: 800, outputTokens: 40, reasoningOutputTokens: 10 }, total: {}, modelContextWindow: 200_000,
+    } } });
+    child.complete();
 
-  it('enqueues during the starting window and steers once the turn is live', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    await handshake(agent, children);
-    agent.deliver('a');
-    agent.deliver('b');
-    assert.equal(children[0].ofMethod('turn/start').length, 1);
-    assert.equal(children[0].ofMethod('turn/steer').length, 0);
-    children[0].feed({ method: 'turn/started', params: { turn: { id: 't1' } } });
-    assert.equal(children[0].ofMethod('turn/steer').at(-1).params.input[0].text, 'b');
-  });
-
-  it('falls back to a fresh turn/start when a steer loses the race', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    await handshake(agent, children);
-    agent.deliver('a');
-    children[0].feed({ method: 'turn/started', params: { turn: { id: 't1' } } });
-    agent.deliver('x');
-    const steer = children[0].ofMethod('turn/steer').at(-1);
-    children[0].feed({ method: 'turn/completed', params: { turn: { status: 'completed' } } });
-    children[0].feed({ id: steer.id, error: { message: 'expected turn mismatch' } });
-    await flush();
-    assert.equal(children[0].ofMethod('turn/start').at(-1).params.input[0].text, 'x');
-  });
-
-  it('merges the queue into one turn when a turn completes with messages waiting', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    await handshake(agent, children);
-    agent.deliver('a');
-    agent.deliver('b');
-    agent.deliver('c');
-    children[0].feed({ method: 'turn/completed', params: { turn: { status: 'completed' } } });
-    assert.equal(children[0].ofMethod('turn/start').at(-1).params.input[0].text, 'b\nc');
-  });
-
-  it('queues deliveries while disconnected, then resumes the thread and flushes them', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    await handshake(agent, children);
-    assert.equal(agent.state.connected, true);
-
-    children[0].simulateExit(1);
-    assert.equal(agent.state.connected, false);
-    agent.deliver('during-down');
-
-    await waitFor(() => children.length === 2);
-    const reconnect = children[1];
-    await flush();
-    reconnect.feed({ id: 1, result: {} });
-    await flush();
-    const resume = reconnect.ofMethod('thread/resume').at(-1);
-    assert.equal(resume.params.threadId, 'th-1');
-    reconnect.feed({ id: 2, result: { thread: { id: 'th-1' } } });
-    await flush();
-
-    assert.equal(reconnect.ofMethod('turn/start').at(-1).params.input[0].text, 'during-down');
-    agent.stopping = true;
-  });
-
-  it('uses a fresh thread after turn/start acceptance becomes ambiguous', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    const first = await handshake(agent, children);
-    agent.deliver('possibly accepted', 51);
-    assert.equal(first.ofMethod('turn/start').length, 1);
-
-    first.simulateExit(1);
-    await waitFor(() => children.length === 2);
-    const reconnect = children[1];
-    await flush();
-    reconnect.feed({ id: 1, result: {} });
-    await flush();
-    assert.equal(reconnect.ofMethod('thread/resume').length, 0);
-    const fresh = reconnect.ofMethod('thread/start').at(-1);
-    assert.ok(fresh);
-    reconnect.feed({ id: fresh.id, result: { thread: { id: 'th-fresh' } } });
-    await waitFor(() => reconnect.ofMethod('turn/start').length === 1);
-    assert.equal(
-      reconnect.ofMethod('turn/start').at(-1).params.input[0].text,
-      'possibly accepted',
-    );
-    agent.stopping = true;
-  });
-
-  it('records tool start and completion with input/output, dropping secret keys', async () => {
-    const activities = [];
-    const store = makeStore();
-    store.recordActivity = (activity) => activities.push(activity);
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
-
-    agent.deliver('read memory', 41);
-    child.feed({ method: 'turn/started', params: { turn: { id: 'turn-tool' } } });
-    const item = {
-      type: 'mcpToolCall',
-      id: 'item-1',
-      server: 'openviking',
-      tool: 'read_resource',
-      arguments: { uri: 'viking://user/path', api_key: 'must-not-persist' },
-    };
-    child.feed({ method: 'item/started', params: { turnId: 'turn-tool', item: { ...item, status: 'inProgress' } } });
-    child.feed({
-      method: 'item/completed',
-      params: {
-        turnId: 'turn-tool',
-        item: {
-          ...item,
-          status: 'completed',
-          durationMs: 37,
-          result: { content: [{ type: 'text', text: 'resource body' }] },
-          error: null,
-        },
-      },
-    });
-
-    const started = activities.find((activity) => activity.kind === 'agent.tool_called');
-    assert.equal(started.status, 'RUNNING');
-    assert.equal(started.metadata.toolId, 'item-1');
-    assert.equal(started.metadata.input, '{"uri":"viking://user/path"}');
-    const tool = activities.find((activity) => activity.kind === 'agent.tool');
-    assert.ok(tool);
-    assert.equal(tool.turnId, 'turn-tool');
-    assert.equal(tool.inboundSeq, 41);
-    assert.equal(tool.summary, 'openviking · read_resource');
-    assert.deepEqual(tool.metadata, {
-      runtime: 'codex',
-      itemType: 'mcpToolCall',
-      toolLabel: 'openviking · read_resource',
-      toolName: 'read_resource',
-      toolServer: 'openviking',
-      toolStatus: 'completed',
-      durationMs: 37,
-      toolId: 'item-1',
-      input: '{"uri":"viking://user/path"}',
+    const row = (kind) => env.store.activities.find((activity) => activity.kind === kind);
+    assert.match(row('agent.turn_started').metadata.input, /read memory/);
+    assert.equal(row('agent.turn_started').metadata.effort, 'medium');
+    assert.equal(row('agent.thinking').metadata.thinking, 'plan the reply');
+    const called = row('agent.tool_called');
+    assert.deepEqual([called.status, called.summary, called.inboundSeq], ['RUNNING', 'openviking · read_resource', 41]);
+    assert.equal(called.metadata.input, '{"uri":"viking://user/path"}');
+    const { durationMs, ...tool } = row('agent.tool_completed').metadata;
+    assert.deepEqual(tool, {
+      runtime: 'codex', toolId: 'item-1', toolName: 'read_resource', toolLabel: 'openviking · read_resource', toolServer: 'openviking',
       output: 'resource body',
-      inboundSeqs: [41],
     });
-    assert.doesNotMatch(JSON.stringify(activities), /must-not-persist/);
-  });
-
-  it('records the tool error and associates items completed during turn startup', async () => {
-    const activities = [];
-    const store = makeStore();
-    store.recordActivity = (activity) => activities.push(activity);
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
-
-    agent.deliver('fast tool', 73);
-    child.feed({
-      method: 'item/completed',
-      params: {
-        turnId: 'turn-fast-tool',
-        item: {
-          type: 'mcpToolCall',
-          id: 'item-fast-failed',
-          server: 'openviking',
-          tool: 'read_resource',
-          status: 'failed',
-          arguments: { uri: 'viking://user/path' },
-          durationMs: 18,
-          result: null,
-          error: { message: 'not found: viking://user/path' },
-        },
-      },
-    });
-
-    const failure = activities.find((activity) => activity.kind === 'agent.tool');
-    assert.ok(failure);
-    assert.equal(failure.turnId, 'turn-fast-tool');
-    assert.equal(failure.inboundSeq, 73);
-    assert.equal(failure.status, 'FAILED');
-    assert.equal(failure.metadata.error, 'not found: viking://user/path');
-  });
-
-  it('records reasoning text, turn input and token usage', async () => {
-    const activities = [];
-    const store = makeStore();
-    store.recordActivity = (activity) => activities.push(activity);
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
-
-    agent.deliver('hello model', 5);
-    child.feed({ method: 'turn/started', params: { turn: { id: 'turn-u' } } });
-    child.feed({
-      method: 'item/completed',
-      params: { turnId: 'turn-u', item: { type: 'reasoning', id: 'r1', summary: ['plan the reply'], content: [] } },
-    });
-    child.feed({
-      method: 'thread/tokenUsage/updated',
-      params: {
-        turnId: 'turn-u',
-        tokenUsage: {
-          last: { inputTokens: 900, cachedInputTokens: 800, outputTokens: 40, reasoningOutputTokens: 10, totalTokens: 940 },
-          total: {},
-          modelContextWindow: 200000,
-        },
-      },
-    });
-    child.feed({ method: 'turn/completed', params: { turn: { id: 'turn-u', status: 'completed' } } });
-
-    const started = activities.find((activity) => activity.kind === 'agent.turn_started');
-    assert.match(started.metadata.input, /hello model/);
-    assert.equal(activities.find((activity) => activity.kind === 'agent.thinking').metadata.thinking, 'plan the reply');
-    const done = activities.find((activity) => activity.kind === 'agent.turn_completed');
-    assert.equal(done.metadata.inputTokens, 900);
-    assert.equal(done.metadata.contextWindow, 200000);
-    assert.ok(Number.isFinite(done.metadata.durationMs));
-  });
-
-  it('keeps the incoming association if a turn completes during the startup window', async () => {
-    const activities = [];
-    const store = makeStore();
-    store.recordActivity = (activity) => activities.push(activity);
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
-
-    agent.deliver('very fast turn', 81);
-    child.feed({
-      method: 'turn/completed',
-      params: { turn: { id: 'turn-very-fast', status: 'completed', error: null } },
-    });
-
-    const completed = activities.find((activity) => activity.kind === 'agent.turn_completed');
-    assert.ok(completed);
-    assert.equal(completed.turnId, 'turn-very-fast');
-    assert.equal(completed.inboundSeq, 81);
-    assert.deepEqual(completed.metadata.inboundSeqs, [81]);
-  });
-
-  it('ignores notifications carrying a stale thread id after a rotate', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
-    agent.deliver('a');
-    child.feed({ method: 'turn/started', params: { turn: { id: 't-old', threadId: 'th-0' } } });
-    assert.equal(agent.activeTurnId, null);
-    child.feed({ method: 'turn/started', params: { turn: { id: 't-live', threadId: 'th-1' } } });
-    assert.equal(agent.activeTurnId, 't-live');
-  });
-
-  it('records an agent tool call as plain tool activity; the Core outbox records the delivery', async () => {
-    const activities = [];
-    const store = makeStore();
-    store.recordActivity = (activity) => activities.push(activity);
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
-
-    agent.deliver('question', 41);
-    child.feed({ method: 'turn/started', params: { turn: { id: 'turn-reply' } } });
-    child.feed({
-      method: 'item/completed',
-      params: {
-        turnId: 'turn-reply',
-        item: {
-          type: 'mcpToolCall',
-          id: 'item-2',
-          server: 'personal_agent',
-          tool: 'reply_message',
-          status: 'completed',
-          arguments: { message_id: 'om_target12345678', markdown: '只显示一次的回复', reply_in_thread: true },
-          durationMs: 120,
-          result: null,
-          error: null,
-        },
-      },
-    });
-
-    const tool = activities.find((activity) => activity.kind === 'agent.tool');
-    assert.equal(tool.summary, 'personal_agent · reply_message');
-    assert.equal(tool.status, 'COMPLETED');
-    assert.equal(tool.inboundSeq, 41);
-    assert.match(tool.metadata.input, /reply_in_thread/);
-    assert.equal(tool.metadata.runtime, 'codex');
-    assert.equal(tool.metadata.toolId, 'item-2');
+    assert.equal(row('agent.tool_completed').status, 'COMPLETED');
+    assert.equal(row('agent.note').summary, 'telemetry only');
+    const done = row('agent.turn_completed').metadata;
+    assert.deepEqual([done.inputTokens, done.cachedInputTokens, done.outputTokens, done.reasoningTokens, done.contextWindow], [900, 800, 40, 10, 200_000]);
+    assert.ok(Number.isFinite(done.durationMs));
+    assert.doesNotMatch(JSON.stringify(env.store.activities), /must-not-persist/);
+    await env.agent.stop();
   });
 });
 
-describe('CodexAgent turn interruption and settings (slash commands)', () => {
-  it('an interrupt lets go of the turn with every steer, answered or not, and of what no turn had started, each once', async () => {
-    const store = makeStore();
-    const abandoned = [];
-    const succeeded = [];
-    const { agent, children } = newAgent(store, {
-      onTurnAbandoned: (info) => abandoned.push(info),
-      onTurnSucceeded: (info) => succeeded.push(info),
-    });
-    const child = await handshake(agent, children);
+describe('Codex runtime: the group burst router', () => {
+  const routerFor = (agent, now = () => 0) => new GroupBurstRouter({
+    submit: (items, options) => agent.submit(items, options),
+    isConnected: () => agent.state.connected,
+    isTurnInProgress: () => agent.turnInProgress,
+    now,
+    setTimer: () => ({ unref() {} }),
+    clearTimer() {},
+  });
+  const line = (text, seq) => ({ conversationKey: 'test:tenant:oc_group:main', chatType: 'group', text, seq });
 
-    agent.deliver('long-running request', 1);
-    child.feed({ method: 'turn/started', params: { turn: { id: 't1' } } });
-    assert.equal(agent.turnInProgress, true);
-    agent.deliver('a steer the app-server acknowledged', 2);
-    child.feed({ id: child.ofMethod('turn/steer').at(-1).id, result: {} });
+  it('starts one atomic turn for a same-conversation batch, and steers an active one in one RPC', async () => {
+    const env = newAgent(makeStore());
+    const child = await handshake(env);
+    env.agent.submit([{ text: 'draft request', seq: 11 }, { text: 'correction', seq: 12 }]);
     await flush();
-    agent.deliver('a steer still on its way', 3);
-    const unanswered = child.ofMethod('turn/steer').at(-1);
-    // Held for a later turn, as while the thread is coming up.
+    assert.deepEqual(child.prompts.map((text) => text.split('\n').slice(-2).join('\n')), ['draft request\ncorrection']);
+    assert.equal(child.ofMethod('turn/steer').length, 0);
+    env.agent.submit([{ text: 'pending line', seq: 13 }, { text: 'live correction', seq: 14 }]);
+    await flush();
+    assert.deepEqual(child.steers, ['pending line\nlive correction']);
+    child.complete();
+    assert.deepEqual(env.successes, [{ inboundSeqs: [11, 12, 13, 14] }]);
+    await env.agent.stop();
+  });
+
+  it('connects the fixed group burst router to one global Codex turn', async () => {
+    const env = newAgent(makeStore());
+    const child = await handshake(env);
+    let currentTime = 0;
+    const router = routerFor(env.agent, () => currentTime);
+    router.route(line('first line', 11));
+    currentTime = 250;
+    router.route(line('correction', 12));
+    currentTime = 400;
+    assert.equal(router.flushReady(), true);
+    assert.equal(child.prompts.length, 1);
+    assert.match(child.prompts[0], /first line\ncorrection$/);
+    assert.equal(env.agent.threadId, 'th-1');
+    await env.agent.stop();
+  });
+
+  it('keeps a routed group batch atomic during the turn/start window', async () => {
+    const env = newAgent(makeStore());
+    const child = await handshake(env);
+    const router = routerFor(env.agent);
+    router.route(line('group first line', 11));
+    env.agent.submit([{ text: 'p2p starts now', seq: 20 }]);
+    router.route(line('group correction', 12));
+    router.flushReady();
+    await flush();
+    assert.equal(child.prompts.length, 1);
+    assert.match(child.prompts[0], /p2p starts now$/);
+    assert.deepEqual(child.steers, ['group first line\ngroup correction']);
+    await env.agent.stop();
+  });
+
+  it('refuses a transport claim while older Codex-owned work is queued', async () => {
+    const env = newAgent(makeStore());
+    const child = await handshake(env);
+    env.agent.queue.push({ text: 'older work', seq: 31 });
+    assert.deepEqual(env.agent.submit([{ text: 'new group burst', seq: 32 }], { admission: 'claim-if-idle' }), { accepted: false, reason: 'busy' });
+    assert.equal(child.ofMethod('turn/start').length, 0);
+    assert.deepEqual(env.agent.queue.map((item) => item.seq), [31]);
+    await env.agent.stop();
+  });
+
+  it('keeps a due transport burst across a Codex reconnect', async () => {
+    let router;
+    let currentTime = 0;
+    const env = newAgent(makeStore(), { onAvailable: () => { router?.onAvailable(); } });
+    const firstChild = await handshake(env);
+    router = routerFor(env.agent, () => currentTime);
+    router.route(line('survive reconnect', 41));
+
+    firstChild.finish(1);
+    currentTime = 400;
+    assert.equal(router.flushReady(), false);
+    assert.equal(router.pendingConversations, 1);
+
+    await waitFor(() => env.children.length === 2 && env.children[1].prompts.length === 1);
+    const reconnect = env.children[1];
+    assert.equal(reconnect.ofMethod('thread/resume')[0].params.threadId, 'th-1');
+    assert.match(reconnect.prompts[0], /survive reconnect$/);
+    assert.equal(router.pendingConversations, 0);
+    await env.agent.stop();
+  });
+});
+
+describe('Codex runtime: interruption, exit, stop and settings', () => {
+  it('an interrupt lets go of the turn with every steer, answered or not, and of what no turn had started, each once', async () => {
+    const env = newAgent(makeStore(), {
+      child: () => new FakeAppServer({ answers: { 'turn/steer': false } }),
+    });
+    const child = await handshake(env);
+    const { agent, abandoned, successes } = env;
+    await deliver(agent, 'long-running request', 1);
+    await deliver(agent, 'a steer the app-server acknowledged', 2);
+    child.feed({ id: child.ofMethod('turn/steer')[0].id, result: { turnId: 'turn-1' } });
+    await flush();
+    await deliver(agent, 'a steer still on its way', 3);
+    const unanswered = child.ofMethod('turn/steer')[1];
     agent.queue.push({ text: 'not started', seq: 4 });
 
     const interrupting = agent.interruptTurn();
-    await flush();
-    const interrupt = child.ofMethod('turn/interrupt').at(-1);
-    assert.equal(interrupt.params.threadId, 'th-1');
-    assert.equal(interrupt.params.turnId, 't1');
-    child.feed({ id: interrupt.id, result: {} });
     await interrupting;
-
+    const [interrupt] = child.ofMethod('turn/interrupt');
+    assert.deepEqual(interrupt.params, { threadId: 'th-1', turnId: 'turn-1' });
     assert.equal(agent.turnInProgress, false);
     assert.deepEqual(abandoned, [
       { inboundSeqs: [1, 2, 3] },
@@ -1155,239 +546,139 @@ describe('CodexAgent turn interruption and settings (slash commands)', () => {
     ]);
     assert.equal(agent.state.queued, 0);
 
-    // What the app-server still says about the abandoned turn changes nothing:
-    // no steer falls back to a turn of its own, and its end is nobody's.
-    child.feed({ id: unanswered.id, error: { message: 'no active turn to steer' } });
-    child.feed({ method: 'turn/completed', params: { turn: { id: 't1', status: 'interrupted' } } });
+    // What is handed back waits until the app-server has let go of the turn,
+    // then runs in the same thread. What the server still says about the
+    // abandoned turn changes nothing.
+    agent.submit([{ text: 'long-running request, again', seq: 1 }]);
+    child.feed({ id: unanswered.id, error: { code: -32600, message: 'no active turn to steer' } });
     await flush();
-    assert.equal(child.ofMethod('turn/start').length, 1);
-    assert.deepEqual(succeeded, []);
+    assert.equal(child.prompts.length, 1);
+    child.feed({ id: interrupt.id, result: {} });
+    child.complete('interrupted', null, 'turn-1');
+    await flush();
+    assert.deepEqual(child.prompts.slice(1), ['long-running request, again']);
+    assert.equal(child.ofMethod('turn/start')[1].params.threadId, 'th-1');
+    assert.deepEqual(successes, []);
     assert.equal(abandoned.length, 2);
-
-    // The thread is kept: what is handed back runs in it.
-    agent.deliver('long-running request, again', 1);
-    const again = child.ofMethod('turn/start').at(-1);
-    assert.equal(again.params.threadId, 'th-1');
-    assert.equal(again.params.input[0].text, 'long-running request, again');
-  });
-
-  it('fails the inputs of a turn the app-server died in the middle of', async () => {
-    const failures = [];
-    const { agent, children } = newAgent(makeStore(), {
-      reconnectBaseMs: 60_000,
-      onTurnFailed: (info) => failures.push(info),
-    });
-    const child = await handshake(agent, children);
-    agent.deliver('long-running request', 1);
-    child.feed({ method: 'turn/started', params: { turn: { id: 't1' } } });
-    agent.deliver('a steer the app-server acknowledged', 2);
-    child.feed({ id: child.ofMethod('turn/steer').at(-1).id, result: {} });
-    await flush();
-
-    child.simulateExit(1);
-    assert.deepEqual(failures, [{ inboundSeqs: [1, 2], error: 'codex connection lost' }]);
     await agent.stop();
   });
 
-  it('returns a receipt-only turn through the abandonment callback', async () => {
-    const abandoned = [];
-    const store = makeStore();
-    const { agent, children } = newAgent(store, {
-      onTurnAbandoned: (info) => abandoned.push(info),
-    });
-    const child = await handshake(agent, children);
-
-    agent.deliver('live meeting segment', null, 'receipt-abandoned');
-    child.feed({ method: 'turn/started', params: { turn: { id: 't-receipt' } } });
-    const interrupting = agent.interruptTurn();
+  it('cancels a turn in place with turn/interrupt and goes on in the same thread', async () => {
+    const env = newAgent(makeStore());
+    const child = await handshake(env);
+    assert.equal(env.agent.cancelTurn(), false);
+    await deliver(env.agent, 'stuck request', 7);
+    assert.equal(env.agent.cancelTurn(), true);
+    assert.equal(child.ofMethod('turn/interrupt')[0].params.turnId, 'turn-1');
+    env.agent.submit([{ text: 'arrived meanwhile', seq: 8 }]);
+    assert.equal(env.agent.turnInProgress, true);
+    child.complete('interrupted');
     await flush();
-    const interrupt = child.ofMethod('turn/interrupt').at(-1);
-    child.feed({ id: interrupt.id, result: {} });
-    await interrupting;
+    assert.deepEqual(env.failures, [{ inboundSeqs: [7], error: 'codex turn ended: cancelled' }]);
+    assert.deepEqual(child.prompts.slice(1), ['arrived meanwhile']);
+    assert.equal(env.children.length, 1);
+    await env.agent.stop();
+  });
 
-    assert.deepEqual(abandoned, [{
-      inboundSeqs: [],
-      receiptIds: ['receipt-abandoned'],
-    }]);
+  it('fails the inputs of a turn the app-server died in the middle of, and reads the journal into a fresh thread', async () => {
+    const env = newAgent(makeStore({ history: [{ text: 'earlier question' }] }), {
+      child: (index) => new FakeAppServer({ threadId: `th-${index + 1}` }),
+    });
+    const child = await handshake(env);
+    await deliver(env.agent, 'long-running request', 1);
+    await deliver(env.agent, 'a steer the app-server acknowledged', 2);
+    child.finish(1);
+    assert.deepEqual(env.failures, [{ inboundSeqs: [1, 2], error: 'codex connection lost (code 1, signal null)' }]);
+    assert.equal(env.store.session.sessionReady, false, 'never resumed: its transcript may or may not hold the input');
+    await waitFor(() => env.children.length === 2 && env.agent.state.connected);
+    assert.equal(env.children[1].ofMethod('thread/resume').length, 0);
+    assert.equal(env.agent.threadId, 'th-2');
+    await deliver(env.agent, 'next', 3);
+    assert.match(env.children[1].prompts[0], /earlier question[^]*next$/);
+    await env.agent.stop();
+  });
+
+  it('queues deliveries while disconnected, then resumes the thread and flushes them as one turn', async () => {
+    const env = newAgent(makeStore());
+    const child = await handshake(env);
+    child.finish(1);
+    assert.equal(env.agent.state.connected, false);
+    env.agent.submit([{ text: 'while down', seq: 5 }]);
+    env.agent.submit([{ text: 'also while down', seq: 6 }]);
+    assert.equal(env.agent.state.queued, 2);
+    await waitFor(() => env.children.length === 2 && env.children[1].prompts.length === 1);
+    assert.equal(env.children[1].ofMethod('thread/resume')[0].params.threadId, 'th-1');
+    assert.match(env.children[1].prompts[0], /while down\nalso while down$/);
+    await env.agent.stop();
+  });
+
+  it('demotes the stored thread when stopped mid-turn, not after a clean stop', async () => {
+    const active = newAgent(makeStore());
+    await handshake(active);
+    await deliver(active.agent, 'active request', 10);
+    await active.agent.stop();
+    assert.equal(active.store.session.sessionReady, false);
+    assert.deepEqual(active.failures, [{ inboundSeqs: [10], error: 'codex stopped during an active turn' }]);
+    assert.notEqual(active.children[0].exitCode, null);
+
+    const idle = newAgent(makeStore());
+    const child = await handshake(idle);
+    await deliver(idle.agent, 'quick request', 11);
+    child.complete();
+    await idle.agent.stop();
+    assert.equal(idle.store.session.sessionReady, true);
   });
 
   it('/model and /effort apply to the next turn/start without touching the thread', async () => {
-    const store = makeStore();
-    const settings = {};
-    store.setSetting = (key, value) => { settings[key] = value; };
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
-    const hashBefore = agent.policyHash;
-
-    agent.deliver('before-switch');
+    const env = newAgent(makeStore());
+    const child = await handshake(env);
+    const hashBefore = env.agent.sessionDescriptor.policyHash;
+    await deliver(env.agent, 'before-switch');
     let turn = child.ofMethod('turn/start').at(-1);
-    assert.equal(turn.params.model, undefined);
-    assert.equal(turn.params.effort, 'medium');
-    child.feed({ method: 'turn/started', params: { turn: { id: 't1' } } });
-    child.feed({ method: 'turn/completed', params: { turn: { status: 'completed' } } });
+    assert.deepEqual([turn.params.model, turn.params.effort], [undefined, 'medium']);
+    child.complete();
 
-    agent.setModel('gpt-test');
-    agent.setEffort('xhigh');
-    assert.equal(settings.codex_model, 'gpt-test');
-    assert.equal(settings.codex_effort, 'xhigh');
-    assert.equal(agent.threadId, 'th-1');            // same thread, context kept
-    assert.equal(agent.policyHash, hashBefore);       // model is not policy
-
-    agent.deliver('after-switch');
+    env.agent.applySettings({ model: 'gpt-test', effort: 'xhigh' });
+    await deliver(env.agent, 'after-switch');
+    await waitFor(() => child.ofMethod('turn/start').length === 2);
     turn = child.ofMethod('turn/start').at(-1);
-    assert.equal(turn.params.model, 'gpt-test');
-    assert.equal(turn.params.effort, 'xhigh');
+    assert.deepEqual([turn.params.model, turn.params.effort], ['gpt-test', 'xhigh']);
+    assert.equal(env.agent.threadId, 'th-1'); // same thread, context kept
+    assert.equal(env.agent.sessionDescriptor.policyHash, hashBefore); // model is not policy
+    assert.equal(env.children.length, 1);
+    await env.agent.stop();
   });
 
-  it('/effort while disconnected persists the level for the next handshake', async () => {
-    const store = makeStore();
-    const settings = {};
-    store.setSetting = (key, value) => { settings[key] = value; };
-    store.getSetting = (key) => settings[key] ?? null;
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
-    child.simulateExit(1);
-
-    agent.setEffort('xhigh');
-    assert.equal(settings.codex_effort, 'xhigh');
-
-    await waitFor(() => children.length === 2);
-    const reconnect = children[1];
-    await flush();
-    reconnect.feed({ id: 1, result: {} });
-    await flush();
-    const resume = reconnect.ofMethod('thread/resume').at(-1);
-    assert.equal(resume.params.config.model_reasoning_effort, 'xhigh');
-    reconnect.feed({ id: 2, result: { thread: { id: 'th-1' } } });
-    await flush();
-    agent.stopping = true;
+  it('an effort set while disconnected rides on the next handshake', async () => {
+    const env = newAgent(makeStore());
+    const child = await handshake(env);
+    child.finish(1);
+    env.agent.applySettings({ effort: 'xhigh' });
+    await waitFor(() => env.children.length === 2 && env.agent.state.connected);
+    assert.equal(env.children[1].ofMethod('thread/resume')[0].params.config.model_reasoning_effort, 'xhigh');
+    await env.agent.stop();
   });
 
-  it('lists visible models with their efforts and swallows model/list failures', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
-
-    const listing = agent.listModels();
+  it('lists visible models with their efforts and keeps the last list when model/list fails', async () => {
+    const env = newAgent(makeStore());
+    const child = await handshake(env);
+    const listing = env.agent.listModels();
     await flush();
-    const request = child.ofMethod('model/list').at(-1);
-    child.feed({
-      id: request.id,
-      result: {
-        data: [
-          {
-            id: 'gpt-5.5',
-            hidden: false,
-            isDefault: true,
-            model: 'gpt-5.5',
-            displayName: 'GPT 5.5',
-            defaultReasoningEffort: 'high',
-            supportedReasoningEfforts: [
-              { reasoningEffort: 'low' }, { reasoningEffort: 'medium' }, { reasoningEffort: 'high' },
-            ],
-          },
-          { id: 'gpt-5.5-internal', hidden: true },
-          { id: 'gpt-5.5-codex', hidden: false },
-        ],
-      },
-    });
-    assert.deepEqual(await listing, [
+    child.feed({ id: child.ofMethod('model/list')[0].id, result: { data: [
+      { id: 'gpt-5.5', hidden: false, isDefault: true, model: 'gpt-5.5', displayName: 'GPT 5.5', defaultReasoningEffort: 'high',
+        supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'medium' }, { reasoningEffort: 'high' }] },
+      { id: 'gpt-5.5-internal', hidden: true },
+      { id: 'gpt-5.5-codex', hidden: false },
+    ] } });
+    const models = [
       { id: 'gpt-5.5', resolvedModel: 'gpt-5.5', displayName: 'GPT 5.5', isDefault: true, defaultEffort: 'high', effortsKnown: true, efforts: ['low', 'medium', 'high'] },
       { id: 'gpt-5.5-codex', effortsKnown: false, efforts: [] },
-    ]);
-
-    const failing = agent.listModels();
+    ];
+    assert.deepEqual(await listing, models);
+    const failing = env.agent.listModels();
     await flush();
-    const second = child.ofMethod('model/list').at(-1);
-    child.feed({ id: second.id, error: { message: 'unsupported' } });
-    assert.deepEqual(await failing, []);
-  });
-
-  it('unwraps the API error of a failed turn and notifies the failure callback', async () => {
-    const failures = [];
-    const activities = [];
-    const store = makeStore();
-    store.recordActivity = (activity) => activities.push(activity);
-    const { agent, children } = newAgent(store, {
-      onTurnFailed: (info) => failures.push(info),
-    });
-    const child = await handshake(agent, children);
-
-    agent.deliver('hi', 59);
-    child.feed({ method: 'turn/started', params: { turn: { id: 't-fail' } } });
-    const apiBlob = JSON.stringify({
-      type: 'error',
-      error: {
-        type: 'invalid_request_error',
-        code: 'unsupported_value',
-        message: "Unsupported value: 'minimal' is not supported with this model.",
-      },
-      status: 400,
-    });
-    child.feed({
-      method: 'turn/completed',
-      params: { turn: { id: 't-fail', status: 'failed', error: { message: apiBlob } } },
-    });
-
-    assert.deepEqual(failures, [{
-      inboundSeqs: [59],
-      error: "Unsupported value: 'minimal' is not supported with this model.",
-    }]);
-    const completed = activities.find((activity) => activity.kind === 'agent.turn_completed');
-    assert.match(completed.summary, /Unsupported value/);
-    assert.match(completed.metadata.error, /Unsupported value/);
-    assert.doesNotMatch(JSON.stringify(completed), /object Object/);
+    child.feed({ id: child.ofMethod('model/list')[1].id, error: { message: 'unsupported' } });
+    assert.deepEqual(await failing, models);
+    await env.agent.stop();
   });
 });
-
-it('routes long developer instructions through Codex start/resume RPC only when argv is bounded', async () => {
-  const posix = await import('../src/platform/posix.mjs');
-  const windows = await import('../src/platform/win32.mjs');
-  const policy = 'system policy 中文 & "\n'.repeat(4000);
-  for (const platform of [posix, windows]) {
-    const store = makeStore();
-    const calls = [];
-    const { agent, children } = newAgent(store, { platform, spawn: (_command, args) => {
-      const child = new FakeChild(); children.push(child); calls.push(args); return child;
-    } });
-    agent.developerInstructionsText = policy;
-    const child = await handshake(agent, children);
-    const start = child.ofMethod('thread/start').at(-1);
-    if (platform === windows) {
-      assert.equal(start.params.developerInstructions, policy);
-      assert.equal(calls[0].some(arg => arg.startsWith('developer_instructions=')), false);
-    } else {
-      assert.equal(start.params.developerInstructions, undefined);
-      assert.ok(calls[0].some(arg => arg.startsWith('developer_instructions=') && arg.includes('system policy')));
-    }
-    agent.storedThreadId = agent.threadId;
-    const resumed = agent._startOrResumeThread();
-    const resume = child.ofMethod('thread/resume').at(-1);
-    assert.equal(resume.params.developerInstructions, platform === windows ? policy : undefined);
-    child.feed({ id: resume.id, result: { thread: { id: 'th-1' } } });
-    await resumed;
-    child.simulateExit();
-    await agent.stop();
-  }
-  const { agent: traex } = newAgent(makeStore(), { platform: windows, runtimeId: 'traex' });
-  traex.developerInstructionsText = 'traex policy';
-  assert.equal(traex._usesRpcInstructions(), true, 'TraeX on Windows sends the policy in thread/start');
-  assert.equal(traex._threadParams().developerInstructions, 'traex policy');
-  const { agent: traexPosix } = newAgent(makeStore(), { runtimeId: 'traex' });
-  assert.equal(traexPosix._usesRpcInstructions(), false, 'POSIX keeps -c developer_instructions');
-});
-
-for (const scheduler of ['workers', 'legacy']) {
-  it(`CodexAgent installs the router hook only for workers scheduling (${scheduler})`, async () => {
-    let args;
-    const children = [];
-    const agent = new CodexAgent({ ...baseConfig, scheduler }, makeStore(), quietLogger, {
-      spawn: (_bin, argv) => { args = argv; const child = new FakeChild(); children.push(child); return child; },
-    });
-    try {
-      const child = await handshake(agent, children);
-      assert.equal(args.some((arg) => arg.startsWith('hooks.PreToolUse=')), scheduler === 'workers');
-      assert.equal(child.ofMethod('thread/start')[0].params.config?.bypass_hook_trust, scheduler === 'workers' ? true : undefined);
-    } finally { await agent.stop(); }
-  });
-}

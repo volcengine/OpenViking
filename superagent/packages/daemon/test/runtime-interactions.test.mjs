@@ -3,8 +3,6 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CodexAgent } from '../src/codex.mjs';
-import { TraexAgent } from '../src/traex.mjs';
 import { PiAgent } from '../src/pi.mjs';
 import { PI_MCP_STATUS } from '../src/pi-runtime.mjs';
 
@@ -20,42 +18,6 @@ function fixture(Runtime) {
     child: { stdin: { writable: true, write: (line) => writes.push(JSON.parse(line)) } },
   });
   return { agent, writes, logs, activities, feed: (message) => agent._handleLine(JSON.stringify(message)) };
-}
-
-for (const Runtime of [CodexAgent, TraexAgent]) {
-  test(`${Runtime.name} answers server requests without consuming pending client requests or inventing approvals`, () => {
-    const { agent, writes, logs, activities, feed } = fixture(Runtime);
-    let resolved = false;
-    agent.pending.set(0, { resolve: () => { resolved = true; } });
-    const cases = [
-      ['item/commandExecution/requestApproval', { decision: 'decline' }],
-      ['item/fileChange/requestApproval', { decision: 'decline' }],
-      // Deny the call but let the turn go on, as the v2 'decline' does.
-      ['execCommandApproval', { decision: 'denied' }],
-      ['applyPatchApproval', { decision: 'denied' }],
-      ['item/permissions/requestApproval', { permissions: {}, scope: 'turn' }],
-      ['item/tool/requestUserInput', { answers: {} }],
-      ['mcpServer/elicitation/request', { action: 'cancel', content: null }],
-    ];
-    for (const [method, expected] of cases) {
-      // Request ids belong to each direction independently. Also answer requests
-      // from an abandoned thread, so the old turn can finish shutting down.
-      feed({ id: 0, method, params: { threadId: 'old-thread' } });
-      assert.deepEqual(writes.at(-1), { id: 0, result: expected });
-      assert.equal(agent.pending.has(0), true);
-    }
-    feed({ id: 'future-request', method: 'future/interactive', params: {} });
-    assert.equal(writes.at(-1).error.code, -32601);
-    assert.equal(writes.at(-1).id, 'future-request');
-    feed({ method: 'serverRequest/resolved', params: {} });
-    assert.equal(writes.length, cases.length + 1, 'notifications get no response');
-    feed({ id: 0, result: { models: [] } });
-    assert.equal(resolved, true);
-    assert.equal(agent.pending.size, 0);
-    assert.ok(logs.every(({ reason }) => reason === 'unattended'));
-    assert.deepEqual(activities.map(({ kind, metadata }) => [kind, metadata.method]),
-      [...cases.map(([method]) => ['agent.interaction_declined', method]), ['agent.interaction_declined', 'future/interactive']]);
-  });
 }
 
 test('Pi cancels every dialog without waiting for acknowledgement and leaves notifications alone', () => {

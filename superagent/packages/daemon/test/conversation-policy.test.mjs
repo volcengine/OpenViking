@@ -9,7 +9,8 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { describe, it } from 'node:test';
-import { CodexAgent } from '../src/codex.mjs';
+import { createCodexDriver } from '../src/runtime/drivers/codex.mjs';
+import { SessionRuntime } from '../src/runtime/engine.mjs';
 import { supportsShellScripts } from '../src/platform/index.mjs';
 import {
   DEFAULT_PROMPT_DIR,
@@ -545,9 +546,9 @@ describe('delivering a decision', () => {
 describe('the inbox scheduler is opt-in per instance', () => {
   const base = { workspace: '/srv/vika/workspace', agentName: 'Tester', rolePromptPath: role('colleague') };
   const quiet = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
-  const codexHash = (config) => new CodexAgent(config, {
-    getCognitionState: () => ({ runtime: 'codex', epoch: 1, authorityToken: 'token' }), getSetting: () => null,
-  }, quiet).policyHash;
+  const codexHash = (config) => new SessionRuntime(config, { getSetting: () => null }, quiet, {
+    authorityToken: 'token', cognitionEpoch: 1,
+  }, createCodexDriver).sessionDescriptor.policyHash;
   const configs = [['lark'], ['weixin'], ['slack', 'lark']].map((connectors) => ({ ...base, connectors }));
 
   it('legacy assembles exactly the policy without the setting', () => {
@@ -736,9 +737,8 @@ describe('Volc', () => {
 
 describe('policy text is independent of the host', () => {
   const quiet = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
-  const codex = (config) => new CodexAgent({ workspace: '/srv/superagent/workspace', agentName: 'Tester', ...config }, {
-    getCognitionState: () => ({ runtime: 'codex', epoch: 1, authorityToken: 'token' }), getSetting: () => null,
-  }, quiet);
+  const codex = (config) => new SessionRuntime({ workspace: '/srv/superagent/workspace', agentName: 'Tester', ...config },
+    { getSetting: () => null }, quiet, { authorityToken: 'token', cognitionEpoch: 1 }, createCodexDriver).sessionDescriptor;
 
   // A Windows checkout hands the prompt files back with CRLF, and a soul an
   // editor or another host wrote can carry them too.

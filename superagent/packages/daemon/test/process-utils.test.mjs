@@ -12,10 +12,9 @@ import { bundledLarkCli } from '../src/lark-cli-bin.mjs';
 import { bundledRipgrep, RIPGREP_VERSION } from '../src/ripgrep-bin.mjs';
 import { bundledSlackCli, SLACK_CLI_VERSION } from '../src/slack/cli.mjs';
 import { agentCliCommands } from '../src/agent-clis.mjs';
-import { sanitizeCodexEnv } from '../src/codex.mjs';
+import { sanitizeCodexEnv, sanitizeTraexEnv } from '../src/codex-runtime.mjs';
 import { sanitizeClaudeEnv } from '../src/claude-runtime.mjs';
 import { sanitizePiEnv } from '../src/pi.mjs';
-import { sanitizeTraexEnv } from '../src/traex.mjs';
 import { sanitizeAgentChildEnv, sanitizeNonArkChildEnv } from '../src/process-utils.mjs';
 import { findExecutable, hostPlatformId, supportsShellScripts, systemEnvironmentKeys } from '../src/platform/index.mjs';
 

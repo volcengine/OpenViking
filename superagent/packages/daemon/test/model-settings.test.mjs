@@ -4,9 +4,11 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { AgentRuntime } from '../src/agent-runtime.mjs';
-import { CodexAgent } from '../src/codex.mjs';
-import { TraexAgent } from '../src/traex.mjs';
+import { createCodexDriver } from '../src/runtime/drivers/codex.mjs';
+import { createTraexDriver } from '../src/runtime/drivers/traex.mjs';
+import { SessionRuntime } from '../src/runtime/engine.mjs';
 import { Store } from '../src/store.mjs';
+import { FakeAppServer, deliver, waitFor } from './helpers/app-server-runtime.mjs';
 import { fakeRuntime } from './helpers/fake-runtime.mjs';
 import { executeCommand } from '../src/commands.mjs';
 
@@ -126,11 +128,24 @@ for (const failure of ['authentication', 'default-start', 'commit']) it(`rolls b
   assert.equal(store.getSetting('claude_effort'), 'minimal');
 });
 
-for (const [runtimeId, Agent] of [['codex', CodexAgent], ['traex', TraexAgent]]) {
+for (const [runtimeId, createDriver] of [['codex', createCodexDriver], ['traex', createTraexDriver]]) {
   it(`${runtimeId} applies compatible model/effort pairs on the next native turn without rotating`, async (t) => {
     const { runtime, store } = fixture(t, { runtimeId });
-    const agent = new Agent(config, store, logger, { model: 'model-a', effort: 'minimal' });
-    agent.threadId = 'existing-session';
+    const cognition = store.getCognitionState();
+    const child = new FakeAppServer({ threadId: 'existing-session' });
+    const agent = new SessionRuntime({ ...config, codexBin: 'codex', traexBin: 'traecli', sendTimeoutMs: 5_000 }, store, logger, {
+      authorityToken: cognition.authorityToken,
+      cognitionEpoch: cognition.epoch,
+      model: 'model-a',
+      effort: 'minimal',
+      spawn: () => child,
+      terminateProcessTree: (target, signal) => target.finish(signal === 'SIGKILL' ? 137 : 0, signal),
+      startStabilityMs: 1,
+      onTurnSucceeded() {}, onTurnFailed() {}, onTurnAbandoned() {}, onAvailable() {},
+    }, createDriver);
+    await agent.start();
+    // Its first prompt carries no earlier history.
+    agent.activate({ catchUp: false });
     const models = [
       { id: 'model-a', efforts: ['minimal', 'medium'] },
       { id: 'default-high', efforts: ['medium', 'high'], defaultEffort: 'high' },
@@ -141,9 +156,7 @@ for (const [runtimeId, Agent] of [['codex', CodexAgent], ['traex', TraexAgent]])
     ];
     agent.listModels = async () => models;
     runtime.backend = agent;
-    const requests = [];
-    agent._request = async (method, params) => { requests.push({ method, params }); return {}; };
-    const cognition = store.getCognitionState();
+    let turns = 0;
     for (const [model, effort] of [['default-high', 'high'], ['keep-high', 'high'],
       ['medium-fallback', 'medium'], ['first-fallback', 'low'], ['no-effort', '']]) {
       const result = await executeCommand({ name: 'model', arg: model }, runtime);
@@ -152,17 +165,19 @@ for (const [runtimeId, Agent] of [['codex', CodexAgent], ['traex', TraexAgent]])
       assert.equal(store.getSetting(`${runtimeId}_model`), model);
       assert.equal(store.getSetting(`${runtimeId}_effort`), effort);
       assert.deepEqual(store.getCognitionState(), cognition);
-      agent._startTurn([{ text: 'next message' }]);
-      const request = requests.at(-1);
-      assert.equal(request.method, 'turn/start');
+      await deliver(agent, 'next message');
+      turns += 1;
+      await waitFor(() => child.ofMethod('turn/start').length === turns);
+      const request = child.ofMethod('turn/start').at(-1);
       assert.equal(request.params.threadId, 'existing-session');
       assert.equal(request.params.model, model);
       assert.equal(request.params.effort, effort || null);
       if (model === 'keep-high') assert.doesNotMatch(result.text, /推理档位已从/);
       if (model === 'default-high') assert.match(result.text, /minimal.*high/);
       if (model === 'no-effort') assert.match(result.text, /取消额外/);
+      child.complete();
     }
-    agent.startingTurn = false;
+    assert.equal(child.ofMethod('thread/start').length, 1);
   });
 }
 
