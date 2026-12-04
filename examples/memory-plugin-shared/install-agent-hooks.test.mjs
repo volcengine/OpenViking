@@ -1212,3 +1212,33 @@ test("Qwen Code leaves an extension directory it did not write alone", () => {
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+// The renderer shell-quotes the runtime path, so the commands have to run as
+// written under a home with an apostrophe and a QWEN_HOME with a space.
+test("Qwen Code installs and validates under a home path containing an apostrophe", () => {
+  const base = mkdtempSync(join(tmpdir(), "openviking-qwen-quote-"));
+  const home = join(base, "Agent's Space");
+  const qwenHome = join(home, "qwen home");
+  const extDir = join(qwenHome, "extensions", "openviking-memory");
+  try {
+    mkdirSync(home, { recursive: true });
+    const installed = runInstaller(home, qwenArgs("qwen"), { QWEN_HOME: qwenHome });
+    assert.equal(installed.status, 0, `${installed.stdout}\n${installed.stderr}`);
+
+    const { hooks } = JSON.parse(readFileSync(join(extDir, "hooks", "hooks.json"), "utf8"));
+    for (const event of ["SessionStart", "Stop"]) {
+      const run = spawnSync("sh", ["-c", hooks[event][0].hooks[0].command], {
+        env: { ...process.env, HOME: home, OPENVIKING_MEMORY_ENABLED: "0" },
+        input: "{}",
+        encoding: "utf8",
+      });
+      assert.equal(run.status, 0, `${event}: ${run.stderr}`);
+    }
+
+    const removed = runInstaller(home, ["--harness", "qwen", "--uninstall", "--yes"], { QWEN_HOME: qwenHome });
+    assert.equal(removed.status, 0, `${removed.stdout}\n${removed.stderr}`);
+    assert.equal(existsSync(extDir), false);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});

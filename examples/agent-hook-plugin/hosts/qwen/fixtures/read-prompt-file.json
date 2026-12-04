@@ -1,0 +1,22 @@
+{
+  "what": "read: an @file prompt is read as typed; the model-facing prompt carries the file's contents",
+  "read": {
+    "event": "UserPromptSubmit",
+    "payload": {
+      "session_id": "a6d7f45d-ef99-4836-b36a-048ab7fe9807",
+      "transcript_path": "/tmp/h/.qwen/projects/-tmp-h-proj/chats/a6d7f45d-ef99-4836-b36a-048ab7fe9807.jsonl",
+      "cwd": "/tmp/h/proj",
+      "hook_event_name": "UserPromptSubmit",
+      "timestamp": "2026-12-04T22:41:56.138Z",
+      "permission_mode": "yolo",
+      "prompt_id": "a6d7f45d-ef99-4836-b36a-048ab7fe9807########2",
+      "prompt": "explain @local.txt please\n--- Content from referenced files ---\nContent from local.txt:\nFILEBODY-LOCAL-CONTENT\n\n--- End of content ---",
+      "submitted_prompt": "explain @local.txt please"
+    }
+  },
+  "expect": {
+    "prompt": "explain @local.txt please",
+    "transcript": "/tmp/h/.qwen/projects/-tmp-h-proj/chats/a6d7f45d-ef99-4836-b36a-048ab7fe9807.jsonl",
+    "resumed": ""
+  }
+}

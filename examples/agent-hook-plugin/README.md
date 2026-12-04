@@ -51,7 +51,7 @@ Host events per host are listed in the capability reference; how to add a host i
 node ~/.openviking/agent-integrations/<client>/scripts/ov-memory-doctor.mjs --offline
 ```
 
-`<client>` is `cursor`, `trae`, `trae-cn`, `zcode`, `copilot` or `antigravity`. Kimi Code, CodeBuddy Code and Qoder CLI run the copy inside their installed plugin:
+`<client>` is `cursor`, `trae`, `trae-cn`, `zcode`, `copilot`, `qwen` or `antigravity`. Kimi Code, CodeBuddy Code and Qoder CLI run the copy inside their installed plugin:
 
 ```bash
 node "${KIMI_CODE_HOME:-$HOME/.kimi-code}/plugins/managed/openviking-memory/agent-integrations/kimicode/scripts/ov-memory-doctor.mjs" --offline

@@ -51,7 +51,7 @@ agent-hook-plugin/
 node ~/.openviking/agent-integrations/<client>/scripts/ov-memory-doctor.mjs --offline
 ```
 
-`<client>` 为 `cursor`、`trae`、`trae-cn`、`zcode`、`copilot` 或 `antigravity`。Kimi Code、CodeBuddy Code 和 Qoder CLI 运行已安装插件里的副本：
+`<client>` 为 `cursor`、`trae`、`trae-cn`、`zcode`、`copilot`、`qwen` 或 `antigravity`。Kimi Code、CodeBuddy Code 和 Qoder CLI 运行已安装插件里的副本：
 
 ```bash
 node "${KIMI_CODE_HOME:-$HOME/.kimi-code}/plugins/managed/openviking-memory/agent-integrations/kimicode/scripts/ov-memory-doctor.mjs" --offline

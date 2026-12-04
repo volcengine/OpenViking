@@ -27,7 +27,7 @@ curl -fsSL https://openviking.ai/install | bash
 安装器写入一个 Qwen Code 扩展：`$QWEN_HOME/extensions/openviking-memory/`（默认 `~/.qwen`）：
 
 - `hooks/hooks.json`：生命周期 hook 与 URI 保护。
-- `qwen-extension.json`：OpenViking MCP 服务 `openviking`，一个 stdio 代理（提供 `search`、`read`、`remember`、`add_skill` 等工具）。Qwen Code 向模型展示的工具名为 `mcp__openviking__<tool>`，例如 `mcp__openviking__search`。如果 `settings.json` 中已有 OpenViking MCP 服务，安装器保留它，不再添加。
+- `qwen-extension.json`：OpenViking MCP 服务 `openviking`，一个 stdio 代理（提供 `search`、`read`、`remember`、`add_skill` 等工具）。Qwen Code 向模型展示的工具名为 `mcp__openviking__<tool>`，例如 `mcp__openviking__search`。如果 `$QWEN_HOME/settings.json` 中已有 OpenViking MCP 服务，安装器保留它，不再添加。
 - `skills/`：`openviking-memory`、`openviking-skills`、`ov-experience-memory`、`openviking-rule-search`、`ov-memory-doctor` 这几个 skill。
 
 hook 与 MCP 代理从 `~/.openviking/agent-integrations/qwen/` 下的运行时启动。安装器不修改 `settings.json`，也不需要 `qwen` 可执行文件。`qwen extensions list` 会列出该扩展。
@@ -44,8 +44,8 @@ hook 与 MCP 从 `~/.openviking/ovcli.conf` 读取同一份凭据。`OPENVIKING_
 
 Qwen Code 注册 `SessionStart`、`UserPromptSubmit`、`Stop`、`PreCompact`、`SessionEnd`，外加 `PreToolUse` URI 保护。捕获、提交、召回、离线队列等共享行为见[能力参考](./16-capability-reference.md)。
 
-- 会话开场上下文成为系统指令的一部分。召回内容是提问消息中独立的一段。捕获读取用户原样输入的提问，召回的记忆不会被再次捕获。
-- `Stop` 只捕获不提交。`PreCompact`（在 `/compress` 和自动压缩之前）在请求摘要之前捕获并提交。`SessionEnd` 在 `/quit` 和 `/clear` 时捕获并提交。
+- 会话开场上下文成为系统指令的一部分。召回内容是提问消息中独立的一段。召回检索与捕获记录都使用用户原样输入的提问：召回的记忆不会被再次捕获，带 `@file` 的提问也不会把文件内容当作检索词发送。
+- `Stop` 只捕获不提交。`PreCompact`（在 `/compress` 和自动压缩之前）在请求摘要之前捕获并提交。压缩后新的开场上下文包含 profile，以及一条提示，引导模型用 `session_history` 查找摘要替换掉的内容。`SessionEnd` 在 `/quit` 和 `/clear` 时捕获并提交。
 - headless 运行（`qwen -p` 或直接带提问参数）不会触发 `SessionEnd`：它的轮次在 `Stop` 时捕获，由服务端的自动提交策略提交。
 - 恢复会话（`qwen -c`、`--resume`）时会话 id 不变；由于恢复后的进程重新构建系统指令，插件会重新发送 profile 与会话历史提示。`/clear` 会开启新的会话 id。
 - URI 保护拒绝对 `viking://` URI 调用 `read_file`、`write_file`、`edit`、`glob`、`list_directory`、`grep_search`，并给出调用对应 `mcp__openviking__<tool>` 的示例。带有 `viking://` URI 的 `run_shell_command` 照常运行，模型会收到一条提示。未指定会话的 `session_history` 调用会被填入当前会话。URI 保护的 hook 命令本身失败时，Qwen Code 放行该工具调用。

@@ -27,7 +27,7 @@ Once installed, start a new `qwen` session and ask it to follow https://docs.ope
 The installer writes one Qwen Code extension, `$QWEN_HOME/extensions/openviking-memory/` (default `~/.qwen`):
 
 - `hooks/hooks.json`: the lifecycle hooks and the URI guard.
-- `qwen-extension.json`: the OpenViking MCP server `openviking`, a stdio proxy (tools such as `search`, `read`, `remember`, `add_skill`). Qwen Code shows its tools to the model as `mcp__openviking__<tool>`, for example `mcp__openviking__search`. If `settings.json` already has an OpenViking MCP server, the installer keeps it and adds none.
+- `qwen-extension.json`: the OpenViking MCP server `openviking`, a stdio proxy (tools such as `search`, `read`, `remember`, `add_skill`). Qwen Code shows its tools to the model as `mcp__openviking__<tool>`, for example `mcp__openviking__search`. If `$QWEN_HOME/settings.json` already has an OpenViking MCP server, the installer keeps it and adds none.
 - `skills/`: the `openviking-memory`, `openviking-skills`, `ov-experience-memory`, `openviking-rule-search`, and `ov-memory-doctor` skills.
 
 The hooks and the MCP proxy run from the runtime under `~/.openviking/agent-integrations/qwen/`. The installer leaves `settings.json` untouched and does not need the `qwen` binary. `qwen extensions list` shows the extension.
@@ -44,8 +44,8 @@ Hooks and MCP read the same credentials from `~/.openviking/ovcli.conf`. `OPENVI
 
 Qwen Code registers `SessionStart`, `UserPromptSubmit`, `Stop`, `PreCompact`, and `SessionEnd`, plus a `PreToolUse` URI guard. Capture, commits, recall, the offline queue, and everything else shared are described in the [Capability Reference](./16-capability-reference.md).
 
-- The session-start context becomes part of the system instruction. Recall is a separate part of the prompt message. Capture reads the prompt as the user typed it, so recalled memories are never captured back.
-- `Stop` captures without committing. `PreCompact` (before `/compress` and before an automatic compression) captures and commits before the summary is requested. `SessionEnd` captures and commits on `/quit` and `/clear`.
+- The session-start context becomes part of the system instruction. Recall is a separate part of the prompt message. Recall searches with, and capture records, the prompt as the user typed it: recalled memories are never captured back, and an `@file` prompt does not send the file's contents as the search query.
+- `Stop` captures without committing. `PreCompact` (before `/compress` and before an automatic compression) captures and commits before the summary is requested. The new start context after the compression carries the profile and a note that points the model at `session_history` for what the summary replaced. `SessionEnd` captures and commits on `/quit` and `/clear`.
 - A headless run (`qwen -p` or a positional prompt) never fires `SessionEnd`: its turns are captured at `Stop`, and the server's auto-commit policy commits them.
 - On a resume (`qwen -c`, `--resume`) the session id stays the same, and the plugin sends the profile and the session-history note again, because the resumed process builds its system instruction anew. `/clear` starts a new session id.
 - The URI guard denies `read_file`, `write_file`, `edit`, `glob`, `list_directory`, and `grep_search` on a `viking://` URI, with an example call to the matching `mcp__openviking__<tool>`. A `run_shell_command` that carries a `viking://` URI runs, and the model gets a notice. A `session_history` call that names no session is given the current one. If the guard's hook command fails, Qwen Code lets the tool run.

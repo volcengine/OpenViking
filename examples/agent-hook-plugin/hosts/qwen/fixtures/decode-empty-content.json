@@ -1,0 +1,19 @@
+{
+  "what": "decode: the (empty content) placeholder Qwen records after a quiet tool-result round is not a turn",
+  "decode": {
+    "transcript": "empty-content.jsonl"
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "hello TOOLS SHELL READVIKING READLOCAL MCP"
+        }
+      ],
+      "turn_id": "fcdcc1d8-9b57-433b-9e86-e8e207c1ae13",
+      "created_at": "2026-12-04T21:38:03.530Z"
+    }
+  ]
+}

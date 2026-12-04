@@ -11,7 +11,8 @@
  *   so the parts are read only when there is no displayText. Prompts a runtime
  *   wrote (a `provenance` other than `real_user`) are not the user's.
  * - `assistant`: text parts, then one `functionCall` per tool call. Thought
- *   parts are the model's reasoning and are left out.
+ *   parts are the model's reasoning and are left out, as is the
+ *   `(empty content)` placeholder Qwen records for a round with no text.
  * - `tool_result`: one `functionResponse` per part, an assistant turn of its
  *   own named after the call it answers; `response.output` or `response.error`.
  *
@@ -26,6 +27,8 @@ import { sanitizeCapturedText } from "../../lib/capture-utils.mjs";
 import { parseJsonl, resumeTurns, turnsFromBlocks } from "../../lib/flow/turns.mjs";
 
 const HOOK_CONTEXT = /^<qwen:[\w-]+>[\s\S]*<\/qwen:[\w-]+>$/;
+// What Qwen records for a tool-result round that produced no text.
+const EMPTY_PLACEHOLDER = "(empty content)";
 
 const parts = (record) => (Array.isArray(record.message?.parts) ? record.message.parts : []);
 
@@ -69,7 +72,7 @@ export function extractQwenTurns(records) {
     } else if (record.type === "assistant") {
       const blocks = [];
       for (const part of parts(record)) {
-        if (typeof part?.text === "string" && !part.thought && part.text.trim()) {
+        if (typeof part?.text === "string" && !part.thought && part.text.trim() && part.text.trim() !== EMPTY_PLACEHOLDER) {
           blocks.push({ type: "text", text: part.text.trim() });
         } else if (part?.functionCall?.id) {
           const { id, name, args } = part.functionCall;

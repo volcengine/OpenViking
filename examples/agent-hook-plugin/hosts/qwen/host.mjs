@@ -69,10 +69,16 @@ export default {
   read(event, payload) {
     // Inside a subagent the payload names the parent's session and transcript.
     if (payload.agent_id) return { skip: "subagent" };
+    // `prompt` is what the model gets, with every @file's contents appended;
+    // `submitted_prompt` is what the user typed (DESIGN.md §4).
+    const typed = [payload.submitted_prompt, payload.prompt].find((value) => typeof value === "string" && value.trim());
+    const { source } = payload;
     return {
-      prompt: typeof payload.prompt === "string" ? payload.prompt.trim() : "",
+      prompt: typed ? typed.trim() : "",
       transcript: String(payload.transcript_path || "").trim(),
-      resumed: event === "SessionStart" && payload.source === "resume" ? "resume" : "",
+      // SessionStart(compact) follows a compression that succeeded, and its
+      // answer replaces the start context (DESIGN.md §8).
+      resumed: event === "SessionStart" && (source === "resume" || source === "compact") ? source : "",
     };
   },
   decode,

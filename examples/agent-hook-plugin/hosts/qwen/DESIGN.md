@@ -14,6 +14,7 @@ Established facts for the Qwen Code host, and the design of the `qwen` adapter t
 | 4 | a hand-written extension directory (no `extensions install`) with hooks, an MCP server and a skill | what the installer writes |
 | 5 | `qwen --yolo '<prompt>'` with an `agent` tool call | subagent hooks and transcript |
 | 6 | `install.sh --harness qwen` from the checkout, then runs 1–3 with the real adapter against a mock OpenViking | the adapter end to end |
+| 7 | interactive TUI: two prompts, a `/compress` that succeeds, an `@file` prompt, `/quit` (probe extension, then the real adapter) | `SessionStart(compact)`, `submitted_prompt` |
 
 Legend: **verified** = observed in a run above · *bundle-read* = read from the shipped bundle (`chunks/*.js`), not reproduced.
 
@@ -46,7 +47,7 @@ A user who registered an OpenViking MCP server in `$QWEN_HOME/settings.json` kee
 
 | Qwen event | Stage | Status |
 | --- | --- | --- |
-| `SessionStart` | `start` | **verified**; `source` is `startup`, `resume` (`-c` / `--resume`) or `clear` (after `/clear`, under a new `session_id`) |
+| `SessionStart` | `start` | **verified**; `source` is `startup`, `resume` (`-c` / `--resume`), `clear` (after `/clear`, under a new `session_id`) or `compact` (after a compression that succeeded, run 7) |
 | `UserPromptSubmit` | `prompt` | **verified** |
 | `PreToolUse` | `toolCall` (through `scripts/uri-guard.mjs`) | **verified** |
 | `Stop` | `turnEnd` | **verified**; the transcript holds the whole turn when it fires |
@@ -57,7 +58,7 @@ Not registered: `PostToolUse`, `PostCompact`, `SubagentStart` / `SubagentStop` a
 
 ## 4. Input
 
-Every payload is one JSON object on stdin with `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `timestamp` and `permission_mode` (**verified**). `UserPromptSubmit` adds `prompt` (as typed); `PreToolUse` adds `tool_name`, `tool_input`, `tool_use_id`; `Stop` adds `stop_hook_active` and `last_assistant_message`; `SessionStart` adds `source` and `model`; `SessionEnd` adds `reason`; `PreCompact` adds `trigger` and `custom_instructions`.
+Every payload is one JSON object on stdin with `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `timestamp` and `permission_mode` (**verified**). `UserPromptSubmit` adds `prompt`, what the model gets (an `@file` prompt carries the file's contents after `--- Content from referenced files ---`), and `submitted_prompt`, what the user typed (**verified**, run 7); `read` takes `submitted_prompt` and falls back to `prompt`; `PreToolUse` adds `tool_name`, `tool_input`, `tool_use_id`; `Stop` adds `stop_hook_active` and `last_assistant_message`; `SessionStart` adds `source` and `model`; `SessionEnd` adds `reason`; `PreCompact` adds `trigger` and `custom_instructions`.
 
 `transcript_path` is `$QWEN_HOME/projects/<cwd with every non-alphanumeric character replaced by ->/chats/<session_id>.jsonl`. It is `""` when chat recording is turned off; capture then has nothing to read.
 
@@ -77,7 +78,7 @@ An empty stdout means no opinion. Exit codes: 2 blocks (stderr to the model); an
 
 ## 7. Subagents
 
-The `agent` tool's subagent writes its own transcript under `projects/<cwd>/subagents/<session_id>/`; the parent transcript holds only the tool call and its result (**verified**, run 5). Events fired inside a subagent carry `agent_id` with the parent's `session_id` and `transcript_path`, so `read` skips them. A second `Stop` without `agent_id` can follow a turn that used a subagent; the cursor makes it a no-op.
+The `agent` tool's subagent writes its own transcript under `projects/<cwd>/subagents/<session_id>/`; the parent transcript holds only the tool call and its result (**verified**, run 5). `SubagentStart` / `SubagentStop` carry `agent_id` (**verified**); hook events fired from inside a subagent carry it as well, with the parent's `session_id` and `transcript_path` (*bundle-read*: `createBaseInput`), so `read` skips them. A second `Stop` without `agent_id` was seen after a turn that ran a subagent; whether it came from the subagent or from Qwen's background memory extraction was not isolated, and the cursor makes it a no-op either way. Subagents are not captured: `SubagentStop` names the subagent's transcript, so capturing them into child sessions as Claude Code does is possible later.
 
 ## 8. Transcript
 
@@ -90,7 +91,7 @@ One JSON record per line, append-only across resume (`-c` reuses the session id 
 | `tool_result` | `functionResponse { id, name, response: { output } \| { error } }`, an assistant turn of its own |
 | `system` | skipped: telemetry, snapshots, slash commands |
 
-A turn's id is its record's uuid, a durable cursor. The `SessionStart` context lives in the system instruction, which a resumed process builds again with only the `SessionStart(resume)` answer in it, so a resume sends the profile again (`resumeDropsStart`). Compression rewrites the history, not the system instruction, so the profile survives it.
+A turn's id is its record's uuid, a durable cursor. The `SessionStart` context lives in the system instruction. A resumed process builds it again with only the `SessionStart(resume)` answer in it, so a resume sends the profile again (`resumeDropsStart`). A compression that succeeds fires `SessionStart(compact)`, and a non-empty answer replaces the start context (*bundle-read*: `lastSessionStartContext=compactAdditionalContext`); `read` reports it as `resumed: "compact"`, so the flow answers with the profile and the session-history note (**verified**, run 7: the request after `/compress` carried both). Assistant records hold the text `(empty content)` for a tool-result round with no text (*bundle-read*); the decoder skips it.
 
 ## 9. MCP
 
@@ -103,5 +104,6 @@ The `PreToolUse` matcher is anchored (`^(read_file|write_file|edit|glob|list_dir
 ## 11. Not verified
 
 - macOS and Windows; the installer is bash, so Windows is not supported.
-- A compression that succeeded end to end: the stub model's summaries were rejected as longer than the history, after `PreCompact` had fired and committed.
+- Automatic compression (only `/compress` was run); Qwen fires the same `PreCompact` and `SessionStart(compact)` for it (*bundle-read*).
+- Rewinding a conversation: the transcript is a tree (`parentUuid`), and the decoder reads it in file order, so turns of an abandoned branch that were not yet captured would be.
 - `qwen --acp` and IDE companions.
