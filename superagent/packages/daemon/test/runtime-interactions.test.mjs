@@ -6,7 +6,6 @@ import test from 'node:test';
 import { CodexAgent } from '../src/codex.mjs';
 import { TraexAgent } from '../src/traex.mjs';
 import { PiAgent } from '../src/pi.mjs';
-import { ClaudeAgent } from '../src/claude.mjs';
 import { PI_MCP_STATUS } from '../src/pi-runtime.mjs';
 
 function fixture(Runtime) {
@@ -76,20 +75,4 @@ test('Pi cancels every dialog without waiting for acknowledgement and leaves not
   assert.equal(activities.length, 4);
   assert.ok(activities.every(({ kind }) => kind === 'agent.interaction_declined'));
   assert.doesNotMatch(JSON.stringify([logs, activities]), /secret prompt/);
-});
-
-test('Claude denies unexpected permission controls and returns errors for unsupported controls', () => {
-  const { writes, logs, activities, feed } = fixture(ClaudeAgent);
-  feed({ type: 'control_request', request_id: 'permission', request: { subtype: 'can_use_tool', tool_name: 'Bash' } });
-  assert.equal(writes[0].type, 'control_response');
-  assert.equal(writes[0].response.request_id, 'permission');
-  assert.equal(writes[0].response.subtype, 'success');
-  assert.equal(writes[0].response.response.behavior, 'deny');
-  feed({ type: 'control_request', request_id: 'unknown', request: { subtype: 'future_interaction' } });
-  assert.equal(writes[1].response.request_id, 'unknown');
-  assert.equal(writes[1].response.subtype, 'error');
-  feed({ type: 'system', subtype: 'permission_denied' });
-  assert.equal(writes.length, 2);
-  assert.equal(logs.length, 3);
-  assert.deepEqual(activities.map(({ metadata }) => metadata.method), ['can_use_tool', 'future_interaction', 'permission_denied']);
 });

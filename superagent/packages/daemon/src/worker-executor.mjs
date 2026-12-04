@@ -9,7 +9,7 @@ import { terminateProcessTree } from './process-utils.mjs';
 import { agentToolEnv, agentToolServer } from './actions/api.mjs';
 import { assembleWorkerPolicy } from './conversation-policy.mjs';
 import { sanitizePiEnv } from './pi.mjs';
-import { sanitizeClaudeEnv } from './claude.mjs';
+import { sanitizeClaudeEnv } from './claude-runtime.mjs';
 import { sanitizeCodexEnv } from './codex.mjs';
 import { sanitizeTraexEnv } from './traex.mjs';
 import { sanitizeRuntimeEnv } from './runtime/child-env.mjs';

@@ -3,11 +3,18 @@
 
 import { ovFixture } from './ov-fixture.mjs';
 import assert from 'node:assert/strict';
-import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import { describe, it } from 'node:test';
-import { ClaudeAgent, sanitizeClaudeEnv } from '../src/claude.mjs';
+import { sanitizeClaudeEnv } from '../src/claude-runtime.mjs';
+import { classifyModelError } from '../src/runtime-catalog.mjs';
+import { createClaudeDriver } from '../src/runtime/drivers/claude.mjs';
+import { SessionRuntime } from '../src/runtime/engine.mjs';
+
+// The Claude runtime as the factory builds it: the engine over the Claude
+// driver, against a scripted `claude` child. What the driver does with each
+// stream-json line is claude-driver.test.mjs's business, and each engine
+// mechanism runtime-engine.test.mjs's; here they run together.
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
 
@@ -28,16 +35,31 @@ const baseConfig = {
   dryRun: true,
 };
 
+const CATALOGUE = [
+  { value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh'] },
+  { value: 'sonnet', resolvedModel: 'claude-sonnet-5-5', displayName: 'Sonnet 5.5', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh'] },
+  { value: 'opus', resolvedModel: 'claude-opus-5-5', displayName: 'Opus 5.5', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh'] },
+];
+
+// A `claude` that never runs. It answers the `initialize` control request by
+// itself, as the CLI does once it has its session; everything else a test
+// feeds it.
 class FakeChild extends EventEmitter {
-  constructor() {
+  constructor({ initialize = true } = {}) {
     super();
     this.pid = 987_654_321;
     this.exitCode = null;
     this.writes = [];
     this.stdin = new EventEmitter();
     this.stdin.writable = true;
-    this.stdin.write = (value) => { this.writes.push(value); return true; };
-    this.stdin.end = () => {};
+    this.stdin.write = (value) => {
+      const frame = JSON.parse(value);
+      this.writes.push(frame);
+      if (initialize && frame.type === 'control_request' && frame.request.subtype === 'initialize') {
+        queueMicrotask(() => this.answer(frame, { models: CATALOGUE }));
+      }
+      return true;
+    };
     this.stdout = new EventEmitter();
     this.stdout.setEncoding = () => {};
     this.stderr = new EventEmitter();
@@ -45,12 +67,19 @@ class FakeChild extends EventEmitter {
   }
 
   feed(value) { this.stdout.emit('data', `${JSON.stringify(value)}\n`); }
+  answer(request, response) {
+    this.feed({ type: 'control_response', response: { subtype: 'success', request_id: request.request_id, response } });
+  }
+  init(sessionId, fields = {}) { this.feed({ type: 'system', subtype: 'init', session_id: sessionId, ...fields }); }
+  result(fields = {}) { this.feed({ type: 'result', subtype: 'success', ...fields }); }
+  // The `user` messages written so far, as their text.
+  get prompts() { return this.writes.filter((frame) => frame.type === 'user').map((frame) => frame.message.content[0].text); }
+  controls(subtype) { return this.writes.filter((frame) => frame.type === 'control_request' && frame.request.subtype === subtype); }
   finish(code = 0, signal = null) {
     if (this.exitCode !== null) return;
     this.exitCode = code;
     this.emit('exit', code, signal);
   }
-  kill(signal = 'SIGTERM') { this.finish(signal === 'SIGKILL' ? 137 : 0, signal); }
 }
 
 const helpFlags = [
@@ -95,19 +124,16 @@ function makeStore({ globalOverride = {} } = {}) {
   return {
     activities,
     getOVContext: () => ovFixture(rows),
-    getCognitionState: () => ({ runtime: 'claude', epoch: 1, authorityToken: 'token-claude' }),
     getGlobalSession: () => global,
-    setGlobalSession(sessionId, policyHash, fields) {
-      global = { sessionId, policyHash, ...fields };
-    },
     publishOwnedSession({ runtime, sessionId, policyHash, epoch, acceptedThroughSeq, sessionReady }) {
+      const same = global.sessionId === sessionId;
       global = {
         sessionId,
         policyHash,
         runtime,
         epoch,
-        syncedThroughSeq: acceptedThroughSeq,
-        sessionReady,
+        syncedThroughSeq: same ? Math.max(global.syncedThroughSeq, acceptedThroughSeq) : acceptedThroughSeq,
+        sessionReady: same ? global.sessionReady || sessionReady : sessionReady,
       };
       return true;
     },
@@ -126,11 +152,7 @@ function makeStore({ globalOverride = {} } = {}) {
     },
     global: () => global,
     getSetting: () => null,
-    setSetting() {},
     recordActivity(activity) { activities.push(activity); },
-    cognitionJournal(_epoch, through, after = 0) {
-      return rows.filter((row) => row.seq > after && row.seq <= through);
-    },
     cognitionJournalBeforeInbound(inboundSeq) {
       const row = rows.find((item) => item.kind === 'inbound' && item.inboundSeq === inboundSeq);
       return row ? row.seq - 1 : rows.at(-1).seq;
@@ -145,218 +167,115 @@ async function waitFor(predicate, timeoutMs = 500) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (predicate()) return;
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await new Promise((resolve) => setTimeout(resolve, 2));
   }
   throw new Error('timed out waiting for condition');
 }
 
-function harness({ config = baseConfig, loggedIn = true, store = makeStore(), agentOptions = {}, help = helpFlags } = {}) {
+// `persistent` are the long-lived children, in launch order; `calls` every
+// spawn, the preflight's runs included. `child(args)` may replace how one
+// behaves.
+function harness({
+  config = baseConfig, loggedIn = true, store = makeStore(), agentOptions = {}, help = helpFlags, child: makeChild = () => new FakeChild(),
+} = {}) {
   const calls = [];
   const persistent = [];
   const spawn = (_bin, args, options) => {
-    const child = new FakeChild();
+    const probe = args.includes('--version') || args.includes('--help') || args[0] === 'auth';
+    const child = probe ? new FakeChild() : makeChild(args, persistent.length);
     calls.push({ args, child, options });
+    if (!probe) {
+      persistent.push(child);
+      return child;
+    }
     queueMicrotask(() => {
-      if (args.includes('--version')) {
-        child.stdout.emit('data', '2.1.300 (Claude Code)\n');
-        child.finish();
-      } else if (args.includes('--help')) {
-        child.stdout.emit('data', help);
-        child.finish();
-      } else if (args[0] === 'auth') {
-        child.stdout.emit('data', JSON.stringify({ loggedIn }));
-        child.finish();
-      } else {
-        persistent.push(child);
-        child.emit('spawn');
-      }
+      if (args.includes('--version')) child.stdout.emit('data', '2.1.300 (Claude Code)\n');
+      else if (args.includes('--help')) child.stdout.emit('data', help);
+      else child.stdout.emit('data', JSON.stringify({ loggedIn }));
+      child.finish();
     });
     return child;
   };
   const failures = [];
-  const agent = new ClaudeAgent(config, store, quietLogger, {
+  const successes = [];
+  const abandoned = [];
+  const agent = new SessionRuntime(config, store, quietLogger, {
+    authorityToken: 'token-claude',
+    cognitionEpoch: 1,
     spawn,
-    startTimeoutMs: 100,
+    terminateProcessTree: (child, signal) => child.finish(signal === 'SIGKILL' ? 137 : 0, signal),
+    startTimeoutMs: 200,
     startStabilityMs: 1,
+    reconnectBaseMs: 1,
+    reconnectCapMs: 2,
     onTurnFailed: (failure) => failures.push(failure),
+    onTurnSucceeded: (info) => successes.push(info),
+    onTurnAbandoned: (info) => abandoned.push(info),
+    onAvailable: () => {},
     ...agentOptions,
-  });
-  return { agent, calls, persistent, store, failures };
+  }, createClaudeDriver);
+  const launches = () => calls.filter((call) => call.args.includes('--print')).map((call) => call.args);
+  return { agent, calls, persistent, store, failures, successes, abandoned, launches };
 }
 
-describe('ClaudeAgent persistent stream-json runtime', () => {
-  it('classifies only model-specific startup exits for default-model recovery', async () => {
-    for (const [detail, modelError] of [['Invalid model: claude-retired\n', true],
-      ['Authentication failed: invalid API key\n', false], ['Unsupported model reasoning effort: minimal\n', false],
-      ['Model claude-sonnet is unavailable due to a network error\n', false]]) {
-      const { agent } = harness();
-      agent._spawn = () => {
-        const child = new FakeChild();
-        queueMicrotask(() => {
-          child.emit('spawn');
-          child.stderr.emit('data', detail);
-          child.finish(1);
-        });
-        return child;
-      };
-      await assert.rejects(agent._spawnPersistent(), (error) => {
-        assert.equal(error.code === 'MODEL_UNAVAILABLE', modelError);
-        assert.doesNotMatch(error.message, /invalid API key|claude-retired/);
-        return true;
-      });
-      await agent.stop();
-    }
-  });
+const argAfter = (args, flag) => args[args.indexOf(flag) + 1];
+const submit = (agent, text, seq = null, receiptId = undefined) => agent.submit([{ text, seq, receiptId }]);
 
-  it('omits the effort CLI override when the selected model has no effort control', async () => {
-    const { agent, calls } = harness({ agentOptions: { effort: '' } });
-    try {
-      await agent.start();
-      const args = calls.find((call) => call.args.includes('--print')).args;
-      assert.equal(args.includes('--effort'), false);
-      assert.equal(agent.appliedEffort, '');
-    } finally { await agent.stop(); }
-  });
-
-  it('discovers versioned models and effort capabilities without sending a prompt', async () => {
-    const { agent, persistent } = harness();
-    await agent.start();
-    try {
-      const child = persistent[0];
-      const pending = agent.listModels();
-      const concurrent = agent.listModels();
-      const request = JSON.parse(child.writes[0]);
-      assert.equal(request.type, 'control_request');
-      assert.equal(request.request.subtype, 'initialize');
-      child.feed({ type: 'control_response', response: { subtype: 'success', request_id: request.request_id,
-        response: { models: [
-          { value: 'sonnet', resolvedModel: 'claude-sonnet-5-5', displayName: 'Sonnet 5.5', supportsEffort: true, supportedEffortLevels: ['low', 'high'] },
-          { value: 'claude-haiku-4-5-20251001', displayName: 'Haiku 4.5', supportsEffort: false },
-          { value: 'disabled', disabled: true },
-        ] } } });
-      const models = await pending;
-      assert.deepEqual(await concurrent, models);
-      assert.equal(models.length, 2);
-      assert.equal(agent.resolvedModel, 'claude-sonnet-5-5');
-      assert.deepEqual(models[0].efforts, ['low', 'high']);
-      assert.deepEqual(models[1].efforts, []);
-      assert.deepEqual(await agent.listModels(), models);
-      assert.equal(child.writes.length, 1);
-      assert.equal(agent.turnInProgress, false);
-      assert.equal(agent.sessionInitialized, false);
-    } finally { await agent.stop(); }
-  });
-
-  it('releases model discovery on disconnect and never invents a static catalog', async () => {
-    const { agent } = harness({ agentOptions: { sessionPersistence: false } });
-    await agent.start();
-    const pending = agent.listModels();
-    await agent.stop();
-    assert.deepEqual(await pending, []);
-    assert.equal(agent.pendingControl.size, 0);
-  });
-
-  it('defers model changes until the next input and resumes the same initialized session', async () => {
+describe('Claude runtime: start', () => {
+  it('preflights, starts persistent stream-json, and prefixes the first real turn', async () => {
     const { agent, calls, persistent, store } = harness();
     await agent.start();
-    const child = persistent[0];
-    const id = agent.threadId;
-    agent.deliver('active input', 7);
-    child.feed({ type: 'system', subtype: 'init', session_id: id, model: 'claude-sonnet-5-5' });
-    agent.setModel('opus');
-    agent.deliver('correction', 8);
-    assert.equal(child.exitCode, null);
-    assert.equal(agent.appliedModel, 'sonnet');
-    child.feed({ type: 'result', subtype: 'success' });
-    const before = store.global();
-    agent.deliver('next input');
-    await waitFor(() => persistent.length === 2 && !agent.settingsUpdate);
+
+    assert.equal(calls.length, 4);
     const args = calls.at(-1).args;
-    assert.equal(args[args.indexOf('--model') + 1], 'opus');
-    assert.equal(args[args.indexOf('--resume') + 1], id);
-    assert.equal(agent.threadId, id);
-    assert.deepEqual(store.global(), before);
-    assert.equal(agent.appliedModel, 'opus');
-    persistent[1].feed({ type: 'result', subtype: 'success' });
-    await agent.stop();
-  });
+    assert.equal(argAfter(args, '--permission-prompts'), 'none');
+    for (const value of ['--print', '--input-format', 'stream-json', '--output-format', '--mcp-config']) {
+      assert.ok(args.includes(value));
+    }
+    const mcpConfig = JSON.parse(fs.readFileSync(argAfter(args, '--mcp-config'), 'utf8'));
+    assert.deepEqual(mcpConfig.mcpServers.personal_agent.args, [
+      '/release/packages/daemon/src/actions/mcp.mjs', '--socket', '/data/actions.sock', '--authority', 'token-claude',
+    ]);
+    assert.equal(calls.at(-1).options.env.PERSONAL_AGENT_SOCKET, '/data/actions.sock');
+    assert.equal(calls.at(-1).options.cwd, '/tmp/superagent-workspace');
+    assert.equal(argAfter(args, '--model'), 'sonnet');
+    assert.equal(argAfter(args, '--effort'), 'medium');
+    assert.ok(args.includes('--session-id'));
+    assert.ok(!args.includes('--resume'));
+    assert.equal(agent.threadId, argAfter(args, '--session-id'));
+    assert.deepEqual(agent.state, { connected: true, activeTurn: 0, queued: 0 });
+    // The catalogue came with the session, without a prompt.
+    assert.equal(agent.resolvedModel, 'claude-sonnet-5-5');
+    assert.deepEqual((await agent.listModels()).map((entry) => entry.id), ['default', 'sonnet', 'opus']);
+    assert.deepEqual(persistent[0].prompts, []);
+    // The preassigned UUID is not a transcript yet.
+    assert.deepEqual([store.global().sessionId, store.global().sessionReady], [agent.threadId, false]);
+    assert.equal(agent.sessionDescriptor.sessionReady, false);
 
-  it('applies effort after the active turn by resuming the same session and preserving queued input order', async () => {
-    const { agent, calls, persistent, store, failures } = harness();
-    await agent.start();
-    const oldChild = persistent[0];
-    const sessionId = agent.threadId;
-    agent.deliver('current request', 7);
-    oldChild.feed({ type: 'system', subtype: 'init', session_id: sessionId });
-    agent.setEffort('high');
-    agent.deliver('live correction', 8);
-    assert.equal(persistent.length, 1);
-    assert.equal(agent.appliedEffort, 'medium');
-    assert.equal(oldChild.exitCode, null);
-    oldChild.feed({ type: 'result', subtype: 'success' });
-    const before = store.global();
+    submit(agent, '[chat=oc_now12345678 msg=om_now12345678] current request', 7);
+    const body = persistent[0].prompts[0];
+    assert.match(body, /daemon OpenViking context/);
+    assert.match(body, /earlier question/);
+    assert.match(body, /earlier answer/);
+    assert.match(body, /history above, new messages below/);
+    assert.match(body, /current request$/);
+    assert.doesNotMatch(body, /catch-up complete/);
+    assert.equal(agent.turnInProgress, true);
 
-    agent.deliver('next request');
-    agent.deliver('next correction');
-    await waitFor(() => persistent.length === 2 && !agent.settingsUpdate);
-    const args = calls.at(-1).args;
-    assert.equal(args[args.indexOf('--resume') + 1], sessionId);
-    assert.equal(args[args.indexOf('--effort') + 1], 'high');
-    assert.equal(agent.threadId, sessionId);
-    assert.equal(agent.appliedEffort, 'high');
-    assert.deepEqual(store.global(), before);
-    assert.deepEqual(persistent[1].writes.map((line) => JSON.parse(line).message.content[0].text),
-      ['next request', 'next correction']);
-    assert.equal(failures.length, 0);
-    persistent[1].feed({ type: 'result', subtype: 'success' });
+    persistent[0].init(agent.threadId, { model: 'claude-sonnet-5-5-20260101' });
+    assert.equal(store.global().sessionReady, true);
+    assert.equal(store.global().syncedThroughSeq, 0);
+    assert.equal(agent.resolvedModel, 'claude-sonnet-5-5-20260101');
+    persistent[0].feed({ type: 'assistant', message: { content: [{ type: 'text', text: 'telemetry, not a Lark delivery' }] } });
+    persistent[0].result({ result: 'telemetry only' });
+    assert.equal(agent.turnInProgress, false);
+    assert.equal(store.global().syncedThroughSeq, 3);
+    assert.ok(store.activities.some((activity) => activity.metadata?.delivery === 'telemetry_only'));
+    const started = store.activities.find((activity) => activity.kind === 'agent.turn_started');
+    assert.deepEqual([started.metadata.model, started.metadata.effort], ['claude-sonnet-5-5', 'medium']);
+    const mcpDir = argAfter(args, '--mcp-config');
     await agent.stop();
-  });
-
-  it('changes effort before the first prompt without resuming a nonexistent transcript', async () => {
-    const { agent, calls, persistent } = harness();
-    await agent.start();
-    const sessionId = agent.threadId;
-    agent.setEffort('high');
-    agent.setEffort('xhigh');
-    agent.deliver('first input', 7);
-    await waitFor(() => persistent.length === 2 && !agent.settingsUpdate);
-    const args = calls.at(-1).args;
-    assert.equal(args.includes('--resume'), false);
-    assert.equal(args[args.indexOf('--session-id') + 1], sessionId);
-    assert.equal(args[args.indexOf('--effort') + 1], 'xhigh');
-    assert.match(JSON.parse(persistent[1].writes[0]).message.content[0].text, /earlier question/);
-    persistent[1].feed({ type: 'result', subtype: 'success' });
-    await agent.stop();
-  });
-
-  it('reports queued input when effort reconfiguration fails without retiring the session', async () => {
-    const { agent, failures, store } = harness({ agentOptions: { sessionPersistence: false } });
-    await agent.start();
-    const sessionId = agent.threadId;
-    const epoch = agent.cognitionEpoch;
-    agent._replaceProcess = async () => { throw new Error('effort process startup failed'); };
-    agent.setEffort('high');
-    agent.deliver('waiting input', 7, 'receipt-effort');
-    await agent.settingsUpdate;
-    assert.equal(agent.threadId, sessionId);
-    assert.equal(agent.cognitionEpoch, epoch);
-    assert.equal(agent.appliedEffort, 'medium');
-    assert.equal(failures.length, 1);
-    assert.deepEqual(failures[0].receiptIds, ['receipt-effort']);
-    assert.match(failures[0].error, /effort process startup failed/);
-    assert.equal(store.activities.some((event) => event.kind === 'agent.session_rotated'), false);
-    await agent.stop();
-  });
-
-  it('stops an effort respawn before queued input can start', async () => {
-    const { agent, persistent } = harness();
-    await agent.start();
-    agent.setEffort('high');
-    agent.deliver('waiting input', 7, 'receipt-stop');
-    await agent.stop();
-    assert.equal(agent.child, null);
-    assert.equal(persistent.length, 2);
-    assert.ok(persistent.every((child) => child.exitCode !== null && child.writes.length === 0));
+    assert.equal(fs.existsSync(mcpDir), false, 'its files go with the process');
   });
 
   it('refuses a CLI without unattended permission handling before starting a session', async () => {
@@ -365,160 +284,153 @@ describe('ClaudeAgent persistent stream-json runtime', () => {
     assert.equal(persistent.length, 0);
   });
 
-  it('preflights, starts persistent stream-json, and prefixes the first real turn', async () => {
-    const { agent, calls, persistent, store } = harness();
-    await agent.start();
+  it('fails closed when Claude auth is unavailable', async () => {
+    const { agent, calls } = harness({ loggedIn: false });
+    await assert.rejects(() => agent.start(), /not logged in/);
+    assert.equal(calls.length, 3);
+  });
 
-    assert.equal(calls.length, 4);
-    const args = calls.at(-1).args;
-    assert.equal(args[args.indexOf('--permission-prompts') + 1], 'none');
-    for (const value of ['--print', '--input-format', 'stream-json', '--output-format', '--mcp-config']) {
-      assert.ok(args.includes(value));
+  it('fails a start whose process exits, with the CLI\'s reason, so that only a model it does not know reads as one', async () => {
+    for (const [detail, modelError] of [['Invalid model: claude-retired\n', true],
+      ['Authentication failed: invalid API key\n', false], ['Unsupported model reasoning effort: minimal\n', false],
+      ['Model claude-sonnet is unavailable due to a network error\n', false]]) {
+      const { agent } = harness({
+        child: () => {
+          const child = new FakeChild({ initialize: false });
+          queueMicrotask(() => {
+            child.stderr.emit('data', detail);
+            child.finish(1);
+          });
+          return child;
+        },
+      });
+      await assert.rejects(agent.start(), (error) => {
+        assert.match(error.message, /claude exited during startup \(code 1, signal null\)/);
+        assert.equal(classifyModelError(error).kind === 'unknown-model', modelError, detail);
+        return true;
+      });
+      await agent.stop();
     }
-    // The owner's other MCP servers load alongside personal_agent; OpenViking's
-    // plugin and servers are switched off by one settings layer.
-    assert.ok(!args.includes('--strict-mcp-config'));
-    const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
-    assert.equal(settings.enabledPlugins['openviking-memory@openviking'], false);
-    assert.ok(settings.deniedMcpServers.some(({ serverName }) => serverName === 'openviking'));
-    const mcpConfig = JSON.parse(fs.readFileSync(args[args.indexOf('--mcp-config') + 1], 'utf8'));
-    assert.deepEqual(mcpConfig.mcpServers.personal_agent.args, [
-      '/release/packages/daemon/src/actions/mcp.mjs', '--socket', '/data/actions.sock', '--authority', agent.authorityToken,
-    ]);
-    assert.equal(calls.at(-1).options.env.PERSONAL_AGENT_SOCKET, '/data/actions.sock');
-    assert.equal(args[args.indexOf('--model') + 1], 'sonnet');
-    assert.equal(args[args.indexOf('--effort') + 1], 'medium');
+  });
+
+  it('does not resume a preassigned session that never created a Claude transcript', async () => {
+    const probe = harness();
+    const store = makeStore({
+      globalOverride: {
+        sessionId: '00000000-0000-4000-8000-000000000001',
+        policyHash: probe.agent.sessionDescriptor.policyHash,
+        runtime: 'claude',
+        epoch: 1,
+        syncedThroughSeq: 0,
+        sessionReady: false,
+      },
+    });
+    const { agent, launches } = harness({ store });
+    await agent.start();
+    const [args] = launches();
     assert.ok(args.includes('--session-id'));
     assert.ok(!args.includes('--resume'));
-    assert.ok(calls.every((call) => call.options.env.LARKSUITE_CLI_PROFILE === 'test-profile'));
-    assert.ok(calls.every((call) => call.options.env.PATH.startsWith(['/fake', '/fake-slack', ''].join(path.delimiter))));
+    assert.notEqual(agent.threadId, '00000000-0000-4000-8000-000000000001');
+    await agent.stop();
+  });
 
-    agent.deliver('[chat=oc_now12345678 msg=om_now12345678] current request', 7);
-    const first = JSON.parse(persistent[0].writes[0]);
-    const body = first.message.content[0].text;
-    assert.match(body, /daemon OpenViking context/);
-    assert.match(body, /earlier question/);
-    assert.match(body, /earlier answer/);
-    assert.match(body, /history above, new messages below/);
-    assert.match(body, /current request$/);
-    assert.doesNotMatch(body, /catch-up complete/);
-
-    const sessionId = args[args.indexOf('--session-id') + 1];
-    persistent[0].feed({ type: 'system', subtype: 'init', session_id: sessionId });
-    assert.equal(store.global().sessionReady, true);
-    assert.equal(store.global().syncedThroughSeq, 0);
-    persistent[0].feed({
-      type: 'assistant',
-      message: { content: [{ type: 'text', text: 'telemetry, not a Lark delivery' }] },
+  it('resumes the stored session, and starts a fresh one behind the catch-up when Claude has no conversation for it', async () => {
+    const stored = (policyHash) => makeStore({
+      globalOverride: { sessionId: 'ses-stored', policyHash, runtime: 'claude', epoch: 1, syncedThroughSeq: 3, sessionReady: true },
     });
-    persistent[0].feed({ type: 'result', subtype: 'success', result: 'telemetry only' });
-    assert.equal(agent.turnInProgress, false);
-    assert.equal(store.global().syncedThroughSeq, 3);
-    assert.ok(store.activities.some((activity) => activity.metadata?.delivery === 'telemetry_only'));
-    await agent.stop();
+    const policyHash = harness().agent.sessionDescriptor.policyHash;
+    const kept = harness({ store: stored(policyHash) });
+    await kept.agent.start();
+    assert.equal(argAfter(kept.launches()[0], '--resume'), 'ses-stored');
+    assert.equal(kept.agent.threadId, 'ses-stored');
+    submit(kept.agent, 'live correction', 8);
+    assert.deepEqual(kept.persistent[0].prompts, ['live correction']);
+    assert.equal(kept.persistent[0].writes.at(-1).session_id, 'ses-stored');
+    await kept.agent.stop();
+
+    const gone = harness({
+      store: stored(policyHash),
+      child: (args) => {
+        const child = new FakeChild({ initialize: !args.includes('--resume') });
+        if (args.includes('--resume')) {
+          queueMicrotask(() => child.feed({ type: 'result', subtype: 'error_during_execution', is_error: true, num_turns: 0 }));
+        }
+        return child;
+      },
+    });
+    await gone.agent.start();
+    const [first, second] = gone.launches();
+    assert.equal(argAfter(first, '--resume'), 'ses-stored');
+    assert.ok(second.includes('--session-id') && !second.includes('--resume'));
+    assert.notEqual(gone.persistent[0].exitCode, null);
+    assert.equal(gone.store.global().sessionId, gone.agent.threadId);
+    assert.notEqual(gone.agent.threadId, 'ses-stored');
+    submit(gone.agent, 'live correction', 8);
+    assert.match(gone.persistent[1].prompts[0], /earlier question[^]*live correction$/);
+    await gone.agent.stop();
   });
+});
 
-  it('cancels a looping turn in place with an interrupt control request and keeps the process for the next prompt', async () => {
-    const { agent, persistent, failures } = harness();
-    await agent.start();
-    const child = persistent[0];
-    assert.equal(agent.cancelTurn(), false, 'nothing to cancel while idle');
-    agent.deliver('stuck request', 7);
-    child.feed({ type: 'system', subtype: 'init', session_id: agent.sessionId });
-
-    assert.equal(agent.cancelTurn(), true);
-    const request = JSON.parse(child.writes.at(-1));
-    assert.equal(request.type, 'control_request');
-    assert.deepEqual(request.request, { subtype: 'interrupt' });
-    child.feed({ type: 'control_response', response: { subtype: 'success', request_id: request.request_id } });
-    assert.equal(agent.turnInProgress, true, 'live until Claude reports the result');
-    child.feed({ type: 'result', subtype: 'error_during_execution', is_error: true });
-    assert.equal(agent.turnInProgress, false);
-    // AgentRuntime turns this report of the stopped turn into a normal end.
-    assert.deepEqual(failures.map((info) => info.inboundSeqs), [[7]]);
-
-    agent.deliver('next request', 8);
-    assert.equal(JSON.parse(child.writes.at(-1)).message.content[0].text, 'next request');
-    assert.equal(persistent.length, 1, 'same process');
-    assert.equal(child.exitCode, null);
-    await agent.stop();
-  });
-
+describe('Claude runtime: turns', () => {
   it('writes a live correction into the active Claude turn and commits one cursor', async () => {
-    const { agent, persistent, store } = harness();
+    const { agent, persistent, store, successes } = harness();
     await agent.start();
     const child = persistent[0];
-    agent.deliver('first request', 7);
-    child.feed({ type: 'system', subtype: 'init', session_id: agent.sessionId });
-    agent.deliver('live correction', 8);
+    submit(agent, 'first request', 7);
+    child.init(agent.threadId);
+    submit(agent, 'live correction', 8);
 
-    assert.equal(child.writes.length, 2);
-    assert.equal(JSON.parse(child.writes[1]).message.content[0].text, 'live correction');
+    assert.deepEqual(child.prompts.map((text) => text.split('\n').at(-1)), ['first request', 'live correction']);
     assert.equal(agent.turnInProgress, true);
-    child.feed({ type: 'result', subtype: 'success', result: 'corrected' });
+    child.result({ result: 'corrected' });
     assert.equal(agent.turnInProgress, false);
     assert.equal(store.global().syncedThroughSeq, 4);
+    assert.deepEqual(successes, [{ inboundSeqs: [7, 8] }]);
     await agent.stop();
   });
 
-  it('skips an oversized tool result echo and still completes the turn', async () => {
-    const { agent, persistent, failures, store } = harness();
+  it('keeps the turn until Claude has run a correction it read only after the first result', async () => {
+    const { agent, persistent, successes, store } = harness();
     await agent.start();
     const child = persistent[0];
-    agent.deliver('what is in this picture?', 7);
-    child.feed({ type: 'system', subtype: 'init', session_id: agent.sessionId });
-    child.feed({ type: 'assistant', message: { content: [
-      { type: 'tool_use', id: 'toolu_media', name: 'mcp__personal_agent__get_message_media', input: {} },
-    ] } });
-    const line = `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ tool_use_id: 'toolu_media',
-      type: 'tool_result', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'A'.repeat(5_000_001) } }] }] } })}\n`;
-    for (let index = 0; index < line.length; index += 65_536) child.stdout.emit('data', line.slice(index, index + 65_536));
-    child.feed({ type: 'result', subtype: 'success', result: 'a cat' });
-
-    assert.equal(agent.turnInProgress, false);
-    assert.equal(child.exitCode, null);
-    assert.deepEqual(failures, []);
-    const completed = store.activities.find((activity) => activity.kind === 'agent.tool_completed');
-    assert.equal(completed.metadata.toolId, 'toolu_media');
-    assert.equal(completed.metadata.toolName, 'mcp__personal_agent__get_message_media');
-    await agent.stop();
-  });
-
-  it('demotes the stored session when stopped mid-turn, keeps it after a clean stop', async () => {
-    const clean = harness();
-    await clean.agent.start();
-    clean.agent.deliver('quick request', 7);
-    clean.persistent[0].feed({ type: 'system', subtype: 'init', session_id: clean.agent.sessionId });
-    clean.persistent[0].feed({ type: 'result', subtype: 'success', result: 'done' });
-    await clean.agent.stop();
-    // Turn completed before shutdown: the transcript is intact and resumable.
-    assert.equal(clean.store.global().sessionReady, true);
-
-    const killed = harness();
-    await killed.agent.start();
-    killed.agent.deliver('long request', 7);
-    killed.persistent[0].feed({ type: 'system', subtype: 'init', session_id: killed.agent.sessionId });
-    await killed.agent.stop();
-    // Killed with the turn still active: resuming would patch the interrupted
-    // tool call and rewrite the whole cached prefix — never resume it.
-    assert.equal(killed.store.global().sessionReady, false);
-  });
-
-  it('returns active receipt-only items and preserves the legacy success shape otherwise', async () => {
-    const successes = [];
-    const { agent, persistent } = harness({
-      agentOptions: { onTurnSucceeded: (info) => successes.push(info) },
+    const lifecycle = (index, state) => child.feed({
+      type: 'command_lifecycle', command_uuid: child.writes.filter((frame) => frame.type === 'user')[index].uuid, state,
     });
+    submit(agent, 'first request', 7);
+    lifecycle(0, 'queued');
+    lifecycle(0, 'started');
+    child.init(agent.threadId);
+    submit(agent, 'late correction', 8);
+    lifecycle(1, 'queued');
+    child.result({ result: 'first answer' });
+    lifecycle(0, 'completed');
+    assert.equal(agent.turnInProgress, true, 'Claude runs the queued message next');
+    assert.deepEqual(successes, []);
+    // Input arriving now joins the same turn instead of racing that run.
+    submit(agent, 'one more', null, 'receipt-1');
+    lifecycle(1, 'started');
+    child.init(agent.threadId);
+    lifecycle(2, 'started');
+    child.result({ result: 'late answer' });
+    assert.equal(agent.turnInProgress, false);
+    assert.deepEqual(successes, [{ inboundSeqs: [7, 8], receiptIds: ['receipt-1'] }]);
+    assert.equal(store.activities.filter((activity) => activity.kind === 'agent.turn_completed').length, 1);
+    assert.equal(store.activities.filter((activity) => activity.kind === 'agent.steered').length, 2);
+    await agent.stop();
+  });
+
+  it('returns active receipt-only items and preserves the success shape otherwise', async () => {
+    const { agent, persistent, successes } = harness();
     await agent.start();
     const child = persistent[0];
 
-    agent.deliver('first audio segment', null, 'receipt-1');
-    agent.deliverBatch([{ text: 'second audio segment', receiptId: 'receipt-2' }]);
-    child.feed({ type: 'system', subtype: 'init', session_id: agent.sessionId });
-    child.feed({ type: 'result', subtype: 'success', result: 'handled' });
+    submit(agent, 'first audio segment', null, 'receipt-1');
+    agent.submit([{ text: 'second audio segment', receiptId: 'receipt-2' }]);
+    child.init(agent.threadId);
+    child.result({ result: 'handled' });
 
-    agent.deliver('normal inbound', 7);
-    child.feed({ type: 'result', subtype: 'success', result: 'handled' });
+    submit(agent, 'normal inbound', 7);
+    child.result({ result: 'handled' });
     assert.deepEqual(successes, [
       { inboundSeqs: [], receiptIds: ['receipt-1', 'receipt-2'] },
       { inboundSeqs: [7] },
@@ -533,8 +445,8 @@ describe('ClaudeAgent persistent stream-json runtime', () => {
     const { agent, persistent, failures } = harness({ store });
     await agent.start();
 
-    agent.deliver('will not be written', null, 'receipt-terminal');
-    assert.equal(persistent[0].writes.length, 0);
+    submit(agent, 'will not be written', null, 'receipt-terminal');
+    assert.deepEqual(persistent[0].prompts, []);
     assert.equal(failures.length, 1);
     assert.deepEqual(failures[0].inboundSeqs, []);
     assert.deepEqual(failures[0].receiptIds, ['receipt-terminal']);
@@ -542,83 +454,200 @@ describe('ClaudeAgent persistent stream-json runtime', () => {
     await agent.stop();
   });
 
-  it('reports an is_error result with subtype success as a turn failure', async () => {
+  it('reports an is_error result as a turn failure and does not replay accepted cognition after it', async () => {
     const { agent, persistent, failures } = harness();
     await agent.start();
     const child = persistent[0];
-    agent.deliver('please answer', 7);
-    child.feed({ type: 'system', subtype: 'init', session_id: agent.sessionId });
-    child.feed({
-      type: 'result',
-      subtype: 'success',
-      is_error: true,
-      result: "You've hit your session limit · resets 5:30pm (UTC)",
-    });
+    submit(agent, 'first', 7);
+    assert.match(child.prompts[0], /earlier question/);
+    child.init(agent.threadId);
+    child.result({ is_error: true, result: "You've hit your session limit · resets 5:30pm (UTC)" });
     assert.equal(agent.turnInProgress, false);
     assert.equal(failures.length, 1);
     assert.deepEqual(failures[0].inboundSeqs, [7]);
     assert.match(failures[0].error, /session limit/);
+
+    submit(agent, 'second', 8);
+    assert.equal(child.prompts[1], 'second');
+    child.result({ is_error: false, result: 'done' });
+    assert.equal(failures.length, 1);
     await agent.stop();
   });
 
-  it('does not replay accepted cognition after an error result', async () => {
-    const store = makeStore();
-    store.advanceOwnedSessionAcceptance = ({ acceptedThroughSeq }) => {
-      const global = store.global();
-      store.setGlobalSession(global.sessionId, global.policyHash, {
-        ...global,
-        syncedThroughSeq: Math.max(global.syncedThroughSeq, acceptedThroughSeq),
-      });
-      return true;
-    };
-    const { agent, persistent } = harness({ store });
+  it('skips an oversized tool result echo, closes its tool row, and still completes the turn', async () => {
+    const { agent, persistent, failures, store } = harness();
     await agent.start();
     const child = persistent[0];
+    submit(agent, 'what is in this picture?', 7);
+    child.init(agent.threadId);
+    child.feed({ type: 'assistant', message: { content: [
+      { type: 'tool_use', id: 'toolu_media', name: 'mcp__personal_agent__get_message_media', input: {} },
+    ] } });
+    const line = `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ tool_use_id: 'toolu_media',
+      type: 'tool_result', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'A'.repeat(5_000_001) } }] }] } })}\n`;
+    for (let index = 0; index < line.length; index += 65_536) child.stdout.emit('data', line.slice(index, index + 65_536));
+    child.result({ result: 'a cat' });
 
-    agent.deliver('first', 7);
-    const first = JSON.parse(child.writes[0]).message.content[0].text;
-    assert.match(first, /earlier question/);
-    child.feed({ type: 'system', subtype: 'init', session_id: agent.sessionId });
-    child.feed({ type: 'result', subtype: 'error', result: 'failed' });
+    assert.equal(agent.turnInProgress, false);
+    assert.equal(child.exitCode, null);
+    assert.deepEqual(failures, []);
+    const completed = store.activities.find((activity) => activity.kind === 'agent.tool_completed');
+    assert.equal(completed.metadata.toolId, 'toolu_media');
+    assert.equal(completed.metadata.toolName, 'mcp__personal_agent__get_message_media');
+    await agent.stop();
+  });
+});
 
-    agent.deliver('second', 8);
-    const second = JSON.parse(child.writes[1]).message.content[0].text;
-    assert.doesNotMatch(second, /earlier question/);
-    assert.doesNotMatch(second, /current request/);
-    assert.equal(second, 'second');
+describe('Claude runtime: model and effort', () => {
+  it('defers a model change until the next input and resumes the same initialized session', async () => {
+    const { agent, launches, persistent, store } = harness();
+    await agent.start();
+    const child = persistent[0];
+    const id = agent.threadId;
+    submit(agent, 'active input', 7);
+    child.init(id, { model: 'claude-sonnet-5-5' });
+    agent.applySettings({ model: 'opus' });
+    submit(agent, 'correction', 8);
+    assert.equal(child.exitCode, null);
+    assert.equal(persistent.length, 1);
+    child.result();
+    const before = store.global();
+    submit(agent, 'next input');
+    assert.equal(agent.turnInProgress, true, 'settings are being applied ahead of the turn');
+    await waitFor(() => persistent.length === 2 && persistent[1].prompts.length === 1);
+    assert.notEqual(child.exitCode, null);
+    const args = launches().at(-1);
+    assert.equal(argAfter(args, '--model'), 'opus');
+    assert.equal(argAfter(args, '--resume'), id);
+    assert.equal(agent.threadId, id);
+    assert.deepEqual(store.global(), before);
+    assert.deepEqual(persistent[1].prompts, ['next input']);
+    persistent[1].result();
     await agent.stop();
   });
 
-  it('still completes a turn when a tool result carried is_error but the run succeeded', async () => {
+  it('applies effort after the active turn by resuming the same session, with the input that waited in its order', async () => {
+    const { agent, launches, persistent, store, failures } = harness();
+    await agent.start();
+    const oldChild = persistent[0];
+    const sessionId = agent.threadId;
+    submit(agent, 'current request', 7);
+    oldChild.init(sessionId);
+    agent.applySettings({ effort: 'high' });
+    submit(agent, 'live correction', 8);
+    assert.equal(persistent.length, 1);
+    assert.equal(oldChild.exitCode, null);
+    oldChild.result();
+    const before = store.global();
+
+    submit(agent, 'next request');
+    submit(agent, 'next correction');
+    await waitFor(() => persistent.length === 2 && persistent[1].prompts.length === 1);
+    const args = launches().at(-1);
+    assert.equal(argAfter(args, '--resume'), sessionId);
+    assert.equal(argAfter(args, '--effort'), 'high');
+    assert.equal(agent.threadId, sessionId);
+    assert.deepEqual(store.global(), before);
+    assert.deepEqual(persistent[1].prompts, ['next request\nnext correction']);
+    assert.equal(failures.length, 0);
+    persistent[1].result();
+    assert.equal(store.activities.filter((activity) => activity.kind === 'agent.turn_started').at(-1).metadata.effort, 'high');
+    await agent.stop();
+  });
+
+  it('omits the effort override when none is requested', async () => {
+    const { agent, launches } = harness({ agentOptions: { effort: '' } });
+    await agent.start();
+    assert.equal(launches()[0].includes('--effort'), false);
+    await agent.stop();
+  });
+
+  it('changes effort before the first prompt without resuming a nonexistent transcript', async () => {
+    const { agent, launches, persistent } = harness();
+    await agent.start();
+    agent.applySettings({ effort: 'high' });
+    agent.applySettings({ effort: 'xhigh' });
+    submit(agent, 'first input', 7);
+    await waitFor(() => persistent.length === 2 && persistent[1].prompts.length === 1);
+    const args = launches().at(-1);
+    assert.equal(args.includes('--resume'), false);
+    assert.equal(argAfter(args, '--session-id'), agent.threadId);
+    assert.equal(argAfter(args, '--effort'), 'xhigh');
+    assert.match(persistent[1].prompts[0], /earlier question/);
+    persistent[1].result();
+    await agent.stop();
+  });
+
+  it('reports queued input when effort reconfiguration fails without retiring the session', async () => {
+    const { agent, failures, store } = harness({
+      agentOptions: { sessionPersistence: false },
+      child: (_args, index) => {
+        if (index > 0) throw new Error('effort process startup failed');
+        return new FakeChild();
+      },
+    });
+    await agent.start();
+    const sessionId = agent.threadId;
+    agent.applySettings({ effort: 'high' });
+    submit(agent, 'waiting input', 7, 'receipt-effort');
+    await waitFor(() => failures.length === 1);
+    assert.equal(agent.threadId, sessionId);
+    assert.equal(agent.effort, 'high');
+    assert.deepEqual(failures[0].receiptIds, ['receipt-effort']);
+    assert.match(failures[0].error, /effort process startup failed/);
+    assert.equal(agent.turnInProgress, false);
+    assert.equal(store.activities.some((event) => event.kind === 'agent.session_rotated'), false);
+    await agent.stop();
+  });
+
+  it('stops an effort respawn before queued input can start', async () => {
+    const { agent, persistent } = harness();
+    await agent.start();
+    agent.applySettings({ effort: 'high' });
+    submit(agent, 'waiting input', 7, 'receipt-stop');
+    await waitFor(() => persistent.length === 2);
+    await agent.stop();
+    assert.equal(agent.state.connected, false);
+    assert.equal(persistent.length, 2);
+    assert.ok(persistent.every((child) => child.exitCode !== null && child.prompts.length === 0));
+  });
+});
+
+describe('Claude runtime: cancel, interrupt, exit and stop', () => {
+  it('cancels a looping turn in place with an interrupt control request and keeps the process for the next prompt', async () => {
     const { agent, persistent, failures } = harness();
     await agent.start();
     const child = persistent[0];
-    agent.deliver('please answer', 7);
-    child.feed({ type: 'system', subtype: 'init', session_id: agent.sessionId });
-    child.feed({ type: 'result', subtype: 'success', is_error: false, result: 'done' });
+    assert.equal(agent.cancelTurn(), false, 'nothing to cancel while idle');
+    submit(agent, 'stuck request', 7);
+    child.init(agent.threadId);
+
+    assert.equal(agent.cancelTurn(), true);
+    const [request] = child.controls('interrupt');
+    child.answer(request, {});
+    assert.equal(agent.turnInProgress, true, 'live until Claude reports the result');
+    child.result({ subtype: 'error_during_execution', is_error: true });
     assert.equal(agent.turnInProgress, false);
-    assert.equal(failures.length, 0);
+    // AgentRuntime turns this report of the stopped turn into a normal end.
+    assert.deepEqual(failures.map((info) => [info.inboundSeqs, info.error]), [[[7], 'claude turn ended: cancelled']]);
+
+    submit(agent, 'next request', 8);
+    assert.equal(child.prompts.at(-1), 'next request');
+    assert.equal(persistent.length, 1, 'same process');
+    assert.equal(child.exitCode, null);
     await agent.stop();
   });
 
   it('an interrupt lets go of the turn with what was steered into it and of what no turn had started, each once, and the session takes input again', async () => {
-    const abandoned = [];
-    const successes = [];
-    const { agent, calls, persistent, failures } = harness({
-      agentOptions: {
-        reconnectBaseMs: 1,
-        onTurnAbandoned: (info) => abandoned.push(info),
-        onTurnSucceeded: (info) => successes.push(info),
-      },
-    });
+    const { agent, persistent, failures, successes, abandoned } = harness();
     await agent.start();
     const child = persistent[0];
-    agent.deliver('stuck request', 7);
-    child.feed({ type: 'system', subtype: 'init', session_id: agent.sessionId });
-    agent.deliver('live correction', 8);
+    submit(agent, 'stuck request', 7);
+    child.init(agent.threadId);
+    submit(agent, 'live correction', 8);
     // Held for a later turn, as while a settings change is being applied.
-    agent.queue.push([{ text: 'not started', seq: 9 }, { text: 'a task report', seq: null, receiptId: 'receipt-9' }]);
-    const sessionId = agent.sessionId;
+    agent.queue.push({ text: 'not started', seq: 9 }, { text: 'a task report', seq: null, receiptId: 'receipt-9' });
+    const sessionId = agent.threadId;
 
     await agent.interruptTurn();
     assert.equal(agent.turnInProgress, false);
@@ -628,159 +657,136 @@ describe('ClaudeAgent persistent stream-json runtime', () => {
       { inboundSeqs: [9], unstarted: true, receiptIds: ['receipt-9'],
         items: [{ text: 'not started', seq: 9 }, { text: 'a task report', seq: null, receiptId: 'receipt-9' }] },
     ]);
-    assert.deepEqual(agent.state, { connected: false, activeTurn: 0, queued: 0 });
-    assert.notEqual(child.exitCode, null, 'the turn\'s process is killed');
+    assert.deepEqual(agent.state, { connected: true, activeTurn: 0, queued: 0 });
+    assert.equal(child.controls('interrupt').length, 1);
 
-    // Handed back (a switch that failed): a process comes back for the same session.
-    agent.deliver('stuck request, again', 7);
-    await waitFor(() => persistent.length === 2 && persistent[1].writes.length > 0);
-    const args = calls.filter((call) => call.args.includes('--print')).at(-1).args;
-    assert.equal(args[args.indexOf('--resume') + 1], sessionId);
-    assert.match(JSON.parse(persistent[1].writes[0]).message.content[0].text, /stuck request, again$/);
-    persistent[1].feed({ type: 'result', subtype: 'success', result: 'handled' });
+    // Handed back (a switch that failed): it waits until Claude has let go of
+    // the interrupted run, then goes to the same process and session.
+    submit(agent, 'stuck request, again', 7);
+    assert.equal(child.prompts.length, 2);
+    child.answer(child.controls('interrupt')[0], {});
+    child.result({ subtype: 'error_during_execution', is_error: true });
+    await waitFor(() => child.prompts.length === 3);
+    assert.match(child.prompts[2], /stuck request, again$/);
+    assert.equal(child.writes.at(-1).session_id, sessionId);
+    child.result({ result: 'handled' });
     assert.deepEqual(successes, [{ inboundSeqs: [7] }]);
     assert.equal(abandoned.length, 2);
+    assert.equal(failures.length, 0);
+    assert.equal(persistent.length, 1);
     await agent.stop();
   });
 
-  it('returns receipt-only active work through the interruption callback', async () => {
-    const abandoned = [];
-    const { agent, persistent } = harness({
-      agentOptions: { onTurnAbandoned: (info) => abandoned.push(info) },
-    });
+  it('kills a Claude that does not let go of an interrupted turn and resumes the session on a new process', async () => {
+    const { agent, persistent, launches, abandoned } = harness({ agentOptions: { controlTimeoutMs: 15 } });
     await agent.start();
-    agent.deliver('stuck audio segment', null, 'receipt-abandoned');
-    persistent[0].feed({ type: 'system', subtype: 'init', session_id: agent.sessionId });
+    submit(agent, 'stuck audio segment', null, 'receipt-abandoned');
+    persistent[0].init(agent.threadId);
+    const sessionId = agent.threadId;
 
     await agent.interruptTurn();
-    assert.deepEqual(abandoned, [{
-      inboundSeqs: [],
-      receiptIds: ['receipt-abandoned'],
-    }]);
-    await agent.stop();
-  });
-
-  it('does not resume a preassigned session that never created a Claude transcript', async () => {
-    const store = makeStore({
-      globalOverride: {
-        sessionId: '00000000-0000-4000-8000-000000000001',
-        policyHash: 'stale-policy',
-        runtime: 'claude',
-        epoch: 1,
-        syncedThroughSeq: 0,
-        sessionReady: false,
-      },
-    });
-    const { agent, calls } = harness({ store });
-    store.global().policyHash = agent.policyHash;
-    await agent.start();
-    const args = calls.at(-1).args;
-    assert.ok(args.includes('--session-id'));
-    assert.ok(!args.includes('--resume'));
-    assert.notEqual(agent.sessionId, '00000000-0000-4000-8000-000000000001');
+    assert.deepEqual(abandoned, [{ inboundSeqs: [], receiptIds: ['receipt-abandoned'] }]);
+    await waitFor(() => persistent.length === 2 && agent.state.connected);
+    assert.notEqual(persistent[0].exitCode, null);
+    assert.equal(argAfter(launches().at(-1), '--resume'), sessionId);
+    assert.equal(agent.threadId, sessionId);
     await agent.stop();
   });
 
   it('uses a fresh preassigned UUID after a pre-init process crash', async () => {
-    const { agent, calls, persistent } = harness({
-      agentOptions: { reconnectBaseMs: 1, reconnectCapMs: 2 },
-    });
+    const { agent, launches, persistent } = harness();
     await agent.start();
-    const firstArgs = calls.at(-1).args;
-    const firstSessionId = firstArgs[firstArgs.indexOf('--session-id') + 1];
+    const firstSessionId = argAfter(launches()[0], '--session-id');
 
     persistent[0].finish(1);
-    await waitFor(() => persistent.length === 2);
-    const reconnectArgs = calls.at(-1).args;
-    const reconnectSessionId = reconnectArgs[reconnectArgs.indexOf('--session-id') + 1];
+    await waitFor(() => persistent.length === 2 && agent.state.connected);
+    const reconnectArgs = launches().at(-1);
     assert.ok(reconnectArgs.includes('--session-id'));
     assert.ok(!reconnectArgs.includes('--resume'));
-    assert.notEqual(reconnectSessionId, firstSessionId);
+    assert.notEqual(argAfter(reconnectArgs, '--session-id'), firstSessionId);
     await agent.stop();
   });
 
   it('uses a fresh session when an active result becomes ambiguous on disconnect', async () => {
-    const { agent, calls, persistent } = harness({
-      agentOptions: { reconnectBaseMs: 1, reconnectCapMs: 2 },
-    });
+    const { agent, launches, persistent, failures, store } = harness();
     await agent.start();
     const first = persistent[0];
-    const oldSessionId = agent.sessionId;
-    agent.deliver('possibly accepted', 7);
-    first.feed({ type: 'system', subtype: 'init', session_id: oldSessionId });
+    const oldSessionId = agent.threadId;
+    submit(agent, 'possibly accepted', 7);
+    first.init(oldSessionId);
     first.finish(1);
+    assert.deepEqual(failures.map((info) => info.inboundSeqs), [[7]]);
+    assert.match(failures[0].error, /claude connection lost \(code 1, signal null\)/);
+    // Demoted at once: a daemon that dies before the fresh session is
+    // published must not resume the transcript either.
+    assert.deepEqual([store.global().sessionId, store.global().sessionReady], [oldSessionId, false]);
 
-    await waitFor(() => persistent.length === 2);
-    const reconnectArgs = calls.at(-1).args;
+    await waitFor(() => persistent.length === 2 && agent.state.connected);
+    const reconnectArgs = launches().at(-1);
     assert.ok(reconnectArgs.includes('--session-id'));
     assert.ok(!reconnectArgs.includes('--resume'));
-    assert.notEqual(agent.sessionId, oldSessionId);
+    assert.notEqual(agent.threadId, oldSessionId);
+    submit(agent, 'live correction', 8);
+    assert.match(persistent[1].prompts[0], /earlier question/);
     await agent.stop();
   });
 
-  it('fails closed when Claude auth is unavailable', async () => {
-    const { agent, calls } = harness({ loggedIn: false });
-    await assert.rejects(() => agent.start(), /not logged in/);
-    assert.equal(calls.length, 3);
-  });
-
-  it('strips Lark secrets and the nested Claude marker from the child env', () => {
-    const environment = sanitizeClaudeEnv({
-      PATH: '/bin',
-      ANTHROPIC_API_KEY: 'keep-for-claude',
-      LARK_APP_SECRET: 'remove',
-      FEISHU_TOKEN: 'remove',
-      LARKSUITE_CLI_PROFILE: 'wrong-profile',
-      CLAUDECODE: 'remove',
-      ARK_API_KEY: 'remove',
-      ARK_SESSION_ID: 'remove',
-      SESSION_ID: 'remove',
-    }, 'fixed-profile');
-    assert.equal(environment.ANTHROPIC_API_KEY, 'keep-for-claude');
-    assert.equal(environment.LARK_APP_SECRET, undefined);
-    assert.equal(environment.FEISHU_TOKEN, undefined);
-    assert.equal(environment.CLAUDECODE, undefined);
-    assert.equal(environment.ARK_API_KEY, undefined);
-    assert.equal(environment.ARK_SESSION_ID, undefined);
-    assert.equal(environment.SESSION_ID, undefined);
-    assert.equal(environment.LARKSUITE_CLI_PROFILE, 'fixed-profile');
-  });
-});
-
-it('Claude owns the bounded-argv prompt file and removes it with its runtime files', async () => {
-  const posix = await import('../src/platform/posix.mjs');
-  const windows = await import('../src/platform/win32.mjs');
-  const policy = 'system policy 中文 & "\n'.repeat(4000);
-  for (const platform of [posix, windows]) {
-    const { agent, calls, persistent } = harness({ agentOptions: { platform } });
-    agent.developerInstructionsText = policy;
+  it('resumes the session after an exit between turns', async () => {
+    const { agent, launches, persistent } = harness();
     await agent.start();
-    const args = calls.find(call => call.args.includes('--print')).args;
-    const directory = agent.mcpTempDir;
-    if (platform === windows) {
-      const index = args.indexOf('--append-system-prompt-file');
-      assert.ok(index >= 0);
-      assert.equal(args.includes('--append-system-prompt'), false);
-      assert.equal(fs.readFileSync(args[index + 1], 'utf8'), policy);
-      assert.ok(args.join(' ').length < 32767);
-    } else {
-      assert.equal(args[args.indexOf('--append-system-prompt') + 1], policy);
-      assert.equal(args.includes('--append-system-prompt-file'), false);
-    }
-    persistent[0].finish();
+    const sessionId = agent.threadId;
+    submit(agent, 'quick request', 7);
+    persistent[0].init(sessionId);
+    persistent[0].result({ result: 'done' });
+    persistent[0].finish(1);
+    await waitFor(() => persistent.length === 2 && agent.state.connected);
+    assert.equal(argAfter(launches().at(-1), '--resume'), sessionId);
+    submit(agent, 'live correction', 8);
+    assert.deepEqual(persistent[1].prompts, ['live correction']);
     await agent.stop();
-    assert.equal(fs.existsSync(directory), false);
-  }
+  });
+
+  it('demotes the stored session when stopped mid-turn, keeps it after a clean stop', async () => {
+    const clean = harness();
+    await clean.agent.start();
+    submit(clean.agent, 'quick request', 7);
+    clean.persistent[0].init(clean.agent.threadId);
+    clean.persistent[0].result({ result: 'done' });
+    await clean.agent.stop();
+    // Turn completed before shutdown: the transcript is intact and resumable.
+    assert.equal(clean.store.global().sessionReady, true);
+
+    const killed = harness();
+    await killed.agent.start();
+    submit(killed.agent, 'long request', 7);
+    killed.persistent[0].init(killed.agent.threadId);
+    await killed.agent.stop();
+    // Killed with the turn still active: resuming would patch the interrupted
+    // tool call and rewrite the whole cached prefix — never resume it.
+    assert.equal(killed.store.global().sessionReady, false);
+    assert.deepEqual(killed.failures.map((info) => [info.inboundSeqs, info.error]), [[[7], 'claude stopped during an active turn']]);
+    assert.notEqual(killed.persistent[0].exitCode, null);
+  });
 });
 
-for (const scheduler of ['workers', 'legacy']) {
-  it(`Claude installs the router hook only for workers scheduling (${scheduler})`, async () => {
-    const { agent, calls } = harness({ config: { ...baseConfig, scheduler } });
-    try {
-      await agent.start();
-      const args = calls.at(-1).args;
-      const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
-      assert.equal(Boolean(settings.hooks?.PreToolUse), scheduler === 'workers');
-    } finally { await agent.stop(); }
-  });
-}
+it('strips Lark secrets and the nested Claude marker from the child env', () => {
+  const environment = sanitizeClaudeEnv({
+    PATH: '/bin',
+    ANTHROPIC_API_KEY: 'keep-for-claude',
+    LARK_APP_SECRET: 'remove',
+    FEISHU_TOKEN: 'remove',
+    LARKSUITE_CLI_PROFILE: 'wrong-profile',
+    CLAUDECODE: 'remove',
+    ARK_API_KEY: 'remove',
+    ARK_SESSION_ID: 'remove',
+    SESSION_ID: 'remove',
+  }, 'fixed-profile');
+  assert.equal(environment.ANTHROPIC_API_KEY, 'keep-for-claude');
+  assert.equal(environment.LARK_APP_SECRET, undefined);
+  assert.equal(environment.FEISHU_TOKEN, undefined);
+  assert.equal(environment.CLAUDECODE, undefined);
+  assert.equal(environment.ARK_API_KEY, undefined);
+  assert.equal(environment.ARK_SESSION_ID, undefined);
+  assert.equal(environment.SESSION_ID, undefined);
+  assert.equal(environment.LARKSUITE_CLI_PROFILE, 'fixed-profile');
+});

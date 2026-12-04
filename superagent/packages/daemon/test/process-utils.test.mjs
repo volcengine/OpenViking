@@ -13,7 +13,7 @@ import { bundledRipgrep, RIPGREP_VERSION } from '../src/ripgrep-bin.mjs';
 import { bundledSlackCli, SLACK_CLI_VERSION } from '../src/slack/cli.mjs';
 import { agentCliCommands } from '../src/agent-clis.mjs';
 import { sanitizeCodexEnv } from '../src/codex.mjs';
-import { sanitizeClaudeEnv } from '../src/claude.mjs';
+import { sanitizeClaudeEnv } from '../src/claude-runtime.mjs';
 import { sanitizePiEnv } from '../src/pi.mjs';
 import { sanitizeTraexEnv } from '../src/traex.mjs';
 import { sanitizeAgentChildEnv, sanitizeNonArkChildEnv } from '../src/process-utils.mjs';
