@@ -8,9 +8,11 @@ from pathlib import Path
 import shutil
 import subprocess
 import time
+import tomllib
 
 logger = logging.getLogger(__name__)
 DEADLINE_SECONDS = 7.0
+_VERSION = tomllib.loads((Path(__file__).parent / "pyproject.toml").read_text())["project"]["version"]
 
 
 def find_node():
@@ -29,7 +31,7 @@ def child_env(provider):
     state = home / "openviking"
     env = {key: value for key, value in os.environ.items() if not key.startswith(("OPENVIKING_", "OV_HOOK_"))}
     values = {
-        "CREDENTIAL_SOURCE": "env", "BASE_URL": provider._endpoint,
+        "CREDENTIAL_SOURCE": "env", "BASE_URL": provider._endpoint, "INTEGRATION_VERSION": _VERSION,
         "API_KEY": provider._api_key, "ACCOUNT": provider._account or "default", "USER": provider._user or "default",
         "EXTRA_HEADERS": json.dumps(provider._extra_headers),
         "AUTH_MODE": provider._flow_auth_mode(cfg, profile_env),

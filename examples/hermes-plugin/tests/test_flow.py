@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import threading
 import time
 
 import pytest
@@ -42,6 +43,7 @@ print(json.dumps({'event': sys.argv[2], 'payload': json.load(sys.stdin), 'cwd': 
     assert result["payload"] == {"query": "tea"}
     assert result["cwd"] == str(home)
     env = result["env"]
+    assert env["OPENVIKING_INTEGRATION_VERSION"] == "3.0.0"
     assert env["OPENVIKING_API_KEY"] == "profile-key"
     assert "OPENVIKING_PEER_ID" not in env and "OV_HOOK_WORKER" not in env
     assert env["OPENVIKING_RECALL_TIMEOUT_MS"] == "4000"
@@ -169,3 +171,64 @@ def test_managed_port_drift_notices_once_without_rewriting_mcp(external_provider
     provider._publish_client(object(), provider._endpoint)
     assert sum("changed ports" in record.message for record in caplog.records) == 1
     assert config.read_bytes() == before
+
+
+def test_prefetch_returns_while_managed_server_start_is_blocked(external_provider, monkeypatch):
+    home, provider, _ = wired(external_provider)
+    module = sys.modules[type(provider).__module__]
+    import importlib
+    local = importlib.import_module(module.__name__ + ".local_server")
+    started, release = threading.Event(), threading.Event()
+
+    def blocked_start(_):
+        started.set()
+        release.wait(3)
+        raise RuntimeError("test stopped before server launch")
+
+    monkeypatch.setattr(local.LocalServer, "start", blocked_start)
+    monkeypatch.setattr(provider, "_profile_config_and_env", lambda: ({"deployment": "quick_local"}, {}))
+    provider._env_refresh_enabled = True
+    monkeypatch.setattr(provider, "_ensure_client", type(provider)._ensure_client.__get__(provider))
+    monkeypatch.setattr(provider, "_ensure_client_locked", lambda **_: provider._handle_runtime_openviking_unreachable())
+    begin = time.monotonic()
+    try:
+        assert provider.prefetch("hello") == ""
+        assert time.monotonic() - begin < 0.5
+        assert started.wait(1)
+    finally:
+        release.set()
+        provider._runtime_launch_thread.join(3)
+
+
+def test_prefetch_does_not_wait_for_local_startup_lock(external_provider, monkeypatch):
+    _, provider, _ = wired(external_provider)
+    module = sys.modules[type(provider).__module__]
+    provider._client = None
+    settings = dict(zip(module._CONNECTION_KEYS, provider._settings_tuple()))
+    monkeypatch.setattr(provider, "_resolve_bound_connection_settings", lambda *_: settings)
+    token = module._PREFETCH_DEADLINE.set(time.monotonic() + 7)
+    provider._runtime_start_lock.acquire()
+    begin = time.monotonic()
+    try:
+        assert provider._ensure_client_locked() is None
+        assert time.monotonic() - begin < 0.5
+    finally:
+        provider._runtime_start_lock.release()
+        module._PREFETCH_DEADLINE.reset(token)
+
+
+def test_warm_context_remains_available_during_slow_readiness_check(external_provider, monkeypatch):
+    _, provider, _ = wired(external_provider)
+    provider._env_refresh_enabled = True
+    provider._client = object()
+    release = threading.Event()
+    monkeypatch.setattr(provider, "_ensure_client", type(provider)._ensure_client.__get__(provider))
+    monkeypatch.setattr(provider, "_ensure_client_locked", lambda **_: release.wait(3))
+    monkeypatch.setattr(provider._flow, "run", lambda *_args, **_kwargs: "warm context")
+    begin = time.monotonic()
+    try:
+        assert provider.prefetch("hello") == "warm context"
+        assert time.monotonic() - begin < 0.5
+    finally:
+        release.set()
+        provider._runtime_launch_thread.join(3)

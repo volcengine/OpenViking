@@ -1284,6 +1284,7 @@ class OpenVikingMemoryProvider(MemoryProvider):
         self._extra_headers: dict = {}
         self._failed_refresh: Optional[tuple] = None
         self._runtime_start_thread: Optional[threading.Thread] = None
+        self._runtime_launch_thread: Optional[threading.Thread] = None
         self._runtime_start_pending = False
         self._runtime_status_callback = None
         self._runtime_warning_callback = None
@@ -1611,6 +1612,21 @@ class OpenVikingMemoryProvider(MemoryProvider):
         if not self._env_refresh_enabled:
             return self._client  # no baseline yet: keep whatever the caller wired up
         deadline = _PREFETCH_DEADLINE.get()
+        if deadline is not None and _is_local_openviking_url(self._endpoint):
+            # Local readiness can block on setup locks, process exit or ownership
+            # probes. Reuse the lifecycle off the bounded prefetch thread.
+            if self._runtime_launch_thread and self._runtime_launch_thread.is_alive():
+                return self._client
+            def check_local():
+                token = _PREFETCH_DEADLINE.set(None)
+                try:
+                    self._ensure_client()
+                finally:
+                    _PREFETCH_DEADLINE.reset(token)
+            self._runtime_launch_thread = spawn_context_thread(check_local, name="openviking-local-readiness")
+            self._runtime_launch_thread.start()
+            self._runtime_launch_thread.join(timeout=min(0.05, max(0, deadline - time.monotonic())))
+            return self._client  # warm clients remain usable while readiness is rechecked
         wait = max(0, deadline - time.monotonic()) if deadline is not None else -1
         if not self._client_refresh_lock.acquire(timeout=wait):
             return None
@@ -1674,9 +1690,13 @@ class OpenVikingMemoryProvider(MemoryProvider):
                         )
                         return None
                 return self._client
-            with self._runtime_start_lock:
+            if not self._runtime_start_lock.acquire(blocking=_PREFETCH_DEADLINE.get() is None):
+                return None
+            try:
                 if self._runtime_start_pending or (self._runtime_start_thread and self._runtime_start_thread.is_alive()):
                     return self._client
+            finally:
+                self._runtime_start_lock.release()
             # Last attempt at this exact config failed: skip the 3s probe until the
             # cooldown elapses or the resolved config changes.
             if self._in_cooldown(settings_key):
@@ -2291,6 +2311,8 @@ class OpenVikingMemoryProvider(MemoryProvider):
                 workers += group()
         if self._flow_start_thread is not None:
             workers.append(self._flow_start_thread)
+        if self._runtime_launch_thread is not None:
+            workers.append(self._runtime_launch_thread)
         for t in workers:
             if t.is_alive():
                 t.join(timeout=5.0)
