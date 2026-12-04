@@ -419,10 +419,11 @@ ov chat   # 別のターミナルで実行
 
 ## ライセンス
 
-OpenViking プロジェクトは、コンポーネントごとに異なるライセンスを使用しています:
+OpenViking プロジェクトは、コンポーネントごとに異なるライセンスを使用しています（ディレクトリごとの詳細は [LICENSING.md](../../LICENSING.md) を参照してください）:
 
-- **メインプロジェクト**: AGPLv3 - 詳細は [LICENSE](../../LICENSE) ファイルを参照してください
-- **crates/ov\_cli**: Apache 2.0 - 詳細は [LICENSE](../../crates/LICENSE) を参照してください
-- **examples**: Apache 2.0 - 詳細は [LICENSE](../../examples/LICENSE) を参照してください。`examples/hermes-plugin` の Hermes プラグインは元の [MIT ライセンス](../../examples/hermes-plugin/LICENSE) を保持します。
-- **integrations/frameworks**: LangChain/LangGraph アダプターは AGPLv3、Microsoft Agent Framework アダプターは MIT を採用しています。各パッケージの `LICENSE` を参照してください。実行可能なサンプルは Apache 2.0 を維持し、各パッケージの `examples/LICENSE` に記載されています。
+- **メインプロジェクト（サーバー、フロントエンド、VikingBot）**: AGPLv3 - 詳細は [LICENSE](../../LICENSE) を参照してください
+- **SDK（`sdk/python`、`sdk/typescript`、`sdk/go`）**: Apache 2.0 - 詳細は [sdk/python/LICENSE](../../sdk/python/LICENSE)、[sdk/typescript/LICENSE](../../sdk/typescript/LICENSE)、[sdk/go/LICENSE](../../sdk/go/LICENSE) を参照してください
+- **CLI（`crates/ov\_cli`、`npm/cli`）**: Apache 2.0 - 詳細は [crates/LICENSE](../../crates/LICENSE) および [npm/cli/LICENSE](../../npm/cli/LICENSE) を参照してください
+- **プラグインとサンプル（`agent-plugins`、`examples`）**: Apache 2.0 - 詳細は [agent-plugins/LICENSE](../../agent-plugins/LICENSE) および [examples/LICENSE](../../examples/LICENSE) を参照してください。`examples/hermes-plugin` の Hermes プラグインは元の [MIT ライセンス](../../examples/hermes-plugin/LICENSE) を保持します。
+- **フレームワーク連携（`integrations/frameworks`）**: LangChain/LangGraph アダプターは Apache 2.0、Microsoft Agent Framework アダプターは MIT を採用しています。各パッケージの `LICENSE` を参照してください。実行可能なサンプルは Apache 2.0 です。
 - **third\_party**: 各サードパーティプロジェクトの元のライセンス

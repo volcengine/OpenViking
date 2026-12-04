@@ -81,6 +81,30 @@ def build_search_tags_filter(tags: Iterable[str] | None) -> dict[str, Any] | Non
     return {"op": "and", "conds": tag_filters}
 
 
+def item_tag_terms(tags: Iterable[str] | None) -> list[str]:
+    """Validate tag syntax while preserving the literal spelling of Item attributes."""
+    by_key = {}
+    for tag in tags or ():
+        if tag is not None:
+            canonical = normalize_search_tag(tag)
+            by_key[canonical.split("=", 1)[0]] = tag.strip()
+    return list(by_key.values())
+
+
+def item_tags_filter(predicate: dict, tags: list[str]) -> dict:
+    conditions = [
+        {
+            "op": "or",
+            "conds": [
+                {"op": "must", "field": "search_tags", "conds": [tag.lower()]},
+                {"op": "must", "field": "item_attrs", "conds": [tag]},
+            ],
+        }
+        for tag in tags
+    ]
+    return {"op": "and", "conds": [predicate, *conditions]}
+
+
 def merge_search_tags(existing: Iterable[str] | None, incoming: Iterable[str] | None) -> list[str]:
     """Merge by key with ordered assignment and finite decimal arithmetic."""
     ordered: OrderedDict[str, str] = OrderedDict()

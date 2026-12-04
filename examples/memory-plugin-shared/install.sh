@@ -2,13 +2,14 @@
 #
 # OpenViking Memory Plugin shared installer for Claude Code, Codex, Cursor,
 # TRAE / TRAE CN, TraeCode CLI 2.0, ZCode, Kimi Code, CodeBuddy Code,
-# Qoder CLI, OpenCode, pi, DeepSeek Harness (dsh) and DeepSeek Harness Desktop.
+# Qoder CLI, GitHub Copilot CLI, OpenCode, pi, DeepSeek Harness (dsh) and
+# DeepSeek Harness Desktop.
 #
 # In short:
 #   - Open source. This script and every OpenViking file it installs are
 #     built from https://github.com/volcengine/OpenViking (AGPL-3.0, 38,930
 #     GitHub stars on 2026-09-29) by its GitHub Actions workflows.
-#   - It installs the OpenViking memory plugin into the agents you pick and
+#   - It installs the OpenViking context plugin into the agents you pick and
 #     points it at your OpenViking server, and installs the OpenViking CLI (ov)
 #     from npm unless you uncheck it.
 #   - It lists every change and asks before making any. With --yes, or without
@@ -62,6 +63,8 @@
 #   codebuddy  a local marketplace registered with codebuddy, installed from ~/.codebuddy/plugins
 #   qoder      a local marketplace registered with qodercli (or qoderclicn), installed from ~/.qoder/plugins (or ~/.qoder-cn/plugins)
 #   antigravity ~/.gemini/config/plugins/openviking-memory (the Antigravity app and agy)
+#   copilot    $COPILOT_HOME (default ~/.copilot): hooks/openviking-copilot.json,
+#              mcp-config.json, skills
 #   opencode   ~/.config/opencode/plugins/openviking, openviking.js, opencode.json(c)
 #   pi         ~/.pi/agent/extensions/openviking
 #   dsh        dsh plugin add into the chosen profile
@@ -69,7 +72,7 @@
 #              command inside DeepSeek Harness.app, while Desktop is quit
 #   cli        npm install -g @openviking/cli: ov in npm's global bin directory,
 #              or in ~/.local/bin when that needs sudo
-# Cursor, TRAE, TRAE CN, ZCode and Antigravity run their hooks from
+# Cursor, TRAE, TRAE CN, ZCode, Antigravity and GitHub Copilot run their hooks from
 # ~/.openviking/agent-integrations, where Kimi Code keeps its uninstall helper and
 # CodeBuddy Code and Qoder CLI their managed marketplaces.
 # The plugin bundle is unpacked to ~/.openviking/memory-plugin-marketplace when
@@ -87,7 +90,8 @@
 # neither a published build nor part of a checkout downloads and runs the
 # published copy of this script.
 #
-# Uninstall: Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code and Qoder CLI with
+# Uninstall: Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI and
+# GitHub Copilot with
 #   curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness <list>
 # The other harnesses with the commands the install prints at the end, such as
 #   claude plugin uninstall openviking-memory@openviking && claude plugin marketplace remove openviking
@@ -243,7 +247,7 @@ usage() {
 Usage: install.sh [options]
 
 Options:
-  --harness LIST     Comma-separated harnesses: claude, codex, cursor, trae, trae-cn, trae-cli, zcode, kimicode, codebuddy, qoder, antigravity, opencode, pi, dsh, dsh-desktop, cli.
+  --harness LIST     Comma-separated harnesses: claude, codex, cursor, trae, trae-cn, trae-cli, zcode, kimicode, codebuddy, qoder, antigravity, copilot, opencode, pi, dsh, dsh-desktop, cli.
                      Use trae-cli for TraeCode CLI 2.0 (installed through its Codex-compatible plugin format).
                      dsh is the dsh CLI from npm; dsh-desktop is DeepSeek Harness Desktop (macOS only).
                      cli is the OpenViking CLI (ov), installed from npm. Without --harness: the detected ones and cli.
@@ -261,7 +265,7 @@ Options:
   --user ID          Optional OpenViking user.
   --statusline       Register the Claude Code statusline without asking.
   --no-statusline    Skip the statusline prompt.
-  --uninstall        Remove the Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI and Antigravity integrations,
+  --uninstall        Remove the Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, Antigravity and GitHub Copilot integrations,
                      plus any legacy TraeCode CLI hook config. Claude Code, Codex, OpenCode,
                      pi, dsh and dsh-desktop are removed with the commands the install prints at the end.
   --yes, -y          Ask nothing: use defaults and install without asking for confirmation.
@@ -276,6 +280,7 @@ Environment:
   OPENVIKING_DSH_DESKTOP_CLI            The dsh command inside DeepSeek Harness.app to use for dsh-desktop
                                         (default: found under /Applications, ~/Applications or on PATH).
   DSH_HOME                              DeepSeek Harness home holding Desktop's profile (default: ~/.dsh).
+  COPILOT_HOME                          GitHub Copilot home for copilot (default: ~/.copilot).
   OPENVIKING_DOWNLOAD_BASE              Download locations, separated by spaces; the first to answer is used
                                         (default: https://docs.openviking.net/dl https://docs.openviking.ai/dl).
                                         OPENVIKING_TOS_BASE is read as well.
@@ -446,8 +451,8 @@ select_language() {
 
 print_intro() {
   [ "$INTERACTIVE" -eq 1 ] && [ "$UNINSTALL" -eq 0 ] || return 0
-  heading "$(t 'OpenViking memory plugin installer' 'OpenViking 记忆插件安装')"
-  info "$(t 'Installs the OpenViking memory plugin into the AI tools on this computer.' '为这台电脑上的 AI 工具安装 OpenViking 记忆插件。')"
+  heading "$(t 'OpenViking context plugin installer' 'OpenViking 上下文插件安装')"
+  info "$(t 'Installs the OpenViking context plugin into the AI tools on this computer.' '为这台电脑上的 AI 工具安装 OpenViking 上下文插件。')"
   info "$(t 'Every change is listed for you to confirm before anything is written.' '写入任何内容前，会先列出全部改动请你确认。')"
 }
 
@@ -599,8 +604,24 @@ antigravity_plugin_dir() {
   printf '%s' "$(antigravity_config_dir)/plugins/openviking-memory"
 }
 
+copilot_home() {
+  printf '%s' "${COPILOT_HOME:-$HOME/.copilot}"
+}
+
+copilot_hooks_path() {
+  printf '%s' "$(copilot_home)/hooks/openviking-copilot.json"
+}
+
+copilot_mcp_path() {
+  printf '%s' "$(copilot_home)/mcp-config.json"
+}
+
+copilot_skills_dir() {
+  printf '%s' "$(copilot_home)/skills"
+}
+
 refresh_available_harnesses() {
-  HAVE_CLAUDE=0; HAVE_CODEX=0; HAVE_CURSOR=0; HAVE_TRAE=0; HAVE_TRAE_CN=0; HAVE_TRAE_CLI=0; HAVE_OPENCODE=0; HAVE_PI=0; HAVE_ZCODE=0; HAVE_KIMICODE=0; HAVE_CODEBUDDY=0; HAVE_QODER=0; HAVE_ANTIGRAVITY=0; HAVE_DSH=0; HAVE_DSH_DESKTOP=0
+  HAVE_CLAUDE=0; HAVE_CODEX=0; HAVE_CURSOR=0; HAVE_TRAE=0; HAVE_TRAE_CN=0; HAVE_TRAE_CLI=0; HAVE_OPENCODE=0; HAVE_PI=0; HAVE_ZCODE=0; HAVE_KIMICODE=0; HAVE_CODEBUDDY=0; HAVE_QODER=0; HAVE_ANTIGRAVITY=0; HAVE_COPILOT=0; HAVE_DSH=0; HAVE_DSH_DESKTOP=0
   has_available_bin "$CLAUDE_BINS" && HAVE_CLAUDE=1
   has_available_bin "$CODEX_BINS" && HAVE_CODEX=1
   { command -v cursor >/dev/null 2>&1 || command -v cursor-agent >/dev/null 2>&1 || [ -d "/Applications/Cursor.app" ] || [ -d "$HOME/.cursor" ]; } && HAVE_CURSOR=1
@@ -614,9 +635,12 @@ refresh_available_harnesses() {
   { command -v zcode >/dev/null 2>&1 || [ -d "$HOME/.zcode" ]; } && HAVE_ZCODE=1
   { command -v kimi >/dev/null 2>&1 || [ -d "$HOME/.kimi-code" ]; } && HAVE_KIMICODE=1
   { command -v codebuddy >/dev/null 2>&1 || [ -d "$HOME/.codebuddy" ]; } && HAVE_CODEBUDDY=1
-  { command -v qodercli >/dev/null 2>&1 || command -v qoderclicn >/dev/null 2>&1 || [ -d "$(qoder_home qodercli)" ] || [ -d "$(qoder_home qoderclicn)" ]; } && HAVE_QODER=1
+  # Not ~/.qoder: the Qoder IDE creates it too, and the plugin installs only through the CLI.
+  { command -v qodercli >/dev/null 2>&1 || command -v qoderclicn >/dev/null 2>&1; } && HAVE_QODER=1
   # Both the app and agy create the shared configuration directory on first run.
   { command -v agy >/dev/null 2>&1 || [ -d "$(antigravity_config_dir)" ]; } && HAVE_ANTIGRAVITY=1
+  # Not `command -v copilot`: the AWS Copilot CLI has the same name.
+  [ -d "$(copilot_home)" ] && HAVE_COPILOT=1
   return 0
 }
 
@@ -784,7 +808,7 @@ NODE
 CLAUDE_BINS="$(normalize_bin_list "$CLAUDE_BINS_ARG" claude)"
 CODEX_BINS="$(normalize_bin_list "$CODEX_BINS_ARG" codex)"
 
-HAVE_CLAUDE=0; HAVE_CODEX=0; HAVE_CURSOR=0; HAVE_TRAE=0; HAVE_TRAE_CN=0; HAVE_TRAE_CLI=0; HAVE_OPENCODE=0; HAVE_PI=0; HAVE_ZCODE=0; HAVE_ANTIGRAVITY=0; HAVE_DSH=0; HAVE_DSH_DESKTOP=0
+HAVE_CLAUDE=0; HAVE_CODEX=0; HAVE_CURSOR=0; HAVE_TRAE=0; HAVE_TRAE_CN=0; HAVE_TRAE_CLI=0; HAVE_OPENCODE=0; HAVE_PI=0; HAVE_ZCODE=0; HAVE_ANTIGRAVITY=0; HAVE_COPILOT=0; HAVE_DSH=0; HAVE_DSH_DESKTOP=0
 # DeepSeek Harness Desktop is released for macOS and Windows; of the systems
 # this script runs on, only macOS ever offers it.
 DSH_DESKTOP_OFFERED=0
@@ -809,6 +833,7 @@ SEL_KIMICODE=0
 SEL_CODEBUDDY=0
 SEL_QODER=0
 SEL_ANTIGRAVITY=0
+SEL_COPILOT=0
 SEL_CLI=0
 TUI_CURSOR=0; TUI_LINES=0
 
@@ -823,7 +848,7 @@ EOF
 }
 
 tui_selectable_count() {
-  printf '%s' $(( $(list_count "$TUI_CLAUDE_BINS") + $(list_count "$TUI_CODEX_BINS") + 12 + DSH_DESKTOP_OFFERED ))
+  printf '%s' $(( $(list_count "$TUI_CLAUDE_BINS") + $(list_count "$TUI_CODEX_BINS") + 13 + DSH_DESKTOP_OFFERED ))
 }
 
 tui_total_count() {
@@ -872,6 +897,8 @@ EOF
   i=$((i + 1))
   if [ "$i" -eq "$idx" ]; then printf 'antigravity|agy'; return 0; fi
   i=$((i + 1))
+  if [ "$i" -eq "$idx" ]; then printf 'copilot|copilot'; return 0; fi
+  i=$((i + 1))
   if [ "$i" -eq "$idx" ]; then printf 'cli|ov'; return 0; fi
   printf 'add|'
 }
@@ -910,6 +937,7 @@ tui_bin_label() {
     codebuddy:*) printf 'CodeBuddy Code' ;;
     qoder:*) printf 'Qoder CLI' ;;
     antigravity:*) printf 'Antigravity' ;;
+    copilot:*) printf 'GitHub Copilot' ;;
     cli:*) printf 'CLI (ov)' ;;
     claude:*) printf '%s %s' "$bin" "$(t '(Claude-format)' '（Claude 格式）')" ;;
     codex:*) printf '%s %s' "$bin" "$(t '(Codex-format)' '（Codex 格式）')" ;;
@@ -946,6 +974,8 @@ tui_bin_selected() {
     [ "$SEL_QODER" -eq 1 ]
   elif [ "$kind" = "antigravity" ]; then
     [ "$SEL_ANTIGRAVITY" -eq 1 ]
+  elif [ "$kind" = "copilot" ]; then
+    [ "$SEL_COPILOT" -eq 1 ]
   elif [ "$kind" = "cli" ]; then
     [ "$SEL_CLI" -eq 1 ]
   else
@@ -963,6 +993,7 @@ tui_bin_detected() { # tui_bin_detected <kind> <bin>
     codebuddy) [ "$HAVE_CODEBUDDY" -eq 1 ] ;;
     qoder) [ "$HAVE_QODER" -eq 1 ] ;;
     antigravity) [ "$HAVE_ANTIGRAVITY" -eq 1 ] ;;
+    copilot) [ "$HAVE_COPILOT" -eq 1 ] ;;
     dsh) [ "$HAVE_DSH" -eq 1 ] ;;
     dsh-desktop) [ "$HAVE_DSH_DESKTOP" -eq 1 ] ;;
     *) command -v "$2" >/dev/null 2>&1 ;;
@@ -984,6 +1015,7 @@ tui_set_all_bins() {
   SEL_CODEBUDDY=1
   SEL_QODER=1
   SEL_ANTIGRAVITY=1
+  SEL_COPILOT=1
   SEL_CLI=1
 }
 
@@ -1020,6 +1052,8 @@ tui_toggle_bin() {
     SEL_QODER=$((1 - SEL_QODER)); return 0
   elif [ "$kind" = "antigravity" ]; then
     SEL_ANTIGRAVITY=$((1 - SEL_ANTIGRAVITY)); return 0
+  elif [ "$kind" = "copilot" ]; then
+    SEL_COPILOT=$((1 - SEL_COPILOT)); return 0
   elif [ "$kind" = "cli" ]; then
     SEL_CLI=$((1 - SEL_CLI)); return 0
   else
@@ -1108,6 +1142,7 @@ tui_reset_bin_selection() {
   SEL_CODEBUDDY=0
   SEL_QODER=0
   SEL_ANTIGRAVITY=0
+  SEL_COPILOT=0
   SEL_CLI=$((1 - UNINSTALL))
   while IFS= read -r bin; do
     [ -n "$bin" ] || continue
@@ -1139,6 +1174,7 @@ EOF
   if [ "$HAVE_CODEBUDDY" -eq 1 ]; then SEL_CODEBUDDY=1; any=1; fi
   if [ "$HAVE_QODER" -eq 1 ]; then SEL_QODER=1; any=1; fi
   if [ "$HAVE_ANTIGRAVITY" -eq 1 ]; then SEL_ANTIGRAVITY=1; any=1; fi
+  if [ "$HAVE_COPILOT" -eq 1 ]; then SEL_COPILOT=1; any=1; fi
   if [ "$any" -ne 1 ]; then
     SEL_CLAUDE_BINS="$TUI_CLAUDE_BINS"
     SEL_CODEX_BINS="$TUI_CODEX_BINS"
@@ -1227,7 +1263,7 @@ tui_has_selection() {
   [ -n "$(list_words "$SEL_CLAUDE_BINS")" ] || [ -n "$(list_words "$SEL_CODEX_BINS")" ] \
     || [ "$SEL_OPENCODE" -eq 1 ] || [ "$SEL_PI" -eq 1 ] || [ "$SEL_DSH" -eq 1 ] || [ "$SEL_DSH_DESKTOP" -eq 1 ] || [ "$SEL_CURSOR_APP" -eq 1 ] \
     || [ "$SEL_TRAE" -eq 1 ] || [ "$SEL_TRAE_CN" -eq 1 ] || [ "$SEL_ZCODE" -eq 1 ] \
-    || [ "$SEL_KIMICODE" -eq 1 ] || [ "$SEL_CODEBUDDY" -eq 1 ] || [ "$SEL_QODER" -eq 1 ] || [ "$SEL_ANTIGRAVITY" -eq 1 ] || [ "$SEL_CLI" -eq 1 ]
+    || [ "$SEL_KIMICODE" -eq 1 ] || [ "$SEL_CODEBUDDY" -eq 1 ] || [ "$SEL_QODER" -eq 1 ] || [ "$SEL_ANTIGRAVITY" -eq 1 ] || [ "$SEL_COPILOT" -eq 1 ] || [ "$SEL_CLI" -eq 1 ]
 }
 
 tui_finish_selection() {
@@ -1248,6 +1284,7 @@ tui_finish_selection() {
   [ "$SEL_CODEBUDDY" -eq 1 ] && SELECTED_HARNESSES="${SELECTED_HARNESSES:+$SELECTED_HARNESSES,}codebuddy"
   [ "$SEL_QODER" -eq 1 ] && SELECTED_HARNESSES="${SELECTED_HARNESSES:+$SELECTED_HARNESSES,}qoder"
   [ "$SEL_ANTIGRAVITY" -eq 1 ] && SELECTED_HARNESSES="${SELECTED_HARNESSES:+$SELECTED_HARNESSES,}antigravity"
+  [ "$SEL_COPILOT" -eq 1 ] && SELECTED_HARNESSES="${SELECTED_HARNESSES:+$SELECTED_HARNESSES,}copilot"
   [ "$SEL_CLI" -eq 1 ] && SELECTED_HARNESSES="${SELECTED_HARNESSES:+$SELECTED_HARNESSES,}cli"
   return 0
 }
@@ -1326,6 +1363,7 @@ select_harnesses() {
   [ "$HAVE_CODEBUDDY" -eq 1 ] && detected="${detected:+$detected,}codebuddy"
   [ "$HAVE_QODER" -eq 1 ] && detected="${detected:+$detected,}qoder"
   [ "$HAVE_ANTIGRAVITY" -eq 1 ] && detected="${detected:+$detected,}antigravity"
+  [ "$HAVE_COPILOT" -eq 1 ] && detected="${detected:+$detected,}copilot"
 
   if [ -n "$REQUESTED_HARNESSES" ]; then
     SELECTED_HARNESSES="$REQUESTED_HARNESSES"
@@ -1538,6 +1576,8 @@ dsh_pack_local() { # dsh_pack_local <plugin-dir> -> tarball path
     warn "$(t 'npm not found; installing the published dsh package instead of the local checkout.' '未找到 npm，将安装已发布的 dsh 包而非本地 checkout。')" >&2
     return 1
   }
+  # The generated copies are part of what gets packed, so they are fingerprinted too.
+  sync_shared_runtime >&2 || return 1
   fingerprint="$(dsh_source_fingerprint "$dir")" || {
     warn "$(t 'no sha256 tool found; installing the published dsh package instead of the local checkout.' '未找到 sha256 工具，将安装已发布的 dsh 包而非本地 checkout。')" >&2
     return 1
@@ -1585,7 +1625,7 @@ validate_selected_harnesses() {
   local h bad=0
   while IFS= read -r h; do
     case "$h" in
-      claude|codex|cursor|trae|trae-cn|opencode|pi|zcode|kimicode|codebuddy|qoder|antigravity|dsh|cli) ;;
+      claude|codex|cursor|trae|trae-cn|opencode|pi|zcode|kimicode|codebuddy|qoder|antigravity|copilot|dsh|cli) ;;
       dsh-desktop)
         [ "$DSH_DESKTOP_OFFERED" -eq 1 ] || {
           err "$(t 'DeepSeek Harness Desktop (dsh-desktop) is installed by this script on macOS only; on Windows, add the plugin from its Plugins page.' '本脚本仅在 macOS 上安装 DeepSeek Harness Desktop（dsh-desktop）；Windows 上请在其“插件”页添加。')"
@@ -1634,7 +1674,7 @@ EOF
   if contains_harness cli; then ok=1; fi
   # Cursor and TRAE are config-driven integrations. They may be installed
   # before the desktop app itself, so a CLI in PATH is not required.
-  if contains_harness cursor || contains_harness trae || contains_harness trae-cn || contains_harness trae-cli || contains_harness zcode || contains_harness kimicode || contains_harness codebuddy || contains_harness qoder || contains_harness antigravity; then ok=1; fi
+  if contains_harness cursor || contains_harness trae || contains_harness trae-cn || contains_harness trae-cli || contains_harness zcode || contains_harness kimicode || contains_harness codebuddy || contains_harness qoder || contains_harness antigravity || contains_harness copilot; then ok=1; fi
   if [ "$ok" -ne 1 ]; then
     err "$(t 'No selected compatible CLI command was found in PATH.' '未在 PATH 中找到任何已选择的兼容 CLI 命令。')"
     exit 2
@@ -1951,7 +1991,7 @@ resolve_self_checkout() {
   dir="$(cd "$(dirname "$src")" >/dev/null 2>&1 && pwd -P)" || return 0
   # A linked worktree keeps `.git` as a file pointing at the real gitdir, so
   # test for existence rather than for a directory.
-  if [ -e "$dir/../../.git" ] && [ -d "$dir/../claude-code-memory-plugin" ]; then
+  if [ -e "$dir/../../.git" ] && [ -d "$dir/../agent-hook-plugin/.claude-plugin" ]; then
     CHECKOUT_DIR="$(cd "$dir/../.." >/dev/null 2>&1 && pwd -P)"
   fi
 }
@@ -2160,7 +2200,7 @@ plugin_dir_on_disk() { # plugin_dir_on_disk <plugin-subdir>
 # The installer's own JavaScript: the JSONC editor OpenCode's config needs and
 # the hooks/mcp merge every config-driven host installs through. It is not part
 # of the runtime the plugins ship, so it travels with whatever copy of this
-# script is running rather than with `lib/MANIFEST`.
+# script is running rather than with the plugins.
 #
 # `--uninstall` runs before any bundle is fetched, and the documented uninstall
 # pipes this script from a URL, where there is no sibling directory to read. So
@@ -2557,7 +2597,11 @@ remove_legacy_trae_cli_integration() {
     && [ ! -d "$OV_HOME/agent-integrations/trae-cn" ] \
     && [ ! -d "$OV_HOME/agent-integrations/trae-cli" ] \
     && [ ! -d "$OV_HOME/agent-integrations/zcode" ] \
-    && [ ! -d "$OV_HOME/agent-integrations/antigravity" ]; then
+    && [ ! -d "$OV_HOME/agent-integrations/kimicode" ] \
+    && [ ! -d "$OV_HOME/agent-integrations/codebuddy" ] \
+    && [ ! -d "$OV_HOME/agent-integrations/qoder" ] \
+    && [ ! -d "$OV_HOME/agent-integrations/antigravity" ] \
+    && [ ! -d "$OV_HOME/agent-integrations/copilot" ]; then
     rm -rf "$OV_HOME/agent-integrations/memory-plugin-shared"
   fi
 }
@@ -2719,8 +2763,6 @@ install_codex() {
 # Cursor / TRAE lifecycle hooks
 # ---------------------------------------------------------------------------
 
-AGENT_HOOK_HOSTS="cursor trae zcode kimicode codebuddy qoder antigravity"
-
 copy_agent_integration() { # copy_agent_integration <host> <dest-name> [destination]
   local host="$1" dest_name="$2" explicit_dest="${3:-}" source dest tmp other
   source="$(plugin_dir_on_disk agent-hook-plugin)" || {
@@ -2732,11 +2774,14 @@ copy_agent_integration() { # copy_agent_integration <host> <dest-name> [destinat
   rm -rf "$tmp"
   mkdir -p "$tmp"
   (cd "$source" && tar --exclude node_modules --exclude .git -cf - .) | (cd "$tmp" && tar -xf -)
-  # One plugin serves every config-driven host; an installation is for one
-  # client, so the other hosts' configuration directories do not travel with it.
-  for other in $AGENT_HOOK_HOSTS; do
-    [ "$other" = "$host" ] || rm -rf "$tmp/hosts/$other"
+  # One plugin serves every host; an installation is for one client, so the
+  # other hosts' directories do not travel with it, nor do the test fixtures.
+  for other in "$tmp"/hosts/*/; do
+    [ "$(basename "$other")" = "$host" ] || rm -rf "$other"
   done
+  rm -rf "$tmp/hosts/$host/fixtures"
+  # The plugin root is also the Claude Code and Codex plugin; their packaging is theirs alone.
+  rm -rf "$tmp/.claude-plugin" "$tmp/.codex-plugin" "$tmp/.mcp.json" "$tmp/hooks" "$tmp/commands" "$tmp/mods" "$tmp/scripts/statusline.mjs"
   # Preserve the first-install timestamp across managed upgrades. The package
   # descriptor is copied from source; integration.json records this machine's
   # installation and must survive replacing the runtime directory.
@@ -2747,47 +2792,31 @@ copy_agent_integration() { # copy_agent_integration <host> <dest-name> [destinat
   printf '%s' "$dest"
 }
 
-# Thin hook hosts keep only their client-specific adapters in the repository.
-# Assemble a self-contained installation by adding the canonical shared runtime
-# at install time instead of committing generated copies for every client.
+# The integration carries its own lib/. Config-driven installs also keep the
+# uninstall helpers under memory-plugin-shared/lib/install; a native Kimi bundle
+# persists its one helper outside the plugin.
 assemble_agent_integration() { # assemble_agent_integration <host> <dest-name> [bundle-root]
-  local host="$1" dest_name="$2" bundle_root="${3:-}" root_dest root shared shared_dest manifest file
+  local host="$1" dest_name="$2" bundle_root="${3:-}" root_dest root shared install_dest
   if [ -n "$bundle_root" ]; then
     root_dest="$bundle_root/agent-integrations/$dest_name"
-    shared_dest="$bundle_root/agent-integrations/memory-plugin-shared/lib"
   else
     root_dest="$OV_HOME/agent-integrations/$dest_name"
-    shared_dest="$OV_HOME/agent-integrations/memory-plugin-shared/lib"
   fi
   root="$(copy_agent_integration "$host" "$dest_name" "$root_dest")" || return 1
-  shared="$(plugin_dir_on_disk memory-plugin-shared)" || {
-    err "$(t 'Shared agent runtime not found.' '未找到共享 Agent 运行时。')"
-    return 1
-  }
-  # The closure of what the hook hosts import, written by sync.mjs and
-  # shipped beside the modules. Regenerating it here is not an option: the
-  # generator finds no plugin sources in a flat marketplace archive.
-  manifest="$shared/lib/MANIFEST"
-  [ -s "$manifest" ] || {
-    err "$(t 'Shared runtime manifest is missing or empty:' '共享运行时清单缺失或为空：') $manifest"
-    return 1
-  }
-  rm -rf "$shared_dest.tmp"
-  mkdir -p "$shared_dest.tmp"
-  while read -r file || [ -n "$file" ]; do
-    [ -n "$file" ] || continue
-    cp "$shared/lib/$file" "$shared_dest.tmp/$file" || return 1
-  done < "$manifest"
-  cp "$manifest" "$shared_dest.tmp/MANIFEST"
-  # Config-driven installs retain the uninstall helpers beside the shared
-  # runtime. A native Kimi bundle persists its one helper outside the plugin,
-  # so carrying every installer module inside that bundle would be dead weight.
   if [ -z "$bundle_root" ]; then
-    cp -R "$shared/lib/install" "$shared_dest.tmp/install" || return 1
+    shared="$(plugin_dir_on_disk memory-plugin-shared)" || {
+      err "$(t 'Shared agent runtime not found.' '未找到共享 Agent 运行时。')"
+      return 1
+    }
+    # Hosts installed by an older installer still import the runtime modules
+    # beside this directory, so only install/ is replaced.
+    install_dest="$OV_HOME/agent-integrations/memory-plugin-shared/lib/install"
+    rm -rf "$install_dest.tmp"
+    mkdir -p "$(dirname "$install_dest")"
+    cp -R "$shared/lib/install" "$install_dest.tmp" || return 1
+    rm -rf "$install_dest"
+    mv "$install_dest.tmp" "$install_dest"
   fi
-  rm -rf "$shared_dest"
-  mkdir -p "$(dirname "$shared_dest")"
-  mv "$shared_dest.tmp" "$shared_dest"
   printf '%s' "$root"
 }
 
@@ -2837,13 +2866,24 @@ agent_remove_trae_cli_configs() { # agent_remove_trae_cli_configs <hooks> <traec
 # same name is left alone on upgrade and uninstall.
 HOST_SKILLS="openviking-memory openviking-skills ov-experience-memory openviking-rule-search ov-memory-doctor"
 
-install_host_skills() { # install_host_skills <client> <source-dir> <skills-dir>
-  local client="$1" source="$2" dest="$3" lib skill
+# Installers before ownership tracking left the integration but no ownership
+# records; their skill copies are ours to replace. Read before the integration
+# is reassembled.
+skills_predate_ownership() { # skills_predate_ownership <client>
+  if [ -d "$OV_HOME/agent-integrations/$1" ] && [ ! -d "$OV_HOME/$1-skill-ownership" ]; then
+    printf 1
+  else
+    printf 0
+  fi
+}
+
+install_host_skills() { # install_host_skills <client> <source-dir> <skills-dir> [<adopt-untracked>]
+  local client="$1" source="$2" dest="$3" adopt="${4:-0}" lib skill
   lib="$(require_install_lib_dir)" || return 1
   mkdir -p "$dest"
   for skill in $HOST_SKILLS; do
     "$NODE_BIN" "$lib/owned-skill.mjs" install \
-      "$source/$skill" "$dest/$skill" "$OV_HOME/$client-skill-ownership/$skill.json" || return 1
+      "$source/$skill" "$dest/$skill" "$OV_HOME/$client-skill-ownership/$skill.json" "$adopt" || return 1
   done
 }
 
@@ -2991,6 +3031,14 @@ NODE
     rm -rf "$OV_HOME/agent-integrations/antigravity"
     info "$(t 'Removed the Antigravity OpenViking plugin.' '已移除 Antigravity OpenViking 插件。')"
   fi
+  if contains_harness copilot; then
+    agent_remove_json_configs "$(copilot_hooks_path)" "$(copilot_mcp_path)"
+    # The hooks file's name is ours and nothing else writes it, so no emptied copy stays.
+    rm -f "$(copilot_hooks_path)"
+    uninstall_host_skills copilot "$(copilot_skills_dir)"
+    rm -rf "$OV_HOME/agent-integrations/copilot"
+    info "$(t 'Removed GitHub Copilot OpenViking hooks, MCP config and skills.' '已移除 GitHub Copilot OpenViking hooks、MCP 配置与 skill。')"
+  fi
   if [ ! -d "$OV_HOME/agent-integrations/cursor" ] \
     && [ ! -d "$OV_HOME/agent-integrations/trae" ] \
     && [ ! -d "$OV_HOME/agent-integrations/trae-cn" ] \
@@ -2999,7 +3047,8 @@ NODE
     && [ ! -d "$OV_HOME/agent-integrations/kimicode" ] \
     && [ ! -d "$OV_HOME/agent-integrations/codebuddy" ] \
     && [ ! -d "$OV_HOME/agent-integrations/qoder" ] \
-    && [ ! -d "$OV_HOME/agent-integrations/antigravity" ]; then
+    && [ ! -d "$OV_HOME/agent-integrations/antigravity" ] \
+    && [ ! -d "$OV_HOME/agent-integrations/copilot" ]; then
     rm -rf "$OV_HOME/agent-integrations/memory-plugin-shared"
   fi
   if contains_harness cli; then
@@ -3040,7 +3089,8 @@ trae_mcp_path() { # trae_mcp_path <client-id>
 
 install_cursor() {
   step_heading "$(t 'Cursor integration' 'Cursor 集成')"
-  local root hooks_path mcp_path legacy_plugins
+  local root hooks_path mcp_path legacy_plugins adopt
+  adopt="$(skills_predate_ownership cursor)"
   ensure_bundle
   root="$(assemble_agent_integration cursor cursor)" || return 1
   hooks_path="$HOME/.cursor/hooks.json"
@@ -3048,7 +3098,7 @@ install_cursor() {
   agent_write_json_configs cursor "$hooks_path" "$mcp_path" "$root" cursor "$NODE_BIN"
   mkdir -p "$HOME/.cursor/rules"
   cp "$root/hosts/cursor/rules/openviking-memory.mdc" "$HOME/.cursor/rules/openviking-memory.mdc"
-  install_host_skills cursor "$root/hosts/cursor/skills" "$HOME/.cursor/skills" || return 1
+  install_host_skills cursor "$root/skills" "$HOME/.cursor/skills" "$adopt" || return 1
   info "$(t 'Cursor hooks installed:' 'Cursor hooks 已安装：') $hooks_path"
   info "$(t 'Cursor MCP installed:' 'Cursor MCP 已安装：') $mcp_path"
   info "$(t 'Cursor Rule and Skill installed under ~/.cursor.' 'Cursor Rule 与 Skill 已安装到 ~/.cursor。')"
@@ -3083,10 +3133,29 @@ install_zcode() {
   # Merge the generated hooks.json and mcp.json into config.json so ZCode picks them up.
   zcode_merge_config "$config_path" "$hooks_path" "$mcp_path" \
     || { warn "$(t 'Failed to merge ZCode config' 'ZCode 配置合并失败')"; return 1; }
-  install_host_skills zcode "$root/hosts/zcode/skills" "$HOME/.zcode/skills" || return 1
+  install_host_skills zcode "$root/skills" "$HOME/.zcode/skills" || return 1
   info "$(t 'ZCode hooks installed:' 'ZCode hooks 已安装：') $config_path (hooks.events)"
   info "$(t 'ZCode MCP installed:' 'ZCode MCP 已安装：') $config_path (mcp.servers)"
   info "$(t 'ZCode skills installed:' 'ZCode skill 已安装：') $HOME/.zcode/skills"
+}
+
+install_copilot() {
+  step_heading "$(t 'GitHub Copilot integration' 'GitHub Copilot 集成')"
+  local root other
+  ensure_bundle
+  root="$(assemble_agent_integration copilot copilot)" || return 1
+  agent_write_json_configs copilot "$(copilot_hooks_path)" "$(copilot_mcp_path)" "$root" copilot "$NODE_BIN"
+  install_host_skills copilot "$root/skills" "$(copilot_skills_dir)" || return 1
+  info "$(t 'GitHub Copilot hooks installed:' 'GitHub Copilot hooks 已安装：') $(copilot_hooks_path)"
+  info "$(t 'GitHub Copilot MCP installed:' 'GitHub Copilot MCP 已安装：') $(copilot_mcp_path)"
+  info "$(t 'GitHub Copilot skills installed:' 'GitHub Copilot skill 已安装：') $(copilot_skills_dir)"
+  # Copilot loads every file in hooks/, so another OpenViking hook file would capture twice.
+  for other in "$(copilot_home)"/hooks/*.json; do
+    [ -f "$other" ] && [ "$other" != "$(copilot_hooks_path)" ] || continue
+    if grep -qi openviking "$other"; then
+      warn "$(t 'Another OpenViking hook file is loaded by Copilot:' 'Copilot 还会加载另一个 OpenViking hook 文件：') $other. $(t 'Remove it, or both run.' '请删除它，否则两者都会运行。')"
+    fi
+  done
 }
 
 # Antigravity loads plugins from directories: a plugin.json, a hooks.json whose
@@ -3149,7 +3218,7 @@ fs.rmSync(tmp, { recursive: true, force: true });
 fs.mkdirSync(tmp, { recursive: true });
 fs.copyFileSync(path.join(hostDir, "plugin.json"), path.join(tmp, "plugin.json"));
 fs.writeFileSync(path.join(tmp, "hooks.json"), JSON.stringify(hooks, null, 2) + "\n", { mode: 0o600 });
-fs.cpSync(path.join(hostDir, "skills"), path.join(tmp, "skills"), { recursive: true });
+fs.cpSync(path.join(root, "skills"), path.join(tmp, "skills"), { recursive: true });
 if (!userHasServer) {
   // MCP commands run without a shell and expand no environment variables, so
   // every value is written out in full.
@@ -3204,29 +3273,18 @@ install_kimicode() {
     rm -rf "$bundle"
     return 1
   }
-  rm -rf "$root/tests"
   rm -f "$root/README.md" "$root/README_CN.md" "$root/DESIGN.md" "$root/plugin.json"
   cp "$root/hosts/kimicode/kimi.plugin.json" "$bundle/kimi.plugin.json" || {
     rm -rf "$bundle"
     return 1
   }
-  cp "$root/hosts/kimicode/runtime-index.mjs" "$root/hosts/index.mjs" || {
-    rm -rf "$bundle"
-    return 1
-  }
   # The manifest names ./skills/, resolved from the plugin root.
-  cp -R "$root/hosts/kimicode/skills" "$bundle/skills" || {
+  mv "$root/skills" "$bundle/skills" || {
     rm -rf "$bundle"
     return 1
   }
-  local host_module
-  for host_module in "$root"/hosts/*.mjs; do
-    case "$(basename "$host_module")" in
-      index.mjs|incremental-turn-capture.mjs|kimicode.mjs|kimicode-turns.mjs) ;;
-      *) rm -f "$host_module" ;;
-    esac
-  done
-  rm -rf "$root/hosts/kimicode"
+  # The host's modules stay; its manifest and skills now live at the bundle root.
+  find "$root/hosts/kimicode" -mindepth 1 -maxdepth 1 ! -name '*.mjs' -exec rm -rf {} +
   kimi_home="${KIMI_CODE_HOME:-$HOME/.kimi-code}"
   install_lib="$(require_install_lib_dir)" || { rm -rf "$bundle"; return 1; }
   persisted_dir="$OV_HOME/agent-integrations/kimicode/lib/install"
@@ -3298,21 +3356,27 @@ validate_marketplace_host() { # validate_marketplace_host <host> "<cli>..." <sub
     && [ -f "$ai/scripts/hook.mjs" ] \
     && [ -f "$ai/scripts/uri-guard.mjs" ] \
     && [ -f "$ai/servers/mcp-proxy.mjs" ] \
-    && [ -f "$root/agent-integrations/memory-plugin-shared/lib/agent-hook-runtime.mjs" ]; then
+    && [ -f "$ai/lib/agent-hook-runtime.mjs" ]; then
     "$NODE_BIN" --check "$ai/scripts/hook.mjs" || { ok=0; agent_fatal=1; }
     if ! printf '%s' '{}' | OPENVIKING_MEMORY_ENABLED=0 \
       "$NODE_BIN" "$ai/scripts/hook.mjs" session-start "$host" >/dev/null; then
       warn "$host: $(t 'installed Hook runtime failed its smoke test' '已安装的 Hook 运行时 smoke test 失败')"
       ok=0; agent_fatal=1
     fi
+    local registered=0
     for cli in $clis; do
-      if command -v "$cli" >/dev/null 2>&1 \
-        && ! "$cli" "$sub" list 2>/dev/null | grep -qF "$listed"; then
-        warn "$host: $(t "plugin is assembled but not installed through $cli" "插件已组装但未通过 $cli 安装")"
+      command -v "$cli" >/dev/null 2>&1 || continue
+      registered=1
+      if ! "$cli" "$sub" list 2>/dev/null | grep -qF "$listed"; then
+        warn "$host: $(t "plugin is assembled but not installed through $cli" "插件已组装但未通过 ${cli} 安装")"
         ok=0; agent_fatal=1
       fi
     done
-    info "$host: $(t 'plugin assembled (Hooks + MCP + skills)' '插件已组装（Hooks + MCP + skills）')"
+    if [ "$registered" -eq 1 ]; then
+      info "$host: $(t 'plugin assembled (Hooks + MCP + skills)' '插件已组装（Hooks + MCP + skills）')"
+    else
+      warn "$host: $(t "plugin assembled but not installed: $clis is not on PATH" "插件已组装但未安装：PATH 中没有 ${clis}")"
+    fi
   else
     warn "$host: $(t 'plugin assembly is incomplete' '插件组装不完整')"
     ok=0; agent_fatal=1
@@ -3323,30 +3387,23 @@ validate_marketplace_host() { # validate_marketplace_host <host> "<cli>..." <sub
 # through their own plugin CLI (`codebuddy plugin …`, `qodercli plugins …`).
 install_marketplace_host() { # install_marketplace_host <host> <label> "<cli>..." <subcommand>
   local host="$1" label="$2" clis="$3" sub="$4" cli
-  local bundle root config marketplace version host_module note=""
+  local bundle root config marketplace version note=""
   step_heading "$label $(t 'integration' '集成')"
   ensure_bundle
   bundle="$OV_HOME/agent-integrations/$host-bundle.$$"
   rm -rf "$bundle"
   mkdir -p "$bundle"
   root="$(assemble_agent_integration "$host" "$host" "$bundle")" || { rm -rf "$bundle"; return 1; }
-  rm -rf "$root/tests"
   rm -f "$root/README.md" "$root/README_CN.md" "$root/DESIGN.md" "$root/plugin.json"
-  # Keep this host's config directory aside before the adapters are pruned.
+  # The host's modules stay where they are; its config files move into the
+  # layout the host reads.
   config="$bundle/$host-config"
   cp -R "$root/hosts/$host" "$config" || { rm -rf "$bundle"; return 1; }
-  cp "$config/runtime-index.mjs" "$root/hosts/index.mjs" || { rm -rf "$bundle"; return 1; }
-  for host_module in "$root"/hosts/*.mjs; do
-    case "$(basename "$host_module")" in
-      index.mjs|incremental-turn-capture.mjs|history-session.mjs|"$host.mjs"|"$host-turns.mjs") ;;
-      *) rm -f "$host_module" ;;
-    esac
-  done
-  rm -rf "$root/hosts/$host"
+  mv "$root/skills" "$config/skills" || { rm -rf "$bundle"; return 1; }
+  find "$root/hosts/$host" -mindepth 1 -maxdepth 1 ! -name '*.mjs' -exec rm -rf {} +
   # The host copies the plugin directory into its cache, so it has to carry
-  # the whole agent-hook layout: the adapters import `../../memory-plugin-shared/lib`,
-  # which only resolves when the shared runtime sits beside them under
-  # agent-integrations/ (the shape the Kimi Code bundle uses).
+  # the whole agent-hook layout under agent-integrations/ (the shape the Kimi
+  # Code bundle uses).
   mkdir -p "$bundle/openviking-memory"
   mv "$bundle/agent-integrations" "$bundle/openviking-memory/agent-integrations" || { rm -rf "$bundle"; return 1; }
   root="$bundle/openviking-memory"
@@ -3374,7 +3431,7 @@ fs.writeFileSync(path.join(root, manifestDir, "marketplace.json"), JSON.stringif
   owner: { name: "OpenViking" },
   plugins: [{
     name: "openviking-memory",
-    description: `Long-term semantic memory for ${label}, powered by OpenViking.`,
+    description: `Persistent context for ${label}, powered by OpenViking.`,
     version,
     source: "./openviking-memory",
     category: "productivity",
@@ -3404,22 +3461,23 @@ NODE
       if "$cli" "$sub" install openviking-memory@openviking -s user >/dev/null 2>&1; then
         info "$(t "$label plugin installed through $cli:" "$label 插件已通过 $cli 安装：") openviking-memory"
       else
-        warn "$(t "Could not install the $label plugin through $cli.$note Install it with:" "未能通过 $cli 安装 $label 插件。$note用这些命令安装：") $cli $sub marketplace add $marketplace; $cli $sub install openviking-memory@openviking"
+        warn "$(t "Could not install the $label plugin through $cli.$note Install it with:" "未能通过 ${cli} 安装 ${label} 插件。${note}用这些命令安装：") $cli $sub marketplace add $marketplace; $cli $sub install openviking-memory@openviking"
       fi
     else
-      warn "$(t "$cli not found in PATH. Register the marketplace and install the plugin with:" "PATH 中未找到 $cli。用这些命令注册 marketplace 并安装插件：") $cli $sub marketplace add $marketplace; $cli $sub install openviking-memory@openviking"
+      warn "$(t "$cli not found in PATH. Register the marketplace and install the plugin with:" "PATH 中未找到 ${cli}。用这些命令注册 marketplace 并安装插件：") $cli $sub marketplace add $marketplace; $cli $sub install openviking-memory@openviking"
     fi
   done
 }
 install_trae_variant() { # install_trae_variant <trae|trae-cn>
-  local client_id="$1" root hooks_path mcp_path
+  local client_id="$1" root hooks_path mcp_path adopt
   step_heading "$(tui_bin_label "$client_id" "$client_id") $(t 'integration' '集成')"
+  adopt="$(skills_predate_ownership "$client_id")"
   ensure_bundle
   root="$(assemble_agent_integration trae "$client_id")" || return 1
   hooks_path="$HOME/.$client_id/hooks.json"
   mcp_path="$(trae_mcp_path "$client_id")"
   agent_write_json_configs trae "$hooks_path" "$mcp_path" "$root" "$client_id" "$NODE_BIN"
-  install_host_skills "$client_id" "$root/hosts/trae/skills" "$HOME/.$client_id/skills" || return 1
+  install_host_skills "$client_id" "$root/skills" "$HOME/.$client_id/skills" "$adopt" || return 1
   info "$client_id hooks: $hooks_path"
   info "$client_id MCP: $mcp_path"
   info "$client_id skills: $HOME/.$client_id/skills"
@@ -3552,12 +3610,12 @@ install_pi() {
 # Validation
 # ---------------------------------------------------------------------------
 
-# Cursor, TRAE, TRAE CN and ZCode run the same hook runtime; they differ only
+# Cursor, TRAE, TRAE CN, ZCode and GitHub Copilot run the same hook runtime; they differ only
 # in where their hooks, MCP entries and skills live and in the session-start
 # event name.
 validate_hook_host() { # validate_hook_host <client>
-  local client="$1" root="$OV_HOME/agent-integrations/$1" shared="$OV_HOME/agent-integrations/memory-plugin-shared/lib"
-  local hooks mcp event file skill complete=1
+  local client="$1" root="$OV_HOME/agent-integrations/$1" shared="$OV_HOME/agent-integrations/$1/lib"
+  local hooks mcp event skills_dir file skill complete=1
   set -- "$root/scripts/hook.mjs" "$root/scripts/uri-guard.mjs" "$root/integration.json" "$shared/agent-hook-runtime.mjs"
   case "$client" in
     cursor)
@@ -3565,10 +3623,11 @@ validate_hook_host() { # validate_hook_host <client>
       set -- "$@" "$root/plugin.json" "$shared/uri-guard.mjs" "$HOME/.cursor/rules/openviking-memory.mdc"
       ;;
     zcode) hooks="$HOME/.zcode/cli/config.json"; mcp="$hooks"; event=session-start ;;
+    copilot) hooks="$(copilot_hooks_path)"; mcp="$(copilot_mcp_path)"; event=sessionStart; skills_dir="$(copilot_skills_dir)" ;;
     *) hooks="$HOME/.$client/hooks.json"; mcp="$(trae_mcp_path "$client")"; event=session-start ;;
   esac
   for skill in $HOST_SKILLS; do
-    set -- "$@" "$HOME/.$client/skills/$skill/SKILL.md"
+    set -- "$@" "${skills_dir:-$HOME/.$client/skills}/$skill/SKILL.md"
   done
   for file in "$@"; do
     [ -f "$file" ] || complete=0
@@ -3632,7 +3691,7 @@ EOF
 $CODEX_BINS
 EOF
   fi
-  for client in cursor trae trae-cn zcode; do
+  for client in cursor trae trae-cn zcode copilot; do
     contains_harness "$client" || continue
     validate_hook_host "$client" || { ok=0; agent_fatal=1; }
   done
@@ -3647,7 +3706,7 @@ EOF
       && [ -f "$kimi_root/agent-integrations/kimicode/scripts/uri-guard.mjs" ] \
       && [ -f "$kimi_root/agent-integrations/kimicode/servers/mcp-proxy.mjs" ] \
       && [ -f "$kimi_root/skills/openviking-memory/SKILL.md" ] \
-      && [ -f "$kimi_root/agent-integrations/memory-plugin-shared/lib/agent-hook-runtime.mjs" ]; then
+      && [ -f "$kimi_root/agent-integrations/kimicode/lib/agent-hook-runtime.mjs" ]; then
       "$NODE_BIN" --check "$kimi_root/agent-integrations/kimicode/scripts/hook.mjs" \
         || { ok=0; agent_fatal=1; }
       if ! printf '%s' '{}' | env HOME="$HOME" OPENVIKING_MEMORY_ENABLED=0 \
@@ -3685,7 +3744,7 @@ process.stdout.write(command);
       && [ -f "$ag_root/scripts/uri-guard.mjs" ] \
       && [ -f "$ag_root/servers/mcp-proxy.mjs" ] \
       && [ -f "$ag_root/integration.json" ] \
-      && [ -f "$OV_HOME/agent-integrations/memory-plugin-shared/lib/agent-hook-runtime.mjs" ] \
+      && [ -f "$ag_root/lib/agent-hook-runtime.mjs" ] \
       && [ -n "$ag_command" ]; then
       "$NODE_BIN" --check "$ag_root/scripts/hook.mjs" \
         && "$NODE_BIN" --check "$ag_root/scripts/uri-guard.mjs" \
@@ -3791,9 +3850,9 @@ process.stdout.write(command);
       ok=0
     fi
   fi
-  if [ -n "$MKT_DIR" ] && [ -f "$MKT_DIR/claude-code-memory-plugin/scripts/marketplace.test.mjs" ] && [ -d "$MKT_DIR/../.git" ]; then
-    node --test "$MKT_DIR/claude-code-memory-plugin/scripts/marketplace.test.mjs" \
-      "$MKT_DIR/codex-memory-plugin/scripts/marketplace.test.mjs" || ok=0
+  if [ -n "$MKT_DIR" ] && [ -f "$MKT_DIR/agent-hook-plugin/hosts/claude-code/marketplace.test.mjs" ] && [ -d "$MKT_DIR/../.git" ]; then
+    node --test "$MKT_DIR/agent-hook-plugin/hosts/claude-code/marketplace.test.mjs" \
+      "$MKT_DIR/agent-hook-plugin/hosts/codex/marketplace.test.mjs" || ok=0
   fi
   if [ "$agent_fatal" -ne 0 ]; then
     err "$(t 'Installation validation failed. No success result will be reported.' '安装校验失败，不会报告安装成功。')"
@@ -3878,7 +3937,7 @@ count_steps() {
   STEP_TOTAL=3
   if contains_harness claude; then STEP_TOTAL=$((STEP_TOTAL + $(list_count "$CLAUDE_BINS"))); fi
   if contains_harness codex; then STEP_TOTAL=$((STEP_TOTAL + $(list_count "$CODEX_BINS"))); fi
-  for h in cursor trae trae-cn zcode kimicode codebuddy qoder antigravity opencode pi dsh dsh-desktop cli; do
+  for h in cursor trae trae-cn zcode kimicode codebuddy qoder antigravity copilot opencode pi dsh dsh-desktop cli; do
     if contains_harness "$h"; then STEP_TOTAL=$((STEP_TOTAL + 1)); fi
   done
 }
@@ -3995,7 +4054,7 @@ $CODEX_BINS
 EOF
   fi
   if [ "$SOURCE_MODE" = "archive" ] && { contains_harness cursor || contains_harness trae || contains_harness trae-cn \
-    || contains_harness zcode || contains_harness kimicode || contains_harness codebuddy || contains_harness qoder || contains_harness antigravity || contains_harness opencode || contains_harness pi; }; then
+    || contains_harness zcode || contains_harness kimicode || contains_harness codebuddy || contains_harness qoder || contains_harness antigravity || contains_harness copilot || contains_harness opencode || contains_harness pi; }; then
     plan_item "$bundle ($(t 'plugin bundle download' '下载插件包'))"
   fi
   if contains_harness cursor; then
@@ -4014,10 +4073,14 @@ EOF
     plan_host_paths ZCode "$HOME/.zcode/skills" "$HOME/.zcode/cli/config.json" "$HOME/.zcode/hooks.json" \
       "$(zcode_mcp_path)" "$OV_HOME/agent-integrations/zcode"
   fi
+  if contains_harness copilot; then
+    plan_host_paths "GitHub Copilot" "$(copilot_skills_dir)" "$(copilot_hooks_path)" "$(copilot_mcp_path)" \
+      "$OV_HOME/agent-integrations/copilot"
+  fi
   if contains_harness antigravity; then
     plan_paths Antigravity "$(antigravity_plugin_dir)" "$OV_HOME/agent-integrations/antigravity"
   fi
-  if contains_harness cursor || contains_harness trae || contains_harness trae-cn || contains_harness zcode || contains_harness antigravity; then
+  if contains_harness cursor || contains_harness trae || contains_harness trae-cn || contains_harness zcode || contains_harness antigravity || contains_harness copilot; then
     plan_paths "$(t 'Shared hook runtime' '共享 hook 运行时')" "$OV_HOME/agent-integrations/memory-plugin-shared"
   fi
   if contains_harness kimicode; then
@@ -4171,6 +4234,10 @@ EOF
     doctor="node $(short_path "$OV_HOME/agent-integrations/antigravity/scripts/ov-memory-doctor.mjs")"
     next_steps Antigravity "$(t 'start a new conversation in the Antigravity app or agy' '在 Antigravity app 或 agy 中新开一个对话')" "$rerun" "$doctor" "$uninstall antigravity"
   fi
+  if contains_harness copilot; then
+    doctor="node $(short_path "$OV_HOME/agent-integrations/copilot/scripts/ov-memory-doctor.mjs")"
+    next_steps "$(tui_bin_label copilot copilot)" "$(t 'start a new Copilot session' '新建一个 Copilot 会话')" "$rerun" "$doctor" "$uninstall copilot"
+  fi
   if contains_harness codebuddy; then
     doctor="node $(short_path "$OV_HOME/agent-integrations/codebuddy/marketplace/openviking-memory/agent-integrations/codebuddy/scripts/ov-memory-doctor.mjs")"
     next_steps "CodeBuddy Code" "$(t 'run /reload-plugins or start a new session' '运行 /reload-plugins 或新建会话')" "$rerun" "$doctor" "$uninstall codebuddy"
@@ -4298,6 +4365,7 @@ if contains_harness cursor; then install_cursor; fi
 if contains_harness trae; then install_trae_variant trae; fi
 if contains_harness trae-cn; then install_trae_variant trae-cn; fi
 if contains_harness zcode; then install_zcode; fi
+if contains_harness copilot; then install_copilot; fi
 if contains_harness kimicode; then install_kimicode; fi
 if contains_harness codebuddy; then install_marketplace_host codebuddy "CodeBuddy Code" codebuddy plugin; fi
 if contains_harness qoder; then install_marketplace_host qoder "Qoder CLI" "$(qoder_clis)" plugins; fi

@@ -43,7 +43,7 @@ from openviking.storage.queuefs.embedding_msg import (
     missing_initial_record_fields,
 )
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase
-from openviking.storage.queuefs.process_result import ProcessResult
+from openviking.storage.queuefs.process_result import ProcessOutcome, ProcessResult
 from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.viking_vector_index_backend import (
     VIKINGDB_CONTENT_MAX_SIZE,
@@ -713,15 +713,34 @@ class TextEmbeddingHandler(DequeueHandlerBase):
         if not data:
             return ProcessResult.success()
 
-        embedding_msg: Optional[EmbeddingMsg] = None
+        try:
+            message = EmbeddingMsg.from_json(data["data"])
+        except Exception as exc:
+            return self._embedding_failed(None, f"Invalid embedding message: {exc}")
+        return await self._apply_message(message, delivery=data)
+
+    async def write_embedding(self, message: EmbeddingMsg) -> bool:
+        """Apply a vector mutation in the caller, including any model call."""
+        result = await self._apply_message(message)
+        if result.outcome is not ProcessOutcome.SUCCESS:
+            from openviking_cli.exceptions import OpenVikingError
+
+            raise OpenVikingError(
+                result.error or f"Inline embedding ended with {result.outcome.value}",
+                code="PROCESSING_ERROR",
+                details={"errors": list(result.errors or ())},
+            )
+        return True
+
+    async def _apply_message(self, embedding_msg: EmbeddingMsg, *, delivery=None) -> ProcessResult:
+        queue_stats_id = embedding_msg.telemetry_id if delivery is not None else ""
         request_failed_message: Optional[str] = None
         execute_started_at: float | None = None
         queue_wait_ms = 0.0
         execute_status = "ok"
         try:
-            embedding_msg = EmbeddingMsg.from_json(data["data"])
             execute_started_at = time.perf_counter()
-            if embedding_msg.queue_enqueued_at > 0:
+            if delivery is not None and embedding_msg.queue_enqueued_at > 0:
                 queue_wait_ms = max((time.time() - embedding_msg.queue_enqueued_at) * 1000.0, 0.0)
             inserted_data = dict(embedding_msg.context_data)
             inserted_data.pop("_write_source", None)  # Ignore sources in already queued messages.
@@ -743,12 +762,14 @@ class TextEmbeddingHandler(DequeueHandlerBase):
 
             with telemetry_ctx:
                 if self._vikingdb.is_closing:
+                    if delivery is None:
+                        raise RuntimeError("Vector store is closing")
                     logger.debug("Skip embedding dequeue during shutdown")
-                    self._merge_request_stats(embedding_msg.telemetry_id, processed=1)
+                    self._merge_request_stats(queue_stats_id, processed=1)
                     return ProcessResult.success()
 
                 if embedding_msg.action is IndexAction.NONE:
-                    self._merge_request_stats(embedding_msg.telemetry_id, processed=1)
+                    self._merge_request_stats(queue_stats_id, processed=1)
                     logger.debug(
                         "Skipping no-op embedding message: %s", type(embedding_msg.id).__name__
                     )
@@ -756,7 +777,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
 
                 if embedding_msg.action not in {IndexAction.UPSERT, IndexAction.MERGE}:
                     result = await self._apply_non_embedding_operation(embedding_msg, ctx)
-                    self._merge_request_stats(embedding_msg.telemetry_id, processed=1)
+                    self._merge_request_stats(queue_stats_id, processed=1)
                     return ProcessResult.success(result)
 
                 if not isinstance(embedding_msg.message, (str, list)):
@@ -764,8 +785,8 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         "Skipping unsupported message type: %s",
                         type(embedding_msg.message).__name__,
                     )
-                    self._merge_request_stats(embedding_msg.telemetry_id, processed=1)
-                    return ProcessResult.success(data)
+                    self._merge_request_stats(queue_stats_id, processed=1)
+                    return ProcessResult.success(delivery)
 
                 # Circuit breaker: if API is known-broken, re-enqueue and wait
                 provider = self._embedding_provider
@@ -807,14 +828,14 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         except Exception:
                             pass
                     except CircuitBreakerOpen as embed_err:
-                        if self._vikingdb.has_queue_manager:
+                        if delivery is not None and self._vikingdb.has_queue_manager:
                             self._log_breaker_open_reenqueue_summary(account_id)
                             execute_status = "requeued"
                             wait = getattr(embed_err, "retry_after", 0)
                             if wait > 0:
                                 await asyncio.sleep(wait)
                             await self._reenqueue_embedding_msg(embedding_msg)
-                            self._merge_request_stats(embedding_msg.telemetry_id, requeue_count=1)
+                            self._merge_request_stats(queue_stats_id, requeue_count=1)
                             return ProcessResult.requeued()
                         execute_status = "error"
                         logger.error(
@@ -822,7 +843,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             self._embedding_delivery_log_context(embedding_msg),
                         )
                         request_failed_message = self._embedding_error_msg(
-                            embedding_msg, "Circuit breaker open and no queue manager"
+                            embedding_msg, "Embedding provider circuit breaker is open"
                         )
                         return self._embedding_failed(embedding_msg, request_failed_message)
                     except Exception as embed_err:
@@ -844,7 +865,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         if kind is ModelErrorKind.INPUT_TOO_LARGE:
                             execute_status = "error"
                             self._log_embedding_error(logging.INFO, error_msg, embedding_msg)
-                            self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
+                            self._merge_request_stats(queue_stats_id, error_count=1)
                             request_failed_message = error_msg
                             return self._embedding_failed(embedding_msg, error_msg, kind=kind)
 
@@ -863,7 +884,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                                 error_msg,
                                 embedding_msg,
                             )
-                            self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
+                            self._merge_request_stats(queue_stats_id, error_count=1)
                             request_failed_message = error_msg
                             return self._embedding_failed(embedding_msg, error_msg, kind=kind)
 
@@ -879,62 +900,34 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             # breaker re-enqueues later messages and reintroduces the
                             # same leak. See #2916.
                             self._log_embedding_error(logging.ERROR, error_msg, embedding_msg)
-                            self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
+                            self._merge_request_stats(queue_stats_id, error_count=1)
                             request_failed_message = error_msg
                             return self._embedding_failed(embedding_msg, error_msg, kind=kind)
 
-                        if kind in {
-                            ModelErrorKind.RATE_LIMIT_ERROR,
-                            ModelErrorKind.QUOTA_EXHAUSTED,
-                        }:
-                            # RPM/TPM throttling and provider window quota heal on
-                            # their own: the same request succeeds once the window
-                            # rolls over. A burst that lands while the breaker is
-                            # still CLOSED would otherwise be ACKed as terminal,
-                            # losing embedding work the breaker path retries.
-                            #
-                            # Billing exhaustion does NOT heal on a window roll:
-                            # an unfunded account, a hard spend cap or an overdue
-                            # account needs an operator recharge. Re-enqueueing
-                            # those would cycle forever and keep this resource's
-                            # tree lock and add-resource --wait open (see #2916),
-                            # so they keep the existing terminal failure.
-                            if not is_terminal_billing_error(embed_err):
-                                if embedding_msg.failure_requeue_count >= (
-                                    _EMBEDDING_TRANSIENT_REQUEUE_LIMIT
-                                ):
-                                    # Bounded retries: a provider that keeps
-                                    # throttling must not pin the resource forever.
-                                    execute_status = "error"
-                                    self._log_embedding_error(
-                                        logging.ERROR, error_msg, embedding_msg
-                                    )
-                                    self._merge_request_stats(
-                                        embedding_msg.telemetry_id, error_count=1
-                                    )
-                                    request_failed_message = error_msg
-                                    return self._embedding_failed(
-                                        embedding_msg, error_msg, kind=kind
-                                    )
+                        # Window throttles can recover on a subsequent delivery.
+                        # Permanent billing failures, inline writes and exhausted
+                        # retries must take the existing terminal path below.
+                        if (
+                            delivery is not None
+                            and self._vikingdb.has_queue_manager
+                            and kind
+                            in {ModelErrorKind.RATE_LIMIT_ERROR, ModelErrorKind.QUOTA_EXHAUSTED}
+                            and not is_terminal_billing_error(embed_err)
+                            and embedding_msg.failure_requeue_count < _EMBEDDING_TRANSIENT_REQUEUE_LIMIT
+                        ):
+                            execute_status = "requeued"
+                            self._log_embedding_error(logging.WARNING, error_msg, embedding_msg)
+                            self._merge_request_stats(queue_stats_id, error_count=1)
+                            wait = getattr(embed_err, "retry_after", 0)
+                            if wait > 0:
+                                await asyncio.sleep(min(wait, 30))
+                            await self._reenqueue_embedding_msg(
+                                embedding_msg, increment_failure_requeue=True
+                            )
+                            self._merge_request_stats(queue_stats_id, requeue_count=1)
+                            return ProcessResult.requeued()
 
-                                execute_status = "requeued"
-                                self._log_embedding_error(logging.WARNING, error_msg, embedding_msg)
-                                self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
-                                if self._vikingdb.has_queue_manager:
-                                    wait = getattr(embed_err, "retry_after", 0)
-                                    if wait > 0:
-                                        await asyncio.sleep(min(wait, 30))
-                                    await self._reenqueue_embedding_msg(
-                                        embedding_msg, increment_failure_requeue=True
-                                    )
-                                    self._merge_request_stats(
-                                        embedding_msg.telemetry_id, requeue_count=1
-                                    )
-                                    return ProcessResult.requeued()
-                                request_failed_message = error_msg
-                                return self._embedding_failed(embedding_msg, error_msg, kind=kind)
-
-                        self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
+                        self._merge_request_stats(queue_stats_id, error_count=1)
                         execute_status = "error"
                         self._log_embedding_error(logging.ERROR, error_msg, embedding_msg)
                         request_failed_message = error_msg
@@ -962,7 +955,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         EmbeddingEventDataSource.record_error(error_code="not_initialized")
                     except Exception:
                         pass
-                    self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
+                    self._merge_request_stats(queue_stats_id, error_count=1)
                     execute_status = "error"
                     request_failed_message = error_msg
                     return self._embedding_failed(embedding_msg, error_msg)
@@ -1011,6 +1004,14 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             if field_patch is not None
                             else {}
                         )
+                        if (
+                            inserted_data.get("item_uuids")
+                            and inserted_data.get("context_type") == "skill"
+                            and base.get("item_uuids")
+                        ):
+                            # A first Skill install can already have a declared L0.
+                            inserted_data.pop("item_uuids")
+                            inserted_data.pop("item_attrs", None)
                         # Fresh content/model outputs win over the stored record;
                         # scalar patches are then interpreted against that latest
                         # exact-get result.
@@ -1054,11 +1055,11 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     )
                 except CollectionNotFoundError as db_err:
                     # During shutdown, queue workers may finish one dequeued item.
-                    if self._vikingdb.is_closing:
+                    if delivery is not None and self._vikingdb.is_closing:
                         logger.debug(
                             "Skip embedding write during shutdown: %s", type(db_err).__name__
                         )
-                        self._merge_request_stats(embedding_msg.telemetry_id, processed=1)
+                        self._merge_request_stats(queue_stats_id, processed=1)
                         return ProcessResult.success()
                     error_msg = self._embedding_error_msg(
                         embedding_msg,
@@ -1066,28 +1067,33 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     )
                     self._log_embedding_error(logging.ERROR, error_msg, embedding_msg)
 
-                    self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
+                    self._merge_request_stats(queue_stats_id, error_count=1)
                     execute_status = "error"
                     request_failed_message = error_msg
                     return self._embedding_failed(embedding_msg, error_msg)
                 except Exception as db_err:
-                    if self._vikingdb.is_closing:
+                    if delivery is not None and self._vikingdb.is_closing:
                         logger.debug(
                             "Skip embedding write during shutdown: %s", type(db_err).__name__
                         )
-                        self._merge_request_stats(embedding_msg.telemetry_id, processed=1)
+                        self._merge_request_stats(queue_stats_id, processed=1)
                         return ProcessResult.success()
                     error_msg = self._embedding_error_msg(
                         embedding_msg,
                         f"Failed to write to vector database: {db_err}",
                     )
                     self._log_embedding_error(logging.ERROR, error_msg, embedding_msg)
-                    self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
+                    self._merge_request_stats(queue_stats_id, error_count=1)
                     execute_status = "error"
                     request_failed_message = error_msg
                     return self._embedding_failed(embedding_msg, error_msg)
 
-                self._merge_request_stats(embedding_msg.telemetry_id, processed=1)
+                self._merge_request_stats(queue_stats_id, processed=1)
+                from openviking.observability.reporting.facts import (
+                    report_initialized_directory_summary,
+                )
+
+                report_initialized_directory_summary(embedding_msg, ctx)
                 return ProcessResult.success({"vector_written": True})
 
         except asyncio.CancelledError:
@@ -1104,7 +1110,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             )
 
             if embedding_msg is not None:
-                self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
+                self._merge_request_stats(queue_stats_id, error_count=1)
                 execute_status = "error"
                 request_failed_message = error_msg
             return self._embedding_failed(embedding_msg, error_msg)
@@ -1112,12 +1118,13 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             if embedding_msg is not None and execute_started_at is not None:
                 from openviking.metrics.datasources.resource import ResourceIngestionEventDataSource
 
-                ResourceIngestionEventDataSource.record_stage(
-                    stage="embedding_queue_wait",
-                    status=execute_status,
-                    duration_seconds=queue_wait_ms / 1000.0,
-                    account_id=embedding_msg.context_data.get("account_id"),
-                )
+                if delivery is not None:
+                    ResourceIngestionEventDataSource.record_stage(
+                        stage="embedding_queue_wait",
+                        status=execute_status,
+                        duration_seconds=queue_wait_ms / 1000.0,
+                        account_id=embedding_msg.context_data.get("account_id"),
+                    )
                 ResourceIngestionEventDataSource.record_stage(
                     stage="embedding_execute",
                     status=execute_status,

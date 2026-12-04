@@ -1,9 +1,8 @@
 import { Button } from '../../shared/primitives/button/button.js';
-import { useEffect, useRef, useState } from 'react';
-
-import CopySvg from '../../../../icons/svg/command-console/copy.svg?react';
-import CheckSvg from '../../../../icons/svg/scope-switcher/check.svg?react';
-import { Tooltip } from '../../shared/primitives/tooltip/index.js';
+import { CheckIcon, CopyIcon } from '../../icons/index.js';
+import { CopyFeedbackPopover } from '../../shared/path-copy-button/copy-feedback-popover.js';
+import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';
+import { useLocale } from '../../shared/locale-context.js';
 import { copyCommandConsoleText } from './command-console-text.js';
 
 export interface CommandConsoleCopyButtonProps {
@@ -14,7 +13,6 @@ export interface CommandConsoleCopyButtonProps {
   className?: string;
 }
 
-/** 纯图标复制按钮：Tooltip 展示动作与复制成功反馈。 */
 export function CommandConsoleCopyButton({
   text,
   label,
@@ -22,25 +20,19 @@ export function CommandConsoleCopyButton({
   onCopy,
   className,
 }: CommandConsoleCopyButtonProps) {
-  const [copied, setCopied] = useState(false);
-  const resetTimer = useRef<number | undefined>(undefined);
-
-  // Clear this button's browser feedback timer on unmount; it cannot be cleaned
-  // up by a later click when the result has been removed from the document.
-  useEffect(() => () => window.clearTimeout(resetTimer.current), []);
-
-  const handleCopy = () => {
-    void copyCommandConsoleText(text).then((succeeded) => {
-      if (!succeeded) return;
-      window.clearTimeout(resetTimer.current);
-      setCopied(true);
-      onCopy?.(text);
-      resetTimer.current = window.setTimeout(() => setCopied(false), 1500);
-    });
-  };
-
+  const locale = useLocale();
+  const { status, copy } = useCopyFeedback(text);
+  const copied = status === 'copied';
+  const failure =
+    locale === 'zh-CN' ? '复制失败，请重试' : 'Could not copy. Try again.';
+  const Icon = copied ? CheckIcon : CopyIcon;
   return (
-    <Tooltip content={copied ? copiedLabel : label}>
+    <CopyFeedbackPopover
+      label={label}
+      feedback={
+        copied ? copiedLabel : status === 'failed' ? failure : undefined
+      }
+    >
       <Button
         size="mini"
         type="text"
@@ -49,15 +41,23 @@ export function CommandConsoleCopyButton({
         className={['ov-command-console__copy', className]
           .filter(Boolean)
           .join(' ')}
-        aria-label={copied ? copiedLabel : label}
-        onClick={handleCopy}
+        aria-label={label}
+        onClick={() =>
+          void copy(async () => {
+            const succeeded = await copyCommandConsoleText(text);
+            if (succeeded && onCopy) {
+              try {
+                onCopy(text);
+              } catch {
+                // A host notification cannot undo a successful clipboard write.
+              }
+            }
+            return succeeded;
+          })
+        }
       >
-        {copied ? (
-          <CheckSvg aria-hidden="true" focusable="false" />
-        ) : (
-          <CopySvg aria-hidden="true" focusable="false" />
-        )}
+        <Icon aria-hidden="true" focusable="false" />
       </Button>
-    </Tooltip>
+    </CopyFeedbackPopover>
   );
 }

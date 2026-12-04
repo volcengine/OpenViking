@@ -1,15 +1,15 @@
 import { useLocale } from '../../shared/locale-context.js';
-import { renderErrors as renderEn } from './locales/en-US.js';
-import { renderErrors as renderZh } from './locales/zh-CN.js';
 import workflowEn from './locales/preview-workflow.en-US.js';
 import workflowZh from './locales/preview-workflow.zh-CN.js';
 import type { FileBrowserWorkflowLabels } from './preview-workflow-types.js';
 import { resolveLocale, type Locale } from '../../shared/locale.js';
 import enUS, {
+  renderErrors as renderEn,
   stackedEmpty as stackedEmptyEn,
   emptySummaries as emptySummariesEn,
 } from './locales/en-US.js';
 import zhCN, {
+  renderErrors as renderZh,
   stackedEmpty as stackedEmptyZh,
   emptySummaries as emptySummariesZh,
 } from './locales/zh-CN.js';
@@ -39,6 +39,7 @@ export type ShellLabels = Omit<
 
 /** 解析后的外壳文案，外加透传给两个组件的文案。 */
 export interface ResolvedLabels extends Required<ShellLabels> {
+  vectorSummaryHints: Record<'find' | 'search', string>;
   workflow: Required<FileBrowserWorkflowLabels>;
   tree: FileTreeLabels | undefined;
   previewLabels: FileBrowserLabels['preview'];
@@ -53,6 +54,10 @@ export function resolveLabels(
   const text = resolveLocale(LOCALES, locale, labels);
   return {
     ...text,
+    vectorSummaryHints: {
+      find: labels?.searchModeHints?.find ?? text.searchVectorMode,
+      search: labels?.searchModeHints?.search ?? text.searchVectorMode,
+    },
     empty: stacked ? (labels?.empty ?? STACKED_EMPTY[locale]) : text.empty,
     workflow: resolveLocale<Required<FileBrowserWorkflowLabels>>(
       { 'en-US': workflowEn, 'zh-CN': workflowZh },
@@ -81,8 +86,9 @@ export function withDirectoryEmptyLabel(
   labels: FilePreviewLabels | undefined,
   text: ResolvedLabels,
 ): FilePreviewLabels | undefined {
-  if (tab?.kind === 'directory' && isSystemUri(tab.key))
+  if (tab?.kind === 'directory' && isSystemUri(tab.key)) {
     return { ...labels, fileEmpty: text.systemDirectory };
+  }
   return labels;
 }
 

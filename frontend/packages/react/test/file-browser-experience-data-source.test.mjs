@@ -52,7 +52,7 @@ const openDashboard = (container) =>
     ),
   );
 
-test('public FileBrowser accepts custom paged experiences and can fall back to the native list', async () => {
+test('custom paged experiences recover from a deleted final page and can fall back to the native list', async () => {
   const fetch = fixture();
   const pages = [];
   const list = async (request) => {
@@ -75,6 +75,25 @@ test('public FileBrowser accepts custom paged experiences and can fall back to t
       [{ uri: directory, offset: 20, limit: 20 }],
     );
     assert.equal(pages[0].signal.aborted, true);
+    const reducedList = async (request) => {
+      pages.push(request);
+      return {
+        items:
+          request.offset === 0 ? [{ uri, name: 'Remaining experience' }] : [],
+        total: 20,
+        hasMore: false,
+      };
+    };
+    await view.render(render(fetch, { list: reducedList }, directory));
+    assert.match(view.container.textContent, /Remaining experience/);
+    assert.deepEqual(
+      pages.slice(-2).map(({ offset }) => offset),
+      [20, 0],
+    );
+    assert.equal(
+      view.container.querySelector('button[aria-label="Next page"]'),
+      null,
+    );
     await view.render(
       render(fetch, { list: async () => undefined }, directory),
     );

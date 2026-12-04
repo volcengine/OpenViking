@@ -18,14 +18,13 @@ import math
 import random
 import re
 import time
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager, nullcontext
 from copy import deepcopy
 from typing import (
     Annotated,
     Any,
     AsyncIterator,
-    Awaitable,
-    Callable,
     Dict,
     List,
     Literal,
@@ -45,8 +44,11 @@ from openviking.pyagfs import AsyncAGFSClient
 from openviking.pyagfs.async_client import fs_ctx_from_agfs_path
 from openviking.pyagfs.exceptions import (
     AGFSAlreadyExistsError,
+    AGFSConnectionError,
+    AGFSNetworkError,
     AGFSNotFoundError,
     AGFSNotSupportedError,
+    AGFSTimeoutError,
     GitConcurrentCommitError,
     GitRestoreWritebackPartialError,
 )
@@ -73,6 +75,20 @@ logger = get_logger(__name__)
 LOCK_TIMEOUT_SECONDS = 30.0
 ROLLBACK_LOCK_MAX_RETRIES = 60
 _ROLLBACK_LOCK_EXHAUSTED = "COMPILE_ROLLBACK_LOCK_EXHAUSTED"
+_FINALIZE_FAILED = "COMPILE_FINALIZE_FAILED"
+
+
+def _is_retryable_finalize_error(error: BaseException) -> bool:
+    """Return True for transient finalize errors that must stay retryable."""
+    if isinstance(error, OSError) and not isinstance(error, PermissionError):
+        return True  # transient I/O; an explicit PermissionError stays permanent
+    if isinstance(error, (AGFSConnectionError, AGFSNetworkError, AGFSTimeoutError)):
+        return True
+    if isinstance(error, GitConcurrentCommitError):
+        return True
+    return isinstance(error, Exception) and is_compile_lock_conflict(error)
+
+
 # Pin the supported Unified_Ideograph ranges and 〇 so schema consumers need no Unicode property tables.
 _HAN = (
     "〇\u3400-\u4dbf\u4e00-\u9fff\ufa0e-\ufa0f\ufa11\ufa13-\ufa14\ufa1f\ufa21\ufa23-\ufa24\ufa27-\ufa29"
@@ -137,6 +153,11 @@ def validate_task_id(task_id: str) -> str:
     ):
         raise InvalidArgumentError("Invalid task_id")
     return task_id
+
+
+def same_json_value(left: Any, right: Any) -> bool:
+    """Compare JSON values without equating booleans and numbers."""
+    return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
 
 
 def new_record(payload: Mapping[str, Any], execution_context: Optional[dict] = None) -> dict:
@@ -223,30 +244,103 @@ def split_control_args(args: Optional[Mapping[str, Any]]) -> tuple[dict, dict]:
     return control, runtime
 
 
-class CompileStore(Protocol):
-    """Account-unique named configurations and creator-scoped runs, with locked mutations."""
+RUN_FIELDS = frozenset(
+    (
+        "task_id",
+        "actor",
+        "status",
+        "created_at",
+        "started_at",
+        "finished_at",
+        "params",
+        "result",
+        "error",
+        "meta",
+    )
+)
 
-    async def get(
-        self, account_id: str, owner_user_id: str, compile_name: str
-    ) -> Optional[dict]: ...
-    async def require_config_exists(
-        self, account_id: str, owner_user_id: str, compile_name: str
-    ) -> None: ...
-    async def list_users(self, account_id: str) -> list[str]: ...
-    def edit(self, account_id: str, owner_user_id: str, compile_name: str) -> Any: ...
-    async def get_run(
-        self, account_id: str, owner_user_id: str, compile_name: str, task_id: str
-    ) -> Optional[dict]: ...
+
+class CompileStore(Protocol):
+    """Persistence for creator-scoped configs and runs.
+
+    Config creation raises ConflictError for an existing key. Run creation
+    returns False for an existing key. Conditional writes compare expected
+    fields against persisted values within one atomic operation.
+    Run replacement requires a complete snapshot. It retains the same existence
+    and expected-field checks as partial updates; callers serialize the sequence
+    from reading that snapshot to writing it back.
+    """
+
+    async def create_config(
+        self, account_id: str, owner_user_id: str, compile_name: str, record: dict
+    ) -> None:
+        """Create a configuration without replacing an existing one."""
+
+    async def update_config(
+        self,
+        account_id: str,
+        owner_user_id: str,
+        compile_name: str,
+        changes: dict,
+        expected: Optional[Mapping[str, Any]] = None,
+    ) -> bool:
+        """Apply changes if expected fields match and report whether they were applied."""
+
+    def list_configs(
+        self,
+        account_id: Optional[str] = None,
+        user_id: Optional[str] = None,
+        compile_name: Optional[str] = None,
+        cursor: Optional[str] = None,
+        limit: Optional[int] = None,
+        fresh: bool = False,
+    ) -> AsyncIterator[tuple[str, str, dict]]:
+        """Iterate configurations matching the filters and cursor."""
+
     async def list_runs(
-        self, account_id: str, owner_user_id: str, compile_name: str
-    ) -> list[dict]: ...
-    async def put_run(
+        self,
+        account_id: str | None = None,
+        owner_user_id: str | None = None,
+        compile_name: str | None = None,
+        task_id: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+        keys_only: bool = False,
+        finished_before: float | None = None,
+        statuses: frozenset[str] | None = None,
+        after_key: tuple[float, int, str] | None = None,
+    ) -> list[dict]:
+        """Return matching runs in history or expiry order."""
+
+    async def create_run(
         self, account_id: str, owner_user_id: str, compile_name: str, run: dict
-    ) -> None: ...
-    async def cancel_queued_run(self, task: TaskRecord) -> None: ...
-    def lock_run(
-        self, account_id: str, owner_user_id: str, compile_name: str, task_id: str
-    ) -> Any: ...
+    ) -> bool:
+        """Create a run if its key does not already exist."""
+
+    async def update_run(
+        self,
+        account_id: str,
+        owner_user_id: str,
+        compile_name: str,
+        task_id: str,
+        changes: dict,
+        expected: Optional[Mapping[str, Any]] = None,
+        replace: bool = False,
+    ) -> bool:
+        """Update or replace an existing run if expected fields match."""
+
+    async def delete_run(
+        self,
+        account_id: str,
+        owner_user_id: str,
+        compile_name: str,
+        task_id: str,
+        expected: Mapping[str, Any],
+    ) -> bool:
+        """Delete a run only if expected fields match."""
+
+    async def delete_config(self, account_id: str, owner_user_id: Optional[str] = None) -> None:
+        """Delete one owner's configurations and runs, or all in an account."""
 
 
 class CompileStateStore:
@@ -254,8 +348,144 @@ class CompileStateStore:
 
     def __init__(self, agfs: Any) -> None:
         self._agfs = agfs if isinstance(agfs, AsyncAGFSClient) else AsyncAGFSClient(agfs)
-        self._cleanup_scan = None
-        self._cleanup_lock = asyncio.Lock()
+
+    async def create_config(
+        self, account_id: str, owner_user_id: str, compile_name: str, record: dict
+    ) -> None:
+        await self.create(account_id, owner_user_id, record, compile_name=compile_name)
+
+    async def update_config(
+        self,
+        account_id: str,
+        owner_user_id: str,
+        compile_name: str,
+        changes: dict,
+        expected: Optional[Mapping[str, Any]] = None,
+    ) -> bool:
+        async with self.edit(account_id, owner_user_id, compile_name) as record:
+            if expected is not None and any(
+                not same_json_value(record.get(k), v) for k, v in expected.items()
+            ):
+                return False
+            record.update(deepcopy(changes))
+        return True
+
+    async def _delete_file(self, path: str, lease: Any) -> bool:
+        try:
+            await self._agfs.rm(
+                path,
+                fs_ctx={**fs_ctx_from_agfs_path(path), "lease_ref": lease["lease_ref"]},
+            )
+        except (AGFSNotFoundError, FileNotFoundError):
+            return False
+        return True
+
+    async def list_configs(
+        self,
+        account_id: Optional[str] = None,
+        user_id: Optional[str] = None,
+        compile_name: Optional[str] = None,
+        cursor: Optional[str] = None,
+        limit: Optional[int] = None,
+        fresh: bool = False,
+    ) -> AsyncIterator[tuple[str, str, dict]]:
+        if limit is not None and limit <= 0:
+            return
+        if account_id is not None and user_id is not None and compile_name and cursor is None:
+            if fresh:
+                try:
+                    await self._agfs.stat(
+                        self._record_path(account_id, user_id, compile_name), bypass_cache=True
+                    )
+                except (AGFSNotFoundError, FileNotFoundError):
+                    return
+            record = await self.get(account_id, user_id, compile_name)
+            if record is not None:
+                yield account_id, compile_name, record
+            return
+        accounts = [account_id] if account_id is not None else await self.list_accounts()
+        for account in accounts:
+            async for name, record in self.iter_records(
+                account, user_id=user_id, cursor=cursor, compile_name=compile_name
+            ):
+                yield account, name, record
+                if limit is not None:
+                    limit -= 1
+                    if limit == 0:
+                        return
+
+    async def create_run(
+        self, account_id: str, owner_user_id: str, compile_name: str, run: dict
+    ) -> bool:
+        path = self._run_path(account_id, owner_user_id, compile_name, run["task_id"])
+        async with self.locked(path) as lease:
+            if await self.read_json(path) is not None:
+                return False
+            await self.write_json(path, run, lease)
+        return True
+
+    async def update_run(
+        self,
+        account_id: str,
+        owner_user_id: str,
+        compile_name: str,
+        task_id: str,
+        changes: dict,
+        expected: Optional[Mapping[str, Any]] = None,
+        replace: bool = False,
+    ) -> bool:
+        if replace and RUN_FIELDS - changes.keys():
+            raise InvalidArgumentError("Compile run replacement requires a complete record")
+        path = self._run_path(account_id, owner_user_id, compile_name, task_id)
+        async with self.locked(path) as lease:
+            if replace and expected is None:
+                try:
+                    await self._agfs.stat(path, bypass_cache=True)
+                except (AGFSNotFoundError, FileNotFoundError):
+                    return False
+                run = changes
+            else:
+                run = await self.read_json(path)
+                if run is None or (
+                    expected is not None and any(run.get(k) != v for k, v in expected.items())
+                ):
+                    return False
+                if replace:
+                    run = changes
+                else:
+                    run.update(changes)
+            if changes.get("task_id", task_id) != task_id:
+                raise InvalidArgumentError("Compile run task ID cannot change")
+            await self.write_json(path, run, lease)
+        return True
+
+    async def delete_run(
+        self,
+        account_id: str,
+        owner_user_id: str,
+        compile_name: str,
+        task_id: str,
+        expected: Mapping[str, Any],
+    ) -> bool:
+        path = self._run_path(account_id, owner_user_id, compile_name, task_id)
+        async with self.locked(path) as lease:
+            run = await self.read_json(path)
+            if run is None or any(run.get(k) != v for k, v in expected.items()):
+                return False
+            return await self._delete_file(path, lease)
+
+    async def delete_config(self, account_id: str, owner_user_id: Optional[str] = None) -> None:
+        """Delete one owner's configs and runs, or all configs in an account."""
+        root = self.root(account_id, owner_user_id)
+        try:
+            await self._agfs.rm(root, recursive=True, auto_pathlock=False)
+        except (AGFSNotFoundError, FileNotFoundError):
+            return
+        try:
+            await self._agfs.stat(root)
+        except (AGFSNotFoundError, FileNotFoundError):
+            return
+        raise RuntimeError("Compile state directory still exists after deletion")
 
     @staticmethod
     def root(account_id: str, owner_user_id: Optional[str] = None) -> str:
@@ -298,12 +528,15 @@ class CompileStateStore:
             f"{self.root(account_id, owner_user_id)}/{self._name_segment(compile_name)}/state.json"
         )
 
+    def _runs_dir(self, account_id: str, owner_user_id: str, compile_name: str) -> str:
+        if owner_user_id is None:
+            raise InvalidArgumentError("user_id must be a string.")
+        return f"{self.root(account_id, owner_user_id)}/{self._name_segment(compile_name)}/runs"
+
     def _run_path(
         self, account_id: str, owner_user_id: str, compile_name: str, task_id: str
     ) -> str:
-        if owner_user_id is None:
-            raise InvalidArgumentError("user_id must be a string.")
-        return f"{self.root(account_id, owner_user_id)}/{self._name_segment(compile_name)}/runs/{validate_task_id(task_id)}.json"
+        return f"{self._runs_dir(account_id, owner_user_id, compile_name)}/{validate_task_id(task_id)}.json"
 
     async def read_json(self, path: str) -> Any:
         try:
@@ -331,29 +564,17 @@ class CompileStateStore:
         finally:
             await self._agfs.pathlock_release(lease)
 
-    def lock_config(self, account_id: str, owner_user_id: str, compile_name: str) -> Any:
-        return self.locked(self._record_path(account_id, owner_user_id, compile_name))
-
-    def lock_run(self, account_id: str, owner_user_id: str, compile_name: str, task_id: str) -> Any:
-        # A distinct mutex serializes multi-write finalization, without creating a file.
-        return self.locked(
-            self._run_path(account_id, owner_user_id, compile_name, task_id) + ".finish"
-        )
-
     async def create(
         self,
         account_id: str,
         owner_user_id: str,
         record: dict,
-        *,
         compile_name: str,
-        before_publish: Optional[Callable[[], Awaitable[None]]] = None,
+        before_publish: Callable[[], Awaitable[None]] | None = None,
     ) -> str:
         """Publish a named configuration, atomically rejecting duplicates for the same creator.
 
         The creation timestamp records publication time in Unix seconds.
-        ``before_publish`` registers scheduling under the same state lock; its failure
-        leaves the configuration unpublished. This method does not execute Compile.
         """
         path = self._record_path(account_id, owner_user_id, compile_name)
         record = deepcopy(record)
@@ -370,21 +591,14 @@ class CompileStateStore:
             await self.write_json(path, record, lease)
         return compile_name
 
+    def lock_run(self, account_id: str, owner_user_id: str, compile_name: str, task_id: str) -> Any:
+        # Keep the finalization mutex compatible with existing File workers.
+        return self.locked(
+            self._run_path(account_id, owner_user_id, compile_name, task_id) + ".finish"
+        )
+
     async def get(self, account_id: str, owner_user_id: str, compile_name: str) -> Optional[dict]:
         return await self.read_json(self._record_path(account_id, owner_user_id, compile_name))
-
-    async def require_config_exists(
-        self, account_id: str, owner_user_id: str, compile_name: str
-    ) -> None:
-        """Raise NotFoundError before a filesystem lock can create a missing config directory.
-
-        A fresh stat observes configurations published by other workers after a cached miss.
-        """
-        path = self._record_path(account_id, owner_user_id, compile_name)
-        try:
-            await self._agfs.stat(path, bypass_cache=True)
-        except (AGFSNotFoundError, FileNotFoundError) as exc:
-            raise NotFoundError(compile_name, "compile name") from exc
 
     @asynccontextmanager
     async def edit(
@@ -490,39 +704,46 @@ class CompileStateStore:
         async with self.locked(path) as lease:
             await self.write_json(path, run, lease)
 
-    async def cancel_queued_run(self, task: TaskRecord) -> None:
-        """Finalize an unstarted Run using the Task's persisted cancellation time."""
-        compile_meta = (task.meta.get("request") or {}).get("compile") or {}
-        owner = compile_meta.get("owner_user_id")
-        name = compile_meta.get("compile_name")
-        if task.account_id is None or not owner or not name:
-            return
-        path = self._run_path(task.account_id, owner, name, task.task_id)
-        async with self.locked(path) as lease:
-            run = await self.read_json(path)
-            if run is not None and run["status"] == "queued" and run["started_at"] is None:
-                run.update(status="cancelled", finished_at=task.updated_at)
-                await self.write_json(path, run, lease)
-
     async def list_runs(
         self,
-        account_id: str,
-        owner_user_id: str,
-        compile_name: str,
-        *,
+        account_id: str | None = None,
+        owner_user_id: str | None = None,
+        compile_name: str | None = None,
+        task_id: Optional[str] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
+        keys_only: bool = False,
+        finished_before: float | None = None,
+        statuses: frozenset[str] | None = None,
+        after_key: tuple[float, int, str] | None = None,
     ) -> list[dict]:
-        """Return up to limit runs below the cursor in descending (created_at, task_id) order."""
-        if owner_user_id is None:
-            raise InvalidArgumentError("user_id must be a string.")
-        directory = (
-            f"{self.root(account_id, owner_user_id)}/{self._name_segment(compile_name)}/runs"
-        )
+        """List history in descending (created_at, task_id) order."""
+        if account_id is None or owner_user_id is None or compile_name is None:
+            raise InvalidArgumentError("A Compile configuration is required for File run queries")
+        if finished_before is not None or statuses is not None or after_key is not None:
+            raise InvalidArgumentError("File runs do not support cross-configuration query filters")
+        if limit is not None and limit <= 0:
+            return []
+        if task_id is not None:
+            run = await self.get_run(account_id, owner_user_id, compile_name, task_id)
+            return [run] if run is not None else []
+        directory = self._runs_dir(account_id, owner_user_id, compile_name)
         try:
             entries = await self._agfs.ls(directory)
         except (AGFSNotFoundError, FileNotFoundError):
             return []
+        if keys_only:
+            keys = []
+            for entry in entries:
+                filename = str(entry.get("name") or "")
+                if not filename.endswith(".json") or entry.get("isDir", entry.get("is_dir", False)):
+                    continue
+                try:
+                    candidate = validate_task_id(filename[:-5])
+                except InvalidArgumentError:
+                    continue
+                keys.append({"task_id": candidate})
+            return keys[:limit]
         before = None
         cursor_name = None
         if cursor:
@@ -556,79 +777,6 @@ class CompileStateStore:
         candidates.sort(reverse=True)
         return [run for _, _, run in candidates]
 
-    async def _history_candidates(self) -> AsyncIterator[tuple[str, str, str, str]]:
-        """Yield run IDs from filenames so cleanup reads each candidate under its lock."""
-        for account_id in await self.list_accounts():
-            async for compile_name, record in self.iter_records(account_id):
-                owner_user_id = record["execution_context"]["owner_user_id"]
-                root = self.root(account_id, owner_user_id)
-                directory = f"{root}/{self._name_segment(compile_name)}/runs"
-                try:
-                    entries = await self._agfs.ls(directory)
-                except (AGFSNotFoundError, FileNotFoundError):
-                    continue
-                for entry in entries:
-                    name = entry["name"]
-                    if not name.endswith(".json") or entry.get("isDir", entry.get("is_dir", False)):
-                        continue
-                    try:
-                        task_id = validate_task_id(name[:-5])
-                    except InvalidArgumentError:
-                        continue
-                    yield account_id, owner_user_id, compile_name, task_id
-
-    async def delete_expired(self, *, now: float, limit: int) -> int:
-        """Resume bounded history cleanup, retaining every unsettled Task's recovery run."""
-        from openviking.service.task_tracker import get_task_tracker
-
-        if limit <= 0:
-            return 0
-        removed = 0
-        async with self._cleanup_lock:
-            if self._cleanup_scan is None:
-                self._cleanup_scan = self._history_candidates()
-            for _ in range(limit):
-                try:
-                    account_id, owner_user_id, compile_name, task_id = await anext(
-                        self._cleanup_scan
-                    )
-                except StopAsyncIteration:
-                    self._cleanup_scan = None
-                    break
-                async with self.lock_run(account_id, owner_user_id, compile_name, task_id):
-                    run = await self.get_run(account_id, owner_user_id, compile_name, task_id)
-                    if run is None:
-                        continue
-                    finished = run.get("finished_at")
-                    if (
-                        run["status"] not in TERMINAL
-                        or isinstance(finished, bool)
-                        or not isinstance(finished, (int, float))
-                        or not math.isfinite(finished)
-                        or finished < 0
-                        or finished >= now - HISTORY_RETENTION_SECONDS
-                    ):
-                        continue
-                    task = await get_task_tracker()._store.get_durable_task(
-                        task_id, account_id=account_id, user_id=run["actor"]
-                    )
-                    if task is not None and task.task_type == "compile" and not task.is_terminal():
-                        continue
-                    path = self._run_path(account_id, owner_user_id, compile_name, task_id)
-                    async with self.locked(path) as lease:
-                        try:
-                            await self._agfs.rm(
-                                path,
-                                fs_ctx={
-                                    **fs_ctx_from_agfs_path(path),
-                                    "lease_ref": lease["lease_ref"],
-                                },
-                            )
-                        except (AGFSNotFoundError, FileNotFoundError):
-                            continue
-                    removed += 1
-        return removed
-
 
 def overlaps(a: str, b: str) -> bool:
     return a == b or a.startswith(f"{b}/") or b.startswith(f"{a}/")
@@ -644,11 +792,17 @@ def _params(request: Mapping[str, Any]) -> dict:
     }
 
 
-def new_run(task: Any) -> dict:
+def _executor_user_id(task: Any) -> str:
+    """Read the filesystem executor saved in the private connection for an assigned task."""
+    connection = (task.auth or {}).get("openviking_connection") or {}
+    return connection.get("executor_user_id") or task.user_id
+
+
+def new_run(task: Any, executor_user_id: str | None = None) -> dict:
     """Freeze public inputs and execution identity; private checkpoints stay on the Task."""
     return {
         "task_id": task.task_id,
-        "actor": task.user_id,
+        "actor": executor_user_id or _executor_user_id(task),
         "status": "queued",
         "created_at": task.created_at,
         "started_at": None,
@@ -674,6 +828,208 @@ class CompileLifecycle:
         self.store = self._store = store
         self._fs = viking_fs
         self.resolve_groups = None
+        self.creation_guard: Callable[[str, str], Awaitable[bool]] | None = None
+        self._cleanup_scan: Optional[AsyncIterator[tuple[str, str, str, str]]] = None
+        self._cleanup_lock = asyncio.Lock()
+
+    @asynccontextmanager
+    async def _lock_operation(self, path: str) -> AsyncIterator[None]:
+        """Hold a business mutex, independent of the store's persistence locks."""
+        agfs = self._fs._async_agfs
+        lease = await agfs.pathlock_acquire_exact(path, timeout_secs=LOCK_TIMEOUT_SECONDS)
+        try:
+            yield
+        finally:
+            await agfs.pathlock_release(lease)
+
+    def _lock_config(self, account_id: str, owner_user_id: str, compile_name: str) -> Any:
+        validate_compile_name(compile_name)
+        if error := validate_user_id(owner_user_id):
+            raise InvalidArgumentError(error)
+        return self._lock_operation(
+            f"/local/{account_id}/_system/task_locks/compile_config/"
+            f"{owner_user_id}/{hashlib.sha256(compile_name.encode()).hexdigest()}"
+        )
+
+    def _lock_run(
+        self, account_id: str, owner_user_id: str, compile_name: str, task_id: str
+    ) -> Any:
+        if isinstance(self._store, CompileStateStore):
+            return self._store.lock_run(account_id, owner_user_id, compile_name, task_id)
+        return self._lock_operation(
+            f"/local/{account_id}/_system/task_locks/compile_run/"
+            f"{owner_user_id}/{hashlib.sha256(compile_name.encode()).hexdigest()}/"
+            f"{validate_task_id(task_id)}"
+        )
+
+    async def create_config(
+        self,
+        account_id: str,
+        owner_user_id: str,
+        compile_name: str,
+        record: dict,
+        before_publish: Callable[[], Awaitable[None]],
+    ) -> None:
+        if isinstance(self._store, CompileStateStore):
+            # Hold the legacy state.json lease through preparation and publication.
+            if self.creation_guard is not None and await self.creation_guard(
+                account_id, owner_user_id
+            ):
+                raise FailedPreconditionError("Compile configuration owner is unavailable")
+            await self._store.create(
+                account_id,
+                owner_user_id,
+                record,
+                compile_name=compile_name,
+                before_publish=before_publish,
+            )
+            return
+        async with self._lock_config(account_id, owner_user_id, compile_name):
+            if await self.get_config(account_id, owner_user_id, compile_name) is not None:
+                raise ConflictError("Compile configuration already exists")
+            await before_publish()
+            if self.creation_guard is not None and await self.creation_guard(
+                account_id, owner_user_id
+            ):
+                raise FailedPreconditionError("Compile configuration owner is unavailable")
+            await self._store.create_config(account_id, owner_user_id, compile_name, record)
+
+    async def get_config(
+        self, account_id: str, owner_user_id: str, compile_name: str, fresh: bool = False
+    ) -> Optional[dict]:
+        async for _, _, record in self._store.list_configs(
+            account_id, user_id=owner_user_id, compile_name=compile_name, limit=1, fresh=fresh
+        ):
+            return record
+        return None
+
+    @asynccontextmanager
+    async def edit_config(
+        self, account_id: str, owner_user_id: str, compile_name: str
+    ) -> AsyncIterator[dict]:
+        if isinstance(self._store, CompileStateStore):
+            async with self._store.edit(account_id, owner_user_id, compile_name) as record:
+                yield record
+            return
+        async with self._lock_config(account_id, owner_user_id, compile_name):
+            record = await self.get_config(account_id, owner_user_id, compile_name)
+            if record is None:
+                raise NotFoundError(compile_name, "compile configuration")
+            original = deepcopy(record)
+            yield record
+            if set(record) != set(original):
+                raise InvalidArgumentError(
+                    "Compile state fields do not match the configuration schema"
+                )
+            changes = {
+                key: value
+                for key, value in record.items()
+                if not same_json_value(original[key], value)
+            }
+            if changes and not await self._store.update_config(
+                account_id,
+                owner_user_id,
+                compile_name,
+                changes,
+                expected={
+                    key: original[key] for key in changes.keys() | {"task_first_create_time"}
+                },
+            ):
+                raise ConflictError("Compile configuration changed during update")
+
+    async def get_run(
+        self, account_id: str, owner_user_id: str, compile_name: str, task_id: str
+    ) -> Optional[dict]:
+        runs = await self._store.list_runs(account_id, owner_user_id, compile_name, task_id=task_id)
+        return runs[0] if runs else None
+
+    async def cancel_queued_run(self, task: TaskRecord) -> None:
+        meta = (task.meta.get("request") or {}).get("compile") or {}
+        name, owner = meta.get("compile_name"), meta.get("owner_user_id")
+        if not name or not owner or task.account_id is None:
+            return
+        await self._store.update_run(
+            task.account_id,
+            owner,
+            name,
+            task.task_id,
+            {"status": "cancelled", "finished_at": task.updated_at},
+            expected={"status": "queued", "started_at": None},
+        )
+
+    async def _history_candidates(
+        self, cutoff: float, page_size: int
+    ) -> AsyncIterator[tuple[str, str, str, str]]:
+        if isinstance(self._store, CompileStateStore):
+            # AGFS lists the whole directory; retain that listing across cleanup ticks.
+            async for account, name, record in self._store.list_configs():
+                owner = record["execution_context"]["owner_user_id"]
+                for row in await self._store.list_runs(account, owner, name, keys_only=True):
+                    yield account, owner, name, row["task_id"]
+            return
+        after_key = None
+        while True:
+            rows = await self._store.list_runs(
+                keys_only=True,
+                finished_before=cutoff,
+                statuses=TERMINAL,
+                limit=page_size,
+                after_key=after_key,
+            )
+            for row in rows:
+                yield row["account_id"], row["owner_user_id"], row["compile_name"], row["task_id"]
+            if len(rows) < page_size:
+                return
+            last = rows[-1]
+            after_key = (last["finished_at"], last["config_id"], last["task_id"])
+
+    async def delete_expired(self, now: float, limit: int) -> int:
+        """Check at most limit runs and retain those still needed by a durable Task."""
+        from openviking.service.task_tracker import get_task_tracker
+
+        if limit <= 0:
+            return 0
+        removed = 0
+        cutoff = now - HISTORY_RETENTION_SECONDS
+        async with self._cleanup_lock:
+            if self._cleanup_scan is None:
+                self._cleanup_scan = self._history_candidates(cutoff=cutoff, page_size=limit)
+            for _ in range(limit):
+                try:
+                    scope = await anext(self._cleanup_scan)
+                except StopAsyncIteration:
+                    self._cleanup_scan = None
+                    break
+                async with self._lock_run(*scope):
+                    run = await self.get_run(*scope)
+                    if run is None:
+                        continue
+                    finished = run.get("finished_at")
+                    if (
+                        run["status"] not in TERMINAL
+                        or isinstance(finished, bool)
+                        or not isinstance(finished, (int, float))
+                        or not math.isfinite(finished)
+                        or finished < 0
+                        or finished >= cutoff
+                    ):
+                        continue
+                    tracker = get_task_tracker()
+                    task = await tracker.get_durable_task(
+                        scope[3], account_id=scope[0], user_id=scope[1]
+                    )
+                    if task is None and run["actor"] != scope[1]:
+                        task = await tracker.get_durable_task(
+                            scope[3], account_id=scope[0], user_id=run["actor"]
+                        )
+                    if task is not None and task.task_type == "compile" and not task.is_terminal():
+                        continue
+                    if await self._store.delete_run(
+                        *scope,
+                        expected={key: run[key] for key in ("status", "finished_at", "actor")},
+                    ):
+                        removed += 1
+        return removed
 
     async def task_ctx(self, task: Any) -> RequestContext:
         """Restore the accepted executor with current groups and normal ACL checks.
@@ -683,13 +1039,14 @@ class CompileLifecycle:
         so authorization cannot silently reuse stale group membership.
         """
         connection = (task.auth or {}).get("openviking_connection") or {}
+        user_id = _executor_user_id(task)
         groups = (
-            await self.resolve_groups(task.account_id, task.user_id)
+            await self.resolve_groups(task.account_id, user_id)
             if self.resolve_groups is not None
             else connection.get("group_ids", ())
         )
         return RequestContext(
-            user=UserIdentifier(account_id=task.account_id, user_id=task.user_id),
+            user=UserIdentifier(account_id=task.account_id, user_id=user_id),
             role=Role.parse(connection.get("role", Role.USER)),
             group_ids=tuple(groups),
             bypass_acl=False,
@@ -717,6 +1074,27 @@ class CompileLifecycle:
     def _checkpoint(task: Any) -> dict:
         return (task.auth or {}).get("compile_execution") or {}
 
+    def _settled_outcome(self, task: Any) -> bool:
+        checkpoint = self._checkpoint(task)
+        return (
+            checkpoint.get("phase") in {"finished", "rollback_exhausted"}
+            and (checkpoint.get("outcome") or {}).get("status") in TERMINAL
+        )
+
+    def _published_run_pending(self, task: Any, run: dict) -> bool:
+        """Recognize terminal Runs written before durable Task outcomes."""
+        checkpoint = self._checkpoint(task)
+        return (
+            run["status"] in TERMINAL
+            and run.get("finished_at") is not None
+            and not checkpoint.get("run_outcome_pending")
+            and not checkpoint.get("progress_rollback")
+        )
+
+    def _run_outcome(self, task: Any, run: dict) -> dict:
+        keys = ("status", "result", "error", "started_at", "finished_at")
+        return {key: run[key] for key in keys}
+
     @staticmethod
     async def _patch_task(task: Any, patch: TaskPatch) -> None:
         """Persist a Compile checkpoint or raise if the task rejects it."""
@@ -737,7 +1115,7 @@ class CompileLifecycle:
     async def _read_run(self, task: Any) -> dict:
         compile_name = self._compile_name(task)
         if compile_name:
-            run = await self._store.get_run(
+            run = await self.get_run(
                 task.account_id, self._owner_user_id(task), compile_name, task.task_id
             )
             if run is None:
@@ -755,7 +1133,15 @@ class CompileLifecycle:
             run["error"] = sanitize_error(run["error"])
         compile_name = self._compile_name(task)
         if compile_name:
-            await self._store.put_run(task.account_id, self._owner_user_id(task), compile_name, run)
+            if not await self._store.update_run(
+                task.account_id,
+                self._owner_user_id(task),
+                compile_name,
+                task.task_id,
+                run,
+                replace=True,
+            ):
+                raise NotFoundError(task.task_id, "compile run")
         else:
             # Full executions retain only target recovery facts outside compile storage.
             await self._save_checkpoint(
@@ -772,22 +1158,26 @@ class CompileLifecycle:
                 },
             )
 
-    async def record_queued(self, task: Any, *, locked_record: Optional[dict] = None) -> None:
-        """Record acceptance idempotently before dispatch, marking the first run as initial."""
+    async def record_queued(
+        self, task: Any, locked_record: Optional[dict] = None, executor_user_id: str | None = None
+    ) -> None:
+        """Record acceptance; pass the executor explicitly when the Task has no private auth."""
         compile_name = self._compile_name(task)
         if not compile_name:
             return
         if locked_record is None:
-            async with self._store.edit(
+            async with self.edit_config(
                 task.account_id, self._owner_user_id(task), compile_name
             ) as record:
-                await self._ensure_queued_run(task, compile_name, record)
+                await self._ensure_queued_run(task, compile_name, record, executor_user_id)
             return
-        await self._ensure_queued_run(task, compile_name, locked_record)
+        await self._ensure_queued_run(task, compile_name, locked_record, executor_user_id)
 
-    async def _ensure_queued_run(self, task: Any, compile_name: str, locked_record: dict) -> dict:
+    async def _ensure_queued_run(
+        self, task: Any, compile_name: str, locked_record: dict, executor_user_id: str | None = None
+    ) -> dict:
         """Return the persisted run, repairing missing registration under the caller's config lock."""
-        run = await self._store.get_run(
+        run = await self.get_run(
             task.account_id, self._owner_user_id(task), compile_name, task.task_id
         )
         if locked_record["last_run_time"] is None:
@@ -802,10 +1192,18 @@ class CompileLifecycle:
             if initial is not None:
                 locked_record["last_run_time"] = initial["created_at"]
         if run is None:
-            run = new_run(task)
+            run = new_run(task, executor_user_id)
             if locked_record["last_run_time"] is None:
                 run["meta"]["trigger"] = "initial"
-            await self._store.put_run(task.account_id, self._owner_user_id(task), compile_name, run)
+            if not await self._store.create_run(
+                task.account_id, self._owner_user_id(task), compile_name, run
+            ):
+                existing = await self.get_run(
+                    task.account_id, self._owner_user_id(task), compile_name, task.task_id
+                )
+                if existing is None:
+                    raise NotFoundError(task.task_id, "compile run")
+                run = existing
         locked_record["last_run_time"] = max(
             locked_record["last_run_time"] or task.created_at, task.created_at
         )
@@ -828,7 +1226,7 @@ class CompileLifecycle:
         """Read the latest private checkpoint without trusting another worker's cache."""
         from openviking.service.task_tracker import get_task_tracker
 
-        current = await get_task_tracker()._store.get_durable_task(
+        current = await get_task_tracker().get_durable_task(
             task.task_id, account_id=task.account_id, user_id=task.user_id
         )
         if current is not None and current.task_type == "compile":
@@ -861,13 +1259,13 @@ class CompileLifecycle:
                     await self._save_checkpoint(task, {"phase": "planning"})
                 record = None
                 if compile_name:
-                    async with self._store.edit(
+                    async with self.edit_config(
                         task.account_id, self._owner_user_id(task), compile_name
                     ) as record:
                         run = await self._ensure_queued_run(task, compile_name, record)
                 else:
                     run = await self._read_run(task)
-                if run["status"] in TERMINAL and run["finished_at"] is not None:
+                if self._settled_outcome(task) or self._published_run_pending(task, run):
                     return self._finished_snapshot(run)
                 checkpoint = self._checkpoint(task)
                 if checkpoint.get("phase") == "committing":
@@ -1023,6 +1421,37 @@ class CompileLifecycle:
         return deepcopy(plan)
 
     async def on_finish(self, task: Any, snapshot: ExternalTaskSnapshot) -> ExternalTaskSnapshot:
+        """Settle a terminal execution even if its configuration and history were deleted."""
+        try:
+            return await self._finish_with_retries(task, snapshot)
+        except NotFoundError as exc:
+            name = self._compile_name(task)
+            if (
+                name
+                and snapshot.status in TERMINAL
+                and (exc.details.get("type"), exc.details.get("resource"))
+                in {("compile configuration", name), ("compile run", task.task_id)}
+                and await self.get_config(
+                    task.account_id, self._owner_user_id(task), name, fresh=True
+                )
+                is None
+                and await self.get_run(
+                    task.account_id, self._owner_user_id(task), name, task.task_id
+                )
+                is None
+            ):
+                # Removing configuration/history does not revoke Runtime's outcome or
+                # remove its outputs. The caller still settles Task, Work, and admission.
+                if self._settled_outcome(task):
+                    return self._finished_snapshot(
+                        self._checkpoint(task)["outcome"], snapshot.error_code
+                    )
+                return snapshot
+            raise
+
+    async def _finish_with_retries(
+        self, task: Any, snapshot: ExternalTaskSnapshot
+    ) -> ExternalTaskSnapshot:
         """Finalize the run, allowing submit failures to settle after lock retries."""
         name = self._compile_name(task)
         scope = (task.account_id, self._owner_user_id(task), name, task.task_id) if name else ()
@@ -1045,7 +1474,7 @@ class CompileLifecycle:
                     # Early cancellation can skip run registration.
                     if "baseline" not in self._checkpoint(task):
                         await self.record_queued(task)
-                    async with self._store.lock_run(*scope) if scope else nullcontext():
+                    async with self._lock_run(*scope) if scope else nullcontext():
                         return await self._finish(task, snapshot, skip_rollback=skip_rollback)
             except (LockAcquisitionError, ResourceBusyError, ValueError) as exc:
                 if not is_compile_lock_conflict(exc):
@@ -1086,10 +1515,14 @@ class CompileLifecycle:
         """Persist the exhausted rollback outcome before allowing the Task to fail."""
 
         async def save_outcome() -> ExternalTaskSnapshot:
-            run = await self._store.get_run(*scope) if scope else await self._read_run(task)
-            if run is None:
+            await self._refresh_checkpoint(task)
+            run = await self.get_run(*scope) if scope else await self._read_run(task)
+            missing = run is None
+            if missing:
+                if scope and await self.get_config(*scope[:3], fresh=True) is None:
+                    raise NotFoundError(scope[2], "compile configuration")
                 run = new_run(task)
-            if run["finished_at"] is not None:
+            if self._settled_outcome(task):
                 return self._finished_snapshot(run, snapshot.error_code)
             message = f"Compile rollback incomplete after {ROLLBACK_LOCK_MAX_RETRIES} lock retries"
             if snapshot.error_message:
@@ -1099,7 +1532,16 @@ class CompileLifecycle:
                 "start_snapshot": run["meta"]["start_snapshot"],
             }
             run.update(status="failed", result=result, error=message, finished_at=time.time())
-            await self._save_run(task, run)
+            run["error"] = sanitize_error(message)
+            if not missing or not await self._store.create_run(*scope[:3], run):
+                await self._save_run(task, run)
+            await self._save_checkpoint(
+                task,
+                {
+                    "phase": "rollback_exhausted",
+                    "outcome": self._run_outcome(task, run),
+                },
+            )
             return ExternalTaskSnapshot(
                 status="failed",
                 error_code=_ROLLBACK_LOCK_EXHAUSTED,
@@ -1110,7 +1552,7 @@ class CompileLifecycle:
         if not scope:
             return await save_outcome()
         try:
-            async with self._store.lock_run(*scope):
+            async with self._lock_run(*scope):
                 return await save_outcome()
         except (LockAcquisitionError, ResourceBusyError, ValueError) as exc:
             if not is_compile_lock_conflict(exc):
@@ -1140,9 +1582,13 @@ class CompileLifecycle:
         from openviking.service.task_tracker import get_task_tracker
 
         run = await self._read_run(task)
-        if run["finished_at"] is not None:
-            await self._advance_progress(task, run)
-            await self._save_checkpoint(task, {"phase": "finished"})
+        if self._settled_outcome(task):
+            return self._finished_snapshot(run, snapshot.error_code)
+        if self._published_run_pending(task, run):
+            # Old terminal Runs can precede Task settlement. Replay pending progress
+            # without recounting outputs, resubmitting Runtime, or guessing missing undo.
+            await self._finish_progress(task, run)
+            await self._save_checkpoint(task, {"outcome": self._run_outcome(task, run)})
             return self._finished_snapshot(run, snapshot.error_code)
         target = task.meta["request"]["to"]
         meta = run["meta"]
@@ -1160,7 +1606,10 @@ class CompileLifecycle:
                     isinstance(snapshot.result, dict)
                     and snapshot.result.get("completion_status") == "partial"
                 )
-                checkpoint: dict[str, Any] = {"phase": "committing"}
+                checkpoint: dict[str, Any] = {
+                    "phase": "committing",
+                    "run_outcome_pending": True,
+                }
                 if partial:
                     # Finalization can resume without the original Runtime response.
                     checkpoint["partial_delivery"] = True
@@ -1230,12 +1679,18 @@ class CompileLifecycle:
                     # A publication snapshot is not a completed rollback checkpoint.
                     if (
                         self._checkpoint(task).get("phase") != "rolling_back"
+                        and not self._checkpoint(task).get("terminal_status")
                         and meta["finish_snapshot"]
                     ):
                         meta["finish_snapshot"] = None
                         await self._save_run(task, run)
                     await self._save_checkpoint(
-                        task, {"phase": "rolling_back", "terminal_status": snapshot.status}
+                        task,
+                        {
+                            "phase": "rolling_back",
+                            "terminal_status": snapshot.status,
+                            "run_outcome_pending": True,
+                        },
                     )
                     if meta["start_snapshot"] and not meta["finish_snapshot"]:
                         ctx = await self.task_ctx(task)
@@ -1248,17 +1703,71 @@ class CompileLifecycle:
             if not exc.retryable or snapshot.status != "completed":
                 raise
             return ExternalTaskSnapshot(status="running", stage="committing")
+        except Exception as exc:
+            if _is_retryable_finalize_error(exc):
+                raise
+            # Publish a terminal Run instead of leaving it stuck in "committing".
+            terminal_status = (
+                snapshot.status if snapshot.status in {"failed", "cancelled"} else "failed"
+            )
+            message = "; ".join(
+                filter(
+                    None,
+                    [snapshot.error_message, sanitize_error(str(exc) or type(exc).__name__)],
+                )
+            )
+            logger.warning(
+                "Compile finalization failed; publishing terminal run",
+                extra={
+                    "task_id": task.task_id,
+                    "status": terminal_status,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            snapshot = ExternalTaskSnapshot(
+                status=terminal_status,
+                error_code=snapshot.error_code or _FINALIZE_FAILED,
+                error_message=message,
+            )
+            if terminal_status == "failed":
+                run["result"] = None
+                run["error"] = message
         run["status"] = snapshot.status
+        # Publish the terminal Run after progress settles so recovery can still cancel
+        # and compensate a baseline whose checkpoint write was interrupted.
+        await self._finish_progress(task, run)
         run["finished_at"] = time.time()
         await self._save_run(task, run)
-        await self._advance_progress(task, run)
-        await self._save_checkpoint(task, {"phase": "finished"})
+        await self._save_checkpoint(
+            task,
+            {
+                "outcome": self._run_outcome(task, run),
+                "run_outcome_pending": False,
+            },
+        )
         return ExternalTaskSnapshot(
             status=run["status"],
             result=run.get("result") or snapshot.result,
             error_code=snapshot.error_code,
             error_message=run.get("error"),
         )
+
+    async def _finish_progress(self, task: Any, run: dict) -> None:
+        try:
+            if run["status"] == "completed":
+                await self._advance_progress(task, run)
+            elif (
+                self._checkpoint(task).get("terminal_status") in {"failed", "cancelled"}
+                and run["meta"]["finish_snapshot"]
+            ):
+                await self._restore_progress(task)
+        except NotFoundError as exc:
+            # A saved Run can still settle if there is no config to update.
+            if exc.details.get("type") != "compile configuration" or exc.details.get(
+                "resource"
+            ) != self._compile_name(task):
+                raise
+        await self._save_checkpoint(task, {"phase": "finished"})
 
     async def _advance_progress(self, task: Any, run: dict) -> None:
         """Advance a matching baseline after publication or verified recovery."""
@@ -1279,7 +1788,7 @@ class CompileLifecycle:
             return
         from openviking.service.task_tracker import get_task_tracker
 
-        async with self._store.edit(
+        async with self.edit_config(
             task.account_id, self._owner_user_id(task), compile_name
         ) as record:
             if await get_task_tracker().is_cancellation_requested(
@@ -1288,26 +1797,85 @@ class CompileLifecycle:
                 return
             if execution_signature(record) != task.meta["request"]["compile"]["input_signature"]:
                 return
-            if (record["progress"] or {}).get("source_commit") != previous:
-                return
-            if partial:
-                record["execution_context"]["partial_compile"] = {
-                    "base": previous,
-                    "signature": task.meta["request"]["compile"]["input_signature"],
-                }
-                return
+            state = self._progress_state(record)
+            generation = record["task_first_create_time"]
+            undo = checkpoint.get("progress_rollback")
+            if undo:
+                # Replays reuse the first undo record, even after a config write succeeded.
+                if undo["task_first_create_time"] != generation or same_json_value(
+                    state, undo["after"]
+                ):
+                    return
+                if not same_json_value(state, undo["before"]):
+                    return
+                after = undo["after"]
+            else:
+                if (record["progress"] or {}).get("source_commit") != previous:
+                    return
+                after = deepcopy(state)
+                if partial:
+                    after["partial_compile"] = {
+                        "base": previous,
+                        "signature": task.meta["request"]["compile"]["input_signature"],
+                    }
+                else:
+                    after["partial_compile"] = None
+                    after["progress"] = {
+                        "source_commit": run["meta"]["start_snapshot"],
+                        "processed_roots": list(run["params"]["from"]),
+                        "instruction": run["params"].get("instruction"),
+                        # Empty uses Runtime's default model selection.
+                        "model_name": (run["params"].get("args") or {}).get("model_name", ""),
+                        "skill_snapshot": {
+                            "uri": run["params"]["skill"],
+                            "snapshot_id": run["meta"]["skill_snapshot_id"],
+                        },
+                    }
+                if same_json_value(state, after):
+                    return
+                # Persist undo under the config lock before publishing the new baseline.
+                await self._save_checkpoint(
+                    task,
+                    {
+                        "progress_rollback": {
+                            "task_first_create_time": generation,
+                            "before": state,
+                            "after": after,
+                        }
+                    },
+                )
+            self._set_progress_state(record, after)
+
+    @staticmethod
+    def _progress_state(record: dict) -> dict:
+        return {
+            "progress": deepcopy(record["progress"]),
+            "partial_compile": deepcopy(record["execution_context"].get("partial_compile")),
+        }
+
+    @staticmethod
+    def _set_progress_state(record: dict, state: dict) -> None:
+        record["progress"] = deepcopy(state["progress"])
+        if state["partial_compile"] is None:
             record["execution_context"].pop("partial_compile", None)
-            record["progress"] = {
-                "source_commit": run["meta"]["start_snapshot"],
-                "processed_roots": list(run["params"]["from"]),
-                "instruction": run["params"].get("instruction"),
-                # Empty means the successful request uses Runtime's default model selection.
-                "model_name": (run["params"].get("args") or {}).get("model_name", ""),
-                "skill_snapshot": {
-                    "uri": run["params"]["skill"],
-                    "snapshot_id": run["meta"]["skill_snapshot_id"],
-                },
-            }
+        else:
+            record["execution_context"]["partial_compile"] = deepcopy(state["partial_compile"])
+
+    async def _restore_progress(self, task: Any) -> None:
+        """Undo this run's baseline only after output rollback, preserving later config changes."""
+        undo = self._checkpoint(task).get("progress_rollback")
+        if not undo:
+            return
+        async with self.edit_config(
+            task.account_id, self._owner_user_id(task), self._compile_name(task)
+        ) as record:
+            if (
+                record["task_first_create_time"] == undo["task_first_create_time"]
+                and execution_signature(record)
+                == task.meta["request"]["compile"]["input_signature"]
+                and same_json_value(self._progress_state(record), undo["after"])
+            ):
+                self._set_progress_state(record, undo["before"])
 
     async def _rollback(self, to: str, task: Any, run: Dict[str, Any], ctx: RequestContext) -> None:
         """Restore the output baseline and persist its resulting commit under the output lease.

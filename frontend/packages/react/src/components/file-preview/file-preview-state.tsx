@@ -71,6 +71,15 @@ export function LoadingState({
   );
 }
 
+/** File preview loading treatment for a host-owned content area. */
+export function FilePreviewLoading({ label }: { label: string }) {
+  return (
+    <div className="ov-file-preview">
+      <LoadingState text={{ loading: label }} />
+    </div>
+  );
+}
+
 /** 读取失败态，带重试入口。A read-failure state with a retry entry. */
 export function LoadFailedState({
   text,

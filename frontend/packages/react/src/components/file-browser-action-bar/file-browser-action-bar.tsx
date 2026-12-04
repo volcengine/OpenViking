@@ -7,16 +7,13 @@ import {
 import { Button } from '../../shared/primitives/button/button.js';
 import { useLocale } from '../../shared/locale-context.js';
 import { useId, useRef, useState } from 'react';
+import { ConnectAgentIcon, ImportIcon } from '../../icons/index.js';
 import { ImportResourcesButton } from './import-resources-button.js';
 import { resolveFileBrowserActionBarLabels } from './labels.js';
 
 import { Divider } from '../../shared/primitives/divider/index.js';
 import { Drawer } from '../../shared/primitives/drawer/index.js';
 import { AgentConnect } from '../agent-connect/index.js';
-import {
-  ConnectAgentIcon,
-  ImportResourcesIcon,
-} from './file-browser-action-bar-icons.js';
 import type { FileBrowserActionBarProps } from './types.js';
 
 export type {
@@ -75,7 +72,7 @@ function FileBrowserActionBarView({
       }}
     >
       <span className="ov-file-browser-action-bar__icon" aria-hidden="true">
-        <ImportResourcesIcon />
+        <ImportIcon width={16} height={16} />
       </span>
       <span className="ov-file-browser-action-bar__label">
         {text.importResources}

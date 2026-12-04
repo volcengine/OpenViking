@@ -70,10 +70,10 @@ for (const [locale, prefix] of [
       );
     const view = await mount(render(locale));
     try {
+      const input = document.querySelector('input[role="combobox"]');
+      await type(input, '*test*');
       await act(() =>
-        document
-          .querySelector('.ov-file-browser-search__summary button')
-          .click(),
+        document.querySelector('.ov-file-browser-search__switch').click(),
       );
       await act(() =>
         [...document.querySelectorAll('[role="option"]')]
@@ -84,8 +84,6 @@ for (const [locale, prefix] of [
           )
           .click(),
       );
-      const input = document.querySelector('input[role="combobox"]');
-      await type(input, '*test*');
       await act(
         async () => new Promise((resolve) => setTimeout(resolve, 1100)),
       );

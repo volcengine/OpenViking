@@ -15,6 +15,7 @@ export function WikiConflictCard({
   conflict,
   path,
   labels: t,
+  showConflictType,
   actions = [],
   onOpenUri,
   onEditConflict,
@@ -22,6 +23,7 @@ export function WikiConflictCard({
   conflict: WikiConflict;
   path?: string;
   labels: Required<WikiDashboardLabels>;
+  showConflictType?: boolean;
   actions?: readonly WikiDashboardAction[];
   onOpenUri?: () => void;
   onEditConflict?: ((conflict: WikiConflict) => void) | null;
@@ -41,6 +43,7 @@ export function WikiConflictCard({
       <div
         className={[
           'ov-wiki-dashboard__conflict-row',
+          showConflictType && 'ov-wiki-dashboard__conflict-row--with-type',
           hasActions && 'ov-wiki-dashboard__conflict-row--with-actions',
         ]
           .filter(Boolean)
@@ -49,7 +52,7 @@ export function WikiConflictCard({
         <span
           className={`ov-wiki-dashboard__status ov-wiki-dashboard__status--${conflict.state}`}
         >
-          <StatusIcon width={14} height={14} />
+          <StatusIcon aria-hidden="true" width={14} height={14} />
           {fixed ? t.fixed : t.pendingLabel}
         </span>
         <div className="ov-wiki-dashboard__issue">
@@ -63,12 +66,19 @@ export function WikiConflictCard({
             {conflict.description}
           </button>
           <p title={conflict.reason}>{conflict.reason}</p>
-          {fixed && conflict.fixPlan ? (
+          {fixed && (conflict.resolvedBy || conflict.fixPlan) ? (
             <span className="ov-wiki-dashboard__solution">
-              {t.solution}: {conflict.fixPlan}
+              {conflict.resolvedBy
+                ? `${t.resolvedBy}: ${conflict.resolvedBy}`
+                : `${t.solution}: ${conflict.fixPlan}`}
             </span>
           ) : null}
         </div>
+        {showConflictType ? (
+          <span className="ov-wiki-dashboard__conflict-type">
+            {conflict.conflictType ? t[conflict.conflictType] : null}
+          </span>
+        ) : null}
         <span
           className={`ov-wiki-dashboard__severity ov-wiki-dashboard__severity--${conflict.severity}`}
         >

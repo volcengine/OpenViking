@@ -1,3 +1,5 @@
+import { Fragment } from 'react';
+import { ResourceLink } from '../../shared/resource-link/resource-link.js';
 import type { VikingBotLabels, VikingBotMessagePart } from './model.js';
 
 /** 片段渲染所需的最小上下文。Context a part renderer needs. */
@@ -5,9 +7,9 @@ export interface PartContext {
   /** 内置文案。Built-in copy. */
   labels: VikingBotLabels;
   /** 打开资源引用。Opens a resource reference. */
-  onOpenUri?: (uri: string) => void;
+  onOpenUri?: (_uri: string) => void;
   /** 复制文本。Copies text. */
-  onCopy?: (text: string) => void;
+  onCopy?: (_text: string) => void;
 }
 
 /** 渲染一个片段。Renders one part. */
@@ -42,14 +44,20 @@ export function renderPart(part: VikingBotMessagePart, context: PartContext) {
   }
   if (part.type === 'context') {
     return (
-      <button
-        type="button"
+      <ResourceLink
         className="ov-viking-bot__context"
         title={part.abstract}
-        onClick={() => onOpenUri?.(part.uri)}
+        uri={part.uri}
+        onOpenUri={onOpenUri}
       >
-        {part.label ?? part.uri}
-      </button>
+        {part.label ??
+          part.uri.split(/(?<=[/_-])(?=[^/_-])/u).map((segment, index) => (
+            <Fragment key={index}>
+              {index > 0 ? <wbr /> : null}
+              {segment}
+            </Fragment>
+          ))}
+      </ResourceLink>
     );
   }
   if (part.type === 'tool') {
@@ -98,13 +106,13 @@ export function renderPart(part: VikingBotMessagePart, context: PartContext) {
     );
   }
   return (
-    <button
-      type="button"
+    <ResourceLink
       className="ov-viking-bot__attachment"
-      onClick={() => part.uri && onOpenUri?.(part.uri)}
+      uri={part.uri}
+      onOpenUri={onOpenUri}
     >
       {part.name}
-    </button>
+    </ResourceLink>
   );
 }
 

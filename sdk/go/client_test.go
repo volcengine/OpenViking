@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: Apache-2.0
 
 package openviking
 
@@ -137,6 +137,46 @@ func TestFindSendsHeadersQueryAndBody(t *testing.T) {
 	}
 	if got := result.Resources[0].Tags; len(got) != 2 || got[0] != "topic=docs" || got[1] != "kind=api" {
 		t.Fatalf("result tags = %#v", got)
+	}
+}
+
+func TestWithOptionsSharesHTTPClientAndIsolatesRequestID(t *testing.T) {
+	var requestIDs []string
+	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestIDs = append(requestIDs, r.Header.Get("X-Request-ID"))
+		writeOK(t, w, map[string]any{"status": "ok"})
+	}))
+	defer closeServer()
+
+	client.extraHeaders["X-Request-ID"] = "client-default"
+	first := client.WithOptions(ClientOptions{RequestID: " business-request-a "})
+	second := client.WithOptions(ClientOptions{RequestID: "business-request-b"})
+	unset := client.WithOptions(ClientOptions{})
+	empty := client.WithOptions(ClientOptions{RequestID: ""})
+	whitespace := client.WithOptions(ClientOptions{RequestID: "   "})
+	if first.httpClient != client.httpClient || second.httpClient != client.httpClient {
+		t.Fatal("request-scoped clients must share the underlying HTTP client")
+	}
+	if client.requestID != "" {
+		t.Fatalf("base client request ID = %q, want empty", client.requestID)
+	}
+
+	ctx := context.Background()
+	for _, current := range []*Client{client, first, second, unset, empty, whitespace, client} {
+		if _, err := current.Health(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []string{
+		"client-default",
+		"business-request-a",
+		"business-request-b",
+		"client-default",
+		"client-default",
+		"client-default",
+		"client-default",
+	}; !reflect.DeepEqual(requestIDs, want) {
+		t.Fatalf("request IDs = %#v, want %#v", requestIDs, want)
 	}
 }
 
@@ -1005,17 +1045,70 @@ func contains(values []string, want string) bool {
 }
 
 func TestExportOVPackWritesFile(t *testing.T) {
+	partBytes := []byte("PART-1-DATA")
+	manifestBytes := []byte(`{"kind":"openviking.ovpack.bundle","format_version":3,"parts":[{"part_index":1,"filename":"part-0001.ovpack"}]}`)
+	var importBody map[string]any
+	uploadSeq := 0
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/pack/export" {
-			t.Fatalf("path = %s", r.URL.Path)
-		}
-		body := readJSONBody(t, r)
-		if body["uri"] != "viking://resources/docs" {
-			t.Fatalf("uri = %#v", body["uri"])
-		}
-		w.Header().Set("Content-Type", "application/octet-stream")
-		if _, err := w.Write([]byte("OVPACK")); err != nil {
-			t.Fatal(err)
+		switch r.URL.Path {
+		case "/api/v1/pack/export":
+			body := readJSONBody(t, r)
+			if body["uri"] != "viking://resources/docs" {
+				t.Fatalf("uri = %#v", body["uri"])
+			}
+			if body["max_part_size"] != nil {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"status": "ok",
+					"result": map[string]any{"task_id": "pack_1", "status": "accepted"},
+				})
+				return
+			}
+			w.Header().Set("Content-Type", "application/octet-stream")
+			if _, err := w.Write([]byte("OVPACK")); err != nil {
+				t.Fatal(err)
+			}
+		case "/api/v1/tasks/pack_1":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status": "ok",
+				"result": map[string]any{
+					"task_id": "pack_1",
+					"status":  "completed",
+					"result": map[string]any{
+						"manifest": map[string]any{
+							"filename":      "manifest.json",
+							"download_path": "/api/v1/pack/download/pack_1/manifest",
+						},
+						"parts": []map[string]any{
+							{
+								"filename":      "part-0001.ovpack",
+								"download_path": "/api/v1/pack/download/pack_1/parts/1",
+							},
+						},
+					},
+				},
+			})
+		case "/api/v1/pack/download/pack_1/parts/1":
+			_, _ = w.Write(partBytes)
+		case "/api/v1/pack/download/pack_1/manifest":
+			_, _ = w.Write(manifestBytes)
+		case "/api/v1/resources/temp_upload":
+			uploadSeq++
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status": "ok",
+				"result": map[string]any{"temp_file_id": fmt.Sprintf("shared_%d", uploadSeq)},
+			})
+		case "/api/v1/pack/import":
+			importBody = readJSONBody(t, r)
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status": "ok",
+				"result": map[string]any{"uri": "viking://resources/imported/docs"},
+			})
+		default:
+			t.Fatalf("unexpected path = %s", r.URL.Path)
 		}
 	}))
 	defer closeServer()
@@ -1038,6 +1131,41 @@ func TestExportOVPackWritesFile(t *testing.T) {
 	}
 	if matches, err := filepath.Glob(filepath.Join(directory, ".docs.ovpack-*.tmp")); err != nil || len(matches) != 0 {
 		t.Fatalf("temporary files = %v, err = %v", matches, err)
+	}
+
+	// Multi-part bundle export + auto-detected bundle import.
+	bundleDir := filepath.Join(directory, "docs-bundle")
+	exportedDir, err := client.ExportOVPack(context.Background(), "resources/docs", bundleDir, &PackOptions{MaxPartSize: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exportedDir != bundleDir {
+		t.Fatalf("exportedDir = %q", exportedDir)
+	}
+	gotPart, err := os.ReadFile(filepath.Join(bundleDir, "part-0001.ovpack"))
+	if err != nil || string(gotPart) != string(partBytes) {
+		t.Fatalf("part = %q, err = %v", string(gotPart), err)
+	}
+	importedURI, err := client.ImportOVPack(context.Background(), bundleDir, "resources/imported", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if importedURI != "viking://resources/imported/docs" {
+		t.Fatalf("importedURI = %q", importedURI)
+	}
+	if importBody["manifest_temp_file_id"] != "shared_1" {
+		t.Fatalf("importBody = %#v", importBody)
+	}
+
+	// Path traversal in manifest.json must be rejected before uploading.
+	for _, badName := range []string{"../docs.ovpack", "/etc/passwd", "sub/part-0001.ovpack"} {
+		badManifest := []byte(`{"kind":"openviking.ovpack.bundle","format_version":3,"parts":[{"part_index":1,"filename":"` + badName + `"}]}`)
+		if err := os.WriteFile(filepath.Join(bundleDir, "manifest.json"), badManifest, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.ImportOVPack(context.Background(), bundleDir, "resources/imported", nil); err == nil {
+			t.Fatalf("expected path traversal rejection for %q", badName)
+		}
 	}
 }
 
