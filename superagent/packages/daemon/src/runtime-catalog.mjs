@@ -283,6 +283,32 @@ export const RUNTIME_CATALOG = Object.freeze({
       agentTools: 'core',
     },
   }),
+  qoder: runtimeDefinition({
+    id: 'qoder',
+    // Qoder's SDK-hosted CLI is launched with settingSources/plugins/skills
+    // empty (qoderIsolationOptions in ov-isolation.mjs). What still loads is
+    // checked from the session init message in qoder.mjs.
+    ovIsolation: 'launch-args',
+    aliases: ['qoder', 'qodercli', 'qoderclicn', 'qcn'],
+    directAliases: ['qoder', 'qodercli', 'qoderclicn', 'qcn'],
+    canonicalDefault: 'qoder',
+    // The live catalogue comes from the session's available_models_update
+    // message and from listModels(); a bare `qoder` selector stages no model,
+    // which is the account's own default (Auto).
+    models: [],
+    // Reasoning depth is a per-model thinking parameter, not a daemon-side
+    // effort selector, so /effort is not offered for this runtime.
+    efforts: [],
+    capabilities: {
+      modelCatalog: 'dynamic',
+      effortControl: 'unsupported',
+      activeInput: 'steer',
+      scopePolicy: 'any',
+      outputOwnership: 'runtime',
+      sessionAuthority: 'preserve-process',
+      agentTools: 'core',
+    },
+  }),
   agy: runtimeDefinition({
     id: 'agy',
     ovIsolation: 'config-home',

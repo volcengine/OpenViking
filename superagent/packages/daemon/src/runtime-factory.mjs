@@ -9,6 +9,7 @@ import { PiAgent } from './pi.mjs';
 import { DurableAgent } from './durable.mjs';
 import { OpencodeAgent } from './opencode.mjs';
 import { AgyAgent } from './agy.mjs';
+import { QoderAgent } from './qoder.mjs';
 import { DshAgent } from './dsh.mjs';
 import { RUNTIME_IDS, getRuntimeDefinition } from './runtime-catalog.mjs';
 
@@ -25,6 +26,7 @@ export function createRuntimeFactories(config, store, logger, overrides = {}) {
     durable: DurableAgent,
     opencode: OpencodeAgent,
     agy: AgyAgent,
+    qoder: QoderAgent,
     dsh: DshAgent,
   };
   return Object.fromEntries(definitions.map((definition) => {

@@ -25,6 +25,14 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OPENCODE_BIN',
   'AGY_BIN',
   'DSH_BIN',
+  // Qoder: the CLI, the optional SDK directory, and the config home the CLI
+  // reads. The PAT is a secret below, never a deployment manifest field.
+  'QODER_BIN',
+  'QODERCLI_PATH',
+  'QODER_SDK_PATH',
+  'QODERCN_CONFIG_DIR',
+  'QODER_CONFIG_DIR',
+  'OV_SUPERAGENT_QODER_SITE',
   'OV_SUPERAGENT_WEIXIN_LONG_POLL_TIMEOUT_MS',
   'OV_SUPERAGENT_LOG_LEVEL',
   'OV_SUPERAGENT_TEMP_DIR',
@@ -56,6 +64,7 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_DURABLE_MODEL',
   'OV_SUPERAGENT_OPENCODE_MODEL',
   'OV_SUPERAGENT_AGY_MODEL',
+  'OV_SUPERAGENT_QODER_MODEL',
   'OV_SUPERAGENT_VOLC_SESSION_ID',
   'OV_SUPERAGENT_VOLC_ENVIRONMENT_ID',
   'OV_SUPERAGENT_VOLC_BASE_URL',
@@ -96,6 +105,10 @@ const DAEMON_SECRET_ENV_FIELDS = Object.freeze([
   // OpenRouter) instead of the Anthropic login: the URL travels with its token.
   'ANTHROPIC_BASE_URL',
   'ANTHROPIC_AUTH_TOKEN',
+  // Qoder PAT (CN and Global spellings). A daemon started with one uses token
+  // auth; without it the CLI's own local login is reused.
+  'QODERCN_PERSONAL_ACCESS_TOKEN',
+  'QODER_PERSONAL_ACCESS_TOKEN',
 ]);
 const DAEMON_PROCESS_ENV_FIELDS = Object.freeze([
   ...DAEMON_ENV_FIELDS,
@@ -360,7 +373,7 @@ function parseAgent(value, index, ignored) {
     throw new Error(`${label}.port must be an integer between 1 and 65535`);
   }
   const model = manifestString(value.model, `${label}.model`);
-  const runtimeIds = ['codex', 'traex', 'claude', 'pi', 'durable', 'opencode', 'agy', 'dsh', 'volc'];
+  const runtimeIds = ['codex', 'traex', 'claude', 'pi', 'durable', 'opencode', 'agy', 'qoder', 'dsh', 'volc'];
   for (const field of ['primaryRuntime', 'fallbackRuntime']) {
     if (value[field] !== undefined && !runtimeIds.includes(value[field])) throw new Error(`${label}.${field} must name a supported runtime`);
   }

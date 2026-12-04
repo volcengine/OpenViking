@@ -17,3 +17,10 @@ third-party software below. Each part stays under its own license.
 | Pi durable harness ([earendil-works/pi](https://github.com/earendil-works/pi), `@earendil-works/pi-durable`, `pi-ai`, `chord`) | release: `node_modules/@earendil-works/` | MIT |
 
 `npm ls --omit=dev --all` lists the exact npm dependency tree of a checkout.
+
+The optional Qoder runtime is not part of the source tree or the release archives.
+It runs against a Qoder Agent SDK (`@qodercn-ai/qodercn-agent-sdk` for Qoder CN,
+`@qoder-ai/qoder-agent-sdk` for Global) and the `qoderclicn` / `qodercli`
+executable, both installed and licensed separately by the operator under Qoder's
+own terms. Set `QODER_SDK_PATH` to the SDK package directory when it is not
+resolvable from the release.

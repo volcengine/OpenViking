@@ -358,6 +358,14 @@ export function getConfig() {
     ),
     opencodeModel: process.env.OV_SUPERAGENT_OPENCODE_MODEL || '',
     agyModel: process.env.OV_SUPERAGENT_AGY_MODEL || '',
+    // Qoder CN by default (the package and the CLI are separate for Global);
+    // qoderConfigDir pins the CLI's config home, qoderSdkPath loads an SDK that
+    // the release does not bundle.
+    qoderBin: process.env.QODER_BIN || 'qoderclicn',
+    qoderModel: process.env.OV_SUPERAGENT_QODER_MODEL || '',
+    qoderSite: enumEnv('OV_SUPERAGENT_QODER_SITE', 'cn', ['cn', 'global']),
+    qoderConfigDir: process.env.QODERCN_CONFIG_DIR || process.env.QODER_CONFIG_DIR || '',
+    qoderSdkPath: process.env.QODER_SDK_PATH || '',
     dshBin: process.env.DSH_BIN || 'dsh',
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
