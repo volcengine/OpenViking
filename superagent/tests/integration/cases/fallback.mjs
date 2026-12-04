@@ -4,8 +4,8 @@
 // who sent it is not told the turn failed.
 //
 // The outage is injected, not waited for (`support/fault.mjs`): a local
-// gateway answers every model request of the runtime under test with a rate
-// limit. Going back to the primary after a while is not judged here.
+// gateway answers every model request of the runtime under test with an
+// ordinary 429. Going back to the primary after a while is not judged here.
 
 import { injectModelFault } from '../support/fault.mjs';
 
@@ -42,12 +42,9 @@ export default [
       if (!fault.gateway.requests.length) {
         t.blocked(`the primary's model requests never reached the fault gateway, so no outage was injected (${fault.how}); what the runtime said: ${await t.said()}`, 'host');
       }
-      // The Core reads a failed turn's error as text and only retries wording
-      // it knows as recoverable: a CLI that words a rate limit otherwise
-      // leaves the mechanism unexercised, which is not the product's fault.
-      if (!switched.length) {
-        t.blocked(`the outage did not lead to an automatic fallback: the Core read the failure as something other than recoverable, or none happened; what the runtime said: ${await t.said()}`, 'host');
-      }
+      // An ordinary 429 reached the CLI: the runtime reports the status and
+      // the Core retries on the fallback, whatever words the CLI has for it.
+      t.ok(switched.length, `the outage led to an automatic fallback (agent.fallback SWITCHED); what the runtime said: ${await t.said()}`);
 
       t.ok(answer, `the input was answered with ${token} after the fallback`);
       const answers = t.answers({ contains: token });

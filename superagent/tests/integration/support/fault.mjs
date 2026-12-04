@@ -7,33 +7,27 @@
 // test at it. Nothing else is touched: the fallback runtime keeps its own
 // route, so it answers normally.
 //
-// Two things decide whether a runtime can be put in that state at all:
+// Whether a runtime can be put in that state at all depends on its route:
+// some runtimes take their model endpoint from the environment, some only
+// from a configuration file of their own, and some have no such knob the
+// suite could reach. A runtime with no recipe is blocked with the reason in
+// its place, and so is one whose gateway is never called.
 //
-//   the route    some runtimes take their model endpoint from the
-//                environment, some only from a configuration file of their
-//                own, and some have no such knob the suite could reach
-//   the wording  the Core reads a failed turn's error as text
-//                (`classifyRuntimeFailure`, `src/notices.mjs:12-25`): only
-//                wording it knows as recoverable ("rate limit", "too many
-//                requests", "overloaded", a timeout) leads to a retry. The
-//                gateway's body therefore says so in words, and never a word
-//                the Core reads as blocked ("unauthorized", "invalid api
-//                key", "forbidden", "abort").
-//
-// What the case can judge rests on both. A runtime with no recipe is blocked
-// with the reason in its place, and a recipe whose gateway is never called,
-// or whose CLI words the outage differently, leaves the case blocked as well:
-// never a pass, and never a failure put on the product.
+// The outage is an ordinary 429. Its body names the error type and says
+// nothing a reader of words could take for an outage: a runtime has to hand
+// the Core the status its CLI got (onTurnFailed's `failure`), and the Core
+// has to decide on that.
 
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
-// The outage every request gets. The body is shaped like the error of an
-// Anthropic and an OpenAI-compatible endpoint at once, and its message is one
-// the Core reads as recoverable.
-export async function faultGateway({ status = 429, message = 'Too Many Requests: rate limit reached for this test gateway' } = {}) {
+// The outage every request gets: 429 with a body shaped like the error of an
+// Anthropic and an OpenAI-compatible endpoint at once. The message holds no
+// word the Core reads as recoverable ("rate limit", "too many requests",
+// "overloaded") and none it reads as final ("unauthorized", "forbidden").
+export async function faultGateway({ status = 429, message = 'request rejected by the test gateway' } = {}) {
   const requests = [];
   const server = http.createServer(async (request, response) => {
     for await (const chunk of request) void chunk;   // drain, never read
@@ -121,7 +115,27 @@ export const MODEL_FAULT = {
     how: 'a provider in models.json of a temporary PI_CODING_AGENT_DIR, named by the model id',
     build: (gateway, dir) => piProvider(gateway, dir),
   },
-  traex: { blocked: 'how to point this CLI\'s model requests at another endpoint is not pinned down in the product\'s source' },
+  // The same file as Codex's under another name: `$TRAE_HOME/traecli.toml`
+  // (`src/ov-isolation.mjs:78-79`). The sign-in stays in the mirrored `cli`
+  // directory; the provider below needs none (traecli 0.217.0).
+  traex: {
+    breaks: ['traex'],
+    how: 'a model provider in traecli.toml of a temporary TRAE_HOME',
+    build: (gateway, dir) => {
+      mirror(dirOf('TRAE_HOME', path.join(home(), '.trae')), dir, ['traecli.toml']);
+      fs.writeFileSync(path.join(dir, 'traecli.toml'), [
+        `model_provider = "${PROVIDER}"`,
+        '',
+        `[model_providers.${PROVIDER}]`,
+        `name = "${PROVIDER}"`,
+        `base_url = "${gateway.url}/v1"`,
+        'env_key = "SA_IT_FAULT_KEY"',
+        'wire_api = "responses"',
+        '',
+      ].join('\n'));
+      return { env: { TRAE_HOME: dir, SA_IT_FAULT_KEY: 'sa-it-fault' } };
+    },
+  },
   dsh: { blocked: 'its model routes live in a profile inside its own config home, written by `ovsa dsh model`, and the suite has not pinned the shape of that file' },
   opencode: { blocked: 'its provider options are copied into a daemon-owned config home, and whether a base url planted in the operator\'s survives that copy is unverified' },
   copilot: { blocked: 'the product\'s source shows no provider or base-url setting for it' },

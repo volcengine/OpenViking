@@ -118,7 +118,7 @@ check('planting writes one file per runtime and nothing of the operator\'s', asy
 
 // --- F1C: the outage --------------------------------------------------------
 
-check('the fault gateway fails every request in words the product reads as recoverable', async (productDir) => {
+check('the fault gateway fails every request with a 429 that only its status marks as an outage', async (productDir) => {
   const gateway = await faultGateway();
   try {
     const response = await fetch(`${gateway.url}/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"model":"x"}' });
@@ -128,11 +128,10 @@ check('the fault gateway fails every request in words the product reads as recov
     assert.equal(gateway.requests.length, 2, 'every request is counted');
 
     const { classifyRuntimeFailure } = await import(pathToFileURL(path.join(productDir, 'packages', 'daemon', 'src', 'notices.mjs')).href);
-    const said = `API Error: Request rejected (429) · ${body.error.message}`;
-    assert.deepEqual(classifyRuntimeFailure(said), { blocked: false, recoverable: true },
-      `the Core reads a CLI quoting this body as recoverable, so the fallback is reached: ${JSON.stringify(classifyRuntimeFailure(said))}`);
-    assert.equal(classifyRuntimeFailure('API Error: Request rejected (429)').recoverable, false,
-      'and would not, were the words not in the body: CASES.md section 7, item 12');
+    const said = `API Error: Request rejected (429) · ${body.error.message} ${JSON.stringify(body)}`;
+    assert.equal(classifyRuntimeFailure(said).recoverable, false,
+      `a CLI quoting this body says nothing the Core reads as an outage, so F1C passes on the reported status only: ${said}`);
+    assert.equal(classifyRuntimeFailure(said).blocked, false, 'and nothing it reads as final either');
   } finally {
     await gateway.close();
   }
