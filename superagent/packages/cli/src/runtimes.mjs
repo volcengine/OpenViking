@@ -14,7 +14,7 @@ import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
 import { assertSupportedOpencodeVersion } from '../../daemon/src/opencode-runtime.mjs';
 import { DSH_DEFAULT_MODEL, assertSupportedDshVersion, dshVersionText } from '../../daemon/src/dsh-runtime.mjs';
 import { t } from './i18n.mjs';
-import { probeAcp, probeAgyAcp, probeAppServer, probeDsh } from './runtime-probe.mjs';
+import { probeAcp, probeAgyAcp, probeAppServer, probeCopilotHeadless, probeDroidJsonRpc, probeDsh } from './runtime-probe.mjs';
 
 // Setup only checks the agent runtimes; installing and logging in to them is
 // the user's business. Pi ships with OpenViking SuperAgent and reuses the user's ~/.pi/agent.
@@ -467,5 +467,76 @@ async function detectAgy({ env, execFileImpl, probe }) {
   const versionLabel = version.stdout.trim();
   result.note = t(`protocol 兼容（${versionLabel}），已登录`,
     `ACP compatible (${versionLabel}), logged in`);
+  return result;
+}
+
+// The start of detecting a CLI: an explicit `binEnv` is authoritative, else
+// `command` is looked up on PATH; then it must run `--version`. Returns the
+// result to report and the version's first line, or no version when the note
+// already says why the CLI cannot be used.
+async function locateCli({ id, label, command, binEnv, env, execFileImpl }) {
+  const explicit = env[binEnv]?.trim();
+  const bin = explicit ? locateBinary(explicit, env) : which(command, env);
+  const result = { id, label, model: id, bin: bin ?? null, binEnv, installed: Boolean(bin), available: false, note: '' };
+  if (!bin) {
+    result.note = explicit
+      ? t(`找不到可执行文件：${explicit}（既不是绝对路径，也不在 PATH 里）`,
+        `Cannot find the executable ${explicit}: it is neither an absolute path nor on PATH`)
+      : t('未安装', 'not installed');
+    return { result };
+  }
+  const version = await run(execFileImpl, bin, ['--version'], env);
+  if (!version.ok) {
+    result.note = t(`无法执行：${bin}`, `Cannot execute: ${bin}`);
+    return { result };
+  }
+  return { result, version: version.stdout.trim().split(/\r?\n/)[0] || 'unknown' };
+}
+
+// GitHub Copilot runs as its headless server; the probe also reads the login.
+export async function detectCopilot({ env = process.env, execFileImpl = execFile, probe = probeCopilotHeadless } = {}) {
+  const { result, version } = await locateCli({
+    id: 'copilot', label: 'GitHub Copilot', command: 'copilot', binEnv: 'COPILOT_BIN', env, execFileImpl,
+  });
+  if (!version) return result;
+  const handshake = await probe(result.bin, { env });
+  if (!handshake.compatible) {
+    result.note = t(`headless 握手失败：${handshake.reason}`, `Headless handshake failed: ${handshake.reason}`);
+  } else if (!handshake.loggedIn) {
+    result.note = t('未登录：先运行 copilot login', 'not logged in: run copilot login first');
+  } else {
+    result.available = true;
+    result.note = t(`protocol 兼容（${version}），已登录`, `Headless protocol compatible (${version}), logged in`);
+  }
+  return result;
+}
+
+// Droid's login is a FACTORY_API_KEY or one of these files in the Factory
+// home; their contents are opaque (on macOS a keychain-encrypted blob).
+const DROID_AUTH_FILES = ['auth.v2.loginkeychain', 'auth.v2.keyring', 'auth.v2.file', 'auth.v2.key', 'auth.json'];
+
+function hasDroidLogin(env) {
+  if (env.FACTORY_API_KEY?.trim()) return true;
+  const root = env.FACTORY_HOME_OVERRIDE?.trim() || env.HOME?.trim() || env.USERPROFILE?.trim() || os.homedir();
+  return DROID_AUTH_FILES.some((name) => fs.existsSync(path.join(root, '.factory', name)));
+}
+
+// Factory Droid runs in stream-jsonrpc mode. Nothing shows that its session
+// call proves a login (not measured signed out), so the login is read from
+// the environment and the Factory home instead.
+export async function detectDroid({ env = process.env, execFileImpl = execFile, probe = probeDroidJsonRpc } = {}) {
+  const { result, version } = await locateCli({
+    id: 'droid', label: 'Factory Droid', command: 'droid', binEnv: 'DROID_BIN', env, execFileImpl,
+  });
+  if (!version) return result;
+  const handshake = await probe(result.bin, { env });
+  if (!handshake.compatible) {
+    result.note = t(`stream-jsonrpc 握手失败：${handshake.reason}`, `stream-jsonrpc handshake failed: ${handshake.reason}`);
+  } else if (!hasDroidLogin(env)) {
+    result.note = t('未登录：先运行 droid 登录或设置 FACTORY_API_KEY', 'not logged in: run droid and sign in or set FACTORY_API_KEY');
+  } else {
+    result.available = true;
+    result.note = t(`protocol 兼容（${version}），已登录`, `stream-jsonrpc compatible (${version}), logged in`);
+  }
   return result;
 }

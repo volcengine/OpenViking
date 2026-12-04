@@ -10,6 +10,10 @@ import { sanitizeAgentChildEnv, terminateProcessTree } from '../../daemon/src/pr
 import { captureStartupStderr } from '../../daemon/src/runtime-diagnostics.mjs';
 import { safeError } from '../../daemon/src/logger.mjs';
 import { agyHandshakeProblem } from '../../daemon/src/agy-runtime.mjs';
+import { COPILOT_HEADLESS_ARGS, copilotEnv, copilotServerProblem } from '../../daemon/src/copilot-runtime.mjs';
+import { DROID_API_VERSION, DROID_PROTOCOL_VERSION, droidArgs, droidHandshakeProblem } from '../../daemon/src/droid-runtime.mjs';
+import { prepareCopilotHome, prepareDroidHome } from '../../daemon/src/ov-isolation.mjs';
+import { JsonRpcPeer } from '../../daemon/src/runtime/jsonrpc-peer.mjs';
 import { writeControlPatch } from '../../daemon/src/dsh-control.mjs';
 import {
   DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_VERSION,
@@ -29,8 +33,9 @@ const DSH_PROBE_METHODS = Object.freeze([
   ...DSH_BRIDGE_DAEMON_METHODS, 'superagent/settings/describe',
 ]);
 
-// Spawn `bin args`, send initialize (id 1), then either stop immediately or
-// complete a short protocol-specific handshake. No session or model turn.
+// Spawn `bin args`, send `method` (initialize, id 1, unless the protocol names
+// its first call otherwise), then either stop immediately or complete a short
+// protocol-specific handshake. No model turn.
 //
 // `bridge` opts a probe into the DSH handshake: after initialize DSH must answer
 // `superagent/hello` (the bridge this release drives) and `superagent/llm/models` (the model
@@ -38,8 +43,10 @@ const DSH_PROBE_METHODS = Object.freeze([
 // error is reported to `onModels` as `null`, never treated as a failed probe:
 // the routes are DSH's own configuration, and this probe runs keyless.
 function probeInitialize(bin, {
-  args, label, request, onAccepted = () => {}, bridge = null, validate = () => '', env, spawnImpl, timeoutMs,
+  args, label, request, method = 'initialize', requestId = 1, maxBytes = 65536,
+  onAccepted = () => {}, bridge = null, validate = () => '', env, spawnImpl, timeoutMs,
 }) {
+  const stage = bridge ? 'handshake' : method;
   return new Promise((resolve) => {
     let child;
     try {
@@ -55,7 +62,7 @@ function probeInitialize(bin, {
     let settled = false;
     let buffer = '';
     let received = 0;
-    const timer = setTimeout(() => finish(false, `${label} ${bridge ? 'handshake' : 'initialize'} timed out`), timeoutMs);
+    const timer = setTimeout(() => finish(false, `${label} ${stage} timed out`), timeoutMs);
     function finish(compatible, reason = '') {
       if (settled) return;
       settled = true;
@@ -68,13 +75,13 @@ function probeInitialize(bin, {
       resolve({ compatible, reason: compatible ? '' : [safeError(reason), detail].filter(Boolean).join(': ').slice(0, 2400) });
     }
     child.once('error', (error) => finish(false, error.message));
-    child.once('close', (code, signal) => finish(false, `${label} exited before ${bridge ? 'handshake' : 'initialize'} (code ${code}, signal ${signal})`));
+    child.once('close', (code, signal) => finish(false, `${label} exited before ${stage} (code ${code}, signal ${signal})`));
     child.stdin?.on('error', (error) => finish(false, error.message));
     child.stdout?.setEncoding('utf8');
     child.stdout?.on('data', (chunk) => {
       if (settled) return;
       received += chunk.length;
-      if (received > 65536) { finish(false, `${label} initialize response exceeded 64 KiB`); return; }
+      if (received > maxBytes) { finish(false, `${label} ${method} response exceeded ${maxBytes / 1024} KiB`); return; }
       buffer += chunk;
       let index;
       while (!settled && (index = buffer.indexOf('\n')) >= 0) {
@@ -101,9 +108,10 @@ function probeInitialize(bin, {
           finish(Boolean(message.result && !message.error), `${label} shutdown failed`);
           continue;
         }
-        if (message?.id !== 1) continue;
+        // A request the CLI could not even parse is answered with id null.
+        if (message?.id !== requestId && !(message?.id === null && message.error)) continue;
         const problem = message.error || !message.result || typeof message.result !== 'object' || Array.isArray(message.result)
-          ? `${label} rejected initialize`
+          ? [`${label} rejected ${method}`, message.error?.message].filter(Boolean).join(': ')
           : validate(message.result);
         if (problem) {
           finish(false, problem);
@@ -116,7 +124,7 @@ function probeInitialize(bin, {
         }
       }
     });
-    child.stdin.write(`${JSON.stringify({ id: 1, method: 'initialize', ...request })}\n`);
+    child.stdin.write(`${JSON.stringify({ id: requestId, method, ...request })}\n`);
   });
 }
 
@@ -278,4 +286,97 @@ export function probeAgyAcp(bin, { env = process.env, spawnImpl = spawn, timeout
     validate: agyHandshakeProblem,
     env, spawnImpl, timeoutMs,
   });
+}
+
+// GitHub Copilot CLI's headless server, launched as the daemon launches it, in
+// a throwaway COPILOT_HOME made the daemon's way. `ping` proves the server and
+// its protocol number, `auth.getStatus` the login: no session, no model turn.
+export async function probeCopilotHeadless(bin, { env = process.env, spawnImpl = spawn, timeoutMs = 15000 } = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-copilot-probe-'));
+  try {
+    prepareCopilotHome(home, env);
+    return await probeCopilotServer(bin, { env: { ...env, ...copilotEnv(home) }, spawnImpl, timeoutMs });
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+}
+
+// The headless server frames its JSON-RPC with Content-Length headers, so it
+// is read by the daemon's JSON-RPC peer, not probeInitialize's line reader.
+function probeCopilotServer(bin, { env, spawnImpl, timeoutMs }) {
+  const label = 'Copilot headless';
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawnImpl(bin, [...COPILOT_HEADLESS_ARGS], {
+        env: sanitizeAgentChildEnv(env), shell: false,
+        detached: spawnDetached, stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    } catch (error) {
+      resolve({ compatible: false, reason: safeError(error).slice(0, 2000) });
+      return;
+    }
+    const stderr = captureStartupStderr(child.stderr);
+    let settled = false;
+    const peer = new JsonRpcPeer({
+      write: (text) => child.stdin.write(text),
+      label, framing: 'content-length', idPrefix: 'probe', maxFrameBytes: 262_144, defaultTimeoutMs: timeoutMs,
+      onOverflow: () => finish(false, `${label} reply exceeded 256 KiB`),
+    });
+    const timer = setTimeout(() => finish(false, `${label} handshake timed out`), timeoutMs);
+    function finish(compatible, reason = '', loggedIn = false) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const detail = stderr.text();
+      stderr.stop();
+      peer.close(new Error(`${label} probe finished`));
+      // This is our disposable probe process group, never an installed service.
+      terminateProcessTree(child, 'SIGKILL');
+      child.stdin?.end();
+      resolve(compatible
+        ? { compatible, reason: '', loggedIn }
+        : { compatible, reason: [safeError(reason), detail].filter(Boolean).join(': ').slice(0, 2400) });
+    }
+    child.once('error', (error) => finish(false, error.message));
+    child.once('close', (code, signal) => finish(false, `${label} exited before handshake (code ${code}, signal ${signal})`));
+    child.stdin?.on('error', (error) => finish(false, error.message));
+    child.stdout?.on('data', (chunk) => peer.read(chunk));
+    (async () => {
+      const problem = copilotServerProblem(await peer.request('ping', { message: 'superagent-setup' }));
+      if (problem) return finish(false, problem);
+      const auth = await peer.request('auth.getStatus', {});
+      return finish(true, '', auth?.isAuthenticated === true);
+    })().catch((error) => finish(false, `${label} rejected the handshake: ${error.message}`));
+  });
+}
+
+// Factory Droid's stream-jsonrpc has no handshake before its session call, so
+// the probe opens a session, in a throwaway FACTORY_HOME_OVERRIDE made the
+// daemon's way; no model turn. The login is checked by the caller.
+export async function probeDroidJsonRpc(bin, { env = process.env, spawnImpl = spawn, timeoutMs = 15000 } = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-droid-probe-'));
+  try {
+    prepareDroidHome(home, env);
+    return await probeInitialize(bin, {
+      args: droidArgs(home),
+      label: 'Droid',
+      method: 'droid.initialize_session',
+      requestId: '1',
+      request: {
+        jsonrpc: '2.0',
+        type: 'request',
+        factoryApiVersion: DROID_API_VERSION,
+        factoryProtocolVersion: DROID_PROTOCOL_VERSION,
+        params: { machineId: 'superagent-setup', cwd: home, autoRejectPermissionRequests: true, disableBuiltinSkills: true },
+      },
+      // The reply lists every model the account can use.
+      maxBytes: 262_144,
+      validate: droidHandshakeProblem,
+      env: { ...env, FACTORY_HOME_OVERRIDE: home },
+      spawnImpl, timeoutMs,
+    });
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 }

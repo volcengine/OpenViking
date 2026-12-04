@@ -10,7 +10,7 @@ import test from 'node:test';
 import {
   LOCAL_OV_URL, OVRegistrations, detectOpenViking, instanceOvConfig, instanceUserName, requestNamesUser, writeInstanceOvConfig,
 } from '../src/ov.mjs';
-import { detectRuntimes, which } from '../src/runtimes.mjs';
+import { detectCopilot, detectDroid, detectRuntimes, which } from '../src/runtimes.mjs';
 
 function tempDir(t, prefix) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -594,6 +594,68 @@ test('OpenCode: an unsupported 2.x CLI is reported and not offered', async (t) =
   assert.equal(runtime.available, false);
   assert.match(runtime.note, /OpenCode 1\.x/);
   assert.deepEqual(acpProbes, [], 'version gate runs before the ACP handshake');
+});
+
+test('Copilot: a signed-in headless server is offered; missing, signed out and incompatible say why not', async (t) => {
+  const bin = tempDir(t, 'superagent-copilot-');
+  fs.writeFileSync(path.join(bin, 'copilot-custom'), '#!/bin/sh\n', { mode: 0o755 });
+  const env = { PATH: bin, COPILOT_BIN: 'copilot-custom' };
+  const execFileImpl = async () => ({ stdout: 'GitHub Copilot CLI 1.0.117.\nRun copilot update to check for updates.\n' });
+  const probed = [];
+  const detect = (handshake, overrides = {}) => detectCopilot({
+    env, execFileImpl, probe: async (file) => { probed.push(file); return handshake; }, ...overrides,
+  });
+
+  const ok = await detect({ compatible: true, reason: '', loggedIn: true });
+  assert.equal(ok.available, true);
+  assert.equal(ok.bin, path.join(bin, 'copilot-custom'), 'COPILOT_BIN is a PATH lookup when it is a bare name');
+  assert.deepEqual(probed, [path.join(bin, 'copilot-custom')]);
+  assert.match(ok.note, /GitHub Copilot CLI 1\.0\.117\./);
+
+  const signedOut = await detect({ compatible: true, reason: '', loggedIn: false });
+  assert.equal(signedOut.installed, true);
+  assert.equal(signedOut.available, false);
+  assert.match(signedOut.note, /copilot login/);
+
+  const old = await detect({ compatible: false, reason: 'Copilot headless protocol 2 is older than 3' });
+  assert.equal(old.available, false);
+  assert.match(old.note, /Copilot headless protocol 2 is older than 3/);
+
+  const missing = await detectCopilot({ env: { PATH: bin }, execFileImpl, probe: async () => assert.fail('nothing to probe') });
+  assert.equal(missing.installed, false);
+  assert.match(missing.note, /未安装|not installed/);
+});
+
+test('Droid: offered with a compatible stream-jsonrpc and a login from FACTORY_API_KEY or the Factory home', async (t) => {
+  const bin = tempDir(t, 'superagent-droid-bin-');
+  const home = tempDir(t, 'superagent-droid-home-');
+  fs.writeFileSync(path.join(bin, 'droid'), '#!/bin/sh\n', { mode: 0o755 });
+  const execFileImpl = async () => ({ stdout: '0.241.1\n' });
+  const compatible = async () => ({ compatible: true, reason: '' });
+
+  const signedOut = await detectDroid({ env: { PATH: bin, HOME: home }, execFileImpl, probe: compatible });
+  assert.equal(signedOut.installed, true);
+  assert.equal(signedOut.available, false);
+  assert.match(signedOut.note, /FACTORY_API_KEY/);
+
+  const apiKey = await detectDroid({ env: { PATH: bin, HOME: home, FACTORY_API_KEY: 'fk-test' }, execFileImpl, probe: compatible });
+  assert.equal(apiKey.available, true);
+  assert.match(apiKey.note, /0\.241\.1/);
+
+  fs.mkdirSync(path.join(home, '.factory'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.factory', 'auth.v2.loginkeychain'), 'opaque');
+  assert.equal((await detectDroid({ env: { PATH: bin, HOME: home }, execFileImpl, probe: compatible })).available, true);
+
+  const incompatible = await detectDroid({
+    env: { PATH: bin, HOME: home }, execFileImpl,
+    probe: async () => ({ compatible: false, reason: 'Droid initialize_session returned no sessionId' }),
+  });
+  assert.equal(incompatible.available, false);
+  assert.match(incompatible.note, /Droid initialize_session returned no sessionId/);
+
+  const missing = await detectDroid({ env: { PATH: bin, DROID_BIN: 'droid-elsewhere' }, execFileImpl, probe: compatible });
+  assert.equal(missing.installed, false);
+  assert.match(missing.note, /droid-elsewhere/);
 });
 
 // An OV with two accounts whose administrators share a name. Deleting a user
