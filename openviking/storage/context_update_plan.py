@@ -12,7 +12,7 @@ from typing import Any, Mapping
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.observability.log_safety import safe_path_for_log
-from openviking.storage.expr import And, Eq, In, PathScope
+from openviking.storage.expr import And, Eq, In, Or, PathScope
 from openviking.storage.index_action import FieldPatch, IndexAction
 from openviking.storage.resource_diff import ContentState, IndexState
 from openviking.storage.resource_rnfv import (
@@ -1268,10 +1268,36 @@ async def _reject_collateral_compile_target_deletion(
             ContentState.REPLACE_KIND,
         }
     }
-    if not root_preexisting or vikingdb is None or not changes:
+    # A preexisting file root cannot contain a Compile output directory.
+    root_entry = diff.entries.get("")
+    if (
+        not root_preexisting
+        or vikingdb is None
+        or not changes
+        or root_entry is None
+        or root_entry.old_kind != "directory"
+    ):
         return
 
     base = root_uri.rstrip("/")
+
+    # Scan only existing top-level directories a change touches; file-only writes skip the scan.
+    if "" in changes:
+        scopes = [base]
+    else:
+        top_dirs: set[str] = set()
+        for path in changes:
+            top = path.split("/", 1)[0]
+            if getattr(diff.entries.get(top), "old_kind", None) == "directory":
+                top_dirs.add(top)
+        if not top_dirs:
+            return
+        scopes = [f"{base}/{name}" for name in sorted(top_dirs)]
+    scope_filter: Any = (
+        PathScope("uri", scopes[0], depth=-1)
+        if len(scopes) == 1
+        else Or([PathScope("uri", scope, depth=-1) for scope in scopes])
+    )
 
     def reject_if_collateral(target: str) -> None:
         if "" in changes:
@@ -1304,7 +1330,7 @@ async def _reject_collateral_compile_target_deletion(
         page, cursor = await vikingdb.scroll(
             filter=And(
                 [
-                    PathScope("uri", base, depth=-1),
+                    scope_filter,
                     In("level", [0, 1]),
                     Eq("search_tags", "compile_target=true"),
                 ]
