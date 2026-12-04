@@ -12,7 +12,6 @@ from typing import Any, Mapping
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.observability.log_safety import safe_path_for_log
-from openviking.storage.expr import And, Eq, In, Or, PathScope
 from openviking.storage.index_action import FieldPatch, IndexAction
 from openviking.storage.resource_diff import ContentState, IndexState
 from openviking.storage.resource_rnfv import (
@@ -29,8 +28,6 @@ from openviking.storage.resource_rnfv import (
 from openviking.storage.vector_ids import vector_record_id
 from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.log_correlation import log_correlation
-from openviking.utils.tags import normalize_search_tags
-from openviking_cli.exceptions import ConflictError, InvalidArgumentError
 from openviking_cli.utils import VikingURI
 
 logger = logging.getLogger(__name__)
@@ -574,29 +571,14 @@ def _field_patch(request: RequestIntent, record: VectorRecordSnapshot | None) ->
             continue
         if intent.field != "search_tags":
             continue
-        incoming = intent.value
-        existing_tags = normalize_search_tags(existing.get("search_tags"), discard_invalid=True)
-        if (
-            record is not None
-            and record.level in (0, 1)
-            and intent.mode == "replace"
-            and incoming
-            and "compile_target=true" in existing_tags
-            and not any(str(tag).startswith("compile_target=") for tag in incoming)
-        ):
-            raise InvalidArgumentError(
-                f"{record.uri} is a Compile target directory; "
-                "use tag_mode=append to keep compile_target=true, "
-                "or pass compile_target=false or tag_mode=clear to remove it."
-            )
-        candidate = FieldPatch({intent.field: incoming}, {intent.field: intent.mode})
+        candidate = FieldPatch({intent.field: intent.value}, {intent.field: intent.mode})
         desired = candidate.resolve(existing).get(intent.field)
         current = FieldPatch(
             {intent.field: existing.get(intent.field)},
             {intent.field: "replace"},
         ).resolve({})[intent.field]
         if record is None or current != desired:
-            values[intent.field] = incoming
+            values[intent.field] = intent.value
             modes[intent.field] = intent.mode
     return FieldPatch(values, modes) if values else None
 
@@ -1247,105 +1229,6 @@ def _with_directory_root(snapshot: RNFVSnapshot, *, root_preexisting: bool) -> R
     )
 
 
-async def _reject_collateral_compile_target_deletion(
-    *,
-    diff: Any,
-    vikingdb: Any,
-    ctx: Any,
-    root_uri: str,
-    root_preexisting: bool,
-) -> None:
-    """Reject an ancestor import that would change a tagged Compile output subtree."""
-    changes = {
-        path
-        for path, entry in diff.entries.items()
-        if entry.content_state
-        in {
-            ContentState.ADDED,
-            ContentState.RESTORE,
-            ContentState.MODIFIED,
-            ContentState.DELETED,
-            ContentState.REPLACE_KIND,
-        }
-    }
-    # A preexisting file root cannot contain a Compile output directory.
-    root_entry = diff.entries.get("")
-    if (
-        not root_preexisting
-        or vikingdb is None
-        or not changes
-        or root_entry is None
-        or root_entry.old_kind != "directory"
-    ):
-        return
-
-    base = root_uri.rstrip("/")
-
-    # Scan only existing top-level directories a change touches; file-only writes skip the scan.
-    if "" in changes:
-        scopes = [base]
-    else:
-        top_dirs: set[str] = set()
-        for path in changes:
-            top = path.split("/", 1)[0]
-            if getattr(diff.entries.get(top), "old_kind", None) == "directory":
-                top_dirs.add(top)
-        if not top_dirs:
-            return
-        scopes = [f"{base}/{name}" for name in sorted(top_dirs)]
-    scope_filter: Any = (
-        PathScope("uri", scopes[0], depth=-1)
-        if len(scopes) == 1
-        else Or([PathScope("uri", scope, depth=-1) for scope in scopes])
-    )
-
-    def reject_if_collateral(target: str) -> None:
-        if "" in changes:
-            raise ConflictError(
-                "Add-resource would replace the tagged Compile output directory.",
-                resource="COMPILE_TARGET",
-            )
-        if target == base:
-            return
-        if not target.startswith(base + "/"):
-            return
-        relative = target[len(base) + 1 :]
-        if any(
-            path
-            and (
-                path == relative
-                or path.startswith(relative + "/")
-                or relative.startswith(path + "/")
-            )
-            for path in changes
-        ):
-            raise ConflictError(
-                "Add-resource would modify a tagged Compile output directory; "
-                "target it directly or use parent.",
-                resource="COMPILE_TARGET",
-            )
-
-    cursor: str | None = None
-    while True:
-        page, cursor = await vikingdb.scroll(
-            filter=And(
-                [
-                    scope_filter,
-                    In("level", [0, 1]),
-                    Eq("search_tags", "compile_target=true"),
-                ]
-            ),
-            limit=1000,
-            cursor=cursor,
-            output_fields=["uri"],
-            ctx=ctx,
-        )
-        for record in page:
-            reject_if_collateral(str(record.get("uri") or "").rstrip("/"))
-        if cursor is None:
-            break
-
-
 async def build_context_update_plan_from_snapshot(
     *,
     snapshot: RNFVSnapshot,
@@ -1375,13 +1258,6 @@ async def build_context_update_plan_from_snapshot(
         artifact_ref=artifact_ref,
         target=target,
         artifact_paths=paths,
-    )
-    await _reject_collateral_compile_target_deletion(
-        diff=diff,
-        vikingdb=vikingdb,
-        ctx=ctx,
-        root_uri=snapshot.request.target_uri,
-        root_preexisting=root_preexisting,
     )
     new_kinds = {
         path: "directory" if entry.is_dir else "file"
