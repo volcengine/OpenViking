@@ -189,7 +189,11 @@ export function createAcpDriver(dialect, { config, logger, host, timeouts }) {
       });
       return;
     }
-    const reject = params.options.find((option) => option.kind.includes('reject'));
+    // Every request is answered, whatever its options look like (a dialog's
+    // choices may name no kind): one left unanswered holds the CLI's turn,
+    // and with it every later input, for ever.
+    const options = Array.isArray(params?.options) ? params.options : [];
+    const reject = options.find((option) => String(option?.kind).includes('reject'));
     link.peer.respond(requestId, {
       result: { outcome: reject ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' } },
     });

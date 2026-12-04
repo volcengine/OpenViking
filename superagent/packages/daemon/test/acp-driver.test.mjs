@@ -559,6 +559,18 @@ describe('ACP driver: what happens inside a turn', () => {
     assert.deepEqual(seen, [['interactionDeclined', 'session/request_permission'], ['interactionDeclined', 'session/request_permission']]);
   });
 
+  it('answers a permission request whatever its options look like: an unanswered one holds the CLI\'s turn for ever', async () => {
+    const { cli, seen } = await openSession(agyDialect);
+    // As before the shared engine: a dialog whose choices name no kind, or
+    // that has no options, is cancelled. So is one whose options cannot be read.
+    await cli.ask(10, 'session/request_permission', { sessionId: 'ses_1', options: [{ optionId: 'a', name: 'A' }, { optionId: 'b', name: 'B' }] });
+    await cli.ask(11, 'session/request_permission', { sessionId: 'ses_1' });
+    await cli.ask(12, 'session/request_permission', { sessionId: 'ses_1', options: [null] });
+    assert.deepEqual(cli.written.filter((frame) => frame.method === undefined), [10, 11, 12].map((id) => (
+      { jsonrpc: '2.0', id, result: { outcome: { outcome: 'cancelled' } } })));
+    assert.deepEqual(names(seen), ['interactionDeclined', 'interactionDeclined', 'interactionDeclined']);
+  });
+
   it('usage: the context from usage_update and the output summed over the turn\'s prompts, when the dialect reports it', async () => {
     const { driver, cli, seen, turn, steer } = await openSession(agyDialect);
     // agy sends one while a load replays and after it: no turn's.
