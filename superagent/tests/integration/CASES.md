@@ -166,7 +166,7 @@ Worker turns do not pass through `RuntimeAdapter`: each is one non-interactive r
 
 ## 4. Cases
 
-Run order on the main instance: A1, G4, then A, B1 to B3, B5, C, D, E1 to E5, G, H, F1, F4, F6, F6b, F7, F5, F2, F3, F9, F9b, F8, F5b. F5b runs last, although it restores the policy. B4 and E6 run on an inbox instance, and I1 on a workers instance. A runtime takes about 35 minutes.
+Run order on the main instance: A1, G4, then A, B1 to B3, B5, C, D, E1 to E5, G, H, F1, F4, F6, F6b, F7, F5, F2, F3, F9, F9b, F8, F5b. F5b runs last, although it restores the policy. B4 and E6 run on an inbox instance, and I1 on a workers instance. A run of both layers takes 15 to 30 minutes on a healthy runtime.
 
 ### A. Round trip
 
@@ -329,7 +329,7 @@ Every in-scope rule appears in exactly one row; every case proves at least one r
 
 ## 7. Undeclared differences
 
-These are places where runtimes behave differently and no declared capability says so. They are findings for the refactor.
+These are places where runtimes behave differently and no declared capability says so. They are findings for the refactor. The file references are to feat/vika: on the runtime refactor `src/agy.mjs`, `src/opencode.mjs` and `src/runtime-adapter.mjs` are gone, and their code is under `src/runtime/`.
 
 1. **Worker support is a list of names** (`WORKER_RUNTIMES`, `src/worker-executor.mjs:46`), not a capability. I1 reads `capabilities.worker` where the catalog has it and falls back to that list.
 2. **agy steers only from CLI 1.5.20** (`src/agy.mjs:27-32,150-157`). Older versions queue, while the catalog declares `steer`.

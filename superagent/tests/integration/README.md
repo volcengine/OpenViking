@@ -43,6 +43,7 @@ node tests/integration/run.mjs --runtime pi --model openai-codex/gpt-6-luna --ef
 | `--case <id,...>` | run only these cases, of either layer |
 | `--superagent <checkout>` | the product under test (default: the checkout the suite lives in), see below |
 | `--no-image-input` | the configured model reads no pictures: A4 is `blocked` instead of judged |
+| `--pass-env <NAME,...>` | environment variables a harness needs to sign in; they reach the Core on top of the allowlist |
 | `--baseline <report.json>` | compare with an earlier report: every case that passed there and does not pass now is a REGRESSION (exit 1) |
 | `--report <file>` | the JSON report (default `tests/integration/reports/<runtime>.json`) |
 | `--keep` | keep the instance directory (`/tmp/sa-it-*`, printed at the start): `logs/core.out.ndjson`, `ctl/ledger.ndjson`, `data/` |
@@ -66,8 +67,8 @@ The main Core runs with the legacy scheduler and takes the cases in the
 catalog's order. B4 and E6 run on a Core with the inbox scheduler, and I1 on
 one with the workers scheduler.
 
-A run of both layers takes 15 to 30 minutes on a healthy runtime; the runtime
-layer alone takes less. A caller that must stay responsive, such as an agent,
+A run of both layers takes 15 to 30 minutes on a healthy runtime. The runtime
+layer alone took about 10 minutes on pi. A caller that must stay responsive, such as an agent,
 starts the run in the background. It sends the output to a log file, sets the
 report path, and then polls for the report file, which is written last:
 
@@ -200,18 +201,18 @@ group's file:
 
 ```js
 {
-  id: 'A1', title: 'owner direct message gets exactly one reply', rules: ['in.line'],   // as in the matrix
-  core: true,                                                            // only if CASES.md marks it (core)
-  layer: 'rules',                                                        // only if CASES.md marks it (rules); a runtime case has no layer
+  id: 'X1', title: 'what the case proves, in one clause', rules: ['x.rule'],   // exactly the matrix row of X1
+  core: true,                                                            // only if CASES.md marks it (core); a core case is a runtime case
+  // layer: 'rules',                                                     // only if CASES.md marks it (rules); a runtime case has no layer
   requires: (runtime) => runtime.capabilities.activeInput === 'steer',   // optional; never a runtime name
   timeoutMs: 120_000,                                                    // optional, default 180 s
   scheduler: 'inbox',                                                    // optional; legacy by default
   async run(t) {
     const token = t.token('PONG');                                       // fresh per run
     const message = t.owner.direct(`Reply with exactly ${token} and nothing else.`);
-    await t.delivery({ contains: token });                               // waits, with a timeout
+    const answer = await t.answer({ contains: token });                  // the delivery, or the turn's text; waits, with a timeout
     await t.idle();                                                      // no turn running, nothing new for 1.5 s
-    t.equal(t.deliveries({ conversation: message.conversation }).length, 1, 'exactly one delivery');
+    if (answer.delivered) t.equal(t.deliveries({ conversation: message.conversation }).length, 1, 'exactly one delivery');
   },
 }
 ```
