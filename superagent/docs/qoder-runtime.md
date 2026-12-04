@@ -2,8 +2,8 @@
 
 `qoder` runs the agent on Qoder's Agent SDK. The SDK starts the Qoder CLI as a
 daemon and speaks its session protocol; OpenViking SuperAgent never scrapes CLI
-output. Both the SDK and the CLI are installed and licensed separately by the
-operator: neither ships in the source tree or in release archives.
+output. The CN SDK ships with OpenViking SuperAgent as a pinned dependency; the
+CLI and the Global SDK are installed and licensed separately by the operator.
 
 | Service | SDK package | CLI | Config home | Personal access token |
 |---|---|---|---|---|
@@ -19,18 +19,13 @@ variable is accepted as a fallback.
 
 1. Install the CLI and sign in once (`qoderclicn` for CN, `qodercli` for
    Global). The daemon reuses that login through `qodercliAuth()`.
-2. Make the SDK resolvable from the daemon. Either install it next to the
-   release:
-
-   ```bash
-   npm install --no-save @qodercn-ai/qodercn-agent-sdk
-   ```
-
-   or set `QODER_SDK_PATH` to the SDK package directory (or to a `node_modules`
-   root that contains it). Release builds run `npm ci --omit=dev
-   --ignore-scripts`, so the SDK's own postinstall download does not run; keep
-   `QODER_SKIP_DOWNLOAD=1` if you install it during a release build and install
-   the CLI separately.
+2. The CN SDK is installed with OpenViking SuperAgent. To use another copy (the
+   Global SDK, a different build, or a source checkout without dependencies),
+   set `QODER_SDK_PATH` to its package directory (or to a `node_modules` root
+   that contains it). Release installs run `npm ci --omit=dev --ignore-scripts`,
+   so the SDK's own postinstall download never runs and never fetches a CLI;
+   keep `QODER_SKIP_DOWNLOAD=1` if you install the SDK yourself and install the
+   CLI separately.
 
 For unattended hosts a personal access token can replace the local login. Put
 it in `~/.ov-superagent/secrets.env` (or the daemon environment), never in

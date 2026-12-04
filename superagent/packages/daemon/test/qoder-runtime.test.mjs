@@ -55,6 +55,10 @@ describe('qoder runtime helpers', () => {
     assert.equal(qoderSdkResolvable({ qoderSdkPath: path.join(root, 'missing') }), false);
   });
 
+  it('resolves the bundled CN SDK from the package tree', () => {
+    assert.equal(qoderSdkResolvable({}), true);
+  });
+
   it('finds the CLI by configured path, PATH, then the site names', () => {
     const directory = tempDir('superagent-qoder-bin-');
     const cli = path.join(directory, 'qoderclicn');

@@ -83,7 +83,7 @@ The package bundles Node, PM2, chat CLIs, Pi, and Durable. On first installation
 
 - For **Codex** or **Claude Code**, install and sign in to that CLI first.
 - For **DeepSeek Harness**, install `dsh` **0.2.x** (`0.2.2-rc.1` or later) on Node 24.9+, then manage its model routes with `ovsa dsh model`.
-- For **Qoder**, install and sign in to `qoderclicn`, and install the Qoder Agent SDK (or set `QODER_SDK_PATH`); neither is bundled.
+- For **Qoder**, install and sign in to `qoderclicn`; the Qoder Agent SDK is bundled (`QODER_SDK_PATH` can point at another copy).
 
 Once configured, send the bot a task in a direct chat:
 
