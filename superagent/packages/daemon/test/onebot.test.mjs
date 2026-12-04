@@ -2298,7 +2298,7 @@ test('Harness delivers OneBot lines and the outbox keeps one reply per decision'
   harness.handleConnectorEvent(normalizeMessage(direct([text('/help')], { time: fresh(), message_id: 42 }), { account, instance: 'onebot' }).envelope);
   await harness.ingressBarrier;
   assert.equal(delivered.length, 1);
-  assert.match(delivered[0].text, /^\[chat=private:20002 source=onebot msg=ob:private:20002:41 .* from=Owner\] hi$/);
+  assert.match(delivered[0].text, /^\[chat=private:20002 source=onebot chat_type=p2p msg=ob:private:20002:41 .* from=Owner\] hi$/);
   assert.equal(commands.length, 1, 'the owner reaches the daemon commands');
   // The Core refuses text QQ cannot take before it reserves the outbox, so the decision stays open.
   await assert.rejects(actions.call('reply_message', { message_id: message.id, markdown: 'x'.repeat(4001), decision_id: message.envelope.id },

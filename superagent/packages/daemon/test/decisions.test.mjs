@@ -75,7 +75,7 @@ describe('turn-end decision settlement', () => {
     for (const [index, item] of submitted.entries()) {
       assert.equal(item.seq, row.seq);
       assert.equal(item.receiptId, undefined);
-      assert.match(item.text, /^\[chat=oc_p2p12345678 source=lark msg=om_forgot1234567 event=message:om_forgot1234567 time=\S+ from=\S+ undecided=1\] hello$/);
+      assert.match(item.text, /^\[chat=oc_p2p12345678 source=lark chat_type=p2p msg=om_forgot1234567 event=message:om_forgot1234567 time=\S+ from=\S+ undecided=1\] hello$/);
       assert.equal(logs.filter((line) => line.message === 'decision_nudged')[index].reminder, index + 1);
     }
     assert.ok(logs.filter((line) => line.message === 'decision_nudged').every((line) => line.seq === row.seq));

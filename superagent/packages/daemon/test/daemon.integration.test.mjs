@@ -151,7 +151,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
 
       const delivered = env.codexInput();
       assert.equal(delivered.length, 1);
-      assert.match(delivered[0].text, /\[chat=oc-e2e source=lark msg=om-e2e event=evt-om-e2e time=.* from=ou-e2e\] 请回复我/);
+      assert.match(delivered[0].text, /\[chat=oc-e2e source=lark chat_type=p2p msg=om-e2e event=evt-om-e2e time=.* from=ou-e2e\] 请回复我/);
 
       assert.equal(env.daemon.store.stats().inbound.DONE, 1);
       // No outbox rows are ever created in steer mode.
@@ -487,7 +487,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       env.receive(docComment());
       await env.waitForReply(/^\+add-reply$/);
       const [turn] = env.codexInput();
-      assert.match(turn.text, new RegExp('^\\[chat=doc:docx:doxE2eToken thread=c-e2e source=lark msg=comment:docx:doxE2eToken:c-e2e:r-e2e '
+      assert.match(turn.text, new RegExp('^\\[chat=doc:docx:doxE2eToken thread=c-e2e source=lark chat_type=doc_comment msg=comment:docx:doxE2eToken:c-e2e:r-e2e '
         + 'event=evt-c-e2e-r-e2e time=\\S+ from=Commenter mention=me\\] \\[document "E2E 文档" https://example.feishu.cn/docx/doxE2eToken\\] '
         + '⏎ \\[on the text: "第二季度目标"\\] ⏎ @TestBot 帮我看下这段$', 'm'));
       const reply = env.replies().find((args) => args.includes('+add-reply'));

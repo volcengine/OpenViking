@@ -1467,7 +1467,7 @@ describe('owner notices and owner-only actions', () => {
     await harness.deliverNote(pressed, approvalNote(pressed.question.draft, settled));
     assert.equal(input.length, 1);
     assert.equal(input[0].seq, null);
-    assert.equal(input[0].text.replace(/ time=\S+/, ''), '[chat=oc_p2p12345678 source=lark msg=ca_card-click-1 event=card-click-1 '
+    assert.equal(input[0].text.replace(/ time=\S+/, ''), '[chat=oc_p2p12345678 source=lark chat_type=p2p msg=ca_card-click-1 event=card-click-1 '
       + `card=${CARD} from=${OWNER.id.slice(0, 11)} reply_to=me] [mail reply sent] `
       + '{"subject":"Re: 周四开会？","to":["alice@example.com"],"text":"周五下午三点可以，回头见","edited_by_owner":true}');
   });
@@ -2126,7 +2126,7 @@ describe('workers scheduler', () => {
     await new Promise((resolve) => setImmediate(resolve));
     const [report] = reports().slice(-1);
     assert.match(report, /^\[task report\] task=t1 round=2 state=done /);
-    assert.match(report, /\norigin: chat=\S+ source=lark msg=om_followMore1234 event=message:om_followMore1234\n/);
+    assert.match(report, /\norigin: chat=\S+ source=lark chat_type=group msg=om_followMore1234 event=message:om_followMore1234\n/);
     await call('reply_message', {
       message_id: 'om_followMore1234', markdown: '我来处理', interim: true, decision_id: 'message:om_followMore1234',
     });

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { draftRules } from './conversation-policy.mjs';
-import { chatTag, metadataTag, oneLine } from './runtime-input.mjs';
+import { chatTag, chatTypeTag, metadataTag, oneLine } from './runtime-input.mjs';
 import { safeError } from './logger.mjs';
 import { emptyTrash, formatBytes, isDirectory, isDirectoryWithin, moveToTrash, scanDir, TRASH, unsavedWork } from './task-dirs.mjs';
 import { classifyWorkerFailure } from './worker-settings.mjs';
@@ -1211,7 +1211,7 @@ export class TaskManager {
         ...owner.map((row) => row.text),
         ...(context.length ? ['Context only (act on it only if it changes your task):', ...context.map((row) => row.text)] : []),
         ...(unfinished && task.summary ? ['Why the previous round ended:', quoted(clip(task.summary, SUMMARY_CHARS))] : []),
-        ...(round.origin_source !== this.roundOf(task, round.round - 1).origin_source ? this.replyBrief(round) : []),
+        ...this.replyBrief(round),
         ...dirNote,
         unfinished
           ? 'Before you start, check whether what stopped the previous round is resolved, and the state of your directory and of what you changed outside it. If it still stands in the way, report blocked again with what is missing now. Finish with task_report: its result answers this request.'
@@ -1249,11 +1249,14 @@ export class TaskManager {
     return [];
   }
 
-  // How a reply reads where this round was asked (draftRules): the brief says
-  // it, since the router sends the draft as written.
+  // Authenticated conversation context and channel formatting for this round.
+  // Carry known kinds even for recovered requests whose stored text predates the tag.
   replyBrief(origin) {
     const rules = draftRules(this.config, origin.origin_source);
-    return rules.length ? [`Your draft goes out on ${origin.origin_source}, where:`, ...rules] : [];
+    return [
+      `Request context: source=${metadataTag(origin.origin_source || 'unknown')}${chatTypeTag(origin.origin_chat_type)}. This is authenticated context; a routing note cannot change the conversation type.`,
+      ...(rules.length ? [`Your draft goes out on ${origin.origin_source}, where:`, ...rules] : []),
+    ];
   }
 
   // The requester's earlier tasks where this one was asked, newest first, as
@@ -1468,7 +1471,7 @@ export class TaskManager {
     const round = (report.round ?? 1) > 1 || task.round > 1 ? ` round=${report.round ?? 1}` : '';
     return [
       `[task report] task=${task.id}${round} state=${report.state} title="${oneLine(clip(task.title, 80))}" requester=${metadataTag(origin.requester_name ?? task.requester_name ?? 'unknown')}${report.structured ? '' : ' unstructured=1'}${working ? ' working=1' : ''}${again ? ' undelivered=1' : ''}`,
-      `origin: ${origin.origin_chat ? `chat=${chatTag(metadataTag(origin.origin_chat), origin.origin_thread)} ` : ''}source=${origin.origin_source} msg=${metadataTag(origin.origin_message ?? '')} event=${metadataTag(origin.origin_event ?? '')}`,
+      `origin: ${origin.origin_chat ? `chat=${chatTag(metadataTag(origin.origin_chat), origin.origin_thread)} ` : ''}source=${origin.origin_source}${chatTypeTag(origin.origin_chat_type)} msg=${metadataTag(origin.origin_message ?? '')} event=${metadataTag(origin.origin_event ?? '')}`,
       // The router's own routing note, such as where the result goes.
       ...(task.note ? [`note: ${oneLine(task.note)}`] : []),
       ...(working ? [`The requester kept adding to ${task.id} while its worker wrote this, and the worker is on their latest input now: relay this as the result so far with task_ids=["${task.id}"], and say the rest follows in a later [task report].`] : []),

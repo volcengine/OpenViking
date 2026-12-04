@@ -45,6 +45,15 @@ and group participation boundaries, shell search scope, event IDs, delivery
 targets and threading, freshness, idempotency, and task protocols remain binding.
 A task brief never expands authorization.
 
+Chat inputs carry authenticated `chat_type=p2p`, `group` or `doc_comment` when
+known; missing or unsupported kinds omit the tag. Router and Worker use this field
+instead of guessing from chat IDs or routing notes. Group participation rules
+apply to group chats, while document comments keep their shared privacy and
+comment-delivery protocol. Worker briefs include authenticated request context
+for every round, including recovery from older stored request text. Report origin
+lines carry the kind too. This does not change connector events, database schemas,
+delivery targets or tool permissions.
+
 ## Template map
 
 | Source | Purpose |
