@@ -636,17 +636,26 @@ class _OpsMixin:
         move: bool,
         ctx: Optional[RequestContext],
         source_only: bool = False,
+        use_directory_listing: bool = False,
     ) -> tuple[_TransferEntry, ...]:
         """Validate all affected entries under the lease before the first content write."""
         entries: List[_TransferEntry] = []
         # Copy ACLs were checked under the lease; retain per-path namespace guards.
         guard_ctx = ctx if move else replace(self._ctx_or_default(ctx), bypass_acl=True)
 
-        async def visit(source: str, target: str, directory: bool) -> None:
+        async def visit(
+            source: str,
+            target: str,
+            directory: bool,
+            *,
+            source_listed: bool = False,
+            target_parent_exists: bool = True,
+        ) -> None:
             source_path = self._uri_to_path(source, ctx=ctx)
-            stat = await self._async_agfs.stat(source_path)
-            if bool(stat.get("isDir", False)) != directory:
-                raise InvalidArgumentError(f"transfer source type changed: {source}")
+            if not source_listed:
+                stat = await self._async_agfs.stat(source_path)
+                if bool(stat.get("isDir", False)) != directory:
+                    raise InvalidArgumentError(f"transfer source type changed: {source}")
             if move:
                 if directory or source != old_uri:
                     await self._ensure_access(source, ctx, action=AclAction.MANAGE)
@@ -656,9 +665,10 @@ class _OpsMixin:
             target_exists = False
             if not source_only:
                 await self._ensure_access(target, guard_ctx, action=AclAction.WRITE)
-                target_exists = await self._ensure_transfer_target_type(
-                    target_path, target, is_dir=directory
-                )
+                if target_parent_exists:
+                    target_exists = await self._ensure_transfer_target_type(
+                        target_path, target, is_dir=directory
+                    )
             entries.append(
                 _TransferEntry(source, target, source_path, target_path, directory, target_exists)
             )
@@ -673,6 +683,10 @@ class _OpsMixin:
                         f"{source.rstrip('/')}/{name}",
                         f"{target.rstrip('/')}/{name}",
                         bool(entry.get("isDir", False)),
+                        source_listed=use_directory_listing,
+                        # Both trees are leased. A missing destination directory
+                        # also establishes that its descendants are absent.
+                        target_parent_exists=not use_directory_listing or target_exists,
                     )
 
         await visit(old_uri, new_uri, is_dir)
@@ -946,12 +960,20 @@ class _OpsMixin:
                     vector_store, {"op": "validate_move", **move_paths}, ctx
                 )
 
+            has_items = bool(validation.get("has_items"))
             manifest = await self._prepare_transfer_entries(
-                old_uri, new_uri, is_dir=is_dir, move=True, ctx=ctx
+                old_uri,
+                new_uri,
+                is_dir=is_dir,
+                move=True,
+                ctx=ctx,
+                use_directory_listing=has_items,
             )
-            item_move = None
-            if validation.get("has_items"):
-                item_move = LocalItemMove(self, old_uri, new_uri, is_dir, operation_id, ctx, lease)
+            item_move = (
+                LocalItemMove(self, old_uri, new_uri, is_dir, operation_id, ctx, lease)
+                if has_items
+                else None
+            )
             uris_to_move = [entry.source_uri for entry in manifest]
             prepared_vectors = None
             if vector_mode == "transfer" or (

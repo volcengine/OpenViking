@@ -112,6 +112,21 @@ class LocalItemMove:
         async with self._with_stage_lease():
             return await self._prepare_files(manifest, copy_semantic_sidecars)
 
+    async def _can_publish_directory(self) -> bool:
+        """Check for the local mount where directory rename publishes the staged tree."""
+        try:
+            mounts = await self.agfs.run("mounts")
+        except AttributeError:
+            return False
+        local_mounts = [
+            m for m in mounts if m["path"] == "/local" or m["path"].startswith("/local/")
+        ]
+        return (
+            len(local_mounts) == 1
+            and local_mounts[0]["path"] == "/local"
+            and local_mounts[0]["fstype"] == "localfs"
+        )
+
     async def _prepare_files(
         self, manifest: tuple[_TransferEntry, ...], copy_semantic_sidecars: bool
     ) -> int:
@@ -122,6 +137,16 @@ class LocalItemMove:
         source_entries: dict[str, str | None] = {
             self._relative(entry): None for entry in manifest if entry.is_dir
         }
+
+        stage_tree = None
+        if self.is_dir and not manifest[0].target_exists and await self._can_publish_directory():
+            stage_tree = f"{self.stage_path}/incoming"
+            for entry in manifest:
+                if entry.is_dir:
+                    await self.agfs.mkdir(
+                        stage_tree + entry.target_path[len(self.target_path) :],
+                        fs_ctx=self.fs_ctx,
+                    )
 
         async def stage(numbered_entry: tuple[int, _TransferEntry]) -> dict | None:
             i, entry = numbered_entry
@@ -138,7 +163,12 @@ class LocalItemMove:
                 await self.agfs._copy_file(
                     entry.target_path, f"{self.stage_path}/old-{i}", fs_ctx=self.fs_ctx
                 )
-            await self.agfs.write(f"{self.stage_path}/new-{i}", data, fs_ctx=self.fs_ctx)
+            staged_path = (
+                stage_tree + entry.target_path[len(self.target_path) :]
+                if stage_tree is not None
+                else f"{self.stage_path}/new-{i}"
+            )
+            await self.agfs.write(staged_path, data, fs_ctx=self.fs_ctx)
             return {
                 "slot": i,
                 "path": relative,
@@ -154,17 +184,20 @@ class LocalItemMove:
             files=published_files,
             source_entries=source_entries,
         )
-        for relative in directories:
-            await self.agfs.mkdir(self._target(relative), fs_ctx=self.fs_ctx)
+        if stage_tree is not None:
+            await self.agfs.mv(stage_tree, self.target_path, fs_ctx=self.fs_ctx)
+        else:
+            for relative in directories:
+                await self.agfs.mkdir(self._target(relative), fs_ctx=self.fs_ctx)
 
-        async def publish(entry: dict) -> None:
-            await self.agfs.mv(
-                f"{self.stage_path}/new-{entry['slot']}",
-                self._target(entry["path"]),
-                fs_ctx=self.fs_ctx,
-            )
+            async def publish(entry: dict) -> None:
+                await self.agfs.mv(
+                    f"{self.stage_path}/new-{entry['slot']}",
+                    self._target(entry["path"]),
+                    fs_ctx=self.fs_ctx,
+                )
 
-        await bounded_map(published_files, publish, concurrency=FILE_TASK_CONCURRENCY)
+            await bounded_map(published_files, publish, concurrency=FILE_TASK_CONCURRENCY)
         return len(manifest) - (len(files) - len(published_files))
 
     def _target(self, relative: str) -> str:

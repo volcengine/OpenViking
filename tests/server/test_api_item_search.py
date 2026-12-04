@@ -378,7 +378,10 @@ async def test_local_item_rejected_move_restores_existing_destination(client, se
     assert await fs.read_file_bytes(f"{target}/other") == b"unrelated"
 
 
-async def test_startup_restores_files_if_move_did_not_commit(client, service, monkeypatch):
+@pytest.mark.parametrize("target_exists", [False, True], ids=["new_target", "merge_target"])
+async def test_startup_restores_files_if_move_did_not_commit(
+    client, service, monkeypatch, target_exists
+):
     from openviking.storage.viking_fs._local_move import recover_local_moves
 
     fs = service.viking_fs
@@ -386,9 +389,12 @@ async def test_startup_restores_files_if_move_did_not_commit(client, service, mo
     item = await _post(
         client, "fs/mkdir", uri=source, as_item=True, item_attrs={"kind": "original"}
     )
-    await _post(client, "fs/mkdir", uri=target)
-    old_file, new_file = f"{source}/same.md", f"{target}/same.md"
-    await fs.write_file_bytes(new_file, b"old")
+    await fs.mkdir(f"{source}/nested")
+    old_file, new_file = f"{source}/nested/same.md", f"{target}/nested/same.md"
+    if target_exists:
+        await fs.mkdir(target)
+        await fs.mkdir(f"{target}/nested")
+        await fs.write_file_bytes(new_file, b"old")
     await _post(
         client,
         "content/write",
@@ -415,7 +421,11 @@ async def test_startup_restores_files_if_move_did_not_commit(client, service, mo
 
     await recover_local_moves(fs)
     assert await fs.read_file_bytes(old_file) == b"source"
-    assert await fs.read_file_bytes(new_file) == b"old"
+    if target_exists:
+        assert await fs.read_file_bytes(new_file) == b"old"
+    else:
+        assert not await fs.exists(new_file)
+        assert not await fs.exists(f"{target}/nested")
     assert await store.list_local_item_moves() == []
     (hit,) = (
         await _post(
