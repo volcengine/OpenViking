@@ -190,8 +190,10 @@ observed from outside: the probe's ledger, the Core's `/ready` and
 Nothing in the suite is written per runtime. Once the product's catalog
 declares the runtime, run `--runtime <id>`:
 
-- The cases judge by what the catalog declares: `activeInput`, `turnCancel`,
-  `usage`, `worker`, `effortControl`, `agentTools`. Declare what the CLI
+- The cases judge by what the catalog declares: `turnCancel`, `usage`,
+  `worker`, `effortControl`, `agentTools`. Input during a live turn is the
+  exception: a runtime must steer it into the turn, and L1C fails one that
+  queues it, whatever it declares. Declare what the CLI
   really does. When the runtime lacks a capability, its case is `skip`; the
   case never switches to a different assertion.
 - `--effort` reaches the Core as `OV_SUPERAGENT_<ID>_EFFORT` where the catalog
@@ -213,7 +215,7 @@ it to the scenario's file:
 ```js
 {
   id: 'M6', title: 'what the case proves, in one clause', rules: ['x.rule'],   // exactly the matrix row of M6
-  requires: (runtime) => runtime.capabilities.activeInput === 'steer',   // optional; never a runtime name
+  requires: (runtime) => runtime.capabilities.effortControl === 'selectable',   // optional; never a runtime name
   timeoutMs: 120_000,                                                    // optional, default 180 s
   scheduler: 'inbox',                                                    // optional; legacy by default
   async run(t) {

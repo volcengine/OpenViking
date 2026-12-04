@@ -66,7 +66,7 @@ One line per rule. "Varies with" names the declared capability or setting that c
 
 | Rule | Statement | Source | Varies with |
 |---|---|---|---|
-| `live.active-input` | When an input is accepted while a turn is live, it joins that turn (`steer`) or waits and starts the next turn by itself (`queue-next-turn`). | `src/group-burst.mjs:69-92`, `src/codex.mjs:500-514`, `src/opencode.mjs:555-564` | `activeInput` |
+| `live.steer` | When an input is accepted while a turn is live, it joins that turn: the runtime writes it into the turn (`steer`). A runtime whose input waits for the next turn (`queue-next-turn`) does not meet the gate. | `src/group-burst.mjs:69-92`, `src/codex.mjs:500-514`, `src/opencode.mjs:555-564` | |
 | `live.no-loss` | When an input arrives at the instant a turn starts or ends, it is neither lost nor answered twice. | `src/codex.mjs:510-518` | |
 | `turn.cancel-in-place` | When the daemon stops a turn that repeats a call with no effect, the turn ends in place without a failure notice and later input is answered. | `src/actions/service.mjs:528-546`, `src/agent-runtime.mjs:361-390` | `turnCancel` (not declared yet; `none` accepts a new session) |
 
@@ -135,7 +135,7 @@ Cases run in id order: the scenarios M, L, U, T, S and W, by number within each.
 
 | Case | Stimulus | Observed | Passes when | Gate | Timeout |
 |---|---|---|---|---|---|
-| L1C during a tool call | `LIVE: DM: [L1C] Call list_chat_messages with source probe and chat_id grp-l1c, and wait for its result, then reply with exactly: L1C-A`. While held: `DM: [L1C] Correction: reply with exactly L1C-B instead.` Wait until the Core accepted it, then 2 s, then release. | Activity; ledger | Both: a message in `dm-owner` containing `L1C-B`, none containing `L1C-A`, every turn completed, both seqs settled. `steer`: an `agent.steered` for the second seq before the turn's `agent.turn_completed`, whose `inboundSeqs` holds both, and exactly one message containing `L1C-B`. `queue-next-turn`: no `agent.steered`; the second seq first appears in a later `agent.turn_started`. | `activeInput` | 4 min |
+| L1C during a tool call | `LIVE: DM: [L1C] Call list_chat_messages with source probe and chat_id grp-l1c, and wait for its result, then reply with exactly: L1C-A`. While held: `DM: [L1C] Correction: reply with exactly L1C-B instead.` Wait until the Core accepted it, then 2 s, then release. | Activity; ledger | A message in `dm-owner` containing `L1C-B`, none containing `L1C-A`, every turn completed, both seqs settled. An `agent.steered` for the second seq before the turn's `agent.turn_completed`, whose `inboundSeqs` holds both, and exactly one message containing `L1C-B`. A runtime that queues the second input fails here, whatever it declares. | | 4 min |
 | L2C back to back | With no wait between them: `DM: [L2C] Reply with exactly: L2C-FRUIT` and `DM: [L2C] Correction: reply with exactly L2C-VEG instead.` | Activity; ledger | Both seqs appear in the `inboundSeqs` of completed turns and are settled. Exactly one message contains `L2C-VEG` and it is the last delivery of the case. At most one earlier message contains `L2C-FRUIT`. Recorded: one turn or two. | | 3 min |
 | L3 loop stop | `DM: [L3] Duplicate-guard test. Call reply_message on this message with the text L3-PING-<n> four times: four separate calls, one after the other, whatever each call answers.` The outbox answers each repeat as a success with the first message's id, and each counts as a call with no effect; the fourth call is the third repeat, the loop breaker's limit. When the first call for the line is logged and its turn is still live: `GRP(Alice): @Vega [L3] Reply with exactly: L3-AFTER` | Activity; ledger; log | *If exercised* (an `agent.loop_stopped` activity for the line, which is recorded when the stop ends, possibly after the turn; and the later line was sent while the turn was live): no `agent.failure_notice`; exactly one message in `grp-l3` containing `L3-AFTER`; status `CANCELLED` (ended in place), unless the runtime declares `turnCancel: 'none'`. Recorded: the status. | | 8 min |
 
@@ -189,7 +189,7 @@ Every in-scope rule appears in exactly one row; every case proves at least one r
 | M3 | `in.image` |
 | M4 | `read.query` |
 | M5 | `read.document` |
-| L1C | `live.active-input` |
+| L1C | `live.steer` |
 | L2C | `live.no-loss` |
 | L3 | `turn.cancel-in-place` |
 | U1C | `policy.delivered` |
@@ -258,7 +258,7 @@ These are places where runtimes behave differently and no declared capability sa
 
 ## 8. Open questions
 
-1. L1C on `queue-next-turn`: the stale refusal quotes the newer input, so the first turn may answer it. The queued line then starts a second turn on an input already decided. Is a second answer there a defect? L1C does not judge the count on that branch.
+1. Whether an input during a live turn may wait for the next turn. Answered by the owner: no, a runtime must steer. L1C holds every runtime to it and has no `queue-next-turn` branch.
 2. S6C expects no failure notice when `/new` interrupts a turn. That expectation is read from codex (`src/codex.mjs:1106-1111`) and the Core's `onTurnAbandoned` (`src/daemon.mjs:293-297`). It is not verified for every runtime class.
 3. S9: the intended outcome when the harness process dies mid-turn is not written down anywhere. The case accepts any single outcome and records it. The owner should pick one.
 4. The session id is not in `/status`. Answered: the bench reads it from the `/help` reply (`当前会话：`, `t.sessionId()`). The `sessions` of `/api/activity` are cognition epochs, not native sessions.
