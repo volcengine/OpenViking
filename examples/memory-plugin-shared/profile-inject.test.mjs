@@ -458,3 +458,28 @@ test("a small profile budget bounds CJK and mixed-language elision", async () =>
     assert.ok(estimateTokens(body) <= 250, "the profile respects its half of the memory budget");
   }
 });
+
+
+test("profile discovery recovers from an outage and never shares users across connections", async () => {
+  let offline = true;
+  let discoveryCalls = 0;
+  const client = (user) => async (path) => {
+    if (path === "/api/v1/system/status") {
+      discoveryCalls++;
+      return offline ? { ok: false, status: 503 } : { ok: true, result: { user } };
+    }
+    if (offline) return { ok: false, status: 503 };
+    const uri = new URL(path, "http://localhost").searchParams.get("uri");
+    if (uri === `viking://user/${user}/memories/profile.md`) return { ok: true, result: `profile of ${user}` };
+    return { ok: true, result: [] };
+  };
+  const alice = client("alice-space");
+  assert.equal(await buildProfileBlock(alice, 1000), null);
+  offline = false;
+  assert.match((await buildProfileBlock(alice, 1000)).block, /profile of alice-space/);
+  assert.equal(discoveryCalls, 2, "failed discovery is retried");
+  assert.match((await buildProfileBlock(alice, 1000)).block, /profile of alice-space/);
+  assert.equal(discoveryCalls, 2, "successful discovery is reused by this client");
+  assert.match((await buildProfileBlock(client("bob-space"), 1000)).block, /profile of bob-space/);
+  assert.equal(discoveryCalls, 3, "another connection discovers its own user");
+});

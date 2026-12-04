@@ -26,7 +26,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 const USER_RESERVED_DIRS = new Set(["memories"]);
-let _userSpaceCache = null;
+const userSpaceCache = new WeakMap();
 
 /**
  * Mirrors auto-recall.mjs resolveScopeSpace for scope="user" (lines 123-147).
@@ -34,12 +34,14 @@ let _userSpaceCache = null;
  * auto-recall's module-level fetchJSON closure.
  */
 async function resolveUserSpace(fetchJSON, actorPeerId = "") {
-  if (_userSpaceCache) return _userSpaceCache;
+  if (userSpaceCache.has(fetchJSON)) return userSpaceCache.get(fetchJSON);
 
   let fallbackSpace = "default";
+  let discovered = false;
   const status = await fetchJSON("/api/v1/system/status");
   if (status.ok && typeof status.result?.user === "string" && status.result.user.trim()) {
     fallbackSpace = status.result.user.trim();
+    discovered = true;
   }
 
   const lsRes = await fetchJSON(
@@ -53,12 +55,15 @@ async function resolveUserSpace(fetchJSON, actorPeerId = "") {
       .map((e) => (typeof e.name === "string" ? e.name.trim() : ""))
       .filter((n) => n && !n.startsWith(".") && !USER_RESERVED_DIRS.has(n));
     if (spaces.length > 0) {
-      if (spaces.includes(fallbackSpace)) { _userSpaceCache = fallbackSpace; return fallbackSpace; }
-      if (spaces.includes("default")) { _userSpaceCache = "default"; return "default"; }
-      if (spaces.length === 1) { _userSpaceCache = spaces[0]; return spaces[0]; }
+      const space = spaces.includes(fallbackSpace) ? fallbackSpace
+        : spaces.includes("default") ? "default" : spaces.length === 1 ? spaces[0] : "";
+      if (space) {
+        userSpaceCache.set(fetchJSON, space);
+        return space;
+      }
     }
   }
-  _userSpaceCache = fallbackSpace;
+  if (discovered) userSpaceCache.set(fetchJSON, fallbackSpace);
   return fallbackSpace;
 }
 
