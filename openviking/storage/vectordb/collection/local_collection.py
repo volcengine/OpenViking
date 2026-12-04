@@ -84,6 +84,7 @@ class _IndexMutationBarrier:
     def __init__(self):
         self._condition = threading.Condition(threading.Lock())
         self._active_mutations = 0
+        self._active_readers = 0
         self._publisher = False
         self._waiting_publishers = 0
         self._generation = 0
@@ -107,6 +108,21 @@ class _IndexMutationBarrier:
                     self._generation += 1
                 self._active_mutations -= 1
                 if self._active_mutations == 0:
+                    self._condition.notify_all()
+
+    @contextmanager
+    def read(self) -> Iterator[None]:
+        """Pin the current index and store without advancing the write generation."""
+        with self._condition:
+            while self._publisher or self._waiting_publishers:
+                self._condition.wait()
+            self._active_readers += 1
+        try:
+            yield
+        finally:
+            with self._condition:
+                self._active_readers -= 1
+                if self._active_readers == 0:
                     self._condition.notify_all()
 
     @contextmanager
@@ -150,7 +166,7 @@ class _IndexMutationBarrier:
         with self._condition:
             self._waiting_publishers += 1
             try:
-                while self._publisher or self._active_mutations:
+                while self._publisher or self._active_mutations or self._active_readers:
                     self._condition.wait()
                 self._publisher = True
             finally:
@@ -304,7 +320,8 @@ class LocalCollection(ICollection):
             return self._item_catalog
 
     def catalog_execute(self, request: Dict[str, Any]) -> Dict[str, Any]:
-        return json.loads(self._get_item_catalog().execute(json.dumps(request)))
+        with self._index_mutation_barrier.read():
+            return json.loads(self._get_item_catalog().execute(json.dumps(request)))
 
     def search_item_groups(
         self,
@@ -332,22 +349,22 @@ class LocalCollection(ICollection):
         scope = scopes.pop()
         if item_tags:
             predicate = item_tags_filter(predicate, item_tags)
-        index = self.indexes.get(index_name)
-        if index is None:
-            return {"groups": []}
-        if not isinstance(index, LocalIndex) or index.engine_proxy is None:
-            raise NotImplementedError("Item Search requires the native local index")
-        proxy = index.engine_proxy
-        return proxy.search_items(
-            self._get_item_catalog(),
-            scope=scope,
-            query_vector=[] if filter_only else (dense_vector or []),
-            sparse_vector={} if filter_only else (sparse_vector or {}),
-            filters=predicate,
-            max_groups=max_groups,
-            sum_scores=aggregation == "sum",
-            score_threshold=score_threshold,
-        )
+        with self._index_mutation_barrier.read():
+            index = self.indexes.get(index_name)
+            if index is None:
+                return {"groups": []}
+            if not isinstance(index, LocalIndex) or index.engine_proxy is None:
+                raise NotImplementedError("Item Search requires the native local index")
+            return index.engine_proxy.search_items(
+                self._get_item_catalog(),
+                scope=scope,
+                query_vector=[] if filter_only else (dense_vector or []),
+                sparse_vector={} if filter_only else (sparse_vector or {}),
+                filters=predicate,
+                max_groups=max_groups,
+                sum_scores=aggregation == "sum",
+                score_threshold=score_threshold,
+            )
 
     def begin_bulk_ingest(self) -> None:
         """Defer optional derived-index rebuilds until the outer scope exits."""

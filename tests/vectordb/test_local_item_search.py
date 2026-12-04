@@ -179,17 +179,21 @@ def test_item_projection_tracks_swap_deletes_and_uri_updates_under_concurrent_re
     launched = Barrier(3)
 
     def write():
+        collection = adapter.get_collection()
         launched.wait(timeout=5)
         for i in range(60):
             target = ROOT if i % 2 else OTHER
             adapter.upsert([record("moving", f"{target}/moving.md")])
             # Swap-delete a row before the moving candidate's dense slot.
-            adapter.get_collection().delete_data(["noise"])
+            collection.delete_data(["noise"])
             adapter.upsert([record("noise", "viking://resources/unowned/noise.md")])
             if i % 10 == 0:
                 empty = f"{OTHER}/empty"
                 declaration(adapter, empty, f"empty-{i}", ["empty=yes"])
                 adapter.catalog_execute({"op": "delete_subtree", "scope": ACCOUNT, "uri": empty})
+            if i == 30:
+                meta = collection.get_index_meta_data("default")
+                collection.update_index("default", scalar_index=meta["ScalarIndex"])
 
     def read():
         launched.wait(timeout=5)
