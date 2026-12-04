@@ -60,6 +60,7 @@ _MASK_LEVEL = {mask: level for level, mask in _LEVEL_MASK.items()}
 EMPTY_ACL_GRANT = "none"
 ACL_GRANT_FIELDS = ("acl_direct_grants", "acl_inherited_grants")
 ACL_MODE_FIELD = "acl_mode"
+DIRECTORY_ACL_LOCK_TIMEOUT_SECS = 10.0
 ACL_CONTEXT_FIELDS = frozenset((ACL_MODE_FIELD, *ACL_GRANT_FIELDS))
 _ACL_OUTPUT_FIELDS = ["uri", *sorted(ACL_CONTEXT_FIELDS)]
 
