@@ -106,7 +106,7 @@ export async function createInstance({
   scheduler = 'legacy',
   prompt = '',                    // the operator's rules for the probe IM (externalConnectors[].prompt)
   env: manifestEnv = {},          // extra OV_SUPERAGENT_* settings for the manifest
-  switchTarget = null,            // { id, model, effort, effortControl } of the runtime F8 switches to
+  switchTarget = null,            // { id, model, effort, effortControl } of the runtime S11C switches to
   productDir = superagentDir,     // the superagent/ checkout whose Core is started
   trace = false,                  // the Core appends every runtime protocol frame to files.trace
 } = {}) {
@@ -178,7 +178,7 @@ export async function createInstance({
     OV_SUPERAGENT_HTTP_ENABLED: 'true',
     SLACK_CLI_BIN: files.noImCli,   // not a manifest field
     // 1: a model often stops answering a bot by itself after two replies
-    // (core.md asks it to), so C2 meets the fuse on the second bot line. Not a manifest field.
+    // (core.md asks it to), so P10 meets the fuse on the second bot line. Not a manifest field.
     OV_SUPERAGENT_BOT_REPLY_FUSE: '1',
     // Also in the Core's own environment: a runtime may read its effort only there.
     ...effortSetting(runtime, effort, effortControl),

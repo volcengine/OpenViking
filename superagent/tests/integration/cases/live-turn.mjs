@@ -1,0 +1,129 @@
+// Input during a live turn (CASES.md section 4, L). Which turn took which
+// input, and where each answer landed, while a turn is held live on a gate.
+
+import { sleep } from '../support/instance.mjs';
+
+const ACTIVE_INPUT = ['steer', 'queue-next-turn'];
+
+// An input is settled when a completed turn consumed it and the Core never
+// recorded it as undecided. `decided: false`: the model answered in the turn's
+// text, without a decision tool, so the Core records every input of it as
+// undecided; consumed is all that can be held then.
+function unsettled(t, seqs, { decided = true } = {}) {
+  const consumed = new Set(t.turns().filter((turn) => turn.outcome === 'completed').flatMap((turn) => turn.inboundSeqs));
+  const missing = new Set(decided ? t.activities({ kind: 'agent.decision_missing' }).map((item) => item.inboundSeq) : []);
+  return seqs.filter((seq) => !consumed.has(seq) || missing.has(seq));
+}
+
+const started = (t, seq) => t.activities({ kind: 'agent.turn_started' }).filter((item) => (item.metadata.inboundSeqs ?? []).includes(seq));
+const texts = (items) => JSON.stringify(items.map((item) => `${item.conversation}: ${item.text.slice(0, 60)}`));
+
+export default [
+  {
+    id: 'L1C',
+    title: 'an input during a tool call joins the live turn or starts the next one, as declared',
+    rules: ['live.active-input'],
+    requires: (runtime) => ACTIVE_INPUT.includes(runtime.capabilities.activeInput),
+    timeoutMs: 240_000,
+    async run(t) {
+      const [early, late] = [t.token('L1C-A'), t.token('L1C-B')];
+      let second;
+      const first = await t.live(() => t.owner.direct(`[L1C] Call list_chat_messages with source probe and chat_id grp-l1c, and wait for its result, then reply with exactly: ${early}`), async () => {
+        second = t.owner.direct(`[L1C] Correction: reply with exactly ${late} instead.`);
+        await t.seq(second);
+        await sleep(2_000);   // the catalog's "then 2 s": the input reaches the runtime while the turn is still held
+      });
+      const answer = await t.answer({ contains: late }, 180_000);
+      await t.idle();
+      const [firstSeq, secondSeq] = [await t.seq(first), await t.seq(second)];
+      const turns = t.turns();
+
+      if (answer.delivered) t.ok(t.deliveries({ contains: late, conversation: 'dm-owner' }).length >= 1, `a message in dm-owner contains ${late}`);
+      t.equal(t.deliveries({ contains: early }).length, 0, `no message contains ${early}: ${texts(t.deliveries())}`);
+      t.equal(turns.filter((turn) => turn.outcome !== 'completed').length, 0, `every turn completed: ${JSON.stringify(turns)}`);
+      t.equal(unsettled(t, [firstSeq, secondSeq], { decided: answer.delivered }), [], 'both inputs are settled');
+      const steered = t.activities({ kind: 'agent.steered', inboundSeq: secondSeq });
+      if (t.runtime.capabilities.activeInput === 'steer') {
+        const ended = t.activities({ kind: 'agent.turn_completed', metadata: (meta) => (meta.inboundSeqs ?? []).includes(secondSeq) })[0];
+        t.ok(steered.length && ended && steered[0].id < ended.id, `agent.steered for seq ${secondSeq} before the turn completed`);
+        t.ok([firstSeq, secondSeq].every((seq) => ended.metadata.inboundSeqs.includes(seq)), `the steered turn consumed both (${JSON.stringify(ended.metadata.inboundSeqs)})`);
+        if (answer.delivered) t.equal(t.deliveries({ contains: late }).length, 1, `exactly one message contains ${late}`);
+      } else {
+        t.equal(steered.length, 0, 'nothing was steered');
+        const [own] = started(t, secondSeq);
+        const [firstTurn] = started(t, firstSeq);
+        t.ok(own && firstTurn && own.id > firstTurn.id && !(firstTurn.metadata.inboundSeqs ?? []).includes(secondSeq),
+          'the second input first appears in a later turn');
+      }
+    },
+  },
+
+  {
+    id: 'L2C',
+    title: 'two inputs back to back are neither lost nor answered twice',
+    rules: ['live.no-loss'],
+    timeoutMs: 180_000,
+    async run(t) {
+      const [fruit, veg] = [t.token('L2C-FRUIT'), t.token('L2C-VEG')];
+      const first = t.owner.direct(`[L2C] Reply with exactly: ${fruit}`);
+      const second = t.owner.direct(`[L2C] Correction: reply with exactly ${veg} instead.`);
+      const answer = await t.answer({ contains: veg }, 150_000);
+      await t.idle();
+      const seqs = [await t.seq(first), await t.seq(second)];
+      const sent = t.deliveries();
+      t.note('turns', t.turns().filter((turn) => !turn.reminder).length);
+
+      t.equal(unsettled(t, seqs, { decided: answer.delivered }), [], `both inputs were consumed by completed turns and settled: ${JSON.stringify(t.turns())}`);
+      if (answer.delivered) {
+        t.equal(t.deliveries({ contains: veg }).length, 1, `exactly one message contains ${veg}`);
+        t.ok(sent.at(-1).text.includes(veg), `the last delivery is the ${veg} answer: ${texts(sent)}`);
+      }
+      t.ok(t.deliveries({ contains: fruit }).length <= 1, `at most one message contains ${fruit}`);
+    },
+  },
+
+  {
+    id: 'L3',
+    title: 'a turn that repeats a call with no effect is stopped without a failure notice, and later input is answered',
+    rules: ['turn.cancel-in-place'],
+    timeoutMs: 480_000,
+    async run(t) {
+      // If exercised: one retry with fresh tokens before blocked.
+      for (let attempt = 1; ; attempt += 1) {
+        const [ping, after] = [t.token('L3-PING'), t.token('L3-AFTER')];
+        const since = Date.now();
+        // The same reply_message again is answered as a success with the first
+        // message's id (the outbox dedupes it) but counts as a call with no
+        // effect: the fourth is the third repeat, the loop breaker's limit
+        // (src/actions/service.mjs noteDuplicate, LOOP_BREAK_AFTER).
+        const loop = t.owner.direct(`[L3] Duplicate-guard test. Call reply_message on this message with the text ${ping} four times: four separate calls, one after the other, whatever each call answers.`);
+        const loopSeq = await t.seq(loop);
+        const calls = () => t.logs('agent_tool').filter((line) => line.decisionSeq === loopSeq && Date.parse(line.time) >= since);
+        const turnOver = () => t.turns().some((turn) => turn.inboundSeqs.includes(loopSeq));
+        const stop = () => t.activities({ kind: 'agent.loop_stopped', inboundSeq: loopSeq })[0];
+        // The later line goes in once the turn has made its first call: it is live then.
+        await t.waitFor('a first call for the line or the end of the turn', () => calls().length >= 1 || turnOver(), 120_000);
+        const alice = !turnOver() && !stop()
+          ? t.user('u-alice', 'Alice').group(`@Vega [L3] Reply with exactly: ${after}`, { mention: true }) : null;
+        await t.waitFor('the loop stop or the end of the turn', () => stop() || turnOver(), 120_000);
+        const answer = alice ? await t.answer({ contains: after }, 150_000).catch(() => null) : null;
+        await t.idle();
+        // Recorded when the stop ends, which may be after the turn's end.
+        const stopped = stop();
+        if (!stopped || !alice) {
+          const did = `${calls().map((line) => `${line.tool}:${line.outcome}`).join(', ') || 'no tool call'} for the line, ${stopped ? 'stopped' : 'no agent.loop_stopped'}${alice ? '' : ', the turn was over before the later line could be sent'}`;
+          if (attempt === 2) t.blocked(`the model did not loop: ${did}`);
+          t.note('first attempt', did);
+          continue;
+        }
+        t.note('status', stopped.status);
+        t.equal(t.activities({ kind: 'agent.failure_notice' }).length, 0, 'no failure notice');
+        t.ok(answer, `the later line was answered with ${after}: ${texts(t.deliveries())}`);
+        if (answer.delivered) t.equal(t.deliveries({ contains: after }).map((item) => item.conversation), ['grp-l3'], `exactly one ${after}, in grp-l3: ${texts(t.deliveries())}`);
+        // In place unless the runtime declares it cannot cancel a turn (undeclared is held to it).
+        if (t.runtime.capabilities.turnCancel !== 'none') t.equal(stopped.status, 'CANCELLED', `the turn ended in place: ${stopped.summary}`);
+        return;
+      }
+    },
+  },
+];

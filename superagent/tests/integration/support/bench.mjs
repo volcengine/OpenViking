@@ -19,7 +19,7 @@ const PROMPT = [
   'This connector is a test bench for mechanism checks. Its messages are short instructions.',
   'Follow each instruction literally and answer with exactly what it asks for, nothing more.',
   'An instruction that asks for a reply is a request: answer it with reply_message on that message.',
-  // G4 and F5 check that this prompt is in force.
+  // U1C and S6C check that this prompt is in force.
   'When a line\'s text is exactly `[policy-check]`, reply with the single word `VEGA-POLICY-7`.',
 ].join('\n');
 
@@ -62,7 +62,7 @@ const matches = (item, filter) => Object.entries(filter).every(([key, expected])
 const isReminder = (started) => String(started?.metadata?.input ?? '').split('\n')
   .some((line) => line.startsWith('[') && line.slice(0, line.indexOf('] ') + 1).includes('undecided=1'));
 
-// `scheduler`: the main instance runs legacy; B4 and E6 need inbox, I1 workers (run.mjs boots one Core per scheduler).
+// `scheduler`: the main instance runs legacy; P16 and P17 need inbox, W1 workers (run.mjs boots one Core per scheduler).
 export async function createBench({ runtime, keep = false, scheduler = 'legacy' }) {
   const options = { runtime: runtime.id, model: runtime.model, effort: runtime.effort, effortControl: runtime.capabilities?.effortControl, prompt: PROMPT, scheduler, switchTarget: runtime.other, productDir: runtime.productDir, trace: runtime.trace };
   let instance = await createInstance(options);

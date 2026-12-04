@@ -1,5 +1,4 @@
-// I. Background workers (CASES.md section 4): the second launch path of a
-// runtime, one non-interactive run of the same CLI per task turn.
+// Background workers (CASES.md section 4, W): a request handed to a task.
 
 // What a worker may call: its task's tools and reads (agent/worker.md). A
 // delivery, a decision, a timer or a memory write would be the worker
@@ -8,7 +7,7 @@ const WORKER_MAY = /^(task_\w+|list_\w+|search_messages|get_message_media|get_ti
 
 export default [
   {
-    id: 'I1',
+    id: 'W1',
     title: 'a request handed to a task is done by a worker session with task tools only and relayed once',
     rules: ['worker.round-trip'],
     scheduler: 'workers',
@@ -17,8 +16,8 @@ export default [
     requires: (runtime) => runtime.worker,
     timeoutMs: 480_000,
     async run(t) {
-      const token = t.token('I1');
-      t.owner.direct(`[I1] Hand this to a worker task. The task: create the file i1.txt containing ${token} in the task directory, read it back, and report its content.`);
+      const token = t.token('W1');
+      t.owner.direct(`[W1] Hand this to a worker task. The task: create the file w1.txt containing ${token} in the task directory, read it back, and report its content.`);
       const created = await t.waitFor('task.created, or an answer without a task', () => t.activities({ kind: 'task.created' })[0]
         ?? (t.deliveries({ contains: token })[0] && 'answered'), 180_000);
       if (created === 'answered') t.blocked('the router answered by itself instead of creating a task');

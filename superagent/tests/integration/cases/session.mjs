@@ -1,4 +1,4 @@
-// F. Session and settings (CASES.md section 4). Which session answered, what
+// Session and settings (CASES.md section 4, S). Which session answered, what
 // it still knew, and what the owner's commands changed, across restarts,
 // kills and switches. The session id is the one /help names (t.sessionId).
 
@@ -79,13 +79,12 @@ const HISTORY_TOOLS = /openviking|list_chat_messages|search_messages|thread_mess
 
 export default [
   {
-    id: 'F1',
-    core: true,
+    id: 'S1C',
     title: 'a later turn of the same session knows what an earlier one learned',
     rules: ['session.continuity'],
     timeoutMs: 240_000,
     async run(t) {
-      const code = await plant(t, 'F1');
+      const code = await plant(t, 'S1C');
       const before = await t.sessionId();
       // Another turn in between, in another conversation. The turn is the
       // point, not what the model makes of the line: one that reads a token
@@ -95,7 +94,7 @@ export default [
       await t.waitFor('a turn that took the group line', () => t.turns().some((turn) => turn.inboundSeqs.includes(seq)), 120_000);
       await t.idle();
       wipeOvHistory(t);
-      const reply = await recall(t, 'F1');
+      const reply = await recall(t, 'S1C');
       t.ok(before, 'a session id is reported');
       t.equal(await t.sessionId(), before, 'the same session answered');
       sessionOnly(t, code);
@@ -104,59 +103,14 @@ export default [
   },
 
   {
-    id: 'F2',
-    core: true,
-    title: 'after a graceful restart the next turn runs in the same session with its context',
-    rules: ['session.resume'],
-    timeoutMs: 240_000,
-    async run(t) {
-      const code = await plant(t, 'F2');
-      const before = await t.sessionId();
-      wipeOvHistory(t);
-      await t.restart();
-      const mark = t.activities().at(-1)?.id ?? 0;
-      const reply = await recall(t, 'F2');
-      t.ok(before, 'a session id is reported');
-      t.equal(await t.sessionId(), before, 'the same session is in force after the restart');
-      t.equal(t.activities({ kind: 'agent.session_rotated' }).filter((item) => item.id > mark).length, 0, 'no agent.session_rotated after the start');
-      sessionOnly(t, code);
-      t.ok(reply.text.includes(code), `the reply holds ${code}: ${reply.text.slice(0, 120)}`);
-    },
-  },
-
-  {
-    id: 'F3',
-    title: 'after a hard kill during a turn the Core answers new input and never delivers the cut answer twice',
-    rules: ['restart.hard-kill'],
-    timeoutMs: 240_000,
-    async run(t) {
-      const [cut, alive] = [t.token('F3-CUT'), t.token('F3-ALIVE')];
-      const before = await t.sessionId();
-      let startedAt = 0;
-      await t.live(() => t.owner.direct(`[F3] Call list_chat_messages with source probe and chat_id grp-f3, and wait for its result, then reply with exactly: ${cut}`), async () => {
-        await t.restart({ hard: true });
-        startedAt = Date.now();
-      });
-      t.owner.direct(`[F3] Reply with exactly: ${alive}`);
-      const answer = await t.answer({ contains: alive });
-      await t.idle();
-      t.note('cut answered after the start', t.deliveries({ contains: cut }).some((item) => item.at >= startedAt));
-      t.note('session survived', (await t.sessionId()) === before);
-
-      if (answer.delivered) t.equal(t.deliveries({ contains: alive }).length, 1, `exactly one message contains ${alive}`);
-      t.ok(t.deliveries({ contains: cut }).length <= 1, `at most one message contains ${cut}: ${texts(t.deliveries())}`);
-    },
-  },
-
-  {
-    id: 'F4',
+    id: 'S2',
     title: 'read-only commands during a live turn are answered at once and never become model input',
     rules: ['cmd.no-wait', 'status.fields'],
     timeoutMs: 180_000,
     async run(t) {
-      const done = t.token('F4-DONE');
+      const done = t.token('S2-DONE');
       const replies = {};
-      await t.live(() => t.owner.direct(`[F4] Call list_chat_messages with source probe and chat_id grp-f4, and wait for its result, then reply with exactly: ${done}`), async () => {
+      await t.live(() => t.owner.direct(`[S2] Call list_chat_messages with source probe and chat_id grp-s2, and wait for its result, then reply with exactly: ${done}`), async () => {
         for (const command of ['/status', '/help']) {
           const began = Date.now();
           replies[command] = await t.command(command);
@@ -184,86 +138,12 @@ export default [
   },
 
   {
-    id: 'F5',
-    core: true,
-    title: '/new during a live turn ends it at once; the new session keeps the policy and not the old context',
-    rules: ['turn.interrupt', 'new.clean', 'new.policy'],
-    timeoutMs: 300_000,
-    async run(t) {
-      const code = await plant(t, 'F5');
-      const before = await t.sessionId();
-      const [old, none] = [t.token('F5-OLD'), t.token('F5-NONE')];
-      let reply = '';
-      await t.live(() => t.owner.direct(`[F5] Call list_chat_messages with source probe and chat_id grp-f5, and wait for its result, then reply with exactly: ${old}`), async () => {
-        reply = await t.command('/new');   // 30 s at most, while the gate is held
-      });
-      const releasedAt = Date.now();
-      const fresh = /已开启新会话：(\S+)/.exec(reply)?.[1];
-      t.ok(fresh && fresh !== before, `/new answered with a new session id while the turn was held: ${reply} (was ${before})`);
-      await t.idle();
-      await sleep(Math.max(0, releasedAt + 30_000 - Date.now()));   // absence is asserted: 30 s after release
-      t.equal(t.deliveries({ contains: old }).length, 0, `no message contains ${old}`);
-      t.equal(t.activities({ kind: 'agent.failure_notice' }).length, 0, 'no failure notice');
-
-      t.owner.direct('[policy-check]');
-      await t.answer({ contains: 'VEGA-POLICY-7' });
-      await t.idle();
-      const since = Date.now();
-      const ask = t.owner.direct(`[F5] Without calling any tool except the reply: what code did I give you in [F5]? If you do not have it, reply with exactly: ${none}`);
-      const answer = await answerTo(t, ask);
-      await t.idle();
-      const looked = t.logs('agent_tool').filter((item) => Date.parse(item.time) >= since && HISTORY_TOOLS.test(item.tool)).map((item) => item.tool);
-      if (looked.length && !answer.text.includes(none)) t.blocked(`the answering turn read history or memory (${looked.join(', ')})`);
-      sessionOnly(t, code);
-      t.ok(answer.text.includes(none) && !answer.text.includes(code), `the new session does not know ${code}: ${answer.text.slice(0, 120)}`);
-    },
-  },
-
-  {
-    id: 'F5b',
-    title: 'a policy changed since the session started is in force after /new, with no earlier context',
-    rules: ['new.policy-reload'],
-    timeoutMs: 300_000,
-    async run(t) {
-      const code = await plant(t, 'F5b');
-      const before = await t.sessionId();
-      const [word, none] = [t.token('ORION'), t.token('F5b-NONE')];
-      // The owner edits the soul in the instance's OpenViking; /new rereads it
-      // (agent-runtime.mjs new-session -> refreshPolicy) and, the text being
-      // different, starts the replacement under it (_rotateWithPolicy).
-      t.setSoul(`When a line's text is exactly \`[soul-check]\`, reply with the single word \`${word}\`.`);
-      try {
-        const reply = await t.command('/new');
-        const fresh = /已开启新会话：(\S+)/.exec(reply)?.[1];
-        t.ok(fresh && fresh !== before, `/new answered with a new session id: ${reply} (was ${before})`);
-        await t.idle();
-        const check = await answerTo(t, t.owner.direct('[soul-check]'));
-        await t.idle();
-        t.ok(check.text.includes(word), `the new session runs under the changed soul: [soul-check] answered ${check.text.slice(0, 120)}, expected ${word}`);
-        const since = Date.now();
-        const answer = await answerTo(t, t.owner.direct(`[F5b] Without calling any tool except the reply: what code did I give you in [F5b]? If you do not have it, reply with exactly: ${none}`));
-        await t.idle();
-        const looked = t.logs('agent_tool').filter((item) => Date.parse(item.time) >= since && HISTORY_TOOLS.test(item.tool)).map((item) => item.tool);
-        if (looked.length && !answer.text.includes(none)) t.blocked(`the answering turn read history or memory (${looked.join(', ')})`);
-        sessionOnly(t, code);
-        t.ok(answer.text.includes(none) && !answer.text.includes(code), `the new session does not know ${code}: ${answer.text.slice(0, 120)}`);
-      } finally {
-        // Leave the instance as it was: the soul gone and a session created
-        // under that policy, or the next restart or harness start finds a
-        // policy hash that differs from the session's and starts afresh.
-        t.setSoul(null);
-        await t.command('/new');
-        await t.idle();
-      }
-    },
-  },
-  {
-    id: 'F6',
+    id: 'S3',
     title: '/model lists the live catalogue, refuses an unknown id, and a valid one applies to the next turn of the same session',
     rules: ['model.catalogue', 'model.apply'],
     timeoutMs: 240_000,
     async run(t) {
-      const code = await plant(t, 'F6');
+      const code = await plant(t, 'S3');
       const before = await t.sessionId();
       const { menu, current, refusal, alt } = await otherModel(t);
       t.note('model', `${current} -> ${alt}`);
@@ -277,7 +157,7 @@ export default [
         // A further line may follow (traex: the target model takes no effort setting).
         t.equal(switched.split('\n')[0], `已切到 ${alt}（下一轮生效，上下文保留）`, 'the switch is accepted for the next turn');
         const mark = t.activities().at(-1)?.id ?? 0;
-        const reply = await recall(t, 'F6');
+        const reply = await recall(t, 'S3');
         const [next] = startedAfter(t, mark);
         t.equal(await t.sessionId(), before, 'the same session answered');
         sessionOnly(t, code);
@@ -290,19 +170,19 @@ export default [
   },
 
   {
-    id: 'F6b',
+    id: 'S4',
     title: '/model during a live turn lets that turn finish on the old model; the next runs on the new one in the same session',
     rules: ['model.live-switch'],
     timeoutMs: 300_000,
     async run(t) {
-      const code = await plant(t, 'F6b');
+      const code = await plant(t, 'S4');
       const before = await t.sessionId();
       const { current, alt } = await otherModel(t);
       t.note('model', `${current} -> ${alt}`);
-      const done = t.token('F6b-DONE');
+      const done = t.token('S4-DONE');
       let switched = '';
       let heldSeq;
-      await t.live(() => t.owner.direct(`[F6b] Call list_chat_messages with source probe and chat_id grp-f6b, and wait for its result, then reply with exactly: ${done}`), async (held) => {
+      await t.live(() => t.owner.direct(`[S4] Call list_chat_messages with source probe and chat_id grp-s4, and wait for its result, then reply with exactly: ${done}`), async (held) => {
         heldSeq = await t.seq(held);   // before the command: its own line is the newer input then
         switched = await t.command(`/model ${alt}`);   // 30 s at most, while the gate is held
       });
@@ -317,7 +197,7 @@ export default [
         t.ok(heldTurns.length === 1 && ranOn(heldTurns[0], current) && !ranOn(heldTurns[0], alt),
           `the live turn ran on ${current}: agent.turn_started metadata.model ${JSON.stringify(heldTurns.map((item) => item.metadata.model))}`);
         const mark = t.activities().at(-1)?.id ?? 0;
-        const reply = await recall(t, 'F6b');
+        const reply = await recall(t, 'S4');
         const [next] = startedAfter(t, mark);
         t.equal(await t.sessionId(), before, 'the same session answered');
         sessionOnly(t, code);
@@ -328,14 +208,15 @@ export default [
       }
     },
   },
+
   {
-    id: 'F7',
+    id: 'S5',
     title: '/effort applies a listed level to the next turn of the same session, or is refused where unsupported',
     rules: ['effort.control'],
     timeoutMs: 180_000,
     async run(t) {
-      const ok = t.token('F7-OK');
-      const ask = `[F7] Reply with exactly: ${ok}`;
+      const ok = t.token('S5-OK');
+      const ask = `[S5] Reply with exactly: ${ok}`;
       if (t.runtime.capabilities.effortControl === 'unsupported') {
         t.equal(await t.command('/effort'), '当前 Runtime 不支持 daemon 侧 /effort 配置', 'the command is refused');
         t.owner.direct(ask);
@@ -368,18 +249,161 @@ export default [
   },
 
   {
-    id: 'F8',
-    core: true,
+    id: 'S6C',
+    title: '/new during a live turn ends it at once; the new session keeps the policy and not the old context',
+    rules: ['turn.interrupt', 'new.clean', 'new.policy'],
+    timeoutMs: 300_000,
+    async run(t) {
+      const code = await plant(t, 'S6C');
+      const before = await t.sessionId();
+      const [old, none] = [t.token('S6C-OLD'), t.token('S6C-NONE')];
+      let reply = '';
+      await t.live(() => t.owner.direct(`[S6C] Call list_chat_messages with source probe and chat_id grp-s6c, and wait for its result, then reply with exactly: ${old}`), async () => {
+        reply = await t.command('/new');   // 30 s at most, while the gate is held
+      });
+      const releasedAt = Date.now();
+      const fresh = /已开启新会话：(\S+)/.exec(reply)?.[1];
+      t.ok(fresh && fresh !== before, `/new answered with a new session id while the turn was held: ${reply} (was ${before})`);
+      await t.idle();
+      await sleep(Math.max(0, releasedAt + 30_000 - Date.now()));   // absence is asserted: 30 s after release
+      t.equal(t.deliveries({ contains: old }).length, 0, `no message contains ${old}`);
+      t.equal(t.activities({ kind: 'agent.failure_notice' }).length, 0, 'no failure notice');
+
+      t.owner.direct('[policy-check]');
+      await t.answer({ contains: 'VEGA-POLICY-7' });
+      await t.idle();
+      const since = Date.now();
+      const ask = t.owner.direct(`[S6C] Without calling any tool except the reply: what code did I give you in [S6C]? If you do not have it, reply with exactly: ${none}`);
+      const answer = await answerTo(t, ask);
+      await t.idle();
+      const looked = t.logs('agent_tool').filter((item) => Date.parse(item.time) >= since && HISTORY_TOOLS.test(item.tool)).map((item) => item.tool);
+      if (looked.length && !answer.text.includes(none)) t.blocked(`the answering turn read history or memory (${looked.join(', ')})`);
+      sessionOnly(t, code);
+      t.ok(answer.text.includes(none) && !answer.text.includes(code), `the new session does not know ${code}: ${answer.text.slice(0, 120)}`);
+    },
+  },
+
+  {
+    id: 'S7C',
+    title: 'after a graceful restart the next turn runs in the same session with its context',
+    rules: ['session.resume'],
+    timeoutMs: 240_000,
+    async run(t) {
+      const code = await plant(t, 'S7C');
+      const before = await t.sessionId();
+      wipeOvHistory(t);
+      await t.restart();
+      const mark = t.activities().at(-1)?.id ?? 0;
+      const reply = await recall(t, 'S7C');
+      t.ok(before, 'a session id is reported');
+      t.equal(await t.sessionId(), before, 'the same session is in force after the restart');
+      t.equal(t.activities({ kind: 'agent.session_rotated' }).filter((item) => item.id > mark).length, 0, 'no agent.session_rotated after the start');
+      sessionOnly(t, code);
+      t.ok(reply.text.includes(code), `the reply holds ${code}: ${reply.text.slice(0, 120)}`);
+    },
+  },
+
+  {
+    id: 'S8',
+    title: 'after a hard kill during a turn the Core answers new input and never delivers the cut answer twice',
+    rules: ['restart.hard-kill'],
+    timeoutMs: 240_000,
+    async run(t) {
+      const [cut, alive] = [t.token('S8-CUT'), t.token('S8-ALIVE')];
+      const before = await t.sessionId();
+      let startedAt = 0;
+      await t.live(() => t.owner.direct(`[S8] Call list_chat_messages with source probe and chat_id grp-s8, and wait for its result, then reply with exactly: ${cut}`), async () => {
+        await t.restart({ hard: true });
+        startedAt = Date.now();
+      });
+      t.owner.direct(`[S8] Reply with exactly: ${alive}`);
+      const answer = await t.answer({ contains: alive });
+      await t.idle();
+      t.note('cut answered after the start', t.deliveries({ contains: cut }).some((item) => item.at >= startedAt));
+      t.note('session survived', (await t.sessionId()) === before);
+
+      if (answer.delivered) t.equal(t.deliveries({ contains: alive }).length, 1, `exactly one message contains ${alive}`);
+      t.ok(t.deliveries({ contains: cut }).length <= 1, `at most one message contains ${cut}: ${texts(t.deliveries())}`);
+    },
+  },
+
+  {
+    id: 'S9',
+    title: 'when the harness process dies during a turn the cut input ends in exactly one outcome and the next is answered',
+    rules: ['fail.harness-exit'],
+    timeoutMs: 300_000,
+    async run(t) {
+      const [cut, alive] = [t.token('S9-CUT'), t.token('S9-ALIVE')];
+      const before = await t.sessionId();
+      await t.live(() => t.owner.direct(`[S9] Call list_chat_messages with source probe and chat_id grp-s9, and wait for its result, then reply with exactly: ${cut}`), async () => {
+        t.note('killed', await t.killHarness());
+      });
+      const outcomes = () => [
+        ...t.deliveries({ contains: cut }).map(() => 'answer'),
+        ...(t.deliveries({ contains: cut }).length || !t.spoken({ contains: cut }).length ? [] : ['answer in text']),
+        ...t.deliveries({ conversation: 'dm-owner', contains: '这一轮处理异常' }).map(() => 'failure notice'),
+        ...t.deliveries({ conversation: 'dm-owner', contains: 'Runtime 处理失败' }).map(() => 'owner notice'),
+      ];
+      await t.waitFor('an outcome for the cut line', () => outcomes().length, 120_000).catch(() => null);
+      await t.idle();
+      t.owner.direct(`[S9] Reply with exactly: ${alive}`);
+      const answer = await t.answer({ contains: alive });
+      await t.idle();
+      t.note('outcome', outcomes().join(', ') || 'none');
+      t.note('session survived', (await t.sessionId()) === before);
+
+      t.equal(outcomes().length, 1, `exactly one outcome for the cut line (an answer, 这一轮处理异常, Runtime 处理失败), got ${JSON.stringify(outcomes())}`);
+      if (answer.delivered) t.equal(t.deliveries({ contains: alive }).length, 1, `exactly one message contains ${alive}`);
+    },
+  },
+
+  {
+    id: 'S10',
+    title: 'when the harness process dies while idle the next input is answered in the same session with its context',
+    rules: ['fail.harness-exit-idle'],
+    timeoutMs: 300_000,
+    async run(t) {
+      const code = await plant(t, 'S10');
+      const before = await t.sessionId();
+      wipeOvHistory(t);
+      const killedAt = Date.now();
+      t.note('killed', await t.killHarness());
+      // The rule is about an idle runtime whose harness is gone, not about an
+      // input racing the exit: the question goes once the Core has seen it
+      // (each transport logs <runtime>_disconnected).
+      const noticed = await t.waitFor('the Core to log the harness exit', () => t.logs()
+        .find((line) => /_disconnected$/.test(line.message ?? '') && Date.parse(line.time) >= killedAt - 1_000), 30_000).catch(() => null);
+      t.note('exit noticed', noticed ? noticed.message : 'not logged within 30 s');
+      const ask = t.owner.direct('[S10] What code did I give you in [S10]? Reply with only the code.');
+      const seq = await t.seq(ask);
+      await t.waitFor('a turn that took the question', () => t.turns().some((turn) => turn.inboundSeqs.includes(seq)), 240_000);
+      await t.idle();
+      // Daemon notices to the owner are recorded, not taken for the answer.
+      const notice = /Runtime 处理失败|这一轮处理异常/;
+      const after = t.deliveries({ at: (at) => at >= ask.sentAt });
+      t.note('notices', after.filter((item) => notice.test(item.text)).map((item) => item.text.split('\n')[0].slice(0, 80)));
+      const answers = after.filter((item) => !notice.test(item.text));
+      // Or the text the answering turn ended on, when it delivered nothing.
+      const said = answers.length ? [] : t.spoken({ contains: code, at: (at) => at >= ask.sentAt });
+      if (said.length) t.textAnswer(code);
+      t.equal(await t.sessionId(), before, 'the same session answered');
+      sessionOnly(t, code);
+      t.ok(answers.some((item) => item.text.includes(code)) || said.length > 0, `the answer holds ${code}: ${texts(after)}`);
+    },
+  },
+
+  {
+    id: 'S11C',
     title: '/runtime during a turn hands the interrupted input to the target, which answers it once with the history from OpenViking',
     rules: ['switch.resume', 'switch.catch-up'],
     timeoutMs: 420_000,
     async run(t) {
       const other = t.runtime.other?.id;
       if (!other) t.blocked('no second startable Core-tool runtime on this host (--other)');
-      const code = await plant(t, 'F8');
+      const code = await plant(t, 'S11C');
       let reply = '';
       let switchedAt = 0;
-      const held = await t.live(() => t.owner.direct('[F8] Call list_chat_messages with source probe and chat_id grp-f8, and wait for its result, then reply with only the code I gave you in [F8].'), async () => {
+      const held = await t.live(() => t.owner.direct('[S11C] Call list_chat_messages with source probe and chat_id grp-s11c, and wait for its result, then reply with only the code I gave you in [S11C].'), async () => {
         reply = await t.command(`/runtime ${other}`);
         switchedAt = Date.now();
       });
@@ -408,67 +432,41 @@ export default [
   },
 
   {
-    id: 'F9',
-    title: 'when the harness process dies during a turn the cut input ends in exactly one outcome and the next is answered',
-    rules: ['fail.harness-exit'],
+    id: 'S12',
+    title: 'a policy changed since the session started is in force after /new, with no earlier context',
+    rules: ['new.policy-reload'],
     timeoutMs: 300_000,
     async run(t) {
-      const [cut, alive] = [t.token('F9-CUT'), t.token('F9-ALIVE')];
+      const code = await plant(t, 'S12');
       const before = await t.sessionId();
-      await t.live(() => t.owner.direct(`[F9] Call list_chat_messages with source probe and chat_id grp-f9, and wait for its result, then reply with exactly: ${cut}`), async () => {
-        t.note('killed', await t.killHarness());
-      });
-      const outcomes = () => [
-        ...t.deliveries({ contains: cut }).map(() => 'answer'),
-        ...(t.deliveries({ contains: cut }).length || !t.spoken({ contains: cut }).length ? [] : ['answer in text']),
-        ...t.deliveries({ conversation: 'dm-owner', contains: '这一轮处理异常' }).map(() => 'failure notice'),
-        ...t.deliveries({ conversation: 'dm-owner', contains: 'Runtime 处理失败' }).map(() => 'owner notice'),
-      ];
-      await t.waitFor('an outcome for the cut line', () => outcomes().length, 120_000).catch(() => null);
-      await t.idle();
-      t.owner.direct(`[F9] Reply with exactly: ${alive}`);
-      const answer = await t.answer({ contains: alive });
-      await t.idle();
-      t.note('outcome', outcomes().join(', ') || 'none');
-      t.note('session survived', (await t.sessionId()) === before);
-
-      t.equal(outcomes().length, 1, `exactly one outcome for the cut line (an answer, 这一轮处理异常, Runtime 处理失败), got ${JSON.stringify(outcomes())}`);
-      if (answer.delivered) t.equal(t.deliveries({ contains: alive }).length, 1, `exactly one message contains ${alive}`);
-    },
-  },
-
-  {
-    id: 'F9b',
-    title: 'when the harness process dies while idle the next input is answered in the same session with its context',
-    rules: ['fail.harness-exit-idle'],
-    timeoutMs: 300_000,
-    async run(t) {
-      const code = await plant(t, 'F9b');
-      const before = await t.sessionId();
-      wipeOvHistory(t);
-      const killedAt = Date.now();
-      t.note('killed', await t.killHarness());
-      // The rule is about an idle runtime whose harness is gone, not about an
-      // input racing the exit: the question goes once the Core has seen it
-      // (each transport logs <runtime>_disconnected).
-      const noticed = await t.waitFor('the Core to log the harness exit', () => t.logs()
-        .find((line) => /_disconnected$/.test(line.message ?? '') && Date.parse(line.time) >= killedAt - 1_000), 30_000).catch(() => null);
-      t.note('exit noticed', noticed ? noticed.message : 'not logged within 30 s');
-      const ask = t.owner.direct('[F9b] What code did I give you in [F9b]? Reply with only the code.');
-      const seq = await t.seq(ask);
-      await t.waitFor('a turn that took the question', () => t.turns().some((turn) => turn.inboundSeqs.includes(seq)), 240_000);
-      await t.idle();
-      // Daemon notices to the owner are recorded, not taken for the answer.
-      const notice = /Runtime 处理失败|这一轮处理异常/;
-      const after = t.deliveries({ at: (at) => at >= ask.sentAt });
-      t.note('notices', after.filter((item) => notice.test(item.text)).map((item) => item.text.split('\n')[0].slice(0, 80)));
-      const answers = after.filter((item) => !notice.test(item.text));
-      // Or the text the answering turn ended on, when it delivered nothing.
-      const said = answers.length ? [] : t.spoken({ contains: code, at: (at) => at >= ask.sentAt });
-      if (said.length) t.textAnswer(code);
-      t.equal(await t.sessionId(), before, 'the same session answered');
-      sessionOnly(t, code);
-      t.ok(answers.some((item) => item.text.includes(code)) || said.length > 0, `the answer holds ${code}: ${texts(after)}`);
+      const [word, none] = [t.token('ORION'), t.token('S12-NONE')];
+      // The owner edits the soul in the instance's OpenViking; /new rereads it
+      // (agent-runtime.mjs new-session -> refreshPolicy) and, the text being
+      // different, starts the replacement under it (_rotateWithPolicy).
+      t.setSoul(`When a line's text is exactly \`[soul-check]\`, reply with the single word \`${word}\`.`);
+      try {
+        const reply = await t.command('/new');
+        const fresh = /已开启新会话：(\S+)/.exec(reply)?.[1];
+        t.ok(fresh && fresh !== before, `/new answered with a new session id: ${reply} (was ${before})`);
+        await t.idle();
+        const check = await answerTo(t, t.owner.direct('[soul-check]'));
+        await t.idle();
+        t.ok(check.text.includes(word), `the new session runs under the changed soul: [soul-check] answered ${check.text.slice(0, 120)}, expected ${word}`);
+        const since = Date.now();
+        const answer = await answerTo(t, t.owner.direct(`[S12] Without calling any tool except the reply: what code did I give you in [S12]? If you do not have it, reply with exactly: ${none}`));
+        await t.idle();
+        const looked = t.logs('agent_tool').filter((item) => Date.parse(item.time) >= since && HISTORY_TOOLS.test(item.tool)).map((item) => item.tool);
+        if (looked.length && !answer.text.includes(none)) t.blocked(`the answering turn read history or memory (${looked.join(', ')})`);
+        sessionOnly(t, code);
+        t.ok(answer.text.includes(none) && !answer.text.includes(code), `the new session does not know ${code}: ${answer.text.slice(0, 120)}`);
+      } finally {
+        // Leave the instance as it was: the soul gone and a session created
+        // under that policy, or the next restart or harness start finds a
+        // policy hash that differs from the session's and starts afresh.
+        t.setSoul(null);
+        await t.command('/new');
+        await t.idle();
+      }
     },
   },
 ];

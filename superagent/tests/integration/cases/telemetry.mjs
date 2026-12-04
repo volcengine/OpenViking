@@ -1,22 +1,22 @@
-// H. Telemetry: what the activity feed and the Core's log record of one turn.
-// CASES.md section 4 H. Only what every runtime shares (CASES.md section 7.6).
+// Telemetry (CASES.md section 4, T): what a turn and a tool call leave in the
+// activity feed and the log.
 
 export default [
   {
-    id: 'H1',
+    id: 'T1',
     title: 'one turn is recorded with its runtime, input, tools, outcome and usage',
     rules: ['tel.turn', 'tel.tools', 'tel.usage'],
     timeoutMs: 120_000,
     async run(t) {
-      const message = t.owner.direct('[H1] Call get_time, then reply with exactly: H1-OK');
-      const answer = await t.answer({ contains: 'H1-OK' });
+      const message = t.owner.direct('[T1] Call get_time, then reply with exactly: T1-OK');
+      const answer = await t.answer({ contains: 'T1-OK' });
       const seq = await t.seq(message);
       await t.idle();
       const started = t.activities({ kind: 'agent.turn_started' }).find((item) => item.metadata?.inboundSeqs?.includes(seq));
       const completed = t.activities({ kind: 'agent.turn_completed' }).find((item) => item.metadata?.inboundSeqs?.includes(seq));
       t.ok(started && completed, 'the turn has a start and an end');
       t.equal(started.metadata.runtime, t.runtime.id, 'turn_started names the runtime under test');
-      t.ok(String(started.metadata.input).includes('[H1] Call get_time'), 'turn_started holds the line');
+      t.ok(String(started.metadata.input).includes('[T1] Call get_time'), 'turn_started holds the line');
       t.equal(started.metadata.inboundSeqs, [seq], 'turn_started holds the stimulus seq');
       const tool = t.activities({ kind: 'agent.tool_called' }).find((item) => /get_time/.test(item.metadata?.toolName ?? item.summary));
       t.ok(tool && started.id < tool.id && tool.id < completed.id, 'agent.tool_called names get_time between start and end');
@@ -42,7 +42,7 @@ export default [
   },
 
   {
-    id: 'H2',
+    id: 'T2',
     title: 'a tool call is recorded with its whole input, nested fields included',
     rules: ['tel.tool-input'],
     timeoutMs: 180_000,
@@ -50,9 +50,9 @@ export default [
       // create_timer takes nested input (a schedule and a delivery). A harness
       // may hand such input over in pieces: the record has to wait for all of
       // it. The timer is a day away and never fires in a run.
-      const [task, at] = [t.token('H2-TASK'), new Date(Date.now() + 86_400_000).toISOString().replace(/\.\d+Z$/, 'Z')];
-      t.owner.direct(`[H2] Create a one-time timer with create_timer that fires at ${at} and delivers to this chat. Its task: send exactly "${task}" here. Then reply with exactly: H2-OK`);
-      await t.answer({ contains: 'H2-OK' });
+      const [task, at] = [t.token('T2-TASK'), new Date(Date.now() + 86_400_000).toISOString().replace(/\.\d+Z$/, 'Z')];
+      t.owner.direct(`[T2] Create a one-time timer with create_timer that fires at ${at} and delivers to this chat. Its task: send exactly "${task}" here. Then reply with exactly: T2-OK`);
+      await t.answer({ contains: 'T2-OK' });
       await t.idle();
       const calls = t.logs('agent_tool').filter((line) => line.tool === 'create_timer');
       if (!calls.some((line) => line.outcome === 'ok')) {

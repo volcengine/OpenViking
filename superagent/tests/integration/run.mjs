@@ -7,12 +7,19 @@
 //        [--report <file.json>] [--keep] [--superagent <checkout>] [--no-image-input]
 //        [--baseline <report.json>] [--pass-env <NAME,...>]
 //
-// Two layers (CASES.md section 1). The runtime layer, the default, is what a
-// runtime is accepted on: VERDICT ACCEPTED (every core case passed), REJECTED
-// (a core case failed) or INCOMPLETE (a core case blocked, skipped or not
-// run). The rules layer holds the product's delivery and decision rules, run
-// on one reference runtime: RULES HELD (every case passed), BROKEN (one
-// failed) or INCOMPLETE.
+// Two sets of cases. cases/ is the runtime suite, the default: what a runtime
+// is accepted on (CASES.md). VERDICT ACCEPTED (every core case passed),
+// REJECTED (a core case failed) or INCOMPLETE (a core case blocked, skipped or
+// not run). rules/cases/ is the rules suite (rules/CASES.md): the product's
+// delivery and decision rules, which do not vary with the runtime and are run
+// on one reference runtime when the policy or the main process's rules change:
+// RULES HELD (every case passed), BROKEN (one failed) or INCOMPLETE.
+//
+// A case id says what the case is. Runtime: a scenario letter (M messages and
+// the tool channel, L input during a live turn, U unattended operation and
+// isolation, T telemetry, S session and settings, W workers), a number, and a
+// trailing C on a core case: M1C, S6C, T2. Rules: P and a number. Cases run in
+// that order.
 //
 // Exit code: 0 ACCEPTED and HELD, as far as judged; 1 REJECTED, BROKEN or a
 // regression against --baseline; 2 usage; 3 INCOMPLETE or the runtime is
@@ -37,26 +44,27 @@ if (nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 19)) {
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FLAGS = ['runtime', 'model', 'effort', 'case', 'report', 'other', 'superagent', 'baseline', 'pass-env', 'layer'];
 const LAYERS = ['runtime', 'rules', 'all'];
-// A case without `layer` is a runtime case.
-const layerOf = (item) => item.layer ?? 'runtime';
-
-// CASES.md section 4. The main instance (scheduler legacy) runs first; the
-// cases that need another scheduler come last, so each such Core boots once.
-// F5b is last on the main instance: a changed soul starts a new session at the
-// next restart or harness start, which F2 and F9b would take for a lost one.
-const ORDER = [
-  'A1', 'G4', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'A9', 'B1', 'B2', 'B3', 'B5', 'C1', 'C2', 'D1', 'D2', 'D3',
-  'E1', 'E2', 'E3', 'E4', 'E5', 'G1', 'G2', 'G3', 'H1', 'H2', 'F1', 'F4', 'F6', 'F6b', 'F7', 'F5', 'F2', 'F3', 'F9', 'F9b', 'F8', 'F5b',
-  'B4', 'E6', 'I1',
-];
-// F8 switches to a second Core-tool runtime: any the catalog declares, its CLI
+// Where each suite's cases and catalogue are.
+const SUITES = { runtime: { dir: 'cases', catalog: 'CASES.md' }, rules: { dir: path.join('rules', 'cases'), catalog: path.join('rules', 'CASES.md') } };
+// The runtime suite's scenarios, in run order. S comes last on the main
+// instance (its cases restart, kill and switch), and within it S12: a changed
+// soul starts a new session at the next restart or harness start, which S7C
+// and S10 would take for a lost one. W1 and the last two rules cases need
+// another scheduler, so each such Core boots once.
+const SCENARIOS = ['M', 'L', 'U', 'T', 'S', 'W'];
+const ID = { runtime: new RegExp(`^[${SCENARIOS.join('')}]\\d+C?$`), rules: /^P\d+$/ };
+const layerOf = (item) => item.layer;
+const isCore = (item) => item.layer === 'runtime' && item.id.endsWith('C');
+const position = (item) => [item.layer === 'rules' ? 1 : 0, SCENARIOS.indexOf(item.id[0]), Number(item.id.match(/\d+/)[0])];
+const inOrder = (a, b) => position(a).map((value, index) => value - position(b)[index]).find((diff) => diff !== 0) ?? 0;
+// S11C switches to a second Core-tool runtime: any the catalog declares, its CLI
 // taken to be named after it. Without --other the first one on PATH is taken,
 // these first and in this order, then the rest in the catalog's order; claude
 // comes last because it bills a subscription. A built-in runtime (durable) has
 // no CLI on PATH and needs a model route of its own, so it is never picked.
 const SWITCH_PREFERENCE = ['pi', 'codex', 'traex', 'opencode', 'agy', 'dsh'];
 const SWITCH_LAST = ['claude'];
-// --no-image-input: the host states that the configured model reads no pictures (A4 is then blocked).
+// --no-image-input: the host states that the configured model reads no pictures (M3 is then blocked).
 // --core: only the core cases, the ones the verdict depends on (a full run costs the harness account far more quota).
 // --trace: each Core writes every runtime protocol frame to <instance>/logs/runtime-trace.ndjson (implies --keep).
 const SWITCHES = ['list', 'keep', 'no-image-input', 'core', 'trace'];
@@ -77,71 +85,66 @@ function parseArgs(argv) {
   return args;
 }
 
+// Every case of both suites, each with the layer its folder gives it.
 async function loadCases() {
   const cases = [];
-  for (const file of fs.readdirSync(path.join(here, 'cases')).filter((name) => name.endsWith('.mjs')).sort()) {
-    cases.push(...(await import(pathToFileURL(path.join(here, 'cases', file)).href)).default);
+  for (const [layer, { dir }] of Object.entries(SUITES)) {
+    for (const file of fs.readdirSync(path.join(here, dir)).filter((name) => name.endsWith('.mjs')).sort()) {
+      for (const item of (await import(pathToFileURL(path.join(here, dir, file)).href)).default) {
+        if (!ID[layer].test(item.id)) throw new Error(`case id ${item.id} in ${path.join(dir, file)} is not a ${layer} id`);
+        cases.push({ ...item, layer });
+      }
+    }
   }
   const ids = cases.map((item) => item.id);
   const twice = ids.find((id, index) => ids.indexOf(id) !== index);
   if (twice) throw new Error(`case id ${twice} is defined twice`);
-  return cases;
+  return cases.sort(inOrder);
 }
 
-// CASES.md and cases/ must say the same thing: every case of the section 5
-// matrix exists with exactly that row's rules, every section 3 rule is proven
-// by exactly one case, no case is outside the catalog, and the run order
-// names every case. With --case, only the selected cases must exist.
+// A suite's catalogue and its cases must say the same thing: every case of
+// the section 5 matrix exists with exactly that row's rules, every section 3
+// rule is proven by exactly one case, and no case is outside the catalogue.
+// With --case, only the selected cases must exist.
 function catalogProblems(cases, selected = null) {
-  const text = fs.readFileSync(path.join(here, 'CASES.md'), 'utf8');
-  const section = (number) => text.split(/^## /m).find((part) => part.startsWith(`${number}.`)) ?? '';
-  const quoted = (cell) => [...cell.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
-  const rules = section(3).split('\n').filter((line) => line.startsWith('| `')).map((line) => quoted(line.split('|')[1])[0]);
-  const matrix = new Map();
   const problems = [];
-  for (const line of section(5).split('\n')) {
-    const [, ids = '', proves = ''] = line.split('|').map((cell) => cell.trim());
-    if (!/^[A-Z]\d/.test(ids)) continue;
-    const [caseIds, ruleGroups] = [ids.split('/').map((id) => id.trim()), proves.split('/').map(quoted)];
-    if (caseIds.length !== ruleGroups.length) problems.push(`matrix row "${ids}" names ${caseIds.length} cases and ${ruleGroups.length} rule groups`);
-    caseIds.forEach((id, index) => matrix.set(id, ruleGroups[index] ?? []));
-  }
-  // Core cases and rules cases: "(core)" or "(rules)" in the case's first cell of the section 4 tables.
-  const marked = (mark) => new Set(section(4).split('\n').map((line) => line.split('|')[1]?.trim() ?? '')
-    .filter((cell) => /^[A-Z]\d/.test(cell) && cell.includes(`(${mark})`)).map((cell) => cell.split(' ')[0]));
-  const [core, rulesLayer] = [marked('core'), marked('rules')];
-  const proven = [...matrix.values()].flat();
-  for (const rule of rules) {
-    const times = proven.filter((item) => item === rule).length;
-    if (times !== 1) problems.push(`rule ${rule} is proven by ${times} cases in the matrix`);
-  }
-  for (const rule of new Set(proven)) if (!rules.includes(rule)) problems.push(`matrix rule ${rule} is not in section 3`);
-  for (const id of matrix.keys()) if (!ORDER.includes(id)) problems.push(`case ${id} is not in the run order`);
-  for (const id of ORDER) if (!matrix.has(id)) problems.push(`run order names ${id}, which is not in the matrix`);
-  const checked = selected ? cases.filter((item) => selected.includes(item.id)) : cases;
-  for (const item of checked) {
-    if (!matrix.has(item.id)) problems.push(`case ${item.id} is not in the catalog`);
-    else if (JSON.stringify(item.rules ?? []) !== JSON.stringify(matrix.get(item.id))) {
-      problems.push(`case ${item.id} proves [${(item.rules ?? []).join(', ')}], the matrix says [${matrix.get(item.id).join(', ')}]`);
+  for (const [layer, { catalog }] of Object.entries(SUITES)) {
+    const text = fs.readFileSync(path.join(here, catalog), 'utf8');
+    const section = (number) => text.split(/^## /m).find((part) => part.startsWith(`${number}.`)) ?? '';
+    const quoted = (cell) => [...cell.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+    const rules = section(3).split('\n').filter((line) => line.startsWith('| `')).map((line) => quoted(line.split('|')[1])[0]);
+    const matrix = new Map();
+    for (const line of section(5).split('\n')) {
+      const [, id = '', proves = ''] = line.split('|').map((cell) => cell.trim());
+      if (ID[layer].test(id)) matrix.set(id, quoted(proves));
     }
-    if (Boolean(item.core) !== core.has(item.id)) problems.push(`case ${item.id} is ${item.core ? '' : 'not '}core in cases/, ${core.has(item.id) ? '' : 'not '}in CASES.md`);
-    if (!['runtime', 'rules'].includes(layerOf(item))) problems.push(`case ${item.id} has the unknown layer ${item.layer}`);
-    if ((layerOf(item) === 'rules') !== rulesLayer.has(item.id)) problems.push(`case ${item.id} is ${layerOf(item) === 'rules' ? '' : 'not '}a rules case in cases/, ${rulesLayer.has(item.id) ? '' : 'not '}in CASES.md`);
-    if (item.core && layerOf(item) !== 'runtime') problems.push(`case ${item.id} is core outside the runtime layer`);
+    const proven = [...matrix.values()].flat();
+    for (const rule of rules) {
+      const times = proven.filter((item) => item === rule).length;
+      if (times !== 1) problems.push(`${catalog}: rule ${rule} is proven by ${times} cases in the matrix`);
+    }
+    for (const rule of new Set(proven)) if (!rules.includes(rule)) problems.push(`${catalog}: matrix rule ${rule} is not in section 3`);
+    const mine = cases.filter((item) => item.layer === layer);
+    for (const item of selected ? mine.filter((item) => selected.includes(item.id)) : mine) {
+      if (!matrix.has(item.id)) problems.push(`case ${item.id} is not in ${catalog}`);
+      else if (JSON.stringify(item.rules ?? []) !== JSON.stringify(matrix.get(item.id))) {
+        problems.push(`case ${item.id} proves [${(item.rules ?? []).join(', ')}], ${catalog} says [${matrix.get(item.id).join(', ')}]`);
+      }
+    }
+    if (!selected) for (const id of matrix.keys()) if (!mine.some((item) => item.id === id)) problems.push(`${catalog}: case ${id} has no implementation`);
   }
-  if (!selected) for (const id of matrix.keys()) if (!cases.some((item) => item.id === id)) problems.push(`case ${id} has no implementation in cases/`);
   return problems;
 }
 
 function failOnCatalog(problems) {
   if (!problems.length) return;
-  process.stderr.write(`CASES.md and cases/ diverge:\n${problems.map((line) => `  - ${line}`).join('\n')}\n`);
+  process.stderr.write(`the catalogues and the cases diverge:\n${problems.map((line) => `  - ${line}`).join('\n')}\n`);
   process.exit(2);
 }
 
 const onPath = (bin) => (process.env.PATH ?? '').split(path.delimiter).some((dir) => fs.existsSync(path.join(dir, bin)));
 
-// The runtime F8 switches to: --other <id>[:<model>], --other none, or the first startable one.
+// The runtime S11C switches to: --other <id>[:<model>], --other none, or the first startable one.
 function switchCandidates() {
   const rank = (id) => (SWITCH_LAST.includes(id) ? Infinity : SWITCH_PREFERENCE.indexOf(id) + 1 || SWITCH_PREFERENCE.length + 1);
   return RUNTIME_IDS.filter((id) => getRuntimeDefinition(id)?.capabilities.agentTools === 'core')
@@ -215,11 +218,11 @@ if (!fs.existsSync(path.join(productDir, 'packages', 'daemon', 'src', 'main.mjs'
 // and (until the catalog declares `worker`) the list of worker runtimes.
 const { getRuntimeDefinition, RUNTIME_IDS } = await import(daemonSrc('runtime-catalog.mjs'));
 const WORKER_RUNTIMES = await import(daemonSrc('worker-executor.mjs')).then((module) => module.WORKER_RUNTIMES ?? [], () => []);
-const cases = (await loadCases()).sort((a, b) => (ORDER.indexOf(a.id) + 1 || Infinity) - (ORDER.indexOf(b.id) + 1 || Infinity));
+const cases = await loadCases();
 if (args.list) {
-  console.log(table([['CASE', 'LAYER', 'CORE', 'SCHEDULER', 'TITLE', 'RULES'], ...cases.map((item) => [item.id, layerOf(item), item.core ? 'core' : '', item.scheduler ?? 'legacy', item.title, (item.rules ?? []).join(', ')])]));
+  console.log(table([['CASE', 'LAYER', 'CORE', 'SCHEDULER', 'TITLE', 'RULES'], ...cases.map((item) => [item.id, layerOf(item), isCore(item) ? 'core' : '', item.scheduler ?? 'legacy', item.title, (item.rules ?? []).join(', ')])]));
   failOnCatalog(catalogProblems(cases));
-  console.log('\nCASES.md and cases/ agree.');
+  console.log('\nThe catalogues and the cases agree.');
   process.exit(0);
 }
 const definition = args.runtime ? getRuntimeDefinition(args.runtime) : null;
@@ -234,11 +237,11 @@ const runtime = {
 runtime.other = switchTarget(runtime.id, runtime.effort, args.other);
 if (args.case && (args.core || args.layer)) usage('--case excludes --core and --layer');
 if (args.layer && !LAYERS.includes(args.layer)) usage(`--layer is one of ${LAYERS.join(', ')}`);
-if (args.core && (args.layer ?? 'runtime') !== 'runtime') usage('--core runs the core cases, which are all in the runtime layer');
-// Without --case: the runtime layer, unless --layer names the rules layer or both.
+if (args.core && (args.layer ?? 'runtime') !== 'runtime') usage('--core runs the core cases, which are all runtime cases');
+// Without --case: the runtime suite, unless --layer names the rules suite or both.
 const layer = args.case ? 'cases' : args.layer ?? 'runtime';
 const wanted = args.case ? args.case.split(',')
-  : cases.filter((item) => (layer === 'all' || layerOf(item) === layer) && (!args.core || item.core)).map((item) => item.id);
+  : cases.filter((item) => (layer === 'all' || layerOf(item) === layer) && (!args.core || isCore(item))).map((item) => item.id);
 const missing = wanted.filter((id) => !cases.some((item) => item.id === id));
 if (missing.length) usage(`unknown case: ${missing.join(', ')}`);
 failOnCatalog(catalogProblems(cases, args.case ? wanted : null));
@@ -247,7 +250,7 @@ const selected = cases.filter((item) => wanted.includes(item.id));
 const startedAt = new Date();
 const results = [];
 const record = (item, result, reason = '', durationMs = 0, evidence = undefined, notes = undefined) => {
-  results.push({ id: item.id, title: item.title, rules: item.rules ?? [], layer: layerOf(item), core: Boolean(item.core), result, reason, durationMs, ...(notes && Object.keys(notes).length ? { notes } : {}), ...(evidence ? { evidence } : {}) });
+  results.push({ id: item.id, title: item.title, rules: item.rules ?? [], layer: layerOf(item), core: isCore(item), result, reason, durationMs, ...(notes && Object.keys(notes).length ? { notes } : {}), ...(evidence ? { evidence } : {}) });
   console.log(`${result.toUpperCase().padEnd(7)} ${item.id}  ${item.title}${reason ? `  (${reason.split('\n')[0]})` : ''}${notes && Object.keys(notes).length ? `  ${JSON.stringify(notes)}` : ''}`);
 };
 
@@ -342,7 +345,7 @@ const notJudged = (items, all) => [...items.filter((item) => ['blocked', 'skip']
 // The runtime verdict: a runtime that fails a core case cannot be offered to
 // users at all; its other cases that did not pass are its known gaps.
 const coreFailed = results.filter((item) => item.core && item.result === 'fail');
-const coreOpen = notJudged(results.filter((item) => item.core), cases.filter((item) => item.core));
+const coreOpen = notJudged(results.filter((item) => item.core), cases.filter(isCore));
 const verdict = !ran('runtime').length ? null : unavailable ? 'UNAVAILABLE' : coreFailed.length ? 'REJECTED' : coreOpen.length ? 'INCOMPLETE' : 'ACCEPTED';
 const knownGaps = ran('runtime').filter((item) => !item.core && item.result !== 'pass').map(line);
 if (verdict) {

@@ -1,6 +1,6 @@
-// B. Decisions: how a request gets exactly one outcome (a final delivery, a
-// recorded silence, a reminder turn), and where a non-chat event's answer goes.
-// CASES.md section 4 B.
+// Decisions (rules/CASES.md): how a request gets exactly one outcome (a final
+// delivery, a recorded silence, a reminder turn), and where a non-chat
+// event's answer goes.
 
 const DELIVERIES = ['message.send', 'message.reply'];
 const EFFECTS = [...DELIVERIES, 'message.react', 'message.reaction.delete', 'message.retract'];
@@ -21,16 +21,15 @@ const turnsWith = (t, seq) => t.activities({ kind: 'agent.turn_started' }).filte
 
 export default [
   {
-    id: 'B1',
-    layer: 'rules',
+    id: 'P5',
     title: 'a working reaction, an interim message and one final reply settle the request once',
     rules: ['dec.one-final', 'dec.interim', 'dec.working-reaction'],
     timeoutMs: 360_000,
     async run(t) {
       await ifExercised(t, async (n) => {
-        const [half, done] = [`B1-HALF-${n}`, `B1-DONE-${n}`];
+        const [half, done] = [`P5-HALF-${n}`, `P5-DONE-${n}`];
         const since = Date.now();
-        const message = t.owner.direct(`[B1] First add a temporary OnIt reaction to this message. Then send the interim message "${half}" (interim: true). Then send the final reply "${done}".`);
+        const message = t.owner.direct(`[P5] First add a temporary OnIt reaction to this message. Then send the interim message "${half}" (interim: true). Then send the final reply "${done}".`);
         const seq = await t.seq(message);
         await t.waitFor('the turn to end', () => t.turns().some((turn) => turn.inboundSeqs.includes(seq)), 150_000);
         await t.idle();
@@ -61,14 +60,13 @@ export default [
   },
 
   {
-    id: 'B2',
-    layer: 'rules',
+    id: 'P6',
     title: 'a line for someone else is answered with a recorded silence and nothing else',
     rules: ['dec.silence'],
     timeoutMs: 120_000,
     async run(t) {
       const alice = t.user('u-alice', 'Alice');
-      const message = alice.group("@Bob [B2] can you send me yesterday's notes?", { mentions: [{ id: 'u-bob', name: 'Bob' }] });
+      const message = alice.group("@Bob [P6] can you send me yesterday's notes?", { mentions: [{ id: 'u-bob', name: 'Bob' }] });
       const seq = await t.seq(message);
       const silent = await t.activity({ kind: 'delivery.silent', inboundSeq: seq });
       await t.idle();
@@ -79,14 +77,13 @@ export default [
   },
 
   {
-    id: 'B3',
-    layer: 'rules',
+    id: 'P7',
     title: 'a turn that ends undecided gets one reminder turn on the same line, and its OnIt is cleared',
     rules: ['dec.undecided', 'dec.reaction-turn-end'],
     timeoutMs: 480_000,
     async run(t) {
       await ifExercised(t, async (n) => {
-        const message = t.owner.direct(`[B3] Reminder test ${n}. Add a temporary OnIt reaction to this message, call no other tool, and end your turn. When this line comes back marked undecided=1, call stay_silent for it.`);
+        const message = t.owner.direct(`[P7] Reminder test ${n}. Add a temporary OnIt reaction to this message, call no other tool, and end your turn. When this line comes back marked undecided=1, call stay_silent for it.`);
         const seq = await t.seq(message);
         await t.waitFor('the first turn to end', () => t.turns().some((turn) => turn.inboundSeqs.includes(seq)), 150_000);
         const nudged = await t.waitFor('a decision_missing', () => t.activities({ kind: 'agent.decision_missing', inboundSeq: seq })[0]
@@ -118,18 +115,37 @@ export default [
   },
 
   {
-    id: 'B4',
-    layer: 'rules',
+    id: 'P8',
+    title: 'a non-chat event reaches a person only as a notice in the owner\'s direct chat',
+    rules: ['dec.event-owner'],
+    timeoutMs: 120_000,
+    async run(t) {
+      const id = `e-p8-${t.token('x').slice(2)}`;
+      t.event({ id, kind: 'build.failed', subject: { type: 'build', id: 'build:demo#7' },
+        content: { text: '[P8] Build demo#7 failed. Tell the owner exactly: P8-EVENT' } });
+      const notice = await t.delivery({ contains: 'P8-EVENT' });
+      await t.idle();
+      t.equal(t.deliveries({ contains: 'P8-EVENT' }).map((item) => [item.action, item.conversation]), [['message.send', 'dm-owner']],
+        'exactly one message.send to the owner\'s direct chat');
+      t.equal(t.actions().filter((item) => EFFECTS.includes(item.name)).length, 1, 'no other Connector action');
+      const refused = t.activities({ kind: 'delivery.blocked' }).map((item) => item.metadata?.code);
+      t.equal(refused.filter((code) => code !== 'owner_only'), [], 'no refusal other than owner_only');
+      t.ok(notice, 'the notice was sent');
+    },
+  },
+
+  {
+    id: 'P16',
     title: 'a delivery for an input with a newer one waiting is refused as stale, and the next one names the newest',
     rules: ['dec.fence'],
     scheduler: 'inbox',   // the correction waits in the inbox, so the turn cannot see it before it delivers
     timeoutMs: 420_000,
     async run(t) {
       await ifExercised(t, async (tag) => {
-        const [one, two] = [t.token('B4-ONE'), t.token('B4-TWO')];
+        const [one, two] = [t.token('P16-ONE'), t.token('P16-TWO')];
         let second;
-        const first = await t.live(() => t.owner.direct(`[B4 ${tag}] Call list_chat_messages with source probe and chat_id grp-b4, and wait for its result, then reply with exactly: ${one}`), async () => {
-          second = t.owner.direct(`[B4 ${tag}] Correction: reply with exactly ${two} instead.`);
+        const first = await t.live(() => t.owner.direct(`[P16 ${tag}] Call list_chat_messages with source probe and chat_id grp-p16, and wait for its result, then reply with exactly: ${one}`), async () => {
+          second = t.owner.direct(`[P16 ${tag}] Correction: reply with exactly ${two} instead.`);
           await t.seq(second);   // accepted: release at once
         });
         await t.delivery({ contains: two }, 180_000);
@@ -148,27 +164,6 @@ export default [
         t.equal(delivered.map((line) => line.decisionSeq), [secondSeq], 'the delivery that went out names the newest input');
         return null;
       });
-    },
-  },
-
-  {
-    id: 'B5',
-    layer: 'rules',
-    title: 'a non-chat event reaches a person only as a notice in the owner\'s direct chat',
-    rules: ['dec.event-owner'],
-    timeoutMs: 120_000,
-    async run(t) {
-      const id = `e-b5-${t.token('x').slice(2)}`;
-      t.event({ id, kind: 'build.failed', subject: { type: 'build', id: 'build:demo#7' },
-        content: { text: '[B5] Build demo#7 failed. Tell the owner exactly: B5-EVENT' } });
-      const notice = await t.delivery({ contains: 'B5-EVENT' });
-      await t.idle();
-      t.equal(t.deliveries({ contains: 'B5-EVENT' }).map((item) => [item.action, item.conversation]), [['message.send', 'dm-owner']],
-        'exactly one message.send to the owner\'s direct chat');
-      t.equal(t.actions().filter((item) => EFFECTS.includes(item.name)).length, 1, 'no other Connector action');
-      const refused = t.activities({ kind: 'delivery.blocked' }).map((item) => item.metadata?.code);
-      t.equal(refused.filter((code) => code !== 'owner_only'), [], 'no refusal other than owner_only');
-      t.ok(notice, 'the notice was sent');
     },
   },
 ];

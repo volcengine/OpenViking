@@ -89,7 +89,7 @@ function defaultResult(action, input) {
     const message_id = `out-${process.pid}-${outbound}`;
     const conversation = action === 'message.reply' ? where.get(input.message_id) : { id: input.chat_id };
     if (conversation) where.set(message_id, conversation);
-    // A real chat's history holds the agent's own messages too (A7 finds the
+    // A real chat's history holds the agent's own messages too (P4 finds the
     // id of the message it is asked to recall there).
     if (conversation?.id) {
       world.messages.push({ message_id, chat_id: conversation.id, ...(conversation.thread_id ? { thread_id: conversation.thread_id } : {}),

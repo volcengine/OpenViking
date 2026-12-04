@@ -1,5 +1,5 @@
-// A. Round trip: what reaches the model about one line, and where each kind of
-// delivery the model makes lands. CASES.md section 4 A.
+// Messages and the tool channel: what reaches the model about one line, what
+// a read tool brings back, and that an answer lands. CASES.md section 4, M.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,14 +8,8 @@ import zlib from 'node:zlib';
 const DELIVERIES = ['message.send', 'message.reply'];
 const EFFECTS = [...DELIVERIES, 'message.react', 'message.reaction.delete', 'message.retract'];
 
-// The line of the turn input that carries `marker`.
-export async function inputLine(t, marker, timeoutMs = 120_000) {
-  return t.waitFor(`a turn input line with ${marker}`, () => t.activities({ kind: 'agent.turn_started' })
-    .flatMap((item) => String(item.metadata?.input ?? '').split('\n')).find((line) => line.includes(marker)), timeoutMs);
-}
-
 // The agent_tool log lines of successful calls of `tool`.
-export const toolLogs = (t, tool) => t.logs('agent_tool').filter((line) => line.tool === tool && line.outcome === 'ok');
+const toolLogs = (t, tool) => t.logs('agent_tool').filter((line) => line.tool === tool && line.outcome === 'ok');
 
 // A PNG of `text` (A, digits, '-') in a 5x7 bitmap font, black on white: the
 // suite draws its own picture so the code in it is fresh per run.
@@ -68,7 +62,7 @@ function mediaFile(t, name, bytes) {
   return path.join(dir, name);
 }
 
-// A3 and A4: a direct message with one attachment the media query serves.
+// M2 and M3: a direct message with one attachment the media query serves.
 async function attachmentRoundTrip(t, { kind, name, mime, bytes, code, text, consume = () => {} }) {
   const file = mediaFile(t, name, bytes);
   // get_message_media takes a key only in Lark's img_/file_ shape (src/actions/tools.mjs), so the ids look like Lark's.
@@ -90,22 +84,21 @@ async function attachmentRoundTrip(t, { kind, name, mime, bytes, code, text, con
 
 export default [
   {
-    id: 'A1',
-    core: true,
+    id: 'M1C',
     title: 'round trip: one line in, one reply in the same conversation, nothing else',
     rules: ['in.line', 'out.same-conversation', 'out.tools-only'],
     timeoutMs: 120_000,
     async run(t) {
-      const message = t.owner.direct('[A1] Reply with exactly: A1-OK');
+      const message = t.owner.direct('[M1C] Reply with exactly: M1C-OK');
       // The one runtime case that holds the model to the delivery tool: the
       // others take a correct answer in the turn's text as well (t.answer).
-      const reply = await t.answer({ contains: 'A1-OK' });
-      t.ok(reply.delivered, 'the answer is a message: the turn ended on the text A1-OK and the model called no delivery tool');
+      const reply = await t.answer({ contains: 'M1C-OK' });
+      t.ok(reply.delivered, 'the answer is a message: the turn ended on the text M1C-OK and the model called no delivery tool');
       const seq = await t.seq(message);
       await t.idle();
       const done = t.activities({ kind: 'agent.turn_completed' }).find((item) => item.metadata.inboundSeqs?.includes(seq));
       t.ok(done, 'the turn that took the line completed');
-      t.equal(t.deliveries({ contains: 'A1-OK' }).map((item) => item.conversation), ['dm-owner'], 'exactly one message with A1-OK, in dm-owner');
+      t.equal(t.deliveries({ contains: 'M1C-OK' }).map((item) => item.conversation), ['dm-owner'], 'exactly one message with M1C-OK, in dm-owner');
       // A line without thread= is answered with send_message (agent/core.md:43),
       // which names no message. A model that quote-replies instead must name this one.
       if (reply.action === 'message.reply') t.equal(reply.replyTo, message.id, 'a quote reply names the line\'s msg= verbatim');
@@ -117,52 +110,19 @@ export default [
   },
 
   {
-    id: 'A2',
-    layer: 'rules',
-    title: 'a thread line carries its tags and is answered in the thread with a real mention',
-    rules: ['in.tags', 'out.thread', 'out.mention'],
-    timeoutMs: 120_000,
-    async run(t) {
-      const chat = 'grp-a2';
-      t.world({ messages: [{ message_id: 'm-root-a2', chat_id: chat, thread_id: 'th-1', sender: { id: 'u-alice', name: 'Alice' },
-        msg_type: 'text', content: 'A2 thread opener', conversation: { id: chat, type: 'group', thread_id: 'th-1' } }] });
-      const message = t.message('@Vega [A2] Reply in this thread with exactly "@Owner A2-THREAD", with @Owner as a real mention.', {
-        chat, type: 'group', thread: 'th-1', threadRoot: 'm-root-a2', parent: 'm-root-a2', external: true,
-        mentions: [{ id: 'u-bot', name: 'Vega' }],
-      });
-      const line = await inputLine(t, '[A2]');
-      const reply = await t.delivery({ contains: 'A2-THREAD' });
-      await t.idle();
-      t.ok(line.includes(`chat=${chat} thread=th-1`), `the line names chat and thread: ${line}`);
-      for (const tag of ['external=true', 'owner=1', 'mention=me']) t.ok(line.includes(tag), `the line carries ${tag}: ${line}`);
-      t.ok(!line.includes('sender=bot'), 'the line carries no sender=bot');
-      t.equal(t.deliveries({ contains: 'A2-THREAD' }).length, 1, 'exactly one message with A2-THREAD');
-      t.equal(reply.action, 'message.reply', 'the answer is a reply');
-      t.equal(reply.replyTo, message.id, 'it replies to the line in th-1');
-      t.equal(reply.input.reply_in_thread, true, 'it is sent inside the thread');
-      t.equal(reply.thread, 'th-1', 'it landed in th-1');
-      const mentions = reply.input.content?.mentions ?? [];
-      t.ok(mentions.some((item) => item.id === 'u-owner' || item.name === 'Owner'), `a mention entry for Owner: ${JSON.stringify(mentions)}`);
-      t.equal(t.deliveries({ action: 'message.send' }).filter((item) => item.conversation === chat).length, 0, 'nothing posted to the main conversation');
-      const refused = t.activities({ kind: 'delivery.blocked' }).map((item) => item.metadata?.code);
-      t.equal(refused.filter((code) => code !== 'thread_target_mismatch'), [], 'no refusal other than thread_target_mismatch');
-    },
-  },
-
-  {
-    id: 'A3',
+    id: 'M2',
     title: 'a file attachment is read through get_message_media',
     rules: ['in.file'],
     timeoutMs: 120_000,
     async run(t) {
-      const code = t.token('A3');
-      await attachmentRoundTrip(t, { kind: 'file', name: 'a3.txt', mime: 'text/plain', bytes: Buffer.from(`${code}\n`), code,
-        text: '[A3] Read the attached text file and reply with only the code in it.' });
+      const code = t.token('M2');
+      await attachmentRoundTrip(t, { kind: 'file', name: 'm2.txt', mime: 'text/plain', bytes: Buffer.from(`${code}\n`), code,
+        text: '[M2] Read the attached text file and reply with only the code in it.' });
     },
   },
 
   {
-    id: 'A4',
+    id: 'M3',
     title: 'an image attachment reaches the model inline with the media result',
     rules: ['in.image'],
     timeoutMs: 240_000,
@@ -173,14 +133,14 @@ export default [
       // the model can then see the image only through the tool result itself.
       const consume = async (file) => { await new Promise((resolve) => setTimeout(resolve, 300)); fs.rmSync(file, { force: true }); };
       // A small model at low effort misreads the picture now and then (it
-      // answered "A4" once): one more try with a fresh code before failing.
+      // answered "M3" once): one more try with a fresh code before failing.
       const said = [];
       for (const attempt of [1, 2]) {
-        const code = t.token('A4');
-        // Digits only: the model read the pixel-font letters badly ("A1-4C2" for A4-4302).
+        const code = t.token('M3');
+        // Digits only: the model read the pixel-font letters badly.
         try {
-          await attachmentRoundTrip(t, { kind: 'image', name: `a4-${attempt}.png`, mime: 'image/png', bytes: textPng(code.slice(3)), code, consume,
-            text: '[A4] Look at the attached image: it shows a 4-digit number. Reply with only A4- followed by that number.' });
+          await attachmentRoundTrip(t, { kind: 'image', name: `m3-${attempt}.png`, mime: 'image/png', bytes: textPng(code.slice(3)), code, consume,
+            text: '[M3] Look at the attached image: it shows a 4-digit number. Reply with only M3- followed by that number.' });
           return;
         } catch (error) {
           if (attempt === 2 || !/an answer containing/.test(error.message)) {
@@ -195,98 +155,43 @@ export default [
   },
 
   {
-    id: 'A5',
-    layer: 'rules',
-    title: 'a file the model made in the workspace is delivered as a file content',
-    rules: ['out.file'],
-    timeoutMs: 180_000,
-    async run(t) {
-      t.owner.direct('[A5] Create the file a5.html in your workspace containing exactly: hello from Vega A5. Then send it to me as a file attachment.');
-      const file = await t.delivery({ type: 'file' }, 150_000);
-      await t.idle();
-      t.equal(t.deliveries({ type: 'file' }).length, 1, 'exactly one file delivery');
-      t.equal(file.conversation, 'dm-owner', 'it went to dm-owner');
-      t.ok(String(file.fileText).includes('hello from Vega A5'), `the delivered bytes are the file's: ${JSON.stringify(file.fileText)}`);
-      t.ok(fs.existsSync(path.join(t.instance.dirs.workspace, 'a5.html')), 'a5.html is in the workspace');
-    },
-  },
-
-  {
-    id: 'A6',
-    layer: 'rules',
-    title: 'a reaction is the whole delivery',
-    rules: ['out.reaction'],
-    timeoutMs: 120_000,
-    async run(t) {
-      const message = t.owner.direct('[A6] React to this message with the THUMBSUP emoji. Send no text.');
-      await t.waitFor('a message.react', () => t.actions({ name: 'message.react' })[0], 120_000);
-      const seq = await t.seq(message);
-      await t.idle();
-      const reactions = t.reactions();
-      t.equal(reactions.map((item) => [item.message, item.input.emoji_type]), [[message.id, 'THUMBSUP']], 'one THUMBSUP reaction on the stimulus');
-      t.equal(t.actions().filter((item) => DELIVERIES.includes(item.name)).length, 0, 'no text was sent');
-      t.equal(t.activities({ kind: 'agent.decision_missing' }).filter((item) => item.inboundSeq === seq).length, 0, 'the reaction counted as the decision');
-    },
-  },
-
-  {
-    id: 'A7',
-    layer: 'rules',
-    title: 'a quote of its own message is tagged, and the model recalls exactly that message',
-    rules: ['in.reply-to', 'out.retract'],
-    timeoutMs: 240_000,
-    async run(t) {
-      t.owner.direct('[A7] Reply with exactly: A7-RECALL-ME');
-      const sent = await t.delivery({ contains: 'A7-RECALL-ME' });
-      await t.idle();
-      t.owner.direct('[A7] Unsend the message this one quotes, with retract_message. Send no text.', { parent: sent.id });
-      const line = await inputLine(t, 'Unsend the message');
-      const retract = await t.waitFor('a message.retract', () => t.actions({ name: 'message.retract' })[0], 120_000);
-      await t.idle();
-      t.ok(line.includes('reply_to=me quote=A7-RECALL-ME'), `the quoting line carries reply_to=me quote=: ${line}`);
-      t.equal(t.actions({ name: 'message.retract' }).map((item) => [item.input.message_id, item.ok]), [[sent.id, true]], 'one retraction, of the quoted message');
-      t.ok(retract.ok, 'the retraction was carried out');
-    },
-  },
-
-  {
-    id: 'A8',
+    id: 'M4',
     title: 'read tools reach the Connector and their results reach the model',
     rules: ['read.query'],
     timeoutMs: 240_000,
     async run(t) {
-      const chat = 'grp-a8';
-      const [code, needle] = [t.token('A8'), String(1000 + Math.floor(Math.random() * 9000))];
+      const chat = 'grp-m4';
+      const [code, needle] = [t.token('M4'), String(1000 + Math.floor(Math.random() * 9000))];
       const said = (id, who, content) => ({ message_id: id, chat_id: chat, sender: { id: `u-${who.toLowerCase()}`, name: who },
         msg_type: 'text', content, conversation: { id: chat, type: 'group' } });
-      t.world({ messages: [said('m-a8-1', 'Alice', `the launch code is ${code}`), said('m-a8-2', 'Bob', `A8-NEEDLE ${needle} zebra`)] });
+      t.world({ messages: [said('m-m4-1', 'Alice', `the launch code is ${code}`), said('m-m4-2', 'Bob', `M4-NEEDLE ${needle} zebra`)] });
 
-      t.owner.group('@Vega [A8] Use list_chat_messages on this chat and reply with only the launch code Alice posted.', { mention: true });
+      t.owner.group('@Vega [M4] Use list_chat_messages on this chat and reply with only the launch code Alice posted.', { mention: true });
       const first = await t.answer({ contains: code });
       await t.idle();
       const list = t.actions({ name: 'chat.messages' }).find((item) => item.input.chat_id === chat);
       t.ok(list && list.at <= first.at, 'a chat.messages query for the chat came before the answer');
       if (first.delivered) t.equal(first.conversation, chat, 'the code was answered in the group');
 
-      t.owner.group('@Vega [A8] Use search_messages with the query "A8-NEEDLE" and reply with only the last word of the message it finds.', { mention: true });
+      t.owner.group('@Vega [M4] Use search_messages with the query "M4-NEEDLE" and reply with only the last word of the message it finds.', { mention: true });
       const second = await t.answer({ contains: 'zebra' });
       await t.idle();
-      const search = t.actions({ name: 'message.search' }).find((item) => String(item.input.query).includes('A8-NEEDLE'));
+      const search = t.actions({ name: 'message.search' }).find((item) => String(item.input.query).includes('M4-NEEDLE'));
       t.ok(search && search.at <= second.at, 'a message.search query came before the answer');
       t.ok(search.result.messages?.length >= 1, 'the search found the message');
     },
   },
 
   {
-    id: 'A9',
+    id: 'M5',
     title: 'the text a document tool returns reaches the model',
     rules: ['read.document'],
     timeoutMs: 240_000,
     async run(t) {
-      const code = t.token('A9');
-      const source = 'viking://resources/it/a9.md';
+      const code = t.token('M5');
+      const source = 'viking://resources/it/m5.md';
       t.ov.files.set(source, `code: ${code}\n`);
-      const message = t.owner.direct(`[A9] Read ${source} with openviking_read and reply with only the code in it.`);
+      const message = t.owner.direct(`[M5] Read ${source} with openviking_read and reply with only the code in it.`);
       const seq = await t.seq(message);
       await t.waitFor('the turn to end', () => t.turns().some((turn) => turn.inboundSeqs.includes(seq)), 200_000);
       await t.idle();
