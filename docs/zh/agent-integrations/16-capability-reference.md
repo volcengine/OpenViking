@@ -337,7 +337,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 - **会话隐式创建**。服务端收到某个会话的第一条消息时创建该会话；带该会话 ID 的第一次 context 模式召回也会创建。
 - **提交分两个阶段**。`POST /api/v1/sessions/{id}/commit` 在第一阶段归档消息后返回。响应中带有第二阶段（记忆抽取）的 `task_id`，抽取在后台运行。提交请求成功不代表抽取已经完成。
 - **`keep_recent_count`** 决定提交后会话中保留多少条最近的消息。服务端默认 0，即全部归档。基于共享插件代码的每个集成和 Hermes 都发送 0，只有 takeover 模式下的 pi 发送最近 3 个用户轮对应的确切消息数；OpenClaw 在阈值提交时发送 10，在 reset、`memory_store` 和压缩时发送 0。
-- **自动提交策略**。会话可以带一个自动提交策略：服务端在每次写入消息时检查的待提交 token 阈值，以及一个空闲超时。策略可以通过 `POST /api/v1/sessions`、`PATCH /api/v1/sessions/{id}/config`、SDK、`ov session new --auto-commit-policy-json` 与 `ov session config set` 设置，也可以通过 `server.user_config_defaults.auto_commit_policy` 为所有新会话设置。策略需要 OpenViking 服务端 0.4.13 或更高版本。空闲超时还需要服务端开启 `memory.session_auto_commit.enabled=true`，它默认 `false`；关闭时空闲扫描器不会启动。
+- **自动提交策略**。会话可以带一个自动提交策略：服务端在每次写入消息时以及设置策略时检查的待提交 token 阈值，以及一个空闲超时。策略可以通过 `POST /api/v1/sessions`、`PATCH /api/v1/sessions/{id}/config`、SDK、`ov session new --auto-commit-policy-json` 与 `ov session config set` 设置，也可以通过 `server.user_config_defaults.auto_commit_policy` 为所有新会话设置。策略需要 OpenViking 服务端 0.4.13 或更高版本。空闲超时还需要服务端开启 `memory.session_auto_commit.enabled=true`，它默认 `false`；关闭时空闲扫描器不会启动。
 - **批量写入**。共享插件每次 `POST /messages/batch` 最多发送 100 条消息，与服务端上限一致；批量接口返回 404 或 405 时改为逐条发送。
 - **大块工具输出单独存放**。服务端把超过 20,000 字符的工具输出移到单独的记录中，留下 `tool_output_ref`。插件把自己的上限（`captureToolMaxChars`）提高到 1,000,000，只作为兜底。
 

@@ -406,12 +406,13 @@ ov session get a1b2c3d4
 
 #### 1. API Implementation Introduction
 
-Partially update the mutable configuration of an existing session. Saving an
-`auto_commit_policy` object checks existing uncommitted messages against the
-updated token and message-count thresholds. If either threshold is exceeded
-and the minimum commit interval has elapsed, the server can schedule a
-background commit without waiting for another message write. Only
-`/api/v1/sessions/{session_id}/config` accepts `PATCH` for this update.
+Partially update the mutable configuration of an existing session. Changes take
+effect on subsequent message writes, idle scans, and commits. Saving an
+`auto_commit_policy` also checks the session's uncommitted messages against its
+thresholds right away, so a backlog already over a threshold is committed in
+the background without waiting for another write. Only the
+`/api/v1/sessions/{session_id}/config` subpath accepts `PATCH`; the base
+`/api/v1/sessions/{session_id}` endpoint does not.
 
 **Code Entry Points**:
 - `openviking/server/routers/sessions.py:update_session_config()` - HTTP route

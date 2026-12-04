@@ -2261,7 +2261,7 @@ Notes:
   - Sessions without an explicit or deployment-default policy get the built-in policy below.
   - With `idle_backend="local"`, `scheduler` nodes run `SessionAutoCommitScheduler`, which scans immediately and waits at least `check_interval_seconds` between rounds. Session `.meta.json` files are read serially at no more than `scan_rate_limit_files_per_second`.
   - With `idle_backend="redis"`, top-level `expiry` settings control shared scheduling: `scheduler` nodes publish due events and `queue_worker` nodes execute callbacks.
-- For sessions with an `auto_commit_policy`, the server checks the token and message-count thresholds after message writes and after saving a policy update via `PATCH`. Both checks can schedule a background commit and run even when the idle scheduler is disabled.
+- Token- and message-count auto commits are checked after each message write and after a `PATCH` that saves the policy. They do not depend on the scheduler, but still require the session to carry an `auto_commit_policy`.
 
 #### Distributed Expiry Configuration
 

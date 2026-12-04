@@ -17,7 +17,7 @@ A host module (`hosts/<id>/host.mjs`) describes the host and decides nothing. It
 
 ## When a session commits
 
-`lib/flow/commit.mjs`: the plugin commits at a compaction (unless `autoCommitOnCompact` is false) and at session end, with `keep_recent_count` 0. After the session's first write it sets the session's auto-commit policy once: `pending_token_threshold` = `commitTokenThreshold`, `idle_timeout_seconds` = `commitIdleSeconds` (0 = none; under 300 raised to 300), `message_count_threshold` 0. The server checks the threshold on each write; the plugin never checks a threshold itself. This needs OpenViking server 0.4.13 or later, and the idle commit needs `memory.session_auto_commit.enabled` on the server.
+`lib/flow/commit.mjs`: the plugin commits at a compaction (unless `autoCommitOnCompact` is false) and at session end, with `keep_recent_count` 0. After the session's first write it sets the session's auto-commit policy once: `pending_token_threshold` = `commitTokenThreshold`, `idle_timeout_seconds` = `commitIdleSeconds` (0 = none; under 300 raised to 300), `message_count_threshold` 0. The server checks the threshold on each write and when the policy is set; the plugin never checks a threshold itself. This needs OpenViking server 0.4.13 or later, and the idle commit needs `memory.session_auto_commit.enabled` on the server.
 
 ## Server Feature Table
 
