@@ -189,7 +189,7 @@ Workspace 文件不得包含 URL、API key、用户凭据等禁止的连接或�
 1. **创建 `examples/agent-hook-plugin/hosts/<id>/`**。`hosts/index.mjs` 按需加载 `./<id>/host.mjs`；由其他目录服务的客户端 id（如 `trae` 服务 `trae-cn`）写进它的 `DIRECTORY` 映射，模块导出 `hosts: { <id>: ... }`。
 2. **编写 `host.mjs`**。把宿主事件名映射到阶段，按宿主已验证的超时设置 `budgets`，按已验证的进程行为设置 `canDetach` / `syncEvents` / `detachEvents`，并声明 `facts`。`read` 从 payload 中提取字段；`emit` 只构造宿主接受的信封（ZCode 这类严格 schema 绝不能出现未知键）。
 3. **编写 `decode.mjs`**。把 transcript（`transcript: false` 时则是 payload 和 `notes`）转换成尚未确认的轮次和 `cursorAfter`。保留带 id 的工具调用和结果；合适时使用 `lib/flow/turns.mjs` 的 `parseJsonl` 和 `resumeTurns`。
-4. **添加注册文件**。宿主的 hook 配置对 `events` 中每个事件调用 `node <plugin root>/scripts/hook.mjs <event> <client id>`，宿主有工具调用前事件时再加 `scripts/uri-guard.mjs <client id>`；加上宿主的 manifest 或 integration 文件，以及指向 `servers/mcp-proxy.mjs` 的 MCP 配置。
+4. **添加注册文件**。`events` 中的生命周期事件和工具阶段默认调用 `node <plugin root>/scripts/hook.mjs <event> <client id>`。只有需要独立 URI guard 的宿主才使用 `scripts/uri-guard.mjs <client id>`；需要共享 `toolCall` 阶段输出（如 `updatedInput`）时必须走 `hook.mjs`，不要为同一个工具前事件注册两个入口。再加上宿主的 manifest 或 integration 文件，以及指向 `servers/mcp-proxy.mjs` 的 MCP 配置。
 5. **添加 `fixtures/`**。把真实 payload 和 transcript 记录为用例（见第 9 节）。
 6. **完成登记**。把宿主加入安装器；宿主从自己目录打包 skill 时加入 `sync.mjs` 的 `SKILL_TARGETS`；加入 `host-table.mjs` 的 `HOOK_HOSTS`；更新文档。
 

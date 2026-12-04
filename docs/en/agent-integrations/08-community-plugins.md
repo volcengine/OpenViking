@@ -60,7 +60,7 @@ The Kimi Code integration is a native managed plugin: lifecycle hooks, the OpenV
 
 ### Install
 
-Prerequisites: Node.js 18+, a running OpenViking server, and Kimi Code CLI.
+Prerequisites: Node.js 18+, a running OpenViking server, and Kimi Code CLI 2.9.0 or newer. Earlier builds are not supported: the plugin relies on the hook output and payload fields 2.9.0 introduced.
 
 For a managed connection, select **OpenViking Managed Service**, then:
 
@@ -86,11 +86,13 @@ Check that `plugins/installed.json` under the Kimi home has an `openviking-memor
 
 ### Host-specific behaviour
 
-- Kimi registers `SessionStart`, `UserPromptSubmit`, `Stop`, `PreCompact`, `SessionEnd`, `Interrupt`, and a `PreToolUse` URI guard on Read/Glob/Grep. Capture reads the session's `wire.jsonl`.
-- Only `UserPromptSubmit` output reaches the model, so the profile is injected at the first prompt rather than at session start. Context is printed as plain text on stdout.
+- Kimi registers `SessionStart`, `UserPromptSubmit`, `Stop`, `PreCompact`, `SessionEnd`, `Interrupt`, and one `PreToolUse` entry that covers Read/Glob/Grep together with the plugin's `session_history` tool. Capture reads the session's `wire.jsonl`.
+- `SessionStart` and `UserPromptSubmit` both take context as `hookSpecificOutput.additionalContext`, so the profile is injected at session start. The text reaches the model but is not shown as a visible hook message.
+- A resume replaces what the session start answered with, so the profile and the session-history note go out again with `SessionStart`; a compaction drops the profile, and `PreCompact` marks it stale for the next prompt to send.
+- `Stop` flushes the session's `wire.jsonl` before it fires and carries `transcript_path`, which capture reads directly; without it, the wire log is still located by `session_id`. `Stop` also carries `response_text` and `stop_hook_active`, which the plugin does not use.
 - Kimi fires `Interrupt`, not `Stop`, after a cancelled turn. `Interrupt` captures and commits like a session end, synchronously, within a 2-second budget for all its OpenViking requests.
 - Session start replays at most 2 offline-queue entries.
-- The MCP server cannot tell which session calls it, so `session_history` needs the session passed explicitly.
+- `PreToolUse` denies a `viking://` path on Read, Glob and Grep. A model call to `session_history` needs no `session`: the plugin adds the current session through `updatedInput` and keeps the call's other arguments unchanged. Capture uses the input the call actually ran with, not the model's original arguments recorded in `wire.jsonl`.
 - Subagents are not captured.
 
 The verified host contract and version are recorded in [`hosts/kimicode/DESIGN.md`](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/kimicode/DESIGN.md).

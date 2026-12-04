@@ -56,7 +56,7 @@ Long-term memories are extracted from a session only after a **commit**. Capture
 | Cursor | Yes, session-aware | Profile, memory index, skills | By the server policy | No | Commits, then the host summarizes |
 | TRAE, TRAE CN | Yes, session-aware | Profile, memory index, skills | By the server policy | No | No pre-compaction event |
 | ZCode | Yes, session-aware | Profile, memory index, skills | By the server policy | No | No pre-compaction event |
-| Kimi Code | Yes, session-aware | Profile, memory index, skills, at the first prompt | By the server policy | Yes | Commits, then the host summarizes |
+| Kimi Code | Yes, session-aware | Profile, memory index, skills | By the server policy | Yes | Commits, then the host summarizes |
 | CodeBuddy Code | Yes, session-aware, in the interactive TUI only | Profile, memory index, skills | By the server policy | Yes, in the interactive TUI only | Commits, then the host summarizes |
 | Qoder CLI | Yes, session-aware | Profile, memory index, skills | By the server policy | Yes | Commits, then the host summarizes |
 | GitHub Copilot | Yes, session-aware | Profile, memory index, skills | By the server policy | Yes; after every prompt under `--acp` | Commits, then the host summarizes |
@@ -92,7 +92,7 @@ Every integration built on the shared plugin code runs one flow; a host only say
 | trae-cn | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (after compaction) | — | — | no | session start | no |
 | antigravity | `session-start` | `pre-invocation` | `stop` | — | — | — | no | session start | yes |
 | zcode | `session-start` | `user-prompt-submit` | `stop` | — | — | — | no | session start | yes |
-| kimicode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end`, `interrupt` | — | yes | first prompt | yes |
+| kimicode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end`, `interrupt` | `pre-tool-use` | yes | session start | yes |
 | codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | — | yes | session start | yes |
 | qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `pre-tool-use` | yes | session start | yes |
 | copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | — | yes | session start | yes |
@@ -241,7 +241,7 @@ The table shows the default path. Turning on [recall digests](#recall-digest) ch
 | Cursor | `beforeSubmitPrompt` | The prompt | `additional_context` |
 | TRAE, TRAE CN | `UserPromptSubmit` | The prompt, with earlier injected blocks removed | `additionalContext` |
 | ZCode | `UserPromptSubmit` | The prompt, with injected blocks removed, including `<system-reminder>` | `additionalContext`, strict JSON |
-| Kimi Code | `UserPromptSubmit` | The prompt | Plain context text, not JSON |
+| Kimi Code | `UserPromptSubmit` | The prompt | `<openviking-context>` in `additionalContext` |
 | CodeBuddy Code | `UserPromptSubmit`, interactive TUI only | The prompt | `<openviking-context>` in `additionalContext` |
 | Qoder CLI | `UserPromptSubmit`, interactive and headless | The prompt | `<openviking-context>` in `additionalContext` |
 | GitHub Copilot | `userPromptSubmitted`, interactive and headless | The prompt | `<openviking-context>` in `additionalContext`, which Copilot appends to the prompt inside `<system_reminder>` |
@@ -272,7 +272,7 @@ Integrations that use the shared plugin code inject one `<openviking-context>` b
 </openviking-context>
 ```
 
-For every integration built on the shared plugin code, the block opens the session at its session-start event (see [Host events](#host-events)). Where the session-start answer does not reach the model (Kimi Code, OpenCode), it goes with the first prompt instead. After a compaction that drops it (CodeBuddy Code, GitHub Copilot, Antigravity, OpenCode, DSH), the next prompt sends it again. pi adds it to its system prompt, which pi rebuilds every turn. OpenClaw adds `<user-profile>` to the system prompt every turn, with no memory index or skill catalog. Hermes's own reader loads the profile and the preferences and entities listings, with a 6,000-token default budget.
+For every integration built on the shared plugin code, the block opens the session at its session-start event (see [Host events](#host-events)). Where the session-start answer does not reach the model (OpenCode), it goes with the first prompt instead. After a compaction that drops it (Kimi Code, CodeBuddy Code, GitHub Copilot, Antigravity, OpenCode, DSH), the next prompt sends it again. pi adds it to its system prompt, which pi rebuilds every turn. OpenClaw adds `<user-profile>` to the system prompt every turn, with no memory index or skill catalog. Hermes's own reader loads the profile and the preferences and entities listings, with a 6,000-token default budget.
 
 Budgets and limits:
 
@@ -281,7 +281,7 @@ Budgets and limits:
 - The catalog comes from one `GET /api/v1/skills` request. The user's own skills come first, and an account skill with the same name as a user skill is left out. Each description is cut to about 40 tokens. If descriptions do not fit, the catalog lists names only; if names do not fit, it ends with `... +N more`, or shrinks to a one-line count. Servers without that endpoint get no catalog.
 - `sessionStartMaxBytes` caps the whole block in UTF-8 bytes: 9,500 for Claude Code and Codex, whose hosts move hook output above about 10,000 characters into a file and show only a preview; 20,000 for ZCode, which drops output above 32 KB; no cap elsewhere. Above the cap, the memory index is dropped first, then the skill catalog.
 
-On a resume, a session whose profile has not changed is not sent it again, except where a resume replaces the earlier session-start context (GitHub Copilot): there every resume sends the profile and the session-history note again. With `resumeArchiveInject` (off by default), a compaction or a resume also adds the session's latest archive overview to the block, taking up to half of `sessionStartMaxBytes`. After a compaction or a resume, the session-history note (`sessionHistoryPointer`, on by default) tells the model that OpenViking holds the full session and how to look things up in it; the first event whose answer reaches the model delivers it.
+On a resume, a session whose profile has not changed is not sent it again, except where a resume replaces the earlier session-start context (GitHub Copilot, Kimi Code): there every resume sends the profile and the session-history note again. With `resumeArchiveInject` (off by default), a compaction or a resume also adds the session's latest archive overview to the block, taking up to half of `sessionStartMaxBytes`. After a compaction or a resume, the session-history note (`sessionHistoryPointer`, on by default) tells the model that OpenViking holds the full session and how to look things up in it; the first event whose answer reaches the model delivers it.
 
 <a id="_3-2-4-timeout-and-budget-chain"></a>
 
@@ -589,7 +589,7 @@ Claude Code, Cursor, TRAE, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub C
 
 ## Notes by integration
 
-Each note covers what is specific to one integration. Shared behavior is in the sections above, and each host's events are in [Host events](#host-events). The hook hosts, Claude Code and Codex included, ship from one plugin directory, `examples/agent-hook-plugin/` (plugin version 1.0.1 for all of them), with one hook entry (`scripts/hook.mjs <event> <host>`), one MCP proxy, and one copy of the skills.
+Each note covers what is specific to one integration. Shared behavior is in the sections above, and each host's events are in [Host events](#host-events). The hook hosts, Claude Code and Codex included, ship from one plugin directory, `examples/agent-hook-plugin/` (plugin version 1.0.2 for all of them), with one hook entry (`scripts/hook.mjs <event> <host>`), one MCP proxy, and one copy of the skills.
 
 ### Claude Code
 
@@ -643,9 +643,11 @@ Each note covers what is specific to one integration. Shared behavior is in the 
 
 [Community integrations: Kimi Code](./08-community-plugins.md#kimi-code-context-integration). A managed Kimi Code plugin with hooks, an MCP proxy, and 5 skills. The installer builds one self-contained copy under `$KIMI_CODE_HOME/plugins/managed/openviking-memory`.
 
-- Captured turns come from `wire.jsonl`.
-- Only the `UserPromptSubmit` answer reaches the model, so the session-start context goes with the first prompt. The answer is plain context text, not JSON.
-- The model passes the session to `session_history` itself, because the MCP server cannot tell which session calls it.
+- Captured turns come from `wire.jsonl`. `Stop` flushes that file before it fires and carries `transcript_path`, which the plugin reads directly when present and otherwise locates by `session_id`.
+- Both `SessionStart` and `UserPromptSubmit` answers reach the model as `hookSpecificOutput.additionalContext`, so the session-start context is injected at session start rather than with the first prompt. The text reaches the model but is not shown as a visible hook message.
+- A resume replaces the session-start answer, so the plugin sends the profile and the session-history note again; a compaction drops the profile, and the next prompt after it sends the profile again.
+- One `PreToolUse` entry guards `viking://` paths on Read/Glob/Grep and handles `session_history` calls.
+- A model call to `session_history` needs no `session`: `PreToolUse` adds the current session through `updatedInput` and leaves the call's other arguments unchanged; a call that already names a session is not rewritten. Capture uses the arguments the call actually ran with; the model's original arguments in `wire.jsonl` do not overwrite them.
 - Installation keeps other plugin records and does not edit the older `config.toml` or `mcp.json`.
 
 ### CodeBuddy Code

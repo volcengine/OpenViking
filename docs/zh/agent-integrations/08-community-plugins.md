@@ -60,7 +60,7 @@ Kimi Code 集成是原生 managed plugin：生命周期 Hook、OpenViking MCP �
 
 ### 安装
 
-前置条件：Node.js 18+、正在运行的 OpenViking 服务，以及 Kimi Code CLI。
+前置条件：Node.js 18+、正在运行的 OpenViking 服务，以及 Kimi Code CLI 2.9.0 或更高版本。更早的版本不支持：插件依赖 2.9.0 引入的 hook 输出与载荷字段。
 
 连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
 
@@ -86,11 +86,13 @@ curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harnes
 
 ### 宿主特有的行为
 
-- Kimi 注册 `SessionStart`、`UserPromptSubmit`、`Stop`、`PreCompact`、`SessionEnd`、`Interrupt`，以及作用于 Read/Glob/Grep 的 `PreToolUse` URI 保护。捕获读取会话的 `wire.jsonl`。
-- 只有 `UserPromptSubmit` 的输出能到达模型，因此画像在第一次提问时注入，而不是会话启动时。上下文以纯文本输出到 stdout。
+- Kimi 注册 `SessionStart`、`UserPromptSubmit`、`Stop`、`PreCompact`、`SessionEnd`、`Interrupt`，以及一个 `PreToolUse` 入口，同时作用于 Read/Glob/Grep 和插件的 `session_history` 工具。捕获读取会话的 `wire.jsonl`。
+- `SessionStart` 与 `UserPromptSubmit` 都通过 `hookSpecificOutput.additionalContext` 接收上下文，因此画像在会话启动时注入。这些内容进入模型，但不作为可见的 Hook 消息显示。
+- 恢复会话会替换会话启动时的答复，画像和会话历史提示随 `SessionStart` 重新发送；压缩会丢掉画像，`PreCompact` 把画像标记为过期，由下一次提问补发。
+- `Stop` 在触发前 flush 会话的 `wire.jsonl`，并带上 `transcript_path`，捕获优先直接读这个路径；没有该字段时仍按 `session_id` 查找。`Stop` 还带 `response_text` 和 `stop_hook_active`，插件不使用它们。
 - 取消的轮次之后 Kimi 触发 `Interrupt` 而不是 `Stop`。`Interrupt` 像会话结束一样同步捕获并提交，全部 OpenViking 请求共用 2 秒预算。
 - 会话启动时最多重放 2 条离线队列记录。
-- MCP 服务无法得知是哪个会话在调用，因此 `session_history` 需要显式传入 session。
+- `PreToolUse` 拒绝对 `viking://` 路径执行 Read、Glob、Grep；模型调用 `session_history` 时不需要传 `session`，插件在 `updatedInput` 里补入当前会话，调用已有的其他参数保持不变。捕获使用这次实际执行的完整参数，而不是 `wire.jsonl` 里记录的模型原始参数。
 - 不采集子代理。
 
 已验证的宿主契约和版本见 [`hosts/kimicode/DESIGN.md`](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/kimicode/DESIGN.md)。

@@ -45,7 +45,7 @@ const toolName = (name) => name.replace(OPENVIKING_MCP_TOOL, "mcp__openviking__"
 
 const idOf = (value) => (typeof value === "string" || typeof value === "number" ? String(value) : null);
 
-export function extractKimicodeTurns(records) {
+export function extractKimicodeTurns(records, toolInputs = new Map()) {
   const users = new Map();
   const assistants = new Map();
   // Per turn, the assistant side in wire order: text, tool calls and results.
@@ -109,11 +109,13 @@ export function extractKimicodeTurns(records) {
       if (!id || typeof event.name !== "string" || !event.name || !turn) continue;
       const turnId = attachPending(turn);
       toolTurns.set(id, turnId);
+      // A PreToolUse answer can complete the call the model wrote differently.
+      const input = toolInputs.has(id) ? toolInputs.get(id) : event.args;
       pushBlock(turnId, {
         type: "tool_use",
         id,
         name: toolName(event.name),
-        ...(event.args === undefined ? {} : { input: event.args }),
+        ...(input === undefined ? {} : { input }),
       });
       continue;
     }
@@ -149,6 +151,25 @@ export function extractKimicodeTurns(records) {
 }
 
 /** @param {import("../../lib/flow/host.d.mts").DecodeInput} input */
-export function decode({ text, cursor }) {
-  return resumeTurns(extractKimicodeTurns(parseJsonl(text)), cursor);
+export function decode({ text, cursor, notes = [] }) {
+  // A hook that completed a call keeps what it actually ran with beside the
+  // session: the last note for a call wins, and a call without one keeps the
+  // arguments the transcript recorded.
+  const toolInputs = new Map();
+  for (const note of notes) {
+    if (typeof note?.toolCallId !== "string" || !note.toolCallId) continue;
+    if (!note.input || typeof note.input !== "object" || Array.isArray(note.input)) continue;
+    toolInputs.set(note.toolCallId, note.input);
+  }
+  const turns = extractKimicodeTurns(parseJsonl(text), toolInputs);
+  const decoded = resumeTurns(turns, cursor);
+  // Every call the transcript holds, acknowledged turns included: a note's call
+  // that is behind the cursor has already gone out with it.
+  const toolCallIds = [];
+  for (const turn of turns) {
+    for (const part of turn.payload?.content || []) {
+      if (part?.type === "tool_use" && part.id != null) toolCallIds.push(String(part.id));
+    }
+  }
+  return { ...decoded, toolCallIds };
 }

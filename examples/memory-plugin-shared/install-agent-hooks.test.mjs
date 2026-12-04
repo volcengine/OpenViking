@@ -182,11 +182,25 @@ test("Kimi installs a self-contained native bundle without legacy config edits",
     assert.deepEqual(manifest.hooks.map((hook) => hook.event), [
       "SessionStart", "UserPromptSubmit", "PreToolUse", "Stop", "PreCompact", "SessionEnd", "Interrupt",
     ]);
+    assert.equal(manifest.hooks.length, 7);
+    // One PreToolUse entry for both the URI guard and the session_history default.
+    const preToolUse = manifest.hooks.find((hook) => hook.event === "PreToolUse");
+    assert.equal(preToolUse.command, "node ./agent-integrations/kimicode/scripts/hook.mjs pre-tool-use kimicode");
+    assert.equal(preToolUse.matcher, "^(Read|Glob|Grep|mcp__plugin-openviking-memory_openviking__session_history)$");
+    for (const name of ["Read", "Glob", "Grep", "mcp__plugin-openviking-memory_openviking__session_history"]) {
+      assert.ok(new RegExp(preToolUse.matcher).test(name), `matcher misses ${name}`);
+    }
+    assert.ok(!new RegExp(preToolUse.matcher).test("mcp__plugin-openviking-memory_openviking__search"),
+      "matcher must not reach other MCP tools");
+    assert.ok(!manifest.hooks.some((hook) => hook.command.includes("uri-guard")), "no second PreToolUse entry");
     assert.match(manifest.mcpServers.openviking.args[0], /agent-integrations\/kimicode\/servers\/mcp-proxy\.mjs$/);
     // Kimi Code discovers no skills directory by default; the manifest names it.
     assert.equal(manifest.skills, "./skills/");
     for (const skill of HOST_SKILLS) assert.ok(existsSync(join(root, "skills", skill, "SKILL.md")), skill);
     assert.ok(existsSync(join(root, "agent-integrations", "kimicode", "scripts", "hook.mjs")));
+    // Kept for other hosts and the installer's own checks, though Kimi registers
+    // the shared hook entry for PreToolUse.
+    assert.ok(existsSync(join(root, "agent-integrations", "kimicode", "scripts", "uri-guard.mjs")));
     assert.ok(existsSync(join(root, "agent-integrations", "kimicode", "lib", "agent-hook-runtime.mjs")));
     assert.equal(existsSync(join(root, "agent-integrations", "memory-plugin-shared")), false);
     assert.deepEqual(readdirSync(join(root, "agent-integrations", "kimicode", "hosts")).sort(), ["index.mjs", "kimicode"]);

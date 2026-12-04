@@ -11,10 +11,12 @@ import {
   loadAgentHookConfig,
   makeAgentFetchJSON,
   resolveAgentCwd,
+  withAgentHookLock,
 } from "../agent-hook-runtime.mjs";
 import { isCaptureEnabled } from "../capture-utils.mjs";
 import { isBypassed } from "../session-model.mjs";
 import { capture } from "./capture.mjs";
+import { appendNote } from "./notes.mjs";
 import { deliverPointer } from "./pointer.mjs";
 import { promptSubmit } from "./prompt.mjs";
 import { sessionStart } from "./start.mjs";
@@ -24,6 +26,10 @@ export { toolCall };
 
 /** Stages that write to OpenViking and answer nothing the model reads. */
 const WRITE_STAGES = new Set(["turnEnd", "compactSoon", "end", "toolResult"]);
+
+// A pre-tool hook has the host's short timeout: a note that misses the session
+// lock is dropped rather than delaying the call it answered.
+const NOTE_LOCK_WAIT_MS = 1000;
 
 export const stageOf = (host, event) => host.events[event] || "";
 export const isWriteStage = (stage) => WRITE_STAGES.has(stage);
@@ -73,6 +79,33 @@ function transcriptReader(host) {
   };
 }
 
+const stateKeyOf = (nativeId, child = "") => (
+  child ? `${nativeId}__${child.replace(/[^A-Za-z0-9._-]/g, "-")}` : nativeId
+);
+
+/**
+ * What a pre-tool answer actually ran with, where the host completes a call that
+ * its transcript records with the model's own arguments: kept beside the session
+ * state under the host's call id, for decode to apply once the turn is captured.
+ * Best effort: it never changes the answer; the lock wait is bounded.
+ */
+async function noteToolInput(host, event, payload, input, givenCfg) {
+  const read = host.read(event, payload, { text: transcriptReader(host) }) || {};
+  const toolCallId = String(read.toolCallId || "").trim();
+  if (!toolCallId) return;
+  const cwd = read.cwd || resolveAgentCwd(payload);
+  const cfg = givenCfg || loadAgentHookConfig(host.id, cwd, host.config);
+  const child = String(read.child || "");
+  const nativeId = nativeSessionId(host, event, payload, read);
+  if (!isCaptureEnabled(cfg) || cfg.configured === false
+    || isBypassed(cfg, { sessionId: nativeId, cwd })
+    || Boolean(child && cfg.skipSubagentSessions)) return;
+  const done = await withAgentHookLock(host.id, stateKeyOf(nativeId, child), (stateFile) => (
+    appendNote(stateFile, { toolCallId, input })
+  ), { waitMs: NOTE_LOCK_WAIT_MS });
+  if (!done) createAgentLogger(host.id, event, cfg).log("note_lock_timeout", { toolCallId });
+}
+
 /**
  * Run one host event and return what to answer: `{ context }` for the model,
  * `{ deny }`, `{ notice }` or `{ input }` for a tool call, or `{}`. The caller
@@ -84,7 +117,14 @@ function transcriptReader(host) {
 export async function runStage(host, event, payload = {}, { detached = false, cfg: given, outcome = {} } = {}) {
   const stage = stageOf(host, event);
   if (!stage) return {};
-  if (stage === "toolCall") return toolCall(host, payload, event);
+  if (stage === "toolCall") {
+    const output = toolCall(host, payload, event);
+    if (output.input) {
+      // The answer stands whether or not the note can be stored.
+      await noteToolInput(host, event, payload, output.input, given).catch(() => {});
+    }
+    return output;
+  }
 
   const read = host.read(event, payload, { text: transcriptReader(host) }) || {};
   const cwd = read.cwd || resolveAgentCwd(payload);
@@ -108,7 +148,7 @@ export async function runStage(host, event, payload = {}, { detached = false, cf
     inProcess: Boolean(given),
     nativeSessionId: nativeId,
     // A child session has state, a lock and an OpenViking session of its own.
-    stateKey: child ? `${nativeId}__${child.replace(/[^A-Za-z0-9._-]/g, "-")}` : nativeId,
+    stateKey: stateKeyOf(nativeId, child),
     sessionId: eventSessionId(host, read, nativeId),
     budgetMs: host.budgets?.[event] || 0,
     fetchJSON: withRequestBudget(agent.fetchJSON, host.budgets?.[event], writes ? cfg.captureTimeoutMs : cfg.timeoutMs),

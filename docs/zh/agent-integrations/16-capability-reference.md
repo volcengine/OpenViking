@@ -56,7 +56,7 @@
 | Cursor | 是，带会话 | profile、记忆索引、skill | 按服务端策略 | 否 | 先提交，再由宿主摘要 |
 | TRAE、TRAE CN | 是，带会话 | profile、记忆索引、skill | 按服务端策略 | 否 | 没有压缩前事件 |
 | ZCode | 是，带会话 | profile、记忆索引、skill | 按服务端策略 | 否 | 没有压缩前事件 |
-| Kimi Code | 是，带会话 | profile、记忆索引、skill，在首次提问时 | 按服务端策略 | 是 | 先提交，再由宿主摘要 |
+| Kimi Code | 是，带会话 | profile、记忆索引、skill | 按服务端策略 | 是 | 先提交，再由宿主摘要 |
 | CodeBuddy Code | 是，带会话，仅限交互式 TUI | profile、记忆索引、skill | 按服务端策略 | 是，仅限交互式 TUI | 先提交，再由宿主摘要 |
 | Qoder CLI | 是，带会话 | profile、记忆索引、skill | 按服务端策略 | 是 | 先提交，再由宿主摘要 |
 | GitHub Copilot | 是，带会话 | profile、记忆索引、skill | 按服务端策略 | 是；`--acp` 下每次提问后都提交 | 先提交，再由宿主摘要 |
@@ -92,7 +92,7 @@
 | trae-cn | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (压缩后) | — | — | 否 | 会话开始 | 否 |
 | antigravity | `session-start` | `pre-invocation` | `stop` | — | — | — | 否 | 会话开始 | 是 |
 | zcode | `session-start` | `user-prompt-submit` | `stop` | — | — | — | 否 | 会话开始 | 是 |
-| kimicode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end`, `interrupt` | — | 是 | 首个 prompt | 是 |
+| kimicode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end`, `interrupt` | `pre-tool-use` | 是 | 会话开始 | 是 |
 | codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | — | 是 | 会话开始 | 是 |
 | qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `pre-tool-use` | 是 | 会话开始 | 是 |
 | copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | — | 是 | 会话开始 | 是 |
@@ -241,7 +241,7 @@ skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` �
 | Cursor | `beforeSubmitPrompt` | 提问 | `additional_context` |
 | TRAE、TRAE CN | `UserPromptSubmit` | 去掉之前注入块的提问 | `additionalContext` |
 | ZCode | `UserPromptSubmit` | 去掉注入块（含 `<system-reminder>`）的提问 | `additionalContext`，严格 JSON |
-| Kimi Code | `UserPromptSubmit` | 提问 | 纯文本上下文，不是 JSON |
+| Kimi Code | `UserPromptSubmit` | 提问 | `additionalContext` 中的 `<openviking-context>` |
 | CodeBuddy Code | `UserPromptSubmit`，仅交互式 TUI | 提问 | `additionalContext` 中的 `<openviking-context>` |
 | Qoder CLI | `UserPromptSubmit`，交互式与 headless 均触发 | 提问 | `additionalContext` 中的 `<openviking-context>` |
 | GitHub Copilot | `userPromptSubmitted`，交互式与 headless 均触发 | 提问 | `additionalContext` 中的 `<openviking-context>`，Copilot 把它放在 `<system_reminder>` 中追加到提问之后 |
@@ -272,7 +272,7 @@ skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` �
 </openviking-context>
 ```
 
-对基于共享插件代码的每个集成，这个块在会话开始事件中打开会话（见[宿主事件](#host-events)）。会话开始事件的答复到不了模型的宿主（Kimi Code、OpenCode）改为随首次提问发送。压缩会丢掉它的宿主（CodeBuddy Code、GitHub Copilot、Antigravity、OpenCode、DSH）在压缩后的下一次提问中重新发送。pi 把它放进 system prompt，pi 每轮重建 system prompt。OpenClaw 每轮把 `<user-profile>` 放进 system prompt，不注入记忆索引和 skill 清单。Hermes 用自己的读取逻辑加载 profile 及 preferences、entities 清单，默认预算 6,000 token。
+对基于共享插件代码的每个集成，这个块在会话开始事件中打开会话（见[宿主事件](#host-events)）。会话开始事件的答复到不了模型的宿主（OpenCode）改为随首次提问发送。压缩会丢掉它的宿主（Kimi Code、CodeBuddy Code、GitHub Copilot、Antigravity、OpenCode、DSH）在压缩后的下一次提问中重新发送。pi 把它放进 system prompt，pi 每轮重建 system prompt。OpenClaw 每轮把 `<user-profile>` 放进 system prompt，不注入记忆索引和 skill 清单。Hermes 用自己的读取逻辑加载 profile 及 preferences、entities 清单，默认预算 6,000 token。
 
 预算与限制：
 
@@ -281,7 +281,7 @@ skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` �
 - 清单来自一次 `GET /api/v1/skills` 请求。用户自己的 skill 排在前面，与用户 skill 同名的账户 skill 不再列出。每条描述截到约 40 token。描述放不下时只列名称；名称也放不下时以 `... +N more` 结尾，或缩成一行数量。服务端没有该接口时不注入清单。
 - `sessionStartMaxBytes` 按 UTF-8 字节限制整个块：Claude Code 和 Codex 为 9,500，因为这两个宿主会把超过约 10,000 字符的 hook 输出存成文件，只显示预览；ZCode 为 20,000，因为它会丢弃超过 32 KB 的输出；其他集成不设上限。超出上限时，先去掉记忆索引，再去掉 skill 清单。
 
-恢复会话时，profile 没有变化的会话不会再次收到它；恢复会话会替换之前会话开场上下文的宿主（GitHub Copilot）除外，那里每次恢复会话都会重新发送 profile 与会话历史提示。开启 `resumeArchiveInject`（默认关闭）后，压缩或恢复会话时还会把该会话最近一次归档的概览加入这个块，最多占 `sessionStartMaxBytes` 的一半。压缩或恢复会话之后，会话历史提示（`sessionHistoryPointer`，默认开启）告诉模型 OpenViking 保存着完整会话以及如何在其中查找；第一个答复能到达模型的事件会送出它。
+恢复会话时，profile 没有变化的会话不会再次收到它；恢复会话会替换之前会话开场上下文的宿主（GitHub Copilot、Kimi Code）除外，那里每次恢复会话都会重新发送 profile 与会话历史提示。开启 `resumeArchiveInject`（默认关闭）后，压缩或恢复会话时还会把该会话最近一次归档的概览加入这个块，最多占 `sessionStartMaxBytes` 的一半。压缩或恢复会话之后，会话历史提示（`sessionHistoryPointer`，默认开启）告诉模型 OpenViking 保存着完整会话以及如何在其中查找；第一个答复能到达模型的事件会送出它。
 
 <a id="_3-2-4-timeout-and-budget-chain"></a>
 
@@ -589,7 +589,7 @@ Claude Code、Cursor、TRAE、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、G
 
 ## 各集成说明
 
-这里只写每个集成特有的内容，共享行为见上文各节，各宿主的事件见[宿主事件](#host-events)。hook 宿主（包括 Claude Code 和 Codex）都从同一个插件目录 `examples/agent-hook-plugin/` 发布（插件版本均为 1.0.1），共用一个 hook 入口（`scripts/hook.mjs <event> <host>`）、一个 MCP 代理和一份 skill。
+这里只写每个集成特有的内容，共享行为见上文各节，各宿主的事件见[宿主事件](#host-events)。hook 宿主（包括 Claude Code 和 Codex）都从同一个插件目录 `examples/agent-hook-plugin/` 发布（插件版本均为 1.0.2），共用一个 hook 入口（`scripts/hook.mjs <event> <host>`）、一个 MCP 代理和一份 skill。
 
 ### Claude Code
 
@@ -643,9 +643,11 @@ Claude Code、Cursor、TRAE、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、G
 
 [社区插件：Kimi Code](./08-community-plugins.md#kimi-code-上下文集成)。Kimi Code 托管插件，包含 hook、一个 MCP 代理和 5 个 skill。安装器在 `$KIMI_CODE_HOME/plugins/managed/openviking-memory` 下构建一份自包含的副本。
 
-- 捕获的轮次来自 `wire.jsonl`。
-- 只有 `UserPromptSubmit` 的答复能到达模型，所以会话开场上下文随首次提问发送。答复是纯文本上下文，不是 JSON。
-- 模型自己把会话传给 `session_history`，因为 MCP 服务无法知道是哪个会话在调用它。
+- 捕获的轮次来自 `wire.jsonl`。`Stop` 在触发前 flush 该文件并带上 `transcript_path`，插件优先直接读这个路径，没有时按 `session_id` 查找。
+- `SessionStart` 与 `UserPromptSubmit` 的答复都通过 `hookSpecificOutput.additionalContext` 到达模型，所以会话开场上下文在会话启动时注入，而不是随首次提问发送。内容进入模型，但不作为可见的 Hook 消息显示。
+- 恢复会话会替换会话启动时的答复，插件重新发送 profile 与会话历史提示；压缩会丢掉 profile，由压缩后的下一次提问补发。
+- 一个 `PreToolUse` 入口同时守卫 Read/Glob/Grep 的 `viking://` 路径，并处理 `session_history` 调用。
+- 模型调用 `session_history` 时不需要传 `session`：`PreToolUse` 在 `updatedInput` 中补入当前会话，调用原有的其他参数保持不变；模型已经指定 session 时不改写。捕获使用实际执行的参数，`wire.jsonl` 里的模型原始参数不会覆盖它。
 - 安装时保留其他插件记录，不修改旧的 `config.toml` 或 `mcp.json`。
 
 ### CodeBuddy Code

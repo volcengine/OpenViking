@@ -1,7 +1,7 @@
 {
-  "what": "other lifecycle hooks print nothing",
+  "what": "a write event's context is never printed",
   "emit": {
-    "event": "session-start",
+    "event": "stop",
     "output": {
       "context": "profile"
     }

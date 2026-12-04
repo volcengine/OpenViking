@@ -1,0 +1,55 @@
+{
+  "what": "the last note for a tool call wins",
+  "decode": {
+    "transcript": "wire-tool-input.jsonl",
+    "notes": [
+      {
+        "toolCallId": "call_1",
+        "input": {
+          "action": "search",
+          "query": "build",
+          "session": "kc-old"
+        }
+      },
+      {
+        "toolCallId": "call_1",
+        "input": {
+          "action": "search",
+          "query": "build",
+          "session": "kc-s1",
+          "offset": 2
+        }
+      }
+    ]
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "look it up"
+        }
+      ],
+      "turn_id": "0"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "call_1",
+          "tool_name": "mcp__openviking__session_history",
+          "tool_status": "running",
+          "tool_input": {
+            "action": "search",
+            "query": "build",
+            "session": "kc-s1",
+            "offset": 2
+          }
+        }
+      ],
+      "turn_id": "0"
+    }
+  ]
+}
