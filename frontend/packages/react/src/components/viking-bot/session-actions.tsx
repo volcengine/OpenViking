@@ -11,11 +11,13 @@ import { resolveVikingBotLabels } from './labels.js';
 import type { VikingBotLabels } from './model.js';
 import type { VikingBotSessions } from './capabilities.js';
 import { SessionHistory } from './session-history.js';
+import { SessionMeta } from './session-meta.js';
 
 /** Session controls can be used alone by a host's shared header. */
 export function VikingBotSessionActions({
   sessions,
   extra,
+  onOpenUri,
   onCopy,
   labels: overrides,
   locale: localeProp,
@@ -38,6 +40,15 @@ export function VikingBotSessionActions({
   return (
     <LocaleProvider locale={locale}>
       <div className="ov-viking-bot__session-actions">
+        {sessions?.currentId ? (
+          <SessionMeta
+            id={sessions.currentId}
+            uri={sessions.currentUri}
+            labels={labels}
+            onOpenUri={onOpenUri}
+            onCopy={onCopy}
+          />
+        ) : null}
         {extra}
         {sessions ? (
           <>
