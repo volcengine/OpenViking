@@ -2136,11 +2136,10 @@ class OpenVikingMemoryProvider(MemoryProvider):
         )
 
     def _flow_auth_mode(self, config, env) -> str:
+        if config.get("deployment") == quick_local.DEPLOYMENT or not self._api_key or (self._account and self._user):
+            return "trusted"
         linked = _ovcli_values_for(config, env=env)
-        trusted = (config.get("deployment") == quick_local.DEPLOYMENT or not self._api_key
-                   or linked.get("root_api_key") == self._api_key
-                   or bool(self._account and self._user))
-        return "trusted" if trusted else "api_key"
+        return "trusted" if linked.get("root_api_key") == self._api_key else "api_key"
 
     def _flow_payload(self, *, session_id="", **extra) -> dict:
         config, env = self._profile_config_and_env()
