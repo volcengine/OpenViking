@@ -778,3 +778,15 @@ test("capture reports missing and unreadable transcripts and an occupied session
     assert.equal(seen.length, 0);
   });
 });
+
+
+test("workspace hosts may require actor recall to fail closed without changing peer attribution", async (t) => {
+  for (const status of [404, 422]) {
+    await withFlow(t, { "/search/search": status }, async ({ run, seen }) => {
+      assert.deepEqual(await run("prompt", { prompt: "find memories for this workspace" }), {});
+      assert.equal(seen.length, 1);
+      assert.equal(seen[0].headers["x-openviking-actor-peer"], "workspace-a");
+      assert.equal(seen[0].body.peer_scope, "actor");
+    }, { as: { ...host, facts: { strictPeerScope: true } }, env: { OPENVIKING_RECALL_PEER_SCOPE: "actor", OPENVIKING_PEER_ID: "workspace-a" } });
+  }
+});

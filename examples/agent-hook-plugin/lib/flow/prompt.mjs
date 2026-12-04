@@ -62,7 +62,7 @@ export async function promptSubmit(ctx) {
       const details = await recallDetailsForPrompt(ctx.fetchJSON, ctx.cfg, prompt, ctx.cwd, ctx.log, {
         sessionId: ctx.sessionId,
         peer: ctx.peer,
-        strictPeerScope: counterpart,
+        strictPeerScope: counterpart || host.facts?.strictPeerScope,
         runCompressor: await host.compress?.(ctx.cfg, ctx.log, ctx),
       }).catch((error) => {
         logError("recall", error);
