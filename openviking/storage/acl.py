@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import TYPE_CHECKING, Any, AsyncIterator, Iterable, Literal, Mapping, Protocol, Sequence
+from typing import Any, AsyncIterator, Iterable, Literal, Mapping, Protocol, Sequence
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
@@ -24,6 +24,24 @@ class AclPrincipalDirectory(Protocol):
     async def get_user_membership(self, account_id: str, user_id: str) -> Any: ...
 
     async def get_groups(self, account_id: str) -> list[Any]: ...
+
+
+class AclContextStore(Protocol):
+    async def get_strict(self, ids: list[str], *, ctx: RequestContext) -> list[dict[str, Any]]: ...
+
+    async def scroll(
+        self,
+        *,
+        filter: FilterExpr,
+        limit: int,
+        cursor: str | None,
+        output_fields: list[str],
+        ctx: RequestContext,
+    ) -> tuple[list[dict[str, Any]], str | None]: ...
+
+    async def _upsert_many_raw(
+        self, data_list: list[dict[str, Any]], *, ctx: RequestContext
+    ) -> list[str]: ...
 
 
 class AclLevel(str, Enum):
@@ -324,7 +342,7 @@ class AclManager:
 
     def __init__(
         self,
-        context_store: "VikingVectorIndexBackend",
+        context_store: AclContextStore,
         runtime_config: AccountConfigReader | None = None,
     ) -> None:
         self._context_store = context_store
@@ -701,8 +719,3 @@ class AclManager:
             "inherited_entries": [entry.to_dict() for entry in effective.inherited.entries],
             "effective_entries": [entry.to_dict() for entry in effective.permissions.entries],
         }
-
-
-# The vector backend imports the ACL definitions above.
-if TYPE_CHECKING:
-    from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
