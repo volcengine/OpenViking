@@ -50,22 +50,25 @@
 空白表示与基线相同。本表由各宿主模块及其 hook 清单生成（`node examples/memory-plugin-shared/host-table.mjs --deltas --lang zh`）。
 
 <!-- host-deltas:start -->
-| 宿主 | 会话结束时提交 | 压缩前提交 | profile 注入 | `session_history` | `viking://` 防护 |
-| --- | --- | --- | --- | --- | --- |
-| Claude Code |  |  |  |  |  |
-| Codex |  |  |  |  | 无 |
-| Cursor | 实际不触发 |  |  |  | 仅拦读取 |
-| TRAE | 无结束事件 | 无，只有压缩后事件 |  | 需指定会话 | 不拦写入 |
-| TRAE CN | 无结束事件 | 无，只有压缩后事件 |  | 需指定会话 | 不拦写入 |
-| Antigravity | 无结束事件 | 无压缩事件 |  |  | 无 shell 提示 |
-| ZCode | 无结束事件 | 无压缩事件 |  |  | 仅拦读取 |
-| Kimi Code |  |  | 首次提问时 | 需指定会话 | 仅拦读取 |
-| CodeBuddy Code |  |  |  |  | 无 shell 提示 |
-| Qoder CLI |  |  |  |  |  |
-| GitHub Copilot |  |  |  | 需指定会话 |  |
-| OpenCode |  |  | 首次提问时 |  | 不拦写入 |
-| DSH |  |  |  |  |  |
-| pi |  |  |  |  |  |
+| 宿主 | 会话结束时提交 | 压缩前提交 | profile 注入 | `session_history` | Peer | `viking://` 防护 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Claude Code |  |  |  |  |  |  |
+| Codex |  |  |  |  |  | 无 |
+| Cursor | 实际不触发 |  |  |  |  | 仅拦读取 |
+| TRAE | 无结束事件 | 无，只有压缩后事件 |  | 需指定会话 |  | 不拦写入 |
+| TRAE CN | 无结束事件 | 无，只有压缩后事件 |  | 需指定会话 |  | 不拦写入 |
+| Antigravity | 无结束事件 | 无压缩事件 |  |  |  | 无 shell 提示 |
+| ZCode | 无结束事件 | 无压缩事件 |  |  |  | 仅拦读取 |
+| Kimi Code |  |  | 首次提问时 | 需指定会话 |  | 仅拦读取 |
+| CodeBuddy Code |  |  |  |  |  | 无 shell 提示 |
+| Qoder CLI |  |  |  |  |  |  |
+| GitHub Copilot |  |  |  | 需指定会话 |  |  |
+| OpenCode |  |  | 首次提问时 |  |  | 不拦写入 |
+| DSH |  |  |  |  |  |  |
+| pi |  |  |  |  |  |  |
+| Magpie | 无结束事件 | 无压缩事件 | 首次提问时 | 需指定会话 |  | 无 |
+| OpenClaw |  |  | 首次提问时 | 需指定会话 | 对话对象 | 无 |
+| Hermes |  |  | 首次提问时 | 需指定会话 | 对话对象 | 无 |
 <!-- host-deltas:end -->
 
 表格表达不了的差异：
@@ -465,7 +468,7 @@ OpenClaw 将召回超时映射为 flow 的 prompt 预算。Hermes 保留 4 秒�
 
 ### OpenClaw 上下文引擎
 
-插件保留 context-engine 槽位以接收可靠的轮次投递。`assemble()` 原样返回 OpenClaw 消息，`compact()` 委托宿主。召回仅通过需要对话访问授权的 `before_prompt_build` 运行。`commitTurn` 确认成功发送或持久化入队的轮次，其他情况抛出以便 OpenClaw 重试。较早版本和独立 runner 使用 `afterTurn`。
+插件保留 context-engine 槽位以接收可靠的轮次投递。`assemble()` 原样返回 OpenClaw 消息，`compact()` 委托宿主。召回仅通过需要对话访问授权的 `before_prompt_build` 运行。`commitTurn` 确认成功发送或持久化入队的轮次，其他情况抛出以便 OpenClaw 重试。独立 runner 仍可使用 `afterTurn`。
 
 迁移期间仍接受 `contextManagementMode=openviking`，但按 native 模式运行并提示。通过 `openviking__session_history` 读取已存会话；插件不再替换历史或轮询归档摘要。
 
@@ -752,22 +755,25 @@ CLI 提供而插件没有的能力：多个 `ovcli.conf` profile、账户与用�
 排查问题或开发宿主时需要知道：每个阶段由宿主的哪个事件启动。本表由各宿主模块生成（`node examples/memory-plugin-shared/host-table.mjs --lang zh`）。
 
 <!-- host-table:start -->
-| 宿主 | 会话开始 | 提问 | 轮次结束 | 压缩前 | 会话结束 | 工具调用 | 写入可脱离进程 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| claude-code | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd`, `SubagentStop` | `PreToolUse` | 是 |
-| codex | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd` | — | 是 |
-| cursor | `sessionStart` | `beforeSubmitPrompt` | `stop` | `preCompact` | `sessionEnd` | `beforeReadFile` | 否 |
-| trae | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (压缩后) | — | `PreToolUse` | 否 |
-| trae-cn | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (压缩后) | — | `PreToolUse` | 否 |
-| antigravity | `session-start` | `pre-invocation` | `stop` | — | — | `PreToolUse` | 是 |
-| zcode | `session-start` | `user-prompt-submit` | `stop` | — | — | `PreToolUse` | 是 |
-| kimicode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end`, `interrupt` | `PreToolUse` | 是 |
-| codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 是 |
-| qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 是 |
-| copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | 是 |
-| opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | 进程内 |
-| dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | 进程内 |
-| pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | 进程内 |
+| 宿主 | 会话开始 | 提问 | 轮次结束 | 压缩前 | 会话结束 | 工具调用 | Peer | 写入可脱离进程 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| claude-code | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd`, `SubagentStop` | `PreToolUse` | 工作区 | 是 |
+| codex | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd` | — | 工作区 | 是 |
+| cursor | `sessionStart` | `beforeSubmitPrompt` | `stop` | `preCompact` | `sessionEnd` | `beforeReadFile` | 工作区 | 否 |
+| trae | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (压缩后) | — | `PreToolUse` | 工作区 | 否 |
+| trae-cn | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (压缩后) | — | `PreToolUse` | 工作区 | 否 |
+| antigravity | `session-start` | `pre-invocation` | `stop` | — | — | `PreToolUse` | 工作区 | 是 |
+| zcode | `session-start` | `user-prompt-submit` | `stop` | — | — | `PreToolUse` | 工作区 | 是 |
+| kimicode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end`, `interrupt` | `PreToolUse` | 工作区 | 是 |
+| codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 工作区 | 是 |
+| qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 工作区 | 是 |
+| copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | 工作区 | 是 |
+| opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | 工作区 | 进程内 |
+| dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | 工作区 | 进程内 |
+| pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | 工作区 | 进程内 |
+| magpie | `open` | `prompt` | `reply` | — | — | — | 工作区 | 进程内 |
+| openclaw | `session_start` | `before_prompt_build` | `commitTurn`, `afterTurn` | `before_compaction` | `before_reset`, `session_end` | — | 对话对象 | 进程内 |
+| hermes | `start` | `prompt` | `turnEnd` | `compactSoon` | `end` | — | 对话对象 | 否 |
 <!-- host-table:end -->
 
 - “工具调用”列是实际运行 `viking://` 防护的事件。

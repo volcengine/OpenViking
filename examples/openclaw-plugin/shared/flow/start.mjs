@@ -84,7 +84,7 @@ export async function sessionStart(ctx) {
     // A resume and the compaction it runs can start within the window. A start
     // that answers a compaction is the only profile after it, so it never skips.
     const answersCompaction = reaches && contextEvent(ctx) === "compact";
-    if (now - Number(state.lastSessionStartAt || 0) < DUPLICATE_START_MS && !answersCompaction) {
+    if (now - Number(state.lastSessionStartAt || 0) < DUPLICATE_START_MS && !answersCompaction && reaches) {
       if (next !== state) await writeHookState(host.id, ctx.stateKey, next, ctx.cfg);
       return delivered.pointer;
     }
@@ -103,6 +103,17 @@ export async function sessionStart(ctx) {
       await writeHookState(host.id, ctx.stateKey, { ...next, profileHash: opened.profileHash, archivePending: undefined }, ctx.cfg);
     }
     return [opened.block, delivered.pointer].filter(Boolean).join("\n\n");
+  }, { hookStateDir: ctx.cfg.hookStateDir });
+  return context ? { context } : {};
+}
+
+/** Persist the context reset even when a host reports only the after-compaction event. */
+export async function sessionCompacted(ctx) {
+  const context = await withAgentHookLock(ctx.host.id, ctx.stateKey, async () => {
+    const state = await readHookState(ctx.host.id, ctx.stateKey, ctx.cfg);
+    const delivered = deliverPointer(ctx, deferContext(ctx, state));
+    await writeHookState(ctx.host.id, ctx.stateKey, delivered.state, ctx.cfg);
+    return delivered.pointer;
   }, { hookStateDir: ctx.cfg.hookStateDir });
   return context ? { context } : {};
 }

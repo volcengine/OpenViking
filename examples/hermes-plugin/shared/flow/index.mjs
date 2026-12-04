@@ -16,9 +16,8 @@ import {
 import { isCaptureEnabled } from "../capture-utils.mjs";
 import { isBypassed } from "../session-model.mjs";
 import { capture } from "./capture.mjs";
-import { deliverPointer } from "./pointer.mjs";
 import { promptSubmit } from "./prompt.mjs";
-import { sessionStart } from "./start.mjs";
+import { sessionCompacted, sessionStart } from "./start.mjs";
 import { eventSessionId, nativeSessionId, toolCall } from "./tool.mjs";
 
 export { toolCall };
@@ -43,10 +42,12 @@ export function mayDetach(host, event, cfg) {
 }
 
 /** One deadline for every request an event sends, so their timeouts cannot add up past the host's. */
-function withRequestBudget(fetchJSON, budgetMs, defaultTimeoutMs = 0, minRequestMs = 1000) {
-  if (!budgetMs) return fetchJSON;
-  const deadline = Date.now() + budgetMs;
+function withRequestBudget(fetchJSON, budgetMs, defaultTimeoutMs = 0, minRequestMs = 1000, signal) {
+  if (!budgetMs && !signal) return fetchJSON;
+  const deadline = budgetMs ? Date.now() + budgetMs : 0;
   return Object.assign((path, init = {}, options = {}) => {
+    if (signal) options = { ...options, signal };
+    if (!budgetMs) return fetchJSON(path, init, options);
     const remaining = deadline - Date.now();
     // The transport uses the same floor: do not start a request that would overrun.
     if (remaining < minRequestMs) {
@@ -117,7 +118,7 @@ export async function runStage(host, event, payload = {}, { detached = false, cf
     stateKey: child ? `${nativeId}__${child.replace(/[^A-Za-z0-9._-]/g, "-")}` : nativeId,
     sessionId: eventSessionId(host, read, nativeId),
     budgetMs: host.budgets?.[event] || 0,
-    fetchJSON: withRequestBudget(agent.fetchJSON, host.budgets?.[event], writes ? cfg.captureTimeoutMs : cfg.timeoutMs, host.minRequestMs),
+    fetchJSON: withRequestBudget(agent.fetchJSON, host.budgets?.[event], writes ? cfg.captureTimeoutMs : cfg.timeoutMs, host.minRequestMs, read.signal),
     // The peer the actor-peer header already carries, stamped into captured
     // messages because session writes read it from the body only.
     get peerId() { return counterpart ? "" : agent.effectivePeer.peerId; },
@@ -138,10 +139,8 @@ export async function runStage(host, event, payload = {}, { detached = false, cf
     ctx.outcome.skip = skip;
   } else if (stage === "start") output = await sessionStart(ctx);
   else if (stage === "prompt") output = await promptSubmit(ctx);
-  else if (stage === "compacted") {
-    const { pointer } = deliverPointer(ctx, {});
-    if (pointer) output = { context: pointer };
-  } else output = await capture(ctx);
+  else if (stage === "compacted") output = await sessionCompacted(ctx);
+  else output = await capture(ctx);
 
   if (output.context && host.present) output = { ...output, context: host.present(ctx, output.context) };
   if (host.observe) {

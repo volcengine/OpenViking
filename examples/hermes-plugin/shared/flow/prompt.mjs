@@ -31,16 +31,16 @@ export async function promptSubmit(ctx) {
     const duplicate = read.eventId
       ? state.promptEventId === read.eventId && (!counterpart || state.promptPeer === peerId)
       : state.promptHash === promptHash && now - Number(state.promptAt || 0) < DUPLICATE_PROMPT_MS;
-    if (duplicate) return "";
+    const { compaction } = read;
+    const compacted = compaction !== undefined && compaction !== state.profileCompaction;
+    if (duplicate && !state.profileStale && !compacted) return "";
 
     const parts = [];
     const firstPrompt = host.facts?.profileAt === "firstPrompt";
     let profileInjected = Boolean(state.profileInjected);
     // A host without a compaction event names its latest compaction here.
-    const { compaction } = read;
-    let profileStale = Boolean(state.profileStale)
-      || (compaction !== undefined && compaction !== state.profileCompaction);
-    const profiledPeers = new Set(profileStale ? [] : state.profiledPeers || []);
+    let profileStale = Boolean(state.profileStale) || compacted;
+    const profiledPeers = new Set(compacted ? [] : state.profiledPeers || []);
     const profiles = async () => {
       const blocks = [];
       if (profileStale || (firstPrompt && !profileInjected)) {
@@ -53,8 +53,10 @@ export async function promptSubmit(ctx) {
       }
       if (counterpart && peerId && !profiledPeers.has(peerId)) {
         const profile = await profileBlock(ctx, { peerOnly: true, userOnly: false });
-        if (profile) blocks.push(profile);
-        profiledPeers.add(peerId);
+        if (profile) {
+          blocks.push(profile);
+          profiledPeers.add(peerId);
+        }
       }
       return blocks;
     };
@@ -63,7 +65,7 @@ export async function promptSubmit(ctx) {
       const details = await recallDetailsForPrompt(ctx.fetchJSON, ctx.cfg, prompt, ctx.cwd, ctx.log, {
         sessionId: ctx.sessionId,
         peer: ctx.peer,
-        strictPeerScope: counterpart,
+        strictPeerScope: counterpart || host.facts?.strictPeerScope,
         runCompressor: await host.compress?.(ctx.cfg, ctx.log, ctx),
       }).catch((error) => {
         logError("recall", error);

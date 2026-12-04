@@ -27,7 +27,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 const USER_RESERVED_DIRS = new Set(["memories"]);
-let _userSpaceCache = null;
+const userSpaceCache = new WeakMap();
 
 /**
  * Mirrors auto-recall.mjs resolveScopeSpace for scope="user" (lines 123-147).
@@ -35,12 +35,14 @@ let _userSpaceCache = null;
  * auto-recall's module-level fetchJSON closure.
  */
 async function resolveUserSpace(fetchJSON, actorPeerId = "") {
-  if (_userSpaceCache) return _userSpaceCache;
+  if (userSpaceCache.has(fetchJSON)) return userSpaceCache.get(fetchJSON);
 
   let fallbackSpace = "default";
+  let discovered = false;
   const status = await fetchJSON("/api/v1/system/status");
   if (status.ok && typeof status.result?.user === "string" && status.result.user.trim()) {
     fallbackSpace = status.result.user.trim();
+    discovered = true;
   }
 
   const lsRes = await fetchJSON(
@@ -54,12 +56,15 @@ async function resolveUserSpace(fetchJSON, actorPeerId = "") {
       .map((e) => (typeof e.name === "string" ? e.name.trim() : ""))
       .filter((n) => n && !n.startsWith(".") && !USER_RESERVED_DIRS.has(n));
     if (spaces.length > 0) {
-      if (spaces.includes(fallbackSpace)) { _userSpaceCache = fallbackSpace; return fallbackSpace; }
-      if (spaces.includes("default")) { _userSpaceCache = "default"; return "default"; }
-      if (spaces.length === 1) { _userSpaceCache = spaces[0]; return spaces[0]; }
+      const space = spaces.includes(fallbackSpace) ? fallbackSpace
+        : spaces.includes("default") ? "default" : spaces.length === 1 ? spaces[0] : "";
+      if (space) {
+        userSpaceCache.set(fetchJSON, space);
+        return space;
+      }
     }
   }
-  _userSpaceCache = fallbackSpace;
+  if (discovered) userSpaceCache.set(fetchJSON, fallbackSpace);
   return fallbackSpace;
 }
 
@@ -165,15 +170,18 @@ function elideProfile(content, maxTokens) {
   // Compute char budget from token budget using *this* content's CJK density,
   // not chars/4 — otherwise the truncated string can still blow the token cap
   // for CJK-heavy profiles (Copilot review point).
-  const maxChars = Math.max(400, tokensToCharsBudget(content, maxTokens));
+  const maxChars = tokensToCharsBudget(content, maxTokens);
   if (estimateTokens(content) <= maxTokens) return content;
 
   const HEAD_LINES = 8;
   const ELLIPSIS = "\n... [profile middle elided] ...\n";
   const lines = content.split("\n");
 
-  const fallbackHeadTruncate = () =>
-    content.slice(0, maxChars).trimEnd() + "\n... [profile truncated]";
+  const fallbackHeadTruncate = () => {
+    const marker = "\n... [profile truncated]";
+    const room = maxTokens - estimateTokens(marker);
+    return room > 0 ? truncateToTokens(content, room) + marker : truncateToTokens(content, maxTokens);
+  };
 
   if (lines.length <= HEAD_LINES + 4) return fallbackHeadTruncate();
 
@@ -191,7 +199,8 @@ function elideProfile(content, maxTokens) {
   }
   if (tailStart >= lines.length - 1) return fallbackHeadTruncate();
 
-  return `${head}${ELLIPSIS}${lines.slice(tailStart).join("\n")}`;
+  const elided = `${head}${ELLIPSIS}${lines.slice(tailStart).join("\n")}`;
+  return estimateTokens(elided) <= maxTokens ? elided : fallbackHeadTruncate();
 }
 
 const MEMORY_MORE_HINT = "use the OpenViking `list` or `search` tool";
@@ -316,7 +325,18 @@ function sanitizeInline(text) {
 
 function truncateToTokens(text, maxTokens) {
   if (estimateTokens(text) <= maxTokens) return text;
-  return `${text.slice(0, Math.max(1, tokensToCharsBudget(text, maxTokens) - 1)).trimEnd()}…`;
+  const suffix = "…";
+  const room = maxTokens - estimateTokens(suffix);
+  if (room < 0) return "";
+  let used = 0;
+  let end = 0;
+  while (end < text.length) {
+    const cost = text.charCodeAt(end) >= 0x3000 ? 1.5 : 0.25;
+    if (used + cost > room) break;
+    used += cost;
+    end++;
+  }
+  return `${text.slice(0, end).trimEnd()}${suffix}`;
 }
 
 /**
@@ -489,8 +509,7 @@ export async function buildProfileBlock(fetchJSON, totalBudgetTokens, actorPeerI
   let peerProfileTokens = 0;
   if (peerProfile) {
     const peerBudget = profileBudget - profileTokens;
-    // elideProfile keeps at least 400 chars (~600 tokens of CJK), so a trim
-    // that still overruns the peer's share falls back to the pointer.
+    // A very small remaining share is clearer as a pointer than an elision.
     const peerTrunc = estimateTokens(peerProfile) <= peerBudget || peerBudget >= PEER_PROFILE_MIN_TOKENS
       ? elideProfile(peerProfile, peerBudget)
       : null;

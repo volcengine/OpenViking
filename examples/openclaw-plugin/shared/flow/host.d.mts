@@ -27,6 +27,8 @@ export type Stage =
 export interface HostFacts {
   /** Workspace peer by default; counterpart uses only EventRead.peer and Turn.peer. */
   peer?: "workspace" | "counterpart";
+  /** Actor-scoped recall must not fall back to an unscoped request; implicit for counterpart. */
+  strictPeerScope?: boolean;
   /** Where the profile is injected. Default "start"; "firstPrompt" where only a prompt's answer reaches the model. */
   profileAt?: "start" | "firstPrompt";
   /** The host's compaction drops the profile the session started with. */
@@ -64,6 +66,8 @@ export interface EventRead {
   cwd?: string | null;
   /** Counterpart actor for reads; absent means no peer, with no configured fallback. */
   peer?: string;
+  /** Cancel outstanding requests and prevent later requests from this event. */
+  signal?: AbortSignal;
   /** Leave this event alone, with the reason to log. */
   skip?: string;
   /** The user's prompt, cleaned of host markup. */

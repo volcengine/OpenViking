@@ -50,22 +50,25 @@ Auto-commit during a session depends on the server version and one server settin
 A blank cell means the same as the baseline. This table is generated from the host modules and their hook manifests (`node examples/memory-plugin-shared/host-table.mjs --deltas --lang en`).
 
 <!-- host-deltas:start -->
-| Host | Commit at session end | Commit before compaction | Profile injected | `session_history` | `viking://` guard |
-| --- | --- | --- | --- | --- | --- |
-| Claude Code |  |  |  |  |  |
-| Codex |  |  |  |  | none |
-| Cursor | never runs |  |  |  | file reads only |
-| TRAE | no end event | no, post-compaction event only |  | session required | no write guard |
-| TRAE CN | no end event | no, post-compaction event only |  | session required | no write guard |
-| Antigravity | no end event | no compaction event |  |  | no shell notice |
-| ZCode | no end event | no compaction event |  |  | file reads only |
-| Kimi Code |  |  | first prompt | session required | file reads only |
-| CodeBuddy Code |  |  |  |  | no shell notice |
-| Qoder CLI |  |  |  |  |  |
-| GitHub Copilot |  |  |  | session required |  |
-| OpenCode |  |  | first prompt |  | no write guard |
-| DSH |  |  |  |  |  |
-| pi |  |  |  |  |  |
+| Host | Commit at session end | Commit before compaction | Profile injected | `session_history` | Peer | `viking://` guard |
+| --- | --- | --- | --- | --- | --- | --- |
+| Claude Code |  |  |  |  |  |  |
+| Codex |  |  |  |  |  | none |
+| Cursor | never runs |  |  |  |  | file reads only |
+| TRAE | no end event | no, post-compaction event only |  | session required |  | no write guard |
+| TRAE CN | no end event | no, post-compaction event only |  | session required |  | no write guard |
+| Antigravity | no end event | no compaction event |  |  |  | no shell notice |
+| ZCode | no end event | no compaction event |  |  |  | file reads only |
+| Kimi Code |  |  | first prompt | session required |  | file reads only |
+| CodeBuddy Code |  |  |  |  |  | no shell notice |
+| Qoder CLI |  |  |  |  |  |  |
+| GitHub Copilot |  |  |  | session required |  |  |
+| OpenCode |  |  | first prompt |  |  | no write guard |
+| DSH |  |  |  |  |  |  |
+| pi |  |  |  |  |  |  |
+| Magpie | no end event | no compaction event | first prompt | session required |  | none |
+| OpenClaw |  |  | first prompt | session required | counterpart | none |
+| Hermes |  |  | first prompt | session required | counterpart | none |
 <!-- host-deltas:end -->
 
 What the table cannot show:
@@ -465,7 +468,7 @@ When the host shortens context, the shared flow captures and commits first and l
 
 ### OpenClaw context engine
 
-The plugin keeps its context-engine slot for reliable turn delivery. `assemble()` passes through OpenClaw's messages, and `compact()` delegates to the host. Recall runs only through `before_prompt_build`, which requires conversation-access permission. `commitTurn` acknowledges a sent or durably queued turn and throws otherwise so OpenClaw can retry. Older hosts and standalone runners use `afterTurn`.
+The plugin keeps its context-engine slot for reliable turn delivery. `assemble()` passes through OpenClaw's messages, and `compact()` delegates to the host. Recall runs only through `before_prompt_build`, which requires conversation-access permission. `commitTurn` acknowledges a sent or durably queued turn and throws otherwise so OpenClaw can retry. Standalone runners can still use `afterTurn`.
 
 `contextManagementMode=openviking` is accepted for migration, but runs in native mode with a notice. Read saved conversations with `openviking__session_history`. The plugin no longer replaces history or polls for an archive summary.
 
@@ -752,22 +755,25 @@ Log ingestion needs both `ingest.enabled` and each adapter's `enabled`. The adap
 When you debug or build a host, you need to know which host event starts each stage. This table is generated from the host modules (`node examples/memory-plugin-shared/host-table.mjs --lang en`).
 
 <!-- host-table:start -->
-| Host | Session start | Prompt | Turn end | Before compaction | Session end | Tool call | Writes may detach |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| claude-code | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd`, `SubagentStop` | `PreToolUse` | yes |
-| codex | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd` | — | yes |
-| cursor | `sessionStart` | `beforeSubmitPrompt` | `stop` | `preCompact` | `sessionEnd` | `beforeReadFile` | no |
-| trae | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (after compaction) | — | `PreToolUse` | no |
-| trae-cn | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (after compaction) | — | `PreToolUse` | no |
-| antigravity | `session-start` | `pre-invocation` | `stop` | — | — | `PreToolUse` | yes |
-| zcode | `session-start` | `user-prompt-submit` | `stop` | — | — | `PreToolUse` | yes |
-| kimicode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end`, `interrupt` | `PreToolUse` | yes |
-| codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | yes |
-| qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | yes |
-| copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | yes |
-| opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | in-process |
-| dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | in-process |
-| pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | in-process |
+| Host | Session start | Prompt | Turn end | Before compaction | Session end | Tool call | Peer | Writes may detach |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| claude-code | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd`, `SubagentStop` | `PreToolUse` | workspace | yes |
+| codex | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd` | — | workspace | yes |
+| cursor | `sessionStart` | `beforeSubmitPrompt` | `stop` | `preCompact` | `sessionEnd` | `beforeReadFile` | workspace | no |
+| trae | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (after compaction) | — | `PreToolUse` | workspace | no |
+| trae-cn | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (after compaction) | — | `PreToolUse` | workspace | no |
+| antigravity | `session-start` | `pre-invocation` | `stop` | — | — | `PreToolUse` | workspace | yes |
+| zcode | `session-start` | `user-prompt-submit` | `stop` | — | — | `PreToolUse` | workspace | yes |
+| kimicode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end`, `interrupt` | `PreToolUse` | workspace | yes |
+| codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | workspace | yes |
+| qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | workspace | yes |
+| copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | workspace | yes |
+| opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | workspace | in-process |
+| dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | workspace | in-process |
+| pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | workspace | in-process |
+| magpie | `open` | `prompt` | `reply` | — | — | — | workspace | in-process |
+| openclaw | `session_start` | `before_prompt_build` | `commitTurn`, `afterTurn` | `before_compaction` | `before_reset`, `session_end` | — | counterpart | in-process |
+| hermes | `start` | `prompt` | `turnEnd` | `compactSoon` | `end` | — | counterpart | no |
 <!-- host-table:end -->
 
 - The "Tool call" column is the event that actually runs the `viking://` guard.

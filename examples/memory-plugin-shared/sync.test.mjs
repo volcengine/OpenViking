@@ -151,6 +151,21 @@ test("the portable agent-plugins bundle stays connection-only", async () => {
   ]);
 });
 
+test("only subprocess hosts ship the process entrypoint", async () => {
+  const targets = await resolveTargets();
+  for (const plugin of ["openclaw-plugin", "magpie-memory-plugin"]) {
+    const target = targets.find((entry) => entry.root === join(ROOT, "examples", plugin));
+    assert.ok(target);
+    assert.ok(!target.files.includes("flow/entry.mjs"), `${plugin} runs flow in process`);
+    for (const file of target.files.filter((name) => name.endsWith(".mjs"))) {
+      const imports = importSpecifiers(await readFile(join(SHARED_DIR, file), "utf8"));
+      assert.ok(!imports.some((name) => /^(node:)?child_process$/.test(name)), `${plugin}: ${file} imports child_process`);
+    }
+  }
+  const hermes = targets.find((entry) => entry.root === join(ROOT, "examples", "hermes-plugin"));
+  assert.ok(hermes.files.includes("flow/entry.mjs"), "Hermes installs the subprocess entrypoint");
+});
+
 // A module lib/ carries that no plugin reaches is a capability with no consumer:
 // either a harness lost its wiring, or the module should go.
 test("every shared module is reachable from some plugin", async () => {

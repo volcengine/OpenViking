@@ -87,7 +87,7 @@ openclaw openviking setup --base-url https://openviking.example.com --api-key sk
 OpenClaw 使用共享 OpenViking flow 处理召回、profile、采集、提交和离线队列。对话历史和压缩继续由 OpenClaw 管理。
 
 - **提问前：** `before_prompt_build` 通过 `prependContext` 添加 `<openviking-context>`。首次提问包含用户 profile 和目录；某个 peer 首次出现时补充其 profile。OpenClaw 为重试重建本轮提示词时，插件复用同一上下文块。压缩后可重新注入 profile 上下文。
-- **每轮结束后：** 将新消息发送到 OpenViking 会话。OpenClaw 2026.9.3 及以后版本的主 runner 通过 `commitTurn` 延迟采集；较早的受支持版本和独立 runner 使用 `afterTurn`。只有成功发送或持久化入队才确认该轮，否则 OpenClaw 可以重试。投递为至少一次：确认丢失可能产生重复消息，即使轮次 ID 稳定也一样。
+- **每轮结束后：** 将新消息发送到 OpenViking 会话。受支持的 OpenClaw 宿主通过 `commitTurn` 投递已接纳的轮次；独立 runner 仍可使用 `afterTurn`。只有成功发送或持久化入队才确认该轮，否则 OpenClaw 可以重试。投递为至少一次：确认丢失可能产生重复消息，即使轮次 ID 稳定也一样。
 - **会话中：** 服务端按会话的 token 阈值和空闲策略提交。插件也在压缩前、重置和会话结束时提交。空闲提交需要服务端开启 `memory.session_auto_commit.enabled`；见[捕获与提交](./16-capability-reference.md#捕获与提交)。
 - **服务不可用时：** 召回不注入上下文；可重试的写入进入插件自己的离线队列，在会话开始时重放。
 
