@@ -1,329 +1,116 @@
-import { once } from "node:events";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
+import { createServer } from "node:http";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
 import plugin from "../../index.js";
+import { memoryOpenVikingConfigSchema, toFlowConfig } from "../../config.js";
+import { createFlowRuntime } from "../../flow-runtime.js";
+import { createMemoryOpenVikingContextEngine } from "../../context-engine.js";
 
-type RequestRecord = {
-  body?: string;
-  method: string;
-  path: string;
-};
+const cleanups: Array<() => Promise<unknown>> = [];
+afterEach(async () => { vi.unstubAllEnvs(); for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
 
-function makeStats() {
-  return {
-    totalArchives: 0,
-    includedArchives: 0,
-    droppedArchives: 0,
-    failedArchives: 0,
-    activeTokens: 0,
-    archiveTokens: 0,
-  };
+async function server() {
+  const requests: Array<{ path: string; headers: any; body: any }> = [];
+  const mode = { captureStatus: 200 };
+  const http = createServer(async (req, res) => {
+    const chunks = []; for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
+    const path = new URL(req.url!, "http://localhost").pathname;
+    requests.push({ path, headers: req.headers, body });
+    let result: any = {};
+    if (path.endsWith("/content/read")) result = "- prefers concise answers";
+    if (path.endsWith("/search/recall") || path.endsWith("/search/search")) result = { rendered: "Relevant context: jasmine tea", entries: [], stats: {} };
+    res.statusCode = path.endsWith("/messages/batch") ? mode.captureStatus : 200;
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(res.statusCode === 200 ? { status: "ok", result } : { status: "error", error: { message: "test refusal" } }));
+  });
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise<void>((resolve) => { http.closeAllConnections(); http.close(() => resolve()); }));
+  const root = await mkdtemp(join(tmpdir(), "openclaw-flow-"));
+  cleanups.push(() => rm(root, { force: true, recursive: true }));
+  return { url: `http://127.0.0.1:${(http.address() as any).port}`, root, requests, mode };
 }
 
-async function readBody(req: IncomingMessage): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
-  return Buffer.concat(chunks).toString("utf8");
-}
+const messages = [
+  { role: "user", content: "Remember that jasmine tea is my preference.", __openclaw: { senderId: "alice:1", senderIsOwner: true } },
+  { role: "assistant", content: "I have recorded your preference." },
+  { role: "user", content: "Remember that coffee is my preference.", __openclaw: { senderId: "bob:2" } },
+];
 
-function json(res: ServerResponse, statusCode: number, payload: unknown): void {
-  res.statusCode = statusCode;
-  res.setHeader("Content-Type", "application/json");
-  res.end(JSON.stringify(payload));
-}
-
-describe("plugin normal flow with healthy backend", () => {
-  let server: ReturnType<typeof createServer>;
-  let baseUrl = "";
-  let requests: RequestRecord[] = [];
-
-  beforeEach(async () => {
-    requests = [];
-
-    server = createServer(async (req, res) => {
-      const method = req.method ?? "GET";
-      const url = new URL(req.url ?? "/", "http://127.0.0.1");
-      const body = method === "POST" ? await readBody(req) : undefined;
-      requests.push({ body, method, path: `${url.pathname}${url.search}` });
-
-      if (method === "GET" && url.pathname === "/health") {
-        json(res, 200, { status: "ok" });
-        return;
-      }
-
-      if (method === "GET" && url.pathname === "/api/v1/system/status") {
-        json(res, 200, { result: { user: "default" } });
-        return;
-      }
-
-      if (method === "POST" && url.pathname === "/api/v1/search/search") {
-        json(res, 200, {
-          result: {
-            entries: [{
-              uri: "viking://user/default/memories/rust-pref",
-              category: "preferences",
-              detail: "abstract",
-              text: "User prefers Rust for backend tasks.",
-              score: 0.91,
-            }],
-            rendered: '<memory uri="viking://user/default/memories/rust-pref">User prefers Rust for backend tasks.</memory>',
-            stats: { candidates: 1, used_tokens: 18 },
-          },
-          status: "ok",
-        });
-        return;
-      }
-
-      if (method === "GET" && url.pathname === "/api/v1/content/read") {
-        json(res, 200, {
-          result: "User prefers Rust for backend tasks.",
-          status: "ok",
-        });
-        return;
-      }
-
-      if (
-        method === "GET" &&
-        /^\/api\/v1\/sessions\/[^/]+\/context$/.test(url.pathname)
-      ) {
-        json(res, 200, {
-          result: {
-            latest_archive_overview: "Earlier work focused on backend stack choices.",
-            pre_archive_abstracts: [],
-            messages: [
-              {
-                id: "msg_1",
-                role: "assistant",
-                created_at: "2026-04-01T00:00:00Z",
-                parts: [{ type: "text", text: "Stored answer from OpenViking." }],
-              },
-            ],
-            estimatedTokens: 64,
-            stats: {
-              ...makeStats(),
-              activeTokens: 64,
-            },
-          },
-          status: "ok",
-        });
-        return;
-      }
-
-      if (
-        method === "POST" &&
-        /^\/api\/v1\/sessions\/[^/]+\/messages$/.test(url.pathname)
-      ) {
-        json(res, 200, {
-          result: { session_id: url.pathname.split("/")[4] },
-          status: "ok",
-        });
-        return;
-      }
-
-      if (
-        method === "GET" &&
-        /^\/api\/v1\/sessions\/[^/]+$/.test(url.pathname)
-      ) {
-        json(res, 200, {
-          result: { pending_tokens: 25001 },
-          status: "ok",
-        });
-        return;
-      }
-
-      if (
-        method === "POST" &&
-        /^\/api\/v1\/sessions\/[^/]+\/commit$/.test(url.pathname)
-      ) {
-        json(res, 200, {
-          result: {
-            session_id: url.pathname.split("/")[4],
-            status: "accepted",
-            task_id: "task-1",
-            archived: false,
-          },
-          status: "ok",
-        });
-        return;
-      }
-
-      json(res, 404, {
-        error: { message: `Unhandled ${method} ${url.pathname}` },
-        status: "error",
-      });
-    });
-
-    server.listen(0, "127.0.0.1");
-    await once(server, "listening");
-    const address = server.address();
-    if (!address || typeof address === "string") {
-      throw new Error("failed to bind mock server");
-    }
-    baseUrl = `http://127.0.0.1:${address.port}`;
+it("runs registered hooks and durable capture with per-message peers, then commits at compaction", async () => {
+  const s = await server();
+  vi.stubEnv("OPENCLAW_STATE_DIR", s.root);
+  vi.stubEnv("OPENVIKING_EXTRA_HEADERS", JSON.stringify({ "X-Gateway": "wrong-global-config" }));
+  const hooks = new Map<string, any>();
+  const engines = new Map<string, any>();
+  const resolvers: any[] = [];
+  const commands: any[] = [];
+  const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+  plugin.register({
+    runtime: { version: "2026.9.3" }, logger,
+    config: { plugins: { entries: { openviking: { hooks: { allowConversationAccess: true } } } } },
+    pluginConfig: { baseUrl: s.url, apiKey: "test-only", headers: { "X-Gateway": "openclaw" }, peer_role: "sender" },
+    on: (event, callback) => { hooks.set(event, callback); },
+    registerContextEngine: (id, factory) => { engines.set(id, factory()); },
+    registerMcpServerConnectionResolver: (resolver) => { resolvers.push(resolver); },
+    registerCommand: (command) => { commands.push(command); },
   });
+  const ctx = { sessionId: "session-a", sessionKey: "agent:main:room", senderId: "alice:1" };
+  await hooks.get("session_start")({}, ctx);
+  const prompt = { currentUserMessageId: "admission", currentUserMessage: "What do you know about my tea preference?" };
+  const recalled = await hooks.get("before_prompt_build")(prompt, ctx);
+  expect(recalled.prependContext).toContain("<openviking-context");
+  expect(recalled.prependContext).toContain("jasmine tea");
+  expect(await hooks.get("before_prompt_build")(prompt, ctx)).toEqual(recalled);
+  const engine = engines.get("openviking");
+  expect(await engine.commitTurn({ ...ctx, advancementKey: "turn-a", messages })).toEqual({ status: "committed" });
+  expect(await engine.commitTurn({ ...ctx, advancementKey: "turn-a", messages })).toEqual({ status: "committed" });
+  const sent = s.requests.filter((request) => request.path.endsWith("/messages/batch"));
+  expect(sent).toHaveLength(1);
+  expect(sent[0].body.messages.map((message: any) => message.peer_id)).toEqual(["alice_1", undefined, "bob_2"]);
+  expect(sent[0].body.messages.map((message: any) => message.turn_id)).toEqual(["turn-a#0", "turn-a#1", "turn-a#2"]);
+  const recall = s.requests.find((request) => request.path.endsWith("/search/recall") || request.path.endsWith("/search/search"))!;
+  expect(recall.headers["x-openviking-actor-peer"]).toBe("alice_1");
+  expect(recall.body.peer_scope).toBe("actor");
+  expect(s.requests.every((request) => request.headers["x-gateway"] === "openclaw")).toBe(true);
+  await hooks.get("before_compaction")({ messages }, ctx);
+  await hooks.get("after_compaction")({}, ctx);
+  expect(s.requests.filter((request) => request.path.endsWith("/commit"))).toHaveLength(1);
+  expect(s.requests.filter((request) => request.path.endsWith("/messages/batch"))).toHaveLength(1);
+  expect(resolvers[0].resolve({ requesterSenderId: "alice:1" }).headers["X-OpenViking-Actor-Peer"]).toBe("alice_1");
+  expect(commands.map((command) => command.name)).toEqual(["ov-status"]);
+  expect((await commands[0].handler()).text).toContain("connected");
+});
 
-  afterEach(async () => {
-    server.close();
-    await once(server, "close");
-  });
+it("acknowledges a durable offline queue, but retains an authentication failure for host retry", async () => {
+  const s = await server();
+  const cfg = toFlowConfig(memoryOpenVikingConfigSchema.parse({ baseUrl: s.url, peer_role: "sender" }), s.root);
+  const logger = { warn: vi.fn(), debug: vi.fn() };
+  const flow = createFlowRuntime(cfg, logger);
+  const engine = createMemoryOpenVikingContextEngine({ hostVersion: "2026.9.3", flow, logger });
+  s.mode.captureStatus = 503;
+  await expect(engine.commitTurn({ sessionId: "queued", advancementKey: "q", messages })).resolves.toEqual({ status: "committed" });
+  const queue = await readdir(cfg.pendingDir as string);
+  expect(queue.length).toBeGreaterThan(0);
+  expect((await Promise.all(queue.filter((name) => name.endsWith(".json")).map((name) => readFile(join(cfg.pendingDir as string, name), "utf8")))).join("")).toContain("jasmine tea");
+  s.mode.captureStatus = 401;
+  await expect(engine.commitTurn({ sessionId: "auth", advancementKey: "a", messages })).rejects.toThrow("not accepted");
+  s.mode.captureStatus = 200;
+  await expect(engine.commitTurn({ sessionId: "auth", advancementKey: "a", messages })).resolves.toEqual({ status: "committed" });
+  await flow.run("session_start", { sessionId: "replay" });
+  expect(s.requests.filter((request) => request.path.endsWith("/messages/batch")).some((request) => request.path.includes("queued"))).toBe(true);
+});
 
-  it("keeps normal prompt-build and context-engine flow working", async () => {
-    const handlers = new Map<string, (event: unknown, ctx?: unknown) => unknown>();
-    let service:
-      | {
-          start: () => Promise<void>;
-          stop?: () => Promise<void> | void;
-        }
-      | null = null;
-    let contextEngineFactory: (() => unknown) | null = null;
-
-    plugin.register({
-      logger: {
-        debug: () => {},
-        error: () => {},
-        info: () => {},
-        warn: () => {},
-      },
-      on: (name, handler) => {
-        handlers.set(name, handler);
-      },
-      pluginConfig: {
-        autoCapture: true,
-        autoRecall: true,
-        baseUrl,
-        commitTokenThresholdRatio: 0.1,
-        mode: "remote",
-      },
-      registerContextEngine: (_id, factory) => {
-        contextEngineFactory = factory as () => unknown;
-      },
-      registerService: (entry) => {
-        service = entry;
-      },
-      registerTool: () => {},
-    });
-
-    expect(service).toBeTruthy();
-    expect(contextEngineFactory).toBeTruthy();
-
-    await service!.start();
-
-    const contextEngine = contextEngineFactory!() as {
-      assemble: (params: {
-        sessionId: string;
-        prompt?: string;
-        messages: Array<{ role: string; content: string }>;
-      }) => Promise<{ messages: Array<{ role: string; content: unknown }> }>;
-      afterTurn: (params: {
-        sessionId: string;
-        sessionFile: string;
-        messages: Array<{ role: string; content: unknown; timestamp?: number }>;
-        prePromptMessageCount: number;
-      }) => Promise<void>;
-    };
-
-    const assembled = await contextEngine.assemble({
-      sessionId: "session-normal",
-      prompt: "what backend language should we use?",
-      messages: [{ role: "user", content: "fallback" }],
-    });
-
-    expect(assembled.messages).toEqual([{ role: "user", content: "fallback" }]);
-
-    const transformed = await contextEngine.assemble({
-      sessionId: "session-normal",
-      messages: [
-        ...(assembled.messages as Array<{ role: string; content: string }>),
-        { role: "user", content: "what backend language should we use?" },
-      ],
-    });
-
-    const latest = transformed.messages.at(-1);
-    expect(latest?.role).toBe("user");
-    expect(String(latest?.content)).toContain("Source: openviking-auto-recall");
-    expect(String(latest?.content)).toContain("User prefers Rust for backend tasks.");
-    expect(String(latest?.content)).toContain("what backend language should we use?");
-
-    const capturedText = [
-      "Please keep using Rust.",
-      "",
-      "- first",
-      "  - nested",
-      "",
-      "```python",
-      "if ready:",
-      "    run()",
-      "```",
-    ].join("\n");
-
-    await contextEngine.afterTurn({
-      sessionId: "session-normal",
-      sessionFile: "",
-      messages: [
-        {
-          role: "user",
-          content: capturedText.replace("Please keep", "Please <relevant-memories>injected recall</relevant-memories> keep"),
-          timestamp: Date.parse("2026-04-07T08:00:00Z"),
-        },
-        { role: "assistant", content: [{ type: "text", text: "Understood." }], timestamp: Date.parse("2026-04-07T08:00:01Z") },
-      ],
-      prePromptMessageCount: 0,
-    });
-
-    expect(requests.some((entry) => entry.method === "GET" && entry.path === "/health")).toBe(true);
-    expect(
-      requests.some((entry) => entry.method === "POST" && entry.path === "/api/v1/search/search"),
-    ).toBe(true);
-    const contextSearchRequest = requests.find(
-      (entry) => entry.method === "POST" && entry.path === "/api/v1/search/search",
-    );
-    const contextSearchBody = JSON.parse(contextSearchRequest?.body ?? "{}");
-    expect(contextSearchBody).toMatchObject({
-      mode: "context",
-      purpose: "coding",
-      quotas: {
-        events: 1,
-        entities: 1,
-        preferences: 1,
-        experiences: 1,
-        resources: 1,
-        skills: 1,
-      },
-      session_id: "session-normal",
-      context_type: "memory",
-      query_expansion: "auto",
-      max_tokens: 1000,
-      dedup_turns: 0,
-      peer_scope: "actor",
-    });
-    expect(contextSearchBody).not.toHaveProperty("limit");
-    const recallRequests = requests.filter(
-      (entry) => entry.method === "POST" && entry.path === "/api/v1/search/search",
-    );
-    expect(recallRequests.map((entry) => JSON.parse(entry.body ?? "{}").dedup_turns)).toEqual([0, 5]);
-    expect(
-      requests.some((entry) => entry.method === "GET" && entry.path.startsWith("/api/v1/sessions/session-normal/context")),
-    ).toBe(false);
-    expect(
-      requests.some((entry) => entry.method === "POST" && entry.path === "/api/v1/sessions/session-normal/messages"),
-    ).toBe(true);
-    const addMessageRequest = requests.find(
-      (entry) => entry.method === "POST" && entry.path === "/api/v1/sessions/session-normal/messages",
-    );
-    expect(addMessageRequest).toBeTruthy();
-    expect(JSON.parse(addMessageRequest!.body ?? "{}")).toMatchObject({
-      role: "user",
-      parts: [{ type: "text", text: capturedText }],
-      created_at: "2026-04-07T08:00:01.000Z",
-    });
-    expect(
-      requests.some((entry) => entry.method === "POST" && entry.path === "/api/v1/sessions/session-normal/commit"),
-    ).toBe(true);
-
-    await service?.stop?.();
-  });
+it("does not expose an ungranted recall hook, and warns while preserving capture and setup", async () => {
+  const hooks: string[] = [];
+  const warn = vi.fn();
+  const registerContextEngine = vi.fn();
+  const registerCli = vi.fn();
+  plugin.register({ runtime: { version: "2026.9.3" }, logger: { warn, info: vi.fn(), error: vi.fn() }, pluginConfig: { peer_role: "none" }, on: (event) => { hooks.push(event); }, registerContextEngine, registerMcpServerConnectionResolver: vi.fn(), registerCli });
+  expect(hooks).not.toContain("before_prompt_build");
+  expect(registerContextEngine).toHaveBeenCalledOnce();
+  expect(registerCli).toHaveBeenCalledOnce();
+  expect(warn.mock.calls.flat().join(" ")).toContain("conversation access");
 });

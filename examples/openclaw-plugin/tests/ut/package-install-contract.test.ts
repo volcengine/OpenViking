@@ -29,33 +29,13 @@ describe("OpenClaw plugin package and install contract", () => {
       slot: "contextEngine",
     });
     expect(installManifest.files.required).toEqual(expect.arrayContaining([
-      "index.ts",
-      "config.ts",
-      "context-engine.ts",
-      "auto-recall.ts",
-      "client.ts",
-      "process-manager.ts",
-      "memory-ranking.ts",
-      "token-estimator.ts",
-      "text-utils.ts",
-      "tool-call-id.ts",
-      "session-transcript-repair.ts",
-      "runtime-utils.ts",
-      "recall-trace.ts",
-      "query-config.ts",
-      "adapters/",
-      "registries/",
-      "routing/",
-      "shared/",
-      "plugin/",
-      "services/",
-      "commands/setup.ts",
-      "config/feature-gates.json",
-      "tsconfig.json",
-      "tsconfig.build.json",
-      "package.json",
-      "openclaw.plugin.json",
+      "index.ts", "config.ts", "context-engine.ts", "host.mjs", "decode.mjs", "mcp-connection.ts",
+      "runtime-utils.ts", "request-headers.ts", "shared/", "plugin/", "services/", "commands/setup.ts",
+      "tsconfig.json", "tsconfig.build.json", "package.json", "openclaw.plugin.json",
     ]));
+    for (const retired of ["client.ts", "auto-recall.ts", "recall-trace.ts", "query-config.ts", "adapters/", "registries/"]) {
+      expect(installManifest.files.required).not.toContain(retired);
+    }
     for (const file of installManifest.files.required) {
       expect(existsSync(join(rootDir, file)), `${file} should exist`).toBe(true);
     }
@@ -67,11 +47,10 @@ describe("OpenClaw plugin package and install contract", () => {
     expect(packageJson.files).toEqual(expect.arrayContaining([
       "dist/",
       "*.ts",
-      "adapters/",
+      "*.mjs",
+      "*.d.mts",
+      "tsconfig*.json",
       "commands/setup.ts",
-      "config/feature-gates.json",
-      "registries/",
-      "routing/",
       "shared/",
       "plugin/",
       "services/",
@@ -127,11 +106,13 @@ describe("OpenClaw plugin package and install contract", () => {
     );
   });
 
-  it("keeps runtime dependencies and overrides available for installed plugin loading", () => {
+  it("removes native tool dependencies and keeps release tooling in development dependencies", () => {
     const packageJson = readJson("package.json");
 
-    expect(packageJson.dependencies["@sinclair/typebox"]).toBeDefined();
-    expect(packageJson.dependencies.fflate).toBeDefined();
+    expect(packageJson.dependencies ?? {}).not.toHaveProperty("@sinclair/typebox");
+    expect(packageJson.dependencies ?? {}).not.toHaveProperty("fflate");
+    expect(packageJson.peerDependencies.openclaw).toBe(">=2026.8.1");
+    expect(packageJson.peerDependenciesMeta.openclaw.optional).toBe(true);
     expect(packageJson.overrides?.axios).toMatch(/^\^1\./);
     expect(packageJson.devDependencies.typescript).toBeDefined();
     expect(packageJson.devDependencies.vitest).toBeDefined();

@@ -38,7 +38,7 @@ const pluginVersionEnv = (process.env.PLUGIN_VERSION || process.env.BRANCH || ""
 let PLUGIN_VERSION = pluginVersionEnv;
 let pluginVersionExplicit = Boolean(pluginVersionEnv);
 const NPM_REGISTRY = process.env.NPM_REGISTRY || "https://registry.npmmirror.com";
-const DEFAULT_NPM_BUILD_MIN_OPENCLAW_VERSION = "2026.5.3";
+const DEFAULT_NPM_BUILD_MIN_OPENCLAW_VERSION = "2026.8.1";
 const OPENCLAW_SHORT_VERSION_YEAR = 2026;
 
 const IS_WIN = process.platform === "win32";
@@ -65,23 +65,31 @@ const FALLBACK_CURRENT = {
   id: "openviking",
   kind: "context-engine",
   slot: "contextEngine",
-  minOpenclawVersion: "2026.4.8",
-  required: ["index.ts", "config.ts", "package.json", "openclaw.plugin.json"],
-  optional: [
+  minOpenclawVersion: "2026.8.1",
+  required: [
+    "index.ts",
+    "config.ts",
     "context-engine.ts",
-    "auto-recall.ts",
-    "client.ts",
-    "process-manager.ts",
-    "memory-ranking.ts",
-    "text-utils.ts",
-    "tool-call-id.ts",
-    "session-transcript-repair.ts",
+    "flow-runtime.ts",
+    "identity.mjs",
+    "host.mjs",
+    "host.d.mts",
+    "decode.mjs",
+    "decode.d.mts",
+    "mcp-connection.ts",
     "runtime-utils.ts",
+    "request-headers.ts",
+    "shared/",
+    "plugin/",
+    "services/",
     "commands/setup.ts",
     "tsconfig.json",
-    "package-lock.json",
-    ".gitignore",
+    "tsconfig.build.json",
+    "package.json",
+    "openclaw.plugin.json",
+    "install-manifest.json",
   ],
+  optional: ["package-lock.json", ".gitignore"],
 };
 
 const PLUGIN_VARIANTS = [
@@ -125,7 +133,7 @@ let remoteApiKey = (process.env.OPENVIKING_API_KEY || "").trim();
 let remotePeerRole = (process.env.OPENVIKING_PEER_ROLE || "").trim().toLowerCase();
 let remotePeerPrefix = (process.env.OPENVIKING_PEER_PREFIX || "").trim();
 let peerRoleExplicit = !!process.env.OPENVIKING_PEER_ROLE;
-if (!remotePeerRole) remotePeerRole = "none";
+if (!remotePeerRole) remotePeerRole = "sender";
 let remoteAccountId = (process.env.OPENVIKING_ACCOUNT_ID || "").trim();
 let remoteUserId = (process.env.OPENVIKING_USER_ID || "").trim();
 let baseUrlExplicit = baseUrlFromEnv;
@@ -347,7 +355,7 @@ if (remotePeerRole === "person") {
   console.error('OPENVIKING_PEER_ROLE must be "none", "assistant", or "sender" ("person" was renamed to "sender")');
   process.exit(1);
 }
-remotePeerRole = normalizePeerRole(remotePeerRole) || "none";
+remotePeerRole = normalizePeerRole(remotePeerRole) || "sender";
 if (!isValidPeerPrefixInput(remotePeerPrefix)) {
   console.error("--peer-prefix may only contain letters, digits, underscores, and hyphens");
   process.exit(1);
@@ -377,7 +385,7 @@ function printHelp() {
   console.log("  --uninstall, --remove    Uninstall OpenViking plugin from OpenClaw (backup config, remove plugin entries)");
   console.log("  --base-url=URL           OpenViking server URL (default: $OPENVIKING_BASE_URL or http://127.0.0.1:1933)");
   console.log("  --api-key=KEY            OpenViking API key (default: $OPENVIKING_API_KEY)");
-  console.log("  --peer-role=ROLE         Memory scope: none (shared), assistant (per assistant), sender (per sender) (default: $OPENVIKING_PEER_ROLE or none)");
+  console.log("  --peer-role=ROLE         Memory scope: none (shared), assistant (per assistant), sender (per sender) (default: $OPENVIKING_PEER_ROLE or sender)");
   console.log("  --peer-prefix=PREFIX     Prefix for assistant peer_id values (default: $OPENVIKING_PEER_PREFIX)");
   console.log("  --account-id=ID          Account ID for root API key (default: $OPENVIKING_ACCOUNT_ID)");
   console.log("  --user-id=ID             User ID for root API key (default: $OPENVIKING_USER_ID)");
@@ -394,7 +402,7 @@ function printHelp() {
   console.log("  node install.js --current-version");
   console.log("");
   console.log("  # Install a specific release version");
-  console.log("  node install.js --plugin-version=2026.6.18");
+  console.log("  node install.js --plugin-version=2026.12.4");
   console.log("");
   console.log("  # Install from a fork repository");
   console.log("  node install.js --github-repo=yourname/OpenViking --plugin-version=dev-branch");
@@ -558,12 +566,12 @@ function parseJsonObjectFromOutput(output) {
 
 async function questionPeerRole(defaultValue = "none") {
   info(tr(
-    "Memory scope — none (default): viking://user/<user_id>/memories, shared across all conversations; "
+    "Memory scope — none: viking://user/<user_id>/memories, shared across all conversations; "
       + "assistant: viking://user/<user_id>/peers/<assistant_id>/memories; "
-      + "sender: viking://user/<user_id>/peers/<sender_id>/memories.",
-    "记忆归属 —— none（默认）：viking://user/<user_id>/memories，所有对话共享；"
+      + "sender (default): viking://user/<user_id>/peers/<sender_id>/memories.",
+    "记忆归属 —— none：viking://user/<user_id>/memories，所有对话共享；"
       + "assistant：viking://user/<user_id>/peers/<assistant_id>/memories；"
-      + "sender：viking://user/<user_id>/peers/<sender_id>/memories。",
+      + "sender（默认）：viking://user/<user_id>/peers/<sender_id>/memories。",
   ));
   while (true) {
     const answer = await question(
@@ -1776,7 +1784,7 @@ async function prepareStrongPluginUpgrade() {
   );
   remoteBaseUrl = upgradeRuntimeConfig.baseUrl || remoteBaseUrl;
   remoteApiKey = upgradeRuntimeConfig.apiKey || "";
-  remotePeerRole = upgradeRuntimeConfig.peer_role || remotePeerRole || "none";
+  remotePeerRole = upgradeRuntimeConfig.peer_role || remotePeerRole || "sender";
   remotePeerPrefix = upgradeRuntimeConfig.peer_prefix || "";
   remoteAccountId = upgradeRuntimeConfig.accountId || "";
   remoteUserId = upgradeRuntimeConfig.userId || "";
@@ -2662,7 +2670,7 @@ async function configureOpenClawPlugin({
       }
     } catch { /* ignore parse errors, write all fields */ }
 
-    const peerRole = normalizePeerRole(effectiveRuntimeConfig.peer_role) || "none";
+    const peerRole = normalizePeerRole(effectiveRuntimeConfig.peer_role) || "sender";
     const peerVal = effectiveRuntimeConfig.peer_prefix || "";
     const usePeerFields = !allowedProps || allowedProps.has("peer_role") || allowedProps.has("peer_prefix");
     const candidates = {

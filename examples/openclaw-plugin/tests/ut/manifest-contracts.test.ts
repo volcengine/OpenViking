@@ -12,6 +12,7 @@ const manifest = JSON.parse(
   icon?: string;
   activation?: { onStartup?: boolean; onCapabilities?: string[] };
   contracts?: { tools?: string[] };
+  mcpServers?: Record<string, unknown>;
   setup?: { providers?: Array<{ id?: string; envVars?: string[] }> };
   configSchema?: { properties?: Record<string, unknown> };
 };
@@ -75,6 +76,7 @@ function collectRegisteredToolNames(): string[] {
     registerCommand: vi.fn(),
     registerService: vi.fn(),
     registerContextEngine: vi.fn(),
+    registerMcpServerConnectionResolver: vi.fn(),
     on: vi.fn(),
   } as any);
   return names.sort();
@@ -92,8 +94,10 @@ describe("OpenClaw 5.2 manifest contracts", () => {
     expect(statSync(iconPath).size).toBeLessThan(100_000);
   });
 
-  it("declares every registerable runtime tool in contracts.tools", () => {
-    expect(manifest.contracts?.tools?.toSorted()).toEqual(collectRegisteredToolNames());
+  it("declares a resolver-owned MCP server and no handwritten tools", () => {
+    expect(manifest.contracts?.tools).toEqual([]);
+    expect(collectRegisteredToolNames()).toEqual([]);
+    expect(manifest.mcpServers).toEqual({ openviking: { transport: "streamable-http" } });
   });
 
   it("opts into startup and capability-triggered hook/tool activation", () => {
@@ -159,14 +163,15 @@ describe("OpenClaw 5.5 package runtime contract", () => {
   it("lets ov-install build runtime output from downloaded source", () => {
     expect(installManifest.npm).toMatchObject({
       build: true,
-      buildMinOpenclawVersion: "2026.5.3",
+      buildMinOpenclawVersion: "2026.8.1",
       buildScript: "build",
       omitDev: true,
       pruneAfterBuild: true,
     });
     expect(installManifest.files?.required).toEqual(expect.arrayContaining([
       "index.ts",
-      "recall-trace.ts",
+      "host.mjs",
+      "decode.mjs",
       "commands/setup.ts",
       "shared/",
       "tsconfig.json",
@@ -174,25 +179,25 @@ describe("OpenClaw 5.5 package runtime contract", () => {
       "package.json",
       "openclaw.plugin.json",
     ]));
-    expect(installManifest.compatibility?.minOpenclawVersion).toBe("2026.5.27");
+    expect(installManifest.compatibility?.minOpenclawVersion).toBe("2026.8.1");
   });
 
   it("declares compatibility floors and recommended versions, and keeps version fields in sync", () => {
     expect(installManifest.compatibility).toMatchObject({
-      minOpenclawVersion: "2026.5.27",
-      recommendedOpenclawVersion: "2026.6.6",
+      minOpenclawVersion: "2026.8.1",
+      recommendedOpenclawVersion: "2026.8.1",
       minOpenvikingVersion: "0.4.1",
       recommendedOpenvikingVersion: "0.4.1",
     });
     // OpenClaw installers read these package fields as host-version floor metadata.
-    expect(packageJson.engines?.openclaw).toBe(">=2026.5.27");
+    expect(packageJson.engines?.openclaw).toBe(">=2026.8.1");
     expect(packageJson.openclaw?.compat).toMatchObject({
-      pluginApi: ">=2026.5.27",
-      minGatewayVersion: "2026.5.27",
+      pluginApi: ">=2026.8.1",
+      minGatewayVersion: "2026.8.1",
     });
     expect(packageJson.openclaw?.build).toMatchObject({
-      openclawVersion: "2026.5.27",
-      pluginSdkVersion: "2026.5.27",
+      openclawVersion: "2026.8.1",
+      pluginSdkVersion: "2026.8.1",
     });
     // package.json version and install-manifest pluginVersion must stay identical.
     expect(installManifest.pluginVersion).toBe(packageJson.version);

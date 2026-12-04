@@ -414,8 +414,8 @@ function formatFallback(items, cfg, log = () => {}) {
 
 const LEGACY_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
-function stateFile(name) {
-  const override = String(process.env.OPENVIKING_STATE_DIR || "").trim();
+function stateFile(name, cfg = {}) {
+  const override = String(cfg.stateDir || process.env.OPENVIKING_STATE_DIR || "").trim();
   return override ? join(override, name) : join(homedir(), ".openviking", "state", name);
 }
 
@@ -511,7 +511,7 @@ export async function fetchAssembledContext(fetchJSON, cfg, query, options = {})
 
   if (!res.ok) {
     const status = res.status || 0;
-    if (status === 400 || status === 422) {
+    if ((options.strictPeerScope && body.peer_scope === "actor") || status === 400 || status === 422) {
       const message = typeof res.error === "string" ? res.error : res.error?.message;
       log("recall_context_request_rejected", { status, message });
       return { error: `OpenViking auto recall failed (HTTP ${status}): ${message || "Invalid request parameters"}` };
@@ -580,7 +580,7 @@ async function finalizeRecall(result, cfg, query, options, log, shortContext) {
     const compression = await compressRecallContext({
       query, rendered: input, shortContext: shortContext ?? (rendered || fallback),
       entries, cfg, runCompressor: options.runCompressor,
-      cachePath: options.digestCachePath || stateFile("recall-digest.json"), now: Date.now(),
+      cachePath: options.digestCachePath || stateFile("recall-digest.json", cfg), now: Date.now(),
     });
     log("recall_local_compression", { status: compression.status });
     if (compression.status === "ok") return compression.context;
@@ -604,8 +604,11 @@ async function recallViaEndpoint(fetchJSON, cfg, query, options, log) {
   if (wantsLocalCompression(cfg, options)) {
     body.max_chars = Math.max(1000, Number(cfg.recallCompressMaxInputChars || 18000));
   }
-  const res = await postRecall(fetchJSON, body, { actorPeerId: options.actorPeerId, log });
+  const res = await postRecall(fetchJSON, body, { actorPeerId: options.actorPeerId, strictPeerScope: options.strictPeerScope, peerScopeMemoPath: options.peerScopeMemoPath || stateFile("peer-scope.json", cfg), log });
   if (!res.ok) {
+    if (options.strictPeerScope && body.peer_scope === "actor") {
+      return { error: `OpenViking actor recall failed (HTTP ${res.status || 0})` };
+    }
     log("recall_endpoint_fallback", { status: res.status || 0 });
     return null;
   }
@@ -618,10 +621,11 @@ export async function postRecall(fetchJSON, body, opts = {}) {
   const log = opts.log || (() => {});
   const memoPath = opts.peerScopeMemoPath;
   const request = { ...body };
+  const strict = opts.strictPeerScope && request.peer_scope === "actor";
 
   // A remembered downgrade is still a downgrade: recall runs wider than the
   // caller asked for, so the memo doubles as the doctor's evidence.
-  if (request.peer_scope && await readPeerScopeDowngrade(memoPath)) {
+  if (!strict && request.peer_scope && await readPeerScopeDowngrade(memoPath)) {
     delete request.peer_scope;
   }
 
@@ -629,7 +633,7 @@ export async function postRecall(fetchJSON, body, opts = {}) {
     method: "POST",
     body: JSON.stringify(request),
   }, { actorPeerId });
-  if (!request.peer_scope || (res.status !== 400 && res.status !== 422)) {
+  if (strict || !request.peer_scope || (res.status !== 400 && res.status !== 422)) {
     return res;
   }
   // Only an unknown-field rejection means "this server predates peer_scope".

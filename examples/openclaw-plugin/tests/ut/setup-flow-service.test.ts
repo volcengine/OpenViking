@@ -104,6 +104,7 @@ describe("setup flow service", () => {
       mode: "remote",
       baseUrl: "http://remote:1933",
       customFlag: "keep-me",
+      peer_role: "sender",
       userId: "new-user",
     };
     const regular = await service.saveInteractiveRemoteConfig(configPath, params);
