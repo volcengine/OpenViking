@@ -82,9 +82,10 @@ export async function recallRequest(body, original, env = process.env, resolvedC
     const payload = flowPayload(body, ctx, cfg, conversation), scoped = flowConfig(cfg, payload.scope);
     original.state ||= {};
     // Record takeover at arrival, before an older write can release the queue.
-    // A second cleanup after that write removes anything it queued meanwhile.
+    // Cleanup waits for that writer to settle; it can still enqueue a failed
+    // request after cancellation, so concurrent deletion would race its files.
     if (nativeOwnerSignal(cfg, ctx, body)) writers.get(payload.scope)?.abort();
-    if (await nativeOwner(cfg, ctx, body)) {
+    if (await nativeOwner(cfg, ctx, body, { cleanup: false })) {
       writers.get(payload.scope)?.abort();
       original.state.nativeOwner = true;
       delete original.state.capture;

@@ -251,7 +251,7 @@ async function holdSession(scope, afterRelease = async () => {}) {
   return { release: release.resolve, held, get completed() { return completed; } };
 }
 
-test("native takeover bypasses a held session queue and cleans writes queued after its first cleanup", { timeout: 5000 }, async (t) => {
+test("native takeover marks ownership before the held writer settles and then clears its queue", { timeout: 5000 }, async (t) => {
   const f = await fixture(t);
   const first = await f.request(); await f.settle(first.ctx);
   const scope = connectionScope(f.cfg, first.ctx);
@@ -270,7 +270,10 @@ test("native takeover bypasses a held session queue and cleans writes queued aft
     assert.equal(native.output, undefined);
     assert.equal(native.ctx.state.nativeOwner, true);
     assert.equal(held.completed, false, "takeover returns while the earlier write still holds the queue");
-    for (const directory of directories) await assert.rejects(readdir(directory), { code: "ENOENT" });
+    assert.equal(await readFile(join(captureDirectory(f.cfg, first.ctx), "native-owner"), "utf8"), "");
+    // Existing rows stay inert until the writer settles; cleanup must not race
+    // the failed write that cancellation may still enqueue.
+    for (const directory of directories) assert.ok((await readdir(directory)).includes("already-pending.json"));
     held.release();
     await f.settle(native.ctx);
     for (const directory of directories) await assert.rejects(readdir(directory), { code: "ENOENT" });
@@ -358,7 +361,7 @@ test("native takeover during a multi-batch capture stops the undispatched remain
     assert.equal(takeover.ctx.state.nativeOwner, true);
     assert.equal(takeover.output, undefined);
     assert.equal(acknowledgementReleased, false, "takeover returns before the first batch acknowledgement");
-    for (const directory of pending) await assert.rejects(readdir(directory), { code: "ENOENT" });
+    assert.equal(await readFile(join(captureDirectory(f.cfg, initial.ctx), "native-owner"), "utf8"), "");
     acknowledge.resolve();
     await settleSession(scope);
     assert.deepEqual(texts(f.writes), history.slice(0, 100).map((message) => message.content),

@@ -10,7 +10,7 @@ export const captureDirectory = (cfg, ctx) => join(dataDirectory(cfg), "capture"
 
 export const nativeOwnerSignal = (cfg, ctx, body) => cfg.nativeAgents.includes(ctx.agent) || hasNativeContext(body, ctx.protocol);
 
-export async function nativeOwner(cfg, ctx, body) {
+export async function nativeOwner(cfg, ctx, body, { cleanup = true } = {}) {
   const detected = nativeOwnerSignal(cfg, ctx, body);
   if (!ctx.session?.trim()) return detected;
   const directory = captureDirectory(cfg, ctx), marker = join(directory, "native-owner");
@@ -25,8 +25,10 @@ export async function nativeOwner(cfg, ctx, body) {
   }
   // Both queues belong only to this connection/session. Sent flow cursor and
   // recall ledger remain as evidence, but this sticky marker prevents reuse.
-  await rm(join(directory, "pending"), { recursive: true, force: true });
-  await rm(flowConfig(cfg, connectionScope(cfg, ctx)).pendingDir, { recursive: true, force: true });
+  if (cleanup) {
+    await rm(join(directory, "pending"), { recursive: true, force: true });
+    await rm(flowConfig(cfg, connectionScope(cfg, ctx)).pendingDir, { recursive: true, force: true });
+  }
   return true;
 }
 
