@@ -157,13 +157,14 @@ test('folding before the first listing resolves stops child expansion', async ()
 
 test('opening a sibling preserves an in-flight expansion chain', async () => {
   const sibling = root + '/sibling';
+  const nested = sibling + '/nested';
   const pending = deferred();
   const fetch = fixture(
     {
       [folder]: [dir(child)],
       [leaf]: [{ uri: leaf + '/details.md' }],
-      [sibling]: [dir(sibling + '/nested')],
-      [sibling + '/nested']: [{ uri: sibling + '/nested/details.md' }],
+      [sibling]: [dir(nested)],
+      [nested]: [{ uri: nested + '/details.md' }],
     },
     (call) => {
       if (call.uri === root) return ok([dir(folder), dir(sibling)]);
@@ -176,12 +177,8 @@ test('opening a sibling preserves an in-flight expansion chain', async () => {
     assert.equal(row(view, child).getAttribute('aria-expanded'), 'true');
     await toggle(view, sibling);
     await act(async () => pending.resolve(await ok([dir(leaf)])));
-    await settle();
     assert.equal(row(view, leaf).getAttribute('aria-expanded'), 'true');
-    assert.equal(
-      row(view, sibling + '/nested').getAttribute('aria-expanded'),
-      'true',
-    );
+    assert.equal(row(view, nested).getAttribute('aria-expanded'), 'true');
   } finally {
     await view.unmount();
   }

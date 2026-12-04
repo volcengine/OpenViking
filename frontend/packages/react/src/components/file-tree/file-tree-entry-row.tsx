@@ -92,6 +92,7 @@ export function FileTreeRowView({
       data-trailing-position={ctx.rowTrailingPosition}
       style={{ ...rowStyle(row.depth, pinTrailing), ...extraStyle }}
       onClick={handleClick}
+      onMouseLeave={() => setPopoverOpen(false)}
       onKeyDown={(event) => onRowKeyDown(event, row)}
     >
       {/* 每一级祖先画一条竖线，上下各溢出 1px 让相邻行接上。 */}
@@ -170,16 +171,7 @@ export function FileTreeRowView({
           className="ov-file-tree__trailing"
           title=""
           onMouseEnter={() => setTrailingHovered(true)}
-          onMouseLeave={(event) => {
-            const rowElement = event.currentTarget.closest('[role="treeitem"]');
-            if (
-              !(event.relatedTarget instanceof Node) ||
-              !rowElement?.contains(event.relatedTarget)
-            ) {
-              setPopoverOpen(false);
-            }
-            setTrailingHovered(false);
-          }}
+          onMouseLeave={() => setTrailingHovered(false)}
         >
           {trailing}
         </span>

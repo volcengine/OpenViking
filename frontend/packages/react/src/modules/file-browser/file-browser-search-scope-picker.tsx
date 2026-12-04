@@ -54,8 +54,9 @@ function ScopePicker({
 
   return (
     <div
+      role="group"
       className="ov-file-browser-search__scope-picker"
-      onKeyDown={(event) => {
+      onKeyDownCapture={(event) => {
         if (!open || event.key !== 'Escape') return;
         event.preventDefault();
         event.stopPropagation();
