@@ -74,12 +74,15 @@ keeps its login, provider keys). This way a run started inside another
 SuperAgent never reaches that instance. A provider key that a harness needs
 has to be on that list.
 
-The main Core runs with the legacy scheduler and takes the cases in id order.
-W1 runs on a Core with the workers scheduler, and the rules cases P16 and P17
-on one with the inbox scheduler.
+The shared Core runs with the legacy scheduler and takes the cases in id
+order. Then come the cases that need a Core of their own, each on one that
+boots once: W1 with the workers scheduler, the rules cases P16 and P17 with
+the inbox scheduler, U4C on a Core whose harness reads a config home the case
+planted, and F1C on one whose model endpoint is a gateway that fails.
 
-On a healthy runtime the core cases take about 5 minutes, the whole runtime
-suite 10 to 15, and the rules suite about 10. A caller that must stay responsive, such as an agent,
+On a healthy runtime the core cases take about 15 minutes (two of them boot
+a Core of their own), the whole runtime suite 25 to 35, and the rules suite
+about 10. A caller that must stay responsive, such as an agent,
 starts the run in the background. It sends the output to a log file, sets the
 report path, and then polls for the report file, which is written last:
 
