@@ -21,7 +21,7 @@ def _contains(parent: str, child: str) -> bool:
 
 
 class CompileTargetRegistry:
-    """Serialize target admission and directory mutation with account-scoped AGFS locks."""
+    """Keep Compile targets durable while coordinating only overlapping paths."""
 
     def __init__(self, fs: VikingFS):
         self.fs = fs
@@ -40,19 +40,36 @@ class CompileTargetRegistry:
         return True
 
     async def _save(self, path, state, lease):
-        await self.agfs.ensure_parent_dirs(path, fs_ctx={"lease_ref": lease["lease_ref"]})
+        fs_ctx = {"lease_ref": lease["lease_ref"]}
+        await self.agfs.ensure_parent_dirs(path, fs_ctx=fs_ctx)
+        temporary = path + ".tmp"
+        # 同目录原子替换；中断只损坏临时文件，下一次事务会覆盖它。
         await self.agfs.write(
-            path,
-            json.dumps(state, ensure_ascii=False).encode(),
-            fs_ctx={"lease_ref": lease["lease_ref"]},
+            temporary, json.dumps(state, ensure_ascii=False).encode(), fs_ctx=fs_ctx
         )
+        await self.agfs.mv(temporary, path, fs_ctx=fs_ctx)
+
+    @asynccontextmanager
+    async def _scoped(self, ctx, paths):
+        # 协调锁与真实文件锁分域，避免 rm/mv 内部再次取锁时发生重入死锁。
+        prefix = f"/local/{ctx.account_id}/"
+        lease = await self.agfs.pathlock_acquire_tree_batch(
+            [prefix + "_system/compile_target_locks/" + p[len(prefix) :] for p in paths],
+            timeout_secs=30.0,
+        )
+        try:
+            yield
+        finally:
+            await run_to_completion(lambda: self.agfs.pathlock_release(lease))
 
     @asynccontextmanager
     async def _locked(self, ctx):
         path = f"/local/{ctx.account_id}/_system/compile_targets.json"
         await self.fs._ensure_identity_not_deleting(ctx)
         # 所有API进程共用短时登记锁；不依赖本进程任务缓存或索引可见性。
-        lease = await self.agfs.pathlock_acquire_exact(path, timeout_secs=30.0)
+        lease = await self.agfs.pathlock_acquire_exact_batch(
+            [path, path + ".tmp"], timeout_secs=30.0
+        )
         try:
             await self.fs._ensure_identity_not_deleting(ctx)
             state: dict[str, Any]
@@ -67,17 +84,21 @@ class CompileTargetRegistry:
                 isinstance(p, str) and p.startswith(f"/local/{ctx.account_id}/") for p in targets
             ):
                 raise ValueError("Invalid Compile target registry")
-            move = state.get("move")
-            if move:
+            moves = state.setdefault("moves", [])
+            for move in list(moves):
                 source_exists = await self._exists(move["from"])
                 target_exists = await self._exists(move["to"])
                 if not source_exists and target_exists:
-                    state["targets"] = move["targets"]
-                elif source_exists and target_exists:
-                    raise ConflictError("Interrupted Compile target move requires recovery")
-                state.pop("move")
+                    state["targets"] = [
+                        p for p in state["targets"] if not _contains(move["from"], p)
+                    ]
+                    state["targets"].extend(move["targets"])
+                    moves.remove(move)
+                elif not source_exists and not target_exists:
+                    moves.remove(move)
             # 删除已落盘而登记更新中断时，仅清理确实不存在的目标。
-            state["targets"] = [p for p in state["targets"] if await self._exists(p)]
+            existing = [p for p in state["targets"] if await self._exists(p)]
+            state["targets"] = list(dict.fromkeys(existing))
             yield path, state, lease
         finally:
             await run_to_completion(lambda: self.agfs.pathlock_release(lease))
@@ -96,7 +117,7 @@ class CompileTargetRegistry:
             raise error
 
     async def admit(self, uri, sources, ctx, submit):
-        """Register an authorized target and submit while retaining the admission lock."""
+        """Register before submission; release the account lock during queue I/O."""
         target = self._path(uri, ctx)
         if any(
             _contains(target, self._path(source, ctx)) or _contains(self._path(source, ctx), target)
@@ -105,24 +126,55 @@ class CompileTargetRegistry:
             raise ConflictError("Compile source and target must not overlap")
 
         async def execute():
-            async with self._locked(ctx) as (path, state, lease):
-                self._validate(state["targets"], target, uri)
-                previous = list(state["targets"])
-                if target not in previous:
-                    # 授权已由CompileService完成；登记先于任务，崩溃时保守保留目标。
-                    if not await self._exists(target):
-                        await self.agfs.ensure_parent_dirs(target)
-                        await self.agfs.mkdir(target)
-                    state["targets"].append(target)
+            async with self._scoped(ctx, [target]):
+                async with self._locked(ctx) as (path, state, lease):
+                    self._check_moves(state, [target])
+                    self._validate(state["targets"], target, uri)
+                    added = target not in state["targets"]
+                    if added:
+                        if not await self._exists(target):
+                            await self.agfs.ensure_parent_dirs(target)
+                            await self.agfs.mkdir(target)
+                        state["targets"].append(target)
                     await self._save(path, state, lease)
                 try:
                     return await submit()
                 except BaseException:
-                    state["targets"] = previous
-                    await self._save(path, state, lease)
+                    # enqueue 后的读失败也会抛异常；只有持久记录明确不存在才撤销。
+                    if added and await self._submission_absent(target, ctx):
+                        async with self._locked(ctx) as (path, state, lease):
+                            state["targets"] = [p for p in state["targets"] if p != target]
+                            await self._save(path, state, lease)
                     raise
 
         return await run_to_completion(execute)
+
+    async def _submission_absent(self, target, ctx):
+        try:
+            tasks = await get_task_tracker().list_tasks(
+                task_type="compile", account_id=ctx.account_id, limit=None
+            )
+        except Exception:
+            # 存储不可读时不能证明未受理；保留登记，原提交错误仍向上传播。
+            return False
+        return not any(
+            self._path(uri, ctx) == target
+            for task in tasks
+            if (uri := (task.meta.get("request") or {}).get("to"))
+        )
+
+    @staticmethod
+    def _check_moves(state, paths, *, removal=False, source=None, target=None):
+        for move in state["moves"]:
+            if not any(
+                _contains(p, endpoint) or _contains(endpoint, p)
+                for p in paths
+                for endpoint in (move["from"], move["to"])
+            ):
+                continue
+            if removal or (source == move["from"] and target == move["to"]):
+                continue
+            raise ConflictError("Interrupted Compile target move requires recovery")
 
     async def _check_active(self, source, ctx):
         tasks = await get_task_tracker().list_tasks(
@@ -143,32 +195,83 @@ class CompileTargetRegistry:
         """Keep persistent target identity consistent with removal and movement."""
         source = self._path(source_uri, ctx)
         target = self._path(target_uri, ctx) if target_uri else None
+        # 原生 mv 在任何复制前拒绝重叠路径，不为非法请求留下移动意图。
+        if target and (_contains(source, target) or _contains(target, source)):
+            return await operation()
+        paths = [source] + ([target] if target else [])
 
         async def execute():
-            async with self._locked(ctx) as (path, state, lease):
-                affected = [p for p in state["targets"] if _contains(source, p)]
-                if not affected:
+            async with self._scoped(ctx, paths):
+                async with self._locked(ctx) as (path, state, lease):
+                    self._check_moves(
+                        state,
+                        paths,
+                        removal=target is None,
+                        source=source,
+                        target=target,
+                    )
+                    affected = [p for p in state["targets"] if _contains(source, p)]
+                    retained = [p for p in state["targets"] if p not in affected]
+                    moved = [target + p[len(source) :] for p in affected] if target else []
+                    pending = [
+                        m
+                        for m in state["moves"]
+                        if any(
+                            _contains(source, p) or _contains(p, source)
+                            for p in (m["from"], m["to"])
+                        )
+                    ]
+                    if target and affected:
+                        self._validate(retained, target)
+                        for destination in moved:
+                            self._validate(retained, destination)
+                            if destination in retained:
+                                raise ConflictError("Move would merge registered Compile targets")
+                    if target:
+                        moved = list(
+                            dict.fromkeys(moved + [p for m in pending for p in m["targets"]])
+                        )
+                if not affected and not pending:
                     return await operation()
                 await self._check_active(source, ctx)
-                retained = [p for p in state["targets"] if p not in affected]
-                moved = [target + p[len(source) :] for p in affected] if target else []
-                for destination in moved:
-                    self._validate(retained, destination)
-                    if destination in retained:
-                        raise ConflictError("Move would merge registered Compile targets")
                 if target:
-                    # 先记录移动意图；进程中断后按真实目录位置恢复登记。
-                    state["move"] = {"from": source, "to": target, "targets": retained + moved}
+                    await self._check_active(target, ctx)
+                async with self._locked(ctx) as (path, state, lease):
+                    if target:
+                        state["moves"] = [
+                            m for m in state["moves"] if (m["from"], m["to"]) != (source, target)
+                        ]
+                        state["moves"].append({"from": source, "to": target, "targets": moved})
                     await self._save(path, state, lease)
+                # 账号锁不覆盖长操作；路径锁阻止相关 Compile 准入和目录变更。
+                completed = False
                 try:
                     result = await operation()
+                    completed = True
                 finally:
-                    if target and not await self._exists(source) and await self._exists(target):
-                        state["targets"] = retained + moved
-                    elif not target:
-                        state["targets"] = [p for p in state["targets"] if await self._exists(p)]
-                    state.pop("move", None)
-                    await self._save(path, state, lease)
+                    async with self._locked(ctx) as (path, state, lease):
+                        if target:
+                            if completed:
+                                state["targets"] = [
+                                    p for p in state["targets"] if not _contains(source, p)
+                                ] + moved
+                            # 复制未开始或已清理目标时，源目录登记仍可继续使用。
+                            if completed or not await self._exists(target):
+                                state["moves"] = [
+                                    m
+                                    for m in state["moves"]
+                                    if (m["from"], m["to"]) != (source, target)
+                                ]
+                        elif completed:
+                            # 清理复制残留后，原目标继续登记；不再保留未决移动围栏。
+                            state["moves"] = [
+                                m
+                                for m in state["moves"]
+                                if not (
+                                    _contains(source, m["to"]) and not await self._exists(m["to"])
+                                )
+                            ]
+                        await self._save(path, state, lease)
                 return result
 
         return await run_to_completion(execute)

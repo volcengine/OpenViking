@@ -22,6 +22,7 @@ from openviking.service.external_task_service import (
 )
 from openviking.service.fs_service import FSService
 from openviking.service.memory_compile import MemoryCompileRunner
+from openviking.service.task_domain import ACTIVE_TASK_STATUSES
 from openviking.service.task_tracker import SENSITIVE_TASK_KEYS, TaskRecord
 from openviking_cli.exceptions import (
     InvalidArgumentError,
@@ -359,10 +360,21 @@ class CompileService:
         if idempotency_key:
             payload, private_payload = self._split_payload(request)
             existing = await self._tasks.recover_submission(
-                self.task_type, payload, private_payload, ctx, idempotency_key
+                self.task_type, payload, private_payload, ctx, idempotency_key, resume=False
             )
             if existing is not None:
-                return existing
+                # 终态重试仍只查询原任务，不复活已经删除的输出目录。
+                if existing.status not in ACTIVE_TASK_STATUSES:
+                    return existing
+                await self._fs.ensure_write_access(request.to, ctx)
+                return await CompileTargetRegistry(self._fs._ensure_initialized()).admit(
+                    request.to,
+                    request.from_,
+                    ctx,
+                    lambda: self._tasks.recover_submission(
+                        self.task_type, payload, private_payload, ctx, idempotency_key
+                    ),
+                )
         endpoint = self._endpoint()
         if not endpoint.local and not str(connection.get("api_key") or "").strip():
             raise UnauthenticatedError("Compile requires a forwardable OpenViking API key")

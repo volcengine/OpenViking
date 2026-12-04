@@ -268,6 +268,8 @@ class ExternalTaskService:
         private_payload: Mapping[str, Any],
         ctx: RequestContext,
         key: str,
+        *,
+        resume: bool = True,
     ) -> TaskRecord | None:
         async def recover():
             provider = self._provider(task_type)
@@ -282,7 +284,8 @@ class ExternalTaskService:
                 payload, private_payload
             ):
                 raise ConflictError("Idempotency-Key was already used with different parameters")
-            await self._resume_submission(task, ctx)
+            if resume:
+                await self._resume_submission(task, ctx)
             return task
 
         async def serialized():

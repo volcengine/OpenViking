@@ -571,12 +571,18 @@ async def test_compile_target_admission_survives_task_completion_and_restart(
 
 
 @pytest.mark.asyncio
-async def test_compile_target_concurrent_admission_and_submit_failure(tmp_path):
+async def test_compile_target_concurrent_admission_and_submit_failure(tmp_path, monkeypatch):
+    from openviking.service import compile_target_registry as registry_module
     from openviking.service.compile_target_registry import CompileTargetRegistry
     from openviking.storage.viking_fs import VikingFS
 
     ctx = RequestContext(UserIdentifier("acme", "alice"), Role.USER)
     agfs = MockLocalAGFS(root_path=tmp_path)
+    monkeypatch.setattr(
+        registry_module,
+        "get_task_tracker",
+        lambda: SimpleNamespace(list_tasks=AsyncMock(return_value=[])),
+    )
     registries = [CompileTargetRegistry(VikingFS(agfs=agfs)) for _ in range(2)]
     entered, release = asyncio.Event(), asyncio.Event()
 
@@ -635,11 +641,13 @@ async def test_compile_target_delete_move_and_interrupted_move_recovery(tmp_path
     record_path = "/local/acme/_system/compile_targets.json"
     # Simulate a process exit after the directory move, before registry finalization.
     state = json.loads(agfs.read(record_path))
-    state["move"] = {
-        "from": target,
-        "to": "/local/acme/resources/recovered",
-        "targets": ["/local/acme/resources/recovered"],
-    }
+    state["moves"] = [
+        {
+            "from": target,
+            "to": "/local/acme/resources/recovered",
+            "targets": ["/local/acme/resources/recovered"],
+        }
+    ]
     agfs.write(record_path, json.dumps(state).encode())
     await registry.agfs.mv(target, "/local/acme/resources/recovered")
     with pytest.raises(ConflictError):
@@ -664,7 +672,100 @@ async def test_compile_target_mutation_waits_for_task_work(tmp_path, monkeypatch
     operation = AsyncMock()
     with pytest.raises(ConflictError, match="unfinished work"):
         await registry.mutate("viking://resources/wiki", None, ctx, operation)
+    with pytest.raises(ConflictError, match="unfinished work"):
+        await registry.mutate("viking://resources/wiki", "viking://resources/new", ctx, operation)
     operation.assert_not_awaited()
+    assert not json.loads(await registry.agfs.read("/local/acme/_system/compile_targets.json"))[
+        "moves"
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unreadable", [False, True])
+async def test_compile_enqueue_read_failure_retains_target_and_retry_repairs_registry(
+    tmp_path, monkeypatch, unreadable
+):
+    from openviking.service import compile_target_registry as registry_module
+    from openviking.service import external_task_service as external
+    from openviking.service.compile_service import CompileRequest, CompileService
+    from openviking.storage.viking_fs import VikingFS
+    from openviking_cli.utils.config.open_viking_config import CompileApiConfig
+
+    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    monkeypatch.setattr(external, "get_task_tracker", lambda: tracker)
+    monkeypatch.setattr(registry_module, "get_task_tracker", lambda: tracker)
+    agfs = MockLocalAGFS(root_path=tmp_path)
+    fs = SimpleNamespace(
+        stat=AsyncMock(side_effect=lambda uri, ctx: {"isDir": not uri.endswith("SKILL.md")}),
+        ensure_write_access=AsyncMock(),
+        _ensure_initialized=lambda: VikingFS(agfs=agfs),
+    )
+    tasks = ExternalTaskService()
+    service = CompileService(CompileApiConfig(), tasks, fs)
+    service.configure_local_backend("http://localhost:1", "")
+    tasks.register(service)
+    request = CompileRequest.model_validate(
+        {
+            "from": ["viking://resources/source"],
+            "to": "viking://resources/wiki",
+            "skill": "viking://system/compile/example-skills/llm-wiki",
+        }
+    )
+    ctx = RequestContext(UserIdentifier("acme", "alice"), Role.USER)
+    enqueue = AsyncMock()
+    monkeypatch.setattr(external, "get_queue_manager", lambda: SimpleNamespace(enqueue=enqueue))
+    original_get = tracker.get
+
+    async def failed_read(*args, **kwargs):
+        if enqueue.await_count:
+            raise OSError("task store read failed after enqueue")
+        return await original_get(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(tracker, "get", failed_read)
+        if unreadable:
+            patch.setattr(
+                tracker, "list_tasks", AsyncMock(side_effect=OSError("store unavailable"))
+            )
+        with pytest.raises(OSError, match="after enqueue"):
+            await service.create(request, ctx=ctx, connection={}, idempotency_key="fault-key")
+    assert enqueue.await_count == 1
+    records = await tracker.list_tasks(task_type="compile", account_id="acme", limit=None)
+    assert len(records) == 1 and records[0].status == TaskStatus.PENDING
+    registry = registry_module.CompileTargetRegistry(fs._ensure_initialized())
+    with pytest.raises(ConflictError):
+        await registry.admit(request.to + "/child", [], ctx, AsyncMock())
+    path = "/local/acme/_system/compile_targets.json"
+    # A persisted pending task must repair registration before recovery re-enqueues it.
+    agfs.write(path, b'{"targets": []}')
+
+    async def checked_enqueue(*args, **kwargs):
+        assert json.loads(agfs.read(path))["targets"] == ["/local/acme/resources/wiki"]
+
+    enqueue.side_effect = checked_enqueue
+    recovered = await service.create(request, ctx=ctx, connection={}, idempotency_key="fault-key")
+    assert recovered.task_id == records[0].task_id
+    assert enqueue.await_count == 2
+    with pytest.raises(ConflictError):
+        await registry.admit(request.to + "/child", [], ctx, AsyncMock())
+    from openviking_cli.exceptions import PermissionDeniedError
+
+    fs.ensure_write_access.side_effect = PermissionDeniedError("revoked target access")
+    with pytest.raises(PermissionDeniedError):
+        await service.create(request, ctx=ctx, connection={}, idempotency_key="fault-key")
+    assert enqueue.await_count == 2
+    await tracker.complete(recovered.task_id, {}, account_id="acme", user_id="alice")
+    await registry.mutate(
+        request.to,
+        None,
+        ctx,
+        lambda: registry.agfs.rm("/local/acme/resources/wiki", recursive=True),
+    )
+    # Completed recovery remains a read and cannot resurrect deleted output or enqueue work.
+    terminal = await service.create(request, ctx=ctx, connection={}, idempotency_key="fault-key")
+    assert terminal.task_id == recovered.task_id and terminal.status == TaskStatus.COMPLETED
+    assert enqueue.await_count == 2
+    assert not await registry._exists("/local/acme/resources/wiki")
 
 
 @pytest.mark.asyncio
