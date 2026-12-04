@@ -34,8 +34,10 @@ const wrap = (slots, content, transport = fetch) =>
   );
 const browser = () => ({
   rows: [],
+  treeMonitoring: [],
   dashboards: new Map(),
   isReady: true,
+  identifyUri: (uri) => uri,
   actions: {
     refresh: async () => {},
     select: noop,
@@ -105,7 +107,6 @@ for (const [name, view, preserve] of [
           browser: { ...browser(), dashboardError: error(f) },
           entries: {},
           rootUri: 'viking://resources',
-          treeRef: { current: null },
           locale: 'en-US',
         }),
       ),

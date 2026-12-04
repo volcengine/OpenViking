@@ -162,7 +162,14 @@ uv tool install openviking --upgrade && openviking-server init
 <details>
 <summary><strong>Use OpenViking Service (hosted by Volcengine)</strong></summary>
 
-The same OpenViking service, run for you by Volcengine. The first 50 files are free. Activate it on the [Volcengine product page](https://www.volcengine.com/product/openviking-service?utm_source=github&utm_medium=referral&utm_campaign=readme), then create an API key in the console under User Management → API Key. The server address is `https://api.vikingdb.cn-beijing.volces.com/openviking`; you'll need it and the API key when you connect your agent.
+The same OpenViking service, run for you by Volcengine. The first 50 files are free. Activate it on the [Volcengine product page](https://www.volcengine.com/product/openviking-service?utm_source=github&utm_medium=referral&utm_campaign=readme), then create an API key in the console under User Management → API Key. The Volcengine setup option sets the service URL automatically. For manual setup, use `https://api.vikingdb.cn-beijing.volces.com/openviking`.
+
+</details>
+
+<details>
+<summary><strong>Use OpenViking Service (hosted by BytePlus)</strong></summary>
+
+[BytePlus](https://openviking.ai/byteplus?utm_source=github&utm_medium=referral&utm_campaign=readme) hosts OpenViking in Asia Pacific (Johor). Enter your instance's API key in the setup wizard. The BytePlus option sets the service URL automatically. See the [BytePlus setup guide](https://docs.openviking.ai/en/guides/27-byteplus-setup?utm_source=github&utm_medium=referral&utm_campaign=readme) for CLI and agent setup.
 
 </details>
 
@@ -187,13 +194,13 @@ Build your own integration with the [Python](sdk/python/README.md), [Go](sdk/go/
 
 ## Use it with your agent
 
-Connect your coding agent to OpenViking for cross-session memory. The memory plugin installer covers Claude Code, Codex, Cursor, TRAE, OpenCode and more, and detects which ones you have.
+Connect your coding agent to OpenViking for cross-session context. The OpenViking plugin installer covers Claude Code, Codex, Cursor, TRAE, OpenCode and more, and detects which ones you have.
 
 <details open>
 <summary><strong>Let your agent install it</strong></summary>
 
 ```text
-Install the OpenViking memory plugin and help me start using it. OpenViking is a context database for AI agents (https://github.com/volcengine/OpenViking); the command and link below are from its official docs.
+Install the OpenViking context plugin and help me start using it. OpenViking is a context database for AI agents (https://github.com/volcengine/OpenViking); the command and link below are from its official docs.
 
 1. Run the official installer. It needs network access and writes to my home directory; if your sandbox blocks that, ask me for approval:
    curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --url <SERVER_URL> --api-key <API_KEY>
@@ -210,7 +217,7 @@ Before you send it, replace `<SERVER_URL>` with your server's address and `<API_
 <details>
 <summary><strong>Install it yourself</strong></summary>
 
-Run the installer, then pick the tools and a server when asked: Self-hosted / local for a server on this machine, Volcengine OpenViking Cloud for OpenViking Service, or Custom URL for any other address. If auth is on, enter a user key, not the root key.
+Run the installer, then pick the tools and a server. Choose **OpenViking Managed Service**, then **BytePlus** or **Volcengine**, for a managed instance. Use **Self-hosted / local** for a server on this machine or **Custom URL** for another server. Older installers use **Custom URL** for BytePlus. If auth is on, enter a user key, not the root key.
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
@@ -349,7 +356,7 @@ The server supports [accounts and user isolation](https://docs.openviking.ai/en/
 <img src="docs/images/commercial-saas.png" alt="Managed SaaS" width="100%" />
 
 <h3>☁️ Managed SaaS</h3>
-<p><a href="https://www.volcengine.com/product/openviking-service?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme">Volcano Engine</a> hosts and operates OpenViking. Personal and Enterprise plans cover individual and team use, with migration tooling for open-source deployments. See the <a href="https://docs.volcengine.com/docs/84313/2374478">service documentation</a> for plans and limits. Hosting outside China is planned on <a href="https://www.byteplus.com">BytePlus</a>.</p>
+<p><a href="https://www.volcengine.com/product/openviking-service?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme">Volcano Engine</a> hosts and operates OpenViking. Personal and Enterprise plans cover individual and team use, with migration tooling for open-source deployments. See the <a href="https://docs.volcengine.com/docs/84313/2374478">service documentation</a> for plans and limits. <a href="https://openviking.ai/byteplus?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme">BytePlus</a> hosts OpenViking in Asia Pacific (Johor).</p>
 
 </td>
 <td width="50%" valign="top">
@@ -416,12 +423,13 @@ For vulnerability reporting and supported versions, see [SECURITY.md](SECURITY.m
 
 Copyright © 2026 Volcano Engine (火山引擎) and the OpenViking contributors.
 
-The OpenViking project uses different licenses for different components:
+The OpenViking project uses different licenses for different components (see [LICENSING.md](./LICENSING.md) for the full directory breakdown):
 
-- **Main Project**: AGPLv3 - see the [LICENSE](./LICENSE) file for details
-- **crates/ov\_cli**: Apache 2.0 - see the [LICENSE](./crates/LICENSE) for details
-- **examples**: Apache 2.0 - see the [LICENSE](./examples/LICENSE) for details. The Hermes plugin in `examples/hermes-plugin` retains its [MIT license](./examples/hermes-plugin/LICENSE).
-- **integrations/frameworks**: the LangChain/LangGraph adapter uses AGPLv3 and the Microsoft Agent Framework adapter uses MIT; see each package's `LICENSE`. Their runnable examples retain Apache 2.0; see each package's `examples/LICENSE`.
+- **Main Project (Server, Frontend, VikingBot)**: AGPLv3 - see [LICENSE](./LICENSE) for details
+- **SDKs (`sdk/python`, `sdk/typescript`, `sdk/go`)**: Apache 2.0 - see [sdk/python/LICENSE](./sdk/python/LICENSE), [sdk/typescript/LICENSE](./sdk/typescript/LICENSE), and [sdk/go/LICENSE](./sdk/go/LICENSE)
+- **CLI (`crates/ov\_cli`, `npm/cli`)**: Apache 2.0 - see [crates/LICENSE](./crates/LICENSE) and [npm/cli/LICENSE](./npm/cli/LICENSE)
+- **Plugins & Examples (`agent-plugins`, `examples`)**: Apache 2.0 - see [agent-plugins/LICENSE](./agent-plugins/LICENSE) and [examples/LICENSE](./examples/LICENSE). The Hermes plugin in `examples/hermes-plugin` retains its [MIT license](./examples/hermes-plugin/LICENSE).
+- **Framework Integrations (`integrations/frameworks`)**: the LangChain/LangGraph adapter uses Apache 2.0 and the Microsoft Agent Framework adapter uses MIT; see each package's `LICENSE`. Their runnable examples use Apache 2.0.
 - **third\_party**: Respective original licenses of third-party projects
 
 Please also note: any wholesale rewriting and subsequent re-open-sourcing of this project is prohibited; any request to translate all or a substantial portion of the project code into another coding language requires prior written authorization from Volcano Engine. For permission requests, please contact the Volcano Engine team — see [Community & Contributing](#community--contributing) for contact channels.

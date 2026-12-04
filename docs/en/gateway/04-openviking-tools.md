@@ -31,6 +31,7 @@ The tool list comes straight from the MCP tools your OpenViking server provides,
 | Purpose | Tools | What the model uses them for |
 | --- | --- | --- |
 | Search | `find`, `search`, `grep`, `glob` | Semantic search over memory and resources; exact lookups by regular expression or file name. |
+| Conversation history | `session_history` | Looking up exact details of this conversation that a summary replaced; see [Finding what was cut](05-long-conversations.md#finding-what-was-cut). |
 | Browse and read | `list`, `tree`, `read` | Expanding a recalled entry to its original text by URI; browsing memory and skill directories. |
 | Write | `remember`, `write`, `edit` | Storing a long-term memory; writing or editing memory files. |
 | Import | `add_resource`, `add_skill` | Importing a web page or repository by URL, importing a chat attachment, creating a skill from text, all without a shell on the client. |
@@ -145,7 +146,7 @@ A false match also lasts for the whole conversation; start a new one.
 
 ## Import files and skills {#import-files-and-skills}
 
-The model can import material when your OpenViking service provides the import tools (`add_resource`, `add_skill`) and the profile has them checked. Importing by URL needs nothing more. Importing a local file needs either a client shell tool or an attachment on the user message. Uploads are limited by `max_body_bytes`, the gateway's request size limit (32 MiB by default; see [Side effects](05-long-conversations.md#side-effects)).
+The model can import material when your OpenViking service provides the import tools (`add_resource`, `add_skill`) and the profile has them checked. Importing by URL needs nothing more. Importing a local file needs either a client shell tool or an attachment on the user message. Uploads are limited by `max_body_bytes`, the gateway's request size limit (256 MiB by default; see [Side effects](05-long-conversations.md#side-effects)).
 
 ### With a client shell tool {#import-with-a-shell-tool}
 

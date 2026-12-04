@@ -696,6 +696,51 @@
   white-space: pre-wrap;
 }
 
+.ov-command-console__search-items[data-compact='true'] {
+  gap: 0;
+}
+
+.ov-command-console__search-items[data-compact='true']
+  > .ov-command-console__search-item {
+  border: 0;
+  border-radius: 0;
+  padding: 10px;
+}
+
+.ov-command-console__search-items[data-compact='true']
+  > .ov-command-console__search-item:first-child {
+  padding-block-start: 0;
+}
+
+.ov-command-console__search-items[data-compact='true']
+  > .ov-command-console__search-item:not(:last-child) {
+  border-block-end: 1px solid var(--ov-ui-command-console-card-border);
+}
+
+.ov-command-console__search-items[data-compact='true']
+  .ov-command-console__search-main {
+  align-items: center;
+}
+
+.ov-command-console__search-items[data-compact='true']
+  :is(.ov-command-console__search-title, .ov-command-console__search-type) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ov-command-console__search-items[data-compact='true']
+  .ov-command-console__search-type {
+  display: block;
+  max-inline-size: 45%;
+  flex: none;
+}
+
+.ov-command-console__search-items[data-compact='true']
+  .ov-command-console__search-content {
+  font-size: 12px;
+  line-height: 18px;
+}
+
 /* 资源树与写入结果。 */
 .ov-command-console__tree,
 .ov-command-console__write,
@@ -935,7 +980,7 @@
   inline-size: 100%;
   min-inline-size: 0;
   min-block-size: 36px;
-  grid-template-columns: minmax(13ch, 23ch) minmax(0, 1fr);
+  grid-template-columns: min(42%, 23ch) minmax(0, 1fr);
   align-items: start;
   gap: 20px;
   border: 1px solid var(--ov-ui-command-console-card-border);

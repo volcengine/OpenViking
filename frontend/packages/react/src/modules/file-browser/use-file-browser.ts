@@ -3,18 +3,24 @@ import { resolveLabels, resolveSummaryLabels } from './file-browser-labels.js';
 import { useMemo, useRef, useState } from 'react';
 import { useDirectoryPreviewLevels } from './use-directory-preview-levels.js';
 
-import { useOvClient } from '../../client/provider.js';
+import { useOvClient, useOvSignal } from '../../client/provider.js';
 import { useFsPreview } from './use-fs-preview.js';
 import { dashboardKey, mergeDashboardTab } from './dashboard-model.js';
 import { useBrowserDashboards } from './use-browser-dashboards.js';
 import { useFsTree } from './use-fs-tree.js';
 import { useFileBrowserTreeActions } from './use-file-browser-tree-actions.js';
+import { useFileBrowserResourceActions } from './use-file-browser-resource-actions.js';
+import { useStableCallback } from './use-stable-callback.js';
 import { findSelectedRowId } from './fs-uri.js';
+import { useWikiSaveIndexRefresh } from './use-wiki-save-index-refresh.js';
+import { useFileBrowserRootCheck } from './use-file-browser-root-check.js';
 import type {
-  FileBrowserActions,
   FileBrowserApi,
   UseFileBrowserOptions,
 } from './file-browser-state-types.js';
+import { usePreviewResourceOpening } from './use-preview-resource-opening.js';
+
+const allowLeave = () => true;
 
 /**
  * 文件浏览模块的目录与预览联动：目录行展开树，文件行打开预览。
@@ -40,6 +46,7 @@ export function useFileBrowser({
   currentUri,
   requestOptions,
   onUriChange,
+  confirmLeave = allowLeave,
   onSelect,
   ...expansionOptions
 }: UseFileBrowserOptions): FileBrowserApi {
@@ -90,7 +97,8 @@ export function useFileBrowser({
   // preview stuck on the initial resource. `pendingUri` is seeded from `currentUri`
   // anyway, so using it alone is correct.
   const activeUri = controlled ? currentUri : pendingUri;
-  const { requestUri, previewLevel } = useDirectoryPreviewLevels(activeUri);
+  const { requestUri, previewLevel, previewAnchor, setAnchor, consumeAnchor } =
+    useDirectoryPreviewLevels(activeUri);
   const { identifyUri } = tree;
   const blocked = tree.accessOf(activeUri);
   // 三态而不是布尔：不在已知目录集合里既可能是文件，也可能是还没加载过的目录，
@@ -116,37 +124,63 @@ export function useFileBrowser({
   // a host passing an inline arrow function changes it every render, which would
   // change this callback, and the preview's loading effect depends on it — so every
   // commit would re-run the effect and cancel the previous request, turning one
-  // selection into an endless reload. A ref carries the latest notification and
-  // only the tree operations remain as dependencies.
-  const { open: openTree, toggleExpand, cancelReveal } = tree;
+  // selection into an endless reload. Refs carry the latest notification and tree
+  // operations while the callback identity stays fixed.
+  const { open: openTree, cancelReveal: cancelTreeReveal } = tree;
+  const providerSignal = useOvSignal();
+  const rootCheck = useRef<AbortController | null>(null);
+  const cancelReveal = useStableCallback(() => {
+    rootCheck.current?.abort();
+    cancelTreeReveal();
+  });
   const notifyUriChange = useRef(onUriChange);
   notifyUriChange.current = onUriChange;
-  const notifySelect = useRef(onSelect);
-  notifySelect.current = onSelect;
-  const openParent = useMemo(
-    () => async (uri: string) => {
-      cancelReveal();
-      setPendingUri(uri);
-      notifyUriChange.current(uri);
-      await openTree(uri);
-    },
-    [cancelReveal, openTree],
+  const confirmNavigation = useStableCallback((target: string) =>
+    target === activeUri ? true : confirmLeave(),
   );
-
-  const { rows, openPath, reveal } = tree;
-  const openResource = useMemo(
-    () => async (resource: string) => {
-      const uri = requestUri(resource);
-      cancelReveal();
-      setPendingUri(uri);
-      notifyUriChange.current(uri);
-      const directory = tree.directoryUris.has(identifyUri(uri))
-        ? uri
-        : uri.slice(0, uri.lastIndexOf('/'));
-      await openPath(directory);
-    },
-    [cancelReveal, openPath, tree.directoryUris, identifyUri, requestUri],
-  );
+  const { rows, openPath } = tree;
+  // Every navigation — link, tree row, breadcrumb, dashboard — advances this. A root check
+  // may await a home lookup, and whatever the user does next must win over that pending
+  // navigation instead of being overwritten when it resolves.
+  //
+  // 每次导航（链接、树行、面包屑、仪表盘）都推进它。根校验可能等待 home 查询，用户随后
+  // 的操作必须优先于那次挂起的导航，而不是在它解析后被覆盖。
+  const navigationSequence = useRef(0);
+  const openParent = useStableCallback(async (uri: string) => {
+    const leave = confirmNavigation(uri);
+    if (leave !== true && !(await leave)) return;
+    // The preview's breadcrumb reaches here, not the actions object, so it has to
+    // invalidate a pending link navigation itself.
+    //
+    // 预览面包屑走的是这里而不是 actions 对象，因此需要自己作废挂起的链接导航。
+    navigationSequence.current += 1;
+    cancelReveal();
+    setPendingUri(uri);
+    notifyUriChange.current(uri);
+    await openTree(uri);
+  });
+  const openResource = usePreviewResourceOpening({
+    requestUri,
+    identifyUri,
+    directoryUris: tree.directoryUris,
+    openPath,
+    setAnchor,
+    cancelReveal,
+    setPendingUri,
+    notifyUriChange,
+    navigationSequence,
+  });
+  // The actions object is what the preview pane actually calls, so the anchor must be
+  // recorded there too; `openResource` above serves the host-facing handle.
+  //
+  // 预览面板实际调用的是 actions 对象，锚点也要在那里记录；上面的 `openResource`
+  // 服务的是宿主句柄。
+  const inRoot = useFileBrowserRootCheck({
+    rootUri,
+    requestOptions,
+    identifyUri,
+    resolveHome: tree.resolveHome,
+  });
 
   const resourceType = tree.resourceTypeOf(activeUri);
   const boards = useBrowserDashboards({
@@ -167,8 +201,22 @@ export function useFileBrowser({
     dashboardLabels,
   });
 
+  const onWikiIndexingTask = useWikiSaveIndexRefresh({
+    rootUri,
+    requestOptions,
+    onIndexed: () => {
+      void tree
+        .refresh()
+        .then(boards.refreshConflicts, boards.refreshConflicts);
+    },
+  });
+
   const { setActiveKey, ...preview } = useFsPreview({
-    client: tree.isReady ? client : null,
+    // A controlled deep link already identifies the preview target. Let the preview
+    // resolve its type and body while the root tree loads instead of serializing the
+    // two independent requests. The preview lookup owns cancellation and stale-result
+    // isolation; the tree can still replace the unknown type once its listing lands.
+    client,
     // 非受控模式下 currentUri 是 null，真正选中的是 pendingUri；预览要跟着
     // 实际选中的资源走，否则内部维护的选中永远不会加载预览。
     //
@@ -178,95 +226,43 @@ export function useFileBrowser({
     uri: blocked ? null : activeUri,
     resourceType,
     ...previewLevel,
+    listedUpdatedAt: tree.listedUpdatedAtOf(activeUri),
     labels: summaryLabels ?? resolveSummaryLabels(locale),
     formatCharacterCount: formatCharacterCount ?? text.formatCharacterCount,
     openParent,
     generation: refreshGeneration,
+    onWikiIndexingTask,
     requestOptions,
     ...boards.previewOptions,
   });
 
-  const { open: openDashboard, close: closeDashboard } = boards;
-  const navigateResource = useMemo<FileBrowserActions['openResource']>(
-    () => async (resource, options) => {
-      const uri = requestUri(resource);
-      cancelReveal();
-      closeDashboard();
+  const actions = useFileBrowserResourceActions({
+    activeUri,
+    boards,
+    tree: { ...tree, cancelReveal },
+    treeActions,
+    requestUri,
+    openResource,
+    navigationSequenceRef: navigationSequence,
+    rootCheck,
+    callerSignal: requestOptions?.signal ?? providerSignal,
+    onAnchorChange: setAnchor,
+    inRoot,
+    confirmLeave,
+    setActiveKey,
+    selectUri: (uri) => {
       setPendingUri(uri);
       notifyUriChange.current(uri);
-      return options?.reveal === false ? true : reveal(uri);
     },
-    [cancelReveal, closeDashboard, reveal, requestUri],
-  );
-  const actions = useMemo<FileBrowserActions>(
-    () => ({
-      // 目录与文件都上报当前资源：控制台里点目录既展开也选中，右侧显示该目录的
-      // 摘要。只展开不上报会让树上看不出选中了哪一行。
-      //
-      // 先选中再等子节点：首次展开要发请求，若等它回来才上报，用户在此期间点了
-      // 别的资源，这个旧回调会把选中改回目录。选中属于点击那一刻的意图，不该被
-      // 一次迟到的列表请求覆盖。
-      //
-      // Both directories and files report the current resource: in the console a
-      // directory click expands it and selects it, with its summary on the right.
-      // Expanding without reporting would leave no visible selection in the tree.
-      //
-      // Select first, then wait for the children: a first expansion issues a request,
-      // and reporting only after it returns would let this late callback overwrite a
-      // resource the user picked in the meantime. The selection belongs to the moment
-      // of the click, not to a listing that arrives afterwards.
-      select: (row) => {
-        if (row.disabled || row.selectable === false) return Promise.resolve();
-        cancelReveal();
-        closeDashboard();
-        setPendingUri(row.uri);
-        notifyUriChange.current(row.uri);
-        notifySelect.current?.(row);
-        if (row.type === 'directory') void openTree(row.uri);
-        return Promise.resolve();
-      },
-      toggleExpand,
-      ...treeActions,
-      openUri: openResource,
-      openResource: navigateResource,
-      reveal,
-      cancelReveal,
-      openDashboard,
-      setPreviewKey: (key: string) => {
-        if (activeUri && key === dashboardKey(activeUri))
-          openDashboard(activeUri);
-        else {
-          closeDashboard();
-          setActiveKey(key);
-        }
-      },
-    }),
-    // 依赖收窄到具体的操作函数，不依赖整个 `tree`：后者每次展开都换新引用，
-    // 会让 `actions` 跟着变，进而把 `FileTree` 的 `operations` 也换掉。
-    //
-    // Narrow the dependencies to the operations themselves rather than the whole
-    // `tree`: the latter gets a new identity on every expansion, which would
-    // replace `actions` and with it the `operations` handed to `FileTree`.
-    [
-      setActiveKey,
-      navigateResource,
-      cancelReveal,
-      openTree,
-      toggleExpand,
-      treeActions,
-      openDashboard,
-      closeDashboard,
-      openResource,
-      reveal,
-      activeUri,
-    ],
-  );
+    onSelect,
+  });
 
   const previewError = blocked
     ? new Error(text[blocked === 'denied' ? 'accessDenied' : 'traverseOnly'])
     : preview.error;
   return {
     rows,
+    confirmNavigation,
     selectedId: useMemo(
       () => findSelectedRowId(rows, activeUri, identifyUri),
       [rows, activeUri, identifyUri],
@@ -297,9 +293,13 @@ export function useFileBrowser({
     previewTabs: mergeDashboardTab(preview.tabs, boards.tab, Boolean(blocked)),
     previewKey:
       boards.isOpen && activeUri ? dashboardKey(activeUri) : preview.activeKey,
+    previewAnchor,
+    previewLevelKey: previewLevel.activeLevelKey,
+    consumeAnchor,
     previewFooter: preview.footer,
     previewUpdatedAt: preview.updatedAt,
     refreshing,
+    refreshGeneration,
     actions,
   };
 }

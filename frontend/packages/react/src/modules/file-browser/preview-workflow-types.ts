@@ -29,16 +29,6 @@ export interface FileBrowserWorkflowLabels {
   configurationEmpty: string;
   historyEmpty: string;
   historyLimit: string;
-  snapshotPrompt: string;
-  snapshotChoice: string;
-  keepSnapshot: string;
-  skipSnapshot: string;
-  snapshotFileSaved: string;
-  done: string;
-  snapshotNote: string;
-  saveSnapshot: string;
-  snapshotSaved: string;
-  snapshotUnchanged: string;
   compareChanges: string;
   noChanges: string;
   addedLines: string;
@@ -77,13 +67,14 @@ export interface FileBrowserWorkflowLabels {
   timezone: string;
   daily: string;
   weekly: string;
+  weeklySchedule?: (weekday: string) => string;
   time: string;
   weekday: string;
 }
 export interface PreviewWorkflowProps {
   uri: string;
   locale: Locale;
-  text: FileBrowserWorkflowLabels;
+  text: Required<FileBrowserWorkflowLabels>;
   requestOptions?: OvRequestOptions;
   onUpdated: () => void;
   onClose: () => void;

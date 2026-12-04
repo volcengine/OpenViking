@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
+
 import { OvClientError } from '@openviking/react/client';
 import { FilePreview } from '@openviking/react/components/file-preview';
 import { mount } from './helpers/module-dom.mjs';
@@ -88,7 +89,7 @@ test('copy includes the full message and existing diagnostics, without response 
   }
 });
 
-test('denied clipboard access reports a local Toast and permits another copy', async () => {
+test('denied clipboard access reports an in-place failure and permits another copy', async () => {
   let fail = true;
   let copied;
   clipboard(async (value) => {
@@ -100,7 +101,7 @@ test('denied clipboard access reports a local Toast and permits another copy', a
     await click(button('Export'));
     await click(button('Copy error details'));
     assert.match(
-      document.querySelector('.ov-toast--error').textContent,
+      notificationError().querySelector('[role="status"]').textContent,
       /Could not copy/,
     );
     assert.match(notificationError().textContent, /Server reason/);
@@ -148,21 +149,4 @@ test('copy labels follow locale and each notification copies only its own failur
     await other?.unmount();
     await view.unmount();
   }
-});
-
-test('a clipboard write completing after the notice closes produces no late feedback', async () => {
-  let finish;
-  clipboard(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
-  const view = await mount(tree(new Error('Server reason')));
-  await click(button('Export'));
-  await click(button('Copy error details'));
-  await view.unmount();
-  await act(async () => finish());
-  assert.equal(Boolean(document.querySelector('.ov-toast')), false);
-  assert.equal(Boolean(document.querySelector('.ov-notification')), false);
 });

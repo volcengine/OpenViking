@@ -1,0 +1,15 @@
+{
+  "what": "view of a local file prints nothing",
+  "tool": {
+    "payload": {
+      "sessionId": "c285a019-a144-4f74-8b8f-fb04514beea2",
+      "cwd": "/home/dev/proj",
+      "toolCallId": "call_7",
+      "toolName": "view",
+      "toolArgs": {
+        "path": "/home/dev/proj/a.txt"
+      }
+    }
+  },
+  "expect": null
+}

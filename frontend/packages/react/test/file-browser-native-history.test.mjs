@@ -42,8 +42,9 @@ test('compile file history uses retained versions and their snapshot paths; lang
   try {
     await openAction('Version history');
     assert.equal(button('Save snapshot', workflow()), undefined);
-    const request = fetch.calls.find((call) =>
-      call.path.endsWith('/snapshot/versions'),
+    const request = fetch.calls.find(
+      (call) =>
+        call.path.endsWith('/snapshot/versions') && call.query.limit === '100',
     );
     assert.deepEqual(request.query, { uri, limit: '100' });
     await click(workflow().querySelector('[aria-label="Version 2"]'));

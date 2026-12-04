@@ -1,20 +1,41 @@
 .ov-file-browser-acl {
   --ov-ui-modal-width: 492px;
 }
+.ov-file-browser-acl,
+.ov-file-browser-acl-picker {
+  --ov-ui-acl-muted: var(
+    --ov-ui-color-secondary-label,
+    var(--ov-ui-secondary-label-default)
+  );
+}
 .ov-file-browser-acl .ov-modal__panel {
   border-radius: 20px;
+  box-shadow:
+    0 0 0 1px
+      var(--ov-ui-color-dialog-outline, var(--ov-ui-dialog-outline-default)),
+    0 15px 35px -2px var(--ov-ui-shadow-control-default);
 }
 .ov-file-browser-acl .ov-modal__body {
   box-sizing: border-box;
   min-height: min(342px, calc(100dvh - 48px));
-  padding: 28px 24px 32px;
+  padding: 32px 24px 20px;
+}
+@media (pointer: fine) {
+  .ov-file-browser-acl .ov-modal__close {
+    top: 12px;
+    right: 14px;
+  }
+  .ov-file-browser-acl .ov-modal__close svg {
+    width: 13px;
+    height: 13px;
+  }
 }
 .ov-file-browser-acl__title {
   margin: 0 32px 24px 0;
   color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
   font-size: 18px;
   font-weight: 500;
-  line-height: 28px;
+  line-height: 26px;
 }
 .ov-file-browser-acl__status {
   color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
@@ -26,22 +47,47 @@
 }
 .ov-file-browser-acl__restricted {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 16px 0;
-  padding: 12px;
-  border-radius: 6px;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  border-radius: 8px;
   background: var(
-    --ov-ui-color-warning-light,
-    var(--ov-ui-warning-light-default)
+    --ov-ui-color-primary-light,
+    var(--ov-ui-primary-light-default)
   );
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
   font-size: 13px;
-  line-height: 20px;
+  line-height: 22px;
 }
 .ov-file-browser-acl__restricted p {
-  flex: 1;
   margin: 0;
+}
+.ov-file-browser-acl__info-icon {
+  display: inline-block;
+  flex: 0 0 14px;
+  border-radius: 50%;
+  background: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+  color: var(
+    --ov-ui-color-text-on-primary,
+    var(--ov-ui-text-on-primary-default)
+  );
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+.ov-file-browser-acl__restricted .ov-file-browser-acl__restore {
+  height: 22px;
+  margin-inline-start: 8px;
+  padding: 0;
+  font-size: inherit;
+  font-weight: normal;
+  line-height: inherit;
+  vertical-align: baseline;
+}
+.ov-file-browser-acl__restricted .ov-file-browser-acl__restore:not(:disabled) {
+  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
 }
 .ov-file-browser-acl__level,
 .ov-file-browser-acl__tag {
@@ -64,9 +110,17 @@
   color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
   cursor: not-allowed;
 }
-.ov-file-browser-acl__level:hover:not(:disabled),
 .ov-file-browser-acl__tag {
   background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
+}
+.ov-file-browser-acl__level {
+  gap: 4px;
+  min-height: 20px;
+  padding: 0;
+  line-height: 12px;
+}
+.ov-file-browser-acl__level svg {
+  color: var(--ov-ui-acl-muted);
 }
 .ov-file-browser-acl__level:focus-visible,
 .ov-file-browser-acl__tag:focus-visible,
@@ -74,8 +128,16 @@
   outline: 2px solid var(--ov-ui-color-primary, var(--ov-ui-primary-default));
   outline-offset: 2px;
 }
+.ov-file-browser-acl__add .ov-input {
+  --ov-ui-input-height: 31px;
+  --ov-ui-input-border: var(
+    --ov-ui-color-search-input-border,
+    var(--ov-ui-search-input-border-default)
+  );
+  border-width: 0.5px;
+}
 .ov-file-browser-acl__add .ov-input__affix {
-  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+  color: var(--ov-ui-acl-muted);
 }
 .ov-file-browser-acl-picker.ov-dropdown.ov-popover {
   width: 444px;
@@ -90,17 +152,40 @@
   border-bottom: 1px solid
     var(--ov-ui-color-border-1, var(--ov-ui-border-1-default));
 }
-.ov-file-browser-acl__types .ov-button {
+.ov-file-browser-acl__type {
+  position: relative;
+  height: 29px;
+  padding: 0 12px;
   border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
+  border-radius: 20px;
   background: transparent;
   color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+  font: inherit;
   font-size: 12px;
+  line-height: 20px;
+  cursor: pointer;
 }
-.ov-file-browser-acl__types .ov-button[aria-pressed='true'] {
-  border-bottom-color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+.ov-file-browser-acl__type:hover,
+.ov-file-browser-acl__type[aria-pressed='true'] {
   color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+}
+.ov-file-browser-acl__type[aria-pressed='true'] {
+  background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
+  box-shadow: 0 2px 6px
+    var(--ov-ui-color-shadow-control, var(--ov-ui-shadow-control-default));
+  font-weight: 500;
+}
+.ov-file-browser-acl__type[aria-pressed='true']::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  content: '';
+}
+.ov-file-browser-acl__type:focus-visible {
+  outline: 2px solid var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+  outline-offset: -2px;
 }
 .ov-file-browser-acl__candidates {
   max-height: min(176px, 32dvh);
@@ -112,6 +197,41 @@
   align-items: center;
   gap: 8px;
   min-height: 36px;
+}
+.ov-file-browser-acl__placeholder {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 8px;
+}
+.ov-file-browser-acl__placeholder > span {
+  display: block;
+  flex: none;
+  background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
+}
+.ov-file-browser-acl__placeholder > span:first-child {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+}
+.ov-file-browser-acl__placeholder > span:nth-child(2) {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+.ov-file-browser-acl__placeholder > span:nth-child(3) {
+  width: 28%;
+  height: 10px;
+  border-radius: 5px;
+}
+.ov-file-browser-acl__placeholder:nth-child(2) > span:nth-child(3) {
+  width: 38%;
+}
+.ov-file-browser-acl__placeholder > span:last-child {
+  width: 42px;
+  height: 10px;
+  margin-inline-start: auto;
+  border-radius: 5px;
 }
 .ov-file-browser-acl__candidate > label {
   display: flex;
@@ -142,8 +262,8 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin: 16px 0 0;
-  padding: 0;
+  margin: 8px 0 0;
+  padding: 8px 0 0;
   max-height: 280px;
   overflow: auto;
   list-style: none;
@@ -154,6 +274,8 @@
   gap: 8px;
   min-width: 0;
   min-height: 35px;
+  box-sizing: border-box;
+  padding: 3.5px 0;
 }
 .ov-file-browser-acl__avatar {
   display: flex;
@@ -164,12 +286,14 @@
   height: 28px;
   border-radius: 50%;
   background: var(
-    --ov-ui-color-primary-light,
-    var(--ov-ui-primary-light-default)
+    --ov-ui-color-user-avatar-bg,
+    var(--ov-ui-user-avatar-bg-default)
   );
   color: var(--ov-ui-color-primary-active, var(--ov-ui-primary-active-default));
-  font-size: 16px;
+  font-family: Roboto, sans-serif;
+  font-size: 15.75px;
   font-weight: 500;
+  line-height: 28px;
 }
 .ov-file-browser-acl__avatar[data-group] {
   border-radius: 6px;
@@ -185,16 +309,17 @@
 }
 .ov-file-browser-acl__name-line {
   display: flex;
-  flex-wrap: wrap;
+  min-width: 0;
   gap: 4px;
   align-items: center;
 }
 .ov-file-browser-acl__badge {
+  flex: none;
   padding: 0 6px;
   border-radius: 4px;
   background: var(
-    --ov-ui-color-primary-light,
-    var(--ov-ui-primary-light-default)
+    --ov-ui-color-admin-badge-bg,
+    var(--ov-ui-admin-badge-bg-default)
   );
   color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
   font-size: 10px;
@@ -202,24 +327,37 @@
   white-space: nowrap;
 }
 .ov-file-browser-acl__badge--current {
-  --ov-ui-acl-current: var(
-    --ov-ui-color-status-success,
-    var(--ov-ui-status-success-default)
+  color: var(
+    --ov-ui-color-current-user-badge-text,
+    var(--ov-ui-current-user-badge-text-default)
   );
-  color: var(--ov-ui-acl-current);
-  background: color-mix(in srgb, var(--ov-ui-acl-current) 9%, transparent);
+  background: var(
+    --ov-ui-color-current-user-badge-bg,
+    var(--ov-ui-current-user-badge-bg-default)
+  );
 }
 .ov-file-browser-acl__name {
+  min-width: 0;
+  overflow: hidden;
   color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
   font-size: 13px;
   line-height: 22px;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ov-file-browser-acl__source {
   color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
   font-size: 11px;
   line-height: 16px;
   overflow-wrap: anywhere;
+}
+.ov-file-browser-acl__entry .ov-file-browser-acl__source {
+  overflow: hidden;
+  color: var(--ov-ui-acl-muted);
+  font-size: 10px;
+  line-height: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ov-file-browser-acl__fixed {
   color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
@@ -233,23 +371,18 @@
 }
 .ov-file-browser-acl-menu .ov-dropdown__item {
   min-height: 32px;
-  padding: 5px 10px;
+  padding: 5px 12px;
 }
 .ov-file-browser-acl__check {
   display: inline-flex;
   flex: 0 0 12px;
 }
 .ov-file-browser-acl-menu .ov-file-browser-acl__remove {
-  padding-inline-start: 32px;
-  color: var(--ov-ui-color-status-error, var(--ov-ui-status-error-default));
+  padding-inline-start: 30px;
+  color: var(--ov-ui-color-danger, var(--ov-ui-danger-default));
 }
 .ov-file-browser-acl__more {
   margin-top: 8px;
-}
-.ov-file-browser-acl__hint {
-  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
-  font-size: 13px;
-  line-height: 20px;
 }
 .ov-file-browser-acl__failure {
   color: var(--ov-ui-color-status-error, var(--ov-ui-status-error-default));
@@ -272,6 +405,35 @@
 }
 .ov-file-browser-acl__confirmation li {
   overflow-wrap: anywhere;
+}
+.ov-file-browser-acl-stop {
+  --ov-ui-modal-width: 400px;
+}
+.ov-file-browser-acl-stop .ov-modal__panel {
+  border: 0.5px solid var(--ov-ui-color-border-3, var(--ov-ui-border-3-default));
+  border-radius: 16px;
+}
+.ov-file-browser-acl-stop .ov-modal__body {
+  padding: 20px 24px;
+}
+.ov-file-browser-acl-stop .ov-modal__close {
+  top: 12px;
+  right: 16px;
+}
+.ov-file-browser-acl-stop .ov-file-browser-acl__confirmation {
+  margin: 0;
+}
+.ov-file-browser-acl-stop .ov-file-browser-acl__confirmation h3 {
+  margin: 0 32px 20px 0;
+  line-height: 24px;
+}
+.ov-file-browser-acl-stop .ov-file-browser-acl__confirmation p {
+  margin: 0;
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+}
+.ov-file-browser-acl-stop .ov-file-browser-acl__buttons {
+  gap: 13px;
+  margin-top: 20px;
 }
 .ov-file-browser-acl__tag {
   padding: 0 6px;

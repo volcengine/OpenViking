@@ -12,7 +12,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from typing import Any, AsyncGenerator, Collection, Dict, Iterable, Optional
 
-from sqlalchemy import and_, delete, exists, or_, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import (
@@ -45,6 +45,7 @@ from openviking.service.task_domain import (
 from openviking.service.task_events import TaskEventHistory, append_task_event
 from openviking.service.task_store import (
     DeleteTasksResult,
+    QueueWorkCounts,
     StoreOperationCode,
     StoreOperationResult,
     TaskAlreadyActive,
@@ -97,6 +98,20 @@ def _utc_iso() -> str:
 
 def _not_found_result() -> StoreOperationResult:
     return StoreOperationResult.rejected(StoreOperationCode.NOT_FOUND)
+
+
+def _applied_finalization(
+    finalized: tuple[TaskRecord, bool] | None,
+) -> StoreOperationResult:
+    return StoreOperationResult.applied(
+        task_terminal_status=(
+            finalized[0].status
+            if finalized is not None
+            and finalized[1]
+            and finalized[0].status in TERMINAL_TASK_STATUSES
+            else None
+        )
+    )
 
 
 @sql_runtime_store
@@ -935,7 +950,7 @@ class SQLTaskWorkStore(TaskWorkStore):
             for row in rows:
                 if row.task_id in open_task_ids:
                     continue
-                deleted.append(DeletedTask(row.task_id, row.account_id, row.user_id))
+                deleted.append(DeletedTask(row.task_id, row.account_id, row.user_id, row.task_type))
             await self._delete_task_records(session, [task.task_id for task in deleted])
             return DeleteExpiredResult(
                 tuple(deleted),
@@ -950,7 +965,7 @@ class SQLTaskWorkStore(TaskWorkStore):
         *,
         account_id: Optional[str],
         user_id: Optional[str],
-    ) -> Optional[TaskRecord]:
+    ) -> tuple[TaskRecord, bool] | None:
         """Check for open Work under the Task lock held before any Work mutation."""
         row = await self._load_task(
             session,
@@ -976,7 +991,7 @@ class SQLTaskWorkStore(TaskWorkStore):
         )
         task = deepcopy(previous)
         if not finalize_task(task, works):
-            return previous
+            return previous, False
 
         task.updated_at = TaskRecord.next_updated_at(previous.updated_at)
         append_task_events(task, previous)
@@ -998,7 +1013,7 @@ class SQLTaskWorkStore(TaskWorkStore):
         await self._append_event_history(
             session, task_id, task.execution_events, previous.execution_events
         )
-        return task
+        return task, True
 
     async def start_task(
         self,
@@ -1345,13 +1360,13 @@ class SQLTaskWorkStore(TaskWorkStore):
                 )
             )
             await self._append_event_history(session, task_id, events, previous_events)
-            await self._finalize_if_closed(
+            finalized = await self._finalize_if_closed(
                 session,
                 task_id,
                 account_id=account_id,
                 user_id=user_id,
             )
-            return StoreOperationResult.applied()
+            return _applied_finalization(finalized)
 
     async def request_cancellation(
         self,
@@ -1431,13 +1446,13 @@ class SQLTaskWorkStore(TaskWorkStore):
             await self._append_event_history(
                 session, task_id, task.execution_events, previous.execution_events
             )
-            await self._finalize_if_closed(
+            finalized = await self._finalize_if_closed(
                 session,
                 task_id,
                 account_id=account_id,
                 user_id=user_id,
             )
-            return StoreOperationResult.applied()
+            return _applied_finalization(finalized)
 
     async def add_work(
         self, work: WorkRecord, *, account_id: str, user_id: str
@@ -1564,13 +1579,13 @@ class SQLTaskWorkStore(TaskWorkStore):
                 return StoreOperationResult.noop(StoreOperationCode.NOT_FOUND)
             await session.delete(work)
             await session.flush()
-            await self._finalize_if_closed(
+            finalized = await self._finalize_if_closed(
                 session,
                 task_id,
                 account_id=account_id,
                 user_id=user_id,
             )
-            return StoreOperationResult.applied()
+            return _applied_finalization(finalized)
 
     async def get_work(
         self, task_id: str, work_id: str, *, account_id: str, user_id: str
@@ -1792,13 +1807,13 @@ class SQLTaskWorkStore(TaskWorkStore):
                 .where(*self._work_query(Work, task_id, work_id, account_id, user_id))
                 .values(**values)
             )
-            await self._finalize_if_closed(
+            finalized = await self._finalize_if_closed(
                 session,
                 task_id,
                 account_id=account_id,
                 user_id=user_id,
             )
-            return StoreOperationResult.applied()
+            return _applied_finalization(finalized)
 
     async def requeue_work(
         self,
@@ -1845,11 +1860,12 @@ class SQLTaskWorkStore(TaskWorkStore):
                     updated_at=now,
                 )
             )
+            finalized = None
             if cancelling:
-                await self._finalize_if_closed(
+                finalized = await self._finalize_if_closed(
                     session, task_id, account_id=account_id, user_id=user_id
                 )
-            return StoreOperationResult.applied()
+            return _applied_finalization(finalized)
 
     async def record_work_error(
         self,
@@ -1917,7 +1933,7 @@ class SQLTaskWorkStore(TaskWorkStore):
                 user_id=user_id,
             )
             if finalized is not None:
-                return StoreOperationResult.applied()
+                return _applied_finalization(finalized)
             return StoreOperationResult.applied() if changed else StoreOperationResult.noop()
 
     async def get_task_status(
@@ -1936,19 +1952,53 @@ class SQLTaskWorkStore(TaskWorkStore):
 
     async def has_open_work(
         self,
-        task_id: str,
+        task_id: Optional[str],
         *,
         exclude_work_id: Optional[str],
         account_id: Optional[str],
         user_id: Optional[str],
+        exclude_inline: bool = False,
     ) -> bool:
         Work = self._models.Work
         async with self._session_factory() as session:
-            predicates = list(self._work_query(Work, task_id, None, account_id, user_id))
+            if task_id is None:
+                if not account_id:
+                    raise ValueError("Account Work query requires account_id")
+                predicates = [
+                    Work.service_name == self._service_name,
+                    Work.account_id == account_id,
+                ]
+                if user_id is not None:
+                    predicates.append(Work.user_id == user_id)
+            else:
+                predicates = list(self._work_query(Work, task_id, None, account_id, user_id))
             predicates.append(Work.state.in_([WorkState.PENDING.value, WorkState.RUNNING.value]))
             if exclude_work_id is not None:
                 predicates.append(Work.work_id != exclude_work_id)
+            if exclude_inline:
+                predicates.append(Work.queue_name != "Inline")
             return bool(await session.scalar(select(exists().where(*predicates))))
+
+    async def get_queue_work_counts(self, *, account_id: str) -> QueueWorkCounts:
+        if not account_id:
+            raise ValueError("Queue Work query requires account_id")
+        Work = self._models.Work
+        async with self._session_factory() as session:
+            rows = await session.execute(
+                select(Work.queue_name, Work.state, func.count())
+                .where(
+                    Work.service_name == self._service_name,
+                    Work.account_id == account_id,
+                    Work.state.in_([WorkState.PENDING.value, WorkState.RUNNING.value]),
+                    Work.queue_name != "Inline",
+                )
+                .group_by(Work.queue_name, Work.state)
+            )
+            counts: QueueWorkCounts = {}
+            for queue_name, state, count in rows:
+                bucket = counts.setdefault(queue_name, {"pending": 0, "running": 0})
+                bucket[state] = count
+            return counts
 
     async def summarize_works(
         self,

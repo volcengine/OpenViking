@@ -1,4 +1,14 @@
 const requests = {
+  cost: {
+    label: 'Estimated cost',
+    estimate: 'Est. {{value}}',
+    partial: 'Partial',
+    partialHint:
+      'Some calls have no price or no usage; the estimate includes only the priced usage.',
+    includesSummary: 'Includes compression summary calls.',
+    unavailable:
+      'No estimate: the price or usage is missing, or the call uses a subscription.',
+  },
   description:
     'Model requests that went through the gateway and what happened to memory in each. Only metadata is kept: no prompts, replies or memory text.',
   filters: {
@@ -52,6 +62,62 @@ const requests = {
     replayed_other:
       'Memory added to {{count}} earlier messages stayed in the history',
     recallFailed: 'Recall failed',
+  },
+  failover: {
+    badge: 'Failed over',
+    from: 'Failover from',
+    transition: 'From {{name}} ({{reason}})',
+    reasons: {
+      upstream_unreachable: 'Connection failed',
+      upstream_disconnected: 'Connection closed',
+    },
+  },
+  sealing: {
+    label: 'Secret sealing',
+    badgeSealed: 'Sealed {{value}}',
+    badgeEnrolled: 'Stored {{value}}',
+    badgeUnsealed: 'Unsealed {{value}}',
+    sealed_one: '{{value}} text sealed',
+    sealed_other: '{{value}} texts sealed',
+    enrolled_one: '{{value}} new value stored',
+    enrolled_other: '{{value}} new values stored',
+    unsealed_one: '{{value}} reference unsealed',
+    unsealed_other: '{{value}} references unsealed',
+    nothing: 'On; nothing was sealed in this request',
+    calls_one: '{{value}} seal call',
+    calls_other: '{{value}} seal calls',
+    cacheHits_one: '{{value}} cache hit',
+    cacheHits_other: '{{value}} cache hits',
+    time: '{{duration}} spent sealing',
+    failures: {
+      secret_seal_failed: {
+        label: 'Seal failed',
+        happened:
+          'Seal secrets is on, but this request could not be sealed: OpenViking is older than 0.5.7 or unreachable, or a seal call failed, timed out or would store more than 1,024 new values. The gateway refused it with HTTP 503, so nothing unsealed went to the model.',
+        streamed:
+          'The reply was already streaming when a follow-up model call for OpenViking tools could not be sealed: OpenViking was unreachable, or a seal call failed, timed out or would store more than 1,024 new values. The stream ended with an error event, and the status is still the one the upstream sent. The follow-up call was not sent to the model.',
+        action:
+          'Upgrade OpenViking or restore the connection to it, or send less content in one request; otherwise turn Seal secrets off in the context profile.',
+      },
+      secret_seal_invalid_request: {
+        label: "Can't seal",
+        happened:
+          'Seal secrets is on, but this request itself cannot be sealed: a text is too large, the body is compressed or cannot be parsed, or its tool calls could not be unsealed (tools on an endpoint the gateway does not understand, legacy functions, or a Responses request with background: true). The gateway refused it with HTTP 400, so nothing unsealed went to the model.',
+        streamed:
+          'The reply was already streaming when a follow-up model call for OpenViking tools could not be sealed: a text in it, such as a tool result, is too large. The stream ended with an error event, and the status is still the one the upstream sent. The follow-up call was not sent to the model.',
+        action:
+          'Send less content in one request, as uncompressed valid JSON, with tools on a supported endpoint and without background; otherwise turn Seal secrets off in the context profile.',
+      },
+      secret_unseal_failed: {
+        label: 'Unseal failed',
+        happened:
+          "The references in the reply's tool calls could not be resolved, or the reply could not be read, so the client received HTTP 502 instead of the tool calls.",
+        streamed:
+          'The reply was already streaming when its tool calls could not be unsealed, so it ended with an error event instead of the tool calls; the status is still the one the upstream sent.',
+        action:
+          'Check that OpenViking is reachable, or turn Seal secrets off in the context profile.',
+      },
+    },
   },
   details: {
     show: 'Show details',
