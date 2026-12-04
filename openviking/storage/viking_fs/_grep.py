@@ -206,15 +206,12 @@ class _GrepMixin:
 
         account_id = getattr(ctx, "account_id", None) if ctx is not None else None
         if account_id and hasattr(vector_store, "get_account_backend"):
-            backend = await vector_store.get_account_backend(account_id)
-            backend_type = backend._mode
+            backend_type = (await vector_store.get_account_backend(account_id))._mode
         else:
-            backend = vector_store
             backend_type = getattr(vector_store, "_backend_type", "unknown")
-        capabilities = getattr(backend, "fulltext_capabilities", None)
         # Keep this set consistent with ``CollectionAdapter.USE_CONTENT_FIELD``:
         # only these backends store the ``content`` field required for full-text grep.
-        if capabilities is None and backend_type not in ("volcengine", "vikingdb", "opengauss"):
+        if backend_type not in ("volcengine", "vikingdb", "opengauss", "bytedviking"):
             return "fs"
 
         fallback_engine = "opengauss_fs" if backend_type == "opengauss" else "fs"
@@ -262,14 +259,14 @@ class _GrepMixin:
         )
         if supported_modes is not None and getattr(backend, "_mode", None) not in supported_modes:
             return False
-        capability_backend = backend if backend is not None else vector_store
-        capabilities = getattr(capability_backend, "fulltext_capabilities", None)
-        if capabilities is not None:
-            # Extension backends own serving readiness and cache policy.
-            if not capabilities.enabled:
-                return False
+        probe_backend = backend if backend is not None else vector_store
+        if (
+            getattr(probe_backend, "_mode", getattr(probe_backend, "_backend_type", None))
+            == "bytedviking"
+        ):
+            # The station adapter checks enable_fulltext_read before its cached probe.
             try:
-                return await capability_backend.fulltext_available()
+                return await probe_backend.fulltext_available()
             except Exception:
                 if raise_on_error:
                     raise
@@ -445,9 +442,8 @@ class _GrepMixin:
             if account_id and hasattr(vector_store, "get_account_backend")
             else vector_store
         )
-        capabilities = getattr(backend, "fulltext_capabilities", None)
-        if capabilities is not None:
-            remote_return_limit = min(remote_return_limit, capabilities.max_candidates)
+        if getattr(backend, "_mode", getattr(backend, "_backend_type", None)) == "bytedviking":
+            remote_return_limit = min(remote_return_limit, 10000)
 
         # Step 1: vikingdb recall candidate files
         try:

@@ -10,7 +10,6 @@ from openviking.server.identity import RequestContext, Role
 from openviking.storage.collection_schemas import TextEmbeddingHandler
 from openviking.storage.expr import And, PathScope, RawDSL
 from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
-from openviking.storage.vectordb_adapters.base import FullTextCapabilities
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.viking_vector_index_backend import (
     VIKINGDB_CONTENT_MAX_SIZE,
@@ -36,15 +35,7 @@ FS_RESULT = {
 
 @pytest.fixture
 def station_fs(monkeypatch):
-    class Backend(SimpleNamespace):
-        @property
-        def fulltext_capabilities(self):
-            return FullTextCapabilities(
-                enabled=self._adapter.config["enable_fulltext_read"],
-                max_candidates=10000,
-            )
-
-    backend = Backend(
+    backend = SimpleNamespace(
         _mode="bytedviking",
         collection_name="context",
         index_name="default",
@@ -68,17 +59,35 @@ def station_fs(monkeypatch):
     return fs, store
 
 
-@pytest.mark.parametrize("change", ["read_disabled", "replacement", "unavailable"])
-async def test_capability_and_rollback(station_fs, change):
+@pytest.mark.parametrize("change", ["unavailable", "probe_error"])
+async def test_station_availability_and_rollback(station_fs, change):
     fs, store = station_fs
     assert await fs._resolve_grep_engine("auto", ROOT, CTX, 0) == "vikingdb_then_fs"
     assert store.fulltext_available.await_count == 1
-    store.fulltext_available.return_value = False
-    if change == "read_disabled":
-        store.backend._adapter.config["enable_fulltext_read"] = False
-    elif change == "replacement":
-        store.backend._adapter = SimpleNamespace(config={"enable_fulltext_read": True})
+    if change == "probe_error":
+        store.fulltext_available.side_effect = RuntimeError("serving unavailable")
+    else:
+        store.fulltext_available.return_value = False
     assert await fs._resolve_grep_engine("auto", ROOT, CTX, 0) == "fs"
+
+
+@pytest.mark.parametrize(
+    "count,threshold,engine",
+    [
+        (9999, 10000, "fs"),
+        (10000, 10000, "vikingdb_then_fs"),
+        (10001, 10000, "vikingdb_then_fs"),
+        (0, 0, "vikingdb_then_fs"),
+    ],
+)
+async def test_station_count_threshold_selects_existing_route(station_fs, count, threshold, engine):
+    fs, store = station_fs
+    store.count = AsyncMock(return_value=count)
+    assert await fs._resolve_grep_engine("auto", ROOT, CTX, threshold) == engine
+    if threshold == 0:
+        store.count.assert_not_awaited()
+    else:
+        store.count.assert_awaited_once_with(filter=PathScope("uri", ROOT, depth=-1), ctx=CTX)
 
 
 @pytest.mark.parametrize(
