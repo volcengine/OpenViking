@@ -11,12 +11,11 @@ from openviking.core.namespace import is_session_uri
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.pyagfs import compile_grep_pattern
 from openviking.pyagfs.exceptions import AGFSNotSupportedError
-from openviking.server.error_mapping import is_not_found_error
-from openviking.server.identity import AccessDecision, RequestContext
+from openviking.server.identity import RequestContext
 from openviking.storage.expr import FilterExpr, PathScope, RawDSL
 from openviking.storage.scope_filter import build_scope_filter, merge_filters
 from openviking.storage.viking_fs._base import logger
-from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, PermissionDeniedError
+from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
 from openviking_cli.utils.config.grep_config import GrepEngine
 from openviking_cli.utils.uri import VikingURI
 
@@ -73,32 +72,19 @@ class _GrepMixin:
     ) -> tuple[RequestContext, Dict[str, bool]]:
         uris = [target] if isinstance(target, str) else list(dict.fromkeys(target))
         ctx = self.authorize_read(self._ctx_or_default(ctx), uris)
-        if len(uris) == 1:
-            root_stat = await self.stat(uris[0], ctx=ctx, skip_count=True)
-            is_dir = bool(root_stat.get("isDir", False)) if isinstance(root_stat, dict) else False
-            return ctx, {uris[0]: is_dir}
-        await self._ensure_traversable(uris, ctx)
-        raw_stats = await asyncio.gather(
-            *(self._async_agfs.stat(self._uri_to_path(u, ctx=ctx)) for u in uris),
-            return_exceptions=True,
-        )
-        is_dir_by_uri: Dict[str, bool] = {}
-        for u, res in zip(uris, raw_stats, strict=True):
-            if isinstance(res, Exception):
-                if is_not_found_error(res):
-                    raise NotFoundError(u, "file") from res
-                raise res
-            is_dir = bool(res.get("isDir", False)) if isinstance(res, dict) else False
-            if (
-                ctx.data_access is not None
-                and self._access_decision(u, ctx) is AccessDecision.CONTAINER
-                and not is_dir
-            ):
-                raise PermissionDeniedError(
-                    "GLOBAL_ACCESS_DENIED: only directories are traversable", resource=u
+        perms = {} if len(uris) == 1 else await self._ensure_traversable(uris, ctx)
+        stats = await asyncio.gather(
+            *(
+                self.stat(
+                    u, ctx=ctx, skip_count=True, **({"permission": perms[u]} if perms else {})
                 )
-            is_dir_by_uri[u] = is_dir
-        return ctx, is_dir_by_uri
+                for u in uris
+            )
+        )
+        return ctx, {
+            u: bool(isinstance(s, dict) and s.get("isDir"))
+            for u, s in zip(uris, stats, strict=True)
+        }
 
     async def grep(
         self,
@@ -268,11 +254,7 @@ class _GrepMixin:
         # Check data volume threshold
         uris = [uri] if isinstance(uri, str) else list(uri)
         try:
-            counts = (
-                [await self._get_cached_count(uris[0], ctx)]
-                if len(uris) == 1
-                else await asyncio.gather(*(self._get_cached_count(u, ctx) for u in uris))
-            )
+            counts = await asyncio.gather(*(self._get_cached_count(u, ctx) for u in uris))
             if sum(counts) < switch_to_remote_threshold:
                 return fallback_engine
         except Exception as _log_error:
@@ -737,17 +719,8 @@ class _GrepMixin:
             )
 
         try:
-            raw_results = (
-                [await _run_agfs(paths[0], uris[0])]
-                if single_scope
-                else list(
-                    await asyncio.gather(
-                        *(
-                            _run_agfs(path, scope_uri)
-                            for path, scope_uri in zip(paths, uris, strict=True)
-                        )
-                    )
-                )
+            raw_results = await asyncio.gather(
+                *(_run_agfs(path, scope_uri) for path, scope_uri in zip(paths, uris, strict=True))
             )
         except (AttributeError, AGFSNotSupportedError, NotImplementedError) as _log_error:
             # Capability missing: let the outer caller fall back to the VikingFS implementation.
@@ -1006,21 +979,17 @@ class _GrepMixin:
                             candidates.append(candidate)
                             break
                         continue
-                    if base_uri == "viking://":
-                        if not candidate.startswith("viking://") or candidate == "viking://":
-                            continue
-                        rel = candidate[len("viking://") :]
-                    else:
-                        if not candidate.startswith(base_uri + "/"):
-                            continue
-                        rel = candidate[len(base_uri) + 1 :]
-                    rel_parts = [part for part in rel.split("/") if part]
-                    if not rel_parts or rel_parts[-1].startswith("."):
+                    prefix = "viking://" if base_uri == "viking://" else f"{base_uri}/"
+                    if not candidate.startswith(prefix) or candidate == prefix:
                         continue
-                    if level_limit is not None and len(rel_parts) - 1 > level_limit:
-                        continue
-                    candidates.append(candidate)
-                    break
+                    rel_parts = [p for p in candidate[len(prefix) :].split("/") if p]
+                    if (
+                        rel_parts
+                        and not rel_parts[-1].startswith(".")
+                        and (level_limit is None or len(rel_parts) - 1 <= level_limit)
+                    ):
+                        candidates.append(candidate)
+                        break
             if not candidates:
                 return []
             access = await self._can_access_many(candidates, ctx)

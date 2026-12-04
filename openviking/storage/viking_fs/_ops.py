@@ -59,6 +59,8 @@ from openviking_cli.exceptions import (
 )
 from openviking_cli.utils.uri import VikingURI
 
+_UNSET: Any = object()
+
 
 def _glob_match_uri(entry_uri: str, is_dir: Optional[bool]) -> str:
     """Mark directory matches with a trailing slash.
@@ -1185,7 +1187,7 @@ class _OpsMixin:
         include_lock_status: bool = False,
         include_vector_fields: bool = True,
         *,
-        permission: Optional[AclLevel] = None,
+        permission: Any = _UNSET,
     ) -> Dict[str, Any]:
         """
         File/directory information.
@@ -1224,7 +1226,7 @@ class _OpsMixin:
         uri = await self.resolve_uri(uri, real_ctx)
         ctx = self.authorize_read(real_ctx, [uri])
         real_ctx = ctx
-        if permission is None:
+        if permission is _UNSET:
             permission = await self._ensure_traversable(uri, ctx)
         path = self._uri_to_path(uri, ctx=ctx)
         try:
@@ -1297,17 +1299,11 @@ class _OpsMixin:
         ctx = self.authorize_read(self._ctx_or_default(ctx), uris)
         await self._ensure_traversable(uris, ctx)
         paths = [self._uri_to_path(u, ctx=ctx) for u in uris]
-        exists_list = (
-            [await self._agfs_path_exists(paths[0])]
-            if single
-            else await asyncio.gather(*(self._agfs_path_exists(p) for p in paths))
-        )
+        exists_list = await asyncio.gather(*(self._agfs_path_exists(p) for p in paths))
         for u, exists in zip(uris, exists_list, strict=True):
             if not exists:
                 raise NotFoundError(u, "directory")
-        if single:
-            return ctx, paths[0]
-        return ctx, dict(zip(uris, paths, strict=True))
+        return (ctx, paths[0]) if single else (ctx, dict(zip(uris, paths, strict=True)))
 
     async def glob(
         self,
@@ -1504,16 +1500,13 @@ class _OpsMixin:
         )
         entries.sort(key=lambda entry: _rel_path_sort_key(str(entry.get("uri", "")), uri))
         # search_by_random already enforced _tenant_filter (including acl_filter);
-        # only delegated data_access requires exact in-memory checks on non-ACL URIs.
+        # only delegated data_access requires exact in-memory policy filtering.
         if ctx.data_access is not None:
-            non_acl_uris = [
-                entry["uri"]
+            entries = [
+                entry
                 for entry in entries
-                if not (entry["uri"].startswith("viking://") and is_acl_uri(entry["uri"]))
+                if entry["uri"].startswith("viking://") and self._is_accessible(entry["uri"], ctx)
             ]
-            if non_acl_uris:
-                access = await self._can_access_many(non_acl_uris, ctx)
-                entries = [entry for entry in entries if access.get(entry["uri"], True)]
         if node_limit is not None and node_limit > 0:
             entries = entries[:node_limit]
 
@@ -1722,7 +1715,7 @@ class _OpsMixin:
                         entry_uri,
                         ctx=ctx,
                         skip_count=True,
-                        permission=permissions.get(entry_uri),
+                        permission=permissions.get(entry_uri, _UNSET),
                     )
                 except Exception:
                     return

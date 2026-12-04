@@ -28,10 +28,6 @@ class FakeVikingFS:
     async def _read_bytes(self, _uri, _ctx):
         return b"\x89PNG\r\n\x1a\n"
 
-    async def read_file_bytes(self, uri, ctx=None):
-        assert uri == "viking://resources/cat.png"
-        return b"\x89PNG\r\n\x1a\n"
-
     async def find(self, **kwargs):
         self.image_url = kwargs["image_url"]
         self.find_started.set()
@@ -79,8 +75,10 @@ async def test_image_search_resolves_uri_and_isolates_retry_scope():
         "viking://resources/a.png",
     ]
     await service.find(query="arch", image_url=image_uris, ctx=ctx)
-    assert len(fs.access_batches) == 1
-    assert fs.access_batches[0][0] == ["viking://resources/a.png", "viking://resources/b.png"]
+    assert [batch[0] for batch in fs.access_batches] == [
+        ["viking://resources/cat.png"],
+        ["viking://resources/a.png", "viking://resources/b.png"],
+    ]
     assert len(fs.image_url) == 3
     assert all(url.startswith("data:image/png;base64,") for url in fs.image_url)
 

@@ -17,7 +17,7 @@ from openviking.storage.abstract_overview import (
     body_for_preview,
     render_abstract_overview,
 )
-from openviking.storage.acl import AclAction, is_acl_uri
+from openviking.storage.acl import AclAction
 from openviking.storage.viking_fs._base import (
     _ensure_filter_present,
     _ensure_non_empty_search_query,
@@ -263,18 +263,10 @@ class _SemanticMixin:
 
         # Convert QueryResult to FindResult
         memories, resources, skills = [], [], []
-        non_acl_uris = (
-            [
-                hit.uri
-                for hit in result.matched_contexts
-                if not (hit.uri.startswith("viking://") and is_acl_uri(hit.uri))
-            ]
-            if real_ctx.data_access is not None
-            else []
-        )
-        access = await self._can_access_many(non_acl_uris, real_ctx) if non_acl_uris else None
         for ctx in result.matched_contexts:
-            if access is not None and not access.get(ctx.uri, True):
+            if real_ctx.data_access is not None and not (
+                ctx.uri.startswith("viking://") and self._is_accessible(ctx.uri, real_ctx)
+            ):
                 continue
             if (
                 ctx.level == ContextLevel.OVERVIEW
@@ -340,19 +332,11 @@ class _SemanticMixin:
         # and L1 record and would otherwise be returned twice — inflating the
         # total and eating two of the caller's limit slots for one result.
         seen_uris: set = set()
-        non_acl_uris = (
-            [
-                uri
-                for r in records
-                for uri in (str(r.get("uri", "")),)
-                if not (uri.startswith("viking://") and is_acl_uri(uri))
-            ]
-            if ctx.data_access is not None
-            else []
-        )
-        access = await self._can_access_many(non_acl_uris, ctx) if non_acl_uris else None
         for record in records:
-            if access is not None and not access.get(str(record.get("uri", "")), True):
+            record_uri = str(record.get("uri", ""))
+            if ctx.data_access is not None and not (
+                record_uri.startswith("viking://") and self._is_accessible(record_uri, ctx)
+            ):
                 continue
             matched = build_matched_context_from_record(record)
             if matched is None or matched.uri in seen_uris:
@@ -551,24 +535,11 @@ class _SemanticMixin:
 
         # Aggregate results to FindResult
         memories, resources, skills = [], [], []
-        non_acl_uris = (
-            [
-                hit.uri
-                for result in query_results
-                for hit in result.matched_contexts
-                if not (hit.uri.startswith("viking://") and is_acl_uri(hit.uri))
-            ]
-            if real_ctx.data_access is not None
-            else []
-        )
-        access = (
-            await self._can_access_many(non_acl_uris, real_ctx)  # type: ignore[attr-defined]
-            if non_acl_uris
-            else None
-        )
         for result in query_results:
             for hit in result.matched_contexts:
-                if access is not None and not access.get(hit.uri, True):
+                if real_ctx.data_access is not None and not (
+                    hit.uri.startswith("viking://") and self._is_accessible(hit.uri, real_ctx)
+                ):
                     continue
                 if (
                     hit.level == ContextLevel.OVERVIEW

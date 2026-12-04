@@ -133,8 +133,8 @@ async def test_search_applies_delegated_owner_scope(monkeypatch):
     assert captured["data_access"] is not None
     assert captured["target_directories"] == [PUBLIC_ROOT]
     assert fs.scope_calls == [(PUBLIC_ROOT, True)]
-    # Shared resource hits already passed acl_filter in retrieval; only owner URIs need post-check.
-    assert fs.access_calls == [[PUBLIC_FILE, DENIED_FILE]]
+    # Delegated post-filter uses in-memory _is_accessible without vector ACL scrolls.
+    assert fs.access_calls == []
     assert [r.uri for r in result.resources] == [PUBLIC_FILE, shared_hit]
     assert result.total == 2
 

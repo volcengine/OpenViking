@@ -279,10 +279,10 @@ class _AccessMixin:
 
     async def _ensure_traversable(
         self, target: str | Sequence[str], ctx: RequestContext
-    ) -> AclLevel | None:
+    ) -> AclLevel | None | Dict[str, AclLevel | None]:
         uris = [target] if isinstance(target, str) else list(dict.fromkeys(target))
         if not uris:
-            return None
+            return None if isinstance(target, str) else {}
         ctx = self.authorize_read(ctx, uris)
         permissions = await self._permissions_many(uris, ctx)
         for uri in uris:
@@ -296,7 +296,7 @@ class _AccessMixin:
                     else f"Access denied for {uri}: read permission required",
                     resource=uri,
                 )
-        return permissions[uris[0]] if isinstance(target, str) else None
+        return permissions[uris[0]] if isinstance(target, str) else permissions
 
     @staticmethod
     def _system_permission_allows(
