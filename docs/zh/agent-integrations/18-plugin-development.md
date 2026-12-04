@@ -94,7 +94,7 @@ examples/memory-plugin-shared/ 安装器（install.sh）、sync.mjs、发布工�
 
 宿主目录：`claude-code`、`codex`、`cursor`、`trae`（同时服务 `trae-cn`）、`antigravity`、`zcode`、`kimicode`、`codebuddy`、`qoder`、`copilot`。Claude Code 目录还包含 statusline 状态、压缩器、doctor、seal 和 skill-experience 代码；Codex 目录包含压缩器、usage 和 doctor 代码。
 
-`hook.mjs` 加载宿主、解析配置、判断写事件能否脱离进程（`mayDetach`）、读取 stdin、调用 `runStage(host, event, payload)`，再输出 `host.emit(...)` 的结果。没有按宿主划分的 dispatcher。
+`hook.mjs` 加载宿主后，将进程处理交给 `lib/flow/entry.mjs` 的 `runHookProcess(host)`：事件名位于 `argv[2]`，payload 来自 stdin，通过 `host.emit(...)` 输出。Hermes 的 Node.js 桥调用同一入口，不脱离写进程。进程入口与 `flow/index.mjs` 分开，进程内宿主不会导入子进程处理逻辑。
 
 ### 3.2 宿主契约
 
@@ -105,13 +105,14 @@ examples/memory-plugin-shared/ 安装器（install.sh）、sync.mjs、发布工�
 | `id`、`sessionPrefix` | 客户端 id；宿主会话写入的 OpenViking 会话 id 前缀 |
 | `events` | hook 入口传入的宿主事件名到阶段的映射：`start`、`prompt`、`turnEnd`、`compactSoon`、`end`、`compacted`、`toolCall`、`toolResult` |
 | `budgets` | 同一事件所有请求共享的毫秒数 |
+| `minRequestMs` | 发起单次请求所需的最低剩余时间，默认 1,000 ms；magpie 调低至 100 ms |
 | `canDetach`、`syncEvents`、`detachEvents` | 写事件能否先应答、在脱离的进程里干活；哪些必须留在 hook 内完成；哪些因宿主给的时间太短而总是脱离 |
-| `facts` | `profileAt`（`"start"` 或 `"firstPrompt"`）、`compactionDropsProfile`、`resumeDropsStart`、`compactionDropsTranscript`、`historySession`、`historyTool`、`transcript`（`false` 或 `"optional"`）、`replayLimit` |
+| `facts` | `peer`（`"workspace"` 或 `"counterpart"`）、`profileAt`（`"start"` 或 `"firstPrompt"`）、`compactionDropsProfile`、`resumeDropsStart`、`compactionDropsTranscript`、`historySession`、`historyTool`、`transcript`（`false` 或 `"optional"`）、`replayLimit` |
 | `config` | 日志文件名不是 `<id>-hooks.log` 时的 `logFile`；`rootKeyFallback` |
 | `toolHints` | URI guard 给出的替代工具和示例调用 |
-| `read(event, payload, io)` | 一个事件的 payload 说了什么：会话、cwd、prompt、transcript 引用、`resumed`、`defer`、`child`、`skip`、`note`。纯函数；`io.text` 是查看文件的唯一途径 |
+| `read(event, payload, io)` | 一个事件的 payload 说了什么：会话、cwd（`null` 表示没有工作区）、读取时的 peer、prompt、transcript 引用、`resumed`、`defer`、`child`、`skip`、`note`。纯函数；`io.text` 是查看文件的唯一途径 |
 | `locate(ref)` | transcript 的路径；同步 |
-| `decode(input)` | 尚未确认的轮次和 `cursorAfter(count)`。纯函数 |
+| `decode(input)` | 尚未确认的轮次（可逐条设置 `peer`）和 `cursorAfter(count)`。纯函数 |
 | `emit(event, output, payload)` | 针对 `{ context }`、`{ deny }`、`{ notice }`、`{ input }` 要输出的值，或不输出 |
 | `tool`、`mcpSession`、`legacyCursor`、`present`、`compress` | 工具调用 payload 的形状；MCP 调用 `_meta` 中的会话 id；旧版本的 cursor；宿主特有的呈现；本地召回压缩器 |
 | `observe(ctx, outcome)` | 每个事件之后被告知做了什么，用于宿主为自身界面保存的文件。不能改变应答；失败只记日志 |
@@ -120,7 +121,7 @@ examples/memory-plugin-shared/ 安装器（install.sh）、sync.mjs、发布工�
 
 ### 3.3 宿主能做什么、不能做什么
 
-宿主模块不发网络请求、不碰离线队列、不写状态文件：这些都归 flow。`read` 和 `decode` 是输入的纯函数，因此可以用 fixture 测试。cursor、锁、`~/.openviking/pending` 下的离线队列、commit 以及会话的自动 commit 策略都归 flow。
+宿主模块不发网络请求、不碰离线队列、不写状态文件：这些都归 flow。`read` 和 `decode` 是输入的纯函数，因此可以用 fixture 测试。cursor、锁、离线队列、commit 以及会话的自动 commit 策略都归 flow。宿主可通过 `cfg` 提供独立的状态和队列目录（包括召回缓存的 `cfg.stateDir`），使缓存、状态和排队写入与其他连接分开；OpenClaw、Hermes 和 magpie 使用该能力。
 
 宿主可以通过 `observe` 保存自身界面用的文件（statusline 快照、会话绑定），可以通过 `compress` 运行本地压缩器。两者都不能改变 flow 发送或应答的内容。
 
@@ -128,7 +129,11 @@ examples/memory-plugin-shared/ 安装器（install.sh）、sync.mjs、发布工�
 
 ### 3.4 进程内宿主
 
-OpenCode、DSH 和 pi 运行在各自 harness 的进程内。它们各有自己的 `host.mjs`，调用库中 `flow/index.mjs` 的 `runStage(host, event, payload, { cfg, outcome })`；这份库是生成的 `shared/` 副本（OpenCode 为 `lib/shared/`）。它们把自己解析好的配置作为 `cfg` 传入，需要知道事件做了什么时再传一个 `outcome` 对象。宿主模块同样什么都不决定；扩展代码只负责把 SDK 回调变成事件和 payload，并把返回的上下文放到 harness 期望的位置。
+OpenCode、DSH、pi、OpenClaw 和 magpie 运行在各自 harness 的进程内。它们各有自己的 `host.mjs`，调用库中 `flow/index.mjs` 的 `runStage(host, event, payload, { cfg, outcome })`；这份库是生成的 `shared/` 副本（OpenCode 为 `lib/shared/`）。它们把自己解析好的配置作为 `cfg` 传入，需要知道事件做了什么时再传一个 `outcome` 对象。宿主模块同样什么都不决定；扩展代码只负责把 SDK 回调变成事件和 payload，并把返回的上下文放到 harness 期望的位置。
+
+`counterpart` 宿主的消息归属仅来自 `Turn.peer`，读取身份仅来自 `EventRead.peer`。缺失 peer 时，不得回退到进程目录或配置。按 actor 限定的召回请求失败时返回空上下文，不以更宽范围重试。profile 注入和召回缓存按 peer 跟踪。
+
+`Outcome.error` 报告 flow 未能接收的工作，包括采集锁失败和 transcript 不可用。OpenClaw 仅在无错误且无 held 采集时确认 `commitTurn`。投递仍为至少一次：稳定的轮次 ID 是元数据，不是服务端幂等保证。
 
 ## 4. 配置、凭据和身份
 
@@ -197,9 +202,9 @@ Workspace 文件不得包含 URL、API key、用户凭据等禁止的连接或�
 
 ## 6. MCP 与模型可见工具
 
-hook 自动完成生命周期行为；MCP 暴露由模型决定调用的工具。两者使用同一份配置和身份。文档要写清哪些内容自动注入、哪些操作需要模型调用、关闭自动行为后哪些 MCP 工具仍可用。
+hook 自动完成生命周期行为；MCP 暴露由模型决定调用的工具。两者使用宿主解析的连接。工作区宿主通常使用同一身份；聊天对象类型的宿主需说明工具身份与逐条采集或逐次召回身份的差异。文档要写清哪些内容自动注入、哪些操作需要模型调用、关闭自动行为后哪些 MCP 工具仍可用。
 
-支持 stdio MCP 的宿主使用唯一的 proxy `servers/mcp-proxy.mjs`：它解析配置，用 `buildMcpProxyConfig()` 整形，再交给 `createOpenVikingMcpProxy()`。MCP 调用的 `_meta` 中带有宿主会话的宿主提供 `mcpSession`，让 `session_history` 默认指向当前会话。以服务端 `tools/list` 和 `tools/call` 为准，不另维护一份工具目录。必要的本地工具使用共享的 `localToolProvider` 接口，不得遮蔽服务端工具。
+OpenClaw 和 Hermes 使用宿主管理的 HTTP MCP 连接；magpie 在加载时将服务端列表桥接为 Magpie 工具。支持 stdio MCP 的宿主使用唯一的 proxy `servers/mcp-proxy.mjs`：它解析配置，用 `buildMcpProxyConfig()` 整形，再交给 `createOpenVikingMcpProxy()`。MCP 调用的 `_meta` 中带有宿主会话的宿主提供 `mcpSession`，让 `session_history` 默认指向当前会话。以服务端 `tools/list` 和 `tools/call` 为准，不另维护一份工具目录。必要的本地工具使用共享的 `localToolProvider` 接口，不得遮蔽服务端工具。
 
 每个新宿主都要验证：
 
@@ -226,7 +231,7 @@ hook 自动完成生命周期行为；MCP 暴露由模型决定调用的工具�
 
 - `TARGETS` 中每一项只写插件自身代码的位置、副本输出位置，以及副本是否 `committed`。文件集合是该代码 import 的传递闭包（静态 import、字面量动态 import，以及通过 `new URL("./x.json", import.meta.url)` 读取的 JSON 文件）；插件的 TypeScript import 这些副本时，还会带上 `.d.mts` 声明。
 - 副本带有文件头 `// GENERATED FROM examples/agent-hook-plugin/lib. DO NOT EDIT.`；JSON 数据文件逐字节复制。
-- `committed: true` 用于宿主直接指向本仓库目录安装的插件（Agent Plugins、OpenClaw），由 bot 在 main 上重新生成。`committed: false` 用于构建成 npm 包或 tarball 的插件（OpenCode、DSH、pi），在打包时生成副本。
+- `committed: true` 用于宿主直接指向本仓库目录安装的插件（Agent Plugins、OpenClaw、Hermes），由 bot 在 main 上重新生成。`committed: false` 用于构建成 npm 包或 tarball 的插件（OpenCode、DSH、pi），在打包时生成副本。
 - `DATA_TARGETS` 把 lib 数据文件复制到插件之外（gateway 的 `server-features.json`）；`SKILL_TARGETS` 原样复制 skill：`agent-hook-plugin/skills/`（每个 hook 宿主都从这一份安装）、OpenClaw 和 Agent Plugins 的副本提交到仓库，OpenCode、DSH 和 pi 的副本在打包时生成。
 - 脚本会报告不再被 import 的副本（`stale`）和没有任何 target import 的 lib 模块（`unused`）。
 
