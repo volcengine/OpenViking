@@ -1,10 +1,19 @@
-// Telemetry (CASES.md section 4, T): what a turn and a tool call leave in the
-// activity feed and the log.
+// Telemetry (CASES.md section 4, T): a best-effort observability inventory,
+// not a guarantee of a complete trace or identical data across runtimes.
+// T1 checks turn/runtime/input/outcome/duration and tool events from /api/activity
+// (persisted in superagent.sqlite3, activities), plus agent_tool execution logs.
+// Token counts are asserted only when the runtime does not declare usage: 'none';
+// that declared absence is reported as a note, NOT verified usage coverage.
+// T2 checks that a recorded tool input retains nested schedule/delivery fields;
+// it does not prove every tool call, result or protocol frame is captured.
+// A model that never successfully calls the T2 tool is blocked, not covered.
+// Keep unsupported, unexercised and verified observations distinct when reporting.
+// These cases describe the available diagnostics; they are not core acceptance.
 
 export default [
   {
     id: 'T1',
-    title: 'one turn is recorded with its runtime, input, tools, outcome and usage',
+    title: 'observability: turn metadata, tool events and usage where supported',
     rules: ['tel.turn', 'tel.tools', 'tel.usage'],
     timeoutMs: 120_000,
     async run(t) {
@@ -43,7 +52,7 @@ export default [
 
   {
     id: 'T2',
-    title: 'a tool call is recorded with its whole input, nested fields included',
+    title: 'observability: a recorded timer call retains nested input fields',
     rules: ['tel.tool-input'],
     timeoutMs: 180_000,
     async run(t) {
