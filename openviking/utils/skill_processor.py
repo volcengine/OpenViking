@@ -14,6 +14,7 @@ import tempfile
 import time
 import zipfile
 from collections.abc import AsyncIterator, Iterable
+from contextlib import suppress
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,13 +51,20 @@ from openviking.server.identity import RequestContext
 from openviking.server.local_input_guard import deny_direct_local_skill_input
 from openviking.server.user_config import ResolvedPrivacyConfig
 from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.storage.catalog import declare_item
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.vikingdb_manager import VikingDBManager
 from openviking.telemetry import get_current_telemetry, register_telemetry
+from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.path_safety import safe_join_viking_uri
 from openviking.utils.zip_safe import safe_extract_zip
-from openviking_cli.exceptions import ConflictError, InvalidArgumentError, ResourceExhaustedError
+from openviking_cli.exceptions import (
+    ConflictError,
+    InvalidArgumentError,
+    ResourceExhaustedError,
+    UnimplementedError,
+)
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -263,6 +271,14 @@ class SkillProcessor:
                         change_reason=privacy_change_reason,
                     )
                 )
+            item_root = None
+            if not skill_exists:
+                # Leave SKILL.md unwritten if the declaration needs to be retried.
+                with suppress(UnimplementedError):
+                    declaration = await run_to_completion(
+                        lambda: declare_item(viking_fs, skill_dir_uri, ctx, new_skill=True)
+                    )
+                    item_root = declaration.get("_item_root")
             write_start = time.perf_counter()
             await run_to_completion(
                 lambda: self._write_skill_content(
@@ -334,6 +350,7 @@ class SkillProcessor:
                     ctx,
                     lease,
                     source_path=skill_dict.get("source_path", ""),
+                    ingest_options=IngestOptions(item_root=item_root) if item_root else None,
                 )
                 lease = None  # The semantic worker owns the handed-off lease.
 
@@ -828,6 +845,7 @@ class SkillProcessor:
         lease: Dict[str, Any],
         *,
         source_path: str = "",
+        ingest_options: IngestOptions | None = None,
     ) -> None:
         from openviking.storage.queuefs import get_queue_manager
         from openviking.storage.queuefs.semantic_msg import SemanticMsg
@@ -848,6 +866,7 @@ class SkillProcessor:
             generation_trigger="skill_ingest",
             propagate_to_parent=False,
             source={"path": source_path},
+            ingest_options=ingest_options,
         )
         try:
             queue_manager = get_queue_manager()

@@ -111,6 +111,7 @@ export const sections: DocSection[] = [
         p('agent-integrations/13-trae'),
         p('agent-integrations/20-codebuddy'),
         p('agent-integrations/21-qoder'),
+        p('agent-integrations/22-copilot'),
         p('agent-integrations/10-opencode'),
         p('agent-integrations/17-dsh')
       ]),

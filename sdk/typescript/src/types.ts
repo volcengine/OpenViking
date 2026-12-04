@@ -45,6 +45,11 @@ export interface ClientOptions {
 /** A Node.js local path or remote URL accepted by resource APIs. */
 export type UploadSource = string;
 
+/** Options shared by OVPack export and backup operations. */
+export interface ExportPackOptions extends RequestOptions {
+  maxPartSize?: number;
+}
+
 /** Options shared by OVPack import and restore operations. */
 export interface ImportPackOptions {
   onConflict?: PackConflictPolicy;
@@ -230,8 +235,8 @@ export type CompileRequest =
       to?: never;
       skill?: never;
       instruction?: never;
-      /** Only owner_user_id is used; other keys are ignored. */
-      args?: JsonObject & { owner_user_id?: string };
+      /** Optional arguments for this run. */
+      args?: JsonObject & { owner_user_id?: string; "session-id"?: string };
     };
 /** Retrieval tag update options. */
 export interface SetTagsOptions {
