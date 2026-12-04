@@ -55,6 +55,12 @@ export const TARGETS = [
     dir: join(ROOT, "examples", "openclaw-plugin", "shared"),
     committed: true,
   },
+  // Hermes installs the plugin directory directly, including its Node bridge.
+  {
+    root: join(ROOT, "examples", "hermes-plugin"),
+    dir: join(ROOT, "examples", "hermes-plugin", "shared"),
+    committed: true,
+  },
 ];
 
 export const GENERATED_HEADER = "// GENERATED FROM examples/agent-hook-plugin/lib. DO NOT EDIT.\n";
