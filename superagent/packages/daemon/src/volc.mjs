@@ -375,15 +375,15 @@ export class VolcAgent extends LegacyRuntime {
     return session;
   }
 
+  // A daemon line (no seq) belongs to the conversation of the inputs it came with.
   _conversationKey(items) {
-    const resolved = items.map((item) => {
-      if (item.seq === null || item.seq === undefined) return null;
+    const resolved = items.filter((item) => item.seq !== null && item.seq !== undefined).map((item) => {
       try {
         const event = this.store.inboundBySeq?.(item.seq);
         return event?.scopeKey ?? event?.conversationKey ?? null;
       } catch { return null; }
     });
-    if (resolved.some((key) => !key)) return null;
+    if (resolved.length === 0 || resolved.some((key) => !key)) return null;
     const keys = new Set(resolved);
     return keys.size === 1 ? [...keys][0] : null;
   }

@@ -312,20 +312,19 @@ describe('SessionRuntime: turns', () => {
     await env.runtime.stop();
   });
 
-  it('puts the catch-up, the notice and the watermark back when the opening prompt is refused', async () => {
+  it('puts the catch-up and the watermark back when the opening prompt is refused', async () => {
     const env = newRuntime();
     await start(env);
-    env.runtime.setTurnNotice('[daemon notice] read this first');
     env.runtime.submit([{ text: 'one', seq: 1 }]);
     const refused = await env.script.next('prompt');
-    assert.match(refused.body, new RegExp(`${CATCH_UP}[^]*\n\\[daemon notice\\] read this first\none$`));
+    assert.match(refused.body, new RegExp(`${CATCH_UP}[^]*\none$`));
     refused.turn.ended({ error: new Error('authentication required'), refused: true });
     assert.deepEqual(env.failed, [{ inboundSeqs: [1], error: 'authentication required' }]);
     assert.equal(env.runtime.sessionDescriptor.syncedThroughSeq, 0);
 
     env.runtime.submit([{ text: 'two', seq: 2 }]);
     const next = await env.script.next('prompt');
-    assert.match(next.body, new RegExp(`${CATCH_UP}[^]*\n\\[daemon notice\\] read this first\ntwo$`));
+    assert.match(next.body, new RegExp(`${CATCH_UP}[^]*\ntwo$`));
     await env.runtime.stop();
   });
 
@@ -345,9 +344,9 @@ describe('SessionRuntime: turns', () => {
     await env.runtime.stop();
   });
 
-  it('runs a turn-end callback before the queue drains, so its notice lands on the next prompt', async () => {
+  it('runs a turn-end callback before the queue drains, so an input submitted in it joins the next turn', async () => {
     const env = newRuntime({
-      onTurnSucceeded: () => env.runtime.setTurnNotice('[daemon notice] from the callback'),
+      onTurnSucceeded: () => env.runtime.submit([{ text: '[daemon notice] from the callback', seq: null }]),
     });
     await start(env);
     env.runtime.submit([{ text: 'one', seq: 1 }]);
@@ -355,7 +354,8 @@ describe('SessionRuntime: turns', () => {
     env.script.steerable = false;
     env.runtime.submit([{ text: 'two', seq: 2 }]);
     turn.ended({});
-    assert.equal((await env.script.next('prompt')).body, '[daemon notice] from the callback\ntwo');
+    assert.equal((await env.script.next('prompt')).body, 'two\n[daemon notice] from the callback');
+    assert.equal(env.script.count('prompt'), 2);
     await env.runtime.stop();
   });
 
@@ -442,10 +442,9 @@ describe('SessionRuntime: input during a live turn', () => {
     const { turn } = await env.script.next('prompt');
     // A /model choice waits for the next turn; the steer runs on the live one's.
     env.runtime.applySettings({ model: 'model-b' });
-    env.runtime.setTurnNotice('[daemon notice] for the next prompt of any kind');
     assert.deepEqual(env.runtime.submit([{ text: 'two', seq: 2 }]), { accepted: true, disposition: 'enqueued' });
     const { body, steer } = await env.script.next('steer');
-    assert.equal(body, '[daemon notice] for the next prompt of any kind\ntwo');
+    assert.equal(body, 'two');
     assert.equal(env.runtime.state.queued, 0);
     assert.equal(rows(env, 'agent.steered').length, 0, 'not before the CLI is seen to have it');
     steer.taken();
@@ -459,12 +458,11 @@ describe('SessionRuntime: input during a live turn', () => {
     await env.runtime.stop();
   });
 
-  it('a dropped steer goes to the head of the queue with its notice, and out of the turn\'s watermark', async () => {
+  it('a dropped steer goes to the head of the queue, and out of the turn\'s watermark', async () => {
     const env = newRuntime();
     await start(env);
     env.runtime.submit([{ text: 'one', seq: 1 }]);
     const { turn } = await env.script.next('prompt');
-    env.runtime.setTurnNotice('[daemon notice] n');
     env.runtime.submit([{ text: 'two', seq: 2 }]);
     const { steer } = await env.script.next('steer');
     env.script.steerable = false;
@@ -476,7 +474,7 @@ describe('SessionRuntime: input during a live turn', () => {
     assert.deepEqual(env.succeeded, [{ inboundSeqs: [1] }]);
     assert.equal(env.store.published.syncedThroughSeq, 1);
     assert.equal(rows(env, 'agent.steered').length, 0);
-    assert.equal((await env.script.next('prompt')).body, '[daemon notice] n\ntwo\nthree');
+    assert.equal((await env.script.next('prompt')).body, 'two\nthree');
     await env.runtime.stop();
   });
 

@@ -714,19 +714,17 @@ describe('DurableAgent against the real host', () => {
       assert.deepEqual(ended.map(([, seqs]) => seqs), [[7]]);
       assert.equal(agent.child, host, 'same host process');
 
-      agent.setTurnNotice('[daemon notice] stopped');
       agent.deliver('next request', 8);
       await waitFor(() => ended.length === 2, 20_000);
       assert.deepEqual(ended[1], ['succeeded', [8]]);
       assert.equal(agent.child, host);
       assert.equal(agent.threadId, sessionId);
       assert.equal(store.global().nativeSessionId, conversation);
-      // Local starts carry the inputs (the second behind the notice); the
-      // host's own turn_start lines never resume the cancelled run.
+      // Local starts carry the inputs; the host's own turn_start lines never
+      // resume the cancelled run.
       const started = store.activities.filter((activity) => activity.kind === 'agent.turn_started');
       const local = started.filter((activity) => activity.metadata.inboundSeqs);
       assert.deepEqual(local.map((activity) => activity.metadata.inboundSeqs), [[7], [8]]);
-      assert.equal(local[1].metadata.historyChars, '[daemon notice] stopped\n'.length);
       assert.equal(started.some((activity) => activity.metadata.resumed === true), false);
     } finally {
       await agent.stop();

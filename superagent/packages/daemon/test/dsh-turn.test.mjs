@@ -16,17 +16,17 @@ import {
 } from './dsh-agent-fixture.mjs';
 
 describe('DshAgent turn and wait state machine', () => {
-  it('keeps a synchronous steer acknowledgement, prepends history and notice, and starts wait', async () => {
+  it('keeps a synchronous steer acknowledgement, prepends history and its own notice, and starts wait', async () => {
     const context = newAgent({ childOptions: { synchronousAck: true } });
     const { agent, store } = context;
     const child = await startAgent(context);
-    agent.turnNotice = '[daemon notice] stopped';
+    agent.turnNotice = '[daemon notice] this process runs another model';
     assert.equal(agent.tryStartBatch([{ text: 'current request', seq: 7, receiptId: 'r7' }]), true);
     await flush();
     const steer = child.requests('session/steer')[0];
     assert.equal(steer.params.sessionId, agent.threadId);
     assert.match(steer.params.contentBlocks[0].text, /earlier question/);
-    assert.match(steer.params.contentBlocks[0].text, /\[daemon notice\] stopped\ncurrent request$/);
+    assert.match(steer.params.contentBlocks[0].text, /\[daemon notice\] this process runs another model\ncurrent request$/);
     assert.equal(agent.turn.submitSeq, 1);
     assert.deepEqual(agent.turn.items.map((item) => item.seq), [7]);
     assert.equal(agent.inflight.size, 0);

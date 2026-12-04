@@ -1456,8 +1456,11 @@ describe('loop breaker', () => {
     assert.deepEqual(seen.failed, []);
     assert.deepEqual(seen.succeeded, []);
     assert.deepEqual(seen.stopped, [{ inboundSeqs: [looped.seq, 8], error: 'opencode turn ended: cancelled' }]);
-    assert.match(current().turnNotice, /^\[daemon notice\] The daemon stopped your previous turn: it called stay_silent for event=evt-looped 3 times after that call had nothing left to change\. That input already has its decision; take no further action on it\. Go on with the inputs below\.$/);
-    assert.doesNotMatch(current().turnNotice, /new session/);
+    // The notice is the first line of the next batch, and of that one only.
+    runtime.submit([{ text: 'next', seq: 9 }]);
+    runtime.submit([{ text: 'later', seq: 10 }]);
+    assert.deepEqual(current().submitted.map((batch) => batch.map((item) => item.seq)), [[null, 9], [10]]);
+    assert.match(current().submitted[0][0].text, /^\[daemon notice\] The daemon stopped your previous turn: it called stay_silent for event=evt-looped 3 times after that call had nothing left to change\. That input already has its decision; take no further action on it\. Go on with the other inputs of this turn\.$/);
     assert.deepEqual(seen.activities.map((row) => [row.kind, row.status, row.inboundSeq, row.metadata.action, row.metadata.endedAs]),
       [['agent.loop_stopped', 'CANCELLED', looped.seq, 'cancel', 'failed']]);
     assert.equal(current().interrupts, 0);
@@ -1465,6 +1468,21 @@ describe('loop breaker', () => {
     // Later turn ends are reported as they are again.
     ended('failed', { inboundSeqs: [9], error: 'boom' });
     assert.deepEqual(seen.failed, [{ inboundSeqs: [9], error: 'boom' }]);
+  });
+
+  it('gives the notice to the turn the runtime opens from input it held through the cancel', async (t) => {
+    const { runtime, ended, looped, backend: current } = loopRuntime(t);
+    await runtime.start();
+    runtime.breakLoop({ tool: 'stay_silent', decisionSeq: looped.seq, count: 3 });
+    // An input that came while the cancel settled waits in the runtime, which
+    // starts its next turn from it right after the turn-end callback.
+    current().state.queued = 1;
+    ended('failed', { inboundSeqs: [looped.seq], error: 'cancelled' });
+    assert.equal(current().submitted.length, 1);
+    assert.match(current().submitted[0][0].text, /^\[daemon notice\] The daemon stopped your previous turn/);
+    current().state.queued = 0;
+    runtime.submit([{ text: 'later', seq: 10 }]);
+    assert.deepEqual(current().submitted[1], [{ text: 'later', seq: 10 }]);
   });
 
   it('moves to a new session that keeps the history when the cancel does not end the turn in time', async (t) => {
@@ -1480,7 +1498,7 @@ describe('loop breaker', () => {
     assert.deepEqual(seen.commits, [{ catchUp: true }]);
     assert.equal(runtime.threadId, 'codex-fresh-1');
     assert.equal(store.getCognitionState().epoch, epoch);
-    assert.match(current().turnNotice, /You are now in a new session; what came before is in the history above\./);
+    assert.match(runtime.notice, /You are now in a new session; what came before is in the history above\./);
     assert.deepEqual(seen.activities.map((row) => [row.status, row.metadata.cancelTimedOut]), [['NEW_SESSION', true]]);
   });
 
@@ -1494,7 +1512,7 @@ describe('loop breaker', () => {
     assert.equal(current().interrupts, 1);
     assert.deepEqual(seen.commits, [{ catchUp: true }]);
     assert.deepEqual(seen.stopped, [{ inboundSeqs: [7] }]);
-    assert.match(current().turnNotice, /it called create_timer for event=evt-looped 3 times after that call had nothing left to change\. Do not repeat that call\. You are now in a new session/);
+    assert.match(runtime.notice, /it called create_timer for event=evt-looped 3 times after that call had nothing left to change\. Do not repeat that call\. You are now in a new session/);
   });
 
   it('moves a session stopped again within the window to a new one, and cancels in place again after that', async (t) => {
@@ -1590,10 +1608,7 @@ describe('a /runtime switch hands on what it cut off', () => {
     const backends = {};
     const deliverable = (instance) => {
       instance.delivered = [];
-      instance.notices = [];
       instance.submit = (items) => {
-        instance.notices.push(instance.turnNotice ?? null);
-        instance.turnNotice = null;
         instance.delivered.push(items);
         return { accepted: true, disposition: 'enqueued' };
       };
@@ -1654,10 +1669,12 @@ describe('a /runtime switch hands on what it cut off', () => {
     const result = await runtime.transition({ kind: 'select-runtime', runtime: 'claude', resumeInterrupted: true });
     assert.equal(result.resumedInputs, 3);
     assert.deepEqual(seen.resumed, [{ inboundSeqs: [11, 12, 13], from: 'codex', to: 'claude', failed: false }]);
+    // The notice leads the handed-on inputs, and nothing after them.
+    runtime.submit([{ text: 'line 14', seq: 14 }]);
     assert.deepEqual(backends.claude.delivered, [[
+      { text: '[daemon notice] switched from codex to claude', seq: null },
       { text: 'line 11', seq: 11 }, { text: 'line 12', seq: 12 }, { text: 'line 13', seq: 13 },
-    ]]);
-    assert.deepEqual(backends.claude.notices, ['[daemon notice] switched from codex to claude']);
+    ], [{ text: 'line 14', seq: 14 }]]);
     // The cut turn ends as abandoned although the transport said failed, and
     // the queued task report goes back to its task: no failure notice.
     assert.deepEqual(seen.abandoned, [{ inboundSeqs: [12, 11], error: 'cancelled' }, { inboundSeqs: [], receiptIds: ['task-report:4'] }]);
@@ -1678,7 +1695,10 @@ describe('a /runtime switch hands on what it cut off', () => {
     assert.equal(runtime.runtime, 'codex');
     // The queue never left Codex: only the interrupted turn is handed back.
     assert.deepEqual(seen.resumed, [{ inboundSeqs: [11, 12], from: 'codex', to: 'claude', failed: true }]);
-    assert.deepEqual(backends.codex.delivered, [[{ text: 'line 11', seq: 11 }, { text: 'line 12', seq: 12 }]]);
+    assert.deepEqual(backends.codex.delivered, [[
+      { text: '[daemon notice] switched from codex to claude', seq: null },
+      { text: 'line 11', seq: 11 }, { text: 'line 12', seq: 12 },
+    ]]);
     assert.equal(deliveredWhenReleased, 1);
     assert.equal(runtime.cut, null);
   });

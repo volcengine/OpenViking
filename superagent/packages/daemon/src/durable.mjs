@@ -18,7 +18,7 @@ import {
   durableHostPath,
   sanitizeDurableEnv,
 } from './durable-runtime.mjs';
-import { deliveryItem, receiptIds, withReceiptIds, withTurnNotice } from './runtime-input.mjs';
+import { deliveryItem, receiptIds, withReceiptIds } from './runtime-input.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { LegacyRuntime } from './runtime/legacy-runtime.mjs';
 
@@ -365,7 +365,7 @@ export class DurableAgent extends LegacyRuntime {
       this.cognitionEpoch,
     ) ?? 0;
     const needsCatchup = this.needsHistoryPrefix;
-    let body = withTurnNotice(this, items.map((item) => item.text).join('\n'));
+    let body = items.map((item) => item.text).join('\n');
     let prefixThroughSeq = this.deliveredThroughSeq;
     if (needsCatchup) {
       const catchup = cognitionHistoryPrefix(

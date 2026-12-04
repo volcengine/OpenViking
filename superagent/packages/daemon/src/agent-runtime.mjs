@@ -108,6 +108,10 @@ export class AgentRuntime {
     this.revision = 0;
     this.cachedModels = [];
     this.idleWaiters = [];
+    // One daemon line the model has to read with its next inputs (a turn the
+    // loop breaker stopped, a /runtime switch that cut work off). It goes in
+    // as the first item of the next batch a backend accepts.
+    this.notice = null;
   }
 
   get threadId() { return this.backend?.threadId ?? null; }
@@ -296,7 +300,11 @@ export class AgentRuntime {
         return { accepted: false, reason: 'invalid-scope' };
       }
     }
-    return this.backend.submit(withDocCommentRules(items, this.config), { admission });
+    const notice = this.notice;
+    const batch = withDocCommentRules(items, this.config);
+    const result = this.backend.submit(notice ? [{ text: notice, seq: null }, ...batch] : batch, { admission });
+    if (notice && result?.accepted === true) this.notice = null;
+    return result;
   }
 
   _singleConversation() {
@@ -459,7 +467,11 @@ export class AgentRuntime {
     clearTimeout(stop.timer);
     const now = this.clock();
     if (stop.action === 'cancel') this.loopStops.push({ sessionId: stop.sessionId, atMs: now });
-    this.backend?.setTurnNotice(this._loopNotice(stop));
+    this.notice = this._loopNotice(stop);
+    // Cancelled in place, the runtime opens its next turn from the inputs it
+    // holds as soon as this callback returns: the notice joins that turn.
+    if (stop.action === 'cancel' && this.backend?.state.queued > 0
+      && this.backend.submit([{ text: this.notice, seq: null }]).accepted === true) this.notice = null;
     const fields = {
       runtime: stop.runtime, action: stop.action, endedAs, tool: stop.tool, decisionSeq: stop.decisionSeq,
       count: stop.count, durationMs: now - stop.startedAtMs, ...(stop.cancelTimedOut ? { cancelTimedOut: true } : {}),
@@ -491,7 +503,7 @@ export class AgentRuntime {
       + ' after that call had nothing left to change.'
       + (decided ? ' That input already has its decision; take no further action on it.' : ' Do not repeat that call.')
       + `${stop.action === 'new-session' ? ' You are now in a new session; what came before is in the history above.' : ''}`
-      + ' Go on with the inputs below.';
+      + ' Go on with the other inputs of this turn.';
   }
 
   async _listModels() {
@@ -977,6 +989,8 @@ export class AgentRuntime {
       this._settleIdle();
       this.runtime = target.runtime;
       this.loopStops = [];
+      // A notice still waiting was about the session that has just retired.
+      this.notice = null;
       this.cachedModels = [];
       this._authorityChanged({ runtime: target.runtime, epoch: cognition.epoch, authorityToken });
       this.stagedBackend = null;
@@ -1094,7 +1108,7 @@ export class AgentRuntime {
     const batches = this._singleConversation()
       ? [...Map.groupBy(items, scopeOf).values()]
       : [items];
-    if (plan.notice) this.backend.setTurnNotice(plan.notice);
+    if (plan.notice) this.notice = plan.notice;
     let resumed = 0;
     for (const batch of batches) {
       let result;
@@ -1107,7 +1121,7 @@ export class AgentRuntime {
       }
       resumed += batch.length;
     }
-    if (resumed === 0) this.backend.setTurnNotice(null);
+    if (resumed === 0) this.notice = null;
     this.logger.info('runtime_switch_inputs_resumed', {
       runtime: this.runtime, from, to, failed, resumed, cut: inboundSeqs.length,
     });

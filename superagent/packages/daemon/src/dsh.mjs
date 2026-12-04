@@ -140,6 +140,7 @@ export class DshAgent extends LegacyRuntime {
     this.sessionId = null;
     this.sessionReady = false;
     this.needsHistoryPrefix = false;
+    this.turnNotice = null;
     this.turn = null;
     this.generation = 0;
     this.queue = [];

@@ -9,9 +9,7 @@
 // settlement paths, so they live here too.
 import { cognitionHistoryPrefix, CognitionLimitError } from '../cognition.mjs';
 import { safeError as safe } from '../logger.mjs';
-import {
-  deliveryItem, receiptIds, withReceiptIds, withTurnNotice,
-} from '../runtime-input.mjs';
+import { deliveryItem, receiptIds, withReceiptIds } from '../runtime-input.mjs';
 import { turnErrorText } from '../codex.mjs';
 
 // session/wait rounds spent waiting for a steered message to be observed.
@@ -215,12 +213,16 @@ export default {
     const throughSeq = this.store.cognitionJournalBeforeInbound?.(
       beforeSeq, this.cognitionEpoch,
     ) ?? 0;
+    // DSH's own one-shot line for the next prompt: this process runs another
+    // model than the configured one (session.mjs). Taking it clears it.
     const notice = this.turnNotice;
+    this.turnNotice = null;
     // The prefix belongs to the frame that carries it: it is consumed when that
     // frame is written, never when it is acknowledged. Waiting for the ack made
     // every input prepared in between re-attach the same history (P2-6).
     const historyPrefix = Boolean(this.needsHistoryPrefix);
-    let body = withTurnNotice(this, items.map((item) => item.text).join('\n'));
+    const input = items.map((item) => item.text).join('\n');
+    let body = notice ? `${notice}\n${input}` : input;
     let prefixThroughSeq = this.deliveredThroughSeq;
     if (historyPrefix) {
       const catchup = cognitionHistoryPrefix(this.store, this.cognitionEpoch, throughSeq, 0);

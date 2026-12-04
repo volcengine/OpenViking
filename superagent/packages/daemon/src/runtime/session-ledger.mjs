@@ -19,7 +19,6 @@ export function inboundSeqsOf(items) {
 // - `catchUpOwed`: the session does not hold the journal yet (it is fresh, or
 //   was never prompted), so its next prompt starts with the catch-up, OpenViking's
 //   recent history (cognition.mjs).
-// - `notice`: one daemon line for the front of the next prompt.
 // - `published`: this runtime's session is the one the store names. A staged
 //   runtime (a replacement being prepared) is not published until activated:
 //   it writes nothing to the store.
@@ -40,7 +39,6 @@ export class SessionLedger {
     this.syncedThroughSeq = syncedThroughSeq;
     this.sessionId = null;
     this.catchUpOwed = false;
-    this.notice = null;
   }
 
   get descriptor() {
@@ -180,9 +178,9 @@ export class SessionLedger {
     if (this.catchUpOwed) await this.prepareContext();
   }
 
-  // The next prompt for `items`: the catch-up when it is owed, the notice,
-  // then the input lines. It takes the notice and the catch-up, which
-  // `putBack` returns if the CLI never had the prompt. `afterSeq` is how far
+  // The next prompt for `items`: the catch-up when it is owed, then the input
+  // lines. It takes the catch-up, which `putBack` returns if the CLI never had
+  // the prompt. `afterSeq` is how far
   // the journal is already in the session: the watermark for a prompt that
   // opens a turn, and what the turn has been given so far for a steer.
   // Throws, taking nothing, when the catch-up is owed but was not prepared.
@@ -200,18 +198,14 @@ export class SessionLedger {
     for (const seq of seqs) {
       throughSeq = Math.max(throughSeq, this.store.cognitionJournalSeqForInbound(seq, this.epoch));
     }
-    const prompt = { items, seqs, input, throughSeq, catchUp: this.catchUpOwed, notice: this.notice };
+    const prompt = { items, seqs, input, throughSeq, catchUp: this.catchUpOwed };
     this.catchUpOwed = false;
-    this.notice = null;
-    prompt.body = prompt.notice ? `${prompt.notice}\n${input}` : input;
-    if (history) prompt.body = `${history}\n${prompt.body}`;
+    prompt.body = history ? `${history}\n${input}` : input;
     return prompt;
   }
 
-  // The CLI never had this prompt: what it carried is owed to the next one.
-  // A notice set since then stays.
-  putBack({ catchUp, notice }) {
+  // The CLI never had this prompt: the catch-up it carried is owed to the next one.
+  putBack({ catchUp }) {
     if (catchUp) this.catchUpOwed = true;
-    this.notice ??= notice;
   }
 }

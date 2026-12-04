@@ -262,10 +262,6 @@ export class SessionRuntime {
     return this.queue.splice(0);
   }
 
-  setTurnNotice(text) {
-    this.ledger.notice = text || null;
-  }
-
 
   // ---- the contract: settings ------------------------------------------------
 
@@ -579,8 +575,7 @@ export class SessionRuntime {
   }
 
   // Fallback 3. Steers the CLI did not take go back to the head of the queue,
-  // in their order, each with the notice its prompt had taken; they open the
-  // next turn. Their part of the watermark goes with them.
+  // in their order; they open the next turn. Their part of the watermark goes with them.
   _requeue(steers) {
     for (const { prompt } of steers.toReversed()) {
       this.queue.unshift(...prompt.items);
@@ -596,8 +591,8 @@ export class SessionRuntime {
     const prompts = [turn.prompt, ...turn.steers.filter((steer) => steer.taken).map((steer) => steer.prompt)];
     if (refused && !turn.acknowledged) {
       // Fallback 2. The CLI turned the turn away before it reached the
-      // transcript: the catch-up and the notice are owed again, and the
-      // watermark stays where it was. The inputs fail all the same.
+      // transcript: the catch-up is owed again, and the watermark stays
+      // where it was. The inputs fail all the same.
       for (const prompt of prompts) this.ledger.putBack(prompt);
     } else {
       // Also for a failed turn: its input is in the transcript.
@@ -607,8 +602,8 @@ export class SessionRuntime {
     this._requeue(turn.steers.filter((steer) => !steer.taken));
     this.turn = null;
     this.phase = 'idle';
-    // The callback runs before the queue drains, so a notice set inside it
-    // lands on the next prompt.
+    // The callback runs before the queue drains: an input submitted inside it
+    // joins the turn the queue opens.
     this._reportTurn(itemsOf(prompts), failure);
     this._advance();
   }

@@ -588,10 +588,9 @@ describe('PiAgent persistent rpc runtime', () => {
     // AgentRuntime turns this report of the stopped turn into a normal end.
     assert.deepEqual(failures.map((info) => [info.inboundSeqs, info.error]), [[[7, 8], 'pi stop: aborted']]);
 
-    agent.setTurnNotice('[daemon notice] stopped');
     agent.deliver('next request', 9);
     const prompt = parsedWrites(child).filter((message) => message.type === 'prompt').at(-1);
-    assert.equal(prompt.message, '[daemon notice] stopped\nnext request');
+    assert.equal(prompt.message, 'next request');
     assert.equal(persistent.length, 1, 'same process');
     await agent.stop();
   });

@@ -19,7 +19,6 @@ export function fakeRuntime(runtime, options = {}) {
     turnInProgress: false,
     modelWorking: false,
     turnStartedAtMs: null,
-    turnNotice: null,
     options,
     queue: [],
     submitted: [],
@@ -41,7 +40,6 @@ export function fakeRuntime(runtime, options = {}) {
       return { accepted: true, disposition: 'enqueued' };
     },
     takeQueued() { return this.queue.splice(0); },
-    setTurnNotice(text) { this.turnNotice = text; },
     cancelTurn() { return false; },
     async interruptTurn() {},
     async prepareSession() { return { id: `${runtime}-fresh`, sessionReady: true }; },

@@ -14,7 +14,7 @@ import { captureStartupStderr } from './runtime-diagnostics.mjs';
 import { activityPayload } from './activity.mjs';
 import { cognitionHistoryPrefix, CognitionLimitError } from './cognition.mjs';
 import { assembleConversationPolicy, policyHashOf } from './conversation-policy.mjs';
-import { deliveryItem, receiptIds, withReceiptIds, withTurnNotice } from './runtime-input.mjs';
+import { deliveryItem, receiptIds, withReceiptIds } from './runtime-input.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { codexConfigFile, codexIsolationArgs } from './ov-isolation.mjs';
 import { routerToolHookArgs } from './router-tool-hook.mjs';
@@ -401,11 +401,7 @@ export class CodexAgent extends LegacyRuntime {
 
   _startTurn(items, { prime = false } = {}) {
     const text = items.map((item) => item.text).join('\n');
-    // The daemon notice (setTurnNotice) belongs to the next real
-    // turn, never to a catch-up prime; a failed turn/start puts it back.
-    const notice = prime ? null : this.turnNotice;
-    const input = prime ? text : withTurnNotice(this, text);
-    let body = input;
+    let body = text;
     this.startingInput = { input: text, historyChars: 0 };
     const hadPrefix = this.needsHistoryPrefix;
     let journalThroughSeq = this.syncedThroughSeq;
@@ -424,7 +420,7 @@ export class CodexAgent extends LegacyRuntime {
         );
         journalThroughSeq = catchup.throughSeq;
         if (catchup.text) {
-          body = `${catchup.text}\n${input}`;
+          body = `${catchup.text}\n${text}`;
           this.startingInput.historyChars = catchup.text.length;
         }
       }
@@ -460,7 +456,6 @@ export class CodexAgent extends LegacyRuntime {
       this.startingJournalThroughSeq = 0;
       this.startingOwner = null;
       if (hadPrefix) this.needsHistoryPrefix = true;
-      if (notice) this.turnNotice ??= notice;
       this.logger.warn(`${this.logPrefix}_turn_start_failed`, { error: safe(error) });
       if (prime && this.primeWaiter) {
         const waiter = this.primeWaiter;

@@ -55,7 +55,6 @@ export const RUNTIME_METHODS = Object.freeze([
   'activate',            // ({catchUp}) -> void; a staged runtime becomes the published one
   'submit',              // (items, {admission: 'enqueue'|'claim-if-idle'}) -> SubmitResult, synchronous
   'takeQueued',          // () -> items held for a later turn, removed
-  'setTurnNotice',       // (text|null) -> void; one daemon line in front of the next prompt
   'cancelTurn',          // () -> boolean; end the live turn in place
   'interruptTurn',       // () -> Promise; abandon the live turn now
   'prepareSession',      // () -> Promise<PreparedSession>; publishes and drains nothing

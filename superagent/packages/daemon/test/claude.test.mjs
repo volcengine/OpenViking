@@ -437,9 +437,8 @@ describe('ClaudeAgent persistent stream-json runtime', () => {
     // AgentRuntime turns this report of the stopped turn into a normal end.
     assert.deepEqual(failures.map((info) => info.inboundSeqs), [[7]]);
 
-    agent.setTurnNotice('[daemon notice] stopped');
     agent.deliver('next request', 8);
-    assert.equal(JSON.parse(child.writes.at(-1)).message.content[0].text, '[daemon notice] stopped\nnext request');
+    assert.equal(JSON.parse(child.writes.at(-1)).message.content[0].text, 'next request');
     assert.equal(persistent.length, 1, 'same process');
     assert.equal(child.exitCode, null);
     await agent.stop();
