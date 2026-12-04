@@ -36,7 +36,7 @@ test('session history retains the full trigger geometry and session actions expo
       window.dispatchEvent(new window.Event('resize'));
       await new Promise((resolve) => setTimeout(resolve, 30));
     });
-    assert.equal(button.classList.contains('arco-popover-open'), true);
+    assert.equal(button.getAttribute('aria-expanded'), 'true');
     assert.equal(surface.style.left, '453px');
 
     await act(() => button.click());

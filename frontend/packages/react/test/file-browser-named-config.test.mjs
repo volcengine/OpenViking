@@ -1,6 +1,3 @@
-import assert from 'node:assert/strict';
-import test, { beforeEach } from 'node:test';
-import { initI18n } from '@openviking/react/i18n';
 import {
   act,
   fixture,
@@ -13,6 +10,9 @@ import {
   button,
   ok,
 } from './helpers/preview-native-dom.mjs';
+import assert from 'node:assert/strict';
+import test, { beforeEach } from 'node:test';
+import { initI18n } from '@openviking/react/i18n';
 
 beforeEach(() => initI18n('en'));
 
@@ -85,7 +85,7 @@ test('named configuration tabs select the first item, query by name and preserve
     await select('beta');
     assert.match(workflow().textContent, /resources\/beta/);
     await click(document.querySelector('[aria-label="Update schedule"]'));
-    const edit = document.querySelector('.ov-compile-config [role="dialog"]');
+    const edit = document.querySelector('.ov-compile-config[role="dialog"]');
     await click(button('Save', edit));
     const saved = fetch.calls.find((call) =>
       call.path.endsWith('/compile/config/update'),

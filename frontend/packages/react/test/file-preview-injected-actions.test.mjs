@@ -136,12 +136,12 @@ test('hover opens and bridges to menu; keyboard skips disabled items and restore
     await key(document.activeElement, 'End');
     assert.equal(document.activeElement.textContent, 'c');
     await key(document.activeElement, 'Escape');
-    assert.equal(menu(), null);
-    assert.equal(document.activeElement, trigger);
+    assert.equal(menu() === null, true);
+    assert.equal(document.activeElement === trigger, true);
     await key(trigger, 'ArrowUp');
     assert.equal(document.activeElement.textContent, 'c');
     await key(document.activeElement, 'Tab');
-    assert.equal(menu(), null);
+    assert.equal(menu() === null, true);
   } finally {
     await view.unmount();
   }
@@ -161,8 +161,8 @@ test('focus outside a pointer-open menu dismisses it without stealing focus', as
     assert.ok(menu());
     const input = view.container.querySelector('input');
     await act(async () => input.focus());
-    assert.equal(menu(), null);
-    assert.equal(document.activeElement, input);
+    assert.equal(menu() === null, true);
+    assert.equal(document.activeElement === input, true);
   } finally {
     await view.unmount();
   }

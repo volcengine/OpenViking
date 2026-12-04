@@ -1,3 +1,5 @@
+import { afterEach } from 'node:test';
+import { getI18n, initI18n } from '@openviking/react/i18n';
 import {
   OvClientError,
   act,
@@ -170,6 +172,7 @@ test('copy labels follow locale and each notification copies only its own failur
   let other;
   try {
     await click(button('Export'));
+    await act(() => getI18n().changeLanguage('zh'));
     await view.render(tree(first, 'zh-CN'));
     await click(button('复制错误信息'));
     assert.equal(
@@ -189,3 +192,5 @@ test('copy labels follow locale and each notification copies only its own failur
     await view.unmount();
   }
 });
+
+afterEach(() => initI18n('en'));

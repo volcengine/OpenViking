@@ -113,7 +113,7 @@ test('compile configuration uses the nearest registered root and preserves draft
     );
     await click(document.querySelector('[aria-label="Update schedule"]'));
     const edit = () =>
-      document.querySelector('.ov-compile-config [role="dialog"]');
+      document.querySelector('.ov-compile-config[role="dialog"]');
     const input = edit().querySelector('input[name="schedule-time"]');
     await act(async () => {
       Object.getOwnPropertyDescriptor(

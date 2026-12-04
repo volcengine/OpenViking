@@ -65,7 +65,9 @@ export function FilePreviewActionList({
           disabled={disabled || action.disabled}
           aria-busy={pending}
           aria-disabled={pending}
-          onClick={() => void copy(() => execute(action))}
+          onClick={() => {
+            if (!pending) void copy(() => execute(action));
+          }}
           icon={
             <span className="ov-file-preview__action-icon" aria-hidden="true">
               {copied ? <CheckIcon /> : action.icon}

@@ -1,3 +1,4 @@
+import './browser-env.mjs';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import {

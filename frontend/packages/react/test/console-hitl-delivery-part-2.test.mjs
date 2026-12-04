@@ -12,6 +12,7 @@ import {
 } from './console-hitl-delivery-fixture.mjs';
 
 test('a failed send keeps the form through "previous", and the retry carries the new answer', async () => {
+  await initHitlI18n('zh');
   let attempts = 0;
   const view = await mountHitl(
     [

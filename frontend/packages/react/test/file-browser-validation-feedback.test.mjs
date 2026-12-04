@@ -29,7 +29,7 @@ test('compile required-field validation uses one Toast without making a write re
     await openAction('Compile configuration');
     await click(document.querySelector('[aria-label="Update schedule"]'));
     const edit = () =>
-      document.querySelector('.ov-compile-config [role="dialog"]');
+      document.querySelector('.ov-compile-config[role="dialog"]');
     await act(async () =>
       edit()
         .querySelector('form')

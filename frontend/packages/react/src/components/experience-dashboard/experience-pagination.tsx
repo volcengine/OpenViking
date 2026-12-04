@@ -1,5 +1,4 @@
-import { Pagination } from '@arco-design/web-react';
-
+import { Pagination } from '../../shared/primitives/pagination/pagination.js';
 import type { ExperienceDashboardLabels } from './types.js';
 
 /**
@@ -21,6 +20,7 @@ export function ExperiencePagination({
   total,
   pageSize,
   loading,
+  labels: t,
   onPageChange,
 }: {
   page: number;
@@ -40,10 +40,15 @@ export function ExperiencePagination({
     <div className="ov-experience-dashboard__pagination">
       <Pagination
         current={page + 1}
-        total={count}
-        pageSize={1}
-        hideOnSinglePage
+        pageCount={count}
         disabled={loading || !onPageChange}
+        labels={{
+          previous: t.previous,
+          next: t.next,
+          page: t.page,
+          jumpPrevious: t.jumpPrevious,
+          jumpNext: t.jumpNext,
+        }}
         onChange={(next) => onPageChange?.(next - 1)}
       />
     </div>

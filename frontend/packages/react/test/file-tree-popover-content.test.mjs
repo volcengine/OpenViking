@@ -1,10 +1,9 @@
+import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement } from 'react';
 
 import { FileTree } from '@openviking/react/components/file-tree';
-
-import { mount } from './helpers/module-dom.mjs';
 
 globalThis.MutationObserver = window.MutationObserver;
 

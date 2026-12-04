@@ -1,9 +1,9 @@
+import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import { OpenVikingProvider } from '@openviking/react/client';
-import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 
 for (const name of ['HTMLIFrameElement', 'SVGElement'])
   globalThis[name] = window[name];
@@ -61,10 +61,11 @@ test('search runs as you type, keeps the scope, and survives a locale change', a
     assert.equal(trigger().disabled, false);
     await open();
     assert.equal(
-      dialog().querySelector('[role="dialog"]').getAttribute('aria-label'),
+      document.getElementById(dialog().getAttribute('aria-labelledby'))
+        ?.textContent,
       'Search files and content',
     );
-    assert.equal(document.activeElement, input());
+    assert.equal(document.activeElement === input(), true);
     assert.ok(modeSwitch());
     assert.equal(
       dialog().querySelector('.ov-file-browser-search__summary'),

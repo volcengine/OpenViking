@@ -1,8 +1,3 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { act, createElement as h } from 'react';
-import { OpenVikingProvider } from '@openviking/react/client';
-import { FileBrowser } from '@openviking/react/modules/file-browser';
 import {
   mount,
   ok,
@@ -10,6 +5,11 @@ import {
   settle,
   deferred,
 } from './helpers/module-dom.mjs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { act, createElement as h } from 'react';
+import { OpenVikingProvider } from '@openviking/react/client';
+import { FileBrowser } from '@openviking/react/modules/file-browser';
 
 const root = 'viking://resources';
 const folder = `${root}/folder`;

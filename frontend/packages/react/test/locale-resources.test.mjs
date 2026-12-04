@@ -12,6 +12,7 @@ const { resolveConsoleLocale } = await load('console-copy');
 test('initialization and late translations apply to component defaults', async () => {
   const namespace = 'openviking-ui';
   const key = 'file_browser_retry';
+  await initI18n();
   assert.equal(getI18n().language, 'zh');
   assert.equal(resolveLabels(undefined).retry, '重试');
 

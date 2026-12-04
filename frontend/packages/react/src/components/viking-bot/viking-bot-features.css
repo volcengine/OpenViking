@@ -183,7 +183,7 @@ html.dark .ov-viking-bot__home-illustration > span {
 .ov-viking-bot__quick-inputs button:not(.arco-btn):hover:not(:disabled) {
   background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
 }
-.ov-viking-bot__header-action.arco-btn {
+.ov-viking-bot__header-action:is(.arco-btn, .ov-button) {
   width: 24px;
   height: 24px;
   border: 0;
@@ -201,6 +201,8 @@ html.dark .ov-viking-bot__home-illustration > span {
   display: inline-flex;
 }
 .ov-viking-bot__popover-content {
+  inset: auto;
+  margin: 0;
   width: min(328px, calc(100vw - 40px));
   max-height: min(480px, calc(100dvh - 40px));
   overflow: auto;
@@ -481,7 +483,7 @@ html.dark .ov-viking-bot__home-illustration > span {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ov-viking-bot__header-action.arco-btn {
+  .ov-viking-bot__header-action:is(.arco-btn, .ov-button) {
     transition: none;
   }
 }

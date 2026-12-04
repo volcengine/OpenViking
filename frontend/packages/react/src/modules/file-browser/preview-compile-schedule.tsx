@@ -1,7 +1,8 @@
-import { Radio, Select, TimePicker } from '@arco-design/web-react';
 import { useId, useRef } from 'react';
-
 import { resolveCompileScheduleWeekday } from '../../client/compile-schedule.js';
+import { Radio } from '../../shared/primitives/radio/radio.js';
+import { Select, SelectOption } from '../../shared/primitives/select/index.js';
+import { TimePicker } from '../../shared/primitives/time-picker/time-picker.js';
 import type { FileBrowserWorkflowLabels } from './preview-workflow-types.js';
 import type { Locale } from '../../shared/locale.js';
 
@@ -25,7 +26,7 @@ export function PreviewCompileSchedule({
   locale: Locale;
   disabled: boolean;
   invalid: boolean;
-  onChange: (_schedule: CompileScheduleDraft) => void;
+  onChange: (schedule: CompileScheduleDraft) => void;
 }) {
   const id = useId();
   const dayNames = new Intl.DateTimeFormat(locale, {
@@ -37,9 +38,7 @@ export function PreviewCompileSchedule({
   const changeMode = (mode: CompileScheduleDraft['mode']) => {
     const draft = value.mode === 'none' ? previous.current : value;
     previous.current = draft;
-    if (value.mode === 'weekly') {
-      previousWeekday.current = value.weekday;
-    }
+    if (value.mode === 'weekly') previousWeekday.current = value.weekday;
     const minutes = Math.floor(Math.random() * 1440);
     const time =
       draft.time ||
@@ -57,48 +56,45 @@ export function PreviewCompileSchedule({
     <div className="ov-compile-schedule">
       <fieldset className="ov-compile-schedule__frequency" disabled={disabled}>
         <legend>{text.frequency}</legend>
-        <Radio.Group
-          className="ov-compile-schedule__choices"
-          name={`${id}-frequency`}
-          value={value.mode}
-          disabled={disabled}
-          onChange={changeMode}
-        >
+        <div className="ov-compile-schedule__choices">
           {(['daily', 'weekly', 'none'] as const).map((mode) => (
             <Radio
               key={mode}
+              name={`${id}-frequency`}
               value={mode}
+              checked={value.mode === mode}
+              disabled={disabled}
               className="ov-compile-schedule__choice"
+              onChange={() => changeMode(mode)}
             >
               {mode === 'none' ? text.noSchedule : text[mode]}
             </Radio>
           ))}
-        </Radio.Group>
+        </div>
       </fieldset>
       {value.mode === 'weekly' ? (
         <div className="ov-compile-schedule__field">
           <label id={`${id}-day-label`} htmlFor={`${id}-day`}>
             {text.weekday}
           </label>
-          <Select
+          <Select<number>
             id={`${id}-day`}
+            name="weekday"
             aria-labelledby={`${id}-day-label`}
             aria-required="true"
             aria-describedby={invalid ? `${id}-day-error` : undefined}
             status={invalid ? 'error' : undefined}
             size="large"
+            locale={locale}
             disabled={disabled}
             placeholder={text.selectWeekday}
-            value={value.weekday ? value.weekday : undefined}
-            onChange={(days: unknown) => {
-              if (typeof days === 'number')
-                onChange({ ...value, weekday: days });
-            }}
+            value={value.weekday ? [value.weekday] : []}
+            onChange={(days) => onChange({ ...value, weekday: days[0] })}
           >
             {Array.from({ length: 7 }, (_, index) => (
-              <Select.Option key={index} value={index + 1}>
+              <SelectOption key={index} value={index + 1}>
                 {dayNames.format(new Date(Date.UTC(2024, 0, index + 1)))}
-              </Select.Option>
+              </SelectOption>
             ))}
           </Select>
           {invalid ? (
@@ -116,12 +112,16 @@ export function PreviewCompileSchedule({
         <div className="ov-compile-schedule__field">
           <label htmlFor={`${id}-time`}>{text.time}</label>
           <TimePicker
-            format="HH:mm"
-            disableConfirm
-            allowClear={false}
             size="large"
+            id={`${id}-time`}
             value={value.time}
             disabled={disabled}
+            name="schedule-time"
+            required
+            pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
+            aria-label={text.time}
+            hourLabel={text.hour}
+            minuteLabel={text.minute}
             onChange={(time) => onChange({ ...value, time })}
           />
         </div>

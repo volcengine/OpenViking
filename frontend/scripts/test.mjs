@@ -96,6 +96,7 @@ try {
               'bot-client': './src/client/client.ts',
               'bot-service': './src/modules/console/chat/native-service.ts',
               'bot-submit': './src/components/viking-bot/composer-controls.tsx',
+              'native-controls': './test/fixtures/native-controls.ts',
               'bot-composer-tools':
                 './test/fixtures/viking-bot-composer-tools.ts',
               'bot-composer-events':

@@ -77,6 +77,7 @@ export function FileBrowserDeleteDialog({
           type="primary"
           className="ov-file-browser-delete__confirm"
           loading={busy}
+          disabled={busy}
           onClick={onConfirm}
         >
           {text.deleteConfirm}

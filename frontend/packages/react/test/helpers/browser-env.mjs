@@ -19,6 +19,8 @@ if (typeof document === 'undefined') {
     'HTMLTextAreaElement',
     'HTMLButtonElement',
     'HTMLImageElement',
+    'HTMLIFrameElement',
+    'Window',
     'HTMLVideoElement',
     'HTMLDialogElement',
     'SVGElement',

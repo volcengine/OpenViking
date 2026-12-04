@@ -70,13 +70,9 @@ test('filesystem canonical system sources and targets fail confirmation before d
       }),
     };
     await assert.rejects(
-      validateWikiConfirmation(
-        defaults,
-        client,
-        undefined,
-        new AbortController().signal,
-        'en-US',
-      ),
+      validateWikiConfirmation(defaults, client, {
+        signal: new AbortController().signal,
+      }),
       expected,
     );
   }

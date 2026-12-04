@@ -1,3 +1,4 @@
+import { initI18n } from '@openviking/react/i18n';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement } from 'react';
@@ -129,6 +130,7 @@ test('a wide tree row anchors its popover to the visible scrollport', async () =
 });
 
 test('a directory popover shows an arrow and only shows a description label when supplied', async () => {
+  await initI18n('zh');
   const rows = [
     {
       kind: 'entry',

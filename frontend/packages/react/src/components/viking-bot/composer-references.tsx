@@ -1,4 +1,5 @@
-import { Button, Tooltip } from '@arco-design/web-react';
+import { Tooltip } from '@arco-design/web-react';
+import { Button } from '../../shared/primitives/button/button.js';
 
 import type { Locale } from '../../shared/locale.js';
 import { createContext, useContext } from 'react';

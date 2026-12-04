@@ -1,8 +1,10 @@
+import { afterEach } from 'node:test';
+import { getI18n, initI18n } from '@openviking/react/i18n';
+import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { FilePreview } from '@openviking/react/components/file-preview';
-import { mount } from './helpers/module-dom.mjs';
 import { waitForEditor } from './helpers/preview-editor-dom.mjs';
 import { notificationError } from './helpers/feedback-dom.mjs';
 
@@ -48,6 +50,7 @@ test('dismissed action feedback stays dismissed across locale changes and return
     await click(
       notificationError().querySelector('.arco-notification-close-btn button'),
     );
+    await act(() => getI18n().changeLanguage('zh'));
     await view.render(tree(run, 'zh-CN'));
     assert.equal(Boolean(notificationError()), false);
     await click(button('Export'));
@@ -100,9 +103,12 @@ test('action failures use the default notification timeout and stay dismissed ac
     await act(() => new Promise((resolve) => setTimeout(resolve, 3250)));
     await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
     assert.equal(Boolean(notificationError()), false);
+    await act(() => getI18n().changeLanguage('zh'));
     await view.render(tree(run, 'zh-CN'));
     assert.equal(Boolean(notificationError()), false);
   } finally {
     await view.unmount();
   }
 });
+
+afterEach(() => initI18n('en'));

@@ -1,3 +1,5 @@
+import { afterEach } from 'node:test';
+import { getI18n, initI18n } from '@openviking/react/i18n';
 import {
   VikingBotConfirmation,
   act,
@@ -74,6 +76,7 @@ test('confirmation updates the fallback after a rejection without a reason', asy
       notificationContent().textContent,
       'Submission failed. Please try again.',
     );
+    await act(() => getI18n().changeLanguage('zh'));
     await view.render(render({ locale: 'zh-CN' }));
     assert.equal(notificationContent().textContent, '提交失败，请重试');
     await view.render(render({ labels: { submitFailed: 'Try again later' } }));
@@ -114,3 +117,5 @@ test('pending confirmation uses the current fallback and preserves supplied erro
     await view.unmount();
   }
 });
+
+afterEach(() => initI18n('en'));

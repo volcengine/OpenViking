@@ -5,6 +5,7 @@ import {
   click,
   customizeHitl,
   directoryFetch,
+  initHitlI18n,
   mountHitl,
   submit,
 } from './helpers/console-hitl.mjs';
@@ -18,6 +19,7 @@ const outputType = card('compile_output_type', 'Output type', {
 const schedule = card('compile_schedule', 'Schedule');
 
 test('a supported report skill leaves an explicit output question for the user', async () => {
+  await initHitlI18n('zh');
   const skillUri = 'viking://system/skills/daily-report/SKILL.md';
   const view = await mountHitl([
     outputType,

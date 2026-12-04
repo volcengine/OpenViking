@@ -1,3 +1,4 @@
+import { initI18n } from '@openviking/react/i18n';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
@@ -109,6 +110,7 @@ async function renderFooter(message, extra = {}) {
 }
 
 test('message dates are plain text that copies diagnostics on double click only', async () => {
+  await initI18n('zh');
   for (const [message, type] of [
     [userMessage, 'vikingbot_loaded_session_debug'],
     [reply, 'vikingbot_message_debug'],

@@ -1,7 +1,8 @@
-import { Checkbox, Radio, DatePicker } from '@arco-design/web-react';
 import { useId } from 'react';
-import { toApiDate } from '../../shared/api-date.js';
 
+import { Checkbox } from '../../shared/primitives/checkbox/checkbox.js';
+import { DatePicker } from '../../shared/primitives/date-picker/date-picker.js';
+import { Radio } from '../../shared/primitives/radio/radio.js';
 import type { SearchFilters } from './search-types.js';
 import type { FilterAvailability } from './search-types.js';
 import type { Locale } from '../../shared/locale.js';
@@ -28,6 +29,7 @@ const LEVELS = [0, 1, 2];
 export function FileBrowserSearchTime({
   filters,
   availability,
+  locale,
   text,
   onChange,
 }: FileBrowserSearchTimeProps) {
@@ -83,43 +85,40 @@ export function FileBrowserSearchTime({
           ) : null}
         </h4>
         <div className="ov-file-browser-search__row">
-          <Radio.Group
+          <Radio
             name={timeFieldName}
-            value={filters.timeField}
+            checked={filters.timeField === 'created_at'}
             disabled={!availability.time}
-            onChange={(timeField: SearchFilters['timeField']) =>
-              onChange({ ...filters, timeField })
-            }
+            onChange={() => onChange({ ...filters, timeField: 'created_at' })}
           >
-            <Radio value="created_at">{text.searchCreatedAt}</Radio>
-            <Radio value="updated_at">{text.searchUpdatedAt}</Radio>
-          </Radio.Group>
+            {text.searchCreatedAt}
+          </Radio>
+          <Radio
+            name={timeFieldName}
+            checked={filters.timeField === 'updated_at'}
+            disabled={!availability.time}
+            onChange={() => onChange({ ...filters, timeField: 'updated_at' })}
+          >
+            {text.searchUpdatedAt}
+          </Radio>
         </div>
         {availability.time && filters.timeField ? (
           <div className="ov-file-browser-search__dates">
             <DatePicker
-              disabledDate={(date) => {
-                const day = toApiDate(date);
-                return Boolean(filters.until && day > filters.until);
-              }}
-              format="YYYY-MM-DD"
-              allowClear
-              inputProps={{ 'aria-label': text.searchSince }}
+              aria-label={text.searchSince}
               placeholder={text.searchSince}
               value={filters.since}
-              onChange={(next) => onChange({ ...filters, since: next ?? '' })}
+              maxDate={filters.until}
+              locale={locale}
+              onChange={(next) => onChange({ ...filters, since: next })}
             />
             <DatePicker
-              disabledDate={(date) => {
-                const day = toApiDate(date);
-                return Boolean(filters.since && day < filters.since);
-              }}
-              format="YYYY-MM-DD"
-              allowClear
-              inputProps={{ 'aria-label': text.searchUntil }}
+              aria-label={text.searchUntil}
               placeholder={text.searchUntil}
               value={filters.until}
-              onChange={(next) => onChange({ ...filters, until: next ?? '' })}
+              minDate={filters.since}
+              locale={locale}
+              onChange={(next) => onChange({ ...filters, until: next })}
             />
           </div>
         ) : null}

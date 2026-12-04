@@ -1,5 +1,4 @@
-import { Select } from '@arco-design/web-react';
-
+import { Select, SelectOption } from '../../shared/primitives/select/index.js';
 import { SEARCH_MODES } from './search-types.js';
 import type { SearchMode } from './search-types.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
@@ -12,36 +11,35 @@ export function FileBrowserSearchModeMenu({
 }: {
   value: SearchMode;
   text: ResolvedLabels;
-  onSelect: (_mode: SearchMode) => void;
+  onSelect: (mode: SearchMode) => void;
 }) {
   const label = `${text.searchSwitchMode} (${value})`;
   return (
-    <Select
-      value={value}
+    <Select<SearchMode>
+      variant="simple"
+      value={[value]}
       aria-label={label}
-      onChange={(value: unknown) => {
-        const next = SEARCH_MODES.find((mode) => mode === value);
-        if (next) onSelect(next);
+      onChange={([mode]) => {
+        if (mode) onSelect(mode);
       }}
-      triggerProps={{
-        className: 'ov-file-browser-search__menu',
-        position: 'bottom',
-        autoAlignPopupWidth: false,
-      }}
-      triggerElement={
+      popupClassName="ov-file-browser-search__menu"
+      renderValue={() => label}
+      renderTrigger={({ triggerRef, triggerProps, content }) => (
         <button
+          {...triggerProps}
+          ref={triggerRef}
           type="button"
-          aria-label={label}
           className="ov-file-browser-search__switch"
         >
-          {label}
+          {content}
         </button>
-      }
+      )}
     >
       {SEARCH_MODES.map((mode) => (
-        <Select.Option
+        <SelectOption
           key={mode}
           value={mode}
+          label={mode}
           className="ov-file-browser-search__menu-item"
         >
           <span className="ov-file-browser-search__menu-text">
@@ -50,7 +48,7 @@ export function FileBrowserSearchModeMenu({
               {text.searchModeHints[mode]}
             </span>
           </span>
-        </Select.Option>
+        </SelectOption>
       ))}
     </Select>
   );

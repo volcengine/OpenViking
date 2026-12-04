@@ -1,8 +1,3 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { act, createElement as h } from 'react';
-import { FileBrowser } from '@openviking/react/modules/file-browser';
-import { OpenVikingProvider } from '@openviking/react/client';
 import {
   deferred,
   mount,
@@ -10,6 +5,11 @@ import {
   recordingFetch,
   settle,
 } from './helpers/module-dom.mjs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { act, createElement as h } from 'react';
+import { FileBrowser } from '@openviking/react/modules/file-browser';
+import { OpenVikingProvider } from '@openviking/react/client';
 
 for (const name of ['HTMLIFrameElement', 'SVGElement'])
   globalThis[name] = window[name];
@@ -109,7 +109,9 @@ test('closing cancels the pending search, clears the draft and restores focus', 
     assert.ok(dialog().querySelector('[aria-busy="true"]'));
     assert.match(modeSwitch().getAttribute('aria-label'), /find/);
 
-    await act(async () => dialog().querySelector('.ov-modal__close').click());
+    await act(async () =>
+      dialog().querySelector('.arco-modal-close-icon button').click(),
+    );
     await settle();
     // 退出动画期间保持当前结果，动画结束后才重置并取消请求。
     // The current results stay during the exit transition; the reset and the
@@ -119,7 +121,7 @@ test('closing cancels the pending search, clears the draft and restores focus', 
     assert.equal(signal.aborted, true);
 
     await act(async () => pending.resolve(await ok({ resources: [{ uri }] })));
-    assert.equal(document.activeElement, trigger());
+    assert.equal(document.activeElement === trigger(), true);
 
     await open();
     assert.equal(input().value, '');

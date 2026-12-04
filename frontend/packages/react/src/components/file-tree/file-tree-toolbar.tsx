@@ -60,31 +60,33 @@ export function FileTreeToolbar({
           escToClose
           content={refreshDisabled || busy ? null : text.refresh}
         >
-          <Button
-            className="ov-file-tree__refresh"
-            aria-label={text.refresh}
-            aria-busy={Boolean(busy)}
-            loading={Boolean(busy)}
-            disabled={Boolean(refreshDisabled)}
-            onClick={onRefresh}
-            icon={
-              <svg
-                aria-hidden="true"
-                width={14}
-                height={14}
-                viewBox="0 0 16 16"
-                fill="none"
-              >
-                <path
-                  d="M13 6a5.2 5.2 0 1 0 .15 3.5M13 2.5V6H9.5"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            }
-          />
+          <span className="ov-file-tree__refresh-anchor">
+            <Button
+              className="ov-file-tree__refresh"
+              aria-label={text.refresh}
+              aria-busy={Boolean(busy)}
+              loading={Boolean(busy)}
+              disabled={Boolean(refreshDisabled || busy)}
+              onClick={onRefresh}
+              icon={
+                <svg
+                  aria-hidden="true"
+                  width={14}
+                  height={14}
+                  viewBox="0 0 16 16"
+                  fill="none"
+                >
+                  <path
+                    d="M13 6a5.2 5.2 0 1 0 .15 3.5M13 2.5V6H9.5"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              }
+            />
+          </span>
         </Tooltip>
       ) : null}
     </div>

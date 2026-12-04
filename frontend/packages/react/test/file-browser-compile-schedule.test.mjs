@@ -38,7 +38,7 @@ test('schedule uses visible radio choices, the shared weekday picker and preserv
     await openAction('Compile configuration');
     await click(document.querySelector('[aria-label="Update schedule"]'));
     const edit = () =>
-      document.querySelector('.ov-compile-config [role="dialog"]');
+      document.querySelector('.ov-compile-config[role="dialog"]');
     assert.equal(edit().querySelector('select'), null);
     assert.deepEqual(
       [...edit().querySelectorAll('input[type="radio"]')].map(

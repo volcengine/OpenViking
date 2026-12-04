@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { initI18n } from './helpers/internal-i18n.mjs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -70,6 +71,7 @@ test('Wiki module binds operation URIs and resets local filters when the documen
 });
 
 test('File Wiki dashboard shows conflict metadata without a version after switching files', async () => {
+  await initI18n('zh');
   const uri = 'viking://resources/team-experiences/approvals.md';
   const pending = {
     match_text: 'Two approvals.',

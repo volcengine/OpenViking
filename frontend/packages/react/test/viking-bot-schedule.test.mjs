@@ -1,9 +1,11 @@
+import { mount } from './helpers/module-dom.mjs';
+import { waitForPopup } from './helpers/popup-dom.mjs';
+import { initI18n } from '@openviking/react/i18n';
 import { toastContent } from './helpers/feedback-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
-import { mount } from './helpers/module-dom.mjs';
 
 const click = (node) => act(async () => node.click());
 const key = (node, value) =>
@@ -97,6 +99,7 @@ test('frequency changes preserve the weekday and time; disabled fields close the
 });
 
 test('time validation, keyboard panel selection, no-schedule answers and cancellation use the public contract', async () => {
+  await initI18n('zh');
   const answers = [];
   const view = await mount(
     h(VikingBotInteraction, {
@@ -113,7 +116,10 @@ test('time validation, keyboard panel selection, no-schedule answers and cancell
     assert.match(toastContent().textContent, /HH:mm/);
     assert.equal(document.activeElement, time(view));
     await input(time(view), '16:45');
-    assert.equal(Boolean(toastContent()), false);
+    await waitForPopup(
+      () => !toastContent(),
+      'Validation toast clears on edit',
+    );
     await key(time(view), 'ArrowDown');
     assert.equal(document.activeElement.textContent, '16');
     await key(document.activeElement, 'ArrowDown');

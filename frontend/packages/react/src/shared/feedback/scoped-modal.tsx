@@ -50,6 +50,7 @@ export function ScopedModal({
   const locale = useLocale(localeProp);
   const scope = useId();
   const wasOpen = useRef(false);
+  const contentRef = useRef<HTMLDivElement>(null);
 
   const finishClose = useCallback(() => {
     if (!wasOpen.current || open) {
@@ -70,6 +71,27 @@ export function ScopedModal({
       finishClose();
     }
   }, [active, finishClose, open]);
+
+  // A picker can unmount before its exit animation starts. After the commit,
+  // restore its trigger only if focus fell back to the document.
+  const attachContent = useCallback(
+    (node: HTMLDivElement | null) => {
+      const closingContent = contentRef.current;
+      contentRef.current = node;
+      const target = triggerRef.current;
+      if (node || !closingContent || !target) return;
+      queueMicrotask(() => {
+        if (
+          !closingContent.isConnected &&
+          target.isConnected &&
+          target.ownerDocument.activeElement === target.ownerDocument.body
+        ) {
+          target.focus({ preventScroll: true });
+        }
+      });
+    },
+    [triggerRef],
+  );
 
   if (!active) {
     return null;
@@ -107,7 +129,12 @@ export function ScopedModal({
       afterClose={finishClose}
     >
       <NotificationScope locale={locale} modal={scope}>
-        <div id={id} lang={getI18nLocale()} className="ov-dialog-content">
+        <div
+          ref={attachContent}
+          id={id}
+          lang={getI18nLocale()}
+          className="ov-dialog-content"
+        >
           {children}
         </div>
       </NotificationScope>

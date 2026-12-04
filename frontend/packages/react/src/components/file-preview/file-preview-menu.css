@@ -1,13 +1,7 @@
-.ov-file-preview__menu-surface {
-  width: min(180px, calc(100vw - 16px));
-}
-
-.ov-file-preview__menu.arco-dropdown-menu {
+.ov-dropdown.ov-popover.ov-file-preview__menu-surface {
   box-sizing: border-box;
-  padding: 6px;
+  width: 180px;
   border-radius: 8px;
-  background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
-  border-color: var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
   box-shadow:
     0 15px 35px -2px
       color-mix(
@@ -23,28 +17,17 @@
       );
 }
 
-.ov-file-preview__menu.arco-dropdown-menu .arco-dropdown-menu-inner {
-  display: flex;
-  flex-direction: column;
+.ov-file-preview__menu.ov-dropdown__menu {
   gap: 4px;
-  padding: 0;
 }
 
-.ov-file-preview__menu .ov-file-preview__menu-item.arco-dropdown-menu-item {
+.ov-file-preview__menu-item.ov-dropdown__item {
   box-sizing: border-box;
-  display: flex;
-  align-items: center;
   min-height: 32px;
-  margin: 0;
   padding: 5px 12px;
   gap: 6px;
   border-radius: 6px;
   letter-spacing: 0.003em;
-}
-
-.arco-dropdown-menu-inner > .ov-preview-menu-divider.arco-divider-horizontal {
-  margin: 0;
-  border-color: var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
 }
 
 .ov-file-preview__menu-label {
@@ -71,14 +54,13 @@
   height: 14px;
 }
 
-.ov-file-preview__menu-item:not(.arco-dropdown-menu-disabled)
-  .ov-file-preview__action-icon {
+.ov-file-preview__menu-item:not(:disabled) .ov-file-preview__action-icon {
   color: var(
     --color-fill-3,
     var(--ov-ui-color-text-2, var(--ov-ui-text-2-default, #3f3f51))
   );
 }
 
-.ov-file-preview__toolbar-button[aria-expanded='true'].arco-btn {
+.ov-file-preview__toolbar-button[aria-expanded='true'].ov-button {
   background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
 }

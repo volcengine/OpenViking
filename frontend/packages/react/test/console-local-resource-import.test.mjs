@@ -1,9 +1,9 @@
+import { mount, ok } from './helpers/console-dom.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act } from 'react';
 import { getI18n, initI18n } from '@openviking/react/i18n';
 import { hover, setDescWidth } from './helpers/quick-command-widths.mjs';
-import { mount, ok } from './helpers/console-dom.mjs';
 
 test('local add-resource opens the host upload page without picking a file or submitting an import', async () => {
   await initI18n('en');
@@ -62,9 +62,9 @@ test('local add-resource opens the host upload page without picking a file or su
 });
 
 test('the add-resource quick action describes the local upload flow available in the host', async () => {
-  await initI18n('zh');
   setDescWidth(80);
   const props = {
+    locale: 'zh-CN',
     commandOptions: { onOpenLocalResourceImport: () => {} },
   };
   const host = await mount(

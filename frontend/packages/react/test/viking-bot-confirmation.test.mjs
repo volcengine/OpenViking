@@ -1,3 +1,6 @@
+import { afterEach } from 'node:test';
+import { act } from 'react';
+import { getI18n, initI18n } from '@openviking/react/i18n';
 import {
   BundledConfirmation,
   VikingBotConfirmation,
@@ -35,6 +38,7 @@ test('public confirmation preserves every row and reports editing without submit
     await click(view.container.querySelector('button[type=button]'));
     assert.equal(edits, 1);
     assert.equal(confirmations, 0);
+    await act(() => getI18n().changeLanguage('zh'));
     await view.render(
       render({ locale: 'zh-CN', labels: { edit: '检查配置' } }),
     );
@@ -46,3 +50,5 @@ test('public confirmation preserves every row and reports editing without submit
     await view.unmount();
   }
 });
+
+afterEach(() => initI18n('en'));
