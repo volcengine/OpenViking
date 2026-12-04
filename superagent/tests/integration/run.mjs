@@ -4,7 +4,7 @@
 //
 //   node tests/integration/run.mjs --runtime <id> [--model <m>] [--effort <e>]
 //        [--other <id>[:<model>]|none] [--case <id,...> | --core] [--list] [--report <file.json>] [--keep]
-//        [--superagent <checkout>] [--no-image-input] [--baseline <report.json>]
+//        [--superagent <checkout>] [--no-image-input] [--baseline <report.json>] [--pass-env <NAME,...>]
 //
 // Exit code: 0 ACCEPTED (every core case passed), 1 REJECTED (a core case
 // failed) or a regression against --baseline, 2 usage, 3 INCOMPLETE (a core
@@ -19,7 +19,7 @@ import { Blocked, createBench, TimedOut } from './support/bench.mjs';
 import { superagentDir } from './support/instance.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const FLAGS = ['runtime', 'model', 'effort', 'case', 'report', 'other', 'superagent', 'baseline'];
+const FLAGS = ['runtime', 'model', 'effort', 'case', 'report', 'other', 'superagent', 'baseline', 'pass-env'];
 
 // CASES.md section 4. The main instance (scheduler legacy) runs first; the
 // cases that need another scheduler come last, so each such Core boots once.
@@ -30,17 +30,20 @@ const ORDER = [
   'E1', 'E2', 'E3', 'E4', 'E5', 'G1', 'G2', 'G3', 'H1', 'F1', 'F4', 'F6', 'F6b', 'F7', 'F5', 'F2', 'F3', 'F9', 'F9b', 'F8', 'F5b',
   'B4', 'E6', 'I1',
 ];
-// F8 switches to a second Core-tool runtime. Without --other the first of
-// these whose CLI is on PATH is taken; claude comes last because it bills a
-// subscription. durable is built in and needs a model route of its own.
-const SWITCH_TARGETS = { pi: 'pi', codex: 'codex', traex: 'traex', opencode: 'opencode', agy: 'agy', dsh: 'dsh', claude: 'claude' };
+// F8 switches to a second Core-tool runtime: any the catalog declares, its CLI
+// taken to be named after it. Without --other the first one on PATH is taken,
+// these first and in this order, then the rest in the catalog's order; claude
+// comes last because it bills a subscription. A built-in runtime (durable) has
+// no CLI on PATH and needs a model route of its own, so it is never picked.
+const SWITCH_PREFERENCE = ['pi', 'codex', 'traex', 'opencode', 'agy', 'dsh'];
+const SWITCH_LAST = ['claude'];
 // --no-image-input: the host states that the configured model reads no pictures (A4 is then blocked).
 // --core: only the core cases, the ones the verdict depends on (a full run costs the harness account far more quota).
 // --trace: each Core writes every runtime protocol frame to <instance>/logs/runtime-trace.ndjson (implies --keep).
 const SWITCHES = ['list', 'keep', 'no-image-input', 'core', 'trace'];
 
 function usage(problem) {
-  process.stderr.write(`${problem}\nusage: node tests/integration/run.mjs --runtime <id> [--model <m>] [--effort <e>] [--other <id>[:<model>]|none] [--case <id,...> | --core] [--list] [--report <file.json>] [--keep] [--trace] [--superagent <checkout>] [--no-image-input] [--baseline <report.json>]\n`);
+  process.stderr.write(`${problem}\nusage: node tests/integration/run.mjs --runtime <id> [--model <m>] [--effort <e>] [--other <id>[:<model>]|none] [--case <id,...> | --core] [--list] [--report <file.json>] [--keep] [--trace] [--superagent <checkout>] [--no-image-input] [--baseline <report.json>] [--pass-env <NAME,...>]\n`);
   process.exit(2);
 }
 
@@ -116,13 +119,24 @@ function failOnCatalog(problems) {
 const onPath = (bin) => (process.env.PATH ?? '').split(path.delimiter).some((dir) => fs.existsSync(path.join(dir, bin)));
 
 // The runtime F8 switches to: --other <id>[:<model>], --other none, or the first startable one.
+function switchCandidates() {
+  const rank = (id) => (SWITCH_LAST.includes(id) ? Infinity : SWITCH_PREFERENCE.indexOf(id) + 1 || SWITCH_PREFERENCE.length + 1);
+  return RUNTIME_IDS.filter((id) => getRuntimeDefinition(id)?.capabilities.agentTools === 'core')
+    .map((id, index) => ({ id, index }))
+    .sort((a, b) => (rank(a.id) === rank(b.id) ? a.index - b.index : rank(a.id) < rank(b.id) ? -1 : 1))
+    .map(({ id }) => id);
+}
+
 function switchTarget(runtimeId, effort, wanted) {
   if (wanted === 'none') return null;
-  const [id, ...model] = wanted ? wanted.split(':') : [Object.keys(SWITCH_TARGETS).find((other) => other !== runtimeId && onPath(SWITCH_TARGETS[other]))];
+  const [id, ...model] = wanted ? wanted.split(':') : [switchCandidates().find((other) => other !== runtimeId && onPath(other))];
   if (!id) return null;
   const definition = getRuntimeDefinition(id);
   if (!definition || definition.id === runtimeId || definition.capabilities.agentTools !== 'core') usage(`--other needs a Core-tool runtime other than ${runtimeId}: ${wanted}`);
-  return { id: definition.id, model: model.join(':'), effort: definition.efforts.includes(effort) ? effort : '' };
+  return {
+    id: definition.id, model: model.join(':'), effort: definition.efforts.includes(effort) ? effort : '',
+    effortControl: definition.capabilities.effortControl,
+  };
 }
 
 const withTimeout = (promise, ms, what) => {
@@ -165,6 +179,8 @@ function table(rows) {
 }
 
 const args = parseArgs(process.argv.slice(2));
+// Extra variables a harness needs to sign in (support/instance.mjs, passEnv).
+if (args['pass-env']) process.env.SA_IT_PASS_ENV = [process.env.SA_IT_PASS_ENV, args['pass-env']].filter(Boolean).join(',');
 // A trace is read after the run, so its instance directory stays.
 if (args.trace) args.keep = true;
 // The product under test: another checkout's Core and its own declarations, so

@@ -33,7 +33,7 @@ const matches = (item, filter) => Object.entries(filter).every(([key, expected])
 
 // `scheduler`: the main instance runs legacy; B4 and E6 need inbox, I1 workers (run.mjs boots one Core per scheduler).
 export async function createBench({ runtime, keep = false, scheduler = 'legacy' }) {
-  const options = { runtime: runtime.id, model: runtime.model, effort: runtime.effort, prompt: PROMPT, scheduler, switchTarget: runtime.other, productDir: runtime.productDir, trace: runtime.trace };
+  const options = { runtime: runtime.id, model: runtime.model, effort: runtime.effort, effortControl: runtime.capabilities?.effortControl, prompt: PROMPT, scheduler, switchTarget: runtime.other, productDir: runtime.productDir, trace: runtime.trace };
   let instance = await createInstance(options);
   const disposed = [];
   let activities = [];   // every activity of the current instance, oldest first

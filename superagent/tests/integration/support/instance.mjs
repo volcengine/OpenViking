@@ -31,18 +31,27 @@ const ENV_ALLOW = [
   'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY',
   'GEMINI_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY', 'DEEPSEEK_API_KEY', 'GROQ_API_KEY', 'MISTRAL_API_KEY',
   'XAI_API_KEY', 'ARK_API_KEY',
-  // The headless sign-in of copilot and droid, which keep no key in a config file.
+  // Headless sign-ins that keep no key in a config file.
   'COPILOT_GITHUB_TOKEN', 'FACTORY_API_KEY',
 ];
-// The runtimes whose first effort comes from OV_SUPERAGENT_<ID>_EFFORT in the
-// manifest (config.mjs); dsh reads its own from the process environment only.
-const EFFORT_IN_MANIFEST = ['codex', 'traex', 'claude', 'pi', 'durable', 'copilot', 'droid'];
-// The runtimes with an OV_SUPERAGENT_<ID>_MODEL; codex and traex take their CLI's default.
-const MODEL_IN_MANIFEST = ['claude', 'pi', 'durable', 'opencode', 'agy'];
+// A harness whose sign-in needs a variable that is not listed above names it in
+// SA_IT_PASS_ENV (comma-separated; run.mjs --pass-env), so a new runtime needs
+// no edit here.
+const passEnv = () => (process.env.SA_IT_PASS_ENV ?? '').split(',').map((name) => name.trim()).filter(Boolean);
+
+// A runtime's first model and effort come from OV_SUPERAGENT_<ID>_MODEL and
+// OV_SUPERAGENT_<ID>_EFFORT (config.mjs). The effort is written only where the
+// catalog declares it selectable. A key the product does not read for a
+// runtime is ignored (codex and traex take their CLI's default model), so
+// nothing here names a runtime.
+const settingKey = (runtime, field) => `OV_SUPERAGENT_${runtime.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_${field}`;
+const effortSetting = (runtime, effort, effortControl) => (
+  effort && effortControl === 'selectable' ? { [settingKey(runtime, 'EFFORT')]: effort } : {});
 
 function allowedEnv(source) {
+  const extra = passEnv();
   const env = Object.fromEntries(Object.entries(source)
-    .filter(([key]) => ENV_ALLOW.includes(key) || key.startsWith('LC_')));
+    .filter(([key]) => ENV_ALLOW.includes(key) || extra.includes(key) || key.startsWith('LC_')));
   env.PATH = [path.dirname(process.execPath), source.PATH ?? '/usr/local/bin:/usr/bin:/bin'].join(path.delimiter);
   return env;
 }
@@ -93,10 +102,11 @@ const lines = (file) => fs.readFileSync(file, 'utf8').split('\n').filter(Boolean
 
 export async function createInstance({
   runtime, model = '', effort = '',
+  effortControl = '',             // the catalog's capabilities.effortControl of `runtime`
   scheduler = 'legacy',
   prompt = '',                    // the operator's rules for the probe IM (externalConnectors[].prompt)
   env: manifestEnv = {},          // extra OV_SUPERAGENT_* settings for the manifest
-  switchTarget = null,            // { id, model, effort } of the runtime F8 switches to
+  switchTarget = null,            // { id, model, effort, effortControl } of the runtime F8 switches to
   productDir = superagentDir,     // the superagent/ checkout whose Core is started
   trace = false,                  // the Core appends every runtime protocol frame to files.trace
 } = {}) {
@@ -131,11 +141,11 @@ export async function createInstance({
     env: {
       OV_SUPERAGENT_LOG_LEVEL: 'info',
       LARK_CLI_BIN: files.noImCli,
-      ...(effort && EFFORT_IN_MANIFEST.includes(runtime) ? { [`OV_SUPERAGENT_${runtime.toUpperCase()}_EFFORT`]: effort } : {}),
+      ...effortSetting(runtime, effort, effortControl),
       ...manifestEnv,
       // config.mjs reads a switch target's model and effort from these, where the runtime has them.
-      ...(switchTarget?.model && MODEL_IN_MANIFEST.includes(switchTarget.id) ? { [`OV_SUPERAGENT_${switchTarget.id.toUpperCase()}_MODEL`]: switchTarget.model } : {}),
-      ...(switchTarget?.effort && EFFORT_IN_MANIFEST.includes(switchTarget.id) ? { [`OV_SUPERAGENT_${switchTarget.id.toUpperCase()}_EFFORT`]: switchTarget.effort } : {}),
+      ...(switchTarget?.model ? { [settingKey(switchTarget.id, 'MODEL')]: switchTarget.model } : {}),
+      ...(switchTarget ? effortSetting(switchTarget.id, switchTarget.effort, switchTarget.effortControl) : {}),
     },
     agents: [{
       id: 'sa-it',
@@ -170,7 +180,8 @@ export async function createInstance({
     // 1: a model often stops answering a bot by itself after two replies
     // (core.md asks it to), so C2 meets the fuse on the second bot line. Not a manifest field.
     OV_SUPERAGENT_BOT_REPLY_FUSE: '1',
-    ...(effort && runtime === 'dsh' ? { OV_SUPERAGENT_DSH_EFFORT: effort } : {}),
+    // Also in the Core's own environment: a runtime may read its effort only there.
+    ...effortSetting(runtime, effort, effortControl),
     // A product without the frame trace ignores it. Not a manifest field.
     ...(trace ? { OV_SUPERAGENT_RUNTIME_TRACE: files.trace } : {}),
   };

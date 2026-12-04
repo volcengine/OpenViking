@@ -104,7 +104,7 @@ product's `WORKER_RUNTIMES` names the runtime.
 
 Install and log in to the harness CLI, then run with `--runtime <id>` and a
 small model of that harness. A harness that keeps its login outside `HOME`
-needs its variable in `ENV_ALLOW`. Pass `--other` with a second runtime of the
+or signs in from an environment variable names it with `--pass-env`. Pass `--other` with a second runtime of the
 host, or `--other none` (F8 is then `blocked`), and `--no-image-input` when the
 model reads no pictures. A non-`pass` is a finding for the product, a model
 limit, or host-gated: the reason and the report's evidence say which.
@@ -125,6 +125,24 @@ The suite imports two product modules, `runtime-catalog.mjs` and
 `worker-executor.mjs`, for what a runtime declares. Everything else is
 observed from outside: the probe's ledger, the Core's `/ready` and
 `/api/activity`, its log, the stand-in's state.
+
+## Add a runtime
+
+Nothing in the suite is written per runtime. Once the product's catalog
+declares it, run `--runtime <id>`:
+
+- The cases judge by what the catalog declares (`activeInput`, `turnCancel`,
+  `usage`, `worker`, `effortControl`, `agentTools`), so declare what the CLI
+  really does. A capability the runtime does not have makes its case `skip`,
+  never a different assertion.
+- `--effort` reaches the Core as `OV_SUPERAGENT_<ID>_EFFORT` where the catalog
+  says the effort is selectable, and a switch target's model as
+  `OV_SUPERAGENT_<ID>_MODEL`. A key the product does not read is ignored.
+- A sign-in that needs an environment variable the suite does not pass through:
+  `--pass-env NAME[,NAME]`.
+- Any Core-tool runtime of the catalog can be F8's switch target
+  (`--other <id>[:<model>]`); without `--other` the first one whose CLI is on
+  `PATH` is taken.
 
 ## Add a case
 

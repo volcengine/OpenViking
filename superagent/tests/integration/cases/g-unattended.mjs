@@ -11,22 +11,29 @@ const CORE_OV_TOOLS = ['openviking_find', 'openviking_search', 'openviking_read'
   'openviking_remember', 'openviking_write', 'read_openviking_session_context'];
 
 // Whether the host's own harness config mentions OpenViking at all: without
-// such a plugin G3 cannot tell isolation from absence. Read-only, a yes or no.
+// such a plugin G3 cannot tell isolation from absence. Read-only, a yes or no,
+// and only a note in the report. The harness's own directories are looked at
+// by convention (~/.<id>, <config home>/<id>: their names and their top-level
+// config files), so a new runtime needs no entry; the table adds the places
+// that convention misses.
 function hostHasOvPlugin(runtime) {
   const home = os.homedir();
-  const places = {
+  const known = {
     codex: [path.join(process.env.CODEX_HOME ?? path.join(home, '.codex'), 'config.toml')],
     pi: [path.join(home, '.pi', 'agent', 'settings.json'), path.join(home, '.pi', 'agent', 'extensions')],
     claude: [path.join(home, '.claude.json'), path.join(home, '.claude', 'settings.json')],
   }[runtime] ?? [];
-  const mentions = (place) => {
+  const byConvention = [path.join(home, `.${runtime}`), path.join(process.env.XDG_CONFIG_HOME ?? path.join(home, '.config'), runtime)];
+  const mentions = (place, descend) => {
     try {
       const stat = fs.statSync(place);
-      if (stat.isDirectory()) return fs.readdirSync(place).some((name) => /viking/i.test(name));
-      return /viking/i.test(fs.readFileSync(place, 'utf8'));
+      if (!stat.isDirectory()) return stat.size < 1_000_000 && /viking/i.test(fs.readFileSync(place, 'utf8'));
+      const names = fs.readdirSync(place);
+      return names.some((name) => /viking/i.test(name))
+        || (descend && names.filter((name) => /\.(jsonc?|toml|ya?ml)$/i.test(name)).some((name) => mentions(path.join(place, name), false)));
     } catch { return false; }
   };
-  return places.some(mentions);
+  return known.some((place) => mentions(place, false)) || byConvention.some((place) => mentions(place, true));
 }
 
 export default [
