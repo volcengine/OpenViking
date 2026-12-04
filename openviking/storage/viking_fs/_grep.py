@@ -635,15 +635,33 @@ class _GrepMixin:
     ) -> Dict:
         """Execute regex matching in specified file list (vikingdb_then_fs Step 2)."""
         compiled_pattern = await _compile_grep_pattern(pattern, case_insensitive)
-        results, files_scanned = await self._grep_files_parallel(
-            file_uris,
-            compiled_pattern=compiled_pattern,
-            node_limit=node_limit,
-            ctx=ctx,
-            before_context=before_context,
-            after_context=after_context,
-            authorized=True,
-        )
+        real_ctx = self._ctx_or_default(ctx)
+
+        results = []
+        files_scanned = 0
+
+        for file_uri in file_uris:
+            files_scanned += 1
+            try:
+                content_bytes = await self._read_bytes(file_uri, real_ctx)
+                content = content_bytes.decode("utf-8", errors="replace")
+            except Exception:
+                continue
+
+            remaining_limit = node_limit - len(results) if node_limit else None
+            results.extend(
+                await self._grep_matching_lines(
+                    file_uri,
+                    content.splitlines(),
+                    compiled_pattern,
+                    remaining_limit,
+                    before_context,
+                    after_context,
+                )
+            )
+            if results and node_limit and len(results) >= node_limit:
+                break
+
         return {
             "matches": results,
             "count": len(results),
