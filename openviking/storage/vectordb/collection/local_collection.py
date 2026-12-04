@@ -30,6 +30,7 @@ from openviking.storage.vectordb.index.local_index import LocalIndex, Persistent
 from openviking.storage.vectordb.meta.collection_meta import CollectionMeta, create_collection_meta
 from openviking.storage.vectordb.meta.index_meta import create_index_meta
 from openviking.storage.vectordb.store.data import CandidateData, DeltaRecord
+from openviking.storage.vectordb.store.local_store import StoreEngineProxy
 from openviking.storage.vectordb.store.store import OpType
 from openviking.storage.vectordb.store.store_manager import StoreManager, create_store_manager
 from openviking.storage.vectordb.utils import validation
@@ -126,10 +127,10 @@ class _IndexMutationBarrier:
                     self._condition.notify_all()
 
     @contextmanager
-    def exclusive_mutation(self) -> Iterator[None]:
-        with self._exclusive() as _:
+    def exclusive_mutation(self) -> Iterator[int]:
+        with self._exclusive():
             try:
-                yield
+                yield self._generation
             finally:
                 with self._condition:
                     self._generation += 1
@@ -325,22 +326,45 @@ class LocalCollection(ICollection):
         with self._index_mutation_barrier.read():
             return json.loads(self._get_item_catalog().execute(json.dumps(request)))
 
-    def _commit_item_move(self, move: Dict[str, Any]) -> Dict[str, Any]:
-        delete_ids = move.pop("delete_ids", [])
-        targets = self._validate_raw_data_list(move.pop("target_records", []))
-        candidates = self._make_candidates(targets)
-        with self._index_mutation_barrier.exclusive_mutation():
-            if self.store_mgr is None:
-                raise RuntimeError("Store manager is not initialized")
-            indexes = self.indexes.get_all()
-            deletes, delete_ops = self.store_mgr.prepare_delete_data(
-                self._labels(delete_ids), bool(indexes)
+    def _prepare_item_move_batch(
+        self, labels: List[int], targets: List[CandidateData], indexes: Dict[str, IIndex]
+    ):
+        if self.store_mgr is None:
+            raise RuntimeError("Store manager is not initialized")
+        deletes, delete_ops = self.store_mgr.prepare_delete_data(labels, bool(indexes))
+        upserts, put_ops = self.store_mgr.prepare_add_cands_data(targets, 0, bool(indexes))
+        ops = StoreEngineProxy.encode_batch_ops(delete_ops + put_ops)
+        updates = [
+            (
+                index,
+                index.prepare_move_deltas(deletes, delete=True),
+                index.prepare_move_deltas(upserts, delete=False),
             )
-            upserts, put_ops = self.store_mgr.prepare_add_cands_data(candidates, 0, bool(indexes))
-            ops = self.store_mgr.storage.encode_batch_ops(delete_ops + put_ops)
-            result = self._get_item_catalog().execute(json.dumps(move), ops)
+            if isinstance(index, LocalIndex)
+            else (index, deletes, upserts)
+            for index in indexes.values()
+        ]
+        return updates, ops
+
+    def _commit_item_move(self, move: Dict[str, Any]) -> Dict[str, Any]:
+        labels = self._labels(move.pop("delete_ids", []))
+        targets = self._make_candidates(
+            self._validate_raw_data_list(move.pop("target_records", []))
+        )
+        request = json.dumps(move)
+        barrier = self._index_mutation_barrier
+        generation = barrier.snapshot_generation()
+        # Bulk serialization and old-field reads can run alongside ordinary queries.
+        # Any intervening write invalidates both the prepared rows and their delta timestamps.
+        with barrier.read():
+            updates, ops = self._prepare_item_move_batch(labels, targets, self.indexes.get_all())
+        with barrier.exclusive_mutation() as current:
+            indexes = self.indexes.get_all()
+            if current != generation:
+                updates, ops = self._prepare_item_move_batch(labels, targets, indexes)
+            result = self._get_item_catalog().execute(request, ops)
             try:
-                for index in indexes.values():
+                for index, deletes, upserts in updates:
                     if deletes:
                         index.delete_data(deletes)
                     if upserts:
@@ -349,6 +373,10 @@ class LocalCollection(ICollection):
                 # The Store has committed. Keep writes and snapshots behind the barrier
                 # until every live index reflects the same committed candidate rows.
                 try:
+                    # Do not retain a Store reference in a raised traceback.
+                    # Reopen must be able to reacquire the database lock.
+                    if self.store_mgr is None:
+                        raise RuntimeError("Store manager is not initialized")
                     rows = self.store_mgr.get_all_cands_data()
                     for name, index in indexes.items():
                         replacement = self._new_index(
@@ -635,6 +663,32 @@ class LocalCollection(ICollection):
         advance: Optional[Dict[str, Any]] = None,
         return_detail_info: bool = False,
     ) -> SearchResult:
+        with self._index_mutation_barrier.read():
+            return self._search_by_vector(
+                index_name,
+                dense_vector,
+                limit,
+                offset,
+                filters,
+                sparse_vector,
+                output_fields,
+                advance,
+                return_detail_info,
+            )
+
+    def _search_by_vector(
+        self,
+        index_name: str,
+        dense_vector: Optional[List[float]] = None,
+        limit: int = 10,
+        offset: int = 0,
+        filters: Optional[Dict[str, Any]] = None,
+        sparse_vector: Optional[Dict[str, float]] = None,
+        output_fields: Optional[List[str]] = None,
+        advance: Optional[Dict[str, Any]] = None,
+        return_detail_info: bool = False,
+    ) -> SearchResult:
+        """Score labels and fetch their candidate rows within the same collection read."""
         time_decay = (advance or {}).get("time_decay")
         if advance is not None and (
             set(advance) != {"time_decay"} or not isinstance(time_decay, dict)
@@ -786,37 +840,38 @@ class LocalCollection(ICollection):
         filters: Optional[Dict[str, Any]] = None,
         output_fields: Optional[List[str]] = None,
     ) -> SearchResult:
-        if not self.store_mgr:
-            raise RuntimeError("Store manager is not initialized")
+        with self._index_mutation_barrier.read():
+            if not self.store_mgr:
+                raise RuntimeError("Store manager is not initialized")
 
-        # Validate input ID
-        if id is None:
-            return SearchResult()
+            # Validate input ID
+            if id is None:
+                return SearchResult()
 
-        # Handle empty string IDs
-        if isinstance(id, str) and not id.strip():
-            return SearchResult()
+            # Handle empty string IDs
+            if isinstance(id, str) and not id.strip():
+                return SearchResult()
 
-        try:
-            pk = self.meta.primary_key
-            label = str_to_uint64(str(id)) if pk != AUTO_ID_KEY else int(id)
-        except (ValueError, OverflowError):
-            # Invalid ID format - return empty result instead of crashing
-            return SearchResult()
+            try:
+                pk = self.meta.primary_key
+                label = str_to_uint64(str(id)) if pk != AUTO_ID_KEY else int(id)
+            except (ValueError, OverflowError):
+                # Invalid ID format - return empty result instead of crashing
+                return SearchResult()
 
-        cands_list: List[CandidateData] = self.store_mgr.fetch_cands_data([label])
-        if not cands_list or cands_list[0] is None:
-            return SearchResult()
-        cands = cands_list[0]
-        sparse_vector = (
-            dict(zip(cands.sparse_raw_terms, cands.sparse_values, strict=False))
-            if cands.sparse_raw_terms
-            else {}
-        )
+            cands_list = self.store_mgr.fetch_cands_data([label])
+            if not cands_list or cands_list[0] is None:
+                return SearchResult()
+            cands = cands_list[0]
+            sparse_vector = (
+                dict(zip(cands.sparse_raw_terms, cands.sparse_values, strict=False))
+                if cands.sparse_raw_terms
+                else {}
+            )
 
-        return self.search_by_vector(
-            index_name, cands.vector, limit, offset, filters, sparse_vector, output_fields
-        )
+            return self._search_by_vector(
+                index_name, cands.vector, limit, offset, filters, sparse_vector, output_fields
+            )
 
     def search_by_multimodal(
         self,
@@ -1383,17 +1438,18 @@ class LocalCollection(ICollection):
         new_filters["sorter"] = sorter
         if filters:
             new_filters["filter"] = filters
-        index = self.indexes.get(index_name)
-        if not index:
-            logger.debug("Index '%s' does not exist", short_hash(str(index_name)))
-            return AggregateResult(agg={}, op=op, field=field)
+        with self._index_mutation_barrier.read():
+            index = self.indexes.get(index_name)
+            if not index:
+                logger.debug("Index '%s' does not exist", short_hash(str(index_name)))
+                return AggregateResult(agg={}, op=op, field=field)
 
-        # 2. Call index.aggregate to execute aggregation
-        try:
-            agg_data = index.aggregate(new_filters)
-        except Exception as e:
-            logger.debug("Aggregation operation failed: %s", type(e).__name__)
-            return AggregateResult(agg={}, op=op, field=field)
+            # 2. Call index.aggregate to execute aggregation
+            try:
+                agg_data = index.aggregate(new_filters)
+            except Exception as e:
+                logger.debug("Aggregation operation failed: %s", type(e).__name__)
+                return AggregateResult(agg={}, op=op, field=field)
 
         # 3. Convert format: CounterOp returns "__total_count__", documentation requires "_total"
         if not field:

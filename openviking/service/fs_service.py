@@ -1221,13 +1221,14 @@ class FSService:
         try:
             is_dir = (await viking_fs.stat(from_uri, ctx=ctx, skip_count=True)).get("isDir", False)
         except Exception as exc:
-            if not (
-                move
-                and is_not_found_error(exc)
-                and await viking_fs._pending_item_move(from_uri, to_uri, ctx)
-            ):
+            receipt = (
+                await viking_fs._pending_item_move(from_uri, to_uri, ctx)
+                if move and is_not_found_error(exc)
+                else None
+            )
+            if receipt is None or receipt.get("phase", "committed") != "committed":
                 raise
-            is_dir = True
+            is_dir = receipt.get("is_dir", True)
         operation = "mv" if move else "cp"
         if is_dir and not recursive:
             raise InvalidArgumentError(f"Cannot copy directory without --recursive: {from_uri}")

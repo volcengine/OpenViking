@@ -267,7 +267,9 @@ async def test_local_item_move_survives_interruption_and_retry(
     assert not await fs.exists(source)
 
 
-@pytest.mark.parametrize("failure", ["source_rm", "partial_rm", "clear_receipt", "changed_source"])
+@pytest.mark.parametrize(
+    "failure", ["source_rm", "partial_rm", "clear_receipt", "changed_source", "reindexed_source"]
+)
 async def test_local_item_cleanup_retry_preserves_later_writes(
     client, service, monkeypatch, failure
 ):
@@ -318,11 +320,13 @@ async def test_local_item_cleanup_retry_preserves_later_writes(
 
     await write(target, "acknowledged target update")
     storage._shared_adapter.close()
-    if failure == "changed_source":
-        await write(source, "modified")  # Same byte length as "original".
+    if failure in ("changed_source", "reindexed_source"):
+        # A same-length replacement and an identical rewrite are both new writes.
+        replacement = "modified" if failure == "changed_source" else "original"
+        await write(source, replacement)
         response = await client.post("/api/v1/fs/mv", json={"from_uri": source, "to_uri": target})
         assert response.status_code == 409, response.text
-        assert await read(source) == "modified"
+        assert await read(source) == replacement
     else:
         await _post(client, "fs/mv", from_uri=source, to_uri=target)
         assert not await fs.exists(source)
@@ -336,6 +340,132 @@ async def test_local_item_cleanup_retry_preserves_later_writes(
     )["resources"]
     assert hit["item_uuid"] == item["item_uuid"]
     assert hit["item_extra_info"]["candidate_members_uri"] == [f"{target}/doc.md"]
+
+
+async def test_local_item_rejected_move_restores_existing_destination(client, service, monkeypatch):
+    fs = service.viking_fs
+    source, target = "viking://resources/from", "viking://resources/to"
+    await _post(client, "fs/mkdir", uri=source, as_item=True)
+    await _post(client, "fs/mkdir", uri=target)
+    for root, name, body in [
+        (source, "same", b"source"),
+        (source, "new", b"new source file"),
+        (target, "same", b"old target"),
+        (target, "other", b"unrelated"),
+    ]:
+        await fs.write_file_bytes(f"{root}/{name}", body)
+    store = fs._get_vector_store()
+    maintain = store.maintain_item_catalog
+
+    async def reject(request, **kwargs):
+        if request["op"] == "move_subtree":
+            raise OSError("batch rejected before writing")
+        return await maintain(request, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "maintain_item_catalog", reject)
+        result = await client.post("/api/v1/fs/mv", json={"from_uri": source, "to_uri": target})
+    assert result.status_code == 500, result.text
+    assert await fs.read_file_bytes(f"{source}/same") == b"source"
+    assert await fs.read_file_bytes(f"{target}/same") == b"old target"
+    assert await fs.read_file_bytes(f"{target}/other") == b"unrelated"
+    assert not await fs.exists(f"{target}/new")
+    assert await store.list_local_item_moves() == []
+
+    await _post(client, "fs/mv", from_uri=source, to_uri=target)
+    assert await fs.read_file_bytes(f"{target}/same") == b"source"
+    assert await fs.read_file_bytes(f"{target}/new") == b"new source file"
+    assert await fs.read_file_bytes(f"{target}/other") == b"unrelated"
+
+
+async def test_startup_restores_files_if_move_did_not_commit(client, service, monkeypatch):
+    from openviking.storage.viking_fs._local_move import recover_local_moves
+
+    fs = service.viking_fs
+    source, target = "viking://resources/from", "viking://resources/to"
+    item = await _post(
+        client, "fs/mkdir", uri=source, as_item=True, item_attrs={"kind": "original"}
+    )
+    await _post(client, "fs/mkdir", uri=target)
+    old_file, new_file = f"{source}/same.md", f"{target}/same.md"
+    await fs.write_file_bytes(new_file, b"old")
+    await _post(
+        client,
+        "content/write",
+        uri=old_file,
+        content="source",
+        wait=True,
+        processing_mode="vectors_only",
+    )
+    await service.resources.wait_processed()
+    store = fs._get_vector_store()
+    maintain = store.maintain_item_catalog
+
+    async def interrupt(request, **kwargs):
+        if request["op"] in ("move_subtree", "abort_move"):
+            raise OSError("interrupted after installing files")
+        return await maintain(request, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "maintain_item_catalog", interrupt)
+        result = await client.post("/api/v1/fs/mv", json={"from_uri": source, "to_uri": target})
+    assert result.status_code == 500, result.text
+    assert await fs.read_file_bytes(new_file) == b"source"
+    store._shared_adapter.close()
+
+    await recover_local_moves(fs)
+    assert await fs.read_file_bytes(old_file) == b"source"
+    assert await fs.read_file_bytes(new_file) == b"old"
+    assert await store.list_local_item_moves() == []
+    (hit,) = (
+        await _post(
+            client, "search/find", query="source", search_as_item=True, target_uri=source, level=[2]
+        )
+    )["resources"]
+    assert hit["item_uuid"] == item["item_uuid"]
+    assert hit["item_attrs"] == {"kind": "original"}
+
+
+@pytest.mark.parametrize("is_dir", [False, True], ids=["file", "directory"])
+async def test_local_move_of_members_uses_item_batch(client, service, monkeypatch, is_dir):
+    parent = "viking://resources/declared"
+    item = await _post(client, "fs/mkdir", uri=parent, as_item=True)
+    source, target = f"{parent}/from", f"{parent}/to"
+    if is_dir:
+        await _post(client, "fs/mkdir", uri=source)
+        source_file, target_file = f"{source}/data.md", f"{target}/data.md"
+    else:
+        source, target = f"{source}.md", f"{target}.md"
+        source_file, target_file = source, target
+    await _post(
+        client,
+        "content/write",
+        uri=source_file,
+        content="member",
+        processing_mode="vectors_only",
+        wait=True,
+    )
+    await service.resources.wait_processed()
+    storage = service.viking_fs._get_vector_store()
+    maintain = storage.maintain_item_catalog
+    commits = []
+
+    async def track(request, **kwargs):
+        if request["op"] == "move_subtree":
+            commits.append(request["from_uri"])
+        return await maintain(request, **kwargs)
+
+    monkeypatch.setattr(storage, "maintain_item_catalog", track)
+    await _post(client, "fs/mv", from_uri=source, to_uri=target)
+    (hit,) = (
+        await _post(
+            client, "search/find", query="member", search_as_item=True, target_uri=parent, level=[2]
+        )
+    )["resources"]
+    assert commits == [source]
+    assert hit["item_uuid"] == item["item_uuid"]
+    assert hit["item_extra_info"]["candidate_members_count"] == 1
+    assert hit["item_extra_info"]["candidate_members_uri"] == [target_file]
 
 
 async def test_local_item_keyword_search_still_requires_full_text_backend(client):

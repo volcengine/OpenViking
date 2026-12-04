@@ -1401,10 +1401,35 @@ class VikingVectorIndexBackend:
     async def maintain_item_catalog(
         self, request: Dict[str, Any], *, ctx: RequestContext
     ) -> Dict[str, Any]:
+        # The embedded collection is workspace-owned. Account overrides use remote backends.
+        if not getattr(self._shared_adapter, "manages_item_catalog", False):
+            return {}
         backend = await self._get_backend_for_context(ctx)
         if not getattr(getattr(backend, "_adapter", None), "manages_item_catalog", False):
             return {}
         return await self._execute_catalog(backend, request, ctx.account_id)
+
+    async def list_local_item_moves(self) -> list[dict[str, Any]]:
+        """Read local move records for startup before accepting account requests."""
+        if not getattr(self._shared_adapter, "manages_item_catalog", False):
+            return []
+        result = await self._shared_async_adapter.call(
+            "catalog_execute", {"op": "list_moves", "scope": "recovery"}
+        )
+        return result["moves"]
+
+    async def has_local_move_source_records(
+        self, uri: str, recursive: bool, *, ctx: RequestContext
+    ) -> bool:
+        """Check for newly indexed source rows before cleaning up a committed move."""
+        backend = await self._get_backend_for_context(ctx)
+        return bool(
+            await backend.strict_query(
+                filter=self._uri_transfer_filter(ctx, uri, recursive=recursive),
+                limit=1,
+                output_fields=["id"],
+            )
+        )
 
     @staticmethod
     async def _execute_catalog(

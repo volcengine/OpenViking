@@ -986,6 +986,10 @@ class OpenVikingService:
             return
         if not self._shared_initialized:
             raise RuntimeError("Prepare shared services before recovering work")
+        if self._viking_fs is not None:
+            from openviking.storage.viking_fs._local_move import recover_local_moves
+
+            await recover_local_moves(self._viking_fs)
         if self._queue_manager:
             tracker = get_task_tracker()
             await self._queue_manager.prepare_task_tracking(tracker)

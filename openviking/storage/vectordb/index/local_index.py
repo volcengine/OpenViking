@@ -7,7 +7,7 @@ import os
 import shutil
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple, Union
 
@@ -103,6 +103,21 @@ class _ReadWriteLock:
 
 class _CuVSBackgroundRebuildPending(Exception):
     """Internal signal used to route a dirty background index to native search."""
+
+
+class PreparedIndexDeltas(list[DeltaRecord]):
+    """Keep the original records iterable while carrying prepared native requests."""
+
+    def __init__(
+        self,
+        records: List[DeltaRecord],
+        *,
+        upserts: Optional[List[engine.AddDataRequest]] = None,
+        deletes: Optional[List[engine.DeleteDataRequest]] = None,
+    ) -> None:
+        super().__init__(records)
+        self.upserts = upserts or []
+        self.deletes = deletes or []
 
 
 class IndexEngineProxy:
@@ -250,10 +265,7 @@ class IndexEngineProxy:
         if result != 0:
             raise RuntimeError("Failed to rebuild native scalar index")
 
-    def upsert_data(self, delta_list: List[DeltaRecord]):
-        if not self.index_engine:
-            raise RuntimeError("Index engine not initialized")
-
+    def prepare_upserts(self, delta_list: List[DeltaRecord]) -> List[engine.AddDataRequest]:
         add_req_list = [engine.AddDataRequest() for _ in range(len(delta_list))]
         for i, data in enumerate(delta_list):
             add_req_list[i].label = data.label
@@ -267,18 +279,32 @@ class IndexEngineProxy:
                 add_req_list[i].sparse_values = data.sparse_values
             add_req_list[i].fields_str = data.fields
             add_req_list[i].old_fields_str = data.old_fields
-        if self.index_engine.add_data(add_req_list) != 0:
-            raise RuntimeError("Failed to apply native index upserts")
+        return add_req_list
 
-    def delete_data(self, delta_list: List[DeltaRecord]):
+    def upsert_data(self, delta_list: List[DeltaRecord]):
+        self.apply_upserts(self.prepare_upserts(delta_list))
+
+    def apply_upserts(self, requests: List[engine.AddDataRequest]):
         if not self.index_engine:
             raise RuntimeError("Index engine not initialized")
+        if self.index_engine.add_data(requests) != 0:
+            raise RuntimeError("Failed to apply native index upserts")
 
+    @staticmethod
+    def prepare_deletes(delta_list: List[DeltaRecord]) -> List[engine.DeleteDataRequest]:
         del_req_list = [engine.DeleteDataRequest() for _ in range(len(delta_list))]
         for i, data in enumerate(delta_list):
             del_req_list[i].label = data.label
             del_req_list[i].old_fields_str = data.old_fields
-        if self.index_engine.delete_data(del_req_list) != 0:
+        return del_req_list
+
+    def delete_data(self, delta_list: List[DeltaRecord]):
+        self.apply_deletes(self.prepare_deletes(delta_list))
+
+    def apply_deletes(self, requests: List[engine.DeleteDataRequest]):
+        if not self.index_engine:
+            raise RuntimeError("Index engine not initialized")
+        if self.index_engine.delete_data(requests) != 0:
             raise RuntimeError("Failed to apply native index deletes")
 
     def dump(self, path: str) -> int:
@@ -568,25 +594,37 @@ class LocalIndex(IIndex):
     def get_meta_data(self):
         return self.meta.get_meta_data()
 
+    def prepare_move_deltas(self, records: List[DeltaRecord], *, delete: bool) -> List[DeltaRecord]:
+        if not self.engine_proxy or not records:
+            return records
+        converted = self._convert_delta_list_for_index(records)
+        if delete:
+            return PreparedIndexDeltas(
+                records, deletes=self.engine_proxy.prepare_deletes(converted)
+            )
+        return PreparedIndexDeltas(records, upserts=self.engine_proxy.prepare_upserts(converted))
+
     def upsert_data(self, delta_list: List[DeltaRecord]):
-        if self.dense_search:
-            with self._dense_search_lock.write():
-                if self.engine_proxy:
+        with self._dense_search_lock.write() if self.dense_search else nullcontext():
+            if self.engine_proxy:
+                if isinstance(delta_list, PreparedIndexDeltas):
+                    self.engine_proxy.apply_upserts(delta_list.upserts)
+                else:
                     self.engine_proxy.upsert_data(self._convert_delta_list_for_index(delta_list))
+            if self.dense_search:
                 self.dense_search.upsert(delta_list)
                 self._schedule_dense_rebuild()
-        elif self.engine_proxy:
-            self.engine_proxy.upsert_data(self._convert_delta_list_for_index(delta_list))
 
     def delete_data(self, delta_list: List[DeltaRecord]):
-        if self.dense_search:
-            with self._dense_search_lock.write():
-                if self.engine_proxy:
+        with self._dense_search_lock.write() if self.dense_search else nullcontext():
+            if self.engine_proxy:
+                if isinstance(delta_list, PreparedIndexDeltas):
+                    self.engine_proxy.apply_deletes(delta_list.deletes)
+                else:
                     self.engine_proxy.delete_data(self._convert_delta_list_for_index(delta_list))
+            if self.dense_search:
                 self.dense_search.delete(delta_list)
                 self._schedule_dense_rebuild()
-        elif self.engine_proxy:
-            self.engine_proxy.delete_data(self._convert_delta_list_for_index(delta_list))
 
     def _schedule_dense_rebuild(self) -> None:
         if not self._auto_background_rebuild or self.dense_search is None:

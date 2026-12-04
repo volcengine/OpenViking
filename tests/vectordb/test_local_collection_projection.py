@@ -8,7 +8,10 @@ from unittest.mock import Mock
 import pytest
 
 from openviking.storage.collection_schemas import CollectionSchemas
-from openviking.storage.vectordb.collection.local_collection import LocalCollection
+from openviking.storage.vectordb.collection.local_collection import (
+    LocalCollection,
+    _IndexMutationBarrier,
+)
 from openviking.storage.vectordb.store.data import CandidateData
 from openviking.storage.vectordb.store.store_manager import StoreManager
 from openviking.storage.vectordb_adapters.local_adapter import LocalCollectionAdapter
@@ -60,6 +63,7 @@ def _candidate(label, doc_id, uri, vector):
 
 def _collection(store, labels=(11, 12), scores=(0.9, 0.8)):
     collection = object.__new__(LocalCollection)
+    collection._index_mutation_barrier = _IndexMutationBarrier()
     collection.indexes = _FakeIndexes(_FakeIndex(labels, scores))
     collection.store_mgr = store
     collection.meta = SimpleNamespace(

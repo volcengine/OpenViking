@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event
 from unittest.mock import Mock
 
 import pytest
@@ -68,6 +68,97 @@ def groups(adapter, account=ACCOUNT, **options):
         filter=Eq("account_id", account),
         **options,
     )["groups"]
+
+
+@pytest.mark.parametrize(
+    "declares_source", [True, False], ids=["declared_root", "member_directory"]
+)
+def test_ordinary_search_reads_a_complete_item_move(adapter, monkeypatch, declares_source):
+    source, target, control = f"{CHILD}/one", f"{OTHER}/one", f"{ROOT}/control"
+    declaration(adapter, CHILD if declares_source else ROOT, "moving")
+    adapter.upsert([record("source", source), record("control", control)])
+    index = adapter.get_collection()._Collection__collection.indexes.get("default")
+    upsert = index.upsert_data
+    deleted, finish, reading = Event(), Event(), Event()
+
+    def pause_after_delete(deltas):
+        deleted.set()
+        assert finish.wait(5)
+        return upsert(deltas)
+
+    def query():
+        reading.set()
+        hits = adapter.query(query_vector=VECTOR, filter=Eq("account_id", ACCOUNT))
+        return {hit["uri"] for hit in hits}
+
+    assert query() == {source, control}
+    reading.clear()
+    monkeypatch.setattr(index, "upsert_data", pause_after_delete)
+    with ThreadPoolExecutor(2) as executor:
+        move = executor.submit(
+            adapter.catalog_execute,
+            {
+                "op": "move_subtree",
+                "scope": ACCOUNT,
+                "from_uri": CHILD,
+                "to_uri": OTHER,
+                "delete_ids": ["source"],
+                "target_records": [record("target", target)],
+            },
+        )
+        try:
+            assert deleted.wait(5)
+            reader = executor.submit(query)
+            assert reading.wait(5)
+            with pytest.raises(TimeoutError):
+                reader.result(timeout=0.1)
+        finally:
+            finish.set()
+        move.result(timeout=5)
+        assert reader.result(timeout=5) == {target, control}
+
+
+def test_item_move_refreshes_prepared_deltas_after_concurrent_write(adapter, monkeypatch):
+    source = f"{CHILD}/one.md"
+    target = f"{OTHER}/one.md"
+    changed = f"{OTHER}/renamed-in-store.md"
+    declaration(adapter, CHILD, "moving")
+    adapter.upsert([record("source", source), record("target", target)])
+    local = adapter.get_collection()._Collection__collection
+    prepare = local._prepare_item_move_batch
+    ready, proceed = Event(), Event()
+    preparations = []
+
+    def prepare_while_writing(*args, **kwargs):
+        result = prepare(*args, **kwargs)
+        preparations.append(None)
+        if len(preparations) == 1:
+            ready.set()
+            assert proceed.wait(5)
+        return result
+
+    monkeypatch.setattr(local, "_prepare_item_move_batch", prepare_while_writing)
+    with ThreadPoolExecutor() as executor:
+        move = executor.submit(
+            adapter.catalog_execute,
+            {
+                "op": "move_subtree",
+                "scope": ACCOUNT,
+                "from_uri": CHILD,
+                "to_uri": OTHER,
+                "delete_ids": ["source"],
+                "target_records": [record("target", target)],
+            },
+        )
+        try:
+            assert ready.wait(5)
+            adapter.upsert([record("target", changed)])
+        finally:
+            proceed.set()
+        move.result(timeout=5)
+    assert len(preparations) == 2
+    assert adapter.query(query_vector=VECTOR, filter=PathScope("uri", changed, depth=0)) == []
+    assert groups(adapter)[0]["candidate_members_uri"] == [target]
 
 
 def test_item_search_opens_ordinary_snapshot_and_keeps_declarations_across_rebuild(
