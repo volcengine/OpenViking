@@ -8,6 +8,47 @@ export const DEFAULT_OCCURRENCE_CHECK_DELAY_MS = 5 * 60 * 1000;
 export const MAX_OCCURRENCE_CHECK_ATTEMPTS = 5;
 export const OCCURRENCE_CHECK_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
+// The accepted schedule shapes, spelled out in error text and tests. A caller
+// that got the shape wrong can copy one of these instead of guessing a field
+// per failed attempt, which is how a wrong interval or a missing run_at used
+// to cost several calls before it worked.
+export const SCHEDULE_EXAMPLES = {
+  once: '{"type":"once","run_at":"2026-12-05T09:00:00+08:00"}',
+  interval: '{"type":"interval","interval_ms":600000}',
+  daily: '{"type":"daily","time":"09:30","timezone":"Asia/Shanghai"}',
+  weekly: '{"type":"weekly","time":"09:30","days":[1,3,5],"timezone":"Asia/Shanghai"}',
+};
+
+// The value a caller actually sent, short enough to echo in an error.
+export function describeValue(value, limit = 160) {
+  let text;
+  try {
+    text = JSON.stringify(value);
+  } catch {
+    text = String(value);
+  }
+  if (text === undefined) text = String(value);
+  return text.length > limit ? `${text.slice(0, limit)}...` : text;
+}
+
+// A field the caller used instead of interval_ms, with the milliseconds it means.
+const INTERVAL_KEY_HINTS = [
+  ['minutes', 60_000], ['minute', 60_000], ['mins', 60_000], ['min', 60_000],
+  ['hours', 3_600_000], ['hour', 3_600_000], ['hrs', 3_600_000],
+  ['seconds', 1_000], ['second', 1_000], ['secs', 1_000], ['sec', 1_000],
+];
+
+function intervalHint(schedule) {
+  for (const [key, factor] of INTERVAL_KEY_HINTS) {
+    if (!(key in schedule)) continue;
+    const value = Number(schedule[key]);
+    if (!Number.isFinite(value) || value <= 0) continue;
+    return `; "${key}" is not a field here: put milliseconds in interval_ms, so ${value} ${key} is "interval_ms":${value * factor}`;
+  }
+  if ('every' in schedule) return `; "every" is not a field here: put milliseconds in interval_ms (example: ${SCHEDULE_EXAMPLES.interval})`;
+  return '';
+}
+
 function number(value) {
   return typeof value === 'bigint' ? Number(value) : value;
 }
@@ -53,14 +94,16 @@ function validateTimezone(value) {
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: timezone }).format(new Date());
   } catch {
-    throw new Error('timezone is invalid');
+    throw new Error(`timezone is invalid (example: "Asia/Shanghai"); got ${describeValue(value)}`);
   }
   return timezone;
 }
 
 function parseTime(value) {
   const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value ?? ''));
-  if (!match) throw new Error('schedule.time must be HH:mm');
+  if (!match) {
+    throw new Error(`schedule.time must be HH:mm, a quoted 24-hour time (example: {"type":"daily","time":"09:30","timezone":"Asia/Shanghai"}); got ${describeValue(value)}`);
+  }
   return { hour: Number(match[1]), minute: Number(match[2]) };
 }
 
@@ -118,7 +161,9 @@ function weeklyDays(schedule) {
   const raw = schedule.days ?? schedule.days_of_week ?? schedule.day_of_week;
   const list = Array.isArray(raw) ? raw : [raw];
   const days = [...new Set(list.map((item) => Number(item)))].filter((item) => Number.isInteger(item) && item >= 0 && item <= 6);
-  if (days.length === 0) throw new Error('weekly schedule needs day_of_week or days');
+  if (days.length === 0) {
+    throw new Error(`weekly schedule needs day_of_week or days, 0 = Sunday through 6 = Saturday (example: ${SCHEDULE_EXAMPLES.weekly}); got ${describeValue(raw)}`);
+  }
   return days;
 }
 
@@ -152,19 +197,24 @@ function nextInterval(schedule, afterMs) {
   return anchor + steps * interval;
 }
 
-function timestamp(value, label) {
+function timestamp(value, label, example) {
   if (Number.isSafeInteger(value) && value >= 0) return value;
   const parsed = Date.parse(String(value ?? ''));
-  if (!Number.isFinite(parsed)) throw new Error(`${label} must be an ISO time`);
+  if (!Number.isFinite(parsed)) {
+    throw new Error(`${label} must be an ISO time${example ? ` (example: ${example})` : ''}; got ${describeValue(value)}`);
+  }
   return parsed;
 }
 
 export class TimerSchedule {
   static normalize(input, { nowMs = Date.now(), timezone = null } = {}) {
-    const schedule = { ...object(input, 'schedule') };
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+      throw new Error(`schedule must be an object (example: ${SCHEDULE_EXAMPLES.once}); got ${describeValue(input)}`);
+    }
+    const schedule = { ...input };
     const type = schedule.type;
     if (type === 'once') {
-      const runAtMs = timestamp(schedule.run_at ?? schedule.run_at_ms, 'schedule.run_at');
+      const runAtMs = timestamp(schedule.run_at ?? schedule.run_at_ms, 'schedule.run_at', SCHEDULE_EXAMPLES.once);
       return { schedule: { type: 'once', run_at_ms: runAtMs, run_at: new Date(runAtMs).toISOString() }, nextRunAtMs: runAtMs };
     }
     const tz = validateTimezone(schedule.timezone ?? timezone);
@@ -178,14 +228,16 @@ export class TimerSchedule {
     }
     if (type === 'interval') {
       const interval = Number(schedule.interval_ms ?? schedule.every_ms);
-      if (!Number.isSafeInteger(interval) || interval <= 0) throw new Error('schedule.interval_ms must be a positive integer');
+      if (!Number.isSafeInteger(interval) || interval <= 0) {
+        throw new Error(`schedule.interval_ms must be a positive integer, in milliseconds (example: ${SCHEDULE_EXAMPLES.interval} is every 10 minutes); got ${describeValue(schedule.interval_ms ?? schedule.every_ms)}${intervalHint(schedule)}`);
+      }
       const anchorAtMs = schedule.anchor_at_ms === undefined
         ? (schedule.anchor_at ? timestamp(schedule.anchor_at, 'schedule.anchor_at') : nowMs)
         : timestamp(schedule.anchor_at_ms, 'schedule.anchor_at_ms');
       const normalized = { type: 'interval', interval_ms: interval, anchor_at_ms: anchorAtMs, timezone: tz };
       return { schedule: normalized, nextRunAtMs: nextInterval(normalized, nowMs) };
     }
-    throw new Error('schedule.type must be once, interval, daily, or weekly');
+    throw new Error(`schedule.type must be once, interval, daily, or weekly; got ${describeValue(type)}. Examples: ${SCHEDULE_EXAMPLES.once} | ${SCHEDULE_EXAMPLES.interval} | ${SCHEDULE_EXAMPLES.daily} | ${SCHEDULE_EXAMPLES.weekly}`);
   }
 
   static nextAfter(schedule, afterMs) {
