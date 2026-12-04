@@ -234,7 +234,8 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 | 模型 | Coding Plan 上游尚未授权网关使用。网关不发请求。 | `coding_plan_blocked` | `false` |
 | 两者 | 没有可用的 API Key：没有保存，或者上游要求每个客户端自带。网关不发请求。 | `upstream_key_missing` | `false` |
 | 连接 | 2xx，响应是带 `data` 列表的 JSON 对象 | `passed` | `true` |
-| 连接 | 其他 2xx：不是合法 JSON、响应体超过 16 KiB、没有 `data` 列表，或带 `error` 字段 | `upstream_key_rejected` | `false` |
+| 连接 | 2xx，响应体超过 16 KiB。可继续运行模型测试来验证 API Key。 | `models_response_truncated` | `true` |
+| 连接 | 响应体在大小限制内的其他 2xx：不是合法 JSON、没有 `data` 列表，或带 `error` 字段 | `upstream_key_rejected` | `false` |
 | 连接 | 404 或 405：服务商不提供模型列表，API Key 未经验证 | `models_unavailable` | `true` |
 | 连接 | 429：地址有响应，但 API Key 未经验证 | `rate_limited` | `true` |
 | 模型 | 2xx，响应符合已配置的模型协议 | `passed` | `true` |
@@ -245,7 +246,7 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 | 两者 | 401 或 403 | `upstream_key_rejected` | `false` |
 | 两者 | 网络错误、超时、重定向、5xx 或其他状态码 | `upstream_unavailable` | `false` |
 
-连接测试返回 `passed`，说明地址可达，已存凭证也有效。`models_unavailable` 和 `rate_limited` 只能说明地址可达，Studio 显示为中性色的 **连接可用**；要验证 API Key，请再做一次模型测试。Coding Plan 授权只拦截模型测试，未授权的 Coding Plan 上游照样可以做连接测试。模型测试通过说明所选模型完成了本次请求，不代表其他模型也可用，也不会授权使用 Coding Plan。
+连接测试返回 `passed`，说明地址可达，已存凭证也有效。`models_response_truncated`、`models_unavailable` 和 `rate_limited` 只能说明地址可达。Studio 显示中性色的 **连接可用**，并允许继续运行模型测试验证 API Key。Coding Plan 授权只拦截模型测试，未授权的 Coding Plan 上游照样可以做连接测试。模型测试通过说明所选模型完成了本次请求，不代表其他模型也可用，也不会授权使用 Coding Plan。
 
 ### 拉取上游模型 {#fetch-upstream-models}
 

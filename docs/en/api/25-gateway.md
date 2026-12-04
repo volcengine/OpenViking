@@ -234,7 +234,8 @@ The two tests read the provider's response differently:
 | Model | The Coding Plan upstream has not been approved for gateway use. No request is sent. | `coding_plan_blocked` | `false` |
 | Both | No API key to use: none is stored, or the upstream expects each client to send its own. No request is sent. | `upstream_key_missing` | `false` |
 | Connection | 2xx with a JSON object that holds a `data` list | `passed` | `true` |
-| Connection | Any other 2xx: invalid JSON, a body over 16 KiB, no `data` list, or an `error` field | `upstream_key_rejected` | `false` |
+| Connection | 2xx with a body over 16 KiB. Run a model test to verify the key. | `models_response_truncated` | `true` |
+| Connection | Other 2xx within the size limit: invalid JSON, no `data` list, or an `error` field | `upstream_key_rejected` | `false` |
 | Connection | 404 or 405: the provider has no model list, so the key is not verified | `models_unavailable` | `true` |
 | Connection | 429: the address answered, but the key is not verified | `rate_limited` | `true` |
 | Model | 2xx with a response matching the configured model protocol | `passed` | `true` |
@@ -245,7 +246,7 @@ The two tests read the provider's response differently:
 | Both | 401 or 403 | `upstream_key_rejected` | `false` |
 | Both | Network error, timeout, redirect, 5xx or any other status | `upstream_unavailable` | `false` |
 
-A connection test that returns `passed` confirms reachability and the stored credentials. `models_unavailable` and `rate_limited` confirm only that the address is reachable; Studio shows them as **Connected** with a neutral badge. Run a model test to check the key. Coding Plan approval applies only to model tests, so a connection test of an unapproved Coding Plan upstream is still sent. A passed model test confirms that the selected model completed this request. It does not verify other models or authorize Coding Plan use.
+A connection test that returns `passed` confirms reachability and the stored credentials. `models_response_truncated`, `models_unavailable`, and `rate_limited` confirm only that the address is reachable. Studio shows them as **Connected** with a neutral badge and allows a model test to check the key. Coding Plan approval applies only to model tests, so a connection test of an unapproved Coding Plan upstream is still sent. A passed model test confirms that the selected model completed this request. It does not verify other models or authorize Coding Plan use.
 
 ### Fetch upstream models {#fetch-upstream-models}
 

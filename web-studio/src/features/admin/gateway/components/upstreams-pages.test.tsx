@@ -347,14 +347,17 @@ describe('UpstreamsPage', () => {
     expect(second.hasAttribute('data-disabled')).toBe(true)
   })
 
-  it('shows the test result in the row and blocks tests without a stored key', async () => {
+  it.each([
+    ['passed', 'connected'],
+    ['models_response_truncated', 'connectionUnverified'],
+  ])('runs generation after %s', async (reason, badge) => {
     api.testUpstream.mockImplementation(
       (_connection, _id, model: string | undefined) =>
         Promise.resolve({
           ok: true,
           status: 200,
           kind: model ? 'model' : 'connection',
-          reason: 'passed',
+          reason: model ? 'passed' : reason,
         }),
     )
     // Stored before append_endpoint_path existed: the list returns no such field.
@@ -369,7 +372,12 @@ describe('UpstreamsPage', () => {
     await waitFor(() =>
       expect(api.testUpstream).toHaveBeenCalledWith(expect.anything(), 'u1'),
     )
-    await screen.findByText('upstreams.test.result.connected')
+    await screen.findByText(`upstreams.test.result.${badge}`)
+    if (reason === 'models_response_truncated') {
+      expect(
+        screen.getByText('upstreams.test.explain.modelsResponseTruncated'),
+      ).toBeTruthy()
+    }
     expect(hrefsOf('docs.learnMore')).toEqual([
       gatewayDocsUrl('testUpstream', 'en'),
     ])

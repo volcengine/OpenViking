@@ -608,9 +608,11 @@ def register_management(app):
                     result.update(ok=True, reason="models_unavailable")
                 elif not generating and status == 429:
                     result.update(ok=True, reason="rate_limited")
+                elif not generating and 200 <= status < 300 and truncated:
+                    result.update(ok=True, reason="models_response_truncated")
                 elif not generating and 200 <= status < 300:
                     try:
-                        body = json.loads(response_text) if not truncated else None
+                        body = json.loads(response_text)
                     except (TypeError, ValueError):
                         body = None
                     valid = (

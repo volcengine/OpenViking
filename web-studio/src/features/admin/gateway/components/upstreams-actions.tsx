@@ -271,9 +271,16 @@ export function describeTest(t: Translate, outcome: TestOutcome): TestSummary {
     result.url ? `${message}\n${result.url}` : message
   if (result.ok) {
     if (result.kind === 'connection') {
+      const truncated = result.reason === 'models_response_truncated'
       const unverified =
+        truncated ||
         result.reason === 'models_unavailable' ||
         result.reason === 'rate_limited'
+      const explanation = truncated
+        ? 'upstreams.test.explain.modelsResponseTruncated'
+        : unverified
+          ? 'upstreams.test.explain.connectionUnverified'
+          : 'upstreams.test.explain.connected'
       return {
         tone: unverified ? 'neutral' : 'success',
         label: t(
@@ -282,13 +289,7 @@ export function describeTest(t: Translate, outcome: TestOutcome): TestSummary {
             : 'upstreams.test.result.connected',
           { status: result.status },
         ),
-        explanation: withUrl(
-          t(
-            unverified
-              ? 'upstreams.test.explain.connectionUnverified'
-              : 'upstreams.test.explain.connected',
-          ),
-        ),
+        explanation: withUrl(t(explanation)),
       }
     }
     return {
