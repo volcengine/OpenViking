@@ -545,6 +545,80 @@ class TestExtractLoopFinalJsonRetry:
         assert op_no_id.old_memory_file_content is old_file
         assert MemoryUpdater._is_uri_migration(op_no_id)
 
+        canonical_file = MemoryFile(
+            uri=canonical_uri,
+            memory_type="entities",
+            content="Canonical summary",
+            extra_fields={"category": "ai", "name": "claude opus 5.5"},
+        )
+        context_provider.read_file_contents = {legacy_uri: old_file}
+
+        async def execute_read_both(tool_call):
+            uri = tool_call.arguments["uri"]
+            if uri == canonical_uri:
+                context_provider.read_file_contents[canonical_uri] = canonical_file
+                return {
+                    **canonical_file.to_metadata(),
+                    "page_id": extract_context.page_id_map.get_page_id(canonical_uri),
+                }
+            return {"error": "File not found"}
+
+        context_provider.execute_tool = AsyncMock(side_effect=execute_read_both)
+        refetched_canonical = await loop._check_unread_existing_files(resolved_after_refetch)
+        assert list(refetched_canonical) == [canonical_uri]
+
+    @pytest.mark.asyncio
+    async def test_consolidation_allows_existing_whitespace_event_migration(self):
+        class EventItem(BaseModel):
+            page_id: int | None = None
+            title: str | None = None
+            content: str
+
+        class Operations(BaseModel):
+            events: list[EventItem]
+            delete_ids: list = Field(default_factory=list)
+
+        legacy_uri = "viking://user/user_a/memories/events/2026/04/01/project kickoff.md"
+        canonical_uri = "viking://user/user_a/memories/events/2026/04/01/project_kickoff.md"
+        schema = MemoryTypeSchema(
+            memory_type="events",
+            directory="viking://user/{{ user_space }}/memories/events",
+            filename_template="{{ extract_context.get_year(ranges) }}/04/01/{{ title }}.md",
+            fields=[
+                MemoryField(name="title", field_type=FieldType.STRING, merge_op=MergeOp.REPLACE),
+                MemoryField(name="content", field_type=FieldType.STRING, merge_op=MergeOp.REPLACE),
+            ],
+        )
+        old_file = MemoryFile(
+            uri=legacy_uri,
+            memory_type="events",
+            content="Kickoff notes v1",
+            extra_fields={"title": "project kickoff"},
+        )
+        context_provider = MagicMock()
+        context_provider.is_consolidation = True
+        context_provider.get_memory_schemas.return_value = [schema]
+        context_provider.read_file_contents = {legacy_uri: old_file}
+        ctx = MagicMock()
+        ctx.user.user_id = "user_a"
+        extract_context = MagicMock()
+        extract_context.messages = []
+        extract_context.page_id_map = PageIdMap()
+        page_id = extract_context.page_id_map.get_page_id(legacy_uri)
+        loop = object.__new__(ExtractLoop)
+        loop.ctx = ctx
+        loop.context_provider = context_provider
+        loop._extract_context = extract_context
+        loop._isolation_handler = MemoryIsolationHandler(ctx, extract_context)
+
+        resolved, _ = await loop.resolve_operations(
+            Operations(events=[EventItem(page_id=page_id, content="Consolidated kickoff notes")])
+        )
+        op = resolved.upsert_operations[0]
+        assert op.uris == [canonical_uri]
+        assert op.old_memory_file_content is old_file
+        assert MemoryUpdater._is_uri_migration(op)
+
     @pytest.mark.asyncio
     async def test_rename_conflict_refetches_target_then_requires_explicit_merge(self):
         source_uri = "viking://user/user_a/memories/entities/person/阿珍.md"

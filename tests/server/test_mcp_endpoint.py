@@ -2524,6 +2524,13 @@ async def test_write_fresh_whitespace_uri_notes_canonicalized_target(service):
     assert f"Requested URI whitespace was normalized from {requested}." in result
     assert await service.fs.read_visible(canonical, ctx=DEFAULT_CTX) == "# Q4\n"
 
+    slash_only = await write(
+        uri="viking://resources/meeting_notes//clean_summary.md",
+        content="# Clean\n",
+        defer_processing=True,
+    )
+    assert "Requested URI whitespace was normalized" not in slash_only
+
 
 async def test_write_user_managed_subtree_rejected(service):
     with pytest.raises(InvalidArgumentError, match="user root"):

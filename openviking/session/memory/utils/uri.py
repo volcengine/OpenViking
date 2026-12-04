@@ -109,12 +109,19 @@ def _portable_uri_segment(segment: str) -> str:
     return re.sub(r"\s+", "_", legacy)
 
 
-def _render_uri_template_segments(
+def _render_portable_uri_template(
     template: str,
     context: Dict[str, Any],
     extract_context: Any,
-    segment_rewriter: Any,
+    segment_rewriter: Any = _portable_uri_segment,
 ) -> str:
+    """Render template-defined path segments without treating field data as hierarchy.
+
+    ``user_space`` is an internal path fragment that may contain the explicit
+    ``peers/<peer_id>`` namespace. Other expressions render into exactly one path
+    segment. A slash in dynamic data aliases an underscore because both spellings
+    identify the same memory name.
+    """
     scheme_separator = "://"
     if scheme_separator in template:
         scheme, _, path_template = template.partition(scheme_separator)
@@ -139,26 +146,6 @@ def _render_uri_template_segments(
         else:
             segments.append(rendered.replace("/", "_"))
     return prefix + "/".join(segment_rewriter(segment) for segment in segments)
-
-
-def _render_portable_uri_template(
-    template: str,
-    context: Dict[str, Any],
-    extract_context: Any,
-) -> str:
-    """Render template-defined path segments without treating field data as hierarchy.
-
-    ``user_space`` is an internal path fragment that may contain the explicit
-    ``peers/<peer_id>`` namespace. Other expressions render into exactly one path
-    segment. A slash in dynamic data aliases an underscore because both spellings
-    identify the same memory name.
-    """
-    return _render_uri_template_segments(
-        template,
-        context,
-        extract_context,
-        _portable_uri_segment,
-    )
 
 
 def render_template(
@@ -243,7 +230,7 @@ def generate_legacy_whitespace_uri(
 ) -> str:
     """Render the pre-underscore URI so legacy whitespace memories can be migrated on edit."""
     uri_template, context = _prepare_uri_template_and_context(memory_type, fields, user_space)
-    return _render_uri_template_segments(
+    return _render_portable_uri_template(
         uri_template,
         context,
         extract_context,

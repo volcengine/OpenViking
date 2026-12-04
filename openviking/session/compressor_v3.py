@@ -62,7 +62,7 @@ from openviking.session.memory.streaming_memory_updater import (
 )
 from openviking.session.memory.utils.json_parser import JsonUtils
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
-from openviking.session.memory.utils.uri import generate_uri
+from openviking.session.memory.utils.uri import generate_legacy_whitespace_uri, generate_uri
 from openviking.session.skill.session_skill_context_provider import (
     SESSION_SKILL_MEMORY_TYPE,
     load_skill_extract_registry,
@@ -672,28 +672,24 @@ class SessionCompressorV3:
             extract_context=extract_context,
         )
         old_file = None
-        try:
-            raw = await viking_fs.read_file(uri, ctx=ctx)
-            if raw:
-                old_file = MemoryFileUtils.read(raw, uri=uri)
-        except Exception:
-            old_file = None
-        if old_file is None:
-            from openviking.session.memory.utils.uri import generate_legacy_whitespace_uri
-
-            legacy_uri = generate_legacy_whitespace_uri(
-                memory_type=schema,
-                fields=fields,
-                user_space=user_space,
-                extract_context=extract_context,
+        for candidate_uri in dict.fromkeys(
+            (
+                uri,
+                generate_legacy_whitespace_uri(
+                    memory_type=schema,
+                    fields=fields,
+                    user_space=user_space,
+                    extract_context=extract_context,
+                ),
             )
-            if legacy_uri != uri:
-                try:
-                    raw = await viking_fs.read_file(legacy_uri, ctx=ctx)
-                    if raw:
-                        old_file = MemoryFileUtils.read(raw, uri=legacy_uri)
-                except Exception:
-                    old_file = None
+        ):
+            try:
+                raw = await viking_fs.read_file(candidate_uri, ctx=ctx)
+                if raw:
+                    old_file = MemoryFileUtils.read(raw, uri=candidate_uri)
+                    break
+            except Exception:
+                continue
 
         source = MemoryOperationSource(
             extraction_id=(archive_uri.rstrip("/").rsplit("/", 1)[-1] if archive_uri else ""),

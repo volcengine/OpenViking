@@ -984,13 +984,18 @@ class ExtractLoop:
                         extra={"degraded": True, "error_type": type(exc).__name__},
                     )
 
+                old_uri = (
+                    resolved_op.old_memory_file_content.uri
+                    if resolved_op.old_memory_file_content is not None
+                    else None
+                )
                 if (
                     getattr(self.context_provider, "is_consolidation", False)
                     and schema.requires_messages()
                     and resolved_op.uris
                     and (
-                        resolved_op.old_memory_file_content is None
-                        or resolved_op.uris != [resolved_op.old_memory_file_content.uri]
+                        not old_uri
+                        or resolved_op.uris not in ([old_uri], [re.sub(r"\s+", "_", old_uri)])
                     )
                 ):
                     raise ValueError(f"Cannot create {memory_type} without original messages")
@@ -1088,29 +1093,27 @@ class ExtractLoop:
             delete_replacements=delete_replacements,
         )
 
+        read_files = self.context_provider.read_file_contents
         bound_upserts: List[ResolvedOperation] = []
         for op in upsert_operations:
             if op.old_memory_file_content is not None or len(op.uris) <= 1:
-                for uri in op.uris:
-                    old_content = self.context_provider.read_file_contents.get(uri)
-                    if old_content is None:
-                        legacy_uri = op.legacy_source_uris.get(uri)
-                        if legacy_uri:
-                            old_content = self.context_provider.read_file_contents.get(legacy_uri)
-                    if old_content and op.old_memory_file_content is None:
-                        op.old_memory_file_content = old_content
-                        break
+                if op.old_memory_file_content is None:
+                    for uri in op.uris:
+                        old_content = read_files.get(uri) or read_files.get(
+                            op.legacy_source_uris.get(uri, "")
+                        )
+                        if old_content:
+                            op.old_memory_file_content = old_content
+                            break
                 bound_upserts.append(op)
                 continue
 
             matched_any = False
             split_ops: List[ResolvedOperation] = []
             for uri in op.uris:
-                old_content = self.context_provider.read_file_contents.get(uri)
-                if old_content is None:
-                    legacy_uri = op.legacy_source_uris.get(uri)
-                    if legacy_uri:
-                        old_content = self.context_provider.read_file_contents.get(legacy_uri)
+                old_content = read_files.get(uri) or read_files.get(
+                    op.legacy_source_uris.get(uri, "")
+                )
                 if old_content is not None:
                     matched_any = True
                 split_ops.append(
@@ -1164,27 +1167,21 @@ class ExtractLoop:
             if new_value != current_value:
                 identity_field_changed = True
             uri_fields[field_name] = new_value
-        has_legacy_whitespace = any(character.isspace() for character in source_uri)
-        if not identity_field_changed and not has_legacy_whitespace:
-            return source_uri
-
         prefix = "viking://user/"
         namespace, separator, rel_path = source_uri.partition("/memories/")
         if not separator or not namespace.startswith(prefix):
             return source_uri
+        if not identity_field_changed:
+            if not any(character.isspace() for character in rel_path):
+                return source_uri
+            return re.sub(r"\s+", "_", f"{namespace}{separator}{rel_path}")
         user_space = namespace.removeprefix(prefix)
-        try:
-            candidate_uri = generate_uri(
-                memory_type=schema,
-                fields=uri_fields,
-                user_space=user_space,
-                extract_context=self._extract_context,
-            )
-        except ValueError:
-            if identity_field_changed:
-                raise
-            normalized_rel = "/".join(re.sub(r"\s+", "_", part) for part in rel_path.split("/"))
-            candidate_uri = f"{namespace}{separator}{normalized_rel}"
+        candidate_uri = generate_uri(
+            memory_type=schema,
+            fields=uri_fields,
+            user_space=user_space,
+            extract_context=self._extract_context,
+        )
         return candidate_uri if candidate_uri != source_uri else source_uri
 
     def _normalize_delete_ids(self, raw_delete_ids: List[Any]) -> List[DeleteId]:
@@ -1466,8 +1463,6 @@ class ExtractLoop:
                 if uri in self.context_provider.read_file_contents:
                     continue
                 legacy_uri = operation.legacy_source_uris.get(uri)
-                if legacy_uri and legacy_uri in self.context_provider.read_file_contents:
-                    continue
                 try:
                     content = await self.context_provider.execute_tool(
                         ToolCall(id="", name="read", arguments={"uri": uri})
@@ -1475,7 +1470,7 @@ class ExtractLoop:
                     if not (isinstance(content, Dict) and "error" in content):
                         refetch_uris[uri] = content
                         continue
-                    if not legacy_uri:
+                    if not legacy_uri or legacy_uri in self.context_provider.read_file_contents:
                         continue
                     legacy_content = await self.context_provider.execute_tool(
                         ToolCall(id="", name="read", arguments={"uri": legacy_uri})

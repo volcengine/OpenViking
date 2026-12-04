@@ -95,6 +95,7 @@ from openviking.service.skill_sources import GIT_SKILL_SOURCE_PREFIXES
 from openviking.session import history as _history
 from openviking.storage.acl import AclSpec
 from openviking.utils.media_limits import MAX_INLINE_TOOL_RESULT_MEDIA_BYTES
+from openviking.utils.path_safety import validate_safe_viking_uri_path
 from openviking.utils.search_filters import resolve_context_types
 from openviking.utils.skill_processor import SkillProcessor
 from openviking.utils.tags import normalize_search_tags
@@ -1889,7 +1890,7 @@ async def edit(
 def _uri_normalization_note(requested_uri: str, stored_uri: Optional[str]) -> str:
     if not stored_uri:
         return ""
-    clean_requested = requested_uri.strip().rstrip("/")
+    clean_requested = validate_safe_viking_uri_path(requested_uri)
     if stored_uri != clean_requested:
         return f" Requested URI whitespace was normalized from {clean_requested}."
     return ""

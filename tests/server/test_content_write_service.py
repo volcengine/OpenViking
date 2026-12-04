@@ -1518,3 +1518,92 @@ async def test_write_canonicalizes_fresh_whitespace_resource_path(service):
     assert updated["uri"] == canonical_uri
     assert not await service.viking_fs.exists("viking://resources/team notes", ctx=ctx)
     assert await service.fs.read_visible(canonical_uri, ctx=ctx) == "# Revised draft\n"
+
+
+@pytest.mark.asyncio
+async def test_write_restricted_resource_acl_does_not_leak_whitespace_existence(service):
+    admin_ctx = RequestContext(user=UserIdentifier("default", "admin"), role=Role.ADMIN)
+    outsider_ctx = RequestContext(user=UserIdentifier("default", "outsider"), role=Role.USER)
+    restricted_root = "viking://resources/secret_root"
+    probed_uri = f"{restricted_root}/team hr/salary plan.md"
+    expected_canonical = f"{restricted_root}/team_hr/salary_plan.md"
+
+    await service.fs.write(f"{restricted_root}/seed.md", "seed\n", ctx=admin_ctx, wait=True)
+    await service.resources.wait_processed()
+    await service.runtime_config_manager.patch_account("default", {"acl": {"enabled": True}})
+    await service.viking_fs.set_acl(
+        restricted_root,
+        [{"principal": "user:admin", "level": "manage"}],
+        acl_mode=AclMode.RESTRICTED,
+        ctx=admin_ctx,
+    )
+
+    with pytest.raises(PermissionDeniedError) as missing_exc:
+        await service.fs.write(probed_uri, "probe", ctx=outsider_ctx, defer_processing=True)
+    assert missing_exc.value.details.get("resource") == expected_canonical
+    assert expected_canonical in str(missing_exc.value)
+
+    await service.viking_fs.mkdir(f"{restricted_root}/team hr", ctx=admin_ctx)
+    with pytest.raises(PermissionDeniedError) as dir_exc:
+        await service.fs.write(probed_uri, "probe", ctx=outsider_ctx, defer_processing=True)
+    assert str(dir_exc.value) == str(missing_exc.value)
+
+    await service.viking_fs.write_file(probed_uri, "confidential\n", ctx=admin_ctx)
+    with pytest.raises(PermissionDeniedError) as file_exc:
+        await service.fs.write(probed_uri, "probe", ctx=outsider_ctx, defer_processing=True)
+    assert str(file_exc.value) == str(missing_exc.value)
+
+
+@pytest.mark.asyncio
+async def test_failed_write_does_not_rename_legacy_whitespace_file(service):
+    ctx = RequestContext(user=service.user, role=Role.USER)
+    mem_old = f"viking://user/{ctx.user.user_space_name()}/memories/entities/ai/bad binary.md"
+    mem_new = f"viking://user/{ctx.user.user_space_name()}/memories/entities/ai/bad_binary.md"
+    await service.viking_fs.write_file(
+        mem_old,
+        MemoryFileUtils.write(
+            MemoryFile(
+                uri=mem_old,
+                memory_type="entities",
+                content="Keep me safe",
+                extra_fields={"category": "ai", "name": "bad binary"},
+            )
+        ),
+        ctx=ctx,
+    )
+    with pytest.raises(InvalidArgumentError, match="memory content must be text"):
+        await service.fs.write(mem_old, b"\x80\x81", ctx=ctx, defer_processing=True)
+    assert await service.viking_fs.exists(mem_old, ctx=ctx)
+    assert not await service.viking_fs.exists(mem_new, ctx=ctx)
+
+    res_old = "viking://resources/conflict draft.md"
+    res_new = "viking://resources/conflict_draft.md"
+    await service.viking_fs.write_file(
+        res_old,
+        "# Doc\n<!-- CONFLICTS_CONTENT\n[]\n-->\n",
+        ctx=ctx,
+    )
+    with pytest.raises(InvalidArgumentError, match="CONFLICTS_CONTENT"):
+        await service.fs.write(
+            res_old,
+            "# Doc\n<!-- CONFLICTS_CONTENT\nunclosed\n",
+            ctx=ctx,
+            resolve_conflicts=True,
+        )
+    assert await service.viking_fs.exists(res_old, ctx=ctx)
+    assert not await service.viking_fs.exists(res_new, ctx=ctx)
+
+    with pytest.raises(InvalidArgumentError, match="append only supports text content"):
+        await service.fs.write(res_old, b"raw-bytes", ctx=ctx, mode="append", defer_processing=True)
+    assert await service.viking_fs.exists(res_old, ctx=ctx)
+    assert not await service.viking_fs.exists(res_new, ctx=ctx)
+
+    target_path = service.viking_fs._uri_to_path(res_new, ctx=ctx)
+    held_lease = await service.viking_fs._async_agfs.pathlock_acquire_exact(target_path)
+    try:
+        with pytest.raises(ResourceBusyError):
+            await service.fs.write(res_old, "clean body\n", ctx=ctx, defer_processing=True)
+    finally:
+        await service.viking_fs._async_agfs.pathlock_release(held_lease)
+    assert await service.viking_fs.exists(res_old, ctx=ctx)
+    assert not await service.viking_fs.exists(res_new, ctx=ctx)

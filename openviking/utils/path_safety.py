@@ -130,15 +130,6 @@ async def resolve_storage_write_target(
     return StorageWriteTarget(f"{prefix}{'/'.join(resolved)}", rename_from_uri)
 
 
-async def resolve_storage_write_uri(
-    uri: str,
-    *,
-    exists: Callable[[str], Awaitable[bool]],
-) -> str:
-    """Return the resolved storage target URI for a write."""
-    return (await resolve_storage_write_target(uri, exists=exists)).target_uri
-
-
 def safe_join_viking_uri(base_uri: str, rel_path: str) -> str:
     """Join a Viking URI base with a sanitized relative child path."""
     safe_rel_path = sanitize_relative_viking_path(rel_path)
