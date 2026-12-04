@@ -70,10 +70,10 @@ function makeStore({ published = {}, runtime = 'agy' } = {}) {
   return store;
 }
 
-function newRuntime({ store = makeStore(), id, runtimeTraceFile, ...options } = {}) {
+function newRuntime({ store = makeStore(), id, preflight, runtimeTraceFile, ...options } = {}) {
   const env = {
     store,
-    script: scriptDriver({ id }),
+    script: scriptDriver({ id, preflight }),
     spawns: [],
     children: [],
     succeeded: [],
@@ -110,6 +110,15 @@ const session = (sessionId, fields = {}) => ({ sessionId, model: '', effort: '',
 const answer = async (script, method, value) => (await script.next(method)).resolve(value);
 const refuse = async (script, method, error) => (await script.next(method)).reject(error);
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+async function until(condition) {
+  while (!condition()) await new Promise((resolve) => setTimeout(resolve, 1));
+}
+// The catalogue as listModels() gives it.
+async function answerLater(env, models) {
+  const listed = env.runtime.listModels();
+  await answer(env.script, 'listModels', models);
+  return listed;
+}
 const logged = (env, event) => env.log.filter((entry) => entry.event === event);
 const rows = (env, kind) => env.store.activities.filter((activity) => activity.kind === kind);
 
@@ -431,6 +440,251 @@ describe('SessionRuntime: turns', () => {
     assert.deepEqual(failed, { runtime, inboundSeqs: [6] });
     assert.equal(rows(env, 'agent.turn_completed')[1].summary, 'agy turn ended: refusal');
     await env.runtime.stop();
+  });
+
+  it('writes what only some CLIs report: reasoning, a tool\'s label, server and exit code, cache reads and cost', async () => {
+    const env = newRuntime();
+    await start(env);
+    const { host } = env.script;
+    env.runtime.submit([{ text: 'run it', seq: 5 }]);
+    const { turn } = await env.script.next('prompt');
+    host.text('First.');
+    host.thinking('weighing it');
+    host.thinking('');
+    host.toolCalled({ id: 'tool-1', name: 'rg', title: 'run · rg', label: 'run · rg', server: 'shell', input: 'rg x' });
+    host.toolEnded({ id: 'tool-1', failed: true, output: 'no match', exitCode: 1 });
+    host.usage({ inputTokens: 900, cachedInputTokens: 800, outputTokens: 12, costUsd: 0.0123 });
+    host.openVikingLoaded(['openviking-memory']);
+    turn.ended({});
+    assert.deepEqual(env.store.activities.map((row) => row.kind), [
+      'agent.turn_started', 'agent.note', 'agent.thinking', 'agent.thinking', 'agent.tool_called', 'agent.tool_completed',
+      'agent.ov_plugin_loaded', 'agent.turn_completed',
+    ]);
+    assert.deepEqual(rows(env, 'agent.thinking').map((row) => [row.inboundSeq, row.metadata]), [
+      [5, { runtime: 'agy', thinking: 'weighing it' }], [5, { runtime: 'agy', thinking: undefined }],
+    ]);
+    const { input, ...called } = rows(env, 'agent.tool_called')[0].metadata;
+    assert.deepEqual(called, { runtime: 'agy', toolId: 'tool-1', toolName: 'rg', toolLabel: 'run · rg', toolServer: 'shell' });
+    const { durationMs, ...ended } = rows(env, 'agent.tool_completed')[0].metadata;
+    assert.deepEqual(ended, {
+      runtime: 'agy', toolId: 'tool-1', toolName: 'rg', toolLabel: 'run · rg', toolServer: 'shell', exitCode: 1, error: 'no match',
+    });
+    const { durationMs: turnMs, ...usage } = rows(env, 'agent.turn_completed')[0].metadata;
+    assert.deepEqual(usage, {
+      runtime: 'agy', inboundSeqs: [5], inputTokens: 900, cachedInputTokens: 800, outputTokens: 12, costUsd: 0.0123,
+    });
+    assert.equal(rows(env, 'agent.ov_plugin_loaded')[0].summary, 'openviking-memory');
+    assert.deepEqual(logged(env, 'ov_plugin_loaded'), [{ event: 'ov_plugin_loaded', runtime: 'agy', names: ['openviking-memory'] }]);
+    await env.runtime.stop();
+  });
+});
+
+// A CLI whose session and settings are command-line arguments (Claude, Pi):
+// the driver is told at launch what the process is for, and what the process
+// cannot do afterwards is done by launching another.
+describe('SessionRuntime: a session and settings given at launch', () => {
+  it('checks the CLI before the first launch, with runs of its own, and fails the start with the driver\'s reason', async () => {
+    const env = newRuntime({ preflight: true });
+    const started = env.runtime.start();
+    const preflight = await env.script.next('preflight');
+    assert.equal(env.spawns.length, 0, 'nothing is launched before the check');
+
+    const probed = env.script.probe('scripted-cli', ['--version'], { PROBE: '1' });
+    const [{ command, args, options }] = env.spawns;
+    assert.deepEqual([command, args, options.cwd, options.env, options.stdio[0]], [
+      'scripted-cli', ['--version'], config.workspace, { PROBE: '1' }, 'ignore',
+    ]);
+    env.children[0].stdout.emit('data', '1.2.3\n');
+    env.children[0].exit(0);
+    assert.deepEqual(await probed, { stdout: '1.2.3\n', stderr: '' });
+
+    const failing = env.script.probe('scripted-cli', ['auth'], {});
+    env.children[1].stderr.emit('data', 'not signed in\n');
+    env.children[1].exit(1);
+    await assert.rejects(failing, /agy preflight failed: not signed in/);
+
+    preflight.reject(new Error('scripted-cli is too old'));
+    await assert.rejects(started, /scripted-cli is too old/);
+    assert.equal(env.script.count('launch'), 0);
+    assert.equal(env.runtime.state.connected, false);
+
+    const slow = newRuntime({ preflight: true, startTimeoutMs: 5 });
+    const keepAlive = setTimeout(() => {}, 1_000);
+    await assert.rejects(slow.script.probe('scripted-cli', ['--help'], {}), /agy preflight timed out: --help/);
+    clearTimeout(keepAlive);
+    assert.equal(slow.children[0].exitCode, 137);
+  });
+
+  it('tells the launch which session the process is to resume and what it should run', async () => {
+    const env = newRuntime({ store: makeStore({ published: resumable() }), model: 'model-a' });
+    const started = env.runtime.start();
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    await answer(env.script, 'resume', session('ses-old', { model: 'model-a' }));
+    await started;
+    const [{ resume, model, effort }] = (await env.script.next('launch')).args;
+    assert.deepEqual([resume, model, effort], ['ses-old', 'model-a', '']);
+    await env.runtime.stop();
+
+    const fresh = newRuntime();
+    await start(fresh);
+    assert.equal((await fresh.script.next('launch')).args[0].resume, null);
+    await fresh.runtime.stop();
+  });
+
+  it('a session the CLI has no transcript for is published as not ready until a prompt is acknowledged, and is never resumed', async () => {
+    const env = newRuntime();
+    await start(env, 'ses-1', { ready: false });
+    assert.deepEqual([env.store.published.sessionId, env.store.published.sessionReady], ['ses-1', false]);
+    assert.equal(env.runtime.sessionDescriptor.sessionReady, false);
+
+    // Its process is lost before any prompt: a fresh session takes its place.
+    env.children[0].exit(1, null);
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    assert.equal((await env.script.next('launch')).args[0].resume, null);
+    assert.equal((await env.script.next('launch')).args[0].resume, null);
+    await answer(env.script, 'open', session('ses-2', { ready: false }));
+    await until(() => env.runtime.state.connected);
+    assert.equal(env.script.count('resume'), 0);
+    assert.equal(env.store.published.sessionId, 'ses-2');
+
+    env.runtime.submit([{ text: 'hello', seq: 3 }]);
+    const { body, turn } = await env.script.next('prompt');
+    assert.match(body, new RegExp(`${CATCH_UP}[^]*\nhello$`));
+    assert.equal(env.store.published.sessionReady, false);
+    turn.acknowledged();
+    assert.equal(env.store.published.sessionReady, true);
+    assert.equal(env.runtime.sessionDescriptor.sessionReady, true);
+    turn.ended({});
+
+    // From then on it is resumed like any other.
+    env.children[1].exit(1, null);
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    assert.equal((await env.script.next('resume')).args[0], 'ses-2');
+    await env.runtime.stop();
+  });
+
+  it('gives the session a new process when settings can only be given at launch, and the input waits for it', async () => {
+    const env = newRuntime({ store: makeStore({ published: resumable() }), model: 'model-a' });
+    const started = env.runtime.start();
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    await answer(env.script, 'resume', session('ses-old', { model: 'model-a' }));
+    await started;
+    await env.script.next('launch');
+
+    env.runtime.applySettings({ model: 'model-b' });
+    env.runtime.submit([{ text: 'one', seq: 8 }]);
+    await answer(env.script, 'applySettings', null);
+    assert.equal(env.runtime.turnInProgress, true);
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    const [{ resume, model }] = (await env.script.next('launch')).args;
+    assert.deepEqual([resume, model], ['ses-old', 'model-b']);
+    assert.notEqual(env.children[0].exitCode, null, 'the old process is gone');
+    assert.equal(env.script.count('prompt'), 0);
+    const resumed = await env.script.next('resume');
+    assert.equal(resumed.args[1].model, 'model-b');
+    resumed.resolve(session('ses-old', { model: 'model-b' }));
+    assert.equal((await env.script.next('prompt')).body, 'one');
+    assert.equal(env.script.count('applySettings'), 1);
+    assert.equal(env.runtime.threadId, 'ses-old');
+    assert.equal(env.children.length, 2);
+    await env.runtime.stop();
+  });
+
+  it('fails the inputs waiting for a new process that does not start, and comes back as after any lost process', async () => {
+    const env = newRuntime({ store: makeStore({ published: resumable() }) });
+    const started = env.runtime.start();
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    await answer(env.script, 'resume', session('ses-old'));
+    await started;
+
+    env.runtime.applySettings({ model: 'model-b' });
+    env.runtime.submit([{ text: 'one', seq: 8, receiptId: 'receipt-1' }]);
+    await answer(env.script, 'applySettings', null);
+    await refuse(env.script, 'connect', new Error('unknown option --model'));
+    await flush();
+    assert.deepEqual(env.failed, [{ inboundSeqs: [8], receiptIds: ['receipt-1'], error: 'unknown option --model' }]);
+    assert.equal(env.runtime.threadId, 'ses-old');
+    assert.equal(env.runtime.turnInProgress, false);
+
+    // The reconnect resumes the session, under what is requested now.
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    await answer(env.script, 'resume', session('ses-old', { model: 'model-b' }));
+    await until(() => env.runtime.state.connected);
+    await env.runtime.stop();
+
+    // A stop while the new process starts ends it there.
+    const stopped = newRuntime();
+    await start(stopped);
+    stopped.runtime.applySettings({ model: 'model-b' });
+    stopped.runtime.submit([{ text: 'one', seq: 1, receiptId: 'receipt-2' }]);
+    await answer(stopped.script, 'applySettings', null);
+    await stopped.script.next('connect');
+    await stopped.runtime.stop();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(stopped.script.count('prompt'), 0);
+    assert.equal(stopped.script.count('connect'), 2, 'no reconnect follows');
+    assert.ok(stopped.children.every((child) => child.exitCode !== null));
+    assert.deepEqual(stopped.failed.map((info) => info.receiptIds), [['receipt-2']]);
+  });
+
+  it('launches again without the session when the process launched to resume it cannot load it', async () => {
+    const env = newRuntime({ store: makeStore({ published: resumable() }) });
+    const started = env.runtime.start();
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    await refuse(env.script, 'resume', Object.assign(new Error('no conversation found'), { relaunch: true }));
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    await answer(env.script, 'open', session('ses-new'));
+    await started;
+    const launches = [await env.script.next('launch'), await env.script.next('launch')].map((call) => call.args[0].resume);
+    assert.deepEqual(launches, ['ses-old', null]);
+    assert.equal(env.children[0].exitCode, 137);
+    assert.equal(logged(env, 'agy_session_load_failed_fresh_start').length, 1);
+    assert.equal(env.store.published.sessionId, 'ses-new');
+    env.runtime.submit([{ text: 'hello', seq: 8 }]);
+    assert.match((await env.script.next('prompt')).body, new RegExp(`${CATCH_UP}[^]*\nhello$`));
+    await env.runtime.stop();
+  });
+
+  it('launches again when the catalogue of the process just started fits the effort differently', async () => {
+    const env = newRuntime({ id: 'codex', store: makeStore({ runtime: 'codex' }), model: 'm-1', effort: 'xhigh' });
+    const started = env.runtime.start();
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    const models = [{ id: 'm-1', effortsKnown: true, efforts: ['low', 'high'] }];
+    await answer(env.script, 'open', session('ses-1', { model: 'm-1', effort: 'xhigh', ready: false, models }));
+    await answer(env.script, 'applySettings', null);
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    await answer(env.script, 'open', session('ses-2', { model: 'm-1', effort: 'low', ready: false, models }));
+    await started;
+    const efforts = [await env.script.next('launch'), await env.script.next('launch')].map((call) => call.args[0].effort);
+    assert.deepEqual(efforts, ['xhigh', 'low']);
+    assert.equal(env.runtime.threadId, 'ses-2');
+    await env.runtime.stop();
+  });
+
+  it('names the model in force: what the CLI says it runs, else what the catalogue resolves the request to', async () => {
+    const env = newRuntime({ model: 'sonnet' });
+    const started = env.runtime.start();
+    await open(env, 'ses-1', { model: 'sonnet' });
+    await started;
+    assert.equal(env.runtime.resolvedModel, 'sonnet');
+    (await answerLater(env, [
+      { id: 'default', isDefault: true, resolvedModel: 'claude-opus-5-5', effortsKnown: false, efforts: [] },
+      { id: 'sonnet', resolvedModel: 'claude-sonnet-5-5', effortsKnown: false, efforts: [] },
+    ]));
+    assert.equal(env.runtime.resolvedModel, 'claude-sonnet-5-5');
+    env.script.host.settingsChanged({ model: 'claude-sonnet-5-5-20260101' });
+    assert.equal(env.runtime.resolvedModel, 'claude-sonnet-5-5-20260101');
+    // Requested, not applied yet: the session's model is not the answer.
+    env.runtime.applySettings({ model: 'default' });
+    assert.equal(env.runtime.resolvedModel, 'claude-opus-5-5');
+    await env.runtime.stop();
+
+    const unnamed = newRuntime();
+    await start(unnamed, 'ses-1', { models: [{ id: 'default', isDefault: true, resolvedModel: 'claude-opus-5-5', effortsKnown: false, efforts: [] }] });
+    assert.equal(unnamed.runtime.resolvedModel, 'claude-opus-5-5');
+    unnamed.script.host.settingsChanged({ model: 'claude-opus-5-5-20260101' });
+    assert.equal(unnamed.runtime.resolvedModel, 'claude-opus-5-5-20260101');
+    await unnamed.runtime.stop();
   });
 });
 

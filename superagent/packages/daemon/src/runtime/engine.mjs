@@ -6,7 +6,7 @@ import { assembleConversationPolicy, policyHashOf } from '../conversation-policy
 import { safeError as safe } from '../logger.mjs';
 import { compatibleModelEffort, currentModelEntry, getRuntimeDefinition } from '../runtime-catalog.mjs';
 import { deliveryItem, receiptIds, unstartedInfo, withReceiptIds } from '../runtime-input.mjs';
-import { RuntimeProcess } from './runtime-process.mjs';
+import { RuntimeProcess, probeProcess } from './runtime-process.mjs';
 import { SessionLedger, inboundSeqsOf } from './session-ledger.mjs';
 import { Telemetry } from './telemetry.mjs';
 
@@ -57,15 +57,21 @@ function outcomeOf(items, error = null) {
 
 /**
  * The driver contract: one CLI's protocol, as the engine uses it. A driver is
- * made once per runtime by `create<Cli>Driver({ config, logger, host, timeouts })`
- * (drivers/<cli>.mjs), `timeouts` being `{ startTimeoutMs, controlTimeoutMs }`.
+ * made once per runtime by `create<Cli>Driver({ config, logger, host, timeouts, probe })`
+ * (drivers/<cli>.mjs), `timeouts` being `{ startTimeoutMs, controlTimeoutMs }` and
+ * `probe(command, args, env)` one run of the CLI to its exit, resolving `{ stdout, stderr }`.
  *
  * @typedef {object} Driver
  * @property {string} id  catalog id
  * @property {string} policyVersion  part of the policy hash: a new one retires stored sessions
- * @property {(launch: {dir: string, authorityToken: string, systemPrompt: string}) =>
+ * @property {() => Promise<void>} [preflight]  before the first launch: what a run of the CLI
+ *   by itself can tell (`probe`): its version, its flags, the sign-in. Rejects with why it
+ *   cannot be used
+ * @property {(launch: SessionParams & {dir: string, resume: string|null}) =>
  *   {command: string, args: string[], env: object}} launch  synchronous; may write the files the
- *   command line points at under `dir`, which is this process's alone and removed with it
+ *   command line points at under `dir`, which is this process's alone and removed with it.
+ *   `resume` and the settings are what the engine will ask of this process next (`resume`,
+ *   else `open`), for a CLI that takes them on its command line
  * @property {(io: {write: (text: string) => void, trace: (dir: 'out'|'in', frame: string) => void}) => void} attach
  *   a process is about to be launched; `write` puts one encoded frame on its stdin and throws when
  *   it cannot; `trace` records each frame sent and received (the driver's JsonRpcPeer takes `...io`)
@@ -77,10 +83,13 @@ function outcomeOf(items, error = null) {
  * @property {(params: SessionParams) => Promise<DriverSession>} open  a fresh native session
  * @property {(sessionId: string, params: SessionParams) => Promise<DriverSession & {empty: boolean}>} resume
  *   `empty`: the transcript holds no message. Rejects with `kind: 'auth'` when the account is not
- *   signed in; any other rejection means the transcript is gone
- * @property {(settings: {model: string, effort: string}) => Promise<{model: string, effort: string}>} applySettings
+ *   signed in; any other rejection means the transcript is gone, and a fresh session takes its
+ *   place: opened on this process, or with `relaunch: true` on a new one (the process was
+ *   launched for that session and serves no other)
+ * @property {(settings: {model: string, effort: string}) => Promise<{model: string, effort: string}|null>} applySettings
  *   '' = leave as it is; resolves with what the CLI now runs. A setting the answer does not name
- *   could not be applied now: the engine asks for it again before the next turn
+ *   could not be applied now: the engine asks for it again before the next turn. Null: this
+ *   process cannot take them, only a launch can; the engine gives the session a new process
  * @property {() => Promise<object[]|null>} listModels  contract.mjs ModelEntry; null: nothing
  *   newer than the session's `models`
  * @property {(body: string, turn: TurnHandle) => void} prompt  starts a turn. Never throws: a
@@ -92,8 +101,10 @@ function outcomeOf(items, error = null) {
  *
  * @typedef {{model: string, effort: string, systemPrompt: string, authorityToken: string}} SessionParams
  *   `model`, `effort`: what the session should run, '' = the CLI's own
- * @typedef {{sessionId: string, model?: string, effort?: string, models?: object[]}} DriverSession
- *   what the session runs ('' or absent = unknown) and its catalogue (absent = as it was)
+ * @typedef {{sessionId: string, model?: string, effort?: string, models?: object[], ready?: boolean}} DriverSession
+ *   what the session runs ('' or absent = unknown) and its catalogue (absent = as it was).
+ *   `ready: false`: the CLI has no transcript for the session until a prompt is acknowledged;
+ *   until then it is not resumed, a fresh one takes its place
  *
  * @typedef {object} TurnHandle  made by the engine for one prompt; dead once its turn is over
  * @property {() => void} acknowledged  the CLI has the prompt in its transcript
@@ -106,7 +117,7 @@ function outcomeOf(items, error = null) {
  * @property {(error: Error) => void} dropped  it will not read it, taken before or not
  *
  * `host` is `_host()` below: what happens inside a turn, for the activity log and `/status`, plus
- * `settingsChanged` and `fatal`.
+ * `settingsChanged`, `openVikingLoaded` and `fatal`.
  */
 
 // The agent runtime contract (contract.mjs) over one CLI driver: everything
@@ -159,6 +170,9 @@ export class SessionRuntime {
         startTimeoutMs: this.processOptions.startTimeoutMs,
         controlTimeoutMs: this.controlTimeoutMs,
       },
+      probe: (command, args, env) => probeProcess({
+        ...this.processOptions, runtime: this.runtime, cwd: config.workspace, command, args, env,
+      }),
     });
     this.definition = getRuntimeDefinition(this.driver.id);
     this.runtime = this.definition.id;
@@ -210,7 +224,15 @@ export class SessionRuntime {
 
   get threadId() { return this.ledger.sessionId; }
 
-  get resolvedModel() { return this.model || this.sessionModel; }
+  // What the CLI says it runs once it runs what is requested; where that says
+  // no more than the request (or nothing yet), what the catalogue resolves the
+  // request to (Claude's `sonnet` is `claude-sonnet-5-5`).
+  get resolvedModel() {
+    const inForce = this.model === '' || this.model === this.applied.model ? this.sessionModel : '';
+    if (inForce && inForce !== this.model) return inForce;
+    const listed = this.models.find((entry) => (this.model ? entry.id === this.model : entry.isDefault));
+    return listed?.resolvedModel || this.model || inForce;
+  }
 
   get state() {
     return { connected: this._connected(), activeTurn: this.turn ? 1 : 0, queued: this.queue.length };
@@ -262,6 +284,7 @@ export class SessionRuntime {
     this.ledger.adoptPublished();
     this.phase = 'connecting';
     try {
+      await this.driver.preflight?.();
       await this._connect();
     } catch (error) {
       if (this.phase === 'connecting') this.phase = 'new';
@@ -281,35 +304,23 @@ export class SessionRuntime {
   // Starts a process and opens the session on it. The phase is the caller's:
   // it has set one in which input waits, and moves on when this resolves.
   async _connect() {
-    await this.ledger.prepareCatchUp();
-    if (this.phase === 'stopped') throw new Error(`${this.runtime} stopped during startup`);
-    const runtimeProcess = new RuntimeProcess({
-      ...this.processOptions,
-      runtime: this.runtime,
-      logger: this.logger,
-      cwd: this.config.workspace,
-      onStdout: (chunk) => this.driver.receive(chunk),
-      onExit: (exit) => this._processExited(exit),
-    });
-    this.process = runtimeProcess;
-    this.driver.attach({ write: (text) => runtimeProcess.write(text), trace: this.trace });
+    let resume = this.ledger.resumeId;
     let opened;
-    try {
-      await runtimeProcess.start(
-        (dir) => this.driver.launch({
-          dir,
-          authorityToken: this.ledger.authorityToken,
-          systemPrompt: this.systemPrompt,
-        }),
-        async () => { opened = await this._handshake(runtimeProcess); },
-      );
-    } catch (error) {
-      // Unless stop() has let this process go already.
-      if (this.process === runtimeProcess) {
-        this.process = null;
-        this.driver.detach(new Error(`${this.runtime} connection lost`));
+    while (!opened) {
+      // A fresh session starts with the catch-up, and so does one that owes it.
+      if (!resume || this.ledger.catchUpOwed) await this.ledger.prepareContext();
+      try {
+        opened = await this._launch(resume);
+      } catch (error) {
+        // A CLI that takes its session and settings on the command line asks
+        // for another launch: without the session it could not load (fallback
+        // 1), or with the settings as the catalogue of this one fits them.
+        if (!error.relaunch) throw error;
+        if (error.relaunch === 'fresh') {
+          this.logger.warn(`${this.runtime}_session_load_failed_fresh_start`, { error: safe(error) });
+          resume = null;
+        }
       }
-      throw error;
     }
     this.backoffMs = this.reconnectBaseMs;
     this.ledger.adoptSession(opened.session, opened.resumed);
@@ -324,10 +335,45 @@ export class SessionRuntime {
     });
   }
 
+  // One process, from its launch to a session a prompt can be written to.
+  async _launch(resume) {
+    if (this.phase === 'stopped') throw new Error(`${this.runtime} stopped during startup`);
+    const params = {
+      ...this._targetSettings(),
+      systemPrompt: this.systemPrompt,
+      authorityToken: this.ledger.authorityToken,
+    };
+    const runtimeProcess = new RuntimeProcess({
+      ...this.processOptions,
+      runtime: this.runtime,
+      logger: this.logger,
+      cwd: this.config.workspace,
+      onStdout: (chunk) => this.driver.receive(chunk),
+      onExit: (exit) => this._processExited(exit),
+    });
+    this.process = runtimeProcess;
+    this.driver.attach({ write: (text) => runtimeProcess.write(text), trace: this.trace });
+    let opened;
+    try {
+      await runtimeProcess.start(
+        (dir) => this.driver.launch({ dir, resume, ...params }),
+        async () => { opened = await this._handshake(runtimeProcess, resume, params); },
+      );
+    } catch (error) {
+      // Unless stop() has let this process go already.
+      if (this.process === runtimeProcess) {
+        this.process = null;
+        this.driver.detach(new Error(`${this.runtime} connection lost`));
+      }
+      throw error;
+    }
+    return opened;
+  }
+
   // The protocol start of one process: who the CLI is, its session, its
   // settings. The ledger is not touched: this start can still fail, and the
   // next one resumes what the ledger held before.
-  async _handshake(runtimeProcess) {
+  async _handshake(runtimeProcess, resumeId, params) {
     // A start that has failed (timed out, its child gone, stopped) goes no
     // further: the driver serves whichever process is attached now, maybe the
     // next start's, and this one's settings are not that one's.
@@ -336,12 +382,6 @@ export class SessionRuntime {
       return value;
     };
     const { version, steer } = current(await this.driver.connect());
-    const params = {
-      ...this._targetSettings(),
-      systemPrompt: this.systemPrompt,
-      authorityToken: this.ledger.authorityToken,
-    };
-    const resumeId = this.ledger.sessionId;
     let session = resumeId ? current(await this._resume(runtimeProcess, resumeId, params)) : null;
     const resumed = session !== null;
     // The catch-up became owed just now (the transcript is gone, or empty), so
@@ -356,7 +396,9 @@ export class SessionRuntime {
     this._settingsInForce(session);
     this.applied = { model: this.sessionModel, effort: this.sessionEffort };
     // start() resolves only when a prompt with the right model can be written.
-    if (this._settingsPending()) await this._applyTarget();
+    if (this._settingsPending() && !current(await this._applyTarget())) {
+      throw Object.assign(new Error(`${this.runtime} takes its settings at launch`), { relaunch: 'settings' });
+    }
     return { session, resumed, version, steer };
   }
 
@@ -375,6 +417,7 @@ export class SessionRuntime {
     } catch (error) {
       // A process that is finished says nothing about the transcript; an
       // account that is not signed in would not get a fresh session either.
+      if (error.relaunch) throw Object.assign(error, { relaunch: 'fresh' });
       if (!runtimeProcess.starting || error.kind === 'auth') throw error;
       this.logger.warn(`${this.runtime}_session_load_failed_fresh_start`, { error: safe(error) });
       return null;
@@ -462,15 +505,31 @@ export class SessionRuntime {
 
   // A setting the driver's answer does not name was not applied (Copilot with
   // no model known to put an effort on): it is asked for again before the
-  // next turn, and the session keeps what it runs meanwhile.
+  // next turn, and the session keeps what it runs meanwhile. False when this
+  // process cannot take them at all: only a launch can.
   async _applyTarget() {
     const target = this._targetSettings();
     const inForce = await this.driver.applySettings(target);
+    if (inForce === null) return false;
     this._settingsInForce(inForce);
     this.applied = {
       model: 'model' in inForce ? target.model : this.applied.model,
       effort: 'effort' in inForce ? target.effort : this.applied.effort,
     };
+    return true;
+  }
+
+  // The session moves to a new process, launched with what is requested now.
+  // When that one does not start, the runtime is as after any lost process.
+  async _relaunch() {
+    await this._dropProcess();
+    try {
+      await this._connect();
+    } catch (error) {
+      if (this.phase === 'applying') this._connectionLost();
+      throw error;
+    }
+    this.ledger.publish();
   }
 
   // What the CLI says it runs now; what it does not mention stays as it was.
@@ -485,7 +544,7 @@ export class SessionRuntime {
   // error; the request stays, and the next input tries again.
   _gate() {
     this.phase = 'applying';
-    this.applying = this._applyTarget().catch((error) => {
+    this.applying = this._applyTarget().then((applied) => applied || this._relaunch()).catch((error) => {
       this.logger.warn(`${this.runtime}_settings_update_failed`, { error: safe(error) });
       this._failInputs(this.queue.splice(0), error);
     }).then(() => {
@@ -510,9 +569,14 @@ export class SessionRuntime {
     this.telemetry.turnStarted(prompt, this.resolvedModel, this.sessionEffort);
     // A handle outlives its turn in the driver; a call on a dead one is ignored.
     this.driver.prompt(prompt.body, {
-      acknowledged: () => { if (this.turn === turn) turn.acknowledged = true; },
+      acknowledged: () => { if (this.turn === turn) this._acknowledged(turn); },
       ended: (outcome = {}) => { if (this.turn === turn) this._endTurn(turn, outcome); },
     });
+  }
+
+  _acknowledged(turn) {
+    turn.acknowledged = true;
+    this.ledger.acknowledged();
   }
 
   _canSteer() {
@@ -730,18 +794,25 @@ export class SessionRuntime {
       modelWorking: inTurn((on) => this.telemetry.working(on)),
       // (delta): the model's text; one note row per message.
       text: inTurn((delta) => this.telemetry.text(delta)),
-      // ({ id, name, title, input }): once, when the call has its input.
+      // (text): one finished block of the model's reasoning; '' when the CLI
+      // only says that there was one.
+      thinking: inTurn((text) => this.telemetry.thinking(text)),
+      // ({ id, name, title, label, server, input }): once, when the call has
+      // its input.
       toolCalled: inTurn((tool) => this.telemetry.toolCalled(tool)),
-      // ({ id, failed, output }): `output` is the error of a failed call.
+      // ({ id, failed, output, exitCode }): `output` is the error of a failed call.
       toolEnded: inTurn((tool) => this.telemetry.toolEnded(tool)),
-      // ({ inputTokens, outputTokens, reasoningTokens, contextWindow }): the
-      // turn's counts so far; the driver does any summing.
+      // ({ inputTokens, cachedInputTokens, outputTokens, reasoningTokens,
+      // contextWindow, costUsd }): the turn's counts so far; the driver does
+      // any summing.
       usage: inTurn((counts) => this.telemetry.usage(counts)),
       // (method): the driver declined a request for a person's decision.
       interactionDeclined: (method) => this.telemetry.interactionDeclined(method),
       // ({ model, effort, models }): the CLI changed what it runs, by itself;
       // only what changed is named.
       settingsChanged: (settings) => this._settingsInForce(settings),
+      // (names): OpenViking's own plugin or server is loaded in the CLI.
+      openVikingLoaded: (names) => this.telemetry.openVikingLoaded(names),
       // Fallback 7. What the child sends cannot be read (a frame over the
       // bound): it is killed, and fallback 6 follows with this error.
       fatal: (error) => this.process.kill(error),

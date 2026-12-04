@@ -13,6 +13,45 @@ import {
 
 const TERMINATE_GRACE_MS = 3_000;
 const STDERR_TAIL_CHARS = 3_000;
+const PROBE_OUTPUT_CHARS = 5_000_000;
+
+// One run of a CLI to its exit, for what a driver checks before it launches
+// the long-lived process (`preflight`): resolves { stdout, stderr } of an exit
+// with code 0, rejects otherwise, on a timeout and on output past the bound.
+export function probeProcess({
+  runtime, cwd, command, args, env, startTimeoutMs,
+  spawn = platformSpawn, terminateProcessTree = platformTerminateProcessTree,
+}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, env, shell: false, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'] });
+    const output = { stdout: '', stderr: '' };
+    // Why the run was killed, when it was.
+    let fault = null;
+    const timer = setTimeout(() => {
+      fault = new Error(`${runtime} preflight timed out: ${args.join(' ')}`);
+      terminateProcessTree(child, 'SIGKILL');
+    }, startTimeoutMs);
+    timer.unref();
+    for (const stream of ['stdout', 'stderr']) {
+      child[stream].setEncoding('utf8');
+      child[stream].on('data', (chunk) => {
+        output[stream] += chunk;
+        if (fault || output[stream].length <= PROBE_OUTPUT_CHARS) return;
+        fault = new Error(`${runtime} preflight ${stream} exceeded local limit`);
+        terminateProcessTree(child, 'SIGKILL');
+      });
+    }
+    const settle = (error) => {
+      clearTimeout(timer);
+      if (error) reject(error);
+      else resolve(output);
+    };
+    child.once('error', settle);
+    child.once('exit', (code) => settle(fault ?? (code === 0
+      ? null
+      : new Error(`${runtime} preflight failed: ${safe(output.stderr || output.stdout || `exit ${code}`)}`))));
+  });
+}
 
 // One child process of a coding-agent CLI, from launch to exit. It knows the
 // process, not the protocol: its owner gets the stdout chunks, writes frames,
