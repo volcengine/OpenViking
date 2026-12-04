@@ -29,7 +29,8 @@ from pathlib import PurePosixPath
 from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 from urllib.parse import quote
 
-from mcp.server.fastmcp import Context, FastMCP
+from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import (
     AudioContent,
@@ -261,42 +262,38 @@ class _IdentityASGIMiddleware:
 # MCP server tools (aligned with vikingbot/agent/tools/ov_file.py)
 # ---------------------------------------------------------------------------
 
-mcp = FastMCP(
-    "openviking",
-    transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
-    stateless_http=True,
-)
+mcp = MCPServer("openviking")
 
 # Each static profile describes the tool's most consequential supported mode.
 _READ_ONLY_TOOL_ANNOTATIONS = ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=False,
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=True,
+    open_world_hint=False,
 )
 _LIVE_CONTEXT_READ_TOOL_ANNOTATIONS = ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=True,
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=True,
+    open_world_hint=True,
 )
 _DESTRUCTIVE_TOOL_ANNOTATIONS = ToolAnnotations(
-    readOnlyHint=False,
-    destructiveHint=True,
-    idempotentHint=False,
-    openWorldHint=False,
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=False,
+    open_world_hint=False,
 )
 _RETRY_SAFE_DESTRUCTIVE_TOOL_ANNOTATIONS = ToolAnnotations(
-    readOnlyHint=False,
-    destructiveHint=True,
-    idempotentHint=True,
-    openWorldHint=False,
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=True,
+    open_world_hint=False,
 )
 _OPEN_WORLD_DESTRUCTIVE_TOOL_ANNOTATIONS = ToolAnnotations(
-    readOnlyHint=False,
-    destructiveHint=True,
-    idempotentHint=False,
-    openWorldHint=True,
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=False,
+    open_world_hint=True,
 )
 
 
@@ -349,8 +346,8 @@ def _mcp_error_results(*, structured_output: bool = True):
                 }
             return CallToolResult(
                 content=[TextContent(type="text", text=message)],
-                structuredContent=structured if structured_output else None,
-                isError=True,
+                structured_content=structured if structured_output else None,
+                is_error=True,
             )
 
         # Keep the schema and metadata produced by the literal @mcp.tool
@@ -588,7 +585,7 @@ async def find_mcp_tools(query: str, limit: int = 10) -> CallToolResult | str:
     payload = {"tools": tools, "total": len(tools)}
     return CallToolResult(
         content=[TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))],
-        structuredContent=payload,
+        structured_content=payload,
     )
 
 
@@ -1222,7 +1219,7 @@ def _sniff_mcp_image_mime_type(data: bytes) -> Optional[str]:
 
 def _mcp_image_content(data: bytes, mime_type: str) -> ImageContent:
     encoded = base64.b64encode(data).decode("ascii")
-    return ImageContent(type="image", data=encoded, mimeType=mime_type)
+    return ImageContent(type="image", data=encoded, mime_type=mime_type)
 
 
 def _sniff_mcp_audio_mime_type(data: bytes, uri: str) -> Optional[str]:
@@ -1243,7 +1240,7 @@ def _sniff_mcp_audio_mime_type(data: bytes, uri: str) -> Optional[str]:
 
 def _mcp_audio_content(data: bytes, mime_type: str) -> AudioContent:
     encoded = base64.b64encode(data).decode("ascii")
-    return AudioContent(type="audio", data=encoded, mimeType=mime_type)
+    return AudioContent(type="audio", data=encoded, mime_type=mime_type)
 
 
 def _mcp_media_download_hint(uri: str) -> str:
@@ -1424,12 +1421,12 @@ async def read(
                 blocks.append(TextContent(type="text", text=result))
             elif isinstance(result, CallToolResult):
                 has_tool_result = True
-                is_error = is_error or result.isError
+                is_error = is_error or result.is_error
                 blocks.extend(result.content)
             else:
                 blocks.append(result)
         if has_tool_result:
-            return CallToolResult(content=blocks, isError=is_error)
+            return CallToolResult(content=blocks, is_error=is_error)
         return blocks
 
     parts = []
@@ -2994,6 +2991,9 @@ def create_mcp_app() -> ASGIApp:
     IMPORTANT: call `mcp_lifespan()` inside the FastAPI lifespan BEFORE
     serving requests. The session manager task group must be initialized.
     """
-    starlette_app = mcp.streamable_http_app()
+    starlette_app = mcp.streamable_http_app(
+        stateless_http=True,
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+    )
     handler = starlette_app.routes[0].app
     return _IdentityASGIMiddleware(handler)

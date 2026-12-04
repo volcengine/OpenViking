@@ -13,6 +13,7 @@ This module registers Streamable HTTP MCP servers, synchronizes and searches the
 ## Prerequisites and constraints
 
 - MCP servers must use Streamable HTTP. Endpoint URLs support both HTTP and HTTPS.
+- The proxy automatically discovers MCP `2026-07-28` support and falls back to the legacy initialization handshake for older servers. Existing registrations do not need to change. `protocol_version` reports the negotiated revision; a server that does not provide its identity returns `server_info: null` in validation results.
 - Server names may contain only letters, numbers, `_`, and `-`, up to 64 characters. Tool names must be valid OpenViking filenames.
 - Secret HTTP header and URL query parameter values submitted at registration are stored in the caller's Privacy. The registry and API contain ordinary values and relative Privacy references, never plaintext secrets.
 - Tool definitions can live in the user space at `viking://~/tools/<server>/<tool>.json` or in the account-shared space at `viking://agent/tools/<server>/<tool>.json`. Invocation and mount arguments are validated against the tool's `inputSchema`.
@@ -45,7 +46,7 @@ This module registers Streamable HTTP MCP servers, synchronizes and searches the
 
 ### Validate and register
 
-`POST /api/v1/mcps/validate` accepts only native connection information: `name`, `url`, and `headers`. It connects to the server, initializes MCP, and discovers tools without reading or writing Privacy, the registry, or the tool catalog. The table below describes registration parameters for `POST /api/v1/mcps`, which resolves or extracts Privacy credentials, checks connectivity, and publishes definitions. It defaults to `viking://~/tools/<name>/`; set `target_uri` to publish under `viking://agent/tools/<name>/`. Registration fails when the name already exists in the selected space.
+`POST /api/v1/mcps/validate` accepts only native connection information: `name`, `url`, and `headers`. It connects to the server, negotiates the MCP version, and discovers tools without reading or writing Privacy, the registry, or the tool catalog. The table below describes registration parameters for `POST /api/v1/mcps`, which resolves or extracts Privacy credentials, checks connectivity, and publishes definitions. It defaults to `viking://~/tools/<name>/`; set `target_uri` to publish under `viking://agent/tools/<name>/`. Registration fails when the name already exists in the selected space.
 
 **Request body**
 
@@ -720,7 +721,7 @@ The batch body is `{"node_uris":["viking://resources/live/weather-beijing.md"],"
 | `CONFLICT` | Re-registration supplied a historical value of a rotated credential field |
 | `NOT_FOUND` | Server, tool, or mount does not exist |
 | `PERMISSION_DENIED` | Directory or tool ACL denies access, a Privacy reference has another owner, or the current credential cannot use the tool |
-| `UNAVAILABLE` | MCP connection, initialization, or tool call failed or timed out |
+| `UNAVAILABLE` | MCP connection, protocol negotiation, or tool call failed or timed out |
 
 Tool calls are not retried automatically. After `UNAVAILABLE` or a timeout, do not assume that an upstream operation with side effects did not execute.
 

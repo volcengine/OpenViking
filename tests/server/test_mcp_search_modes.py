@@ -142,10 +142,8 @@ async def test_context_mode_applies_valid_context_only_arguments(monkeypatch):
         },
     )
 
-    assert isinstance(result, tuple), result
-    blocks, structured = result
-    [block] = blocks
-    assert structured["result"] == block.text
+    [block] = result.content
+    assert result.structured_content["result"] == block.text
     assert kept in block.text
     assert "Overview of kept result" in block.text
     assert excluded not in block.text

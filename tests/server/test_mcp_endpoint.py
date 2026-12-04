@@ -94,9 +94,9 @@ def test_get_ctx_raises_when_unset():
 async def test_privacy_tools_describe_placeholder_resolution_and_permissions():
     tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
     for name in ("privacy_tree", "privacy_resolve"):
-        assert tools[name].annotations.readOnlyHint is True
-    assert tools["privacy_upsert"].annotations.readOnlyHint is False
-    assert tools["privacy_upsert"].annotations.destructiveHint is True
+        assert tools[name].annotations.read_only_hint is True
+    assert tools["privacy_upsert"].annotations.read_only_hint is False
+    assert tools["privacy_upsert"].annotations.destructive_hint is True
     resolve_tool = tools["privacy_resolve"]
     assert (
         "{{ov_privacy:alice:viking://~/privacy/credential/github#/values/pat}}"
@@ -104,14 +104,14 @@ async def test_privacy_tools_describe_placeholder_resolution_and_permissions():
     )
     assert "SKILL.md" in resolve_tool.description
     assert "Authorization" in resolve_tool.description
-    assert set(resolve_tool.inputSchema["properties"]) == {"reference"}
-    assert resolve_tool.inputSchema["required"] == ["reference"]
-    assert set(tools["privacy_upsert"].inputSchema["required"]) == {
+    assert set(resolve_tool.input_schema["properties"]) == {"reference"}
+    assert resolve_tool.input_schema["required"] == ["reference"]
+    assert set(tools["privacy_upsert"].input_schema["required"]) == {
         "category",
         "target_key",
         "values",
     }
-    assert tools["privacy_upsert"].inputSchema["properties"]["values"]["type"] == "object"
+    assert tools["privacy_upsert"].input_schema["properties"]["values"]["type"] == "object"
 
 
 async def test_privacy_tools_merge_discover_and_resolve_without_echoing_saved_values(client):
@@ -124,13 +124,13 @@ async def test_privacy_tools_merge_discover_and_resolve_without_echoing_saved_va
             "values": {"pat": secrets[0], "username": secrets[2]},
         },
     )
-    assert saved[1]["version"] == 1
+    assert saved.structured_content["version"] == 1
     update = {"category": "credential", "target_key": "github", "values": {"pat": secrets[1]}}
     patched = await mcp_endpoint.mcp.call_tool("privacy_upsert", update)
-    assert patched[1]["version"] == 2
-    assert [field["field"] for field in patched[1]["fields"]] == ["pat"]
+    assert patched.structured_content["version"] == 2
+    assert [field["field"] for field in patched.structured_content["fields"]] == ["pat"]
     repeated = await mcp_endpoint.mcp.call_tool("privacy_upsert", update)
-    assert repeated[1]["version"] == 2
+    assert repeated.structured_content["version"] == 2
     tree = await mcp_endpoint.mcp.call_tool("privacy_tree", {"category": "credential"})
     response = await client.get(
         "/api/v1/privacy-configs/tree",
@@ -138,11 +138,11 @@ async def test_privacy_tools_merge_discover_and_resolve_without_echoing_saved_va
         headers={"X-OpenViking-User": DEFAULT_CTX.user.user_id},
     )
     assert response.status_code == 200, response.text
-    assert tree[1] == response.json()["result"]
+    assert tree.structured_content == response.json()["result"]
     for result in (saved, patched, repeated, tree):
         assert all(secret not in repr(result) for secret in secrets)
-        assert '"values"' not in json.dumps(result[1])
-    target = tree[1]["categories"][0]["targets"][0]
+        assert '"values"' not in json.dumps(result.structured_content)
+    target = tree.structured_content["categories"][0]["targets"][0]
     assert target["version"] == 2
     resolved = await mcp_endpoint.mcp.call_tool(
         "privacy_resolve",
@@ -150,16 +150,16 @@ async def test_privacy_tools_merge_discover_and_resolve_without_echoing_saved_va
             "reference": target["fields"][0]["reference"],
         },
     )
-    assert resolved[1]["value"] == secrets[1]
-    assert resolved[1]["version"] == 2
-    assert "username" not in resolved[1]
+    assert resolved.structured_content["value"] == secrets[1]
+    assert resolved.structured_content["version"] == 2
+    assert "username" not in resolved.structured_content
     retained = await mcp_endpoint.mcp.call_tool(
         "privacy_resolve",
         {
             "reference": "viking://~/privacy/credential/github#/values/username",
         },
     )
-    assert retained[1]["value"] == secrets[2]
+    assert retained.structured_content["value"] == secrets[2]
 
 
 @pytest.mark.parametrize("role", [Role.USER, Role.ADMIN, Role.ROOT])
@@ -179,8 +179,8 @@ async def test_privacy_resolve_checks_owner_before_storage(service, monkeypatch,
     finally:
         _mcp_ctx.reset(token)
     assert isinstance(result, CallToolResult)
-    assert result.isError is True
-    assert result.structuredContent["error"]["code"] == "PERMISSION_DENIED"
+    assert result.is_error is True
+    assert result.structured_content["error"]["code"] == "PERMISSION_DENIED"
     exists.assert_not_awaited()
 
 
@@ -208,9 +208,9 @@ async def test_privacy_tools_keep_same_owner_in_other_accounts_isolated():
         )
     finally:
         _mcp_ctx.reset(token)
-    assert tree[1]["categories"] == []
-    assert missing.isError is True
-    assert missing.structuredContent["error"]["code"] == "NOT_FOUND"
+    assert tree.structured_content["categories"] == []
+    assert missing.is_error is True
+    assert missing.structured_content["error"]["code"] == "NOT_FOUND"
     assert "account-private-marker" not in repr((tree, missing))
 
 
@@ -248,15 +248,15 @@ async def test_privacy_tools_return_structured_errors_without_values():
     for name, arguments, code in cases:
         result = await mcp_endpoint.mcp.call_tool(name, arguments)
         assert isinstance(result, CallToolResult)
-        assert result.isError is True
-        assert result.structuredContent["error"]["code"] == code
+        assert result.is_error is True
+        assert result.structured_content["error"]["code"] == code
         assert "private-input-marker" not in repr(result)
 
 
 async def test_privacy_tools_handle_disabled_service(service, monkeypatch):
     monkeypatch.setattr(service, "_privacy_config_service", None)
     tree = await mcp_endpoint.mcp.call_tool("privacy_tree", {})
-    assert tree[1] == {"owner_user_id": DEFAULT_CTX.user.user_id, "categories": []}
+    assert tree.structured_content == {"owner_user_id": DEFAULT_CTX.user.user_id, "categories": []}
     for name, arguments, code in [
         (
             "privacy_resolve",
@@ -274,8 +274,8 @@ async def test_privacy_tools_handle_disabled_service(service, monkeypatch):
         ),
     ]:
         result = await mcp_endpoint.mcp.call_tool(name, arguments)
-        assert result.isError is True
-        assert result.structuredContent["error"]["code"] == code
+        assert result.is_error is True
+        assert result.structured_content["error"]["code"] == code
         assert "disabled-private-marker" not in repr(result)
 
 
@@ -360,13 +360,13 @@ async def test_rule_search_tool_schema_and_annotations():
     tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
 
     tool = tools["rule_search"]
-    assert tool.annotations.readOnlyHint is True
-    assert tool.annotations.destructiveHint is False
-    assert set(tool.inputSchema["properties"]) == {
+    assert tool.annotations.read_only_hint is True
+    assert tool.annotations.destructive_hint is False
+    assert set(tool.input_schema["properties"]) == {
         "task_context",
         "rule_probability_threshold",
     }
-    assert tool.inputSchema["required"] == ["task_context"]
+    assert tool.input_schema["required"] == ["task_context"]
 
 
 async def test_rule_search_returns_rendered_rules(service, monkeypatch):
@@ -408,7 +408,7 @@ async def test_search_tools_expose_only_context_type_parameter():
     tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
 
     for tool_name in ("find", "search"):
-        properties = tools[tool_name].inputSchema["properties"]
+        properties = tools[tool_name].input_schema["properties"]
         assert "context_type" in properties
         assert properties["context_type"]["description"] == (
             "Filter results to one or more context types: memory, resource, or skill."
@@ -422,16 +422,16 @@ async def test_retrieval_tools_expose_tag_parameters_with_compatible_defaults():
     tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
 
     for tool_name in ("find", "search", "list", "tree", "grep"):
-        properties = tools[tool_name].inputSchema["properties"]
+        properties = tools[tool_name].input_schema["properties"]
         assert properties["tags"]["type"] == "array"
         assert properties["tags"]["description"] == (
             "Filter results by tags; every supplied tag must match and use k=v format "
             "(for example, team=search)."
         )
-        assert "tags" not in tools[tool_name].inputSchema.get("required", [])
+        assert "tags" not in tools[tool_name].input_schema.get("required", [])
 
     for tool_name in ("list", "tree", "grep"):
-        properties = tools[tool_name].inputSchema["properties"]
+        properties = tools[tool_name].input_schema["properties"]
         assert properties["include_tags"]["type"] == "boolean"
         assert properties["include_tags"]["default"] is False
         assert properties["include_tags"]["description"] == (
@@ -448,7 +448,7 @@ async def test_search_marks_every_context_only_parameter_in_its_description():
     from openviking.server.routers.search import CONTEXT_ONLY_FIELDS
 
     tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
-    properties = tools["search"].inputSchema["properties"]
+    properties = tools["search"].input_schema["properties"]
     context_only = {*CONTEXT_ONLY_FIELDS, *mcp_endpoint._MCP_CONTEXT_ONLY_ALIASES}
 
     # List mode rejects these, and the parameter description is the only place a
@@ -485,9 +485,9 @@ async def test_tool_schemas_are_portable():
     tools = await mcp_endpoint.mcp.list_tools()
     assert tools
     for tool in tools:
-        assert_portable(tool.inputSchema, tool.name)
+        assert_portable(tool.input_schema, tool.name)
 
-    schemas = {tool.name: tool.inputSchema for tool in tools}
+    schemas = {tool.name: tool.input_schema for tool in tools}
     uri = "viking://resources/docs"
     for name, pattern in (("grep", ["TODO"]), ("glob", "**/*.md")):
         validator = Draft202012Validator(schemas[name])
@@ -924,7 +924,7 @@ async def test_retrieval_tools_describe_advanced_parameters_without_changing_con
             {"detail": "auto", "dedup_turns": 0, "peer_scope": "all", "rewrite": "off"},
         ),
     ):
-        schema = tools[name].inputSchema
+        schema = tools[name].input_schema
         fields = schema["properties"]
         assert set(types).isdisjoint(schema.get("required", []))
         assert {key: fields[key]["type"] for key in types} == types
@@ -935,7 +935,7 @@ async def test_retrieval_tools_describe_advanced_parameters_without_changing_con
         decay = fields["events_time_decay_protection"]["description"]
         assert "updated_at" in decay and "non-empty query" in decay
 
-    search = tools["search"].inputSchema["properties"]
+    search = tools["search"].input_schema["properties"]
     assert search["mode"]["enum"] == ["list", "context"]
     assert search["detail"]["enum"] == ["auto", "abstract", "overview", "full"]
     assert search["rewrite"]["enum"] == ["off", "auto"]
@@ -1067,21 +1067,21 @@ async def test_read_batch(service):
     missing = "viking://resources/read-batch/missing.md"
     arguments = {"uris": [missing, visible]}
     failed = await mcp_endpoint.mcp.call_tool("read", arguments)
-    assert isinstance(failed, CallToolResult) and failed.isError
-    assert failed.structuredContent is None
+    assert isinstance(failed, CallToolResult) and failed.is_error
+    assert failed.structured_content is None
     assert f"=== {missing} ===\nNOT_FOUND:" in failed.content[0].text
     assert f"=== {visible} ===\nNOT_FOUND:" in failed.content[0].text
 
     await service.viking_fs.write_file(visible, "Visible batch content", ctx=DEFAULT_CTX)
     partial = await mcp_endpoint.mcp.call_tool("read", arguments)
-    assert isinstance(partial, list) and len(partial) == 1
-    assert isinstance(partial[0], TextContent)
-    assert partial[0].text.startswith(f"=== {missing} ===\nNOT_FOUND:")
-    assert partial[0].text.endswith(f"=== {visible} ===\nVisible batch content")
+    assert len(partial.content) == 1
+    assert isinstance(partial.content[0], TextContent)
+    assert partial.content[0].text.startswith(f"=== {missing} ===\nNOT_FOUND:")
+    assert partial.content[0].text.endswith(f"=== {visible} ===\nVisible batch content")
     assert await mcp_endpoint.mcp.call_tool("read", {"uri": arguments["uris"]}) == partial
     for key in ("uri", "uris"):
         single = await mcp_endpoint.mcp.call_tool("read", {key: visible})
-        assert single == [TextContent(type="text", text="Visible batch content")]
+        assert single.content == [TextContent(type="text", text="Visible batch content")]
 
 
 async def test_read_passes_offset_limit_to_visible_read(service):
@@ -1103,10 +1103,9 @@ async def test_read_passes_offset_limit_to_visible_read(service):
         },
     )
 
-    assert isinstance(result, list)
-    assert len(result) == 1
-    assert isinstance(result[0], TextContent)
-    assert result[0].text == "line two\nline three\n"
+    assert len(result.content) == 1
+    assert isinstance(result.content[0], TextContent)
+    assert result.content[0].text == "line two\nline three\n"
 
 
 @pytest.mark.parametrize(
@@ -1122,7 +1121,7 @@ async def test_read_rejects_ambiguous_or_missing_uri(arguments, message):
     result = await mcp_endpoint.mcp.call_tool("read", arguments)
 
     assert isinstance(result, CallToolResult)
-    assert result.isError is True
+    assert result.is_error is True
     assert result.content[0].text.startswith("INVALID_ARGUMENT: ")
     assert message in result.content[0].text
 
@@ -1163,12 +1162,11 @@ async def test_read_image_returns_native_mcp_content(monkeypatch, uri, image_byt
     )
     result = await mcp_endpoint.mcp.call_tool("read", {"uris": uri})
 
-    assert isinstance(result, list)
-    assert isinstance(result[0], TextContent)
-    assert result[0].text == f"Source: {uri}"
-    assert isinstance(result[1], ImageContent)
-    assert result[1].mimeType == mime_type
-    assert base64.b64decode(result[1].data) == image_bytes
+    assert isinstance(result.content[0], TextContent)
+    assert result.content[0].text == f"Source: {uri}"
+    assert isinstance(result.content[1], ImageContent)
+    assert result.content[1].mime_type == mime_type
+    assert base64.b64decode(result.content[1].data) == image_bytes
     read_file_bytes.assert_awaited_once_with(uri, ctx=DEFAULT_CTX)
     read_visible.assert_not_awaited()
 
@@ -1195,12 +1193,11 @@ async def test_read_mixed_batch_preserves_source_order(monkeypatch):
 
     result = await mcp_endpoint.mcp.call_tool("read", {"uris": [text_uri, image_uri]})
 
-    assert isinstance(result, list)
-    assert [block.type for block in result] == ["text", "text", "text", "image"]
-    assert result[0].text == f"=== {text_uri} ==="
-    assert result[1].text == "notes"
-    assert result[2].text == f"=== {image_uri} ==="
-    assert result[3].mimeType == "image/jpeg"
+    assert [block.type for block in result.content] == ["text", "text", "text", "image"]
+    assert result.content[0].text == f"=== {text_uri} ==="
+    assert result.content[1].text == "notes"
+    assert result.content[2].text == f"=== {image_uri} ==="
+    assert result.content[3].mime_type == "image/jpeg"
 
 
 @pytest.mark.parametrize(
@@ -1232,12 +1229,11 @@ async def test_read_audio_returns_native_mcp_content(monkeypatch, uri, audio_byt
 
     result = await mcp_endpoint.mcp.call_tool("read", {"uris": uri})
 
-    assert isinstance(result, list)
-    assert isinstance(result[0], TextContent)
-    assert result[0].text == f"Source: {uri}"
-    assert isinstance(result[1], AudioContent)
-    assert result[1].mimeType == mime_type
-    assert base64.b64decode(result[1].data) == audio_bytes
+    assert isinstance(result.content[0], TextContent)
+    assert result.content[0].text == f"Source: {uri}"
+    assert isinstance(result.content[1], AudioContent)
+    assert result.content[1].mime_type == mime_type
+    assert base64.b64decode(result.content[1].data) == audio_bytes
 
 
 async def test_read_video_returns_unsupported_hint(monkeypatch):
@@ -1383,9 +1379,8 @@ async def test_read_rejects_media_batch_over_aggregate_limit_before_read(monkeyp
 
     result = await mcp_endpoint.mcp.call_tool("read", {"uris": [first_uri, second_uri]})
 
-    assert isinstance(result, list)
-    assert "combined media size" in result[3].text
-    assert f'ov get "{second_uri}" "./second.png"' in result[3].text
+    assert "combined media size" in result.content[3].text
+    assert f'ov get "{second_uri}" "./second.png"' in result.content[3].text
     read_file_bytes.assert_awaited_once_with(first_uri, ctx=DEFAULT_CTX)
 
 
@@ -1413,7 +1408,7 @@ async def test_read_svg_remains_text(monkeypatch):
 async def test_read_tool_has_no_structured_output_schema():
     tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
 
-    assert tools["read"].outputSchema is None
+    assert tools["read"].output_schema is None
 
 
 # ---------------------------------------------------------------------------
@@ -1611,7 +1606,7 @@ async def test_filesystem_tools_reject_a_malformed_tag_filter(
     result = await mcp_endpoint.mcp.call_tool(tool_name, {**arguments, "tags": ["team:search"]})
 
     assert isinstance(result, CallToolResult)
-    assert result.isError is True
+    assert result.is_error is True
     assert result.content[0].text == (
         "INVALID_ARGUMENT: invalid search tag 'team:search': expected strict k=v format"
     )
@@ -1926,8 +1921,8 @@ async def test_download_tool_is_registered_read_only():
     tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
 
     tool = tools["download"]
-    assert set(tool.inputSchema["properties"]) == {"uri"}
-    assert tool.annotations.readOnlyHint is True
+    assert set(tool.input_schema["properties"]) == {"uri"}
+    assert tool.annotations.read_only_hint is True
     assert tool.description.startswith("Get a short-lived URL for downloading")
 
 
@@ -2397,18 +2392,17 @@ async def test_write_and_live_context_read_roundtrip(service, monkeypatch):
 
     tool = Tool(
         name="current",
-        inputSchema={"type": "object", "properties": {"city": {"type": "string"}}},
-        annotations=ToolAnnotations(readOnlyHint=True),
+        input_schema={"type": "object", "properties": {"city": {"type": "string"}}},
+        annotations=ToolAnnotations(read_only_hint=True),
     )
     monkeypatch.setattr(
         service.mcps,
         "_discover",
-        AsyncMock(return_value=(SimpleNamespace(protocolVersion="2025-03-26"), [tool])),
+        AsyncMock(return_value=("2025-03-26", None, [tool])),
     )
     upstream = SimpleNamespace(
-        initialize=AsyncMock(),
         call_tool=AsyncMock(
-            return_value=CallToolResult(content=[], structuredContent={"temperature": 23})
+            return_value=CallToolResult(content=[], structured_content={"temperature": 23})
         ),
     )
 
@@ -2468,12 +2462,12 @@ async def test_write_and_live_context_read_roundtrip(service, monkeypatch):
         "mounts"
     ] == []
 
-    tool.annotations = ToolAnnotations(readOnlyHint=False, destructiveHint=True)
+    tool.annotations = ToolAnnotations(read_only_hint=False, destructive_hint=True)
     await service.mcps.sync("weather", DEFAULT_CTX, target_uri=tools_root, wait=True)
     assert "Invoke the MCP tool explicitly" in await read(uris=uri)
     assert upstream.call_tool.await_count == 2
     invoked = await mcp_endpoint.invoke_mcp_tool(tool_uri, {"city": "Beijing"})
-    assert invoked.structuredContent == {"temperature": 23}
+    assert invoked.structured_content == {"temperature": 23}
     assert upstream.call_tool.await_count == 3
 
     await service.mcps.unmount(uri, DEFAULT_CTX, wait=True)
@@ -2598,24 +2592,26 @@ async def test_write_user_managed_subtree_rejected(service):
 
 async def test_write_tool_schema_is_portable():
     tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
-    props = tools["write"].inputSchema["properties"]
+    props = tools["write"].input_schema["properties"]
     assert props["uri"]["type"] == "string"
     assert props["content"]["type"] == "string"
     assert props["mode"]["enum"] == ["replace", "append", "create"]
     assert props["resolve_conflicts"]["type"] == "boolean"
     assert props["resolve_conflicts"]["default"] is False
-    assert "resolve_conflicts" not in tools["write"].inputSchema.get("required", [])
-    assert {"uri", "content"} <= set(tools["write"].inputSchema.get("required", []))
+    assert "resolve_conflicts" not in tools["write"].input_schema.get("required", [])
+    assert {"uri", "content"} <= set(tools["write"].input_schema.get("required", []))
 
 
 async def test_edit_tool_schema_is_portable():
     tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
-    props = tools["edit"].inputSchema["properties"]
+    props = tools["edit"].input_schema["properties"]
     assert props["uri"]["type"] == "string"
     assert props["old_string"]["type"] == "string"
     assert props["new_string"]["type"] == "string"
     assert props["replace_all"]["type"] == "boolean"
-    assert {"uri", "old_string", "new_string"} <= set(tools["edit"].inputSchema.get("required", []))
+    assert {"uri", "old_string", "new_string"} <= set(
+        tools["edit"].input_schema.get("required", [])
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -2885,11 +2881,11 @@ async def test_tree_include_abstract_skips_not_ready_placeholders(service):
 
 
 async def test_privacy_upsert_description_is_a_label_shown_by_the_tree(service):
-    from mcp.server.fastmcp.exceptions import ToolError
+    from mcp.server.mcpserver.exceptions import ToolError
 
     privacy = service.privacy_configs
     tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
-    description_schema = tools["privacy_upsert"].inputSchema["properties"]["description"]
+    description_schema = tools["privacy_upsert"].input_schema["properties"]["description"]
 
     def tools_schema_max_length():
         return next(
@@ -2902,12 +2898,15 @@ async def test_privacy_upsert_description_is_a_label_shown_by_the_tree(service):
         result = await mcp_endpoint.mcp.call_tool(
             "privacy_upsert", {"category": "credential", "target_key": "github", **arguments}
         )
-        assert not isinstance(result, CallToolResult), result
+        assert not result.is_error, result
         return result
 
     async def tree_targets():
         tree = await mcp_endpoint.mcp.call_tool("privacy_tree", {"category": "credential"})
-        return {target["target_key"]: target for target in tree[1]["categories"][0]["targets"]}
+        return {
+            target["target_key"]: target
+            for target in tree.structured_content["categories"][0]["targets"]
+        }
 
     await upsert(values={"pat": "description-secret-1"}, description="GitHub PAT for acme")
     meta = await privacy.get_meta(DEFAULT_CTX, "credential", "github")
@@ -2955,12 +2954,12 @@ async def test_privacy_tree_leaves_auto_out_unless_named(client, service):
     assert 'category="auto"' in tools["privacy_tree"].description
 
     tree = await mcp_endpoint.mcp.call_tool("privacy_tree", {})
-    assert [node["category"] for node in tree[1]["categories"]] == ["credential"]
+    assert [node["category"] for node in tree.structured_content["categories"]] == ["credential"]
     named = await mcp_endpoint.mcp.call_tool("privacy_tree", {"category": "auto"})
-    [node] = named[1]["categories"]
+    [node] = named.structured_content["categories"]
     assert node["category"] == "auto"
     assert [target["target_key"] for target in node["targets"]] == ["github-tree01"]
-    assert "tree-auto-secret-1" not in json.dumps(named[1])
+    assert "tree-auto-secret-1" not in json.dumps(named.structured_content)
 
     # The HTTP tree route keeps listing everything.
     response = await client.get(

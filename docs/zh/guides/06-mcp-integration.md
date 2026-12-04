@@ -12,6 +12,8 @@ OpenViking Server 内置 [MCP (Model Context Protocol)](https://modelcontextprot
 
 MCP 端点位于 `http://<server>:1933/mcp`，与 REST API 同进程、同端口。
 
+端点通过 Python SDK v2 支持 MCP `2026-07-28`，并兼容 `2024-11-05`、`2025-03-26`、`2025-06-18` 和 `2025-11-25`。旧客户端继续使用初始化握手；`2026-07-28` 请求无状态，不需要初始化握手。
+
 ## 客户端接入
 
 下表列出已有接入配置。连接后，用当前客户端版本确认能发现工具，并读取一项有权限的数据：

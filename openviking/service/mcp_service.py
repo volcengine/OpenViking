@@ -10,16 +10,16 @@ import json
 import re
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, AsyncIterator
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
-import httpx
+import httpx2
 import yaml
 from jsonschema import SchemaError, ValidationError, validate
-from mcp import ClientSession
+from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
-from mcp.types import CallToolResult, InitializeResult, Tool
+from mcp.types import CallToolResult, Implementation, Tool
 
 from openviking.core.namespace import canonical_user_root
 from openviking.core.path_variables import resolve_path_variables
@@ -532,23 +532,18 @@ class MCPService:
         server: dict[str, Any],
         headers: dict[str, str],
         timeout_seconds: float = _DEFAULT_TIMEOUT_SECONDS,
-    ) -> AsyncIterator[ClientSession]:
-        timeout = httpx.Timeout(timeout_seconds, read=timeout_seconds)
+    ) -> AsyncIterator[Client]:
+        timeout = httpx2.Timeout(timeout_seconds, read=timeout_seconds)
         url = server["url"]
         if server.get("query_params"):
             url = urlsplit(url)._replace(query=urlencode(server["query_params"])).geturl()
         try:
-            async with httpx.AsyncClient(headers=headers, timeout=timeout) as http_client:
-                async with streamable_http_client(
-                    url,
-                    http_client=http_client,
-                ) as (read, write, _):
-                    async with ClientSession(
-                        read,
-                        write,
-                        read_timeout_seconds=timedelta(seconds=timeout_seconds),
-                    ) as session:
-                        yield session
+            async with httpx2.AsyncClient(headers=headers, timeout=timeout) as http_client:
+                async with Client(
+                    streamable_http_client(url, http_client=http_client),
+                    read_timeout_seconds=timeout_seconds,
+                ) as client:
+                    yield client
         except OpenVikingError:
             raise
         except Exception as exc:
@@ -561,18 +556,17 @@ class MCPService:
         self,
         server: dict[str, Any],
         headers: dict[str, str],
-    ) -> tuple[InitializeResult, list[Tool]]:
-        async with self._session(server, headers) as session:
-            initialized = await session.initialize()
+    ) -> tuple[str, Implementation | None, list[Tool]]:
+        async with self._session(server, headers) as client:
             tools: list[Tool] = []
             cursor: str | None = None
             seen: set[str] = set()
             for _ in range(100):
-                result = await session.list_tools(cursor=cursor)
+                result = await client.list_tools(cursor=cursor)
                 tools.extend(result.tools)
-                cursor = result.nextCursor
+                cursor = result.next_cursor
                 if not cursor:
-                    return initialized, tools
+                    return client.protocol_version, client.server_info, tools
                 if cursor in seen:
                     raise InvalidArgumentError(
                         "MCP server returned a repeated tool pagination cursor"
@@ -920,7 +914,7 @@ class MCPService:
         }
         resolved = await self._connection_headers(candidate, ctx)
         connection = await self._connection_server(candidate, ctx)
-        initialized, discovered = await self._discover(connection, resolved)
+        protocol_version, _, discovered = await self._discover(connection, resolved)
         tools = [self._tool_document(candidate, tool) for tool in discovered]
         invalid_names = [
             tool["tool"]["name"]
@@ -964,7 +958,7 @@ class MCPService:
 
         result = {
             **self._public_server(server, len(tools), tools_root),
-            "protocol_version": initialized.protocolVersion,
+            "protocol_version": protocol_version,
         }
         if processing is not None:
             result["processing"] = processing
@@ -1129,12 +1123,14 @@ class MCPService:
     ) -> dict[str, Any]:
         name = self._validate_server_name(name)
         server = {"name": name, "url": self._validate_url(url)}
-        initialized, tools = await self._discover(server, headers)
+        protocol_version, server_info, tools = await self._discover(server, headers)
         return {
             "name": name,
             "valid": True,
-            "protocol_version": initialized.protocolVersion,
-            "server_info": initialized.serverInfo.model_dump(mode="json"),
+            "protocol_version": protocol_version,
+            "server_info": server_info.model_dump(mode="json", by_alias=True)
+            if server_info
+            else None,
             "tool_count": len(tools),
         }
 
@@ -1153,7 +1149,7 @@ class MCPService:
             await self._ensure_server_read(name, ctx, tools_root)
             headers = await self._connection_headers(server, ctx)
             connection = await self._connection_server(server, ctx)
-            initialized, discovered = await self._discover(connection, headers)
+            protocol_version, _, discovered = await self._discover(connection, headers)
             tools = [self._tool_document(server, tool) for tool in discovered]
             invalid_names = [
                 tool["tool"]["name"]
@@ -1212,7 +1208,7 @@ class MCPService:
             "name": name,
             "root_uri": tools_root,
             "synced": True,
-            "protocol_version": initialized.protocolVersion,
+            "protocol_version": protocol_version,
             "tool_count": len(tools),
             "changes": {
                 "added": added,
@@ -1240,12 +1236,12 @@ class MCPService:
         headers = await self._connection_headers(server, ctx)
         try:
             connection = await self._connection_server(server, ctx)
-            initialized, tools = await self._discover(connection, headers)
+            protocol_version, _, tools = await self._discover(connection, headers)
             return {
                 "name": name,
                 "root_uri": tools_root,
                 "status": "running",
-                "protocol_version": initialized.protocolVersion,
+                "protocol_version": protocol_version,
                 "tool_count": len(tools),
             }
         except (InvalidArgumentError, UnavailableError) as exc:
@@ -1927,13 +1923,12 @@ class MCPService:
             headers[peer_header] = ctx.actor_peer_id
         connection = await self._connection_server(server, ctx)
 
-        async with self._session(connection, headers, timeout_seconds) as session:
-            await session.initialize()
+        async with self._session(connection, headers, timeout_seconds) as client:
             try:
-                result: CallToolResult = await session.call_tool(
+                result: CallToolResult = await client.call_tool(
                     tool_name,
                     arguments=arguments,
-                    read_timeout_seconds=timedelta(seconds=timeout_seconds),
+                    read_timeout_seconds=timeout_seconds,
                 )
             except Exception as exc:
                 raise UnavailableError(
