@@ -237,7 +237,8 @@ class IndexEngineProxy:
                 add_req_list[i].sparse_raw_terms = data.sparse_raw_terms
                 add_req_list[i].sparse_values = data.sparse_values
             add_req_list[i].fields_str = data.fields
-        self.index_engine.add_data(add_req_list)
+        if self.index_engine.add_data(add_req_list) != 0:
+            raise RuntimeError("Failed to apply native index upserts")
 
     def rebuild_scalar_index(
         self, scalar_index_meta: List[Dict[str, str]], requests: Iterable[engine.AddDataRequest]
@@ -266,7 +267,8 @@ class IndexEngineProxy:
                 add_req_list[i].sparse_values = data.sparse_values
             add_req_list[i].fields_str = data.fields
             add_req_list[i].old_fields_str = data.old_fields
-        self.index_engine.add_data(add_req_list)
+        if self.index_engine.add_data(add_req_list) != 0:
+            raise RuntimeError("Failed to apply native index upserts")
 
     def delete_data(self, delta_list: List[DeltaRecord]):
         if not self.index_engine:
@@ -276,7 +278,8 @@ class IndexEngineProxy:
         for i, data in enumerate(delta_list):
             del_req_list[i].label = data.label
             del_req_list[i].old_fields_str = data.old_fields
-        self.index_engine.delete_data(del_req_list)
+        if self.index_engine.delete_data(del_req_list) != 0:
+            raise RuntimeError("Failed to apply native index deletes")
 
     def dump(self, path: str) -> int:
         if not self.index_engine:

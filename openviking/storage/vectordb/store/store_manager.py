@@ -64,6 +64,14 @@ class StoreManager:
         Returns:
             List[DeltaRecord]: List of generated delta records.
         """
+        deltas, ops = self.prepare_add_cands_data(cands_list, ttl, need_delta)
+        self.storage.exec_sequence_batch_op(ops)
+        return deltas
+
+    def prepare_add_cands_data(
+        self, cands_list: List[CandidateData], ttl: int, need_delta: bool
+    ) -> tuple[List[DeltaRecord], List[BatchOp]]:
+        """Build candidate puts and replay deltas without publishing them."""
         delta_list = []
         batch_op_list = []
 
@@ -123,9 +131,7 @@ class StoreManager:
                 )
             )
 
-        self.storage.exec_sequence_batch_op(batch_op_list)
-
-        return delta_list
+        return delta_list, batch_op_list
 
     def delete_data(
         self, label_list: List[int], need_record_delta: bool = True

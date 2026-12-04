@@ -172,12 +172,15 @@ async def test_item_move_conflict_keeps_both_existing_directories(client):
     assert await _post(client, "fs/mkdir", uri=target, as_item=True) == target_item
 
 
-@pytest.mark.parametrize("interruption", ["before_transfer", "before_commit", "after_commit"])
+@pytest.mark.parametrize(
+    "interruption", ["before_transfer", "before_commit", "before_live_delete", "before_live_upsert"]
+)
 async def test_local_item_move_survives_interruption_and_retry(
     client, service, monkeypatch, interruption
 ):
-    source = "viking://resources/source-item"
-    target = "viking://resources/moved-item"
+    parent = "viking://resources/common-parent"
+    parent_item = await _post(client, "fs/mkdir", uri=parent, as_item=True)
+    source, target = f"{parent}/source-item", f"{parent}/moved-item"
     attrs = {"asset_id": "V1"}
     item = await _post(client, "fs/mkdir", uri=source, as_item=True, item_attrs=attrs)
     members = ["base.md", "clip;cut.md"]
@@ -207,50 +210,132 @@ async def test_local_item_move_survives_interruption_and_retry(
             return await maintain(request, ctx=ctx)
         raise MoveInterrupted()
 
+    async def assert_groups(root):
+        result = await _post(
+            client,
+            "search/find",
+            query="beach",
+            target_uri=parent,
+            level=[2],
+            search_as_item=True,
+            args={"aggregation": "sum"},
+        )
+        hits = {hit["uri"]: hit for hit in result["resources"]}
+        assert hits.keys() == {parent, root}
+        assert hits[root]["item_uuid"] == item["item_uuid"]
+        assert hits[root]["item_attrs"] == attrs
+        assert hits[parent]["item_uuid"] == parent_item["item_uuid"]
+        for hit in hits.values():
+            info = hit["item_extra_info"]
+            assert info["candidate_members_count"] == len(members)
+            assert set(info["candidate_members_uri"]) == {f"{root}/{name}" for name in members}
+        return hits[parent]["score"]
+
+    original_sum = await assert_groups(source)
     with monkeypatch.context() as patch:
         if interruption == "before_transfer":
             patch.setattr(fs, "_update_vector_store_uris", interrupt)
         elif interruption == "before_commit":
             patch.setattr(storage, "maintain_item_catalog", stop_commit)
         else:
-            # The store batch has committed when the live index applies the deletes.
-            patch.setattr(PersistentIndex, "delete_data", interrupt)
-        # Close without saving a fresh index snapshot so reopen must replay the store.
-        patch.setattr(PersistentIndex, "persist", lambda self: 0)
+            # The Store has committed. The second failure leaves the live deletes applied.
+            method = "delete_data" if interruption == "before_live_delete" else "upsert_data"
+            patch.setattr(PersistentIndex, method, interrupt)
         with pytest.raises(MoveInterrupted):
             await _post(client, "fs/mv", from_uri=source, to_uri=target)
-        storage._shared_adapter.close()
 
-    async def assert_group(root):
-        result = await _post(
-            client,
-            "search/find",
-            query="",
-            target_uri=root,
-            level=[2],
-            search_as_item=True,
-            tags=["asset_id=V1"],
-        )
-        (hit,) = result["resources"]
-        assert (hit["uri"], hit["item_uuid"], hit["item_attrs"]) == (root, item["item_uuid"], attrs)
-        info = hit["item_extra_info"]
-        assert info["candidate_members_count"] == len(members)
-        assert set(info["candidate_members_uri"]) == {f"{root}/{name}" for name in members}
-
-    await assert_group(target if interruption == "after_commit" else source)
-    if interruption == "before_commit":
-        staged = await _post(client, "search/find", query="beach", target_uri=target, level=[2])
-        assert {hit["uri"] for hit in staged["resources"]} == {
-            f"{target}/{name}" for name in members
-        }
-    elif interruption == "after_commit":
-        old_results = await _post(
-            client, "search/find", query="beach", target_uri=source, level=[2]
-        )
-        assert old_results["resources"] == []
+    committed = interruption in ("before_live_delete", "before_live_upsert")
+    root, other = (target, source) if committed else (source, target)
+    assert await assert_groups(root) == pytest.approx(original_sum)
+    plain = await _post(client, "search/find", query="beach", target_uri=other, level=[2])
+    assert plain["resources"] == []
+    # A newer index timestamp followed by a normal snapshot must retain the single copy.
+    await _post(client, "fs/mkdir", uri="viking://resources/unrelated")
+    await _post(
+        client,
+        "content/write",
+        uri="viking://resources/unrelated/other.md",
+        content="unrelated document",
+        wait=True,
+        processing_mode="vectors_only",
+    )
+    await service.resources.wait_processed()
+    storage._shared_adapter.close()
+    assert await assert_groups(root) == pytest.approx(original_sum)
     await _post(client, "fs/mv", from_uri=source, to_uri=target)
-    await assert_group(target)
+    assert await assert_groups(target) == pytest.approx(original_sum)
     assert not await fs.exists(source)
+
+
+@pytest.mark.parametrize("failure", ["source_rm", "partial_rm", "clear_receipt", "changed_source"])
+async def test_local_item_cleanup_retry_preserves_later_writes(
+    client, service, monkeypatch, failure
+):
+    source, target = "viking://resources/from", "viking://resources/to"
+    item = await _post(client, "fs/mkdir", uri=source, as_item=True)
+
+    async def write(root, text):
+        await _post(
+            client,
+            "content/write",
+            uri=f"{root}/doc.md",
+            content=text,
+            wait=True,
+            processing_mode="vectors_only",
+        )
+        await service.resources.wait_processed()
+
+    async def read(root):
+        response = await client.get("/api/v1/content/read", params={"uri": f"{root}/doc.md"})
+        assert response.status_code == 200, response.text
+        return response.json()["result"]
+
+    await write(source, "original")
+    fs = service.viking_fs
+    storage = fs._get_vector_store()
+    rm = fs._async_agfs.rm
+    maintain = storage.maintain_item_catalog
+
+    async def fail_rm(path, *args, **kwargs):
+        if path.rstrip("/").endswith("/resources/from"):
+            if failure == "partial_rm":
+                await rm(f"{path.rstrip('/')}/doc.md", fs_ctx=kwargs["fs_ctx"])
+            raise OSError("injected source cleanup failure")
+        return await rm(path, *args, **kwargs)
+
+    async def fail_clear(request, **kwargs):
+        if request["op"] == "finish_move":
+            raise OSError("injected interruption after source cleanup")
+        return await maintain(request, **kwargs)
+
+    with monkeypatch.context() as patch:
+        if failure == "clear_receipt":
+            patch.setattr(storage, "maintain_item_catalog", fail_clear)
+        else:
+            patch.setattr(fs._async_agfs, "rm", fail_rm)
+        response = await client.post("/api/v1/fs/mv", json={"from_uri": source, "to_uri": target})
+        assert response.status_code == 500, response.text
+
+    await write(target, "acknowledged target update")
+    storage._shared_adapter.close()
+    if failure == "changed_source":
+        await write(source, "modified")  # Same byte length as "original".
+        response = await client.post("/api/v1/fs/mv", json={"from_uri": source, "to_uri": target})
+        assert response.status_code == 409, response.text
+        assert await read(source) == "modified"
+    else:
+        await _post(client, "fs/mv", from_uri=source, to_uri=target)
+        assert not await fs.exists(source)
+        repeated = await client.post("/api/v1/fs/mv", json={"from_uri": source, "to_uri": target})
+        assert repeated.status_code == 404
+    assert await read(target) == "acknowledged target update"
+    (hit,) = (
+        await _post(
+            client, "search/find", query="beach", target_uri=target, level=[2], search_as_item=True
+        )
+    )["resources"]
+    assert hit["item_uuid"] == item["item_uuid"]
+    assert hit["item_extra_info"]["candidate_members_uri"] == [f"{target}/doc.md"]
 
 
 async def test_local_item_keyword_search_still_requires_full_text_backend(client):

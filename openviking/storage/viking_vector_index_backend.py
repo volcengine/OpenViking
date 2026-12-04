@@ -753,6 +753,18 @@ class _SingleAccountBackend:
         if not data_list:
             return []
 
+        payloads = await self._prepare_bound_upserts(data_list)
+        ids = await self._async_adapter.call("upsert", payloads)
+        normalized_ids = [str(item) for item in (ids or []) if item is not None]
+        expected_ids = [str(payload["id"]) for payload in payloads]
+        if normalized_ids != expected_ids:
+            raise RuntimeError(
+                "bulk upsert adapter returned IDs that do not match the input count and order "
+                f"(expected {len(expected_ids)}, got {len(normalized_ids)})"
+            )
+        return normalized_ids
+
+    async def _prepare_bound_upserts(self, data_list: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         payloads: List[Dict[str, Any]] = []
         seen_ids: set[str] = set()
         for index, data in enumerate(data_list):
@@ -768,16 +780,7 @@ class _SingleAccountBackend:
             seen_ids.add(record_id)
             payloads.append(payload)
 
-        payloads = await self._async_adapter.run(self._prepare_upsert_payloads, payloads)
-        ids = await self._async_adapter.call("upsert", payloads)
-        normalized_ids = [str(item) for item in (ids or []) if item is not None]
-        expected_ids = [str(payload["id"]) for payload in payloads]
-        if normalized_ids != expected_ids:
-            raise RuntimeError(
-                "bulk upsert adapter returned IDs that do not match the input count and order "
-                f"(expected {len(expected_ids)}, got {len(normalized_ids)})"
-            )
-        return normalized_ids
+        return await self._async_adapter.run(self._prepare_upsert_payloads, payloads)
 
     async def begin_bulk_ingest(self) -> None:
         await self._async_adapter.call("begin_bulk_ingest")
@@ -3703,7 +3706,8 @@ class VikingVectorIndexBackend:
         prepared: _PreparedVectorTransfer,
         *,
         restore_acl: Dict[str, Dict[str, Any]] | None = None,
-        commit_item_move: Callable[[List[str]], Awaitable[None]] | None = None,
+        commit_item_move: Callable[[list[str], list[dict[str, Any]]], Awaitable[None]]
+        | None = None,
     ) -> VectorTransferResult:
         if prepared.account_id != ctx.account_id:
             raise PermissionDeniedError("prepared vector transfer belongs to another account")
@@ -3723,9 +3727,7 @@ class VikingVectorIndexBackend:
         )
         if restore_acl is not None:
             target_acl_fields.update(restore_acl)
-        if not source_records:
-            if commit_item_move is not None:
-                await commit_item_move([])
+        if not source_records and commit_item_move is None:
             return result
 
         timestamp = get_current_timestamp()
@@ -3746,6 +3748,18 @@ class VikingVectorIndexBackend:
                 payload.update(acl_fields)
             target_payloads.append(payload)
         target_ids = [str(payload["id"]) for payload in target_payloads]
+        source_ids = [str(record["id"]) for record in source_records]
+        if commit_item_move is not None:
+            if not target_acl_fields:
+                target_payloads = await self._materialize_acl_fields(target_payloads, ctx)
+            backend = await self._get_backend_for_context(ctx)
+            targets = await backend._prepare_bound_upserts(target_payloads)
+            # A put already replaces the previous row and its scalar postings.
+            stale_targets = set(prepared.affected_target_ids).difference(target_ids)
+            await commit_item_move(source_ids + sorted(stale_targets), targets)
+            result.written = len(targets)
+            result.deleted = len(source_ids)
+            return result
         if prepared.affected_target_ids:
             await self._delete_vector_transfer_ids(
                 ctx,
@@ -3785,11 +3799,6 @@ class VikingVectorIndexBackend:
                 ) from transfer_error
             raise
 
-        source_ids = [str(record["id"]) for record in source_records]
-        if commit_item_move is not None:
-            await commit_item_move(source_ids)
-            result.deleted = len(source_ids)
-            return result
         try:
             for offset in range(0, len(source_ids), 100):
                 source_batch = source_ids[offset : offset + 100]

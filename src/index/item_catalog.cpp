@@ -13,6 +13,7 @@ namespace vectordb {
 namespace {
 
 const std::string kPrefix = "catalog/item/v1/";
+const std::string kMovePrefix = "catalog/move/v1/";
 
 JsonDoc parse(const std::string& text) {
   JsonDoc doc;
@@ -172,7 +173,7 @@ ItemCatalog::ReadView ItemCatalog::read(const std::string& account) const {
 
 void ItemCatalog::commit(const std::string& account, Account& declarations,
                          const Changes& changes, std::vector<StorageOp> operations) {
-  if (changes.empty()) return;
+  if (changes.empty() && operations.empty()) return;
   operations.reserve(operations.size() + changes.size());
   std::unordered_map<std::string_view, std::string_view> pending_uuids;
   for (const auto& [uri, item] : changes) {
@@ -210,11 +211,11 @@ void ItemCatalog::commit(const std::string& account, Account& declarations,
 }
 
 std::string ItemCatalog::execute(const std::string& request_json,
-                                 std::vector<StorageOp> source_deletes) {
+                                 std::vector<StorageOp> vector_ops) {
   const auto request = parse(request_json);
   const auto op = required_string(request, "op");
-  if (!source_deletes.empty() && op != "move_subtree") {
-    throw std::invalid_argument("Only Item moves can include source vector deletes");
+  if (!vector_ops.empty() && op != "move_subtree") {
+    throw std::invalid_argument("Only Item moves can include vector writes");
   }
   const auto scope = required_string(request, "scope");
   std::unique_lock lock(mutex_);
@@ -273,13 +274,50 @@ std::string ItemCatalog::execute(const std::string& request_json,
     visit_subtree(account.roots, uri, [&](const auto& entry) {
       changes.emplace(entry.first, std::nullopt);
     });
-    commit(scope, account, changes);
-  } else if (op == "validate_move" || op == "move_subtree") {
+    // An explicit recursive removal also abandons cleanup of moves below it.
+    const auto key = kMovePrefix + scope + '\0' + uri;
+    const auto prefix = uri == "/" ? key : key + '/';
+    auto end = prefix;
+    ++end.back();
+    std::vector<StorageOp> cleanup;
+    if (!store_.seek_range_page(key, key + '\0', 1, 1, false).empty()) {
+      cleanup.push_back({StorageOp::DELETE_OP, key, {}});
+    }
+    for (const auto& entry : store_.seek_range(prefix, end)) {
+      cleanup.push_back({StorageOp::DELETE_OP, entry.first, {}});
+    }
+    commit(scope, account, changes, std::move(cleanup));
+  } else if (op == "validate_move" || op == "move_subtree" ||
+             op == "pending_move" || op == "finish_move") {
     const auto source = canonical_uri(required_string(request, "from_uri"));
     const auto target = canonical_uri(required_string(request, "to_uri"));
     if (within(source, target) || within(target, source) || within(target, "/system")) {
       throw std::invalid_argument("Item move requires non-overlapping indexable subtrees");
     }
+    const auto key = kMovePrefix + scope + '\0' + source;
+    // This exact-key range propagates read errors. Treating one as a missing
+    // receipt would allow a cleanup retry to overwrite the destination.
+    const auto saved = store_.seek_range_page(key, key + '\0', 1, 1, false);
+    if (!saved.empty()) {
+      const auto receipt = parse(saved.front().second);
+      if (required_string(receipt, "to_uri") != target || op == "move_subtree") {
+        throw std::invalid_argument("Item move source is pending cleanup");
+      }
+      if (op == "finish_move") {
+        if (required_string(request, "operation_id") != required_string(receipt, "operation_id")) {
+          throw std::invalid_argument("Item move cleanup belongs to a different operation");
+        }
+        commit(scope, account, {}, {{StorageOp::DELETE_OP, key, {}}});
+      } else {
+        visit_subtree(account.roots, source, [](const auto&) {
+          throw std::invalid_argument("Item move source has new declarations");
+        });
+        result.AddMember("pending_cleanup", JsonValue(receipt, alloc), alloc);
+      }
+      return json_stringify(result);
+    }
+    if (op == "finish_move" || op == "pending_move") return json_stringify(result);
+
     Changes changes;
     bool has_items = false;
     visit_subtree(account.roots, source, [&](const auto& entry) {
@@ -295,12 +333,22 @@ std::string ItemCatalog::execute(const std::string& request_json,
     if (op == "validate_move") {
       result.AddMember("has_items", has_items, alloc);
     }
-    if (!has_items && !source_deletes.empty()) {
+    if (op == "move_subtree" && request.HasMember("operation_id")) {
+      JsonDoc receipt(rapidjson::kObjectType);
+      auto& a = receipt.GetAllocator();
+      const auto id = required_string(request, "operation_id");
+      if (!request.HasMember("source_entries") || !request["source_entries"].IsObject()) {
+        throw std::invalid_argument("Item move cleanup requires source entries");
+      }
+      receipt.AddMember("operation_id", text(id, a), a);
+      receipt.AddMember("to_uri", text(target, a), a);
+      receipt.AddMember("source_entries", JsonValue(request["source_entries"], a), a);
+      vector_ops.push_back({StorageOp::PUT_OP, key, json_stringify(receipt)});
+    }
+    if (!has_items && !vector_ops.empty()) {
       throw std::invalid_argument("Item move source has no declaration");
     }
-    // The destination is already durable. Switch the declarations and retire
-    // the source vectors in the same batch, including their replay deltas.
-    commit(scope, account, changes, std::move(source_deletes));
+    commit(scope, account, changes, std::move(vector_ops));
   } else {
     throw std::invalid_argument("Unknown Item Catalog operation: " + op);
   }

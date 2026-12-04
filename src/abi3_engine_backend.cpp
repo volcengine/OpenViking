@@ -2047,15 +2047,15 @@ PyObject* py_new_item_catalog(PyObject*, PyObject* args) {
 PyObject* py_item_catalog_execute(PyObject*, PyObject* args) {
   PyObject* capsule = nullptr;
   const char* request = nullptr;
-  PyObject* deletes = nullptr;
-  if (!PyArg_ParseTuple(args, "Os|O", &capsule, &request, &deletes)) return nullptr;
+  PyObject* operations = nullptr;
+  if (!PyArg_ParseTuple(args, "Os|O", &capsule, &request, &operations)) return nullptr;
   auto* handle = capsule_to_ptr<ItemCatalogHandle>(capsule, kItemCatalogCapsuleName);
   if (!handle) return nullptr;
-  std::vector<vdb::StorageOp> source_deletes;
-  if (deletes && !parse_request_list(deletes, parse_storage_op, &source_deletes)) return nullptr;
+  std::vector<vdb::StorageOp> vector_ops;
+  if (operations && !parse_request_list(operations, parse_storage_op, &vector_ops)) return nullptr;
   try {
     const auto result = call_without_gil(
-        [&]() { return handle->catalog->execute(request, std::move(source_deletes)); });
+        [&]() { return handle->catalog->execute(request, std::move(vector_ops)); });
     return PyUnicode_FromStringAndSize(result.data(), result.size());
   } catch (const std::invalid_argument& exc) {
     raise_value_error(exc.what());

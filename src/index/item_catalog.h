@@ -37,7 +37,7 @@ class ItemCatalog {
   explicit ItemCatalog(KVStore& store);
 
   std::string execute(const std::string& request,
-                      std::vector<StorageOp> source_deletes = {});
+                      std::vector<StorageOp> vector_ops = {});
 
   struct ReadView {
     std::shared_lock<std::shared_mutex> lock;

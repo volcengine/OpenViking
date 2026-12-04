@@ -1218,7 +1218,16 @@ class FSService:
         source_path = viking_fs._uri_to_path(from_uri, ctx=ctx)
         target_path = viking_fs._uri_to_path(to_uri, ctx=ctx)
         viking_fs._validate_transfer_paths(source_path, target_path)
-        is_dir = (await viking_fs.stat(from_uri, ctx=ctx, skip_count=True)).get("isDir", False)
+        try:
+            is_dir = (await viking_fs.stat(from_uri, ctx=ctx, skip_count=True)).get("isDir", False)
+        except Exception as exc:
+            if not (
+                move
+                and is_not_found_error(exc)
+                and await viking_fs._pending_item_move(from_uri, to_uri, ctx)
+            ):
+                raise
+            is_dir = True
         operation = "mv" if move else "cp"
         if is_dir and not recursive:
             raise InvalidArgumentError(f"Cannot copy directory without --recursive: {from_uri}")

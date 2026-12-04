@@ -87,7 +87,8 @@ class _VectorMixin:
         *,
         ctx: Optional[RequestContext] = None,
         restore_acl: dict[str, dict[str, Any]] | None = None,
-        commit_item_move: Callable[[List[str]], Awaitable[None]] | None = None,
+        commit_item_move: Callable[[list[str], list[dict[str, Any]]], Awaitable[None]]
+        | None = None,
     ) -> Any:
         """Move a vector URI scope, overwriting matching target records.
 

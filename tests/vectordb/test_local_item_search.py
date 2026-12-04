@@ -170,6 +170,50 @@ def test_item_search_keeps_semicolon_in_member_uri_after_update_and_rebuild(adap
     assert groups(adapter)[0]["candidate_members_uri"] == [updated_uri]
 
 
+def test_failed_live_rebuild_keeps_move_replayable(adapter, monkeypatch):
+    target = f"{ROOT}/renamed"
+    declaration(adapter, ROOT, "parent")
+    declaration(adapter, CHILD, "child", ["asset=one"])
+    source_row = record("source", f"{CHILD}/doc")
+    target_row = record("target", f"{target}/doc")
+    adapter.upsert([source_row, record("obsolete", f"{target}/obsolete")])
+    adapter.close()  # Start from a complete pre-move snapshot.
+    local = adapter.get_collection()._Collection__collection
+    paths = {"scope": ACCOUNT, "from_uri": CHILD, "to_uri": target}
+
+    with monkeypatch.context() as patch:
+        patch.setattr(engine.IndexEngine, "delete_data", lambda *args: -1)
+        patch.setattr(local, "_new_index", Mock(side_effect=OSError("rebuild unavailable")))
+        with pytest.raises(OSError, match="rebuild unavailable"):
+            adapter.catalog_execute(
+                {
+                    "op": "move_subtree",
+                    **paths,
+                    "delete_ids": ["source", "obsolete"],
+                    "target_records": [target_row],
+                    "operation_id": "test-move",
+                    "source_entries": {},
+                }
+            )
+
+    # No partial checkpoint or write can overtake the unapplied batch.
+    assert local.flush_all_indexes() == 0
+    with pytest.raises(RuntimeError, match="Store manager"):
+        groups(adapter)
+    with pytest.raises(RuntimeError, match="Store manager"):
+        adapter.upsert([record("later", f"{ROOT}/other")])
+    adapter.close()
+    hits = groups(adapter, aggregation="sum")
+    assert {g["entity_id"] for g in hits} == {"parent", "child"}
+    for hit in hits:
+        assert hit["candidate_members_uri"] == [target_row["uri"]]
+        assert (hit["candidate_members_count"], hit["entity_score"]) == (1, 1.0)
+    assert (
+        adapter.catalog_execute({"op": "pending_move", **paths})["pending_cleanup"]["operation_id"]
+        == "test-move"
+    )
+
+
 def test_item_catalog_moves_declarations_in_account_scope(adapter):
     declaration(adapter, ROOT, "root-id")
     declaration(adapter, CHILD, "child-id")
