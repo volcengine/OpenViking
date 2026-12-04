@@ -218,7 +218,7 @@ No command writes the registry file. Create it by hand at the path `ov-memory-do
 | `recall.enabled` | boolean | Whether the plugin recalls at all |
 | `recall.peer_scope` | `"all"` / `"actor"` | `all` also sweeps this user's other peers, demoted in ranking; `actor` reads only user-level memories and this workspace's peer |
 | `recall.dedup_turns` | integer, `0`–`20` | Recent turns a recalled item is deduplicated against |
-| `recall.max_items` | integer, `1`–`100` | Maximum recalled items |
+| `recall.max_items` | integer, `1`–`50` | Maximum recalled items |
 | `recall.score_threshold` | number, `0`–`1` | Minimum score for a recalled item |
 | `capture.enabled` | boolean | Whether the session is captured |
 | `capture.commit_token_threshold` | integer, `1000`–`1000000` | Pending tokens at which the server commits the session |

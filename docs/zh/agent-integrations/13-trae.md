@@ -44,6 +44,7 @@ curl -fsSL https://openviking.ai/install | bash
 - **捕获读取 Stop 事件**（提示和最后一条助手消息），不解析对话记录文件。
 - **`viking://` 防护**：`PreToolUse` 拒绝路径为 `viking://` 的 `Read`、`Glob`、`Grep` 调用并引导使用 OpenViking MCP 工具；携带 `viking://` URI 的 `Bash` 或 `RunCommand` 命令仍会执行，并附带提示。
 - **Skill** `openviking-memory`、`openviking-skills`、`ov-experience-memory`、`openviking-rule-search` 和 `ov-memory-doctor` 安装到 `~/.trae/skills/<name>`（TRAE CN：`~/.trae-cn/skills/<name>`）。你修改过的 skill，或同名的非托管目录，升级时会保留。TraeCode CLI 也读取 `~/.trae/skills`，所以同时安装 TRAE 集成和 TraeCode CLI 2.0 插件时，CLI 会把这些 skill 各列两次。
+- **TRAE 和 TRAE CN 写入不同的会话**（前缀 `tr-` 与 `trcn-`），同样的工作在两个客户端中要等抽取完成后才共享记忆。
 - **不捕获子 agent。**
 
 其余内容见[能力参考](./16-capability-reference.md)。
@@ -56,7 +57,7 @@ curl -fsSL https://openviking.ai/install | bash
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness trae-cn
 ```
 
-卸载 TRAE 时把 `trae-cn` 换成 `trae`。卸载会移除 OpenViking 管理的 Hook、MCP 配置和 skill；你修改过的 skill 和同名的非托管目录会保留。TraeCode CLI 2.0 使用 `trae-cli plugin uninstall openviking-memory@openviking`。
+卸载 TRAE 时把 `trae-cn` 换成 `trae`。卸载会移除 OpenViking 管理的 Hook、MCP 配置和 skill；你修改过的 skill 和同名的非托管目录会保留。TraeCode CLI 2.0 使用 `trae-cli plugin uninstall openviking-memory@openviking`；旧版 1.0 插件留下的副本用 `--harness trae-cli --uninstall` 删除。
 
 ## 故障排查
 
