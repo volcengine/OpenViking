@@ -60,7 +60,7 @@ const OV_CONF = `{
   },
   "vlm": {
     "provider": "litellm",
-    "model": "ollama/qwen3.6:27b",
+    "model": "ollama/qwen4:35b-a3b",
     "api_key": "no-key",
     "api_base": "http://localhost:11434",
     "temperature": 0.0,
@@ -380,12 +380,12 @@ uname -m                   # aarch64`}</Pre>
 
       <Pre lang="bash" filename="terminal">{`curl -fsSL https://ollama.com/install.sh | sh
 ollama pull qwen3-embedding:0.6b     # embedding, 1024 dimensions, ~639 MB
-ollama pull qwen3.6:27b              # VLM, ~17 GB
+ollama pull qwen4:35b-a3b            # VLM, 35B MoE with 3B active, ~36 GB at Q4_K_M
 curl -fsS http://127.0.0.1:11434/api/tags`}</Pre>
 
       <P>{T({
-        en: 'These are two of the presets the OpenViking setup wizard offers for local models. The table lists more of them, with the RAM the wizard recommends. On a 128 GB Spark every row fits, but the VLM, the vector index, and your other workloads share that one pool, so choose the smallest VLM that gives good summaries.',
-        zh: '这两个模型是 OpenViking 安装向导为本地模型提供的预设。下表列出更多预设，以及向导建议的内存。128 GB 的 Spark 放得下每一行，但 VLM、向量索引和你的其他任务共用同一块内存，所以选能给出合格摘要的最小 VLM 就好。',
+        en: 'Qwen4-35B-A3B is the VLM this guide uses: a native multimodal MoE with 35B total and 3B active parameters, Apache 2.0, and a 1M-token context. At Q4_K_M it takes about 36 GB, and it needs an Ollama build that supports Qwen4. The embedding model is one of the presets the OpenViking setup wizard offers; the table lists the wizard\'s VLM presets for comparison, with the RAM the wizard recommends. On a 128 GB Spark everything fits, but the VLM, the vector index, and your other workloads share one pool, so plan for roughly 64 GB with Qwen4 and leave the rest for the index and your workloads.',
+        zh: '这篇用 Qwen4-35B-A3B 做 VLM：原生多模态 MoE，35B 总参、3B 激活，Apache 2.0，1M 上下文。Q4_K_M 量化后约 36 GB，需要支持 Qwen4 的 Ollama 版本。Embedding 模型是 OpenViking 安装向导提供的本地预设之一；下表列出向导的 VLM 预设作为对照，以及向导建议的内存。128 GB 的 Spark 放得下每一行，但 VLM、向量索引和你的其他任务共用同一块内存，用 Qwen4 时按 64 GB 左右规划，剩下的留给索引和其他任务。',
       })}</P>
 
       <Table
@@ -435,8 +435,8 @@ pip install cuvs-cu13 'cupy-cuda13x[ctk]' --extra-index-url=https://pypi.nvidia.
       <H2 id="configure">{T({ en: 'Step 3: Configure OpenViking', zh: '第 3 步：配置 OpenViking' })}</H2>
 
       <P>{T({
-        en: <>Run the setup wizard and choose the local Ollama option for both models. It checks that Ollama is reachable, offers to pull the models, and writes <InlineCode>~/.openviking/ov.conf</InlineCode>.</>,
-        zh: <>运行安装向导，Embedding 和 VLM 都选本地 Ollama。它会检查 Ollama 是否可达，可以帮你拉取模型，并写出 <InlineCode>~/.openviking/ov.conf</InlineCode>。</>,
+        en: <>Run the setup wizard and choose the local Ollama option for the embedding model. It checks that Ollama is reachable, offers to pull the model, and writes <InlineCode>~/.openviking/ov.conf</InlineCode>. The wizard's built-in VLM presets do not include Qwen4 yet, so pull it with the command above and set <InlineCode>vlm.model</InlineCode> to <InlineCode>ollama/qwen4:35b-a3b</InlineCode> in the file.</>,
+        zh: <>运行安装向导，Embedding 选本地 Ollama。它会检查 Ollama 是否可达、可以帮你拉取模型，并写出 <InlineCode>~/.openviking/ov.conf</InlineCode>。向导内置的 VLM 预设还没有 Qwen4，所以用上面的命令拉取，再把 <InlineCode>vlm.model</InlineCode> 改成 <InlineCode>ollama/qwen4:35b-a3b</InlineCode>。</>,
       })}</P>
 
       <Pre lang="bash" filename="terminal">{`openviking-server init`}</Pre>
@@ -450,8 +450,8 @@ pip install cuvs-cu13 'cupy-cuda13x[ctk]' --extra-index-url=https://pypi.nvidia.
 
       <Ul>
         <Li><Strong>{T({ en: 'num_ctx and think', zh: 'num_ctx 与 think' })}</Strong>{T({
-          en: ': Ollama defaults to a 4096-token context, and the memory-extraction prompt alone is about 5k tokens, so the default silently truncates the conversation. The wizard sets 16384 and turns thinking off, because a thinking model can otherwise emit only reasoning and stall.',
-          zh: '：Ollama 默认上下文只有 4096 token，而记忆提取的提示词本身就约 5k token，默认值会悄悄截断对话。向导把它设为 16384，并关闭 thinking，否则 thinking 模型可能只输出推理过程、一直不给结果。',
+          en: ': Ollama defaults to a 4096-token context, and the memory-extraction prompt alone is about 5k tokens, so the default silently truncates the conversation. The configuration above sets 16384 and turns thinking off, because a thinking model can otherwise emit only reasoning and stall.',
+          zh: '：Ollama 默认上下文只有 4096 token，而记忆提取的提示词本身就约 5k token，默认值会悄悄截断对话。上面的配置把它设为 16384 并关闭 thinking，否则 thinking 模型可能只输出推理过程、一直不给结果。',
         })}</Li>
         <Li><Strong>{T({ en: 'fallback_to_native', zh: 'fallback_to_native' })}</Strong>{T({
           en: ': dense search runs on the GPU, while sparse and hybrid queries fall back to the native index.',
@@ -759,7 +759,7 @@ export default {
     },
     cover: '/assets/covers/deploy-openviking-on-dgx-spark.png',
     publishedAt: '2026-10-08',
-    updatedAt: '2026-10-08',
+    updatedAt: '2026-12-04',
     readingTime: { zh: 14, en: 17 },
     category: { zh: '工程', en: 'Engineering' },
     tags: ['openviking', 'nvidia', 'cuvs', 'dgx-spark', 'deployment', 'ollama'],
