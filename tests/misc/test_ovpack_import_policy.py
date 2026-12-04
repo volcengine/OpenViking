@@ -1163,9 +1163,8 @@ async def test_export_fix_does_not_package_failed_repair(
 
 
 @pytest.mark.asyncio
-async def test_pack_repair_uses_reindex_modes_and_actor(request_ctx, monkeypatch):
+async def test_pack_repair_uses_reindex_modes_and_actor(request_ctx):
     execute = AsyncMock(return_value={"failed_records": 0})
-    monkeypatch.setattr("openviking.service.reindex_executor.ReindexExecutor.execute", execute)
     missing = (
         IndexExpectation("viking://resources/demo", "", 0),
         IndexExpectation("viking://resources/demo", "", 1),
@@ -1173,7 +1172,9 @@ async def test_pack_repair_uses_reindex_modes_and_actor(request_ctx, monkeypatch
         IndexExpectation("viking://user/alice/memories/soul.md", "soul.md", 2),
     )
     fs = SimpleNamespace(_ensure_access=AsyncMock())
-    await PackService(fs)._repair_indexes(IndexConsistencyReport(missing, missing), request_ctx)
+    pack = PackService()
+    pack.set_dependencies(fs, reindex=execute)
+    await pack._repair_indexes(IndexConsistencyReport(missing, missing), request_ctx)
     assert fs._ensure_access.await_count == 3
     assert execute.await_count == 3
     assert [call.kwargs["mode"] for call in execute.await_args_list] == [
@@ -1188,29 +1189,59 @@ async def test_pack_repair_uses_reindex_modes_and_actor(request_ctx, monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_pack_repair_rejects_partial_reindex_failure(request_ctx, monkeypatch):
+async def test_pack_repair_rejects_partial_reindex_failure(request_ctx):
     from openviking_cli.exceptions import OpenVikingError
 
     execute = AsyncMock(return_value={"failed_records": 1, "warnings": ["embedding failed"]})
-    monkeypatch.setattr("openviking.service.reindex_executor.ReindexExecutor.execute", execute)
     missing = (IndexExpectation("viking://resources/demo/notes.txt", "notes.txt", 2),)
     with pytest.raises(OpenVikingError, match="index repair failed"):
-        await PackService(SimpleNamespace(_ensure_access=AsyncMock()))._repair_indexes(
-            IndexConsistencyReport(missing, missing), request_ctx
-        )
+        await PackService(
+            SimpleNamespace(_ensure_access=AsyncMock()), reindex=execute
+        )._repair_indexes(IndexConsistencyReport(missing, missing), request_ctx)
 
 
 @pytest.mark.asyncio
-async def test_pack_repair_requires_write_access_before_models(request_ctx, monkeypatch):
+async def test_pack_repair_requires_write_access_before_models(request_ctx):
     execute = AsyncMock()
-    monkeypatch.setattr("openviking.service.reindex_executor.ReindexExecutor.execute", execute)
     fs = SimpleNamespace(
         _ensure_access=AsyncMock(side_effect=PermissionDeniedError("write permission required"))
     )
     missing = (IndexExpectation("viking://resources/demo/notes.txt", "notes.txt", 2),)
     with pytest.raises(PermissionDeniedError):
-        await PackService(fs)._repair_indexes(IndexConsistencyReport(missing, missing), request_ctx)
+        await PackService(fs, reindex=execute)._repair_indexes(
+            IndexConsistencyReport(missing, missing), request_ctx
+        )
     execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("multipart", [False, True])
+async def test_pack_fix_requires_reindex_dependency_before_packaging(
+    request_ctx, tmp_path, multipart
+):
+    from openviking_cli.exceptions import NotInitializedError
+
+    store = IncompleteVectorStore()
+    pack = PackService(FakeExportVikingFS(), store, store)
+    target = tmp_path / ("bundle" if multipart else "export.ovpack")
+    with pytest.raises(NotInitializedError, match="index repair"):
+        if multipart:
+            await pack.export_ovpack_bundle(
+                "viking://resources/demo",
+                request_ctx,
+                include_vectors=True,
+                fix=True,
+                output_dir=str(target),
+            )
+        else:
+            await pack.export_ovpack(
+                "viking://resources/demo",
+                str(target),
+                request_ctx,
+                include_vectors=True,
+                fix=True,
+            )
+    assert not target.exists()
 
 
 @pytest.mark.asyncio

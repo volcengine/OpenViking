@@ -830,6 +830,7 @@ class OpenVikingService:
             viking_fs=self._viking_fs,
             vector_store=self._vikingdb_manager,
             vector_config_resolver=self._vector_config_resolver,
+            reindex=self.reindex,
         )
         get_task_tracker().pack_artifact_cleanup = self._pack_tasks.cleanup_expired
         self._search_service.set_viking_fs(self._viking_fs)

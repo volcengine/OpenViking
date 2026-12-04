@@ -59,12 +59,14 @@ class PackService:
         vector_config_resolver=None,
         max_single_file_bytes: int = OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
         default_part_size_bytes: int = OVPACK_DEFAULT_PART_SIZE_BYTES,
+        reindex: Callable[..., Awaitable[dict[str, Any]]] | None = None,
     ):
         self._viking_fs = viking_fs
         self._vector_store = vector_store
         self._vector_config_resolver = vector_config_resolver
         self.max_single_file_bytes = max_single_file_bytes
         self.default_part_size_bytes = default_part_size_bytes
+        self._reindex = reindex
 
     def set_viking_fs(self, viking_fs: VikingFS) -> None:
         """Set VikingFS instance (for deferred initialization)."""
@@ -75,11 +77,13 @@ class PackService:
         viking_fs: VikingFS,
         vector_store=None,
         vector_config_resolver=None,
+        reindex: Callable[..., Awaitable[dict[str, Any]]] | None = None,
     ) -> None:
         """Set pack service dependencies."""
         self._viking_fs = viking_fs
         self._vector_store = vector_store
         self._vector_config_resolver = vector_config_resolver
+        self._reindex = reindex
 
     def set_pack_config(self, pack_config: Any) -> None:
         """Apply PackConfig sizing thresholds."""
@@ -208,12 +212,13 @@ class PackService:
 
     async def _repair_indexes(self, report: IndexConsistencyReport, ctx: RequestContext) -> None:
         """Use normal, locked reindex jobs and wait for all model/index work."""
-        from openviking.service.reindex_executor import ReindexExecutor
-
         levels_by_uri: dict[str, set[int]] = {}
         for record in report.missing_records:
             levels_by_uri.setdefault(record.uri, set()).add(record.level)
-        executor = ReindexExecutor()
+        if not levels_by_uri:
+            return
+        if self._reindex is None:
+            raise NotInitializedError("OVPack index repair")
         viking_fs = self._ensure_initialized()
         for uri in levels_by_uri:
             await viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
@@ -232,7 +237,7 @@ class PackService:
                 or target.is_user_namespace_root
                 or target.is_skill_namespace
             )
-            result = await executor.execute(
+            result = await self._reindex(
                 uri=uri, mode=mode, wait=True, recursive=namespace, ctx=ctx
             )
             if result.get("failed_records"):
