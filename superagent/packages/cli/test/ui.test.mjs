@@ -73,39 +73,33 @@ test('a box lines up its borders whatever the text is', () => {
   assert.equal(new Set(lines.map(width)).size, 1, lines.join('\n'));
 });
 
-test('the banner is the 85-column shadow-font wordmark, and a 79-column half-block one on 80 columns', () => {
-  const wide = bannerLines({ depth: 24, version: '0.4.0-cdb22789fc75' });
-  assert.equal(wide.length, BANNER_ROWS);
+test('the banner is the 85-column shadow-font wordmark, and a 79-column cut of it on 80 columns', () => {
   assert.equal(BANNER_WIDTH, 85);
-  assert.ok(wide.every((line) => width(line) <= BANNER_WIDTH), wide.map(stripAnsi).join('\n'));
-  assert.equal(width(wide[2]), BANNER_WIDTH, 'SUPERAGENT spans the banner');
-  // The header is the name and a rule out to the wordmark's right edge, nothing after it.
-  assert.match(stripAnsi(wide[0]), /^OPENVIKING ━+$/);
-  assert.equal(width(stripAnsi(wide[0])), BANNER_WIDTH);
-  assert.match(stripAnsi(wide[2]), /^███████╗██╗   ██╗/);
-  assert.match(stripAnsi(wide.at(-1)), /v0\.4\.0-cdb22789fc75$/);
-  assert.doesNotMatch(wide.join('\n'), /VIKA|[▓▒░]/);
-  // Solid letters in the sail (pink through violet to sky), the font's
-  // ╗║╝ strokes the same colours darkened into a shadow.
-  const word = wide.slice(2, 8).flatMap(rgbCells).filter((cell) => cell.ch !== ' ');
-  const solid = word.filter((cell) => cell.ch === '█');
-  const strokes = word.filter((cell) => cell.ch !== '█');
-  assert.deepEqual(solid[0].fg, [255, 106, 213], 'S starts pink');
-  assert.ok(solid.some(({ fg }) => fg[2] - fg[0] > 90), 'the sail reaches sky blue');
-  assert.ok(solid.every(({ fg }) => Math.max(...fg) > 200), 'letters are bright');
-  assert.ok(strokes.length > 0 && strokes.every(({ fg }) => Math.max(...fg) < 160), 'the shadow is darker');
-
-  const compact = bannerLines({ depth: 24, version: '1.0.0', columns: 80 });
-  assert.equal(compact.length, 8, 'header, gap, 4 half-block rows, gap, footer');
   assert.equal(COMPACT_BANNER_WIDTH, 79);
-  assert.ok(compact.every((line) => width(line) <= COMPACT_BANNER_WIDTH), compact.map(stripAnsi).join('\n'));
-  assert.match(stripAnsi(compact[0]), /^OPENVIKING ━+$/);
-  assert.equal(width(stripAnsi(compact[0])), COMPACT_BANNER_WIDTH);
-  assert.match(stripAnsi(compact.slice(2, 6).join('')), /^[ ▀▄█]+$/);
-  // A cell where a letter sits on its own shadow is two pixels: a lit ▀ on a dark background.
-  const pixels = compact.slice(2, 6).flatMap(rgbCells);
-  assert.ok(pixels.some(({ ch, fg, bg }) => ch === '▀' && bg && Math.max(...fg) > 200 && Math.max(...bg) < 160));
-  assert.match(stripAnsi(compact.at(-1)), /v1\.0\.0$/);
+  for (const [columns, span] of [[100, BANNER_WIDTH], [80, COMPACT_BANNER_WIDTH]]) {
+    const lines = bannerLines({ depth: 24, version: '0.4.0-cdb22789fc75', columns });
+    assert.equal(lines.length, BANNER_ROWS);
+    assert.ok(lines.every((line) => width(line) <= span), lines.map(stripAnsi).join('\n'));
+    assert.equal(width(lines[2]), span, 'SUPERAGENT spans the banner');
+    // The header is the name and a rule out to the wordmark's right edge, nothing after it.
+    assert.match(stripAnsi(lines[0]), /^OPENVIKING ━+$/);
+    assert.equal(width(stripAnsi(lines[0])), span);
+    assert.match(stripAnsi(lines.at(-1)), /v0\.4\.0-cdb22789fc75$/);
+    // Solid cells are coloured spaces, not █, so no font can leave gaps
+    // between them; the font's ╗║╝ strokes are the shadow.
+    assert.doesNotMatch(lines.join('\n'), /VIKA|[▓▒░▀▄█]/);
+    const word = lines.slice(2, 8).flatMap(rgbCells);
+    const solid = word.filter((cell) => cell.bg);
+    const strokes = word.filter((cell) => cell.ch !== ' ');
+    assert.ok(solid.every(({ ch, fg }) => ch === ' ' && !fg));
+    assert.deepEqual(solid[0].bg, [255, 106, 213], 'S starts pink');
+    assert.ok(solid.some(({ bg }) => bg[2] - bg[0] > 90), 'the sail reaches sky blue');
+    assert.ok(solid.every(({ bg }) => Math.max(...bg) > 200), 'letters are bright');
+    assert.ok(strokes.length > 0 && strokes.every(({ fg, bg }) => !bg && Math.max(...fg) < 160), 'the shadow is darker');
+  }
+  // Without colour the letters are █.
+  assert.match(bannerLines({ depth: 1 })[2], /^███████╗██╗   ██╗/);
+  assert.match(bannerLines({ depth: 1, columns: 80 })[2], /^███████╗██╗  ██╗/);
 });
 
 test('openingBanner adapts cleanly across 80-col, 100-col, and 256-colour terminals', async () => {

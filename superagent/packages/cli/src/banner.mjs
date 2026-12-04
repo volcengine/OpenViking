@@ -4,12 +4,15 @@
 import { RESET, bgCode, colorDepth, fgCode, mix, scale, styler } from './ui.mjs';
 
 // The OpenViking SuperAgent banner: an "OPENVIKING ━━━" header above the
-// SUPERAGENT wordmark in the Vika wordmark's style: solid █ letters
-// with a shadow down and to the right, in the sail gradient (pink -> violet
-// -> sky and back to pink), the shadow the same colour at 62%. Terminals of
-// 85 columns or more get the "ANSI Shadow" font Vika was drawn in (6 rows; its
-// ╗║╝ strokes are the shadow); 80-column ones a 79-column half-block version
-// (4 rows) whose shadow is the letters again, one pixel right and down.
+// SUPERAGENT wordmark in the Vika wordmark's style: the "ANSI Shadow" font
+// Vika was drawn in, solid letters in the sail gradient (pink -> violet ->
+// sky and back to pink) with the font's ╗║╝ strokes as a shadow the same
+// colour at 62%. Terminals of 85 columns or more get the font as is; 80
+// column ones a 79-column cut with narrower U, G, N and T. Both are 6 rows.
+// The solid cells are painted as background colour rather than drawn with █:
+// a background fills the whole cell in every terminal, while a █ glyph is only
+// as tall as the font draws it, which leaves gaps between rows under extra
+// line spacing or a fallback font.
 // Narrow, plain and CI runs get a single title line.
 
 const ESC = '\x1b[';
@@ -41,72 +44,52 @@ const FONT_SHADOW = Object.freeze({
   T: ['████████╗', '╚══██╔══╝', '   ██║   ', '   ██║   ', '   ██║   ', '   ╚═╝   '],
 });
 
-// 6 wide x 7 tall pixel letters for the half-block wordmark (two pixels a row).
-const FONT_COMPACT = Object.freeze({
-  S: ['.####.', '##..##', '##....', '.####.', '....##', '##..##', '.####.'],
-  U: ['##..##', '##..##', '##..##', '##..##', '##..##', '##..##', '.####.'],
-  P: ['#####.', '##..##', '##..##', '#####.', '##....', '##....', '##....'],
-  E: ['######', '##....', '##....', '#####.', '##....', '##....', '######'],
-  R: ['#####.', '##..##', '##..##', '#####.', '##.##.', '##..##', '##..##'],
-  A: ['..##..', '.####.', '##..##', '######', '##..##', '##..##', '##..##'],
-  G: ['.####.', '##..##', '##....', '##.###', '##..##', '##..##', '.####.'],
-  N: ['##..##', '###.##', '######', '##.###', '##..##', '##..##', '##..##'],
-  T: ['######', '..##..', '..##..', '..##..', '..##..', '..##..', '..##..'],
+// The 79-column cut: U, G and N a column narrower, T two.
+const FONT_NARROW = Object.freeze({
+  ...FONT_SHADOW,
+  U: ['██╗  ██╗', '██║  ██║', '██║  ██║', '██║  ██║', '╚█████╔╝', ' ╚════╝ '],
+  G: [' █████╗ ', '██╔═══╝ ', '██║ ███╗', '██║  ██║', '╚█████╔╝', ' ╚════╝ '],
+  N: ['███╗ ██╗', '████╗██║', '██╔████║', '██║╚███║', '██║ ╚██║', '╚═╝  ╚═╝'],
+  T: ['██████╗', '╚═██╔═╝', '  ██║  ', '  ██║  ', '  ██║  ', '  ╚═╝  '],
 });
 
-const WORD = [...'SUPERAGENT'];
-const SHADOW_ROWS = WORD.reduce((rows, ch) => rows.map((row, y) => row + FONT_SHADOW[ch][y]), Array(6).fill(''));
-const PIXEL_ROWS = WORD.reduce((rows, ch, index) => rows.map((row, y) => row + FONT_COMPACT[ch][y] + (index < WORD.length - 1 ? '..' : '')), Array(7).fill(''));
+const spell = (font) => [...'SUPERAGENT'].reduce((rows, ch) => rows.map((row, y) => row + font[ch][y]), Array(6).fill(''));
+const SHADOW_ROWS = spell(FONT_SHADOW);
+const NARROW_ROWS = spell(FONT_NARROW);
 
 export const BANNER_WIDTH = [...SHADOW_ROWS[0]].length;
-export const COMPACT_BANNER_WIDTH = PIXEL_ROWS[0].length + 1;
+export const COMPACT_BANNER_WIDTH = [...NARROW_ROWS[0]].length;
 export const BANNER_ROWS = SHADOW_ROWS.length + 4;
 
 const text = (value, { rgb = null, bold = false } = {}) => [...value].map((ch) => ({ ch, rgb, bold }));
 const blank = (n) => Array.from({ length: Math.max(0, n) }, () => ({ ch: ' ' }));
 
-// The 85-column wordmark: █ in the sail, the font's own ╗║╝ strokes darker.
-function shadowFontCells() {
-  return SHADOW_ROWS.map((line, y) => [...line].map((ch, x) => {
+// The wordmark: solid cells in the sail, the font's ╗║╝ strokes darker.
+function wordmarkCells(rows) {
+  const span = [...rows[0]].length;
+  return rows.map((line, y) => [...line].map((ch, x) => {
     if (ch === ' ') return { ch };
-    const rgb = sail(x, y, BANNER_WIDTH);
-    return { ch, rgb: ch === '█' ? rgb : scale(rgb, SHADOW_SHADE) };
+    const rgb = sail(x, y, span);
+    return ch === '█' ? { ch, rgb, solid: true } : { ch, rgb: scale(rgb, SHADOW_SHADE) };
   }));
 }
 
-// The 79-column wordmark: square pixels, two to a cell (▀ over its
-// background), the letters drawn over a darker copy one pixel right and down.
-function halfBlockCells() {
-  const lit = (x, y) => PIXEL_ROWS[y]?.[x] === '#';
-  const pixel = (x, y) => {
-    if (lit(x, y)) return sail(x, y / 2, COMPACT_BANNER_WIDTH);
-    if (lit(x - 1, y - 1)) return scale(sail(x, y / 2, COMPACT_BANNER_WIDTH), SHADOW_SHADE);
-    return null;
-  };
-  return Array.from({ length: (PIXEL_ROWS.length + 1) / 2 }, (_, row) => Array.from({ length: COMPACT_BANNER_WIDTH }, (_, x) => {
-    const top = pixel(x, 2 * row);
-    const bottom = pixel(x, 2 * row + 1);
-    if (!top && !bottom) return { ch: ' ' };
-    if (!top) return { ch: '▄', rgb: bottom };
-    if (!bottom || top.join() === bottom.join()) return { ch: bottom ? '█' : '▀', rgb: top };
-    return { ch: '▀', rgb: top, bg: bottom };
-  }));
-}
-
-// Cell rows as strings, emitting ANSI codes only where style changes.
+// Cell rows as strings, emitting ANSI codes only where style changes. A
+// solid cell is a space on its colour; without colour it stays a █.
 function render(rows, depth) {
   return rows.map((row) => {
     let line = '';
     let open = '';
     for (const cell of row) {
+      const painted = cell.solid && depth >= 4;
       const code = depth >= 4
-        ? `${cell.bold ? `${ESC}1m` : ''}${fgCode(cell.rgb, depth)}${bgCode(cell.bg, depth)}`
+        ? `${cell.bold ? `${ESC}1m` : ''}${(painted ? bgCode : fgCode)(cell.rgb, depth)}`
         : '';
       if (code !== open) {
         line += `${open ? RESET : ''}${code}`;
         open = code;
       }
-      line += cell.ch;
+      line += painted ? ' ' : cell.ch;
     }
     return `${line}${open ? RESET : ''}`.replace(/\s+$/, '');
   });
@@ -135,7 +118,7 @@ export function bannerLines({ depth = 24, version = '', columns = BANNER_WIDTH }
   return render([
     header,
     [],
-    ...(wide ? shadowFontCells() : halfBlockCells()),
+    ...wordmarkCells(wide ? SHADOW_ROWS : NARROW_ROWS),
     [],
     footer,
   ], depth);
