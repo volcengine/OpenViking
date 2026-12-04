@@ -594,9 +594,26 @@ class LocalIndex(IIndex):
     def get_meta_data(self):
         return self.meta.get_meta_data()
 
-    def prepare_move_deltas(self, records: List[DeltaRecord], *, delete: bool) -> List[DeltaRecord]:
+    def prepare_move_deltas(
+        self,
+        records: List[DeltaRecord],
+        *,
+        delete: bool,
+        previous_upserts: Optional[List[DeltaRecord]] = None,
+    ) -> List[DeltaRecord]:
         if not self.engine_proxy or not records:
             return records
+        if not delete and isinstance(previous_upserts, PreparedIndexDeltas):
+            # The targets stay in the same order when the move is revalidated.
+            # Only their previous scalar fields can have changed in this index.
+            for request, record in zip(previous_upserts.upserts, records, strict=True):
+                fields = record.old_fields
+                request.old_fields_str = (
+                    self.field_type_converter.convert_fields_for_index(fields)
+                    if fields and self.field_type_converter
+                    else fields
+                )
+            return PreparedIndexDeltas(records, upserts=previous_upserts.upserts)
         converted = self._convert_delta_list_for_index(records)
         if delete:
             return PreparedIndexDeltas(

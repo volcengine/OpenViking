@@ -173,7 +173,8 @@ bool py_to_bool(PyObject* obj, bool* out) {
 }
 
 bool py_to_float_vector(PyObject* obj, std::vector<float>* out) {
-  const Py_ssize_t size = PySequence_Size(obj);
+  const bool is_list = PyList_CheckExact(obj);
+  const Py_ssize_t size = is_list ? PyList_Size(obj) : PySequence_Size(obj);
   if (size < 0) {
     raise_type_error("Expected a sequence of floats");
     return false;
@@ -182,10 +183,16 @@ bool py_to_float_vector(PyObject* obj, std::vector<float>* out) {
   out->clear();
   out->reserve(static_cast<size_t>(size));
   for (Py_ssize_t i = 0; i < size; ++i) {
-    PyObject* item = PySequence_GetItem(obj, i);
+    PyObject* item = is_list ? PyList_GetItem(obj, i) : PySequence_GetItem(obj, i);
     if (item == nullptr) {
       return false;
     }
+    if (is_list && PyFloat_CheckExact(item)) {
+      out->push_back(static_cast<float>(PyFloat_AsDouble(item)));
+      continue;
+    }
+    // A custom conversion can execute Python code and change the list.
+    if (is_list) Py_INCREF(item);
     float value = 0.0f;
     const bool ok = py_to_float(item, &value);
     Py_DECREF(item);

@@ -131,7 +131,8 @@ def test_item_move_refreshes_prepared_deltas_after_concurrent_write(adapter, mon
 
     def prepare_while_writing(*args, **kwargs):
         result = prepare(*args, **kwargs)
-        preparations.append(None)
+        ((_, _, upserts),) = result[0]
+        preparations.append(upserts.upserts[0])
         if len(preparations) == 1:
             ready.set()
             assert proceed.wait(5)
@@ -157,6 +158,7 @@ def test_item_move_refreshes_prepared_deltas_after_concurrent_write(adapter, mon
             proceed.set()
         move.result(timeout=5)
     assert len(preparations) == 2
+    assert preparations[0] is preparations[1]
     assert adapter.query(query_vector=VECTOR, filter=PathScope("uri", changed, depth=0)) == []
     assert groups(adapter)[0]["candidate_members_uri"] == [target]
 

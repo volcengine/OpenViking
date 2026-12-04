@@ -9,7 +9,7 @@ import threading
 import time
 from contextlib import contextmanager
 from itertools import zip_longest
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, Iterable, Iterator, List, Optional
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
@@ -327,18 +327,26 @@ class LocalCollection(ICollection):
             return json.loads(self._get_item_catalog().execute(json.dumps(request)))
 
     def _prepare_item_move_batch(
-        self, labels: List[int], targets: List[CandidateData], indexes: Dict[str, IIndex]
+        self,
+        labels: List[int],
+        targets: List[CandidateData],
+        indexes: Dict[str, IIndex],
+        *,
+        previous_updates: Iterable[tuple[IIndex, List[DeltaRecord], List[DeltaRecord]]] = (),
     ):
         if self.store_mgr is None:
             raise RuntimeError("Store manager is not initialized")
         deletes, delete_ops = self.store_mgr.prepare_delete_data(labels, bool(indexes))
         upserts, put_ops = self.store_mgr.prepare_add_cands_data(targets, 0, bool(indexes))
         ops = StoreEngineProxy.encode_batch_ops(delete_ops + put_ops)
+        previous_upserts = {index: upserts for index, _, upserts in previous_updates}
         updates = [
             (
                 index,
                 index.prepare_move_deltas(deletes, delete=True),
-                index.prepare_move_deltas(upserts, delete=False),
+                index.prepare_move_deltas(
+                    upserts, delete=False, previous_upserts=previous_upserts.get(index)
+                ),
             )
             if isinstance(index, LocalIndex)
             else (index, deletes, upserts)
@@ -361,7 +369,9 @@ class LocalCollection(ICollection):
         with barrier.exclusive_mutation() as current:
             indexes = self.indexes.get_all()
             if current != generation:
-                updates, ops = self._prepare_item_move_batch(labels, targets, indexes)
+                updates, ops = self._prepare_item_move_batch(
+                    labels, targets, indexes, previous_updates=updates
+                )
             result = self._get_item_catalog().execute(request, ops)
             try:
                 for index, deletes, upserts in updates:
