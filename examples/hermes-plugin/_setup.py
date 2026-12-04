@@ -8,7 +8,10 @@ are looked up there at call time so tests can monkeypatch them on the plugin mod
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Optional
@@ -19,6 +22,9 @@ _SETUP_CANCELLED = object()
 _CANCEL_OPTION = ("Cancel setup", "no changes saved")
 _PERSONAL_PROFILE = "personal"
 _SHARED_PROFILE = "shared"
+_QUICK_LOCAL_KEY_ENV = "OPENVIKING_QUICK_LOCAL_API_KEY"
+_MCP_HEADER_ENV_PREFIX = "OPENVIKING_MCP_HEADER_"
+_ENV_REFERENCE = re.compile(r"\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}")
 
 
 def _ov():
@@ -28,6 +34,124 @@ def _ov():
 
 def _say(message: str) -> None:
     print(f"  {message}", flush=True)
+
+
+def _profile_env(env_path: Path) -> dict:
+    from agent.secret_scope import load_env_file
+
+    # Never resolve a secondary profile's placeholders from the gateway process.
+    return load_env_file(env_path)
+
+
+def _ensure_node() -> bool:
+    """Prepare the flow runtime during setup only, using Hermes's package manager."""
+    from hermes_constants import find_node_executable
+
+    if find_node_executable("node"):
+        return True
+    try:
+        import pm
+    except ImportError:
+        _say("Node.js is required for OpenViking context. Install Node.js, then rerun setup.")
+        return False
+    _say("Preparing Node.js for OpenViking context...")
+    try:
+        pm.ensure("node", explicit=True)
+        installed = pm.installed_package("node")
+        if installed is None or installed.binary is None:
+            raise pm.InstallError("node", "Node.js binary is missing after preparation")
+    except pm.InstallError:
+        _say("Node.js preparation failed. Run `hermes pm install node`, then rerun setup.")
+        return False
+    return True
+
+
+def _confirm_replace_mcp(config: dict, select, cancelled) -> bool:
+    servers = config.get("mcp_servers", {})
+    if not isinstance(servers, dict):
+        _say("The mcp_servers setting must be a mapping. Correct config.yaml and rerun setup.")
+        return False
+    if "openviking" not in servers:
+        return True
+    return select(
+        "  OpenViking MCP server already exists",
+        [("Keep existing configuration", "cancel setup without changing it"),
+         ("Replace OpenViking MCP server", "use the selected OpenViking connection")],
+        default=0, cancel_returns=cancelled,
+    ) == 1
+
+
+def _mcp_entry(settings: dict, secrets: dict, *, key_env: str, trusted: bool) -> tuple[dict, dict]:
+    """Build direct HTTP config; all operator header values stay in the profile .env."""
+    key = settings.get("api_key", "")
+    if key and secrets.get(key_env) != key:
+        raise ValueError(
+            f"The API key is not in this profile's .env. Move it from ovcli.conf to "
+            f"{key_env} in this profile's .env, then rerun `hermes memory setup`."
+        )
+    headers = {}
+    writes = {}
+    for name, value in settings.get("extra_headers", {}).items():
+        lower = name.lower()
+        if lower.startswith("x-openviking-") or lower in {"content-type", "user-agent"}:
+            continue
+        if key and lower in {"authorization", "x-api-key"}:
+            continue
+        if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name):
+            raise ValueError("An extra HTTP header has an invalid name. Correct it and rerun setup.")
+
+        def expand(match):
+            resolved = secrets.get(match[1])
+            if not resolved:
+                raise ValueError(f"Extra header variable {match[1]} is missing from this profile's .env.")
+            return resolved
+
+        value = _ENV_REFERENCE.sub(expand, str(value))
+        if "${" in value or any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise ValueError("An extra HTTP header contains an unresolved variable or line break.")
+        if not value:
+            raise ValueError("An extra HTTP header is empty. Correct it and rerun setup.")
+        env_name = _MCP_HEADER_ENV_PREFIX + hashlib.sha256(lower.encode()).hexdigest()[:16].upper()
+        # Quote dotenv metacharacters so spaces, #, quotes and backslashes survive reload.
+        writes[env_name] = json.dumps(value, ensure_ascii=False)
+        headers[name] = "${" + env_name + "}"
+    if settings.get("agent"):
+        headers["X-OpenViking-Actor-Peer"] = settings["agent"]
+    if trusted:
+        headers["X-OpenViking-Account"] = settings.get("account") or "default"
+        headers["X-OpenViking-User"] = settings.get("user") or "default"
+    if key:
+        headers["X-API-Key"] = "${" + key_env + "}"
+        headers["Authorization"] = "Bearer ${" + key_env + "}"
+    return {"url": settings["endpoint"].rstrip("/") + "/mcp", "headers": headers}, writes
+
+
+def _save_mcp_config(config: dict, provider_config: dict, env_path: Path) -> bool:
+    ov = _ov()
+    secrets = _profile_env(env_path)
+    settings = ov._resolve_connection_settings(provider_config, env=secrets, hermes_home=env_path.parent)
+    local = provider_config.get("deployment") == quick_local.DEPLOYMENT
+    source = ov._ovcli_values_for(provider_config, env=secrets)
+    trusted = (
+        local or not settings["api_key"]
+        or source.get("root_api_key") == settings["api_key"]
+        or bool(source.get("account") and source.get("user"))
+        or bool(secrets.get("OPENVIKING_ACCOUNT") and secrets.get("OPENVIKING_USER"))
+    )
+    try:
+        entry, writes = _mcp_entry(
+            settings, secrets,
+            key_env=_QUICK_LOCAL_KEY_ENV if local else "OPENVIKING_API_KEY",
+            trusted=trusted,
+        )
+    except ValueError as exc:
+        _say(f"OpenViking MCP configuration was not changed. {exc}")
+        return False
+    stale = tuple(key for key in secrets if key.startswith(_MCP_HEADER_ENV_PREFIX))
+    ov._write_env_vars(env_path, writes, remove_keys=stale)
+    config.setdefault("mcp_servers", {})["openviking"] = entry
+    _say("OpenViking MCP tools configured. The server's tools are available in all Hermes contexts.")
+    return True
 
 
 def _select_usage_profile(select, cancelled, provider_config: dict) -> str | object:
@@ -288,6 +412,12 @@ def _prompt_manual_connection_values(prompt, select, cancelled, *, service: Opti
 
 def _link_ovcli_profile(*, config: dict, provider_config: dict, env_path: Path, ovcli_path: Path) -> None:
     ov = _ov()
+    secrets = _profile_env(env_path)
+    values = ov._connection_values_from_ovcli(ov._load_ovcli_config(ovcli_path))
+    # A user who moved the linked key into this profile's .env must be able to
+    # rerun setup. Do not carry a previous connection's different key forward.
+    matching_key = secrets.get("OPENVIKING_API_KEY")
+    writes = {"OPENVIKING_API_KEY": matching_key} if matching_key and values.get("api_key") in ("", matching_key) else {}
     _stop_previous_quick_local(provider_config, env_path.parent, ovcli_path=ovcli_path)
     quick_local.clear_managed_settings(provider_config)
     for key in ("endpoint", "api_key", "root_api_key", "account", "user", "agent", "api_key_type"):
@@ -300,9 +430,11 @@ def _link_ovcli_profile(*, config: dict, provider_config: dict, env_path: Path, 
         provider_config.pop("ovcli_config_path", None)
     config["memory"]["provider"] = "openviking"
     config["memory"]["openviking"] = provider_config
-    ov._write_env_vars(env_path, {}, remove_keys=ov._OPENVIKING_ENV_KEYS)
-    for key in ov._OPENVIKING_ENV_KEYS:
+    remove_keys = (*ov._OPENVIKING_ENV_KEYS, _QUICK_LOCAL_KEY_ENV)
+    ov._write_env_vars(env_path, writes, remove_keys=remove_keys)
+    for key in set(remove_keys) - set(writes):
         os.environ.pop(key, None)
+    os.environ.update(writes)
 
 
 def _save_hermes_only_config(*, config: dict, provider_config: dict, env_path: Path, values: dict) -> None:
@@ -311,6 +443,8 @@ def _save_hermes_only_config(*, config: dict, provider_config: dict, env_path: P
     quick_local.clear_managed_settings(provider_config)
     provider_config["use_ovcli_config"] = False
     provider_config.pop("ovcli_config_path", None)
+    for key in ("api_key", "root_api_key"):
+        provider_config.pop(key, None)
     # A newly selected connection must not inherit the previous YAML peer; a
     # non-empty peer, if supplied, is saved with the connection below.
     provider_config.pop("agent", None)
@@ -319,9 +453,10 @@ def _save_hermes_only_config(*, config: dict, provider_config: dict, env_path: P
     # Publish the file writer's cleaned values to the current process as well.
     writes = {env_key: ov._env_line_safe(value) for env_key, key in zip(ov._OPENVIKING_ENV_KEYS, ov._CONNECTION_KEYS)
               if (value := ov._clean_config_value(values.get(key)))}
-    ov._write_env_vars(env_path, writes, remove_keys=ov._OPENVIKING_ENV_KEYS)
+    remove_keys = (*ov._OPENVIKING_ENV_KEYS, _QUICK_LOCAL_KEY_ENV)
+    ov._write_env_vars(env_path, writes, remove_keys=remove_keys)
     os.environ.update(writes)
-    for key in set(ov._OPENVIKING_ENV_KEYS) - set(writes):
+    for key in set(remove_keys) - set(writes):
         os.environ.pop(key, None)
 
 
@@ -363,11 +498,14 @@ def _run_existing_profile_setup(*, profiles: list, select, cancelled, config: di
         if choice == cancelled or choice < 0 or choice >= len(profiles):
             return _SETUP_CANCELLED
         profile = profiles[choice]
+        values = dict(profile.values)
+        if not values.get("api_key"):
+            values["api_key"] = _profile_env(env_path).get("OPENVIKING_API_KEY") or ""
 
         for attempt in (0, 1):
             _say("Validating OpenViking profile...")
             require_api_key = not ov._is_local_openviking_url(profile.values.get("endpoint", ""))
-            ok, message, _role = ov._validate_openviking_setup_values(profile.values, require_api_key=require_api_key)
+            ok, message, _role = ov._validate_openviking_setup_values(values, require_api_key=require_api_key)
             if ok:
                 _link_ovcli_profile(config=config, provider_config=provider_config, env_path=env_path, ovcli_path=profile.path)
                 _print_openviking_ready(f"Linked profile: {_profile_display_name(profile)}", profile.path)
@@ -451,6 +589,9 @@ def _run_quick_local_setup(*, config: dict, provider_config: dict, env_path: Pat
     provider_config.update(
         deployment=quick_local.DEPLOYMENT,
     )
+    values = ov._connection_values_from_ovcli(ov._load_ovcli_config(result.paths.ovcli_config))
+    ov._write_env_vars(env_path, {_QUICK_LOCAL_KEY_ENV: values["api_key"]})
+    os.environ[_QUICK_LOCAL_KEY_ENV] = values["api_key"]
     action = "Reused" if result.reused else "Configured"
     _print_openviking_ready(
         f"{action} Quick Local at {result.endpoint}.",
@@ -530,6 +671,11 @@ def run_setup(hermes_home: str, config: dict) -> None:
     if usage_profile is _SETUP_CANCELLED:
         _print_cancelled_setup()
         return
+    if not _confirm_replace_mcp(config, _curses_select, _CANCELLED):
+        _print_cancelled_setup()
+        return
+    if not _ensure_node():
+        return
     if not isinstance(config.get("memory"), dict):
         config["memory"] = {}
     common = dict(select=_curses_select, cancelled=_CANCELLED, config=config, provider_config=provider_config, env_path=env_path)
@@ -554,6 +700,7 @@ def run_setup(hermes_home: str, config: dict) -> None:
         _print_cancelled_setup()
     elif result:
         _apply_usage_profile(config, provider_config, usage_profile)
+        _save_mcp_config(config, provider_config, env_path)
         # A saved environment override must not silently defeat the chosen preset.
         _ov()._write_env_vars(env_path, {}, remove_keys=("OPENVIKING_RECALL_SCOPE",))
         os.environ.pop("OPENVIKING_RECALL_SCOPE", None)
