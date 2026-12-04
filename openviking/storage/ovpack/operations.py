@@ -14,7 +14,7 @@ import zipfile
 from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, AsyncContextManager, AsyncIterator, Awaitable, Callable, Optional
+from typing import Any, AsyncContextManager, AsyncIterator, Awaitable, Callable, NoReturn, Optional
 
 from openviking.core.namespace import (
     content_owner_context_for_uri,
@@ -120,7 +120,7 @@ def _validate_export_fix(include_vectors: bool, fix: bool) -> None:
         raise InvalidArgumentError("fix requires include_vectors=true")
 
 
-def _raise_incomplete_export_index(report: IndexConsistencyReport, *, detailed: bool) -> None:
+def _raise_incomplete_export_index(report: IndexConsistencyReport, *, detailed: bool) -> NoReturn:
     if detailed:
         for record in report.missing_records:
             logger.debug(
@@ -165,7 +165,7 @@ async def _check_export_index(
     if fix and index_repair is not None:
         await index_repair(report, ctx)
         return True
-    _raise_incomplete_export_index(report, detailed=fix or detailed)
+    return _raise_incomplete_export_index(report, detailed=fix or detailed)
 
 
 async def _prepare_bundle_index(
