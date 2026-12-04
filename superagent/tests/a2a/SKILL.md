@@ -30,10 +30,11 @@ You test another bot (the target) by talking to it in a Feishu/Lark group, the w
 
 Before you wait for a reply, arm the case's timeout with `create_timer`: a `once` schedule, `max_runs: 1`, delivery to the owner, the case id in the title, and the same `decision_id` as your stimuli. When the reply comes first, `cancel_timer`. When the timer fires first, finish it with `finish_timer_occurrence` without a delivery, record the case (failed, or passed for C8, which expects silence) and go on. Keep one such timer at a time: the Core holds one timer per decision event, and a second `create_timer` on that event while the first exists returns the first. Never leave the round hanging on a reply that may not come.
 
-For C9b, send the supplement when the working reaction appears on your C5 message, or about ten seconds after C5 if none does. For C9a and C9c, send the messages back to back in the same turn.
+For C9b, send the supplement when the working reaction appears on your C5 message, or about ten seconds after C5 if none does. For C9a and C9c, send the messages of the case in one batch of tool calls, not one per turn: a judge that thinks between two sends puts seconds between them, and the target may already have answered the first. Check the gaps afterwards with `scripts/transcript.mjs`; if more than about three seconds separate two messages of the case and the target answered twice, the try is yours to repeat once with a new subject, and both tries go in the note.
 
 ## How to judge
 
+- A code or a number is compared with `expected.json` character by character. A similar word (MARBLE-56 for MANGO-56) is a failure: the input did not get in intact.
 - Mechanism only. A wrong fact, an awkward sentence or an extra polite line is not a failure. A missing reply, a second result, a reply in the wrong chat or thread, an unreadable attachment, a lost mid-turn input, an error message, or a reply where silence was due is.
 - When the reply shows the input arrived but the model misread the instruction, rephrase once and judge the second attempt. Write "rephrased" in the note.
 - A target that does not answer because its prompt tells it to skip that kind of line still fails the case. The input arrived, the product did not respond. Put the reason in the note.
