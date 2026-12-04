@@ -58,7 +58,9 @@ test('real MCP client sends Unicode separators through the actual adapter withou
   const text = 'before\u2028中间\u2029after';
   const result = await client.callTool('echo', { text });
   assert.equal(result.content[0].text, text);
-  assert.equal(result.structuredContent.text, text);
+  // The text is the whole result: a client that prefers structuredContent
+  // would show the model the Core's bookkeeping in its place.
+  assert.equal(result.structuredContent, undefined);
 });
 
 test('a reply completes while a concurrent media read is still blocked in Core', { timeout: 10_000 }, async (t) => {
