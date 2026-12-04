@@ -27,7 +27,8 @@ class AclPrincipalDirectory(Protocol):
 
 
 class AclContextStore(Protocol):
-    async def get_strict(self, ids: list[str], *, ctx: RequestContext) -> list[dict[str, Any]]: ...
+    async def get_strict(self, ids: list[str], *, ctx: RequestContext) -> list[dict[str, Any]]:
+        """Read collection records by ID and propagate storage errors."""
 
     async def scroll(
         self,
@@ -37,11 +38,13 @@ class AclContextStore(Protocol):
         cursor: str | None,
         output_fields: list[str],
         ctx: RequestContext,
-    ) -> tuple[list[dict[str, Any]], str | None]: ...
+    ) -> tuple[list[dict[str, Any]], str | None]:
+        """Return one page of matching index records and the next cursor."""
 
     async def _upsert_many_raw(
         self, data_list: list[dict[str, Any]], *, ctx: RequestContext
-    ) -> list[str]: ...
+    ) -> list[str]:
+        """Store records with permissions already computed and return their IDs."""
 
 
 class AclLevel(str, Enum):
