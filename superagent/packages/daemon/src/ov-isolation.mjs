@@ -108,6 +108,8 @@ export const PI_BUILTIN_EXTENSIONS = Object.freeze(['builtin:mcp', 'builtin:llam
 // agentDir/extensions loses configured/package/project extensions. Keeping the
 // original agent directory also preserves models, MCP configuration, OAuth
 // storage and its locks; no copied settings or credential symlinks are needed.
+// An MCP server of OpenViking's is kept out by Pi's own project override
+// (piDisableOpenVikingMcp).
 // The project is trusted here just as it is by OpenViking SuperAgent's Pi --approve argument.
 export async function piIsolationArgs(env = process.env, workspace = process.cwd()) {
   const { DefaultPackageManager, SettingsManager } = await import('@earendil-works/pi-coding-agent');
@@ -119,9 +121,41 @@ export async function piIsolationArgs(env = process.env, workspace = process.cwd
   const resolved = await manager.resolve();
   const extensions = resolved.extensions.filter((entry) => entry.enabled && !piOpenVikingExtension(entry, { agentDir, cwd }))
     .map((entry) => entry.path);
+  piDisableOpenVikingMcp(env, cwd);
   // The Core requires Pi's MCP client, even when a user's standalone Pi has
   // disabled that built-in. Other extension enable/disable choices stay theirs.
   return ['-ne', ...uniq(['builtin:mcp', ...extensions]).flatMap((entry) => ['--extension', entry])];
+}
+
+// Pi's MCP client reads its servers from mcp.json in the agent directory and
+// in the workspace's .pi, and a server declared there wins over anything an
+// extension registers: no launch argument keeps one out. Pi's own override
+// does: a project entry switches a server off (`enabled: false`), also one
+// the agent directory declares (pi extensions/mcp/config.js). So every server
+// of either file that names or runs OpenViking is switched off in
+// <workspace>/.pi/mcp.json, and the rest of that file stays as it is. The
+// agent directory, where the owner's standalone Pi reads, is never written.
+// Returns the names it keeps out.
+export function piDisableOpenVikingMcp(env = process.env, workspace = process.cwd()) {
+  const agentDir = path.resolve(env.PI_CODING_AGENT_DIR || path.join(home(env), '.pi', 'agent'));
+  const file = path.join(path.resolve(workspace), '.pi', 'mcp.json');
+  const declared = (config) => (config?.mcpServers && typeof config.mcpServers === 'object' ? config.mcpServers : {});
+  const projectConfig = readJson(file);
+  // A project file Pi itself cannot read is not rewritten.
+  if (projectConfig === null && fs.existsSync(file)) return [];
+  const project = declared(projectConfig);
+  const names = uniq([...Object.entries(declared(readJson(path.join(agentDir, 'mcp.json')))), ...Object.entries(project)]
+    .filter(([name, server]) => name.replaceAll('-', '_') !== 'personal_agent'
+      && (isOpenViking(name) || isOpenViking(JSON.stringify(server))))
+    .map(([name]) => name));
+  const pending = names.filter((name) => project[name]?.enabled !== false);
+  if (pending.length) {
+    const mcpServers = { ...project };
+    for (const name of pending) mcpServers[name] = { ...(project[name] ?? {}), enabled: false };
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify({ ...(projectConfig ?? {}), mcpServers }, null, 2)}\n`);
+  }
+  return names;
 }
 
 function piOpenVikingExtension({ path: file, metadata }, { agentDir, cwd }) {
