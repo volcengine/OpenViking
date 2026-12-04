@@ -490,3 +490,11 @@ Subscriptions use raw events, not compact mode. Rich-text post images become ima
 5. While Codex/TraeX is idle, send a task followed by a correction in the same chat/thread within 400 ms. Both should share `turn/start`, and the reply should follow the correction.
 6. While Codex/TraeX/Claude is thinking, send a correction; it should steer into the same turn.
 7. In a direct chat, request a test message to another joined group. The agent should resolve its name, send through the dedicated tool, and confirm in the original chat.
+
+
+The editable SOUL has two parts: **Identity and purpose**, then **Default behavior**.
+Change the first to define the agent's role and responsibilities; use the second
+for reply, progress, event and completed-work presentation. The headings are
+examples, not required configuration keys. Memory retrieval remains an internal
+OpenViking mechanism. Timer creation/listing/cancellation and raw OV writes require
+an authenticated owner request; a SOUL edit cannot authorize another person.

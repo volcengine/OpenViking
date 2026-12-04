@@ -224,7 +224,7 @@ describe('OV timer storage', () => {
     context.after(() => connector.stop());
     const service = new ActionService({
       config: { channel: 'lark' }, store, logger, timers: repository,
-      connectors: fakeConnectors(), onTimersChanged: () => connector.wake(),
+      connectors: fakeConnectors({ owners: { lark: { id: 'ou-user', target: { user_id: 'ou-user' } } } }), onTimersChanged: () => connector.wake(),
     });
     const result = await service.call('create_timer', {
       decision_id: 'evt-create', title: 'Reminder', text: 'Check PR',
@@ -274,7 +274,7 @@ describe('OV timer storage', () => {
     assert.equal(connector.timer, null);
     const service = new ActionService({
       config: { channel: 'lark' }, store, logger, timers: repository,
-      connectors: fakeConnectors(), onTimersChanged: () => connector.wake(),
+      connectors: fakeConnectors({ owners: { lark: { id: 'ou-user', target: { user_id: 'ou-user' } } } }), onTimersChanged: () => connector.wake(),
     });
     const json = client.json.bind(client);
     let loseResponse = true;
@@ -394,7 +394,7 @@ describe('OV timer storage', () => {
     context.after(() => connector.stop());
     const service = new ActionService({
       config: { channel: 'lark' }, store, logger, timers: repository, clock: () => nowMs,
-      connectors: fakeConnectors(), onTimersChanged: () => connector.wake(),
+      connectors: fakeConnectors({ owners: { lark: { id: 'ou-user', target: { user_id: 'ou-user' } } } }), onTimersChanged: () => connector.wake(),
     });
     const json = client.json.bind(client);
     client.json = async (route, body) => {

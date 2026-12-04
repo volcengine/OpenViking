@@ -207,7 +207,7 @@ describe('module boundaries', () => {
 
   it('allows exact sibling operations, and self control only at the owner\'s request', () => {
     const prompt = fs.readFileSync(
-      path.join(root, 'packages', 'daemon', 'agent', 'core.md'),
+      path.join(root, 'packages', 'daemon', 'agent', 'mechanisms.md'),
       'utf8',
     );
     assert.match(prompt, /ends the operation in progress, so do it only when the owner/);

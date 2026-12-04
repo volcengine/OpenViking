@@ -358,7 +358,7 @@ directory, but nothing else confines it.
 A worker's policy is `agent/worker.md`, the router's rules that hold for its
 work too, its shell/runtime rules, and task-specific Standing preferences.
 It does not load the instance Soul. The bundled Worker policy is read anew each
-turn and has no user-editable Soul or OpenViking configuration entry. The shared rules are lines of `core.md`, `openviking.md`
+turn and has no user-editable Soul or OpenViking configuration entry. The shared rules are lines of `boundaries.md`, `openviking.md`
 and the instance's connector sections that end with `<!-- worker -->` (the
 information boundary, the ordinary work a request authorizes, reading
 OpenViking, the mailbox), under the headings they sit under there; the router

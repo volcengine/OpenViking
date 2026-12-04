@@ -14,6 +14,26 @@ import { docComment, startMockEnv, textMessage } from './mock-env.mjs';
 import { OVConnection, OVUnavailableError } from '../src/ov-connection.mjs';
 import { fakeOV } from './ov-server-fixture.mjs';
 
+describe('runtime control authorization', () => {
+  it('rejects non-owner and bot control requests before any runtime call', async () => {
+    let touched = 0;
+    const daemon = {
+      connectors: { isOwner: (event) => event.senderId === 'owner' },
+      agentRuntime: new Proxy({}, { get: () => { touched += 1; throw new Error('runtime must not be reached'); } }),
+      recordSystemActivity() {},
+    };
+    for (const event of [{ senderType: 'user', senderId: 'guest' }, { senderType: 'bot', senderId: 'owner' }]) {
+      for (const command of [{ name: 'new' }, { name: 'runtime', arg: 'pi' }, { name: 'model', arg: 'gpt-6-luna' }, { name: 'effort', arg: 'low' }]) {
+        const result = await PersonalAgentDaemon.prototype.runCommand.call(daemon, command,
+          { ...event, chatType: 'p2p' }, null, `/${command.name}`);
+        assert.equal(result.ok, false);
+        assert.match(result.text, /owner/);
+      }
+    }
+    assert.equal(touched, 0);
+  });
+});
+
 describe('daemon event path (mock env)', { concurrency: false }, () => {
   it('loads OV timer state using the configured instance and persists MCP changes', async (context) => {
     const server = await fakeOV(context);
@@ -34,12 +54,13 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       ovClient: { user: 'alice', json: client.json.bind(client) },
     });
     try {
+      env.daemon.store.ingest(chatEvent({ eventId: 'evt-owner-timers', messageId: 'om_ownerTimers123', senderId: 'ou_mockOwner12345' }));
       const authority = env.daemon.store.getCognitionState().authorityToken;
-      const listed = await env.daemon.actions.call('list_timers', {}, { authority });
+      const listed = await env.daemon.actions.call('list_timers', { decision_id: 'evt-owner-timers' }, { authority });
       assert.equal(listed.data.timers[0].timer_id, 'tm_restored');
-      await env.daemon.actions.call('cancel_timer', { timer_id: 'tm_restored' }, { authority });
+      await env.daemon.actions.call('cancel_timer', { decision_id: 'evt-owner-timers', timer_id: 'tm_restored' }, { authority });
       assert.deepEqual(JSON.parse(server.state.files.get(uri)).timers, []);
-      env.daemon.store.ingest(chatEvent({ eventId: 'evt-ov-create' }));
+      env.daemon.store.ingest(chatEvent({ eventId: 'evt-ov-create', senderId: 'ou_mockOwner12345' }));
       const created = await env.daemon.actions.call('create_timer', {
         decision_id: 'evt-ov-create', title: 'New reminder', text: 'Check PR',
         schedule: { type: 'once', run_at_ms: Date.now() + 3_600_000 },
@@ -92,11 +113,12 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       assert.equal(env.daemon.ready, true);
       assert.equal(env.daemon.timers.needsRefresh, true);
       assert.notEqual(env.daemon.timerConnector.timer, null);
+      env.daemon.store.ingest(chatEvent({ eventId: 'evt-owner-timers', messageId: 'om_ownerTimers123', senderId: 'ou_mockOwner12345' }));
       const authority = env.daemon.store.getCognitionState().authorityToken;
       for (const [tool, input] of [
-        ['list_timers', {}],
+        ['list_timers', { decision_id: 'evt-owner-timers' }],
         ['create_timer', { decision_id: 'evt-unavailable', title: 'New', text: 'New', schedule: { type: 'once', run_at_ms: Date.now() + 3_600_000 }, delivery: { mode: 'owner' } }],
-        ['cancel_timer', { timer_id: 'tm_restored' }],
+        ['cancel_timer', { decision_id: 'evt-owner-timers', timer_id: 'tm_restored' }],
         ['finish_timer_occurrence', { occurrence_id: 'tm_restored:1', reason: 'No delivery needed' }],
       ]) {
         await assert.rejects(env.daemon.actions.call(tool, input, { authority }),
@@ -110,9 +132,9 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       server.state.down = false;
       await env.daemon.timerConnector.tick();
       assert.equal(env.daemon.timers.needsRefresh, false);
-      const listed = await env.daemon.actions.call('list_timers', {}, { authority });
+      const listed = await env.daemon.actions.call('list_timers', { decision_id: 'evt-owner-timers' }, { authority });
       assert.equal(listed.data.timers[0].timer_id, 'tm_restored');
-      await env.daemon.actions.call('cancel_timer', { timer_id: 'tm_restored' }, { authority });
+      await env.daemon.actions.call('cancel_timer', { decision_id: 'evt-owner-timers', timer_id: 'tm_restored' }, { authority });
       assert.deepEqual(JSON.parse(server.state.files.get(uri)).timers, []);
     } finally { await env.stop(); }
   });
@@ -662,6 +684,7 @@ describe('/model immediate switch', () => {
     daemon.actions = {
       async replyToEvent(event, text) { replies.push({ messageId: event.messageId, text }); return { ok: true }; },
     };
+    daemon.connectors = { isOwner: (event) => event.senderId === 'ou_sender123456' };
     const event = chatEvent({
       chatId: 'oc_model123456',
       threadId: null,

@@ -107,7 +107,7 @@ test('DingTalk passes group mentions into Harness and routes replies and due tim
   const service = new ActionService({
     config: { channel: 'lark', workspace: directory, tempDir: directory, maxReplyChars: 1000 },
     store, logger, timers, clock: () => now,
-    connectors: fakeConnectors({ ids: ['lark', 'dingtalk'], run: (id, action, input) => {
+    connectors: fakeConnectors({ ids: ['lark', 'dingtalk'], owners: { dingtalk: { id: event.actor.id, target: { chat_id: chatId } } }, run: (id, action, input) => {
       assert.equal(id, 'dingtalk');
       return invokeOperation(client, action, input);
     } }),

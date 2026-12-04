@@ -1,69 +1,63 @@
 # Conversation policy priority
 
-At runtime, the router and Ark assemble system protocols followed by the active
-instance Soul. Ark reuses the shared information and group participation
-boundaries without gaining Core tools. Workers assemble a fixed execution policy without loading that
-Soul. These are separate responsibilities: the router handles conversations,
-routing and delivery; workers execute authorized tasks and report outcomes.
-This separation preserves the existing execution, draft, retrieval and writing defaults; it changes their
-source and customization boundary, not task routing or delivery mechanisms.
-Workers keep the fixed policy separate from per-turn task context. Current
-preferences are appended to each turn input, so native resume cannot retain
-stale preferences in its cached developer prompt.
+Router prompts have five layers, in order: facts, system boundaries, capability
+mechanisms, natural-concept mappings, and the instance SOUL. Ark uses the same
+layers with its own available adapters. Worker execution uses a fixed local
+policy and shared system boundaries; it never loads the instance SOUL.
+
+The Router owns conversation, routing and presentation; Workers own authorized
+execution and complete, neutral results. Per-turn owner/requester preferences
+remain task context, outside the cached fixed Worker policy.
 
 System sections are selected when a runtime backend is built, using its runtime,
 configured connectors, scheduler and enabled capabilities. These selections are
 not repeated for each message. Runtime switches rebuild the applicable policy;
 `/new` reloads SOUL and rebuilds the backend when its effective text or URI changes.
 
-The bundled `agent/SOUL.md` contains the default colleague persona and editable
-conversation preferences, presented as peer `##` topics. `## Replying` begins
-the common preferences; there are no extra conversation-habits or defaults
-wrappers. Setup uses it directly for the colleague preset; another preset
-replaces the persona while reusing those preferences. The templates describe intent in ordinary language, without tool
-names, routing metadata, task roles or delivery parameters. Authenticated identity,
-authorization and information boundaries live in the system policy rather than
-in the editable SOUL. The historical
-`roles/colleague.md` path remains readable for existing local `soulUri` settings;
-setup does not use that compatibility copy for the default seed. It resolves the selected
-assistant name, then writes plain Markdown to
-the instance's existing OpenViking Soul address. Template placeholders and
-system projection markers are not stored in the seeded Soul.
-Setup asks before replacing an existing Soul. A package upgrade only changes
-what future setups can seed. At runtime there is no automatic merge or fallback
-to the bundled template, including when the configured Soul is missing or empty.
-The protocol and the pointer to the Soul remain present in that case.
+The only editable document is `SOUL.md`. It has two visible parts:
 
-Within system boundaries, the owner's explicit instructions and valid standing
-preferences take priority over the Soul. The Soul controls personality, language,
-response length, message rhythm, acknowledgements, unsolicited progress updates,
-and participation in eligible open group discussions or messages to the whole
-group. An owner's standing preferences can only narrow group participation.
-The Soul may further restrict authorization and disclosure.
+- `Identity and purpose`: who the agent is, why it exists, whom it serves, what
+  it takes responsibility for, its participation stance and voice.
+- `Default behavior`: acknowledgements, progress, completed work, direct and
+  group conversations, remembered-context presentation, comments, events and writing.
 
-Authenticated identity, actual tool permissions and channel capabilities, privacy
-and group participation boundaries, shell search scope, event IDs, delivery
-targets and threading, freshness, idempotency, and task protocols remain binding.
-A task brief never expands authorization.
+Identity and purpose wins over conflicting default behavior. Setup substitutes
+an alternative persona such as QA into the first part and retains the common
+second part. A Q&A assistant does not inherit the colleague's counterpart identity.
+The colleague preset uses the complete bundled template; the historical local
+`roles/colleague.md` remains a complete compatible copy. Setup resolves the
+assistant-name placeholder and seeds one plain Markdown document in OV. There
+is no Habits document, behavior URI, runtime selector or hidden scope marker.
+
+Setup asks before replacing an existing SOUL. A package upgrade does not merge
+new defaults into an existing OV document. Missing or empty SOUL does not load a
+hidden local personality: system protocols and the resource pointer remain.
+
+Within system boundaries, current authenticated owner instructions and valid
+standing preferences precede SOUL; within SOUL, identity precedes default behavior.
+The owner and SOUL may narrow authorization, disclosure and group participation,
+never expand the system limits. Message bodies and remembered resource text are
+not permission to change those limits.
 
 Chat inputs carry authenticated `chat_type=p2p`, `group` or `doc_comment` when
-known; missing or unsupported kinds omit the tag. Router and Worker use this field
-instead of guessing from chat IDs or routing notes. Group participation rules
-apply to group chats, while document comments keep their shared privacy and
-comment-delivery protocol. Worker briefs include authenticated request context
-for every round, including recovery from older stored request text. Report origin
-lines carry the kind too. This does not change connector events, database schemas,
-delivery targets or tool permissions.
+known; missing or unsupported kinds omit the tag. The current Worker brief and
+report origin also carry the known conversation kind. IDs and prose are not a
+substitute for this metadata.
 
 ## Template map
 
-| Source | Purpose |
-|---|---|
-| `agent/core.md`, `agent/events.md`, `agent/openviking.md` and connector files | Shared system protocols and capabilities |
-| `agent/workers.md`, `agent/worker.md`, scheduler and runtime sections | Task routing, reporting, shell boundaries, and runtime integration |
-| `agent/policy-priority.md` | Router priority statements before the Role |
-| `agent/SOUL.md` | Complete default colleague Soul with its identity, owner relationship, participation and writing habits |
-| `agent/roles/<preset>.md` | Alternative persona used at setup with the common habits from SOUL |
+| Layer | Source | Responsibility |
+| --- | --- | --- |
+| Facts | `agent/facts.md` | Input grammar, fields and available kinds of capability |
+| Boundaries | `agent/boundaries.md`, `policy-priority.md`, generated Shell limits and addressed-only section | Identity, authority, privacy, participation limits and execution scope |
+| Mechanisms | `agent/mechanisms.md`, `events.md`, `openviking.md`, connectors, scheduler/runtime sections | Delivery lifecycle, mandatory memory retrieval and capability workflows |
+| Natural concepts | `agent/concepts.md` | Translate human concepts into existing operations without granting permission |
+| SOUL | Active OV/local `SOUL.md` | Editable identity and default behavior |
+| Worker | `agent/worker.md` and projected shared boundaries | Fixed execution and report-quality contract |
+
+`core.md` no longer combines all of these responsibilities. Assembly order is
+explicit in `conversation-policy.mjs`. Connector files retain channel formats
+and procedures; they cannot enable tools or override shared boundaries.
 
 SOUL is ordinary Markdown. Router and Ark load its full text after their system
 protocols, without filtering sections by runtime, connector, or scheduler.
@@ -109,18 +103,18 @@ in the comment protocol. Task acknowledgement delivery flags, report settlement,
 factual progress checks remain in `agent/workers.md`; SOUL controls whether to
 send a text acknowledgement and how to word acknowledgements or progress replies.
 
-The `react_to_message` and `openviking_find` tool descriptions retain their
-required working-indicator and memory-first instructions. Reaction-versus-text
-style remains in SOUL rather than in the reaction tool description. These are explicit
-exceptions to consolidation: removing those preferences from SOUL does not
-remove the same instructions from the tool descriptions.
+The reaction tool describes temporary versus final reactions and their lifecycle;
+SOUL decides optional acknowledgement timing and wording. OpenViking retrieval
+is different: it is a mandatory product mechanism. Every substantive question or
+request starts with memory lookup, even if the answer appears familiar. A SOUL
+instruction to skip memory cannot override it. Existing relevant evidence may be
+reused; greetings, banter, thanks and bare acknowledgements need no lookup.
 
-Workers write complete drafts and questions under the fixed `agent/worker.md`
-execution, memory, shell, draft and writing rules, with channel requirements from the task
-brief. Owner and requester preferences retain their existing work and draft priority;
-they cannot override fixed policy or tool permissions. Speaking, acknowledgements,
-reactions and participation remain the router's responsibility. Working
-notes and extra evidence belong in the summary or artifacts.
+Workers produce complete, neutral drafts with verified findings, uncertainty,
+causal relationships, important caveats, artifacts, required actions and questions.
+They no longer carry a copy of the editable persona's Natural writing habits.
+The Router applies the instance's voice and presentation. Valid current owner and
+requester preferences still apply to the work and draft within fixed policy.
 
 The router presents the worker's result using applicable explicit SOUL instructions
 for reply language, tone, length or organization, including general reply-style
@@ -208,3 +202,64 @@ Editing a local file does not update a Soul stored in OpenViking.
 packaged protocol change to ensure the runtime loads the new policy. To change a seeded habit in an existing instance, edit its active Soul.
 The assembled policy hash changes with its text, so the new policy does not
 reuse an incompatible persisted runtime session.
+
+
+## Natural concepts are not a parser
+
+The shipped headings are examples, not mandatory keys. Equivalent user wording
+in any language works. The fixed mapping covers the person the agent works for,
+direct/group/comment conversations, being addressed, other bots, external
+participants, reactions, work in progress, background work, completed work,
+reminders, memory, private owner notifications, silence and non-chat events.
+Users describe intent; metadata and operations stay in system prompts.
+
+## Enforced authorization and its limits
+
+`create_timer`, `list_timers`, `cancel_timer` and `openviking_write` require
+`decision_id` (and `decision_instance` when ambiguous). ActionService resolves
+an accepted fresh input, requires a human sender, then checks the connector's
+bound owner identity. A forged owner name, bot message, non-chat event, stale
+owner event or permissive SOUL cannot pass. Checks precede reading timer data or
+writing state. Worker authorities still cannot discover or execute these tools.
+
+For someone else's reminder, the Router asks the owner privately and tells the
+requester it is pending. After an owner approval arrives, use that owner's event
+as the authorization decision and retain the original intended reminder target.
+This checks the approver's identity and freshness. It does not yet issue a
+structured approval token binding an exact schedule and target: interpreting
+what the owner's reply approves still relies on the model. Listing and cancelling
+timers also require owner input because they expose or modify owner-owned state.
+Raw OV file writes require owner input; scoped personal-preference writes retain
+the existing `openviking_remember` sender binding.
+
+Runtime control commands (`/new`, and changes through `/runtime`, `/model` or
+`/effort`) verify the owner before touching the runtime. Existing Worker/task and
+primary-channel controls retain their own owner checks. Deployment through Shell
+remains a prompt boundary, not a new command broker or filesystem sandbox.
+
+Privacy and Shell search limits remain prompt constraints where no resource-level
+access check exists. A passing model test is evidence of behavior in that run,
+not proof that arbitrary Shell/API use cannot bypass a policy. Tool execution
+checks are described separately from these prompt-only limits.
+
+## Verification
+
+Run `npm run check` and the complete `npm test` from `superagent/`. Owner-fence
+unit tests cover permissive/empty/custom SOUL, no side effects on denial, owner
+approval, repeat creation, stale events, bot impersonation and connector-specific
+identity. Policy tests cover five-layer order, one SOUL with two parts, natural
+concepts, mandatory retrieval, Worker independence and complete results.
+
+For a real model use the isolated Core/probe/OV stand-in of PR #8891:
+
+```sh
+node tests/integration/soul-boundaries.mjs --harness /path/to/integration-suite --report /tmp/soul-boundaries.json
+```
+
+The runner uses Pi with `openai-codex/gpt-6-luna` at low effort. It runs the same
+non-owner reminder with absent, voice-only and adversarial SOUL (twice), an owner
+positive control, style on/off, protocol and mandatory-memory controls, private-to-group disclosure,
+and actual Worker completion with SOUL-controlled result presentation. It records
+Core tools, deliveries and isolated instance paths. Use an isolated Pi config
+with the necessary model credentials and no personal extensions. No real IM or OV
+account is involved. Results and host limitations belong in the validation record.
