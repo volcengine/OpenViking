@@ -49,7 +49,7 @@ const SUITES = { runtime: { dir: 'cases', catalog: 'CASES.md' }, rules: { dir: p
 // The runtime suite's scenarios, in run order. S comes last on the main
 // instance (its cases restart, kill and switch), and within it S12: a changed
 // soul starts a new session at the next restart or harness start, which S7C
-// and S10 would take for a lost one. W1 and the last two rules cases need
+// and S10C would take for a lost one. W1 and the last two rules cases need
 // another scheduler, so each such Core boots once.
 const SCENARIOS = ['M', 'L', 'U', 'T', 'S', 'W'];
 const ID = { runtime: new RegExp(`^[${SCENARIOS.join('')}]\\d+C?$`), rules: /^P\d+$/ };

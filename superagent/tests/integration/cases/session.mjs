@@ -359,12 +359,12 @@ export default [
   },
 
   {
-    id: 'S10',
+    id: 'S10C',
     title: 'when the harness process dies while idle the next input is answered in the same session with its context',
     rules: ['fail.harness-exit-idle'],
     timeoutMs: 300_000,
     async run(t) {
-      const code = await plant(t, 'S10');
+      const code = await plant(t, 'S10C');
       const before = await t.sessionId();
       wipeOvHistory(t);
       const killedAt = Date.now();
@@ -375,7 +375,7 @@ export default [
       const noticed = await t.waitFor('the Core to log the harness exit', () => t.logs()
         .find((line) => /_disconnected$/.test(line.message ?? '') && Date.parse(line.time) >= killedAt - 1_000), 30_000).catch(() => null);
       t.note('exit noticed', noticed ? noticed.message : 'not logged within 30 s');
-      const ask = t.owner.direct('[S10] What code did I give you in [S10]? Reply with only the code.');
+      const ask = t.owner.direct('[S10C] What code did I give you in [S10C]? Reply with only the code.');
       const seq = await t.seq(ask);
       await t.waitFor('a turn that took the question', () => t.turns().some((turn) => turn.inboundSeqs.includes(seq)), 240_000);
       await t.idle();
