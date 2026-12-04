@@ -63,7 +63,7 @@ class ExtractionOutputContext:
     @property
     def inspection_tools(self) -> tuple[str, ...]:
         """Native inspection tools in canonical prompt order."""
-        return tuple(name for name in ("search", "read", "ls") if name in self.available_tools)
+        return tuple(name for name in ("search", "read") if name in self.available_tools)
 
     @property
     def supports_directory_merges(self) -> bool:

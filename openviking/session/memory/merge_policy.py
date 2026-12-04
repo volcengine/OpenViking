@@ -7,11 +7,10 @@ MEMORY_MERGE_POLICY = """
 - Search similarity, a shared category, or an overlapping topic only identifies candidates for
   review. It is never sufficient evidence that two memories have the same identity.
 - Merge memories only when they have the same identity under the active memory schema. For
-  records about a real-world object or occurrence, require the same object or occurrence, or an
-  explicit alias. For records keyed by owner and topic, match both the owner and what the topic
-  represents.
-- Keep distinct identities separate even when they share attributes, participants, categories,
-  or themes.
+  real-world entities or events, require the same object or occurrence, or an explicit alias. For
+  preferences, both the owner and the behavioral choice dimension must match.
+- Keep distinct people, pets, works, artworks, products, possessions, places, events, and
+  preferences separate even when they share attributes, participants, categories, or themes.
 - Before deleting or replacing a source memory, account for every substantive atomic fact in it.
   Preserve each non-duplicate fact exactly once in a surviving destination. If identity is uncertain
   or any fact lacks one clear destination, keep the source separate.

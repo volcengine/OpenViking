@@ -351,7 +351,7 @@ class SessionCompressorV3:
                 op.memory_type if op else MemoryUpdater.memory_type_from_uri(uri) or "unknown"
             )
             old_file = op.old_memory_file_content if op else None
-            if old_file and (not old_file.uri or old_file.uri == uri):
+            if old_file and (not op.directory_migration or not old_file.uri or old_file.uri == uri):
                 updates.append(
                     {
                         "uri": uri,

@@ -340,8 +340,9 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
         if self.keep_tools_enabled_after_parse_error(error):
             tool_guidance = (
                 " The memory SDK is write-only. Call the available native "
-                f"{'/'.join(self._inspection_tools)} tool now and use its result to regenerate "
-                "the complete program. Do not emit sdk.search(), sdk.read(), or sdk.ls()."
+                f"{'/'.join(self._inspection_tools)} tool now; "
+                "after its result is returned, update the system-provided object variable. "
+                "Do not emit sdk.search(), sdk.read(), or construct a memory URI in Python."
             )
         return (
             "Your previous output was not a valid restricted Python memory SDK program."
@@ -1014,7 +1015,7 @@ class _PythonProgramCompiler:
         self._error(
             node,
             f"unknown SDK method sdk.{method}()",
-            allow_tool_retry=method in ("read", "search", "ls"),
+            allow_tool_retry=method in ("read", "search"),
         )
 
     def _call_memory(

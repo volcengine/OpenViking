@@ -399,7 +399,7 @@ class MemoryFile(BaseModel):
 class ResolvedOperation(BaseModel):
     old_memory_file_content: Optional[MemoryFile] = None
     memory_fields: Dict
-    memory_type: str
+    memory_type: str  # The memory type (e.g., 'tools', 'skills', 'events')
     uris: List[str]
     page_id: Optional[int] = None  # Temporary page_id for link resolution (not persisted)
     source: Optional[MemoryOperationSource] = None

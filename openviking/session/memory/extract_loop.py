@@ -429,6 +429,7 @@ class ExtractLoop:
                         f"Extended max_iterations to {max_iterations} for retry patch repair"
                     )
                     continue
+                # Only cache a fallback after reads and patch validation have completed.
                 resolution_issues = self._retryable_resolution_issues(final_operations)
                 if not patch_errors and resolution_issues and resolution_repair_count == 0:
                     resolution_repair_count += 1
@@ -1115,6 +1116,7 @@ class ExtractLoop:
                             f"Delete references its own URI without a surviving update: {delete_uri}"
                         )
                     continue
+
             if all(file.uri != old_content.uri for file in delete_file_contents):
                 delete_file_contents.append(old_content)
             if replacement_uri and replacement_uri != delete_uri:

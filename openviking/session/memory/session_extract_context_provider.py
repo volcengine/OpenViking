@@ -955,7 +955,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         }
         if not self._directory_schemas:
             return operations_model
-        extended_model = create_model(
+        return create_model(
             operations_model.__name__,
             __base__=operations_model,
             directory_merges=(
@@ -966,12 +966,6 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                 ),
             ),
         )
-
-        def is_empty(operations: Any) -> bool:
-            return not operations.directory_merges and operations_model.is_empty(operations)
-
-        extended_model.is_empty = is_empty
-        return extended_model
 
     def get_memory_schemas(self, ctx: RequestContext) -> List[MemoryTypeSchema]:
         """获取需要参与的 memory schemas（内部自动加载）"""

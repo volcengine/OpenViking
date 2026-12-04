@@ -281,7 +281,7 @@ class MemoryTypeRegistry:
         Initialize memory files with init_value for fields that have it.
 
         Only initializes single-file templates (filename_template doesn't require external fields).
-        Skip templates whose filenames require record fields.
+        Skip templates like entities.yaml where filename requires external parameters.
 
         Args:
             ctx: Request context.

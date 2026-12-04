@@ -118,6 +118,44 @@ class TestMemoryDiffArchive:
         assert diff["summary"]["total_updates"] == 1
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("directory_migration", "expected_operation"),
+        [(False, "updates"), (True, "adds")],
+        ids=["card-move", "directory-move"],
+    )
+    async def test_build_memory_diff_classifies_move_by_origin(
+        self, compressor, mock_viking_fs, mock_ctx, directory_migration, expected_operation
+    ):
+        root = "viking://user/test_user/memories/entities"
+        source = MemoryFile(uri=f"{root}/old/probe.md", memory_type="entities", content="Old")
+        target = f"{root}/new/probe.md"
+        result = MemoryUpdateResult()
+        result.add_written(target)
+        result.add_deleted(source.uri)
+        operations = ResolvedOperations(
+            upsert_operations=[
+                ResolvedOperation(
+                    uris=[target],
+                    memory_type="entities",
+                    memory_fields={},
+                    old_memory_file_content=source,
+                    directory_migration=directory_migration,
+                )
+            ],
+            delete_file_contents=[source],
+            errors=[],
+        )
+        mock_viking_fs.read_file.return_value = "New"
+
+        diff = await compressor._build_memory_diff(result, operations, mock_viking_fs, mock_ctx)
+
+        for operation in ("adds", "updates"):
+            assert [item["uri"] for item in diff["operations"][operation]] == (
+                [target] if operation == expected_operation else []
+            )
+        assert [item["uri"] for item in diff["operations"]["deletes"]] == [source.uri]
+
+    @pytest.mark.asyncio
     async def test_build_memory_diff_delete(self, compressor, mock_viking_fs, mock_ctx):
         """Test building memory_diff for deleted memory files."""
         result = MemoryUpdateResult()
