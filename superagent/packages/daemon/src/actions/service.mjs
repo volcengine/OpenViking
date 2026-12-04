@@ -14,7 +14,7 @@ import { OVUnavailableError } from '../ov-connection.mjs';
 import { OVSessionClient, withoutWorkingMemory } from '../ov-session-context.mjs';
 import { OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
-import { BOT_SENDERS, isoMinute, metadataTag, oneLine, readMetadataTag, senderLabel } from '../runtime-input.mjs';
+import { BOT_SENDERS, isoMinute, larkEditNotice, metadataTag, oneLine, readMetadataTag, senderLabel } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
 import { TimerSchedule } from '../timers.mjs';
 import {
@@ -811,7 +811,9 @@ export class ActionService {
       const chars = [...oneLine([event.title, event.content, ...(event.attachments ?? [])
         .map((item) => `[${item.type || 'attachment'}]`)].filter(Boolean).join(' '))];
       const text = chars.length > QUOTE_CHARS ? `${chars.slice(0, QUOTE_CHARS).join('')}…` : chars.join('');
-      return `event=${metadataTag(event.eventId)} time=${isoMinute(event.createTimeMs)} from=${senderLabel(event)}: ${text}`;
+      const line = `event=${metadataTag(event.eventId)} time=${isoMinute(event.createTimeMs)} from=${senderLabel(event)}: ${text}`;
+      const edit = larkEditNotice(event);
+      return edit ? `${edit} ${line}` : line;
     };
     return {
       text: `Reconsider with what was said there, quoted below oldest first${total > rows.length ? ` (the last ${rows.length} of ${total})` : ''}, then use the newest event= as decision_id if the action still fits.`,

@@ -1612,20 +1612,22 @@ export class Store {
       .all(eventId).filter((row) => instance === null || row.connector_instance === instance);
   }
 
-  // Accepted inbound events that carried this message on one instance.
+  // Resolve implicit reply attribution to the original input. An edit to a
+  // task message keeps the same provider ID and has its own explicit event ID.
   acceptedMessageEvents(messageId, instance) {
     return this.db.prepare(`SELECT * FROM connector_events
-      WHERE connector_instance = ? AND message_id = ? AND status = 'DONE'`).all(instance, messageId);
+      WHERE connector_instance = ? AND message_id = ? AND status = 'DONE'
+        AND kind NOT IN ('message.edited', 'message.task_edited')`).all(instance, messageId);
   }
 
   // The newest accepted inbound received after seq in that scope, if any. Core
   // receive order, never provider timestamps.
-  // A reaction is no newer word in the conversation: it never makes a reply
-  // stale.
+  // Reactions and revisions routed inside a task do not supersede chat
+  // inputs. The task applies its own freshness check to its worker inputs.
   newerAcceptedSeq(scopeKey, seq) {
     const newer = this.db.prepare(`
       SELECT MAX(seq) AS seq FROM connector_events WHERE scope_key = ? AND status = 'DONE' AND seq > ?
-        AND kind NOT LIKE 'message.reaction.%'
+        AND kind NOT LIKE 'message.reaction.%' AND kind != 'message.task_edited'
     `).get(scopeKey, seq);
     return newer?.seq == null ? null : number(newer.seq);
   }
@@ -1633,7 +1635,8 @@ export class Store {
   // The inbounds newerAcceptedSeq counts after seq: the last `limit` of them,
   // oldest first, and how many there are.
   newerAccepted(scopeKey, seq, limit) {
-    const where = `scope_key = ? AND status = 'DONE' AND seq > ? AND kind NOT LIKE 'message.reaction.%'`;
+    const where = `scope_key = ? AND status = 'DONE' AND seq > ?
+      AND kind NOT LIKE 'message.reaction.%' AND kind != 'message.task_edited'`;
     const total = number(this.db.prepare(`SELECT COUNT(*) AS n FROM connector_events WHERE ${where}`).get(scopeKey, seq).n);
     const rows = this.db.prepare(`SELECT * FROM connector_events WHERE ${where} ORDER BY seq DESC LIMIT ?`)
       .all(scopeKey, seq, limit);
@@ -1729,8 +1732,9 @@ export class Store {
   // 'silent'), or null: one on that input or on a newer one there, as
   // attribution lets the newest input answer earlier ones.
   coveringDecision(scopeKey, seq) {
-    return this.db.prepare(`SELECT outcome FROM decisions WHERE scope_key = ? AND seq >= ?
-      ORDER BY outcome = 'delivered' DESC LIMIT 1`).get(scopeKey, seq)?.outcome ?? null;
+    return this.db.prepare(`SELECT d.outcome FROM decisions d LEFT JOIN connector_events e ON e.seq = d.seq
+      WHERE d.scope_key = ? AND d.seq >= ? AND (d.seq = ? OR e.kind IS NOT 'message.task_edited')
+      ORDER BY d.outcome = 'delivered' DESC LIMIT 1`).get(scopeKey, seq, seq)?.outcome ?? null;
   }
 
   // Which connector a message or chat id belongs to, as far as this daemon has

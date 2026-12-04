@@ -357,7 +357,7 @@ export function humanizeContent(messageType, rawContent) {
   return '';
 }
 
-function normalizeMentions(value) {
+export function normalizeMentions(value) {
   if (!Array.isArray(value)) return [];
   return value.map((mention) => {
     if (!mention || typeof mention !== 'object') return null;
@@ -403,6 +403,7 @@ export function normalizeLarkMessage(input, instance = 'lark') {
   const tenantKey = valueOrNull(header.tenant_key ?? sender.tenant_key ?? input.tenant_key) ?? '-';
   const createTimeRaw = message.create_time ?? header.create_time ?? input.create_time ?? input.timestamp;
   const createTimeMs = Number.parseInt(String(createTimeRaw ?? Date.now()), 10);
+  const updatedAt = Number(message.update_time ?? input.update_time);
   const rawContent = message.content ?? input.content ?? '';
   const content = humanizeContent(messageType, rawContent);
   const mentions = normalizeMentions(message.mentions ?? input.mentions);
@@ -424,6 +425,7 @@ export function normalizeLarkMessage(input, instance = 'lark') {
     message: { id: messageId, type: messageType, root_id: rootId, parent_id: parentId,
       thread_root_id: threadRootId, mentions },
     reply_route: { action: 'message.reply', input: { message_id: messageId } },
-    data: { supported: AGENT_VISIBLE_MESSAGE_TYPES.has(messageType) },
+    data: { supported: AGENT_VISIBLE_MESSAGE_TYPES.has(messageType),
+      ...(Number.isSafeInteger(updatedAt) && updatedAt > createTimeMs ? { message_updated_at: updatedAt } : {}) },
   }));
 }
