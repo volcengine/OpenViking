@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@arco-design/web-react": "2.66.15",
-    "@openviking/react": "0.3.0",
+    "@openviking/react": "0.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
