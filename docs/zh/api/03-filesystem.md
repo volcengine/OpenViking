@@ -632,7 +632,11 @@ ov attrs batch-set-tags viking://resources/docs/api.md viking://resources/docs/g
 |------|------|------|--------|------|
 | uri | str | 是 | - | 新目录的 Viking URI |
 | description | str | 否 | `null` | 目录初始说明。未传入时使用目录名作为默认 L0；传入后使用该说明。两种情况都会写入 `.abstract.md` 并进入 L0 向量化队列。 |
+| as_item | bool | 否 | False | 将新目录声明为 [Item](06-retrieval.md#item-search-preview)，或重试已有声明。仅商业版 VikingDB 支持 |
+| item_attrs | object | 否 | 省略 | Item 根的字符串键值对。要求 `as_item=true` |
 
+
+传入 `as_item=true` 时，HTTP 返回 `item_uuid` 和 `item_attrs`。Python SDK 的 `mkdir()` 返回 `None`。
 
 **Python SDK (HTTP)**
 

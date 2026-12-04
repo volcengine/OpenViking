@@ -628,11 +628,21 @@ class CompileService:
         owner_user_id: str,
         compile_name: str,
         updated_by: str | None = None,
+        *,
+        reuse_target: bool = False,
+        reuse_sources: frozenset[str] = frozenset(),
+        reuse_skill: bool = False,
     ) -> dict[str, Any]:
         """Save the caller's executor identity independently of scheduling."""
         if request.is_memory_mode:
             raise InvalidArgumentError("Persistent Compile does not support skill=memory")
-        normalized = await self._normalize_request(request, ctx)
+        normalized = await self._normalize_request(
+            request,
+            ctx,
+            reuse_target=reuse_target,
+            reuse_sources=reuse_sources,
+            reuse_skill=reuse_skill,
+        )
         CompileLifecycle.validate_layout(normalized.to, normalized.from_)
         public, private = self._split_payload(normalized)
         control, runtime_args = split_control_args(public.get("args"))
@@ -1052,46 +1062,75 @@ class CompileService:
         )
 
     async def update_config(self, body: CompileConfigUpdate, ctx: RequestContext) -> dict[str, Any]:
-        """Replace mutable settings under the state lock; a new target resets the baseline."""
+        """Replace mutable settings; only the owner or the saved executor may update it."""
         from copy import deepcopy
 
+        owner_user_id = (body.args or {}).get("owner_user_id", ctx.user.user_id)
         configuration = await self._configuration(
             body.compile_name,
             ctx,
-            action=AclAction.WRITE,
-            owner_user_id=(body.args or {}).get("owner_user_id", ctx.user.user_id),
+            action=None,
+            owner_user_id=owner_user_id,
         )
-        if body.to is None:
-            body = body.model_copy(update={"to": configuration["to"]})
-        target = self._normalize_request_uris(body, ctx).to
         owner_user_id = configuration["execution_context"]["owner_user_id"]
-        args = dict(body.args or {})
-        if {"auto_update", "update_schedule"}.intersection(args):
-            raise InvalidArgumentError(
-                "Use top-level scheduling fields when updating a configuration"
-            )
-        args.update(
-            auto_update=body.auto_update,
-            update_schedule=body.update_schedule or configuration["update_schedule"],
-        )
-        inputs = CompileInputs.model_validate(
-            {
-                "from": body.from_,
-                "to": target,
-                "skill": body.skill,
-                "instruction": body.instruction,
-                "args": args,
-            }
-        )
-        replacement = await self._settings(
-            inputs, ctx, owner_user_id, body.compile_name, updated_by=body.updated_by
-        )
-        await self._fs.ensure_compile_target(replacement["to"], ctx)
+
         lifecycle = self._require_lifecycle()
         async with lifecycle.edit_config(
             ctx.account_id, owner_user_id, body.compile_name
         ) as record:
-            await lifecycle._fs._ensure_access(record["to"], ctx, action=AclAction.WRITE)
+            locked_executor = record["execution_context"].get("executor") or {}
+            if not (
+                record["execution_context"].get("owner_user_id") == ctx.user.user_id
+                or (
+                    locked_executor.get("account_id") == ctx.account_id
+                    and locked_executor.get("user_id") == ctx.user.user_id
+                )
+            ):
+                raise PermissionDeniedError(
+                    "Only the configuration owner or its saved executor can update it"
+                )
+
+            if body.to is None:
+                body = body.model_copy(update={"to": record["to"]})
+
+            normalized = self._normalize_request_uris(body, ctx)
+            target = normalized.to
+            target_unchanged = target == record["to"]
+            saved_sources = set(record["from"])
+            reuse_sources = frozenset(saved_sources.intersection(normalized.from_))
+            reuse_skill = normalized.skill == record["skill"]
+
+            args = dict(body.args or {})
+            if {"auto_update", "update_schedule"}.intersection(args):
+                raise InvalidArgumentError(
+                    "Use top-level scheduling fields when updating a configuration"
+                )
+            args.update(
+                auto_update=body.auto_update,
+                update_schedule=body.update_schedule or record["update_schedule"],
+            )
+            inputs = CompileInputs.model_validate(
+                {
+                    "from": body.from_,
+                    "to": target,
+                    "skill": body.skill,
+                    "instruction": body.instruction,
+                    "args": args,
+                }
+            )
+            replacement = await self._settings(
+                inputs,
+                ctx,
+                owner_user_id,
+                body.compile_name,
+                updated_by=body.updated_by,
+                reuse_target=target_unchanged,
+                reuse_sources=reuse_sources,
+                reuse_skill=reuse_skill,
+            )
+            if not target_unchanged:
+                await self._fs.ensure_compile_target(replacement["to"], ctx)
+
             replacement = deepcopy(replacement)
             replacement["updated_by"] = (
                 ctx.user.user_id if body.updated_by is None else body.updated_by
@@ -1308,9 +1347,15 @@ class CompileService:
         return request.model_copy(update={"from_": sources, "to": target, "skill": skill})
 
     async def _normalize_request(
-        self, request: CompileInputs | CompileRequest, ctx: RequestContext
+        self,
+        request: CompileInputs | CompileRequest,
+        ctx: RequestContext,
+        *,
+        reuse_target: bool = False,
+        reuse_sources: frozenset[str] = frozenset(),
+        reuse_skill: bool = False,
     ) -> CompileInputs | CompileRequest:
-        """Validate inputs for new admissions without revalidating recovered submissions."""
+        """Validate inputs; reuse flags skip persisted from/to/skill probes."""
         request = self._normalize_request_uris(request, ctx)
         if len(request.from_) > _MAX_SOURCE_DIRECTORIES:
             raise InvalidArgumentError(
@@ -1329,6 +1374,8 @@ class CompileService:
                 "subdirectory such as viking://resources/test or viking://user/default/resources."
             )
         for uri in request.from_:
+            if uri in reuse_sources:
+                continue
             try:
                 stat = await self._fs.stat(uri, ctx, skip_count=True)
             except NotFoundError as exc:
@@ -1342,20 +1389,22 @@ class CompileService:
                 ) from exc
             if not stat.get("isDir"):
                 raise InvalidArgumentError(f"Compile source must be a directory: {uri}")
-        skill_stat = await self._fs.stat(request.skill, ctx, skip_count=True)
-        if not skill_stat.get("isDir"):
-            raise InvalidArgumentError("skill must resolve to a Skill directory or SKILL.md")
-        skill_file = await self._fs.stat(f"{request.skill}/SKILL.md", ctx, skip_count=True)
-        if skill_file.get("isDir"):
-            raise InvalidArgumentError("Skill directory must contain a SKILL.md file")
-        await self._fs.ensure_write_access(request.to, ctx)
-        try:
-            target_stat = await self._fs.stat(request.to, ctx, skip_count=True)
-        except NotFoundError:
-            pass
-        else:
-            if not target_stat.get("isDir"):
-                raise InvalidArgumentError("Compile target must be a directory")
+        if not reuse_skill:
+            skill_stat = await self._fs.stat(request.skill, ctx, skip_count=True)
+            if not skill_stat.get("isDir"):
+                raise InvalidArgumentError("skill must resolve to a Skill directory or SKILL.md")
+            skill_file = await self._fs.stat(f"{request.skill}/SKILL.md", ctx, skip_count=True)
+            if skill_file.get("isDir"):
+                raise InvalidArgumentError("Skill directory must contain a SKILL.md file")
+        if not reuse_target:
+            await self._fs.ensure_write_access(request.to, ctx)
+            try:
+                target_stat = await self._fs.stat(request.to, ctx, skip_count=True)
+            except NotFoundError:
+                pass
+            else:
+                if not target_stat.get("isDir"):
+                    raise InvalidArgumentError("Compile target must be a directory")
         return request
 
     @staticmethod

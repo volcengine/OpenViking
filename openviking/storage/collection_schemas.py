@@ -969,6 +969,14 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             if field_patch is not None
                             else {}
                         )
+                        if (
+                            inserted_data.get("item_uuids")
+                            and inserted_data.get("context_type") == "skill"
+                            and base.get("item_uuids")
+                        ):
+                            # A first Skill install can already have a declared L0.
+                            inserted_data.pop("item_uuids")
+                            inserted_data.pop("item_attrs", None)
                         # Fresh content/model outputs win over the stored record;
                         # scalar patches are then interpreted against that latest
                         # exact-get result.

@@ -13,7 +13,7 @@ import re
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
@@ -404,21 +404,16 @@ async def test_search_returns_scoped_hits_until_min_score_excludes_them(client_w
     assert filtered == "No matching context found."
 
 
-async def test_search_tools_expose_only_context_type_parameter():
-    tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
+@pytest.mark.parametrize("tool_name", ["find", "search"])
+async def test_local_index_rejects_item_retrieval_tools(service, tool_name):
+    result = await mcp_endpoint.mcp.call_tool(tool_name, {"query": "test", "search_as_item": True})
 
-    for tool_name in ("find", "search"):
-        properties = tools[tool_name].input_schema["properties"]
-        assert "context_type" in properties
-        assert properties["context_type"]["description"] == (
-            "Filter results to one or more context types: memory, resource, or skill."
-        )
-        assert properties["tags"]["type"] == "array"
-        assert "include_tags" not in properties
-        assert "filter" not in properties
+    assert isinstance(result, CallToolResult)
+    assert result.is_error is True
+    assert result.structured_content["error"]["code"] == "UNIMPLEMENTED"
 
 
-async def test_retrieval_tools_expose_tag_parameters_with_compatible_defaults():
+async def test_retrieval_tools_expose_filters_with_compatible_defaults():
     tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
 
     for tool_name in ("find", "search", "list", "tree", "grep"):
@@ -429,6 +424,15 @@ async def test_retrieval_tools_expose_tag_parameters_with_compatible_defaults():
             "(for example, team=search)."
         )
         assert "tags" not in tools[tool_name].input_schema.get("required", [])
+        assert "k=v" not in tools[tool_name].description
+
+    for tool_name in ("find", "search"):
+        properties = tools[tool_name].input_schema["properties"]
+        assert properties["context_type"]["description"] == (
+            "Filter results to one or more context types: memory, resource, or skill."
+        )
+        assert "include_tags" not in properties
+        assert {"filter", "search_as_item"} <= properties.keys()
 
     for tool_name in ("list", "tree", "grep"):
         properties = tools[tool_name].input_schema["properties"]
@@ -437,10 +441,6 @@ async def test_retrieval_tools_expose_tag_parameters_with_compatible_defaults():
         assert properties["include_tags"]["description"] == (
             "Include each result's tags in the output; this does not filter results."
         )
-
-    for tool_name in ("find", "search", "list", "tree", "grep"):
-        assert "k=v" not in tools[tool_name].description
-    for tool_name in ("list", "tree", "grep"):
         assert "include_tags" not in tools[tool_name].description
 
 
@@ -1836,6 +1836,18 @@ async def test_add_resource_local_path_returns_upload_instruction(service):
     assert "openviking_name" in lower or "extra request headers" in lower
     assert "replay" in lower or "same headers" in lower
     upload_token_store.clear()
+
+
+async def test_add_resource_item_on_local_index_does_not_issue_upload_token(service, monkeypatch):
+    issue = Mock()
+    monkeypatch.setattr(mcp_endpoint.upload_token_store, "issue", issue)
+    result = await mcp_endpoint.mcp.call_tool(
+        "add_resource", {"path": "/tmp/item.md", "as_item": True}
+    )
+    assert isinstance(result, CallToolResult)
+    assert result.is_error is True
+    assert result.structured_content["error"]["code"] == "UNIMPLEMENTED"
+    issue.assert_not_called()
 
 
 async def test_add_resource_local_path_uses_env_var_when_set(service, monkeypatch):

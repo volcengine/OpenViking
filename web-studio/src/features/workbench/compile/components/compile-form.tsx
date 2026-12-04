@@ -393,6 +393,7 @@ export function CompileForm({
           await updateCompileConfig({
             compile_name: compileName,
             from: body.from,
+            to: body.to,
             skill: body.skill,
             instruction: draft.instruction.trim() || null,
             // Args are not editable here; updates replace them, so keep the saved ones.

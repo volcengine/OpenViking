@@ -32,6 +32,8 @@ pub(super) async fn dispatch(
             wait,
             tags,
             tag_mode,
+            as_item,
+            item_attrs,
             acl,
             strict_mode,
             ignore_dirs,
@@ -87,6 +89,8 @@ pub(super) async fn dispatch(
                     resource_args,
                     tags,
                     tag_mode,
+                    as_item,
+                    item_attrs,
                     acl,
                     ctx,
                 )
@@ -562,8 +566,10 @@ pub(super) async fn dispatch(
         Commands::Mkdir {
             uri,
             description,
+            as_item,
+            item_attrs,
             acl,
-        } => handlers::handle_mkdir(uri, description, acl, ctx).await,
+        } => handlers::handle_mkdir(uri, description, as_item, item_attrs, acl, ctx).await,
         Commands::Rm {
             uri,
             recursive,
@@ -794,6 +800,8 @@ pub(super) async fn dispatch(
             tags,
             read_content,
             events_time_decay_protection,
+            item,
+            args,
         } => {
             handlers::handle_find(
                 query,
@@ -808,6 +816,8 @@ pub(super) async fn dispatch(
                 tags,
                 read_content,
                 events_time_decay_protection,
+                item,
+                args,
                 ctx,
             )
             .await
@@ -828,6 +838,7 @@ pub(super) async fn dispatch(
             tags,
             read_content,
             events_time_decay_protection,
+            item,
             args,
         } => {
             handlers::handle_search(
@@ -846,6 +857,7 @@ pub(super) async fn dispatch(
                 tags,
                 read_content,
                 events_time_decay_protection,
+                item,
                 args,
                 ctx,
             )

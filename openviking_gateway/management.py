@@ -596,8 +596,13 @@ def register_management(app):
                 allow_redirects=False,
             ) as response:
                 status = response.status
-                raw, truncated = await read_limited(response, UPSTREAM_TEST_RESPONSE_LIMIT)
-                response_text = raw.decode("utf-8", errors="replace")
+                # A model list is read whole, like the models route; a model reply is small.
+                limit = (
+                    UPSTREAM_TEST_RESPONSE_LIMIT if generating else UPSTREAM_MODELS_RESPONSE_LIMIT
+                )
+                raw, truncated = await read_limited(response, limit)
+                shown = raw[:UPSTREAM_TEST_RESPONSE_LIMIT]
+                response_text = shown.decode("utf-8", errors="replace")
                 result = {
                     "ok": False,
                     "status": status,
@@ -610,18 +615,18 @@ def register_management(app):
                     result.update(ok=True, reason="rate_limited")
                 elif not generating and 200 <= status < 300:
                     try:
-                        body = json.loads(response_text) if not truncated else None
+                        body = json.loads(raw) if not truncated else None
                     except (TypeError, ValueError):
                         body = None
-                    valid = (
-                        isinstance(body, dict)
-                        and isinstance(body.get("data"), list)
-                        and not body.get("error")
-                    )
-                    result.update(
-                        ok=valid,
-                        reason="passed" if valid else "upstream_key_rejected",
-                    )
+                    failed = isinstance(body, dict) and body.get("error")
+                    if truncated or (
+                        isinstance(body, dict) and isinstance(body.get("data"), list) and not failed
+                    ):
+                        # A list too large to read whole still answered this key: error
+                        # bodies and the pages a wrong address serves are small.
+                        result.update(ok=True, reason="passed")
+                    else:
+                        result["reason"] = "upstream_key_rejected" if failed else "invalid_response"
                 elif 200 <= status < 300:
                     try:
                         body = json.loads(response_text) if not truncated else None
@@ -653,7 +658,7 @@ def register_management(app):
                         "reason": response.reason,
                         "headers": response_headers,
                         "body": response_text,
-                        **({"truncated": True} if truncated else {}),
+                        **({"truncated": True} if len(shown) < len(raw) or truncated else {}),
                     }
                 return result
         except (aiohttp.ClientError, asyncio.TimeoutError):
