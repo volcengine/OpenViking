@@ -3,6 +3,7 @@ import { appendFileSync, chmodSync, mkdirSync, readdirSync, readFileSync, rmSync
 import { join } from "node:path";
 import test from "node:test";
 
+import { loadAgentHookConfig } from "../agent-hook-plugin/lib/agent-hook-runtime.mjs";
 import { turnMessages } from "../agent-hook-plugin/lib/flow/capture.mjs";
 import { mayDetach, runStage, toolCall } from "../agent-hook-plugin/lib/flow/index.mjs";
 import { parseJsonl, resumeTurns } from "../agent-hook-plugin/lib/flow/turns.mjs";
@@ -65,7 +66,7 @@ async function withFlow(t, answers, fn, { env = {}, as = host } = {}) {
   const handler = async (req, res) => {
     const path = new URL(req.url, "http://127.0.0.1").pathname;
     const body = await readRequestBody(req);
-    seen.push({ call: `${req.method} ${path}`, body });
+    seen.push({ call: `${req.method} ${path}`, body, headers: req.headers, url: req.url });
     const key = Object.keys(answers).find((entry) => `${req.method} ${path}`.endsWith(entry));
     const answer = typeof answers[key] === "function" ? answers[key](body) : answers[key];
     if (typeof answer === "function") return answer(res);
@@ -81,12 +82,12 @@ async function withFlow(t, answers, fn, { env = {}, as = host } = {}) {
       ...env,
     });
     const say = (role, text) => appendFileSync(transcript, `${JSON.stringify({ role, text })}\n`);
-    const run = (event, extra = {}) => runStage(as, event, {
+    const run = (event, extra = {}, options = {}) => runStage(as, event, {
       session_id: "s1",
       cwd: files.dir,
       transcript_path: transcript,
       ...extra,
-    });
+    }, options);
     const calls = (suffix) => seen.filter((entry) => entry.call.endsWith(suffix));
     const sentTexts = () => calls("/messages/batch")
       .flatMap((entry) => entry.body.messages)
@@ -568,4 +569,47 @@ test("resumeTurns holds the cursor at a turn id until every message of it is ack
   // still keep its turns from being sent again.
   const done = first.cursorAfter(3);
   assert.deepEqual(resumeTurns(all.slice(0, 2), done).turns, []);
+});
+
+// Pin the workspace peer on the wire before counterpart support changes the flow.
+// Hook config loading and a host supplying cfg must remain equivalent.
+test("hook and in-process hosts keep their peer headers and message peers across all stages", async (t) => {
+  for (const inProcess of [false, true]) {
+    for (const mode of ["default", "explicit", "actor"]) {
+      await t.test(`${inProcess ? "in-process" : "hook"}: ${mode}`, async (t) => {
+        await withFlow(t, { "/search/search": { rendered: "a remembered build setting" } }, async ({ run, say, seen, calls, dir }) => {
+          mkdirSync(join(dir, ".git"));
+          writeFileSync(join(dir, ".git", "config"), '[remote "origin"]\n  url = https://github.com/example/flow-wire.git\n');
+          writeFileSync(join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
+          const cfg = loadAgentHookConfig(host.id, dir);
+          const options = inProcess ? { cfg } : {};
+          const peer = mode === "explicit" ? "configured-peer" : "github.com-example-flow-wire";
+          await run("start", {}, options);
+          const start = seen.splice(0);
+          assert.ok(start.length);
+          assert.ok(start.every(({ headers }) => headers["x-openviking-actor-peer"] === peer), JSON.stringify(start.map(({url,headers}) => [url,headers["x-openviking-actor-peer"]])));
+          await run("prompt", { prompt: "what build setting did we choose?" }, options);
+          const prompt = seen.splice(0);
+          assert.ok(prompt.length);
+          const primary = prompt[0];
+          assert.equal(primary.headers["x-openviking-actor-peer"], peer);
+          assert.equal(primary.body.peer_scope, mode === "actor" ? "actor" : undefined);
+          // Actor recall also checks the pre-git directory peer for existing memories.
+          if (mode === "actor") {
+            assert.equal(prompt.length, 2);
+            assert.equal(prompt[1].headers["x-openviking-actor-peer"], dir.replace(/[^A-Za-z0-9._-]/g, "-"));
+          } else assert.ok(prompt.every(({ headers }) => headers["x-openviking-actor-peer"] === peer));
+          say("user", "what build setting did we choose?");
+          say("assistant", "we chose the release build");
+          await run("stop", {}, options);
+          assert.ok(seen.length);
+          assert.ok(seen.every(({ headers }) => headers["x-openviking-actor-peer"] === peer));
+          assert.deepEqual(calls("/messages/batch").flatMap(({ body }) => body.messages.map((message) => message.peer_id)), [peer, peer]);
+        }, { env: {
+          ...(mode === "explicit" ? { OPENVIKING_PEER_ID: "configured-peer" } : {}),
+          ...(mode === "actor" ? { OPENVIKING_RECALL_PEER_SCOPE: "actor" } : {}),
+        } });
+      });
+    }
+  }
 });
