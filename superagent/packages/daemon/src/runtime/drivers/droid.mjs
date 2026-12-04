@@ -252,12 +252,12 @@ export function createDroidDriver({ config, logger, host, timeouts }) {
       for (const requestId of requestIds) steerGone(turn, requestId, new Error('droid discarded the queued message'));
     } else if (kind === 'error') {
       turn.lastError = notification.message ?? turn.lastError;
-    } else if (kind === 'tool_call' || kind === 'tool_execution_started') {
-      toolStarted(turn, kind, notification);
+    } else if (kind === 'tool_call') {
+      toolStarted(turn, notification);
     } else if (kind === 'tool_execution_phase_changed') {
-      const tool = turn.tools.get(String(notification.toolUseId ?? notification.toolCallId));
+      const tool = turn.tools.get(notification.toolUseId);
       if (tool && !tool.called) toolCalled(tool);
-    } else if (kind === 'tool_result' || kind === 'tool_execution_completed') {
+    } else if (kind === 'tool_result') {
       toolFinished(turn, notification);
     } else if (kind === 'session_token_usage_changed') {
       // After each model call. Its `inputTokens` leave out what was read from
@@ -304,20 +304,17 @@ export function createDroidDriver({ config, logger, host, timeouts }) {
     settle(turn);
   }
 
-  // Droid names a tool's id and input differently in the frames that announce
-  // and run it.
-  function toolStarted(turn, kind, notification) {
+  // A tool_call names the tool in its `toolUse`; the frames that run it and
+  // its result name it by `toolUseId`.
+  function toolStarted(turn, { toolUse }) {
     host.modelWorking(false);
     turn.streamed = false;
-    const use = notification.toolUse ?? notification;
-    const id = String(use.id ?? notification.toolUseId ?? notification.toolCallId ?? notification.callId);
-    const input = use.input ?? notification.input ?? notification.arguments ?? notification.parameters;
-    const tool = turn.tools.get(id) ?? { id, called: false };
-    tool.name = String(use.name ?? notification.toolName ?? 'unknown tool');
-    if (input !== undefined) tool.input = input;
-    turn.tools.set(id, tool);
+    const tool = turn.tools.get(toolUse.id) ?? { id: toolUse.id, called: false };
+    tool.name = toolUse.name;
+    if (toolUse.input !== undefined) tool.input = toolUse.input;
+    turn.tools.set(toolUse.id, tool);
     // Reported once, with its arguments: an announcement may come without them.
-    if (!tool.called && (kind === 'tool_execution_started' || hasToolInput(input))) toolCalled(tool);
+    if (!tool.called && hasToolInput(toolUse.input)) toolCalled(tool);
   }
 
   function toolCalled(tool) {
@@ -326,13 +323,13 @@ export function createDroidDriver({ config, logger, host, timeouts }) {
   }
 
   function toolFinished(turn, notification) {
-    const id = String(notification.toolUseId ?? notification.toolCallId ?? notification.callId ?? notification.id);
+    const id = notification.toolUseId;
     const tool = turn.tools.get(id);
     if (!tool) return;
     if (!tool.called) toolCalled(tool);
     turn.tools.delete(id);
     const failed = Boolean(notification.isError || notification.error);
-    const output = notification.output ?? notification.result ?? notification.content;
+    const output = notification.content;
     host.toolEnded({ id, failed, output: failed ? notification.error ?? output : output });
   }
 

@@ -48,9 +48,6 @@ export class JsonRpcPeer {
     // One inbound frame grew past maxFrameBytes: the owner ends the process.
     onOverflow = () => {},
   }) {
-    if (framing !== 'ndjson' && framing !== 'content-length') {
-      throw new TypeError(`unsupported JSON-RPC framing: ${framing}`);
-    }
     this.write = write;
     this.trace = trace;
     this.label = label;

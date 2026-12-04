@@ -975,13 +975,14 @@ export class AgentRuntime {
       };
     } catch (error) {
       try { await staged?.stop(); } catch {}
-      previous?.cancelSession();
       // The switch failed after the previous runtime's turn was interrupted:
       // that runtime stays, and so does the work, where it was.
       if (cut && this.cut === cut && this.backend === previous) {
         this._endCut(cut);
         error.resumedInputs = this._resumeCut(cut, { from: previousRuntime, to: target.runtime, failed: true });
       }
+      // Only now does what the interrupt held go on: behind the cut work.
+      previous?.cancelSession();
       throw error;
     } finally {
       this._endCut(cut);
@@ -1105,6 +1106,8 @@ export class AgentRuntime {
       });
     } catch (error) {
       try { await staged.stop(); } catch {}
+      // The session change is off: what the interrupt held runs where it is.
+      await previous.cancelSession();
       throw error;
     } finally {
       this.stagedBackend = null;

@@ -31,14 +31,18 @@ const throughSeqOf = (prompts) => Math.max(...prompts.map((prompt) => prompt.thr
 // from the CLI, one NDJSON line each, to see what a CLI really sent on a host
 // where only a real run shows it. Appended synchronously, so the lines keep
 // the frames' order. A trace that cannot be written stops, with one warning:
-// it must not fail the frame it records, nor crash the stdout handler.
-function frameTrace(file, runtime, logger) {
+// it must not fail the frame it records, nor crash the stdout handler. A
+// session frame carries the authority token (the tool server's --authority):
+// the file is its owner's alone, and the token's value is left out of it.
+function frameTrace(file, runtime, logger, authorityToken) {
   if (!file) return () => {};
   let failed = false;
   return (dir, frame) => {
     if (failed) return;
+    const token = authorityToken();
+    const line = { t: Date.now(), runtime, dir, frame: token ? frame.replaceAll(token, '<authority token>') : frame };
     try {
-      fs.appendFileSync(file, `${JSON.stringify({ t: Date.now(), runtime, dir, frame })}\n`);
+      fs.appendFileSync(file, `${JSON.stringify(line)}\n`, { mode: 0o600 });
     } catch (error) {
       failed = true;
       logger.warn('runtime_trace_failed', { runtime, error: safe(error) });
@@ -78,7 +82,8 @@ function outcomeOf(items, error = null) {
  *   `empty`: the transcript holds no message. Rejects with `kind: 'auth'` when the account is not
  *   signed in; any other rejection means the transcript is gone
  * @property {(settings: {model: string, effort: string}) => Promise<{model: string, effort: string}>} applySettings
- *   '' = leave as it is; resolves with what the CLI now runs
+ *   '' = leave as it is; resolves with what the CLI now runs. A setting the answer does not name
+ *   could not be applied now: the engine asks for it again before the next turn
  * @property {() => Promise<object[]|null>} listModels  contract.mjs ModelEntry; null: nothing
  *   newer than the session's `models`
  * @property {(body: string, turn: TurnHandle) => void} prompt  starts a turn. Never throws: a
@@ -151,6 +156,7 @@ export class SessionRuntime {
     };
     this.reconnectBaseMs = options.reconnectBaseMs ?? RECONNECT_BASE_MS;
     this.reconnectCapMs = options.reconnectCapMs ?? RECONNECT_CAP_MS;
+    this.controlTimeoutMs = options.controlTimeoutMs ?? CONTROL_TIMEOUT_MS;
 
     this.driver = createDriver({
       config,
@@ -158,12 +164,12 @@ export class SessionRuntime {
       host: this._host(),
       timeouts: {
         startTimeoutMs: this.processOptions.startTimeoutMs,
-        controlTimeoutMs: options.controlTimeoutMs ?? CONTROL_TIMEOUT_MS,
+        controlTimeoutMs: this.controlTimeoutMs,
       },
     });
     this.definition = getRuntimeDefinition(this.driver.id);
     this.runtime = this.definition.id;
-    this.trace = frameTrace(config.runtimeTraceFile, this.runtime, logger);
+    this.trace = frameTrace(config.runtimeTraceFile, this.runtime, logger, () => this.ledger.authorityToken);
     this.capabilities = this.definition.capabilities;
     this.systemPrompt = assembleConversationPolicy(config, { logger });
     this.ledger = new SessionLedger({
@@ -234,7 +240,6 @@ export class SessionRuntime {
 
   submit(items, { admission = 'enqueue' } = {}) {
     if (this.phase === 'stopped') return { accepted: false, reason: 'stopping' };
-    if (items.length === 0) return { accepted: false, reason: 'empty-batch' };
     const idle = this.phase === 'idle';
     // A burst starts atomically: only as a turn of its own, begun now.
     if (admission === 'claim-if-idle' && !(idle && this.queue.length === 0)) {
@@ -360,20 +365,27 @@ export class SessionRuntime {
   // settings. The ledger is not touched: this start can still fail, and the
   // next one resumes what the ledger held before.
   async _handshake(runtimeProcess, fresh) {
-    const { version, steer } = await this.driver.connect();
+    // A start that has failed (timed out, its child gone, stopped) goes no
+    // further: the driver serves whichever process is attached now, maybe the
+    // next start's, and this one's settings are not that one's.
+    const current = (value) => {
+      if (!runtimeProcess.starting) throw new Error(`${this.runtime} start abandoned`);
+      return value;
+    };
+    const { version, steer } = current(await this.driver.connect());
     const params = {
       ...this._targetSettings(),
       systemPrompt: this.systemPrompt,
       authorityToken: this.ledger.authorityToken,
     };
     const resumeId = fresh ? null : this.ledger.sessionId;
-    let session = resumeId ? await this._resume(runtimeProcess, resumeId, params) : null;
+    let session = resumeId ? current(await this._resume(runtimeProcess, resumeId, params)) : null;
     const resumed = session !== null;
     // The catch-up became owed just now (the transcript is gone, or empty), so
     // nothing has fetched its context. One owed before was prepared ahead of
     // the launch; a rotation's is the coordinator's.
-    if (resumeId && (!resumed || session.empty) && !this.ledger.catchUpOwed) await this.ledger.prepareContext();
-    session ??= await this.driver.open(params);
+    if (resumeId && (!resumed || session.empty) && !this.ledger.catchUpOwed) current(await this.ledger.prepareContext());
+    session ??= current(await this.driver.open(params));
 
     // A new process knows nothing of what the last one was given.
     this.sessionModel = '';
@@ -492,10 +504,17 @@ export class SessionRuntime {
       || (target.effort !== '' && target.effort !== this.applied.effort);
   }
 
+  // A setting the driver's answer does not name was not applied (Copilot with
+  // no model known to put an effort on): it is asked for again before the
+  // next turn, and the session keeps what it runs meanwhile.
   async _applyTarget() {
     const target = this._targetSettings();
-    this._settingsInForce(await this.driver.applySettings(target));
-    this.applied = target;
+    const inForce = await this.driver.applySettings(target);
+    this._settingsInForce(inForce);
+    this.applied = {
+      model: 'model' in inForce ? target.model : this.applied.model,
+      effort: 'effort' in inForce ? target.effort : this.applied.effort,
+    };
   }
 
   // What the CLI says it runs now; what it does not mention stays as it was.
@@ -626,9 +645,23 @@ export class SessionRuntime {
     // in the session that is about to be replaced.
     this.holding = true;
     this.telemetry.turnAbandoned();
-    // Best effort, and nothing new is written until the CLI has let go.
-    const letGo = () => { if (this.phase === 'settling') this._enterIdle(); };
+    // Best effort, and nothing new is written until the CLI has let go. What
+    // bounds that is the CLI's (ACP: every prompt answered; Droid: its idle):
+    // one that has not let go within the control timeout is killed, and
+    // fallback 6 resumes the session on a new process.
+    const settling = this.process;
+    const letGo = () => {
+      clearTimeout(deadline);
+      if (this.phase === 'settling') this._enterIdle();
+    };
     this.driver.cancel().then(letGo, letGo);
+    // After cancel(): a driver's own control timeout of the same length fires first.
+    const deadline = setTimeout(() => {
+      if (this.phase === 'settling' && this.process === settling) {
+        settling.kill(new Error(`${this.runtime} did not let go of an abandoned turn`));
+      }
+    }, this.controlTimeoutMs);
+    deadline.unref();
     // A turn with neither a seq nor a receipt has nothing to report.
     if (abandoned.inboundSeqs.length > 0 || abandoned.receiptIds) this._notify('onTurnAbandoned', abandoned);
     this._resolveIdleWaiters();
@@ -672,8 +705,15 @@ export class SessionRuntime {
     return this.threadId;
   }
 
+  // With nothing prepared (a switch or a /new replacement failed elsewhere),
+  // the session change is off all the same: what an interrupt held runs here.
   async cancelSession() {
-    if (this.phase === 'rotating') await this._restoreSession(this.rotation.previous);
+    if (this.phase === 'rotating') {
+      await this._restoreSession(this.rotation.previous);
+    } else if (this.holding) {
+      this.holding = false;
+      this._advance();
+    }
   }
 
   // Fallback 8. The session from before the rotation is served again, and

@@ -124,7 +124,6 @@ describe('JsonRpcPeer', () => {
     await assert.rejects(broken.request('x'), /write EPIPE/);
     broken.notify('y');
     broken.respond(1, { result: {} });
-    assert.throws(() => newPeer({ framing: 'websocket' }), /unsupported JSON-RPC framing/);
   });
 
   it('reports a frame that outgrows the limit instead of buffering it, and reads on after it', () => {

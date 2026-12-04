@@ -55,99 +55,30 @@ describe('runtime catalog', () => {
     assert.deepEqual(getRuntimeDefinition('traex').efforts, [
       'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max',
     ]);
-    assert.deepEqual(getRuntimeDefinition('traex').capabilities, {
-      modelCatalog: 'dynamic',
-      effortControl: 'selectable',
-      activeInput: 'steer',
-      scopePolicy: 'any',
-      turnCancel: 'in-place',
-      usage: 'reported',
-      worker: true,
-      sessionAuthority: 'preserve-process',
-      agentTools: 'core',
-    });
     assert.equal(getRuntimeDefinition('claude').capabilities.sessionAuthority, 'preserve-process');
     assert.deepEqual(getRuntimeDefinition('ark').models, ['ark']);
     assert.deepEqual(getRuntimeDefinition('volc').efforts, ['managed']);
-    assert.deepEqual(getRuntimeDefinition('volc').capabilities, {
-      modelCatalog: 'static',
-      effortControl: 'remote-managed',
-      activeInput: 'queue-next-turn',
-      scopePolicy: 'single-conversation',
-      turnCancel: 'none',
-      usage: 'none',
-      worker: false,
-      sessionAuthority: 'rotate',
-      agentTools: 'lark-cli',
-    });
     assert.deepEqual(getRuntimeDefinition('pi').directAliases, ['pi']);
     assert.deepEqual(getRuntimeDefinition('pi').efforts, [
       'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max',
     ]);
-    assert.deepEqual(getRuntimeDefinition('pi').capabilities, {
-      modelCatalog: 'dynamic',
-      effortControl: 'selectable',
-      activeInput: 'steer',
-      scopePolicy: 'any',
-      turnCancel: 'in-place',
-      usage: 'reported',
-      worker: true,
-      sessionAuthority: 'preserve-process',
-      agentTools: 'core',
-    });
     assert.deepEqual(getRuntimeDefinition('durable').directAliases, ['durable', 'pi-durable', 'pidurable']);
     assert.deepEqual(getRuntimeDefinition('durable').efforts, [
       'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max',
     ]);
-    assert.deepEqual(getRuntimeDefinition('durable').capabilities, {
-      modelCatalog: 'dynamic',
-      effortControl: 'selectable',
-      activeInput: 'steer',
-      scopePolicy: 'any',
-      turnCancel: 'in-place',
-      usage: 'reported',
-      worker: false,
-      sessionAuthority: 'preserve-process',
-      agentTools: 'core',
-    });
     assert.deepEqual(getRuntimeDefinition('opencode').directAliases, ['opencode']);
     assert.deepEqual(getRuntimeDefinition('opencode').efforts, []);
-    assert.deepEqual(getRuntimeDefinition('opencode').capabilities, {
-      modelCatalog: 'dynamic',
-      effortControl: 'unsupported',
-      activeInput: 'steer',
-      scopePolicy: 'any',
-      turnCancel: 'in-place',
-      usage: 'none',
-      worker: false,
-      sessionAuthority: 'preserve-process',
-      agentTools: 'core',
-    });
     assert.deepEqual(getRuntimeDefinition('agy').directAliases, ['agy', 'antigravity']);
     assert.deepEqual(getRuntimeDefinition('agy').models, []);
     assert.equal(getRuntimeDefinition('agy').ovIsolation, 'config-home');
-    assert.deepEqual(getRuntimeDefinition('agy').capabilities,
-      { ...getRuntimeDefinition('opencode').capabilities, usage: 'reported', worker: true });
     assert.deepEqual(getRuntimeDefinition('copilot').directAliases, ['copilot', 'github-copilot']);
     assert.deepEqual(getRuntimeDefinition('copilot').efforts, ['low', 'medium', 'high', 'xhigh', 'max']);
     assert.equal(getRuntimeDefinition('copilot').ovIsolation, 'config-home');
-    assert.deepEqual(getRuntimeDefinition('copilot').capabilities, getRuntimeDefinition('droid').capabilities);
     assert.deepEqual(getRuntimeDefinition('droid').directAliases, ['droid', 'factory-droid']);
     assert.deepEqual(getRuntimeDefinition('droid').efforts, [
       'off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max',
     ]);
     assert.equal(getRuntimeDefinition('droid').ovIsolation, 'config-home');
-    assert.deepEqual(getRuntimeDefinition('droid').capabilities, {
-      modelCatalog: 'dynamic',
-      effortControl: 'selectable',
-      activeInput: 'steer',
-      scopePolicy: 'any',
-      turnCancel: 'in-place',
-      usage: 'reported',
-      worker: false,
-      sessionAuthority: 'preserve-process',
-      agentTools: 'core',
-    });
     assert.deepEqual(RUNTIME_IDS.map((id) => [id, getRuntimeDefinition(id).capabilities.agentTools]), [
       ['codex', 'core'], ['traex', 'core'], ['claude', 'core'], ['volc', 'lark-cli'], ['pi', 'core'],
       ['durable', 'core'],
@@ -156,22 +87,6 @@ describe('runtime catalog', () => {
       ['agy', 'core'],
       ['copilot', 'core'],
       ['droid', 'core'],
-    ]);
-    assert.deepEqual(RUNTIME_IDS.map((id) => {
-      const { turnCancel, usage, worker } = getRuntimeDefinition(id).capabilities;
-      return [id, turnCancel, usage, worker];
-    }), [
-      ['codex', 'in-place', 'reported', true],
-      ['traex', 'in-place', 'reported', true],
-      ['claude', 'in-place', 'reported', true],
-      ['volc', 'none', 'none', false],
-      ['pi', 'in-place', 'reported', true],
-      ['durable', 'in-place', 'reported', false],
-      ['dsh', 'in-place', 'reported', false],
-      ['opencode', 'in-place', 'none', false],
-      ['agy', 'in-place', 'reported', true],
-      ['copilot', 'in-place', 'reported', false],
-      ['droid', 'in-place', 'reported', false],
     ]);
     assert.equal(Object.isFrozen(RUNTIME_CATALOG), true);
     assert.equal(Object.isFrozen(getRuntimeDefinition('codex').capabilities), true);

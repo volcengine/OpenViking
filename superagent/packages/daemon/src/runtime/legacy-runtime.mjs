@@ -10,7 +10,6 @@
 // of them moves to the engine.
 export class LegacyRuntime {
   submit(items, { admission = 'enqueue' } = {}) {
-    if (items.length === 0) return { accepted: false, reason: 'empty-batch' };
     if (admission === 'claim-if-idle') {
       return this.tryStartBatch(items) === false
         ? { accepted: false, reason: 'busy' }

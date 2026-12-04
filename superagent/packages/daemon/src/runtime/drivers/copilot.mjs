@@ -405,7 +405,8 @@ export function createCopilotDriver({ config, logger, host, timeouts }) {
         assertListed(attached, model);
       }
       const modelId = model || attached.model;
-      // No model known to put the effort on: the session keeps what it runs.
+      // No model known to put the effort on: the session keeps what it runs,
+      // and naming nothing, the engine asks again before the next turn.
       if (!modelId) return {};
       try {
         return await switchModel(attached, modelId, effort);

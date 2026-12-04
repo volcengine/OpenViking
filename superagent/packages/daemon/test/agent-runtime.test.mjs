@@ -1064,8 +1064,12 @@ describe('global Codex/Claude hard switch', () => {
       const before = store.getCognitionState();
       const queued = { text: 'queued input', seq: 123 };
       original.queue.push(queued);
+      // The session change is off: what the interrupt held runs where it is.
+      let released = 0;
+      original.cancelSession = async () => { released += 1; };
 
       await assert.rejects(runtime.transition({ kind: 'new-session' }), /replacement failed/);
+      assert.equal(released, 1);
       assert.equal(original.state.connected, true);
       assert.deepEqual(original.queue, [queued]);
       assert.equal(config.soulText, 'original soul');
@@ -1633,6 +1637,9 @@ describe('a /runtime switch hands on what it cut off', () => {
   it('keeps the work on the old runtime, with its own notice, when the target cannot start', async (t) => {
     const { runtime, seen, backends } = switchRuntime(t, { targetFails: true });
     await runtime.start();
+    // The interrupt's hold goes once the cut work is back ahead of what it held.
+    let deliveredWhenReleased = null;
+    backends.codex.cancelSession = async () => { deliveredWhenReleased = backends.codex.delivered.length; };
     await assert.rejects(
       runtime.transition({ kind: 'select-runtime', runtime: 'claude', resumeInterrupted: true }),
       (error) => /claude would not start/.test(error.message) && error.resumedInputs === 2,
@@ -1641,6 +1648,7 @@ describe('a /runtime switch hands on what it cut off', () => {
     // The queue never left Codex: only the interrupted turn is handed back.
     assert.deepEqual(seen.resumed, [{ inboundSeqs: [11, 12], from: 'codex', to: 'claude', failed: true }]);
     assert.deepEqual(backends.codex.delivered, [[{ text: 'line 11', seq: 11 }, { text: 'line 12', seq: 12 }]]);
+    assert.equal(deliveredWhenReleased, 1);
     assert.equal(runtime.cut, null);
   });
 });

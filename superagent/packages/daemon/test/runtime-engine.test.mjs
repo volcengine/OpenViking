@@ -70,7 +70,7 @@ function makeStore({ published = {}, runtime = 'agy' } = {}) {
   return store;
 }
 
-function newRuntime({ store = makeStore(), id, ...options } = {}) {
+function newRuntime({ store = makeStore(), id, runtimeTraceFile, ...options } = {}) {
   const env = {
     store,
     script: scriptDriver({ id }),
@@ -83,7 +83,7 @@ function newRuntime({ store = makeStore(), id, ...options } = {}) {
     log: [],
   };
   const record = (event, fields) => env.log.push({ event, ...fields });
-  env.runtime = new SessionRuntime(config, store, { debug() {}, info: record, warn: record, error: record }, {
+  env.runtime = new SessionRuntime({ ...config, runtimeTraceFile }, store, { debug() {}, info: record, warn: record, error: record }, {
     authorityToken: store.cognition.authorityToken,
     cognitionEpoch: store.cognition.epoch,
     onTurnSucceeded: (info) => env.succeeded.push(info),
@@ -368,7 +368,6 @@ describe('SessionRuntime: turns', () => {
     assert.deepEqual(env.runtime.submit([{ text: 'burst', seq: 1 }], claim), { accepted: true, disposition: 'started' });
     await env.script.next('prompt');
     assert.deepEqual(env.runtime.submit([{ text: 'later', seq: 2 }], claim), { accepted: false, reason: 'busy' });
-    assert.deepEqual(env.runtime.submit([], claim), { accepted: false, reason: 'empty-batch' });
     assert.equal(env.script.count('steer'), 0);
     assert.equal(env.runtime.state.queued, 0);
     await env.runtime.stop();
@@ -661,6 +660,26 @@ describe('SessionRuntime: model and effort', () => {
     assert.deepEqual((await env.script.next('applySettings')).args, [{ model: 'm-2', effort: '' }]);
     await env.runtime.stop();
   });
+
+  it('asks again before the next turn for a setting the driver could not apply', async () => {
+    const env = newRuntime({ id: 'codex', store: makeStore({ runtime: 'codex' }), effort: 'high' });
+    const started = env.runtime.start();
+    await open(env, 'ses-1');
+    // No model is known yet to put the effort on: the answer names nothing.
+    await answer(env.script, 'applySettings', {});
+    await started;
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    await flush();
+    assert.equal(env.script.count('prompt'), 0);
+    const again = await env.script.next('applySettings');
+    assert.deepEqual(again.args, [{ model: '', effort: 'high' }]);
+    again.resolve({ model: 'm-1', effort: 'high' });
+    (await env.script.next('prompt')).turn.ended({});
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    await env.script.next('prompt');
+    assert.equal(env.script.count('applySettings'), 2);
+    await env.runtime.stop();
+  });
 });
 
 describe('SessionRuntime: session rotation', () => {
@@ -729,6 +748,29 @@ describe('SessionRuntime: session rotation', () => {
     await env.runtime.stop();
   });
 
+  it('runs what an interrupt held when the session change is off before anything was prepared', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    await env.script.next('prompt');
+    env.script.steerable = false;
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    await env.runtime.interruptTurn();
+    await answer(env.script, 'cancel');
+    let idle = false;
+    env.runtime.whenIdle().then(() => { idle = true; });
+    // A /runtime whose target would not start, a /new whose replacement would not.
+    await env.runtime.cancelSession();
+    await flush();
+    assert.equal(env.script.count('prompt'), 2);
+    const { body, turn } = await env.script.next('prompt');
+    assert.equal(body, 'two');
+    turn.ended({});
+    await flush();
+    assert.equal(idle, true);
+    await env.runtime.stop();
+  });
+
   it('is back on a session, published if it had to be a new one, before a failed prepare rejects', async () => {
     const env = newRuntime();
     await start(env);
@@ -792,6 +834,45 @@ describe('SessionRuntime: losing the process, and stop', () => {
     env.runtime.submit([{ text: 'two', seq: 2 }]);
     assert.equal((await env.script.next('prompt')).body, 'two');
     assert.equal(env.store.published.sessionReady, true);
+    await env.runtime.stop();
+  });
+
+  it('a start that has failed goes no further when what its handshake waited for comes back', async () => {
+    const env = newRuntime({ store: makeStore({ published: resumable() }) });
+    const started = env.runtime.start();
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    await answer(env.script, 'resume', session('ses-old'));
+    await started;
+    // The catch-up fetch of the fresh session that replaces a lost transcript.
+    let fetched;
+    env.store.prepareOVContext = () => new Promise((resolve) => { fetched = resolve; });
+    env.children[0].exit(0, null);
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    await refuse(env.script, 'resume', new Error('session not found'));
+    await flush();
+    // The child dies while the handshake waits; the next start is attached.
+    env.children[1].exit(1, null);
+    await env.script.next('connect');
+    fetched();
+    await flush();
+    const attached = env.script.calls.findLastIndex((call) => call.method === 'attach');
+    assert.deepEqual(env.script.calls.slice(attached).map((call) => call.method), ['attach', 'launch', 'connect']);
+    await env.runtime.stop();
+  });
+
+  it('kills a CLI that does not let go of an abandoned turn, and resumes the session on a new process', async () => {
+    const env = newRuntime({ controlTimeoutMs: 5 });
+    await start(env);
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    await env.script.next('prompt');
+    await env.runtime.interruptTurn();
+    await env.script.next('cancel');
+    // The deadline is unref'd, as in the daemon; something else has to keep the loop alive.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(env.children[0].exitCode, 137);
+    assert.match(logged(env, 'agy_disconnected')[0].error, /agy did not let go of an abandoned turn/);
+    await answer(env.script, 'connect', { version: '1.2.3', steer: true });
+    assert.equal((await env.script.next('resume')).args[0], 'ses-1');
     await env.runtime.stop();
   });
 
@@ -883,5 +964,22 @@ describe('SessionRuntime: frame trace', () => {
     const untraced = await handshake('');
     assert.equal(untraced.sent.length, 2);
     assert.deepEqual(untraced.warnings, []);
+  });
+
+  it('is readable by its owner only, and leaves the authority token out', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-trace-'));
+    const file = path.join(directory, 'trace.ndjson');
+    const env = newRuntime({ runtimeTraceFile: file });
+    const started = env.runtime.start();
+    const [{ trace }] = (await env.script.next('attach')).args;
+    // agy, Copilot and Droid name the Core's tool server, token included, in a session frame.
+    trace('out', JSON.stringify({ method: 'session/new', params: { mcpServers: [{ args: ['--authority', 'token-1'] }] } }));
+    await open(env);
+    await started;
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    const [{ frame }] = fs.readFileSync(file, 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line));
+    assert.deepEqual(JSON.parse(frame).params.mcpServers[0].args, ['--authority', '<authority token>']);
+    await env.runtime.stop();
+    fs.rmSync(directory, { recursive: true });
   });
 });
