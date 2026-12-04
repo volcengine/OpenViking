@@ -217,6 +217,16 @@ async def prepare(service, app, monkeypatch):
     )
     monkeypatch.setattr(service.fs, "ensure_compile_target", AsyncMock())
     monkeypatch.setattr(service.fs, "finalize_compile_directories", AsyncMock())
+    # The test queue is a no-op; mark fixture sources indexed for the empty-source precheck.
+    stat = service.viking_fs.stat
+
+    async def indexed_stat(uri, *args, **kwargs):
+        result = await stat(uri, *args, **kwargs)
+        if not kwargs.get("skip_count") and uri in {SOURCE, SOURCE + "-added"}:
+            result["count"] = result.get("count") or 1
+        return result
+
+    monkeypatch.setattr(service.viking_fs, "stat", indexed_stat)
     monkeypatch.setattr(
         service.viking_fs, "_schedule_restore_reindex_for_paths", AsyncMock(return_value=None)
     )
@@ -451,33 +461,57 @@ async def test_same_name_configuration_and_runs_are_user_scoped(service, app, cl
     assert (await service.compile.get_config(name, other))["instruction"] == "updated"
 
 
-async def test_update_config_switches_output_directory_and_resets_baseline(
+async def test_update_config_revalidates_target_against_locked_state(
     service, app, client, monkeypatch
 ):
     ctx, _ = await prepare(service, app, monkeypatch)
     name = SAVED_INPUTS["compile_name"]
-    created = await client.post("/api/v1/compile/create", json=SAVED_INPUTS)
-    assert created.status_code == 200, created.text
+    assert (await client.post("/api/v1/compile/create", json=SAVED_INPUTS)).status_code == 200
     store = service.compile.lifecycle.store
     scope = (ctx.account_id, ctx.user.user_id, name)
-    assert await store.update_config(
-        *scope, {"progress": {"source_commit": "previous-target-snapshot"}}
-    )
+    await store.update_config(*scope, {"to": "viking://resources/wiki_output_next"})
+    stale = await store.get(*scope)
+    stale["to"] = TARGET
 
-    new_target = "viking://resources/wiki_output_next"
+    async def stale_configuration(*args, **kwargs):
+        return stale
+
+    monkeypatch.setattr(service.compile, "_configuration", stale_configuration)
     response = await client.post(
         "/api/v1/compile/config/update",
-        json={**SAVED_INPUTS, "to": new_target, "auto_update": False},
+        json={**SAVED_INPUTS, "to": TARGET, "auto_update": False},
+    )
+
+    assert response.status_code == 200, response.text
+    assert any(c.args[0] == TARGET for c in service.fs.ensure_compile_target.await_args_list)
+    assert (await store.get(*scope))["to"] == TARGET
+
+
+async def test_update_config_allows_owner_when_target_access_is_revoked(
+    service, app, client, monkeypatch
+):
+    await prepare(service, app, monkeypatch)
+    assert (await client.post("/api/v1/compile/create", json=SAVED_INPUTS)).status_code == 200
+    denied = AsyncMock(side_effect=PermissionDeniedError("revoked"))
+    monkeypatch.setattr(service.viking_fs, "_ensure_access", denied)
+    body = {key: value for key, value in SAVED_INPUTS.items() if key != "to"}
+    response = await client.post(
+        "/api/v1/compile/config/update", json={**body, "auto_update": False}
     )
     assert response.status_code == 200, response.text
-    assert response.json()["result"]["to"] == new_target
-    record = await store.get(*scope)
-    assert record["to"] == new_target
-    # The old target's incremental baseline no longer applies, so the next run is full.
-    assert record["progress"] == {}
-    assert any(
-        call.args[0] == new_target for call in service.fs.ensure_compile_target.await_args_list
-    )
+    assert response.json()["result"]["to"] == TARGET
+    denied.assert_not_awaited()
+
+
+async def test_update_config_rejects_non_owner_non_executor(service, app, client, monkeypatch):
+    ctx, _ = await prepare(service, app, monkeypatch)
+    assert (await client.post("/api/v1/compile/create", json=SAVED_INPUTS)).status_code == 200
+    body = {**SAVED_INPUTS, "auto_update": False, "args": {"owner_user_id": ctx.user.user_id}}
+
+    for user_id, role in (("intruder", Role.USER), ("admin-user", Role.ADMIN)):
+        actor = RequestContext(user=UserIdentifier(ctx.account_id, user_id), role=role)
+        with pytest.raises(PermissionDeniedError):
+            await service.compile.update_config(CompileConfigUpdate.model_validate(body), actor)
 
 
 @pytest.mark.parametrize("saved", [False, True])
@@ -810,6 +844,9 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     assert noop.status == "completed", noop.error
     assert noop.task_id != first.task_id
     assert len(runtime.calls) == 1
+    noop_run = await store.get_run(ctx.account_id, ctx.user.user_id, compile_name, noop.task_id)
+    assert noop_run["result"]["completion_status"] == "noop"
+    assert noop_run["meta"]["noop_reason"] == "no_changes"
     state = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
     assert state["task_first_create_time"] == created_at
     assert state["last_run_time"] == noop.created_at
@@ -1009,14 +1046,14 @@ async def test_configuration_update_preserves_times_and_retry_payload(service, a
         record["progress"] = {"source_commit": "old-success"}
     source = SOURCE + "-updated"
     await service.viking_fs.write_file(f"{source}/source.md", "source", ctx=ctx)
-    editor = RequestContext(
-        user=UserIdentifier(ctx.account_id, "editor"), role=Role.USER, api_key="editor-key"
-    )
+    stat = AsyncMock(wraps=service.viking_fs.stat)
+    monkeypatch.setattr(service.viking_fs, "stat", stat)
     await service.compile.update_config(
         CompileConfigUpdate.model_validate(
             {
                 "compile_name": compile_name,
-                "from": [source],
+                "from": [SOURCE, source],
+                "to": TARGET,
                 "skill": "viking://system/compile/example-skills/daily-report",
                 "instruction": "changed",
                 "auto_update": False,
@@ -1024,18 +1061,21 @@ async def test_configuration_update_preserves_times_and_retry_payload(service, a
                 "args": {"owner_user_id": ctx.user.user_id},
             }
         ),
-        editor,
+        ctx,
     )
     updated = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
     assert updated["updated_by"] == "bob"
-    assert updated["execution_context"]["executor"]["user_id"] == editor.user.user_id
+    assert updated["execution_context"]["executor"]["user_id"] == ctx.user.user_id
     assert updated["task_first_create_time"] == created_at
     assert updated["last_run_time"] == task.created_at
     assert updated["progress"] == {"source_commit": "old-success"}
     assert "conflict_num" not in updated
     assert updated["to"] == TARGET
-    assert updated["from"] == [source]
+    assert updated["from"] == [SOURCE, source]
     assert updated["skill"] == "viking://system/compile/example-skills/daily-report"
+    # Only the added source is revalidated; the unchanged source is reused.
+    checked = [call.args[0] for call in stat.await_args_list if call.args]
+    assert source in checked and SOURCE not in checked
     changed = CompileConfigUpdate.model_validate(
         {**INPUTS, "compile_name": compile_name, "auto_update": False}
     )
@@ -1045,6 +1085,10 @@ async def test_configuration_update_preserves_times_and_retry_payload(service, a
     assert switched["to"] == "viking://resources/new-target"
     # A different output directory invalidates the incremental baseline.
     assert switched["progress"] == {}
+    assert any(
+        call.args[0] == "viking://resources/new-target"
+        for call in service.fs.ensure_compile_target.await_args_list
+    )
     # Invocation timestamps are still preserved across the target switch.
     assert switched["task_first_create_time"] == created_at
     assert switched["last_run_time"] == task.created_at
