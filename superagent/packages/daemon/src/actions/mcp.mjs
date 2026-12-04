@@ -59,9 +59,13 @@ export function createMcpHandler(endpoint, { readOnly = false, writeTools = DEFA
         signal?.throwIfAborted();
         const images = await inlineImageBlocks(result.media);
         signal?.throwIfAborted();
+        // The text is the tool's result, written for the model, and it is
+        // all a client gets. `data` holds what the Core keeps of a call (ids,
+        // counts, a page's bounds), never the text itself: sent along as
+        // structuredContent, it is what Claude Code and Codex hand the model
+        // in place of the content, so a read came back as its line count.
         return { jsonrpc: '2.0', id, result: {
           content: [{ type: 'text', text: result.text }, ...images],
-          structuredContent: result.data,
         } };
       } catch (error) {
         return { jsonrpc: '2.0', id, result: {
