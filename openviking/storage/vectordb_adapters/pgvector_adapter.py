@@ -49,6 +49,69 @@ class PgvectorCollection(OpenGaussCollection):
     _filtered_knn_schema: str | None
     _filtered_knn_options: FilteredKnnOptions
 
+    def _row_to_dict(self, row, columns):
+        record = super()._row_to_dict(row, columns)
+        if "_ov_vector_nonzero" not in self._field_names:
+            record.pop("_ov_vector_nonzero", None)
+        return record
+
+    def _ensure_nonzero_column(self, index_meta=None) -> None:
+        """Backfill cosine eligibility once, under the collection lifecycle lock."""
+        if (
+            getattr(self, "_search_implementation", "native") != "enhanced"
+            or not getattr(self, "_filtered_knn_schema", None)
+        ):
+            return
+        indexes = [index_meta] if index_meta else list(self._indexes.values())
+        indexes = [
+            meta
+            for meta in indexes
+            if meta["_pg_index_type"] == "hnsw" and meta["_distance"] == "cosine"
+        ]
+        if not indexes:
+            return
+        schema = _quote_identifier(self._filtered_knn_schema)
+        cursor = self._cursor()
+        try:
+            cursor.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                ("openviking.pgvector.collection." + self._name,),
+            )
+            cursor.execute(
+                "SELECT a.atttypid = 'boolean'::regtype, a.attgenerated "
+                "FROM pg_attribute a WHERE a.attrelid = %s::regclass "
+                "AND a.attname = '_ov_vector_nonzero' AND NOT a.attisdropped",
+                (_quote_identifier(self._name),),
+            )
+            existing = cursor.fetchone()
+            if existing is None:
+                cursor.execute(
+                    f"ALTER TABLE {_quote_identifier(self._name)} ADD COLUMN "
+                    f"_ov_vector_nonzero boolean GENERATED ALWAYS AS "
+                    f"({schema}.vector_norm(vector) > '0'::double precision) STORED"
+                )
+            elif existing != (True, "s"):
+                raise FailedPreconditionError(
+                    "pgvector _ov_vector_nonzero must be a stored generated boolean"
+                )
+            # The extension validates the expression's function/operator OIDs
+            # and indexed-vector identity. An empty filter avoids reading data.
+            for meta in indexes:
+                cursor.execute(
+                    f"SELECT {schema}.ov_filtered_knn(%s::regclass, %s::{schema}.vector, "
+                    """'{"op":"or","conds":[]}'::jsonb, 1, '{"mode":"exact"}'::jsonb)""",
+                    (
+                        _quote_identifier(meta["_pg_index_name"]),
+                        "[" + ",".join(["1"] + ["0"] * (self._dim - 1)) + "]",
+                    ),
+                )
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+        finally:
+            cursor.close()
+
     def _uses_enhanced_search(self, index_name):
         if getattr(self, "_search_implementation", "native") == "native":
             return False
@@ -246,6 +309,7 @@ class PgvectorCollection(OpenGaussCollection):
                     f"(vector {meta['_operator_class']}) "
                     f"WITH (m = {int(m)}, ef_construction = {int(ef)})"
                 )
+        self._ensure_nonzero_column(meta)
         self._persist_index_meta_and_scalar_indexes(index_name, meta)
         self._indexes[index_name] = meta
         return _PgIndex(index_name, meta)
@@ -602,6 +666,7 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
         raw._search_implementation = self._config.search_implementation
         raw._filtered_knn_schema = self._filtered_knn_schema
         raw._filtered_knn_options = self._config.filtered_knn_options
+        raw._ensure_nonzero_column()
         # Search settings can change without rebuilding the physical index.
         if self._index_name in raw._indexes:
             raw._indexes[self._index_name]["search_params"] = dict(self._search_params)
