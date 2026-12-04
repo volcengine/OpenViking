@@ -278,11 +278,11 @@ export const TOOLS = [
     description: 'Report your task\'s outcome to the agent, which relays it to the requester. Finish every turn with it. done: draft is the reply, ready to send. needs_user: question is the one thing a person must decide, tell you or do (say who, and what) before you go on; the task waits for the answer. blocked (a missing access or prerequisite no one can clear now; it ends the task, and the request that clears it takes the task up again), dropped, failed: why, in summary. progress: an interim note that does not end the task.',
     inputSchema: schema({
       state: { type: 'string', enum: ['progress', 'done', 'needs_user', 'blocked', 'dropped', 'failed'] },
-      summary: { type: 'string', maxLength: 4_000, description: 'What you did and found, with evidence. For the agent, not the requester.' },
+      summary: { type: 'string', maxLength: 4_000, description: 'What you did and found, with evidence. For the agent, not the requester. For external output, identify the pending operation, target, original authorization, and complete payload or handoff-file path; the Router executes it.' },
       draft: { type: 'string', maxLength: 20_000, description: 'The reply for the requester, in their language, ready to send as is.' },
       question: { type: 'string', maxLength: 2_000, description: 'With needs_user: one concrete question for the requester.' },
       artifacts: { type: 'array', maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 300 },
-        description: 'What you created or changed: pull request or issue URLs, branch names, file paths, document links.' },
+        description: 'What you created or changed: pull request or issue URLs, branch names, file paths, document links. Include absolute paths to complete external-output handoff and payload files for the Router.' },
     }, ['state']),
     annotations: LOCAL_WRITE,
   },

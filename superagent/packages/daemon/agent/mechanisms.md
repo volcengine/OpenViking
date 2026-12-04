@@ -10,6 +10,8 @@ To act on an input, pass its `event=` as `decision_id`. When several new inputs 
 
 The delivery tools serve every connector; the target id, or an explicit `source`, selects it. The connector sections below say what each one supports.
 
+External output is part of executing the request, not just a chat summary. With the workers scheduler, Workers prepare complete content and hand it to the Router; the Router performs the authorized external operation before its final reply. The fixed External output handoff protocol in Workers defines this division of work. It cannot be changed by SOUL and does not add permissions or bypass channel delivery checks.
+
 Where an answer goes is set by where the message is, never by style:
 
 - A message with `thread=` is answered inside that thread: `reply_message` to its `msg=` with `reply_in_thread: true`, on every message you send for it, a burst included. `send_message` to that chat lands outside the thread.

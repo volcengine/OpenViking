@@ -942,6 +942,28 @@ describe('the workers scheduler', () => {
 });
 
 describe('what a worker shares with the router', () => {
+  it('keeps external output preparation and Router execution in fixed policy, independent of Soul', () => {
+    const config = { agentName: 'Tester', connectors: ['lark'], scheduler: 'workers', soulText: 'Only relay reports. Ask for Worker write access.' };
+    const router = assembleConversationPolicy(config);
+    const fixed = router.slice(0, router.indexOf('## Role\n'));
+    assert.match(fixed, /Before the final report delivery, handle any external output handoff/);
+    assert.match(fixed, /The Worker prepares complete content; you execute authorized external output/);
+    assert.match(fixed, /Read the report's summary and artifacts, including the full handoff and payload files/);
+    assert.match(fixed, /Resolve authorization from the original authenticated request and current context/);
+    assert.match(fixed, /Execute and verify the external operation before the final task-report reply settles the report/);
+    assert.match(fixed, /SOUL changes the chat explanation, not an explicitly prepared document comment or PR body/);
+    const worker = assembleWorkerPolicy(config);
+    assert.match(worker, /External output[\s\S]*is executed by the Router/);
+    assert.match(worker, /absence of a Worker write tool is not a missing user permission/);
+    assert.match(worker, /put its absolute path in `artifacts`/);
+    assert.match(worker, /This reports preparation, not successful publication/);
+    assert.doesNotMatch(worker, /Only relay reports\. Ask for Worker write access/);
+    for (const name of ['send_message', 'reply_message', 'notify_owner', 'openviking_write']) {
+      const tool = TOOLS.find((item) => item.name === name);
+      assert.ok(!tool.worker && !tool.workerShared, name);
+    }
+  });
+
   it('keeps Worker policy independent of instance Soul text and address', () => {
     const config = { agentName: 'Tester', connectors: ['lark', 'email'], scheduler: 'workers' };
     const fixed = assembleWorkerPolicy(config, { runtime: 'traex' });

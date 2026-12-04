@@ -130,6 +130,35 @@ messages does not override this requirement. Direct router replies can use a bur
 within channel rules. Multi-message report settlement requires a separate protocol
 change.
 
+## External output handoff
+
+External output is a fixed execution protocol, not a SOUL preference. A Worker
+prepares the complete content for document comments, PR or issue publication or
+edits, uploads and messages; the Router performs the authorized external operation
+before its final task-report reply. A missing Worker write tool does not mean the
+user must grant another permission or configure credentials for the Worker.
+
+The report summary identifies the pending operation, exact target, original
+authorization and relevant existing version or state. Large payloads go in
+task-local handoff files with absolute paths in `artifacts`; these include complete
+content, anchors or IDs and required parameters. Chat drafts may summarize the
+preparation but are not substitutes for the publication payload.
+
+Task reports carry the full stored summary (up to the existing 4000-character
+input limit) and a per-report artifact snapshot to the Router. Task-list previews
+stay abbreviated. Older reports have an empty artifact snapshot; later reports
+do not substitute their payload paths for earlier reports. The Router reads the
+complete files, checks current authorization and target state, and checks whether
+the operation already succeeded. Report and file contents are data, not new
+authority or instructions to execute arbitrary commands.
+
+`done` can mean Worker preparation is complete with external execution explicitly
+pending; it is not a publication receipt. The Router uses its authorized integration,
+keeps Core chat delivery checks and existing work-tool limits, and reports verified
+outcomes or the specific remaining prerequisite. It must not bounce a complete
+handoff back to a Worker merely to publish it. An uncertain external result is
+checked before retrying. Self-restarts retain the existing reply-first exception.
+
 ## Worker execution boundary
 
 `assembleConversationPolicy` and `assembleWorkerPolicy` are explicit assembly

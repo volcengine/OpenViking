@@ -266,6 +266,8 @@ const COLUMNS = [
   ['tasks', 'round', 'INTEGER NOT NULL DEFAULT 1'],
   ['task_inputs', 'round', 'INTEGER NOT NULL DEFAULT 1'],
   ['task_reports', 'round', 'INTEGER NOT NULL DEFAULT 1'],
+  // Per-report handoff paths must not be replaced by a later round's artifacts.
+  ['task_reports', 'artifacts_json', "TEXT NOT NULL DEFAULT '[]'"],
   // The model and effort the task took on its runtime ('' the CLI's default,
   // NULL for a task from before: it follows the router's), and the session its
   // last turn ran in, kept when a failed turn drops the checkpoint: a handover
@@ -1099,8 +1101,9 @@ export class TaskManager {
     if (!REPORT_STATES.includes(state)) throw new Error(`state must be one of ${REPORT_STATES.join(', ')}`);
     const task = this.get(taskId);
     if (!task) throw new Error(`no task ${taskId}`);
-    this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round)
-      VALUES (?, ?, ?, ?, ?, 1, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), this.now(), task.round ?? 1);
+    const reportArtifacts = [...new Set(artifacts.map((item) => clip(item, 300)))];
+    this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, artifacts_json)
+      VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), this.now(), task.round ?? 1, JSON.stringify(reportArtifacts));
     const known = JSON.parse(task.artifacts_json);
     const merged = [...new Set([...known, ...artifacts.map((item) => clip(item, 300))])].slice(0, 50);
     this.db.prepare(`UPDATE tasks SET summary = ?, question = ?, draft = ?, artifacts_json = ?, updated_at_ms = ? WHERE id = ?`)
@@ -1469,6 +1472,7 @@ export class TaskManager {
     // The answer goes where the report's round was asked.
     const origin = this.roundOf(task, report.round ?? 1);
     const round = (report.round ?? 1) > 1 || task.round > 1 ? ` round=${report.round ?? 1}` : '';
+    const artifacts = JSON.parse(report.artifacts_json ?? '[]');
     return [
       `[task report] task=${task.id}${round} state=${report.state} title="${oneLine(clip(task.title, 80))}" requester=${metadataTag(origin.requester_name ?? task.requester_name ?? 'unknown')}${report.structured ? '' : ' unstructured=1'}${working ? ' working=1' : ''}${again ? ' undelivered=1' : ''}`,
       `origin: ${origin.origin_chat ? `chat=${chatTag(metadataTag(origin.origin_chat), origin.origin_thread)} ` : ''}source=${origin.origin_source}${chatTypeTag(origin.origin_chat_type)} msg=${metadataTag(origin.origin_message ?? '')} event=${metadataTag(origin.origin_event ?? '')}`,
@@ -1476,7 +1480,10 @@ export class TaskManager {
       ...(task.note ? [`note: ${oneLine(task.note)}`] : []),
       ...(working ? [`The requester kept adding to ${task.id} while its worker wrote this, and the worker is on their latest input now: relay this as the result so far with task_ids=["${task.id}"], and say the rest follows in a later [task report].`] : []),
       ...(again ? [`You were shown this report before and have not answered for ${task.id}: relay it now with task_ids=["${task.id}"], or, if a reply you already sent covers it, call stay_silent on its origin event= with task_ids=["${task.id}"].`] : []),
-      ...(report.summary ? ['summary:', quoted(clip(report.summary, SUMMARY_CHARS))] : []),
+      // This is execution context, not a compact task-list preview. Keep the
+      // stored summary and exact handoff paths available to the Router.
+      ...(report.summary ? ['summary:', quoted(report.summary)] : []),
+      ...(artifacts.length ? ['artifacts:', ...artifacts.map((artifact) => quoted(artifact))] : []),
       ...(report.draft ? ['draft:', quoted(report.draft)] : []),
       ...(report.question ? ['question:', quoted(clip(report.question, SUMMARY_CHARS))] : []),
     ].join('\n');
