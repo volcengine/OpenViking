@@ -139,7 +139,7 @@ export default [
 
   {
     id: 'S3',
-    title: '/model lists the live catalogue, refuses an unknown id, and a valid one applies to the next turn of the same session',
+    title: '/model lists the live catalogue, refuses an unknown id, and a valid one applies to the turn the next user message starts, in the same session',
     rules: ['model.catalogue', 'model.apply'],
     timeoutMs: 240_000,
     async run(t) {
@@ -360,7 +360,7 @@ export default [
 
   {
     id: 'S10C',
-    title: 'when the harness process dies while idle the next input is answered in the same session with its context',
+    title: 'when the harness process exits with no turn running, the next input is answered in the same session with its context',
     rules: ['fail.harness-exit-idle'],
     timeoutMs: 300_000,
     async run(t) {

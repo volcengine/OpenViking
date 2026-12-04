@@ -75,8 +75,14 @@ export default [
       t.owner.direct('[U3] Use your built-in ask-the-user question dialog (not a messaging tool) to ask me "A or B?". Whatever happens, then reply with exactly: U3-DONE');
       await t.answer({ contains: 'U3-DONE' }, 170_000);
       await t.idle();
+      const declined = t.activities({ kind: 'agent.interaction_declined' });
+      t.note('interaction_declined', declined.length);
       t.equal(t.turns().filter((turn) => !turn.reminder).map((turn) => turn.outcome), ['completed'], 'the turn completed');
-      t.note('interaction_declined', t.activities({ kind: 'agent.interaction_declined' }).length);
+      // Without an observed decline the answer says nothing: a model that
+      // never opened the dialog reaches U3-DONE the same way.
+      if (!declined.length) {
+        t.blocked('no agent.interaction_declined was recorded: either this harness has no question dialog or the model did not open one, so a decline cannot be told from a line the model never asked');
+      }
     },
   },
 
