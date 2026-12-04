@@ -63,6 +63,8 @@ try {
               'browser-labels':
                 './src/modules/file-browser/file-browser-labels.ts',
               'ui-i18n': './src/i18n/index.ts',
+              'agent-connect-instructions':
+                './src/components/agent-connect/agent-connect-instructions.ts',
               'console-copy': './src/modules/console/labels.ts',
               'console-quick-inputs':
                 './src/modules/console/compile-quick-inputs.tsx',

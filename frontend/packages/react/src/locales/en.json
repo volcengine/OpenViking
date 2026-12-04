@@ -2,7 +2,7 @@
   "_user_agreement_": "\"User Agreement\"",
   "{blocktype}_copied": "{blockType} copied",
   "#configure_custom_openviking_services_for_hermes__to_connect_to_the_openviking_s": "#Configure custom OpenViking services for Hermes\n\nTo connect to the OpenViking service specified by the caller, use the following steps to fill in the service address and API Key.\n\n",
-  "3_select_**_custom_**_and_fill_in_{{openviking_base_url}}_for_the_service_addres": "3. Select ** Custom ** and fill in the service address {{OPENVIKING_BASE_URL}}.",
+  "3_select_**_custom_**_and_fill_in_{{openviking_base_url}}_for_the_service_addres": "3. Select **Custom** and fill in the service address {{OPENVIKING_BASE_URL}}.",
   "access": "access",
   "access_to_mainstream_agents": "Access to Mainstream Agents",
   "after_connecting__the_agent_can_read_that_you_are_in_openviking__the_content_tha": "After connecting, the Agent can read that you are in OpenViking.\nThe content that can be seen in it may be transmitted overseas if it is connected to overseas service data.",
