@@ -90,7 +90,7 @@ The log holds metadata only, never message content, keys or error messages. Ever
 | `capture_messages`, `openviking_session` | On a request that saved its turn: how many messages it wrote, and the OpenViking session it wrote them to |
 | `tool_skip_reason` | Why the request got no OpenViking tools; see [When tools are not offered](../gateway/04-openviking-tools.md#when-tools-are-not-offered) |
 | `tool_stop_reason` | `token_budget` when the tool token budget refused further calls; see [Limits](../gateway/04-openviking-tools.md#limits) |
-| `compaction_failed` | Why compaction failed (with `still_over_threshold` the summary was kept); see [Long conversations hit the context limit](../gateway/12-troubleshooting.md#long-conversations-hit-the-context-limit) |
+| `compaction_failed` | Why compaction failed (with `still_over_threshold` the summary was kept; `backoff` means it was skipped after a failure less than 60 seconds ago); see [Long conversations hit the context limit](../gateway/12-troubleshooting.md#long-conversations-hit-the-context-limit) |
 | `context_tokens`, `context_window` | Estimated context size, and the window it was compared with |
 | `input_tokens`, `output_tokens`, `cached_tokens`, `cache_write_tokens` | Token usage summed over every provider call of the request, OpenViking tool rounds included. `input_tokens` includes cached and cache-write tokens. |
 | `upstream_calls` | Per-call metadata, including `kind` (`model`, `tool_continuation`, `summary`), `upstream_id`, `model`, `auth_mode`, original provider `usage`, status and error identifiers. Usage retains provider details, including cache counters; it never contains message text or credentials. |

@@ -90,7 +90,7 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 | `capture_messages`、`openviking_session` | 这次请求保存了一轮时，写入 OpenViking 的消息数和 OpenViking 会话 ID |
 | `tool_skip_reason` | 请求没有拿到 OpenViking 工具的原因，见[什么时候不提供工具](../gateway/04-openviking-tools.md#when-tools-are-not-offered) |
 | `tool_stop_reason` | 工具 Token 预算用完、后续调用被拒绝时为 `token_budget`，见[上限](../gateway/04-openviking-tools.md#limits) |
-| `compaction_failed` | 压缩失败的原因（`still_over_threshold` 时摘要已保留），见[长对话超出上下文长度](../gateway/12-troubleshooting.md#long-conversations-hit-the-context-limit) |
+| `compaction_failed` | 压缩失败的原因（`still_over_threshold` 时摘要已保留；`backoff` 表示上次失败不到 60 秒，这次跳过了压缩），见[长对话超出上下文长度](../gateway/12-troubleshooting.md#long-conversations-hit-the-context-limit) |
 | `context_tokens`、`context_window` | 估算的上下文大小，以及用来比较的上下文窗口 |
 | `input_tokens`、`output_tokens`、`cached_tokens`、`cache_write_tokens` | 本次请求所有服务商调用（含 OpenViking 工具轮次）的 token 用量合计。`input_tokens` 已包含缓存命中和缓存写入的 token。 |
 | `upstream_calls` | 逐次调用元数据，包括 `kind`（`model`、`tool_continuation`、`summary`）、`upstream_id`、`model`、`auth_mode`、服务商原始 `usage`、状态及错误标识。用量保留服务商细分字段，包括缓存计数，不含消息文本或凭证。 |

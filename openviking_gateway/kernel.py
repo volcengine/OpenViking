@@ -25,6 +25,7 @@ from .capture_store import Document
 from .client import VikingError, peer_argument
 from .compaction import (
     BACKOFF_SECONDS,
+    TOOLS_UNAVAILABLE,
     active_cut,
     apply_cut,
     cut_hint,
@@ -963,7 +964,12 @@ class MemoryKernel:
         """
         failed_at = request.observation.value.get("compaction", {}).get("failed_at", 0)
         cut = cut_point(request)
-        if cut <= active_cut(request) or time.time() - failed_at < BACKOFF_SECONDS:
+        if cut <= active_cut(request):
+            return
+        if time.time() - failed_at < BACKOFF_SECONDS:
+            # The full history goes out again; the backoff runs from the failure itself.
+            request.metrics["compaction_failed"] = "backoff"
+            degrade(request.metrics, "compaction_failed", keep=True)
             return
         adapter = tool_protocol(request.protocol)
         body, kept = self.assembled(request), request.body[adapter.field][cut + 1 :]
@@ -981,18 +987,25 @@ class MemoryKernel:
             )
             instruction = summary_instruction(policy.summary_max_tokens, in_progress, lookup)
             limit = policy.summary_max_tokens
+            ask = adapter.summary_request(body, span, instruction, limit)
             try:
-                response = await summarize(
-                    request, adapter.summary_request(body, span, instruction, limit)
-                )
+                response = await summarize(request, ask)
             except SummaryError as error:
                 # Models with a small output limit reject the headroom; ask for the bare cap.
                 if error.reason != "summary_http_400":
                     raise
-                response = await summarize(
-                    request, adapter.summary_request(body, span, instruction, limit, headroom=0)
-                )
-            summary = adapter.summary_text(response).strip()
+                ask = adapter.summary_request(body, span, instruction, limit, headroom=0)
+                response = await summarize(request, ask)
+            try:
+                summary = adapter.summary_text(response)
+            except SummaryError as error:
+                # Anthropic summaries keep the tool choice for the cache, so a model may still
+                # call a tool. Refusing its calls extends the request, which keeps the cache.
+                if error.reason != "summary_tool_call":
+                    raise
+                ask = adapter.refuse_calls(ask, response, TOOLS_UNAVAILABLE)
+                summary = adapter.summary_text(await summarize(request, ask))
+            summary = summary.strip()
             if not summary:
                 raise SummaryError("summary_empty")
         except SummaryError as error:
@@ -1034,6 +1047,8 @@ class MemoryKernel:
 
     async def compaction_failed(self, request, reason):
         request.metrics["compaction_failed"] = reason
+        # Kept behind an earlier degradation, which may explain a cache miss.
+        degrade(request.metrics, "compaction_failed", keep=True)
         failure = {"failed_at": time.time(), "reason": reason}
         await self.update_observation(request, lambda value: {**value, "compaction": failure})
 

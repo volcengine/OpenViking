@@ -480,7 +480,9 @@ export function RequestDetails({
                   {t(
                     record.compaction_failed === 'still_over_threshold'
                       ? 'requests.details.compactionStillOver'
-                      : 'requests.details.compactionFailed',
+                      : record.compaction_failed === 'backoff'
+                        ? 'requests.details.compactionBackoff'
+                        : 'requests.details.compactionFailed',
                     { reason: record.compaction_failed },
                   )}
                 </span>

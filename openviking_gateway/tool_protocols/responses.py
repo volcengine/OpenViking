@@ -156,6 +156,9 @@ class ResponsesProtocol(ToolProtocol):
     @classmethod
     def summary_request(cls, body, messages, instruction, max_tokens, headroom=SUMMARY_HEADROOM):
         request = super().summary_request(body, messages, instruction, max_tokens)
+        # OpenAI's prompt cache does not depend on the tool choice.
+        if request.get("tools"):
+            cls.disable_tools(request)
         # Some models reason without a reasoning field, so the headroom does not depend on it.
         request["max_output_tokens"] = max_tokens + headroom
         return request
