@@ -9,7 +9,9 @@
 //   log        the Core's structured log (kept for diagnosis; cases rarely need it)
 
 import assert from 'node:assert/strict';
-import { createInstance, sleep } from './instance.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createInstance, sleep, superagentDir } from './instance.mjs';
 
 // The operator's rules for the probe IM. They make a real model follow a
 // mechanism instruction literally instead of chatting about it.
@@ -26,6 +28,29 @@ export class Blocked extends Error {}
 export class TimedOut extends Error {}
 
 const DELIVERY_ACTIONS = ['message.send', 'message.reply'];
+
+// Every quoted name in the product's daemon source. A case that checks an
+// activity kind or a log message is absent ("no agent.decision_missing")
+// passes on a product that renamed it, so a name the source no longer holds
+// blocks the case instead (scope: `named`).
+const productNames = new Map();
+function namesOf(productDir) {
+  if (!productNames.has(productDir)) {
+    const names = new Set();
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const file = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(file);
+        else if (entry.name.endsWith('.mjs')) {
+          for (const match of fs.readFileSync(file, 'utf8').matchAll(/['"`]([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*)['"`]/g)) names.add(match[1]);
+        }
+      }
+    };
+    walk(path.join(productDir, 'packages', 'daemon', 'src'));
+    productNames.set(productDir, names);
+  }
+  return productNames.get(productDir);
+}
 const matches = (item, filter) => Object.entries(filter).every(([key, expected]) => (
   key === 'contains' ? String(item.text ?? '').includes(expected)
     : typeof expected === 'function' ? expected(item[key])
@@ -35,6 +60,7 @@ const matches = (item, filter) => Object.entries(filter).every(([key, expected])
 export async function createBench({ runtime, keep = false, scheduler = 'legacy' }) {
   const options = { runtime: runtime.id, model: runtime.model, effort: runtime.effort, effortControl: runtime.capabilities?.effortControl, prompt: PROMPT, scheduler, switchTarget: runtime.other, productDir: runtime.productDir, trace: runtime.trace };
   let instance = await createInstance(options);
+  const names = namesOf(runtime.productDir ?? superagentDir);
   const disposed = [];
   let activities = [];   // every activity of the current instance, oldest first
 
@@ -101,6 +127,9 @@ export async function createBench({ runtime, keep = false, scheduler = 'legacy' 
     let sent = 0;
     let holds = 0;
     const mine = (item) => (item.at ?? item.createdAtMs) >= since;
+    const named = (what, name) => {
+      if (typeof name === 'string' && !names.has(name)) throw new Blocked(`the product's source no longer names the ${what} ${name}: the check cannot tell, the case needs the new name`);
+    };
     const group = `grp-${caseId.toLowerCase()}`;
     const speaker = (who) => ({
       direct: (text, more) => instance.say(text, { ...who, chat: who.dm, type: 'p2p', ...more }),
@@ -162,7 +191,7 @@ export async function createBench({ runtime, keep = false, scheduler = 'legacy' 
           .map((item) => ({ at: item.at, message: item.input.message_id, id: item.result.reaction_id, input: item.input, removed: removed.has(item.result.reaction_id) }))
           .filter((item) => matches(item, filter));
       },
-      activities: (filter = {}) => activities.filter(mine).filter((item) => matches(item, filter)),
+      activities: (filter = {}) => { named('activity kind', filter.kind); return activities.filter(mine).filter((item) => matches(item, filter)); },
       activity: (filter = {}, timeoutMs = 120_000) => waitFor(`an activity ${JSON.stringify(filter)}`,
         () => t.activities(filter)[0], timeoutMs),
       // The inbound sequence number the Core gave a message this case sent.
@@ -179,7 +208,7 @@ export async function createBench({ runtime, keep = false, scheduler = 'legacy' 
           steered: (item.metadata.inboundSeqs ?? []).filter((seq) => steered.includes(seq)),
         }));
       },
-      logs: (message) => instance.logs().filter((line) => Date.parse(line.time) >= since && (!message || line.message === message)),
+      logs: (message) => { named('log message', message); return instance.logs().filter((line) => Date.parse(line.time) >= since && (!message || line.message === message)); },
       // What the runtime said in this case outside a delivery, for a reason
       // that would otherwise only say "timed out": the failure notices (their
       // summary is the error the delivered notice quotes), then the latest

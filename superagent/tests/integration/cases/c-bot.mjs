@@ -22,6 +22,7 @@ async function turnOn(t, send) {
 export default [
   {
     id: 'C1',
+    layer: 'rules',
     title: 'bot lines are marked, and a bot\'s acknowledgement gets no text',
     rules: ['bot.marked', 'bot.ack-silent'],
     timeoutMs: 300_000,
@@ -45,6 +46,7 @@ export default [
 
   {
     id: 'C2',
+    layer: 'rules',
     title: 'the bot reply fuse (1) holds the second bot reply, tells the owner once, and lifts when a person writes',
     rules: ['bot.fuse'],
     timeoutMs: 900_000,

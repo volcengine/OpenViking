@@ -125,6 +125,7 @@ export default [
 
   {
     id: 'E3',
+    layer: 'rules',
     title: 'a burst of group lines starts one turn that decides once, on the newest',
     rules: ['live.burst'],
     timeoutMs: 120_000,
@@ -151,6 +152,7 @@ export default [
 
   {
     id: 'E4',
+    layer: 'rules',
     title: 'an input for another conversation during a live turn is answered there',
     rules: ['live.other-conversation'],
     timeoutMs: 480_000,
@@ -210,6 +212,7 @@ export default [
 
   {
     id: 'E6',
+    layer: 'rules',
     title: 'under the inbox scheduler an input during a live turn stays out of it until read or the turn ends',
     rules: ['inbox.hold'],
     scheduler: 'inbox',

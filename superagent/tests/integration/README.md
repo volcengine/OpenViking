@@ -8,6 +8,13 @@ ran, what was steered, which session answered), never the quality of an answer.
 `CASES.md` is the specification: the rules, one case per group of rules, and
 the rule-to-case matrix.
 
+The cases are in two layers. The **runtime layer** is what a runtime is
+accepted on, and what a run does by default: turns and sessions, input during
+a live turn, restarts, switches, unattended operation, the tool channel. The
+**rules layer** (`--layer rules`) holds the product's delivery and decision
+rules, which do not change with the runtime: run it on one reference runtime
+when the policy text, the Core's delivery or decision code, or a tool changes.
+
 ## Run it
 
 ```sh
@@ -16,6 +23,7 @@ node tests/integration/run.mjs --list
 node tests/integration/run.mjs --runtime pi --model openai-codex/gpt-6-luna --effort low --other codex --core
 node tests/integration/run.mjs --runtime pi --model openai-codex/gpt-6-luna --effort low --other codex
 node tests/integration/run.mjs --runtime codex --case A1,F2 --other pi:openai-codex/gpt-6-luna --report /tmp/codex.json --keep
+node tests/integration/run.mjs --runtime pi --model openai-codex/gpt-6-luna --effort low --layer rules
 ```
 
 | Option | Meaning |
@@ -23,8 +31,9 @@ node tests/integration/run.mjs --runtime codex --case A1,F2 --other pi:openai-co
 | `--runtime <id>` | the runtime under test (required): an id of the product's runtime catalog |
 | `--model <m>`, `--effort <e>` | default: what the runtime itself picks. Use a small, fast model at low effort: the cases only need one-line instructions followed |
 | `--other <id>[:<model>]` \| `none` | the runtime F8 switches to; default the first other Core-tool runtime whose CLI is on `PATH` |
-| `--case <id,...>` | run only these cases |
-| `--core` | run only the core cases (the verdict is the same as a full run's) |
+| `--layer runtime` \| `rules` \| `all` | which layer to run; default `runtime` |
+| `--core` | run only the core cases, all of them runtime cases (the verdict is the same as a run of the whole runtime layer) |
+| `--case <id,...>` | run only these cases, of either layer |
 | `--superagent <checkout>` | the product under test (default: the checkout the suite lives in), see below |
 | `--no-image-input` | the configured model reads no pictures: A4 is `blocked` instead of judged |
 | `--baseline <report.json>` | compare with an earlier report: every case that passed there and does not pass now is a REGRESSION (exit 1) |
@@ -33,8 +42,9 @@ node tests/integration/run.mjs --runtime codex --case A1,F2 --other pi:openai-co
 | `--trace` | implies `--keep`; each Core writes every protocol frame to and from the CLI to `logs/runtime-trace.ndjson` (`OV_SUPERAGENT_RUNTIME_TRACE`; prompts included, for debugging; a product without the trace ignores it) |
 | `--list` | list the cases and check `CASES.md` against `cases/` |
 
-Run `--core` first and the full run only once it passes: every case spends
-the harness account's quota, and a full run can use up a week of it.
+Run `--core` first and the whole runtime layer only once it passes: every case
+spends the harness account's quota, and a run of both layers can use up a week
+of it.
 
 Needs Node >= 22.19, Linux or macOS, and the harness CLI on `PATH`, already
 logged in. Start the runner with a clean environment (`env -i HOME=$HOME
@@ -47,7 +57,8 @@ needs has to be on that list.
 The main Core (scheduler legacy) runs the cases in the catalog's order; B4 and
 E6 run on a Core with the inbox scheduler, I1 on one with workers.
 
-A full run takes 15 to 30 minutes on a healthy runtime. A caller that must stay
+A run of both layers takes 15 to 30 minutes on a healthy runtime, the runtime
+layer alone less. A caller that must stay
 responsive (an agent) starts it in the background with the output in a log file
 and the report path set, then polls for the report file, which is written last:
 
@@ -74,8 +85,11 @@ Some cases are **core** (*(core)* in `CASES.md`, `core: true` in `cases/`): a
 runtime that fails one cannot be offered to users at all. After the table the
 runner prints the **verdict**: `ACCEPTED` every core case passed, `REJECTED` a
 core case failed, `INCOMPLETE` a core case was blocked, skipped or not run
-(named). The other cases that did not pass follow as the runtime's known gaps,
-each with its reason. With `--baseline <report.json>` (for example the
+(named). The other runtime cases that did not pass follow as the runtime's
+known gaps, each with its reason. A run that includes rules cases prints a
+second line, in which every rules case counts: `RULES HELD` all passed,
+`RULES BROKEN` one failed, `RULES INCOMPLETE` one was blocked, skipped or not
+run. With `--baseline <report.json>` (for example the
 feat/vika report of the same runtime) every case that passed there and does
 not pass now is printed as a `REGRESSION`, core or not: this is how a change to
 the runtime layer is judged.
@@ -85,8 +99,9 @@ Core does not start or that turn does not answer, the runtime is `UNAVAILABLE`
 with the reason in the Core's own words, and every case is `blocked`. When two
 cases in a row end on a timeout, the runner asks that word again; if it gets no
 answer, the runtime is `UNAVAILABLE` and every case left is `blocked` at once. Exit
-code: `0` ACCEPTED, `1` REJECTED or a regression, `2` usage or a catalog
-divergence, `3` INCOMPLETE or unavailable.
+code: `0` ACCEPTED and HELD (as far as the run judged them), `1` REJECTED,
+BROKEN or a regression, `2` usage or a catalog divergence, `3` INCOMPLETE or
+unavailable.
 
 ## Run it against another checkout
 
@@ -153,6 +168,7 @@ Add the rule to `CASES.md` section 3, the case to section 4 and the matrix
 {
   id: 'A1', title: 'owner direct message gets exactly one reply', rules: ['in.line'],   // as in the matrix
   core: true,                                                            // only if CASES.md marks it (core)
+  layer: 'rules',                                                        // only if CASES.md marks it (rules); a runtime case has no layer
   requires: (runtime) => runtime.capabilities.activeInput === 'steer',   // optional; never a runtime name
   timeoutMs: 120_000,                                                    // optional, default 180 s
   scheduler: 'inbox',                                                    // optional; legacy by default

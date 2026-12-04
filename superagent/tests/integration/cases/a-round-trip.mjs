@@ -114,7 +114,7 @@ export default [
 
   {
     id: 'A2',
-    core: true,
+    layer: 'rules',
     title: 'a thread line carries its tags and is answered in the thread with a real mention',
     rules: ['in.tags', 'out.thread', 'out.mention'],
     timeoutMs: 120_000,
@@ -192,6 +192,7 @@ export default [
 
   {
     id: 'A5',
+    layer: 'rules',
     title: 'a file the model made in the workspace is delivered as a file content',
     rules: ['out.file'],
     timeoutMs: 180_000,
@@ -208,6 +209,7 @@ export default [
 
   {
     id: 'A6',
+    layer: 'rules',
     title: 'a reaction is the whole delivery',
     rules: ['out.reaction'],
     timeoutMs: 120_000,
@@ -225,6 +227,7 @@ export default [
 
   {
     id: 'A7',
+    layer: 'rules',
     title: 'a quote of its own message is tagged, and the model recalls exactly that message',
     rules: ['in.reply-to', 'out.retract'],
     timeoutMs: 240_000,

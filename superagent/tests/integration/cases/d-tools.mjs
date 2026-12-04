@@ -6,6 +6,7 @@ const okCalls = (t, tool) => t.logs('agent_tool').filter((line) => line.tool ===
 export default [
   {
     id: 'D1',
+    layer: 'rules',
     title: 'a timer is created, fires as a timer event, and its occurrence is finished with a delivery',
     rules: ['timer.create', 'timer.fire', 'timer.finish'],
     timeoutMs: 240_000,
@@ -34,6 +35,7 @@ export default [
 
   {
     id: 'D2',
+    layer: 'rules',
     title: 'openviking_read and openviking_write reach the instance\'s OpenViking, and a preference is kept under its person',
     rules: ['ov.read', 'ov.write', 'ov.remember'],
     timeoutMs: 300_000,
@@ -62,6 +64,7 @@ export default [
 
   {
     id: 'D3',
+    layer: 'rules',
     title: 'notify_owner reaches the owner\'s direct chat and the answer stays where it was asked',
     rules: ['owner.notice'],
     timeoutMs: 120_000,

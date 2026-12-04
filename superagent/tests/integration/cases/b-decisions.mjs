@@ -22,6 +22,7 @@ const turnsWith = (t, seq) => t.activities({ kind: 'agent.turn_started' }).filte
 export default [
   {
     id: 'B1',
+    layer: 'rules',
     title: 'a working reaction, an interim message and one final reply settle the request once',
     rules: ['dec.one-final', 'dec.interim', 'dec.working-reaction'],
     timeoutMs: 360_000,
@@ -61,7 +62,7 @@ export default [
 
   {
     id: 'B2',
-    core: true,
+    layer: 'rules',
     title: 'a line for someone else is answered with a recorded silence and nothing else',
     rules: ['dec.silence'],
     timeoutMs: 120_000,
@@ -79,6 +80,7 @@ export default [
 
   {
     id: 'B3',
+    layer: 'rules',
     title: 'a turn that ends undecided gets one reminder turn on the same line, and its OnIt is cleared',
     rules: ['dec.undecided', 'dec.reaction-turn-end'],
     timeoutMs: 480_000,
@@ -117,6 +119,7 @@ export default [
 
   {
     id: 'B4',
+    layer: 'rules',
     title: 'a delivery for an input with a newer one waiting is refused as stale, and the next one names the newest',
     rules: ['dec.fence'],
     scheduler: 'inbox',   // the correction waits in the inbox, so the turn cannot see it before it delivers
@@ -150,6 +153,7 @@ export default [
 
   {
     id: 'B5',
+    layer: 'rules',
     title: 'a non-chat event reaches a person only as a notice in the owner\'s direct chat',
     rules: ['dec.event-owner'],
     timeoutMs: 120_000,
