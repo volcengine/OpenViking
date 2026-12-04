@@ -1223,9 +1223,26 @@ async def test_compile_target_collateral_change_is_rejected(state):
     )
     from openviking_cli.exceptions import ConflictError
 
-    diff = SimpleNamespace(entries={"wiki/a.md": SimpleNamespace(content_state=state)})
+    diff = SimpleNamespace(
+        entries={
+            "": SimpleNamespace(
+                content_state=resource_diff.ContentState.UNCHANGED,
+                old_kind="directory",
+            ),
+            "wiki": SimpleNamespace(
+                content_state=resource_diff.ContentState.UNCHANGED,
+                old_kind="directory",
+            ),
+            "wiki/a.md": SimpleNamespace(content_state=state),
+        }
+    )
     root_diff = SimpleNamespace(
-        entries={"": SimpleNamespace(content_state=resource_diff.ContentState.REPLACE_KIND)}
+        entries={
+            "": SimpleNamespace(
+                content_state=resource_diff.ContentState.REPLACE_KIND,
+                old_kind="directory",
+            )
+        }
     )
     vikingdb = AsyncMock()
     vikingdb.scroll.side_effect = [
@@ -2234,7 +2251,6 @@ async def test_file_root_plan_uses_file_refresh_without_directory_semantic_tree(
         VectorIndexSnapshot({"report-l2": record}, frozenset({"id", "uri", "level", "md5"})),
     )
     vikingdb = AsyncMock()
-    vikingdb.scroll.return_value = ([], None)
     vikingdb.hydrate_incremental_records.return_value = {"report-l2": {"abstract": "old"}}
 
     _, plan = await build_context_update_plan_from_snapshot(
@@ -2252,6 +2268,7 @@ async def test_file_root_plan_uses_file_refresh_without_directory_semantic_tree(
         root_is_file=True,
     )
 
+    vikingdb.scroll.assert_not_awaited()
     assert [
         (action.operation.value, action.relative_path) for action in plan.content_tree_actions
     ] == [("upsert", "")]
@@ -2612,7 +2629,11 @@ async def test_resource_processor_dispatches_direct_index_actions_without_semant
         "openviking.utils.resource_processor.vectorize_directory_meta",
         vectorize_directory,
     )
-    processor = ResourceProcessor(SimpleNamespace(get_embedder=lambda: None))
+    vikingdb = SimpleNamespace(
+        get_embedder=lambda: None,
+        account_uses_content_field=AsyncMock(return_value=False),
+    )
+    processor = ResourceProcessor(vikingdb)
     processor._vectorize_resource_file = AsyncMock()
     ctx = RequestContext(UserIdentifier("acc", "user"), Role.USER)
     await processor._enqueue_index_actions(
