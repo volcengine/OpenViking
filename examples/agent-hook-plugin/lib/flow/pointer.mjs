@@ -54,7 +54,9 @@ export function deferContext(ctx, state) {
   const pointer = pointerEnabled(ctx) ? pointerFor(ctx, state, kind) : "";
   if (pointer) next = { ...next, historyPointer: pointer };
   if (kind === "compact" && ctx.host.facts?.compactionDropsProfile) next = { ...next, profileStale: true };
-  if (kind === "compact" && ctx.host.facts?.peer === "counterpart") next = { ...next, profiledPeers: [] };
+  if (kind === "compact" && ctx.host.facts?.peer === "counterpart") {
+    next = { ...next, profiledPeers: [], promptHash: undefined, promptEventId: undefined };
+  }
   if (ctx.cfg.resumeArchiveInject && !next.archivePending) next = { ...next, archivePending: true };
   return next;
 }

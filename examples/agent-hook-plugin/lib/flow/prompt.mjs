@@ -39,7 +39,7 @@ export async function promptSubmit(ctx) {
     let profileInjected = Boolean(state.profileInjected);
     // A host without a compaction event names its latest compaction here.
     let profileStale = Boolean(state.profileStale) || compacted;
-    const profiledPeers = new Set(profileStale ? [] : state.profiledPeers || []);
+    const profiledPeers = new Set(compacted ? [] : state.profiledPeers || []);
     const profiles = async () => {
       const blocks = [];
       if (profileStale || (firstPrompt && !profileInjected)) {

@@ -860,3 +860,16 @@ test("deferred starts replay immediately and a failed replay queues new turns in
     assert.deepEqual(calls("/messages").map(({ body }) => body.parts[0].text), ["third offline turn", "fourth queued behind third"]);
   }, { as: { ...host, facts: { profileAt: "firstPrompt" } } });
 });
+
+
+test("an empty root profile after compaction does not repeat a successfully injected peer", async (t) => {
+  await withFlow(t, {
+    "/content/read": (_body, req) => decodeURIComponent(req.url).includes("/peers/alice/") ? "Alice profile" : "",
+  }, async ({ run }) => {
+    await run("compact");
+    const first = await run("prompt", { prompt: "first after compact", peer: "alice" });
+    assert.match(first.context, /Alice profile/);
+    const second = await run("prompt", { prompt: "second after compact", peer: "alice" });
+    assert.doesNotMatch(second.context || "", /Alice profile/);
+  }, { as: counterpartHost });
+});
