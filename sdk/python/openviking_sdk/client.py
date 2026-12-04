@@ -2183,7 +2183,10 @@ class AsyncHTTPClient:
         uri: str,
         to: str,
         include_vectors: bool = False,
+        fix: bool = False,
     ) -> str:
+        if fix and not include_vectors:
+            raise ValueError("fix requires include_vectors=True")
         uri = VikingURI.normalize(uri)
         to_path = Path(to)
         if to_path.is_dir():
@@ -2192,26 +2195,32 @@ class AsyncHTTPClient:
         elif not str(to_path).endswith(".ovpack"):
             to_path = Path(str(to_path) + ".ovpack")
         to_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"uri": uri, "include_vectors": include_vectors}
+        if fix:
+            payload["fix"] = True
         response = await self._request(
             "POST",
             "/api/v1/pack/export",
-            json={"uri": uri, "include_vectors": include_vectors},
+            json=payload,
         )
         if not response.is_success:
             self._handle_response(response)
         _atomic_write_bytes(to_path, response.content)
         return str(to_path)
 
-    async def backup_ovpack(self, to: str, include_vectors: bool = False) -> str:
+    async def backup_ovpack(self, to: str, include_vectors: bool = False, fix: bool = False) -> str:
+        if fix and not include_vectors:
+            raise ValueError("fix requires include_vectors=True")
         to_path = Path(to)
         if to_path.is_dir():
             to_path = to_path / "openviking-backup.ovpack"
         elif not str(to_path).endswith(".ovpack"):
             to_path = Path(str(to_path) + ".ovpack")
         to_path.parent.mkdir(parents=True, exist_ok=True)
-        response = await self._request(
-            "POST", "/api/v1/pack/backup", json={"include_vectors": include_vectors}
-        )
+        payload = {"include_vectors": include_vectors}
+        if fix:
+            payload["fix"] = True
+        response = await self._request("POST", "/api/v1/pack/backup", json=payload)
         if not response.is_success:
             self._handle_response(response)
         _atomic_write_bytes(to_path, response.content)
@@ -3607,11 +3616,16 @@ class SyncHTTPClient:
         uri: str,
         to: str,
         include_vectors: bool = False,
+        fix: bool = False,
     ) -> str:
-        return run_async(self._async_client.export_ovpack(uri, to, include_vectors=include_vectors))
+        return run_async(
+            self._async_client.export_ovpack(uri, to, include_vectors=include_vectors, fix=fix)
+        )
 
-    def backup_ovpack(self, to: str, include_vectors: bool = False) -> str:
-        return run_async(self._async_client.backup_ovpack(to, include_vectors=include_vectors))
+    def backup_ovpack(self, to: str, include_vectors: bool = False, fix: bool = False) -> str:
+        return run_async(
+            self._async_client.backup_ovpack(to, include_vectors=include_vectors, fix=fix)
+        )
 
     def import_ovpack(
         self,

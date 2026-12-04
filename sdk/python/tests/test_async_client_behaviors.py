@@ -1842,6 +1842,25 @@ async def test_export_and_backup_ovpack_append_default_suffixes(tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("backup", [False, True])
+async def test_pack_fix_is_explicit_and_requires_vectors(tmp_path, backup):
+    client = AsyncHTTPClient(url="http://localhost:1933")
+    response = SimpleNamespace(is_success=True, content=b"pack")
+    client._http = SimpleNamespace(post=AsyncMock(return_value=response))
+    args = (
+        (str(tmp_path / "pack"),) if backup else ("viking://resources/demo", str(tmp_path / "pack"))
+    )
+    method = client.backup_ovpack if backup else client.export_ovpack
+    with pytest.raises(ValueError, match="fix requires"):
+        await method(*args, fix=True)
+    client._http.post.assert_not_awaited()
+    await method(*args, include_vectors=True, fix=True)
+    payload = client._http.post.await_args.kwargs["json"]
+    assert payload["fix"] is True
+    assert payload["include_vectors"] is True
+
+
+@pytest.mark.asyncio
 async def test_backup_ovpack_preserves_existing_file_when_replace_fails(tmp_path):
     client = AsyncHTTPClient(url="http://localhost:1933")
     client._http = SimpleNamespace(

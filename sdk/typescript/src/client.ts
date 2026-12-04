@@ -1159,12 +1159,18 @@ export class OpenVikingClient {
     uri: string,
     to: string,
     includeVectors = false,
-    options: RequestOptions = {},
+    options: RequestOptions & { fix?: boolean } = {},
   ): Promise<string> {
+    if (options.fix && !includeVectors)
+      throw new TypeError("OpenViking: fix requires includeVectors=true");
     const output = await packOutputPath(to, uri, "export");
     return this.downloadToFile(
       "/api/v1/pack/export",
-      { uri: normalizeURI(uri), include_vectors: includeVectors },
+      {
+        uri: normalizeURI(uri),
+        include_vectors: includeVectors,
+        ...(options.fix ? { fix: true } : {}),
+      },
       output,
       options.signal,
     );
@@ -1173,12 +1179,17 @@ export class OpenVikingClient {
   async backupOVPack(
     to: string,
     includeVectors = false,
-    options: RequestOptions = {},
+    options: RequestOptions & { fix?: boolean } = {},
   ): Promise<string> {
+    if (options.fix && !includeVectors)
+      throw new TypeError("OpenViking: fix requires includeVectors=true");
     const output = await packOutputPath(to, undefined, "openviking-backup");
     return this.downloadToFile(
       "/api/v1/pack/backup",
-      { include_vectors: includeVectors },
+      {
+        include_vectors: includeVectors,
+        ...(options.fix ? { fix: true } : {}),
+      },
       output,
       options.signal,
     );

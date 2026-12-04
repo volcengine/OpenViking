@@ -7,7 +7,7 @@ import json
 import os
 import zipfile
 from dataclasses import replace
-from typing import Any, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 from openviking.core.namespace import (
     content_owner_context_for_uri,
@@ -17,7 +17,7 @@ from openviking.core.namespace import (
 )
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.identity import RequestContext
-from openviking.storage.index_consistency import check_index_consistency
+from openviking.storage.index_consistency import IndexConsistencyReport, check_index_consistency
 from openviking.storage.ovpack.format import (
     OVPACK_BACKUP_NAME,
     OVPACK_BACKUP_TYPE,
@@ -77,6 +77,35 @@ from openviking_cli.utils.uri import VikingURI
 logger = get_logger(__name__)
 
 OPTIONAL_ABSTRACT_OVERVIEW_FILES = frozenset({".abstract.md", ".overview.md"})
+IndexRepair = Callable[[IndexConsistencyReport, RequestContext], Awaitable[None]]
+
+
+async def _check_export_index(
+    viking_fs,
+    vector_store,
+    uri: str,
+    entries: list[dict[str, Any]],
+    ctx: RequestContext,
+    *,
+    fix: bool,
+    index_repair: Optional[IndexRepair],
+) -> bool:
+    """Repair once, if requested; callers refresh inventory and check again."""
+    report = await check_index_consistency(viking_fs, vector_store, uri, entries, ctx)
+    if report.ok:
+        return False
+    if fix and index_repair is not None:
+        await index_repair(report, ctx)
+        return True
+    raise InvalidArgumentError(
+        "Cannot export incomplete OpenViking vector index snapshot",
+        details=report.details(),
+    )
+
+
+def _validate_export_fix(include_vectors: bool, fix: bool) -> None:
+    if fix and not include_vectors:
+        raise InvalidArgumentError("fix requires include_vectors=true")
 
 
 def _index_records_by_level(
@@ -505,6 +534,8 @@ async def export_ovpack(
     vector_store=None,
     vector_config_resolver=None,
     include_vectors: bool = False,
+    fix: bool = False,
+    index_repair: Optional[IndexRepair] = None,
 ) -> str:
     """
     Export the specified context path as a .ovpack file.
@@ -515,11 +546,13 @@ async def export_ovpack(
         to: Target file path (can be an existing directory or a path ending with .ovpack)
         vector_store: Optional vector store used to export portable index metadata
         include_vectors: Whether to include pure-dense vector snapshots
+        fix: Repair missing indexes before exporting vectors (may call models)
 
     Returns:
         Exported file path
 
     """
+    _validate_export_fix(include_vectors, fix)
     uri = strip_uri_trailing_slash(uri)
     validate_export_source_uri(uri)
 
@@ -542,17 +575,18 @@ async def export_ovpack(
     entries = await _filter_existing_optional_sidecars(viking_fs, uri, entries, ctx)
     if include_vectors:
         await ensure_dense_snapshot_supported(vector_store, vector_config_resolver, ctx)
-        report = await check_index_consistency(
-            viking_fs,
-            vector_store,
-            uri,
-            entries,
-            ctx,
+        repaired = await _check_export_index(
+            viking_fs, vector_store, uri, entries, ctx, fix=fix, index_repair=index_repair
         )
-        if not report.ok:
-            raise InvalidArgumentError(
-                "Cannot export incomplete OpenViking vector index snapshot",
-                details=report.details(),
+        if repaired:
+            entries = _exportable_entries(
+                await viking_fs.tree(
+                    uri, show_all_hidden=True, node_limit=None, level_limit=None, ctx=ctx
+                )
+            )
+            entries = await _filter_existing_optional_sidecars(viking_fs, uri, entries, ctx)
+            await _check_export_index(
+                viking_fs, vector_store, uri, entries, ctx, fix=False, index_repair=None
             )
     manifest, index_records, dense_values = await build_manifest(
         viking_fs,
@@ -588,8 +622,11 @@ async def backup_ovpack(
     vector_store=None,
     vector_config_resolver=None,
     include_vectors: bool = False,
+    fix: bool = False,
+    index_repair: Optional[IndexRepair] = None,
 ) -> str:
     """Export all public OpenViking scopes as a restore-only backup package."""
+    _validate_export_fix(include_vectors, fix)
     base_name = OVPACK_BACKUP_NAME
     if os.path.isdir(to):
         to = os.path.join(to, f"{base_name}.ovpack")
@@ -600,17 +637,26 @@ async def backup_ovpack(
     entries = await _filter_existing_optional_sidecars(viking_fs, "viking://", entries, ctx)
     if include_vectors:
         await ensure_dense_snapshot_supported(vector_store, vector_config_resolver, ctx)
-        report = await check_index_consistency(
+        repaired = await _check_export_index(
             viking_fs,
             vector_store,
             "viking://",
             entries,
             ctx,
+            fix=fix,
+            index_repair=index_repair,
         )
-        if not report.ok:
-            raise InvalidArgumentError(
-                "Cannot export incomplete OpenViking vector index snapshot",
-                details=report.details(),
+        if repaired:
+            entries = await _backup_entries(viking_fs, ctx)
+            entries = await _filter_existing_optional_sidecars(viking_fs, "viking://", entries, ctx)
+            await _check_export_index(
+                viking_fs,
+                vector_store,
+                "viking://",
+                entries,
+                ctx,
+                fix=False,
+                index_repair=None,
             )
     manifest, index_records, dense_values = await build_manifest(
         viking_fs,

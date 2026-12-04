@@ -322,10 +322,11 @@ class FakeVectorStore:
 
     async def resolve(self, account_id):
         from openviking_cli.utils.config.embedding_config import EmbeddingConfig
+
         return SimpleNamespace(
-            embedding=EmbeddingConfig(dense={
-                "provider": "openai", "model": "test", "dimension": 3, "api_key": "test"
-            }),
+            embedding=EmbeddingConfig(
+                dense={"provider": "openai", "model": "test", "dimension": 3, "api_key": "test"}
+            ),
             vectordb=SimpleNamespace(sparse_weight=0),
         )
 
@@ -824,6 +825,249 @@ async def test_export_include_vectors_rejects_missing_index_records(
     assert exc_info.value.details["missing_records"] == [".#level=0"]
     assert exc_info.value.details["missing_records_truncated"] is True
     assert not temp_ovpack_path.read_bytes()
+
+
+@pytest.mark.asyncio
+async def test_export_fix_waits_rechecks_and_refreshes_sidecars(temp_ovpack_path, request_ctx):
+    fs = FakeExportVikingFS()
+    store = FakeVectorStore()
+    original_filter = store.filter
+    store.filter = AsyncMock(return_value=[])
+    original_tree = fs.tree
+    generated = False
+
+    async def tree(*args, **kwargs):
+        entries = await original_tree(*args, **kwargs)
+        if generated:
+            entries.append(
+                {
+                    "rel_path": ".abstract.md",
+                    "uri": "viking://resources/demo/.abstract.md",
+                    "isDir": False,
+                    "size": 13,
+                }
+            )
+        return entries
+
+    fs.tree = tree
+
+    async def repair(report, ctx):
+        nonlocal generated
+        assert ctx is request_ctx
+        assert {(record.rel_path, record.level) for record in report.missing_records} == {
+            ("", 0),
+            ("", 1),
+            ("notes.txt", 2),
+        }
+        assert not temp_ovpack_path.read_bytes()
+        generated = True
+        store.filter = original_filter
+
+    repair_mock = AsyncMock(side_effect=repair)
+    await export_ovpack(
+        fs,
+        "viking://resources/demo",
+        str(temp_ovpack_path),
+        ctx=request_ctx,
+        vector_store=store,
+        vector_config_resolver=store,
+        include_vectors=True,
+        fix=True,
+        index_repair=repair_mock,
+    )
+    repair_mock.assert_awaited_once()
+    with zipfile.ZipFile(temp_ovpack_path) as archive:
+        assert "demo/files/.abstract.md" in archive.namelist()
+        assert "demo/_ovpack/dense.f32" in archive.namelist()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backup", [False, True])
+async def test_pack_fix_requires_vectors(temp_ovpack_path, request_ctx, backup):
+    repair = AsyncMock()
+    kwargs = {"ctx": request_ctx, "fix": True, "index_repair": repair}
+    with pytest.raises(InvalidArgumentError, match="fix requires"):
+        if backup:
+            await backup_ovpack(FakeBackupVikingFS(), str(temp_ovpack_path), **kwargs)
+        else:
+            await export_ovpack(
+                FakeExportVikingFS(), "viking://resources/demo", str(temp_ovpack_path), **kwargs
+            )
+    repair.assert_not_awaited()
+    assert not temp_ovpack_path.read_bytes()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("include_vectors", [False, True])
+async def test_pack_export_does_not_repair_complete_or_files_only(
+    temp_ovpack_path, request_ctx, include_vectors
+):
+    repair = AsyncMock()
+    store = FakeVectorStore()
+    await export_ovpack(
+        FakeExportVikingFS(),
+        "viking://resources/demo",
+        str(temp_ovpack_path),
+        ctx=request_ctx,
+        vector_store=store,
+        vector_config_resolver=store,
+        include_vectors=include_vectors,
+        fix=include_vectors,
+        index_repair=repair,
+    )
+    repair.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("repair_raises", [False, True])
+async def test_export_fix_does_not_package_failed_repair(
+    temp_ovpack_path, request_ctx, repair_raises
+):
+    repair = AsyncMock(side_effect=RuntimeError("model failed") if repair_raises else None)
+    store = IncompleteVectorStore()
+    with pytest.raises(RuntimeError if repair_raises else InvalidArgumentError):
+        await export_ovpack(
+            FakeExportVikingFS(),
+            "viking://resources/demo",
+            str(temp_ovpack_path),
+            ctx=request_ctx,
+            vector_store=store,
+            vector_config_resolver=store,
+            include_vectors=True,
+            fix=True,
+            index_repair=repair,
+        )
+    repair.assert_awaited_once()
+    assert not temp_ovpack_path.read_bytes()
+
+
+@pytest.mark.asyncio
+async def test_pack_repair_uses_reindex_modes_and_actor(request_ctx, monkeypatch):
+    execute = AsyncMock(return_value={"failed_records": 0})
+    monkeypatch.setattr("openviking.service.reindex_executor.ReindexExecutor.execute", execute)
+    missing = (
+        IndexExpectation("viking://resources/demo", "", 0),
+        IndexExpectation("viking://resources/demo", "", 1),
+        IndexExpectation("viking://resources/demo/notes.txt", "notes.txt", 2),
+        IndexExpectation("viking://user/alice/memories/soul.md", "soul.md", 2),
+    )
+    fs = SimpleNamespace(_ensure_access=AsyncMock())
+    await PackService(fs)._repair_indexes(IndexConsistencyReport(missing, missing), request_ctx)
+    assert fs._ensure_access.await_count == 3
+    assert execute.await_count == 3
+    assert [call.kwargs["mode"] for call in execute.await_args_list] == [
+        "semantic_and_vectors",
+        "semantic_and_vectors",
+        "vectors_only",
+    ]
+    for call in execute.await_args_list:
+        assert call.kwargs["wait"] is True
+        assert call.kwargs["recursive"] is False
+        assert call.kwargs["ctx"] is request_ctx
+
+
+@pytest.mark.asyncio
+async def test_pack_repair_rejects_partial_reindex_failure(request_ctx, monkeypatch):
+    from openviking_cli.exceptions import OpenVikingError
+
+    execute = AsyncMock(return_value={"failed_records": 1, "warnings": ["embedding failed"]})
+    monkeypatch.setattr("openviking.service.reindex_executor.ReindexExecutor.execute", execute)
+    missing = (IndexExpectation("viking://resources/demo/notes.txt", "notes.txt", 2),)
+    with pytest.raises(OpenVikingError, match="index repair failed"):
+        await PackService(SimpleNamespace(_ensure_access=AsyncMock()))._repair_indexes(
+            IndexConsistencyReport(missing, missing), request_ctx
+        )
+
+
+@pytest.mark.asyncio
+async def test_pack_repair_requires_write_access_before_models(request_ctx, monkeypatch):
+    execute = AsyncMock()
+    monkeypatch.setattr("openviking.service.reindex_executor.ReindexExecutor.execute", execute)
+    fs = SimpleNamespace(
+        _ensure_access=AsyncMock(side_effect=PermissionDeniedError("write permission required"))
+    )
+    missing = (IndexExpectation("viking://resources/demo/notes.txt", "notes.txt", 2),)
+    with pytest.raises(PermissionDeniedError):
+        await PackService(fs)._repair_indexes(IndexConsistencyReport(missing, missing), request_ctx)
+    execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_backup_fix_rechecks_with_account_maintenance_context(temp_ovpack_path, request_ctx):
+    class BackupStore(FakeVectorStore):
+        repaired = False
+
+        async def filter(self, **kwargs):
+            uri = kwargs["filter"].value
+            if self.repaired and uri == "viking://resources/README.md":
+                return [
+                    {
+                        "uri": uri,
+                        "level": 2,
+                        "context_type": "resource",
+                        "abstract": "summary",
+                        "vector": [0.1, 0.2, 0.3],
+                    }
+                ]
+            return []
+
+    fs = FakeBackupVikingFS()
+    store = BackupStore()
+    pack = PackService(fs, store, store)
+    admin = RequestContext(user=request_ctx.user, role=Role.ADMIN)
+
+    async def repair(report, ctx):
+        assert ctx.role == Role.ROOT
+        assert ctx.bypass_acl
+        assert ctx.account_id == admin.account_id
+        assert [record.uri for record in report.missing_records] == ["viking://resources/README.md"]
+        store.repaired = True
+
+    pack._repair_indexes = AsyncMock(side_effect=repair)
+    await pack.backup_ovpack(str(temp_ovpack_path), ctx=admin, include_vectors=True, fix=True)
+    pack._repair_indexes.assert_awaited_once()
+    assert len(fs.tree_contexts) == 4
+    with zipfile.ZipFile(temp_ovpack_path) as archive:
+        assert "openviking-backup/_ovpack/dense.f32" in archive.namelist()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backup,fix", [(False, True), (True, True), (True, False)])
+async def test_pack_http_forwards_fix(backup, fix, request_ctx, monkeypatch):
+    import httpx
+    from fastapi import FastAPI
+
+    from openviking.server.auth import get_request_context
+    from openviking.server.routers import pack as pack_router
+
+    async def export(*args, **kwargs):
+        output = args[0] if backup else args[1]
+        Path(output).write_bytes(b"pack")
+        return output
+
+    method = AsyncMock(side_effect=export)
+    pack = SimpleNamespace(export_ovpack=method, backup_ovpack=method)
+    monkeypatch.setattr(pack_router, "get_service", lambda: SimpleNamespace(pack=pack))
+    app = FastAPI()
+    app.state.api_key_manager = object()
+    ctx = RequestContext(user=request_ctx.user, role=Role.ROOT)
+    app.dependency_overrides[get_request_context] = lambda: ctx
+    app.include_router(pack_router.router)
+    body = {"include_vectors": True, "fix": True}
+    if not backup:
+        body["uri"] = "viking://resources/demo"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/api/v1/pack/backup" if backup else "/api/v1/pack/export",
+            json=body if fix else None,
+        )
+    assert response.status_code == 200
+    assert response.content == b"pack"
+    assert method.await_args.kwargs["fix"] is fix
+    assert method.await_args.kwargs["ctx"] is ctx
+    assert not Path(method.await_args.args[0] if backup else method.await_args.args[1]).exists()
 
 
 @pytest.mark.asyncio

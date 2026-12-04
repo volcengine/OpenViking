@@ -1155,6 +1155,41 @@ describe("OpenVikingClient", () => {
   });
 
   it.each([true, false])(
+    "passes explicit pack fix and requires vectors (backup=%s)",
+    async (backup) => {
+      const directory = await mkdtemp(join(tmpdir(), "openviking-sdk-fix-"));
+      try {
+        const fetcher = vi
+          .fn<typeof fetch>()
+          .mockImplementation(
+            async () => new Response(new Uint8Array([1, 2, 3])),
+          );
+        const client = new OpenVikingClient({
+          baseUrl: "https://example.com",
+          fetch: fetcher,
+        });
+        const pack = (vectors: boolean) =>
+          backup
+            ? client.backupOVPack(directory, vectors, { fix: true })
+            : client.exportOVPack(
+                "viking://resources/docs",
+                directory,
+                vectors,
+                { fix: true },
+              );
+        await expect(pack(false)).rejects.toThrow("fix requires");
+        expect(fetcher).not.toHaveBeenCalled();
+        await pack(true);
+        const body = JSON.parse(String(fetcher.mock.calls[0]![1]?.body));
+        expect(body.fix).toBe(true);
+        expect(body.include_vectors).toBe(true);
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each([true, false])(
     "preserves the final OVPack when a download stream fails",
     async (existingOutput) => {
       const directory = await mkdtemp(join(tmpdir(), "openviking-sdk-pack-"));

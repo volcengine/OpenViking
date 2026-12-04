@@ -41,6 +41,9 @@ OVPack API 用于导入、导出、备份和恢复 OpenViking 数据。
 |------|------|------|--------|------|
 | uri | string | 是 | - | 要导出的 Viking URI |
 | include_vectors | boolean | 否 | false | 导出纯 dense 向量快照；底层 index type 为 hybrid 时会拒绝 |
+| fix | boolean | 否 | false | 仅与 include_vectors=true 配合使用；修复缺失索引，可能调用摘要和 embedding 模型 |
+
+默认导出不调用模型。`fix=true` 会通过正常 reindex 流程修复源数据的缺失索引，等待任务完成，重新读取文件清单并检查索引；修复失败或仍有缺失时不会生成包。已有完整索引时不触发修复。修复要求目标 URI 的写权限，可能更新摘要文件并产生模型调用费用；不会自动修改模型配置。
 
 **权限要求**：ROOT、ADMIN 或 USER
 
@@ -310,6 +313,7 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 `user/{user_id}/sessions` 一起包含，不包含 `temp`、`queue` 等内部运行态数据，也不包含
 用户账号或用于登录 OpenViking 的 API Key。用户 privacy 配置目录会包含在备份中，其中可能有外部服务密钥。该接口仅允许 ROOT 或 ADMIN 调用。
 设置 `include_vectors=true` 时，会额外导出兼容的纯 dense 向量快照；底层 index type 为 hybrid 时会拒绝导出向量快照。
+备份同样支持 `fix=true`，要求同时设置 `include_vectors=true`。修复行为与 export 相同。
 
 这里的“公开 scope”指可导出的 URI 根目录，不表示用户文件公开可读。ZIP 包含导出文件的内容，本身不提供备份加密。
 

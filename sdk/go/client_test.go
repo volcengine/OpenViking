@@ -2027,6 +2027,41 @@ func TestExportOVPackWritesFile(t *testing.T) {
 	}
 }
 
+func TestPackFixRequiresVectorsAndIsExplicit(t *testing.T) {
+	for _, backup := range []bool{false, true} {
+		t.Run(fmt.Sprintf("backup=%t", backup), func(t *testing.T) {
+			requests := 0
+			client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				body := readJSONBody(t, r)
+				if body["fix"] != true || body["include_vectors"] != true {
+					t.Fatalf("payload = %#v", body)
+				}
+				_, _ = w.Write([]byte("OVPACK"))
+			}))
+			defer closeServer()
+			pack := func(opts *PackOptions) (string, error) {
+				if backup {
+					return client.BackupOVPack(context.Background(), t.TempDir(), opts)
+				}
+				return client.ExportOVPack(context.Background(), "resources/docs", t.TempDir(), opts)
+			}
+			if _, err := pack(&PackOptions{Fix: true}); err == nil {
+				t.Fatal("fix without vectors should fail")
+			}
+			if requests != 0 {
+				t.Fatal("invalid options must not make requests")
+			}
+			if _, err := pack(&PackOptions{IncludeVectors: true, Fix: true}); err != nil {
+				t.Fatal(err)
+			}
+			if requests != 1 {
+				t.Fatalf("requests = %d", requests)
+			}
+		})
+	}
+}
+
 func TestBackupOVPackDoesNotPublishInterruptedDownload(t *testing.T) {
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/octet-stream")

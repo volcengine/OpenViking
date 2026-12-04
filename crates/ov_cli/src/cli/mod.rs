@@ -1009,6 +1009,9 @@ pub(crate) enum Commands {
         /// Include dense vector snapshot when compatible metadata is available
         #[arg(long, default_value_t = false, help_heading = "Common options")]
         include_vectors: bool,
+        /// Repair missing indexes before export; may call semantic and embedding models
+        #[arg(long, requires = "include_vectors", help_heading = "Common options")]
+        fix: bool,
     },
     /// [Data] Back up public OpenViking scopes as a restore-only .ovpack
     Backup {
@@ -1018,6 +1021,9 @@ pub(crate) enum Commands {
         /// Include dense vector snapshot when compatible metadata is available
         #[arg(long, default_value_t = false, help_heading = "Common options")]
         include_vectors: bool,
+        /// Repair missing indexes before backup; may call semantic and embedding models
+        #[arg(long, requires = "include_vectors", help_heading = "Common options")]
+        fix: bool,
     },
     /// [Data] Import .ovpack into target URI
     Import {

@@ -1,5 +1,14 @@
 # OVPack Import and Export
 
+To repair missing source indexes before exporting, opt in explicitly:
+
+```bash
+ov export viking://resources/my-project my-project.ovpack --include-vectors --fix
+ov backup openviking-backup.ovpack --include-vectors --fix
+```
+
+`--fix` requires `--include-vectors`. It waits for index repair, reloads the file inventory, and checks consistency before packaging. Repair may call semantic and embedding models and update sidecars. Without this option, export never calls models and vector export rejects missing indexes.
+
 OVPack is OpenViking's recoverable content package format for migrating or
 backing up supported content trees under `viking://`. It stores file content,
 semantic sidecar files, portable index scalar fields, and optional dense vector

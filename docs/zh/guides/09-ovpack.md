@@ -1,5 +1,14 @@
 # OVPack 导入导出
 
+如需在导出前修复缺失索引，显式使用：
+
+```bash
+ov export viking://resources/my-project my-project.ovpack --include-vectors --fix
+ov backup openviking-backup.ovpack --include-vectors --fix
+```
+
+`--fix` 需要 `--include-vectors`。它会等待源数据的索引修复完成，再复核并打包；可能调用摘要和 embedding 模型并更新摘要文件。未指定时，导出不会调用模型，带向量导出遇到缺失索引会报错。
+
 OVPack 是 OpenViking 的可恢复内容包格式，用来迁移或备份 `viking://` 下受支持的内容树。
 它保存文件内容、语义侧边文件、可迁移的索引标量，以及可选的 dense 向量快照。
 

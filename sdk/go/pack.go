@@ -18,10 +18,17 @@ import (
 func (c *Client) ExportOVPack(ctx context.Context, uri, to string, opts *PackOptions) (string, error) {
 	includeVectors := opts != nil && opts.IncludeVectors
 	outPath := packOutputPath(to, uri, "export")
-	err := c.downloadPack(ctx, "/api/v1/pack/export", map[string]any{
+	payload := map[string]any{
 		"uri":             NormalizeURI(uri),
 		"include_vectors": includeVectors,
-	}, outPath)
+	}
+	if opts != nil && opts.Fix {
+		if !includeVectors {
+			return "", fmt.Errorf("openviking: fix requires IncludeVectors")
+		}
+		payload["fix"] = true
+	}
+	err := c.downloadPack(ctx, "/api/v1/pack/export", payload, outPath)
 	return outPath, err
 }
 
@@ -29,9 +36,16 @@ func (c *Client) ExportOVPack(ctx context.Context, uri, to string, opts *PackOpt
 func (c *Client) BackupOVPack(ctx context.Context, to string, opts *PackOptions) (string, error) {
 	includeVectors := opts != nil && opts.IncludeVectors
 	outPath := packOutputPath(to, "", "openviking-backup")
-	err := c.downloadPack(ctx, "/api/v1/pack/backup", map[string]any{
+	payload := map[string]any{
 		"include_vectors": includeVectors,
-	}, outPath)
+	}
+	if opts != nil && opts.Fix {
+		if !includeVectors {
+			return "", fmt.Errorf("openviking: fix requires IncludeVectors")
+		}
+		payload["fix"] = true
+	}
+	err := c.downloadPack(ctx, "/api/v1/pack/backup", payload, outPath)
 	return outPath, err
 }
 

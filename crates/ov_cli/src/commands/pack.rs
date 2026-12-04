@@ -7,6 +7,7 @@ pub async fn export(
     uri: &str,
     to: &str,
     include_vectors: bool,
+    fix: bool,
     format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
@@ -15,6 +16,7 @@ pub async fn export(
             uri,
             to,
             include_vectors,
+            fix,
             matches!(format, OutputFormat::Table),
         )
         .await?;
@@ -33,11 +35,17 @@ pub async fn backup(
     client: &HttpClient,
     to: &str,
     include_vectors: bool,
+    fix: bool,
     format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
     let file_path = client
-        .backup_ovpack(to, include_vectors, matches!(format, OutputFormat::Table))
+        .backup_ovpack(
+            to,
+            include_vectors,
+            fix,
+            matches!(format, OutputFormat::Table),
+        )
         .await?;
 
     let result = serde_json::json!({

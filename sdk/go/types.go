@@ -545,6 +545,8 @@ type ListTasksOptions struct {
 // PackOptions controls ovpack export/backup.
 type PackOptions struct {
 	IncludeVectors bool
+	// Fix repairs missing indexes before export and may call models.
+	Fix bool
 }
 
 // ImportPackOptions controls ovpack import/restore.

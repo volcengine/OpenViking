@@ -1596,12 +1596,16 @@ impl HttpClient {
         uri: &str,
         to: &str,
         include_vectors: bool,
+        fix: bool,
         show_progress: bool,
     ) -> Result<String> {
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "uri": uri,
             "include_vectors": include_vectors,
         });
+        if fix {
+            body["fix"] = serde_json::json!(true);
+        }
         let base_name = uri
             .trim_end_matches('/')
             .split('/')
@@ -1615,11 +1619,16 @@ impl HttpClient {
         &self,
         to: &str,
         include_vectors: bool,
+        fix: bool,
         show_progress: bool,
     ) -> Result<String> {
+        let mut body = serde_json::json!({"include_vectors": include_vectors});
+        if fix {
+            body["fix"] = serde_json::json!(true);
+        }
         self.download_pack(
             "/api/v1/pack/backup",
-            serde_json::json!({"include_vectors": include_vectors}),
+            body,
             to,
             "openviking-backup",
             show_progress,
@@ -2912,6 +2921,7 @@ mod tests {
                     .expect("tempdir path should be valid"),
                 false,
                 false,
+                false,
             )
             .await
             .expect("pack export should retry through gateway");
@@ -3231,6 +3241,7 @@ mod tests {
             .export_ovpack(
                 "viking://resources/demo",
                 destination.path().to_str().unwrap(),
+                false,
                 false,
                 true,
             )

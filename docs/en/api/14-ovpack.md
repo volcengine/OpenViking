@@ -41,6 +41,9 @@ Packages all resources under the specified URI into a `.ovpack` file for backup 
 |-----------|------|----------|---------|-------------|
 | uri | string | Yes | - | Viking URI to export |
 | include_vectors | boolean | No | false | Include a pure-dense vector snapshot; hybrid index types are rejected |
+| fix | boolean | No | false | Requires include_vectors=true; repair missing indexes, potentially calling semantic and embedding models |
+
+Exports do not call models by default. With `fix=true`, missing indexes are repaired on the source through the normal reindex workflow. Export waits for completion, reloads the file inventory, and checks consistency again. Failed or incomplete repairs prevent package creation; complete indexes do not trigger repairs. Repair requires write access, may update semantic sidecars and incur model costs, and does not change model configuration. Backup accepts the same `fix` option with `include_vectors=true`.
 
 **Permission Requirements**: ROOT, ADMIN, or USER
 

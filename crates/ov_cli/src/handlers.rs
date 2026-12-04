@@ -345,6 +345,7 @@ pub async fn handle_export(
     uri: String,
     to: String,
     include_vectors: bool,
+    fix: bool,
     ctx: CliContext,
 ) -> Result<()> {
     let client = ctx.get_client();
@@ -353,18 +354,25 @@ pub async fn handle_export(
         &uri,
         &to,
         include_vectors,
+        fix,
         ctx.output_format,
         ctx.compact,
     )
     .await
 }
 
-pub async fn handle_backup(to: String, include_vectors: bool, ctx: CliContext) -> Result<()> {
+pub async fn handle_backup(
+    to: String,
+    include_vectors: bool,
+    fix: bool,
+    ctx: CliContext,
+) -> Result<()> {
     let client = ctx.get_client();
     commands::pack::backup(
         &client,
         &to,
         include_vectors,
+        fix,
         ctx.output_format,
         ctx.compact,
     )
